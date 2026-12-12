@@ -17,12 +17,12 @@ import { type ErrorTitle, errorCopy } from '@patch/wire';
 export function startSession(tokenKey: string): void {
   useCredentialStorageKey(tokenKey);
   const report = (title: ErrorTitle) => (e: Error) =>
-    useUiStore.getState().pushError(title, { detail: e.message });
+    useUiStore.getState().pushError(title, { detail: e });
   const ws = new PatchWs(defaultWsUrl());
   setActiveWs(ws);
   ws.connect();
   resumeOutbox().catch((e: Error) =>
-    useUiStore.getState().pushError(errorCopy.failed('send'), { detail: e.message }),
+    useUiStore.getState().pushError(errorCopy.failed('send'), { detail: e }),
   );
   // Render the call sounds now, so the first call button has one ready to start (as the app does).
   warmCallSounds().catch((e: Error) => console.error('call sounds warm-up:', e.message));

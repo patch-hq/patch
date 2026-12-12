@@ -51,6 +51,6 @@ export function sendFileEditorEvent(ws: PatchWs | null, chatId: string, ev: File
       else pushNotice('Will save when the host is back', undefined, ev.path);
     }
   } catch (e) {
-    pushError(errorCopy.failed('send'), { detail: (e as Error).message });
+    pushError(errorCopy.failed('send'), { detail: e as Error });
   }
 }

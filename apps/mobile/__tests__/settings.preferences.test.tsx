@@ -1522,6 +1522,30 @@ describe('Voice page: frame', () => {
     });
     expect(api.setPreferences).toHaveBeenLastCalledWith({ directCallTurnEndQuietMs: 5000 });
   });
+  it('the pause before checking is written when picked', async () => {
+    seedSettings({
+      devices: [
+        {
+          surfaceId: 'phone-1',
+          surfaceKind: 'mobile',
+          label: 'Pixel',
+          issuedAt: 1,
+          status: 'online',
+          lastHeartbeat: 1,
+          lastSeenAt: Date.now(),
+          isCurrent: true,
+          speechEngines: { stt: [], tts: [] },
+        },
+      ] as never,
+      preferences: { ...settingsFixture().preferences, callMode: 'direct' },
+    });
+    const r = renderRN(<VoicePage />);
+    await open(r, 'speech-fine-tuning');
+    await actAsync(async () => {
+      findHost(r.root, byTestId('direct-pause-500')).props.onPress();
+    });
+    expect(api.setPreferences).toHaveBeenLastCalledWith({ directCallPauseMs: 500 });
+  });
 
   it('the finished-speaking threshold shows Smart Turn’s default and is written when picked', async () => {
     seedSettings({

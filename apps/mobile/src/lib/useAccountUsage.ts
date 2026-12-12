@@ -77,7 +77,7 @@ export function useAccountUsage(): AccountUsageRow[] {
       } catch (e) {
         useUiStore
           .getState()
-          .pushError(errorCopy.title('usageRefreshFailed'), { detail: (e as Error).message });
+          .pushError(errorCopy.title('usageRefreshFailed'), { detail: e as Error });
       }
     }
   }, [wantedKey]);

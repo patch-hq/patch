@@ -28,7 +28,7 @@ export function ManagerBar({ row }: { row: ChatRow }): JSX.Element {
       await api.disableChat(row.chatId, !next);
     } catch (err) {
       patchRow(row.chatId, { disabled: next });
-      pushError(errorCopy.failed('update'), { detail: (err as Error).message });
+      pushError(errorCopy.failed('update'), { detail: err as Error });
     }
   }
 

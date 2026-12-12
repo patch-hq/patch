@@ -117,9 +117,7 @@ function persist(drafts: Record<string, QuestionDraft>): void {
     // it must not be silent either — the selections are still on screen and
     // still submittable, and the only thing lost is surviving a remount, so
     // say exactly that (the same bargain `composerDraftStore` strikes).
-    useUiStore
-      .getState()
-      .pushError(errorCopy.title('draftNotSaved'), { detail: (err as Error).message });
+    useUiStore.getState().pushError(errorCopy.title('draftNotSaved'), { detail: err as Error });
   }
 }
 

@@ -15,7 +15,6 @@ import { readAppCss } from '../styles/readAppCss.js';
 import { render, screen, cleanup } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { Sidebar } from '../components/Sidebar.js';
-import { TopBar } from '../components/TopBar.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
@@ -35,14 +34,14 @@ describe('the sidebar brand row', () => {
     cleanup();
   });
 
-  it('no longer carries Back / Forward — they moved to the chat panel header', () => {
+  it('carries Back / Forward right next to the notification bell', () => {
     render(
       <MemoryRouter>
         <Sidebar />
       </MemoryRouter>,
     );
-    expect(screen.getByTestId('sidebar')).toBeInTheDocument();
-    expect(screen.queryByTestId('nav-history')).toBeNull();
+    const nav = screen.getByTestId('nav-history');
+    expect(nav.previousElementSibling).toContain(screen.getByTestId('notif-bell'));
   });
 
   it('seats the connection dot inside the wordmark lockup, not in the icon cluster', () => {
@@ -72,18 +71,6 @@ describe('the sidebar brand row', () => {
     const dot = screen.getByTestId('conn-dot');
     expect(dot.className).toContain('offline');
     expect(dot.getAttribute('aria-label')).toBe('connection: reconnecting');
-  });
-});
-
-describe('the top bar', () => {
-  afterEach(cleanup);
-
-  it('leads with Back / Forward, both real buttons, so it is walkable by keyboard', () => {
-    render(<TopBar />);
-    const nav = screen.getByTestId('nav-history');
-    expect(nav.firstElementChild).toBe(screen.getByTestId('nav-back'));
-    expect(screen.getByTestId('nav-back').tagName).toBe('BUTTON');
-    expect(screen.getByTestId('nav-forward').tagName).toBe('BUTTON');
   });
 });
 

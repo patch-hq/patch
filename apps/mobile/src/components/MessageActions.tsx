@@ -186,7 +186,7 @@ export async function copyMessageText(text: string): Promise<void> {
     await Clipboard.setStringAsync(text);
     useMessageActionStore.getState().setToast('Copied');
   } catch (e) {
-    useUiStore.getState().pushError(errorCopy.failed('copy'), { detail: (e as Error).message });
+    useUiStore.getState().pushError(errorCopy.failed('copy'), { detail: e as Error });
   }
 }
 
@@ -202,7 +202,7 @@ export async function copyImageToClipboard(url: string): Promise<void> {
     await Clipboard.setImageAsync(standardBase64(new Uint8Array(await res.arrayBuffer())));
     useMessageActionStore.getState().setToast('Image copied');
   } catch (e) {
-    useUiStore.getState().pushError(errorCopy.failed('copy'), { detail: (e as Error).message });
+    useUiStore.getState().pushError(errorCopy.failed('copy'), { detail: e as Error });
   }
 }
 

@@ -10,5 +10,6 @@ describe('speechTuningIsCustom', () => {
   it('is true once any of them is set', () => {
     expect(speechTuningIsCustom({ sttNoSpeechThreshold: 0.4 })).toBe(true);
     expect(speechTuningIsCustom({ directCallTurnEndQuietMs: 5000 })).toBe(true);
+    expect(speechTuningIsCustom({ directCallPauseMs: 500 })).toBe(true);
   });
 });

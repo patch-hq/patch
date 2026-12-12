@@ -84,7 +84,7 @@ function forkAt(chatId: string, seq: number, message: string, verb: 'send' | 'ed
       localId: `fork-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
     });
   } catch (err) {
-    useUiStore.getState().pushError(errorCopy.failed(verb), { detail: (err as Error).message });
+    useUiStore.getState().pushError(errorCopy.failed(verb), { detail: err as Error });
     return;
   }
   useChatStore.setState((s) => ({

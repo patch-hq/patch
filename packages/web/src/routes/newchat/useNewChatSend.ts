@@ -5,7 +5,7 @@ import type { PatchWs } from '../../api/ws.js';
 import type { SendOptions } from '../../components/composer/useSendPipeline.js';
 import { saveLastNewChat } from '../../lib/lastNewChat';
 import { startMeeting } from '../../lib/meetingControl.js';
-import { openRef, promoteTab } from '../../lib/open.js';
+import { openRef } from '../../lib/open.js';
 import { ensureDraftChat } from '@patch/outbox';
 import { sendMessage } from '../../lib/outbox.js';
 import { markUnsentNewChat } from '../../lib/unsentNewChat.js';
@@ -271,7 +271,7 @@ export function useNewChatSend({
       return false; // composer restores the typed first message
     }
     consumeDraftInto(chatId); // the draft is now a real chat — consume it
-    promoteTab(tabId, { kind: 'chat', chatId });
+    useLayoutStore.getState().promote(tabId, { kind: 'chat', chatId });
 
     // Guard against a LATE spawn rejection that slips past the server's
     // synchronous-error window: the host can still refuse the chat (e.g.
@@ -323,7 +323,7 @@ export function useNewChatSend({
     const typed = useDraftStore.getState().drafts[draftId]?.text ?? '';
     useComposerDraftStore.getState().setDraft(chatId, typed);
     consumeDraftInto(chatId);
-    promoteTab(tabId, { kind: 'chat', chatId });
+    useLayoutStore.getState().promote(tabId, { kind: 'chat', chatId });
     void startCall(chatId);
   }
 
@@ -357,7 +357,7 @@ export function useNewChatSend({
     const typed = useDraftStore.getState().drafts[draftId]?.text ?? '';
     useComposerDraftStore.getState().setDraft(chatId, typed);
     consumeDraftInto(chatId); // the draft is now a real chat — consume it
-    promoteTab(tabId, { kind: 'chat', chatId });
+    useLayoutStore.getState().promote(tabId, { kind: 'chat', chatId });
     run(chatId);
   }
 

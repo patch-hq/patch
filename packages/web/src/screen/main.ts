@@ -9,8 +9,7 @@
 import './screen.css';
 // The chat store first: it and the chat grouping import each other, and only this order initialises them.
 import '../stores/chatStore.js';
-import { place } from '../model/place.js';
-import { emptyLayout } from '../model/tree.js';
+import { emptyLayout } from '../model/workspace.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { DeviceControlOutbound } from '@patch/wire/device-control';
 import type { DeviceControlInbound } from '@patch/wire/device-control';
@@ -53,11 +52,10 @@ import { useUiStore } from '../stores/uiStore.js';
 import { useFeatureSetupStore } from '../stores/featureSetupStore.js';
 import { titleFor } from '../lib/featureSetup.js';
 import { startCall, endVoiceCall, toggleCallMute } from '../lib/voiceController.js';
-import { type ErrorTitle, errorCopy } from '@patch/wire';
+import { type ErrorTitle, errorCopy, verdictOfClose } from '@patch/wire';
 
 const TOKEN_KEY = 'patch.screen.token.v1';
 const SUBPROTOCOL = 'patch.device';
-const CLOSE_UNAUTHORISED = 4401;
 const CLOSE_REPLACED = 4409;
 /** The Manager's thread: what "Call Patch" rings. */
 const MANAGER_CHAT = 'thread_manager';
@@ -203,7 +201,7 @@ function snooze(t: ScreenTimer): void {
 function showChat(chatId: string | null): void {
   const layout = useLayoutStore.getState();
   if (chatId === null) layout.load(emptyLayout());
-  else layout.place(place(layout, { kind: 'chat', chatId }, 'here'));
+  else layout.place({ kind: 'chat', chatId }, 'open');
 }
 
 function go(nav: Nav): void {
@@ -218,7 +216,7 @@ function go(nav: Nav): void {
 }
 
 function fail(title: ErrorTitle, e: unknown): void {
-  useUiStore.getState().pushError(title, { detail: (e as Error).message });
+  useUiStore.getState().pushError(title, { detail: e as Error });
 }
 
 function call(chatId: string): void {
@@ -685,7 +683,10 @@ function connect(deviceId: string): void {
     applyFrame(DeviceControlOutbound.parse(JSON.parse(m.data)));
   });
   ws.addEventListener('close', (e) => {
-    if (e.code === CLOSE_UNAUTHORISED) {
+    // Only a refusal drops the token (spec/10 § Renewal). A server that failed
+    // while checking it (`auth error`) is dialled again like a dropped link; a
+    // screen's token never expires, so there is nothing to renew.
+    if (verdictOfClose(e.code, e.reason)?.kind === 'refused') {
       localStorage.removeItem(TOKEN_KEY);
       setup('This screen is not set up. Add it in Patch settings.');
       return;

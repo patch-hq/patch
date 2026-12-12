@@ -64,7 +64,7 @@ export function WakeEditModal({
       }
       onClose();
     } catch (err) {
-      pushError(errorCopy.failed('save wake'), { detail: (err as Error).message });
+      pushError(errorCopy.failed('save wake'), { detail: err as Error });
       setSaving(false);
     }
   }

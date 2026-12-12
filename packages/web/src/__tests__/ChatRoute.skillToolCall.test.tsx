@@ -11,7 +11,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { RoutedChat as ChatRoute } from './helpers/routedChat.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { useUiStore } from '../stores/uiStore.js';
-import { findByRef } from '../model/select.js';
+import { findTab } from '../model/select.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { resetOutbox } from '../lib/outbox.js';
@@ -114,7 +114,7 @@ describe('ChatRoute — Skill tool call', () => {
 
     await waitFor(() => {
       expect(
-        findByRef(useLayoutStore.getState(), {
+        findTab(useLayoutStore.getState(), {
           kind: 'file',
           chatId: 'c1',
           path: '.claude/skills/plant/SKILL.md',
@@ -171,7 +171,7 @@ describe('ChatRoute — Skill tool call', () => {
 
     await waitFor(() => {
       expect(
-        findByRef(useLayoutStore.getState(), {
+        findTab(useLayoutStore.getState(), {
           kind: 'file',
           chatId: 'c1',
           path: '.claude/skills/plant/SKILL.md',

@@ -211,7 +211,7 @@ export const useComposerAttachmentStore = create<ComposerAttachmentState>((set, 
     if (entry?.previewUrl) URL.revokeObjectURL(entry.previewUrl);
     if (entry?.status === 'uploaded') {
       doDelete(target, key).catch((err: Error) => {
-        useUiStore.getState().pushError(errorCopy.failed('remove'), { detail: err.message });
+        useUiStore.getState().pushError(errorCopy.failed('remove'), { detail: err });
       });
     }
   },
@@ -446,7 +446,7 @@ async function runUpload(
         [draftKey]: (s.byKey[draftKey] ?? []).map((a) => (a.key === key ? updated : a)),
       },
     }));
-    useUiStore.getState().pushError(errorCopy.failed('upload'), { detail: (err as Error).message });
+    useUiStore.getState().pushError(errorCopy.failed('upload'), { detail: err as Error });
     return updated;
   }
 }

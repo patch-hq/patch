@@ -429,6 +429,7 @@ async function startHost(
     replies: voiceReplies,
     audioServer: () => audioServer,
     isDirectCall: (chatId) => linked!.voiceFrames.onDirectCall(chatId),
+    callOpen: (callId) => calls.get(callId) !== undefined,
     voiceLedger,
     providerKeys,
     notePlanCredits,
@@ -631,6 +632,7 @@ async function startHost(
     store: new CallStore(join(config.patchHome, 'calls.json'), logger),
     logger: logger.child({ component: 'calls' }),
     emit,
+    changed: (prev, next) => chatVoice.callRecordChanged(prev, next),
     lines: {
       close: (sessionId, reason) => audioServer?.closeLine(sessionId, reason),
       unspoken: (sessionId) => audioServer?.sessionById(sessionId)?.unspoken() ?? '',

@@ -44,9 +44,7 @@ export function useShakeToCapture(route: string): void {
       captureScreenForAgents(routeRef.current)
         .then(() => ToastAndroid.show('Screen captured for agents', ToastAndroid.SHORT))
         .catch((err: unknown) =>
-          useUiStore
-            .getState()
-            .pushError(errorCopy.failed('screenshot'), { detail: (err as Error).message }),
+          useUiStore.getState().pushError(errorCopy.failed('screenshot'), { detail: err as Error }),
         );
     });
     return () => sub.remove();

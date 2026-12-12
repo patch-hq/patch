@@ -9,8 +9,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { api, type PadView } from '../api/rest.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
-import { findByRef } from '../model/select.js';
-import { groupsOf } from '../model/tree.js';
+import { findTab } from '../model/select.js';
 import type { Ref } from '../model/types.js';
 import { usePadsStore } from '../stores/padsStore.js';
 import { useUiStore } from '../stores/uiStore.js';
@@ -21,7 +20,7 @@ import * as recorder from '../lib/voiceRecorder.js';
 import { NewPadPage } from '../components/NewPadPage.js';
 import { openRef } from '../lib/open.js';
 import { captureDocument } from '../lib/padCapture.js';
-import { chat, group, layout } from './layoutFixtures.js';
+import { chat, group, groupRefs, layout, single, ws } from './layoutFixtures.js';
 
 const store = () => useLayoutStore.getState();
 const padRef = (padId: string): Ref => ({ kind: 'pad', padId });
@@ -55,7 +54,7 @@ function wrap(ui: Parameters<typeof render>[0]) {
 }
 
 beforeEach(() => {
-  store().load(layout(group('g1', [chat('c1')]), 'g1'));
+  store().load(single([chat('c1')]));
   useChatStore.getState()._reset();
   usePadsStore.setState({ pads: null, error: null });
   useChatStore
@@ -100,9 +99,9 @@ describe('PadsPage', () => {
     vi.spyOn(api, 'listPads').mockResolvedValue({ pads: [pad()] });
     wrap(<PadsPage />);
     fireEvent.click(await screen.findByTestId('pad-tile-care'));
-    expect(findByRef(store(), padRef('care'))).toBeDefined();
+    expect(findTab(store(), padRef('care'))).toBeDefined();
     fireEvent.click(screen.getByTestId('pads-new'));
-    expect(findByRef(store(), { kind: 'newPad' })).toBeDefined();
+    expect(findTab(store(), { kind: 'newPad' })).toBeDefined();
   });
 
   it('shows the failure instead of an empty list when the server errors', async () => {
@@ -113,7 +112,7 @@ describe('PadsPage', () => {
 });
 
 describe('PadCard', () => {
-  it('names the pad, its screens and state, and opens it to the side', async () => {
+  it('names the pad, its screens and state, and adds it to the group', async () => {
     vi.spyOn(api, 'getPad').mockResolvedValue(
       pad({
         pending: 2,
@@ -127,8 +126,8 @@ describe('PadCard', () => {
     await screen.findByText('2 screens');
     expect(screen.getByText('2 changes')).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('pad-card-open'));
-    expect(findByRef(store(), padRef('care'))).toBeDefined();
-    expect(groupsOf(store().root)).toHaveLength(2);
+    expect(findTab(store(), padRef('care'))).toBeDefined();
+    expect(groupRefs()[0]).toContainEqual(padRef('care'));
   });
   it('says so when the pad is gone, and cannot be opened', async () => {
     vi.spyOn(api, 'getPad').mockRejectedValue(new Error('no pad "care"'));
@@ -231,17 +230,17 @@ describe('PadPane', () => {
     vi.spyOn(api, 'getPad').mockResolvedValue(pad());
     const del = vi.spyOn(api, 'deletePad').mockResolvedValue(null);
     vi.spyOn(useUiStore.getState(), 'confirm').mockResolvedValue(true);
-    openRef(padRef('care'), 'tab');
+    openRef(padRef('care'), 'add');
     wrap(<PadPane padId="care" />);
     fireEvent.click(await screen.findByTestId('pad-delete'));
     await waitFor(() => expect(del).toHaveBeenCalledWith('care'));
-    await waitFor(() => expect(findByRef(store(), padRef('care'))).toBeUndefined());
+    await waitFor(() => expect(findTab(store(), padRef('care'))).toBeUndefined());
   });
 });
 
 describe('NewPadPage', () => {
   beforeEach(() => {
-    store().load(layout(group('g1', [{ kind: 'newPad', chatId: 'c1' }], 0, ['np']), 'g1'));
+    store().load(layout(group('g1', 'np'), 'g1', ws('np', [{ kind: 'newPad', chatId: 'c1' }])));
     focusChat('c1');
     vi.spyOn(api, 'padLibrary').mockResolvedValue({
       apps: [
@@ -256,7 +255,7 @@ describe('NewPadPage', () => {
   });
 
   it('offers Blank, Patch and the apps earlier pads captured; Create needs a name and a chat', async () => {
-    wrap(<NewPadPage chatId="c1" tabId="np" />);
+    wrap(<NewPadPage chatId="c1" tabId="np-t0" />);
     await screen.findByTestId('new-pad-based-Dog Log');
     expect(screen.getByTestId('new-pad-based-blank')).toHaveAttribute('aria-checked', 'true');
     expect(screen.getByTestId('new-pad-based-Patch')).toBeInTheDocument();
@@ -269,7 +268,7 @@ describe('NewPadPage', () => {
     const create = vi
       .spyOn(api, 'createPad')
       .mockResolvedValue(pad({ id: 'new', name: 'Derived' }));
-    wrap(<NewPadPage chatId="c1" tabId="np" />);
+    wrap(<NewPadPage chatId="c1" tabId="np-t0" />);
     fireEvent.click(await screen.findByTestId('new-pad-based-Dog Log'));
     fireEvent.click(await screen.findByTestId('new-pad-lib-care-home'));
     fireEvent.change(screen.getByTestId('new-pad-name'), { target: { value: 'Derived' } });
@@ -284,8 +283,8 @@ describe('NewPadPage', () => {
       from: [{ padId: 'care', screenId: 'home' }],
     });
     // …and the new pad takes this tab's place.
-    await waitFor(() => expect(findByRef(store(), padRef('new'))).toBeDefined());
-    expect(findByRef(store(), { kind: 'newPad', chatId: 'c1' })).toBeUndefined();
+    await waitFor(() => expect(findTab(store(), padRef('new'))).toBeDefined());
+    expect(findTab(store(), { kind: 'newPad', chatId: 'c1' })).toBeUndefined();
   });
 
   it('chooses no chat when the focused tab is a special thread the list leaves out', async () => {
@@ -295,8 +294,8 @@ describe('NewPadPage', () => {
       chatId: 'thread_manager',
       folder: '/m',
     } as never);
-    store().load(layout(group('g1', [chat('thread_manager')]), 'g1'));
-    wrap(<NewPadPage tabId="np" />);
+    store().load(single([chat('thread_manager')]));
+    wrap(<NewPadPage tabId="np-t0" />);
     fireEvent.change(await screen.findByTestId('new-pad-name'), { target: { value: 'Header' } });
     expect(screen.getByTestId('new-pad-chat')).toHaveValue('');
     expect(screen.getByTestId('new-pad-chat')).toHaveDisplayValue('Choose a chat');
@@ -305,7 +304,7 @@ describe('NewPadPage', () => {
 
   it('a blank pad sends no screens at all', async () => {
     const create = vi.spyOn(api, 'createPad').mockResolvedValue(pad({ id: 'blank' }));
-    wrap(<NewPadPage chatId="c1" tabId="np" />);
+    wrap(<NewPadPage chatId="c1" tabId="np-t0" />);
     fireEvent.change(await screen.findByTestId('new-pad-name'), { target: { value: 'Scratch' } });
     fireEvent.click(screen.getByTestId('new-pad-create'));
     await waitFor(() => expect(create).toHaveBeenCalled());
@@ -317,12 +316,14 @@ describe('NewPadPage', () => {
       new Error('chatId "c1" is not a chat on this server'),
     );
     const push = vi.spyOn(useUiStore.getState(), 'pushError');
-    wrap(<NewPadPage chatId="c1" tabId="np" />);
+    wrap(<NewPadPage chatId="c1" tabId="np-t0" />);
     fireEvent.change(await screen.findByTestId('new-pad-name'), { target: { value: 'X' } });
     fireEvent.click(screen.getByTestId('new-pad-create'));
     await waitFor(() => expect(push).toHaveBeenCalled());
-    expect(push.mock.calls[0]![1]!.detail).toContain('not a chat');
-    expect(findByRef(store(), padRef('blank'))).toBeUndefined();
+    expect(push.mock.calls[0]![1]!.detail).toMatchObject({
+      message: expect.stringContaining('not a chat'),
+    });
+    expect(findTab(store(), padRef('blank'))).toBeUndefined();
   });
 });
 

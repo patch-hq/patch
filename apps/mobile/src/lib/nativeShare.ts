@@ -53,7 +53,7 @@ export function initShareIntent(): void {
   const mod = getModule();
   if (!mod) return;
   void mod.getInitialShare().then(handlePayload, (e: unknown) => {
-    useUiStore.getState().pushError(errorCopy.failed('share'), { detail: (e as Error).message });
+    useUiStore.getState().pushError(errorCopy.failed('share'), { detail: e as Error });
   });
   const emitter = new NativeEventEmitter(NativeModules[MODULE_NAME]);
   emitter.addListener(EVENT, handlePayload);

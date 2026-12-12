@@ -14,7 +14,7 @@ export function pressAskReject(chatId: string): void {
   void api
     .askReject(chatId)
     .catch((e: Error) =>
-      useUiStore.getState().pushError(errorCopy.failed('reject'), { detail: e.message }),
+      useUiStore.getState().pushError(errorCopy.failed('reject'), { detail: e }),
     );
 }
 
@@ -22,6 +22,6 @@ export function pressAskDone(chatId: string): void {
   void api
     .askDone(chatId)
     .catch((e: Error) =>
-      useUiStore.getState().pushError(errorCopy.failed('mark done'), { detail: e.message }),
+      useUiStore.getState().pushError(errorCopy.failed('mark done'), { detail: e }),
     );
 }

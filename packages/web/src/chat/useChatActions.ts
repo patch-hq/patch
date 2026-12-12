@@ -22,7 +22,7 @@ export function usePromote(chatId: string, ws: PatchWs | null): (localId: string
       try {
         ws.send({ type: 'chat.promote_request', chatId, localId });
       } catch (err) {
-        pushError(errorCopy.failed('promote'), { detail: (err as Error).message });
+        pushError(errorCopy.failed('promote'), { detail: err as Error });
       }
     },
     [ws, chatId, pushError],
@@ -91,7 +91,7 @@ export function useChatActions(
         // must tear down the other or its stale Approve throws a Monaco error.
         useUiStore.getState().clearPendingDiffForChat(chatId, requestId);
       } catch (err) {
-        pushError(errorCopy.failed('permission'), { detail: (err as Error).message });
+        pushError(errorCopy.failed('permission'), { detail: err as Error });
       }
     },
     [ws, chatId, pushError, resolvePermission],
@@ -137,7 +137,7 @@ export function useChatActions(
       try {
         ws.send({ type: 'chat.unqueue_request', chatId, localId });
       } catch (err) {
-        pushError(errorCopy.failed('unqueue'), { detail: (err as Error).message });
+        pushError(errorCopy.failed('unqueue'), { detail: err as Error });
       }
     },
     [ws, chatId, pushError],
@@ -206,7 +206,7 @@ export function useChatActions(
         sentEdits.current.set(localId, text);
         ws.send({ type: 'chat.edit_queued_request', chatId, localId, message: text });
       } catch (err) {
-        pushError(errorCopy.failed('edit'), { detail: (err as Error).message });
+        pushError(errorCopy.failed('edit'), { detail: err as Error });
       }
     },
     [ws, chatId, pushError, handleUnqueue],

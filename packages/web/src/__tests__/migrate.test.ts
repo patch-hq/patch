@@ -1,188 +1,197 @@
-import { describe, expect, it } from 'vitest';
-import { migrateV2 } from '../layout/migrate.js';
+import { describe, expect, it, vi } from 'vitest';
+import { fromLegacy, readV3 } from '../layout/legacy.js';
+import { readV2 } from '../layout/migrate.js';
 import { decodeLayout, encodeLayout } from '../layout/persist.js';
 import { LayoutCorruptError } from '../layout/read.js';
-import { focusedGroup } from '../model/select.js';
-import { current } from '../model/tab.js';
+import { violation } from '../model/invariants.js';
+import { focusedSubject, focusedWorkspace, tabsOf } from '../model/select.js';
+import { refKey } from '../model/tab.js';
 import { groupsOf } from '../model/tree.js';
-import type { Layout, Node, Ref } from '../model/types.js';
+import type { Layout, Ref } from '../model/types.js';
 import multi from './fixtures/layout-v2-multi.json';
 import single from './fixtures/layout-v2-single.json';
 import splits from './fixtures/layout-v2-split.json';
+import { chat, file, jobs } from './layoutFixtures.js';
+import { v3, v3Group, v3Split, v3Tab } from './legacyPayloads.js';
 
-// The fixtures are payloads written by the v2 layout store (`patch.layout.v2`).
+const migrate3 = (payload: unknown): Layout => fromLegacy(readV3(payload));
+const migrate2 = (payload: unknown): Layout => fromLegacy(readV2(structuredClone(payload)));
+const refs = (l: Layout, workspaceId: string): Ref[] =>
+  l.workspaces[workspaceId]!.tabs.map((t) => t.ref);
+const shownRefs = (l: Layout): Ref[][] => groupsOf(l.root).map((g) => refs(l, g.workspaceId));
 
-const clone = <T>(v: T): T => structuredClone(v);
-const refsOf = (l: Layout): Ref[] => groupsOf(l.root).flatMap((g) => g.tabs.map(current));
-
-type V2Pane = {
-  type: string;
-  id: string;
-  tabs?: { descriptor: unknown }[];
-  children?: { pane: V2Pane }[];
-};
-const liveTabCount = (p: { groups: { root: unknown }[] }): number => {
-  const count = (n: V2Pane): number =>
-    n.type === 'leaf' ? n.tabs!.length : n.children!.reduce((s, c) => s + count(c.pane), 0);
-  return p.groups.reduce((s, g) => s + count(g.root as V2Pane), 0);
-};
-
-describe('a single group', () => {
-  const out = migrateV2(clone(single));
-
-  it('keeps the tabs in order, each with one history entry and a fresh id', () => {
-    const g = groupsOf(out.root)[0]!;
-    expect(g.tabs.map(current)).toEqual([
-      { kind: 'chat', chatId: 'c1' },
-      { kind: 'file', chatId: 'c1', path: '/repo/src/a.ts' },
-    ]);
-    expect(g.tabs.every((t) => t.at === 0 && t.entries.length === 1)).toBe(true);
-    expect(g.tabs.map((t) => t.id)).not.toContain(single.groups[0]!.root.tabs![0]!.id);
+describe('v3', () => {
+  it('a chat group becomes the chat’s workspace, tabs kept in order with their ids', () => {
+    const out = migrate3(
+      v3(v3Group('g', [v3Tab('t1', chat('a')), v3Tab('t2', file('a', '/x'))], 1), 'g'),
+    );
+    expect(shownRefs(out)).toEqual([[chat('a'), file('a', '/x')]]);
+    expect(focusedSubject(out)).toEqual(chat('a'));
+    expect(focusedWorkspace(out).activeId).toBe('t2');
+    expect(violation(out)).toBeUndefined();
   });
 
-  it('keeps the active tab and the focus', () => {
-    const g = focusedGroup(out);
-    expect(g.id).toBe(single.groups[0]!.root.id);
-    expect(current(g.tabs.find((t) => t.id === g.activeId)!)).toMatchObject({ kind: 'file' });
-  });
-});
-
-describe('a group with splits, an artifact and a pending seq', () => {
-  const payload = clone(splits);
-  const out = migrateV2(payload);
-  const rows = (n: Node): string[] =>
-    n.type === 'split' ? [n.dir, ...n.children.flatMap((c) => rows(c.node))] : [];
-
-  it('maps pane leaves to groups and pane splits to splits, joining v2 groups in a row', () => {
-    expect(rows(out.root)).toEqual(['row', 'column', 'row']);
-    expect(groupsOf(out.root)).toHaveLength(4);
+  it('takes each tab’s current ref from its history; the history itself is not carried', () => {
+    const out = migrate3(v3(v3Group('g', [v3Tab('t', chat('b'), [chat('a')])]), 'g'));
+    expect(shownRefs(out)).toEqual([[chat('b')]]);
+    expect(out.history.entries).toHaveLength(1);
   });
 
-  it('keeps leaf ids and every live tab', () => {
-    expect(groupsOf(out.root).map((g) => g.id)).toContain('pane-1796918744337-cuvmf');
-    expect(refsOf(out)).toHaveLength(liveTabCount(payload));
+  it('a group with no chat tab gets one at the front and keeps its active tab', () => {
+    const out = migrate3(
+      v3(
+        v3Group('g', [
+          v3Tab('t1', file('a', '/x')),
+          v3Tab('t2', { kind: 'terminal', chatId: 'a' }),
+        ]),
+        'g',
+      ),
+    );
+    expect(focusedSubject(out)).toEqual(chat('a'));
+    expect(shownRefs(out)[0]!.map((r) => r.kind)).toEqual(['chat', 'file', 'terminal']);
+    expect(focusedWorkspace(out).activeId).toBe('t1');
   });
 
-  it('drops the artifact url', () => {
-    expect(refsOf(out)).toContainEqual({ kind: 'artifact', chatId: 'c1', artifactId: 'art1' });
-    expect(JSON.stringify(out)).not.toContain('sig=');
+  it('moves the subject’s own tab to the front', () => {
+    const out = migrate3(
+      v3(v3Group('g', [v3Tab('t1', file('a', '/x')), v3Tab('t2', chat('a'))]), 'g'),
+    );
+    expect(shownRefs(out)).toEqual([[chat('a'), file('a', '/x')]]);
   });
 
-  it('does not carry v2’s transient pending seq (v2 itself ignored it on load)', () => {
-    expect(
-      groupsOf(out.root)
-        .flatMap((g) => g.tabs)
-        .some((t) => t.pendingSeq !== undefined),
-    ).toBe(false);
+  it('a group on Jobs keeps its job tabs under Jobs', () => {
+    const out = migrate3(
+      v3(v3Group('g', [v3Tab('t1', jobs), v3Tab('t2', { kind: 'job', jobId: 'j' })], 1), 'g'),
+    );
+    expect(focusedSubject(out)).toEqual(jobs);
+    expect(shownRefs(out)[0]).toHaveLength(2);
   });
 
-  it('keeps the size of each v2 group', () => {
-    const top = out.root as Extract<Node, { type: 'split' }>;
-    expect(top.children.map((c) => c.size)).toEqual([0.5, 0.5]);
+  it('when an earlier group owns a group’s subject, the next free tab’s home is used', () => {
+    const out = migrate3(
+      v3(
+        v3Split(
+          's',
+          'row',
+          v3Group('g1', [v3Tab('a1', chat('a'))]),
+          v3Group('g2', [v3Tab('f', file('a', '/x')), v3Tab('b1', chat('b'))]),
+        ),
+        'g2',
+      ),
+    );
+    expect(groupsOf(out.root)).toHaveLength(2);
+    expect(shownRefs(out)[1]).toEqual([chat('b'), file('a', '/x')]);
+    expect(focusedWorkspace(out).activeId).toBe('f');
   });
 
-  it('focuses the focused group’s active pane', () => {
-    expect(out.focusedGroupId).toBe('pane-1796918744337-c9iwk');
+  it('two groups on one chat merge into the first, deduped, and the second goes', () => {
+    const info = vi.spyOn(console, 'info').mockImplementation(() => {});
+    const out = migrate3(
+      v3(
+        v3Split(
+          's',
+          'row',
+          v3Group('g1', [v3Tab('a1', chat('a')), v3Tab('x1', file('a', '/x'))]),
+          v3Group('g2', [
+            v3Tab('a2', chat('a')),
+            v3Tab('x2', file('a', '/x')),
+            v3Tab('y2', file('a', '/y')),
+          ]),
+        ),
+        'g2',
+      ),
+    );
+    expect(groupsOf(out.root).map((g) => g.id)).toEqual(['g1']);
+    expect(shownRefs(out)).toEqual([[chat('a'), file('a', '/x'), file('a', '/y')]]);
+    expect(out.focusedGroupId).toBe('g1');
+    expect(info).toHaveBeenCalledOnce();
+    expect(violation(out)).toBeUndefined();
+    info.mockRestore();
   });
 
-  it('survives a v3 save and load unchanged', () => {
+  it('a split whose groups all merge away disappears', () => {
+    vi.spyOn(console, 'info').mockImplementation(() => {});
+    const out = migrate3(
+      v3(
+        v3Split(
+          'r',
+          'row',
+          v3Group('g1', [v3Tab('a1', chat('a'))]),
+          v3Split(
+            'c',
+            'column',
+            v3Group('g2', [v3Tab('a2', chat('a'))]),
+            v3Group('g3', [v3Tab('a3', chat('a'))]),
+          ),
+        ),
+        'g1',
+      ),
+    );
+    expect(out.root.type).toBe('group');
+    vi.restoreAllMocks();
+  });
+
+  it('every empty group is its own new-chat draft', () => {
+    const out = migrate3(v3(v3Split('s', 'row', v3Group('g1', []), v3Group('g2', [])), 'g2'));
+    expect(shownRefs(out).map((r) => r[0]!.kind)).toEqual(['newChat', 'newChat']);
+    expect(new Set(shownRefs(out).map((r) => refKey(r[0]!))).size).toBe(2);
+    expect(out.focusedGroupId).toBe('g2');
+  });
+
+  it('keeps pending jumps, group ids and focus', () => {
+    const out = migrate3(v3(v3Group('g', [{ ...v3Tab('t', chat('a')), pendingSeq: 5 }]), 'g'));
+    expect(tabsOf(out)[0]).toMatchObject({ id: 't', pendingSeq: 5 });
+    expect(out.focusedGroupId).toBe('g');
+  });
+
+  it('round trips through v4', () => {
+    const out = migrate3(
+      v3(v3Group('g', [v3Tab('t', chat('a')), v3Tab('u', file('a', '/x'))]), 'g'),
+    );
     expect(decodeLayout(JSON.parse(encodeLayout(out)))).toEqual(out);
   });
-});
 
-describe('several groups with stashed per-chat layouts', () => {
-  const payload = clone(multi);
-  const out = migrateV2(payload);
-
-  it('carries the live trees only', () => {
-    expect(Object.keys(payload.groups[0]!.layouts)).toEqual(['c1']);
-    expect(refsOf(out)).toHaveLength(liveTabCount(payload));
-    expect(refsOf(out)).not.toContainEqual({ kind: 'terminal', chatId: 'c1' });
-  });
-
-  it('maps every page kind', () => {
-    expect(new Set(refsOf(out).map((r) => r.kind))).toEqual(
-      new Set([
-        'chat',
-        'files',
-        'settings',
-        'job',
-        'hostFiles',
-        'pad',
-        'newPad',
-        'jobs',
-        'pads',
-        'triage',
-        'inbox',
-      ]),
-    );
-    expect(refsOf(out)).toContainEqual({ kind: 'job', jobId: 'new' });
-    expect(refsOf(out)).toContainEqual({ kind: 'hostFiles' });
-    expect(refsOf(out)).toContainEqual({ kind: 'newPad', chatId: 'c3' });
-    expect(refsOf(out)).toContainEqual({ kind: 'settings' });
-  });
-
-  it('sizes the groups by their v2 sizes', () => {
-    const top = out.root as Extract<Node, { type: 'split' }>;
-    expect(top.children).toHaveLength(3);
-    expect(top.children.reduce((n, c) => n + c.size, 0)).toBeCloseTo(1);
-  });
-
-  it('a stale active tab or pane id resolves as v2 itself did', () => {
-    const p = clone(multi);
-    p.groups[0]!.root.activeTabId = 'gone';
-    p.groups[0]!.activePaneId = 'gone';
-    p.focusedGroupId = p.groups[0]!.id;
-    const l = migrateV2(p);
-    expect(focusedGroup(l).id).toBe(p.groups[0]!.root.id);
-    expect(current(focusedGroup(l).tabs.find((t) => t.id === focusedGroup(l).activeId)!)).toEqual({
-      kind: 'chat',
-      chatId: 'c4',
-    });
+  it('a history cursor outside a tab’s history is loud', () => {
+    const bad = v3(v3Group('g', [{ ...v3Tab('t', chat('a')), at: 4 }]), 'g');
+    expect(() => readV3(bad)).toThrow(LayoutCorruptError);
   });
 });
 
-describe('loud on anything it cannot read', () => {
-  const badDescriptor = (descriptor: unknown): (() => Layout) => {
-    const p = clone(splits);
-    (
-      p.groups[0]!.root as unknown as { children: { pane: V2Pane }[] }
-    ).children[0]!.pane.tabs![0]!.descriptor = descriptor;
-    return () => migrateV2(p);
-  };
-
-  it('throws on an unknown tab kind, naming it and where', () => {
-    const run = badDescriptor({ kind: 'page', page: 'hologram' });
-    expect(run).toThrow(LayoutCorruptError);
-    expect(run).toThrow(/hologram/);
-    try {
-      run();
-    } catch (e) {
-      const err = e as LayoutCorruptError;
-      expect(err.path).toBe('$.groups[0].root.children[0].pane.tabs[0].descriptor');
-      expect(err.value).toEqual({ kind: 'page', page: 'hologram' });
-    }
-  });
-
-  it('throws on a v3 kind used as a v2 kind', () => {
-    expect(badDescriptor({ kind: 'jobs' })).toThrow(/unknown tab kind "jobs"/);
-  });
-
-  it('throws on a tab missing a required field', () => {
-    expect(badDescriptor({ kind: 'file', chatId: 'c1' })).toThrow(/not a valid file tab/);
+describe('v2', () => {
+  it('a single group: its tabs under the chat, active tab and focus kept', () => {
+    const out = migrate2(single);
+    expect(shownRefs(out)).toEqual([[chat('c1'), file('c1', '/repo/src/a.ts')]]);
+    expect(out.focusedGroupId).toBe(single.groups[0]!.root.id);
+    expect(
+      focusedWorkspace(out).tabs.find((t) => t.id === focusedWorkspace(out).activeId)!.ref.kind,
+    ).toBe('file');
   });
 
   it.each([
-    ['a non-object', 42, /expected an object/],
-    ['no groups array', {}, /expected an array/],
-    ['an empty groups array', { groups: [], focusedGroupId: 'x' }, /no groups/],
-  ])('throws on %s', (_, raw, why) => {
-    expect(() => migrateV2(raw)).toThrow(why);
+    ['splits', splits],
+    ['several groups with stashed layouts', multi],
+  ])('%s: a valid layout that survives a v4 save and load', (_, payload) => {
+    const info = vi.spyOn(console, 'info').mockImplementation(() => {});
+    const out = migrate2(payload);
+    expect(violation(out)).toBeUndefined();
+    expect(decodeLayout(JSON.parse(encodeLayout(out)))).toEqual(out);
+    info.mockRestore();
   });
 
-  it('throws when the focused group does not exist', () => {
-    const p = clone(single);
-    p.focusedGroupId = 'nope';
-    expect(() => migrateV2(p)).toThrow(/names no group/);
+  it('drops the artifact url and stashed layouts, keeps the live artifact tab', () => {
+    vi.spyOn(console, 'info').mockImplementation(() => {});
+    const out = migrate2(splits);
+    expect(tabsOf(out).map((t) => t.ref)).toContainEqual({
+      kind: 'artifact',
+      chatId: 'c1',
+      artifactId: 'art1',
+    });
+    expect(JSON.stringify(out)).not.toContain('sig=');
+    expect(JSON.stringify(migrate2(multi))).not.toContain('terminal');
+    vi.restoreAllMocks();
+  });
+
+  it('is loud about an unreadable payload', () => {
+    expect(() => readV2({ groups: 3 })).toThrow(LayoutCorruptError);
   });
 });

@@ -19,7 +19,7 @@ import { useUiStore } from '../../stores/uiStore';
 type NewFile = { uri: string; name: string; mimeType: string; width?: number; height?: number };
 
 function pushFailure(kind: Parameters<typeof errorCopy.failed>[0], e: unknown): void {
-  useUiStore.getState().pushError(errorCopy.failed(kind), { detail: (e as Error).message });
+  useUiStore.getState().pushError(errorCopy.failed(kind), { detail: e as Error });
 }
 
 /** One attachment as the outbox carries it; on a new chat's draft the files move to the chat first, so no ref is claimed. */

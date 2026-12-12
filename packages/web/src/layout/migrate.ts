@@ -1,17 +1,9 @@
-// v2 -> v3. v2 was a row of groups, each a pane tree of tabs described by a
+// v2 reader. v2 was a row of groups, each a pane tree of tabs described by a
 // `descriptor`, plus stashed per-chat layouts. Only each group's live tree carries
 // over: stashed layouts are re-derivable from the sidebar.
 import { newTab } from '../model/tab.js';
-import { normalise } from '../model/tree.js';
-import {
-  fieldNames,
-  isRef,
-  kindOf,
-  type Group,
-  type Layout,
-  type Node,
-  type Ref,
-} from '../model/types.js';
+import { fieldNames, isRef, kindOf, type Ref } from '../model/types.js';
+import type { LegacyGroup, LegacyLayout, LegacyNode } from './legacy.js';
 import { arr, corrupt, num, rec, str } from './read.js';
 
 const TAB_KINDS_V2 = ['chat', 'terminal', 'browser', 'file'];
@@ -48,7 +40,7 @@ function toRef(descriptor: unknown, path: string): Ref {
   return isRef(ref) ? ref : corrupt(path, descriptor, `not a valid ${kind} tab`);
 }
 
-function toNode(v: unknown, path: string): Node {
+function toNode(v: unknown, path: string): LegacyNode {
   const n = rec(v, path);
   const id = str(n['id'], `${path}.id`);
   if (n['type'] === 'leaf') {
@@ -78,9 +70,10 @@ function toNode(v: unknown, path: string): Node {
   return corrupt(`${path}.type`, n['type'], 'expected leaf or split');
 }
 
-const firstGroup = (n: Node): Group => (n.type === 'group' ? n : firstGroup(n.children[0]!.node));
+const firstGroup = (n: LegacyNode): LegacyGroup =>
+  n.type === 'group' ? n : firstGroup(n.children[0]!.node);
 
-function findNode(n: Node, id: string): Node | undefined {
+function findNode(n: LegacyNode, id: string): LegacyNode | undefined {
   if (n.id === id) return n;
   if (n.type === 'group') return undefined;
   for (const c of n.children) {
@@ -90,7 +83,7 @@ function findNode(n: Node, id: string): Node | undefined {
   return undefined;
 }
 
-export function migrateV2(raw: unknown): Layout {
+export function readV2(raw: unknown): LegacyLayout {
   const v2 = rec(raw, '$');
   const groups = arr(v2['groups'], '$.groups').map((g, i) => {
     const path = `$.groups[${i}]`;
@@ -108,14 +101,14 @@ export function migrateV2(raw: unknown): Layout {
   const focusedId = str(v2['focusedGroupId'], '$.focusedGroupId');
   const focused = groups.find((g) => g.id === focusedId);
   if (!focused) corrupt('$.focusedGroupId', focusedId, 'names no group');
-  const root =
+  const root: LegacyNode =
     groups.length === 1
       ? groups[0]!.root
-      : normalise({
+      : {
           type: 'split',
           id: crypto.randomUUID(),
           dir: 'row',
           children: groups.map((g) => ({ node: g.root, size: g.size })),
-        });
-  return { root: normalise(root), focusedGroupId: focused.focus };
+        };
+  return { root, focusedGroupId: focused.focus };
 }

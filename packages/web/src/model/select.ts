@@ -1,75 +1,59 @@
 // Pure selectors over a layout.
-import { current, refKey } from './tab.js';
+import { refKey } from './tab.js';
 import { findGroup, groupsOf } from './tree.js';
-import type { Group, Layout, Node, Ref, Tab } from './types.js';
+import type { Group, Ref, Scene, Tab, Workspace } from './types.js';
 
-export interface Found {
-  group: Group;
-  tab: Tab;
-  index: number;
-}
-
-export const activeTab = (group: Group): Tab | undefined =>
-  group.tabs.find((t) => t.id === group.activeId);
-
-export function focusedGroup(layout: Layout): Group {
-  const group = findGroup(layout.root, layout.focusedGroupId);
-  if (!group) throw new Error(`Focused group ${layout.focusedGroupId} is not in the layout`);
-  return group;
-}
-
-export const focusedTab = (layout: Layout): Tab | undefined => activeTab(focusedGroup(layout));
-
-export const focusedRef = (layout: Layout): Ref | undefined => {
-  const tab = focusedTab(layout);
-  return tab && current(tab);
+const must = <T>(value: T | undefined, what: string): T => {
+  if (value === undefined) throw new Error(`${what} is not in the layout`);
+  return value;
 };
 
-/** The chat the focused tab belongs to: a chat, or one of its tools and files. */
-export const focusedChatId = (layout: Layout): string | null => {
-  const ref = focusedRef(layout);
-  return ref ? chatIdOf(ref) : null;
-};
+export const workspaceOf = (layout: Scene, group: Group): Workspace =>
+  must(layout.workspaces[group.workspaceId], `Workspace ${group.workspaceId}`);
 
-/** The current ref of every group's active tab, left to right. */
-export const visibleRefs = (layout: Layout): Ref[] =>
-  groupsOf(layout.root).flatMap((g) => {
-    const tab = activeTab(g);
-    return tab ? [current(tab)] : [];
-  });
+export const activeTab = (workspace: Workspace): Tab =>
+  must(
+    workspace.tabs.find((t) => t.id === workspace.activeId),
+    `Active tab ${workspace.activeId}`,
+  );
 
-/** The chats the visible tabs belong to. */
-export const visibleChatIds = (layout: Layout): string[] =>
-  visibleRefs(layout).flatMap((ref) => chatIdOf(ref) ?? []);
+export const focusedGroup = (layout: Scene): Group =>
+  must(findGroup(layout.root, layout.focusedGroupId), `Focused group ${layout.focusedGroupId}`);
 
-export const groupOf = (layout: Layout, tabId: string): Group | undefined =>
-  groupsOf(layout.root).find((g) => g.tabs.some((t) => t.id === tabId));
+export const focusedWorkspace = (layout: Scene): Workspace =>
+  workspaceOf(layout, focusedGroup(layout));
 
-/** Every tab by the key of its current ref, built once per tree identity. */
-const indexes = new WeakMap<Node, Map<string, Found[]>>();
+export const focusedTab = (layout: Scene): Tab => activeTab(focusedWorkspace(layout));
 
-function indexOf(root: Node): Map<string, Found[]> {
-  let index = indexes.get(root);
-  if (!index) {
-    index = new Map();
-    for (const group of groupsOf(root)) {
-      group.tabs.forEach((tab, i) => {
-        const key = refKey(current(tab));
-        const list = index!.get(key);
-        if (list) list.push({ group, tab, index: i });
-        else index!.set(key, [{ group, tab, index: i }]);
-      });
-    }
-    indexes.set(root, index);
-  }
-  return index;
-}
+export const focusedRef = (layout: Scene): Ref => focusedTab(layout).ref;
 
-/** The tab showing `ref`, preferring the focused group, else the first in reading order. */
-export function findByRef(layout: Layout, ref: Ref): Found | undefined {
-  const all = indexOf(layout.root).get(refKey(ref));
-  return all?.find((f) => f.group.id === layout.focusedGroupId) ?? all?.[0];
-}
+/** The one selection fact: what the focused group is a window onto. */
+export const focusedSubject = (layout: Scene): Ref => focusedWorkspace(layout).subject;
 
 export const chatIdOf = (ref: Ref): string | null =>
   'chatId' in ref && ref.chatId !== undefined ? ref.chatId : null;
+
+/** The chat the focused subject belongs to: a chat, or one of its tools and files. */
+export const focusedChatId = (layout: Scene): string | null => chatIdOf(focusedSubject(layout));
+
+/** The current ref of every group's active tab, left to right. */
+export const visibleRefs = (layout: Scene): Ref[] =>
+  groupsOf(layout.root).map((g) => activeTab(workspaceOf(layout, g)).ref);
+
+/** The chats the visible tabs belong to. */
+export const visibleChatIds = (layout: Scene): string[] =>
+  visibleRefs(layout).flatMap((ref) => chatIdOf(ref) ?? []);
+
+export const tabsOf = (layout: Scene): Tab[] =>
+  Object.values(layout.workspaces).flatMap((w) => w.tabs);
+
+/** The tab showing `ref` in any workspace. */
+export const findTab = (layout: Scene, ref: Ref): Tab | undefined =>
+  tabsOf(layout).find((t) => t.ref.kind === ref.kind && refKey(t.ref) === refKey(ref));
+
+export const workspaceOfTab = (layout: Scene, tabId: string): Workspace | undefined =>
+  Object.values(layout.workspaces).find((w) => w.tabs.some((t) => t.id === tabId));
+
+/** The group showing the workspace, if any. */
+export const groupShowing = (layout: Scene, workspaceId: string): Group | undefined =>
+  groupsOf(layout.root).find((g) => g.workspaceId === workspaceId);

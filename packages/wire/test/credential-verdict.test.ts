@@ -7,6 +7,8 @@ import { describe, it, expect } from 'vitest';
 import {
   AUTH_CLOSE_REASONS,
   cannotRenewDetail,
+  signedOutReason,
+  SESSION_EXPIRED,
   CLOSE_AUTH_FAILED,
   credentialDeviceKey,
   needsDeviceKey,
@@ -129,12 +131,35 @@ describe('device key', () => {
 });
 
 describe('cannotRenewDetail', () => {
-  it('names the protocol a server states, and says the device stays signed in', () => {
-    expect(cannotRenewDetail('This phone', 11)).toBe(
-      "This phone's sign-in ran out and this server is too old to renew it (it speaks protocol 11; renewal needs 12). Update the Patch server; this phone stays signed in and reconnects once it has.",
+  it('says plainly that the server needs updating and the device stays signed in', () => {
+    expect(cannotRenewDetail('phone')).toBe(
+      "This server is too old to renew this phone's sign-in. Update the Patch server; the phone stays signed in and reconnects once it has.",
     );
   });
-  it('never says protocol 0 for a server that states none', () => {
-    expect(cannotRenewDetail('This device', 0)).not.toMatch(/protocol 0/);
+  it('leaves protocol numbers to the log', () => {
+    expect(cannotRenewDetail('device')).not.toMatch(/protocol|\d/);
+  });
+});
+
+describe('signedOutReason', () => {
+  it('names the device in the reasons that are about it', () => {
+    expect(signedOutReason('surface revoked', 'phone')).toBe(
+      'This phone was removed from your linked devices.',
+    );
+    expect(signedOutReason('revoked', 'device')).toBe(
+      'This device was removed from your linked devices.',
+    );
+    expect(signedOutReason('surface merged into the same device', 'device')).toBe(
+      'This device was linked again, which replaced this sign-in.',
+    );
+  });
+  it('says an expired credential that could not be renewed, and never the raw code', () => {
+    expect(signedOutReason(SESSION_EXPIRED, 'device')).toBe(
+      'Its sign-in ran out and could not be renewed.',
+    );
+    expect(signedOutReason('something new', 'device')).toBe('Patch refused its sign-in.');
+  });
+  it('says nothing for a device that was never linked', () => {
+    expect(signedOutReason('this device is not linked yet', 'phone')).toBeNull();
   });
 });

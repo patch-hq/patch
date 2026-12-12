@@ -155,7 +155,7 @@ describe('direct call', () => {
       detail: NOT_SET_UP,
     });
     // Nothing navigates by itself: that would clear the message with the route change.
-    expect(focusedRef(useLayoutStore.getState())).toBeUndefined();
+    expect(focusedRef(useLayoutStore.getState())).toMatchObject({ kind: 'newChat' });
     pushError.mock.calls[0]![1]!.action!.run();
     expect(focusedRef(useLayoutStore.getState())).toEqual({ kind: 'settings', page: 'voice' });
   });

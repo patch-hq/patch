@@ -41,9 +41,7 @@ export function WakeSheet({
       }
       onClose();
     } catch (e) {
-      useUiStore
-        .getState()
-        .pushError(errorCopy.failed('save wake'), { detail: (e as Error).message });
+      useUiStore.getState().pushError(errorCopy.failed('save wake'), { detail: e as Error });
       setSaving(false);
     }
   };

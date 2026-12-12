@@ -1,8 +1,8 @@
 import { test, expect } from '@playwright/test';
 import { groups, tabs } from './support/layout';
 
-// spec/14 § Artifacts — an artifact opens as a tab in a group beside the chat
-// (a link in content opens to the side). Its slim address row has reload, the
+// spec/14 § Artifacts — an artifact opens as a tab in the chat's own group
+// (a link in content is Add to this group). Its slim address row has reload, the
 // title and file, and open-in-browser; back and forward are the top bar's.
 
 const HARNESS = '/app/dev-harness.html?chat=chat_artifact';
@@ -25,7 +25,7 @@ test.beforeEach(async ({ page }) => {
   );
 });
 
-test('a card click opens the artifact beside the chat; no new browser tab', async ({
+test('a card click opens the artifact as a tab of the chat; no new browser tab', async ({
   page,
   context,
 }) => {
@@ -33,7 +33,7 @@ test('a card click opens the artifact beside the chat; no new browser tab', asyn
   await page.goto(HARNESS);
   await page.getByTestId('artifact-card').click();
 
-  await expect(groups(page)).toHaveCount(2);
+  await expect(groups(page)).toHaveCount(1);
   await expect(tabs(page)).toHaveCount(2);
   await expect(page.locator('.tab-row-focused .pane-tab.active')).toContainText('Bus times');
   await expect(page.getByTestId('artifact-pane-address')).toContainText('out/buses.html');
@@ -45,6 +45,7 @@ test('a card click opens the artifact beside the chat; no new browser tab', asyn
   );
   expect(context.pages()).toHaveLength(1);
   await expect(page.getByTestId('artifact-pane')).toHaveCount(1);
+  await page.locator('.tab-row-focused .pane-tab').first().click();
   await expect(page.getByTestId('artifact-card')).toBeVisible();
 });
 
@@ -64,8 +65,10 @@ test('a second click on the card focuses the open artifact rather than opening a
   await page.setViewportSize({ width: 1300, height: 800 });
   await page.goto(HARNESS);
   await page.getByTestId('artifact-card').click();
-  await expect(groups(page)).toHaveCount(2);
+  await expect(tabs(page)).toHaveCount(2);
+  await page.locator('.tab-row-focused .pane-tab').first().click();
   await page.getByTestId('artifact-card').click();
+  await expect(groups(page)).toHaveCount(1);
   await expect(tabs(page)).toHaveCount(2);
   await expect(page.getByTestId('artifact-pane')).toHaveCount(1);
 });

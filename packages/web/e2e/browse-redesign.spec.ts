@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { groups } from './support/layout';
+import { groups, tabs } from './support/layout';
 
 // Browse-panel redesign in a REAL browser (todo: "browse is a mess, needs a
 // redesign to feel way more usable"; spec/14 § File browser).
@@ -92,14 +92,18 @@ test.describe('file browser — redesigned tree', () => {
     await expect(page.getByTestId('tree-row-src/components/Panel.tsx')).toBeVisible();
   });
 
-  // spec/14 § Opening things: a link inside content opens to the side, so the tree stays
-  // on screen while the file is read.
-  test('clicking a file opens its own tab beside the tree, which stays', async ({ page }) => {
+  // spec/14 § Opening things: a file is Add to this group: a tab of its own beside the
+  // Files tab, in the same group, which comes back when its tab is clicked.
+  test("clicking a file opens its own tab next to the tree's, in the same group", async ({
+    page,
+  }) => {
     await page.goto(HARNESS);
 
     await page.getByTestId('tree-row-foo.ts').click();
     await expect(page.getByTestId('browse-meta-name')).toHaveText('foo.ts', EDITOR_OPEN);
+    await expect(groups(page)).toHaveCount(1);
+    await expect(tabs(page)).toHaveCount(2);
+    await tabs(page).first().click();
     await expect(page.getByTestId('browse-tree')).toHaveCount(1);
-    await expect(groups(page)).toHaveCount(2);
   });
 });

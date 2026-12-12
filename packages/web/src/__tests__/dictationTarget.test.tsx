@@ -221,7 +221,7 @@ describe('clicking the pop-up', () => {
     act(() => useDictationSessionStore.getState().setVisible(token, false));
     fireEvent.click(screen.getByRole('button', { name: 'Keep what was said' }));
     expect(stop).toHaveBeenCalled();
-    expect(shown()).toBeUndefined();
+    expect(shown()).toMatchObject({ kind: 'newChat' });
   });
 
   it('an input on the page but scrolled out of view is scrolled to and focused instead', async () => {
@@ -232,7 +232,7 @@ describe('clicking the pop-up', () => {
     openDictationTarget(session()!.target);
     expect(scroll).toHaveBeenCalled();
     expect(document.activeElement).toBe(screen.getByTestId('composer-input'));
-    expect(shown()).toBeUndefined();
+    expect(shown()).toMatchObject({ kind: 'newChat' });
   });
 
   it('a Pad dictation opens the Pad', () => {

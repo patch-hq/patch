@@ -70,9 +70,10 @@ import { runSearchChord } from './lib/searchTarget.js';
 import { useShortcuts } from './lib/shortcuts.js';
 import { PaneTree } from './components/PaneTree.js';
 import { isBarePath } from './layout/boot.js';
-import { openRef, toggleRef } from './lib/open.js';
+import { newChatPath } from './lib/newChat.js';
+import { openPath, openRef, toggleRef } from './lib/open.js';
 import { toggleArchive } from './components/chatActions.js';
-import { focusedChatId, focusedRef, focusedTab } from './model/select.js';
+import { focusedChatId, focusedRef, focusedWorkspace } from './model/select.js';
 import { useLayoutStore } from './stores/layoutStore.js';
 import { captureScreenForAgents } from './lib/captureScreen.js';
 import { useShiftClickGuard } from './lib/shiftClickGuard.js';
@@ -222,13 +223,13 @@ export function AppShell(): JSX.Element {
   });
   useEffect(() => {
     if (snoozedError) {
-      pushError(errorCopy.title('loadChatsFailed'), { detail: (snoozedError as Error).message });
+      pushError(errorCopy.title('loadChatsFailed'), { detail: snoozedError as Error });
     }
   }, [snoozedError, pushError]);
 
   useEffect(() => {
     if (chatsError) {
-      pushError(errorCopy.title('loadChatsFailed'), { detail: (chatsError as Error).message });
+      pushError(errorCopy.title('loadChatsFailed'), { detail: chatsError as Error });
     }
   }, [chatsError, pushError]);
 
@@ -258,7 +259,7 @@ export function AppShell(): JSX.Element {
     // projects list, so say so rather than quietly rendering the stale one.
     if (folderRosterError) {
       pushError(errorCopy.title('loadProjectsFailed'), {
-        detail: (folderRosterError as Error).message,
+        detail: folderRosterError as Error,
       });
     }
   }, [folderRosterError, pushError]);
@@ -282,7 +283,7 @@ export function AppShell(): JSX.Element {
     void usePreferencesStore
       .getState()
       .load()
-      .catch((e: Error) => pushError(errorCopy.title('loadSettingsFailed'), { detail: e.message }));
+      .catch((e: Error) => pushError(errorCopy.title('loadSettingsFailed'), { detail: e }));
   }, [pushError]);
 
   // Info and ok toasts do not follow the person to another view; an error stays
@@ -302,7 +303,7 @@ export function AppShell(): JSX.Element {
     setActiveWs(ws);
     ws.connect();
     resumeOutbox().catch((e: Error) =>
-      useUiStore.getState().pushError(errorCopy.failed('send'), { detail: e.message }),
+      useUiStore.getState().pushError(errorCopy.failed('send'), { detail: e }),
     );
     return () => {
       ws.close();
@@ -384,7 +385,7 @@ export function AppShell(): JSX.Element {
           // happens to be open.
           if (useMeetingStore.getState().capturingChatId) return;
           useMeetingStore.getState().requestNewChatMeeting(true);
-          openRef({ kind: 'newChat' });
+          openPath(newChatPath());
         }),
       );
     }
@@ -469,11 +470,11 @@ export function AppShell(): JSX.Element {
   useShortcuts(
     {
       onSearch: (chord) => runSearchChord(chord, useUiStore.getState().openSearch),
-      onNewChat: () => openRef({ kind: 'newChat' }),
+      onNewChat: () => openPath(newChatPath()),
       onNewChatPicker: () => {
         // ⌘⇧N — same new-chat panel, but focus the editable folder pill so the
         // user picks the folder first (spec/14: "New chat with folder picker").
-        openRef({ kind: 'newChat' });
+        openPath(newChatPath());
         // The page mounts async; focus the folder input once it is in the DOM.
         requestAnimationFrame(() => {
           const el = document.querySelector<HTMLInputElement>(
@@ -546,15 +547,13 @@ export function AppShell(): JSX.Element {
                   chatId: focusedChat,
                   path: relativeToChatFolder(folder, diff.filePath),
                 },
-                'tab',
+                'add',
               );
               return;
             }
             pushError(errorCopy.title('noRecentDiff'));
           })
-          .catch((err) =>
-            pushError(errorCopy.title('editorFailed'), { detail: (err as Error).message }),
-          );
+          .catch((err) => pushError(errorCopy.title('editorFailed'), { detail: err as Error }));
       },
       onVoiceHoldStart: (at) => {
         // The dictate chord dictates into the composer on screen, exactly like
@@ -574,7 +573,7 @@ export function AppShell(): JSX.Element {
             })
             .catch((err: unknown) =>
               useUiStore.getState().pushError(errorCopy.title('padDictationFailed'), {
-                detail: (err as Error).message,
+                detail: err as Error,
               }),
             );
           return;
@@ -630,7 +629,7 @@ export function AppShell(): JSX.Element {
         captureScreenForAgents(window.location.pathname)
           .then(() => ui.pushOk('Screen captured'))
           .catch((err: unknown) =>
-            ui.pushError(errorCopy.failed('screenshot'), { detail: (err as Error).message }),
+            ui.pushError(errorCopy.failed('screenshot'), { detail: err as Error }),
           );
       },
       onToggleTerminal: () => {
@@ -649,20 +648,23 @@ export function AppShell(): JSX.Element {
         else openRef({ kind: 'hostFiles' });
       },
       onCloseTab: () => {
-        const tab = focusedTab(useLayoutStore.getState());
+        const layout = useLayoutStore.getState();
+        const workspace = focusedWorkspace(layout);
         // Nothing left to close: the chord is already claimed from the OS, so
         // close the window ourselves (the desktop shell hides it).
-        if (tab) useLayoutStore.getState().closeTab(tab.id);
-        else window.close();
+        if (
+          workspace.subject.kind === 'newChat' &&
+          workspace.tabs.length === 1 &&
+          layout.root.type === 'group'
+        )
+          window.close();
+        else void layout.closeTab(workspace.activeId);
       },
       onPrevTab: () => useLayoutStore.getState().cycleTab(-1),
       onNextTab: () => useLayoutStore.getState().cycleTab(1),
-      onSplitPane: () => {
-        // Split the focused tab to the right: the same page in a group of its own.
-        const layout = useLayoutStore.getState();
-        const ref = focusedRef(layout);
-        if (ref) layout.place({ op: 'split', groupId: layout.focusedGroupId, edge: 'right', ref });
-      },
+      onSplitPane: () => useLayoutStore.getState().split(),
+      onBack: () => useLayoutStore.getState().go(-1),
+      onForward: () => useLayoutStore.getState().go(1),
     },
     { isChatView },
   );
@@ -726,7 +728,7 @@ export function AppShell(): JSX.Element {
             testId="sidebar-divider"
           />
         )}
-        <PaneTree ws={wsRef.current} />
+        <PaneTree ws={wsRef.current} navSlot={sidebarCollapsed || sidebarMini} />
         {/* AFTER the tab tree, not beside the sidebar: on an overlay title bar
             the chevron is a `no-drag` hole inside the first tab row's drag region,
             and Electron folds app regions in DOCUMENT order — a hole that
@@ -795,7 +797,7 @@ export function AppShell(): JSX.Element {
               .getState()
               .resolvePermission(perm.chatId, requestId, approve ? 'approve' : 'deny');
           } catch (e) {
-            pushError(errorCopy.failed('permission'), { detail: (e as Error).message });
+            pushError(errorCopy.failed('permission'), { detail: e as Error });
           }
         }}
       />

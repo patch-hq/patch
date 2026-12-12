@@ -28,7 +28,7 @@ export function OpenAtLoginRow(): JSX.Element | null {
     (bridge as NonNullable<typeof bridge>)
       .set(on)
       .then((next) => qc.setQueryData(KEY, next))
-      .catch((e: Error) => pushError(errorCopy.failed('save'), { detail: e.message }));
+      .catch((e: Error) => pushError(errorCopy.failed('save'), { detail: e }));
   }
 
   return (

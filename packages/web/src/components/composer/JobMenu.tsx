@@ -53,7 +53,7 @@ export function useJobMenu({ body, cursorPos, formRef, applyBody }: Options) {
       applyBody(text, cursor);
       setDismissed(true);
       void api.runJob(job.id).catch((err) => {
-        pushError(errorCopy.title('jobNotRun'), { detail: (err as Error).message });
+        pushError(errorCopy.title('jobNotRun'), { detail: err as Error });
       });
     };
     menu = {

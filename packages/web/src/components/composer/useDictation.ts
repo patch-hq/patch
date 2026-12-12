@@ -181,8 +181,7 @@ export function useDictation({
     } catch (e) {
       previewRef.current = null;
       const engine = ownDictationEngine(usePreferencesStore.getState().preferences);
-      if (streamingEngine(engine))
-        pushError(errorCopy.failed('dictation'), { detail: (e as Error).message });
+      if (streamingEngine(engine)) pushError(errorCopy.failed('dictation'), { detail: e as Error });
       else console.error(`[patch-voice] no live words: ${(e as Error).message}`);
     }
   }
@@ -225,7 +224,7 @@ export function useDictation({
         recordingRef.current = null;
         stopPreview();
         settle();
-        pushError(errorCopy.title('recordingFailed'), { detail: (e as Error).message });
+        pushError(errorCopy.title('recordingFailed'), { detail: e as Error });
       }
     })();
     await recPrepareRef.current;
@@ -302,7 +301,7 @@ export function useDictation({
         setValue(appendWords(valueRef.current, heard));
         inputRef.current?.focus();
       }
-      pushError(errorCopy.failed('transcription'), { detail: (e as Error).message });
+      pushError(errorCopy.failed('transcription'), { detail: e as Error });
     } finally {
       lastPartialRef.current = '';
       settle();
@@ -393,7 +392,7 @@ export function useDictation({
       dictModeRef.current = null;
       setDictModeOn(false);
       setDictModeStarting(false);
-      pushError(errorCopy.title('recordingFailed'), { detail: e.message });
+      pushError(errorCopy.title('recordingFailed'), { detail: e });
     });
   }
   useEffect(() => () => stopDictationMode(true), [chatId]);

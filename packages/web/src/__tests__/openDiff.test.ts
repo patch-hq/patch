@@ -30,7 +30,7 @@ import { relativeToChatFolder, openDiffForFile, openMostRecentEditDiff } from '.
 import { useChatStore } from '../stores/chatStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
-import { findByRef } from '../model/select.js';
+import { findTab } from '../model/select.js';
 
 function seed(chatId: string, folder: string, timeline: unknown[]): void {
   useChatStore.getState().hydrate([
@@ -107,7 +107,7 @@ describe('openDiffForFile', () => {
     // spec/14 § Panes and tabs: each file in the change set opens as its own
     // tab ("one tab per file") instead of a docked rail.
     expect(
-      findByRef(useLayoutStore.getState(), { kind: 'file', chatId: 'c1', path: 'src/a.ts' }),
+      findTab(useLayoutStore.getState(), { kind: 'file', chatId: 'c1', path: 'src/a.ts' }),
     ).toBeDefined();
     const active = fd!.changeSet[fd!.activeIndex]!;
     expect(active.path).toBe('src/a.ts'); // RELATIVE path

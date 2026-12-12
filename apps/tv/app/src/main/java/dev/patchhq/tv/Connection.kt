@@ -16,6 +16,9 @@ import java.util.concurrent.TimeUnit
  * says hello, hands frames up, and reconnects until the server refuses the
  * token (4401) or the TV connected somewhere else (4409), which are final.
  */
+/** The 4401 reason for a server that failed checking the token (`AUTH_CLOSE_REASONS.error` in @patch/wire). */
+private const val AUTH_ERROR = "auth error"
+
 class Connection(
     private val server: String,
     private val token: String,
@@ -70,13 +73,25 @@ class Connection(
 
     private fun closed(webSocket: WebSocket, code: Int, reason: String) {
         if (webSocket !== socket || stopped) return
-        when (code) {
-            4401 -> { stopped = true; main.post { onState(false, "The server refused this TV's token. Add the TV again in Patch settings.") } }
-            4409 -> { stopped = true; main.post { onState(false, "This TV is connected somewhere else.") } }
-            else -> {
-                main.post { onState(false, "Offline: reconnecting ($reason)") }
-                main.postDelayed({ if (!stopped) open() }, 2000)
-            }
+        val final = finalClose(code, reason)
+        if (final != null) {
+            stopped = true
+            main.post { onState(false, final) }
+            return
         }
+        main.post { onState(false, "Offline: reconnecting ($reason)") }
+        main.postDelayed({ if (!stopped) open() }, 2000)
     }
+}
+
+/**
+ * What the TV says when a close is final, or null when it dials again. Only a
+ * refusal (4401) or a TV connected elsewhere (4409) is final; 4401 "auth error"
+ * is the server failing while checking the token (spec/10 § Renewal), and a
+ * TV's token never expires, so there is nothing to renew.
+ */
+internal fun finalClose(code: Int, reason: String): String? = when {
+    code == 4401 && reason != AUTH_ERROR -> "The server refused this TV's token. Add the TV again in Patch settings."
+    code == 4409 -> "This TV is connected somewhere else."
+    else -> null
 }

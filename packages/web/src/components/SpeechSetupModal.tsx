@@ -83,9 +83,7 @@ export function SpeechSetupModal(): JSX.Element | null {
       close();
       void startMeeting(chatId);
     } catch (err) {
-      useUiStore
-        .getState()
-        .pushError(errorCopy.title('speechKeyFailed'), { detail: (err as Error).message });
+      useUiStore.getState().pushError(errorCopy.title('speechKeyFailed'), { detail: err as Error });
     } finally {
       setBusy(false);
     }

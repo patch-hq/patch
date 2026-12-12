@@ -29,9 +29,7 @@ export function SnoozeCustomStep({
     try {
       onPick(parseCustomSnooze(value));
     } catch (e) {
-      useUiStore
-        .getState()
-        .pushError(errorCopy.title('chooseTime'), { detail: (e as Error).message });
+      useUiStore.getState().pushError(errorCopy.title('chooseTime'), { detail: e as Error });
     }
   };
 

@@ -381,7 +381,7 @@ export interface AudioServerOptions {
    */
   makeTimeline?: (init: SessionInit) => VoiceTimeline;
   /** spec/07 § Call cost — a call or hands-free session started. */
-  onCallStarted?: (init: SessionInit) => void;
+  onCallStarted?: (init: SessionInit, callId?: string) => void;
   /**
    * spec/07 § A dropped call comes back — the host restarted, and a redial put the
    * call on a new session. Fired once, after the new session is open, for the chat to say so.
@@ -393,6 +393,8 @@ export interface AudioServerOptions {
    */
   onCallEnded?: (info: {
     init: SessionInit;
+    /** The call record the session carried, when one did. */
+    callId?: string;
     chatId: string;
     startedAt: number;
     endedAt: number;
@@ -670,6 +672,7 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
     if (active.call) {
       opts.onCallEnded?.({
         init: active.call.init,
+        ...(active.callId !== undefined ? { callId: active.callId } : {}),
         chatId: active.session.getCurrentChatId(),
         startedAt: active.call.startedAt,
         endedAt: Date.now(),
@@ -1899,7 +1902,7 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
             },
           });
         }
-        if (isAppCall) opts.onCallStarted?.(sessionInit);
+        if (isAppCall) opts.onCallStarted?.(sessionInit, callId);
         if (callSwitched) opts.onCallSwitched?.(start.chatId);
         if (unspoken !== '') {
           const carried = sessions

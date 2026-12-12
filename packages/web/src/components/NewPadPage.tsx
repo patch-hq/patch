@@ -14,9 +14,7 @@ import { useChatStore } from '../stores/chatStore.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { deriveChatTitle } from '../lib/chatTitle.js';
-import { promoteTab } from '../lib/open.js';
-import { chatIdOf, focusedGroup } from '../model/select.js';
-import { current } from '../model/tab.js';
+import { chatIdOf, focusedWorkspace } from '../model/select.js';
 import { PATCH_SCREENS, PHONE_SIZE, DESKTOP_SIZE, captureRoute } from '../lib/padCapture.js';
 import { SPECIAL_THREAD_IDS, errorCopy } from '@patch/wire';
 import { usePadsStore } from '../stores/padsStore.js';
@@ -27,9 +25,9 @@ const PATCH = 'Patch';
 /** The chat a new Pad should default to: the focused tab's, else the latest. */
 function defaultChat(chatId: string | undefined): string {
   if (chatId) return chatId;
-  const { tabs } = focusedGroup(useLayoutStore.getState());
+  const { tabs } = focusedWorkspace(useLayoutStore.getState());
   for (const tab of [...tabs].reverse()) {
-    const id = chatIdOf(current(tab));
+    const id = chatIdOf(tab.ref);
     if (id !== null) return id;
   }
   return '';
@@ -114,9 +112,9 @@ export function NewPadPage({
       });
       void usePadsStore.getState().refresh();
       void qc.invalidateQueries({ queryKey: ['pad-library'] });
-      promoteTab(tabId, { kind: 'pad', padId: pad.id });
+      useLayoutStore.getState().promote(tabId, { kind: 'pad', padId: pad.id });
     } catch (e) {
-      pushError(errorCopy.title('padNotCreated'), { detail: (e as Error).message });
+      pushError(errorCopy.title('padNotCreated'), { detail: e as Error });
     } finally {
       setBusy(null);
     }

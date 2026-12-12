@@ -50,7 +50,20 @@ export function unspokenAfter(words: string, heard: string): string {
   return words.slice(i);
 }
 
-/** What the surface has still to say of these replies, oldest first. */
+/**
+ * The words from the start of the sentence the surface was saying when it had
+ * said `heard`: a call moved mid-reply says that sentence again, whole, so
+ * nothing is skipped (spec/07 § A call can move between devices).
+ */
+export function fromSentenceStart(words: string, heard: string): string {
+  // One character past what was heard, so a sentence heard to its full stop counts as said.
+  const said = words.slice(0, heard.length + 1);
+  let start = 0;
+  for (const m of said.matchAll(/[.!?]["')\]]*\s+|\n+/g)) start = m.index + m[0].length;
+  return words.slice(start).trim();
+}
+
+/** What the surface has still to say of these replies, oldest first, each from the sentence it was in. */
 export function unspokenOf(...replies: (SpokenReply | undefined)[]): string {
   return replies
     .map((r) => r?.unspoken() ?? '')
@@ -135,9 +148,14 @@ export class SpokenReply {
     return !this.stopped && this.firstAudioAt !== 0 && this.heardMs() < this.audioMs();
   }
 
-  /** The words the surface has not yet said, while it is still playing the reply; none once it was cut or has played out. */
+  /**
+   * What the surface has still to say, from the start of the sentence it is in,
+   * while it is still playing the reply; none once it was cut or has played out.
+   */
   unspoken(): string {
-    return this.closed || this.stopped ? '' : this.split().rest.trim();
+    if (this.closed || this.stopped) return '';
+    const { heard, rest } = this.split();
+    return rest.trim() === '' ? '' : fromSentenceStart(this.words, heard);
   }
 
   /** Nothing more of the reply is coming from the provider. */

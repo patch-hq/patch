@@ -32,7 +32,7 @@ export function SnoozeGoalStep({
       .then((r) => live && setText(r.goal))
       .catch((err: Error) => {
         if (!live) return;
-        useUiStore.getState().pushError(errorCopy.failed('draft goal'), { detail: err.message });
+        useUiStore.getState().pushError(errorCopy.failed('draft goal'), { detail: err });
         onBack();
       });
     return () => {

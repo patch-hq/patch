@@ -553,6 +553,44 @@ export function callSummaryLine(c: CallCosting, owed = 0): string {
   return parts.join(' · ');
 }
 
+/**
+ * One call's parts as one costing, for its one line (spec/07 § Call lines): a call
+ * that moved between devices, or was paused and resumed, ran as several sessions
+ * or several devices' engines. From its first start to its last end; dollars,
+ * tokens and parts added up, any unknown price making the total unknown. Named
+ * by its first part.
+ */
+export function mergeCallCostings(all: CallCosting[]): CallCosting {
+  const first = all[0];
+  if (first === undefined) throw new Error('a call with no parts has nothing to cost');
+  if (all.length === 1) return first;
+  const sum = (vals: (number | null)[]): number | null =>
+    vals.some((v) => v === null) ? null : vals.reduce<number>((a, v) => a + v!, 0);
+  const tokens = all.flatMap((c) => (c.tokens ? [c.tokens] : []));
+  const cascade = all.flatMap((c) => (c.parts ? [c.parts] : []));
+  const reals = all.map((c) => c.real);
+  const merged: CallCosting = {
+    ...first,
+    startedAt: Math.min(...all.map((c) => c.startedAt)),
+    endedAt: Math.max(...all.map((c) => c.endedAt)),
+    engineUsd: sum(all.map((c) => c.engineUsd)),
+    tokens: tokens.length === 0 ? null : tokens.reduce(addTokens),
+  };
+  if (cascade.length > 0) {
+    merged.parts = {
+      voiceIn: sum(cascade.map((p) => p.voiceIn)),
+      model: sum(cascade.map((p) => p.model)),
+      voiceOut: sum(cascade.map((p) => p.voiceOut)),
+    };
+  }
+  if (reals.some((r) => r !== undefined)) {
+    // A part whose charge was never looked up leaves the whole call's charge unchecked.
+    if (reals.every((r) => r !== undefined)) merged.real = mergeRealCharges(reals as RealCharge[]);
+    else delete merged.real;
+  }
+  return merged;
+}
+
 /** Total spend of one costed session; an unknown engine price counts as nothing. */
 export function callTotalUsd(c: CallCosting): number {
   if (c.real && 'usd' in c.real && c.real.usd !== null) return c.real.usd;

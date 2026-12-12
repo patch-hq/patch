@@ -215,13 +215,36 @@ export async function ensureDeviceKeyWith(
 
 /**
  * What a surface says when its credential ran out on a server too old to renew
- * it (`server too old`), under the `serverTooOld` title. `subject` names the
- * device: "This phone", "This device". An older server states no protocol (0).
+ * it (`server too old`), under the `serverTooOld` title. `device` names it:
+ * "phone", "device". The protocol numbers go to the log, not the toast.
  */
-export function cannotRenewDetail(subject: string, protocol: number): string {
-  const which =
-    protocol > 0
-      ? `it speaks protocol ${protocol}`
-      : 'it predates protocol numbers on this message';
-  return `${subject}'s sign-in ran out and this server is too old to renew it (${which}; renewal needs ${RENEWAL_PROTOCOL}). Update the Patch server; ${subject.toLowerCase()} stays signed in and reconnects once it has.`;
+export function cannotRenewDetail(device: string): string {
+  return `This server is too old to renew this ${device}'s sign-in. Update the Patch server; the ${device} stays signed in and reconnects once it has.`;
+}
+
+/**
+ * Why a surface was signed out, in words, for each reason that can end its
+ * session: the server's refusals (server ws/hello.ts, a revocation's own
+ * reason) and an expired credential the server would not renew
+ * (SESSION_EXPIRED). `device` names it: "phone", "device". Null when it was
+ * never signed in, which is no sign-out to explain.
+ */
+export function signedOutReason(reason: string, device: string): string | null {
+  switch (reason) {
+    case 'this device is not linked yet':
+      return null;
+    case 'surface revoked':
+    case 'revoked':
+      return `This ${device} was removed from your linked devices.`;
+    case 'surface merged into the same device':
+      return `This ${device} was linked again, which replaced this sign-in.`;
+    case SESSION_EXPIRED:
+      return 'Its sign-in ran out and could not be renewed.';
+    case 'no account':
+      return 'Patch was reset on your computer.';
+    case 'invalid credential':
+      return 'Patch on your computer no longer recognises it.';
+    default:
+      return 'Patch refused its sign-in.';
+  }
 }

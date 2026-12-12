@@ -68,7 +68,7 @@ export function BatchPanel(): JSX.Element {
               data-testid={`batch-start-${choice.type === 'time' ? choice.minutes : 'all-done'}`}
               onClick={() =>
                 void start(choice).catch((err: unknown) =>
-                  pushError(errorCopy.failed('start batch'), { detail: (err as Error).message }),
+                  pushError(errorCopy.failed('start batch'), { detail: err as Error }),
                 )
               }
             >
@@ -101,7 +101,7 @@ export function BatchPanel(): JSX.Element {
             data-testid="batch-checkin-now"
             onClick={() =>
               void checkInNow().catch((err: unknown) =>
-                pushError(errorCopy.failed('check-in'), { detail: (err as Error).message }),
+                pushError(errorCopy.failed('check-in'), { detail: err as Error }),
               )
             }
           >
@@ -114,7 +114,7 @@ export function BatchPanel(): JSX.Element {
           data-testid="batch-end"
           onClick={() =>
             void end().catch((err: unknown) =>
-              pushError(errorCopy.failed('end batch'), { detail: (err as Error).message }),
+              pushError(errorCopy.failed('end batch'), { detail: err as Error }),
             )
           }
         >
@@ -140,7 +140,7 @@ export function BatchPanel(): JSX.Element {
             title="Remove from batch"
             onClick={() =>
               void removeMember(chatId).catch((err: unknown) =>
-                pushError(errorCopy.failed('drop from batch'), { detail: (err as Error).message }),
+                pushError(errorCopy.failed('drop from batch'), { detail: err as Error }),
               )
             }
           >

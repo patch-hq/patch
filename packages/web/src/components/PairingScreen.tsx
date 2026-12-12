@@ -20,6 +20,7 @@ import { deviceLabel } from '../lib/deviceLabel.js';
 import { isWellFormedCredential, saveCredential } from '../lib/credential.js';
 import { shortcutLabel } from '../lib/shortcuts.js';
 import { isSubmitChord } from '../lib/submitChord.js';
+import { signedOutReason } from '@patch/wire';
 
 export function PairingScreen({
   onPaired,
@@ -33,6 +34,7 @@ export function PairingScreen({
    */
   rejectedReason?: string;
 }): JSX.Element {
+  const signedOut = rejectedReason !== undefined ? signedOutReason(rejectedReason, 'device') : null;
   const [jwt, setJwt] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [asked, setAsked] = useState<
@@ -136,10 +138,9 @@ export function PairingScreen({
     <main className="pairing-screen" data-testid="pairing-screen">
       <div className="pairing-window-drag" data-testid="pairing-window-drag" aria-hidden="true" />
       <h1 className="display">patch</h1>
-      {rejectedReason !== undefined ? (
+      {signedOut !== null ? (
         <p className="pairing-signed-out" data-testid="pairing-signed-out" role="status">
-          This surface was signed out. The server no longer accepts its credential, so sign in again
-          below.
+          Signed out. {signedOut} Sign in again below.
         </p>
       ) : null}
       {asked.phase === 'idle' ? (

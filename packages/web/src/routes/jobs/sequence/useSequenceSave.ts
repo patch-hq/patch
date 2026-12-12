@@ -49,7 +49,7 @@ export function useSequenceSave(onDone: () => void): {
             );
         }
       } catch (e) {
-        ui.pushError(errorCopy.failed('save'), { detail: (e as Error).message });
+        ui.pushError(errorCopy.failed('save'), { detail: e as Error });
       } finally {
         await qc.invalidateQueries({ queryKey: ['jobs'] });
         setSaving(false);

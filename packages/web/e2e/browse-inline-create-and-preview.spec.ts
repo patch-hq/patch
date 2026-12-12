@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { tabNamed } from './support/layout';
 
 // Editor overhaul, in a real browser: inline "untitled" create (spec/14
 // § File browser update) and binary/image preview.
@@ -32,7 +33,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test.describe('file browser — inline create', () => {
-  test('"New file" creates "untitled" immediately (no modal), opens it, and renaming it in place commits the real name', async ({
+  test('"New file" creates "untitled" immediately (no modal), and renaming it in place commits the real name and opens it', async ({
     page,
   }) => {
     await page.goto(HARNESS);
@@ -43,12 +44,13 @@ test.describe('file browser — inline create', () => {
     const input = page.getByTestId('tree-rename-input-untitled');
     await expect(input).toBeVisible();
     await expect(input).toBeFocused();
-    // Opened straight away, same as the point of creating it.
-    await expect(page.getByTestId('browse-meta-name')).toHaveText('untitled', EDITOR_OPEN);
 
     await input.fill('notes.md');
     await input.press('Enter');
 
+    // The tree stayed to take the name; committing it opens the file.
+    await expect(page.getByTestId('browse-meta-name')).toHaveText('notes.md', EDITOR_OPEN);
+    await tabNamed(page, 'Files').click();
     await expect(page.getByTestId('tree-rename-input-untitled')).toHaveCount(0);
     await expect(page.getByTestId('tree-row-notes.md')).toBeVisible();
   });

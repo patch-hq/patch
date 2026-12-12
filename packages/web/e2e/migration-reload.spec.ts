@@ -35,9 +35,9 @@ const V2 = {
   ],
 };
 
-test('a v2 layout is migrated on first load, then saved and reloaded as v3', async ({ page }) => {
+test('a v2 layout is migrated on first load, then saved and reloaded as v4', async ({ page }) => {
   await page.addInitScript((v2) => {
-    if (!localStorage.getItem('patch.layout.v3')) {
+    if (!localStorage.getItem('patch.layout.v4')) {
       localStorage.setItem('patch.layout.v2', JSON.stringify(v2));
     }
   }, V2);
@@ -48,7 +48,7 @@ test('a v2 layout is migrated on first load, then saved and reloaded as v3', asy
   await expect(page.locator('.pane-tab.active')).toHaveCount(2);
   await expect(page.locator('.tab-row-focused .pane-tab.active')).toContainText('Jobs');
   await expect
-    .poll(() => page.evaluate(() => localStorage.getItem('patch.layout.v3')))
+    .poll(() => page.evaluate(() => localStorage.getItem('patch.layout.v4')))
     .not.toBeNull();
 
   await page.reload();

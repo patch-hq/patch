@@ -10,8 +10,8 @@ import { useBrowserHandoffStore } from '../stores/browserHandoffStore.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { openRef } from '../lib/open.js';
-import { findByRef } from '../model/select.js';
-import { chat, group, layout } from './layoutFixtures.js';
+import { findTab } from '../model/select.js';
+import { chat, single } from './layoutFixtures.js';
 import { setActiveWs, type PatchWs } from '../api/ws.js';
 import {
   browsingSummary,
@@ -89,7 +89,7 @@ describe('the bar', () => {
   beforeEach(() => {
     useBrowserHandoffStore.getState().reset();
     useChatStore.getState()._reset();
-    useLayoutStore.getState().load(layout(group('g1', [chat('c1')]), 'g1'));
+    useLayoutStore.getState().load(single([chat('c1')]));
   });
   afterEach(() => setActiveWs(null));
 
@@ -176,11 +176,11 @@ describe('the bar', () => {
     act(() => useBrowserHandoffStore.getState().applyStatus(statusEvent()));
     render(<BrowserHandoffPanel chatId="c1" />);
     const tab = { kind: 'browser', chatId: 'c1' } as const;
-    act(() => openRef(tab, 'tool'));
+    act(() => openRef(tab, 'add'));
     expect(screen.queryByTestId('browser-watch-bar')).toBeNull();
     act(() => {
-      const found = findByRef(useLayoutStore.getState(), tab)!;
-      useLayoutStore.getState().closeTab(found.tab.id);
+      const found = findTab(useLayoutStore.getState(), tab)!;
+      useLayoutStore.getState().closeTab(found.id);
     });
     expect(screen.getByTestId('browser-watch-bar')).toBeTruthy();
   });
@@ -199,7 +199,7 @@ describe('the preview', () => {
   beforeEach(() => {
     useBrowserHandoffStore.getState().reset();
     useChatStore.getState()._reset();
-    useLayoutStore.getState().load(layout(group('g1', [chat('c1')]), 'g1'));
+    useLayoutStore.getState().load(single([chat('c1')]));
   });
   afterEach(() => {
     setActiveWs(null);
@@ -227,7 +227,7 @@ describe('the preview', () => {
     fireEvent.pointerDown(picture, { pointerId: 2, button: 0, clientX: 60, clientY: 40 });
     fireEvent.pointerUp(picture, { pointerId: 2, clientX: 61, clientY: 41 });
     expect(useBrowserHandoffStore.getState().views.c1).toBeUndefined();
-    expect(findByRef(useLayoutStore.getState(), { kind: 'browser', chatId: 'c1' })).toBeDefined();
+    expect(findTab(useLayoutStore.getState(), { kind: 'browser', chatId: 'c1' })).toBeDefined();
   });
 
   it('Take over hands the tab to the user and opens it large', () => {
@@ -245,7 +245,7 @@ describe('the preview', () => {
       tabId: 't1',
       driver: 'user',
     });
-    expect(findByRef(useLayoutStore.getState(), { kind: 'browser', chatId: 'c1' })).toBeDefined();
+    expect(findTab(useLayoutStore.getState(), { kind: 'browser', chatId: 'c1' })).toBeDefined();
   });
 });
 
@@ -276,7 +276,7 @@ describe('the large view', () => {
   beforeEach(() => {
     useBrowserHandoffStore.getState().reset();
     useChatStore.getState()._reset();
-    useLayoutStore.getState().load(layout(group('g1', [chat('c1')]), 'g1'));
+    useLayoutStore.getState().load(single([chat('c1')]));
   });
   afterEach(() => setActiveWs(null));
 
@@ -541,7 +541,7 @@ describe('the large view in the Patch app', () => {
   beforeEach(() => {
     useBrowserHandoffStore.getState().reset();
     useChatStore.getState()._reset();
-    useLayoutStore.getState().load(layout(group('g1', [chat('c1')]), 'g1'));
+    useLayoutStore.getState().load(single([chat('c1')]));
   });
   afterEach(() => {
     setActiveWs(null);

@@ -23,8 +23,8 @@ import type { ChatEventEntry } from '../stores/chatStore.js';
 import { SPECIAL_THREAD_IDS, type ChatStatusInfo, type WireEvent } from '@patch/wire';
 import { toastText } from './helpers/errorTitle.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
-import { findByRef } from '../model/select.js';
-import { chat, group, layout, shownPath } from './layoutFixtures.js';
+import { findTab } from '../model/select.js';
+import { chat, shownPath, single } from './layoutFixtures.js';
 
 // G3-1/G3-4: opening the diff for a tool-call line fetches the FULL current
 // on-disk file content (modified side) from the host so Save commits a whole
@@ -1999,6 +1999,55 @@ describe('ChatRoute regression', () => {
     expect(send).toHaveBeenCalledWith({ type: 'chat.stop_request', chatId: 'c-stop' });
   });
 
+  it('Stop asks first when sub-agents are running, and only sends once confirmed', async () => {
+    const send = vi.fn();
+    seedChat('c-stop-agents', [{ seq: 1, kind: 'message', role: 'user', content: 'go' }]);
+    useChatStore.setState((s) => ({
+      chats: {
+        ...s.chats,
+        ['c-stop-agents']: {
+          ...s.chats['c-stop-agents']!,
+          chatStatus: { state: 'running', since: 0 },
+          runningAgents: 2,
+        },
+      },
+    }));
+    renderChat('c-stop-agents', { send, requestHistory() {} } as unknown as Parameters<
+      typeof ChatRoute
+    >[0]['ws']);
+    fireEvent.click(screen.getByTestId('stop-btn'));
+    expect(send).not.toHaveBeenCalled();
+    expect(useUiStore.getState().confirmDialog?.message).toBe(
+      'Stopping also kills 2 running sub-agents.',
+    );
+    useUiStore.getState().resolveConfirm(true);
+    await waitFor(() =>
+      expect(send).toHaveBeenCalledWith({ type: 'chat.stop_request', chatId: 'c-stop-agents' }),
+    );
+  });
+
+  it('Stop sends nothing when the sub-agent warning is declined', async () => {
+    const send = vi.fn();
+    seedChat('c-stop-decline', [{ seq: 1, kind: 'message', role: 'user', content: 'go' }]);
+    useChatStore.setState((s) => ({
+      chats: {
+        ...s.chats,
+        ['c-stop-decline']: {
+          ...s.chats['c-stop-decline']!,
+          chatStatus: { state: 'running', since: 0 },
+          runningAgents: 1,
+        },
+      },
+    }));
+    renderChat('c-stop-decline', { send, requestHistory() {} } as unknown as Parameters<
+      typeof ChatRoute
+    >[0]['ws']);
+    fireEvent.click(screen.getByTestId('stop-btn'));
+    useUiStore.getState().resolveConfirm(false);
+    await Promise.resolve();
+    expect(send).not.toHaveBeenCalled();
+  });
+
   it('Stop with no connected ws surfaces "not connected"', () => {
     seedChat('c-stop-nows', [{ seq: 1, kind: 'message', role: 'user', content: 'go' }]);
     useChatStore.setState((s) => ({
@@ -3384,10 +3433,10 @@ describe('ChatRoute regression', () => {
   it('opens a file inside the chat folder in a tab, and offers nothing for one outside it', () => {
     seedFileCard('c-file-tab', { absPath: 'foo/docs/spec.md', name: 'spec.md' });
     renderChat('c-file-tab');
-    useLayoutStore.getState().load(layout(group('g1', [chat('c-file-tab')]), 'g1'));
+    useLayoutStore.getState().load(single([chat('c-file-tab')]));
     fireEvent.click(screen.getByTestId('view-file-open-tab'));
     expect(
-      findByRef(useLayoutStore.getState(), {
+      findTab(useLayoutStore.getState(), {
         kind: 'file',
         chatId: 'c-file-tab',
         path: 'docs/spec.md',

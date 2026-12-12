@@ -9,7 +9,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { api } from '../api/rest.js';
 import { RoutedChat as ChatRoute } from './helpers/routedChat.js';
 import { useChatStore } from '../stores/chatStore.js';
-import { findByRef } from '../model/select.js';
+import { findTab } from '../model/select.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import type { WireEvent } from '@patch/wire';
 
@@ -83,7 +83,7 @@ describe('ChatRoute — artifact chips', () => {
     const chips = screen.getAllByTestId('artifact-chip');
     fireEvent.click(chips[1]!); // the older one, "Bristol bus times"
 
-    const tab = findByRef(useLayoutStore.getState(), {
+    const tab = findTab(useLayoutStore.getState(), {
       kind: 'artifact',
       chatId,
       artifactId: 'a1',

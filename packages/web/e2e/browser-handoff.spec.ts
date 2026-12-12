@@ -159,7 +159,8 @@ for (const [name, viewport] of [
         expect(view.width).toBeGreaterThan(viewport.width * 0.4);
         expect(view.x).toBeGreaterThan(0);
       } else {
-        expect(view.width).toBeGreaterThanOrEqual(viewport.width - 0.5);
+        // The group is a card inset 8px by the pane area, plus its 1px border.
+        expect(view.width).toBeGreaterThanOrEqual(viewport.width - 18.5);
         expect(view.height).toBeGreaterThan(viewport.height * 0.85);
       }
       // The host is told the view's size and pixel ratio, so the page is laid out for it.

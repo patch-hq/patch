@@ -39,7 +39,7 @@ export function SnoozeMenu({
       await api.snoozeChat(row.chatId, null);
     } catch (err) {
       patchRow(row.chatId, { snoozedUntil: previous });
-      pushError(errorCopy.failed('unsnooze'), { detail: (err as Error).message });
+      pushError(errorCopy.failed('unsnooze'), { detail: err as Error });
     }
   }
 

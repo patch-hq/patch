@@ -25,6 +25,8 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
+  readFileSync,
   readlinkSync,
   writeFileSync,
 } from 'node:fs';
@@ -218,7 +220,10 @@ async function throwawayServer(): Promise<{ code: string; stop: () => void; orig
   writeFileSync(join(home, 'server.env'), `PORT=${port}\nHOST=127.0.0.1\n`);
   const env = {
     PATH: BARE_PATH,
-    HOME: home,
+    // The app's own server runs with the user's HOME. On macOS the server reads its
+    // secrets key through the login keychain, which a made-up HOME does not have: the
+    // read waits for a prompt nobody answers and the server never listens.
+    HOME: process.env['HOME'] ?? home,
     PATCH_SERVER_HOME: home,
     PATCH_NODE: APP,
     ELECTRON_RUN_AS_NODE: '1',
@@ -226,13 +231,43 @@ async function throwawayServer(): Promise<{ code: string; stop: () => void; orig
     HOST: '127.0.0.1',
   };
   const launcher = join(RESOURCES, 'server', 'patch-server');
-  const child: ChildProcess = spawn('/bin/sh', [launcher], { env, stdio: 'ignore' });
+  const logPath = join(home, 'logs', 'e2e-server.log');
+  // The very first run of the unsigned app on a CI runner is held up by macOS before any
+  // code runs. Take that wait here, alone and timed, so the server's own start-up is measured
+  // without it and a hang is told apart from a slow first launch.
+  const warmStart = Date.now();
+  execFileSync(APP, ['-e', '0'], {
+    env: { PATH: BARE_PATH, HOME: home, ELECTRON_RUN_AS_NODE: '1' },
+    timeout: 170_000,
+  });
+  console.log(`app warm-up took ${Date.now() - warmStart}ms`);
+  const log = openSync(logPath, 'w');
+  const child: ChildProcess = spawn('/bin/sh', [launcher], { env, stdio: ['ignore', log, log] });
   const origin = `http://127.0.0.1:${port}`;
-  await expect
-    .poll(async () => (await fetch(`${origin}/api/healthz`).catch(() => null))?.ok ?? false, {
-      timeout: 60_000,
-    })
-    .toBe(true);
+  // The first launch of a freshly unpacked, unsigned app can take minutes on a CI runner;
+  // an exited server is a failure now, with its own output, not a timeout later.
+  try {
+    await expect
+      .poll(
+        async () => {
+          if (child.exitCode !== null) {
+            throw new Error(
+              `patch-server exited ${child.exitCode} before it was healthy:\n${readFileSync(logPath, 'utf8')}`,
+            );
+          }
+          return (await fetch(`${origin}/api/healthz`).catch(() => null))?.ok ?? false;
+        },
+        {
+          timeout: 180_000,
+          message: `patch-server never became healthy (log: ${logPath})`,
+        },
+      )
+      .toBe(true);
+  } catch (e) {
+    throw new Error(
+      `${(e as Error).message}\n--- server log ---\n${readFileSync(logPath, 'utf8')}`,
+    );
+  }
   const out = execFileSync('/bin/sh', [launcher, 'pair', '--url', origin], {
     env,
     encoding: 'utf8',

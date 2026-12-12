@@ -82,7 +82,7 @@ export const useTasksStore = create<TasksState>((set, get) => ({
       getWs().send({ type: 'tasks.op', op });
       return true;
     } catch (err) {
-      useUiStore.getState().pushError(errorCopy.failed('save'), { detail: (err as Error).message });
+      useUiStore.getState().pushError(errorCopy.failed('save'), { detail: err as Error });
       return false;
     }
   },

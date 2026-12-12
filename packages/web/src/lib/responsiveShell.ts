@@ -26,6 +26,9 @@
 import { useEffect } from 'react';
 import { useUiStore } from '../stores/uiStore.js';
 
+/** A group narrower than this is not squeezed further: its row scrolls sideways. */
+export const MIN_GROUP_WIDTH_PX = 360;
+
 /** Below this width the sidebar auto-collapses (spec/14 ## Layout → Narrow widths). */
 export const SIDEBAR_AUTO_COLLAPSE_WIDTH = 768;
 

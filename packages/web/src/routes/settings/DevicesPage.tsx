@@ -35,7 +35,7 @@ export function useDevices(): {
       pushOk('Device removed');
       qc.invalidateQueries({ queryKey: ['settings'] });
     },
-    onError: (e) => pushError(errorCopy.failed('revoke'), { detail: (e as Error).message }),
+    onError: (e) => pushError(errorCopy.failed('revoke'), { detail: e as Error }),
   });
   return {
     devices: settings?.devices ?? null,
@@ -201,7 +201,7 @@ function RemoveUnused({ unused }: { unused: LinkedDevice[] }): JSX.Element {
     try {
       await Promise.all(unused.map((d) => api.revoke(d.surfaceId)));
     } catch (e) {
-      pushError(errorCopy.failed('revoke'), { detail: (e as Error).message });
+      pushError(errorCopy.failed('revoke'), { detail: e as Error });
     } finally {
       setBusy(false);
       await qc.invalidateQueries({ queryKey: ['settings'] });

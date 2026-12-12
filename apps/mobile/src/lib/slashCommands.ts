@@ -92,7 +92,7 @@ export function runSlashCommand(text: string, d: SlashDeps): SlashResult {
     try {
       parsed = parseReminderArg(reminderArg);
     } catch (e) {
-      d.pushError(errorCopy.failed('set reminder'), { detail: (e as Error).message });
+      d.pushError(errorCopy.failed('set reminder'), { detail: e as Error });
       return { handled: true };
     }
     const { reminder, every } = parsed;
@@ -101,7 +101,7 @@ export function runSlashCommand(text: string, d: SlashDeps): SlashResult {
     d.setReminder(reminder, every);
     void d.api.setReminder(d.chatId, reminder, every).catch((e: Error) => {
       d.setReminder(prev, prevEvery);
-      d.pushError(errorCopy.failed('set reminder'), { detail: e.message });
+      d.pushError(errorCopy.failed('set reminder'), { detail: e });
     });
     return { handled: true };
   }
@@ -112,7 +112,7 @@ export function runSlashCommand(text: string, d: SlashDeps): SlashResult {
     const message = (loop[2] ?? '').trim();
     if (every === null) {
       void d.api.setLoop(d.chatId, null).catch((e: Error) => {
-        d.pushError(errorCopy.failed('stop loop'), { detail: e.message });
+        d.pushError(errorCopy.failed('stop loop'), { detail: e });
       });
     } else if (message === '') {
       d.pushError(errorCopy.title('invalidCommand'), {
@@ -120,7 +120,7 @@ export function runSlashCommand(text: string, d: SlashDeps): SlashResult {
       });
     } else {
       void d.api.setLoop(d.chatId, { every, message }).catch((e: Error) => {
-        d.pushError(errorCopy.failed('start loop'), { detail: e.message });
+        d.pushError(errorCopy.failed('start loop'), { detail: e });
       });
     }
     return { handled: true };
@@ -145,7 +145,7 @@ export function runSlashCommand(text: string, d: SlashDeps): SlashResult {
             });
           else d.chooseModel(match.modelId);
         })
-        .catch((e: Error) => d.pushError(errorCopy.failed('switch model'), { detail: e.message }));
+        .catch((e: Error) => d.pushError(errorCopy.failed('switch model'), { detail: e }));
     }
     return { handled: true };
   }

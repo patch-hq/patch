@@ -23,17 +23,46 @@ beforeEach(() => {
 describe('uiStore', () => {
   it('a condition error is raised once while it lasts and taken down when it ends', () => {
     const s = useUiStore.getState;
-    s().pushError(testTitle('Server out of date'), { condition: 'c' });
+    s().pushError(testTitle('Server out of date'), { condition: 'serverTooOld' });
     s().pushError(testTitle('Something else'));
     s().dismissError(s().errors[0]!.id);
     // Still the same condition: dismissed stays dismissed.
-    s().pushError(testTitle('Server out of date'), { condition: 'c' });
+    s().pushError(testTitle('Server out of date'), { condition: 'serverTooOld' });
     expect(s().errors.map((e) => e.message)).toEqual(['Something else']);
-    s().endCondition('c');
-    s().pushError(testTitle('Server out of date'), { condition: 'c' });
+    s().endCondition('serverTooOld');
+    s().pushError(testTitle('Server out of date'), { condition: 'serverTooOld' });
     expect(s().errors.map((e) => e.message)).toEqual(['Something else', 'Server out of date']);
-    s().endCondition('c');
+    s().endCondition('serverTooOld');
     expect(s().errors.map((e) => e.message)).toEqual(['Something else']);
+  });
+
+  // A server too old to renew answers every authenticated call 401: "Couldn't
+  // load settings — unauthenticated" beside "Server out of date" repeats the
+  // symptom as a second problem. The condition owns the failures it causes.
+  it('a failure an active condition causes raises no toast of its own', () => {
+    const s = useUiStore.getState;
+    const unauthenticated = (): Error =>
+      Object.assign(new Error('unauthenticated'), { status: 401 });
+    // Before the condition is known: the failure shows, and goes once it is.
+    s().pushError(testTitle('Couldn’t load projects'), { detail: unauthenticated() });
+    s().pushError(testTitle('Couldn’t load chats'), {
+      detail: Object.assign(new Error('boom'), { status: 500 }),
+    });
+    s().pushError(testTitle('Server out of date'), { condition: 'serverTooOld' });
+    expect(s().errors.map((e) => e.message)).toEqual(['Couldn’t load chats', 'Server out of date']);
+    // While it lasts: no toast for what it causes, and other failures still show.
+    s().pushError(testTitle('Couldn’t load settings'), { detail: unauthenticated() });
+    s().pushError(testTitle('Save failed'), { detail: new Error('disk full') });
+    expect(s().errors.map((e) => e.message)).toEqual([
+      'Couldn’t load chats',
+      'Server out of date',
+      'Save failed',
+    ]);
+    expect(s().errors.find((e) => e.message === 'Save failed')?.detail).toBe('disk full');
+    // Once it ends, the same failure is a problem of its own again.
+    s().endCondition('serverTooOld');
+    s().pushError(testTitle('Couldn’t load settings'), { detail: unauthenticated() });
+    expect(s().errors.map((e) => e.message)).toContain('Couldn’t load settings');
   });
 
   it('setGrouping persists the standing choice and updates state', async () => {

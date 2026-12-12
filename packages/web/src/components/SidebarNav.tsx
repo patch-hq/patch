@@ -1,33 +1,28 @@
 // The sidebar's page links: Files, Triage, Inbox, Pads, Jobs, Settings. Shared by
-// the regular and batch sidebar bodies. The page in the focused tab gets the
+// the regular and batch sidebar bodies. The page that is the focused group's subject gets the
 // `active` class with the accent-tint background (spec/14 § Sidebar §7).
 import type { JSX, MouseEvent as ReactMouseEvent } from 'react';
 import { hrefOf } from '../layout/url.js';
 import { SIDEBAR_AUTO_COLLAPSE_WIDTH } from '../lib/responsiveShell.js';
 import { useOpenable } from '../lib/useOpenable.js';
-import { focusedRef } from '../model/select.js';
-import type { Kind, Ref } from '../model/types.js';
+import { focusedSubject } from '../model/select.js';
+import { refKey } from '../model/tab.js';
+import type { Ref } from '../model/types.js';
 import { useExperimental } from '../stores/preferencesStore.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 
 function NavRow({
   to,
-  also = [],
   testId,
   children,
 }: {
   to: Ref;
-  /** Other kinds that belong to the same section (a Pad's page lights Pads). */
-  also?: Kind[];
   testId: string;
   children: string;
 }): JSX.Element {
   const open = useOpenable(to);
-  const active = useLayoutStore((s) => {
-    const kind = focusedRef(s)?.kind;
-    return kind !== undefined && (kind === to.kind || also.includes(kind));
-  });
+  const active = useLayoutStore((s) => refKey(focusedSubject(s)) === refKey(to));
   return (
     <>
       <a
@@ -85,10 +80,10 @@ export function SidebarNav(): JSX.Element {
             Waiting
           </NavRow>
         )}
-        <NavRow to={{ kind: 'pads' }} also={['pad', 'newPad']} testId="nav-pads">
+        <NavRow to={{ kind: 'pads' }} testId="nav-pads">
           Pads
         </NavRow>
-        <NavRow to={{ kind: 'jobs' }} also={['job']} testId="nav-jobs">
+        <NavRow to={{ kind: 'jobs' }} testId="nav-jobs">
           Jobs
         </NavRow>
         <NavRow to={{ kind: 'settings' }} testId="nav-settings">

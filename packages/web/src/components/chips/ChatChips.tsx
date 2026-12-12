@@ -3,7 +3,7 @@ import { ChevronDown, LayoutTemplate, LoaderCircle, Pause, Target } from 'lucide
 import { goalStateWord, overflowCount, type ArtifactRef, type StatusEntry } from '@patch/wire';
 import { useChatStatus } from '../../chat/useChatStatus.js';
 import { artifactRef } from '../../lib/artifactRef.js';
-import { findByRef } from '../../model/select.js';
+import { findTab } from '../../model/select.js';
 import { useLayoutStore } from '../../stores/layoutStore.js';
 import type { ChatRow } from '../../stores/types.js';
 import { OpenableButton } from '../OpenableLink.js';
@@ -27,11 +27,11 @@ function ArtifactChip({
   artifact: ArtifactRef;
 }): JSX.Element {
   const ref = artifactRef(artifact.url, chatId);
-  const open = useLayoutStore((s) => findByRef(s, ref) !== undefined);
+  const open = useLayoutStore((s) => findTab(s, ref) !== undefined);
   return (
     <OpenableButton
       opens={ref}
-      intent="side"
+      intent="add"
       className={`chat-chip chip-art${open ? ' open' : ''}`}
       data-testid="artifact-chip"
       title={artifact.path}

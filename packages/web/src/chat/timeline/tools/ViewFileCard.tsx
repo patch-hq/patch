@@ -175,7 +175,7 @@ export function ViewFileCard({
               data-testid="view-file-open-tab"
               aria-label={`Open ${view.name} in a tab`}
               title="Open in a tab"
-              onClick={() => void openFile({ chatId, path: tabPath, name: view.name }, 'tab')}
+              onClick={() => void openFile({ chatId, path: tabPath, name: view.name }, 'add')}
             >
               <FileText size={14} aria-hidden />
             </button>

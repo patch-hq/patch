@@ -5,7 +5,7 @@
 import type { JSX } from 'react';
 import { useCallback, useState } from 'react';
 import { RemoteCallBanner } from '../components/RemoteCallBanner.js';
-import { SPECIAL_THREAD_IDS, modelHasCapability, errorCopy } from '@patch/wire';
+import { SPECIAL_THREAD_IDS, modelHasCapability, errorCopy, stopWarning } from '@patch/wire';
 import { ContinuationDivider } from '../components/ContinuationDivider.js';
 import { ModelSwitchRule } from '../components/ModelSwitchRule.js';
 import { isHostAway } from '@patch/wire';
@@ -130,21 +130,28 @@ export function ChatRoute({
       await addToTodoList(chatId, message, files);
       return true;
     } catch (err) {
-      pushError(errorCopy.failed('add task'), { detail: (err as Error).message });
+      pushError(errorCopy.failed('add task'), { detail: err as Error });
       return false;
     }
   }
 
-  function handleStop(): void {
+  async function handleStop(): Promise<void> {
     // Interrupt the in-flight turn; queued turns then drain as normal.
     if (!ws) {
       pushError(errorCopy.title('notConnected'));
       return;
     }
+    const warning = stopWarning(row?.runningAgents);
+    if (
+      warning &&
+      !(await useUiStore.getState().confirm({ ...warning, confirmLabel: 'Stop', danger: true }))
+    ) {
+      return;
+    }
     try {
       ws.send({ type: 'chat.stop_request', chatId });
     } catch (err) {
-      pushError(errorCopy.failed('stop'), { detail: (err as Error).message });
+      pushError(errorCopy.failed('stop'), { detail: err as Error });
     }
   }
 
@@ -309,7 +316,9 @@ export function ChatRoute({
                 : isAskOutstanding(row)
                   ? { placeholder: 'Answer, or say what to change' }
                   : {})}
-              {...(modelHasCapability(row.model, 'interrupt') ? { onStop: handleStop } : {})}
+              {...(modelHasCapability(row.model, 'interrupt')
+                ? { onStop: () => void handleStop() }
+                : {})}
             />
           </>
         )}

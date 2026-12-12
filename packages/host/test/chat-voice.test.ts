@@ -14,7 +14,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import pino from 'pino';
-import type { WireEvent } from '@patch/wire';
+import type { CallRecord, WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { createClaudeSessionProbe } from '../src/history.js';
@@ -33,6 +33,7 @@ function setup(
   extra: {
     lookupRealCharge?: (id: string) => Promise<RealCharge>;
     isDirectCall?: (chatId: string) => boolean;
+    callOpen?: (callId: string) => boolean;
   } = {},
 ) {
   const home = mkdtempSync(join(tmpdir(), 'patch-chatvoice-'));
@@ -126,6 +127,7 @@ function setup(
     sessionById: (sessionId) => byId.get(sessionId),
     openCallIdsOn: (chatId) =>
       [...byId].filter(([, s]) => s.getCurrentChatId() === chatId).map(([id]) => id),
+    ...(extra.callOpen !== undefined ? { callOpen: extra.callOpen } : {}),
     startMessages,
     lookup: createChatLookup({
       listChats: async () => listing,
@@ -948,6 +950,165 @@ describe('chat voice glue', () => {
       turn.finish();
     }
     expect(messages(events)).toEqual([]);
+  });
+
+  describe('one line per call (spec/07 § Call lines)', () => {
+    const at = (m: number, sec = 0) => Date.UTC(2026, 9, 4, 12, m, sec);
+    const gemini = {
+      backend: 'gemini' as const,
+      model: 'models/gemini-2.5-flash-native-audio-preview-12-2025',
+      tokens: { ...ZERO_TOKENS, audioIn: 3000, textIn: 2000, audioOut: 600 },
+      stt: null,
+    };
+    const record = (over: Partial<CallRecord>): CallRecord => ({
+      callId: 'call-1',
+      kind: 'agent',
+      chatId: 'x',
+      state: 'live',
+      surfaceId: 'web-1',
+      surfaceKind: 'web',
+      sessionId: 's1',
+      startedAt: at(0),
+      rev: 1,
+      ...over,
+    });
+    const directPart = (chatId: string, sessionId: string, from: number, to: number) =>
+      costDirectCall({
+        sessionId,
+        chatId,
+        surfaceKind: 'mobile',
+        startedAt: from,
+        endedAt: to,
+        usage: {
+          stt: { engine: 'groq', model: 'whisper-large-v3-turbo', utteranceSeconds: [3, 4] },
+          tts: { engine: 'android', model: 'android-tts', requests: 0, characters: 0 },
+        },
+      });
+
+    it('a call moved to another device says so, starts once and ends with one line for both sessions', async () => {
+      const openCalls = new Set(['call-1']);
+      const { daemon, events, folder, glue, ledger } = setup({
+        callOpen: (id) => openCalls.has(id),
+      });
+      const chatId = await daemon.spawner.spawn({ folder });
+      events.length = 0;
+      glue.callStarted(init(chatId), 'call-1');
+      const onWeb = record({ chatId });
+      const onPhone = record({
+        chatId,
+        state: 'connecting',
+        surfaceId: 'phone-1',
+        surfaceKind: 'mobile',
+        sessionId: null,
+        rev: 2,
+      });
+      glue.callRecordChanged(onWeb, onPhone);
+      glue.callEnded({
+        init: init(chatId),
+        callId: 'call-1',
+        chatId,
+        startedAt: at(0),
+        endedAt: at(1),
+        engine: gemini,
+      });
+      glue.callStarted(init(chatId), 'call-1');
+      openCalls.delete('call-1');
+      glue.callRecordChanged(
+        { ...onPhone, state: 'live', sessionId: 's2' },
+        { ...onPhone, state: 'ended', sessionId: 's2', rev: 3 },
+      );
+      glue.callEnded({
+        init: init(chatId),
+        callId: 'call-1',
+        chatId,
+        startedAt: at(1),
+        endedAt: at(2),
+        engine: gemini,
+      });
+      await new Promise((r) => setTimeout(r, 20));
+      expect(messages(events).map((m) => m.content)).toEqual([
+        '[call] Call started',
+        '[call] Call moved to the phone',
+        '[call] Call ended · 2:00 · Gemini Flash · $0.034 · 10,000 tokens in / 1,200 out',
+      ]);
+      // Each session's spend stays on the ledger.
+      expect(ledger.totals(Date.UTC(2026, 9, 10)).monthUsd).toBeCloseTo(0.0344, 6);
+    });
+
+    it('a direct call that ran on two devices has one line, from its first start to its last end', async () => {
+      const openCalls = new Set(['call-1']);
+      const { daemon, events, folder, glue } = setup({ callOpen: (id) => openCalls.has(id) });
+      const chatId = await daemon.spawner.spawn({ folder });
+      events.length = 0;
+      glue.directCallStarted({ chatId, callId: 'call-1' });
+      glue.directCallEnded(directPart(chatId, 'call-1', at(0), at(1, 5)), 'call-1');
+      // The call's new device opens its line: no second `Call started`.
+      glue.directCallStarted({ chatId, callId: 'call-1' });
+      openCalls.delete('call-1');
+      glue.directCallEnded(directPart(chatId, 'call-1', at(1, 6), at(3)), 'call-1');
+      expect(messages(events).map((m) => m.content)).toEqual([
+        '[call] Call started',
+        '[call] Call ended · 3:00 · Groq Whisper · Android voice · $0.00044',
+      ]);
+    });
+
+    it('a call whose session ending ended it: the part comes first, then the record, and the line is written', async () => {
+      const openCalls = new Set(['call-1']);
+      const { daemon, events, folder, glue } = setup({ callOpen: (id) => openCalls.has(id) });
+      const chatId = await daemon.spawner.spawn({ folder });
+      events.length = 0;
+      glue.callEnded({
+        init: init(chatId),
+        callId: 'call-1',
+        chatId,
+        startedAt: at(0),
+        endedAt: at(1),
+        engine: gemini,
+      });
+      await new Promise((r) => setTimeout(r, 20));
+      expect(messages(events)).toEqual([]);
+      openCalls.delete('call-1');
+      const live = record({ chatId, sessionId: init(chatId).sessionId });
+      glue.callRecordChanged(live, { ...live, state: 'ended', rev: 2 });
+      expect(messages(events).map((m) => m.content)).toEqual([
+        '[call] Call ended · 1:00 · Gemini Flash · $0.017 · 5,000 tokens in / 600 out',
+      ]);
+    });
+
+    it('a part that arrives after the line is written is not a second line', async () => {
+      const { daemon, events, folder, glue, ledger } = setup({ callOpen: () => false });
+      const chatId = await daemon.spawner.spawn({ folder });
+      events.length = 0;
+      glue.directCallEnded(directPart(chatId, 'call-1', at(0), at(1)), 'call-1');
+      glue.directCallEnded(directPart(chatId, 'call-1', at(0, 2), at(1)), 'call-1');
+      expect(messages(events).map((m) => m.content)).toEqual([
+        '[call] Call ended · 1:00 · Groq Whisper · Android voice · $0.00022',
+      ]);
+      expect(ledger.totals(Date.UTC(2026, 9, 10)).monthCalls).toBe(2);
+    });
+
+    it('an agent call ended while paused writes its line from the sessions it ran', async () => {
+      const openCalls = new Set(['call-1']);
+      const { daemon, events, folder, glue } = setup({ callOpen: (id) => openCalls.has(id) });
+      const chatId = await daemon.spawner.spawn({ folder });
+      events.length = 0;
+      glue.callEnded({
+        init: init(chatId),
+        callId: 'call-1',
+        chatId,
+        startedAt: at(0),
+        endedAt: at(1),
+        engine: gemini,
+      });
+      await new Promise((r) => setTimeout(r, 20));
+      expect(messages(events)).toEqual([]);
+      openCalls.delete('call-1');
+      const paused = record({ chatId, state: 'paused', sessionId: null });
+      glue.callRecordChanged(paused, { ...paused, state: 'ended', rev: 2 });
+      expect(messages(events).map((m) => m.content)).toEqual([
+        '[call] Call ended · 1:00 · Gemini Flash · $0.017 · 5,000 tokens in / 600 out',
+      ]);
+    });
   });
 
   describe('after the call has ended (spec/07 § Answers after hang-up, § Call lines)', () => {

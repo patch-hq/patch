@@ -8,6 +8,7 @@ import { usePresenceStore } from '../../stores/presenceStore.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { ChatSearchField } from '../search/ChatSearchField.js';
 import { DevSourceBadge } from '../DevSourceBadge.js';
+import { NavButtons } from '../NavButtons.js';
 import { NotificationBell } from '../NotificationBell.js';
 
 // The wordmark with its status light, and the sidebar's own controls. Open
@@ -41,6 +42,7 @@ export function SidebarBrandRow({
           </button>
         ) : null}
         <NotificationBell />
+        {searching ? null : <NavButtons />}
         {standalone ? null : (
           <button
             type="button"

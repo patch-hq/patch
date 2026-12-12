@@ -41,9 +41,7 @@ export function CallVideoButtons(): JSX.Element | null {
   if (!call || paused !== null) return null;
   const support = callVideoSupport();
   const fail = (e: unknown): void =>
-    useUiStore
-      .getState()
-      .pushError(errorCopy.title('videoFailed'), { detail: (e as Error).message });
+    useUiStore.getState().pushError(errorCopy.title('videoFailed'), { detail: e as Error });
   const press = (source: 'camera' | 'screen'): void => {
     if (!support.supported) {
       useUiStore
@@ -129,9 +127,7 @@ export function CallVideoPreview(): JSX.Element | null {
   const box = previewBox(win.width, size);
   const origin = previewOrigin(corner, area, box, MARGIN);
   const fail = (e: unknown): void =>
-    useUiStore
-      .getState()
-      .pushError(errorCopy.title('videoFailed'), { detail: (e as Error).message });
+    useUiStore.getState().pushError(errorCopy.title('videoFailed'), { detail: e as Error });
   return createPortal(
     <div
       className="vb-video"

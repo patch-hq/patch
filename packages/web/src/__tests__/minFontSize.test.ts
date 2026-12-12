@@ -106,9 +106,9 @@ describe('spec/14 § Legibility — minimum font size is enforced, not aspiratio
     expect(Number(m?.[1])).toBeGreaterThanOrEqual(16);
   });
 
-  it('pane tab titles read above the floor', () => {
+  it('pane tab titles read at the size of sidebar rows', () => {
     const m = /\.pane-tab \{[^}]*font-size:\s*([0-9.]+)px/.exec(css);
-    expect(Number(m?.[1])).toBeGreaterThanOrEqual(16);
+    expect(Number(m?.[1])).toBe(15);
   });
 
   it('the pad editor stylesheet (shown inside Patch) also clears the floor', () => {

@@ -1,6 +1,7 @@
 import React from 'react';
+import { Alert } from 'react-native';
 import type { OutboxFile } from '@patch/outbox';
-import { errorCopy, modelHasCapability, sendLabel, stopOffered } from '@patch/wire';
+import { errorCopy, modelHasCapability, sendLabel, stopOffered, stopWarning } from '@patch/wire';
 import type { HookRunResult } from '@patch/wire/hooks';
 import { SEND_CONFIRM_TIMEOUT_MS } from '@patch/wire/pending-confirm';
 import { api } from '../../api/rest';
@@ -181,9 +182,7 @@ export function useSendPipeline({
         onSent?.(target);
       }
     } catch (e) {
-      useUiStore
-        .getState()
-        .pushError(errorCopy.title('chatNotCreated'), { detail: (e as Error).message });
+      useUiStore.getState().pushError(errorCopy.title('chatNotCreated'), { detail: e as Error });
     } finally {
       setResolving(false);
     }
@@ -323,7 +322,7 @@ export function useSendPipeline({
       try {
         await api.setLoop(chatId, { message: text, at: new Date(at).toISOString() });
       } catch (e) {
-        useUiStore.getState().pushError(errorCopy.failed('send'), { detail: (e as Error).message });
+        useUiStore.getState().pushError(errorCopy.failed('send'), { detail: e as Error });
         return false;
       }
       d.updateDraft('');
@@ -336,9 +335,7 @@ export function useSendPipeline({
       try {
         await addToTodo(chatId, text, files, att.waitForOwnUpload);
       } catch (e) {
-        useUiStore
-          .getState()
-          .pushError(errorCopy.failed('add task'), { detail: (e as Error).message });
+        useUiStore.getState().pushError(errorCopy.failed('add task'), { detail: e as Error });
         return;
       }
       d.updateDraft('');
@@ -359,8 +356,19 @@ export function useSendPipeline({
       nothingToSend &&
       micState === 'idle',
     stop(): void {
-      pendingSend.clear();
-      getWs().send({ type: 'chat.stop_request', chatId });
+      const go = (): void => {
+        pendingSend.clear();
+        getWs().send({ type: 'chat.stop_request', chatId });
+      };
+      const warning = stopWarning(row?.runningAgents);
+      if (!warning) {
+        go();
+        return;
+      }
+      Alert.alert(warning.title, warning.message, [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Stop', style: 'destructive', onPress: go },
+      ]);
     },
     sendLabel: (): string =>
       sendLabel(row?.chatStatus, d.draft.trim().length > 0) ??

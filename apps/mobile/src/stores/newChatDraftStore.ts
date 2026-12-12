@@ -120,9 +120,7 @@ function persist(drafts: Record<string, NewChatDraft>, order: string[]): void {
   try {
     store().set(CACHE_KEY, JSON.stringify({ drafts, order }));
   } catch (err) {
-    useUiStore
-      .getState()
-      .pushError(errorCopy.title('draftNotSaved'), { detail: (err as Error).message });
+    useUiStore.getState().pushError(errorCopy.title('draftNotSaved'), { detail: err as Error });
   }
 }
 
@@ -258,9 +256,7 @@ function flushPending(id: string): void {
     pendingOp.delete(id);
   } catch (err) {
     if ((err as Error).message === NOT_CONNECTED_MESSAGE) return;
-    useUiStore
-      .getState()
-      .pushError(errorCopy.title('draftNotSaved'), { detail: (err as Error).message });
+    useUiStore.getState().pushError(errorCopy.title('draftNotSaved'), { detail: err as Error });
   }
 }
 

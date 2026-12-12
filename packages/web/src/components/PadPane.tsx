@@ -166,14 +166,14 @@ export function PadPane({ padId }: { padId: string }): JSX.Element {
     mutationFn: (body: { share: 'private' | 'link' | 'public'; rotate?: boolean }) =>
       api.patchPad(padId, body),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ['pad', padId] }),
-    onError: (e) => pushError(errorCopy.failed('share'), { detail: (e as Error).message }),
+    onError: (e) => pushError(errorCopy.failed('share'), { detail: e as Error }),
   });
 
   async function copyLink(path: string): Promise<void> {
     try {
       await navigator.clipboard.writeText(new URL(path, window.location.origin).href);
     } catch (e) {
-      pushError(errorCopy.failed('copy'), { detail: (e as Error).message });
+      pushError(errorCopy.failed('copy'), { detail: e as Error });
     }
   }
 
@@ -183,7 +183,7 @@ export function PadPane({ padId }: { padId: string }): JSX.Element {
       void qc.invalidateQueries({ queryKey: ['pad', padId] });
       void usePadsStore.getState().refresh();
     },
-    onError: (e) => pushError(errorCopy.failed('rename'), { detail: (e as Error).message }),
+    onError: (e) => pushError(errorCopy.failed('rename'), { detail: e as Error }),
   });
 
   async function remove(): Promise<void> {
@@ -197,7 +197,7 @@ export function PadPane({ padId }: { padId: string }): JSX.Element {
     try {
       await api.deletePad(padId);
     } catch (e) {
-      pushError(errorCopy.failed('delete'), { detail: (e as Error).message });
+      pushError(errorCopy.failed('delete'), { detail: e as Error });
       return;
     }
     useLayoutStore.getState().closeWhere((ref) => ref.kind === 'pad' && ref.padId === padId);
@@ -239,7 +239,7 @@ export function PadPane({ padId }: { padId: string }): JSX.Element {
             data-testid="pad-open-chat"
             aria-label="Open chat"
             title="Open chat"
-            onClick={() => openRef({ kind: 'chat', chatId: pad.chatId }, 'here')}
+            onClick={() => openRef({ kind: 'chat', chatId: pad.chatId }, 'open')}
           >
             <MessageSquare size={16} aria-hidden />
           </button>

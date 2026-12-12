@@ -5,7 +5,6 @@ import { useQuery } from '@tanstack/react-query';
 import { api } from '../api/rest.js';
 import { TAB_KINDS, type KindBehaviour } from '../layout/tabKinds.js';
 import { chatIdOf } from '../model/select.js';
-import { current } from '../model/tab.js';
 import type { Ref, Tab } from '../model/types.js';
 import { chatWhere } from '../lib/chatWhere.js';
 import { useChatStore } from '../stores/chatStore.js';
@@ -100,10 +99,13 @@ export const TabButton = memo(function TabButton({
   tab,
   groupId,
   active,
+  subject,
   onContextMenu,
 }: {
   tab: Tab;
   groupId: string;
+  /** The workspace's own tab: closing it closes the group. */
+  subject: boolean;
   active: boolean;
   onContextMenu(e: MouseEvent, tab: Tab): void;
 }): JSX.Element {
@@ -111,7 +113,7 @@ export const TabButton = memo(function TabButton({
   const onClose = (): void => void useLayoutStore.getState().closeTab(tab.id);
   const closeGlyphs = useActionGlyphs('closeTab');
   const el = useRef<HTMLDivElement>(null);
-  const ref = current(tab);
+  const ref = tab.ref;
   const Icon = behaviour(ref).icon;
   useLayoutEffect(() => {
     if (active) el.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
@@ -136,7 +138,7 @@ export const TabButton = memo(function TabButton({
         onClose();
       }}
       onContextMenu={(e) => onContextMenu(e, tab)}
-      {...dragSource(tab)}
+      {...(subject ? {} : dragSource(tab))}
     >
       {ref.kind === 'chat' ? <ChatBadge chatId={ref.chatId} /> : <Icon size={16} aria-hidden />}
       <Title tabRef={ref} />
@@ -152,8 +154,8 @@ export const TabButton = memo(function TabButton({
         tabIndex={-1}
         className="pane-tab-close"
         data-testid={`tab-close-${tab.id}`}
-        aria-label="Close tab"
-        title={shortcutTitle('Close tab', closeGlyphs)}
+        aria-label={subject ? 'Close group' : 'Close tab'}
+        title={shortcutTitle(subject ? 'Close group' : 'Close tab', closeGlyphs)}
         onClick={(e) => {
           e.stopPropagation();
           onClose();

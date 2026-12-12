@@ -239,7 +239,7 @@ Chat: {name}`,
     id: 'voice.continued',
     title: 'Call moved to another device',
     readBy: 'Given to the voice agent when the call moves device in the middle of a reply',
-    default: `The user moved this call to another device while you were speaking. Carry straight on from where you were cut off, in the same voice and with no greeting or mention of the move, saying exactly these remaining words and nothing before them:
+    default: `The user moved this call to another device while you were speaking. Carry on from the start of the sentence you were in, in the same voice and with no greeting or mention of the move, saying exactly these words and nothing before them:
 {unspoken}`,
     slots: [{ name: 'unspoken', meaning: 'the words the old device had not said', required: true }],
   }),

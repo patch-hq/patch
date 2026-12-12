@@ -22,7 +22,7 @@ export const useTimersStore = create<TimersState>((set) => ({
     try {
       await api.timerAction(req);
     } catch (e) {
-      useUiStore.getState().pushError(errorCopy.failed('timer'), { detail: (e as Error).message });
+      useUiStore.getState().pushError(errorCopy.failed('timer'), { detail: e as Error });
     }
   },
 }));

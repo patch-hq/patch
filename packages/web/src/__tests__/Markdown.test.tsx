@@ -2,7 +2,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, cleanup, act, waitFor, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { useLayoutStore } from '../stores/layoutStore.js';
-import { chat, group, layout, shownPath } from './layoutFixtures.js';
+import { chat, shownPath, single } from './layoutFixtures.js';
 import hljs from 'highlight.js';
 import type { JSX } from 'react';
 import {
@@ -381,7 +381,7 @@ describe('useStreamingMarkdownText', () => {
 
 describe('Markdown chat links', () => {
   function renderLinked(content: string) {
-    useLayoutStore.getState().load(layout(group('g1', [chat('here')]), 'g1'));
+    useLayoutStore.getState().load(single([chat('here')]));
     return render(<Markdown content={content} />);
   }
 

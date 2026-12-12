@@ -44,7 +44,7 @@ function LifecycleIcon({ kind, count }: { kind: ViewKind; count: number | null }
         onClick={(e) => {
           if (e.metaKey || e.ctrlKey) return open.onClick(e);
           e.preventDefault();
-          toggleRef(ref, 'here');
+          toggleRef(ref, 'open');
         }}
         onAuxClick={open.onAuxClick}
         onContextMenu={open.onContextMenu}

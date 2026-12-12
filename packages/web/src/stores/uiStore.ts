@@ -9,7 +9,10 @@
 import { create } from 'zustand';
 import {
   CHAT_SEARCH_DEFAULT_EXCLUDE,
+  conditionCausing,
   errorDetailLine,
+  failureStatus,
+  type ToastCondition,
   type ChatSearchFilter,
   type ErrorTitle,
 } from '@patch/wire';
@@ -34,7 +37,6 @@ import {
   type Overrides,
 } from '../lib/keymap.js';
 import { loadDictateChord, saveDictateChord, type DictateChord } from '../lib/dictateChord.js';
-import { place } from '../model/place.js';
 import { useLayoutStore } from './layoutStore.js';
 
 // Column widths persist per-user across reloads (spec/14 ## Layout: "State
@@ -681,8 +683,18 @@ export interface ToastAction {
 
 /** What can ride with an error title: the raw message, a Retry, or a named next step. */
 export interface PushErrorOptions {
-  /** The original code or message, or why. Wrapped under the title (up to six lines); the full text is the hover title. */
-  detail?: string | undefined;
+  /**
+   * The original code or message, or why. Wrapped under the title (up to six lines); the full text is the hover title.
+   * Pass the failure itself rather than its message: its HTTP status says whether an
+   * active condition caused it (`conditionCausing`).
+   */
+  detail?: string | Error | undefined;
+  /**
+   * The ongoing condition this error reports (e.g. `serverTooOld`). Raised once while it lasts, even if
+   * dismissed, and taken down by `endCondition`. While it lasts, the failures it causes raise no toasts
+   * of their own, and those already up go.
+   */
+  condition?: ToastCondition | undefined;
   /** Re-run the failed thing: drawn as the toast's action, labelled Retry. */
   retry?: (() => void) | undefined;
   /** A named next step (e.g. Settings). Wins over `retry`. */
@@ -712,6 +724,10 @@ export interface ErrorToast {
   detail: string | null;
   /** ms timestamp. */
   at: number;
+  /** The condition this toast reports; `endCondition` removes it. */
+  condition?: ToastCondition;
+  /** The HTTP status of the failure it reports, if any: a condition raised later takes it down. */
+  status?: number;
 }
 
 /** How long an info or ok toast stays up. Errors stay until dismissed. */
@@ -906,6 +922,10 @@ interface UiState {
    */
   taskAddChatId: string | null;
   errors: ErrorToast[];
+  /** Conditions raised through `pushError` and not yet ended. */
+  conditions: ToastCondition[];
+  /** The condition is over: forget it and take its toast down. */
+  endCondition(condition: ToastCondition): void;
   /**
    * The confirmation currently shown in the custom modal, or null when none is
    * open. Set by `confirm()`, cleared by `resolveConfirm()`.
@@ -1086,6 +1106,14 @@ export const useUiStore = create<UiState>((set, get) => ({
   toolsPanelChatId: null,
   taskAddChatId: null,
   errors: [],
+  conditions: [],
+  endCondition(condition) {
+    if (!get().conditions.includes(condition)) return;
+    set({
+      conditions: get().conditions.filter((c) => c !== condition),
+      errors: get().errors.filter((e) => e.condition !== condition),
+    });
+  },
   confirmDialog: null,
   promptDialog: null,
   setExpiredJobsOpen(v) {
@@ -1264,7 +1292,7 @@ export const useUiStore = create<UiState>((set, get) => ({
     if (clicked) ordered.push(clicked);
     for (const entry of ordered) {
       const layout = useLayoutStore.getState();
-      layout.place(place(layout, { kind: 'file', chatId: d.chatId, path: entry.path }, 'tab'));
+      layout.place({ kind: 'file', chatId: d.chatId, path: entry.path }, 'add');
     }
   },
   setFileDiffIndex(i) {
@@ -1375,19 +1403,38 @@ export const useUiStore = create<UiState>((set, get) => ({
   },
   pushError(errorTitle, opts) {
     const message = errorTitle.text;
-    const detail = errorDetailLine(opts?.detail);
-    // Dedupe identical errors: a flapping WS reconnect (e.g. an expired
-    // credential) fires the same title repeatedly — without this they pile
-    // up as a stack of identical toasts. Two failures that share a title but
-    // carry DIFFERENT details are two failures, so the detail is part of the
-    // identity.
-    const existing = get().errors.find(
-      (e) => e.level === 'error' && e.message === message && (e.detail ?? '') === (detail ?? ''),
+    const detail = errorDetailLine(
+      opts?.detail instanceof Error ? opts.detail.message : opts?.detail,
     );
-    if (existing) return;
+    const status = failureStatus(opts?.detail);
+    const condition = opts?.condition;
+    const cause = conditionCausing(get().conditions, status);
+    if (cause !== null) {
+      // Part of a condition already on screen: its toast says why.
+      console.warn(`[ui] ${message} (${detail ?? ''}) belongs to ${cause}`);
+      return;
+    }
+    let errors = get().errors;
+    if (condition !== undefined) {
+      if (get().conditions.includes(condition)) return;
+      set({ conditions: [...get().conditions, condition] });
+      // Failures it caused before it was known are its, too.
+      errors = errors.filter((e) => conditionCausing([condition], e.status) === null);
+    }
+    // Dedupe identical errors: a flapping WS reconnect fires the same title
+    // repeatedly. Two failures that share a title but carry DIFFERENT details
+    // are two failures, so the detail is part of the identity.
+    if (
+      errors.some(
+        (e) => e.level === 'error' && e.message === message && (e.detail ?? '') === (detail ?? ''),
+      )
+    ) {
+      set({ errors });
+      return;
+    }
     set({
       errors: [
-        ...get().errors,
+        ...errors,
         {
           id: toastId(),
           message,
@@ -1396,6 +1443,8 @@ export const useUiStore = create<UiState>((set, get) => ({
           action: opts?.action ?? null,
           detail,
           at: Date.now(),
+          ...(condition !== undefined ? { condition } : {}),
+          ...(status !== undefined ? { status } : {}),
         },
       ],
     });

@@ -85,6 +85,9 @@ export interface ShortcutHandlers {
   /** ⌘\ — split the active pane, moving its active tab into a new pane
    *  beside it. */
   onSplitPane(): void;
+  /** ⌘←/⌘→ — Back and Forward through the selection history. */
+  onBack(): void;
+  onForward(): void;
 }
 
 /** What each modifier glyph is called on a keyboard that does not print it. */
@@ -229,7 +232,6 @@ export const SHORTCUT_TABLE: ShortcutEntry[] = [
     keys: '⌘ ← / ⌘ →',
     ids: ['historyBack', 'historyForward'],
     action: 'Back / Forward through the navigation history',
-    // Enforced by TopBar itself, not by this file's handler.
     scope: other('Chat panel shown, no field focused'),
   },
   { keys: '⌘ 1', ids: ['jumpManager'], action: 'Jump to Manager', scope: CHAT_VIEW },
@@ -336,6 +338,10 @@ export function useActionGlyphs(id: ActionId): string {
   const overrides = useUiStore((st) => st.shortcutOverrides);
   return actionGlyphs(id, overrides);
 }
+
+/** Where ⌘← and ⌘→ already mean something: text fields, rich-text editors and the terminal. */
+const TEXT_EDITING =
+  'input, textarea, select, [contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"], .xterm';
 
 function isTextFieldTarget(e: KeyboardEvent): boolean {
   const el = e.target as HTMLElement | null;
@@ -539,6 +545,14 @@ export function useShortcuts(handlers: ShortcutHandlers, scope: ShortcutScopeSta
       if (is('closeTab')) {
         e.preventDefault();
         handlers.onCloseTab();
+        return;
+      }
+      // ⌘←/⌘→ already mean something in text fields, rich-text editors and the terminal.
+      if (is('historyBack') || is('historyForward')) {
+        if ((e.target as HTMLElement | null)?.closest?.(TEXT_EDITING)) return;
+        e.preventDefault();
+        if (is('historyBack')) handlers.onBack();
+        else handlers.onForward();
         return;
       }
       if (is('splitPane')) {

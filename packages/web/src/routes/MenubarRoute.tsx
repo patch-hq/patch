@@ -131,7 +131,7 @@ export function MenubarRoute(): JSX.Element {
       addLocalMessage(managerId, message, localId);
       setText('');
     } catch (e) {
-      pushError(errorCopy.failed('send'), { detail: (e as Error).message });
+      pushError(errorCopy.failed('send'), { detail: e as Error });
     }
   }
 

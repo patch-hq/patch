@@ -41,9 +41,13 @@ export async function splitRight(page: Page): Promise<void> {
 
 interface LayoutNode {
   type: 'group' | 'split';
-  tabs?: { id: string; entries: { kind: string; chatId?: string }[]; at: number }[];
-  activeId?: string | null;
+  workspaceId?: string;
   children?: { node: LayoutNode }[];
+}
+
+interface Workspace {
+  tabs: { id: string; ref: { kind: string; chatId?: string } }[];
+  activeId: string;
 }
 
 /** What each group shows, in reading order: its active tab's ref as `kind`, or `chat:<id>` for a chat. */
@@ -51,18 +55,27 @@ export const shownByGroup = (page: Page): Promise<(string | null)[]> =>
   page.evaluate(() => {
     const store = (
       window as unknown as {
-        __layoutStore: { getState(): { root: LayoutNode; focusedGroupId: string } };
+        __layoutStore: {
+          getState(): { root: LayoutNode; workspaces: Record<string, Workspace> };
+        };
       }
     ).__layoutStore;
+    const { root, workspaces } = store.getState();
     const leaves = (n: LayoutNode): LayoutNode[] =>
       n.type === 'group' ? [n] : n.children!.flatMap((c) => leaves(c.node));
-    return leaves(store.getState().root).map((g) => {
-      const tab = g.tabs!.find((t) => t.id === g.activeId);
-      const ref = tab?.entries[tab.at];
-      if (!ref) return null;
+    return leaves(root).map((g) => {
+      const w = workspaces[g.workspaceId!]!;
+      const ref = w.tabs.find((t) => t.id === w.activeId)!.ref;
       return ref.kind === 'chat' ? `chat:${ref.chatId}` : ref.kind;
     });
   });
+
+/** Add an empty new-chat group to the right with the New group button. */
+export async function newGroup(page: Page): Promise<void> {
+  const before = await groups(page).count();
+  await page.getByTestId('new-group').click();
+  await expect(groups(page)).toHaveCount(before + 1);
+}
 
 /** The tab on screen in the focused group; its text is what the chat or page is called. */
 export const activeTab = (page: Page): Locator => page.locator('.tab-row-focused .pane-tab.active');

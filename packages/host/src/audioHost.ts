@@ -125,7 +125,7 @@ export async function startAudioHost(deps: AudioHostDeps): Promise<AudioServerHa
     }),
     people: () => ({ profiles: settings.voiceProfiles, guestPrompt: prompts.text('voice.guest') }),
     makeTimeline: (init) => chatVoice.makeTimeline(init),
-    onCallStarted: (init) => chatVoice.callStarted(init),
+    onCallStarted: (init, callId) => chatVoice.callStarted(init, callId),
     onProviderSessionSwitched: (info) => chatVoice.providerSessionSwitched(info),
     onCallEnded: (info) => chatVoice.callEnded(info),
     providerLimits: deps.providerLimits,

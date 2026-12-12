@@ -32,3 +32,35 @@ export function str(v: unknown, path: string): string {
 export function num(v: unknown, path: string): number {
   return typeof v === 'number' && Number.isFinite(v) ? v : corrupt(path, v, 'expected a number');
 }
+
+/** A split tree whose leaves are `G`; the stored shapes differ only in what a group holds. */
+export type Tree<G> =
+  | G
+  | {
+      type: 'split';
+      id: string;
+      dir: 'row' | 'column';
+      children: { node: Tree<G>; size: number }[];
+    };
+
+export function readTree<G>(
+  v: unknown,
+  path: string,
+  group: (n: Record<string, unknown>, id: string, path: string) => G,
+): Tree<G> {
+  const n = rec(v, path);
+  const id = str(n['id'], `${path}.id`);
+  if (n['type'] === 'group') return group(n, id, path);
+  if (n['type'] !== 'split') return corrupt(`${path}.type`, n['type'], 'expected group or split');
+  const dir = n['dir'];
+  if (dir !== 'row' && dir !== 'column') corrupt(`${path}.dir`, dir, 'expected row or column');
+  const children = arr(n['children'], `${path}.children`).map((c, i) => {
+    const child = rec(c, `${path}.children[${i}]`);
+    return {
+      node: readTree(child['node'], `${path}.children[${i}].node`, group),
+      size: num(child['size'], `${path}.children[${i}].size`),
+    };
+  });
+  if (children.length < 2) corrupt(`${path}.children`, children, 'a split needs two children');
+  return { type: 'split', id, dir, children };
+}

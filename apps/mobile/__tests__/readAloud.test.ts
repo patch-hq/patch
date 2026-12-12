@@ -25,9 +25,9 @@ beforeEach(() => {
 });
 
 describe('plainSpeech', () => {
-  it('drops markup and code', () => {
+  it('drops markup, and skips code silently (spec/07 § What a call skips)', () => {
     expect(plainSpeech('# Hi\n\n**bold** [link](http://x) `c`\n\n```\ncode\n```')).toBe(
-      'Hi. bold link c. code block.',
+      'Hi. bold link c',
     );
   });
 });

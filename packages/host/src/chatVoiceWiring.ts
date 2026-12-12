@@ -39,6 +39,8 @@ export interface ChatVoiceWiringDeps {
   audioServer: () => AudioServerHandle | undefined;
   /** True while a device has a direct call open on the chat. */
   isDirectCall: (chatId: string) => boolean;
+  /** Whether a call's record is still open: its one line waits for it to end. */
+  callOpen: (callId: string) => boolean;
   replies: VoiceDeps['replies'];
   voiceLedger: VoiceDeps['ledger'];
   providerKeys: { get(id: string): string | undefined };
@@ -140,6 +142,7 @@ export function createChatVoiceWiring(deps: ChatVoiceWiringDeps): ChatVoiceWirin
     startMessages: () => settings.voiceStartMessages,
     sessionsOnChat: (chatId) => deps.audioServer()?.sessionsOnChat(chatId) ?? [],
     isDirectCall: deps.isDirectCall,
+    callOpen: deps.callOpen,
     sessionById: (sessionId) => deps.audioServer()?.sessionById(sessionId),
     openCallIdsOn: (chatId) => deps.audioServer()?.openCallIdsOn(chatId) ?? [],
     lookup,

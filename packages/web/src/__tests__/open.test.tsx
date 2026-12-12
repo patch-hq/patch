@@ -1,14 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReactElement } from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
-import { openLink, openPath, openRef, promoteTab, toggleRef } from '../lib/open.js';
+import { openLink, openPath, openRef, toggleRef } from '../lib/open.js';
 import { useOpenable } from '../lib/useOpenable.js';
-import { focusedRef } from '../model/select.js';
-import { current } from '../model/tab.js';
+import { focusedRef, focusedTab, focusedWorkspace } from '../model/select.js';
 import { groupsOf } from '../model/tree.js';
 import type { Ref } from '../model/types.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
-import { chat, group, layout } from './layoutFixtures.js';
+import { chat, groupRefs, single } from './layoutFixtures.js';
 
 // A window opens through the desktop bridge; no module is mocked, so the real URL is asserted.
 const openWindow = vi.fn();
@@ -23,7 +22,7 @@ afterEach(() => {
 beforeEach(() => {
   openWindow.mockClear();
   (window as unknown as { patch?: unknown }).patch = { openWindow };
-  store().load(layout(group('g1', [chat('a')]), 'g1'));
+  store().load(single([chat('a')]));
 });
 
 describe('openLink', () => {
@@ -33,24 +32,30 @@ describe('openLink', () => {
     expect(groupsOf(store().root)).toHaveLength(1);
   });
 
-  it('opens every other page beside the one being read', () => {
-    openLink('/jobs/j1');
-    expect(focusedRef(store())).toEqual({ kind: 'job', jobId: 'j1' });
-    expect(groupsOf(store().root)).toHaveLength(2);
+  it('opens a page in place, as a click on the sidebar would', () => {
+    openLink('/jobs');
+    expect(focusedRef(store())).toEqual({ kind: 'jobs' });
+    expect(groupRefs()).toEqual([[{ kind: 'jobs' }]]);
+  });
+
+  it('adds anything else to the group, so the page being read stays', () => {
+    openLink('/chats/a/file?path=x.ts');
+    expect(groupRefs()).toEqual([[chat('a'), { kind: 'file', chatId: 'a', path: 'x.ts' }]]);
+    expect(groupsOf(store().root)).toHaveLength(1);
   });
 });
 
 describe('openRef', () => {
-  it('here navigates the active tab', () => {
+  it('open swaps the focused group to the chat and parks the one it showed', () => {
     openRef(chat('b'));
-    expect(focusedRef(store())).toEqual(chat('b'));
-    expect(groupsOf(store().root)[0]!.tabs).toHaveLength(1);
+    expect(groupRefs()).toEqual([[chat('b')]]);
+    expect(Object.keys(store().workspaces)).toHaveLength(2);
   });
 
-  it('tab adds a tab, side splits to the right', () => {
-    openRef(chat('b'), 'tab');
-    expect(groupsOf(store().root)[0]!.tabs).toHaveLength(2);
-    openRef(chat('c'), 'side');
+  it('add adds a tab, group splits to the right', () => {
+    openRef(chat('b'), 'add');
+    expect(focusedWorkspace(store()).tabs).toHaveLength(2);
+    openRef(chat('c'), 'group');
     expect(groupsOf(store().root)).toHaveLength(2);
     expect(focusedRef(store())).toEqual(chat('c'));
   });
@@ -62,28 +67,16 @@ describe('openRef', () => {
     expect(store().root).toBe(before);
   });
 
-  it('an explicit window opens a window even for an open singleton', () => {
-    openRef(settings, 'tab');
+  it('an explicit window opens a window even for an open page', () => {
+    openRef(settings, 'add');
     openRef(settings, 'window');
     expect(openWindow).toHaveBeenCalledWith('/settings?tabWindow=1&sidebar=hidden', undefined);
   });
 
-  it('promote replaces the named tab without history or a change of focus', () => {
-    store().load(layout(group('g1', [chat('a')]), 'g1'));
-    promoteTab('g1-t0', chat('b'));
-    expect(groupsOf(store().root)[0]!.tabs[0]!.entries).toEqual([chat('b')]);
-  });
-
-  it('promoting a tab that was closed opens nothing', () => {
-    const before = store().root;
-    promoteTab('closed', chat('b'));
-    expect(store().root).toBe(before);
-  });
-
-  it('opening a settings ref on an open Settings tab switches its page', () => {
+  it('opening a settings ref on a shown Settings group switches its page', () => {
     openRef({ kind: 'settings' });
     openRef({ kind: 'settings', page: 'voice' });
-    expect(groupsOf(store().root)[0]!.tabs).toHaveLength(1);
+    expect(focusedWorkspace(store()).tabs).toHaveLength(1);
     expect(focusedRef(store())).toEqual({ kind: 'settings', page: 'voice' });
   });
 });
@@ -92,7 +85,7 @@ describe('openPath', () => {
   it('opens what the URL names, with its seq', () => {
     openPath('/chats/z?seq=12');
     expect(focusedRef(store())).toEqual(chat('z'));
-    expect(groupsOf(store().root)[0]!.tabs[0]!.pendingSeq).toBe(12);
+    expect(focusedTab(store()).pendingSeq).toBe(12);
   });
 
   it('says so when nothing opens there', () => {
@@ -109,7 +102,7 @@ describe('toggleRef', () => {
     const terminal: Ref = { kind: 'terminal', chatId: 'a' };
     toggleRef(terminal);
     expect(focusedRef(store())).toEqual(terminal);
-    expect(groupsOf(store().root)[0]!.tabs.map((t) => current(t))).toEqual([chat('a'), terminal]);
+    expect(groupRefs()).toEqual([[chat('a'), terminal]]);
     toggleRef(terminal);
     expect(focusedRef(store())).toEqual(chat('a'));
   });
@@ -117,13 +110,13 @@ describe('toggleRef', () => {
   it('focuses an open tool that is not on screen instead of closing it', () => {
     const terminal: Ref = { kind: 'terminal', chatId: 'a' };
     toggleRef(terminal);
-    store().setActive('g1', 'g1-t0');
+    store().setActive('g1', 'w1-t0');
     toggleRef(terminal);
     expect(focusedRef(store())).toEqual(terminal);
   });
 });
 
-function Link({ intent }: { intent?: 'side' }): ReactElement {
+function Link({ intent }: { intent?: 'group' }): ReactElement {
   const o = useOpenable(chat('b'), intent);
   return (
     <>
@@ -142,25 +135,30 @@ function Link({ intent }: { intent?: 'side' }): ReactElement {
 
 describe('useOpenable', () => {
   it('click opens with the intent it was given', () => {
-    render(<Link intent="side" />);
+    render(<Link intent="group" />);
     fireEvent.click(screen.getByText('link'));
     expect(groupsOf(store().root)).toHaveLength(2);
   });
 
-  it('⌘-click opens a window and middle-click a new tab', () => {
+  it('⌘-click opens a window and middle-click adds a tab', () => {
     render(<Link />);
     fireEvent.click(screen.getByText('link'), { metaKey: true });
     expect(openWindow).toHaveBeenCalledWith('/chats/b?tabWindow=1&sidebar=hidden', undefined);
     fireEvent(screen.getByText('link'), new MouseEvent('auxclick', { button: 1, bubbles: true }));
-    expect(groupsOf(store().root)[0]!.tabs).toHaveLength(2);
+    expect(focusedWorkspace(store()).tabs).toHaveLength(2);
   });
 
   it('right-click offers the four ways to open', () => {
     render(<Link />);
     fireEvent.contextMenu(screen.getByText('link'));
     const labels = screen.getAllByRole('menuitem').map((i) => i.textContent);
-    expect(labels).toEqual(['Open', 'Open in new tab', 'Open to the side', 'Open in new window']);
-    fireEvent.click(screen.getByText('Open to the side'));
+    expect(labels).toEqual([
+      'Open',
+      'Add to this group',
+      'Open in new group',
+      'Open in new window',
+    ]);
+    fireEvent.click(screen.getByText('Open in new group'));
     expect(groupsOf(store().root)).toHaveLength(2);
   });
 });

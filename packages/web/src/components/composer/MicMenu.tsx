@@ -25,7 +25,7 @@ export function useMicMenu(actions: { keepDictating(): void; openSettings(): voi
     if (!menu.anchor) return;
     setMicId(loadMicDeviceId());
     const onErr = (err: Error): void =>
-      useUiStore.getState().pushError(errorCopy.title('micListFailed'), { detail: err.message });
+      useUiStore.getState().pushError(errorCopy.title('micListFailed'), { detail: err });
     listMics().then(setMics, onErr);
     systemDefaultMicName().then(setDefaultMicName, onErr);
   }, [menu.anchor]);

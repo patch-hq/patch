@@ -15,8 +15,6 @@ export async function refreshRoster(): Promise<void> {
     const list = await api.listChats();
     useChatStore.getState().hydrate(list.chats.map(toChatListRow));
   } catch (e) {
-    useUiStore
-      .getState()
-      .pushError(errorCopy.title('loadChatsFailed'), { detail: (e as Error).message });
+    useUiStore.getState().pushError(errorCopy.title('loadChatsFailed'), { detail: e as Error });
   }
 }

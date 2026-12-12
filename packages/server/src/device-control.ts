@@ -13,6 +13,7 @@ import type { FastifyInstance } from 'fastify';
 import type { Logger } from 'pino';
 import WebSocket from 'ws';
 import {
+  AuthError,
   isDeviceSurfaceKind,
   mintSurfaceCredential,
   verifySurfaceCredential,
@@ -20,7 +21,7 @@ import {
 } from '@patch/auth';
 import { ulid } from 'ulid';
 import { z } from 'zod';
-import { SPECIAL_THREAD_IDS } from '@patch/wire';
+import { AUTH_CLOSE_REASONS, SPECIAL_THREAD_IDS } from '@patch/wire';
 import {
   decodeDeviceControl,
   encodeDeviceControl,
@@ -63,6 +64,9 @@ const AddDeviceBody = z
 
 /** WebSocket close code for a refused credential (application range). */
 const CLOSE_UNAUTHORISED = 4401;
+
+/** The server will not take this device's token: final, unlike a fault while checking it. */
+class DeviceRefused extends Error {}
 /** Closes a connection whose device has connected again elsewhere: the newest connection wins. */
 export const CLOSE_REPLACED = 4409;
 
@@ -227,14 +231,14 @@ export function registerDeviceControlRoute(
       const [name, token] = proto.split(',').map((s) => s.trim());
       if (name === DEVICE_SUBPROTOCOL && token) return token;
     }
-    throw new Error('missing bearer');
+    throw new DeviceRefused('missing bearer');
   };
 
   const authenticate = async (
     token: string,
   ): Promise<{ deviceId: string; label: string; accountId: string; kind: DeviceSurfaceKind }> => {
     const account = deps.registry.getAccount();
-    if (!account) throw new Error('no account');
+    if (!account) throw new DeviceRefused('no account');
     const claims = await verify(token, {
       userPublicKey: account.userPublicKey,
       // A device credential carries no exp by design; revocation ends it.
@@ -242,9 +246,9 @@ export function registerDeviceControlRoute(
       now: Math.floor(now() / 1000),
     });
     if (!isDeviceSurfaceKind(claims.surface_kind)) {
-      throw new Error(`${claims.surface_kind} is not a device`);
+      throw new DeviceRefused(`${claims.surface_kind} is not a device`);
     }
-    if (deps.registry.isRevoked(claims.surface_id)) throw new Error('device revoked');
+    if (deps.registry.isRevoked(claims.surface_id)) throw new DeviceRefused('device revoked');
     return {
       deviceId: claims.surface_id,
       label: claims.label,
@@ -479,8 +483,12 @@ export function registerDeviceControlRoute(
           });
         },
         (err: Error) => {
-          deps.logger.warn({ err: err.message }, 'device-control: refused');
-          socket.close(CLOSE_UNAUTHORISED, 'unauthorised');
+          // A token refused is final for the device. A server that failed while
+          // checking it is not: the device dials again (spec/10 § Renewal, the
+          // same 4401 reasons as the account socket).
+          const refused = err instanceof DeviceRefused || err instanceof AuthError;
+          deps.logger.warn({ err: err.message, refused }, 'device-control: refused');
+          socket.close(CLOSE_UNAUTHORISED, refused ? 'unauthorised' : AUTH_CLOSE_REASONS.error);
         },
       );
     socket.on('error', () => undefined);

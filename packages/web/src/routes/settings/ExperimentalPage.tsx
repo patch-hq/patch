@@ -29,7 +29,7 @@ export function ExperimentalPage(): JSX.Element {
               disabled={!loaded}
               onChange={(next) => {
                 void update({ [f.key]: next }).catch((e: Error) =>
-                  pushError(errorCopy.title('settingsNotSaved'), { detail: e.message }),
+                  pushError(errorCopy.title('settingsNotSaved'), { detail: e }),
                 );
               }}
               testid={`experimental-${f.key.slice('experimental'.length).toLowerCase()}`}

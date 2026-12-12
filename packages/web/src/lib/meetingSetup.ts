@@ -78,7 +78,7 @@ export async function beginMeeting(chatId: string): Promise<void> {
   } catch (err) {
     useUiStore
       .getState()
-      .pushError(errorCopy.title('meetingPermissions'), { detail: (err as Error).message });
+      .pushError(errorCopy.title('meetingPermissions'), { detail: err as Error });
     return;
   }
   if (!p || missing(p).length === 0) {
@@ -105,9 +105,7 @@ export async function allowPermission(kind: MeetingPermissionKind): Promise<void
   try {
     await bridge.requestMeetingPermission(kind);
   } catch (err) {
-    useUiStore
-      .getState()
-      .pushError(errorCopy.title('notAllowed'), { detail: (err as Error).message });
+    useUiStore.getState().pushError(errorCopy.title('notAllowed'), { detail: err as Error });
   } finally {
     useMeetingSetup.setState({ asking: null });
     const p = await readPermissions();

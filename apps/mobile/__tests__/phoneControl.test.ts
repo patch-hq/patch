@@ -66,6 +66,6 @@ describe('phone control', () => {
     send.mockRejectedValue(new Error('no key'));
     handlePhoneControl({ kind: 'media', action: 'play' });
     await vi.waitFor(() => expect(pushError).toHaveBeenCalled());
-    expect(pushError.mock.calls[0]![1]).toEqual({ detail: 'no key' });
+    expect(pushError.mock.calls[0]![1]).toEqual({ detail: new Error('no key') });
   });
 });

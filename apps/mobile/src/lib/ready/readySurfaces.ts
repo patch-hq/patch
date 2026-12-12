@@ -52,9 +52,7 @@ export function syncReadySurfaces(): Promise<void> {
         await drawing.draw();
       } catch (e) {
         drawn[i] = null; // try again on the next change
-        useUiStore
-          .getState()
-          .pushError(errorCopy.title(drawing.failed), { detail: (e as Error).message });
+        useUiStore.getState().pushError(errorCopy.title(drawing.failed), { detail: e as Error });
       }
     });
   });

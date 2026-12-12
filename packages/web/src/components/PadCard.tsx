@@ -49,7 +49,7 @@ export function PadCard({ padId, title }: { padId: string; title: string }): JSX
         className="pads-open"
         data-testid="pad-card-open"
         disabled={Boolean(error)}
-        onClick={() => openRef({ kind: 'pad', padId }, 'side')}
+        onClick={() => openRef({ kind: 'pad', padId }, 'add')}
       >
         Open
       </button>
