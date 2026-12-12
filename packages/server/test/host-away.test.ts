@@ -15,7 +15,8 @@ const HOST_AWAY_DEADLINE_MS = 15_000;
 describe('HostAway', () => {
   let up: Set<string>;
   let away: Array<[string, HostAwayKind]>;
-  let announced: Array<[string, string]>;
+  let announced: Array<[string, string, string | undefined]>;
+  let lost: string[];
   let clock: number;
   const make = (hostIds: string[] = []) =>
     new HostAway({
@@ -23,7 +24,8 @@ describe('HostAway', () => {
       now: () => clock,
       isLinkUp: (h) => up.has(h),
       hostIds: () => hostIds,
-      announce: (h, s) => announced.push([h, s]),
+      announce: (h, s, reason) => announced.push([h, s, reason]),
+      lost: (h) => lost.push(h),
       away: (h, k) => away.push([h, k]),
     });
 
@@ -32,6 +34,7 @@ describe('HostAway', () => {
     up = new Set(['h1']);
     away = [];
     announced = [];
+    lost = [];
     clock = 1_000;
   });
   afterEach(() => vi.useRealTimers());
@@ -78,11 +81,34 @@ describe('HostAway', () => {
     a.linkChanged('h1', 'offline');
     vi.advanceTimersByTime(HOST_LINK_GRACE_MS + 1_000);
     expect(away).toEqual([['h1', 'restarting']]);
+    expect(lost).toEqual(['h1']);
+    expect(announced).toEqual([]);
     vi.advanceTimersByTime(120_000);
     expect(away).toEqual([
       ['h1', 'restarting'],
       ['h1', 'offline'],
     ]);
+    expect(announced).toEqual([['h1', 'offline', undefined]]);
+  });
+
+  it('an update that does not return says so in the offline it ends with, and never reads updating after', () => {
+    const a = make();
+    a.announceRestart('h1', 'update');
+    up.delete('h1');
+    a.linkChanged('h1', 'offline');
+    vi.advanceTimersByTime(120_000);
+    expect(announced).toEqual([['h1', 'offline', 'did not come back after the update']]);
+    expect(a.awayOf('h1')).toMatchObject({ kind: 'offline' });
+    vi.advanceTimersByTime(600_000);
+    expect(announced).toHaveLength(1);
+  });
+
+  it('an unannounced drop is told offline after the grace', () => {
+    const a = make();
+    up.delete('h1');
+    a.linkChanged('h1', 'offline');
+    vi.advanceTimersByTime(HOST_LINK_GRACE_MS);
+    expect(announced).toEqual([['h1', 'offline', undefined]]);
   });
 
   it('a restart that returns inside the window never reads offline and records no span', () => {

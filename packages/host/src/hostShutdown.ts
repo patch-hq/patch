@@ -16,6 +16,8 @@ export interface HostShutdownDeps {
   homeLock: HomeLock;
   daemon: Pick<Daemon, 'beginShutdown' | 'events' | 'startup'>;
   send: (event: WireEvent) => void;
+  /** Whether this stop is an update's own restart. */
+  updating: () => boolean;
   /** Stops what samples the host, before turns are let go. */
   stopHealth: () => void;
   /** Records why the host is stopping. */
@@ -28,7 +30,11 @@ export function installShutdown(d: HostShutdownDeps) {
   const { logger, daemon } = d;
   const shutdown = async (): Promise<void> => {
     // Every stop is one the host chose: the server shows its chats as restarting, not offline.
-    d.send({ type: 'host.restarting', hostId: d.hostId });
+    d.send({
+      type: 'host.restarting',
+      hostId: d.hostId,
+      reason: d.updating() ? 'update' : 'restart',
+    });
     d.stopHealth();
     daemon.beginShutdown();
     const detached = detachDurableTurns();

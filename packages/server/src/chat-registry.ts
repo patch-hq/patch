@@ -58,7 +58,12 @@ import type {
   HostChatFacts,
   ChatBranch,
 } from '@patch/wire';
-import { isReservedSpecialThread, type ChatQuery, type SnoozeRecord } from '@patch/wire';
+import {
+  hostAwayPhrase,
+  isReservedSpecialThread,
+  type ChatQuery,
+  type SnoozeRecord,
+} from '@patch/wire';
 import { matches } from './chat-query.js';
 import { SectionWatchedMap } from './chat-section-watch.js';
 
@@ -989,6 +994,11 @@ export class ChatRegistry {
   /** Where the status reads whether a chat's host is away; HostAway is the one owner. */
   setHostAway(awayOf: (hostId: string) => AwayHost | null): void {
     this.awayOf = awayOf;
+  }
+
+  /** "<host> is updating" or "<host> is offline", for a refusal: the host's link is down, HostAway says why. */
+  hostGonePhrase(hostId: string, hostName: string): string {
+    return hostAwayPhrase(hostName, this.awayOf(hostId)?.kind ?? 'offline');
   }
 
   /** Whether the host is away right now (restarting or offline), as HostAway states it. */

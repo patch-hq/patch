@@ -310,7 +310,7 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRoutesDeps): 
         );
         return reply.code(503).send({
           error: 'host_offline',
-          message: `${name} is offline, so the chat was not started`,
+          message: `${deps.chatRegistry.hostGonePhrase(parsed.data.hostId, name)}, so the chat was not started`,
           hostId: parsed.data.hostId,
         });
       }

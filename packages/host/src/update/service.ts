@@ -77,6 +77,11 @@ export class UpdateService {
     deps.lifecycle.own('update timer', 'work', () => clearTimeout(this.timer));
   }
 
+  /** An update is being installed: the restart that comes next is its own. */
+  installing(): boolean {
+    return this.rec.attempt !== undefined;
+  }
+
   /** The record as the host reports it: the `update` status and the older fields derived from it. */
   report(): Pick<
     HostInfoEvent,

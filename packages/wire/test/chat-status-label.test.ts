@@ -28,6 +28,20 @@ describe('chatStatusLabel', () => {
       text: 'Not sent',
     });
   });
+  it('tells a message held for an updating host that it will be delivered', () => {
+    expect(
+      chatStatusLabel({
+        state: 'queued_offline',
+        since: 0,
+        away: 'restarting',
+        awaySince: 1,
+        hostName: 'Mac',
+      }),
+    ).toEqual({
+      kind: 'updating',
+      text: "Mac is updating, your message will be delivered when it's back",
+    });
+  });
   it('has nothing to say for idle or running', () => {
     expect(chatStatusLabel({ state: 'idle', since: 0 })).toBeNull();
     expect(chatStatusLabel({ state: 'running', since: 0 })).toBeNull();

@@ -35,6 +35,7 @@ it('serializes renewal, preserves rotated credentials across restart and repairs
   const refresh = vi.fn(async () => auth(Math.floor(Date.now() / 1000) + 3600, 'rotated'));
   const options = {
     hostName: (id: string) => id,
+    hostGone: (id: string) => `${id} is offline`,
     dataDir: dir,
     keyStore: memoryKeyStore(dir),
     sendToHost: () => {},
@@ -85,6 +86,7 @@ it('reports renewal failure without losing credentials or allowing an older host
   });
   const service = new SharedSettingsService({
     hostName: (id) => id,
+    hostGone: (id) => `${id} is offline`,
     dataDir: dir,
     keyStore: memoryKeyStore(dir),
     sendToHost: () => {},

@@ -7087,6 +7087,8 @@ export const HostRestartingEvent = z
   .object({
     type: z.literal('host.restarting'),
     ...hostIdField,
+    /** Why: an `update` reads as updating and, if the host never returns, says so. Absent from older hosts. */
+    reason: z.enum(['update', 'restart']).optional(),
   })
   .strict();
 export type HostRestartingEvent = z.infer<typeof HostRestartingEvent>;
