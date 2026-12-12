@@ -48,7 +48,8 @@ export async function assembleControl(d: ControlDeps) {
   const { describeHost, folderRegistry, hostOps, components } = d;
   const { selfUpdate, claudeAccounts, remote, serverAsk, serverApiClient } = d;
   const { codexAccounts, modelCatalog, modelEndpoints, accountService, acp } = d.accounts;
-  const { jobs, artifactPublisher, padClient, accountsClient, serverEventsClient } = d.linked;
+  const { jobs, webhooks, artifactPublisher, padClient, accountsClient, serverEventsClient } =
+    d.linked;
   const { spawnViaServer, peekFromServer, historyFromServer } = remote;
   const { sendToViaServer, stopViaServer } = remote;
   const acpRegistry = acp.registry;
@@ -61,6 +62,7 @@ export async function assembleControl(d: ControlDeps) {
     daemon,
     localKey,
     jobs,
+    webhooks,
     host: localHostControls({
       describe: describeHost,
       emit,

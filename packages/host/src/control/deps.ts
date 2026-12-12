@@ -11,6 +11,7 @@ import type { GoalsDeps } from './goals.js';
 import type { HostSettingsDeps } from './hostSettings.js';
 import type { JobsDeps } from './jobs.js';
 import type { VoiceDeps } from './voice.js';
+import type { WebhooksDeps } from './webhooks.js';
 
 export interface AppDeps {
   logger?: boolean;
@@ -32,6 +33,7 @@ export interface ControlDeps
     ChatsDeps,
     CrossChatDeps,
     JobsDeps,
+    WebhooksDeps,
     BackgroundDeps,
     GoalsDeps,
     BrowserDeps,

@@ -6,6 +6,7 @@ import { registerSpawn } from './spawn.js';
 import { registerTimers } from './timers.js';
 import { registerScreens } from './screens.js';
 import { registerWatches } from './watches.js';
+import { registerWebhooks } from './webhooks.js';
 import { registerGoals } from './goals.js';
 import { registerBackground } from './background.js';
 import { registerBrowser } from './browser.js';
@@ -96,6 +97,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
     registerTimers,
     registerScreens,
     registerWatches,
+    registerWebhooks,
     registerGoals,
     registerBackground,
     registerBrowser,

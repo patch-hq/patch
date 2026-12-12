@@ -23,6 +23,7 @@ import { installErrorHandlers } from './errors.js';
 import { registerGoals } from './goals.js';
 import { registerHostSettings } from './hostSettings.js';
 import { registerJobs } from './jobs.js';
+import { registerWebhooks } from './webhooks.js';
 import { createRouteKit } from './kit.js';
 import { registerVoice } from './voice.js';
 
@@ -79,6 +80,7 @@ export async function buildControl(deps: ControlDeps): Promise<FastifyInstance> 
   registerChats(app, kit, deps);
   registerCrossChat(app, kit, deps);
   registerJobs(app, kit, deps);
+  registerWebhooks(app, kit, deps);
   registerBackground(app, kit, deps);
   registerGoals(app, kit, deps);
   registerBrowser(app, kit, deps);
