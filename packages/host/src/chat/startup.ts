@@ -318,6 +318,8 @@ export class Startup {
         // survived is carried on, any other is closed there as interrupted.
         const opened = this.host.chatLog.hydrate(m.chatId, floor);
         state.nextSeq = opened.nextSeq;
+        // Whose the last turn was is a fact the log holds: a job's chat is still a job's chat after a restart.
+        state.turnOrigin = this.host.chatLog.turnOrigin(m.chatId) ?? state.turnOrigin;
         if (opened.repaired) {
           repaired.push({ chatId: m.chatId, droppedBytes: opened.repaired.droppedBytes });
         }

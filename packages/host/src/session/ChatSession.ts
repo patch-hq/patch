@@ -329,6 +329,11 @@ export class ChatSession {
       this.attach(survivor);
       const busy = this.deps.ledger.in('handed', 'started', 'accepted').length > 0;
       this.setState(busy ? 'busy' : 'idle');
+      // An idle process taken over for a chat no person is in is closed now, as at settle.
+      if (!busy && !this.deps.keepWarm()) {
+        void this.close('machine');
+        return;
+      }
       if (!busy) this.armIdleTimer();
       this.flush();
       return;
