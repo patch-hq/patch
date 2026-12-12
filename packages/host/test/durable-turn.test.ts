@@ -29,10 +29,10 @@ import {
   inspectTurn,
   mapHookIds,
   OFFSET_FIELD,
-  removeFinishedTurn,
   resetDurableTurnsForTest,
   retireTurn,
   tagLine,
+  turnDirFor,
   versionDirsInUse,
   type DurableTurnConfig,
 } from '../src/durableTurn.js';
@@ -111,6 +111,13 @@ function fresh(): { cfg: DurableTurnConfig; cwd: string } {
 afterEach(() => {
   resetDurableTurnsForTest();
 });
+
+/** What a host does once it has recorded a turn's end: its directory goes, unless it is another turn's or still running. */
+function removeFinishedTurn(config: DurableTurnConfig, chatId: string, localId: string | undefined): void {
+  if (localId === undefined || hasDurableTurn(chatId)) return;
+  if (inspectTurn(config, chatId)?.localId !== localId) return;
+  rmSync(turnDirFor(config, chatId), { recursive: true, force: true });
+}
 
 describe('a durable turn', () => {
   it('runs claude under a runner and keeps its directory until the host removes it', async () => {

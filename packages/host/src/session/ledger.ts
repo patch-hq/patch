@@ -9,6 +9,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import { writeFileAtomicSync } from '../atomicWrite.js';
+import type { AttachmentRef } from '@patch/wire';
 import type { SessionMessage } from '../providers/session.js';
 
 export type EntryState = 'accepted' | 'handed' | 'started' | 'completed' | 'cancelled';
@@ -34,6 +35,8 @@ export interface TurnMeta {
   fork?: { throughNativeId: string | null; fromSessionId?: string };
   /** Runs before the messages accepted while it waited (a released park). */
   ahead?: boolean;
+  /** What the person sent, before the host built the prompt around it: what an edit of a waiting message is built from again. */
+  asked?: { message: string; attachments?: AttachmentRef[]; voicePrefix?: string };
   /** Said in front of the message when the agent is already working as it is handed over, so it can tell who sent it. */
   whileWorking?: string;
 }

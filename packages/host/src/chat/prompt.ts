@@ -56,9 +56,26 @@ export class PromptParts {
   render(attachmentBlock: string | undefined): string {
     const text =
       this.head === null ? this.whole : prefixKeepingCommandFirst(this.head, this.message);
-    if (attachmentBlock === undefined) return text;
-    return text.length > 0 ? `${text}\n\n${attachmentBlock}` : attachmentBlock;
+    return withAttachments(text, attachmentBlock);
   }
+}
+
+/** The text with the attachment block after it, or the block alone when there is no text. */
+export function withAttachments(text: string, attachmentBlock: string | undefined): string {
+  if (attachmentBlock === undefined) return text;
+  return text.length > 0 ? `${text}\n\n${attachmentBlock}` : attachmentBlock;
+}
+
+/** The `[Attachments]` block that folds a message's attachment paths in for the agent to read; undefined when it has none. */
+export function attachmentBlockOf(
+  host: Pick<PromptHost, 'attachmentPath'>,
+  chatId: string,
+  attachments: AttachmentRef[] | undefined,
+): string | undefined {
+  if (attachments === undefined || attachments.length === 0) return undefined;
+  return `${ATTACHMENT_BLOCK_HEADER}\n${attachments
+    .map((att) => attachmentLine(att.kind, host.attachmentPath(chatId, att), att.name))
+    .join('\n')}`;
 }
 
 export interface PromptInput {
@@ -194,12 +211,7 @@ export function buildPrompt(host: PromptHost, state: ChatState, input: PromptInp
   const parts = new PromptParts(input.message, input.voicePrefix ?? '', host.rewrite());
   for (const reminder of reminders(host, state, input)) parts.prepend(reminder);
   // spec/14 & spec/15 § Composer — fold attachment paths into the turn so the agent reads the files.
-  const block =
-    input.attachments && input.attachments.length > 0
-      ? `${ATTACHMENT_BLOCK_HEADER}\n${input.attachments
-          .map((att) => attachmentLine(att.kind, host.attachmentPath(input.chatId, att), att.name))
-          .join('\n')}`
-      : undefined;
+  const block = attachmentBlockOf(host, input.chatId, input.attachments);
   return parts.render(block);
 }
 

@@ -235,11 +235,15 @@ export function keepRunnerLog(dir: string, reason: string): void {
  */
 export function retireTurn(dir: string): void {
   const info = readJson<{ pid?: number; claudePid?: number | null }>(join(dir, RUNNER_INFO));
+  // The runner records claude's exit before it goes; macOS answers EPERM, not ESRCH, for a process group
+  // whose only members are zombies, so EPERM means gone only once the child is known to have exited.
+  const exited = existsSync(join(dir, RUNNER_EXIT));
   const kill = (target: number, signal: NodeJS.Signals): void => {
     try {
       process.kill(target, signal);
     } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== 'ESRCH') throw e;
+      const code = (e as NodeJS.ErrnoException).code;
+      if (code !== 'ESRCH' && !(code === 'EPERM' && exited)) throw e;
     }
   };
   if (info?.claudePid) kill(-info.claudePid, 'SIGKILL');

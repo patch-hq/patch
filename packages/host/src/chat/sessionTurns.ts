@@ -93,6 +93,11 @@ function turnMetaOf(req: SendInputOptions): TurnMeta {
     ...(req.deliverDrawn !== undefined ? { drawnSeq: req.deliverDrawn } : {}),
     ...(req.fork ? { fork: req.fork } : {}),
     ...(req.ahead ? { ahead: true } : {}),
+    asked: {
+      message: req.message,
+      ...(req.attachments !== undefined ? { attachments: req.attachments } : {}),
+      ...(req.voicePrefix !== undefined ? { voicePrefix: req.voicePrefix } : {}),
+    },
     whileWorking: whileWorkingNote(req.origin),
   };
 }
@@ -267,7 +272,7 @@ export class SessionTurns {
     forSurfaceId: string | undefined,
   ): Promise<void> {
     const held = this.holding(chatId, localId);
-    const shown = held && this.turnsOf(chatId, held.branchId).shownQueued.get(localId);
+    const shown = held && this.shownOrRestored(chatId, held, localId);
     if (held === undefined || shown === undefined || held.session.standing(localId) !== 'waiting') {
       this.refuse(chatId, localId, 'edit', held?.session.standing(localId), forSurfaceId);
       return;
@@ -284,6 +289,35 @@ export class SessionTurns {
     }
     shown.req = req;
     this.announceQueued(chatId, req, modeOf(req), shown.queueSeq);
+  }
+
+  /**
+   * What a waiting message was sent as. A host that restarted since holds the message in its ledger only, so
+   * it is read back from there: the chip is shown again and the edit goes ahead.
+   */
+  private shownOrRestored(
+    chatId: string,
+    held: { branchId: string; session: ChatSession },
+    localId: string,
+  ): { queueSeq: number; req: SendInputOptions } | undefined {
+    const turns = this.turnsOf(chatId, held.branchId);
+    const shown = turns.shownQueued.get(localId);
+    if (shown !== undefined) return shown;
+    const asked = held.session.waitingEntry(localId)?.turn.asked;
+    if (asked === undefined) return undefined;
+    const restored = {
+      queueSeq: ++turns.queueSeq,
+      req: {
+        chatId,
+        localId,
+        message: asked.message,
+        ...(asked.attachments !== undefined ? { attachments: asked.attachments } : {}),
+        ...(asked.voicePrefix !== undefined ? { voicePrefix: asked.voicePrefix } : {}),
+        ...(held.branchId !== this.activeBranch(chatId) ? { branchId: held.branchId } : {}),
+      } as SendInputOptions,
+    };
+    turns.shownQueued.set(localId, restored);
+    return restored;
   }
 
   private dequeued(
@@ -400,23 +434,25 @@ export class SessionTurns {
     carried: LedgerEntry | undefined,
   ): Promise<boolean> {
     const turns = this.turnsOf(chatId, branchId);
-    const survivor = await startProcess(
-      this.host,
-      chatId,
-      this.processBranch(chatId, branchId, turns.side),
-      { uuid: '', fork: undefined },
-      new AbortController(),
-      survivorId,
-    );
-    turns.newSessionId = survivor.newSessionId;
-    turns.capture = survivor.capture;
-    turns.accessToken = survivor.accessToken;
-    // The open turn must exist before the replay reaches it.
-    if (carried !== undefined) {
-      this.reopen(chatId, turns, carried);
-      if (turns.side) this.hold(chatId, turns, true);
-    }
-    await session.resume(survivor);
+    await session.takeOver(async () => {
+      const survivor = await startProcess(
+        this.host,
+        chatId,
+        this.processBranch(chatId, branchId, turns.side),
+        { uuid: '', fork: undefined },
+        new AbortController(),
+        survivorId,
+      );
+      turns.newSessionId = survivor.newSessionId;
+      turns.capture = survivor.capture;
+      turns.accessToken = survivor.accessToken;
+      // The open turn must exist before the replay reaches it.
+      if (carried !== undefined) {
+        this.reopen(chatId, turns, carried);
+        if (turns.side) this.hold(chatId, turns, true);
+      }
+      return survivor;
+    });
     return carried !== undefined;
   }
 

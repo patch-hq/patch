@@ -147,6 +147,11 @@ export class ChatSession {
     return ledger.has(localId) || this.deps.inLog(localId) ? 'delivered' : 'unknown';
   }
 
+  /** The ledger's entry for a message the agent has not begun. */
+  waitingEntry(localId: string): LedgerEntry | undefined {
+    return this.deps.ledger.in('accepted', 'handed').find((e) => e.localId === localId);
+  }
+
   /** Withdraw a message the agent has not started. */
   async cancel(localId: string): Promise<boolean> {
     const entry = this.deps.ledger.in('accepted', 'handed').find((e) => e.localId === localId);
@@ -253,6 +258,19 @@ export class ChatSession {
     await this.cutOff(started);
     this.deps.ledger.requeueHanded(handed);
     if (this.deps.ledger.in('accepted').length > 0) await this.deliverOwed();
+  }
+
+  /**
+   * Take over the process a previous host left, started by `start`. Anything sent while that is in hand waits for it
+   * and is handed to the process it attaches, never to a second one started beside it.
+   */
+  async takeOver(start: () => Promise<StartedProcess>): Promise<void> {
+    this.launching = start()
+      .then((survivor) => this.resume(survivor))
+      .finally(() => {
+        this.launching = undefined;
+      });
+    await this.launching;
   }
 
   /** Give the agent every message written down for it that it does not yet have. */

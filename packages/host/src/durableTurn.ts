@@ -40,21 +40,7 @@ import {
 } from './liveTurns.js';
 import { RunnerLink } from './turnRunnerLink.js';
 import { RUNNER_EXIT, RUNNER_IN, RUNNER_INFO, RUNNER_OUT, type RunnerExit } from './turnRunner.js';
-import {
-  inspectTurn,
-  inspectTurnDir,
-  keepRunnerLog,
-  readJson,
-  RUNNER_LOG,
-  retireTurn,
-  runnerLogTail,
-  turnDirFor,
-  type Consumed,
-  type DurableTurnConfig,
-  type DurableTurnRequest,
-  type DurableTurnLog,
-  type TurnOnDisk,
-} from './turnDir.js';
+import { inspectTurn, inspectTurnDir, keepRunnerLog, readJson, RUNNER_LOG, retireTurn, runnerLogTail, type Consumed, type DurableTurnConfig, type DurableTurnRequest, type DurableTurnLog, type TurnOnDisk } from './turnDir.js';
 
 export * from './turnDir.js';
 export * from './liveTurns.js';
@@ -78,21 +64,6 @@ export function survivingTurn(
   if (hasDurableTurn(chatId, dirName)) return undefined;
   const disk = inspectTurn(config, chatId, dirName);
   return disk !== undefined && disk.state !== 'lost' && disk.localId === localId ? disk : undefined;
-}
-
-/**
- * The host has recorded the end of the turn it sent under `localId`: its directory,
- * kept until now, goes. A turn this process still runs, or another turn's directory,
- * is left alone.
- */
-export function removeFinishedTurn(
-  config: DurableTurnConfig,
-  chatId: string,
-  localId: string | undefined,
-): void {
-  if (localId === undefined || hasDurableTurn(chatId)) return;
-  if (inspectTurn(config, chatId)?.localId !== localId) return;
-  rmSync(turnDirFor(config, chatId), { recursive: true, force: true });
 }
 
 // ---- One turn ----------------------------------------------------------------
@@ -247,7 +218,7 @@ export class DurableTurn {
 
   /**
    * The run is over. A turn that finished normally leaves its directory for the host
-   * to remove once it has recorded the turn's end (`removeFinishedTurn`), so a host
+   * to remove once it has recorded the turn's end, so a host
    * killed between the two finds the runner's record, not nothing. One this process
    * is letting go of stays for the next host. A run that ended with claude still
    * going (the SDK gave up on it) ends claude too, so nothing is left behind.

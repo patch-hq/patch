@@ -6,7 +6,7 @@ import type { DarkWake } from '../darkWake.js';
 import type { TurnEnd } from '../turnControl.js';
 import type { ChatPart } from './context.js';
 import { buildHookAdviceBlock } from './agentResponseHooks.js';
-import { buildPrompt, type PromptHost } from './prompt.js';
+import { attachmentBlockOf, buildPrompt, withAttachments, type PromptHost } from './prompt.js';
 import { isPersonsMessage, type ForkRun } from './turnRequest.js';
 
 /** How often a turn held for a sleeping host asks whether it has woken. */
@@ -55,12 +55,28 @@ export class TurnPump {
 
   /** What the agent is given for a message sent to a chat that runs over a session. */
   sessionMessage(req: SendInputOptions): MaybeAsync<string> {
+    if (req.branchId !== undefined && req.branchId !== this.activeBranchOf(req.chatId))
+      return this.sideBranchMessage(req);
     const state = this.host.chatState.require(req.chatId);
     const prompt = buildPrompt(this.promptHost(req), state, req);
     const manager = req.chatId === SPECIAL_THREAD_IDS.manager && !req.fork;
     return manager
       ? this.host.preflight.managerPrefix(req.chatId, state).then((prefix) => prefix + prompt)
       : prompt;
+  }
+
+  /** A side branch's prompt is its text and its attachments: the chat's reminders are the active branch's. */
+  private sideBranchMessage(req: SendInputOptions): string {
+    return withAttachments(
+      req.message,
+      attachmentBlockOf(this.promptHost(req), req.chatId, req.attachments),
+    );
+  }
+
+  private activeBranchOf(chatId: string): string {
+    return (
+      this.host.metaStore.read(chatId)?.activeBranchId ?? this.host.chatEvents.branchIdFor(chatId)
+    );
   }
 
   async sendInput(req: SendInputOptions): Promise<void> {
@@ -148,7 +164,7 @@ export class TurnPump {
         await this.host.sideTurns.send({
           chatId: req.chatId,
           branchId: req.branchId,
-          message: req.message,
+          message: this.sideBranchMessage(req),
           localId: req.localId,
         });
         return;

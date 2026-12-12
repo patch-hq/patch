@@ -102,7 +102,12 @@ export async function runTurnRunner(dir: string): Promise<void> {
   let stdinEnded = false;
   // A fault here must not take the runner, and with it claude, down: the turn's
   // record is the files, and the runner is what keeps writing them.
-  process.on('uncaughtException', (err) => log(`uncaught: ${err.stack ?? err.message}`));
+  // Once claude has gone the runner is only winding down, and a fault there (the turn's folder removed
+  // under it) must end it: swallowed, nothing would ever close the server and the runner would hang.
+  process.on('uncaughtException', (err) => {
+    log(`uncaught: ${err.stack ?? err.message}`);
+    if (exited !== null) process.exit(1);
+  });
 
   const send = (sock: Socket, frame: unknown): void => {
     if (!sock.destroyed) sock.write(`${JSON.stringify(frame)}\n`);
