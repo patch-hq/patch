@@ -4325,7 +4325,7 @@ describe('Host ChatRunner', () => {
       host3.shutdown();
     });
 
-    it('when enabled: a 529 overload is failed, not parked on the session resetsAt or retried', async () => {
+    it('when enabled: a 529 overload waits for the provider, not for the session resetsAt, and is not failed', async () => {
       const home3b = mkdtempSync(join(tmpdir(), 'patch-rl3b-'));
       const folder3b = realpathSync(mkdtempSync(join(tmpdir(), 'patch-rl3b-f-')));
       mkdirSync(folder3b, { recursive: true });
@@ -4372,10 +4372,12 @@ describe('Host ChatRunner', () => {
       await host3b.spawner.spawn({ folder: folder3b, prompt: 'test' });
       await new Promise((r) => setTimeout(r, 40));
 
-      // A 529 is the provider's error, not a limit: nothing is parked and nothing runs again.
-      expect(lastOwed(events3b)).toBeNull();
+      // A 529 is the provider's trouble, not a limit: the turn waits for the provider (never for the
+      // session's reset time) and is not failed; the look for the provider is what runs it again.
+      expect(lastOwed(events3b)?.resumeAt).toBeUndefined();
+      expect(host3b.recovery.parkedOnConnection('chat-rl3b-1')).toBe(true);
       expect(callCount3b).toBe(1);
-      expect(host3b.chatState.get('chat-rl3b-1')?.activity).toBe('errored');
+      expect(host3b.chatState.get('chat-rl3b-1')?.activity).not.toBe('errored');
 
       host3b.shutdown();
     });
