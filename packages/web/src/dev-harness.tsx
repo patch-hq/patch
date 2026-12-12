@@ -23,6 +23,7 @@ import { ColumnDivider } from './components/ColumnDivider.js';
 import * as transcriptCache from './lib/transcriptCache.js';
 import { useInboxStore } from './stores/inboxStore.js';
 import { ToolsPanel } from './components/ToolsPanel.js';
+import { ContextPanel } from './components/ContextPanel.js';
 import { SideThreadsPanel, SideThreadsReconciler } from './components/SideThreadsPanel.js';
 import { useSideThreadsStore } from './stores/sideThreadsStore.js';
 import { ConfirmModal } from './components/ConfirmModal.js';
@@ -4981,6 +4982,7 @@ function Harness(): JSX.Element {
             in after the first tab row's drag region (spec/05 § Window chrome). */}
         {zen ? null : <SidebarExpandButton />}
         {zen ? null : <ToolsPanel />}
+        {zen ? null : <ContextPanel />}
         <SideThreadsReconciler />
         <SideThreadsPanel floating />
         <ConfirmModal />

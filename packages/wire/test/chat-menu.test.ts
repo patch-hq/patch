@@ -20,6 +20,7 @@ describe('chatMenuItems', () => {
     expect(ids('c1')).toEqual([
       'rename',
       'tools',
+      'context',
       'goal',
       'wake',
       'zen',
@@ -56,6 +57,7 @@ describe('chatMenuItems', () => {
   it('the Manager can be cleared but not renamed, disabled or put through the lifecycle', () => {
     expect(ids(SPECIAL_THREAD_IDS.manager)).toEqual([
       'tools',
+      'context',
       'goal',
       'wake',
       'zen',

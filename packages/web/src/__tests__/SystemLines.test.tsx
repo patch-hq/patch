@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import type { SystemLine } from '@patch/wire';
 import { SystemLines } from '../chat/timeline/SystemLine.js';
 import { useChatStore } from '../stores/chatStore.js';
+import { useUiStore } from '../stores/uiStore.js';
 import type { ChatEventEntry } from '../stores/chatStore.js';
 
 afterEach(cleanup);
@@ -122,6 +123,45 @@ describe('SystemLines', () => {
     it('links a continued chat to the one it moved to', () => {
       draw([{ type: 'linked_chat', chatId: 'c9' }]);
       expect(screen.getByTestId('linked-chat-open')).toHaveAttribute('href', '/app/chats/c9');
+    });
+
+    it('a note links to the prompt it is, by its label', () => {
+      draw([{ type: 'note', label: 'Goal set', text: 'A goal has been set on this chat: x' }]);
+      expect(screen.getByTestId('note-prompt-link')).toHaveAttribute(
+        'href',
+        '/app/settings/prompts?prompt=note.goal-set',
+      );
+    });
+
+    it('a note that no prompt declares has no link', () => {
+      draw([{ type: 'note', label: 'Something else', text: 'x' }]);
+      expect(screen.queryByTestId('note-prompt-link')).toBeNull();
+    });
+
+    it('a goal ruling links to the judge instructions and opens what the judge received at its place', () => {
+      draw([
+        { type: 'notice', text: 'before' },
+        {
+          type: 'goal',
+          kind: 'checked',
+          index: 0,
+          title: 'Ship',
+          done: 0,
+          total: 0,
+        },
+      ]);
+      expect(screen.getByTestId('goal-judge-prompt-link')).toHaveAttribute(
+        'href',
+        '/app/settings/prompts?prompt=goal.judge.core',
+      );
+      fireEvent.click(screen.getByTestId('goal-judge-context-link'));
+      expect(useUiStore.getState().contextPanel).toEqual({ chatId: 'c1', seq: 2 });
+      useUiStore.setState({ contextPanel: null });
+    });
+
+    it('a goal starting has no judge to link to', () => {
+      draw([{ type: 'goal', kind: 'started', index: 0, title: 'Ship', done: 0, total: 0 }]);
+      expect(screen.queryByTestId('goal-judge-context-link')).toBeNull();
     });
   });
 
