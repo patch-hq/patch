@@ -1199,11 +1199,11 @@ describe('patch_delegate across a host restart', () => {
     });
     return { daemon, events };
   }
-  const held: SdkBackend = {
+  const held: SdkBackend = withSessions({
     async *run() {
       await new Promise<void>(() => undefined);
     },
-  } as unknown as SdkBackend;
+  } as unknown as SdkBackend);
 
   it('a background subagent cut off by a restart fails, and the parent is told', async () => {
     const home = mkdtempSync(join(tmpdir(), 'patch-delegate-restart-'));

@@ -455,13 +455,13 @@ describe('turn origin (spec/09 § Whose turn it was)', () => {
     const dying = new Daemon({
       hostId: 'd1',
       metaStore,
-      sdkBackend: {
+      sdkBackend: withSessions({
         async *run(opts): AsyncIterable<Env> {
           if (turn++ > 0) await new Promise<void>(() => {});
           yield { type: 'assistant', content: `reply:${opts.prompt}`, sessionId: 'sess' };
           yield { type: 'result', sessionId: 'sess' };
         },
-      },
+      }),
       accountService: fakeAccountService(),
       emit: () => {},
       logger: silent,

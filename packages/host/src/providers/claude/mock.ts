@@ -281,7 +281,10 @@ export function createMockSdkBackend(opts: MockSdkBackendOptions = {}): MockSdkB
       : 0);
 
   const backend: MockSdkBackend = {
-    openChatSession: (sessionOpts) => Promise.resolve(mockSession(backend, sessionOpts)),
+    // On `this`, so a test that overrides `run` on a copy of the mock gets sessions that run its own.
+    openChatSession(sessionOpts) {
+      return Promise.resolve(mockSession(this, sessionOpts));
+    },
     enqueue(events) {
       queue.push(events);
     },
@@ -710,7 +713,7 @@ export function mockSession(
   backend: Pick<SdkBackend, 'run'>,
   opts: SdkRunOptions,
 ): ProviderSession {
-  let handler: (event: SessionEvent) => void = () => undefined;
+  let handler: (event: SessionEvent) => unknown = () => undefined;
   const waiting: SessionMessage[] = [];
   let running: { abort: AbortController } | undefined;
   let unfinished: string | undefined;
@@ -720,7 +723,7 @@ export function mockSession(
   let firstMessage = true;
   const idleWaiters: (() => void)[] = [];
   let live: LiveSettings = {};
-  const emit = (event: SessionEvent): void => handler(event);
+  const emit = (event: SessionEvent): unknown => handler(event);
 
   async function runOne(message: SessionMessage): Promise<void> {
     const abort = new AbortController();
@@ -748,14 +751,23 @@ export function mockSession(
       [Symbol.asyncIterator]();
     try {
       for (;;) {
-        const next = await Promise.race([envelopes.next(), stopped]);
+        const pending = envelopes.next();
+        pending.catch(() => undefined);
+        const next = await Promise.race([pending, stopped]);
         if (next === 'stopped') break;
         if (next.done === true) break;
         const env = next.value;
         if (env.sessionId !== undefined && env.sessionId !== '') sessionId = env.sessionId;
-        emit({ type: 'output', output: { envelopes: [env] } satisfies ClaudeOutput });
+        // What the chat does about one envelope (a stop, a failure) lands before the next is read.
+        await emit({ type: 'output', output: { envelopes: [env] } satisfies ClaudeOutput });
+        // The result is the agent's end of the message, whether or not its stream goes on (a lingering child).
+        if (env.type === 'result') break;
       }
       void Promise.resolve(envelopes.return?.()).catch(() => undefined);
+      // A process that was closed says nothing more about what it was doing: its end is its `exited`.
+      if (closed) return;
+      // An interrupt is answered over a pipe: what follows it (the next message starting) comes after the asker has heard.
+      if (abort.signal.aborted) await new Promise<void>((resolve) => setImmediate(resolve));
       emit({ type: abort.signal.aborted ? 'cancelled' : 'completed', uuid: message.uuid });
       unfinished = undefined;
     } catch (error) {

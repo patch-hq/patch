@@ -381,16 +381,18 @@ export class ChatSession {
   }
 
   /** One event at a time, in the order they came: the owner's step on one can take time, and the next waits for it. */
-  private onEvent(from: StartedProcess, event: SessionEvent): void {
+  private onEvent(from: StartedProcess, event: SessionEvent): Promise<void> | undefined {
     const step = (): MaybeAsync<void> => this.handle(from, event);
     const result = this.pending === undefined ? step() : this.pending.then(step);
-    if (!(result instanceof Promise)) return;
+    if (!(result instanceof Promise)) return undefined;
     const mine = result.finally(() => {
       if (this.pending === mine) this.pending = undefined;
     });
     this.pending = mine;
     // A step of the owner that threw is not swallowed: it surfaces as an unhandled rejection.
     void mine;
+    // Said back to a provider that waits to be heard before it speaks again (the fakes in tests).
+    return mine;
   }
 
   private handle(from: StartedProcess, event: SessionEvent): MaybeAsync<void> {
