@@ -21,6 +21,19 @@ describe('speechOf', () => {
     expect(read.text).toBe('a');
     expect(read.rejected).toEqual([{ text: 'b', noSpeechProb: 0.61 }]);
   });
+  test('every segment, kept or dropped, comes back with its scores for the log', () => {
+    const reply = {
+      text: ' a b',
+      segments: [
+        { text: ' a', no_speech_prob: 0.1, avg_logprob: -0.3 },
+        { text: ' b', no_speech_prob: 0.9 },
+      ],
+    };
+    expect(speechOf('x', reply, 0.6).scored).toEqual([
+      { text: 'a', noSpeechProb: 0.1, avgLogprob: -0.3 },
+      { text: 'b', noSpeechProb: 0.9, avgLogprob: null },
+    ]);
+  });
   test('the threshold is the caller’s', () => {
     const reply = { text: ' a', segments: [{ text: ' a', no_speech_prob: 0.4 }] };
     expect(speechOf('x', reply, 0.3).text).toBe('');
@@ -39,7 +52,7 @@ describe('speechOf', () => {
     );
   });
   test('an empty transcript is empty', () => {
-    expect(speechOf('x', { text: '  ' }, 0.6)).toEqual({ text: '', rejected: [] });
+    expect(speechOf('x', { text: '  ' }, 0.6)).toEqual({ text: '', rejected: [], scored: [] });
   });
   test('recorded Groq answers: speech passes at the default, whatever the model', () => {
     for (const m of ['whisper-large-v3', 'whisper-large-v3-turbo'] as const) {
