@@ -320,7 +320,9 @@ describe('NewPadPage', () => {
     fireEvent.change(await screen.findByTestId('new-pad-name'), { target: { value: 'X' } });
     fireEvent.click(screen.getByTestId('new-pad-create'));
     await waitFor(() => expect(push).toHaveBeenCalled());
-    expect(push.mock.calls[0]![1]!.detail).toContain('not a chat');
+    expect(push.mock.calls[0]![1]!.detail).toMatchObject({
+      message: expect.stringContaining('not a chat'),
+    });
     expect(findTab(store(), padRef('blank'))).toBeUndefined();
   });
 });
