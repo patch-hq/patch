@@ -95,6 +95,23 @@ import {
 import { buildPatchToolsServer } from '../../src/mcp.js';
 import { restoredNotice } from '../../src/mcpSupervisor.js';
 import { noteBlock } from '../../src/notes.js';
+import { openChatsNote } from '../../src/chat/preflight.js';
+import { skillRerunBlock } from '../../src/chat/prompt.js';
+import { handoffNote, managerFinishedNote } from '../../src/chat/specialThread.js';
+import { voiceConversationNote } from '../../src/chat/voiceBridge.js';
+import { sendBackNote } from '../../src/chat/branchGraph.js';
+import { backgroundText } from '../../src/chat/goalJudgeInput.js';
+import { documentEditedNote, newCommentNote } from '../../src/docEditor.js';
+import { meetingContextNote } from '../../src/meeting.js';
+import {
+  watchCheckInMessage,
+  watchFinishedMessage,
+  watchKilledMessage,
+  watchMatchMessage,
+  watchRerunFailedMessage,
+  watchRestartedMessage,
+  watchTimedOutMessage,
+} from '../../src/watch.js';
 import { skillCatalogueText } from '../../src/projectSkills.js';
 import { buildPrompt as buildRecurrencePrompt } from '../../src/recurrenceTranslate.js';
 import {
@@ -102,6 +119,7 @@ import {
   INVESTIGATOR_SYSTEM_PROMPT,
   RESEARCH_SYSTEM_PROMPT,
   backgroundToolDenyMessage,
+  docModeDenyMessage,
   detachDenyMessage,
 } from '../../src/sdkBackend.js';
 import { buildPrompt as buildTitlePrompt } from '../../src/titleGen.js';
@@ -316,6 +334,15 @@ export function buildPromptGoldens(): Goldens {
     chatId: 'chat-1',
     folder: '/work/app',
     transcript: 'User: please get the supplier quote\nAgent: looking now',
+  });
+  g['goal.judge.background.none'] = backgroundText({ running: [], ended: [] });
+  g['goal.judge.background.running'] = backgroundText({
+    running: ['RUNNING watch: build'],
+    ended: ['ended watch: lint: exited (exit 0)'],
+  });
+  g['goal.judge.background.ended-only'] = backgroundText({
+    running: [],
+    ended: ['ended watch: lint: exited (exit 0)'],
   });
   g['goal.nudge.not-met'] = notMetMessage('Ship the release', 'The changelog is still missing.');
   g['goal.nudge.not-met.off-track'] = notMetMessage(
@@ -592,6 +619,54 @@ export function buildPromptGoldens(): Goldens {
   ] as never);
   g['note.mcp-restored.one'] = restoredNotice(['github']);
   g['note.mcp-restored.many'] = restoredNotice(['github', 'linear']);
+  g['note.manager-finished'] = managerFinishedNote(
+    { name: 'Release', folder: '/work/app', chatId: 'chat-9', hostName: 'studio', hostId: 'h1' },
+    'Tests pass; the changelog is written.',
+  );
+  g['note.handoff'] = handoffNote('Manager', 2, ['User: how is it going', 'Manager: well']);
+  g['note.open-chats'] = openChatsNote('- Release (chat-9) in /work/app');
+  g['note.skill-rerun'] = skillRerunBlock('deploy', '# Deploy\nRun the deploy.');
+  g['note.voice-conversation'] = voiceConversationNote([
+    'User: how is it going',
+    'Voice: Tests pass.',
+  ]);
+  g['note.branch-send-back'] = sendBackNote(
+    { fromBranchName: 'Retry loop', summary: 'It backs off for 30 seconds.' },
+    '2 min ago',
+  );
+  g['note.document-edited'] = documentEditedNote('notes.md', '@@ -1 +1 @@\n-old\n+new\n');
+  g['note.new-comment'] = newCommentNote({
+    path: 'notes.md',
+    threadId: 't1',
+    anchor: 'the intro',
+    text: 'Say more here.',
+  });
+  g['note.meeting-context'] = meetingContextNote(
+    {
+      status: 'live',
+      transcript: [],
+      summary: null,
+      now: { headline: 'Platform move', bullets: ['timing'], who: 'Alex' },
+      topics: [
+        { id: 't1', at: 60000, title: 'Platform', points: ['timing', 'cost'], decided: true },
+      ],
+      cards: [
+        {
+          kind: 'fact',
+          title: 'Platform costs',
+          verdict: 'checked',
+          bullets: ['10% more'],
+          source: { name: 'Docs', url: 'https://example.com' },
+        },
+      ],
+      actions: [{ title: 'Email Sam', kind: 'mine', status: 'pending' }],
+      voices: {},
+      startedAt: 0,
+      accumulatedMs: 125000,
+    } as never,
+    [{ at: 65000, text: 'I would wait a quarter.', speaker: 'me' }] as never,
+    125000,
+  );
 
   // --- Turn text and tool-result text ---------------------------------------------------------
   g['turn.codex-skill-catalogue'] = skillCatalogueText([
@@ -606,6 +681,31 @@ export function buildPromptGoldens(): Goldens {
   g['turn.send-to'] = formatChatSend('chat-9', 'Release', 'ping');
   g['turn.send-to.untitled'] = formatChatSend('chat-9', null, 'ping');
   g['turn.continue'] = CONTINUE_TEXT;
+  const watched = { description: 'build', command: 'pnpm build', taskId: 'w1' };
+  g['turn.watch.killed'] = watchKilledMessage(watched, 'the host restarted', 'compiling…');
+  g['turn.watch.killed.no-output'] = watchKilledMessage(watched, 'the machine rebooted', '');
+  g['turn.watch.rerun-failed'] = watchRerunFailedMessage(watched, 'spawn ENOENT');
+  g['turn.watch.restarted'] = watchRestartedMessage(watched, '4m');
+  g['turn.watch.timed-out'] = watchTimedOutMessage(watched, '10m');
+  g['turn.watch.match.one'] = watchMatchMessage(
+    { ...watched, wakeOnMatch: 'ERROR' },
+    1,
+    'ERROR: disk full',
+    '',
+  );
+  g['turn.watch.match.many'] = watchMatchMessage(
+    { ...watched, wakeOnMatch: 'ERROR' },
+    3,
+    'ERROR: a\nERROR: b',
+    '\n(+1 more matching lines)',
+  );
+  g['turn.watch.finished'] = watchFinishedMessage(watched, 'finished (exit 1)');
+  g['turn.watch.check-in'] = watchCheckInMessage(DEFAULT_WATCH_CHECK_IN_PROMPT, {
+    description: 'build',
+    running: '12m',
+    lastOutput: 'ok',
+    taskId: 'w1',
+  });
   g['turn.attachments'] = [
     ATTACHMENT_BLOCK_HEADER,
     attachmentLine('image', '/work/.attachments/a1-shot.png', 'shot.png'),
@@ -617,6 +717,8 @@ export function buildPromptGoldens(): Goldens {
   g['denial.question-superseded'] = QUESTION_SUPERSEDED_MESSAGE;
   g['denial.permission-stopped'] = PERMISSION_STOPPED_MESSAGE;
   g['denial.question-cancelled'] = QUESTION_CANCELLED_MESSAGE;
+  g['denial.doc-mode.edit'] = docModeDenyMessage('Edit', 'suggest');
+  g['denial.doc-mode.write'] = docModeDenyMessage('Write', 'comment');
   g['denial.detach'] = detachDenyMessage();
   g['denial.background-tool'] = backgroundToolDenyMessage('Bash');
 

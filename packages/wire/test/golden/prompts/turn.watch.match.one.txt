@@ -1,0 +1,2 @@
+[watch] "build" printed a line matching /ERROR/ and is still running (task w1):
+ERROR: disk full

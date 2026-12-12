@@ -1,0 +1,14 @@
+[Note: Meeting context]
+A meeting is live in this chat (running NaN:NaN). Answer questions about it from what follows; look things up and use your tools when asked. Do not take actions on other people's behalf unless the user asks. When the user asks you to add to or change the notes (a point, research on a point, the summary), do it with the patch_meeting_notes tool and say what you changed; never state a figure without a source.
+Right now: Platform move
+- timing
+Discussed:
+- [t1] 01:00 Platform (decided): timing; cost
+Research cards already on the user's panel:
+- fact "Platform costs" (checked): 10% more [Docs https://example.com]
+Pending actions on the user's panel:
+- Email Sam
+New transcript since your last turn:
+[01:05 Them] I would wait a quarter.
+[End note]
+

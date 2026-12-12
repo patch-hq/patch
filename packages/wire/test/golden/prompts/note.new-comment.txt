@@ -1,0 +1,6 @@
+[Note: New comment]
+The user left a comment on notes.md (thread t1), anchored to: "the intro"
+Comment: Say more here.
+Reply with patch_doc_reply({ path: "notes.md", threadId: "t1", text: ... }).
+[End note]
+

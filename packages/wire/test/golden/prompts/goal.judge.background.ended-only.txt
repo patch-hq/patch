@@ -1,0 +1,3 @@
+Nothing is running or pending now.
+Recently ended:
+- ended watch: lint: exited (exit 0)
