@@ -1,8 +1,9 @@
 import { test, expect } from '@playwright/test';
-import { groups, tabNamed, tabs } from './support/layout';
+import { groups, openRowMenu, tabNamed, tabs } from './support/layout';
 
-// How a click decides where something opens: plain → this tab, middle → a new tab,
-// ⌘/Ctrl → a window; something already open is focused, never duplicated.
+// How a click decides where something opens (spec/14 § Opening things): plain → the
+// subject's workspace in the focused group, middle → Add to this group, ⌘/Ctrl → a
+// window; a subject some group already shows is focused, never shown twice.
 
 const HARNESS = '/app/dev-harness.html?chat=chat_bus';
 
@@ -31,27 +32,34 @@ test('⌘-click opens a window of its own', async ({ page }) => {
   await popup.close();
 });
 
-test('opening a chat that is already open focuses its tab', async ({ page }) => {
+test('opening a chat that a group already shows focuses that group', async ({ page }) => {
   await page.goto(HARNESS);
-  await page.getByTestId('chat-row-chat_md').click({ button: 'middle' });
+  await openRowMenu(page, 'chat-row-chat_md');
+  await page.getByRole('menuitem', { name: 'Open in new group' }).click();
+  await expect(groups(page)).toHaveCount(2);
+
   await tabs(page).first().click();
+  await expect(groups(page).first()).toHaveAttribute('data-focused', 'true');
   await page.getByTestId('chat-row-chat_md').click();
-  await expect(tabs(page)).toHaveCount(2);
-  await expect(tabNamed(page, 'July Seasonal Food')).toHaveAttribute('aria-selected', 'true');
+  await expect(groups(page)).toHaveCount(2);
+  await expect(groups(page).last()).toHaveAttribute('data-focused', 'true');
+  await expect(tabNamed(page, 'July Seasonal Food')).toHaveCount(1);
 });
 
-test('opening to the side again from the left group reuses the group beside', async ({ page }) => {
+test('open in new group from the left group puts the new group right beside it', async ({
+  page,
+}) => {
   await page.goto(HARNESS);
-  const side = async (row: string): Promise<void> => {
-    await page.getByTestId(row).scrollIntoViewIfNeeded();
-    await page.getByTestId(row).click({ button: 'right' });
-    await page.getByRole('menuitem', { name: 'Open to the side' }).click();
+  const inNewGroup = async (row: string): Promise<void> => {
+    await openRowMenu(page, row);
+    await page.getByRole('menuitem', { name: 'Open in new group' }).click();
   };
-  await side('chat-row-chat_md');
+  await inNewGroup('chat-row-chat_md');
   await expect(groups(page)).toHaveCount(2);
 
   await tabs(page).first().click();
-  await side('chat-row-chat_table');
-  await expect(groups(page)).toHaveCount(2);
-  await expect(groups(page).last().locator('.pane-tab')).toHaveText(/Tea prices/);
+  await inNewGroup('chat-row-chat_table');
+  await expect(groups(page)).toHaveCount(3);
+  await expect(groups(page).nth(1).locator('.pane-tab')).toHaveText(/Tea prices/);
+  await expect(groups(page).last().locator('.pane-tab')).toHaveText(/July Seasonal Food/);
 });

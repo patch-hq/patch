@@ -58,7 +58,7 @@ test('the phone’s chat opens in the focused group, leaving the other group alo
 
   await expect(groups(page)).toHaveCount(2);
   expect(await shownByGroup(page)).toEqual(['chat:chat_bus', 'chat:chat_scroll']);
-  await expect(page.locator('.group-view-focused')).toContainText('scroll');
+  await expect(page.locator('.group-view[data-focused="true"]')).toContainText('scroll');
 });
 
 test('a chat another group already shows is focused, not duplicated', async ({ page }) => {
@@ -70,7 +70,7 @@ test('a chat another group already shows is focused, not duplicated', async ({ p
   await phoneReports(page, { page: 'chat', id: 'chat_bus' });
 
   expect(await shownByGroup(page)).toEqual(['chat:chat_bus', 'chat:chat_md']);
-  await expect(groups(page).first()).toHaveClass(/group-view-focused/);
+  await expect(groups(page).first()).toHaveAttribute('data-focused', 'true');
 });
 
 test('a page the phone was on opens as a tab, replacing the active one like a plain click', async ({

@@ -91,13 +91,13 @@ test.describe('sidebar row context menu', () => {
     await expect(menu).toBeVisible();
 
     // Opening moves focus into the menu, at the first item.
-    await expect(page.getByTestId(`chat-context-menu-${id}-here`)).toBeFocused();
+    await expect(page.getByTestId(`chat-context-menu-${id}-open`)).toBeFocused();
     await page.keyboard.press('ArrowDown');
-    await expect(page.getByTestId(`chat-context-menu-${id}-tab`)).toBeFocused();
+    await expect(page.getByTestId(`chat-context-menu-${id}-add`)).toBeFocused();
     await page.keyboard.press('End');
     await expect(page.getByTestId(`chat-context-menu-${id}-delete`)).toBeFocused();
     await page.keyboard.press('Home');
-    await expect(page.getByTestId(`chat-context-menu-${id}-here`)).toBeFocused();
+    await expect(page.getByTestId(`chat-context-menu-${id}-open`)).toBeFocused();
 
     await page.keyboard.press('Escape');
     await expect(menu).toHaveCount(0);
@@ -107,7 +107,7 @@ test.describe('sidebar row context menu', () => {
   test('⏎ on a focused item runs it, so the menu never needs a mouse', async ({ page }) => {
     const id = await firstRowId(page);
     await page.getByTestId(`chat-row-${id}`).click({ button: 'right' });
-    // Open in new tab, Open to the side, Open in new window, Rename and Duplicate chat sit between the first item and Pin.
+    // Open, Add to this group, Open in new group, Open in new window, Rename and Duplicate chat sit between the first item and Pin.
     for (let i = 0; i < 6; i++) await page.keyboard.press('ArrowDown');
     await expect(page.getByTestId(`chat-context-menu-${id}-pin`)).toBeFocused();
     await page.keyboard.press('Enter');
