@@ -78,6 +78,7 @@ const LIVE = [
   'voiceGuestPrompt',
   'voiceMatchThreshold',
   'sttNoSpeechThreshold',
+  'sttLogprobThreshold',
   'meetingResearchSeconds',
   'meetingTranscriptionModel',
   'accountStrategy',

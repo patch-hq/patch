@@ -38,8 +38,10 @@ import {
   directCallVadSettings,
   INTERRUPT_MIN_SPEECH_MS_CHOICES,
   MIN_SPEECH_MS_CHOICES,
+  LOGPROB_CHOICES,
   NO_SPEECH_CHOICES,
   speechTuningIsCustom,
+  sttLogprobThreshold,
   sttNoSpeechThreshold,
   PAUSE_MS_CHOICES,
   TURN_END_QUIET_MS_CHOICES,
@@ -408,6 +410,7 @@ export function SpeechDetectionRows({
   const { threshold, minSpeechMs } = directCallVadSettings(preferences);
   const turnComplete = directCallTurnComplete(preferences);
   const noSpeech = sttNoSpeechThreshold(preferences);
+  const logprob = sttLogprobThreshold(preferences);
   return (
     <>
       <Row title="Speech sensitivity threshold" testID="direct-vad-threshold-row" stack>
@@ -449,6 +452,15 @@ export function SpeechDetectionRows({
           onSelect={(c) =>
             void patchShared('No-speech confidence', { sttNoSpeechThreshold: Number(c) })
           }
+        />
+      </Row>
+      <Row title="Word confidence" testID="stt-logprob-row" stack>
+        <Chips
+          options={LOGPROB_CHOICES}
+          selected={String(logprob) as (typeof LOGPROB_CHOICES)[number]}
+          testIDPrefix="stt-logprob"
+          labelPrefix="Word confidence"
+          onSelect={(c) => void patchShared('Word confidence', { sttLogprobThreshold: Number(c) })}
         />
       </Row>
     </>

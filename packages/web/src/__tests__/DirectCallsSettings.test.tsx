@@ -273,6 +273,7 @@ describe('Direct calls', () => {
       'Shortest speech that counts',
       'Finished-speaking threshold',
       'No-speech confidence',
+      'Word confidence',
       'Speech needed to interrupt',
       'Pause before checking',
       'Wait before replying',
@@ -327,6 +328,15 @@ describe('Direct calls', () => {
     expect(await screen.findByTestId('stt-no-speech-0.6')).toHaveAttribute('aria-pressed', 'true');
     fireEvent.click(screen.getByTestId('stt-no-speech-0.4'));
     await waitFor(() => expect(server.writes).toContainEqual({ sttNoSpeechThreshold: 0.4 }));
+  });
+
+  it('word confidence: Whisper’s -1 shows until picked, and a pick is written', async () => {
+    const server = setup();
+    renderSettings('/settings/voice');
+    fireEvent.click(await screen.findByTestId('speech-fine-tuning-toggle'));
+    expect(await screen.findByTestId('stt-logprob--1')).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByTestId('stt-logprob--0.8'));
+    await waitFor(() => expect(server.writes).toContainEqual({ sttLogprobThreshold: -0.8 }));
   });
 
   it('a cloud engine: its model, voice and sound — ElevenLabs shows tone, stability, similarity, style and speed', async () => {

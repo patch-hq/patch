@@ -1601,6 +1601,13 @@ describe('Voice page: frame', () => {
       findHost(r.root, byTestId('stt-no-speech-0.4')).props.onPress();
     });
     expect(api.setPreferences).toHaveBeenLastCalledWith({ sttNoSpeechThreshold: 0.4 });
+    expect(findHost(r.root, byTestId('stt-logprob--1')).props.accessibilityState).toMatchObject({
+      selected: true,
+    });
+    await actAsync(async () => {
+      findHost(r.root, byTestId('stt-logprob--0.8')).props.onPress();
+    });
+    expect(api.setPreferences).toHaveBeenLastCalledWith({ sttLogprobThreshold: -0.8 });
   });
 
   it('Dictation is its own page: engines and when to send; Meetings has its own', () => {

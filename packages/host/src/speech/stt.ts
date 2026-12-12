@@ -18,7 +18,7 @@ export interface SttDeps extends SttHost {
   hostState: Pick<HostStateStore, 'get' | 'update'>;
   settings: Pick<
     HostSettings,
-    'voiceConfig' | 'meetingTranscriptionModel' | 'sttNoSpeechThreshold'
+    'voiceConfig' | 'meetingTranscriptionModel' | 'sttNoSpeechThreshold' | 'sttLogprobThreshold'
   >;
   lifecycle: Pick<HostLifecycle, 'own'>;
   config: Pick<HostConfig, 'patchHome' | 'audio'>;

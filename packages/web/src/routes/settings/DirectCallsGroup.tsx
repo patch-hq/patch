@@ -24,8 +24,10 @@ import {
   directCallVadSettings,
   INTERRUPT_MIN_SPEECH_MS_CHOICES,
   MIN_SPEECH_MS_CHOICES,
+  LOGPROB_CHOICES,
   NO_SPEECH_CHOICES,
   speechTuningIsCustom,
+  sttLogprobThreshold,
   sttNoSpeechThreshold,
   PAUSE_MS_CHOICES,
   TURN_END_QUIET_MS_CHOICES,
@@ -440,6 +442,7 @@ export function SpeechDetectionRows(): JSX.Element {
   const { threshold, minSpeechMs } = directCallVadSettings(prefs);
   const turnComplete = directCallTurnComplete(prefs);
   const noSpeech = sttNoSpeechThreshold(prefs);
+  const logprob = sttLogprobThreshold(prefs);
   return (
     <>
       <Row
@@ -508,6 +511,24 @@ export function SpeechDetectionRows(): JSX.Element {
           testid="stt-no-speech"
           onChange={(next) =>
             void patchShared('no-speech confidence', { sttNoSpeechThreshold: Number(next) })
+          }
+        />
+      </Row>
+      <Row
+        title="Word confidence"
+        sub="A transcribed segment whose words the speech model is less sure of than this is dropped. Higher drops more."
+        testid="stt-logprob-row"
+        className="stack set-row-choices"
+      >
+        <Pills
+          label="Word confidence"
+          options={LOGPROB_CHOICES}
+          labels={Object.fromEntries(LOGPROB_CHOICES.map((c) => [c, c]))}
+          value={String(logprob) as (typeof LOGPROB_CHOICES)[number]}
+          disabled={!loaded}
+          testid="stt-logprob"
+          onChange={(next) =>
+            void patchShared('word confidence', { sttLogprobThreshold: Number(next) })
           }
         />
       </Row>

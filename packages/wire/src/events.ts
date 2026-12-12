@@ -2860,6 +2860,8 @@ export const DIRECT_CALL_TURN_COMPLETE_MIN = 0.1;
 export const DIRECT_CALL_TURN_COMPLETE_MAX = 0.9;
 export const STT_NO_SPEECH_THRESHOLD_MIN = 0.1;
 export const STT_NO_SPEECH_THRESHOLD_MAX = 0.9;
+export const STT_LOGPROB_THRESHOLD_MIN = -3;
+export const STT_LOGPROB_THRESHOLD_MAX = -0.3;
 export const DIRECT_CALL_MIN_SPEECH_MS_MIN = 50;
 export const DIRECT_CALL_MIN_SPEECH_MS_MAX = 1000;
 /** Direct calls: the quiet after speech before Smart Turn is first asked whether the speaker has finished. */
@@ -3222,6 +3224,17 @@ export const SharedSettings = z
       .number()
       .min(STT_NO_SPEECH_THRESHOLD_MIN)
       .max(STT_NO_SPEECH_THRESHOLD_MAX)
+      .optional(),
+    /**
+     * Speech-to-text: a Whisper-family segment whose own `avg_logprob` (the
+     * model's average confidence in the words it wrote) is below this is dropped.
+     * Absent is OpenAI Whisper's own `logprob_threshold`, -1.0; absent so a build
+     * from before it existed still reads settings.
+     */
+    sttLogprobThreshold: z
+      .number()
+      .min(STT_LOGPROB_THRESHOLD_MIN)
+      .max(STT_LOGPROB_THRESHOLD_MAX)
       .optional(),
     /** Absent until one is chosen: each host then uses its Kokoro default. */
     kokoroVoice: z.string().min(1).optional(),

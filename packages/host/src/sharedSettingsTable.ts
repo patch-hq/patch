@@ -137,6 +137,10 @@ function table(d: SharedSettingsDeps): Entry[] {
       log: ['speech no-speech threshold changed', 'sttNoSpeechThreshold'],
     },
     {
+      take: ['sttLogprobThreshold'],
+      log: ['speech word-confidence threshold changed', 'sttLogprobThreshold'],
+    },
+    {
       take: ['voiceMatchThreshold'],
       log: ['voice match threshold changed', 'voiceMatchThreshold'],
     },

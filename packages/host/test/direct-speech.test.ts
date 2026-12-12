@@ -43,7 +43,7 @@ describe('directTranscribe', () => {
       new Response(
         JSON.stringify({
           text: ' hello there ',
-          segments: [{ text: ' hello there ', no_speech_prob: 0.01 }],
+          segments: [{ text: ' hello there ', no_speech_prob: 0.01, avg_logprob: -0.2 }],
         }),
       ),
     );
@@ -66,8 +66,8 @@ describe('directTranscribe', () => {
     const reply = {
       text: ' open the garage. Thank you.',
       segments: [
-        { text: ' open the garage.', no_speech_prob: 0.02 },
-        { text: ' Thank you.', no_speech_prob: 0.7 },
+        { text: ' open the garage.', no_speech_prob: 0.02, avg_logprob: -0.3 },
+        { text: ' Thank you.', no_speech_prob: 0.7, avg_logprob: -0.5 },
       ],
     };
     const read = (threshold?: number) =>
@@ -86,7 +86,35 @@ describe('directTranscribe', () => {
     expect(await read(0.01)).toBe('');
   });
 
-  it('a Groq answer without no_speech_prob is an error, not a pass', async () => {
+  it('drops a Groq segment whose word confidence is below the account’s threshold', async () => {
+    const warn = vi.fn();
+    const reply = {
+      text: ' open the garage. you',
+      segments: [
+        { text: ' open the garage.', no_speech_prob: 0, avg_logprob: -0.3 },
+        { text: ' you', no_speech_prob: 0, avg_logprob: -1.15 },
+      ],
+    };
+    const read = (logprob?: number) =>
+      directTranscribe(
+        { engine: 'groq', audioBase64: 'UklGRg==' },
+        {
+          key: keys({ groq: 'g' }),
+          fetchImpl: fakeFetch(new Response(JSON.stringify(reply))).fetch,
+          logger: { warn, info: vi.fn() },
+          ...(logprob !== undefined ? { logprobThreshold: () => logprob } : {}),
+        },
+      );
+    expect(await read()).toBe('open the garage.');
+    expect(warn).toHaveBeenCalledWith(
+      expect.objectContaining({ text: 'you', reason: 'low_confidence' }),
+      'direct call: segment dropped, the model does not believe it is speech',
+    );
+    expect(await read(-1.5)).toBe('open the garage. you');
+    expect(await read(-0.2)).toBe('');
+  });
+
+  it('a Groq answer without its scores is an error, not a pass', async () => {
     const f = fakeFetch(new Response(JSON.stringify({ text: 'hello' })));
     await expect(
       directTranscribe(
@@ -174,7 +202,10 @@ describe('handlers answer every request', () => {
     const sent: WireEvent[] = [];
     const f = fakeFetch(
       new Response(
-        JSON.stringify({ text: 'ok', segments: [{ text: 'ok', no_speech_prob: 0.01 }] }),
+        JSON.stringify({
+          text: 'ok',
+          segments: [{ text: 'ok', no_speech_prob: 0.01, avg_logprob: -0.2 }],
+        }),
       ),
     );
     await handleDirectTranscribe(
@@ -447,7 +478,7 @@ describe('directTranscribe with OpenAI', () => {
       new Response(
         JSON.stringify({
           text: ' Thank you.',
-          segments: [{ text: ' Thank you.', no_speech_prob: 0.9 }],
+          segments: [{ text: ' Thank you.', no_speech_prob: 0.9, avg_logprob: -0.3 }],
         }),
       ),
     );
