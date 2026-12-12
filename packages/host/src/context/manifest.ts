@@ -526,16 +526,23 @@ function initSections(items: Items, inputs: CaptureInputs, label: string): void 
     );
     const found = new Set(inputs.files.filter((f) => f.kind === 'skill').map((f) => f.label));
     for (const name of [...i.skills].sort()) {
-      // A skill Patch found on disk is a file item already; the rest are plugin or built-in skills.
+      // A skill Patch found on disk is a file item already. A `plugin:name` skill comes from a
+      // plugin; any other name is the provider's own, or one it loaded from a folder Patch does
+      // not read, so it is not claimed as anyone else's.
       if (found.has(name)) continue;
       const usage = bySource.get(name);
+      const fromPlugin = usage?.source === 'plugin' || name.includes(':');
       items.add({
         id: `skill.${name}`,
         kind: 'skill',
-        owner: 'third_party',
+        owner: fromPlugin ? 'third_party' : 'provider',
         grade: 'listed',
         label: name,
-        source: usage ? `${label}: ${usage.source}` : `Name as reported by ${label}`,
+        source: usage
+          ? `${label}: ${usage.source}`
+          : fromPlugin
+            ? `Name as reported by ${label}`
+            : `Name as reported by ${label}; built in, or from a folder Patch does not read`,
         ...(usage ? { tokens: usage.tokens } : {}),
       });
     }
