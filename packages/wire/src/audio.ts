@@ -268,6 +268,25 @@ export function tidyApplies(engine: Open<DictationEngine>): boolean {
 }
 
 /**
+ * Whether a dictation engine transcribes live, word by word, as the user
+ * speaks (spec/07 § Dictation engines). Settings marks these with a Live chip.
+ * The others read the recording once the dictation ends, and show nothing
+ * while it runs: re-reading a growing recording only ever looked live in
+ * lumps. Live: the phone's own recogniser, Deepgram and ElevenLabs Scribe
+ * (streaming sockets), and Parakeet's streaming model on the host or in the
+ * desktop app. Not live: Groq and the host's Whisper.
+ */
+export function dictationIsLive(engine: Open<DictationEngine>): boolean {
+  return (
+    engine === 'device' ||
+    engine === 'deepgram' ||
+    engine === 'elevenlabs' ||
+    engine === 'host' ||
+    engine === 'local'
+  );
+}
+
+/**
  * Engines a device of this kind can run: the phone's recogniser only on a
  * phone, Parakeet only in the desktop app (a browser cannot carry it).
  */
@@ -1351,6 +1370,9 @@ export const CALL_RESUME_WINDOW_MS = 120_000;
 
 /** The call line written when a call goes on in a new provider session (its limit, an idle close, a dropped transport). */
 export const CALL_SWITCHED_LINE = 'Switched to a new call';
+
+/** The call line written when the host restarted during a call and came back (spec/07 § Call lines). */
+export const CALL_HOST_BACK_LINE = 'Host back online';
 
 /**
  * What a call has cost so far, in US dollars (spec/07 § Call cost). `estimate`

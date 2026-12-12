@@ -13,14 +13,13 @@ import { test, expect } from '@playwright/test';
 // status needs).
 //
 // `chat_bgtask` is the harness chat that has two background tasks running — the
-// same two its agents chip counts, so the sidebar row and the list are
+// same two its chips name, so the sidebar row and the list are
 // checked against each other in one page.
 const HARNESS = '/app/dev-harness.html?chat=chat_bgtask';
 
 test.describe('sidebar background-job badge', () => {
-  test('the row shows a static glyph where the tick was, and the agents chip agrees', async ({
-    page,
-  }) => {
+  test('the row shows a static glyph where the tick was, and the chips agree', async ({ page }) => {
+    await page.setViewportSize({ width: 1600, height: 900 });
     await page.goto(HARNESS);
     const row = page.getByTestId('chat-row-chat_bgtask');
     await expect(row).toBeVisible();
@@ -37,9 +36,9 @@ test.describe('sidebar background-job badge', () => {
     // A drawn glyph, not a dot.
     await expect(badge.locator('svg')).toHaveCount(1);
 
-    // The open chat's agents chip counts the same work, so the two readouts
+    // The open chat's chips name the same work, so the two readouts
     // cannot be telling the reader different things.
-    await expect(page.getByTestId('agents-chip')).toContainText('2 running');
+    await expect(page.getByTestId('running-chip')).toHaveCount(2);
 
     // A chat with nothing running is unaffected: still the tick's own slot,
     // still the badge it always drew.

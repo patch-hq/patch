@@ -23,6 +23,7 @@ import { MANAGER_QUICK_TOOLS, managerHostedInstruction } from '../../src/audio/m
 import {
   callOpening,
   continuedMessage,
+  hostBackMessage,
   relayPush,
   startContextText,
   switchedMessage,
@@ -495,6 +496,7 @@ export function buildPromptGoldens(): Goldens {
   g['voice.call-opening'] = callOpening('The build finished.');
   g['voice.switched'] = switchedMessage('Release', 'THE CHAT AS IT STANDS');
   g['voice.continued'] = continuedMessage('and that is the gist.');
+  g['voice.host-back'] = hostBackMessage();
   g['voice.cascade.reply-as-you'] = promptStore.text('voice.cascade.reply-as-you');
   g['voice.cascade.conversation'] = JSON.stringify(
     conversationPrompt([

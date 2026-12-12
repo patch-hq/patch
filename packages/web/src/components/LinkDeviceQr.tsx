@@ -14,6 +14,7 @@ import { useQuery } from '@tanstack/react-query';
 import { encodePairingUri } from '@patch/wire';
 import { api } from '../api/rest.js';
 import { COPY_FAILED, useCopy } from '../lib/useCopy.js';
+import { serverOrigin } from '../lib/serverOrigin.js';
 
 /** Wait this long after a failed re-make of an expired code before trying again. */
 const REMINT_RETRY_MS = 10_000;
@@ -24,7 +25,7 @@ const REMINT_RETRY_MS = 10_000;
  * the origin this surface is itself talking to.
  */
 function buildPairingPayload(issued: { nonce: string; uri?: string }): string {
-  return issued.uri ?? encodePairingUri({ nonce: issued.nonce, server: window.location.origin });
+  return issued.uri ?? encodePairingUri({ nonce: issued.nonce, server: serverOrigin() });
 }
 
 /**

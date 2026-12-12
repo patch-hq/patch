@@ -79,3 +79,8 @@ test('the url is escaped in the markup and cannot close the inline script', () =
   assert.ok(!html.includes('</script><script>alert(1)'));
   assert.ok(!html.includes('<b>'));
 });
+
+test("a 500 from the app's own listener says its screens are missing, not that the server is down", () => {
+  assert.match(plainLine({ kind: 'http', status: 500 }), /own screens are missing/);
+  assert.match(plainLine({ kind: 'http', status: 503 }), /starting up or updating/);
+});

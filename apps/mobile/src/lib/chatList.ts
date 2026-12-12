@@ -28,7 +28,6 @@ export type ListEntry =
   /** A project's header carries the project, for the actions that act on the whole of it. */
   | { kind: 'header'; key: string; label: string; project?: Project }
   | { kind: 'row'; chatId: string; pos: CardPos }
-  | { kind: 'snoozed-line'; project: Project; count: string; back: string; pos: CardPos }
   | { kind: 'tasks'; entry: TaskListEntry }
   /** Recent folders, less the `shown` ones that already have a card. */
   | { kind: 'recent'; shown: readonly string[] }
@@ -68,13 +67,8 @@ export function buildList(input: ListInput): ListEntry[] {
   };
 
   const out: ListEntry[] = [];
-  const card = (
-    ids: readonly string[],
-    line?: { project: Project; count: string; back: string },
-  ): void => {
-    const n = ids.length + (line === undefined ? 0 : 1);
-    ids.forEach((chatId, i) => out.push({ kind: 'row', chatId, pos: cardPos(i, n) }));
-    if (line !== undefined) out.push({ kind: 'snoozed-line', ...line, pos: cardPos(n - 1, n) });
+  const card = (ids: readonly string[]): void => {
+    ids.forEach((chatId, i) => out.push({ kind: 'row', chatId, pos: cardPos(i, ids.length) }));
   };
 
   const managerId = roster.manager();
@@ -99,17 +93,9 @@ export function buildList(input: ListInput): ListEntry[] {
 
   switch (grouping.by) {
     case 'project': {
-      // A project whose chats are all snoozed has no rows of its own, but keeps its card.
-      const snoozedOnly = filtering
-        ? []
-        : roster
-            .snoozedFolders()
-            .filter((p) => !folders.some(([{ key }]) => key === p.key))
-            .map((p): [Project, string[]] => [p, []]);
-      const projects = [...folders, ...snoozedOnly].sort(([a], [b]) => byProject(a, b));
+      const projects = [...folders].sort(([a], [b]) => byProject(a, b));
       const shownProjects = projects.map(([p]) => p);
       for (const [project, ids] of projects) {
-        const line = filtering ? null : roster.projectSnooze(project);
         out.push({
           key: `p:${project.key}`,
           kind: 'header',
@@ -119,7 +105,7 @@ export function buildList(input: ListInput): ListEntry[] {
               : projectLabel(project.folder, project.hostId, shownProjects, input.hostNames),
           ...(project.folder === '' ? {} : { project }),
         });
-        card(ids, line === null ? undefined : { project, ...line });
+        card(ids);
         carded.push(project.key);
       }
       break;
@@ -141,7 +127,7 @@ export function buildList(input: ListInput): ListEntry[] {
       break;
   }
 
-  if (shown === 0 && !out.some((e) => e.kind === 'snoozed-line')) {
+  if (shown === 0) {
     out.push({
       kind: 'empty',
       reason:
@@ -159,8 +145,6 @@ export function entryKey(e: ListEntry): string {
       return `r-${e.chatId}`;
     case 'header':
       return `h-${e.key}`;
-    case 'snoozed-line':
-      return `sl-${e.project.key}`;
     case 'tasks':
       return taskEntryKey(e.entry);
     default:

@@ -145,7 +145,7 @@ async function settle(): Promise<void> {
 }
 
 describe('the live transcript paints as the user speaks', () => {
-  test('a backend that offers partials gets them; the text grows with the utterance', async () => {
+  test('a call on a backend that offers partials gets them; the text grows with the utterance', async () => {
     const audio: AudioEvent[] = [];
     let call = 0;
     const session = makeSession({
@@ -155,6 +155,7 @@ describe('the live transcript paints as the user speaks', () => {
       }),
       vad: new OneUtteranceVad(),
       audio,
+      role: 'voice-call',
     });
     session.onSessionStart();
     await session.onMicFrame(speechFrame(HALF_SECOND));
@@ -348,149 +349,29 @@ async function pause(session: VoiceSession, vad: HandVad, tenths: number): Promi
   await speak(session, quiet(Math.max(1, tenths - 5)));
 }
 
-describe('a dictated note keeps every word in its live transcript', () => {
-  test('the second phrase is added to the first, not painted over it', async () => {
+describe('a dictated note is only live on a backend that streams', () => {
+  test('a clip reader (Groq, Whisper) shows nothing while the user talks and is never asked for a partial', async () => {
     const audio: AudioEvent[] = [];
     const vad = new HandVad();
-    const session = makeSession({ whisper: hearing(), vad, audio });
-    session.onSessionStart();
-    vad.start();
-    await speak(session, word('add'));
-    await speak(session, word('oat'));
-    await speak(session, word('milk'));
-    await pause(session, vad, 8);
-    vad.start();
-    await speak(session, word('and'));
-    await speak(session, word('bread'));
-    await pause(session, vad, 6);
-    expect(partials(audio).at(-1)).toBe('add oat milk and bread');
-  });
-
-  test('the first word of a phrase is shown, though the VAD only hears it once it is under way', async () => {
-    const audio: AudioEvent[] = [];
-    const vad = new HandVad();
-    const session = makeSession({ whisper: hearing(), vad, audio });
-    session.onSessionStart();
-    await speak(session, quiet(5));
-    // A short first word: the VAD is only sure once the next one starts.
-    await speak(session, word('add', 2));
-    vad.start();
-    await speak(session, word('milk'));
-    await pause(session, vad, 6);
-    expect(partials(audio).at(-1)).toBe('add milk');
-  });
-
-  test('when the quota refuses most reads, a paused sentence still ends up whole', async () => {
-    const audio: AudioEvent[] = [];
-    const vad = new HandVad();
-    // Only every fourth read is admitted, as on a spent Groq minute.
-    const whisper = hearing((n) => n % 4 !== 0);
-    const session = makeSession({ whisper, vad, audio });
+    const whisper = hearing();
+    const asked: Array<'final' | 'partial' | undefined> = [];
+    const spy: WhisperBackend = {
+      ...whisper,
+      transcribe: async (pcm, opts) => {
+        asked.push(opts?.priority);
+        return whisper.transcribe(pcm, opts);
+      },
+    };
+    const session = makeSession({ whisper: spy, vad, audio });
     session.onSessionStart();
     vad.start();
     for (const w of ['add', 'oat', 'milk']) await speak(session, word(w));
     await pause(session, vad, 10);
     vad.start();
-    for (const w of ['and', 'bread', 'please']) await speak(session, word(w));
+    for (const w of ['and', 'bread']) await speak(session, word(w));
     await pause(session, vad, 10);
-    expect(audio.some((e) => e.type === 'audio.error')).toBe(false);
-    expect(partials(audio).at(-1)).toBe('add oat milk and bread please');
-  });
-
-  test('every read moves the words on: the newest words are read with the unsettled ones, not after them', async () => {
-    const audio: AudioEvent[] = [];
-    const vad = new HandVad();
-    const asked: string[] = [];
-    let quotaSpent = false;
-    const inner = hearing(() => quotaSpent);
-    const whisper: WhisperBackend = {
-      ...inner,
-      transcribe: async (pcm, opts) => {
-        const t = await inner.transcribe(pcm, opts);
-        asked.push(t);
-        return t;
-      },
-    };
-    const session = makeSession({ whisper, vad, audio });
-    session.onSessionStart();
-    vad.start();
-    await speak(session, word('add'));
-    await speak(session, word('milk', 2));
-    // A breath between sentences, while the quota has no read to spare.
-    quotaSpent = true;
-    await speak(session, quiet(5));
-    vad.end();
-    await speak(session, quiet(1));
-    vad.start();
-    await speak(session, word('and', 2));
-    quotaSpent = false;
-    const before = asked.length;
-    await speak(session, word('bread'));
-    await speak(session, word('eggs'));
-    // The next read carried the end of the first sentence and the start of
-    // the next: no read was spent on the finished sentence alone.
-    expect(asked[before]).toMatch(/^add milk and/);
-    await pause(session, vad, 8);
-    expect(partials(audio).at(-1)).toBe('add milk and bread eggs');
-  });
-
-  test('a read that fails keeps the words shown, and the next phrase is read again', async () => {
-    const audio: AudioEvent[] = [];
-    const vad = new HandVad();
-    const inner = hearing();
-    let failNext = false;
-    const whisper: WhisperBackend = {
-      ...inner,
-      transcribe: async (pcm, opts) => {
-        if (failNext) {
-          failNext = false;
-          throw new Error('groq whisper 500');
-        }
-        return inner.transcribe(pcm, opts);
-      },
-    };
-    const session = makeSession({ whisper, vad, audio });
-    session.onSessionStart();
-    vad.start();
-    await speak(session, word('add'));
-    await speak(session, word('milk'));
-    expect(partials(audio).at(-1)).toBe('add milk');
-    failNext = true;
-    await speak(session, word('then'));
-    await pause(session, vad, 6);
-    expect(partials(audio).at(-1)).toBe('add milk');
-    vad.start();
-    await speak(session, word('eggs'));
-    await pause(session, vad, 6);
-    expect(partials(audio).at(-1)).toBe('add milk then eggs');
-  });
-
-  test('a long run with only short pauses settles what has finished, so reads stay short', async () => {
-    const audio: AudioEvent[] = [];
-    const vad = new HandVad();
-    const lengths: number[] = [];
-    const inner = hearing();
-    const whisper: WhisperBackend = {
-      ...inner,
-      transcribe: async (pcm, opts) => {
-        lengths.push(pcm.length / 16000);
-        return inner.transcribe(pcm, opts);
-      },
-    };
-    const session = makeSession({ whisper, vad, audio });
-    session.onSessionStart();
-    const said: string[] = [];
-    // 40 s of speech in 2 s sentences with 0.5 s breaths: never a pause long enough to settle in.
-    for (let n = 0; n < 16; n++) {
-      const w = WORDS[n % WORDS.length]!;
-      said.push(w);
-      vad.start();
-      await speak(session, word(w, 20));
-      await pause(session, vad, 6);
-    }
-    await speak(session, quiet(10));
-    expect(Math.max(...lengths)).toBeLessThan(26);
-    expect(partials(audio).at(-1)).toBe(said.join(' '));
+    expect(partials(audio)).toEqual([]);
+    expect(asked).not.toContain('partial');
   });
 
   test('a streaming backend: its words build up phrase by phrase, including words that land just after a pause', async () => {

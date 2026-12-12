@@ -12,6 +12,7 @@ import { voiceDeviceState } from '@patch/wire/audio';
 import { Chip, Row } from './ui.js';
 import { useDevices, type LinkedDevice } from './DevicesPage.js';
 import { problemText } from './sharedWrite.js';
+import { serverOrigin } from '../../lib/serverOrigin.js';
 
 /** Where the Voice PE firmware's web setup page lives. */
 const VOICE_PE_SETUP_URL = 'https://patch-hq.github.io/patch-voice-pe/';
@@ -114,7 +115,7 @@ export function VoiceDevicesRows(): JSX.Element {
       setConnecting({
         name: label,
         token: res.token,
-        server: res.serverUrl ?? window.location.origin,
+        server: res.serverUrl ?? serverOrigin(),
       });
       setNaming(false);
       setName('');

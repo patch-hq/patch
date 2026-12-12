@@ -3,7 +3,17 @@ import { settingsUrl, stubSettingsApi } from './settingsHarness.js';
 
 /** The pill currently chosen in a Pills group. */
 async function chosen(page: Page, testid: string): Promise<string> {
-  return page.getByTestId(testid).locator('button[aria-pressed="true"]').innerText();
+  // The label only: a Live mark inside the pill is not part of its name.
+  return page
+    .getByTestId(testid)
+    .locator('button[aria-pressed="true"]')
+    .evaluate((b) =>
+      [...b.childNodes]
+        .filter((n) => n.nodeType === Node.TEXT_NODE)
+        .map((n) => n.textContent)
+        .join('')
+        .trim(),
+    );
 }
 
 /** Wait for a Pills group to settle on `label` — a click re-renders the group, so
@@ -329,6 +339,26 @@ test.describe('Settings — Dictation, one engine per device', () => {
       'Parakeet on host',
       'Whisper on host',
     ]);
+    // Only the engines that transcribe word by word carry the Live mark: an icon, its words on hover.
+    for (const live of ['deepgram', 'elevenlabs', 'host']) {
+      await expect(
+        page
+          .getByTestId(`dictation-device-web-1-engine-${live}`)
+          .getByTestId('dictation-live-chip'),
+      ).toHaveAccessibleName('Live: words appear as you speak');
+    }
+    await page
+      .getByTestId('dictation-device-web-1-engine-deepgram')
+      .getByTestId('dictation-live-chip')
+      .hover();
+    await expect(page.getByTestId('app-tooltip')).toHaveText('Live: words appear as you speak');
+    for (const notLive of ['groq', 'whisper']) {
+      await expect(
+        page
+          .getByTestId(`dictation-device-web-1-engine-${notLive}`)
+          .getByTestId('dictation-live-chip'),
+      ).toHaveCount(0);
+    }
     await expectChosen(page, 'dictation-device-web-1-engine', 'Whisper on host');
     await page.getByTestId('dictation-device-web-1-engine-deepgram').click();
     await expectChosen(page, 'dictation-device-web-1-engine', 'Deepgram');

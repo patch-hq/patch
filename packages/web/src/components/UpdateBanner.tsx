@@ -21,8 +21,6 @@ import { useWebUpdateStore } from '../stores/webUpdateStore.js';
 export const UPDATE_READY_TITLE = 'A new version of Patch is ready.';
 export const UPDATE_READY_DETAIL = 'Restarting takes a few seconds, and your chats keep running.';
 export const UPDATE_FAILED_TITLE = "Patch didn't restart.";
-export const UPDATE_PREPARING_TITLE = 'A new version of Patch is downloading.';
-export const UPDATE_PREPARING_DETAIL = 'You can restart as soon as it has arrived.';
 export const UPDATE_INSTALLING_TITLE = 'Restarting Patch…';
 export const UPDATE_INSTALLING_DETAIL = 'Patch will reopen in a few seconds.';
 
@@ -107,7 +105,8 @@ export function UpdateBanner(): JSX.Element | null {
   const installError = shell?.lastErrorKind === 'install' ? shell.lastError : null;
   const text: Record<RestartState, readonly [string | null, string]> = {
     ready: [UPDATE_READY_TITLE, UPDATE_READY_DETAIL],
-    preparing: [UPDATE_PREPARING_TITLE, UPDATE_PREPARING_DETAIL],
+    // Shells before the app carried its screens still send this; a download in flight shows nothing.
+    preparing: [null, ''],
     installing: [UPDATE_INSTALLING_TITLE, UPDATE_INSTALLING_DETAIL],
     failed: [UPDATE_FAILED_TITLE, failedDetail(whereRunning(bridge !== undefined), installError)],
     none: [null, ''],
@@ -118,7 +117,9 @@ export function UpdateBanner(): JSX.Element | null {
   if (title === null) return null;
 
   const press = (): void => {
-    if (shell?.downloaded && bridge?.installUpdate) bridge.installUpdate();
+    // A shell that carries its screens decides what Restart does: relaunch into a new app, or run new screens.
+    if (bridge?.installUpdate && (shell?.downloaded || bridge.updateWebBundle))
+      bridge.installUpdate();
     else reloadNow();
   };
   const canPress = restart === 'ready' || (restart === 'failed' && !isAppIdMismatch(installError));
@@ -138,21 +139,15 @@ export function UpdateBanner(): JSX.Element | null {
           {detail}
         </span>
       </span>
-      {restart === 'preparing' ? null : (
-        <button
-          type="button"
-          className="desktop-update-restart"
-          data-testid="update-banner-restart"
-          disabled={!canPress}
-          onClick={press}
-        >
-          {restart === 'installing'
-            ? 'Restarting…'
-            : restart === 'failed'
-              ? 'Try again'
-              : 'Restart'}
-        </button>
-      )}
+      <button
+        type="button"
+        className="desktop-update-restart"
+        data-testid="update-banner-restart"
+        disabled={!canPress}
+        onClick={press}
+      >
+        {restart === 'installing' ? 'Restarting…' : restart === 'failed' ? 'Try again' : 'Restart'}
+      </button>
     </div>
   );
 }

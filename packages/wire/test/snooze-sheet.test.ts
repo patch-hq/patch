@@ -3,7 +3,6 @@ import {
   SNOOZE_UNTIL_COMPLETE,
   inSnoozedSection,
   needsGoal,
-  projectSnoozeLine,
   runSnooze,
   snoozeChoices,
   snoozeStateLine,
@@ -141,21 +140,6 @@ describe('snoozed display', () => {
   it('snoozeStateLine names the wake', () => {
     expect(snoozeStateLine(SNOOZE_UNTIL_COMPLETE, now)).toBe('snoozed until done');
     expect(snoozeStateLine(local(2026, 10, 22, 11), now)).toBe('snoozed until Thu 11:00');
-  });
-  it('projectSnoozeLine counts the section and names the earliest timed wake', () => {
-    const rows = [
-      { snoozedUntil: local(2026, 10, 23, 9) },
-      { snoozedUntil: local(2026, 10, 22, 11) },
-      { snoozedUntil: SNOOZE_UNTIL_COMPLETE },
-      { snoozedUntil: local(2026, 10, 22, 8), snoozeShown: true },
-      { snoozedUntil: null },
-    ];
-    expect(projectSnoozeLine(rows, now)).toEqual({ count: '3 snoozed', back: 'back Thu 11:00' });
-    expect(projectSnoozeLine([{ snoozedUntil: SNOOZE_UNTIL_COMPLETE }], now)).toEqual({
-      count: '1 snoozed',
-      back: 'back when done',
-    });
-    expect(projectSnoozeLine([{ snoozedUntil: null }], now)).toBeNull();
   });
 });
 

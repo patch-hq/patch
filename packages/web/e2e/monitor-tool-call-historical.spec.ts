@@ -15,5 +15,5 @@ test('a replayed Monitor call reads as a tool call naming what it watched, with 
   await expect(row).toBeVisible();
   await expect(row).toContainText('Watching departures on the 36');
   await expect(row).toContainText('tail -f /var/log/bus.log');
-  await expect(page.getByTestId('agents-chip')).toHaveCount(0);
+  await expect(page.getByTestId('running-chip')).toHaveCount(0);
 });

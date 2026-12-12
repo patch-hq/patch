@@ -241,8 +241,9 @@ export class VoiceSession implements VoiceSessionLike {
   /** Streaming live words for the utterance in progress (backends with `openLiveStream`). */
   private liveStream?: LiveTranscriptStream;
   // A NOTE is dictation: its live transcript covers everything said since the
-  // gesture began, not just the phrase since the last pause. `NotePreview`
-  // keeps its own copy of the audio and its phrases (note-preview.ts).
+  // gesture began, not just the phrase since the last pause. Only a backend
+  // that streams its words gives one; a clip reader's words arrive once the
+  // note ends (note-preview.ts).
   /** Voice note only (not a device): the live words while the user talks. */
   private notePreview?: NotePreview;
   /** Bumped at each phrase boundary; a partial from an earlier phrase is stale. */
@@ -306,14 +307,6 @@ export class VoiceSession implements VoiceSessionLike {
     // byte-identical, and a speaker has no overlay to paint.
     if (init.role === 'voice-note' && init.surfaceKind !== 'device') {
       this.notePreview = new NotePreview({
-        whisper: counted,
-        logger: deps.logger,
-        sessionId: init.sessionId,
-        reread: counted.supportsLivePartials,
-        ...(counted.livePartialStepSamples !== undefined
-          ? { stepSamples: counted.livePartialStepSamples }
-          : {}),
-        isLive: () => this.state === 'listening',
         send: (text) =>
           deps.sendAudio({ type: 'audio.transcript_partial', sessionId: init.sessionId, text }),
       });
@@ -522,10 +515,9 @@ export class VoiceSession implements VoiceSessionLike {
     }
     // Live transcript while the user is still speaking (spec/03
     // `audio.transcript_partial`). Fire-and-forget; never blocks the mic path.
-    if (this.notePreview && this.state === 'listening') {
-      this.notePreview.push(pcm);
-      if (result.event === 'utterance_end') this.notePreview.speechEnd();
-    } else if (this.state === 'listening' && result.event !== 'utterance_end') {
+    // Not for a note: it never re-reads its recording for live words (spec/07
+    // § Dictation engines); only a streaming backend's own words are shown.
+    if (!this.notePreview && this.state === 'listening' && result.event !== 'utterance_end') {
       // Per-backend: a partial costs a whole extra transcription request, so
       // only a backend that can absorb that offers one (spec/07 § Live
       // transcript).

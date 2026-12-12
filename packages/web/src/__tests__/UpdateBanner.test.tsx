@@ -9,7 +9,6 @@ import {
   APP_ID_MISMATCH_DETAIL,
   UPDATE_FAILED_TITLE,
   UPDATE_INSTALLING_TITLE,
-  UPDATE_PREPARING_TITLE,
   UPDATE_READY_DETAIL,
   UPDATE_READY_TITLE,
   UpdateBanner,
@@ -110,11 +109,21 @@ describe('UpdateBanner', () => {
     expect(screen.queryByTestId('update-banner')).toBeNull();
   });
 
-  it('preparing: says it is downloading and offers no button', async () => {
+  it('preparing: a download in flight shows nothing at all', async () => {
     installBridge(state({ restart: 'preparing', downloaded: false }));
     render(<UpdateBanner />);
-    expect(await screen.findByText(UPDATE_PREPARING_TITLE)).toBeTruthy();
-    expect(screen.queryByTestId('update-banner-restart')).toBeNull();
+    await act(async () => {});
+    expect(screen.queryByTestId('update-banner')).toBeNull();
+    expect(screen.queryByText(/downloading/i)).toBeNull();
+  });
+
+  it('a shell that carries its screens runs them on Restart, even with no new app staged', async () => {
+    const bridge = installBridge(state({ restart: 'ready', downloaded: false }), {
+      updateWebBundle: vi.fn(),
+    });
+    render(<UpdateBanner />);
+    fireEvent.click(await screen.findByTestId('update-banner-restart'));
+    expect(bridge.installUpdate).toHaveBeenCalledTimes(1);
   });
 
   it('installing: says it is restarting, and the button is spent', async () => {

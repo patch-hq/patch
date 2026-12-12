@@ -469,10 +469,12 @@ describe('A1 — audio.transcript_partial (live STT of the utterance in flight)'
     ws.close();
   }, 30_000);
 
-  test('a backend that offers partials gets them through', async () => {
-    // The gate is the backend's own declaration: wire up one that offers
-    // partials and the live transcript paints as the utterance grows.
-    const streaming: WhisperBackend = {
+  test('a backend that can only re-read the recording gives a dictated note no partials', async () => {
+    // Re-reading the recording every few seconds painted a note in lumps, so a
+    // note only shows live words from a backend that streams; one that re-reads
+    // is never asked mid-utterance, and its words land when dictation ends.
+    // Calls still take its partials (audio-live-partials.test.ts).
+    const rereading: WhisperBackend = {
       supportsLivePartials: true,
       calls: 0,
       async transcribe() {
@@ -488,9 +490,9 @@ describe('A1 — audio.transcript_partial (live STT of the utterance in flight)'
       tts: createKokoro({ backend: 'mock', logger }),
       reply: 'ok',
       vad: (): Vad => new ScriptedVad(['utterance_start']),
-      whisper: streaming,
+      whisper: rereading,
     });
-    const sessionId = 'sess-a117-partial-streaming';
+    const sessionId = 'sess-a117-partial-rereading';
     const ws = await openWs(handle.port, sessionId);
     const frames: Frame[] = [];
     record(ws, frames);
@@ -499,18 +501,11 @@ describe('A1 — audio.transcript_partial (live STT of the utterance in flight)'
 
     for (const samples of [8000, 16000, 16000]) {
       sendPcm(ws, samples);
-      await waitFor(
-        () => frames.filter((f) => f.event?.type === 'audio.transcript_partial').length > 0,
-        3000,
-      );
-      await new Promise((r) => setTimeout(r, 120));
+      await new Promise((r) => setTimeout(r, 400));
     }
 
-    const partials = frames
-      .filter((f) => f.event?.type === 'audio.transcript_partial')
-      .map((f) => (f.event as { text: string }).text);
-    expect(partials.length).toBeGreaterThanOrEqual(2);
-    expect(new Set(partials).size).toBe(partials.length);
+    expect(frames.filter((f) => f.event?.type === 'audio.transcript_partial')).toHaveLength(0);
+    expect((rereading as unknown as { calls: number }).calls).toBe(0);
     expect(frames.some((f) => f.event?.type === 'audio.transcript_final')).toBe(false);
     ws.close();
   }, 30_000);

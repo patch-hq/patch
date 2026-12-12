@@ -77,7 +77,6 @@ export interface StatusChip {
   label: string;
   count?: string | undefined;
   warn?: boolean | undefined;
-  /** Absent for the running chip, which shows a spinner. */
   icon?: LucideIcon;
   onPress?: () => void;
 }

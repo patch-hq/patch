@@ -278,27 +278,14 @@ test.describe('snooze sheet', () => {
     await expect(page.getByTestId('toast')).toContainText('work snoozed until');
   });
 
-  test('a project with snoozed chats shows one row saying how many and when they are back', async ({
-    page,
-  }) => {
+  test('a project’s snoozed chats leave no row under it', async ({ page }) => {
     await seed(page, [
       row('chat_md', 'Migrate billing'),
       row('w2', 'Fix flaky checkout', { snoozedUntil: Date.now() + 2 * HOUR }),
       row('w3', 'Tempo timesheet', { snoozedUntil: UNTIL_DONE }),
     ]);
-    const line = page.getByTestId(`folder-snoozed-${FOLDER}`);
-    await expect(line).toContainText('2 snoozed');
-    await expect(line).toContainText('back ');
+    await expect(page.getByTestId(`folder-snoozed-${FOLDER}`)).toHaveCount(0);
     await expect(page.getByTestId('chat-row-w2')).toHaveCount(0);
-  });
-
-  test('a project of only snoozed chats keeps its header and the row', async ({ page }) => {
-    await seed(page, [
-      row('chat_md', 'Elsewhere', { folder: '/home/tom/projects/other' }),
-      row('w2', 'Fix flaky checkout', { snoozedUntil: UNTIL_DONE }),
-    ]);
-    await expect(page.locator('.folder-head-label', { hasText: /^work$/ })).toBeVisible();
-    await expect(page.getByTestId(`folder-snoozed-${FOLDER}`)).toContainText('back when done');
   });
 
   test('a snoozed chat that needs you stays in the active list with a quiet line', async ({

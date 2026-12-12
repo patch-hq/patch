@@ -228,11 +228,11 @@ describe('running delegates in the status sheet', () => {
   const rows = (r: ReturnType<typeof renderRN>) => findAllHost(r.root, byTestId('status-delegate'));
   const done = { status: 'done', endedAt: 1, canStop: false };
 
-  it('counts live workers on the one agents chip and lists each in the sheet', () => {
+  it('counts live workers on the agents chip and lists each in the sheet', () => {
     const r = renderRN(<ChatDetailScreen />);
-    expect(findAllHost(r.root, byTestId('status-chip-agents'))).toHaveLength(0);
+    expect(findAllHost(r.root, byTestId('status-chip-agent'))).toHaveLength(0);
     setAgents(['sub-1', 'draft the email'], ['sub-2', 'build the design']);
-    expect(hasText(findHost(r.root, byTestId('status-chip-agents')), '2 agents')).toBe(true);
+    expect(hasText(findHost(r.root, byTestId('status-chip-agent')), '2 agents')).toBe(true);
     openSheet(r);
     expect(rows(r)).toHaveLength(2);
     expect(hasText(rows(r)[0]!, 'draft the email')).toBe(true);
@@ -242,7 +242,7 @@ describe('running delegates in the status sheet', () => {
   it('a hundred agents are one chip, and the sheet shows them a page at a time', () => {
     const r = renderRN(<ChatDetailScreen />);
     setAgents(...Array.from({ length: 100 }, (_, i): [string, string] => [`s${i}`, `worker ${i}`]));
-    expect(hasText(findHost(r.root, byTestId('status-chip-agents')), '100 agents')).toBe(true);
+    expect(hasText(findHost(r.root, byTestId('status-chip-agent')), '100 agents')).toBe(true);
     openSheet(r);
     expect(rows(r)).toHaveLength(25);
     actSync(() => findHost(r.root, byTestId('status-show-more')).props.onPress());

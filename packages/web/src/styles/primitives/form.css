@@ -236,6 +236,20 @@
   border-color: var(--accent);
   color: var(--accent-strong);
 }
+.set-pills button:has(.set-live) {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+/* The Live mark: an engine that transcribes word by word as you speak. Its words are its tooltip. */
+.set-live {
+  display: inline-flex;
+  color: var(--voice);
+}
+.set-live svg {
+  width: 13px;
+  height: 13px;
+}
 .set-pills button:disabled {
   cursor: default;
   opacity: 0.55;

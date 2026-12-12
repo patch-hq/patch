@@ -35,6 +35,18 @@ describe('onServerVersion', () => {
     expect(useWebUpdateStore.getState().bundle).toBeNull();
   });
 
+  it("in the desktop app it asks the shell to fetch the server's screens and stages nothing itself", () => {
+    const checkForUpdateNow = vi.fn();
+    (window as unknown as { patch: unknown }).patch = {
+      updateWebBundle: vi.fn(),
+      checkForUpdateNow,
+    };
+    seedRunningBundle('AAAA');
+    onServerVersion('assets/index-BBBB.js');
+    expect(checkForUpdateNow).toHaveBeenCalledTimes(1);
+    expect(useWebUpdateStore.getState().bundle).toBeNull();
+  });
+
   it('is inert when there is no hashed running bundle (dev harness)', () => {
     onServerVersion('assets/index-BBBB.js');
     expect(useWebUpdateStore.getState().bundle).toBeNull();

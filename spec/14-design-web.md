@@ -1479,6 +1479,8 @@ Guarded by a test that walks the entry's static import graph and fails if anythi
 
 The app keeps itself current — a new deploy lands without any manual reload, pushed over the existing WS, not polled. The server reports the content hash of the web bundle it serves (`assets/index-<hash>.js`) on `auth.ok` — the frame every surface receives on (re)connect. Because every deploy restarts the server, the surface's WS drops and reconnects right after a deploy, and that reconnect delivers the new hash. If it differs from the bundle the surface booted from, it reloads itself immediately — a plain `location.reload()`, which fetches the no-store HTML (see `11-deployment.md`) and with it the new bundle. No force-reload, no cache-busting query string, no polling timer.
 
+This is the browser. The desktop app carries its own screens and never reloads onto the server's (`11-deployment.md` § Desktop web bundle): a different bundle on `auth.ok` only makes the shell fetch the server's in the background, and the prompt appears once it has arrived.
+
 The one hold: it does not reload mid voice call / note (that would drop live audio) — it defers and reloads the moment the session ends. In the dev harness there is no hashed bundle, so it is inert.
 
 ## Notifications

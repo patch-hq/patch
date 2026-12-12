@@ -11,12 +11,7 @@ import React from 'react';
 import { AppState } from 'react-native';
 import { needsAttention } from '../lib/attentionQueue';
 import { isContinued } from '../lib/chatThreads';
-import {
-  SPECIAL_THREAD_IDS,
-  inSnoozedSection,
-  projectSnoozeLine,
-  type ChatSearchSection,
-} from '@patch/wire';
+import { SPECIAL_THREAD_IDS, inSnoozedSection, type ChatSearchSection } from '@patch/wire';
 import { deriveBadge, folderGroupKey, type DisplayBadge } from '@patch/wire';
 import { isHidden, type ChatRow } from './types';
 import { deriveChatTitle } from '../lib/labels';
@@ -121,8 +116,6 @@ const sections: Record<'pinned' | 'snoozed', string[]> = { pinned: [], snoozed: 
 const folders = new Map<string, string[]>();
 const readyIds: string[] = [];
 const continuedBy = new Map<string, Set<string>>();
-/** Per project, its chats that are snoozed. */
-const snoozedBy = new Map<string, Set<string>>();
 let manager: string | null = null;
 const attention = new Set<string>();
 const hostsByTitle = new Map<string, Map<string, number>>();
@@ -191,7 +184,6 @@ function remove(id: string, f: Facet): void {
   }
   attention.delete(id);
   if (f.into !== undefined) leave(continuedBy, f.into, id);
-  if (f.section === 'snoozed') leave(snoozedBy, projectKey(f), id);
   if (f.ready) readyIds.splice(positionIn(readyIds, id, f.recency, byRecency), 1);
   const hosts = hostsByTitle.get(f.title);
   if (hosts !== undefined) {
@@ -208,7 +200,6 @@ function add(id: string, f: Facet): void {
   if (list !== null) list.splice(positionIn(list, id, f.key), 0, id);
   if (f.attention) attention.add(id);
   if (f.into !== undefined) join(continuedBy, f.into, id);
-  if (f.section === 'snoozed') join(snoozedBy, projectKey(f), id);
   if (f.ready) readyIds.splice(positionIn(readyIds, id, f.recency, byRecency), 0, id);
   const hosts = hostsByTitle.get(f.title) ?? new Map<string, number>();
   hosts.set(f.hostId, (hosts.get(f.hostId) ?? 0) + 1);
@@ -392,11 +383,6 @@ export const roster = {
       i < list.length - 1 ? list[i + 1] : lists.slice(at + 1).find((l) => l.length > 0)?.[0];
     return { prev: before ?? null, next: after ?? null };
   },
-  /** The projects with chats in Snoozed, A→Z. */
-  snoozedFolders: (): Project[] => byPath(snoozedBy).map(([p]) => p),
-  /** A project's "2 snoozed / back Thu 11:00" row, or null when none of its chats is snoozed. */
-  projectSnooze: (project: Project): { count: string; back: string } | null =>
-    projectSnoozeLine([...(snoozedBy.get(project.key) ?? [])].map((id) => latest[id]!)),
   isAmbiguous: (title: string): boolean => (hostsByTitle.get(title)?.size ?? 0) > 1,
 };
 

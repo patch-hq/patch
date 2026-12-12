@@ -59,8 +59,6 @@ function outline(entries: ListEntry[]): string[] {
         return `# ${e.label}`;
       case 'row':
         return `${e.chatId} ${e.pos}`;
-      case 'snoozed-line':
-        return `snoozed ${e.pos}`;
       default:
         return e.kind;
     }
@@ -170,21 +168,14 @@ describe('Pinned and projects', () => {
 describe('Snoozed', () => {
   const later = Date.now() + 3_600_000;
 
-  it('closes its project card with one line for the project’s snoozed chats', () => {
+  it('leaves a project’s snoozed chats out of its card', () => {
     seed(row({ chatId: 'a' }), row({ chatId: 'z', snoozedUntil: later }));
-    expect(outline(list())).toEqual(['# work', 'a first', 'snoozed last', 'recent']);
-    const line = list().find((e) => e.kind === 'snoozed-line') as { count: string; back: string };
-    expect(line.count).toBe('1 snoozed');
+    expect(outline(list())).toEqual(['# work', 'a only', 'recent']);
   });
 
-  it('keeps a project whose chats are all snoozed, as a card of that line alone', () => {
+  it('draws no card for a project whose chats are all snoozed', () => {
     seed(row({ chatId: 'z', snoozedUntil: SNOOZE_UNTIL_COMPLETE }));
-    expect(outline(list())).toEqual(['# work', 'snoozed only', 'recent']);
-  });
-
-  it('draws no line while a search or filter narrows the list', () => {
-    seed(row({ chatId: 'a', name: 'apple' }), row({ chatId: 'z', snoozedUntil: later }));
-    expect(outline(list({ query: 'apple' }))).toEqual(['# work', 'a only']);
+    expect(outline(list())).toEqual(['empty', 'recent']);
   });
 });
 
@@ -313,10 +304,7 @@ describe('empty and Recent projects', () => {
   });
 
   it('Recent projects comes last, told which folders already have a card', () => {
-    seed(
-      row({ chatId: 'a', folder: '/a' }),
-      row({ chatId: 'z', folder: '/z', snoozedUntil: Date.now() + 1e6 }),
-    );
+    seed(row({ chatId: 'a', folder: '/a' }), row({ chatId: 'z', folder: '/z' }));
     const last = list().at(-1)!;
     expect(last).toEqual({
       kind: 'recent',

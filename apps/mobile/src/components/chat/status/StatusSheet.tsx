@@ -1,7 +1,7 @@
 import React, { useRef, useState, type ReactElement } from 'react';
 import { Modal, Pressable, ScrollView, Text, View, type ScrollViewInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { STATUS_ORDER, type ArtifactRef } from '@patch/wire';
+import { STATUS_ORDER, isLiveKind, type ArtifactRef } from '@patch/wire';
 import { fonts, radii, space, typography, useTheme } from '../../../lib/theme';
 import { useNow } from '../../CallParts';
 import { Group } from '../../ui/Group';
@@ -147,7 +147,7 @@ export function StatusSheet({
           <SheetProvider value={{ close: onClose }}>
             <ScrollView ref={scroll} keyboardShouldPersistTaps="handled" nestedScrollEnabled>
               {shown.length > 0 ? (
-                <Section scrollTo={scrollTo} focused={focus === 'agents'}>
+                <Section scrollTo={scrollTo} focused={isLiveKind(focus)}>
                   <SectionHeader
                     title="Running"
                     meta={String(live.length)}
