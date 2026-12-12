@@ -48,10 +48,7 @@ export interface StatedLimit {
  * deliberately not a stated limit — nobody reached one, and patch has no
  * structured account of a busy server beyond the pause itself.
  */
-export function statedLimitOf(
-  limit: LimitFacts | undefined,
-  _message: string,
-): StatedLimit | undefined {
+export function statedLimitOf(limit: LimitFacts | undefined): StatedLimit | undefined {
   if (limit !== undefined) {
     // An allowed block always names its window and when it renews; that is the
     // account being fine, not a limit.

@@ -70,7 +70,7 @@ describe('a turn that throws while starting', () => {
       error: { code: string; message: string };
     }>;
     expect(errors).toHaveLength(1);
-    expect(errors[0]!.error.message).toMatch(/could not be started.*sign-in has expired/);
+    expect(errors[0]!.error.message).toMatch(/sign-in has expired/);
     expect(daemon.chatState.get(chatId)?.activity).not.toBe('running');
 
     // The cause is put right; the next message runs.

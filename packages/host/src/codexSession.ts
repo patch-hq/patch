@@ -27,6 +27,7 @@ import {
   CodexTurnError,
   codexItem,
   codexLimitOf,
+  codexPassing,
   codexModelName,
   codexThinking,
   codexTurnPermission,
@@ -264,6 +265,7 @@ export class CodexSession implements ProviderSession {
               params.error?.message ?? 'Codex turn failed',
               !this.turn?.toolsStarted,
               codexLimitOf(params.error),
+              codexPassing(params.error),
             ),
           );
         break;
@@ -308,6 +310,7 @@ export class CodexSession implements ProviderSession {
             done.error?.message ?? 'Codex turn failed',
             !ended?.toolsStarted,
             codexLimitOf(done.error),
+            codexPassing(done.error),
           ),
           ended?.taken,
         );

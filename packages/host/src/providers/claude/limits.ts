@@ -233,11 +233,20 @@ export function limitFactsOf(msg: unknown): LimitFacts | undefined {
  */
 export class TurnFailedError extends Error {
   readonly limit: LimitFacts | undefined;
-  constructor(message: string, limit: LimitFacts | undefined) {
+  /** The provider's own fact that this is trouble on its side that passes (a 5xx, `server_error`, an overload), not a refusal. */
+  readonly passing: boolean;
+  constructor(message: string, limit: LimitFacts | undefined, passing = false) {
     super(message);
     this.name = 'TurnFailedError';
     this.limit = limit;
+    this.passing = passing;
   }
+}
+
+/** Claude Code's typed facts for an error: an HTTP 5xx, or the SDK's own `server_error` kind. */
+function claudeTroublePasses(msg: Record<string, unknown>): boolean {
+  const status = msg['api_error_status'] ?? msg['apiErrorStatus'];
+  return (typeof status === 'number' && status >= 500) || msg['error'] === 'server_error';
 }
 
 /**
@@ -292,6 +301,7 @@ function assertResultNotAnError(msg: unknown, rejected?: LimitFacts): void {
     throw new TurnFailedError(
       `Claude Code returned an error result: ${text}`,
       mergeRejectedLimit(limitFactsOf(msg), rejectedForWindowNamedIn(text, rejected)),
+      claudeTroublePasses(msg as Record<string, unknown>),
     );
   }
 }

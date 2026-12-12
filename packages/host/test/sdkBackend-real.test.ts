@@ -287,7 +287,7 @@ describe('createRealSdkBackend — one-shot path: translateSdkMessage branches',
           oauthAccessToken: 'tok',
         }),
       ),
-    ).rejects.toMatchObject({ name: 'TurnStoppedError' });
+    ).rejects.toThrow('ended without saying how the turn went');
   });
 
   it('settles as complete when the reply ended (end_turn on message_delta) and only the result was lost', async () => {

@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
-import { passingCause } from '../src/chat/failure.js';
+import { TurnFailedError } from '../src/providers/claude/limits.js';
 import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend, SdkEnvelope } from '../src/sdkBackend.js';
 import { lastFacts } from './serverView.js';
@@ -20,13 +20,13 @@ const REFUSED =
   'Claude Code returned an error result: API Error: Connection refused — a firewall or proxy may be blocking it (ECONNREFUSED)';
 
 /** The first run fails as the provider being unreachable did; every later one answers. */
-function failsOnce(prompts: string[], message = REFUSED): SdkBackend {
+function failsOnce(prompts: string[], message: string | Error = REFUSED): SdkBackend {
   return withSessions({
     run: (o): AsyncGenerator<SdkEnvelope> => {
       prompts.push(o.prompt);
       const first = prompts.length === 1;
       async function* gen(): AsyncGenerator<SdkEnvelope> {
-        if (first) throw new Error(message);
+        if (first) throw typeof message === 'string' ? new Error(message) : message;
         yield { type: 'assistant', content: 'done', sessionId: 's1' };
         yield { type: 'result', sessionId: 's1' };
       }
@@ -39,7 +39,7 @@ function setup(
   home = mkdtempSync(join(tmpdir(), 'patch-conn-wait-')),
   prompts: string[] = [],
   net = { up: false, looks: 0 },
-  message = REFUSED,
+  message: string | Error = REFUSED,
 ) {
   const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-conn-wait-f-')));
   const events: WireEvent[] = [];
@@ -121,18 +121,18 @@ describe('a turn whose provider cannot be reached', () => {
 });
 
 describe('a turn the provider cannot take just now', () => {
-  const cases: Array<[string, string]> = [
+  const cases: Array<[string, string | Error]> = [
     [
       'a lookup that finds no host (ENOTFOUND), even if the provider answers a moment later',
       'Claude Code returned an error result: API Error: getaddrinfo ENOTFOUND api.anthropic.com',
     ],
     [
       'a provider that is overloaded (529)',
-      'Claude Code returned an error result: API Error: 529 {"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}',
+      new TurnFailedError('Claude Code returned an error result: API Error: 529', undefined, true),
     ],
     [
       'a provider that is down (503)',
-      'Claude Code returned an error result: API Error: 503 Service Unavailable',
+      new TurnFailedError('Claude Code returned an error result: API Error: 503', undefined, true),
     ],
   ];
   for (const [name, message] of cases) {
@@ -168,19 +168,4 @@ describe('a turn the provider cannot take just now', () => {
     expect(errorsOn(events)).toHaveLength(1);
     daemon.shutdown();
   });
-});
-
-describe('the words that name a cause that passes', () => {
-  it.each([
-    'getaddrinfo ENOTFOUND api.openai.com',
-    'ChatGPT process exited: fetch failed',
-    'stream disconnected: connect ECONNREFUSED 127.0.0.1:443',
-    'API Error: 529 overloaded_error',
-    'Server error 503 Service Unavailable',
-  ])('%s waits', (m) => expect(passingCause(m)).toBe(true));
-  it.each([
-    'API Error: 400 invalid_request_error',
-    'You have hit your usage limit',
-    'permission denied',
-  ])('%s does not', (m) => expect(passingCause(m)).toBe(false));
 });

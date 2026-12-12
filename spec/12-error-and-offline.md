@@ -80,10 +80,10 @@ Host restarting is a planned gap: the host said it was restarting (`host.restart
 
 ### A turn that did not finish
 
-A turn ends in one of five ways: finished (the provider's own record says so), failed, stopped before finishing, waiting on a stated usage limit, or stopped by the user. Patch acts only on facts the provider, the OS or the user state; nothing is inferred from timing or from prose.
+A turn ends in one of four ways: finished (the provider's own record says so), failed for a permanent named cause, waiting for a named reason, or stopped by the user. One function (`decideFailure`, `chat/failure.ts`) decides between failing and waiting for every provider. Patch acts only on facts the provider, the OS or the user state; nothing is inferred from timing or from prose.
 
 - Failed: the provider returned an error. `chat.error` carries `error.provider` — `{name, status?, type?, text}` with `text` the provider's own words, and `status` and `type` only where it stated them. Surfaces show one short headline and the provider's text under Details, verbatim.
-- Stopped before finishing: the provider process ended with no result and no error. `chat.error` with code `turn_stopped` and an empty `message`; surfaces show one plain line, with no Details.
+- `turn_stopped` is no longer sent: a process that ends is carried on, never failed. Surfaces still draw it for turns recorded before.
 - A host that states no `provider` (`sdk_error` alone) is shown as "The turn failed", with its message under Details.
 
 Each surface draws a failure with one component (web and phone), the same words from `turnFailureView` in `@patch/wire`. The newest failure of an idle chat carries Continue and Retry; an older one, or one an attempt kept, is the quiet line. A `daemon_unavailable` error is a connection notice, not a failure: surfaces show "Host connection lost" and drop it when the host is online again.
@@ -145,8 +145,8 @@ host, `settle`, decides what a turn left owed carries on as:
   that holds the turn is gone, nothing is sent: the chat says it can't continue.
 - A turn whose process died with its host or its machine is not failed: the session is reopened and
   the one visible "Continue" carries it on (`02-host.md` § Turns outlive the host). A session the
-  SDK aborted, and a turn the provider's process ended without a result or an error, are reported
-  `turn_stopped` (Retry and Continue on the failure), and the person decides.
+  SDK aborted unasked waits for the provider like a lost connection. A session that goes idle without a
+  result has nothing more it is doing: the turn ends, and nothing is failed.
 
 - Retry on a settled turn forks. Retry in a message's long-press sheet sends
   `chat.fork_request` for the user turn (`04-chats-and-folders.md` § Branching)

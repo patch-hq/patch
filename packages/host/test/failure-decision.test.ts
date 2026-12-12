@@ -1,0 +1,142 @@
+// The one place that decides whether a turn ends failed (a permanent, named cause) or waits (a named reason).
+import { describe, expect, it } from 'vitest';
+import { decideFailure, type FailureFacts } from '../src/chat/failure.js';
+import { harnessTraitsForModel } from '../src/harnesses.js';
+import { CodexTurnError, codexPassing } from '../src/codexTranslate.js';
+import { createLimitEventMemory, TurnFailedError } from '../src/providers/claude/limits.js';
+import { PermissionModeDowngradedError } from '../src/providers/claude/permissions.js';
+import { TurnContinuedError } from '../src/turnStopped.js';
+
+const facts = (over: Partial<FailureFacts> = {}): FailureFacts => ({
+  traits: harnessTraitsForModel(undefined),
+  historyFailure: undefined,
+  stopStated: false,
+  limit: undefined,
+  now: 0,
+  limitBehaviour: 'other_account',
+  hostOutOfCredit: false,
+  accountOutOfCredit: false,
+  failover: { failed: undefined, tried: new Set(), next: () => undefined },
+  knownResets: [],
+  credentialRejected: false,
+  canWait: true,
+  reachable: async () => true,
+  ...over,
+});
+
+const err = (props: object = {}, message = 'x'): Error => Object.assign(new Error(message), props);
+const rejected = { kind: 'rate_limit', status: 'rejected' };
+const reset = { ...rejected, resetsAt: 5000 };
+const noCredit = {
+  accountOutOfCredit: true,
+  failover: { failed: 'a', tried: new Set<string>(), next: () => 'b' },
+};
+const codexKind = (codexErrorInfo: unknown) =>
+  new CodexTurnError('x', true, undefined, codexPassing({ codexErrorInfo }));
+const claude = (msg: object) => {
+  try {
+    createLimitEventMemory().assertNotAnError(msg);
+  } catch (e) {
+    return e;
+  }
+  throw new Error('no failure was thrown');
+};
+const result = (api_error_status: number | null) => ({
+  type: 'result',
+  subtype: 'success',
+  is_error: true,
+  result: 'x',
+  api_error_status,
+});
+const typed = (error: string) => ({ type: 'assistant', error, message: { content: [] } });
+
+// [name, error, facts, verdict kind]
+const table: Array<[string, unknown, Partial<FailureFacts>, string]> = [
+  ['a stop the person pressed', err(), { stopStated: true }, 'stopped'],
+  // permanent, named causes
+  ['history cannot be written', err(), { historyFailure: err() }, 'history'],
+  ['access revoked', err(), { credentialRejected: true }, 'credentialRejected'],
+  [
+    'invalid request: permission mode swapped',
+    new PermissionModeDowngradedError('plan', 'auto'),
+    {},
+    'modeDowngraded',
+  ],
+  ['the provider refuses (HTTP 400)', claude(result(400)), {}, 'fail'],
+  ['the provider has lost the session', err({}, 'session not found'), {}, 'fail'],
+  [
+    'a passing cause on a turn that cannot wait',
+    err({ code: 'ECONNRESET' }),
+    { canWait: false },
+    'fail',
+  ],
+  // waiting, with a reason
+  ['the agent process went', new TurnContinuedError(), noCredit, 'continued'],
+  [
+    'no credit here, another account has some',
+    new TurnFailedError('x', rejected),
+    noCredit,
+    'failover',
+  ],
+  [
+    'a stated limit with a reset',
+    new TurnFailedError('x', reset),
+    { limit: reset, now: 1000 },
+    'limitPark',
+  ],
+  [
+    'a stated limit with no reset',
+    new TurnFailedError('x', rejected),
+    { limit: rejected },
+    'limitPark',
+  ],
+  ['Claude: HTTP 529', claude(result(529)), {}, 'connection'],
+  ['Claude: typed server_error', claude(typed('server_error')), {}, 'connection'],
+  ['Codex: server overloaded', codexKind('serverOverloaded'), {}, 'connection'],
+  ['Codex: stream disconnected', codexKind({ responseStreamDisconnected: {} }), {}, 'connection'],
+  ['errno on the error', err({ code: 'ECONNRESET' }), {}, 'connection'],
+  [
+    'errno on the cause (fetch)',
+    new Error('fetch failed', { cause: { code: 'ENOTFOUND' } }),
+    {},
+    'connection',
+  ],
+  [
+    'Claude states a dead connection in words only',
+    new TurnFailedError('API Error: Connection refused (ECONNREFUSED)', undefined),
+    {},
+    'connection',
+  ],
+  ['the session aborted and nobody asked', err({ name: 'AbortError' }), {}, 'connection'],
+  [
+    'nothing named, the provider does not answer',
+    err(),
+    { reachable: async () => false },
+    'connection',
+  ],
+];
+
+describe('the decision a failed turn gets', () => {
+  it.each(table)('%s → %s', async (_name, error, over, kind) => {
+    expect((await decideFailure(error, facts(over))).action.kind).toBe(kind);
+  });
+
+  it('keeps the details of a verdict: the reset it waits for, and a lost session', async () => {
+    const parked = await decideFailure(
+      new TurnFailedError('x', reset),
+      facts({ limit: reset, now: 1000 }),
+    );
+    expect(parked.action).toMatchObject({ resumeAt: 5000 });
+    const lost = await decideFailure(err({}, 'session not found'), facts());
+    expect(lost.action).toMatchObject({ sessionInvalid: true });
+  });
+
+  it('asks whether the provider answers only when nothing else named the cause', async () => {
+    let asked = 0;
+    const reachable = async (): Promise<boolean> => ++asked > 0;
+    await decideFailure(err({ code: 'ECONNRESET' }), facts({ reachable }));
+    await decideFailure(err(), facts({ stopStated: true, reachable }));
+    await decideFailure(claude(result(400)), facts({ reachable }));
+    expect(asked).toBe(1);
+  });
+});

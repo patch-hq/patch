@@ -36,57 +36,52 @@ const SPEND_LIMIT_MESSAGE = {
   apiErrorStatus: 429,
 };
 
-const PROVIDER_SENTENCE =
-  "Claude Code returned an error result: You've hit your monthly spend limit · " +
-  'raise it at claude.ai/settings/usage?from=cc_cli_limit_message · your weekly ' +
-  'limit resets Sep 15, 4am (UTC)';
-
 describe('statedLimitOf — the structured fields decide, not the sentence', () => {
   it('reads the provider’s own fields as a stated limit', () => {
-    const stated = statedLimitOf(limitFactsOf(SPEND_LIMIT_MESSAGE), PROVIDER_SENTENCE);
+    const stated = statedLimitOf(limitFactsOf(SPEND_LIMIT_MESSAGE));
     expect(stated?.from).toBe('structured');
     expect(stated?.facts.rateLimitType).toBe('seven_day');
     expect(stated?.facts.resetsAt).toBe(1788804000_000);
   });
 
   it('takes a rejected window as a limit even with no typed kind', () => {
-    expect(statedLimitOf({ status: 'rejected' }, 'anything at all')?.from).toBe('structured');
+    expect(statedLimitOf({ status: 'rejected' })?.from).toBe('structured');
   });
 
   it('takes a block that says the account is fine as an answer, not a gap', () => {
     // The prose behind it is not consulted: a structured "allowed" plus a
     // sentence that reads like a limit is the provider contradicting itself,
     // and the field is the half that is host-stated.
-    expect(statedLimitOf({ status: 'allowed' }, PROVIDER_SENTENCE)).toBeUndefined();
+    expect(statedLimitOf({ status: 'allowed' })).toBeUndefined();
   });
 
   it('does not read an allowed block as a limit just because it names a window and reset', () => {
     for (const status of ['allowed', 'allowed_warning']) {
       const facts = { status, rateLimitType: 'seven_day', resetsAt: 1788804000_000 };
-      expect(statedLimitOf(facts, 'Claude Code process exited with code 1')).toBeUndefined();
+      expect(statedLimitOf(facts)).toBeUndefined();
     }
   });
 
   it('does not read an unrelated typed failure as a limit', () => {
-    expect(statedLimitOf({ kind: 'api_error' }, 'API Error: 500 internal')).toBeUndefined();
+    expect(statedLimitOf({ kind: 'api_error' })).toBeUndefined();
   });
 
   it('reads nothing out of the sentence when the provider stated no fields', () => {
-    expect(statedLimitOf(undefined, PROVIDER_SENTENCE)).toBeUndefined();
+    expect(statedLimitOf(undefined)).toBeUndefined();
   });
 
   it('is not a 529, which nobody reached a limit for', () => {
-    expect(statedLimitOf(undefined, 'API Error: 529 overloaded_error')).toBeUndefined();
+    expect(statedLimitOf(undefined)).toBeUndefined();
   });
 
   it('is not an ordinary crash, which keeps its real message', () => {
-    expect(statedLimitOf(undefined, 'Error: socket hang up')).toBeUndefined();
-    expect(statedLimitOf(undefined, 'TypeError: x is not a function')).toBeUndefined();
+    expect(statedLimitOf(undefined)).toBeUndefined();
+    expect(statedLimitOf(undefined)).toBeUndefined();
   });
 });
 
 describe('limitFailureMessage — patch’s own account of it', () => {
-  const stated = statedLimitOf(limitFactsOf(SPEND_LIMIT_MESSAGE), PROVIDER_SENTENCE)!;
+  const stated = statedLimitOf(limitFactsOf(SPEND_LIMIT_MESSAGE))!;
 
   it('says which window, on which account, and when it lifts', () => {
     const msg = limitFailureMessage(stated, { accountLabel: 'Default' });
@@ -106,12 +101,12 @@ describe('limitFailureMessage — patch’s own account of it', () => {
   });
 
   it('names the session window when that is the one that ran out', () => {
-    const five = statedLimitOf({ kind: 'rate_limit', rateLimitType: 'five_hour' }, '')!;
+    const five = statedLimitOf({ kind: 'rate_limit', rateLimitType: 'five_hour' })!;
     expect(limitFailureMessage(five)).toContain('session window');
   });
 
   it('claims no window and no reset it was not told', () => {
-    const bare = statedLimitOf({ kind: 'rate_limit' }, '')!;
+    const bare = statedLimitOf({ kind: 'rate_limit' })!;
     const msg = limitFailureMessage(bare);
     expect(msg).toMatch(/no reset time/i);
     expect(msg).not.toMatch(/window/);

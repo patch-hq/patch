@@ -14,7 +14,6 @@ import { AcpSession } from './providers/acp/AcpSession.js';
 import { TurnFailedError } from './providers/claude/limits.js';
 import type { ProviderSession } from './providers/session.js';
 import { type SdkBackend, type SdkRunOptions } from './sdkBackend.js';
-import { TurnStoppedError } from './turnStopped.js';
 
 export const ACP_SESSION_PREFIX = 'acp-';
 
@@ -135,7 +134,6 @@ export class AcpBackend implements Pick<SdkBackend, 'openChatSession'> {
       this.registry.noteTurn(agent.id, { state: { state: 'signed_out' } });
       return new AcpSignedOutError(agent.label, said);
     }
-    if (err instanceof AcpClosedError) return new TurnStoppedError();
     if (/\b429\b|RESOURCE_EXHAUSTED|quota|rate.?limit/i.test(said)) {
       this.registry.noteTurn(agent.id, { state: { state: 'limited' } });
       return new AcpLimitError(`${agent.label}: ${said}`, !toolsRan);

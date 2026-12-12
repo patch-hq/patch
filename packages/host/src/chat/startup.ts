@@ -408,15 +408,11 @@ export class Startup {
   resumeInterruptedTurns(metas: ChatMeta[]): void {
     const { host } = this;
     for (const { chatId } of metas) {
-      host.sessionTurns.resume(chatId).then(
-        (carried) => this.closeOpenSessionTurns(chatId, carried),
-        (err: unknown) => {
-          // A gate that refused the start has already said why in the chat.
-          if (err instanceof StartRefused) return;
-          const reason = err instanceof Error ? err.message : String(err);
-          host.logger.error({ chatId, err }, 'resume: the chat session could not be picked up');
-          host.refusals.fail(chatId, 'sdk_error', `The turn could not be restarted: ${reason}`);
-        },
+      this.refuseVisibly(
+        chatId,
+        host.sessionTurns
+          .resume(chatId)
+          .then((carried) => this.closeOpenSessionTurns(chatId, carried)),
       );
     }
   }
