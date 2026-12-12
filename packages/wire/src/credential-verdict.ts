@@ -190,3 +190,16 @@ export async function ensureDeviceKeyWith(
   if (keeper.loadCredential() === credential) keeper.saveCredential(res.credential);
   return true;
 }
+
+/**
+ * What a surface says when its credential ran out on a server too old to renew
+ * it (`server too old`), under the `serverTooOld` title. `subject` names the
+ * device: "This phone", "This device". An older server states no protocol (0).
+ */
+export function cannotRenewDetail(subject: string, protocol: number): string {
+  const which =
+    protocol > 0
+      ? `it speaks protocol ${protocol}`
+      : 'it predates protocol numbers on this message';
+  return `${subject}'s sign-in ran out and this server is too old to renew it (${which}; renewal needs ${RENEWAL_PROTOCOL}). Update the Patch server; ${subject.toLowerCase()} stays signed in and reconnects once it has.`;
+}

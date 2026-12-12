@@ -36,7 +36,11 @@ describe('a rejected credential', () => {
   });
 
   // An expired credential is renewed by the socket; a REST call that meets it first must not sign out.
-  it('does NOT announce a 401 that says the credential expired', async () => {
+  it('does NOT announce a 401 that says the credential expired when renewal fails', async () => {
+    localStorage.setItem(
+      'patch.credential.v1',
+      `e30.${btoa(JSON.stringify({ surface_id: 'w' })).replace(/=+$/, '')}.sig`,
+    );
     const heard: string[] = [];
     window.addEventListener('patch:credential-rejected', () => heard.push('x'));
     vi.stubGlobal(
@@ -48,6 +52,31 @@ describe('a rejected credential', () => {
     const { api } = await import('../api/rest.js');
     await expect(api.me()).rejects.toThrow('credential expired');
     expect(heard).toEqual([]);
+  });
+
+  // A REST call can meet the expired credential before the socket renews it.
+  // It waits for that renewal and asks again, rather than failing with a toast.
+  it('renews on a 401 that says the credential expired, and asks again', async () => {
+    const fresh = `e30.${btoa(JSON.stringify({ surface_id: 'w', n: 2 })).replace(/=+$/, '')}.sig`;
+    localStorage.setItem(
+      'patch.credential.v1',
+      `e30.${btoa(JSON.stringify({ surface_id: 'w' })).replace(/=+$/, '')}.sig`,
+    );
+    const calls: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init: RequestInit) => {
+        const auth = new Headers(init.headers).get('authorization') ?? '';
+        calls.push(`${url} ${auth.endsWith(fresh) ? 'fresh' : 'old'}`);
+        if (url === '/api/auth/renew') return new Response(JSON.stringify({ credential: fresh }));
+        if (auth.endsWith(fresh)) return new Response(JSON.stringify({ surfaceId: 'w' }));
+        return new Response(JSON.stringify({ error: 'credential expired' }), { status: 401 });
+      }),
+    );
+    const { api } = await import('../api/rest.js');
+    await expect(api.me()).resolves.toMatchObject({ surfaceId: 'w' });
+    expect(calls).toEqual(['/api/auth/me old', '/api/auth/renew old', '/api/auth/me fresh']);
+    expect(localStorage.getItem('patch.credential.v1')).toBe(fresh);
   });
 
   it('does NOT announce for other failures — only auth invalidates a credential', async () => {

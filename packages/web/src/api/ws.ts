@@ -26,13 +26,14 @@ import {
   restartingVersion,
   type WireEvent,
   WIRE_PROTOCOL_VERSION,
+  cannotRenewDetail,
   RENEWAL_PROTOCOL,
   SESSION_EXPIRED,
   verdictOfClose,
   verdictOfFrame,
   type CredentialVerdict,
 } from '@patch/wire';
-import { ensureDeviceKey, renewCredential } from '../lib/renewCredential.js';
+import { ensureDeviceKey, renewSession } from '../lib/renewCredential.js';
 import { loadCredential } from '../lib/credential.js';
 import { focusedChatId, visibleChatIds } from '../model/select.js';
 import { useChatStore } from '../stores/chatStore.js';
@@ -267,8 +268,6 @@ export class PatchWs {
   private storeFlushTimer: number | null = null;
   /** What `auth.expired` said on this socket: its close is read by it, whatever reason the close carries. */
   private frameVerdict: CredentialVerdict | null = null;
-  /** A renewal is in flight; another expiry waits for it. */
-  private renewing = false;
   /** "Server out of date" was said for a server too old to renew; said again only after a greeting. */
   private cannotRenewSaid = false;
 
@@ -834,26 +833,20 @@ export class PatchWs {
    */
   private renewAndRedial(): void {
     usePresenceStore.getState().setConnection('reconnecting');
-    if (this.renewing) return;
-    this.renewing = true;
-    void renewCredential()
-      .then((outcome) => {
-        if (this.closed) return;
-        if (outcome.kind === 'renewed') {
-          this.reconnectNow();
-          return;
-        }
-        if (outcome.kind === 'refused') {
-          console.warn('[patch] credential renewal refused:', outcome.reason);
-          this.endUnauthenticated(SESSION_EXPIRED);
-          return;
-        }
-        console.warn('[patch] credential renewal failed, trying again:', outcome.reason);
-        this.scheduleReconnect();
-      })
-      .finally(() => {
-        this.renewing = false;
-      });
+    void renewSession().then((outcome) => {
+      if (this.closed) return;
+      if (outcome.kind === 'renewed') {
+        this.reconnectNow();
+        return;
+      }
+      if (outcome.kind === 'refused') {
+        console.warn('[patch] credential renewal refused:', outcome.reason);
+        this.endUnauthenticated(SESSION_EXPIRED);
+        return;
+      }
+      console.warn('[patch] credential renewal failed, trying again:', outcome.reason);
+      this.scheduleReconnect();
+    });
   }
 
   /**
@@ -868,7 +861,7 @@ export class PatchWs {
     if (this.cannotRenewSaid) return;
     this.cannotRenewSaid = true;
     useUiStore.getState().pushError(errorCopy.title('serverTooOld'), {
-      detail: `This device's sign-in ran out and this server is too old to renew it (protocol ${protocol}, needs ${RENEWAL_PROTOCOL}). Update the Patch server; this device stays signed in and reconnects once it has.`,
+      detail: cannotRenewDetail('This device', protocol),
     });
   }
 

@@ -6,6 +6,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   AUTH_CLOSE_REASONS,
+  cannotRenewDetail,
   CLOSE_AUTH_FAILED,
   credentialDeviceKey,
   needsDeviceKey,
@@ -124,5 +125,16 @@ describe('device key', () => {
   it('is never asked of a server too old to take it', () => {
     expect(needsDeviceKey(jwt({}), 'mine', RENEWAL_PROTOCOL - 1)).toBe(false);
     expect(needsDeviceKey(jwt({}), 'mine', undefined)).toBe(false);
+  });
+});
+
+describe('cannotRenewDetail', () => {
+  it('names the protocol a server states, and says the device stays signed in', () => {
+    expect(cannotRenewDetail('This phone', 11)).toBe(
+      "This phone's sign-in ran out and this server is too old to renew it (it speaks protocol 11; renewal needs 12). Update the Patch server; this phone stays signed in and reconnects once it has.",
+    );
+  });
+  it('never says protocol 0 for a server that states none', () => {
+    expect(cannotRenewDetail('This device', 0)).not.toMatch(/protocol 0/);
   });
 });
