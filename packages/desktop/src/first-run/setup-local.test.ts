@@ -22,7 +22,7 @@ function deps(over: Partial<LocalDeps> = {}) {
       assert.equal(bearer, 'cred.jwt.value');
       return { status: 200, json: { nonce: 'hostCode0123456789hostCode0123456789' } };
     },
-    hostInstalled: () => false,
+    hostInstalled: async () => false,
     installHost: async (origin, code) => {
       calls.push(`install:${origin}:${code}`);
       return { ok: true, exitCode: 0, output: '' };
@@ -94,7 +94,7 @@ test('a retry after a saved connection reuses the port and the account', async (
 });
 
 test('does not install a host that is already there', async () => {
-  const { d, calls } = deps({ hostInstalled: () => true });
+  const { d, calls } = deps({ hostInstalled: async () => true });
   await bringUpLocal(null, d);
   assert.ok(!calls.some((c) => c.startsWith('install:')));
   assert.ok(!calls.some((c) => c.startsWith('/api/auth/daemon')));

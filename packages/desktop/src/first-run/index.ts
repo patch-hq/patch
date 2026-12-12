@@ -42,7 +42,7 @@ export interface FirstRunEnv {
     code: string,
     name?: string,
   ): Promise<{ ok: boolean; exitCode: number | null; output: string }>;
-  hostInstalled(): boolean;
+  hostInstalled(origin: string, credential: string): Promise<boolean>;
 }
 
 const connectionFile = (userData: string): string => join(userData, 'connection.json');
