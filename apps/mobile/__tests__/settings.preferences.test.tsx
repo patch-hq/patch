@@ -1574,6 +1574,34 @@ describe('Voice page: frame', () => {
     expect(api.setPreferences).toHaveBeenLastCalledWith({ directCallPauseMs: 500 });
   });
 
+  it('the speech end band shows Silero’s 0.15 and is written when moved', async () => {
+    seedSettings({
+      devices: [
+        {
+          surfaceId: 'phone-1',
+          surfaceKind: 'mobile',
+          label: 'Pixel',
+          issuedAt: 1,
+          status: 'online',
+          lastHeartbeat: 1,
+          lastSeenAt: Date.now(),
+          isCurrent: true,
+          speechEngines: { stt: [], tts: [] },
+        },
+      ] as never,
+      preferences: { ...settingsFixture().preferences, callMode: 'direct' },
+    });
+    const r = renderRN(<VoicePage />);
+    await open(r, 'speech-fine-tuning');
+    expect(textOf(findHost(r.root, byTestId('direct-end-band-value')))).toBe('0.15');
+    await actAsync(async () => {
+      findHost(r.root, byTestId('direct-end-band')).props.onAccessibilityAction({
+        nativeEvent: { actionName: 'increment' },
+      });
+    });
+    expect(api.setPreferences).toHaveBeenLastCalledWith({ directCallEndBand: 0.2 });
+  });
+
   it('the finished-speaking threshold shows Smart Turn’s default and is written when picked', async () => {
     seedSettings({
       devices: [

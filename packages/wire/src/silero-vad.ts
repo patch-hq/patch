@@ -31,6 +31,8 @@ export const DEFAULT_INTERRUPT_MIN_SPEECH_MS = 200;
 export const DEFAULT_TURN_END_QUIET_MS = 3000;
 /** Pipecat's `stop_secs` with Smart Turn: this much quiet after speech asks Smart Turn whether the speaker has finished. */
 export const DEFAULT_PAUSE_MS = 200;
+/** Silero's reference hysteresis: speech under way stops only this far below the threshold. */
+export const DEFAULT_END_BAND = 0.15;
 
 /** One model step: `input` is [context ++ window] (576 floats), `state` the recurrent state (256 floats). */
 export type SileroRun = (
@@ -119,12 +121,14 @@ export function directCallVadSettings(prefs: {
   directCallInterruptMinSpeechMs?: number | undefined;
   directCallTurnEndQuietMs?: number | undefined;
   directCallPauseMs?: number | undefined;
+  directCallEndBand?: number | undefined;
 }): {
   threshold: number;
   minSpeechMs: number;
   interruptMinSpeechMs: number;
   turnEndQuietMs: number;
   pauseMs: number;
+  endBand: number;
 } {
   return {
     threshold: prefs.directCallVadThreshold ?? DEFAULT_VAD_THRESHOLD,
@@ -132,6 +136,7 @@ export function directCallVadSettings(prefs: {
     interruptMinSpeechMs: prefs.directCallInterruptMinSpeechMs ?? DEFAULT_INTERRUPT_MIN_SPEECH_MS,
     turnEndQuietMs: prefs.directCallTurnEndQuietMs ?? DEFAULT_TURN_END_QUIET_MS,
     pauseMs: prefs.directCallPauseMs ?? DEFAULT_PAUSE_MS,
+    endBand: prefs.directCallEndBand ?? DEFAULT_END_BAND,
   };
 }
 
@@ -153,6 +158,7 @@ const SPEECH_TUNING_KEYS = [
   'directCallInterruptMinSpeechMs',
   'directCallTurnEndQuietMs',
   'directCallPauseMs',
+  'directCallEndBand',
   'directCallTurnComplete',
   'sttNoSpeechThreshold',
   'sttLogprobThreshold',

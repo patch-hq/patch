@@ -180,7 +180,12 @@ function failLine(title: Parameters<typeof errorCopy.title>[0], detail: string):
 async function openLine(spec: DirectCallSpec): Promise<void> {
   const { chatId, resolved } = spec;
   const prefs = usePreferencesStore.getState().preferences;
-  const player = (deps.player ?? createPcmPlayer)();
+  const player = deps.player
+    ? deps.player()
+    : createPcmPlayer(window.AudioContext, {
+        onDry: (gapMs) => logTiming(`reply audio ran dry for ${gapMs}ms`),
+        onBuffer: (ms) => logTiming(`reply buffer now ${ms}ms`),
+      });
   const ctx = {
     chatId,
     post: deps.post ?? api.voiceDirect,
@@ -230,6 +235,7 @@ async function openLine(spec: DirectCallSpec): Promise<void> {
         interruptMinSpeechMs: speech.interruptMinSpeechMs,
         turnEndQuietMs: speech.turnEndQuietMs,
         pauseMs: speech.pauseMs,
+        endBand: speech.endBand,
       },
       // The agent-working sound follows this status (voiceController's call-sound loops).
       (status) => useVoiceStore.getState().setDirectStatus(status),
@@ -255,10 +261,21 @@ async function openLine(spec: DirectCallSpec): Promise<void> {
       return;
     }
     a.recording = rec;
-    rec.onPcm((pcm) => a.runtime.pushPcm(pcm));
+    // The call is ready when the microphone delivers its first audio (spec/07 §
+    // Call sounds), silence included: then the connecting sound stops and the
+    // connected sound plays.
+    let first = true;
+    rec.onPcm((pcm) => {
+      if (first) {
+        first = false;
+        if (active === a) {
+          useVoiceStore.getState().setCallPhase('listening');
+          playCallSound('connected');
+        }
+      }
+      a.runtime.pushPcm(pcm);
+    });
     rec.onLevel((level) => useVoiceStore.getState().setCallLevel(level));
-    useVoiceStore.getState().setCallPhase('listening');
-    playCallSound('connected');
   } catch (e) {
     failLine('micFailed', (e as Error).message);
   }
