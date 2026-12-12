@@ -1717,11 +1717,11 @@ describe('chat REST routes', () => {
     }
   });
 
-  it('POST /api/chats/:id/archive refuses a chat with pending work unless forced', async () => {
-    const { registry, jwt } = await bootstrap();
-    const hostLink = new InProcessHostLink();
-    const built = await makeApp({ registry, hostLink });
-    try {
+  describe('POST /api/chats/:id/archive with work in flight', () => {
+    async function archiveWith(state: object, running = false) {
+      const { registry, jwt } = await bootstrap();
+      const hostLink = new InProcessHostLink();
+      const built = await makeApp({ registry, hostLink });
       hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/x' });
       hostLink.emit({
         type: 'chat.state',
@@ -1732,25 +1732,41 @@ describe('chat REST routes', () => {
         status: 'active',
         name: null,
         folder: '/x',
-        pendingWake: { message: 'check the build', fireAt: Date.now() + 60_000 },
+        ...state,
+      } as never);
+      if (running) built.chatRegistry.observe(turnStarted('c1'));
+      const res = await built.app.inject({
+        method: 'POST',
+        url: '/api/chats/c1/archive',
+        headers: { authorization: `Bearer ${jwt}` },
+        payload: { archived: true },
       });
-      const archive = (payload: object) =>
-        built.app.inject({
-          method: 'POST',
-          url: '/api/chats/c1/archive',
-          headers: { authorization: `Bearer ${jwt}` },
-          payload,
-        });
-      const refused = await archive({ archived: true });
-      expect(refused.statusCode).toBe(409);
-      expect(refused.json()).toMatchObject({ error: 'pending_work' });
-      expect(hostLink.sent.some((s) => s.event.type === 'chat.archive_request')).toBe(false);
-
-      expect((await archive({ archived: true, force: true })).statusCode).toBe(200);
-      expect(hostLink.sent.some((s) => s.event.type === 'chat.archive_request')).toBe(true);
-    } finally {
+      const sent = hostLink.sent.map((s) => s.event.type);
       await built.app.close();
+      return { res, sent };
     }
+
+    it('archives a chat with a wake booked and says the wake was cancelled', async () => {
+      const fireAt = Date.now() + 60_000;
+      const { res, sent } = await archiveWith({ pendingWake: { message: 'check', fireAt } });
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toMatchObject({ ok: true, cancelled: { turn: false, wake: { fireAt } } });
+      expect(sent).toContain('chat.archive_request');
+    });
+
+    it('stops a running turn as it archives and says so', async () => {
+      const { res, sent } = await archiveWith({}, true);
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toMatchObject({ ok: true, cancelled: { turn: true } });
+      expect(sent).toEqual(expect.arrayContaining(['chat.stop_request', 'chat.archive_request']));
+    });
+
+    it('archives a chat with running watches and says how many stopped', async () => {
+      const { res, sent } = await archiveWith({ backgroundTasks: 3, runningAgents: 1 });
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toMatchObject({ cancelled: { watches: 2, agents: 1 } });
+      expect(sent).toContain('chat.archive_request');
+    });
   });
 
   it('POST /api/chats/:id/archive returns 404 on unknown chat (H1-d0-4)', async () => {

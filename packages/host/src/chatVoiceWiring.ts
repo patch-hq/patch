@@ -1,5 +1,6 @@
 // How a voice call reaches the account's chats: one lookup, one delivery path, per-call voice, the Manager's voice tools. The Daemon is attached later.
 
+import { archiveCancelledNote, type ArchiveCancelled } from '@patch/wire';
 import { prompts } from './promptStore.js';
 import type { PlanCredits } from './audio/elevenlabs-usage.js';
 import {
@@ -200,7 +201,8 @@ export function createChatVoiceWiring(deps: ChatVoiceWiringDeps): ChatVoiceWirin
     archiveChat: async (chatId) => {
       if (daemon().chatState.has(chatId)) {
         await daemon().lifecycle.setArchived(chatId, true);
-        return;
+        const stopped = daemon().metaStore.read(chatId)?.archiveStopped ?? [];
+        return stopped.length > 0 ? `Stopped: ${stopped.join(', ')}.` : null;
       }
       // Another host's chat: the server knows the owner and forwards.
       const ans = await deps.serverApi.request({
@@ -211,6 +213,9 @@ export function createChatVoiceWiring(deps: ChatVoiceWiringDeps): ChatVoiceWirin
       if (ans.status < 200 || ans.status >= 300) {
         throw new Error(`The Patch server refused to archive the chat (status ${ans.status}).`);
       }
+      return archiveCancelledNote(
+        (ans.body as { cancelled?: ArchiveCancelled } | undefined)?.cancelled,
+      );
     },
     recordNote: (line) => {
       try {

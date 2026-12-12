@@ -18,6 +18,7 @@ import {
   sendTo,
   spawn,
 } from '@patch/wire/control';
+import { archiveConfirmation, type ArchiveCancelled } from '@patch/wire';
 import { statusText } from './status-text.js';
 import { Command } from 'commander';
 import type { CommonOpts } from './_common.js';
@@ -318,22 +319,22 @@ export function registerChatsCommands(program: Command): void {
     .command('archive <id>')
     .description('Archive a chat (or unarchive with --archived false)')
     .option('--archived <bool>', 'true|false', 'true')
-    .option('--force', 'Archive although the chat has pending wakes, watches or an open goal')
     .option('--json', 'JSON output')
-    .action(async (rawId: string, opts: CommonOpts & { archived: string; force?: boolean }) => {
+    .action(async (rawId: string, opts: CommonOpts & { archived: string }) => {
       await run(opts, async () => {
         const t = getTransport(opts);
         const id = await resolveChatId(t, rawId);
         const archived = parseBoolFlag('archived', opts.archived);
         // One backend (spec/17): archive is a host resource op. Local CLI
         // hits the host UDS route; remote goes through the server REST API.
-        const body = { archived, ...(opts.force ? { force: true } : {}) };
-        const res =
+        const body = { archived };
+        const res = (
           t.kind === 'uds'
             ? await t.call(chatArchive, { params: { id }, body })
-            : await t.post<{ ok: true }>(`/api/chats/${id}/archive`, body);
+            : await t.post(`/api/chats/${id}/archive`, body)
+        ) as { cancelled?: ArchiveCancelled };
         if (opts.json) emitJson(res);
-        else emitText(archived ? 'archived' : 'unarchived');
+        else emitText(archived ? archiveConfirmation(res.cancelled) : 'unarchived');
       });
     });
 

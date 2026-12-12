@@ -38,6 +38,7 @@ import { PinIcon } from './PinIcon';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   isReservedSpecialThread,
+  archiveCancelledNote,
   errorCopy,
   snoozeUntilDone as snoozeUntilDoneWith,
 } from '@patch/wire';
@@ -146,14 +147,20 @@ function RenamePage({ row, onDone }: { row: ChatRowT; onDone: () => void }): Rea
 export function toggleArchive(row: ChatRowT): void {
   const archived = row.status !== 'archived';
   useChatStore.getState().setArchived(row.chatId, archived);
-  void api.archiveChat(row.chatId, archived).catch((e: Error) => {
-    useChatStore.getState().setArchived(row.chatId, !archived);
-    useUiStore
-      .getState()
-      .pushError(archived ? errorCopy.failed('archive') : errorCopy.failed('unarchive'), {
-        detail: e,
-      });
-  });
+  void api
+    .archiveChat(row.chatId, archived)
+    .then((res) => {
+      const note = archived ? archiveCancelledNote(res.cancelled) : null;
+      if (note) useUiStore.getState().pushOk('Archived', note);
+    })
+    .catch((e: Error) => {
+      useChatStore.getState().setArchived(row.chatId, !archived);
+      useUiStore
+        .getState()
+        .pushError(archived ? errorCopy.failed('archive') : errorCopy.failed('unarchive'), {
+          detail: e,
+        });
+    });
 }
 
 /** Pin/unpin toggle — same reasoning as `toggleArchive`. */

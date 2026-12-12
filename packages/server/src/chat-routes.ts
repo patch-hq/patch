@@ -49,7 +49,7 @@ import { unknownChatReply } from './unknown-chat.js';
 import { isArchived, readArchived, setArchived } from './artifact-archive.js';
 import { archiveChat, deleteChat, hideChat, restoreChat, type Refusal } from './chat-lifecycle.js';
 import { authed } from './http/authed.js';
-import { describePending, pendingWork } from './pending-work.js';
+import { archiveCancelled } from './pending-work.js';
 
 /**
  * Does a client-supplied relative path climb out with a `..` SEGMENT? Two dots
@@ -2002,26 +2002,14 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRoutesDeps): 
       if (!parsed.success) {
         return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
       }
-      // A chat waiting on a wake, watch, sub-agent or goal reads as finished from its
-      // last message, and archiving it stops that work: refuse unless the caller
-      // says it means it.
+      // Archive always works: whatever the chat still had in flight is stopped with it, and
+      // the answer says what (spec/04 § Lifecycle). `force` is sent by older clients and means
+      // nothing now.
       const row = deps.chatRegistry.get(req.params.id);
-      if (row && parsed.data.archived && parsed.data.force !== true) {
-        const pending = pendingWork(row);
-        const lines = describePending(pending);
-        if (lines.length > 0) {
-          return reply.code(409).send({
-            error: 'pending_work',
-            message: `chat ${req.params.id} still has ${lines.join('; ')}. Archiving stops it. Resend with force: true to archive anyway.`,
-            pending,
-          });
-        }
-      }
-      return sendRefusal(
-        reply,
-        req.params.id,
-        archiveChat(deps, auth.surfaceId, req.params.id, parsed.data.archived),
-      );
+      const cancelled = row && parsed.data.archived ? archiveCancelled(row) : null;
+      const refusal = archiveChat(deps, auth.surfaceId, req.params.id, parsed.data.archived);
+      if (refusal === null && cancelled) return reply.code(200).send({ ok: true, cancelled });
+      return sendRefusal(reply, req.params.id, refusal);
     }),
   );
 

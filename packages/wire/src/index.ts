@@ -7,6 +7,7 @@ import type { LoopLagSummary } from './loop-lag.js';
 import type { CompatVerdict } from './compat-verdict.js';
 export type { LoopLagSummary } from './loop-lag.js';
 export { formatBytes } from './format-bytes.js';
+export * from './archive-cancelled.js';
 export { pickHost, type NamedHost } from './pick-host.js';
 
 /**

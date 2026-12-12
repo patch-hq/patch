@@ -38,6 +38,7 @@ import type {
   PromptOverridesPatch,
 } from '@patch/wire';
 import type { WebhookLast } from '@patch/wire/jobs';
+import type { ArchiveCancelled } from '@patch/wire';
 import { CHAT_SEARCH_MAX_LIMIT, isExpiredAnswer, sendRenewing, SESSION_EXPIRED } from '@patch/wire';
 
 /** A server-drafted linked chat (spec/04 § Provider switches): a new-chat draft naming the chat it continues. */
@@ -839,7 +840,7 @@ export const api = {
   unreadChats: (ids: string[]) =>
     request<BulkResponse>('/api/chats/unread', { method: 'POST', body: { target: { ids } } }),
   archiveChat: (chatId: string, archived: boolean) =>
-    request<unknown>(`/api/chats/${chatId}/archive`, {
+    request<{ ok: true; cancelled?: ArchiveCancelled }>(`/api/chats/${chatId}/archive`, {
       method: 'POST',
       body: { archived },
     }),
