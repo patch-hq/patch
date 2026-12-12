@@ -220,7 +220,10 @@ async function throwawayServer(): Promise<{ code: string; stop: () => void; orig
   writeFileSync(join(home, 'server.env'), `PORT=${port}\nHOST=127.0.0.1\n`);
   const env = {
     PATH: BARE_PATH,
-    HOME: home,
+    // The app's own server runs with the user's HOME. On macOS the server reads its
+    // secrets key through the login keychain, which a made-up HOME does not have: the
+    // read waits for a prompt nobody answers and the server never listens.
+    HOME: process.env['HOME'] ?? home,
     PATCH_SERVER_HOME: home,
     PATCH_NODE: APP,
     ELECTRON_RUN_AS_NODE: '1',
