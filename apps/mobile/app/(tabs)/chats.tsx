@@ -17,7 +17,7 @@ import { useHasDrafts } from '../../src/components/chats/DraftsSection';
 import { LifecycleMenu } from '../../src/components/chats/LifecycleMenu';
 import { SearchResults } from '../../src/components/chats/SearchResults';
 import { useTasksGrouping } from '../../src/components/chats/TaskEntries';
-import { HostUpdateStuckBanner } from '../../src/components/HostUpdateStuckBanner';
+import { NeedsUpdateBanner } from '../../src/components/NeedsUpdateBanner';
 import { OfflineBanner } from '../../src/components/OfflineBanner';
 import { SidebarViewRow, useEffectiveGrouping } from '../../src/components/ViewRow';
 import { useHeldAttention } from '../../src/lib/attentionHold';
@@ -133,7 +133,7 @@ export default function ChatsScreen(): React.ReactElement {
       {batchRunning || serverQuery !== null ? null : <SidebarViewRow />}
       <OfflineBanner />
       <AppUpdateBanner />
-      <HostUpdateStuckBanner />
+      <NeedsUpdateBanner />
       {batchMode ? (
         <BatchView />
       ) : serverQuery !== null ? (

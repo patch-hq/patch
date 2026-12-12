@@ -460,6 +460,7 @@ export const api = {
       { method: 'POST', body: { kind: 'voice-device', label } },
     ),
   /** The voices the devices heard lately, newest first (Settings → Who is speaking). */
+  updateAll: () => request<{ ok: true }>('/api/update-all', { method: 'POST' }),
   recentVoices: () => request<{ recent: RecentVoice[] }>('/api/voice/recent-voices'),
   addScreen: (label: string) =>
     request<{ surfaceId: string; label: string; token: string }>('/api/devices', {

@@ -6,18 +6,16 @@
 // below asserts that a layer which is stale, unstamped or unreadable is reported as
 // SUCH, never as agreement.
 
-import { MIN_SUPPORTED_HOST_VERSION } from '../src/host-compat.js';
+import { compareVersions, hostCompat, MIN_SUPPORTED_HOST_VERSION, parseVersion } from '@patch/wire';
 import { describe, it, expect } from 'vitest';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   buildVersionReport,
-  compareVersions,
   computeDrift,
   desktopBuild,
   releaseRunFor,
-  parseVersion,
   readPublishedArtifact,
   readWebLayer,
   type DriftInput,
@@ -776,7 +774,8 @@ describe('drift between hosts', () => {
   });
 
   it('shows a host below the supported range as needing an update', () => {
-    const drift = computeDrift(baseInput({ hosts: [host({ version: '0.0.9' })] }));
+    const compat = hostCompat('0.0.9', '9.9.9');
+    const drift = computeDrift(baseInput({ hosts: [host({ version: '0.0.9', compat })] }));
     const d = drift.find((x) => x.kind === 'host-unsupported');
     expect(d).toBeDefined();
     expect(d!.remedy).toContain('update');
