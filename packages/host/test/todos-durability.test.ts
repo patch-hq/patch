@@ -108,11 +108,14 @@ describe('task list durability', () => {
     );
     const chatId = await daemon.spawner.spawn({ folder });
     await daemon.pump.sendInput({ chatId, message: 'go', localId: 'u-go' });
-    await tick(80);
-    expect(reloaded(chatId)?.todos).toEqual([
+    const want = [
       { text: 'a', status: 'completed' },
       { text: 'b', status: 'completed' },
-    ]);
+    ];
+    // The second turn is auto-advanced; poll rather than race a fixed sleep on a loaded runner.
+    const settled = () => JSON.stringify(reloaded(chatId)?.todos) === JSON.stringify(want);
+    for (let i = 0; i < 100 && !settled(); i++) await tick(50);
+    expect(reloaded(chatId)?.todos).toEqual(want);
   });
 
   it('persists a list the agent clears', async () => {
