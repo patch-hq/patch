@@ -1025,7 +1025,7 @@ describe('Sidebar', () => {
         rowFixture({ chatId: 'p1', folder: '/home/tom/projects/portfolio', lastUpdated: 2 }),
         rowFixture({ chatId: 'p2', folder: '/home/tom/projects/portfolio', lastUpdated: 1 }),
       ]);
-    const archiveSpy = vi.spyOn(api, 'archiveChat').mockResolvedValue(undefined as never);
+    const archiveSpy = vi.spyOn(api, 'archiveChat').mockResolvedValue({ ok: true });
     const confirmSpy = vi.spyOn(window, 'confirm');
     renderInRouter();
     fireEvent.click(screen.getByTestId('folder-archive-/home/tom/projects/portfolio'));
@@ -1040,6 +1040,29 @@ describe('Sidebar', () => {
     expect(archiveSpy).toHaveBeenCalledWith('p1', true);
     expect(archiveSpy).toHaveBeenCalledWith('p2', true);
     confirmSpy.mockRestore();
+  });
+
+  it('archiving a project says what it cancelled, not that it failed', async () => {
+    useChatStore
+      .getState()
+      .hydrate([rowFixture({ chatId: 'w1', folder: '/home/tom/projects/portfolio' })]);
+    vi.spyOn(api, 'archiveChat').mockResolvedValue({
+      ok: true,
+      cancelled: { turn: false, wake: null, goal: null, watches: 1, agents: 0 },
+    });
+    useUiStore.setState({ errors: [] });
+    renderInRouter();
+    fireEvent.click(screen.getByTestId('folder-archive-/home/tom/projects/portfolio'));
+    fireEvent.click(await screen.findByTestId('confirm-ok'));
+    await vi.waitFor(() => {
+      expect(useUiStore.getState().errors).toHaveLength(1);
+    });
+    expect(useUiStore.getState().errors[0]).toMatchObject({
+      level: 'ok',
+      message: 'Archived',
+      detail: 'Cancelled 1 running watch.',
+    });
+    expect(useChatStore.getState().chats['w1']?.status).toBe('archived');
   });
 
   it('a folder header + button starts a new chat preselected to that folder', () => {
@@ -1062,7 +1085,7 @@ describe('Sidebar', () => {
     useChatStore
       .getState()
       .hydrate([rowFixture({ chatId: 'q1', folder: '/home/tom/projects/keep' })]);
-    const archiveSpy = vi.spyOn(api, 'archiveChat').mockResolvedValue(undefined as never);
+    const archiveSpy = vi.spyOn(api, 'archiveChat').mockResolvedValue({ ok: true });
     renderInRouter();
     fireEvent.click(screen.getByTestId('folder-archive-/home/tom/projects/keep'));
     fireEvent.click(await screen.findByTestId('confirm-cancel'));
@@ -1144,7 +1167,7 @@ describe('Sidebar', () => {
         lastUpdated: 1,
       }),
     ]);
-    const archiveSpy = vi.spyOn(api, 'archiveChat').mockResolvedValue(undefined as never);
+    const archiveSpy = vi.spyOn(api, 'archiveChat').mockResolvedValue({ ok: true });
     renderInRouter();
     fireEvent.click(screen.getByTestId('folder-archive-/home/tom/projects/narrow'));
     fireEvent.click(await screen.findByTestId('confirm-ok'));

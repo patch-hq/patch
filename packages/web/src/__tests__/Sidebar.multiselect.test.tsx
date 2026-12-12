@@ -159,7 +159,7 @@ describe('Sidebar — shift-click multi-select', () => {
 
   it('bulk archive confirms in the app modal first, naming the count', async () => {
     seedFour();
-    const archiveSpy = vi.spyOn(api, 'archiveChat').mockResolvedValue(undefined as never);
+    const archiveSpy = vi.spyOn(api, 'archiveChat').mockResolvedValue({ ok: true });
     const nativeConfirm = vi.spyOn(window, 'confirm');
     renderInRouter();
     fireEvent.click(screen.getByTestId('chat-row-r2'), { button: 0 });
@@ -176,7 +176,7 @@ describe('Sidebar — shift-click multi-select', () => {
   it('bulk archive warns once when the selection includes a chat with an open goal', async () => {
     seedFour();
     useChatStore.getState().patchRow('r3', { goalSet: goalSetOf('ship it') });
-    vi.spyOn(api, 'archiveChat').mockResolvedValue(undefined as never);
+    vi.spyOn(api, 'archiveChat').mockResolvedValue({ ok: true });
     renderInRouter();
     fireEvent.click(screen.getByTestId('chat-row-r2'), { button: 0 });
     shiftClick('chat-row-r3');
@@ -187,7 +187,7 @@ describe('Sidebar — shift-click multi-select', () => {
 
   it('cancelling the archive confirm archives nothing and keeps the selection', async () => {
     seedFour();
-    const archiveSpy = vi.spyOn(api, 'archiveChat').mockResolvedValue(undefined as never);
+    const archiveSpy = vi.spyOn(api, 'archiveChat').mockResolvedValue({ ok: true });
     renderInRouter();
     fireEvent.click(screen.getByTestId('chat-row-r2'), { button: 0 });
     shiftClick('chat-row-r3');
@@ -202,7 +202,7 @@ describe('Sidebar — shift-click multi-select', () => {
 
   it('bulk archive archives every selected chat and clears the selection', async () => {
     seedFour();
-    const archiveSpy = vi.spyOn(api, 'archiveChat').mockResolvedValue(undefined as never);
+    const archiveSpy = vi.spyOn(api, 'archiveChat').mockResolvedValue({ ok: true });
     renderInRouter();
     fireEvent.click(screen.getByTestId('chat-row-r2'), { button: 0 });
     shiftClick('chat-row-r3');

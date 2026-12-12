@@ -28,7 +28,7 @@ vi.mock('../api/rest.js', () => ({
     markBatchOpened: vi.fn(async () => ({ batch: null, carryover: [] })),
     getFileContent: vi.fn(async () => ({ path: '', content: '', size: 0 })),
     getFileContentAtHead: vi.fn(async () => ({ path: '', content: '', size: 0 })),
-    archiveChat: vi.fn(async () => undefined),
+    archiveChat: vi.fn(async () => ({ ok: true })),
   },
 }));
 

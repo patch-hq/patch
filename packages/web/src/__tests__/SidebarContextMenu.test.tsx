@@ -185,7 +185,7 @@ describe('sidebar row context menu', () => {
 
   it('archives through the SAME path as the hover tool, and closes', async () => {
     useChatStore.getState().hydrate([rowFixture()]);
-    const archive = vi.spyOn(api, 'archiveChat').mockResolvedValue(undefined as never);
+    const archive = vi.spyOn(api, 'archiveChat').mockResolvedValue({ ok: true });
     renderSidebar();
 
     rightClick(screen.getByTestId('chat-row-c1'));
@@ -597,7 +597,7 @@ describe('sidebar row context menu over a multi-selection', () => {
 
   it('archives every selected chat after one confirm', async () => {
     selectTwo();
-    const archive = vi.spyOn(api, 'archiveChat').mockResolvedValue(undefined as never);
+    const archive = vi.spyOn(api, 'archiveChat').mockResolvedValue({ ok: true });
     rightClick(screen.getByTestId('chat-row-c1'));
     await act(async () => {
       fireEvent.click(screen.getByTestId('chat-context-menu-c1-archive'));
