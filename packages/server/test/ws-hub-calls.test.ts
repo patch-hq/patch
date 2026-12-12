@@ -124,13 +124,17 @@ describe('WS hub — live voice calls', () => {
     await client.close();
   });
 
-  it('a host going offline does not end its calls: the host owns them and says when they end', async () => {
+  it('a host going offline does not end its calls, but they read lost at once; its return restates them', async () => {
     hostLink.emit({ type: 'call.record', record: record() });
     await settle();
+    const { client } = await connect();
+    const lost = client.waitFor('call.set');
     hostLink.setStatus('offline');
-    await settle();
-    const { client, greeting } = await connect();
-    expect(greeting.records).toEqual([record()]);
+    expect((await lost).records).toMatchObject([{ callId: 'call-1', state: 'lost', rev: 2 }]);
+
+    const back = client.waitFor('call.set');
+    hostLink.emit({ type: 'call.set', hostId: 'd1', records: [record({ rev: 3 })] }, 'd1');
+    expect((await back).records).toMatchObject([{ state: 'live', rev: 3 }]);
     await client.close();
   });
 

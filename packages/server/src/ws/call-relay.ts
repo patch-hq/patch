@@ -1,6 +1,7 @@
 import type { Logger } from 'pino';
 import {
   applyCallRecord,
+  canTransition,
   EMPTY_CALL_SET,
   legacyAccept,
   legacyCall,
@@ -89,6 +90,29 @@ export class CallRelay {
   ): void {
     const accept = legacyAccept(event);
     if (accept !== null) this.command(surface, accept);
+  }
+
+  /**
+   * The host's link dropped: no call it holds is on a live line any more, so each
+   * reads lost at once rather than live until a silence timer notices. The host
+   * states its records again when it returns, which replaces these.
+   */
+  hostDown(hostId: string): void {
+    const known = this.sets.get(hostId);
+    if (known === undefined) return;
+    const lost = Object.values(known.calls).filter(
+      (r) => r.state !== 'lost' && canTransition(r.state, 'lost'),
+    );
+    if (lost.length === 0) return;
+    const at = Date.now();
+    this.sets.set(
+      hostId,
+      lost.reduce(
+        (set, r) => applyCallRecord(set, { ...r, state: 'lost', lostAt: at, rev: r.rev + 1 }),
+        known,
+      ),
+    );
+    for (const e of this.snapshot()) this.d.sendToAll(e);
   }
 
   /** The host is gone for good: its calls go with it. */
