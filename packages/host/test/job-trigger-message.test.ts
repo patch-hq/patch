@@ -105,6 +105,31 @@ describe('job trigger turn (spec/08 § Action, spec/14 § Job trigger turn)', ()
     expect(msgs[1]?.jobTrigger).toBe(true);
   });
 
+  it('a subscription delivery is written as a typed webhook line, and the job flag stays for older clients', async () => {
+    const { backend } = recordingBackend();
+    const { daemon, folder, events } = setup(backend);
+    const chatId = await daemon.spawner.spawn({ folder });
+    await tick();
+    await daemon.pump.sendInput({
+      chatId,
+      message: 'Delivery updates',
+      localId: 'j1',
+      jobTrigger: true,
+      webhookDelivery: { sender: 'Phone', line: 'Delivery updates' },
+      source: { kind: 'job', jobId: 'job-1' },
+    });
+    await tick(60);
+    const [msg] = userMessages(events, chatId);
+    expect(msg?.jobTrigger).toBe(true);
+    expect(msg?.line).toEqual({
+      type: 'trigger',
+      source: 'job',
+      detail: 'Delivery updates',
+      webhook: { sender: 'Phone', line: 'Delivery updates' },
+      body: 'Delivery updates',
+    });
+  });
+
   it('a jobTrigger fire that queues behind a running turn still carries it once it runs', async () => {
     const gates: Array<() => void> = [];
     const backend: SdkBackend = {
@@ -210,6 +235,17 @@ describe('Pad delivery is system input', () => {
     });
     expect(o.jobTrigger).toBe(true);
     expect(o.fromUser).toBe(true);
+  });
+  it('a job fire that is a webhook delivery carries who sent it', () => {
+    const o = chatInputToSendOptions({
+      type: 'chat.input',
+      chatId: 'c',
+      message: 'x',
+      localId: 'l',
+      source: { kind: 'job', jobId: 'j', webhook: { sender: 'Phone', line: 'Delivery updates' } },
+    });
+    expect(o.webhookDelivery).toEqual({ sender: 'Phone', line: 'Delivery updates' });
+    expect(o.jobTrigger).toBe(true);
   });
   it('a job fire is still not the user', () => {
     const o = chatInputToSendOptions({

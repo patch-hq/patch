@@ -74,7 +74,7 @@ import type {
   JobExecResultEvent,
   WireEvent,
 } from '@patch/wire';
-import { spokenClock } from '@patch/wire';
+import { spokenClock, type ChatInputSource } from '@patch/wire';
 import {
   ensureChatId,
   ensureChatKeySlug,
@@ -462,6 +462,20 @@ interface GatePassed {
  */
 /** Most of a webhook event that follows the prompt; a 25 MB body must not become a 25 MB turn. */
 const EVENT_PROMPT_CAP = 20_000;
+
+/**
+ * Where a job's fire into a chat came from. A chat's subscription or watch delivering a webhook
+ * request says who sent it and the line the chat gave, so the chat draws the row from that and
+ * not from the message's text (spec/08 § Subscriptions).
+ */
+function jobSource(job: Job, payload: unknown): Extract<ChatInputSource, { kind: 'job' }> {
+  const source = { kind: 'job' as const, jobId: job.id };
+  if (job.trigger.type !== 'webhook' || job.ownerChatId === undefined) return source;
+  const sender = (payload as { webhook?: { name?: unknown } } | null)?.webhook?.name;
+  return typeof sender === 'string' && sender !== ''
+    ? { ...source, webhook: { sender, line: job.name } }
+    : source;
+}
 
 function renderView(payload: unknown, gated: GatePassed | undefined): unknown {
   if (gated === undefined) return payload;
@@ -2504,7 +2518,7 @@ export class JobDispatcher {
         localId,
         // spec/04 § Hidden — a job tick, not the user: it must not bring a
         // hidden chat into the list.
-        source: { kind: 'job', jobId: job.id },
+        source: jobSource(job, payload),
       };
       const exists = this.ensureSpawned.has(chatId) || this.chatExists(chatId);
       if (exists) {
@@ -2550,7 +2564,7 @@ export class JobDispatcher {
         chatId: action.chatId,
         message: rendered,
         localId,
-        source: { kind: 'job', jobId: job.id },
+        source: jobSource(job, payload),
       };
     }
 

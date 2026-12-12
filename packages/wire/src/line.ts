@@ -9,6 +9,7 @@
 
 import { z } from 'zod';
 import { parseCallReply } from './chat-send.js';
+import { WebhookDelivery } from './webhook-delivery.js';
 import { GoalLineFields, GoalTriggerKind } from './goals.js';
 import { PermissionMode } from './permission-mode.js';
 
@@ -82,6 +83,13 @@ export const SystemLine = z.discriminatedUnion('type', [
       detail: z.string().optional(),
       /** A goal turn only: which step of the goal started it. Present on every new record; such a turn draws no row of its own, the `goal` line beside it does. */
       step: GoalTriggerKind.optional(),
+      /**
+       * A `job` turn only: a chat's subscription or watch delivering a webhook request. Who sent it
+       * and the line the chat gave, so the row is drawn from this and not from the text (spec/08 §
+       * Subscriptions). An older client drops a line with a key it does not know and draws the job
+       * fire from `jobTrigger` and the text.
+       */
+      webhook: WebhookDelivery.optional(),
       /** What the agent was sent. */
       body: z.string(),
     })

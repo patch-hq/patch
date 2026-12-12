@@ -1,10 +1,11 @@
+import type { ComponentProps } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { Job } from '@patch/wire/jobs';
 import { api } from '../api/rest.js';
 import { SubscribedRows } from '../chat/SubscribedRows.js';
-import { JobFire } from '../chat/timeline/JobFire.js';
+import { TimelineEntry } from '../chat/timeline/TimelineEntry.js';
 import { WebhookSubscriptionCard } from '../chat/timeline/WebhookSubscriptionCard.js';
 
 const SUB = {
@@ -84,27 +85,25 @@ describe('a delivered request', () => {
     role: 'user',
     content,
     messageAt: Date.UTC(2026, 11, 12, 10, 42),
-    line: { type: 'trigger', source: 'job', detail: 'Work on your own.', body: content },
+    line: {
+      type: 'trigger',
+      source: 'job',
+      detail: 'Work on your own.',
+      webhook: { sender: 'Phone', line: 'Delivery updates' },
+      body: content,
+    },
   } as never;
 
+  const props = { entry, chatId: 'c1', notes: [] };
+
   it('is the inbound row: webhook name, Automatic, the subscription line, JSON only when opened', async () => {
-    serve();
-    wrap(<JobFire entry={entry} chatId="c1" notes={[]} />);
-    await waitFor(() =>
-      expect(screen.getByTestId('inbound-name')).toHaveTextContent('Phone webhook'),
-    );
+    wrap(<TimelineEntry {...(props as unknown as ComponentProps<typeof TimelineEntry>)} />);
+    expect(screen.getByTestId('inbound-name')).toHaveTextContent('Phone webhook');
     expect(screen.getByTestId('inbound-chip')).toHaveTextContent('Automatic');
     expect(screen.getByTestId('inbound-row')).toHaveTextContent('Delivery updates');
     expect(screen.queryByTestId('inbound-payload')).toBeNull();
     fireEvent.click(screen.getByTestId('inbound-toggle'));
     expect(screen.getByTestId('inbound-payload').textContent).toContain('"app": "Royal Mail"');
-  });
-
-  it('stays a plain job fire in a chat with no such subscription', async () => {
-    serve([]);
-    wrap(<JobFire entry={entry} chatId="c1" notes={[]} />);
-    await waitFor(() => expect(api.listJobs).toHaveBeenCalled());
-    expect(screen.getByTestId('inbound-name')).toHaveTextContent('Job fired');
   });
 });
 

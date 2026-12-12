@@ -8,6 +8,7 @@ import {
   type ChatMessageEvent,
   type SystemLine,
 } from '@patch/wire';
+import { webhookDeliveryLine } from '@patch/wire/rows';
 import { HistoryWriteError } from '../chatLog.js';
 import { lastAssistantMessage, type ChatState } from '../chatState.js';
 import { survivingTurn } from '../durableTurn.js';
@@ -335,7 +336,7 @@ export class Preflight {
   ): { turnIds: ReturnType<ChatContext['branches']['userTurnIds']> } | false {
     const { host } = this;
     const { req, chatId, fork, localId } = run;
-    const { origin, retryOfSeq, jobTrigger, hookTrigger, goalTrigger } = req;
+    const { origin, retryOfSeq, jobTrigger, hookTrigger, goalTrigger, webhookDelivery } = req;
     if (run.policy.settlesChat) this.startChat(run, state);
 
     // The user message goes out after every gate so live and persisted numbering agree. A turn whose runner survived a restart is still
@@ -414,7 +415,11 @@ export class Preflight {
               ...(goalTrigger.kind !== undefined ? { step: goalTrigger.kind } : {}),
               body: userContent,
             }
-          : undefined;
+          : webhookDelivery
+            ? {
+                ...webhookDeliveryLine(userContent, webhookDelivery),
+              }
+            : undefined;
       const raw: ChatMessageEvent = {
         type: 'chat.message',
         chatId,

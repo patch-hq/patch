@@ -110,3 +110,44 @@ describe('the Allow card line', () => {
     expect(parsed.content).toBe('This chat asks to subscribe to Royal Mail.');
   });
 });
+
+describe('a delivery line and an older client', () => {
+  const message = (line: unknown) =>
+    ChatMessageEvent.parse({
+      type: 'chat.message',
+      chatId: 'c1',
+      role: 'user',
+      content: 'Work on your own.\n\nDelivery updates',
+      jobTrigger: true,
+      line,
+      seq: 1,
+    });
+  const delivery = {
+    type: 'trigger',
+    source: 'job',
+    detail: 'Work on your own.',
+    webhook: { sender: 'Phone', line: 'Delivery updates' },
+    body: 'b',
+  };
+
+  it('survives the wire', () => {
+    expect(message(delivery).line).toEqual(delivery);
+  });
+
+  it('is a line an older client cannot read, so it draws the job fire it always did', () => {
+    // An older build's `trigger` line is strict and has no `webhook` key. Its message schema drops
+    // a line it cannot read (as for an unknown line type above) and keeps `jobTrigger` and the text.
+    const { webhook: _new, ...older } = delivery;
+    expect(message(older).line).toEqual(older);
+    expect(Object.keys(delivery)).toContain('webhook');
+    const dropped = message({
+      type: 'trigger',
+      source: 'job',
+      body: 'b',
+      a_key_this_build_does_not_know: 1,
+    });
+    expect(dropped.line).toBeUndefined();
+    expect(dropped.jobTrigger).toBe(true);
+    expect(dropped.content).toContain('Delivery updates');
+  });
+});

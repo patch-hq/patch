@@ -196,6 +196,39 @@ describe('webhook groups, log, rotation, subscriptions and access', () => {
       }
     });
 
+    it('a subscription on one address is told the sender, and its delivery says who sent it', async () => {
+      const { built, link, send, makeAddress, bearer } = await setup();
+      try {
+        const a = await makeAddress('Phone');
+        const sub = built.jobs.create({
+          name: 'Delivery updates',
+          trigger: { type: 'webhook', address: a.address.id },
+          action: { type: 'message', chatId: 'c1', prompt: 'Delivery updates' },
+          ownerChatId: 'c1',
+          subscription: true,
+        });
+        const r = await send(
+          `/api/webhooks/${a.address.id}`,
+          { app: 'Royal Mail' },
+          bearer(a.secret),
+        );
+        expect(r.json().results).toHaveLength(1);
+        const input = link.sent
+          .map((s) => s.event)
+          .find((e) => e.type === 'chat.input' && e.chatId === 'c1');
+        expect(input).toBeDefined();
+        if (input?.type !== 'chat.input') throw new Error('no delivery');
+        expect(input.source).toEqual({
+          kind: 'job',
+          jobId: sub.id,
+          webhook: { sender: 'Phone', line: 'Delivery updates' },
+        });
+        expect(input.message).toMatch(/"webhook":\s*\{\s*"id":\s*"a_[^"]+",\s*"name":\s*"Phone"/);
+      } finally {
+        await built.app.close();
+      }
+    });
+
     it('a preset sets the check; a body with none or two of preset, bearer and check is refused', async () => {
       const { built, api } = await setup();
       try {

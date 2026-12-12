@@ -917,6 +917,41 @@ describe('JobDispatcher', () => {
     disp.close();
   });
 
+  it("a chat's subscription delivery names the sender and the chat's line on the source", () => {
+    const link = new InProcessHostLink();
+    const disp = new TrackedJobDispatcher({
+      dataDir: dir,
+      logs: new JobLogs(dir),
+      hostLink: link,
+      logger: silentLogger,
+      idGenerator: () => 'fid',
+    });
+    const job = makeJob({
+      name: 'Delivery updates',
+      ownerChatId: 'c_abc',
+      trigger: { type: 'webhook', address: 'a_phone' },
+      action: { type: 'message', chatId: 'c_abc', prompt: 'Delivery updates' },
+    });
+    disp.dispatch(job, { payload: {}, webhook: { id: 'a_phone', name: 'Phone' } }, 'webhook');
+    // A job nobody's chat owns, and a request that names no sender, stay plain job fires.
+    disp.dispatch(
+      makeJob({
+        trigger: { type: 'webhook', address: 'a_phone' },
+        action: { type: 'message', chatId: 'c_abc', prompt: 'x' },
+      }),
+      { payload: {}, webhook: { id: 'a_phone', name: 'Phone' } },
+      'webhook',
+    );
+    const inputs = link.sent.flatMap((s) => (s.event.type === 'chat.input' ? [s.event] : []));
+    expect(inputs[0]?.source).toEqual({
+      kind: 'job',
+      jobId: job.id,
+      webhook: { sender: 'Phone', line: 'Delivery updates' },
+    });
+    expect(inputs[1]?.source).toEqual({ kind: 'job', jobId: 'j_00000000000000000000000012' });
+    disp.close();
+  });
+
   it('ensure action: first fire SPAWNS the durable chat, later fires MESSAGE the same chat', () => {
     const link = new InProcessHostLink();
     let n = 0;
