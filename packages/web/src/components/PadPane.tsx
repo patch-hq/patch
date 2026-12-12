@@ -32,7 +32,6 @@ import { openRef } from '../lib/open.js';
 import { usePadsStore } from '../stores/padsStore.js';
 import { errorCopy } from '@patch/wire';
 import { registerPadMic } from '../lib/padMic.js';
-import { serverOrigin } from '../lib/serverOrigin.js';
 
 export function PadPane({ padId }: { padId: string }): JSX.Element {
   const qc = useQueryClient();
@@ -172,7 +171,7 @@ export function PadPane({ padId }: { padId: string }): JSX.Element {
 
   async function copyLink(path: string): Promise<void> {
     try {
-      await navigator.clipboard.writeText(new URL(path, serverOrigin()).href);
+      await navigator.clipboard.writeText(new URL(path, window.location.origin).href);
     } catch (e) {
       pushError(errorCopy.failed('copy'), { detail: e as Error });
     }
@@ -292,7 +291,7 @@ export function PadPane({ padId }: { padId: string }): JSX.Element {
                 readOnly
                 aria-label="Share link"
                 data-testid="pad-share-url"
-                value={new URL(pad.share.url, serverOrigin()).href}
+                value={new URL(pad.share.url, window.location.origin).href}
                 onFocus={(e) => e.currentTarget.select()}
               />
               <button

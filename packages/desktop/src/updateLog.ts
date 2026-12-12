@@ -15,8 +15,7 @@ export type UpdateLogEvent =
   | 'install-error'
   | 'restart'
   | 'handover'
-  | 'bundle-staged'
-  | 'bundle-applied'
+  | 'build-failed'
   | 'prompt-shown'
   | 'prompt-cleared'
   | 'banner';

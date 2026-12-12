@@ -140,9 +140,6 @@ import {
   decideDesktopIntent,
   type NotifyActionsPayload,
 } from './notificationActions';
-import { BundleStore } from './web-bundle/store';
-import { startWebServerRemembered, type WebServer } from './web-bundle/serve';
-import { WebBundleSync } from './web-bundle/sync';
 
 const machineName = (): string => loadFirstRun().machineName();
 
@@ -153,19 +150,6 @@ const machineName = (): string => loadFirstRun().machineName();
 const DEV_SERVER_URL = 'http://localhost:5173/app/';
 /** The SPA's base URL, once known. Set before any window is created. */
 let SERVER_URL = process.env['PATCH_DESKTOP_SERVER_URL'] ?? (app.isPackaged ? '' : DEV_SERVER_URL);
-/**
- * The server the app is connected to (its /app URL), when the window loads its screens from
- * this app's own copy rather than from that server (spec/05 § Desktop web bundle). Then
- * SERVER_URL is the loopback address those screens are served at.
- */
-let UPSTREAM_URL = '';
-/** The listener that serves the app's screens and carries API traffic to the server. */
-let webServer: WebServer | null = null;
-/** Downloads newer screens from the server; null when the app takes none (own server, dev run). */
-let webBundleSync: WebBundleSync | null = null;
-let webBundleStore: BundleStore | null = null;
-/** The server the app talks to, whatever address the window's page has. */
-const upstreamUrl = (): string => UPSTREAM_URL || SERVER_URL;
 /** The first page the main window loads: SERVER_URL plus the credential in its fragment. */
 let initialUrl: string | null = null;
 /** What the first run started (the local server, a relay bridge), to stop at quit. */
@@ -2075,11 +2059,6 @@ function registerSystemIpc(): void {
   ipcMain.handle('patch:local-host:default-name', () => machineName());
   // The page states this computer's identity on every connect (spec/10 § Surface
   // linking). Synchronous: the preload needs it before the page's first frame.
-  // Which server the page talks to when its own address is this app's loopback listener; the
-  // page shows it in pairing codes and install commands. Empty when the page is on the server itself.
-  ipcMain.on('patch:server-origin', (e) => {
-    e.returnValue = UPSTREAM_URL ? new URL(UPSTREAM_URL).origin : '';
-  });
   ipcMain.on('patch:device-identity', (e) => {
     try {
       e.returnValue = { deviceId: machineId(), deviceName: machineName() };
@@ -2089,7 +2068,7 @@ function registerSystemIpc(): void {
   });
   ipcMain.handle('patch:local-host:install', (_e, payload: { code?: unknown; name?: unknown }) =>
     installLocalHost({
-      serverUrl: serverOrigin(upstreamUrl()),
+      serverUrl: serverOrigin(SERVER_URL),
       code: typeof payload?.code === 'string' ? payload.code : '',
       name:
         typeof payload?.name === 'string' && payload.name.trim() ? payload.name.trim() : undefined,
@@ -2193,28 +2172,6 @@ function showSetupWindow(offerMove = false): {
   };
 }
 
-/** What the updater needs to run the staged screens: apply them, and reload every window onto them. */
-function webBundleHooks(
-  sync: WebBundleSync,
-): NonNullable<Parameters<typeof startUpdater>[0]['webBundle']> {
-  return {
-    sync,
-    applyAndReload: () => {
-      if (!sync.apply()) return false;
-      const origin = webServer?.origin;
-      for (const win of BrowserWindow.getAllWindows()) {
-        if (win.isDestroyed()) continue;
-        const url = win.webContents.getURL();
-        // Only pages served from the app's own screens; the diagnostic page loads again by itself.
-        if (origin && url.startsWith(origin)) win.webContents.reloadIgnoringCache();
-      }
-      return true;
-    },
-    applyForNextLaunch: () => void sync.apply(),
-    inCall: () => trayCalls.current() !== null,
-  };
-}
-
 /**
  * Work out which server this app talks to (spec/05 § Desktop first run): the
  * remembered one, or the answer to the first-run question. Sets SERVER_URL and
@@ -2294,35 +2251,13 @@ async function resolveServer(): Promise<'ready' | 'stop'> {
       }
     }
     // A first run goes on to the welcome steps: AI sign-in, defaults, phone.
-    const firstPage = launched.firstRun
+    initialUrl = launched.firstRun
       ? firstRun.welcomeUrl(launched.appUrl, launched.mode)
       : launched.appUrl;
     const base = new URL(launched.appUrl);
     base.hash = '';
-    UPSTREAM_URL = base.toString();
-    // The window runs the screens this app carries, served from here; only data comes from the server.
-    const shipped = join(process.resourcesPath, 'server', 'web');
-    webBundleStore = new BundleStore(join(userData, 'web-bundle'), shipped);
-    webBundleStore.active(); // missing screens are a fault: stop here, say so
-    webServer = await startWebServerRemembered(join(userData, 'web-bundle', 'port.json'), {
-      store: webBundleStore,
-      upstream: base.origin,
-    });
-    const local = (url: string): string => {
-      const u = new URL(url);
-      const l = new URL(webServer!.origin);
-      u.protocol = l.protocol;
-      u.host = l.host;
-      return u.toString();
-    };
-    initialUrl = local(firstPage);
-    SERVER_URL = local(base.toString());
-    // A server this app runs is the release it carries: nothing newer to take from it.
-    if (launched.mode !== 'local') webBundleSync = new WebBundleSync(webBundleStore, base.origin);
-    console.log(
-      `[patch] screens: ${webBundleStore.active().version} served at ${webServer.origin}`,
-    );
-    void showServerVersionInAbout(base.origin);
+    SERVER_URL = base.toString();
+    void showServerVersionInAbout(serverOrigin(SERVER_URL));
   } catch (err) {
     // A remembered connection that cannot be brought up, or a damaged file: say
     // so and stop. Carrying on with no server would be a window with nothing in it.
@@ -2385,10 +2320,9 @@ async function switchServer(): Promise<void> {
 
 /** A server a browser can reach, for Help → Patch on the web; nothing for one only this Mac can see. */
 function webUrlForHelp(): string | undefined {
-  const server = upstreamUrl();
-  if (!server) return undefined;
-  const host = new URL(server).hostname;
-  return host === '127.0.0.1' || host === 'localhost' ? undefined : server;
+  if (!SERVER_URL) return undefined;
+  const host = new URL(SERVER_URL).hostname;
+  return host === '127.0.0.1' || host === 'localhost' ? undefined : SERVER_URL;
 }
 
 /**
@@ -2579,11 +2513,7 @@ export function bootstrap(): void {
     startServerLostWatch();
     startHostWatchdog();
     registerSystemIpc();
-    startUpdater({
-      serverUrl: upstreamUrl(),
-      showUpdating: showUpdatingWindow,
-      ...(webBundleSync ? { webBundle: webBundleHooks(webBundleSync) } : {}),
-    });
+    startUpdater({ serverUrl: SERVER_URL, showUpdating: showUpdatingWindow });
 
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) mainWindow = createMainWindow();
