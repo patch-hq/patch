@@ -9,7 +9,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import { writeFileAtomicSync } from '../atomicWrite.js';
-import type { AttachmentRef } from '@patch/wire';
+import { CONTINUE_TEXT, type AttachmentRef } from '@patch/wire';
 import type { SessionMessage } from '../providers/session.js';
 
 export type EntryState = 'accepted' | 'handed' | 'started' | 'completed' | 'cancelled';
@@ -116,7 +116,7 @@ export class Ledger {
     private readonly path: string,
     private readonly branchId: string,
     private readonly now: () => number,
-    migrate?: () => Array<SessionMessage & { turn: TurnMeta }>,
+    migrate?: () => Array<SessionMessage & { turn: TurnMeta; state?: 'started' }>,
   ) {
     if (existsSync(path)) {
       this.entries = readEntries(path);
@@ -124,7 +124,13 @@ export class Ledger {
         if (e.state === 'handed' || e.state === 'started') this.inherited.add(e.uuid);
     } else {
       const at = now();
-      this.entries = (migrate?.() ?? []).map((m) => ({ ...m, state: 'accepted', acceptedAt: at }));
+      this.entries = (migrate?.() ?? []).map((m) => ({
+        ...m,
+        state: m.state ?? 'accepted',
+        acceptedAt: at,
+      }));
+      // What an older host had begun is in the same position as what a previous host of this version had begun.
+      for (const e of this.entries) if (e.state === 'started') this.inherited.add(e.uuid);
       if (this.entries.length > 0) this.save();
     }
   }
@@ -177,6 +183,34 @@ export class Ledger {
       handed: left.filter((e) => e.state === 'handed'),
       started: left.filter((e) => e.state === 'started'),
     };
+  }
+
+  /**
+   * The process that had begun these is gone, and the provider's session holds what it was given. They are over as
+   * far as that process goes; one message asks the agent to carry on, ahead of whatever is waiting, as the same
+   * kind of turn. The original is never sent again.
+   */
+  continueTaken(taken: LedgerEntry[]): void {
+    const [first] = taken;
+    if (first === undefined) return;
+    for (const e of taken) this.advance(e.uuid, 'completed');
+    const {
+      fork: _fork,
+      retryOfSeq: _retry,
+      drawnSeq: _drawn,
+      asked: _asked,
+      whileWorking: _w,
+      ...kept
+    } = first.turn;
+    this.accept(
+      {
+        localId: `continue:${first.localId}`,
+        uuid: messageUuid(`continue:${first.localId}`),
+        mode: 'normal',
+        content: CONTINUE_TEXT,
+      },
+      { ...kept, origin: 'machine', ahead: true },
+    );
   }
 
   in(...states: EntryState[]): LedgerEntry[] {

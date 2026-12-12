@@ -1,3 +1,4 @@
+import { CONTINUE_TEXT } from '@patch/wire';
 import { mkdtempSync, rmSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -104,6 +105,7 @@ function harness(
     live?: () => LiveSettings;
     startedLive?: LiveSettings;
     takes?: Takes;
+    spec?: SessionSpec;
   } = {},
 ) {
   const ledger = new Ledger(
@@ -145,7 +147,7 @@ function harness(
       calls.startFailed.push({ ids: es.map((e) => e.localId), error: err.message });
     },
   };
-  let wanted: SessionSpec = baseSpec;
+  let wanted: SessionSpec = over.spec ?? baseSpec;
   const session = new ChatSession({
     chatId: 'c1',
     ledger,
@@ -604,7 +606,7 @@ describe('resuming after a restart', () => {
     expect(h.session.state).toBe('busy');
   });
 
-  it('without a survivor re-sends what was not started, verbatim, and reports what was cut off', async () => {
+  const leftByLastHost = (): string => {
     const ledgerPath = join(dir, `left-by-the-last-host-${harnesses++}.json`);
     const previous = new Ledger(ledgerPath, 'b0', () => now);
     for (const id of ['a', 'b', 'c'])
@@ -612,13 +614,32 @@ describe('resuming after a restart', () => {
     previous.advance(uuidOf('a'), 'handed');
     previous.advance(uuidOf('a'), 'started');
     previous.advance(uuidOf('b'), 'handed');
-    const h = harness({ ledgerPath });
+    return ledgerPath;
+  };
+
+  it('without a survivor re-sends what was not started verbatim, and continues what was, ahead of the rest', async () => {
+    const h = harness({
+      ledgerPath: leftByLastHost(),
+      spec: { ...baseSpec, resumeSessionId: 's' },
+    });
     await h.session.resume(undefined);
-    expect(h.calls.cutOff).toEqual([['a']]);
+    expect(h.calls.cutOff).toEqual([]);
     expect(h.procs).toHaveLength(1);
-    expect(h.procs[0]!.sent.map((m) => [m.localId, m.uuid, m.content])).toEqual([
-      ['b', uuidOf('b'), 'b'],
-      ['c', uuidOf('c'), 'c'],
+    expect(h.procs[0]!.sent.map((m) => [m.localId, m.content])).toEqual([
+      ['continue:a', CONTINUE_TEXT],
+      ['b', 'b'],
+      ['c', 'c'],
+    ]);
+    expect(h.ledger.in('completed').map((e) => e.localId)).toEqual(['a']);
+  });
+
+  it('what the provider never named a session for is sent again, since it holds nothing of it', async () => {
+    const h = harness({ ledgerPath: leftByLastHost() });
+    await h.session.resume(undefined);
+    expect(h.procs[0]!.sent.map((m) => [m.localId, m.content])).toEqual([
+      ['a', 'a'],
+      ['b', 'b'],
+      ['c', 'c'],
     ]);
   });
 

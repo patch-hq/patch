@@ -442,7 +442,7 @@ describe('turn origin (spec/09 § Whose turn it was)', () => {
     }
   });
 
-  it('a machine turn interrupted by a host restart is reported interrupted, not run again unseen', async () => {
+  it('a machine turn interrupted by a host restart is continued as a machine turn, never as a user turn', async () => {
     const b = recordingBackend();
     const { metaStore, folder } = setup(b.backend);
 
@@ -498,8 +498,8 @@ describe('turn origin (spec/09 § Whose turn it was)', () => {
     reborn.startup.hydrate();
     await tick(200);
 
-    // A turn cut off is not re-run behind anyone's back (spec/12 § Continue):
-    // nothing settles, and the chat waits as Interrupted for Continue.
-    expect(settledOrigins(events, chatId)).toEqual([]);
+    // The turn cut off is carried on, still as the machine's: it never comes back as a
+    // user turn that rings the doorbell.
+    expect(settledOrigins(events, chatId)).toEqual(['machine']);
   });
 });

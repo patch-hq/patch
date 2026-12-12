@@ -9,6 +9,7 @@
 // If not, the original is delivered to the provider once more, and the record
 // does not take it again. Either way the chat shows the original once.
 
+import { CONTINUE_TEXT } from '@patch/wire';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -211,7 +212,7 @@ describe('an owed turn after a host restart', () => {
     return { runs, events, make };
   }
 
-  it('a turn the restart cut off is not sent again: it is reported stopped', async () => {
+  it('a turn the restart cut off is not sent again: it is continued', async () => {
     const home = mkdtempSync(join(tmpdir(), 'patch-owed-cut-'));
     const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-owed-cut-f-')));
     const { runs, events, make } = hostsOn(home, [FIRST, { out: CUT_MID_TURN.out, end: 'hang' }]);
@@ -226,7 +227,7 @@ describe('an owed turn after a host restart', () => {
     second.startup.hydrate();
     await settle(300);
 
-    expect(sentToModel(runs)).toEqual(['hi', PROMPT]);
+    expect(sentToModel(runs)).toEqual(['hi', PROMPT, CONTINUE_TEXT]);
     expect(recorded(events).filter((c) => c === PROMPT)).toHaveLength(1);
     void chatId;
     second.shutdown();

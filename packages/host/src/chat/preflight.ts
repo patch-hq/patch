@@ -150,6 +150,9 @@ export class Preflight {
         `chat folder no longer exists: ${state.folder}`,
       );
     }
+    // The shell's PATH is read in the background at start: a turn waits for that, it is not refused.
+    await host.opts.userEnv?.untilRead();
+    if (signal.aborted) return this.idleStart(chatId, track);
     const envProblem = host.opts.userEnv?.refusal();
     if (envProblem !== undefined) return this.failOn(chatId, track, 'sdk_error', envProblem);
     const folderAdvice =

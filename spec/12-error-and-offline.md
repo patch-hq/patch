@@ -143,10 +143,10 @@ host, `settle`, decides what a turn left owed carries on as:
 - A park the provider stated a reset for is released at that reset: the original when the
   provider never took it, otherwise the one visible "Continue" on the same session. If the session
   that holds the turn is gone, nothing is sent: the chat says it can't continue.
-- Anything else is not sent. A turn whose process died with its host or its machine, a session the
-  SDK aborted, and a turn the provider's process ended without a result or an error are reported
-  `turn_stopped` (Retry and Continue on the failure), and the person decides. This includes a turn
-  the log shows never ended with no owed record naming it.
+- A turn whose process died with its host or its machine is not failed: the session is reopened and
+  the one visible "Continue" carries it on (`02-host.md` § Turns outlive the host). A session the
+  SDK aborted, and a turn the provider's process ended without a result or an error, are reported
+  `turn_stopped` (Retry and Continue on the failure), and the person decides.
 
 - Retry on a settled turn forks. Retry in a message's long-press sheet sends
   `chat.fork_request` for the user turn (`04-chats-and-folders.md` § Branching)
@@ -320,11 +320,11 @@ A user's `chat.input` is either delivered or reported as failed. There are two h
 
 - Turns, terminals, watches and background jobs run as their own processes and keep going. The host reattaches to them on start and loads only the chats with live or owed work, which includes a chat whose last turn failed, so its Continue still has a chat to act on after any number of restarts (`02-host.md` § Host restarts, § Chat loading).
 - Every stop the host chooses (a self-update, a service restart, a signal) announces itself first (`host.restarting`, with `update` as the reason when the installer is what stopped it), so its chats show updating rather than Host offline (§ Chat status). Anything refused because the host is away (a new chat, an AWS profile check) names it as updating or offline from the same away state. A host that crashed is Host offline until it returns.
-- When the host is back each turn is live again, or ended while it was away and reported through the outbox, or, if its process is gone, failed as `turn_stopped` (§ Continue).
+- When the host is back each turn is live again, or ended while it was away and reported through the outbox, or, if its process is gone, continued on the provider's session (§ Continue).
 
 ### A host's machine goes down
 
-- The turns' processes die with the machine. When the host is back, each turn that was running is failed as `turn_stopped` (§ Continue).
+- The turns' processes die with the machine. When the host is back, each turn that was running is continued on the provider's session (§ Continue).
 - Chats with no turn owed come back idle and stay there — a reboot does not wake a chat that was already finished.
 - A turn that was mid-tool-call loses that tool call; the provider's session holds everything up to it.
 

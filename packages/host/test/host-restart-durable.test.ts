@@ -4,15 +4,7 @@
 // prompt, which is the case that used to be killed at the second.
 
 import { afterEach, describe, expect, it } from 'vitest';
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  realpathSync,
-  writeFileSync,
-} from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -283,7 +275,7 @@ describe('other ways a host goes away', () => {
 });
 
 describe('start-up retires a turn directory no owed turn claims', () => {
-  it('ends the directory of an idle chat that is not loaded at start', async () => {
+  it('loads an idle chat whose runner is still on disk, so its session takes the runner back rather than ending it', async () => {
     home = mkdtempSync(join('/tmp', 'pr-'));
     events = [];
     const folder = realpathSync(mkdtempSync(join('/tmp', 'prf-')));
@@ -301,7 +293,6 @@ describe('start-up retires a turn directory no owed turn claims', () => {
 
     const second = host(withSessions({ async *run() {} }), cfg);
     second.startup.hydrate();
-    expect(second.chatState.loaded(chatId)).toBeUndefined();
-    expect(existsSync(dir)).toBe(false);
+    expect(second.chatState.loaded(chatId)).toBeDefined();
   });
 });
