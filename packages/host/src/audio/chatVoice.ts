@@ -239,6 +239,10 @@ export function createChatVoice(deps: {
   endCall?: (sessionId: string) => void;
   /** Move an open call to another chat: the session, its announcement and its surface's bar. */
   retargetCall?: (sessionId: string, chatId: string) => void;
+  /** The direct call open on a chat, by its call id: it has no session on this host. */
+  directCallOn?: (chatId: string) => string | undefined;
+  /** Put a direct call's record on another chat; the device holding its line follows. */
+  switchDirectCall?: (callId: string, chatId: string) => void;
   ledger: VoiceLedger;
   logger: Logger;
   /** A call was costed: the host's totals changed. */
@@ -691,36 +695,47 @@ export function createChatVoice(deps: {
     },
 
     async switchChat(sessionId, fromChatId, chat): Promise<SwitchOutcome> {
-      if (!deps.isLocal || !deps.retargetCall) {
-        throw new Error('this host cannot move a call to another chat');
-      }
-      let target: ChatEntry;
-      try {
-        target = await deps.lookup.resolve(chat, fromChatId);
-      } catch (err) {
-        if (err instanceof ChatLookupError) return { ok: false, message: err.message };
-        throw err;
-      }
-      const name = target.name?.trim() || target.chatId;
-      if (target.chatId === fromChatId) {
-        return { ok: false, message: `The call is already on "${name}".` };
-      }
-      if (!deps.isLocal(target.chatId)) {
-        return {
-          ok: false,
-          message: `"${name}" is on another computer, so the call cannot move there.`,
-        };
-      }
-      // The start context first: a chat that cannot be read is not moved to.
-      const context = await startContext(target.chatId);
-      deps.retargetCall(sessionId, target.chatId);
+      if (!deps.retargetCall) throw new Error('this host cannot move a call to another chat');
+      const outcome = await switchTarget(fromChatId, chat);
+      if (!outcome.ok) return outcome;
+      deps.retargetCall(sessionId, outcome.chatId);
       logger.info(
-        { sessionId, from: fromChatId, to: target.chatId },
+        { sessionId, from: fromChatId, to: outcome.chatId },
         'voice: the call moved to another chat',
       );
-      return { ok: true, chatId: target.chatId, name, context };
+      return outcome;
     },
   };
+
+  /**
+   * Where a call switching chats goes (spec/07 § Switching a call's chat): the chat
+   * the name or id fits, on this host, with its start context read. A chat that
+   * fits no name or several, is the call's own, is on another computer or cannot
+   * be read is refused with the reason.
+   */
+  async function switchTarget(fromChatId: string, chat: string): Promise<SwitchOutcome> {
+    if (!deps.isLocal) throw new Error('this host cannot move a call to another chat');
+    let target: ChatEntry;
+    try {
+      target = await deps.lookup.resolve(chat, fromChatId);
+    } catch (err) {
+      if (err instanceof ChatLookupError) return { ok: false, message: err.message };
+      throw err;
+    }
+    const name = target.name?.trim() || target.chatId;
+    if (target.chatId === fromChatId) {
+      return { ok: false, message: `The call is already on "${name}".` };
+    }
+    if (!deps.isLocal(target.chatId)) {
+      return {
+        ok: false,
+        message: `"${name}" is on another computer, so the call cannot move there.`,
+      };
+    }
+    // The start context first: a chat that cannot be read is not moved to.
+    const context = await startContext(target.chatId);
+    return { ok: true, chatId: target.chatId, name, context };
+  }
 
   /**
    * Cost a call and leave its one line in the chat. Only the voice engine is
@@ -848,7 +863,21 @@ export function createChatVoice(deps: {
 
     async moveCall(fromChatId, chat): Promise<MoveCallOutcome> {
       const [sessionId] = deps.openCallIdsOn(fromChatId);
-      if (sessionId === undefined) return { open: false };
+      if (sessionId === undefined) {
+        // A direct call has no session here: its record is changed, and the device
+        // holding its line follows it to the chat (spec/07 § Switching a call's chat).
+        const callId = deps.directCallOn?.(fromChatId);
+        if (callId === undefined || !deps.switchDirectCall) return { open: false };
+        const outcome = await switchTarget(fromChatId, chat);
+        if (outcome.ok) {
+          deps.switchDirectCall(callId, outcome.chatId);
+          logger.info(
+            { callId, from: fromChatId, to: outcome.chatId },
+            'voice: the direct call moved to another chat',
+          );
+        }
+        return { open: true, outcome };
+      }
       const outcome = await link.switchChat(sessionId, fromChatId, chat);
       if (outcome.ok) {
         deps.sessionById?.(sessionId)?.pushMessage(switchedMessage(outcome.name, outcome.context));

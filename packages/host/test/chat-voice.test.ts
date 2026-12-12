@@ -35,6 +35,8 @@ function setup(
     lookupRealCharge?: (id: string) => Promise<RealCharge>;
     isDirectCall?: (chatId: string) => boolean;
     callOpen?: (callId: string) => boolean;
+    directCallOn?: (chatId: string) => string | undefined;
+    switchDirectCall?: (callId: string, chatId: string) => void;
   } = {},
 ) {
   const home = mkdtempSync(join(tmpdir(), 'patch-chatvoice-'));
@@ -628,6 +630,51 @@ describe('chat voice glue', () => {
     expect(retargeted).toEqual([['sess-1', chatB]]);
     expect(pushed).toHaveLength(1);
     expect(pushed[0]!.text).toContain('The call is now on the chat "Garden"');
+  });
+
+  it('move call: a direct call, which has no session here, moves by its record', async () => {
+    const switched: Array<[string, string]> = [];
+    const direct = new Map<string, string>();
+    const { daemon, folder, glue, listing, retargeted } = setup({
+      directCallOn: (chatId: string) => direct.get(chatId),
+      switchDirectCall: (callId: string, chatId: string) => switched.push([callId, chatId]),
+    });
+    const chatA = await daemon.spawner.spawn({ folder });
+    const chatB = await daemon.spawner.spawn({ folder });
+    listing.push(
+      {
+        chatId: chatA,
+        name: 'Shopping',
+        folder,
+        status: 'active',
+        hidden: false,
+        snoozed: false,
+        job: false,
+      },
+      {
+        chatId: chatB,
+        name: 'Garden',
+        folder,
+        status: 'active',
+        hidden: false,
+        snoozed: false,
+        job: false,
+      },
+    );
+    expect(await glue.moveCall(chatA, 'garden')).toEqual({ open: false });
+    direct.set(chatA, 'call-1');
+    expect(await glue.moveCall(chatA, 'garden')).toMatchObject({
+      open: true,
+      outcome: { ok: true, chatId: chatB, name: 'Garden' },
+    });
+    expect(switched).toEqual([['call-1', chatB]]);
+    expect(retargeted).toEqual([]);
+    // A name that fits nothing is refused with the reason, and the record is left alone.
+    expect(await glue.moveCall(chatA, 'nothing like it')).toMatchObject({
+      open: true,
+      outcome: { ok: false },
+    });
+    expect(switched).toHaveLength(1);
   });
 
   it('move call: a refused move tells the voice agent nothing', async () => {

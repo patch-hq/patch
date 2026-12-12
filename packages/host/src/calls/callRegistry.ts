@@ -380,7 +380,7 @@ export class CallRegistry {
     if (this.records.get(callId)?.sessionId === sessionId) this.end(callId, reason);
   }
 
-  /** The voice agent moved the call to another chat. */
+  /** The call moved to another chat: the voice agent's switch, or `patch_switch_call` on a direct call. */
   chatSwitched(callId: string, chatId: string): void {
     const record = this.records.get(callId);
     if (record !== undefined) this.change(record, record.state, { chatId });

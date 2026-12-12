@@ -28,7 +28,7 @@ import type { VoiceRecording } from '../lib/voiceRecorder.js';
 import type { PreparedSpeech } from '@patch/wire/direct-call-runtime';
 import type { ChatRow } from '../stores/types.js';
 import type { ProviderKeyId } from '@patch/wire';
-import { clearCalls, fakeHost } from './helpers/calls.js';
+import { clearCalls, fakeHost, reviseCall } from './helpers/calls.js';
 import { setAccountKeys } from './presenceHelpers.js';
 
 const item = (id: string) => ({ id, label: id });
@@ -462,6 +462,66 @@ describe('engines on this device', () => {
 });
 
 describe('pausing a direct call', () => {
+  it('switched to another chat, the call carries on there: the words go to it and its replies are read', async () => {
+    const opened: ReturnType<typeof fakeRecorder>[] = [];
+    const posts: [string, Record<string, unknown>][] = [];
+    const post = vi.fn(async (path: string, body: object) => {
+      posts.push([path, body as Record<string, unknown>]);
+      if (path.endsWith('/transcribe')) return { transcript: 'what about the garden' };
+      return { ok: true };
+    }) as never;
+    useChatStore.setState({
+      chats: { c1: row(false), c2: row(false) },
+      timelines: { c1: [], c2: [] },
+    });
+    await start('c1', {
+      recorder: async () => {
+        const mic = fakeRecorder();
+        opened.push(mic);
+        return mic.rec;
+      },
+      vad: fakeVad,
+      turn: async () => ({ label: 'Smart Turn', probability: async () => 0.9 }),
+      post,
+      stream: speakStream((path, body) => posts.push([path, body as Record<string, unknown>])),
+      player: () => ({
+        prepare: () => ({ play: async () => {}, stop: () => {} }),
+        open: () => silentPlayback,
+        close: () => {},
+      }),
+    });
+    const held = Object.values(useVoiceStore.getState().calls.calls)[0]!;
+    expect(directLine()).toEqual({ callId: held.callId, chatId: 'c1' });
+    // The host switched the call (patch_switch_call): its record is on c2 now.
+    act(() => void reviseCall(held, { chatId: 'c2' }));
+    await flush();
+    expect(directLine()).toEqual({ callId: held.callId, chatId: 'c2' });
+    expect(opened).toHaveLength(2);
+    expect(opened[0]!.cancel).toHaveBeenCalled();
+    // The same call: nothing ended, and no second call was asked for.
+    expect(posts.filter(([p]) => p.endsWith('/end'))).toEqual([]);
+    expect(useVoiceStore.getState().call?.chatId).toBe('c2');
+    opened[1]!.speak(200, false);
+    opened[1]!.speak(1500, true);
+    opened[1]!.speak(800, false);
+    await flush();
+    expect(posts.find(([p]) => p.endsWith('/turn'))?.[1]).toEqual({
+      chatId: 'c2',
+      text: 'what about the garden',
+    });
+    act(() =>
+      useChatStore.setState({
+        timelines: {
+          c1: [{ seq: 3, kind: 'message', role: 'assistant', content: 'Not this one.' }],
+          c2: [{ seq: 9, kind: 'message', role: 'assistant', content: 'The roses are fine.' }],
+        },
+      }),
+    );
+    await flush();
+    const spoken = posts.filter(([p]) => p.endsWith('/speak')).map(([, b]) => b['text']);
+    expect(spoken).toEqual(['The roses are fine.']);
+  });
+
   it('pause closes the line and keeps the call; resume reopens it on the same chat', async () => {
     const { pauseVoiceCall, resumeVoiceCall } = await import('../lib/voiceController.js');
     const opened: ReturnType<typeof fakeRecorder>[] = [];

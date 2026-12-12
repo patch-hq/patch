@@ -375,7 +375,14 @@ Latency:
 
 A call or hands-free session is aimed at the chat it was started on and stays there, whatever the surface goes on to look at. Every surface still emits `chat.focus_change {chatId}` on every navigation (`03-wire-protocol.md`; read by `09-notifications.md` § Chat completion), but the host does not use it to re-target a voice session: navigating to chat B mid-call leaves the call on chat A, and starting a call from another chat while one is live does nothing. The call bar names the chat the call is on.
 
-The voice agent moves the call itself with its switch chat tool, when the user asks to talk to another chat: the call carries on, on the other chat, and the voice agent is given that chat's start context (§ Keeping voice and text as one conversation) as a push. The call bar and the announced call (§ A call can move between devices) name the new chat. An answer still pending from the old chat arrives as before, labelled with its chat, and lands in the old chat's record. A chat on another host is not a switch target; the voice agent is told so.
+### Switching a call's chat
+
+Switching a call's chat is the same as the user opening that chat in Patch while on the call: the call just moves. It stays on the same device, stays the same kind of call, and carries on, on the other chat, as if it had been started there. Nothing is ended or redialled, and no sound plays. It happens when the voice agent's switch chat tool is used, or when a chat's agent calls `patch_switch_call` (§ Patch tools), and it works the same for both kinds of call (§ Two kinds of call):
+
+- A voice agent call: the voice agent is given the new chat's start context (§ Keeping voice and text as one conversation) as a push.
+- A direct call: the host moves the call's record to the new chat, and the device holding the line follows the record, sending the user's words to the new chat and reading out its replies.
+
+The call bar and the announced call (§ A call can move between devices) name the new chat. An answer still pending from the old chat arrives as before, labelled with its chat, and lands in the old chat's record. A chat on another host is not a switch target, and saying so is the answer.
 
 ## A call can move between devices
 
@@ -539,7 +546,7 @@ Manager initiates a voice call by exercising the same `patch_call` path any chat
 
 `patch_end_call({ message?, chatId? })` hangs up the open app call on the calling chat (or `chatId`) so a call the agent started can finish without the user touching a screen. With `message` the agent says it first; the host then closes the audio socket with the reason `ended_by_agent`. Clients treat that reason as a clean hang-up (hang-up sound, bar cleared, no redial, no error), like `transferred`. With no call open it returns `ended: false`. Voice devices are never hung up by it, and subagents do not get it.
 
-`patch_switch_call({ chat, chatId? })` moves the open app call on the calling chat (or `chatId`) to another chat on this host, by name or id, as the voice agent's own switch chat does: the call is re-announced on the new chat and the voice agent is pushed where it now is, with that chat as it stands. With no call open it returns `moved: false`; a name that fits no chat or several, or a chat on another computer, is refused with the reason. Subagents do not get it.
+`patch_switch_call({ chat, chatId? })` moves the open app call on the calling chat (or `chatId`) to another chat on this host, by name or id, of either kind (§ Switching a call's chat). With no call of either kind open on that chat it returns `moved: false`; a name that fits no chat or several, or a chat on another computer, is refused with the reason. Subagents do not get it.
 
 ### Other chats during a focused-chat voice session
 
