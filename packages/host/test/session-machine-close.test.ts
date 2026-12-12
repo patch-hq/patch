@@ -10,9 +10,8 @@ import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
-import { resetDurableTurnsForTest, type DurableTurnConfig } from '../src/durableTurn.js';
+import { resetDurableTurnsForTest } from '../src/durableTurn.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
-import { asServerSees } from './serverView.js';
 import { fakeClaudeSessions } from './support/sessionBackend.js';
 
 const here = dirname(fileURLToPath(import.meta.url));

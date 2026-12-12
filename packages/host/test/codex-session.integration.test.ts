@@ -216,6 +216,7 @@ function chat(
     inLog: () => false,
     observer: observer(seen),
     now: () => Date.now(),
+    keepWarm: () => true,
   });
 }
 

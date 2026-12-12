@@ -176,6 +176,7 @@ function chat(ledger: Ledger, seen: ReturnType<typeof newSeen>, attach?: { consu
     inLog: () => false,
     observer: observer(seen),
     now: () => Date.now(),
+    keepWarm: () => true,
   });
 }
 
