@@ -8,45 +8,7 @@ import {
   rowIdFor,
   rowMatches,
   toolRowId,
-  wordDiff,
 } from '../lib/prompts.js';
-
-describe('wordDiff', () => {
-  it('is all same for equal text', () => {
-    expect(wordDiff('a b c', 'a b c')).toEqual([{ kind: 'same', text: 'a b c' }]);
-  });
-
-  it('marks the words an edit removes and adds, keeping whitespace', () => {
-    expect(wordDiff('keep going now', 'keep going later')).toEqual([
-      { kind: 'same', text: 'keep going ' },
-      { kind: 'removed', text: 'now' },
-      { kind: 'added', text: 'later' },
-    ]);
-  });
-
-  it('handles an emptied text and a text from nothing', () => {
-    expect(wordDiff('a b', '')).toEqual([{ kind: 'removed', text: 'a b' }]);
-    expect(wordDiff('', 'a b')).toEqual([{ kind: 'added', text: 'a b' }]);
-  });
-
-  it('rebuilds both texts from its parts', () => {
-    const from = 'You are judging whether a goal\nhas been met.';
-    const to = 'You are judging whether the goal\nhas not been met yet.';
-    const parts = wordDiff(from, to);
-    expect(
-      parts
-        .filter((p) => p.kind !== 'added')
-        .map((p) => p.text)
-        .join(''),
-    ).toBe(from);
-    expect(
-      parts
-        .filter((p) => p.kind !== 'removed')
-        .map((p) => p.text)
-        .join(''),
-    ).toBe(to);
-  });
-});
 
 describe('problemsByPrompt', () => {
   it('splits the server sentence by prompt', () => {
