@@ -1,12 +1,19 @@
 import React from 'react';
 import { Phone } from 'lucide-react-native';
 import { View } from 'react-native';
-import { type CreditPause, creditPause, isHostAway, queueChip } from '@patch/wire';
+import {
+  type CreditPause,
+  creditPause,
+  isHostAway,
+  modelHasCapability,
+  queueChip,
+} from '@patch/wire';
 import { type ChatEventEntry, useChatStore } from '../../../stores/chatStore';
 import { space, useTheme } from '../../../lib/theme';
 import { MessageBody } from './MessageBody';
 import { MessageFooter } from './MessageFooter';
-import { QueuedTools } from './QueuedTools';
+import type { QueuedActions } from '../../MessageActions';
+import { promoteMessage, unqueueMessage } from '../../../lib/queuedActions';
 
 /** One message: a user's turn is a bubble, the assistant's reply plain text at full width. */
 export function MessageBubble({
@@ -40,6 +47,20 @@ export function MessageBubble({
   );
   const chip = queueChip({ position: queuePos ?? 1, delivery: entry.delivery, pause });
   const isUser = (entry.role ?? 'assistant') === 'user';
+  const localId = entry.localId;
+  const queued: QueuedActions | undefined =
+    entry.queued && queuePos !== undefined && localId !== undefined
+      ? {
+          promote: modelHasCapability(model, 'interrupt')
+            ? () => promoteMessage(chatId, localId)
+            : undefined,
+          edit:
+            onQueuedDraft && queuedDraft === undefined
+              ? () => onQueuedDraft(localId, entry.content ?? '')
+              : undefined,
+          remove: () => unqueueMessage(chatId, localId),
+        }
+      : undefined;
   return (
     <View
       testID={isUser ? 'message-user' : 'message-assistant'}
@@ -50,17 +71,6 @@ export function MessageBubble({
       }}
     >
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
-        {entry.queued && queuePos !== undefined ? (
-          <QueuedTools
-            chatId={chatId}
-            entry={entry}
-            model={model}
-            label={chip.text}
-            hint={chip.title}
-            editing={queuedDraft !== undefined}
-            onEdit={onQueuedDraft}
-          />
-        ) : null}
         {entry.voice && !isUser ? <CallMark /> : null}
         <MessageBody
           chatId={chatId}
@@ -72,6 +82,8 @@ export function MessageBubble({
           queuedDraft={queuedDraft}
           onQueuedDraft={onQueuedDraft}
           onEditQueued={onEditQueued}
+          queued={queued}
+          queueLabel={queued !== undefined ? chip.text : undefined}
         />
         {entry.voice && isUser ? <CallMark /> : null}
       </View>
