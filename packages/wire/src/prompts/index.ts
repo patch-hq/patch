@@ -17,6 +17,7 @@ export * from './catalogue.js';
 export * from './legacy.js';
 export * from './context.js';
 export * from './sent.js';
+export * from './diff.js';
 export { GENERATED_TOOL_PROMPTS } from './tools.generated.js';
 export {
   patchToolPromptId,
