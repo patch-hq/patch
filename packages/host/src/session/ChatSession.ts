@@ -9,6 +9,7 @@
 // after going idle the session closes, and the next message starts it again.
 
 import { prefixKeepingCommandFirst } from '../leadCommand.js';
+import { isProcessLost } from '../providers/session.js';
 import type {
   LiveSettings,
   ProviderSession,
@@ -65,7 +66,7 @@ export interface SessionObserver {
   output(output: unknown): MaybeAsync<void>;
   /** Everything handed over has been worked through; the one place the chat is settled. */
   settle(): MaybeAsync<void>;
-  /** The process went before finishing these started messages. */
+  /** The process went before finishing these started messages: the turn it was in ends quietly, and they are owed again. */
   cutOff(entries: LedgerEntry[]): MaybeAsync<void>;
   /** The provider reported a failure; the process is closed and the owner decides what it means. */
   /** True when the failure parked the chat: what is still owed waits for the park to lift. */
@@ -257,10 +258,7 @@ export class ChatSession {
       return;
     }
     const { handed, started } = this.deps.ledger.takeInherited();
-    const held =
-      started.length > 0 && this.deps.wantedSpec(started[0]!).resumeSessionId !== undefined;
-    this.deps.ledger.requeueHanded(held ? handed : [...started, ...handed]);
-    if (held) this.deps.ledger.continueTaken(started);
+    this.carryOn(started, handed);
     if (this.deps.ledger.in('accepted').length > 0) await this.deliverOwed();
   }
 
@@ -427,6 +425,12 @@ export class ChatSession {
         observer.requiresAction();
         break;
       case 'failed':
+        if (isProcessLost(event.failure.error)) {
+          // Only the process went: its exit, which follows, carries what it had begun on to a new one.
+          this.closing ??= 'failed';
+          from.provider.close();
+          break;
+        }
         // What it had started is what failed; the owner is told once, and what was only handed over goes to the next process.
         for (const uuid of event.failure.startedUuids) ledger.advance(uuid, 'cancelled');
         this.closing ??= 'failed';
@@ -481,7 +485,9 @@ export class ChatSession {
     this.setState('closed');
     for (const w of this.exitWaiters.splice(0)) w();
     if (requested) return;
-    return andThen(this.cutOff(ledger.in('started')), () => {
+    const started = ledger.in('started');
+    this.carryOn(started);
+    return andThen(this.endTurnOf(started), () => {
       if (!this.startedSinceLaunch) this.futileExits++;
       const owed = ledger.in('accepted');
       const parked = this.parked;
@@ -492,11 +498,22 @@ export class ChatSession {
     });
   }
 
-  /** Messages the agent had started that its process did not finish: withdrawn, and the owner told. */
-  private cutOff(cutOff: LedgerEntry[]): MaybeAsync<void> {
-    if (cutOff.length === 0) return;
-    for (const e of cutOff) this.deps.ledger.advance(e.uuid, 'cancelled');
-    return this.deps.observer.cutOff(cutOff);
+  /**
+   * The process that had begun `started` is gone. If the provider named a session it holds what it was given, so the
+   * agent is asked to carry on and the original is never sent again; if it never named one it holds nothing, so the
+   * message is sent. What was only `handed` goes to the next process either way.
+   */
+  private carryOn(started: LedgerEntry[], handed: LedgerEntry[] = []): void {
+    const { ledger } = this.deps;
+    const held =
+      started.length > 0 && this.deps.wantedSpec(started[0]!).resumeSessionId !== undefined;
+    ledger.requeueHanded(held ? handed : [...started, ...handed]);
+    if (held) ledger.continueTaken(started);
+  }
+
+  /** The turn the dead process was in is over for the owner, quietly: what it had begun is owed again by `carryOn`. */
+  private endTurnOf(started: LedgerEntry[]): MaybeAsync<void> {
+    return started.length === 0 ? undefined : this.deps.observer.cutOff(started);
   }
 
   private untilExited(): Promise<void> {

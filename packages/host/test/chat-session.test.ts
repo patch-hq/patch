@@ -432,15 +432,42 @@ describe('ChatSession', () => {
     expect(h.ledger.in('handed')).toHaveLength(1);
   });
 
-  it('after a crash re-sends what was not started under the same uuid and reports what was cut off', async () => {
-    const h = harness();
+  it("after a crash re-sends what was not started under the same uuid and continues what was started on the provider's session", async () => {
+    const h = harness({ spec: { ...baseSpec, resumeSessionId: 's' } });
     await h.session.send({ localId: 'a', content: '1' });
     await h.session.send({ localId: 'b', content: '2' });
     h.procs[0]!.emit({ type: 'started', uuid: uuidOf('a') });
     h.procs[0]!.crash();
     await vi.waitFor(() => expect(h.procs).toHaveLength(2));
-    expect(h.calls.cutOff).toEqual([['a']]);
-    expect(h.procs[1]!.sent.map((m) => [m.localId, m.uuid])).toEqual([['b', uuidOf('b')]]);
+    // The agent's turn is ended quietly, never failed, and what it began is carried on, not sent again.
+    expect(h.calls.failed).toEqual([]);
+    expect(h.procs[1]!.sent.map((m) => m.localId)).toEqual(['continue:a', 'b']);
+    expect(h.procs[1]!.sent.some((m) => m.uuid === uuidOf('a'))).toBe(false);
+  });
+
+  it('after a crash, sends again what the provider never named a session for, under the same uuid', async () => {
+    const h = harness();
+    await h.session.send({ localId: 'a', content: '1' });
+    h.procs[0]!.emit({ type: 'started', uuid: uuidOf('a') });
+    h.procs[0]!.crash();
+    await vi.waitFor(() => expect(h.procs).toHaveLength(2));
+    expect(h.procs[1]!.sent.map((m) => [m.localId, m.uuid])).toEqual([['a', uuidOf('a')]]);
+  });
+
+  it('a failure that is only the process having been killed is carried on by a new process, not reported', async () => {
+    const h = harness({ spec: { ...baseSpec, resumeSessionId: 's' } });
+    await h.session.send({ localId: 'a', content: '1' });
+    h.procs[0]!.emit({ type: 'started', uuid: uuidOf('a') });
+    h.procs[0]!.emit({
+      type: 'failed',
+      failure: {
+        error: new Error('Claude Code process terminated by signal SIGKILL'),
+        startedUuids: [uuidOf('a')],
+      },
+    });
+    await vi.waitFor(() => expect(h.procs).toHaveLength(2));
+    expect(h.calls.failed).toEqual([]);
+    expect(h.procs[1]!.sent.map((m) => m.localId)).toEqual(['continue:a']);
   });
 
   it('gives up restarting a process that keeps dying before it starts anything', async () => {

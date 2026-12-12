@@ -20,6 +20,16 @@ export interface SessionFailure {
   startedUuids: string[];
 }
 
+/**
+ * A failure that is only the agent's process having gone (killed, its machine rebooted, its runner lost), as
+ * each provider words it. Nothing is wrong with the work: it is carried on by a new process, never failed.
+ */
+export function isProcessLost(error: Error): boolean {
+  return /process terminated by signal|process exited \((SIG\w+|unknown)\)|runner exited/i.test(
+    error.message,
+  );
+}
+
 export type SessionEvent =
   | { type: 'busy' }
   /** The agent began working on this message. */

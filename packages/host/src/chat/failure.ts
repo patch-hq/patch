@@ -19,7 +19,7 @@ import { HistoryWriteError } from '../chatLog.js';
 import type { ChatLastError } from '../chatState.js';
 import type { ChatPart } from './context.js';
 import type { TurnRun } from './turnRun.js';
-import { TurnStoppedError } from '../turnStopped.js';
+import { TurnContinuedError, TurnStoppedError } from '../turnStopped.js';
 import { providerErrorOf, type TurnError } from '../providerError.js';
 
 /** A credit wait longer than this, or with no known end, is reported as an error row. */
@@ -52,6 +52,7 @@ export type FailureAction =
   | { kind: 'history'; failure: Error }
   | { kind: 'stopped' }
   | { kind: 'turnStopped' }
+  | { kind: 'continued' }
   | { kind: 'failover'; failed: string | undefined; next: string }
   | {
       kind: 'limitPark';
@@ -89,6 +90,7 @@ export function passingCause(errMsg: string): boolean {
 export function decideFailure(err: unknown, f: FailureFacts): FailurePlan {
   if (f.historyFailure) return { action: { kind: 'history', failure: f.historyFailure } };
   if (f.stopStated) return { action: { kind: 'stopped' } };
+  if (err instanceof TurnContinuedError) return { action: { kind: 'continued' } };
   if (err instanceof TurnStoppedError) return { action: { kind: 'turnStopped' } };
   const { limit, errMsg, traits } = f;
   const retrySafe = traits.turnRetrySafe(err);
@@ -317,6 +319,8 @@ export class FailureHandler {
         return { turnError: { code: 'history_write_failed', message: action.failure.message } };
       case 'stopped':
         idle();
+        return { turnError: undefined };
+      case 'continued':
         return { turnError: undefined };
       case 'turnStopped':
         return this.turnStopped(chatId, turn);
