@@ -142,6 +142,7 @@ export class StateEventBuilder {
       ...(isReservedSpecialThread(chatId) ? { session: this.sessionInfo(chatId, lastSeq) } : {}),
       permissionMode: h.permissionMode.of(chatId),
       lastUpdated: s.lastUpdated,
+      lastActivityAt: s.lastActivityAt,
       lastUserActivity: s.lastUserActivity,
       createdAt: s.createdAt,
       pinned: s.pinned,

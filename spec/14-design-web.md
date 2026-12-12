@@ -218,7 +218,7 @@ New chat from a task: the task's `+` opens the new-chat screen with a `Task` row
 
 ### Sidebar ordering
 
-Pinned and Folders rows sort by the user's own last activity on each chat — when they last sent a message into it (composer, voice note, fork or side message), or its creation if they never have — never by whichever update landed last. An agent reply, a status change, a job tick or a finished turn bumps the chat's `lastUpdated` but not this, so none of them moves a row while the user is reading or clicking elsewhere in the list; a user message does, straight to the top of its folder.
+Pinned and Folders rows sort by the user's own last activity on each chat — when they last sent a message into it (composer, voice note, fork or side message), or its creation if they never have — never by whichever update landed last. An agent reply, a status change, a job tick or a finished turn bumps the chat's `lastUpdated` but not this, so none of them moves a row while the user is reading or clicking elsewhere in the list; a user message does, straight to the top of its folder. The time a row shows is the chat's `lastActivityAt`, when it last really did something. Hide and snooze also move `lastUpdated` (a version, so a stale roster cannot undo them) but not this, so snoozing a chat never reads as "now".
 
 A folder is ordered by the same measure, taken as the max across its chats: the project the user most recently sent into leads the list, not the one an agent happens to be busiest in right now.
 

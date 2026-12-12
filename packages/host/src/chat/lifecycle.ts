@@ -57,7 +57,10 @@ export class ChatLifecycle {
     const now = this.host.now();
     const patch = change(state, now);
     if (patch !== null) {
-      if (o.touch !== false) state.lastUpdated = now;
+      if (o.touch !== false) {
+        state.lastUpdated = now;
+        state.lastActivityAt = now;
+      }
       this.host.metaStore.update(chatId, (m) => ({
         ...m,
         ...patch,
@@ -282,6 +285,17 @@ export class ChatLifecycle {
     else this.clearDeclared(chatId, state, false);
   }
 
+  /**
+   * A surface opened the chat: a standing report has been seen, so it stands no longer. A question
+   * stays until it is answered. Opening is not activity, so the chat's time does not move.
+   */
+  reportSeen(chatId: string): void {
+    const state = this.host.chatState.get(chatId);
+    if (!state || state.declaredStatus?.kind !== 'report') return;
+    this.clearDeclared(chatId, state, true);
+    this.host.emitState(chatId);
+  }
+
   /** Settled turn after a user message: drop the question unless the agent re-declared it. */
   clearAnsweredQuestion(chatId: string): void {
     const pending = this.questionPendingAtUserTurn.get(chatId);
@@ -301,7 +315,6 @@ export class ChatLifecycle {
     this.host.metaStore.update(chatId, (m) => ({
       ...m,
       declaredStatus: null,
-      updatedAt: this.host.now(),
     }));
   }
 

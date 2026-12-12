@@ -1965,6 +1965,12 @@ export const ChatStateEvent = z
     ...hostIdOptionalField,
     lastUpdated: z.number().int(),
     /**
+     * ms epoch the chat last really did something (a message, a turn, an event). Unlike
+     * `lastUpdated`, which also moves when hide or snooze change where the chat is listed, it is the
+     * time a row shows. Optional: an older host never sends it, and a surface keeps what it knew.
+     */
+    lastActivityAt: z.number().int().optional(),
+    /**
      * ms epoch of the user's own last activity on this chat (spec/14 §
      * Sidebar ordering): when they last sent a message, or chat creation if
      * they never have. Drives sidebar ordering instead of `lastUpdated` — an
