@@ -164,12 +164,13 @@ export function Disclosure({
         accessibilityLabel={title}
         onPress={() => setOpen(!open)}
         right={
-          <>
+          // One line: the summary and the chevron sit side by side, never wrapped onto two.
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
             {summary !== undefined && summary !== '' ? (
               <RowValue testID={`${testID}-summary`}>{summary}</RowValue>
             ) : null}
             <Text style={{ ...typography.body, color: colors.inkFaint }}>{open ? '⌄' : '›'}</Text>
-          </>
+          </View>
         }
       />
       {open ? (
@@ -399,7 +400,7 @@ export function Chips<T extends string>({
   labelOf?: (value: T) => string;
   /** What a chip does, said as its accessibility hint and under the row for the chosen one. */
   hintOf?: (value: T) => string;
-  /** A small mark drawn after a chip's label (e.g. a Live chip), or null. */
+  /** A small mark drawn after a chip's label (e.g. the Live mark), or null. */
   badgeOf?: (value: T) => React.ReactElement | null;
   options: readonly T[];
   /** Undefined: nothing chosen yet. */

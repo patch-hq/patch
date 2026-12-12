@@ -47,15 +47,22 @@ export function DictationPage(): JSX.Element {
 
 const DICTATION_LABELS = pickerLabels<DictationEngine>(pickerProviders('dictation'));
 
-/** The Live chip on each engine that transcribes word by word as you speak. */
+/** The Live mark on each engine that transcribes word by word as you speak; its words show on hover. */
+const LIVE_HINT = 'Live: words appear as you speak';
 const DICTATION_BADGES: Partial<Record<Open<DictationEngine>, JSX.Element>> = Object.fromEntries(
   pickerIds<DictationEngine>(pickerProviders('dictation'))
     .filter((id) => dictationIsLive(id))
     .map((id) => [
       id,
-      <span key="live" className="set-live" data-testid="dictation-live-chip">
+      <span
+        key="live"
+        className="set-live"
+        data-testid="dictation-live-chip"
+        role="img"
+        aria-label={LIVE_HINT}
+        title={LIVE_HINT}
+      >
         <AudioLines aria-hidden="true" />
-        Live
       </span>,
     ]),
 );

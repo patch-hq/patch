@@ -239,24 +239,16 @@
 .set-pills button:has(.set-live) {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
 }
-/* The Live chip: an engine that transcribes word by word as you speak. */
+/* The Live mark: an engine that transcribes word by word as you speak. Its words are its tooltip. */
 .set-live {
   display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  padding: 0 6px;
-  border-radius: var(--radius-pill);
-  background: var(--voice-tint);
   color: var(--voice);
-  font-size: 11px;
-  font-weight: 600;
-  line-height: 16px;
 }
 .set-live svg {
-  width: 11px;
-  height: 11px;
+  width: 13px;
+  height: 13px;
 }
 .set-pills button:disabled {
   cursor: default;
