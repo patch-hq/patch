@@ -24,7 +24,7 @@ describe('StatusBadge — read', () => {
     expect(hasText(r.root, '✓')).toBe(false);
     const views = findAllHost(r.root, byType('View'));
     expect(views.length).toBe(2);
-    expect(views[0]!.props.style.width).toBe(16); // size(12) + 4
+    expect(views[0]!.props.style.width).toBe(20); // ringSize = size + 8, same slot as every other badge
     const circle = views[1]!.props.style;
     expect(circle.borderColor).toBe(lightColors.inkFaint);
     expect(circle.borderWidth).toBeGreaterThan(0);
@@ -97,5 +97,29 @@ describe('StatusBadge — monitoring (static Clock glyph, muted grey)', () => {
     const icon = findHost(r.root, (i) => i.type === 'Icon');
     expect(icon.props.name).toBe('Clock');
     expect(icon.props.color).toBe(badgeColor('monitoring', lightColors));
+  });
+});
+
+describe('StatusBadge — one slot width', () => {
+  it('every badge occupies the same slot so row text never shifts with status', () => {
+    const badges = [
+      'read',
+      'working',
+      'done',
+      'permission',
+      'errored',
+      'agents',
+      'background',
+      'monitoring',
+      'interrupted',
+      'signin',
+      'paused',
+      'away',
+    ] as const;
+    for (const badge of badges) {
+      const r = renderRN(<StatusBadge badge={badge} size={12} />);
+      const slot = findAllHost(r.root, byType('View'))[0]!.props.style;
+      expect([badge, slot.width, slot.height]).toEqual([badge, 20, 20]);
+    }
   });
 });
