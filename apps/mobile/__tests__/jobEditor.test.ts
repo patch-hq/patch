@@ -5,7 +5,7 @@ import { describe, it, expect } from 'vitest';
 import type { Job } from '@patch/wire/jobs';
 import { JobAction, JobCreateBody, webhookPreset } from '@patch/wire/jobs';
 import {
-  isCustomCheck,
+  addressSummary,
   buildGroupOptions,
   defaultForm,
   type FormState,
@@ -234,6 +234,7 @@ describe('formToBody', () => {
       form({
         name: 'Hook',
         triggerType: 'webhook',
+        webhookAddressName: 'Hook',
         webhookSender: '',
         filter: '$minutesToStart < 15',
         actionType: 'message',
@@ -242,7 +243,7 @@ describe('formToBody', () => {
       }),
     );
     expect(body.filter).toBe('$minutesToStart < 15');
-    expect(body.trigger).toEqual({ type: 'webhook', check: { type: 'none' } });
+    expect(body.trigger).toEqual({ type: 'webhook', addressName: 'Hook', check: { type: 'none' } });
     expect(() => JobCreateBody.parse(body)).not.toThrow();
   });
 
@@ -251,6 +252,7 @@ describe('formToBody', () => {
       form({
         name: 'Hook',
         triggerType: 'webhook',
+        webhookAddressName: 'Stripe',
         webhookSender: 'stripe',
         webhookSecret: '',
         actionType: 'spawn',
@@ -260,6 +262,7 @@ describe('formToBody', () => {
     );
     expect(body.trigger).toEqual({
       type: 'webhook',
+      addressName: 'Stripe',
       check: webhookPreset('stripe')!.check,
       preset: 'stripe',
     });
@@ -270,6 +273,7 @@ describe('formToBody', () => {
       form({
         name: 'Hook',
         triggerType: 'webhook',
+        webhookAddressName: ' GitHub ',
         webhookSender: 'github',
         webhookSecret: 's3cret',
         actionType: 'spawn',
@@ -279,6 +283,7 @@ describe('formToBody', () => {
     );
     expect(body.trigger).toEqual({
       type: 'webhook',
+      addressName: 'GitHub',
       check: webhookPreset('github')!.check,
       preset: 'github',
       secret: 's3cret',
@@ -476,38 +481,33 @@ describe('jobToForm', () => {
     const job: Job = {
       ...base,
       name: 'Hook job',
-      trigger: {
-        type: 'webhook',
-        check: webhookPreset('github')!.check,
-        preset: 'github',
-        secret: 's3cret',
-      },
+      trigger: { type: 'webhook', address: 'a1', path: 'hook' },
       filter: null,
       action: { type: 'spawn', hostId: 'd1', folder: '/p', prompt: 'go' },
     };
     const f = jobToForm(job, 'Europe/London');
     expect(f.triggerType).toBe('webhook');
-    expect(f.webhookSender).toBe('github');
-    expect(f.webhookSecret).toBe('s3cret');
+    expect(f.webhookAddress).toBe('a1');
+    expect(f.webhookPath).toBe('hook');
   });
 
-  it('loads a webhook-trigger job with no secret (default kept)', () => {
+  it('loads a webhook-trigger job with no label (default kept)', () => {
     const job: Job = {
       ...base,
       name: 'Hook job 2',
-      trigger: { type: 'webhook', check: { type: 'none' } },
+      trigger: { type: 'webhook', address: 'a1' },
       filter: null,
       action: { type: 'spawn', hostId: 'd1', folder: '/p', prompt: 'go' },
     };
     const f = jobToForm(job, 'Europe/London');
-    expect(f.webhookSecret).toBe('');
+    expect(f.webhookPath).toBe('');
   });
 
   it('loads a message job into the message fields', () => {
     const job: Job = {
       ...base,
       name: 'Msg',
-      trigger: { type: 'webhook', check: webhookPreset('todoist')!.check, preset: 'todoist' },
+      trigger: { type: 'webhook', address: 'a1' },
       filter: 'x',
       action: { type: 'message', chatId: 'c9', prompt: 'p' },
     };
@@ -522,7 +522,7 @@ describe('jobToForm', () => {
     const job: Job = {
       ...base,
       name: 'Msg2',
-      trigger: { type: 'webhook', check: webhookPreset('todoist')!.check, preset: 'todoist' },
+      trigger: { type: 'webhook', address: 'a1' },
       filter: null,
       action: { type: 'message', chatId: 'c9', skill: 's1' },
     };
@@ -669,11 +669,7 @@ describe('fields with no mobile control still survive a save', () => {
     id: 'j1',
     name: 'Patch Updates',
     enabled: true,
-    trigger: {
-      type: 'webhook',
-      check: webhookPreset('todoist')!.check,
-      preset: 'todoist',
-    } as const,
+    trigger: { type: 'webhook', address: 'a1' } as const,
     filter: null,
     createdAt: 1,
     updatedAt: 1,
@@ -933,12 +929,7 @@ describe('structured recurrence builder helpers', () => {
   });
 });
 
-describe('a webhook check the phone has no control for', () => {
-  const custom = {
-    type: 'webhook' as const,
-    check: { type: 'token' as const, from: { in: 'header' as const, name: 'x-my-token' } },
-    secret: 's',
-  };
+describe('a webhook address', () => {
   const job = (trigger: Job['trigger']): Job => ({
     id: 'j1',
     name: 'Hook',
@@ -950,28 +941,29 @@ describe('a webhook check the phone has no control for', () => {
     action: { type: 'message', chatId: 'c1', prompt: 'go' },
   });
 
-  it('is shown as custom and written back exactly as it was', () => {
-    const f = jobToForm(job(custom), 'Europe/London');
-    expect(isCustomCheck(f)).toBe(true);
-    expect(formToBody({ ...f, webhookSecret: 'changed' }).trigger).toEqual(custom);
-  });
-
-  it('a sender’s webhook is not custom, and keeps its shared URL', () => {
-    const t = {
-      type: 'webhook' as const,
-      check: webhookPreset('todoist')!.check,
-      preset: 'todoist',
-      shared: true,
-      secret: 's',
-    };
+  it('an existing address is named by the job, with nothing of its settings sent', () => {
+    const t = { type: 'webhook' as const, address: 'a1', path: 'hook' };
     const f = jobToForm(job(t), 'Europe/London');
-    expect(isCustomCheck(f)).toBe(false);
-    expect(formToBody(f).trigger).toEqual(t);
+    expect(formToBody({ ...f, webhookSecret: 'changed', webhookSender: 'github' }).trigger).toEqual(
+      t,
+    );
   });
 
-  it('a webhook with no check is any service', () => {
-    const f = jobToForm(job({ type: 'webhook', check: { type: 'none' } }), 'Europe/London');
-    expect(isCustomCheck(f)).toBe(false);
-    expect(f.webhookSender).toBe('');
+  it('a new address needs a name', () => {
+    const f = jobToForm(job({ type: 'webhook', address: 'a1' }), 'Europe/London');
+    expect(validateForm({ ...f, webhookAddress: '', webhookAddressName: '  ' })).toBe(
+      'Name this address.',
+    );
+    expect(validateForm({ ...f, webhookAddress: '', webhookAddressName: 'Todoist' })).toBeNull();
+  });
+
+  it('summarises an address in one line', () => {
+    expect(addressSummary({ preset: 'github', check: webhookPreset('github')!.check })).toBe(
+      'Sent by GitHub · signature checked',
+    );
+    expect(addressSummary({ check: { type: 'none' } })).toBe('Sent by any service · not checked');
+    expect(addressSummary({ preset: 'todoist', check: webhookPreset('todoist')!.check })).toMatch(
+      /^Sent by Todoist · (signature|token) checked$/,
+    );
   });
 });

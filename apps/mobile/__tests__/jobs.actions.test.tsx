@@ -25,6 +25,7 @@ import { usePresenceStore } from '../src/stores/presenceStore';
 vi.mock('../src/api/rest', () => ({
   api: {
     listJobs: vi.fn(),
+    listAddresses: vi.fn(),
     enableJob: vi.fn(),
     disableJob: vi.fn(),
     patchJob: vi.fn(),
@@ -48,6 +49,7 @@ function visibleRowIds(r: ReturnType<typeof renderRN>): string[] {
 
 beforeEach(() => {
   vi.mocked(api.listJobs).mockReset();
+  vi.mocked(api.listAddresses).mockReset().mockResolvedValue({ addresses: [] });
   vi.mocked(api.enableJob).mockReset().mockResolvedValue(undefined);
   vi.mocked(api.disableJob).mockReset().mockResolvedValue(undefined);
   vi.mocked(api.patchJob).mockReset().mockResolvedValue({});

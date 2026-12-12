@@ -28,6 +28,7 @@ vi.mock('../src/api/rest', () => ({
     version: vi.fn(() => new Promise(() => {})),
     models: vi.fn(async () => ({ models: [] })),
     listJobs: vi.fn(),
+    listAddresses: vi.fn(),
     enableJob: vi.fn(),
     disableJob: vi.fn(),
     settings: vi.fn(async () => settingsFixture()),
@@ -48,6 +49,7 @@ beforeEach(() => {
     .mockReset()
     .mockReturnValue(new Promise(() => {}));
   vi.mocked(api.listJobs).mockReset().mockResolvedValue({ jobs: [] });
+  vi.mocked(api.listAddresses).mockReset().mockResolvedValue({ addresses: [] });
   vi.mocked(api.enableJob).mockReset().mockResolvedValue(undefined);
   vi.mocked(api.disableJob).mockReset().mockResolvedValue(undefined);
   __resetRouterMock();

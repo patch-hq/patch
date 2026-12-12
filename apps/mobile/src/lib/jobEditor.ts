@@ -7,7 +7,13 @@
 // letting a malformed body hit the server and 400 with a generic reason.
 
 import { webhookPreset } from '@patch/wire/jobs';
-import type { Job, JobAction, JobCreateBody, JobTrigger, WebhookTrigger } from '@patch/wire/jobs';
+import type {
+  Job,
+  JobAction,
+  JobCreateBody,
+  JobTrigger,
+  WebhookAddressView,
+} from '@patch/wire/jobs';
 import type { PermissionMode } from '@patch/wire';
 import { isValidTimeZone, type RecurrenceFields } from '@patch/wire';
 
@@ -54,26 +60,35 @@ export function resolveSkillEditTarget(input: {
   return { hostId: input.hostId, path };
 }
 
-/** A check set up on the web that no sender covers; mobile shows it and leaves it alone. */
-export const isCustomCheck = (form: Pick<FormState, 'webhookBase' | 'webhookSender'>): boolean =>
-  form.webhookBase !== null &&
-  form.webhookBase.preset === undefined &&
-  form.webhookBase.check.type !== 'none' &&
-  form.webhookSender === '';
+export const jobsWord = (n: number): string => `${n} ${n === 1 ? 'job' : 'jobs'}`;
 
-function webhookTriggerOf(form: FormState): WebhookTrigger {
-  if (form.webhookBase && isCustomCheck(form)) return form.webhookBase;
+/** The summary line for an address the phone shows but does not edit. */
+export function addressSummary(a: Pick<WebhookAddressView, 'preset' | 'check'>): string {
+  const checked =
+    a.check.type === 'none'
+      ? 'not checked'
+      : a.check.type === 'token'
+        ? 'token checked'
+        : 'signature checked';
+  return `Sent by ${webhookPreset(a.preset)?.label ?? 'any service'} · ${checked}`;
+}
+
+function webhookTriggerOf(form: FormState): JobCreateBody['trigger'] {
+  const path = form.webhookPath ? { path: form.webhookPath } : {};
+  // An address that exists: the job names it; editing it is done on the web.
+  if (form.webhookAddress !== '') {
+    return { type: 'webhook', address: form.webhookAddress, ...path };
+  }
   const preset = webhookPreset(form.webhookSender);
   const check = preset?.check ?? { type: 'none' as const };
-  const kept = form.webhookBase?.preset === form.webhookSender ? form.webhookBase : null;
   return {
     type: 'webhook',
+    addressName: form.webhookAddressName.trim(),
     check,
     ...(preset ? { preset: preset.id } : {}),
     ...(preset?.handshake ? { handshake: preset.handshake } : {}),
-    ...(kept?.shared ? { shared: true } : {}),
-    ...(kept?.path ? { path: kept.path } : {}),
     ...(check.type !== 'none' && form.webhookSecret ? { secret: form.webhookSecret } : {}),
+    ...path,
   };
 }
 
@@ -107,9 +122,12 @@ export interface FormState {
   recurrenceRule: string;
   /** IANA zone the RRULE is evaluated in — required, unlike cron's optional one. */
   recurrenceTimezone: string;
-  /** The webhook as loaded: a check the form cannot show is written back as it was. */
-  webhookBase: WebhookTrigger | null;
-  /** The sender's preset id; empty is any service. */
+  /** The address the job listens on; empty makes a new one, named below. */
+  webhookAddress: string;
+  /** The label the job came with, written back as it was. */
+  webhookPath: string;
+  /** A new address: its name, the sender's preset id (empty is any service) and secret. */
+  webhookAddressName: string;
   webhookSender: string;
   webhookSecret: string;
   /**
@@ -201,7 +219,9 @@ const BASE_FORM: FormState = {
   cronTimezone: '',
   recurrenceRule: 'FREQ=WEEKLY;BYDAY=SU;BYHOUR=9;BYMINUTE=0',
   recurrenceTimezone: '',
-  webhookBase: null,
+  webhookAddress: '',
+  webhookPath: '',
+  webhookAddressName: '',
   webhookSender: '',
   webhookSecret: '',
   followsJobId: '',
@@ -271,9 +291,8 @@ export function jobToForm(job: Job, accountTimeZone: string): FormState {
     f.recurrenceTimezone = job.trigger.timezone;
   }
   if (job.trigger.type === 'webhook') {
-    f.webhookBase = job.trigger;
-    f.webhookSender = job.trigger.preset ?? '';
-    f.webhookSecret = job.trigger.secret ?? '';
+    f.webhookAddress = job.trigger.address;
+    f.webhookPath = job.trigger.path ?? '';
   }
   if (job.trigger.type === 'follows') {
     f.followsJobId = job.trigger.jobId;
@@ -335,6 +354,13 @@ export function validateForm(form: FormState): string | null {
   if (form.triggerType === 'follows' && !form.followsJobId.trim()) {
     return 'Name the job to follow. Its id is empty.';
   }
+  if (
+    form.triggerType === 'webhook' &&
+    form.webhookAddress === '' &&
+    form.webhookAddressName.trim() === ''
+  ) {
+    return 'Name this address.';
+  }
   if (form.triggerType === 'recurrence' && !form.recurrenceRule.trim()) {
     return 'Set a schedule. The RRULE is empty.';
   }
@@ -389,7 +415,7 @@ export function validateForm(form: FormState): string | null {
 
 /** Shape the form into a JobCreateBody / JobPatchBody the REST endpoints accept. */
 export function formToBody(form: FormState): JobCreateBody {
-  let trigger: JobTrigger;
+  let trigger: JobCreateBody['trigger'];
   switch (form.triggerType) {
     case 'cron':
       trigger = {

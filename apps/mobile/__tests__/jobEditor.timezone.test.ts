@@ -125,7 +125,14 @@ describe('validateForm', () => {
 
   it('ignores the zone entirely for a non-cron trigger', () => {
     expect(
-      validateForm(form({ triggerType: 'webhook', webhookSender: '', cronTimezone: 'not a zone' })),
+      validateForm(
+        form({
+          triggerType: 'webhook',
+          webhookAddressName: 'Hook',
+          webhookSender: '',
+          cronTimezone: 'not a zone',
+        }),
+      ),
     ).toBeNull();
   });
 });

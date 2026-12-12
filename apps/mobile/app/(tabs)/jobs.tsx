@@ -13,6 +13,7 @@
 // every keystroke (`lib/jobsFilter.ts`), no request and nothing to submit.
 
 import { useRaisedStatusBar } from '../../src/lib/statusBarTone';
+import { webhookPreset } from '@patch/wire/jobs';
 import React from 'react';
 import { Alert, Pressable, ScrollView, Switch, Text, TextInput, View } from 'react-native';
 import { useFocusEffect, useRouter, type Href } from 'expo-router';
@@ -88,7 +89,7 @@ function toDescribableTrigger(raw: unknown): DescribableTrigger | undefined {
     expression: str('expression'),
     timezone: str('timezone'),
     rrule: str('rrule'),
-    preset: str('preset'),
+    address: str('address'),
     filter: str('filter'),
   };
 }
@@ -178,10 +179,21 @@ export default function Jobs(): React.ReactElement {
     [hosts],
   );
 
+  const [senders, setSenders] = React.useState<Record<string, string>>({});
+
   const load = React.useCallback((): void => {
-    void api
-      .listJobs()
-      .then((r) => setJobs(normalise(r.jobs as Array<Record<string, unknown>>)))
+    void Promise.all([api.listJobs(), api.listAddresses()])
+      .then(([r, a]) => {
+        setSenders(
+          Object.fromEntries(
+            a.addresses.flatMap((x) => {
+              const label = webhookPreset(x.preset)?.label;
+              return label ? [[x.id, label] as const] : [];
+            }),
+          ),
+        );
+        setJobs(normalise(r.jobs as Array<Record<string, unknown>>));
+      })
       .catch((e: Error) => Alert.alert('Failed to load jobs', e.message))
       .finally(() => setLoading(false));
   }, []);
@@ -245,7 +257,12 @@ export default function Jobs(): React.ReactElement {
   const rows = React.useMemo(
     () =>
       jobs.map((j) => {
-        const subtitle = triggerLabel(j.trigger);
+        const t = j.trigger as { type?: string; address?: string } | undefined;
+        const subtitle = triggerLabel(
+          j.trigger,
+          undefined,
+          t?.type === 'webhook' && t.address ? senders[t.address] : undefined,
+        );
         const hostName = j.action?.hostId ? hostNames[j.action.hostId] : undefined;
         const actionLabel = j.action
           ? `${actionVerb(j.action)} ${actionTarget(j.action, hostName)}`
@@ -255,7 +272,7 @@ export default function Jobs(): React.ReactElement {
         // here rather than at every later reader.
         return { ...j, name: j.name ?? j.id, subtitle, actionLabel };
       }),
-    [jobs, hostNames],
+    [jobs, hostNames, senders],
   );
 
   const searched = React.useMemo(() => filterJobs(rows, query), [rows, query]);

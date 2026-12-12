@@ -29,11 +29,15 @@ describe('triggerLabel', () => {
 
   it('phrases a webhook trigger by its sender, plain when it has none', () => {
     expect(triggerLabel({ type: 'webhook' })).toBe('webhook');
-    expect(triggerLabel({ type: 'webhook', preset: 'github' })).toBe('GitHub webhook');
+    expect(triggerLabel({ type: 'webhook', address: 'a' }, undefined, 'GitHub')).toBe(
+      'GitHub webhook',
+    );
   });
 
   it('phrases a todoist webhook', () => {
-    expect(triggerLabel({ type: 'webhook', preset: 'todoist' })).toBe('Todoist webhook');
+    expect(triggerLabel({ type: 'webhook', address: 'a' }, undefined, 'Todoist')).toBe(
+      'Todoist webhook',
+    );
   });
   it('falls back to the raw type, or the literal "trigger", for anything else', () => {
     expect(triggerLabel({ type: 'manual' })).toBe('manual');

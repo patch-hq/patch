@@ -17,7 +17,6 @@
 
 import { ensureChatId } from '@patch/wire/jobs';
 import { runtimeTimeZone } from '@patch/wire';
-import { webhookPreset } from '@patch/wire/jobs';
 import { cronRowSubtitle, recurrenceRowSubtitle } from './jobRow';
 
 export interface DescribableTrigger {
@@ -25,7 +24,7 @@ export interface DescribableTrigger {
   expression?: string;
   timezone?: string;
   rrule?: string;
-  preset?: string;
+  address?: string;
   filter?: string;
 }
 
@@ -38,6 +37,8 @@ export interface DescribableTrigger {
 export function triggerLabel(
   trigger: DescribableTrigger | undefined,
   viewerTimeZone?: string,
+  /** The webhook's sender, from its address. */
+  sender?: string,
 ): string {
   const zone = viewerTimeZone ?? runtimeTimeZone();
   switch (trigger?.type) {
@@ -49,10 +50,8 @@ export function triggerLabel(
       return trigger.rrule
         ? recurrenceRowSubtitle(trigger.rrule, trigger.timezone ?? 'UTC', zone)
         : 'recurrence';
-    case 'webhook': {
-      const sender = webhookPreset(trigger.preset)?.label;
+    case 'webhook':
       return sender ? `${sender} webhook` : 'webhook';
-    }
     default:
       return trigger?.type ?? 'trigger';
   }
