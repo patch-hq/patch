@@ -18,7 +18,7 @@ import { Brain } from 'lucide-react';
 import type { EffortLevel } from '@patch/wire';
 import { modelSupportsEffort, errorCopy } from '@patch/wire';
 import { useChatStore } from '../stores/chatStore.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
+import { hostNameOf, usePresenceStore } from '../stores/presenceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { usePopupPlacement } from '../lib/popupPlacement.js';
 import { useDismissOnClickOff } from '../lib/dismissOnClickOff.js';
@@ -44,9 +44,7 @@ export function EffortControl({ chatId }: { chatId: string }): JSX.Element | nul
 function Control({ chatId }: { chatId: string }): JSX.Element {
   const row = useChatStore((s) => s.chats[chatId])!;
   const pushError = useUiStore((s) => s.pushError);
-  const hostLabel = usePresenceStore((s) =>
-    (s.hosts[row.hostId]?.host?.hostName ?? row.hostId).trim(),
-  );
+  const hostLabel = usePresenceStore((s) => hostNameOf(s.hosts[row.hostId], row.hostId).trim());
   const [open, setOpen] = useState(false);
   // spec/04 § Effort — held as pending until the host confirms it on `chat.state`.
   const pending = usePendingConfirm<EffortLevel | null>({

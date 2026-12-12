@@ -5,7 +5,7 @@ import { quoteSelectionIntoComposer } from '../../lib/quoteSelection.js';
 import { WAITING_BUBBLE_TEXT, type TrackNav } from '@patch/wire';
 import { attemptPager } from '@patch/wire/rows';
 import { useChatStore } from '../../stores/chatStore.js';
-import { usePresenceStore } from '../../stores/presenceStore.js';
+import { hostNameOf, usePresenceStore } from '../../stores/presenceStore.js';
 import { MessageEditor } from '../../components/composer/MessageEditor.js';
 import { outbox } from '../../lib/outbox.js';
 import { MeetingEditChips } from '../../components/MeetingPanel.js';
@@ -163,7 +163,7 @@ export function MessageEntry({
   const metaModel = useChatStore((st) => st.chats[chatId]?.model ?? null);
   const metaHost = usePresenceStore((st) => {
     const hostId = useChatStore.getState().chats[chatId]?.hostId ?? '';
-    return (st.hosts[hostId]?.host?.hostName ?? hostId).trim();
+    return hostNameOf(st.hosts[hostId], hostId).trim();
   });
   const pager = attemptPager(entry, attemptAt);
   const setAttemptAt = (idx: number): void => {

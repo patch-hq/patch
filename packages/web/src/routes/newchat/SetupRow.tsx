@@ -9,6 +9,7 @@ import { useDismissOnClickOff } from '../../lib/dismissOnClickOff.js';
 import { useOpenable } from '../../lib/useOpenable.js';
 import { usePopupPlacement } from '../../lib/popupPlacement.js';
 import { useChatStore } from '../../stores/chatStore.js';
+import { hostNameOf } from '../../stores/presenceStore.js';
 import { useTasksStore } from '../../stores/tasksStore.js';
 import { useChosenTask } from './useChosenTask.js';
 import { ModelRow } from './ModelRow.js';
@@ -110,7 +111,7 @@ export function SetupRow({
               <HostPicker
                 hosts={f.hosts.map((m) => ({
                   hostId: m.hostId,
-                  label: m.host?.hostName ?? m.hostId,
+                  label: hostNameOf(m, m.hostId),
                   online: m.online,
                 }))}
                 selected={f.pickerHostId}

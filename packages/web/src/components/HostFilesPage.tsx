@@ -23,7 +23,7 @@ import {
 import { CloseIcon } from './icons.js';
 import { ColumnDivider } from './ColumnDivider.js';
 import { useUiStore, type RecentHostFile } from '../stores/uiStore.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
+import { hostNameOf, usePresenceStore } from '../stores/presenceStore.js';
 import { useHostSearchStore, newHostSearchId } from '../stores/hostSearchStore.js';
 import { MONACO_THEME } from '../lib/monacoTheme.js';
 import { shortcutTitle } from '../lib/shortcuts.js';
@@ -624,7 +624,7 @@ function HostBrowsePanel({
                 disabled={!online}
                 onClick={() => setHostBrowse({ hostId: id, path: null, openFile: null })}
               >
-                {h?.host?.hostName ?? id}
+                {hostNameOf(h, id)}
                 {online ? '' : ' · offline'}
               </button>
             );

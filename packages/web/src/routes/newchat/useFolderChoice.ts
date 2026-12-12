@@ -5,7 +5,7 @@ import { api } from '../../api/rest.js';
 import { loadLastNewChat } from '../../lib/lastNewChat';
 import { useChatStore } from '../../stores/chatStore.js';
 import { useDraftStore } from '../../stores/draftStore.js';
-import { defaultHostId, usePresenceStore } from '../../stores/presenceStore.js';
+import { hostNameOf, defaultHostId, usePresenceStore } from '../../stores/presenceStore.js';
 
 // How many projects the Project row offers as chips (spec/14 §8): the head of
 // the picker's own list, in its fixed order, so the row never reshuffles.
@@ -113,7 +113,7 @@ export function useFolderChoice({ draftId, folderParam }: FolderChoiceInput) {
       Object.values(presenceHosts).sort((a, b) => {
         if (a.hostId === accountDefaultHostId) return -1;
         if (b.hostId === accountDefaultHostId) return 1;
-        return (a.host?.hostName ?? a.hostId).localeCompare(b.host?.hostName ?? b.hostId);
+        return hostNameOf(a, a.hostId).localeCompare(hostNameOf(b, b.hostId));
       }),
     [presenceHosts, accountDefaultHostId],
   );

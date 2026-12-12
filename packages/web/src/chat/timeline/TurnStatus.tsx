@@ -1,7 +1,7 @@
 import type { JSX } from 'react';
 import { useEffect, useRef } from 'react';
 import { wakeHoldText } from '@patch/wire';
-import { usePresenceStore } from '../../stores/presenceStore.js';
+import { hostNameOf, usePresenceStore } from '../../stores/presenceStore.js';
 import { getActiveWs } from '../../api/ws.js';
 import { useHistoryView } from '../useHistoryView.js';
 import { SystemLine } from './SystemLine.js';
@@ -13,9 +13,7 @@ export function WakeHoldBubble({
 }: {
   row: import('../../stores/types.js').ChatRow;
 }): JSX.Element | null {
-  const host = usePresenceStore((st) =>
-    (st.hosts[row.hostId]?.host?.hostName ?? row.hostId).trim(),
-  );
+  const host = usePresenceStore((st) => hostNameOf(st.hosts[row.hostId], row.hostId).trim());
   if (row.waitingForWakeSince == null) return null;
   return (
     <div className="sysline-group" data-testid="wake-hold-bar">

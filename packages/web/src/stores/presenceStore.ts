@@ -55,6 +55,14 @@ export interface HostPresence {
   offlineAt?: number | null;
 }
 
+/** The name a host goes by on screen: its own report, else the registered name, else its id. */
+export function hostNameOf(
+  p: { host?: { hostName: string } | null; registeredName?: string | null } | undefined,
+  hostId: string,
+): string {
+  return p?.host?.hostName ?? p?.registeredName ?? hostId;
+}
+
 /**
  * One backend's credential state on one host, or `null` when that host has not
  * reported it yet. The ONLY way to ask "is Claude connected?" — the question is

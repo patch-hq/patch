@@ -1,18 +1,14 @@
 import { useCallback, useMemo } from 'react';
 import { projectLabel } from '@patch/wire';
 import { useChatStore } from '../stores/chatStore.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
+import { hostNameOf, usePresenceStore } from '../stores/presenceStore.js';
 
-/** Host display names by host id, for the hosts that have reported one. */
+/** Every known host's display name, by host id. */
 export function useHostNames(): Record<string, string> {
   const presenceHosts = usePresenceStore((s) => s.hosts);
   return useMemo(
     () =>
-      Object.fromEntries(
-        Object.entries(presenceHosts).flatMap(([id, h]) =>
-          h.host?.hostName ? [[id, h.host.hostName]] : [],
-        ),
-      ),
+      Object.fromEntries(Object.entries(presenceHosts).map(([id, h]) => [id, hostNameOf(h, id)])),
     [presenceHosts],
   );
 }
