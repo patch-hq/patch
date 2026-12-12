@@ -213,7 +213,7 @@ describe('archived jobs', () => {
       return { built, link };
     }
 
-    it('a webhook push to an archived job is refused 503, named as archived', async () => {
+    it('a webhook push to an archived job is taken and fires nothing', async () => {
       const { built, link } = await setup();
       try {
         const job = built.jobs.create({
@@ -230,15 +230,16 @@ describe('archived jobs', () => {
           payload: '{}',
         });
 
-        expect(res.statusCode).toBe(503);
-        expect(res.json()).toEqual({ error: 'job archived' });
+        // The address still takes the request (it is logged); no job listens, so nothing fires.
+        expect(res.statusCode).toBe(200);
+        expect(res.json()).toEqual({ results: [] });
         expect(link.sent.some((s) => s.event.type === 'chat.spawn_request')).toBe(false);
       } finally {
         await built.app.close();
       }
     });
 
-    it('a disabled job is still refused as disabled — the reason is not flattened', async () => {
+    it('a webhook push to a disabled job is taken and fires nothing', async () => {
       const { built } = await setup();
       try {
         const job = built.jobs.create({
@@ -254,8 +255,8 @@ describe('archived jobs', () => {
           headers: { 'content-type': 'application/json' },
           payload: '{}',
         });
-        expect(res.statusCode).toBe(503);
-        expect(res.json()).toEqual({ error: 'job disabled' });
+        expect(res.statusCode).toBe(200);
+        expect(res.json()).toEqual({ results: [] });
       } finally {
         await built.app.close();
       }

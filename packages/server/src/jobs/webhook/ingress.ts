@@ -12,18 +12,22 @@ import { digestPayload, type JobLogs } from '../logs.js';
 import { ADDRESS_ID_REGEX, type AddressBook } from './addresses.js';
 import { ingressRateLimit } from '../ingress-rate-limit.js';
 import type { JobDispatcher } from '../dispatcher.js';
-import { jobFires, jobInertReason } from '../types.js';
-import type { WebhookAddress } from '@patch/wire/jobs';
+import { jobFires } from '../types.js';
+import type { WebhookAddress, WebhookReached, WebhookRejection } from '@patch/wire/jobs';
 import type { Job, JobsInterface } from '../types.js';
 import { verifyCheck, type Verdict } from './check.js';
 import { echoReply, offeredSecret, type HandshakeReply } from './handshake.js';
 import { lastRequest, visibleHeaders } from './last.js';
+import { MASK, type RequestLog } from './requests.js';
+import { proofHeaders } from './check.js';
 import type { WebhookRequest } from './source.js';
 
 export interface WebhookIngressDeps {
   jobs: JobsInterface & AddressBook;
   dispatcher: JobDispatcher;
   logs: JobLogs;
+  /** Every request is written here, accepted or not. */
+  requests: RequestLog;
   logger: Logger;
   nowMs?: () => number;
 }
@@ -37,6 +41,9 @@ interface Outcome {
   status: string;
   fireId?: string;
 }
+
+/** The statuses of a job whose filter did not pass: the request did not reach it. */
+const NOT_REACHED = new Set(['filter-rejected', 'filter-error']);
 
 type Handled = NonNullable<WebhookLastRequest['handled']>;
 
@@ -98,7 +105,13 @@ export function registerWebhookRoutes(app: FastifyInstance, deps: WebhookIngress
     const jobId = job.id;
     const check = address.check.type;
     const signature = check === 'none' ? 'none' : 'ok';
-    const payload = filterContext(nowMs(), req.body, visibleHeaders(address.check, req.headers));
+    const base0 = filterContext(nowMs(), req.body, visibleHeaders(address.check, req.headers));
+    // A job on a group is told which address the request came to (spec/08 § Webhook groups).
+    // `webhook` sits beside `payload`, not inside it: a body is not always an object.
+    const payload =
+      job.trigger.group !== undefined
+        ? { ...base0, webhook: { id: address.id, name: address.name } }
+        : base0;
     const base = { ts: nowMs(), jobId, signature, check } as const;
     let passed: boolean;
     try {
@@ -204,38 +217,63 @@ export function registerWebhookRoutes(app: FastifyInstance, deps: WebhookIngress
           deps.logger.warn({ addressId, ip: clientIp(req) }, 'webhook: refused, no such address');
           return reply.code(404).send({ error: 'address not found' });
         }
-        const jobs = deps.jobs
-          .jobsOnAddress(addressId)
-          .filter((j): j is HookJob => j.trigger.type === 'webhook' && jobFires(j));
-        if (jobs.length === 0) {
-          // Say why when every job on the address is off for the same reason.
-          const reasons = new Set(deps.jobs.jobsOnAddress(addressId).map((j) => jobInertReason(j)));
-          const only = reasons.size === 1 ? [...reasons][0] : undefined;
-          deps.logger.warn(
-            { addressId, reasons: [...reasons] },
-            'webhook: no enabled job on address',
-          );
-          return reply
-            .code(503)
-            .send({ error: only ? `job ${only}` : 'no enabled job on this address' });
-        }
+        const jobs: HookJob[] = [
+          ...deps.jobs.jobsOnAddress(addressId),
+          ...(address.groups ?? []).flatMap((g) => deps.jobs.jobsOnGroup(g)),
+        ].filter((j): j is HookJob => j.trigger.type === 'webhook' && jobFires(j));
         const wreq = requestOf(req);
+        const at = nowMs();
+        /** Write the request to the log; a log that cannot be written is said so, never skipped. */
+        const log = (
+          outcome: 'accepted' | 'rejected' | 'handshake',
+          extra: { rejected?: WebhookRejection; reached?: WebhookReached[] } = {},
+        ): void => {
+          const hidden = new Set(proofHeaders(address.check));
+          try {
+            deps.requests.append({
+              addressId,
+              at,
+              outcome,
+              ...(extra.rejected ? { rejected: extra.rejected } : {}),
+              method: wreq.method,
+              headers: Object.fromEntries(
+                Object.entries(wreq.headers).map(([k, v]) => [k, hidden.has(k) ? MASK : v]),
+              ),
+              raw: wreq.raw,
+              reached: extra.reached ?? [],
+            });
+          } catch (err) {
+            deps.logger.error(
+              { addressId, err: (err as Error).message },
+              'webhook: could not write the request log',
+            );
+          }
+        };
         // A handshake that hands over the secret is taken before the check, which has nothing to check with yet.
         const offered = offeredSecret(address.handshake, address.secret, wreq);
         if (offered !== undefined) {
           deps.jobs.patchAddress(addressId, { secret: offered });
           note(address, wreq, 'handshake');
+          log('handshake');
           return reply.code(200).send({ status: 'handshake' });
         }
-        const verdict = verifyCheck(address.check, address.secret, wreq, nowMs());
+        let verdict = verifyCheck(address.check, address.secret, wreq, at);
+        // A secret that has just been replaced keeps working for the overlap the user asked for.
+        const prev = address.previousSecret;
+        if (!verdict.ok && prev && prev.until > at) {
+          const old = verifyCheck(address.check, prev.secret, wreq, at);
+          if (old.ok) verdict = old;
+        }
         if (!verdict.ok) {
           keepRejection(address, wreq, verdict);
+          log('rejected', { rejected: verdict.rejection });
           deps.logger.warn({ addressId, verdict }, 'webhook: rejected');
           return reply.code(401).send({ error: 'rejected' });
         }
         const handshake = echoReply(address.handshake, wreq);
         if (handshake) {
           note(address, wreq, 'handshake');
+          log('handshake');
           return sendHandshake(reply, handshake);
         }
         const results: Outcome[] = [];
@@ -245,7 +283,27 @@ export function registerWebhookRoutes(app: FastifyInstance, deps: WebhookIngress
           results.push(r.outcome);
           handled.push(r.handled);
         }
+        if (jobs.length === 0) {
+          deps.logger.info({ addressId }, 'webhook: accepted, no enabled job is listening');
+        }
         note(address, wreq, summarise(handled));
+        log('accepted', {
+          reached: results.flatMap((r) => {
+            if (NOT_REACHED.has(r.status)) return [];
+            const job = jobs.find((j) => j.id === r.jobId);
+            if (!job) return [];
+            const chatId = job.action.type === 'message' ? job.action.chatId : job.ownerChatId;
+            return [
+              {
+                jobId: job.id,
+                name: job.name,
+                ...(chatId !== undefined ? { chatId } : {}),
+                ...(job.subscription === true ? { subscription: true } : {}),
+                status: r.status,
+              },
+            ];
+          }),
+        });
         const only = results.length === 1 ? results[0] : undefined;
         return reply.code(200).send({
           results,

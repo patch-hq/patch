@@ -21,6 +21,11 @@ import { JobStore } from '../jobs/store.js';
 import type { JobsInterface } from '../jobs/types.js';
 import type { AddressBook } from '../jobs/webhook/addresses.js';
 import { registerWebhookRoutes } from '../jobs/webhook/ingress.js';
+import { AccessStore } from '../jobs/webhook/access.js';
+import { RequestLog } from '../jobs/webhook/requests.js';
+import { registerWebhookManagementRoutes } from '../jobs/webhook/routes.js';
+import { attachWebhooksRpcBridge } from '../jobs/webhook/rpc-bridge.js';
+import { WebhookService } from '../jobs/webhook/service.js';
 import { registerJobsDiagRoutes } from '../dev-diag.js';
 import { accountZone, DEFAULT_SETTINGS } from '../settings.js';
 import { promptTextFrom } from '../prompt-text.js';
@@ -237,11 +242,33 @@ export function buildJobsArea(
       ? { recurrenceTranslateTimeoutMs: opts.recurrenceTranslateTimeoutMs }
       : {}),
   });
+  // The request log, the chat access list, and what manages them (spec/08 § Request log … § Chat access).
+  const requestLog = new RequestLog(
+    accountDir,
+    log.child({ component: 'webhook-requests' }),
+    undefined,
+    opts.webhookRequestRetentionDays ?? 30,
+  );
+  requestLog.start();
+  const webhookService = new WebhookService({
+    jobs,
+    requests: requestLog,
+    access: new AccessStore(accountDir),
+  });
   registerWebhookRoutes(app, {
     jobs,
     dispatcher: jobDispatcher,
     logs: jobLogs,
+    requests: requestLog,
     logger: log.child({ component: 'webhooks' }),
+  });
+  registerWebhookManagementRoutes(app, { registry, service: webhookService, jobs });
+  // A chat's webhook tools.
+  const detachWebhooksBridge = attachWebhooksRpcBridge({
+    link: hostLink,
+    service: webhookService,
+    jobs,
+    logger: log.child({ component: 'webhooks-rpc-bridge' }),
   });
 
   const hooks =
@@ -272,6 +299,8 @@ export function buildJobsArea(
     recurrenceScheduler.stop();
     jobDispatcher.close();
     detachJobsBridge();
+    detachWebhooksBridge();
+    requestLog.stop();
     if (hooks instanceof HookStore) await hooks.close();
   });
 

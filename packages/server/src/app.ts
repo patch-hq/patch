@@ -106,6 +106,8 @@ export interface BuildOptions {
   voiceNoteTimeoutMs?: number;
   /** How long a direct call's cloud speech waits for the chat's host. Tests shorten it. */
   directSpeechTimeoutMs?: number;
+  /** Days a request to a webhook stays in its log (`webhooks.requestRetentionDays`); default 30. */
+  webhookRequestRetentionDays?: number;
   /** Inject a jobs store (tests); otherwise constructed from dataDir. */
   jobsStore?: JobsInterface & AddressBook;
   /** Inject a composer-draft store (tests); otherwise constructed from dataDir. */

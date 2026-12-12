@@ -218,6 +218,9 @@ export async function startServer(
     dataDir: config.dataDir,
     updateControl,
     internalToken: config.internalToken,
+    ...(config.webhooks
+      ? { webhookRequestRetentionDays: config.webhooks.requestRetentionDays }
+      : {}),
     restartTarget: () =>
       readRestartTarget(process.env.PATCH_SERVER_HOME, process.env.PATCH_VERSION),
     moves,
