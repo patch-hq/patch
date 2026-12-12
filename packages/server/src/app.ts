@@ -207,8 +207,10 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   const jobs = openJobStore(app, opts, core, settings);
   const notifications = buildNotificationsArea(app, core, settings, devices, jobs);
   const downloads = buildDownloadsArea(app, opts, core, settings, notifications);
+  const artifacts = buildArtifactsArea(app, core);
   const { hub, serverQueue } = buildHubArea(app, opts, core, {
     settings,
+    artifacts,
     drafts,
     devices,
     activity,
@@ -226,7 +228,6 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   buildUpdatesArea(app, core, { hub, downloads, web });
   buildServerInfoArea(app, core);
   const voice = buildVoiceArea(app, opts, core, { hub, devices, managerHome: manager.managerHome });
-  const artifacts = buildArtifactsArea(app, core);
   buildChatsArea(app, opts, core, { hub, settings, drafts, artifacts });
   buildAccountsArea(app, opts, core, { settings });
   const issueFiler = buildSupportArea(app, core, logging);

@@ -76,6 +76,8 @@ export interface WsHubDeps {
    * a surface's set/clear frames and fanned out to every surface.
    */
   composerDrafts?: ComposerDraftStore;
+  /** Told of each message a person sends to a chat, once it is handed on. */
+  onUserInput?: (chatId: string) => Promise<void>;
   viewPosition?: ViewPositionStore;
   /** The account's read marks; a change reaches every surface as the chat's `chat.state`. */
   readMarks?: ReadMarkStore;
