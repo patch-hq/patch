@@ -27,6 +27,7 @@ import {
   NO_SPEECH_CHOICES,
   speechTuningIsCustom,
   sttNoSpeechThreshold,
+  PAUSE_MS_CHOICES,
   TURN_END_QUIET_MS_CHOICES,
 } from '@patch/wire/silero-vad';
 import { directCallTurnComplete } from '@patch/wire/smart-turn';
@@ -365,7 +366,7 @@ function ThresholdSlider({
 export function DirectCallSpeechRows(): JSX.Element {
   const prefs = usePreferencesStore((s) => s.preferences);
   const loaded = usePreferencesStore((s) => s.loaded);
-  const { interruptMinSpeechMs, turnEndQuietMs } = directCallVadSettings(prefs);
+  const { interruptMinSpeechMs, turnEndQuietMs, pauseMs } = directCallVadSettings(prefs);
   return (
     <>
       <Row
@@ -383,6 +384,24 @@ export function DirectCallSpeechRows(): JSX.Element {
           testid="direct-interrupt"
           onChange={(next) =>
             void patchShared('interrupt speech', { directCallInterruptMinSpeechMs: Number(next) })
+          }
+        />
+      </Row>
+      <Row
+        title="Pause before checking"
+        sub="Quiet after you speak before Patch checks whether you have finished."
+        testid="direct-pause-row"
+        className="stack set-row-choices"
+      >
+        <Pills
+          label="Pause before checking"
+          options={PAUSE_MS_CHOICES}
+          labels={Object.fromEntries(PAUSE_MS_CHOICES.map((c) => [c, `${c} ms`]))}
+          value={String(pauseMs) as (typeof PAUSE_MS_CHOICES)[number]}
+          disabled={!loaded}
+          testid="direct-pause"
+          onChange={(next) =>
+            void patchShared('pause before checking', { directCallPauseMs: Number(next) })
           }
         />
       </Row>

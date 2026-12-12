@@ -154,6 +154,43 @@ describe('direct call runtime', () => {
     expect(await at(0.7)).toEqual([]);
   });
 
+  it('the pause before Smart Turn is asked is the setting', async () => {
+    const asked = async (pauseMs: number) => {
+      const h = harness({}, { pauseMs });
+      h.quiet(200);
+      h.say(1000);
+      h.quiet(400);
+      await flush();
+      await flush();
+      return (h.engines.turn.probability as ReturnType<typeof vi.fn>).mock.calls.length;
+    };
+    expect(await asked(200)).toBe(1);
+    expect(await asked(700)).toBe(0);
+  });
+
+  it('logs every Smart Turn verdict with its score, the threshold and what it did', async () => {
+    const answers = [0.3, 0.85];
+    const lines: string[] = [];
+    const h = harness(
+      { turn: { label: 'Smart Turn', probability: async () => answers.shift() ?? 0.9 } },
+      { turnComplete: 0.8, onTiming: (l) => lines.push(l) },
+    );
+    h.quiet(200);
+    h.say(1000);
+    h.quiet(300);
+    await flush();
+    h.say(500);
+    h.quiet(300);
+    await flush();
+    await flush();
+    const checks = lines.filter((l) => l.startsWith('turn check'));
+    expect(checks).toHaveLength(2);
+    expect(checks[0]).toMatch(
+      /^turn check 0\.30 \(finished at 0\.8\) after \d+\.\ds: still listening$/,
+    );
+    expect(checks[1]).toMatch(/^turn check 0\.85 \(finished at 0\.8\) after \d+\.\ds: sent$/);
+  });
+
   it('utterances are sent in the order spoken even when reads finish out of order', async () => {
     let n = 0;
     const resolvers: Array<(t: string) => void> = [];
@@ -273,6 +310,7 @@ describe('direct call runtime', () => {
     call.agentText(1, 'It is three o’clock in the afternoon right now. More', false);
     for (let i = 0; i < 5; i++) await flush();
     expect(lines).toEqual([
+      expect.stringMatching(/^turn check 0\.90 \(finished at 0\.5\) after \d+\.\ds: sent$/),
       expect.stringMatching(/^transcribe 400ms for \d\.\ds of audio$/),
       'send 100ms; 500ms from the end of speech',
       'reply text 3000ms after the turn was sent',

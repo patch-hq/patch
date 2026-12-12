@@ -250,6 +250,7 @@ describe('direct-call speech settings', () => {
       minSpeechMs: 200,
       interruptMinSpeechMs: 200,
       turnEndQuietMs: 3000,
+      pauseMs: 200,
     });
     expect(
       directCallVadSettings({ directCallVadThreshold: 0.7, directCallMinSpeechMs: 100 }),

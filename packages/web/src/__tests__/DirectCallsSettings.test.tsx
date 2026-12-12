@@ -274,6 +274,7 @@ describe('Direct calls', () => {
       'Finished-speaking threshold',
       'No-speech confidence',
       'Speech needed to interrupt',
+      'Pause before checking',
       'Wait before replying',
     ]);
   });
@@ -301,6 +302,9 @@ describe('Direct calls', () => {
     expect(screen.getByTestId('direct-turn-end-3000')).toHaveAttribute('aria-pressed', 'true');
     fireEvent.click(screen.getByTestId('direct-turn-end-5000'));
     await waitFor(() => expect(server.writes).toContainEqual({ directCallTurnEndQuietMs: 5000 }));
+    expect(screen.getByTestId('direct-pause-200')).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByTestId('direct-pause-500'));
+    await waitFor(() => expect(server.writes).toContainEqual({ directCallPauseMs: 500 }));
   });
 
   it('finished-speaking threshold: Smart Turn’s 0.5 shows until set, and any value in range is written', async () => {

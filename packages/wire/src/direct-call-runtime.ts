@@ -19,6 +19,7 @@ import { createVadSegmenter, type Utterance } from './vad-segmenter.js';
 import {
   DEFAULT_INTERRUPT_MIN_SPEECH_MS,
   DEFAULT_MIN_SPEECH_MS,
+  DEFAULT_PAUSE_MS,
   DEFAULT_TURN_END_QUIET_MS,
   DEFAULT_VAD_THRESHOLD,
   SILERO_WINDOW,
@@ -110,6 +111,8 @@ export interface DirectCallOptions {
   interruptMinSpeechMs?: number;
   /** This much quiet ends the turn whatever Smart Turn says (`directCallTurnEndQuietMs`). */
   turnEndQuietMs?: number;
+  /** This much quiet after speech before Smart Turn is first asked (`directCallPauseMs`). */
+  pauseMs?: number;
   /** Clock for the agent-working timer (tests). */
   now?: () => number;
   /**
@@ -172,18 +175,33 @@ export function startDirectCall(
     threshold: opts.vadThreshold ?? DEFAULT_VAD_THRESHOLD,
     minSpeechMs: opts.minSpeechMs ?? DEFAULT_MIN_SPEECH_MS,
     turnEndQuietMs: opts.turnEndQuietMs ?? DEFAULT_TURN_END_QUIET_MS,
+    pauseMs: opts.pauseMs ?? DEFAULT_PAUSE_MS,
     onPause: (pcm, seq, final) => {
+      const seconds = (pcm.length / DIRECT_CALL_SAMPLE_RATE).toFixed(1);
       if (final) {
         if (failure?.engine === engines.turn.label) return;
         const utterance = segmenter.cut(seq);
-        if (utterance) deliver(utterance);
+        if (utterance) {
+          timing(
+            `turn ended by ${opts.turnEndQuietMs ?? DEFAULT_TURN_END_QUIET_MS}ms of quiet after ${seconds}s`,
+          );
+          deliver(utterance);
+        }
         return;
       }
+      const threshold = opts.turnComplete ?? TURN_COMPLETE;
       engines.turn.probability(pcm).then(
         (p) => {
           succeeded(engines.turn.label);
-          if (ended || p < (opts.turnComplete ?? TURN_COMPLETE)) return;
+          if (ended) return;
+          // Each verdict, so the thresholds can be set from what calls really score.
+          const check = `turn check ${p.toFixed(2)} (finished at ${threshold}) after ${seconds}s`;
+          if (p < threshold) {
+            timing(`${check}: still listening`);
+            return;
+          }
           const utterance = segmenter.cut(seq);
+          timing(`${check}: ${utterance ? 'sent' : 'speech had resumed'}`);
           if (utterance) deliver(utterance);
         },
         (e: Error) => fail(engines.turn.label, e),
