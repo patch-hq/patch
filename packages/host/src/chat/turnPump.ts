@@ -17,6 +17,7 @@ export type TurnPumpHost = ChatPart<
   | 'attachments'
   | 'branches'
   | 'chatEvents'
+  | 'chatLog'
   | 'delegates'
   | 'docs'
   | 'goals'
@@ -98,6 +99,15 @@ export class TurnPump {
         'dropped an internal delivery to an archived chat',
       );
       return;
+    }
+    // Retry of the turn that failed runs that turn again on its own track, never on a branch: an agent that took
+    // the message carries it on (one visible Continue), and a message it never took is sent as it was, below.
+    if (req.retryOfSeq !== undefined && state.lastError != null) {
+      const { taken, newest } = this.host.chatLog.turnTaken(req.chatId, req.retryOfSeq);
+      if (taken && newest) {
+        await this.host.recovery.continue(req.chatId);
+        return;
+      }
     }
     this.host.delegates.rearm(req.chatId);
     // Carries the drawn turn through the queue by localId, without a field on every hop.

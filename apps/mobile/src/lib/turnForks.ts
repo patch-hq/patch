@@ -1,48 +1,42 @@
-// Branching a conversation at a sent turn: Retry runs it again, Edit changes it
-// (spec/04 § Branching).
+// A sent turn: Retry runs it again where it is, on the same track; only Edit branches the
+// conversation (spec/04 § Branching).
 
 import { errorCopy } from '@patch/wire';
 import { getWs } from '../api/ws';
 import { useChatStore } from '../stores/chatStore';
 import { useUiStore } from '../stores/uiStore';
+import { sendMessage } from './outbox';
 
 /**
- * The user turn Retry re-runs for `entry`: the row itself when it is a user
- * message, or the nearest user message before it when it is an assistant
- * reply. Null when there is none to resend, or `entry` is not in the timeline.
+ * The user turn Retry re-runs for `entry`: the row itself, when it is a text-only user message
+ * (attachments would be dropped by the re-send). Null when there is none to resend.
  */
 export function retrySource(
   chatId: string,
   entry: { role?: string; seq: number },
 ): { content: string; seq: number } | null {
-  const tl = useChatStore.getState().timelines[chatId] ?? [];
-  const at = tl.findIndex((e) => e.seq === entry.seq && e.role === entry.role);
-  if (at < 0) return null;
-  const upto = entry.role === 'user' ? tl.slice(at, at + 1) : tl.slice(0, at).reverse();
-  const hit = upto.find(
-    (e) =>
-      e.kind === 'message' &&
-      e.role === 'user' &&
-      (e.content ?? '').length > 0 &&
-      (e.attachments ?? []).length === 0,
+  if (entry.role !== 'user') return null;
+  const hit = (useChatStore.getState().timelines[chatId] ?? []).find(
+    (e) => e.seq === entry.seq && e.kind === 'message' && e.role === 'user',
   );
-  return hit ? { content: hit.content ?? '', seq: hit.seq } : null;
+  return hit && (hit.content ?? '').length > 0 && (hit.attachments ?? []).length === 0
+    ? { content: hit.content ?? '', seq: hit.seq }
+    : null;
 }
 
 /**
- * Retry a turn (see {@link retrySource}) by forking the conversation at it: the
- * user text runs again on a new track off the turn before it, and everything
- * from that turn down belongs to the track being left (spec/04 § Branching).
+ * Retry a failed turn (see {@link retrySource}) on the track it is on: the host continues it if the
+ * agent took the message and sends it if it never did, folded into the same bubble (spec/12).
  */
 export function retryTurn(chatId: string, entry: { role?: string; seq: number }): void {
   const src = retrySource(chatId, entry);
   if (!src) {
     useUiStore
       .getState()
-      .pushError(errorCopy.title('noEarlierMessage'), { detail: 'No earlier text-only message' });
+      .pushError(errorCopy.title('noEarlierMessage'), { detail: 'No text-only message to retry' });
     return;
   }
-  forkAt(chatId, src.seq, src.content, 'send');
+  void sendMessage(chatId, src.content, [], { retryOfSeq: src.seq });
 }
 
 /**
@@ -71,10 +65,10 @@ export function editTurn(chatId: string, seq: number, message: string): void {
       .pushError(errorCopy.title('textNeeded'), { detail: 'A message can’t be empty' });
     return;
   }
-  forkAt(chatId, seq, message, 'edit');
+  forkAt(chatId, seq, message);
 }
 
-function forkAt(chatId: string, seq: number, message: string, verb: 'send' | 'edit'): void {
+function forkAt(chatId: string, seq: number, message: string): void {
   try {
     getWs().send({
       type: 'chat.fork_request',
@@ -84,7 +78,7 @@ function forkAt(chatId: string, seq: number, message: string, verb: 'send' | 'ed
       localId: `fork-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
     });
   } catch (err) {
-    useUiStore.getState().pushError(errorCopy.failed(verb), { detail: err as Error });
+    useUiStore.getState().pushError(errorCopy.failed('edit'), { detail: err as Error });
     return;
   }
   useChatStore.setState((s) => ({

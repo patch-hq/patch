@@ -148,11 +148,7 @@ host, `settle`, decides what a turn left owed carries on as:
   SDK aborted unasked waits for the provider like a lost connection. A session that goes idle without a
   result has nothing more it is doing: the turn ends, and nothing is failed.
 
-- Retry on a settled turn forks. Retry in a message's long-press sheet sends
-  `chat.fork_request` for the user turn (`04-chats-and-folders.md` § Branching)
-  and drops every later turn from the view: the retry starts a new track from
-  that point rather than appending to the conversation. It is offered only where
-  the provider can branch natively.
+- Retry never branches. Only Edit makes a track (`04-chats-and-folders.md` § Branching). A turn that settled has no Retry; the failure of the newest turn carries it.
 - Retry in place. A person's Tap to retry on a turn that failed to deliver is
   the same thing from the other side: the surface sends `chat.input` with
   `retryOfSeq` set to the ORIGINAL user message's seq, draws no bubble of its
@@ -161,11 +157,7 @@ host, `settle`, decides what a turn left owed carries on as:
   Retry is pressed, not when the host answers: the earlier reply leaves the
   transcript at once (one `<` away), and only the new run's content appears. A
   retry that never reaches the host takes the page back off.
-- Retry vs Continue. A turn that failed partway (out of usage, a dropped
-  connection, a crash) offers BOTH on the failed message. Retry restarts from that message: the text runs again as a new
-  attempt, and what the first attempt did is set aside. Continue keeps it and
-  carries on as § Continue describes. A long turn may be an hour in when it
-  dies, so Continue is always offered beside Retry and never replaced by it.
+- Retry vs Continue. A turn that failed offers BOTH on the failed message, and both run it on the track it was on. Retry runs that same message again as `chat.input` with `retryOfSeq`: where the agent took the message (the record holds anything it produced for the turn) the host carries it on with the one visible "Continue", and where it never did the message is sent as it was, folded into the same bubble. Continue is always the carry-on. Since a turn fails only for a permanent named cause (§ A turn that did not finish), Retry is for after that cause is put right (signing in again, a setting corrected).
 - A failure belongs to the attempt it ended. It sits on the failed turn until a
   Retry of that turn folds in; from then on it is filed on that attempt, where
   the `< >` pager reaches it as a quiet line drawn by the same component.

@@ -267,25 +267,6 @@ describe('MessageLongPress with retry', () => {
   });
 });
 
-describe('retryTurn', () => {
-  it('on an assistant reply re-sends the preceding user message; none to resend is an error', async () => {
-    const { useChatStore } = await import('../src/stores/chatStore');
-    const { retrySource } = await import('../src/lib/turnForks');
-    useChatStore.setState({
-      timelines: {
-        c1: [
-          { seq: 1, kind: 'message', role: 'user', content: 'ask', at: 0 },
-          { seq: 2, kind: 'message', role: 'assistant', content: 'answer', at: 0 },
-        ] as never,
-        c2: [{ seq: 2, kind: 'message', role: 'assistant', content: 'answer', at: 0 }] as never,
-      },
-    });
-    expect(retrySource('c1', { role: 'assistant', seq: 2 })).toEqual({ content: 'ask', seq: 1 });
-    expect(retrySource('c1', { role: 'user', seq: 1 })).toEqual({ content: 'ask', seq: 1 });
-    expect(retrySource('c2', { role: 'assistant', seq: 2 })).toBeNull();
-  });
-});
-
 describe('MessageLongPress with edit', () => {
   it('a row without edit has no Edit item', () => {
     const r = renderRN(

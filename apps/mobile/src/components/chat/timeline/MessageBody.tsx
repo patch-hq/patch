@@ -59,8 +59,11 @@ export function MessageBody({
       messageAt={entry.messageAt}
       // A side thread forks a settled message: a localId is an optimistic echo with no fork point.
       {...(settled && branchPoint?.side === true ? { sideThread: { chatId, seq: entry.seq } } : {})}
-      // A settled turn re-runs its user message (an assistant reply re-runs the one it answered).
-      {...(settled && !entry.queued && retrySource(chatId, entry) !== null
+      // Retry belongs to the turn that failed, and runs it again where it is.
+      {...(settled &&
+      !entry.queued &&
+      entry.turnFailure !== undefined &&
+      retrySource(chatId, entry) !== null
         ? { retry: () => retryTurn(chatId, entry) }
         : {})}
       {...(settled &&

@@ -1242,6 +1242,22 @@ export class ChatLog {
     return this.localIdIndex(chatId).get(localId);
   }
 
+  /**
+   * The user turn drawn at `userSeq`, as the record holds it: whether the agent produced anything for it (so the
+   * provider has it and carries it on), and whether it is still the chat's newest turn.
+   */
+  turnTaken(chatId: string, userSeq: number): { taken: boolean; newest: boolean } {
+    let taken = false;
+    for (const { event } of this.readEvents(chatId, userSeq)) {
+      if (event.seq === userSeq) continue;
+      if (event.type === 'chat.message' && event.role === 'user' && event.retryOfSeq !== userSeq)
+        return { taken, newest: false };
+      if (event.type === 'chat.tool_call' || event.type === 'chat.tool_result') taken = true;
+      else if (event.type === 'chat.message' && event.role === 'assistant') taken = true;
+    }
+    return { taken, newest: true };
+  }
+
   /** How the turn sent under `localId` ended, from the log's turn end: the one record of a turn being over. */
   turnOutcome(chatId: string, localId: string): string | undefined {
     const state = this.stateOf(chatId);
