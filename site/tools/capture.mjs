@@ -56,7 +56,7 @@ const JOBS = [
     name: 'Triage new issues',
     group: 'Shop',
     enabled: true,
-    trigger: { type: 'webhook', scheme: 'github' },
+    trigger: { type: 'webhook', check: { type: 'none' }, preset: 'github' },
     filter: '$.payload.action = "opened"',
     action: { type: 'spawn', hostId: 'd2', folder: '/srv/shop', prompt: 'Triage this issue.' },
     queueing: { mode: 'queue', concurrency: 2 },
@@ -95,7 +95,7 @@ const JOBS = [
     name: 'Tasks tagged @agent',
     group: 'Personal',
     enabled: true,
-    trigger: { type: 'webhook', scheme: 'todoist' },
+    trigger: { type: 'webhook', check: { type: 'none' }, preset: 'todoist' },
     filter: '"agent" in $.payload.event_data.labels',
     action: {
       type: 'continue',

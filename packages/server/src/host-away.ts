@@ -23,10 +23,21 @@ export const HOST_RESTART_WINDOW_MS = 2 * 60_000;
 
 export type HostAwayKind = 'restarting' | 'offline';
 
+/** Why a host said it was going; the server's own start has none. */
+export type HostRestartReason = 'update' | 'restart';
+
+/** What the offline that ends an announced restart says, by why the host went. */
+const NOT_BACK: Record<HostRestartReason, string> = {
+  update: 'did not come back after the update',
+  restart: 'did not come back after the restart',
+};
+
 /** A host that is away: how, and since when (ms-epoch it was first read as away). */
 export interface HostAwayState {
   kind: HostAwayKind;
   since: number;
+  /** Why it went, while it reads restarting. */
+  reason?: HostRestartReason;
 }
 
 /** The timings tests shorten; one object, so nothing passes them on one by one. */
@@ -44,7 +55,9 @@ export interface HostAwayDeps {
   /** Hosts the server knows of; each gets the window to attach after the server's start. */
   hostIds: () => string[];
   /** The host's presence changed and surfaces should be told (after the grace). */
-  announce: (hostId: string, status: 'online' | 'offline') => void;
+  announce: (hostId: string, status: 'online' | 'offline', reason?: string) => void;
+  /** The host's link is gone: what depended on it is resolved, whether or not surfaces are told. */
+  lost: (hostId: string) => void;
   /** The host's chats are away. Called again when a restart turns into offline. */
   away: (hostId: string, kind: HostAwayKind) => void;
 }
@@ -85,8 +98,8 @@ export class HostAway {
   }
 
   /** The host announced a restart: its chats read updating until it reattaches or the window ends. */
-  announceRestart(hostId: string): void {
-    this.setAway(hostId, 'restarting');
+  announceRestart(hostId: string, reason?: HostRestartReason): void {
+    this.setAway(hostId, 'restarting', reason);
     this.openWindow(hostId);
     this.deps.away(hostId, 'restarting');
   }
@@ -142,16 +155,21 @@ export class HostAway {
   }
 
   private lost(hostId: string): void {
-    this.deps.announce(hostId, 'offline');
+    this.deps.lost(hostId);
     // An announced restart is the planned gap; only its window running out makes it offline.
-    if (this.away.get(hostId)?.kind !== 'restarting') this.markOffline(hostId);
+    if (this.away.get(hostId)?.kind === 'restarting') return;
+    this.deps.announce(hostId, 'offline');
+    this.markOffline(hostId);
   }
 
   private openWindow(hostId: string): void {
     this.clearWindow(hostId);
     const timer = setTimeout(() => {
       this.windowTimers.delete(hostId);
-      if (!this.deps.isLinkUp(hostId)) this.markOffline(hostId);
+      if (this.deps.isLinkUp(hostId)) return;
+      const reason = this.away.get(hostId)?.reason;
+      this.deps.announce(hostId, 'offline', reason && NOT_BACK[reason]);
+      this.markOffline(hostId);
     }, this.windowMs);
     timer.unref?.();
     this.windowTimers.set(hostId, timer);
@@ -169,7 +187,8 @@ export class HostAway {
   }
 
   /** The first reading as away is when the host went; a restart that runs out becomes offline from then. */
-  private setAway(hostId: string, kind: HostAwayKind): void {
-    this.away.set(hostId, { kind, since: this.away.get(hostId)?.since ?? this.now() });
+  private setAway(hostId: string, kind: HostAwayKind, reason?: HostRestartReason): void {
+    const since = this.away.get(hostId)?.since ?? this.now();
+    this.away.set(hostId, reason ? { kind, since, reason } : { kind, since });
   }
 }

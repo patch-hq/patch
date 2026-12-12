@@ -22,6 +22,7 @@ describe('account states on the server', () => {
   const make = () =>
     new SharedSettingsService({
       hostName: (id) => id,
+      hostGone: (id) => `${id} is offline`,
       dataDir: dir,
       keyStore: memoryKeyStore(dir),
       sendToHost: () => {},
@@ -136,6 +137,7 @@ describe('account states on the server', () => {
     };
     service = new SharedSettingsService({
       hostName: (id) => id,
+      hostGone: (id) => `${id} is offline`,
       dataDir: dir,
       keyStore: memoryKeyStore(dir),
       sendToHost: () => {},

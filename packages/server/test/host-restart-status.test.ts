@@ -186,11 +186,14 @@ describe('host restart statuses', () => {
 
     h.ws.send(encode({ type: 'host.restarting', hostId: 'daemon-1' }));
     await s.log.until(() => s.log.statuses('c1').includes('host_restarting'), 'host_restarting');
+    const offlineFrames = (): number =>
+      s.log.frames.filter((f) => f.type === 'host.offline').length;
+    const before = offlineFrames();
     h.ws.close();
-    await s.log.until(() => s.log.has('host.offline'), 'host.offline');
     await new Promise((r) => setTimeout(r, 100));
-    // The link dropping inside the window is the announced gap, not an error.
+    // The link dropping inside the window is the announced gap: not an error, not offline.
     expect(s.log.has('chat.error')).toBe(false);
+    expect(offlineFrames()).toBe(before);
     expect(s.log.statuses('c1').at(-1)).toBe('host_restarting');
 
     const back = await host();
@@ -213,10 +216,15 @@ describe('host restart statuses', () => {
     h.ws.send(encode({ type: 'chat.spawned', hostId: 'daemon-1', chatId: 'c1', folder: '/p' }));
     send(h.ws, running('c1'));
     await s.log.until(() => s.log.statuses('c1').includes('running'), 'running');
-    h.ws.send(encode({ type: 'host.restarting', hostId: 'daemon-1' }));
+    h.ws.send(encode({ type: 'host.restarting', hostId: 'daemon-1', reason: 'update' }));
     await s.log.until(() => s.log.statuses('c1').includes('host_restarting'), 'host_restarting');
     h.ws.close();
     await s.log.until(() => s.log.statuses('c1').at(-1) === 'host_offline', 'host_offline', 3000);
+    expect(s.log.frames.filter((f) => f.type === 'host.offline').at(-1)).toEqual({
+      type: 'host.offline',
+      hostId: 'daemon-1',
+      reason: 'did not come back after the update',
+    });
   });
 
   it('an unannounced drop is Host offline straight away', async () => {

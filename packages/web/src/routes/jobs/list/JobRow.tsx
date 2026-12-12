@@ -6,6 +6,7 @@ import { MoreHorizontal } from 'lucide-react';
 import { OpenableLink } from '../../../components/OpenableLink.js';
 import { Toggle } from '../../../components/Toggle.js';
 import { relativeTime } from '../../../lib/relativeTime.js';
+import { useSenderLabel } from '../editor/useAddresses.js';
 import { shortSchedule } from '../model/schedule.js';
 import { jobDot } from '../model/status.js';
 import { whatRuns, type ListJob } from './jobsView.js';
@@ -34,6 +35,7 @@ export const JobRow = memo(function JobRow({
   onToggle,
   onMenu,
 }: Props): JSX.Element {
+  const sender = useSenderLabel(job.trigger);
   const dot = jobDot(job, job.latestRun);
   const dead = job.archived === true || job.expiredAt !== undefined;
   const last = job.latestRun ? relativeTime(job.latestRun.ts) : 'Never';
@@ -68,7 +70,7 @@ export const JobRow = memo(function JobRow({
         <span className="jr-when">{step.on}</span>
       ) : (
         <span className={`jr-when${note ? ' warn' : ''}`} data-testid={`job-trigger-${job.id}`}>
-          {note ?? shortSchedule(job.trigger)}
+          {note ?? shortSchedule(job.trigger, undefined, sender)}
         </span>
       )}
       <span className="jr-what" data-testid={`job-what-${job.id}`}>

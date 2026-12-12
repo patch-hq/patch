@@ -1,6 +1,7 @@
 // patch_watch_webhook* control routes (spec/08 § Chat watches): a watch is a
 // job owned by the calling chat.
 
+import { planWebhookWatch } from '../src/webhookWatch.js';
 import { describe, it, expect } from 'vitest';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -61,7 +62,13 @@ describe('webhook watches', () => {
       expect(job.ownerChatId).toBe('c1');
       expect(Math.abs(job.expiresAt! - (Date.now() + 2 * 3_600_000))).toBeLessThan(10_000);
       expect(job.filter).toBe("payload.from = 'anvesh'");
-      expect(job.trigger).toMatchObject({ type: 'webhook', scheme: 'bearer', secret: body.secret });
+      // The server turns the check and secret into the watch's own address; the
+      // in-memory store used here names it after the job.
+      expect(job.trigger).toMatchObject({ type: 'webhook', address: body.id });
+      expect(planWebhookWatch({ chatId: 'c1' }).job.trigger).toMatchObject({
+        type: 'webhook',
+        check: { type: 'token', from: { in: 'header', name: 'authorization' }, prefix: 'Bearer ' },
+      });
       expect(job.action).toMatchObject({
         type: 'message',
         chatId: 'c1',
@@ -73,8 +80,8 @@ describe('webhook watches', () => {
     }
   });
 
-  it('with jobId it taps that job and returns no secret', async () => {
-    const { app, jobs } = await setup();
+  it('refuses a jobId: a watch always has its own hook', async () => {
+    const { app } = await setup();
     try {
       const res = await app.inject({
         method: 'POST',
@@ -82,10 +89,7 @@ describe('webhook watches', () => {
         headers: AUTH,
         payload: { chatId: 'c1', jobId: 'j_src' },
       });
-      const body = res.json() as { id: string; secret?: string; tapping: string };
-      expect(body.secret).toBeUndefined();
-      expect(body.tapping).toBe('j_src');
-      expect(jobs.get(body.id)!.trigger).toEqual({ type: 'tap', jobId: 'j_src' });
+      expect(res.statusCode).toBe(400);
     } finally {
       await app.close();
     }

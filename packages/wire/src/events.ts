@@ -7156,6 +7156,8 @@ export const HostRestartingEvent = z
   .object({
     type: z.literal('host.restarting'),
     ...hostIdField,
+    /** Why: an `update` reads as updating and, if the host never returns, says so. Absent from older hosts. */
+    reason: z.enum(['update', 'restart']).optional(),
   })
   .strict();
 export type HostRestartingEvent = z.infer<typeof HostRestartingEvent>;
@@ -10837,6 +10839,26 @@ export const PatchVoiceDirectCallTimingEvent = z
   .strict();
 export type PatchVoiceDirectCallTimingEvent = z.infer<typeof PatchVoiceDirectCallTimingEvent>;
 
+/**
+ * Server → host: where a direct call's device would carry on reading (message
+ * `seq` from character `offset`, the start of the sentence it is saying), sent
+ * each time that changes. The call's record takes it on a move, so the device
+ * the call moves to starts there (spec/07 § A call can move between devices).
+ */
+export const PatchVoiceDirectCallReadingEvent = z
+  .object({
+    type: z.literal('patch.voice.direct_call_reading'),
+    /** The call's chat: the frame goes to its host. */
+    chatId: z.string().min(1),
+    callId: z.string().min(1),
+    /** The device reporting it, stamped by the server: only the call's holder is listened to. */
+    surfaceId: z.string().min(1),
+    seq: z.number().int().nonnegative(),
+    offset: z.number().int().nonnegative(),
+  })
+  .strict();
+export type PatchVoiceDirectCallReadingEvent = z.infer<typeof PatchVoiceDirectCallReadingEvent>;
+
 export const PatchVoiceDirectCallEndEvent = z
   .object({
     type: z.literal('patch.voice.direct_call_end'),
@@ -12148,6 +12170,7 @@ export const WireEvent = z.discriminatedUnion('type', [
   PatchVoiceDirectSpeakCancelEvent,
   PatchVoiceDirectCallStartEvent,
   PatchVoiceDirectCallTimingEvent,
+  PatchVoiceDirectCallReadingEvent,
   PatchVoiceDirectCallEndEvent,
   // Composer attachment store
   PatchAttachmentStoreRequestEvent,
@@ -12507,6 +12530,7 @@ export const EVENT_SCHEMAS = {
   'patch.voice.direct_speak_cancel': PatchVoiceDirectSpeakCancelEvent,
   'patch.voice.direct_call_start': PatchVoiceDirectCallStartEvent,
   'patch.voice.direct_call_timing': PatchVoiceDirectCallTimingEvent,
+  'patch.voice.direct_call_reading': PatchVoiceDirectCallReadingEvent,
   'patch.voice.direct_call_end': PatchVoiceDirectCallEndEvent,
   'patch.attachment.store_request': PatchAttachmentStoreRequestEvent,
   'patch.attachment.store_response': PatchAttachmentStoreResponseEvent,

@@ -6,6 +6,7 @@
 
 import type { Job, JobAction, JobGate, JobTrigger, Queueing, RunWindow } from '@patch/wire/jobs';
 import { parseDateRangeFromFilter } from '../../../lib/jobDateRangeFilter.js';
+import type { AddressDraft } from '../editor/webhookCheck.js';
 import { scheduleUnreadable } from './schedule.js';
 import type { FollowCondition } from './sequences.js';
 
@@ -26,6 +27,12 @@ export interface JobDraft {
   group: string;
   enabled: boolean;
   trigger: JobTrigger;
+  /**
+   * A webhook job's address while it is being made or edited: the settings of a
+   * new address (the trigger names none yet, `address: ''`), or of an existing
+   * one opened with Edit address. Null when the job just names an address.
+   */
+  address: AddressDraft | null;
   /** UI only: what the schedule box holds. '' means untouched; never sent. */
   schedule: { text: string };
   dates: JobDates;
@@ -54,6 +61,7 @@ export function draftFromJob(job: Job): JobDraft {
     group: job.group ?? '',
     enabled: job.enabled,
     trigger: job.trigger,
+    address: null,
     schedule: { text: '' },
     dates: { start, stop },
     filter: remainder ?? '',
@@ -78,6 +86,7 @@ export function newDraft(
     group: '',
     enabled: true,
     trigger: { type: 'cron', expression: '0 9 * * *' },
+    address: null,
     schedule: { text: '' },
     dates: { start: null, stop: null },
     filter: '',

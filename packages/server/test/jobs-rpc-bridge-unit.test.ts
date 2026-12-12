@@ -410,7 +410,7 @@ describe('attachJobsRpcBridge — every op branch', () => {
       ts: 1,
       jobId: job.id,
       signature: 'ok',
-      scheme: 'github',
+      check: 'signature',
       filter: 'pass',
       status: 200,
     });
@@ -436,7 +436,7 @@ describe('attachJobsRpcBridge — every op branch', () => {
       ts: 1,
       jobId: job.id,
       signature: 'ok',
-      scheme: 'github',
+      check: 'signature',
       filter: 'pass',
       status: 200,
     });

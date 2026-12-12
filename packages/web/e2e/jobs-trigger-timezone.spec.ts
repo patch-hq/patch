@@ -49,7 +49,7 @@ const JOBS = [
     id: 'hook',
     name: 'github merge alerts',
     enabled: true,
-    trigger: { type: 'webhook', scheme: 'github' },
+    trigger: { type: 'webhook', address: 'a_hook' },
     filter: null,
     action: { type: 'message', chatId: 'thread_manager', prompt: 'summarise' },
     createdAt: 4,

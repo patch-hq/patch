@@ -249,18 +249,6 @@
   .dev-source-badge {
     display: none;
   }
-  /* With the badge gone the wordmark is the only thing left that can yield, and
-     near the 200px floor it genuinely has to: the back/forward controls, the
-     wordmark and the three sidebar controls together want ~226px. Let it
-     ellipsise HERE rather than globally — given a shrink factor at any normal
-     width it loses a fraction of a pixel to the badge and renders `pat…`. */
-  .brand-mark {
-    min-width: 0;
-    flex-shrink: 1;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
 }
 .dev-source-dot {
   width: 7px;

@@ -57,7 +57,7 @@ function GoalsField({
 export function MoreChat({ draft, update, problems }: SectionProps): JSX.Element | null {
   const { action, trigger } = draft;
   if (action.type === 'script') return null;
-  const hasPayload = trigger.type === 'webhook' || trigger.type === 'tap';
+  const hasPayload = trigger.type === 'webhook';
   const set = (fields: Record<string, unknown>): void => update((d) => withAction(d, fields));
   const payload = (
     <Toggle

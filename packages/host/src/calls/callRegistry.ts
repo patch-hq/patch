@@ -72,6 +72,8 @@ export class CallRegistry {
   private readonly restored = new Set<string>();
   /** What a call's old device had still to say when the call moved, until its new device takes it up. */
   private readonly unspoken = new Map<string, string>();
+  /** Where each direct call's holder would carry on reading, as it last said. */
+  private readonly readings = new Map<string, { seq: number; offset: number }>();
   private readonly windowMs: number;
   private readonly ringMs: number;
 
@@ -130,6 +132,7 @@ export class CallRegistry {
       message: _m,
       autoAnswer: _a,
       endReason: _e,
+      readFrom: _r,
       ...stripped
     } = record;
     const next: CallRecord = {
@@ -144,6 +147,7 @@ export class CallRegistry {
       this.records.delete(record.callId);
       this.restored.delete(record.callId);
       this.unspoken.delete(record.callId);
+      this.readings.delete(record.callId);
     } else {
       this.records.set(record.callId, next);
       if (state === 'lost') this.armDeadline(next);
@@ -289,7 +293,14 @@ export class CallRegistry {
     const holder = this.surfaceOf(cmd);
     if (record.surfaceId === holder.surfaceId && record.state !== 'ringing') return;
     const state = record.state === 'paused' ? 'paused' : 'connecting';
-    this.change(record, state, { ...holder, sessionId: null });
+    // A direct call's new device starts reading where the old one would have carried on.
+    const readFrom = record.kind === 'direct' ? this.readings.get(record.callId) : undefined;
+    this.readings.delete(record.callId);
+    this.change(record, state, {
+      ...holder,
+      sessionId: null,
+      ...(readFrom !== undefined ? { readFrom } : {}),
+    });
     if (record.sessionId === null) return;
     const said = this.o.lines.unspoken(record.sessionId);
     if (said !== '') this.unspoken.set(record.callId, said);
@@ -373,6 +384,13 @@ export class CallRegistry {
   chatSwitched(callId: string, chatId: string): void {
     const record = this.records.get(callId);
     if (record !== undefined) this.change(record, record.state, { chatId });
+  }
+
+  /** Where a direct call's holder would carry on reading; from any other surface it is ignored. */
+  directReading(callId: string, surfaceId: string, at: { seq: number; offset: number }): void {
+    const record = this.records.get(callId);
+    if (record?.kind !== 'direct' || record.surfaceId !== surfaceId) return;
+    this.readings.set(callId, at);
   }
 
   /** A direct call's engines are running on its holder: it is live. True when this is the call's first line. */

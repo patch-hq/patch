@@ -18,9 +18,9 @@ import { JobLogs } from '../jobs/logs.js';
 import { nextOccurrence, RecurrenceScheduler } from '../jobs/recurrence.js';
 import { registerJobRoutes } from '../jobs/routes.js';
 import { JobStore } from '../jobs/store.js';
-import { registerTodoistRoutes } from '../jobs/todoist.js';
 import type { JobsInterface } from '../jobs/types.js';
-import { registerWebhookRoutes } from '../jobs/webhooks.js';
+import type { AddressBook } from '../jobs/webhook/addresses.js';
+import { registerWebhookRoutes } from '../jobs/webhook/ingress.js';
 import { registerJobsDiagRoutes } from '../dev-diag.js';
 import { accountZone, DEFAULT_SETTINGS } from '../settings.js';
 import { promptTextFrom } from '../prompt-text.js';
@@ -39,7 +39,7 @@ export function openJobStore(
   opts: BuildOptions,
   core: CoreArea,
   settings: SharedSettingsService,
-): JobsInterface {
+): JobsInterface & AddressBook {
   if (opts.jobsStore) return opts.jobsStore;
   const store = new JobStore({
     dataDir: core.accountDir,
@@ -67,7 +67,7 @@ export function buildJobsArea(
   opts: BuildOptions,
   core: CoreArea,
   deps: {
-    jobs: JobsInterface;
+    jobs: JobsInterface & AddressBook;
     settings: SharedSettingsService;
     notifications: NotificationsArea;
     hub: WsHub;
@@ -208,6 +208,7 @@ export function buildJobsArea(
     logger: log.child({ component: 'jobs-routes' }),
     registry,
     jobs,
+    addresses: jobs,
     chatRegistry,
     jobLogs,
     jobAlerts,
@@ -241,12 +242,6 @@ export function buildJobsArea(
     dispatcher: jobDispatcher,
     logs: jobLogs,
     logger: log.child({ component: 'webhooks' }),
-  });
-  registerTodoistRoutes(app, {
-    jobs,
-    dispatcher: jobDispatcher,
-    logs: jobLogs,
-    logger: log.child({ component: 'todoist' }),
   });
 
   const hooks =

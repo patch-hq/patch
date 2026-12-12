@@ -99,6 +99,7 @@ describe('CLI server paths', () => {
       gcalSubscriptions: false,
     });
     app = built.app;
+    await app.ready();
   });
   afterAll(async () => {
     await app.close();

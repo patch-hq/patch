@@ -34,7 +34,10 @@ function makeJob(overrides: Partial<Job> = {}): Job {
     id: JOB_ID,
     name: 'test',
     enabled: true,
-    trigger: { type: 'webhook', scheme: 'todoist', secret: 's3cret' },
+    trigger: {
+      type: 'webhook',
+      address: 'a_test',
+    },
     filter: null,
     action: { type: 'spawn', hostId: 'd1', folder: '/work', prompt: 'go' },
     createdAt: 1,

@@ -24,6 +24,7 @@ import { useChatStore } from '../src/stores/chatStore';
 import { useFolderStore } from '../src/stores/folderStore';
 import { usePresenceStore } from '../src/stores/presenceStore';
 import { useSettingsStore } from '../src/stores/settingsStore';
+import { webhookPreset } from '@patch/wire/jobs';
 import { lightColors } from '../src/lib/theme';
 
 /** The one registered host these screens address (spec/03 § Host events). */
@@ -38,6 +39,7 @@ vi.mock('../src/api/rest', () => ({
     skills: vi.fn(),
     models: vi.fn(),
     listJobs: vi.fn(),
+    listAddresses: vi.fn(),
   },
 }));
 
@@ -52,6 +54,7 @@ beforeEach(() => {
   vi.mocked(api.skills).mockReset().mockResolvedValue({ skills: [] });
   vi.mocked(api.models).mockReset().mockResolvedValue({ models: [] });
   vi.mocked(api.listJobs).mockReset().mockResolvedValue({ jobs: [] });
+  vi.mocked(api.listAddresses).mockReset().mockResolvedValue({ addresses: [] });
   __resetRouterMock();
   __setLocalSearchParams({});
   useChatStore.getState()._reset();
@@ -183,23 +186,26 @@ describe('JobEditor — trigger type: cron (default)', () => {
 });
 
 describe('JobEditor — trigger type: webhook', () => {
-  it('switching to webhook shows the Scheme pills and Secret field, hides cron fields', async () => {
+  it('switching to webhook shows New address with its name, Sent by and Secret, hides cron fields', async () => {
     const r = renderRN(<JobEditor />);
     await flush();
     selectPill(r, 'job-trigger-type', 'webhook');
     expect(findAllHost(r.root, byTestId('job-schedule-nl')).length).toBe(0);
-    expect(hasText(r.root, 'Scheme')).toBe(true);
-    expect(hasText(r.root, 'hmac-sha256')).toBe(true);
+    expect(hasText(r.root, 'Address')).toBe(true);
+    expect(hasText(r.root, 'New address')).toBe(true);
+    expect(hasText(r.root, 'Name this address')).toBe(true);
+    expect(hasText(r.root, 'Sent by')).toBe(true);
+    expect(hasText(r.root, 'Any service')).toBe(true);
     expect(hasText(r.root, 'Secret')).toBe(true);
   });
 
-  it('picking a scheme updates the selected pill', async () => {
+  it('picking a sender updates the selected pill', async () => {
     const r = renderRN(<JobEditor />);
     await flush();
     selectPill(r, 'job-trigger-type', 'webhook');
-    // 'github' text is unique to the Scheme pills on this screen.
-    findHost(r.root, (i) => i.type === 'Pressable' && hasText(i, 'github')).props.onPress();
-    const activeGithub = findHost(r.root, (i) => i.type === 'Pressable' && hasText(i, 'github'));
+    // 'GitHub' text is unique to the Sent by pills on this screen.
+    findHost(r.root, (i) => i.type === 'Pressable' && hasText(i, 'GitHub')).props.onPress();
+    const activeGithub = findHost(r.root, (i) => i.type === 'Pressable' && hasText(i, 'GitHub'));
     expect(activeGithub.props.style.borderColor).toBe(lightColors.leaf); // active pill
   });
 
@@ -207,13 +213,66 @@ describe('JobEditor — trigger type: webhook', () => {
     const r = renderRN(<JobEditor />);
     await flush();
     selectPill(r, 'job-trigger-type', 'webhook');
-    const inputs = findAllHost(
-      r.root,
-      (i) => i.type === 'TextInput' && i.props.testID !== 'job-name',
-    );
-    const secretField = inputs[0]!; // Secret is the only Input in the webhook branch besides the Scheme pills
+    const secretField = findHost(r.root, byTestId('job-webhook-secret'));
     secretField.props.onChangeText('shh-secret');
     expect(secretField.props.value).toBe('shh-secret');
+  });
+
+  it('a new address is named here and sent with the job', async () => {
+    useFolderStore.getState().setHostFolders({ hostId: HOST, roots: ['/home/tom/a'], recent: [] });
+    vi.mocked(api.createJob).mockResolvedValue({});
+    const r = renderRN(<JobEditor />);
+    await flush();
+    selectPill(r, 'job-trigger-type', 'webhook');
+    findHost(r.root, byTestId('job-address-name')).props.onChangeText(' Billing ');
+    findHost(r.root, (i) => i.type === 'Pressable' && hasText(i, 'GitHub')).props.onPress();
+    findHost(r.root, byTestId('job-webhook-secret')).props.onChangeText('k');
+    findHost(r.root, byTestId('job-name')).props.onChangeText('Hook');
+    findHost(r.root, byTestId('job-prompt')).props.onChangeText('go');
+    findHost(r.root, byTestId('job-save')).props.onPress();
+    await flush();
+    const body = vi.mocked(api.createJob).mock.calls[0]![0] as { trigger: unknown };
+    expect(body.trigger).toMatchObject({
+      type: 'webhook',
+      addressName: 'Billing',
+      preset: 'github',
+      secret: 'k',
+    });
+  });
+
+  it('picking an existing address replaces the fields with one line, and sends only its id', async () => {
+    vi.mocked(api.listAddresses).mockResolvedValue({
+      addresses: [
+        {
+          id: 'a1',
+          name: 'Todoist',
+          preset: 'github',
+          check: webhookPreset('github')!.check,
+          secret: 's',
+          createdAt: 1,
+          updatedAt: 1,
+          jobCount: 3,
+        },
+      ],
+    });
+    useFolderStore.getState().setHostFolders({ hostId: HOST, roots: ['/home/tom/a'], recent: [] });
+    vi.mocked(api.createJob).mockResolvedValue({});
+    const r = renderRN(<JobEditor />);
+    await flush();
+    selectPill(r, 'job-trigger-type', 'webhook');
+    findHost(r.root, byTestId('job-webhook-address')).props.onPress();
+    findHost(r.root, byTestId('job-webhook-address-option-a1')).props.onPress();
+    expect(textOf(findHost(r.root, byTestId('job-webhook-address')))).toBe('Todoist · 3 jobs');
+    expect(textOf(findHost(r.root, byTestId('job-address-summary')))).toBe(
+      'Sent by GitHub · signature checked · Edit address on the web',
+    );
+    expect(findAllHost(r.root, byTestId('job-address-name'))).toHaveLength(0);
+    findHost(r.root, byTestId('job-name')).props.onChangeText('Hook');
+    findHost(r.root, byTestId('job-prompt')).props.onChangeText('go');
+    findHost(r.root, byTestId('job-save')).props.onPress();
+    await flush();
+    const body = vi.mocked(api.createJob).mock.calls[0]![0] as { trigger: unknown };
+    expect(body.trigger).toEqual({ type: 'webhook', address: 'a1' });
   });
 
   it('the Filter field IS shown for a webhook trigger (payload-bearing)', async () => {

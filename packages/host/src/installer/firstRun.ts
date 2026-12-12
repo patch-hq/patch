@@ -236,7 +236,6 @@ export async function runFirstRun(
       env: ctx.env,
       installDir,
       stableNode: act.stableNode,
-      previousDir: undefined,
       skip: ['sandbox'],
     },
     io,

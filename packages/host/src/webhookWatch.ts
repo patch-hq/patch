@@ -6,8 +6,6 @@ const DEFAULT_MESSAGE = 'A webhook you are watching fired.';
 
 export interface WebhookWatchRequest {
   chatId: string;
-  /** An existing webhook job to tap; omitted creates a new hook for this watch. */
-  jobId?: string | undefined;
   /** JSONata over `{ payload, now }`; omitted delivers everything. */
   filter?: string | undefined;
   /** What the delivered turn says before the payload. */
@@ -18,10 +16,10 @@ export interface WebhookWatchRequest {
   for?: string | number | undefined;
 }
 
-/** The job a chat's watch is, the secret of the new hook (none when tapping one), and when the watch ends. Throws when the request cannot be a watch. */
+/** The job a chat's watch is, the secret of its hook, and when the watch ends. Throws when the request cannot be a watch. */
 export function planWebhookWatch(req: WebhookWatchRequest): {
   job: JobCreateBody;
-  secret?: string;
+  secret: string;
   expiresAt?: number;
 } {
   if (req.until !== undefined && req.for !== undefined) {
@@ -37,13 +35,14 @@ export function planWebhookWatch(req: WebhookWatchRequest): {
   if (expiresAt !== undefined && expiresAt <= Date.now()) {
     throw new Error('the watch would already have expired');
   }
-  const secret = req.jobId === undefined ? randomBytes(24).toString('hex') : undefined;
+  const secret = randomBytes(24).toString('hex');
   const job: JobCreateBody = {
     name: `Watch for ${req.chatId}`,
-    trigger:
-      secret === undefined
-        ? { type: 'tap', jobId: req.jobId! }
-        : { type: 'webhook', scheme: 'bearer', secret },
+    trigger: {
+      type: 'webhook',
+      check: { type: 'token', from: { in: 'header', name: 'authorization' }, prefix: 'Bearer ' },
+      secret,
+    },
     ...(req.filter !== undefined ? { filter: req.filter } : {}),
     action: {
       type: 'message',
@@ -56,7 +55,7 @@ export function planWebhookWatch(req: WebhookWatchRequest): {
   };
   return {
     job,
-    ...(secret !== undefined ? { secret } : {}),
+    secret,
     ...(expiresAt !== undefined ? { expiresAt } : {}),
   };
 }

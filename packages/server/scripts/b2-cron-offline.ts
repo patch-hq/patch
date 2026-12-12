@@ -141,7 +141,7 @@ async function main(): Promise<void> {
     jwt,
     body: {
       name: 'b2 offline none',
-      trigger: { type: 'webhook', scheme: 'none', secret: 'x' },
+      trigger: { type: 'webhook', check: { type: 'none' }, secret: 'x' },
       action: { type: 'spawn', folder: '/tmp', prompt: 'offline buffered' },
       enabled: true,
     },

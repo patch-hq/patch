@@ -8,7 +8,7 @@
 // — and name the zone whenever it is not the reader's own, because "9am" on a
 // row for a job that fires at 10:00 local is worse than no label at all.
 
-import type { JobTrigger, WebhookTrigger } from '@patch/wire/jobs';
+import type { JobTrigger } from '@patch/wire/jobs';
 import {
   cronZoneLabel,
   describeCron as cronPhrase,
@@ -40,16 +40,6 @@ export function describeRecurrenceRule(rrule: string): string {
   return recurrencePhrase(rrule) || `recurrence · ${rrule}`;
 }
 
-/** How each incoming-request scheme reads in a trigger label: product names as written, no "webhook". */
-const WEBHOOK_SCHEME_LABEL: Record<WebhookTrigger['scheme'], string> = {
-  none: 'Incoming request',
-  bearer: 'Incoming request',
-  'hmac-sha256': 'Incoming request',
-  github: 'GitHub event',
-  stripe: 'Stripe event',
-  todoist: 'Todoist event',
-};
-
 /**
  * Natural-language label for any trigger.
  *
@@ -59,7 +49,12 @@ const WEBHOOK_SCHEME_LABEL: Record<WebhookTrigger['scheme'], string> = {
  * from it — see `cronZoneLabel`. No suffix is the common case, so an ordinary
  * list stays as terse as it was.
  */
-export function describeTrigger(trigger: JobTrigger, viewerTimeZone?: string): string {
+export function describeTrigger(
+  trigger: JobTrigger,
+  viewerTimeZone?: string,
+  /** The sender of a webhook's address, a label from the presets, when the caller knows it. */
+  sender?: string,
+): string {
   switch (trigger.type) {
     case 'cron': {
       const zone = cronZoneLabel(trigger.timezone, viewerTimeZone ?? runtimeTimeZone());
@@ -67,12 +62,10 @@ export function describeTrigger(trigger: JobTrigger, viewerTimeZone?: string): s
       return zone === null ? label : `${label} · ${zone}`;
     }
     case 'webhook': {
-      return WEBHOOK_SCHEME_LABEL[trigger.scheme];
+      return sender ? `${sender} event` : 'Incoming request';
     }
     case 'follows':
       return trigger.on === 'any' ? 'After another job runs' : 'After another job succeeds';
-    case 'tap':
-      return "When another job's webhook fires";
     case 'recurrence': {
       const zone = cronZoneLabel(trigger.timezone, viewerTimeZone ?? runtimeTimeZone());
       const label = describeRecurrenceRule(trigger.rrule);

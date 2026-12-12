@@ -138,6 +138,30 @@ describe('chat REST routes', () => {
     }
   });
 
+  it('POST /api/chats for a host that is updating says so instead of offline', async () => {
+    const { registry, jwt } = await bootstrap();
+    const hostLink = new InProcessHostLink();
+    const built = await makeApp({ registry, hostLink });
+    try {
+      hostLink.setStatus('offline');
+      built.chatRegistry.setHostAway((hostId) => ({
+        kind: 'restarting',
+        since: 1,
+        hostName: hostId,
+      }));
+      const res = await built.app.inject({
+        method: 'POST',
+        url: '/api/chats',
+        headers: { authorization: `Bearer ${jwt}` },
+        payload: { hostId: 'd1', folder: '/tmp/x', prompt: 'do the thing' },
+      });
+      expect(res.statusCode).toBe(503);
+      expect(res.json().message).toBe('d1 is updating, so the chat was not started');
+    } finally {
+      await built.app.close();
+    }
+  });
+
   it('an unknown chat is 404 even before the host has reported, offline or not', async () => {
     const { registry, jwt } = await bootstrap();
     const hostLink = new InProcessHostLink();

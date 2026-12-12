@@ -5,6 +5,7 @@ import { usePreferencesStore } from '../../../stores/preferencesStore.js';
 import { buildSequences } from '../model/sequences.js';
 import { ScheduleBox } from './ScheduleBox.js';
 import { Segmented, type SectionProps } from './Field.js';
+import { blankAddress } from './webhookCheck.js';
 import { defaultCron } from './useJobDraft.js';
 import { WebhookSection } from './WebhookSection.js';
 
@@ -64,19 +65,21 @@ export function WhenSection(props: SectionProps & { jobs: readonly Job[] }): JSX
           update((d) => ({
             ...d,
             schedule: { text: '' },
+            // A new webhook starts on a new address, ready to be named.
+            address: next === 'webhook' && !(stored?.type === 'webhook') ? blankAddress() : null,
             trigger:
               stored && storedMode === (next === 'schedule')
                 ? stored
                 : next === 'schedule'
                   ? defaultCron(zone)
-                  : { type: 'webhook', scheme: 'none' },
+                  : { type: 'webhook', address: '' },
           }));
         }}
       />
       {trigger.type === 'cron' || trigger.type === 'recurrence' ? (
         <ScheduleBox {...props} trigger={trigger} />
       ) : (
-        <WebhookSection {...props} />
+        <WebhookSection {...props} address={trigger.address} />
       )}
     </section>
   );

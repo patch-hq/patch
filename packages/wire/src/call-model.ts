@@ -45,6 +45,18 @@ export const CallRecord = z
     /** The host's audio session now carrying an agent call; null with none open, and always for a direct call. */
     sessionId: z.string().min(1).nullable(),
     startedAt: z.number().int().nonnegative(),
+    /**
+     * A direct call moved to another device: where the device it moved from would
+     * have carried on reading (message `seq` from `offset`, the start of the
+     * sentence it was saying). The new device starts there.
+     */
+    readFrom: z
+      .object({
+        seq: z.number().int().nonnegative(),
+        offset: z.number().int().nonnegative(),
+      })
+      .strict()
+      .optional(),
     /** When the line was lost, while `lost`: the resume window runs from it. */
     lostAt: z.number().int().nonnegative().optional(),
     /** Bumps on every change; the newest wins. */

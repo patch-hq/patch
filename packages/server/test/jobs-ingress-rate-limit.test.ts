@@ -1,17 +1,7 @@
-// TA3-13 / TA3-14: the untrusted webhook ingress rate limiter.
-//
-// spec/10-auth.md line 151 — "Webhook callers (Todoist) | Untrusted.
-// Rate-limit, JSONata-filter, no code exec."
-// spec/08-triggers-and-jobs.md line 181 — "/data/webhooks/<jobId>.jsonl — every
-// inbound HTTP webhook hit ... including signature failures and filter
-// rejections. The firehose."
-//
-// Two defects this file pins:
-//   1. @fastify/rate-limit short-circuits before the route handler, so a
-//      refused inbound left NO line in the per-job firehose.
-//   2. The default keyGenerator is the source IP, so ONE bucket was shared by
-//      every job on the route — bursting one job 429'd every other job.
-
+// The untrusted webhook ingress rate limiter (spec/10-auth.md: webhook callers
+// are untrusted; rate-limit them). Each address has its own bucket per source
+// IP, so one noisy sender cannot 429 another, and a refused hit writes nothing
+// under the data dir (an address id such as `todoist` is well known).
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -19,7 +9,6 @@ import { join } from 'node:path';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
-import { JobLogs } from '../src/jobs/logs.js';
 import { INGRESS_RATE_LIMIT_MAX } from '../src/jobs/ingress-rate-limit.js';
 
 describe('webhook ingress rate limiting', () => {
@@ -45,11 +34,13 @@ describe('webhook ingress rate limiting', () => {
       // `filter: 'false'` — every accepted hit is logged then filter-rejected,
       // so the audit line count is exercised without dispatching anything.
       filter: 'false',
-      trigger: { type: 'webhook', scheme: 'none' },
+      trigger: { type: 'webhook', check: { type: 'none' } },
       action: { type: 'spawn', hostId: 'd1', folder: '/x', prompt: 'go' },
     });
   }
 
+  const addressOf = (job: { trigger: unknown }): string =>
+    (job.trigger as { address: string }).address;
   const hit = (built: Awaited<ReturnType<typeof setup>>['built'], id: string) =>
     built.app.inject({
       method: 'POST',
@@ -58,87 +49,66 @@ describe('webhook ingress rate limiting', () => {
       payload: '{}',
     });
 
-  it('a refused (429) inbound still leaves an audit line in the per-job log', async () => {
+  it('an address refuses more than the limit with 429, not the 500 safety net', async () => {
     const { built } = await setup();
     try {
-      const job = makeJob(built, 'rl-audited');
+      const address = addressOf(makeJob(built, 'rl-limited'));
       const over = 5;
       const codes: number[] = [];
       for (let i = 0; i < INGRESS_RATE_LIMIT_MAX + over; i++) {
-        codes.push((await hit(built, job.id)).statusCode);
+        codes.push((await hit(built, address)).statusCode);
       }
       expect(codes.filter((c) => c === 200)).toHaveLength(INGRESS_RATE_LIMIT_MAX);
-      // Refused with 429 — NOT the 500 safety net. @fastify/rate-limit throws
-      // whatever errorResponseBuilder returns, so it must carry a statusCode.
+      // @fastify/rate-limit throws whatever errorResponseBuilder returns, so it
+      // must carry a statusCode.
       expect(codes.filter((c) => c === 429)).toHaveLength(over);
-
-      // Every HTTP hit — accepted and refused alike — is in the firehose.
-      const entries = new JobLogs(dir).readWebhooks(job.id, 200);
-      expect(entries).toHaveLength(INGRESS_RATE_LIMIT_MAX + over);
-      const refused = entries.filter((e) => e.status === 429);
-      expect(refused).toHaveLength(over);
-      for (const e of refused) {
-        expect(e.error).toMatch(/rate limited/);
-        expect(e.filter).toBe('n/a');
-      }
     } finally {
       await built.app.close();
     }
   });
 
-  it('each job gets its OWN bucket — one noisy job cannot silence another', async () => {
+  it('each address gets its OWN bucket — one noisy sender cannot silence another', async () => {
     const { built } = await setup();
     try {
-      const noisy = makeJob(built, 'rl-noisy');
-      const quiet = makeJob(built, 'rl-quiet');
-      for (let i = 0; i < INGRESS_RATE_LIMIT_MAX; i++) await hit(built, noisy.id);
-      // The noisy job is now exhausted...
-      expect((await hit(built, noisy.id)).statusCode).toBe(429);
-      // ...and the brand-new, never-hit job is unaffected.
-      expect((await hit(built, quiet.id)).statusCode).toBe(200);
+      const noisy = addressOf(makeJob(built, 'rl-noisy'));
+      const quiet = addressOf(makeJob(built, 'rl-quiet'));
+      for (let i = 0; i < INGRESS_RATE_LIMIT_MAX; i++) await hit(built, noisy);
+      expect((await hit(built, noisy)).statusCode).toBe(429);
+      expect((await hit(built, quiet)).statusCode).toBe(200);
     } finally {
       await built.app.close();
     }
   });
 
-  it('a 429 for an UNKNOWN jobId mints no file in the data dir', async () => {
+  it('a 429 for an UNKNOWN address mints no file in the data dir', async () => {
     const { built } = await setup();
     try {
-      const unknown = 'j_01ARZ3NDEKTSV4RRFFQ69G5FAV';
+      const unknown = 'a_01ARZ3NDEKTSV4RRFFQ69G5FAV';
       for (let i = 0; i < INGRESS_RATE_LIMIT_MAX + 3; i++) await hit(built, unknown);
+      expect(existsSync(join(dir, 'webhooks', `${unknown}.received.json`))).toBe(false);
       expect(existsSync(join(dir, 'webhooks', `${unknown}.jsonl`))).toBe(false);
     } finally {
       await built.app.close();
     }
   });
 
-  // The Todoist ingress routes share this policy (spec/08 § Todoist). The
-  // limiter short-circuits BEFORE the route handler, so these hits need no
-  // valid signature to consume the bucket — a 401'd hit still counts, which is
-  // the point: an unauthenticated caller cannot burst the ingress for free.
-  it('the SHARED todoist route buckets per source IP and mints no per-job file on 429', async () => {
-    // No `:jobId` on this route, so the key degrades to `|<ip>` and the 429
-    // audit has no job to belong to — it goes to the server logger instead.
+  it('refused hits on a checked address count against its bucket and write no log', async () => {
     const { built } = await setup();
     try {
       const job = built.jobs.create({
-        name: 'rl-todoist-shared',
-        trigger: { type: 'webhook', scheme: 'todoist', secret: 's3cret' },
+        name: 'rl-checked',
+        trigger: {
+          type: 'webhook',
+          check: { type: 'token', from: { in: 'header', name: 'x-test' } },
+          secret: 's3cret',
+        },
         action: { type: 'spawn', hostId: 'd1', folder: '/x', prompt: 'go' },
       });
-      const sharedHit = () =>
-        built.app.inject({
-          method: 'POST',
-          url: '/api/webhooks/todoist',
-          headers: { 'content-type': 'application/json' },
-          payload: '{}',
-        });
       const codes: number[] = [];
       for (let i = 0; i < INGRESS_RATE_LIMIT_MAX + 3; i++)
-        codes.push((await sharedHit()).statusCode);
+        codes.push((await hit(built, addressOf(job))).statusCode);
       expect(codes.filter((c) => c === 401)).toHaveLength(INGRESS_RATE_LIMIT_MAX);
       expect(codes.filter((c) => c === 429)).toHaveLength(3);
-      // An unverified caller must not be able to write into any job's log.
       expect(existsSync(join(dir, 'webhooks', `${job.id}.jsonl`))).toBe(false);
     } finally {
       await built.app.close();

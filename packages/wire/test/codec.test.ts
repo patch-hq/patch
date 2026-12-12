@@ -404,7 +404,7 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     totalBytes: 340_000_000,
   },
   'host.update': { type: 'host.update', hostId: 'host-a' },
-  'host.restarting': { type: 'host.restarting', hostId: 'host-a' },
+  'host.restarting': { type: 'host.restarting', hostId: 'host-a', reason: 'update' },
   'host.update_failed': {
     type: 'host.update_failed',
     hostId: 'host-a',
@@ -1823,6 +1823,14 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     surfaceKind: 'mobile',
     format: 'm4a',
     audioBase64: 'AAECAwQ=',
+  },
+  'patch.voice.direct_call_reading': {
+    type: 'patch.voice.direct_call_reading',
+    chatId: 'c1',
+    callId: 'call-1',
+    surfaceId: 's1',
+    seq: 12,
+    offset: 40,
   },
   'patch.voice.direct_call_timing': {
     type: 'patch.voice.direct_call_timing',

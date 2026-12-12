@@ -13,37 +13,17 @@ import { loadConfig } from '../config.js';
 interface JobShape {
   id: string;
   name?: string;
-  trigger?: { type: string; scheme?: string };
+  trigger?: { type: string; address?: string };
 }
 
 /**
- * Inbound ingress trigger types and their server route prefix (spec/08
- * ## Webhook / Todoist): the server exposes
- *   webhook  → POST /api/webhooks/<jobId>
- * Cron jobs have no ingress URL and are excluded. Todoist is NOT here — it is
- * job-less, see ingressUrl.
+ * The live URL a webhook job's sender posts to: its address's. Several jobs on
+ * one address share the URL, and each job's own conditions decide what it takes
+ * (spec/08 § Addresses). Null for a job with no webhook trigger.
  */
-const INGRESS_PREFIX: Record<string, string> = {
-  webhook: '/api/webhooks',
-};
-
-/** The one shared Todoist callback URL (spec/08 § Todoist › Shared ingress). */
-const TODOIST_INGRESS = '/api/webhooks/todoist';
-
-/** Build the live ingress URL for a job, or null if its trigger has none. */
 function ingressUrl(serverUrl: string, job: JobShape): string | null {
-  const type = job.trigger?.type;
-  if (type === undefined) return null;
-  const base = serverUrl.replace(/\/$/, '');
-  // A Todoist app has exactly ONE callback URL, so every todoist job is driven
-  // by the same job-less endpoint — reporting a per-job URL here would hand the
-  // user a URL that 401s for any job wired the normal way (the shared one carries each job's own secret).
-  if (type === 'webhook' && job.trigger?.scheme === 'todoist') {
-    return `${base}${TODOIST_INGRESS}`;
-  }
-  const prefix = INGRESS_PREFIX[type];
-  if (prefix === undefined) return null;
-  return `${base}${prefix}/${job.id}`;
+  if (job.trigger?.type !== 'webhook' || job.trigger.address === undefined) return null;
+  return `${serverUrl.replace(/\/$/, '')}/api/webhooks/${job.trigger.address}`;
 }
 
 export function registerHooksCommands(program: Command): void {
@@ -58,11 +38,8 @@ export function registerHooksCommands(program: Command): void {
         const t = getTransport(opts);
         const serverUrl = loadConfig().serverUrl;
         const res = await listJobs(t);
-        // Every ingress-bearing trigger (webhook / todoist) has a
-        // discoverable POST URL; cron jobs do not. Compute the URL from the
-        // server base + the route prefix for the trigger type so `hooks list`
-        // actually emits the URL its description promises (spec/17 'List
-        // webhook URLs by trigger').
+        // Every webhook job has a discoverable POST URL, its address's; cron
+        // jobs do not (spec/17 'List webhook URLs by trigger').
         const hooks = res.jobs.flatMap((j) => {
           const hookUrl = ingressUrl(serverUrl, j);
           return hookUrl === null ? [] : [{ ...j, hookUrl }];

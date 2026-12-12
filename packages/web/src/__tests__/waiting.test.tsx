@@ -24,7 +24,7 @@ function job(id: string, over: Record<string, unknown> = {}): Job {
     enabled: true,
     oneOff: true,
     createdAt: 1000,
-    trigger: { type: 'webhook', scheme: 'none' },
+    trigger: { type: 'webhook', check: { type: 'none' } },
     action: { type: 'message', chatId: 'c1', prompt: 'go' },
     ...over,
   } as unknown as Job;

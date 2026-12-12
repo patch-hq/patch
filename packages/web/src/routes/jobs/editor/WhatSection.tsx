@@ -1,3 +1,4 @@
+import { webhookPreset } from '@patch/wire/jobs';
 import type { JSX } from 'react';
 import { useChatStore } from '../../../stores/chatStore.js';
 import { ScriptCommandEditor } from './ScriptCommandEditor.js';
@@ -12,7 +13,9 @@ import {
 import { Field, Segmented, type SectionProps } from './Field.js';
 import { HostFolderPicker } from './HostFolderPicker.js';
 import { ModelField } from './ModelFields.js';
-import { WEBHOOK_SOURCES, sourceOf } from './webhookSources.js';
+import { FieldPicker } from './FieldPicker.js';
+import { useWebhookLast } from './useWebhookLast.js';
+import { useAddresses } from './useAddresses.js';
 
 type Kind = 'chat' | 'script';
 
@@ -31,10 +34,15 @@ export function WhatSection({
   const { action, trigger } = draft;
   const recipient = useRecipient(action.type === 'message' ? action.chatId : '');
   const chats = Object.values(useChatStore((s) => s.chats));
-  const hasPayload = trigger.type === 'webhook' || trigger.type === 'tap';
+  const last = useWebhookLast(trigger.type === 'webhook' ? draft.base?.id : undefined);
+  const hasPayload = trigger.type === 'webhook';
   const mode = chatModeOf(action);
-  const item = trigger.type === 'webhook' ? WEBHOOK_SOURCES[sourceOf(trigger)].item : undefined;
-  const itemLabel = item ? `One chat per ${item.label}` : 'One chat per item';
+  const { addresses } = useAddresses();
+  const senderId =
+    trigger.type !== 'webhook'
+      ? undefined
+      : (draft.address ?? addresses.find((a) => a.id === trigger.address))?.preset;
+  const itemKey = senderId !== undefined ? webhookPreset(senderId)?.itemKey : undefined;
   const kind: Kind = action.type === 'script' ? 'script' : 'chat';
   const place = (hostId: string, folder: string): void =>
     update((d) => withAction(d, { hostId, folder }));
@@ -86,26 +94,23 @@ export function WhatSection({
               value={mode}
               data-testid="job-chat-mode"
               onChange={(e) =>
-                update((d) =>
-                  withChatMode(d, e.target.value as ChatMode, recipient, item?.key ?? ''),
-                )
+                update((d) => withChatMode(d, e.target.value as ChatMode, recipient, itemKey ?? ''))
               }
             >
               <option value="spawn">New chat each run</option>
               <option value="same">Same chat every run</option>
-              {hasPayload || mode === 'item' ? <option value="item">{itemLabel}</option> : null}
+              {hasPayload || mode === 'item' ? (
+                <option value="item">One chat per item</option>
+              ) : null}
               <option value="existing">Existing chat…</option>
             </select>
           </Field>
           {action.type === 'continue' && action.key !== undefined ? (
-            <Field label="Key">
-              <input
-                value={action.key}
-                placeholder="{{payload.event_data.id}}"
-                data-testid="job-ensure-key"
-                onChange={(e) => update((d) => withAction(d, { key: e.target.value }))}
-              />
-            </Field>
+            <FieldPicker
+              value={action.key}
+              last={last}
+              onChange={(key) => update((d) => withAction(d, { key }))}
+            />
           ) : null}
           {action.type === 'message' ? (
             <Field label="Recipient" error={problems.chat}>

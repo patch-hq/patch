@@ -20,7 +20,7 @@ const PENDING_ONE_OFF = {
   name: 'parcel arrival',
   enabled: true,
   oneOff: true,
-  trigger: { type: 'webhook', scheme: 'none' },
+  trigger: { type: 'webhook', address: 'a_hook' },
   filter: null,
   action: { type: 'spawn', hostId: 'd1', folder: '~/projects/portfolio', prompt: 'track it' },
   createdAt: 2,

@@ -10,8 +10,6 @@ export interface PostContext {
   installDir: string;
   /** The runtime the `patch` launcher runs. */
   stableNode: string;
-  /** The version folder that was current before this install: the one a rollback goes back to. */
-  previousDir: string | undefined;
   /** Task ids not to run (the first install provisions the sandbox before it starts, and stops if it cannot). */
   skip?: readonly string[];
   provisionSandbox?: (platform: NodeJS.Platform, io: { out(line: string): void }) => Promise<void>;

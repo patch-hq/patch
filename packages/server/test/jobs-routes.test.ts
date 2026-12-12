@@ -408,7 +408,11 @@ describe('jobs REST routes', () => {
     try {
       const job = built.jobs.create({
         name: 'serialised',
-        trigger: { type: 'webhook', scheme: 'todoist', secret: 's3cret' },
+        trigger: {
+          type: 'webhook',
+          check: { type: 'token', from: { in: 'header', name: 'x-test' } },
+          secret: 's3cret',
+        },
         action: { type: 'spawn', hostId: 'd1', folder: '/x', prompt: 'go' },
         concurrency: 1,
       });
@@ -479,7 +483,11 @@ describe('jobs REST routes', () => {
     try {
       const job = built.jobs.create({
         name: 'bounded',
-        trigger: { type: 'webhook', scheme: 'todoist', secret: 's3cret' },
+        trigger: {
+          type: 'webhook',
+          check: { type: 'token', from: { in: 'header', name: 'x-test' } },
+          secret: 's3cret',
+        },
         action: { type: 'spawn', hostId: 'd1', folder: '/x', prompt: 'go' },
         concurrency: 1,
       });
@@ -503,7 +511,11 @@ describe('jobs REST routes', () => {
     try {
       const job = built.jobs.create({
         name: 'unlimited',
-        trigger: { type: 'webhook', scheme: 'todoist', secret: 's3cret' },
+        trigger: {
+          type: 'webhook',
+          check: { type: 'token', from: { in: 'header', name: 'x-test' } },
+          secret: 's3cret',
+        },
         action: { type: 'spawn', hostId: 'd1', folder: '/x', prompt: 'go' },
       });
       built.jobDispatcher.dispatch(job, { n: 1 }, 'webhook');
@@ -1107,7 +1119,7 @@ describe('jobs REST routes', () => {
     store.disable(off.id);
     const hook = store.create({
       name: 'hook',
-      trigger: { type: 'webhook', scheme: 'none' },
+      trigger: { type: 'webhook', check: { type: 'none' } },
       action,
     });
     const list = async (withScheduler: boolean) => {

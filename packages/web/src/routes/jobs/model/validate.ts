@@ -13,6 +13,7 @@ export type FieldKey =
   | 'group'
   | 'schedule'
   | 'webhook'
+  | 'address'
   | 'follows'
   | 'dates'
   | 'filter'
@@ -46,7 +47,10 @@ export type Problems = Partial<Record<FieldKey, string>>;
 const FIELD_BY_PATH: ReadonlyArray<readonly [prefix: string, key: FieldKey]> = [
   ['name', 'name'],
   ['group', 'group'],
-  ['trigger.scheme', 'webhook'],
+  ['trigger.check', 'webhook'],
+  ['trigger.addressName', 'address'],
+  ['trigger.address', 'address'],
+  ['trigger.handshake', 'webhook'],
   ['trigger.secret', 'webhook'],
   ['trigger.path', 'webhook'],
   ['trigger.jobId', 'follows'],
@@ -71,12 +75,11 @@ const FIELD_BY_PATH: ReadonlyArray<readonly [prefix: string, key: FieldKey]> = [
   ['action.goals', 'goals'],
 ];
 
-function fieldOf(issue: Issue, draft: JobDraft): FieldKey {
+function fieldOf(issue: Issue): FieldKey {
   const path = issue.path.join('.');
   const hit = FIELD_BY_PATH.find(([prefix]) => path === prefix || path.startsWith(`${prefix}.`));
   if (!hit) return 'form';
-  // A tap's job id is picked in the webhook section, a follows' in the sequence one.
-  return hit[1] === 'follows' && draft.trigger.type === 'tap' ? 'webhook' : hit[1];
+  return hit[1];
 }
 
 function messageOf(issue: Issue): string {
@@ -113,6 +116,17 @@ function extraProblems(draft: JobDraft, jobs: ReadonlyArray<TriggerOf>): Problem
   if (draft.wakeHost && trigger.type !== 'cron') {
     out.wakeHost = 'Wake host needs a cron schedule';
   }
+  if (trigger.type === 'webhook') {
+    const a = draft.address;
+    if (trigger.address === '' && !a) out.address = 'Name this address';
+    if (a) {
+      // A new address, or an existing one open for editing.
+      if (a.name.trim() === '') out.address = 'Name this address';
+      if (a.check.type !== 'none' && a.secret === undefined && a.handshake?.type !== 'saveSecret') {
+        out.webhook = 'Add the secret';
+      }
+    }
+  }
   if (scheduleUnreadable(draft)) out.schedule = 'Not a schedule I can read';
   if (trigger.type === 'follows') {
     const selfId = draft.base?.id;
@@ -130,7 +144,7 @@ export function validateDraft(draft: JobDraft, jobs: ReadonlyArray<TriggerOf>): 
   const parsed = (built.kind === 'create' ? JobCreateBody : JobPatchBody).safeParse(built.body);
   if (!parsed.success) {
     for (const issue of parsed.error.issues) {
-      problems[fieldOf(issue, draft)] ??= messageOf(issue);
+      problems[fieldOf(issue)] ??= messageOf(issue);
     }
   }
   return { ...extraProblems(draft, jobs), ...problems };

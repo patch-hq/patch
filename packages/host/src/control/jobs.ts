@@ -31,6 +31,11 @@ function parseRunsLimit(raw: string | number | undefined): number {
   return Math.min(5000, n);
 }
 
+/** The URL path a watch's sender posts to: its address, not the job. */
+function hookPathOf(job: { id: string; trigger: { type: string; address?: string } }): string {
+  return `/api/webhooks/${job.trigger.type === 'webhook' && job.trigger.address ? job.trigger.address : job.id}`;
+}
+
 export function registerJobs(app: FastifyInstance, kit: RouteKit, deps: JobsDeps): void {
   // The jobs live on the server; these routes are the agent's way to them.
   const jobFailure = (err: unknown): unknown => {
@@ -83,11 +88,10 @@ export function registerJobs(app: FastifyInstance, kit: RouteKit, deps: JobsDeps
     return {
       ok: true,
       id: job.id,
-      // A new hook is posted to `<server url>/api/webhooks/<id>` with
+      // A new hook is posted to `<server url>/api/webhooks/<address>` with
       // `Authorization: Bearer <secret>`; `patch hooks list` prints the full URL.
-      ...(secret !== undefined
-        ? { hookPath: `/api/webhooks/${job.id}`, secret }
-        : { tapping: body.jobId }),
+      hookPath: hookPathOf(job),
+      secret,
       ...(expiresAt !== undefined ? { expiresAt: new Date(expiresAt).toISOString() } : {}),
     };
   });
@@ -100,9 +104,7 @@ export function registerJobs(app: FastifyInstance, kit: RouteKit, deps: JobsDeps
         .filter((j) => j.ownerChatId === chatId)
         .map((j) => ({
           id: j.id,
-          ...(j.trigger.type === 'tap'
-            ? { tapping: j.trigger.jobId }
-            : { hookPath: `/api/webhooks/${j.id}` }),
+          hookPath: hookPathOf(j),
           ...(j.filter ? { filter: j.filter } : {}),
           ...(j.expiresAt !== undefined ? { expiresAt: new Date(j.expiresAt).toISOString() } : {}),
         })),

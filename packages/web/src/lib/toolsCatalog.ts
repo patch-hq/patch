@@ -501,8 +501,7 @@ const PATCH_TOOLS: ToolCatalogEntry[] = [
     label: 'patch_watch_webhook',
     category: 'patch',
     description: 'Wakes this chat when a webhook fires, for a limited time, scoped to this chat.',
-    params:
-      'jobId?: string, filter?: string, message?: string, until?: string, for?: string | number',
+    params: 'filter?: string, message?: string, until?: string, for?: string | number',
   },
   {
     name: patchToolId('patch_watch_webhook_list'),

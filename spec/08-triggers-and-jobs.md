@@ -86,55 +86,49 @@ Payload to filter/action: `{ firedAt: <ISO timestamp> }` — same shape as cron'
 
 ### Webhook
 
+A webhook job listens on an **address** (`§ Addresses` below) and keeps only its own conditions.
+
 ```json
-{
-  "type": "webhook",
-  "path": "github",
-  "secret": "<random>",
-  "scheme": "github"
-}
+{ "type": "webhook", "address": "todoist" }
 ```
 
-Server exposes `POST /api/webhooks/<unguessable-jobId>`. The server-issued jobId (`j_<ulid>`) is the URL secrecy layer. A Todoist app has a single callback URL, so Todoist jobs additionally answer on one shared, job-less endpoint that fans out (see § Todoist below).
+The server exposes `POST /api/webhooks/<address id>` (GET and HEAD too; the body may be JSON, a form, or anything else, up to 25 MB). A job is checked by its address's `check`, which is data, so a new sender is a new preset and not new server code.
 
-`scheme` is one of:
+`check` is one of:
 
-- `none` — URL secrecy only. Accept anything to that URL.
-- `bearer` — for plain HTTP clients that cannot compute a signature (Home Assistant `rest_command`, curl). Server expects `Authorization: Bearer <secret>` and compares it to the job's `secret` in constant time.
-- `hmac-sha256` — generic HMAC. Server expects header `X-Patch-Signature: hex(hmac_sha256(secret, body))`.
-- `github` — GitHub's `X-Hub-Signature-256: sha256=<hex>` scheme.
-- `stripe` — Stripe's signed-event scheme.
-- `todoist` — Todoist's `X-Todoist-Hmac-SHA256: <base64>` over the raw body, keyed on the Todoist app's client secret (the job's `secret`).
+- `none`: URL secrecy only. Accept anything to that URL.
+- `token`: a plain secret the sender puts in a header, a query parameter or a body field (`from: { in, name, key? }`, optional `prefix`, such as `Bearer `). Compared in constant time to the job's `secret`. Covers Home Assistant, GitLab and Telegram.
+- `signature`: an HMAC of the request. `header` carries it; `hash` is `sha256`, `sha1` or `sha512`; `encoding` is `hex` or `base64`; `prefix` is text before the digest. `content` is the signed text, a template over `{body}`, `{timestamp}`, `{id}`, `{url}` and `{method}` (default `{body}`). `timestamp` (`{ source, unit }`) and `tolerance` (seconds) reject a stale request after the signature matches. `id` names the header the `{id}` comes from. `separator` splits a header that carries several signatures, and a `key=value` entry form (Stripe's `t=…,v1=…`) is read by naming the key. `secretFormat` says whether the secret is text or base64 and which prefix (`whsec_`) to strip.
 
-Server has built-in code for each scheme (~30 lines apiece).
+`handshake` covers senders that verify the receiver first: `echo { when: { field, is }, value, reply }` answers a request (Slack's `url_verification`) with a value taken from it, after the check passes; `saveSecret { field }` stores the secret the sender offers (Notion's `verification_token`), only while the job has none, before the check.
 
-Security is server-side. Signature verification passes before any chat is spawned; skills run inside spawned chats afterward.
+`preset` names the sender the check was copied from, for display and to default the chat key. The presets are GitHub, GitLab, Home Assistant, Linear, Notion, Slack, Standard Webhooks, Stripe, Svix, Telegram and Todoist; each was checked against the sender's own documentation and has a recorded real-format request in the server tests. The Home Assistant preset (`Authorization: Bearer <secret>`) is a convention, not something Home Assistant documents.
+
+Security is server-side. The check passes before any chat is spawned.
+
+The filter and a chat's `key` templates read `{ payload, now, headers }`. Headers are lower-cased; the header that carries the proof (the check's signature or token header, `authorization`, `proxy-authorization`, `cookie`) is removed.
 
 For high-volume sources (GitHub repos that fire on every push/comment), recommend the user configure the source itself to scope which events to send. Patch's filter is the second line of defence; the source's own scoping is the first.
 
-### Todoist
+#### Last request
 
-Todoist is not a trigger type of its own: it is an ordinary `webhook` trigger with `scheme: "todoist"` and the Todoist app's client secret as `secret`, put in by whoever creates the job. There is no separate `todoist` trigger type, and no server env secret: each job carries its own.
+Each address keeps the last request it accepted and the last it turned away (`<dataDir>/webhooks/<addressId>.received.json` and `.rejected.json`, overwritten, body kept to 256 KB). A rejection carries a code (`missing`, `mismatch`, `stale`, `malformed`, `no-secret`), and for a signature the received and expected values and the signed text. Proof headers are shown as `••••`. `GET /api/jobs/:id/webhooks` returns `{ webhooks, last }`. The editor shows it under "Last request" and uses it to offer the fields of a real request when choosing what makes one chat per item.
 
-```json
-{ "type": "webhook", "scheme": "todoist", "secret": "<todoist client secret>" }
-```
+#### Addresses
 
-The job-level JSONata `filter` selects events (e.g. `payload.event_name = 'item:added'`).
+An address is its own object, owned by the account: `name`, `preset` (the sender; it only pre-fills the check), `secret`, `check`, `handshake` and its URL `/api/webhooks/<id>`. It works for any sender. Any number of jobs listen on one (`GET /api/addresses`, `GET`/`PATCH /api/addresses/:id`; a change applies to every job on it). A create or patch body names an address (`{ type: "webhook", address }`) or sends the settings of a new one (`{ type: "webhook", addressName?, check, secret?, handshake?, preset? }`), which the server creates for the job; older clients send only the second form.
 
-Matching tasks produce a payload containing the task object.
+One delivery fans out: every enabled job on the address whose own filter passes fires, so one request may fire several jobs. An address with no check can have only one job (a second is refused, as is removing the check from an address several jobs use). A request that fails the address's check is `401` and is written to the address's last-rejected file; an unknown address is `404`. Deleting a job keeps its address while other jobs use it; an address with no jobs goes with its last job. Addresses are created and edited in the job editor only.
 
-#### Shared ingress — `POST /api/webhooks/todoist`
+Response is the per-job outcome list: `{ "results": [ { "jobId": "j_...", "status": "sent" | "buffered" | "queued" | "refused" | "filter-rejected" | "filter-error", "fireId"?: "..." } ] }`.
 
-A Todoist app has exactly **one** callback URL. Per-job URLs therefore do not work for Todoist: every new subscription would have to rotate the URL in the app console, breaking the previous one, capping the whole server at a single Todoist job. So Todoist ingress is one shared, job-less endpoint — set it once in the Todoist app console and never touch it again.
+#### Event text
 
-`POST /api/webhooks/todoist` **fans out** to every enabled `webhook` job with `scheme: "todoist"` whose own `secret` verifies the signature. Each such job has its own filter evaluated against that same payload, and each job whose filter passes dispatches its own action. One inbound event may fire zero, one, or several jobs.
+A chat spawned or continued by a webhook gets the event JSON appended to its prompt, cut at 20,000 characters with a note saying how much was left out.
 
-Per-job observability is unchanged: each job the event is fanned out to gets its own `webhooks.jsonl` line (signature/filter/status) and, on a fire, its own `runs.jsonl` entry — exactly as if it had its own URL.
+#### Older jobs
 
-No fallback. If no enabled todoist-scheme job has a secret, the endpoint refuses every request (`503`) rather than accepting unverified posts. Signature failures (`401`) and the unconfigured refusal are audited on the server logger, not in any per-job log: the caller is unverified at that point, so it must not be able to cause a write into a job's log file.
-
-Response is the per-job outcome list: `{ "results": [ { "jobId": "j_...", "status": "sent" | "buffered" | "queued" | "refused" | "filter-rejected" | "filter-error", "fireId"?: "..." } ] }`. An event whose signature verifies against no job is refused (`401`).
+Jobs written with `scheme` are translated on read and on create/patch (none, bearer, hmac-sha256, github, stripe, todoist). On load, a stored webhook job that still carries its settings inline is moved onto an address, once, with the jobs backed up first and the write atomic: jobs on the shared URL (`shared`, or the old `todoist` scheme) share one address named after the sender (`todoist` keeps `/api/webhooks/todoist`) with their existing secret and check; every other webhook job gets its own address under its job id, so `/api/webhooks/<jobId>` keeps working. Shared jobs whose settings differ do not share. A stored `tap` job (a trigger since removed) is read as a disabled webhook with `problem` set to "This job listened to another job's webhook, which Patch no longer supports. Give it its own webhook." It cannot be enabled until its trigger is rewritten.
 
 ### Follows
 
@@ -143,17 +137,6 @@ A `follows` trigger — `{ type: 'follows', jobId, on? }` — fires the job when
 - The followed job must exist at write time, and a job may not follow itself directly or through a chain; both are refused with a validation error on `trigger.jobId`.
 - A disabled or archived follower does not fire. The follower's own filter, gate, window and concurrency apply as for any trigger; the filter payload is `{ followedJobId, status, chatId? }`.
 - Its run entries carry `trigger: 'follows'`.
-
-### Tap
-
-A `tap` trigger — `{ type: 'tap', jobId }` — listens in on another webhook job. Every delivery the tapped job accepts (its own signature check passed) is also offered to each enabled job tapping it. The tapped job keeps doing exactly what it did; it need not be the one that wants the delivery, and its own filter does not hide a delivery from its taps.
-
-- `jobId` must name an existing job whose trigger is `webhook`, checked at write time.
-- The tap's filter, gate, window and concurrency apply as for any trigger, against the same `{ payload, now }` the tapped job built.
-- A disabled or archived tap does not fire. Its run entries carry `trigger: 'tap'`.
-- It has no URL of its own.
-
-A tap exists so a second consumer can watch a shared hook (one poller posting every new work message) without owning it or being able to change it.
 
 ## Chat watches
 
@@ -164,7 +147,7 @@ A chat watch is an ordinary job with two extra fields, which let a chat own it:
 
 Both are optional on any job, so absent means the job outlives every chat as before. A server sweep (every 30 seconds) enforces them against the chat registry's mirrored status. A chat the registry has no row for is left alone, since the mirror is empty after a restart until each host re-announces its chats.
 
-The chat sets one up with `patch_watch_webhook` (`06-threads-manager-speakers.md` § Cross-chat tools): without `jobId` it creates a new `bearer` webhook job whose `message` action delivers into the calling chat with the payload; with `jobId` the job is a `tap` of that webhook. `filter` and an end time (`until` or `for`) are optional. `patch_watch_webhook_list` and `patch_watch_webhook_cancel` list and end the calling chat's own watches; a watch of another chat is reported as not found. Watches show in the Jobs view like any job, with a `tap` described as "When another job's webhook fires".
+The chat sets one up with `patch_watch_webhook` (`06-threads-manager-speakers.md` § Cross-chat tools): it creates a new webhook job (a `token` check on `Authorization: Bearer`, with a generated secret) whose `message` action delivers into the calling chat with the payload. `filter` and an end time (`until` or `for`) are optional. `patch_watch_webhook_list` and `patch_watch_webhook_cancel` list and end the calling chat's own watches; a watch of another chat is reported as not found. Watches show in the Jobs view like any job.
 
 ## Filter
 
@@ -537,7 +520,7 @@ Unlike `archived`, a job can be given a group at birth — there's no reason a j
 Two log streams per job, both stored under the server's data dir:
 
 - `/data/runs/<jobId>.jsonl` — every fire (cron tick, webhook accepted, todoist push, or a manual Run now — § Manual run). Records `{ts, jobId, status, trigger, payloadDigest, action?}`, where `trigger` is `cron | webhook | todoist | manual`. The `action` carries the chatId this fire dispatched to (the per-fire chat for `spawn`, the stable `jobchat-<jobId>` for `continue`, the target for `message`) so the run is navigable to its chat. Status is one of `ok | dispatch-error | buffered | queued | slot-timeout | chat-error | gate-held | gate-error`. `queued` / `slot-timeout` belong to the concurrency gate (§ Concurrency): a queued fire is recorded when it queues and again when it dispatches, so a job's history shows how long it waited. `gate-held` / `gate-error` belong to the job's own gate (§ Gate) and are the two ways a gate stops a fire; a fire the gate let through writes no row of its own, only the ordinary one its action produces, carrying the gate's reason as that row's `output`. A `script` fire's `exitCode` / `output` and a gate's are the same two fields — for a `script` action they are the record of the work, for a gate they are the verdict and its reason. A filter rejection is NOT a run (§ Filter, § Execution model): it is recorded in `webhooks.jsonl` as `filter: reject` and produces no `runs.jsonl` entry at all, so there is no `filter-rejected`/`filter-error` run status. `dispatch-error` covers both ends of the hand-off — the server could not reach the host, or the host took it and refused it (a folder it does not have, a backend with no credential) — and the entry names the host and carries its error text, since a job that silently does nothing on one host is the failure this log exists to catch. `chat-error` is the case after that: the spawn landed, the fire was recorded `ok`, and the chat it created then failed anyway. It is written as a SECOND entry for the same fire, leaving the `ok` in place, because the job did do its part. Without it a job whose every chat dies on its first turn reads as an unbroken run of successes. A `script` fire's rows carry its `fireId`. A result that arrives after the server recorded the fire as "no answer from host" is appended as another row for the same fire (same `fireId` and `ts`, `late: true`) and read back in place of the unanswered one, so the run shows what really happened; it retires a one-off job on success and fires the followers that wait for success (those taking any outcome fired on the unanswered row). The failing chat is attributed to its job through the concurrency slot it holds, or through the persisted chatId → jobId link when the job has no limit and so holds no slot. This is what powers `GET /api/jobs/:id/runs` and the `patch_job_runs` MCP tool.
-- `/data/webhooks/<jobId>.jsonl` — every inbound HTTP webhook hit (only for webhook/todoist triggers), including signature failures and filter rejections. The firehose. Powers `GET /api/jobs/:id/webhooks` and `patch_job_webhooks`.
+- `/data/webhooks/<jobId>.jsonl` — every inbound HTTP webhook hit (only for webhook triggers; one line per job a delivery reached), including signature failures and filter rejections. The firehose. Powers `GET /api/jobs/:id/webhooks` and `patch_job_webhooks`.
 
 Both are observability files — non-fsync'd appends. The job definition at `/data/jobs/<id>.json` is fsync'd in the store. The user-visible run record is the chat each fire spawns or messages; `runs.jsonl` is for debugging.
 
@@ -548,8 +531,7 @@ A job that names a `skill` in a `spawn` action delivers `/<skill>\n<payload>` as
   "name": "todoist @claude tasks",
   "trigger": {
     "type": "webhook",
-    "scheme": "todoist",
-    "secret": "<todoist client secret>"
+    "address": "todoist"
   },
   "filter": "'claude' in payload.event_data.labels",
   "action": {
@@ -577,7 +559,7 @@ Simultaneous edits: last-write-wins. The user is the only writer, just from diff
 ## Execution model
 
 1. Trigger fires (cron tick from server's scheduler, HTTP POST to `/api/webhooks/...`, Todoist webhook).
-2. For webhooks: server verifies signature against the trigger's `secret + scheme`. Drop on mismatch. Logged in `webhooks.jsonl` either way.
+2. For webhooks: server runs the trigger's `check` with its `secret`. Drop on mismatch. Logged in `webhooks.jsonl` either way.
 3. Server evaluates filter (JSONata) on the payload. Microseconds. No LLM. Filter rejection logged in `webhooks.jsonl`; no run.
 4. If the job has a `gate` (§ Gate), the server sends its command to the gate's host and waits, and the fire is touched no further until an answer comes back: no templates resolved, no slot taken, no queue entry, no pending record. A hold ends the fire here with a `gate-held` run, a fault with a `gate-error` one, and a gate whose host is offline is a fault rather than a buffered fire. Only exit 0 continues to step 5.
 5. If filter and gate passed: server resolves templates. If the job is at its concurrency limit the fire is queued here and steps 6-8 wait for a slot (§ Concurrency); otherwise it dispatches the action to the host it names.
@@ -585,7 +567,7 @@ Simultaneous edits: last-write-wins. The user is the only writer, just from diff
 7. The server writes the run to `runs.jsonl` (success or failure), filling the chatId and the outcome from the events that host emits back through it — `chat.spawned` for a fire that landed, the host's own error (`folder_not_found` and the like) for one that did not. A gated fire's row also carries what its gate said, so the fire stays one row. No host writes to the server's logs; a host reports and the server records.
 8. If the action's host is offline, the server buffers the action in `/data/pending/<hostId>/` and flushes when that host reconnects (see `12-error-and-offline.md`).
 
-Webhook triggers support a defined set of HMAC signature schemes; other vendors are reached via skills layered over a generic webhook trigger. Cross-job orchestration is done by a chat calling `patch_spawn` itself.
+Webhook checks are data (§ Webhook), so a new sender needs a preset, not new server code. Cross-job orchestration is done by a chat calling `patch_spawn` itself.
 
 ## Manual run
 

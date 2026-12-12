@@ -2,6 +2,7 @@
 // helper with a stubbed network. Model rules (what is sent, what is refused)
 // have their own tests; these pin what the screen does with them.
 
+import { webhookPreset } from '@patch/wire/jobs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -52,6 +53,19 @@ const json = (body: unknown, status = 200): Response =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
 /** A server holding `jobs`; every request is recorded in `calls`. */
+const ADDRESSES = [
+  {
+    id: 'gh',
+    name: 'GitHub · patch',
+    preset: 'github',
+    secret: 's',
+    check: webhookPreset('github')!.check,
+    createdAt: 1,
+    updatedAt: 1,
+    jobCount: 3,
+  },
+];
+
 function serve(jobs: Job[], extra: (c: Call) => Response | undefined = () => undefined): Call[] {
   const calls: Call[] = [];
   vi.stubGlobal(
@@ -72,6 +86,9 @@ function serve(jobs: Job[], extra: (c: Call) => Response | undefined = () => und
       if (call.method === 'PATCH') {
         const id = call.url.split('/').pop();
         return json({ ...jobs.find((j) => j.id === id), ...(call.body as object) });
+      }
+      if (call.url.includes('/api/addresses') && call.method === 'GET') {
+        return json({ addresses: ADDRESSES });
       }
       if (call.url.includes('/api/folders')) {
         return json({ hosts: [{ hostId: 'h1', roots: ['/work'], recent: [] }] });
@@ -277,35 +294,61 @@ describe('When', () => {
     expect(screen.getByTestId('job-schedule-raw-toggle')).toHaveTextContent('RRULE');
   });
 
-  it('switches to a webhook by source and shows the URL of a saved one', async () => {
-    const hook = makeJob({ id: 'j3', trigger: { type: 'webhook', scheme: 'github', secret: 's' } });
+  it('shows the address a webhook listens on, and switches the job to a new one with a name', async () => {
+    const hook = makeJob({ id: 'j3', trigger: { type: 'webhook', address: 'gh' } });
     const calls = serve([hook]);
     mount('j3');
-    expect(await screen.findByTestId('job-webhook-source-github')).toHaveAttribute(
-      'aria-pressed',
-      'true',
+    expect(await screen.findByTestId('job-address-summary')).toHaveTextContent(
+      'Sent by GitHub · signature checked',
     );
-    expect(screen.getByTestId('job-webhook-url')).toHaveValue(
-      `${window.location.origin}/api/webhooks/j3`,
-    );
-    fireEvent.click(screen.getByTestId('job-webhook-source-todoist'));
+    expect(screen.getByTestId('job-webhook-address')).toHaveValue('gh');
+    expect(screen.queryByTestId('job-webhook-secret')).toBeNull();
+    type(screen.getByTestId('job-webhook-address'), '');
+    fireEvent.click(screen.getByTestId('job-save'));
+    expect(await screen.findAllByText('Name this address')).not.toHaveLength(0);
+    expect(sent(calls, 'PATCH')).toBeUndefined();
+    type(await screen.findByTestId('job-address-name'), 'Billing');
+    type(screen.getByTestId('job-webhook-source'), 'todoist');
+    type(screen.getByTestId('job-webhook-secret'), 'k');
     fireEvent.click(screen.getByTestId('job-save'));
     await waitFor(() => expect(sent(calls, 'PATCH')).toBeDefined());
     expect(sent(calls, 'PATCH')?.body).toEqual({
-      trigger: { type: 'webhook', scheme: 'todoist', secret: 's' },
+      trigger: {
+        type: 'webhook',
+        addressName: 'Billing',
+        check: webhookPreset('todoist')!.check,
+        preset: 'todoist',
+        secret: 'k',
+      },
     });
   });
 
-  it('offers one chat per Todoist task for a Todoist webhook, keyed on the task', async () => {
+  it('saves a change to an address to the address, then the job', async () => {
+    const hook = makeJob({ id: 'j3', trigger: { type: 'webhook', address: 'gh' } });
+    const calls = serve([hook]);
+    mount('j3');
+    fireEvent.click(await screen.findByTestId('job-address-edit'));
+    expect(screen.getByTestId('job-webhook-url')).toHaveValue(
+      `${window.location.origin}/api/webhooks/gh`,
+    );
+    type(screen.getByTestId('job-webhook-secret'), 'rotated');
+    fireEvent.click(screen.getByTestId('job-save'));
+    await waitFor(() => expect(sent(calls, 'PATCH')).toBeDefined());
+    const patches = calls.filter((c) => c.method === 'PATCH');
+    expect(patches[0]?.url).toMatch(/\/api\/addresses\/gh$/);
+    expect(patches[0]?.body).toEqual({ secret: 'rotated' });
+  });
+
+  it('offers one chat per item for a webhook, keyed on the Todoist task for a Todoist one', async () => {
     serve([]);
     mount('new');
     expect(await screen.findByTestId('job-chat-mode')).not.toHaveTextContent('One chat per');
     fireEvent.click(await screen.findByTestId('job-when-webhook'));
     expect(screen.getByTestId('job-chat-mode')).toHaveTextContent('One chat per item');
-    fireEvent.click(screen.getByTestId('job-webhook-source-todoist'));
+    expect(screen.getByTestId('job-address-name')).toBeInTheDocument();
+    type(screen.getByTestId('job-webhook-source'), 'todoist');
     type(screen.getByTestId('job-chat-mode'), 'item');
-    expect(screen.getByTestId('job-chat-mode')).toHaveTextContent('One chat per Todoist task');
-    expect(screen.getByTestId('job-ensure-key')).toHaveValue('{{payload.event_data.id}}');
+    expect(screen.getByTestId('job-item-chip')).toHaveTextContent('event_data.id');
   });
 
   it('shows a following job as a step of its sequence, read-only', async () => {
@@ -445,7 +488,7 @@ describe('More options', () => {
   });
 
   it('refuses wake host on a webhook', async () => {
-    serve([makeJob({ id: 'j5', trigger: { type: 'webhook', scheme: 'none' }, wakeHost: true })]);
+    serve([makeJob({ id: 'j5', trigger: { type: 'webhook', address: 'a' }, wakeHost: true })]);
     mount('j5');
     fireEvent.click(await screen.findByTestId('job-more-toggle'));
     expect(await screen.findByText('Wake host needs a cron schedule')).toBeInTheDocument();

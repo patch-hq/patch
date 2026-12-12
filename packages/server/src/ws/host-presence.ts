@@ -2,7 +2,12 @@ import { OUT_OF_BAND_SEQ, type WireEvent } from '@patch/wire';
 import type { Logger } from 'pino';
 import type { SurfaceConnections } from '../areas/connections.js';
 import type { ChatRegistry } from '../chat-registry.js';
-import { HostAway, type HostAwayKind, type HostAwayTimers } from '../host-away.js';
+import {
+  HostAway,
+  type HostAwayKind,
+  type HostAwayTimers,
+  type HostRestartReason,
+} from '../host-away.js';
 import type { HostLink } from '../host-link.js';
 import type { Registry } from '../registry.js';
 import type { ChatStateRelay } from './chat-state.js';
@@ -67,7 +72,8 @@ export class HostPresence {
       timers: deps.hostAway,
       isLinkUp: (hostId) => deps.hostLink.isOnline(hostId),
       hostIds: () => deps.reports.registeredHostIds(),
-      announce: (hostId, status) => this.announce(hostId, status),
+      announce: (hostId, status, reason) => this.announce(hostId, status, reason),
+      lost: (hostId) => this.resolveLost(hostId),
       away: (hostId, kind) => this.markChatsAway(hostId, kind),
     });
   }
@@ -105,12 +111,12 @@ export class HostPresence {
     }
   }
 
-  restarting(hostId: string): void {
-    this.away.announceRestart(hostId);
+  restarting(hostId: string, reason?: HostRestartReason): void {
+    this.away.announceRestart(hostId, reason);
   }
 
-  offlineEvent(hostId: string): WireEvent {
-    const reason = this.deps.hostOfflineReason?.(hostId);
+  offlineEvent(hostId: string, said?: string): WireEvent {
+    const reason = said ?? this.deps.hostOfflineReason?.(hostId);
     return { type: 'host.offline', hostId, ...(reason !== undefined ? { reason } : {}) };
   }
 
@@ -126,18 +132,24 @@ export class HostPresence {
     this.unanswered.delete(hostId);
   }
 
-  /** Tell every surface and host a host's status changed; on offline, resolve what died with it. */
-  announce(hostId: string, status: 'online' | 'offline'): void {
+  /** Tell every surface and host a host's status changed. */
+  announce(hostId: string, status: 'online' | 'offline', reason?: string): void {
     const { deps } = this;
     const event =
-      status === 'online' ? ({ type: 'host.online', hostId } as const) : this.offlineEvent(hostId);
+      status === 'online'
+        ? ({ type: 'host.online', hostId } as const)
+        : this.offlineEvent(hostId, reason);
     deps.connections.sendToAll(event);
     // An agent's cross-chat call naming a down host has to fail inside the turn
     // (spec/03 § Cross-chat tools), so the other hosts must know without asking.
     for (const otherId of deps.hostLink.onlineHostIds()) {
       if (otherId !== hostId) deps.hostLink.sendTo(otherId, 'presence', event);
     }
-    if (status !== 'offline') return;
+  }
+
+  /** The host's link is gone, announced restart or not: resolve what died with it. */
+  resolveLost(hostId: string): void {
+    const { deps } = this;
     deps.history.forgetRunningOn(hostId);
     this.reportUnanswered(hostId);
     deps.terminals.armLossTimer(hostId);

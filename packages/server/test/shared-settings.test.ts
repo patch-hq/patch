@@ -108,6 +108,7 @@ describe('SharedSettingsService', () => {
       onlineHostIds: () => online,
       broadcast: (e) => broadcasts.push(e),
       hostName: (id) => ({ d1: 'hetzner', d2: 'mac' })[id] ?? id,
+      hostGone: (id) => `${{ d1: 'hetzner', d2: 'mac' }[id] ?? id} is offline`,
       validateClaude,
       validateOpenAIKey: async (k) =>
         k.startsWith('sk-')
@@ -1174,6 +1175,7 @@ describe('SharedSettingsService', () => {
     const sent: string[] = [];
     const svc: SharedSettingsService = new SharedSettingsService({
       hostName: (id) => id,
+      hostGone: (id) => `${id} is offline`,
       dataDir: dir,
       keyStore: memoryKeyStore(dir),
       sendToHost: (_hostId, event) => void sent.push(event.type),
@@ -1191,6 +1193,7 @@ describe('SharedSettingsService', () => {
     online = ['d1'];
     const first: SharedSettingsService = new SharedSettingsService({
       hostName: (id) => id,
+      hostGone: (id) => `${id} is offline`,
       dataDir: dir,
       keyStore: memoryKeyStore(dir),
       sendToHost: () => undefined,
@@ -1207,6 +1210,7 @@ describe('SharedSettingsService', () => {
     const snapshots: Array<{ providerKeys: Record<string, string> }> = [];
     const svc: SharedSettingsService = new SharedSettingsService({
       hostName: (id) => id,
+      hostGone: (id) => `${id} is offline`,
       dataDir: dir,
       keyStore: memoryKeyStore(dir),
       sendToHost: (_hostId, event) => {
@@ -1700,6 +1704,7 @@ describe('provider key rechecks', () => {
       const broadcasts: string[] = [];
       const svc = new SharedSettingsService({
         hostName: (id) => id,
+        hostGone: (id) => `${id} is offline`,
         dataDir: dir,
         keyStore: memoryKeyStore(dir),
         sendToHost: () => undefined,

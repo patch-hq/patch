@@ -57,7 +57,7 @@ export class HostFrames {
         if (event.complete === true) presence.recordReturn(event.hostId);
       },
       'host.restarting': (event) => {
-        presence.restarting(event.hostId);
+        presence.restarting(event.hostId, event.reason);
         return 'consumed';
       },
       // A host rolled an update back: its own record of why, visible at error, not for surfaces.
