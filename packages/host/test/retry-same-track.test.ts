@@ -1,0 +1,99 @@
+// Retry of a failed turn runs that turn again on the track it was on: the agent that took the message
+// carries it on, one that never took it is sent it again. Neither makes a branch or a second user bubble.
+
+import { describe, expect, it } from 'vitest';
+import { mkdtempSync, realpathSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import pino from 'pino';
+import { CONTINUE_TEXT, type ChatMessageEvent, type WireEvent } from '@patch/wire';
+import { Daemon } from '../src/chatRunner.js';
+import { createMetaStore } from '../src/meta.js';
+import type { SdkBackend, SdkEnvelope } from '../src/sdkBackend.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
+import { withSessions } from './support/sessions.js';
+
+/** The first run fails, after saying `before`; every later one answers. */
+function failsFirst(prompts: string[], before: SdkEnvelope[]): SdkBackend {
+  return withSessions({
+    run: (o): AsyncGenerator<SdkEnvelope> => {
+      prompts.push(o.prompt);
+      const first = prompts.length === 1;
+      async function* gen(): AsyncGenerator<SdkEnvelope> {
+        if (first) {
+          yield* before;
+          throw new Error('The provider refused this request');
+        }
+        yield { type: 'assistant', content: 'done', sessionId: 's1' };
+        yield { type: 'result', sessionId: 's1' };
+      }
+      return gen();
+    },
+  });
+}
+
+async function failedTurn(before: SdkEnvelope[]) {
+  const prompts: string[] = [];
+  const events: WireEvent[] = [];
+  const metaStore = createMetaStore(mkdtempSync(join(tmpdir(), 'patch-retry-')));
+  const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-retry-f-')));
+  const daemon = new Daemon({
+    hostId: 'd1',
+    metaStore,
+    sdkBackend: failsFirst(prompts, before),
+    accountService: fakeAccountService(),
+    emit: (e) => events.push(e),
+    logger: pino({ level: 'silent' }),
+    generateChatId: () => 'chat-1',
+  });
+  const chatId = await daemon.spawner.spawn({ folder });
+  await daemon.pump.sendInput({ chatId, message: 'light the porch', localId: 'l1' });
+  await new Promise((r) => setTimeout(r, 80));
+  const userSeq = (
+    events.find(
+      (e) => e.type === 'chat.message' && (e as ChatMessageEvent).role === 'user',
+    ) as ChatMessageEvent
+  ).seq;
+  const retry = async (): Promise<void> => {
+    await daemon.pump.sendInput({
+      chatId,
+      message: 'light the porch',
+      localId: 'r1',
+      retryOfSeq: userSeq,
+    });
+    await new Promise((r) => setTimeout(r, 80));
+  };
+  const bubbles = (): ChatMessageEvent[] =>
+    events.filter(
+      (e): e is ChatMessageEvent =>
+        e.type === 'chat.message' &&
+        e.role === 'user' &&
+        (e.retryOfSeq === undefined || e.content !== CONTINUE_TEXT) &&
+        e.content === 'light the porch',
+    );
+  return { daemon, chatId, prompts, retry, bubbles, metaStore, userSeq };
+}
+
+describe('Retry of a failed turn', () => {
+  it('continues a turn the provider took: one Continue, the original never sent again', async () => {
+    const t = await failedTurn([{ type: 'assistant', content: 'half done', sessionId: 's1' }]);
+    expect(t.daemon.chatState.get(t.chatId)?.activity).toBe('errored');
+    await t.retry();
+    expect(t.prompts).toEqual(['light the porch', CONTINUE_TEXT]);
+    expect(t.bubbles()).toHaveLength(1);
+    expect(t.metaStore.read(t.chatId)?.branches ?? []).toEqual([]);
+    expect(t.daemon.chatState.get(t.chatId)?.activity).not.toBe('errored');
+    t.daemon.shutdown();
+  });
+
+  it('sends a message the provider never took, folded onto the same bubble', async () => {
+    const t = await failedTurn([]);
+    expect(t.daemon.chatState.get(t.chatId)?.activity).toBe('errored');
+    await t.retry();
+    expect(t.prompts).toEqual(['light the porch', 'light the porch']);
+    expect(t.bubbles().every((b) => b.seq === t.userSeq || b.retryOfSeq === t.userSeq)).toBe(true);
+    expect(t.metaStore.read(t.chatId)?.branches ?? []).toEqual([]);
+    expect(t.daemon.chatState.get(t.chatId)?.activity).not.toBe('errored');
+    t.daemon.shutdown();
+  });
+});

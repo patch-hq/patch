@@ -588,73 +588,19 @@ describe('switching between tracks at a fork point', () => {
   });
 });
 
-describe('Retry on the message hover button and context menu', () => {
+describe('Retry never branches', () => {
   const wsWith = (send: ReturnType<typeof vi.fn>) =>
     ({ send, requestHistory() {} }) as unknown as Parameters<typeof ChatRoute>[0]['ws'];
 
-  // A settled turn is already in the agent's session: re-sending it would show
-  // the agent the same message twice. Retry forks at the turn, so the new track
-  // replaces the message and its reply instead of adding to them.
-  const forkOf = (send: ReturnType<typeof vi.fn>, seq: number, message: string) =>
-    expect.objectContaining({ type: 'chat.fork_request', chatId: 'c-fork', seq, message });
-
-  it('hover button on a settled user turn forks at it rather than sending a second copy', () => {
-    const send = vi.fn();
-    seedChat('c-fork', [{ seq: 4, kind: 'message', role: 'user', content: 'ask one' }]);
-    renderChat('c-fork', wsWith(send));
-    fireEvent.click(screen.getByTestId('msg-retry-trigger'));
-    expect(send).toHaveBeenCalledWith(forkOf(send, 4, 'ask one'));
-    expect(send.mock.calls.some(([e]) => e.type === 'chat.input')).toBe(false);
-  });
-
-  it('right-click menu offers Retry on a user turn and it forks', () => {
-    const send = vi.fn();
-    seedChat('c-fork', [{ seq: 4, kind: 'message', role: 'user', content: 'ask one' }]);
-    renderChat('c-fork', wsWith(send));
-    fireEvent.contextMenu(screen.getByTestId('msg'));
-    fireEvent.click(screen.getByText('Retry'));
-    expect(send).toHaveBeenCalledWith(forkOf(send, 4, 'ask one'));
-  });
-
-  it('Retry on an assistant reply forks at the user message it answered', () => {
-    const send = vi.fn();
+  // Only an explicit Edit makes a track. A turn that settled has nothing to retry, so it offers no Retry.
+  it('a settled turn offers no Retry on the hover button or the menu', () => {
     seedChat('c-fork', [
       { seq: 4, kind: 'message', role: 'user', content: 'ask one' },
       { seq: 5, kind: 'message', role: 'assistant', content: 'answer one' },
     ]);
-    renderChat('c-fork', wsWith(send));
-    fireEvent.click(screen.getAllByTestId('msg-retry-trigger')[1]!);
-    expect(send).toHaveBeenCalledWith(forkOf(send, 4, 'ask one'));
-    expect(send).toHaveBeenCalledTimes(1);
-  });
-
-  it('Retry on a turn with an image carries the image into the fork', () => {
-    const send = vi.fn();
-    const ref = { id: 'a1', name: 'page.png', mimeType: 'image/png', kind: 'image' as const };
-    seedChat('c-fork', [
-      { seq: 4, kind: 'message', role: 'user', content: 'read for me', attachments: [ref] },
-    ]);
-    renderChat('c-fork', wsWith(send));
-    fireEvent.click(screen.getByTestId('msg-retry-trigger'));
-    expect(send).toHaveBeenCalledWith(
-      expect.objectContaining({
-        type: 'chat.fork_request',
-        seq: 4,
-        message: 'read for me',
-        attachments: [ref],
-      }),
-    );
-  });
-
-  it('assistant right-click menu offers Retry', () => {
-    const send = vi.fn();
-    seedChat('c-fork', [
-      { seq: 4, kind: 'message', role: 'user', content: 'ask one' },
-      { seq: 5, kind: 'message', role: 'assistant', content: 'answer one' },
-    ]);
-    renderChat('c-fork', wsWith(send));
-    fireEvent.contextMenu(screen.getAllByTestId('msg')[1]!);
-    fireEvent.click(screen.getByText('Retry'));
-    expect(send).toHaveBeenCalledWith(forkOf(send, 4, 'ask one'));
+    renderChat('c-fork', wsWith(vi.fn()));
+    expect(screen.queryByTestId('msg-retry-trigger')).toBeNull();
+    fireEvent.contextMenu(screen.getAllByTestId('msg')[0]!);
+    expect(screen.queryByText('Retry')).toBeNull();
   });
 });

@@ -2698,6 +2698,7 @@ describe('ChatRoute regression', () => {
         }),
       ),
     );
+    expect(send.mock.calls.some(([e]) => e.type === 'chat.fork_request')).toBe(false);
     const sentLocalId = chatInputs(send)[0]?.localId;
     expect(sentLocalId).toBeDefined();
     expect(sentLocalId).not.toBe('L-1');

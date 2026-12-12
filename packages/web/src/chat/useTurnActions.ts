@@ -2,7 +2,6 @@ import { useCallback, useMemo, useState } from 'react';
 import {
   buildTrackNav,
   errorCopy,
-  modelHasCapability,
   placeTrackNav,
   switchTrack,
   type AttachmentRef,
@@ -106,50 +105,16 @@ export function useTurnActions(
         pushError(errorCopy.title('notConnected'));
         return;
       }
-      // Retrying an assistant reply re-runs the user turn it answered.
-      let entry = clicked;
-      if (clicked.role === 'assistant') {
-        const tl = useChatStore.getState().timelines[chatId] ?? [];
-        const at = tl.findIndex((e) => e === clicked || e.seq === clicked.seq);
-        const prior = tl
-          .slice(0, at < 0 ? 0 : at)
-          .reverse()
-          .find(
-            (e) =>
-              e.kind === 'message' &&
-              e.role === 'user' &&
-              e.line === undefined &&
-              (e.content ?? '').length > 0,
-          );
-        if (!prior) {
-          pushError(errorCopy.title('noEarlierMessage'));
-          return;
-        }
-        entry = prior;
-      }
-      // A settled turn is already in the agent's session; where the provider can
-      // branch, fork at it so the new track replaces the turn instead of repeating it.
-      if (
-        !entry.turnFailure &&
-        modelHasCapability(useChatStore.getState().chats[chatId]?.model ?? null, 'editAtMessage')
-      ) {
-        void handleFork(
-          entry.seq,
-          entry.content ?? '',
-          (entry.attachments ?? []).map((ref) => ({ name: ref.name, kind: ref.kind, ref })),
-        );
-        return;
-      }
-      // Retry in place (spec/12): the retry names the turn it re-runs and the
-      // host folds the result into that bubble as another attempt.
+      // Retry in place (spec/12): the retry names the turn it re-runs, on the track it is on. The host
+      // continues a turn its agent took, sends one it never took, and folds the result into that bubble.
       void sendMessage(
         chatId,
-        entry.content ?? '',
-        (entry.attachments ?? []).map((ref) => ({ name: ref.name, kind: ref.kind, ref })),
-        { retryOfSeq: entry.seq },
+        clicked.content ?? '',
+        (clicked.attachments ?? []).map((ref) => ({ name: ref.name, kind: ref.kind, ref })),
+        { retryOfSeq: clicked.seq },
       );
     },
-    [ws, chatId, pushError, handleFork],
+    [ws, chatId, pushError],
   );
 
   // The settled user turn being edited in the main composer; `n` re-seeds the
