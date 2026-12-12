@@ -5,10 +5,14 @@ import type { ChatPart } from './context.js';
 import { KeyedTimers } from './keyedTimers.js';
 
 const RESUME_ADMIT_TIMEOUT_MS = 30_000;
+/** The first look for a provider that could not be reached; each look after waits twice as long, up to the cap. */
+const CONNECTION_LOOK_MS = 5_000;
+const CONNECTION_LOOK_MAX_MS = 60_000;
+const CONNECTION_LOOK = '\0connection';
 
 export type ParkHost = ChatPart<
   'recovery' | 'accounts' | 'runs' | 'refusals' | 'startup',
-  'resumeAdmitTimeoutMs'
+  'resumeAdmitTimeoutMs' | 'providerReachable'
 >;
 
 export interface ParkRequest {
@@ -24,9 +28,9 @@ export interface ParkRequest {
 }
 
 /**
- * Turns waiting out a usage limit: the one timer per chat and the staggered line
- * that releases parked chats. The owed record itself lives in `RecoveryOwner`;
- * this decides when it is sent again.
+ * Turns waiting out a usage limit or for their provider to be reachable again: the timers and
+ * the staggered line that releases parked chats. The owed record itself lives in
+ * `RecoveryOwner`; this decides when it is sent again.
  */
 export class ParkRegistry {
   private readonly timers = new KeyedTimers();
@@ -37,6 +41,7 @@ export class ParkRegistry {
   private readonly line: Array<{ chatId: string; start: () => Promise<void> | undefined }> = [];
   private draining = false;
   private readonly admits = new Map<string, () => void>();
+  private connectionLookMs = CONNECTION_LOOK_MS;
 
   constructor(private readonly host: ParkHost) {}
 
@@ -58,7 +63,7 @@ export class ParkRegistry {
   // -- parking ---------------------------------------------------------------
 
   /** Record a turn as owed while it waits, and write that to disk. */
-  park(chatId: string, req: ParkRequest): void {
+  park(chatId: string, req: ParkRequest, waitingFor: 'credit' | 'connection' = 'credit'): void {
     // A park is the SAME turn waiting to go round again, so it keeps its origin (spec/09).
     const origin = this.host.chatState.get(chatId)?.turnOrigin;
     this.host.recovery.park(
@@ -69,12 +74,56 @@ export class ParkRegistry {
         ...(origin && origin !== 'user' ? { origin } : {}),
         ...(req.retryOfSeq !== undefined ? { retryOfSeq: req.retryOfSeq } : {}),
         ...(req.taken ? { taken: true as const } : {}),
-        waitingFor: 'credit',
+        waitingFor,
         ...(req.limitNext !== undefined ? { limitNext: req.limitNext } : {}),
         ...(req.limit !== undefined ? { limit: req.limit } : {}),
       },
       req.resumeAt,
     );
+  }
+
+  /** The turn's provider could not be reached: it waits for the connection, then goes through the resume line. */
+  parkOnConnection(chatId: string, req: ParkRequest): void {
+    this.park(chatId, req, 'connection');
+    this.awaitConnection();
+  }
+
+  /** Something says the network may be back (the host's own link returned): look now. */
+  lookForConnection(): void {
+    if (this.host.recovery.connectionParks().length === 0) return;
+    this.connectionLookMs = CONNECTION_LOOK_MS;
+    this.timers.clear(CONNECTION_LOOK);
+    void this.look();
+  }
+
+  private awaitConnection(): void {
+    if (this.timers.has(CONNECTION_LOOK) || this.host.recovery.connectionParks().length === 0)
+      return;
+    this.timers.set(CONNECTION_LOOK, this.connectionLookMs, () => void this.look());
+  }
+
+  /** Release every waiting chat whose provider answers; the rest wait for the next, later look. */
+  private async look(): Promise<void> {
+    const waiting = this.host.recovery.connectionParks();
+    const byOrigin = new Map<string, string[]>();
+    for (const chatId of waiting) {
+      const origin = harnessTraitsForModel(this.host.chatState.get(chatId)?.model).apiOrigin!;
+      byOrigin.set(origin, [...(byOrigin.get(origin) ?? []), chatId]);
+    }
+    let stillWaiting = false;
+    for (const [origin, chatIds] of byOrigin) {
+      if (await this.host.opts.providerReachable(origin)) {
+        this.host.logger.info(
+          { origin, chats: chatIds.length },
+          'provider reachable again: resuming the turns that waited for it',
+        );
+        for (const chatId of chatIds) this.enqueue(chatId, () => this.release(chatId));
+      } else stillWaiting = true;
+    }
+    this.connectionLookMs = stillWaiting
+      ? Math.min(this.connectionLookMs * 2, CONNECTION_LOOK_MAX_MS)
+      : CONNECTION_LOOK_MS;
+    if (stillWaiting) this.awaitConnection();
   }
 
   /** Release a credit park through the resume line when its reset arrives. */
@@ -124,9 +173,7 @@ export class ParkRegistry {
 
   /** Run ONE parked chat's turn now, abandoning the wait. False when it owes nothing. */
   resumeNow(chatId: string): boolean {
-    const pending = this.host.recovery.parkedOnCredit(chatId)
-      ? this.host.recovery.parked(chatId)
-      : undefined;
+    const pending = this.host.recovery.parked(chatId);
     if (!pending && !this.armed.has(chatId)) {
       // A press with nothing parked means the surface's copy of the pause has
       // outlived the host's: say so with a fresh state.
@@ -152,9 +199,7 @@ export class ParkRegistry {
   }
 
   private release(chatId: string): Promise<void> | undefined {
-    const pending = this.host.recovery.parkedOnCredit(chatId)
-      ? this.host.recovery.parked(chatId)
-      : undefined;
+    const pending = this.host.recovery.parked(chatId);
     if (!pending) return undefined;
     this.disarm(chatId);
     this.host.recovery.unpark(chatId);
@@ -210,6 +255,7 @@ export class ParkRegistry {
         this.host.emitState(chatId);
       }
     }
+    this.awaitConnection();
     if (released.length + armed.length > 0) {
       this.host.logger.info(
         { released, armed },
@@ -270,11 +316,11 @@ export class ParkRegistry {
         ]);
         clearTimeout(timer);
         this.admits.delete(head.chatId);
-        if (this.host.recovery.parkedOnCredit(head.chatId)) {
+        if (this.host.recovery.parked(head.chatId) !== undefined) {
           this.line.unshift(head);
           this.host.logger.warn(
             { chatId: head.chatId, waiting: this.line.length },
-            'resume: the first turn in line was refused by the provider again — holding the rest',
+            'resume: the first turn in line was parked again — holding the rest',
           );
           return;
         }

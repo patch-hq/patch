@@ -69,7 +69,7 @@ export async function runLoop(
     if (policy.settlesChat) return settleChat(host, run);
     return true;
   } catch (err) {
-    const outcome = host.failures.handle(chatId, err, run);
+    const outcome = await host.failures.handle(chatId, err, run);
     run.error = outcome.turnError;
     return false;
     /* v8 ignore next -- coverage-v8 records a phantom always-0 branch at the try/catch->finally boundary; both the try's normal-return and this catch's return are exercised by tests, so this is an instrumentation artifact, not a reachable path. */

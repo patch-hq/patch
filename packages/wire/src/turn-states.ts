@@ -30,8 +30,8 @@ export function formatResumeTime(at: number, now: number = Date.now()): string {
 
 /** The chat's turn is held on its account: nothing queued behind it runs until that lifts. */
 export interface CreditPause {
-  /** `limit`: a usage limit, waiting for a reset. `out`: out of credit. `signed_out`: needs signing in. */
-  kind: 'limit' | 'out' | 'signed_out';
+  /** `limit`: a usage limit, waiting for a reset. `out`: out of credit. `signed_out`: needs signing in. `connection`: the provider cannot be reached. */
+  kind: 'limit' | 'out' | 'signed_out' | 'connection';
   /** Which pool: `session`, `week`, or another reason the server gave. Only for `limit`. */
   scope?: string;
   /** When the limit lifts, ms-epoch; null when nothing stated one or nothing resumes on its own. */
@@ -53,6 +53,9 @@ export function creditPause(
   // A pause that waits for the user does not resume at any time (spec/10 § Limits).
   const waitsForUser = st.limit?.next === 'switch_provider' || st.limit?.next === 'ask';
   const at = !waitsForUser && st.resetsAt !== undefined && st.resetsAt > 0 ? st.resetsAt : null;
+  if (st.state === 'paused' && st.reason === 'no_connection') {
+    return { kind: 'connection', resetsAt: null };
+  }
   if (st.state === 'paused') {
     return { kind: 'limit', ...(st.reason ? { scope: st.reason } : {}), resetsAt: at };
   }
@@ -75,6 +78,7 @@ function limitName(scope: string | undefined): string {
 export function creditPauseText(pause: CreditPause, now: number = Date.now()): string {
   if (pause.kind === 'out') return 'out of credit';
   if (pause.kind === 'signed_out') return 'signed out';
+  if (pause.kind === 'connection') return 'no connection';
   const name = limitName(pause.scope);
   if (pause.resetsAt === null) return name;
   return pause.resetsAt > now
@@ -124,9 +128,11 @@ export function queueChip(args: {
           ? 'The account is out of credit; this runs once credit is added and the turn is continued'
           : pause.kind === 'signed_out'
             ? 'The account needs signing in again; this runs after that'
-            : pause.resetsAt !== null && pause.resetsAt <= now
-              ? `The ${limitName(pause.scope)} has reset; this runs once the paused turn resumes`
-              : `The ${limitName(pause.scope)} was reached; this runs once it resets`,
+            : pause.kind === 'connection'
+              ? 'The provider cannot be reached from the host; this runs once it can'
+              : pause.resetsAt !== null && pause.resetsAt <= now
+                ? `The ${limitName(pause.scope)} has reset; this runs once the paused turn resumes`
+                : `The ${limitName(pause.scope)} was reached; this runs once it resets`,
       tone: 'held',
     };
   }

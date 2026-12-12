@@ -402,6 +402,8 @@ async function startHost(
     onAuthed: (send, greeting_) => {
       greeting.onAuthed(send, greeting_);
       selfUpdate.checkNow();
+      // The network is back for the server, so likely for the providers too.
+      daemon.parks.lookForConnection();
     },
     onFrame: router.route,
     onDisconnected: greeting.onDisconnected,

@@ -101,6 +101,13 @@ describe('deriveStatus: every status from its facts', () => {
     });
   });
 
+  test('a turn waiting for its provider to be reachable is paused for the connection', () => {
+    expect(deriveStatus(facts({ waitingForConnection: true }))).toEqual({
+      state: 'paused',
+      reason: 'no_connection',
+    });
+  });
+
   test('work the server owes keeps a chat running between turns', () => {
     expect(deriveStatus(facts(), true).state).toBe('running');
   });
