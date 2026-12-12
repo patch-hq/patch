@@ -142,7 +142,7 @@ test.describe('without room, the row compresses by kind', () => {
   });
 
   test('past counts, the rest fold into +N, which opens the list', async ({ page }) => {
-    await page.setViewportSize({ width: 620, height: 900 });
+    await page.setViewportSize({ width: 440, height: 900 });
     await page.goto(URL);
     await publish(page, many());
     const more = page.getByTestId('running-more');

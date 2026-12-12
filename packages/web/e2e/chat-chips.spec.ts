@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { splitRight } from './support/layout';
 
-// The chat bar's chips: goal, agents and artifacts in one scrolling row beside the
+// The chat bar's chips: goal, running things and artifacts in one scrolling row beside the
 // chat's tools. jsdom proves the logic; this proves the layout with the real CSS.
 const URL = '/app/dev-harness.html?chat=chat_status';
 
@@ -50,7 +50,7 @@ test('the goal, agents and artifacts are chips in the bar, left of the tools', a
   await page.setViewportSize({ width: 1400, height: 900 });
   await page.goto(URL);
   await expect(page.getByTestId('goal-chip')).toContainText('Working');
-  await expect(page.getByTestId('agents-chip')).toContainText('3 agents');
+  await expect(page.getByTestId('running-chip')).toHaveCount(3);
   await expect(page.getByTestId('artifact-chip')).toHaveCount(3);
   await expect(page.getByTestId('artifacts-more')).toHaveCount(0);
   await expect(page.getByTestId('chat-bar-where')).toHaveCount(0);
@@ -66,12 +66,12 @@ test('200 artifacts and 100 agents are still one bar: 5 chips, +N, paged popover
   await publishMany(page, 100, 200);
 
   await expect(page.getByTestId('artifact-chip')).toHaveCount(5);
-  await expect(page.getByTestId('agents-chip')).toContainText('100 agents');
+  await expect(page.getByTestId('running-count-chip')).toHaveText('100 agents');
   await expect(page.getByTestId('artifacts-more')).toHaveText('+198');
   expect((await page.getByTestId('chat-head').boundingBox())!.height).toBe(before);
   await noOverlap(page);
 
-  await page.getByTestId('agents-chip').click();
+  await page.getByTestId('running-count-chip').click();
   const agents = page.getByTestId('running-popover');
   await expect(agents.getByTestId('running-item')).toHaveCount(50);
   await agents.getByTestId('popover-show-more').click();
@@ -95,7 +95,7 @@ test('200 artifacts and 100 agents are still one bar: 5 chips, +N, paged popover
 
 test('a popover closes on a click elsewhere and on Escape', async ({ page }) => {
   await page.goto(URL);
-  await page.getByTestId('agents-chip').click();
+  await page.getByTestId('running-chip').first().click();
   await expect(page.getByTestId('running-popover')).toBeVisible();
   await page.getByTestId('chat-stream').click();
   await expect(page.getByTestId('running-popover')).toHaveCount(0);
