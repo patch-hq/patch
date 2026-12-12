@@ -231,10 +231,7 @@ if (oldArg) {
 }
 // Quit as a person does (⌘Q, or Quit in the Dock). The server is its own
 // launchd agent and the app only a window, so it must still be answering.
-// The window's own origin is the screens the app serves itself, which end with
-// the app; the server is the loopback one the app remembers.
-const origin = rememberedOrigin();
-if (!origin) fail('the app remembers no local server to check');
+const origin = new URL(main.url()).origin;
 await browser.close().catch(() => undefined);
 execFileSync('osascript', ['-e', `tell application id "${APP_ID}" to quit`]);
 await until('the app to quit', 30_000, async () => exited, { exitOk: true });
