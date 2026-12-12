@@ -143,6 +143,8 @@ export interface AnswerTool {
   description: string;
   /** JSON Schema of the arguments (an object schema). */
   inputSchema: Record<string, unknown>;
+  /** What the tool answers a call with; without it, every call is acknowledged. */
+  reply?: (args: unknown) => { text: string; isError: boolean };
 }
 
 export interface SdkRunOptions {

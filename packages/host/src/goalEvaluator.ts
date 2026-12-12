@@ -17,7 +17,7 @@ import type { OAuthCheckResult } from './hostOptions.js';
 import type { GoalEvalInput, GoalEvalResult } from './goalEvalTypes.js';
 import type { JudgeAsked } from './context/capture.js';
 import { buildPrompt } from './goalPrompt.js';
-import { parseRuling, verdictTool } from './goalVerdictTool.js';
+import { checkRuling, verdictTool } from './goalVerdictTool.js';
 import type { PromptStore } from './promptStore.js';
 import { sdkCredential } from './providers/claude/env.js';
 import { type SdkBackend } from './sdkBackend.js';
@@ -76,6 +76,8 @@ export function makeGoalEvaluator(
     try {
       let given: GoalEvalResult | null = null;
       let gaveOne = false;
+      // What made the last call unusable; the tool tells the judge, which may call again.
+      let problem: string | null = null;
       const prompt = buildPrompt(input, opts.prompts);
       // Reported as it is sent: the prompt, and the tools the judge has at this strictness.
       onAsked?.({
@@ -95,9 +97,11 @@ export function makeGoalEvaluator(
         model,
         permissionMode: 'bypassPermissions',
       })) {
-        if (env.type === 'tool_use' && env.tool?.name === toolName && !gaveOne) {
+        if (env.type === 'tool_use' && env.tool?.name === toolName && given === null) {
           gaveOne = true;
-          given = parseRuling(env.tool?.args);
+          const parsed = checkRuling(env.tool?.args);
+          if ('ok' in parsed) given = parsed.ok;
+          else problem = parsed.problem;
         } else if (env.type === 'error') {
           throw new Error(env.errorMessage ?? 'goal eval: SDK error envelope');
         }
@@ -105,7 +109,10 @@ export function makeGoalEvaluator(
       if (!gaveOne) {
         opts.logger?.warn({ chatId: input.chatId }, 'goal eval: the judge ended without a verdict');
       } else if (given === null) {
-        opts.logger?.warn({ chatId: input.chatId }, 'goal eval: the verdict call was not usable');
+        opts.logger?.warn(
+          { chatId: input.chatId, problem },
+          'goal eval: the verdict call was not usable',
+        );
       }
       return given;
     } catch (err) {

@@ -293,9 +293,16 @@ export async function answerToolOptions(tool: AnswerTool | undefined): Promise<P
       },
     ],
   }));
-  server.server.setRequestHandler(CallToolRequestSchema, () => ({
-    content: [{ type: 'text' as const, text: prompts.text('goal.verdict.ack') }],
-  }));
+  server.server.setRequestHandler(CallToolRequestSchema, (req) => {
+    const answer = tool.reply?.(req.params.arguments) ?? {
+      text: prompts.text('goal.verdict.ack'),
+      isError: false,
+    };
+    return {
+      content: [{ type: 'text' as const, text: answer.text }],
+      ...(answer.isError ? { isError: true } : {}),
+    };
+  });
   return {
     allowedTools: [`mcp__${tool.server}__${tool.name}`],
     mcpServers: { [tool.server]: { type: 'sdk', name: tool.server, instance: server } },

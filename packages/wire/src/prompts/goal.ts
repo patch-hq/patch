@@ -272,6 +272,13 @@ Its latest message below is the answer.`,
     default: 'Recorded. Your answer is complete; stop now.',
     readBy: 'Returned to the goal judge when it has given its ruling',
   }),
+  judge({
+    id: 'goal.verdict.refused',
+    title: 'Verdict: reply to a verdict that could not be read',
+    default: 'Not recorded: {problem}. Call give_verdict again with that fixed.',
+    slots: [{ name: 'problem', meaning: 'what was wrong with the call', required: true }],
+    readBy: 'Returned to the goal judge when its give_verdict call could not be read',
+  }),
 
   // Goal text the chat agent is sent, and the drafting one-shot.
   {
