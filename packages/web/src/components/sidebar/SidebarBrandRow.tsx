@@ -1,5 +1,5 @@
 import type { JSX } from 'react';
-import { ChevronLeft, Search } from 'lucide-react';
+import { PanelLeftClose, Search } from 'lucide-react';
 import { connectionSummary, hostsDown } from '../../lib/connectionSummary.js';
 import { getDesktopBridge } from '../../lib/desktopBridge.js';
 import { openRef } from '../../lib/open.js';
@@ -51,7 +51,7 @@ export function SidebarBrandRow({
             title={shortcutTitle('Collapse sidebar', collapseGlyphs)}
             onClick={() => setSidebarCollapsed(true)}
           >
-            <ChevronLeft size={16} aria-hidden />
+            <PanelLeftClose size={16} aria-hidden />
           </button>
         )}
         {searching ? null : <NavButtons />}
