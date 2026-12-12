@@ -64,7 +64,10 @@ export function wantedSpec(
     cwd: state.folder,
     accountId: state.preferredAccountId ?? '',
     disabledTools: host.disabledTools(chatId, state.disabledTools) ?? [],
-    systemPrompt: [prompts.text('agent.system-prompt'), joinAppended(host.appendedPromptFor(chatId))]
+    systemPrompt: [
+      prompts.text('agent.system-prompt'),
+      joinAppended(host.appendedPromptFor(chatId)),
+    ]
       .filter((p) => p !== undefined && p !== '')
       .join('\n\n'),
     resumeSessionId:
@@ -125,7 +128,6 @@ export async function startProcess(
     prompt: '',
     abort,
     durableId: survivorId ?? randomUUID(),
-    onToolBoundary: undefined,
     capture: (input) => {
       captured = input;
     },

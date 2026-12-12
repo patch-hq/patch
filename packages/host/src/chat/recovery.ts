@@ -5,9 +5,10 @@
 import { randomUUID } from 'node:crypto';
 import type { Logger } from 'pino';
 import { CONTINUE_TEXT, modelHasCapability } from '@patch/wire';
-import type { PendingTurn } from '../restartResume.js';
+import type { ChatMeta } from '../meta.js';
 
-export type { PendingTurn };
+/** What a chat owes: the turn a park holds. */
+export type PendingTurn = NonNullable<ChatMeta['pendingTurn']>;
 
 /** Where a chat's owed turn is. A chat with no entry has nothing owed beyond what is running. */
 export type OwedState =
@@ -215,18 +216,6 @@ export class RecoveryOwner {
     this.drawn.set(`${chatId}\u0000${localId}`, seq);
   }
 
-  takeDrawn(chatId: string, localId: string | undefined): number | undefined {
-    if (localId === undefined) return undefined;
-    const key = `${chatId}\u0000${localId}`;
-    const seq = this.drawn.get(key);
-    this.drawn.delete(key);
-    return seq;
-  }
-
-  isDrawn(chatId: string, localId: string | undefined): boolean {
-    return localId !== undefined && this.drawn.has(`${chatId}\u0000${localId}`);
-  }
-
   /**
    * Send a parked or restart-found turn again under a fresh `localId`, as the
    * same turn it was: its bubble, origin, fork and job trigger carry over.
@@ -329,15 +318,6 @@ export class RecoveryOwner {
     send: Omit<SendRequest, 'chatId' | 'localId'>,
   ): Promise<void> {
     return this.go(chatId, { ...send, chatId, localId }, turn);
-  }
-
-  /**
-   * A message the host has just accepted and is about to start: owed from this
-   * moment, on disk before the server is told it was taken, so a host killed
-   * before the turn starts finds it and delivers it.
-   */
-  holdAccepted(chatId: string, turn: PendingTurn): void {
-    this.hold(chatId, turn);
   }
 
   /** The turn is owed until it runs: `head` is kept on disk so a restart finds it. */

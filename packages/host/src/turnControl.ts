@@ -10,7 +10,6 @@
 // releases what it was parked on, in this one place.
 
 import type { StoppedBy, TurnEndCause, TurnOutcome } from '@patch/wire';
-import type { ForkRun } from './chat/turnRequest.js';
 
 export type { StoppedBy, TurnEndCause };
 
@@ -107,13 +106,6 @@ export interface TurnEnd {
   stoppedBy?: StoppedBy;
 }
 
-/** A message waiting its turn on a side branch. */
-export interface QueuedTurn {
-  message: string;
-  localId: string;
-  fork?: ForkRun;
-}
-
 interface Running<Run> {
   chatId: string;
   branchId?: string;
@@ -152,7 +144,7 @@ export class TurnControl<Run = unknown> {
   private readonly stopHeld = new Set<string>();
 
   /** A side branch's own line: it is running from its first turn being taken until nothing is left in it, the turns still waiting in order. */
-  private readonly lanes = new Map<string, QueuedTurn[]>();
+  private readonly lanes = new Set<string>();
 
   constructor(
     private readonly onBlockersChanged: (chatId: string) => void = () => undefined,
@@ -201,35 +193,21 @@ export class TurnControl<Run = unknown> {
     for (const turn of this.running.values()) {
       if (turn.chatId === chatId && turn.branchId !== undefined) return true;
     }
-    for (const key of this.lanes.keys()) if (key.startsWith(`${chatId}::`)) return true;
+    for (const key of this.lanes) if (key.startsWith(`${chatId}::`)) return true;
     return false;
   }
 
   // ---- a side branch's line ------------------------------------------------
 
   openLane(chatId: string, branchId: string): void {
-    this.lanes.set(turnKey(chatId, branchId), []);
+    this.lanes.add(turnKey(chatId, branchId));
     this.onLaneChanged(chatId);
-  }
-
-  /** Queue a message behind the running turn of a side branch; says how many wait. */
-  enqueue(chatId: string, branchId: string, turn: QueuedTurn): number {
-    return this.lanes.get(turnKey(chatId, branchId))!.push(turn);
-  }
-
-  nextQueued(chatId: string, branchId: string): QueuedTurn | undefined {
-    return this.lanes.get(turnKey(chatId, branchId))?.shift();
   }
 
   /** The line has nothing left to run. */
   closeLane(chatId: string, branchId: string): void {
     this.lanes.delete(turnKey(chatId, branchId));
     this.onLaneChanged(chatId);
-  }
-
-  /** Take what waits on the branch's line, leaving it open. */
-  drainQueued(chatId: string, branchId: string): QueuedTurn[] {
-    return this.lanes.get(turnKey(chatId, branchId))?.splice(0) ?? [];
   }
 
   /** The cause stated for the running turn, if one has been. */
@@ -371,7 +349,7 @@ export class TurnControl<Run = unknown> {
   /** The chat is gone (deleted): nothing of it is remembered. */
   forget(chatId: string): void {
     for (const [key, turn] of this.running) if (turn.chatId === chatId) this.running.delete(key);
-    for (const key of this.lanes.keys()) if (key.startsWith(`${chatId}::`)) this.lanes.delete(key);
+    for (const key of this.lanes) if (key.startsWith(`${chatId}::`)) this.lanes.delete(key);
     this.blockerMap.delete(chatId);
     this.announce.delete(chatId);
     this.ended.delete(chatId);

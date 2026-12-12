@@ -16,7 +16,6 @@ import type { WebBotAuthConfig } from './webBotAuth.js';
 import { BrowserManager, type AppBrowserLink } from './browser.js';
 import { type GoalEvalInput, type GoalEvalResult } from './goalEvalTypes.js';
 import { type ToolGroup } from '@patch/wire';
-import type { ChatInputEvent } from '@patch/wire';
 import type { AccountService } from './providerAdapters.js';
 import { ChatLog } from './chatLog.js';
 
@@ -330,12 +329,6 @@ export interface HostOptions {
    * front of a Manager session's first turn. Rejects when the server cannot be asked.
    */
   openChatsRoster?: () => Promise<string>;
-  /**
-   * Ask the server what it is holding for this chat, at a tool boundary (spec/04
-   * § Message queueing — the server-run queue). Absent, or an empty answer, means
-   * nothing is waiting there.
-   */
-  pullQueued?: (chatId: string) => Promise<ChatInputEvent[]>;
   /**
    * Enable the todo auto-advance manager (patch/todo.md § Features to add —
    * "todo list"). When set, the host mirrors each chat's native TodoWrite list

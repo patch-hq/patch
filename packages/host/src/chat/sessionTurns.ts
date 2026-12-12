@@ -12,7 +12,6 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import type { WireEvent } from '@patch/wire';
-import { HARNESS_TRAITS } from '../harnesses.js';
 import type { SdkEnvelope } from '../sdkBackend.js';
 import type { ClaudeOutput } from '../providers/claude/ClaudeSession.js';
 import type { SendMode, SessionFailure, SessionMessage } from '../providers/session.js';
@@ -46,7 +45,7 @@ import {
 } from './sessionProcess.js';
 import { chatAtRest, settleChat, TurnLoop, type RunLoopHost } from './runLoop.js';
 import type { TurnCapture } from '../context/capture.js';
-import { SIDE_TRACK_POLICY, TurnRun } from './turnRun.js';
+import { SESSION_TURN_POLICY, SIDE_TRACK_POLICY, TurnRun } from './turnRun.js';
 import type { TurnRequest } from './turnRequest.js';
 
 export type SessionTurnsHost = ProcessHost & RunLoopHost;
@@ -120,11 +119,6 @@ export class SessionTurns {
 
   constructor(private readonly host: SessionTurnsHost) {
     this.registry = new SessionRegistry((chatId, branchId) => this.create(chatId, branchId));
-  }
-
-  /** Whether the chat's turns run over sessions. */
-  handles(chatId: string): boolean {
-    return HARNESS_TRAITS[this.host.chatState.harnessOf(chatId)].chatSession;
   }
 
   /**
@@ -639,7 +633,7 @@ export class SessionTurns {
     if (turns.capture !== undefined) host.contextCapture.turnStarted(run, turns.capture);
     turns.capture = undefined;
     turns.last = run;
-    turns.loop = new TurnLoop(host, run, false);
+    turns.loop = new TurnLoop(host, run);
     if (!side) host.runs.set(chatId, new Promise<void>((resolve) => (turns.turnOver = resolve)));
   }
 
@@ -820,10 +814,3 @@ export class SessionTurns {
     for (const resolve of turns.waiting.splice(0)) resolve();
   }
 }
-
-export const SESSION_TURN_POLICY = {
-  broadcast: true,
-  parks: true,
-  durable: false,
-  settlesChat: true,
-};

@@ -57,19 +57,13 @@ export class Admission {
    * A turn reaching a host that cannot start it now goes back to the server's queue (spec/04 § Message queueing) before anything of it is
    * taken. Says whether it went back, and whether it also answered a question that must now be stopped.
    */
-  sendBack(
-    req: SendInputOptions,
-    viaSession: boolean,
-    cancelled: number | undefined,
-  ): false | 'sent' | 'and-stop' {
+  sendBack(req: SendInputOptions, cancelled: number | undefined): false | 'sent' | 'and-stop' {
     const { host } = this;
     if (req.deliver !== undefined || cancelled === undefined) return false;
     const { chatId } = req;
-    // A chat on a session takes a message straight in; it is held by the server only while a credit park or a recovery waits.
+    // A chat takes a message straight in; it is held by the server only while a credit park or a recovery waits.
     const busy =
-      (!viaSession && host.pump.pumping.has(chatId)) ||
-      host.recovery.parked(chatId) !== undefined ||
-      host.startup.awaitingRecovery.has(chatId);
+      host.recovery.parked(chatId) !== undefined || host.startup.awaitingRecovery.has(chatId);
     if (!busy || this.seen(chatId).has(req.localId)) return false;
     if (req.fork) this.forkWaiting.add(chatId);
     this.sentBack.add(chatId);
@@ -81,25 +75,6 @@ export class Admission {
     });
     this.acceptWaiters.get(this.key(chatId, req.localId))?.();
     return cancelled > 0 ? 'and-stop' : 'sent';
-  }
-
-  /** Take the message into the chat, or say it must not run (a duplicate, or an owed turn already running). */
-  admit(req: SendInputOptions, state: ChatState): boolean {
-    const { host } = this;
-    const { chatId, localId } = req;
-    const seen = this.seen(chatId);
-    if (req.own === true) {
-      if (host.pump.runningTurn.get(chatId)?.localId === localId) {
-        host.logger.info({ chatId, localId }, 'owed turn already running: not run a second time');
-        return false;
-      }
-    } else if (seen.has(localId)) {
-      this.redelivered(chatId, localId);
-      return false;
-    }
-    seen.add(localId);
-    this.accepted(req, state);
-    return true;
   }
 
   /** spec/12 § Guaranteed input delivery: a repeat of a held id is a redelivery: re-ack it, never run it again. */

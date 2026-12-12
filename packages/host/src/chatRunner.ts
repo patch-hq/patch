@@ -1,4 +1,4 @@
-import { harnessOfSessionId, HARNESS_TRAITS, harnessTraitsForModel } from './harnesses.js';
+import { HARNESS_TRAITS, harnessTraitsForModel } from './harnesses.js';
 import { providerReachable } from './providerReach.js';
 import { survivingTurn } from './durableTurn.js';
 import { SharedMcpPool } from './sharedMcp.js';
@@ -27,7 +27,7 @@ import type {
 
 import { chatDirOf, patchHomeOf, type MetaStore, type UnreadableChat } from './meta.js';
 import { type ExtraMcpServer } from './providers/claude/env.js';
-import { type SdkEnvelope, type SdkRunOptions } from './sdkBackend.js';
+import { type SdkRunOptions } from './sdkBackend.js';
 import { type SessionProbe } from './history.js';
 import {
   ChatStateMap,
@@ -56,17 +56,16 @@ import { SideTurns } from './chat/sideTurns.js';
 import { Delegates } from './chat/delegates.js';
 import { SpecialThread } from './chat/specialThread.js';
 import { RecoveryOwner } from './chat/recovery.js';
-import { ChatNotFoundError, CapabilityUnsupportedError } from './chat/errors.js';
+import { ChatNotFoundError } from './chat/errors.js';
 import { HostFacts } from './chat/hostFacts.js';
 import { StateEventBuilder } from './chat/stateEvent.js';
 import { VoiceBridge } from './chat/voiceBridge.js';
 import { WatchScheduler } from './watch.js';
 import { StrayProcesses } from './strayProcesses.js';
 import { RunningWork } from './chat/running.js';
-import { SPECIAL_THREAD_IDS, agentDisabledToolIds } from '@patch/wire';
-import { modelHasCapability, patchToolsOmittedFor } from '@patch/wire';
+import { agentDisabledToolIds } from '@patch/wire';
+import { patchToolsOmittedFor } from '@patch/wire';
 import { ChatPermissionMode } from './permissionMode.js';
-import { TurnFailedError } from './providers/claude/limits.js';
 import { AccountRoute } from './chat/accountRoute.js';
 import { ParkRegistry } from './chat/park.js';
 import type { HostOptions, OAuthCheckResult } from './hostOptions.js';
@@ -80,10 +79,8 @@ import { ToolRuns } from './chat/toolRuns.js';
 import { FailureHandler } from './chat/failure.js';
 import { TurnRun } from './chat/turnRun.js';
 import { AmbientEvents } from './chat/ambientEvents.js';
-import { runLoop } from './chat/runLoop.js';
-import { buildSdkOptions, turnSubject } from './chat/sdkOptions.js';
 import { TurnRefusals } from './chat/refusals.js';
-import { TurnOrigins, type TurnRequest } from './chat/turnRequest.js';
+import { TurnOrigins } from './chat/turnRequest.js';
 import { BrowserService } from './browserService.js';
 import { ChatAttachments } from './chatAttachments.js';
 import { ChatFiles } from './chatFiles.js';
@@ -94,33 +91,6 @@ import { ChatSpawner } from './chat/spawner.js';
 import { ChatTitles } from './chat/titles.js';
 import { ChatWakes } from './chat/wakes.js';
 import { ChatWatches } from './chat/watches.js';
-
-/**
- * The run of a turn refused before it started because every account it may use
- * is already known to have no credit (spec/10 § Limits), a Bedrock cap among
- * them (§ Spending caps): it asks no model and fails as a limit the provider
- * stated, with the reset where one is known, so the turn takes the same limit
- * path as one the provider refused.
- */
-// eslint-disable-next-line require-yield
-async function* refusedRun(refusal: {
-  reason: string;
-  resetsAt?: number;
-  kind?: 'limit' | 'out';
-  rateLimitType?: string;
-}): AsyncGenerator<SdkEnvelope> {
-  throw new TurnFailedError(
-    refusal.reason,
-    refusal.kind === 'out'
-      ? { kind: 'billing_error', status: 'rejected' }
-      : {
-          kind: 'rate_limit',
-          status: 'rejected',
-          ...(refusal.rateLimitType !== undefined ? { rateLimitType: refusal.rateLimitType } : {}),
-          ...(refusal.resetsAt !== undefined ? { resetsAt: refusal.resetsAt } : {}),
-        },
-  );
-}
 
 /**
  * Sentinel seq for control-path `chat.error` events emitted when no chat
@@ -369,7 +339,6 @@ export class Daemon implements ChatContext {
   /** The run is over: it is no longer in flight, and no longer owed. */
   forgetRun(run: TurnRun): void {
     if (run.policy.settlesChat) this.runs.delete(run.chatId);
-    if (run.policy.durable) this.pump.runningTurn.delete(run.chatId);
   }
 
   /** The patch tools server for one chat's (or side branch's) turn. */
@@ -706,7 +675,7 @@ export class Daemon implements ChatContext {
     dirName?: string,
   ): Pick<SdkRunOptions, 'durableTurn'> {
     const config = this.opts.durableTurns;
-    if (!config || !HARNESS_TRAITS[harness].detachedTurnRunner) return {};
+    if (!config) return {};
     if (localId === undefined) throw new Error(`durableTurnFor: chat ${chatId} turn has no id`);
     const surviving = survivingTurn(config, chatId, localId, dirName);
     // A reattached turn is replayed whatever the previous host had not marked
@@ -844,123 +813,6 @@ export class Daemon implements ChatContext {
     return [...out.values()];
   }
 
-  // -------------------------------------------------------------------------
-  // Internal: run one SDK query for the chat. Emits wire events as they
-  // arrive, persists nextSeq + sessionId after every emit.
-
-  /**
-   * Run one turn. Starting a turn takes several steps after the chat has been
-   * marked as running (the session is made ready, remote MCP tokens are read,
-   * the shared MCP pool is listened on) and any of them can
-   * throw. A throw there must fail the turn in the chat and give the chat
-   * back: left alone it keeps the abort handle registered and the turn open,
-   * and every later message is refused as "already running" until the host
-   * restarts.
-   */
-  async runQuery(req: TurnRequest): Promise<boolean> {
-    const { chatId } = req;
-    const run = new TurnRun(req, this.chatEvents);
-    try {
-      return await this.runQueryFrom(run);
-    } catch (err) {
-      // Once the run itself owns the turn it cleans up after itself; so does a
-      // throw from before anything was held (another turn's handle is not ours).
-      if (!run.starting) throw err;
-      run.starting = false;
-      const reason = err instanceof Error ? err.message : String(err);
-      this.opts.logger.error({ chatId, err }, 'a turn threw while starting');
-      const end = this.turnControl.settle(chatId, 'failed', run.track);
-      this.forgetRun(run);
-      if (run.policy.durable) this.pump.persistPendingTurn(chatId);
-      const turnOpen = run.turnId !== undefined;
-      const message = `The turn could not be started: ${reason}`;
-      this.preflight.fail(run, 'sdk_error', message);
-      if (turnOpen) {
-        run.error = { code: 'sdk_error', message };
-        this.closeTurnInHistory(run, end);
-      }
-      if (run.policy.settlesChat) this.delegates.onTurnSettled(chatId);
-      // Still thrown: the pump ends here and settles whatever was queued behind
-      // this turn (`runTurnsFrom`), as it does for any turn that throws.
-      throw err;
-    }
-  }
-
-  private async runQueryFrom(run: TurnRun): Promise<boolean> {
-    const { chatId, fork, policy } = run;
-    const cleared = await this.preflight.check(run);
-    if (cleared === false) return false;
-    const { state, oauth, refusedAtLimit, deliverDrawn } = cleared;
-
-    const started = this.preflight.start(run, state, deliverDrawn);
-    if (started === false) return false;
-    const { turnIds } = started;
-
-    const permissionMode = this.permissionMode.forTurn(chatId, state.model, oauth.accessToken);
-    const targetHarness = this.chatState.harnessOf(chatId);
-    if (policy.settlesChat) {
-      if (
-        chatId === SPECIAL_THREAD_IDS.manager &&
-        !modelHasCapability(state.model, 'systemPrompt')
-      ) {
-        this.specialThread.noteNotApplied(chatId, state.model);
-      }
-      // Patch never carries one provider's session into another's (spec/04 § Provider switches).
-      const sessionHarness: HarnessId | undefined = harnessOfSessionId(state.sessionId);
-      if (sessionHarness !== undefined && sessionHarness !== targetHarness && !fork) {
-        this.specialThread.retireSession(chatId, { why: 'it was made by another provider' });
-      }
-    }
-    const resumeId: string | undefined =
-      fork?.throughNativeId === null
-        ? // Editing the FIRST message: the shared prefix is empty, so there is
-          // nothing to resume. Resuming the parent would carry the original
-          // message and everything after it into the new track.
-          undefined
-        : (fork?.fromSessionId ?? this.branches.sessionOf(chatId, run.track));
-    const session = await this.readySession(chatId, targetHarness, resumeId);
-    // Resume is a capability: refused, never replaced with a fresh session (spec/02 § Provider adapters).
-    if (resumeId !== undefined && !modelHasCapability(state.model, 'resume')) {
-      throw new CapabilityUnsupportedError(chatId, 'resume');
-    }
-    const sdkOpts = await buildSdkOptions(this, turnSubject(this, run), {
-      state,
-      oauth,
-      session,
-      resumeId,
-      turnIds,
-      permissionMode,
-      harness: targetHarness,
-    });
-    // Observable on the live host (`lastQueryDiagnostics`, `patch doctor`): the restart-resume guarantee.
-    if (policy.settlesChat) {
-      this.lastQuery.set(chatId, { resumeSessionId: state.sessionId, at: this.opts.now() });
-    }
-    this.opts.logger.info(
-      {
-        chatId,
-        resumeSessionId: state.sessionId ?? null,
-        model: state.model ?? null,
-        permissionMode,
-      },
-      state.sessionId ? 'starting SDK query (resume)' : 'starting SDK query (fresh session)',
-    );
-
-    // From here the run's own `finally` gives the chat back.
-    run.starting = false;
-    const loop = runLoop(
-      this,
-      run,
-      () =>
-        refusedAtLimit !== undefined
-          ? refusedRun(refusedAtLimit)
-          : this.opts.sdkBackend.run(sdkOpts),
-      state.subagent !== undefined,
-    );
-    if (policy.settlesChat) this.runs.set(chatId, loop);
-    return loop;
-  }
-
   /**
    * spec/09 § What the message says. Put the closing text of the turn that has
    * just settled onto the chat state, ready for the settling `chat.state`.
@@ -979,33 +831,6 @@ export class Daemon implements ChatContext {
     const reply = lastAssistantMessage(state);
     state.turnSummary =
       reply && reply.seq > run.assistantSeqBefore ? toTurnSummary(reply.content) : null;
-  }
-
-  /**
-   * Make the chat's session ready for a turn on `harness` that resumes
-   * `sessionId`, and the run options naming the private config dir the
-   * provider runs under for this chat, if it keeps one (spec/02 § Provider
-   * adapters).
-   */
-  private async readySession(
-    chatId: string,
-    harness: HarnessId,
-    sessionId: string | undefined,
-  ): Promise<{ configDir?: string }> {
-    const traits = HARNESS_TRAITS[harness];
-    const chatDir = chatDirOf(this.metaStore, chatId);
-    if (sessionId !== undefined) {
-      await traits.prepareSession({
-        chatId,
-        folder: this.chatState.get(chatId)!.folder,
-        chatDir,
-        sessionId,
-        sessionStoreRoot: this.sessionStoreRoot,
-        logger: this.opts.logger,
-      });
-    }
-    const configDir = traits.configDir(chatDir);
-    return configDir !== undefined ? { configDir } : {};
   }
 
   /** The chat's private config dir, if its provider keeps one — a root
@@ -1036,14 +861,10 @@ export class Daemon implements ChatContext {
     }
   }
 
-  /** A turn whose history append failed before its query started: undo what runQuery set up. */
+  /** A turn whose history append failed before its query started: undo what the turn's start set up. */
   abandonTurnOnHistoryFailure(run: TurnRun, err: HistoryWriteError): void {
     const { chatId } = run;
     const end = this.turnControl.settle(chatId, 'failed', run.track);
-    if (run.policy.durable) {
-      this.pump.runningTurn.delete(chatId);
-      this.pump.persistPendingTurn(chatId);
-    }
     if (run.policy.settlesChat) this.reportHistoryFailure(chatId, err, undefined);
     run.error = { code: 'history_write_failed', message: err.message };
     this.closeTurnInHistory(run, end);

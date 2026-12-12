@@ -304,14 +304,6 @@ export interface SdkRunOptions {
    * to a "sensitive file") through this same callback even under `auto` or
    * `bypassPermissions`, so it is never safe to omit this based on mode.
    */
-  /**
-   * Called after each batch of tool calls and before the model's next step
-   * (the SDK's `PostToolBatch` hook). Returns text to put in front of the agent
-   * at that point, or undefined when there is nothing waiting. This is how a
-   * message sent mid-turn reaches the agent at the next tool boundary instead
-   * of after the whole turn.
-   */
-  onToolBoundary?: () => string | undefined | Promise<string | undefined>;
   onPermissionRequest?: (req: {
     tool: string;
     args: Record<string, unknown>;

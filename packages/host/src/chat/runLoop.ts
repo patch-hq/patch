@@ -1,7 +1,4 @@
-import { endAfterResult } from '../endAfterResult.js';
 import type { SdkEnvelope } from '../sdkBackend.js';
-import { untilAborted } from '../untilAborted.js';
-import { removeFinishedTurn } from '../durableTurn.js';
 import { acknowledged } from '../providerAck.js';
 import { TurnStoppedError } from '../turnStopped.js';
 import type { ChatPart } from './context.js';
@@ -40,8 +37,6 @@ export class TurnLoop {
   constructor(
     private readonly host: RunLoopHost,
     readonly run: TurnRun,
-    /** The chat settles when the turn ends, rather than when the owner says everything has been worked through. */
-    private readonly settlesAtEnd: boolean,
   ) {}
 
   /** Handle one envelope. A turn already ended on purpose reads nothing more. */
@@ -69,7 +64,6 @@ export class TurnLoop {
       run.naturalEnd = 'completed';
       // The turn's closing words are on the state before any frame that reports the turn over.
       if (policy.settlesChat) host.stampTurnSummary(run);
-      if (policy.settlesChat && this.settlesAtEnd) return settleChat(host, run);
       return true;
     } catch (caught) {
       const outcome = await host.failures.handle(chatId, caught, run);
@@ -83,15 +77,10 @@ export class TurnLoop {
       // the runner's record, where the other order left a finished turn open in the log.
       const end = host.turnControl.settle(chatId, run.naturalEnd, run.track);
       host.closeTurnInHistory(run, end);
-      if (policy.durable) {
-        host.pump.persistPendingTurn(chatId);
-        if (host.opts.durableTurns) removeFinishedTurn(host.opts.durableTurns, chatId, run.localId);
-      }
       // A refusal has parked the chat again by now, and the resume line holds on that.
       if (policy.parks) host.parks.admit(chatId);
       // A turn cut off before its final `assistant` envelope keeps what had streamed as its reply.
       host.finalisePartialReply(run);
-      if (policy.settlesChat && this.settlesAtEnd) chatAtRest(host, chatId);
     }
   }
 }
@@ -101,33 +90,6 @@ export function chatAtRest(host: RunLoopHost, chatId: string): void {
   if (!host.turnControl.sideTurnRunning(chatId)) host.browser.closeForChat(chatId);
   host.delegates.onTurnSettled(chatId);
   host.strays.note(chatId);
-}
-
-/** Read a turn's stream to its end. Resolves with whether the turn completed. */
-export async function runLoop(
-  host: RunLoopHost,
-  run: TurnRun,
-  stream: () => AsyncIterable<SdkEnvelope>,
-  subagent: boolean,
-): Promise<boolean> {
-  const loop = new TurnLoop(host, run, true);
-  let failure: unknown;
-  try {
-    for await (const env of untilAborted(
-      // A stream still open just after the result is the SDK process winding down, not more of the turn.
-      endAfterResult(stream(), (e) => e.type === 'result'),
-      run.abort.signal,
-      (e) => e.type === 'tool_result',
-    )) {
-      loop.feed(env);
-      // A subagent's result is the end of its turn: waiting on the stream to close as well would
-      // hang the parent's reply for as long as a command the agent detached keeps the pipes open.
-      if (env.type === 'result' && subagent) break;
-    }
-  } catch (err) {
-    failure = err;
-  }
-  return await loop.finish(failure);
 }
 
 /** The turn finished cleanly: the chat is back at rest, and whatever waits on a rested chat runs. */

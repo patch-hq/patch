@@ -44,7 +44,6 @@ describe('the acp provider', () => {
       steer: false,
       systemPrompt: false,
     });
-    expect(HARNESS_TRAITS.acp.detachedTurnRunner).toBe(true);
   });
 
   it('parses agent and model, keeping slashes in the model id', () => {

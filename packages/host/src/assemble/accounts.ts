@@ -86,9 +86,6 @@ export function assembleAccounts(d: AccountsDeps) {
       route: acp.route,
     }),
   };
-  const routed: Pick<SdkBackend, 'run'> = {
-    run: (opts) => adapterForModel(providerAdapters, opts.model).run(opts),
-  };
   const oneShots = createClaudeOneShots(d.claudeAccounts, () => settings.backgroundAccount, logger);
   return {
     codexAccounts,

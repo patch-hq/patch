@@ -50,7 +50,7 @@ import type { ToolRuns } from './toolRuns.js';
 import type { Preflight } from './preflight.js';
 import type { SessionTurns } from './sessionTurns.js';
 import type { TurnPump } from './turnPump.js';
-import type { TurnOrigins, TurnRequest } from './turnRequest.js';
+import type { TurnOrigins } from './turnRequest.js';
 import type { TurnRun } from './turnRun.js';
 import type { VoiceBridge } from './voiceBridge.js';
 
@@ -150,7 +150,6 @@ export interface ChatContext {
   };
   abandonTurnOnHistoryFailure(run: TurnRun, err: HistoryWriteError): void;
   readonly sessionProbe: SessionProbe;
-  runQuery(req: TurnRequest): Promise<boolean>;
   reportHistoryFailure(chatId: string, err: HistoryWriteError, causeSeq: number | undefined): void;
 }
 

@@ -15,7 +15,6 @@ import { loadConfig, patchHomeFrom } from './config.js';
 import { assembleControl } from './assemble/control.js';
 import { createServerAsk } from './serverAsk.js';
 import type { LinkPort } from './linkPort.js';
-import { QueuePullClient } from './queuePull.js';
 import { type SandboxState } from '@patch/wire';
 import { createMetaStore } from './meta.js';
 import type { MeetingManager } from './meeting.js';
@@ -471,7 +470,6 @@ async function startHost(
     runOnBackgroundAccount,
   });
   // spec/04 § Message queueing — the server-run queue's tool-boundary pull.
-  const queuePull = new QueuePullClient(port);
   const darkWake = createDarkWake({ logger });
   const daemon = createDaemon({
     hostId: selfHostId,
@@ -493,7 +491,6 @@ async function startHost(
     acpRegistry,
     claudeAccounts,
     aiJobs,
-    queuePull,
     voiceReplies,
     chatVoice,
     voiceLookup: voiceWiring.lookup,
@@ -511,7 +508,6 @@ async function startHost(
     onCredentialState: () => emit(describeHost()),
   });
   voiceWiring.attach(daemon);
-  queuePull.attach(daemon.pump, logger);
   const recordImports = createRecordImports({
     patchHome: config.patchHome,
     logger,
@@ -677,7 +673,6 @@ async function startHost(
     sessions,
     snapshot,
     audioRelayBridge,
-    queuePull,
     serverApiClient,
     meetings,
     serverMoveFrames: serverMove.frames,

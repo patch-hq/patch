@@ -7,7 +7,7 @@ import type { ChatPart } from './context.js';
 import { FolderNotFoundError, NoModelCatalogueError } from './errors.js';
 
 export type ChatSpawnerHost = ChatPart<
-  'chatEvents' | 'goals' | 'permissionMode' | 'pump',
+  'chatEvents' | 'goals' | 'permissionMode' | 'sessionTurns',
   'defaultModel' | 'generateChatId' | 'hostId'
 >;
 
@@ -137,10 +137,9 @@ export class ChatSpawner {
     if (req.prompt !== undefined && req.prompt.length > 0) {
       // Kick off the first SDK run in the background; surface errors via
       // chat.error rather than rejecting spawnChat (the chat exists either way).
-      // Routed through the pump so input arriving DURING the spawn turn queues
-      // behind it instead of hitting the "already running" guard (spec/04).
-      void host.pump
-        .runTurnsFrom({ chatId, message: req.prompt })
+      // Sent to the chat's session, so input arriving DURING the spawn turn joins it (spec/04).
+      void host.sessionTurns
+        .send({ chatId, message: req.prompt }, req.prompt)
         .catch((err: unknown) =>
           host.chatEvents.backgroundFailure(chatId, 'spawn-prompt run failed', err),
         );

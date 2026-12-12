@@ -19,7 +19,6 @@ import { HistoryWriteError } from '../chatLog.js';
 import type { ChatLastError } from '../chatState.js';
 import type { ChatPart } from './context.js';
 import type { TurnRun } from './turnRun.js';
-import { runnerAcknowledged } from '../providerAck.js';
 import { TurnStoppedError } from '../turnStopped.js';
 import { providerErrorOf, type TurnError } from '../providerError.js';
 
@@ -158,13 +157,7 @@ export class FailureHandler {
 
   /** Whether the provider took this turn's message, read from the records the turn produced. */
   private taken(chatId: string, turn: TurnRun): boolean {
-    const { durableTurns } = this.host.opts;
-    return (
-      turn.acknowledged ||
-      (turn.policy.durable &&
-        durableTurns !== undefined &&
-        runnerAcknowledged(durableTurns, chatId, turn.localId, this.host.logger))
-    );
+    return turn.acknowledged;
   }
 
   /** The provider's own way of refusing the credential, when `message` is it. */

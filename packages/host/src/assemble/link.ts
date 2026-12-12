@@ -22,7 +22,6 @@ import type { createSessions } from '../link/sessions.js';
 import type { createSpecialThreadsHost } from '../specialThreadsHost.js';
 import type { createSnapshotHost } from '../snapshotHost.js';
 import type { MeetingManager } from '../meeting.js';
-import type { QueuePullClient } from '../queuePull.js';
 import type { LinkGreeting } from '../link/greeting.js';
 import type { FrameRouter, FrameTable } from '../link/router.js';
 import type { Logger } from 'pino';
@@ -70,7 +69,6 @@ export interface LinkDeps {
   sessions: ReturnType<typeof createSessions>;
   snapshot: ReturnType<typeof createSnapshotHost>;
   audioRelayBridge: AudioRelayBridge;
-  queuePull: QueuePullClient;
   serverApiClient: ServerApiClient;
   meetings: MeetingManager;
   serverMoveFrames: FrameTable;
@@ -91,7 +89,7 @@ export function assembleLink(d: LinkDeps) {
     claudeAccounts,
   } = d;
   const { oauth, recordImports, remote, serverAsk, sessions, meetings } = d;
-  const { audioRelayBridge, queuePull, serverApiClient, hostStateStore } = d;
+  const { audioRelayBridge, serverApiClient, hostStateStore } = d;
   const { applySnapshot, warmModelCatalog } = d.snapshot;
   const audioServer = d.audioServerNow;
   const { sleepGuard, claude, components, hostOps, selfUpdate, providerKeys } = d;
@@ -210,7 +208,6 @@ export function assembleLink(d: LinkDeps) {
         greeting.recordImportAck(event.chatId);
       },
       'host.reconciled': () => daemon.startup.resumeAfterReconciliation(),
-      'patch.queue_pull.response': (event) => queuePull.handleResponse(event),
       'chat.queue_held': (event) =>
         daemon.pending.setQueueHeld(event.chats, event.complete === true),
       'memory.changes': (event) => memories.apply(event),
