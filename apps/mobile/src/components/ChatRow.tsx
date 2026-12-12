@@ -17,15 +17,7 @@
 import React from 'react';
 import { Animated, PanResponder, Pressable, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import {
-  AlarmClock,
-  AlarmClockOff,
-  Archive,
-  Check,
-  Eye,
-  PackageOpen,
-  Pin,
-} from 'lucide-react-native';
+import { AlarmClock, AlarmClockOff, Archive, Check, Eye, PackageOpen } from 'lucide-react-native';
 import type { ChatRow as ChatRowT } from '../stores/types';
 import { isHidden, isSnoozed } from '../stores/types';
 import { StatusBadge } from './StatusBadge';
