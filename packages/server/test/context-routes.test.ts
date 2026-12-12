@@ -19,9 +19,9 @@ const FILE = Buffer.from('# CLAUDE.md\nbe kind');
 
 class FakeContextHost extends InProcessHostLink {
   readonly asked: Req[] = [];
-  override sendTo(hostId: string, surfaceId: string, event: WireEvent): void {
-    super.sendTo(hostId, surfaceId, event);
-    if (event.type !== 'patch.blob.request') return;
+  override sendTo(hostId: string, surfaceId: string, event: WireEvent): boolean {
+    const sent = super.sendTo(hostId, surfaceId, event);
+    if (event.type !== 'patch.blob.request') return sent;
     this.asked.push(event);
     this.emit(
       {
@@ -34,6 +34,7 @@ class FakeContextHost extends InProcessHostLink {
       },
       hostId,
     );
+    return sent;
   }
 }
 
