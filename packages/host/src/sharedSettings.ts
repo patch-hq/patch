@@ -5,10 +5,14 @@
 // are not wiring: how a login this host already held is read back out so it can
 // be sent to the server once.
 
-import { execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { promisify } from 'node:util';
+
+const execFileAsync = promisify(execFile);
 
 /** The keyring entry name Codex keeps a CODEX_HOME's login under. */
 export function codexKeyringUser(home: string): string {
@@ -19,25 +23,26 @@ export function codexKeyringUser(home: string): string {
  * A Codex login's `auth.json` as Codex holds it for `home`: the file when Codex
  * stores to files, the OS keyring when it does not. Undefined when there is
  * none. The keyring is read with the platform's own tool, because the value is
- * Codex's and patch holds no copy of its own.
+ * Codex's and patch holds no copy of its own. The tool runs off the event loop:
+ * a keyring that blocks must not stall the host.
  */
-export function readCodexAuth(
+export async function readCodexAuth(
   home: string,
-  run: (cmd: string, args: string[]) => string = (cmd, args) =>
-    execFileSync(cmd, args, {
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe'],
-      timeout: 10_000,
-    }),
-): string | undefined {
+  run: (cmd: string, args: string[]) => Promise<string> = async (cmd, args) =>
+    (await execFileAsync(cmd, args, { encoding: 'utf8', timeout: 10_000 })).stdout,
+): Promise<string | undefined> {
   const file = join(home, 'auth.json');
-  if (existsSync(file)) return readFileSync(file, 'utf8');
+  try {
+    return await readFile(file, 'utf8');
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
+  }
   const user = codexKeyringUser(home);
   try {
     const out =
       process.platform === 'darwin'
-        ? run('security', ['find-generic-password', '-s', 'Codex Auth', '-a', user, '-w'])
-        : run('secret-tool', ['lookup', 'service', 'Codex Auth', 'username', user]);
+        ? await run('security', ['find-generic-password', '-s', 'Codex Auth', '-a', user, '-w'])
+        : await run('secret-tool', ['lookup', 'service', 'Codex Auth', 'username', user]);
     return out.trim() === '' ? undefined : out.trim();
   } catch {
     return undefined;

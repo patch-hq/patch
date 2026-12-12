@@ -216,13 +216,13 @@ export class CodexAccounts {
     const logger = this.opts.logger;
     return logger ? (line) => logger.warn({ accountId, codex: line }, 'codex: stderr') : undefined;
   }
-  private externalAuth(
+  private async externalAuth(
     account: Account,
-  ): (() => { accessToken: string; chatgptAccountId: string }) | undefined {
-    const raw = readCodexAuth(account.home);
+  ): Promise<(() => Promise<{ accessToken: string; chatgptAccountId: string }>) | undefined> {
+    const raw = await readCodexAuth(account.home);
     if (!raw || JSON.parse(raw).auth_mode !== 'chatgptAuthTokens') return undefined;
-    return () => {
-      const auth = JSON.parse(readCodexAuth(account.home) ?? '{}');
+    return async () => {
+      const auth = JSON.parse((await readCodexAuth(account.home)) ?? '{}');
       if (!auth.tokens?.access_token || !auth.tokens?.account_id)
         throw new Error('ChatGPT sign-in is unavailable. Sign in once in Settings.');
       return { accessToken: auth.tokens.access_token, chatgptAccountId: auth.tokens.account_id };
@@ -240,7 +240,7 @@ export class CodexAccounts {
         executable: this.opts.executable ?? (await this.runtime.ensure()),
         home: account.home,
         credentialStore: account.store,
-        externalAuth: this.externalAuth(account),
+        externalAuth: await this.externalAuth(account),
         onStderr: this.stderrLogger(account.id),
       });
       this.clients.set(account.id, client);
@@ -299,7 +299,7 @@ export class CodexAccounts {
   async refresh(): Promise<void> {
     for (const account of this.accounts) {
       if (account.expired) {
-        if (readCodexAuth(account.home) === account.expired.auth) continue;
+        if ((await readCodexAuth(account.home)) === account.expired.auth) continue;
       }
       try {
         const client = await this.client(account);
@@ -366,7 +366,7 @@ export class CodexAccounts {
     await this.closeClient(account.id);
     // Read after the process is gone: Codex may rewrite auth.json on its way
     // out, and that rewrite must not look like a fresh sign-in.
-    account.expired = { auth: readCodexAuth(account.home) };
+    account.expired = { auth: await readCodexAuth(account.home) };
     this.opts.logger?.error(
       { accountId: account.id, err: message },
       'codex: sign-in expired, account paused until signed in again',
@@ -457,7 +457,7 @@ export class CodexAccounts {
             this.accounts.push(account);
           }
           this.save();
-          const authJson = readCodexAuth(account.home);
+          const authJson = await readCodexAuth(account.home);
           if (!authJson) throw new Error('Codex signed in but wrote no auth.json');
           this.authSeen.set(account.id, authJson);
           this.opts.onSignedIn?.(requestId, {
@@ -601,7 +601,7 @@ export class CodexAccounts {
     for (const s of shared) {
       const before = previous.get(s.id);
       const home = join(this.opts.root, s.id);
-      const changed = s.authJson !== null && readCodexAuth(home) !== s.authJson;
+      const changed = s.authJson !== null && (await readCodexAuth(home)) !== s.authJson;
       if (before && before.home !== home && existsSync(join(before.home, 'auth.json')))
         unlinkSync(join(before.home, 'auth.json'));
       if (s.authJson === null && existsSync(join(home, 'auth.json')))
@@ -651,11 +651,11 @@ export class CodexAccounts {
    * Logins Codex refreshed on this host since they were last sent or received.
    * Each is returned once; the caller sends it to the server.
    */
-  refreshedLogins(): { accountId: string; authJson: string; email?: string }[] {
+  async refreshedLogins(): Promise<{ accountId: string; authJson: string; email?: string }[]> {
     const out: { accountId: string; authJson: string; email?: string }[] = [];
     for (const a of this.accounts) {
       if (a.store !== 'file') continue;
-      const current = readCodexAuth(a.home);
+      const current = await readCodexAuth(a.home);
       if (current === undefined || current === this.authSeen.get(a.id)) continue;
       if (JSON.parse(current).auth_mode === 'chatgptAuthTokens') continue;
       this.authSeen.set(a.id, current);
@@ -737,7 +737,7 @@ export class CodexAccounts {
       executable: this.opts.executable ?? (await this.runtime.ensure()),
       home: account.home,
       credentialStore: account.store,
-      externalAuth: this.externalAuth(account),
+      externalAuth: await this.externalAuth(account),
       onStderr: this.stderrLogger(account.id),
       ...(durable ? { durable } : {}),
     });
