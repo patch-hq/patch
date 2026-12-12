@@ -171,6 +171,8 @@ export interface SdkRunOptions {
    * path (default) ignores it.
    */
   chatId?: string | undefined;
+  /** The side branch this process runs; absent on the chat's active branch. */
+  track?: string | undefined;
   resumeSessionId?: string | undefined;
   /**
    * Told when the turn's Claude process group could not be reaped — its

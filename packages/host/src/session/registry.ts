@@ -1,57 +1,81 @@
-// chatId → its session. The one place sessions are found, created and closed
+// (chat, branch) → its session. The one place sessions are found, created and closed
 // for reasons that come from outside the session.
 
+import { turnKey } from '../turnControl.js';
 import { ChatSession, type CloseReason, type StartedProcess } from './ChatSession.js';
 
 export class SessionRegistry {
-  private readonly sessions = new Map<string, ChatSession>();
-  /** Chats whose session is idle, oldest first: the quietest is closed first under memory pressure. */
+  private readonly sessions = new Map<
+    string,
+    { chatId: string; branchId: string; session: ChatSession }
+  >();
+  /** Sessions that are idle, oldest first: the quietest is closed first under memory pressure. */
   private readonly idleOrder = new Set<string>();
 
-  constructor(private readonly create: (chatId: string) => ChatSession) {}
+  constructor(private readonly create: (chatId: string, branchId: string) => ChatSession) {}
 
-  get(chatId: string): ChatSession | undefined {
-    return this.sessions.get(chatId);
+  get(chatId: string, branchId: string): ChatSession | undefined {
+    return this.sessions.get(turnKey(chatId, branchId))?.session;
   }
 
-  /** The chat's session, made on first use. */
-  open(chatId: string): ChatSession {
-    let session = this.sessions.get(chatId);
-    if (session === undefined) {
-      session = this.create(chatId);
+  /** Every session the chat has, with the branch each serves. */
+  of(chatId: string): Array<{ branchId: string; session: ChatSession }> {
+    return [...this.sessions.values()].filter((s) => s.chatId === chatId);
+  }
+
+  /** The branch's session, made on first use. */
+  open(chatId: string, branchId: string): ChatSession {
+    const key = turnKey(chatId, branchId);
+    let held = this.sessions.get(key);
+    if (held === undefined) {
+      const session = this.create(chatId, branchId);
       session.onStateChange((state) => {
-        if (state === 'idle') this.idleOrder.add(chatId);
-        else this.idleOrder.delete(chatId);
+        if (state === 'idle') this.idleOrder.add(key);
+        else this.idleOrder.delete(key);
       });
-      this.sessions.set(chatId, session);
+      held = { chatId, branchId, session };
+      this.sessions.set(key, held);
     }
-    return session;
+    return held.session;
   }
 
-  /** Pick up a chat after a host restart: take over its surviving process, or recover without one. */
-  async resume(chatId: string, survivor: StartedProcess | undefined): Promise<void> {
-    await this.open(chatId).resume(survivor);
+  /** Pick up a branch after a host restart: take over its surviving process, or recover without one. */
+  async resume(
+    chatId: string,
+    branchId: string,
+    survivor: StartedProcess | undefined,
+  ): Promise<void> {
+    await this.open(chatId, branchId).resume(survivor);
   }
 
-  async close(chatId: string, reason: CloseReason): Promise<void> {
-    await this.sessions.get(chatId)?.close(reason);
+  async close(chatId: string, branchId: string, reason: CloseReason): Promise<void> {
+    await this.get(chatId, branchId)?.close(reason);
+  }
+
+  /** Close every session the chat has. */
+  async closeChat(chatId: string, reason: CloseReason): Promise<void> {
+    await Promise.all(this.of(chatId).map((s) => s.session.close(reason)));
   }
 
   /** Close the session that has been idle longest. Returns its chat, or undefined when none is idle. */
   async releaseMemory(): Promise<string | undefined> {
     const [quietest] = this.idleOrder;
-    if (quietest === undefined) return undefined;
-    await this.close(quietest, 'memory');
-    return quietest;
+    const held = quietest === undefined ? undefined : this.sessions.get(quietest);
+    if (held === undefined) return undefined;
+    await held.session.close('memory');
+    return held.chatId;
   }
 
   async closeAll(reason: CloseReason): Promise<void> {
-    await Promise.all([...this.sessions.keys()].map((id) => this.close(id, reason)));
+    await Promise.all([...this.sessions.values()].map((s) => s.session.close(reason)));
   }
 
-  /** Forget a chat that is gone; its session must already be closed. */
+  /** Forget a chat that is gone; its sessions must already be closed. */
   forget(chatId: string): void {
-    this.sessions.delete(chatId);
-    this.idleOrder.delete(chatId);
+    for (const [key, held] of this.sessions) {
+      if (held.chatId !== chatId) continue;
+      this.sessions.delete(key);
+      this.idleOrder.delete(key);
+    }
   }
 }

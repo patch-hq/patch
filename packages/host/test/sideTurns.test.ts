@@ -32,6 +32,7 @@ function setup() {
       return true;
     },
     stopChat: async () => undefined,
+    sessionTurns: { handles: () => false },
   } as unknown as SideTurnsHost;
   return { sides: new SideTurns(host), turnControl, log, ran, release: () => release?.() };
 }
@@ -85,7 +86,7 @@ describe('SideTurns', () => {
     await tick();
     await sides.send({ chatId: 'c', branchId: 'b1', message: 'two', localId: 'l2' });
     turnControl.begin('c', new AbortController(), 'b1');
-    sides.cancelAll('c');
+    await sides.cancelAll('c');
     expect(turnControl.stated('c', 'b1')).toEqual({ cause: 'stopped', stoppedBy: 'other' });
     expect(log).toContain('chat.dequeued');
     release();

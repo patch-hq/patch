@@ -78,7 +78,7 @@ export class RunnerLink {
 
   constructor(private readonly req: DurableTurnRequest) {
     this.chatId = req.chatId;
-    this.dir = turnDirFor(req.config, req.chatId);
+    this.dir = turnDirFor(req.config, req.chatId, req.dirName);
     this.consumed = req.attach?.consumed ?? null;
     this.reader = new OutReader(this.dir, this.consumed?.settledOffset ?? 0);
   }

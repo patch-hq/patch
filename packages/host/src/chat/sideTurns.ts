@@ -4,13 +4,14 @@ import type { ForkRun } from './turnRequest.js';
 import { SIDE_TRACK_POLICY } from './turnRun.js';
 
 export type SideTurnsHost = ChatPart<
-  'turnControl' | 'branches' | 'browser' | 'runQuery' | 'stopChat'
+  'turnControl' | 'branches' | 'browser' | 'runQuery' | 'stopChat' | 'sessionTurns'
 >;
 
 /**
- * A side branch never becomes the chat's active track (spec/04 § Branching): it takes turns on its
- * own line, one at a time, beside the chat's own turn. Each is an ordinary turn on the branch's
- * track whose policy leaves the chat alone.
+ * A side branch never becomes the chat's active track (spec/04 § Branching): it takes turns beside the
+ * chat's own turn. A chat on sessions gives the branch a session of its own; any other chat runs them on
+ * the branch's line, one at a time, each an ordinary turn on the branch's track whose policy leaves the
+ * chat alone.
  */
 export class SideTurns {
   constructor(private readonly host: SideTurnsHost) {}
@@ -28,6 +29,14 @@ export class SideTurns {
     host.chatState.require(chatId);
     if (!host.branches.graph(chatId).branches.some((b) => b.branchId === branchId)) {
       throw new Error(`sendToBranch: chat ${chatId} has no branch ${branchId}`);
+    }
+    if (host.sessionTurns.handles(chatId)) {
+      const reminder = host.branches.consumeSendBacks(chatId, branchId);
+      await host.sessionTurns.send(
+        { chatId, branchId, message, localId, ...(fork ? { fork } : {}) },
+        reminder + message,
+      );
+      return;
     }
     host.events.emit({ type: 'chat.input_ack', chatId, localId });
     if (host.turnControl.isRunning(chatId, branchId)) {
@@ -79,29 +88,38 @@ export class SideTurns {
   }
 
   /** Stop one branch's running turn, or do nothing if it has none. */
-  stop(chatId: string, branchId: string, by: StopActor): void {
-    this.host.turnControl.end(chatId, statedEndOf(by), branchId);
+  async stop(chatId: string, branchId: string, by: StopActor): Promise<void> {
+    const { host } = this;
+    // Stated before the turn can end, so the end it makes already carries it.
+    const stopped = host.sessionTurns.handles(chatId)
+      ? host.sessionTurns.stop(chatId, branchId)
+      : undefined;
+    host.turnControl.end(chatId, statedEndOf(by), branchId);
+    await stopped;
   }
 
   /** Stop the user's whole chat: every other branch first (the chat's own turn may take a while to wind down), then the chat's own turn. */
   async stopAll(chatId: string, by: StopActor): Promise<void> {
-    for (const branchId of this.others(chatId)) this.stop(chatId, branchId, by);
+    await Promise.all(this.others(chatId).map((branchId) => this.stop(chatId, branchId, by)));
     await this.host.stopChat(chatId, by);
   }
 
   /** The chat is archived: nothing waits on a branch's line and no branch runs on. */
-  cancelAll(chatId: string): void {
-    for (const branchId of this.others(chatId)) {
-      for (const queued of this.host.turnControl.drainQueued(chatId, branchId)) {
-        this.host.events.emit({
-          type: 'chat.dequeued',
-          chatId,
-          localId: queued.localId,
-          reason: 'cancelled',
-        });
-      }
-      this.stop(chatId, branchId, 'other');
-    }
+  async cancelAll(chatId: string): Promise<void> {
+    const { host } = this;
+    await Promise.all(
+      this.others(chatId).map((branchId) => {
+        for (const queued of host.turnControl.drainQueued(chatId, branchId)) {
+          host.events.emit({
+            type: 'chat.dequeued',
+            chatId,
+            localId: queued.localId,
+            reason: 'cancelled',
+          });
+        }
+        return this.stop(chatId, branchId, 'other');
+      }),
+    );
   }
 
   private others(chatId: string): string[] {

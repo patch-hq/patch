@@ -10,9 +10,17 @@
 //
 // Each message takes until the file `release-<first word of its text>` appears
 // in the cwd, so a test decides exactly when a message finishes. Every user line
-// received is appended to `received.jsonl`.
+// received is appended to `received.jsonl`, and each process's arguments to `argv.jsonl`.
+// It reports the session id it was started on (`--session-id`, else the one it resumes).
 import { appendFileSync, existsSync } from 'node:fs';
 import { createInterface } from 'node:readline';
+
+const flag = (name) => {
+  const at = process.argv.indexOf(name);
+  return at >= 0 ? process.argv[at + 1] : undefined;
+};
+const SESSION = flag('--session-id') ?? flag('--resume') ?? 'sess';
+appendFileSync('argv.jsonl', `${JSON.stringify(process.argv.slice(2))}\n`);
 
 const say = (o) => process.stdout.write(`${JSON.stringify(o)}\n`);
 const queue = [];
@@ -39,14 +47,14 @@ function next() {
     subtype: 'session_state_changed',
     state: 'running',
     uuid: id(),
-    session_id: 'sess',
+    session_id: SESSION,
   });
   say({
     type: 'command_lifecycle',
     command_uuid: m.uuid,
     state: 'started',
     uuid: id(),
-    session_id: 'sess',
+    session_id: SESSION,
   });
   const word = text(m).split(' ')[0];
   timer = setInterval(() => {
@@ -54,7 +62,7 @@ function next() {
     clearInterval(timer);
     say({
       type: 'assistant',
-      session_id: 'sess',
+      session_id: SESSION,
       message: {
         role: 'assistant',
         content: [{ type: 'text', text: `done ${word}` }],
@@ -65,7 +73,7 @@ function next() {
       type: 'result',
       subtype: 'success',
       is_error: false,
-      session_id: 'sess',
+      session_id: SESSION,
       result: `done ${word}`,
       total_cost_usd: 0,
       usage: {},
@@ -76,7 +84,7 @@ function next() {
         command_uuid: done.uuid,
         state: 'completed',
         uuid: id(),
-        session_id: 'sess',
+        session_id: SESSION,
       });
     }
     merged = [];
@@ -90,7 +98,7 @@ function next() {
         subtype: 'session_state_changed',
         state: 'idle',
         uuid: id(),
-        session_id: 'sess',
+        session_id: SESSION,
       });
   }, 20);
 }
@@ -110,7 +118,7 @@ createInterface({ input: process.stdin })
             subtype: 'error_during_execution',
             is_error: true,
             errors: ['interrupted'],
-            session_id: 'sess',
+            session_id: SESSION,
             usage: {},
           });
           say({
@@ -118,7 +126,7 @@ createInterface({ input: process.stdin })
             command_uuid: current.uuid,
             state: 'cancelled',
             uuid: id(),
-            session_id: 'sess',
+            session_id: SESSION,
           });
           working = false;
           if (queue.length > 0) next();
@@ -128,7 +136,7 @@ createInterface({ input: process.stdin })
               subtype: 'session_state_changed',
               state: 'idle',
               uuid: id(),
-              session_id: 'sess',
+              session_id: SESSION,
             });
         }
         say({
@@ -144,7 +152,7 @@ createInterface({ input: process.stdin })
             command_uuid: q.uuid,
             state: 'cancelled',
             uuid: id(),
-            session_id: 'sess',
+            session_id: SESSION,
           });
         }
         say({
@@ -168,7 +176,7 @@ createInterface({ input: process.stdin })
         command_uuid: m.uuid,
         state: 'queued',
         uuid: id(),
-        session_id: 'sess',
+        session_id: SESSION,
       });
       if (working && m.priority !== 'now' && m.priority !== 'later' && existsSync('merge')) {
         merged.push(m);
@@ -177,7 +185,7 @@ createInterface({ input: process.stdin })
           command_uuid: m.uuid,
           state: 'started',
           uuid: id(),
-          session_id: 'sess',
+          session_id: SESSION,
         });
       } else {
         queue.push(m);

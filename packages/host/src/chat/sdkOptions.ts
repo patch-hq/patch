@@ -74,6 +74,10 @@ function toolBoundary(host: SdkOptionsHost, run: TurnRun): () => Promise<string 
 export interface OptionsSubject {
   chatId: string;
   track: string | undefined;
+  /** The branch the options are for, when it is not named by `track` (a session's process outlives which branch is active). */
+  branchId?: string;
+  /** What the durable runner's directory is named, when the chat has several. */
+  dirName?: string;
   fork: TurnRun['fork'];
   prompt: string;
   abort: AbortController;
@@ -109,6 +113,7 @@ export async function buildSdkOptions(
     prompt: subject.prompt,
     cwd: state.folder,
     chatId,
+    ...(subject.track !== undefined ? { track: subject.track } : {}),
     resumeSessionId: i.resumeId,
     ...i.session,
     // A fork resumes the parent session only up to the shared prefix and lands in a fresh one.
@@ -125,7 +130,7 @@ export async function buildSdkOptions(
     // Talking to the user is the parent's job, so a subagent never gets the tools that do it.
     disabledTools: host.disabledTools(chatId, state.disabledTools),
     ...(subject.durableId !== undefined
-      ? host.durableTurnFor(chatId, i.harness, subject.durableId)
+      ? host.durableTurnFor(chatId, i.harness, subject.durableId, subject.dirName)
       : {}),
     // Wired for every mode: the SDK can still escalate a safety check under `auto` or
     // `bypassPermissions`, and with nowhere to go the turn hung.
@@ -135,7 +140,7 @@ export async function buildSdkOptions(
         ask.tool,
         ask.args,
         ask.description,
-        subject.track,
+        subject.branchId ?? subject.track,
         ask.decisionReason,
       ),
     onReapRefused: (message: string) => host.chatEvents.reapRefused(chatId, message),

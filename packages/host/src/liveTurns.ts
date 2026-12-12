@@ -6,6 +6,8 @@
  */
 export interface LiveTurn {
   readonly chatId: string;
+  /** What its runner's directory is named, where that is not the chat's id. */
+  readonly dirName?: string;
   readonly runnerUp: boolean;
   persistConsumed(): void;
   detach(): void;
@@ -50,9 +52,10 @@ export function detachDurableTurns(): number {
   return liveTurns.size;
 }
 
-/** Whether `chatId` has a turn running under a runner right now. */
-export function hasDurableTurn(chatId: string): boolean {
-  for (const t of liveTurns) if (t.chatId === chatId && t.runnerUp) return true;
+/** Whether `chatId`'s runner directory `dirName` has a turn running under a runner right now. */
+export function hasDurableTurn(chatId: string, dirName = chatId): boolean {
+  for (const t of liveTurns)
+    if (t.chatId === chatId && (t.dirName ?? chatId) === dirName && t.runnerUp) return true;
   return false;
 }
 

@@ -24,7 +24,7 @@ import type { WireEvent } from '@patch/wire';
 import { CONTINUE_TEXT } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { chatDirOf, createMetaStore, type MetaStore } from '../src/meta.js';
-import { ledgerPath, messageUuid } from '../src/session/ledger.js';
+import { messageUuid } from '../src/session/ledger.js';
 import { entryText, transcriptFor } from './helpers/chatTranscript.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { TurnFailedError } from '../src/providers/claude/limits.js';
@@ -111,7 +111,7 @@ const until = (check: () => void): Promise<void> => vi.waitFor(check, { timeout:
 
 /** What the chat's ledger says the agent still owes: written down, handed over or begun. */
 const pendingOf = (metaStore: MetaStore, chatId: string) => {
-  const path = ledgerPath(chatDirOf(metaStore, chatId));
+  const path = join(chatDirOf(metaStore, chatId), 'session.json');
   if (!existsSync(path)) return [];
   const { entries } = JSON.parse(readFileSync(path, 'utf8')) as {
     entries: Array<{ state: string; content: string; localId: string }>;
@@ -128,7 +128,7 @@ function leaveOwed(
   entries: Array<{ localId: string; content: string; state: string }>,
 ): void {
   writeFileSync(
-    ledgerPath(chatDirOf(metaStore, chatId)),
+    join(chatDirOf(metaStore, chatId), 'session.json'),
     JSON.stringify({
       entries: entries.map((e) => ({
         ...e,
@@ -292,7 +292,7 @@ describe('resuming turns a host restart interrupted', () => {
     const { home, folder } = setup();
     const { daemon, metaStore } = hostOver(home, g.backend);
     const chatId = await chatWithHistory(daemon, folder, g);
-    rmSync(ledgerPath(chatDirOf(metaStore, chatId)));
+    rmSync(join(chatDirOf(metaStore, chatId), 'session.json'));
     metaStore.update(chatId, (m) => ({ ...m, pendingTurn: { message: 'owed', localId: 'L2' } }));
     writeFileSync(
       join(dirname(dirname(dirname(metaStore.pathFor('_')))), 'live-chats.json'),

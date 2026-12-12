@@ -15,7 +15,6 @@ import type { ChatMessageEvent, WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { chatInputToSendOptions } from '../src/sendOptions.js';
 import { chatDirOf, createMetaStore } from '../src/meta.js';
-import { ledgerPath } from '../src/session/ledger.js';
 import type { SdkBackend } from '../src/sdkBackend.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
 
@@ -176,7 +175,7 @@ describe('job trigger turn (spec/08 § Action, spec/14 § Job trigger turn)', ()
 
     // On disk as owed, tagged jobTrigger — exactly like `origin`.
     const { entries } = JSON.parse(
-      readFileSync(ledgerPath(chatDirOf(metaStore, chatId)), 'utf8'),
+      readFileSync(join(chatDirOf(metaStore, chatId), 'session.json'), 'utf8'),
     ) as { entries: Array<{ localId: string; turn: { jobTrigger?: boolean } }> };
     expect(entries.find((e) => e.localId === 'j1')?.turn.jobTrigger).toBe(true);
 

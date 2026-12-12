@@ -39,10 +39,20 @@ export class LimitRefused extends Error {
   }
 }
 
-/** What a chat's process is started with, and what a message needs of the one running. */
+/** The branch a process serves. */
+export interface ProcessBranch {
+  branchId: string;
+  /** The side track it writes to; absent while it is the chat's active branch. */
+  track: string | undefined;
+  /** What its runner's directory is named. */
+  dirName: string;
+}
+
+/** What a branch's process is started with, and what a message needs of the one running. */
 export function wantedSpec(
   host: ProcessHost,
   chatId: string,
+  track: string | undefined,
   fork: LedgerEntry['turn']['fork'],
   liveSessionId: string | undefined,
 ): SessionSpec {
@@ -54,7 +64,8 @@ export function wantedSpec(
     systemPrompt: [host.harnessConfig.systemPrompt, host.appendedPromptFor(chatId).toolsPrompt]
       .filter((p) => p !== undefined && p !== '')
       .join('\n\n'),
-    resumeSessionId: fork?.fromSessionId ?? host.branches.sessionOf(chatId) ?? liveSessionId,
+    resumeSessionId:
+      fork?.fromSessionId ?? host.branches.ownSessionOf(chatId, track) ?? liveSessionId,
     fork,
     settingSources: undefined,
     effort: state.effort,
@@ -63,17 +74,18 @@ export function wantedSpec(
 }
 
 /**
- * Clear the gates and start the chat's process, for a first message that may fork, or take over the
+ * Clear the gates and start the branch's process, for a first message that may fork, or take over the
  * runner a previous host left (`survivorId`).
  */
 export async function startProcess(
   host: ProcessHost,
   chatId: string,
+  branch: ProcessBranch,
   first: { uuid: string; fork: LedgerEntry['turn']['fork'] },
   abort: AbortController,
   survivorId?: string,
 ): Promise<StartedProcess & { newSessionId: string | undefined; accessToken: string }> {
-  const gate = await host.preflight.gateProcess(chatId, abort.signal, survivorId);
+  const gate = await host.preflight.gateProcess(chatId, abort.signal, branch.track, survivorId);
   if (gate === false) throw new StartRefused();
   const { state, oauth, refusedAtLimit } = gate;
   if (refusedAtLimit !== undefined) throw new LimitRefused(limitFailure(refusedAtLimit));
@@ -81,11 +93,12 @@ export async function startProcess(
   const { fork } = first;
   if (chatId === SPECIAL_THREAD_IDS.manager && !modelHasCapability(state.model, 'systemPrompt'))
     host.specialThread.noteNotApplied(chatId, state.model);
-  retireForeignSession(host, chatId, state, harness, fork !== undefined);
+  if (branch.track === undefined)
+    retireForeignSession(host, chatId, state, harness, fork !== undefined);
   const resumeId =
     fork?.throughNativeId === null
       ? undefined
-      : (fork?.fromSessionId ?? host.branches.sessionOf(chatId));
+      : (fork?.fromSessionId ?? host.branches.sessionOf(chatId, branch.track));
   const session = await readySession(host, chatId, harness, resumeId);
   // Resume is a capability: refused, never replaced with a fresh session (spec/02 § Provider adapters).
   if (resumeId !== undefined && !modelHasCapability(state.model, 'resume')) {
@@ -94,7 +107,9 @@ export async function startProcess(
   const newSessionId = fork !== undefined || resumeId === undefined ? randomUUID() : undefined;
   const subject: OptionsSubject = {
     chatId,
-    track: undefined,
+    track: branch.track,
+    branchId: branch.branchId,
+    dirName: branch.dirName,
     fork,
     prompt: '',
     abort,
@@ -115,7 +130,8 @@ export async function startProcess(
     { chatId, resumeSessionId: resumeId ?? null, model: state.model ?? null },
     resumeId ? 'starting agent process (resume)' : 'starting agent process (fresh session)',
   );
-  host.lastQuery.set(chatId, { resumeSessionId: state.sessionId, at: host.now() });
+  if (branch.track === undefined)
+    host.lastQuery.set(chatId, { resumeSessionId: state.sessionId, at: host.now() });
   const provider = await openSessionOn(host.opts.sdkBackend, opts);
   // A provider that names its sessions itself says which one it opened.
   const minted = newSessionId === undefined ? undefined : (provider.sessionId ?? newSessionId);
@@ -123,7 +139,7 @@ export async function startProcess(
     provider,
     // A process continues the session it started or minted, so a message that follows it needs no new one.
     spec: {
-      ...wantedSpec(host, chatId, undefined, undefined),
+      ...wantedSpec(host, chatId, branch.track, undefined, undefined),
       resumeSessionId: minted ?? resumeId,
     },
     live: { ...(state.model !== undefined ? { model: state.model } : {}), permissionMode },

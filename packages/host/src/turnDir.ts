@@ -51,6 +51,8 @@ export interface DurableTurnLog {
 export interface DurableTurnRequest {
   config: DurableTurnConfig;
   chatId: string;
+  /** What the directory is named, when the chat runs more than one turn at once. */
+  dirName?: string | undefined;
   /** The turn's id: minted when the turn is accepted, the same on `meta.pendingTurns` and in turn.json. */
   localId: string;
   /** The account the turn runs on, kept so a reattaching host blames the right one. */
@@ -82,8 +84,9 @@ export function runnerLogTail(logPath: string, maxChars = 600): string {
   return `: ${text.length > maxChars ? text.slice(-maxChars) : text}`;
 }
 
-export function turnDirFor(config: DurableTurnConfig, chatId: string): string {
-  return join(config.turnsDir, chatId);
+/** A turn's directory: named for the chat, or for `dirName` where a chat runs several at once (one per branch). */
+export function turnDirFor(config: DurableTurnConfig, chatId: string, dirName = chatId): string {
+  return join(config.turnsDir, dirName);
 }
 
 /**
@@ -161,8 +164,12 @@ export interface TurnOnDisk {
 }
 
 /** What is on disk for `chatId`'s turn, or undefined when it has none. */
-export function inspectTurn(config: DurableTurnConfig, chatId: string): TurnOnDisk | undefined {
-  return inspectTurnDir(turnDirFor(config, chatId));
+export function inspectTurn(
+  config: DurableTurnConfig,
+  chatId: string,
+  dirName?: string,
+): TurnOnDisk | undefined {
+  return inspectTurnDir(turnDirFor(config, chatId, dirName));
 }
 
 export function inspectTurnDir(dir: string): TurnOnDisk | undefined {
