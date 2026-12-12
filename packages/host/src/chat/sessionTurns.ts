@@ -25,7 +25,6 @@ import {
   type LedgerEntry,
   type TurnMeta,
 } from '../session/ledger.js';
-import { HARNESS_TRAITS } from '../harnesses.js';
 import { SessionRegistry } from '../session/registry.js';
 import { persistedUserContent } from '../history.js';
 import { inspectTurn, retireTurn } from '../durableTurn.js';
