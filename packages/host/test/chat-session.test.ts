@@ -587,6 +587,7 @@ describe('ChatSession', () => {
           h.calls.startFailed.push({ ids: es.map((e) => e.localId), error: err.message }),
       },
       now: () => now,
+      keepWarm: () => true,
       restartDelayMs: () => 0,
     });
     await failing.send({ localId: 'a', content: '1' });
