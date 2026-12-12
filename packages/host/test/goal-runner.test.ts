@@ -95,6 +95,27 @@ describe('when the judge runs', () => {
     expect(markOf(daemon, chatId).outcome).toBe('met');
   });
 
+  it('keeps a ruling when only a tool-run summary lands while it is judged, and judges once', async () => {
+    let chatId = '';
+    const h = goalHarness((input) => {
+      // The summary of the turn's tools lands after the stop, while the judge is out.
+      h.daemon.events.emit({
+        type: 'chat.tool_run_summary',
+        chatId,
+        seq: h.daemon.events.nextSeq(chatId),
+        callIds: ['call-1'],
+        summary: 'Wrote notes',
+      });
+      return finishing(input);
+    });
+    chatId = await h.daemon.spawner.spawn({ folder: h.folder });
+    await h.daemon.goals.set(chatId, set({ text: 'ship it' }));
+    await h.daemon.pump.sendInput({ chatId, message: 'one', localId: 'L1' });
+    await until(() => markOf(h.daemon, chatId).outcome === 'met', 'the ruling');
+    await tick(60);
+    expect(h.judged).toHaveLength(1);
+  });
+
   it('never judges while the user holds the chat stopped, and judges after the next turn', async () => {
     const { daemon, folder, judged } = goalHarness(finishing);
     const chatId = await daemon.spawner.spawn({ folder });
