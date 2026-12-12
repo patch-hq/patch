@@ -246,3 +246,48 @@ describe('a host restart while the agent is working', () => {
     );
   }, 60_000);
 });
+
+describe('a host restart while the agent is idle', () => {
+  /** A settled chat whose process the old host kept warm, and the host that replaces it. */
+  async function idleChat(r: Rig, send: (chatId: string) => Promise<void>) {
+    // The old host keeps every process warm, as releases before machine chats closed at settle did.
+    (r.daemon.sessionTurns as unknown as { personsChat: () => boolean }).personsChat = () => true;
+    release(r, 'first');
+    release(r, 'An');
+    const chatId = await r.daemon.spawner.spawn({ folder: r.folder });
+    await send(chatId);
+    await until(() => r.daemon.chatState.get(chatId)?.activity === 'idle', 'the chat to settle');
+    await sleep(300);
+    expect(r.daemon.sessionTurns.isOpen(chatId)).toBe(true);
+    detachDurableTurns();
+    resetDurableTurnsForTest();
+    const next = startHost(r);
+    r.daemon = next;
+    next.startup.hydrate();
+    await until(() => r.attached.length === 2, 'the agent process to be taken over');
+    expect(r.attached[1]).toBe(true);
+    await sleep(300);
+    return { chatId, next };
+  }
+
+  it("closes a machine chat's process once it is taken over", async () => {
+    const r = rig();
+    const { chatId, next } = await idleChat(r, (chatId) =>
+      r.daemon.pump.sendInput({
+        chatId,
+        message: 'first job run',
+        localId: 'M1',
+        origin: 'machine',
+      }),
+    );
+    await until(() => !next.sessionTurns.isOpen(chatId), 'the taken-over process to close');
+  }, 60_000);
+
+  it("keeps a person's chat process warm once it is taken over", async () => {
+    const r = rig();
+    const { chatId, next } = await idleChat(r, (chatId) =>
+      r.daemon.pump.sendInput({ chatId, message: 'first hello', localId: 'P1', fromUser: true }),
+    );
+    expect(next.sessionTurns.isOpen(chatId)).toBe(true);
+  }, 60_000);
+});

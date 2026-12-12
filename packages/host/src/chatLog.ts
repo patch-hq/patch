@@ -152,7 +152,7 @@ interface ChatLogState {
   lastMessage: string | null;
   /** The seq of that message, or -1 when there is none. */
   lastMessageSeq: number;
-  /** Who started the turn now being written (live only; unknown after a restart). */
+  /** Who started the newest turn: read back from the log on hydrate, then kept as turns start. */
   turnOrigin?: 'user' | 'machine';
   /** Whether the file has its `log.start` record. */
   started: boolean;
@@ -233,6 +233,7 @@ export class ChatLog {
         state.recordedHw = scan.hw;
         state.lastMessage = scan.lastMessage;
         state.lastMessageSeq = scan.lastMessageSeq;
+        if (scan.turnOrigin !== undefined) state.turnOrigin = scan.turnOrigin;
         state.nextSeq = Math.max(state.nextSeq, scan.hw + 1);
         openTurns = scan.openTurns;
         const first = this.readFirstRecord(chatId, state);
@@ -381,6 +382,8 @@ export class ChatLog {
     lastMessage: string | null;
     /** The seq of that message, or -1. */
     lastMessageSeq: number;
+    /** Who started the newest turn, when the log has one. */
+    turnOrigin: 'user' | 'machine' | undefined;
   } {
     let hw = -1;
     let lastMessage: string | null = null;
@@ -397,6 +400,7 @@ export class ChatLog {
     let lastStartWasOpen = false;
     // The newest turn's start, or the log's start: the walk reaches it before it stops.
     let turnStartFound = false;
+    let turnOrigin: 'user' | 'machine' | undefined;
     this.walkBackwards(chatId, state, (rec) => {
       if (lastMessage === null) {
         lastMessage = messageHead(rec);
@@ -422,6 +426,7 @@ export class ChatLog {
           lastStartWasOpen = true;
         }
       }
+      if (rec.rec.k === 'turn.start' && !turnStartFound) turnOrigin = rec.rec.origin;
       if (rec.rec.k === 'turn.start' || rec.rec.k === 'log.start') turnStartFound = true;
       return !(
         hwSettled &&
@@ -434,7 +439,7 @@ export class ChatLog {
     });
     // A reply with no turn record before it (the start of the log) is counted.
     if (special && lastMessageSeq < 0 && candidate >= 0) lastMessageSeq = candidate;
-    return { hw, openTurns, lastMessage, lastMessageSeq };
+    return { hw, openTurns, lastMessage, lastMessageSeq, turnOrigin };
   }
 
   private walkBackwards(
@@ -524,6 +529,11 @@ export class ChatLog {
   /** Head of the chat's latest user/assistant message, or null when it has none. */
   lastMessage(chatId: string): string | null {
     return this.stateOf(chatId).lastMessage;
+  }
+
+  /** Who started the chat's newest turn, or undefined when it has run none. */
+  turnOrigin(chatId: string): 'user' | 'machine' | undefined {
+    return this.stateOf(chatId).turnOrigin;
   }
 
   /** The seq of the chat's latest agent message, or -1 when it has none. */
