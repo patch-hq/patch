@@ -685,3 +685,21 @@ describe('VoiceAgentCall', () => {
     expect(answer).toContain('Chat: Garden');
   });
 });
+
+describe('relayPush', () => {
+  test('hands the voice the content with the skip list dropped (spec/07 § What a call skips)', async () => {
+    const { relayPush } = await import('../src/audio/voiceAgent.js');
+    const push = relayPush(
+      'Say the gist.',
+      ['Replied: now'],
+      [
+        'Merged [the PR](https://github.com/o/r/pull/9), see https://ci.example/run/1.',
+        '',
+        '| Check | Result |',
+        '| --- | --- |',
+        '| unit | pass |',
+      ].join('\n'),
+    );
+    expect(push).toBe('Say the gist.\n\nReplied: now\n\nMerged the PR, see.');
+  });
+});

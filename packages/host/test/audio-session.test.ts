@@ -1171,7 +1171,7 @@ describe('VoiceSession — STT / SDK / TTS failure paths', () => {
     await session.waitForSpeakDone();
 
     // Each sentence synthesised individually, markdown/emoji stripped.
-    expect(synthTexts).toContain('Heading');
+    expect(synthTexts).toContain('Heading.');
     expect(synthTexts).toContain('First sentence here.');
     expect(synthTexts).toContain('Second sentence!');
     expect(synthTexts).toContain('Then a trailing part');

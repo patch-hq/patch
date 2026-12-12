@@ -86,7 +86,7 @@ Every call, on every provider and whether or not it is a call to the Manager, al
 - Switch chat — resolves the chat with the same lookup (§ A call stays on its chat), so a hidden, snoozed or archived chat is a valid target.
 - End call.
 
-When the chat's agent answers a hand-off, Patch pushes the answer into the voice agent's conversation and the voice agent says the gist. A reply from the chat's agent that ends a turn during the call, not in answer to a hand-off (a typed message, a job, another surface), is pushed in the same way. A turn the call takes to say does not also notify (`09-notifications.md` § Said in a call). Progress messages mid-turn are not pushed, and nothing else the chat's agent writes reaches the voice agent while the call is open. A pushed message would cut across speech, so the host holds it until neither the user nor the voice agent is talking, then sends it; pushes queue in the order they arrive. Patch hands the content over as plain data and says nothing about where it came from: a push is the user's relay instruction for that kind, then the few facts needed to place it (the request, or which chat), then the content as it is. There are four kinds, each with its own instruction in Settings → Voice calls (`voiceRelayHandoffAnswer`, `voiceRelayChatReply`, `voiceRelayUnprompted`, `voiceRelayFailure`), read afresh for each push, the same on every provider. Their defaults say how to speak, never who the content is from. Speech the voice agent starts unprompted — not in reply to the user or to a push — is dropped beyond one acknowledgement per hand-off, neither played nor written into the chat.
+When the chat's agent answers a hand-off, Patch pushes the answer into the voice agent's conversation and the voice agent says the gist. A reply from the chat's agent that ends a turn during the call, not in answer to a hand-off (a typed message, a job, another surface), is pushed in the same way. A turn the call takes to say does not also notify (`09-notifications.md` § Said in a call). Progress messages mid-turn are not pushed, and nothing else the chat's agent writes reaches the voice agent while the call is open. A pushed message would cut across speech, so the host holds it until neither the user nor the voice agent is talking, then sends it; pushes queue in the order they arrive. Patch hands the content over as plain data and says nothing about where it came from: a push is the user's relay instruction for that kind, then the few facts needed to place it (the request, or which chat), then the content with the skip list dropped (§ What a call skips). There are four kinds, each with its own instruction in Settings → Voice calls (`voiceRelayHandoffAnswer`, `voiceRelayChatReply`, `voiceRelayUnprompted`, `voiceRelayFailure`), read afresh for each push, the same on every provider. Their defaults say how to speak, never who the content is from. Speech the voice agent starts unprompted — not in reply to the user or to a push — is dropped beyond one acknowledgement per hand-off, neither played nor written into the chat.
 
 Each hand-off is written into the chat the moment it is made, in order with what was said around it, as one row (`14-design-web.md` § Main chat panel — Hand-off rows); the chat's agent's answer belongs to that row, never a second copy at the bottom. A hand-off reaches the chat's agent as an ordinary message saying the request was spoken and to do only that. A hand-off that fails says so on its row. Silence or noise heard as an empty or punctuation-only utterance is never written as the user speaking.
 
@@ -486,6 +486,20 @@ Fixed, with the reason:
 
 Test stacks only: the mock Kokoro's 80 ms between chunks and the injected transcript's 60 ms between words, so tests can see speaking and live words.
 
+## What a call skips
+
+Every voice path reads a written reply through one step, `speakableText` in `@patch/wire/speakable`: a direct call's pieces, the Local voice agent's and the host's spoken sentences, what is pushed into a voice agent's conversation, and Read aloud on a message. These are dropped silently, with nothing said in their place, each with its own test:
+
+- a code block (fenced with backticks or tildes; one never closed drops everything after its fence);
+- a table: its header, separator and rows, with or without outer pipes;
+- an image, alt text and all;
+- a link's target: the label is read, the URL is not;
+- a link reference definition;
+- a bare URL (`https://…`, `www.…`, an autolink), leaving any full stop after it so the sentence still ends;
+- emoji and symbols.
+
+Markdown's marks (headings, emphasis, list and quote markers, rules, the backticks of inline code) are layout, not content: they go, and their words are read; a heading ends as a sentence. Anything not on the list is read as written. A message with nothing left to read has nothing to say aloud.
+
 ## Turn semantics (host speech)
 
 | Event                 | Direction            | Handling                                                                                            |
@@ -495,7 +509,7 @@ Test stacks only: the mock Kokoro's 80 ms between chunks and the injected transc
 | Agent response tokens | agent → host         | Streamed; host splits complete sentences off the growing reply and hands each to Kokoro.            |
 | Kokoro audio          | host → surface (PCM) | Streaming, plays via surface speaker.                                                               |
 
-Streaming end-to-end: Kokoro starts speaking on the first sentence boundary while the agent is still generating later tokens. The host accumulates streamed reply text, splits it at sentence boundaries (`.`/`!`/`?` + whitespace, or a newline), strips markdown before synthesis (headings, emphasis, list markers, rules, table pipes, fenced code and decorative emoji are not read aloud; emoji and symbols are removed from the text at the boundary of every speech engine, while the chat keeps the reply as the model wrote it), and synthesises sentences in order — one `audio.tts_end` closes the whole reply. A barge-in cancels the in-flight sentence and drops the rest of the queue. Only the speech of an utterance goes to the transcriber (a short pad after the last word, not the pause that ended the turn); Groq bills a 10 s minimum per request, which the call's cost counts. If the model backend doesn't stream partial text, the host speaks the full (stripped) reply once the turn completes.
+Streaming end-to-end: Kokoro starts speaking on the first sentence boundary while the agent is still generating later tokens. The host accumulates streamed reply text, splits it at sentence boundaries (`.`/`!`/`?` + whitespace, or a newline), applies the skip list before synthesis (§ What a call skips; a fenced code block is held until it closes, so it is dropped whole; emoji and symbols are also removed at the boundary of every speech engine, while the chat keeps the reply as the model wrote it), and synthesises sentences in order — one `audio.tts_end` closes the whole reply. A barge-in cancels the in-flight sentence and drops the rest of the queue. Only the speech of an utterance goes to the transcriber (a short pad after the last word, not the pause that ended the turn); Groq bills a 10 s minimum per request, which the call's cost counts. If the model backend doesn't stream partial text, the host speaks the full (stripped) reply once the turn completes.
 
 ## Permission prompts during voice
 

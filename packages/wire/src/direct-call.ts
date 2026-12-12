@@ -11,6 +11,7 @@
 // NO FALLBACK: a setup naming an engine the device does not report is refused,
 // naming it; nothing is answered by another engine.
 
+import { speakableText } from './speakable.js';
 import { z } from 'zod';
 import { openEnum, type Open } from './openEnum.js';
 import { TTS_BACKEND_LABEL, TTS_BACKEND_PROVIDER } from './tts.js';
@@ -681,20 +682,11 @@ export function resolveDirectCall(
 
 /**
  * Cut a reply into the pieces read aloud one after another, so the first
- * sentence plays while the next is being made. Markdown that reads badly
- * aloud (code fences, link targets, emphasis marks, headings) is dropped.
+ * sentence plays while the next is being made. What is read is `speakableText`:
+ * the skip list (code blocks, tables, link targets, bare URLs…) is dropped.
  */
 export function speakablePieces(markdown: string): string[] {
-  const text = markdown
-    .replace(/```[\s\S]*?```/g, ' ')
-    .replace(/`([^`]*)`/g, '$1')
-    .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
-    .replace(/^#{1,6}\s+(.*?)[.:]?\s*$/gm, '$1.')
-    .replace(/^\s*[-*+]\s+/gm, '')
-    .replace(/[*_~]{1,3}([^*_~]+)[*_~]{1,3}/g, '$1')
-    .replace(/\s+/g, ' ')
-    .trim();
+  const text = speakableText(markdown).replace(/\s+/g, ' ').trim();
   if (!text) return [];
   const sentences = text.split(/(?<=[.!?]["')\]]*)\s+/);
   const pieces: string[] = [];
