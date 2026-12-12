@@ -24,8 +24,6 @@ import type { SpawnedProcess } from '@anthropic-ai/claude-agent-sdk';
 import {
   DurableTurn,
   detachDurableTurns,
-  LiveRunnerLeftoverError,
-  hasDurableTurn,
   inspectTurn,
   mapHookIds,
   OFFSET_FIELD,
@@ -100,6 +98,14 @@ const prompt = { type: 'user', message: { role: 'user', content: 'hi' } };
 const texts = (lines: Array<Record<string, unknown>>): unknown[] =>
   lines.filter((l) => l['type'] === 'assistant').map((l) => l['text']);
 
+async function until(pred: () => boolean, what: string): Promise<void> {
+  for (let i = 0; i < 400; i++) {
+    if (pred()) return;
+    await new Promise((r) => setTimeout(r, 25));
+  }
+  throw new Error(`timed out waiting for ${what}`);
+}
+
 let root: string;
 function fresh(): { cfg: DurableTurnConfig; cwd: string } {
   root = mkdtempSync(join(tmpdir(), 'patch-durable-'));
@@ -112,22 +118,14 @@ afterEach(() => {
   resetDurableTurnsForTest();
 });
 
-/** What a host does once it has recorded a turn's end: its directory goes, unless it is another turn's or still running. */
-function removeFinishedTurn(config: DurableTurnConfig, chatId: string, localId: string | undefined): void {
-  if (localId === undefined || hasDurableTurn(chatId)) return;
-  if (inspectTurn(config, chatId)?.localId !== localId) return;
-  rmSync(turnDirFor(config, chatId), { recursive: true, force: true });
-}
-
 describe('a durable turn', () => {
-  it('runs claude under a runner and keeps its directory until the host removes it', async () => {
+  it('runs claude under a runner and removes its directory once the runner is gone', async () => {
     const { cfg, cwd } = fresh();
     const turn = new DurableTurn({ config: cfg, chatId: 'c1', localId: 'L1', log });
     const d = drive(turn.spawn({ ...spawnOpts, cwd }));
     d.send(initialize('r1'));
     d.send(prompt);
     await d.until(() => texts(d.lines).includes('a1'), 'a1');
-    expect(hasDurableTurn('c1')).toBe(true);
     expect(inspectTurn(cfg, 'c1')?.state).toBe('live');
     writeFileSync(join(cwd, 'go'), '');
     await d.until(() => d.lines.some((l) => l['type'] === 'result'), 'result');
@@ -135,14 +133,7 @@ describe('a durable turn', () => {
     await d.exited;
     turn.release();
     expect(texts(d.lines)).toEqual(['a1', 'a2']);
-    // Released, the directory stays with the runner's record of a finished turn: a host
-    // killed before it records the end finds that. Another turn's id does not remove it.
-    expect(existsSync(turn.dir)).toBe(true);
-    expect(hasDurableTurn('c1')).toBe(false);
-    removeFinishedTurn(cfg, 'c1', 'other');
-    expect(existsSync(turn.dir)).toBe(true);
-    removeFinishedTurn(cfg, 'c1', 'L1');
-    expect(existsSync(turn.dir)).toBe(false);
+    await until(() => !existsSync(turn.dir), 'the directory to go');
   }, 20000);
 
   it('survives the host going away and is picked up, without repeats, by the next one', async () => {
@@ -199,9 +190,7 @@ describe('a durable turn', () => {
     expect(plans[d2.lines.findIndex((l) => l['text'] === 'a1')]).toBe(-1);
     expect(plans[d2.lines.findIndex((l) => l['text'] === 'a2')]).toBe(0);
     second.release();
-    removeFinishedTurn(cfg, 'c2', 'L2');
-    removeFinishedTurn(cfg, 'c4', 'L1');
-    expect(existsSync(second.dir)).toBe(false);
+    await until(() => !existsSync(second.dir), 'the directory to go');
   }, 30000);
 
   it('can be reattached after claude has already exited', async () => {
@@ -265,90 +254,6 @@ describe('a durable turn', () => {
     await d2.exited;
     expect(sdkWouldThrow()).toBe(false);
     second.release();
-  }, 30000);
-
-  it('refuses to start a turn over a chat whose runner is still live, and leaves that runner alone', async () => {
-    const { cfg, cwd } = fresh();
-    const first = new DurableTurn({ config: cfg, chatId: 'c5', localId: 'L5a', log });
-    const d1 = drive(first.spawn({ ...spawnOpts, cwd }));
-    d1.send(initialize('r1'));
-    d1.send(prompt);
-    await d1.until(() => texts(d1.lines).includes('a1'), 'first a1');
-    const second = new DurableTurn({ config: cfg, chatId: 'c5', localId: 'L5b', log });
-    expect(() => second.spawn({ ...spawnOpts, cwd })).toThrow(LiveRunnerLeftoverError);
-    expect(inspectTurn(cfg, 'c5')?.state).toBe('live');
-    writeFileSync(join(cwd, 'go'), '');
-    await d1.until(() => d1.lines.some((l) => l['type'] === 'result'), 'first result');
-    d1.send({ type: 'control_request', request_id: 'x', request: { subtype: 'noop' } });
-    await d1.exited;
-    first.release();
-    removeFinishedTurn(cfg, 'c5', 'L5a');
-    expect(existsSync(first.dir)).toBe(false);
-  }, 30000);
-
-  it("waits for a released turn's runner to go before starting the next turn of the chat", async () => {
-    const { cfg, cwd } = fresh();
-    const first = new DurableTurn({ config: cfg, chatId: 'c5r', localId: 'L5ra', log });
-    const d1 = drive(first.spawn({ ...spawnOpts, cwd }));
-    d1.send(initialize('r1'));
-    d1.send(prompt);
-    await d1.until(() => texts(d1.lines).includes('a1'), 'first a1');
-    first.release();
-    const second = new DurableTurn({ config: cfg, chatId: 'c5r', localId: 'L5rb', log });
-    // release() ends the runner asynchronously, in another process: whether it is still
-    // `live` an instant later depends on scheduling, so assert only what the wait promises.
-    await second.awaitPreviousRunnerGone();
-    expect(inspectTurn(cfg, 'c5r')?.state).not.toBe('live');
-    expect(() => second.spawn({ ...spawnOpts, cwd })).not.toThrow();
-    second.release();
-  }, 30000);
-
-  it("waits for a previous turn's runner that this process has not released yet", async () => {
-    const { cfg, cwd } = fresh();
-    const first = new DurableTurn({ config: cfg, chatId: 'c5s', localId: 'L5sa', log });
-    const d1 = drive(first.spawn({ ...spawnOpts, cwd }));
-    d1.send(initialize('r1'));
-    d1.send(prompt);
-    await d1.until(() => texts(d1.lines).includes('a1'), 'first a1');
-    const second = new DurableTurn({ config: cfg, chatId: 'c5s', localId: 'L5sb', log });
-    let done = false;
-    const waited = second.awaitPreviousRunnerGone().then(() => {
-      done = true;
-    });
-    await new Promise((r) => setTimeout(r, 300));
-    expect(done).toBe(false);
-    writeFileSync(join(cwd, 'go'), '');
-    await d1.until(() => d1.lines.some((l) => l['type'] === 'result'), 'first result');
-    d1.send({ type: 'control_request', request_id: 'x', request: { subtype: 'noop' } });
-    await d1.exited;
-    first.release();
-    await waited;
-    expect(() => second.spawn({ ...spawnOpts, cwd })).not.toThrow();
-    second.release();
-  }, 30000);
-
-  it('waits for the runner of an earlier attempt of the same turn before starting it again', async () => {
-    const { cfg, cwd } = fresh();
-    const first = new DurableTurn({ config: cfg, chatId: 'c5t', localId: 'L5t', log });
-    const d1 = drive(first.spawn({ ...spawnOpts, cwd }));
-    d1.send(initialize('r1'));
-    d1.send(prompt);
-    await d1.until(() => texts(d1.lines).includes('a1'), 'first a1');
-    const retry = new DurableTurn({ config: cfg, chatId: 'c5t', localId: 'L5t', log });
-    let done = false;
-    const waited = retry.awaitPreviousRunnerGone().then(() => {
-      done = true;
-    });
-    await new Promise((r) => setTimeout(r, 300));
-    expect(done).toBe(false);
-    writeFileSync(join(cwd, 'go'), '');
-    await d1.until(() => d1.lines.some((l) => l['type'] === 'result'), 'first result');
-    d1.send({ type: 'control_request', request_id: 'x', request: { subtype: 'noop' } });
-    await d1.exited;
-    first.release();
-    await waited;
-    expect(() => retry.spawn({ ...spawnOpts, cwd })).not.toThrow();
-    retry.release();
   }, 30000);
 
   it('keeps runner.log when the runner dies without reporting claude exit', async () => {

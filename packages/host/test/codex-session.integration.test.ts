@@ -18,8 +18,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { CodexBackend } from '../src/codexBackend.js';
-import { CodexClient } from '../src/codexClient.js';
-import type { DurableCodexProcess } from '../src/codexDurable.js';
+import { CodexClient, type CodexRunner } from '../src/codexClient.js';
 import { CodexSessions } from '../src/codexSessions.js';
 import { CodexTurnError } from '../src/codexTranslate.js';
 import {
@@ -107,13 +106,12 @@ const methods = (): string[] => received().map((r) => r.method);
 
 const accounts: any = {
   resolveChosen: async () => ({ accountId: 'a' }),
-  processClient: async (_id: string, durable?: DurableCodexProcess) => {
-    await durable?.awaitPreviousRunnerGone();
+  processClient: async (_id: string, runner?: CodexRunner) => {
     const client = new CodexClient({
       home,
       executable: FAKE,
       credentialStore: 'existing',
-      ...(durable ? { durable } : {}),
+      ...runner,
     });
     clients.push(client);
     await client.start();
