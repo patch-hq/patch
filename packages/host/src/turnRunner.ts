@@ -48,7 +48,7 @@ import { claudeStderrLogPath, noteClaudeProcess } from './claudeStderrLog.js';
 export interface RunnerSpawnSpec {
   command: string;
   args: string[];
-  cwd: string;
+  cwd?: string | undefined;
   env: Record<string, string | undefined>;
 }
 

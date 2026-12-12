@@ -1,4 +1,3 @@
-import type { DurableCodexProcess } from './codexDurable.js';
 import { codexIdentity } from './codexIdentity.js';
 import { randomUUID } from 'node:crypto';
 import {
@@ -15,7 +14,7 @@ import type { HostAccountEvent, HostBackendAddAccountEvent, SharedCodexAccount }
 import { readCodexAuth, writeCodexAuth } from './sharedSettings.js';
 import { AccountRotation, type RouteOptions } from './accountFailover.js';
 import type { AccountStrategy } from '@patch/wire';
-import { CodexClient, type RpcObject } from './codexClient.js';
+import { CodexClient, type CodexRunner, type RpcObject } from './codexClient.js';
 import type { Logger } from 'pino';
 
 export const CODEX_BACKEND_ID = 'codex';
@@ -730,17 +729,16 @@ export class CodexAccounts {
     return { accountId: account.id, client: await this.client(account) };
   }
   /** An app-server of its own for one chat's session, on this account's login. */
-  async processClient(id: string, durable?: DurableCodexProcess): Promise<CodexClient> {
+  async processClient(id: string, runner?: CodexRunner): Promise<CodexClient> {
     const account = this.accounts.find((a) => a.id === id);
     if (!account) throw new Error('OpenAI account was disconnected');
-    await durable?.awaitPreviousRunnerGone();
     const client = new CodexClient({
       executable: this.opts.executable ?? (await this.runtime.ensure()),
       home: account.home,
       credentialStore: account.store,
       externalAuth: await this.externalAuth(account),
       onStderr: this.stderrLogger(account.id),
-      ...(durable ? { durable } : {}),
+      ...runner,
     });
     try {
       await client.start();
@@ -758,9 +756,8 @@ export class CodexAccounts {
    */
   async endpointProcessClient(
     env: Record<string, string>,
-    durable?: DurableCodexProcess,
+    runner?: CodexRunner,
   ): Promise<CodexClient> {
-    await durable?.awaitPreviousRunnerGone();
     const client = new CodexClient({
       executable: this.opts.executable ?? (await this.runtime.ensure()),
       home: this.endpointHome,
@@ -768,7 +765,7 @@ export class CodexAccounts {
       credentialStore: 'ephemeral',
       env,
       onStderr: this.stderrLogger('model-endpoint'),
-      ...(durable ? { durable } : {}),
+      ...runner,
     });
     try {
       await client.start();

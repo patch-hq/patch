@@ -210,7 +210,7 @@ export class ClaudeSession implements ProviderSession {
       this.onOutput(msg, plan);
     }
     if (plan.offset !== undefined)
-      this.durable.noteConsumed(plan.offset, -1, m.type !== 'stream_event');
+      this.durable.noteConsumed(plan.offset, m.type !== 'stream_event');
   }
 
   private onLifecycle(msg: CommandLifecycle): void {

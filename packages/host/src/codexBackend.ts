@@ -3,11 +3,22 @@ import { isEndpointModel } from '@patch/wire';
 import type { SdkBackend, SdkEnvelope, SdkRunOptions } from './sdkBackend.js';
 import { CodexAccounts } from './codexAccounts.js';
 import { CodexSessions } from './codexSessions.js';
-import type { CodexClient, RpcObject } from './codexClient.js';
-import { DurableCodexProcess, recoverCodexProcess } from './codexDurable.js';
+import {
+  recoverCodexProcess,
+  type CodexClient,
+  type CodexRunner,
+  type RpcObject,
+} from './codexClient.js';
 import { CodexSession } from './codexSession.js';
 import { CodexTurnError, codexModelName, codexPermission } from './codexTranslate.js';
-import { keepRunnerLog, retireTurn, turnDirFor } from './durableTurn.js';
+import {
+  keepRunnerLog,
+  retireTurn,
+  turnDirFor,
+  inspectTurnDir,
+  SUPPORTED_RUNNER_PROTOCOLS,
+} from './durableTurn.js';
+import { SessionRunner } from './providers/sessionRunner.js';
 import type { ProviderSession } from './providers/session.js';
 import { runOverSession } from './providers/runOverSession.js';
 import { toolsPromptForCodex } from './toolsPrompt.js';
@@ -127,11 +138,11 @@ export class CodexBackend implements SdkBackend {
     if (prior && !prior.startsWith('codex-')) {
       throw new Error('A session of another provider cannot be resumed with Codex');
     }
-    const durable = this.durableFor(opts);
+    const runner = this.runnerFor(opts);
     // A process that is carried on keeps the account it started on.
     const accountId = endpoint
       ? undefined
-      : durable?.attaching
+      : runner?.durable.attaching
         ? opts.durableTurn?.accountId
         : (
             await this.accounts
@@ -145,16 +156,17 @@ export class CodexBackend implements SdkBackend {
           ).accountId;
     const client =
       accountId === undefined
-        ? await this.accounts.endpointProcessClient(endpoint!.env, durable)
-        : await this.accounts.processClient(accountId, durable);
+        ? await this.accounts.endpointProcessClient(endpoint!.env, runner)
+        : await this.accounts.processClient(accountId, runner);
     try {
-      const thread = durable?.attaching
-        ? { id: durable.recovered!.threadId!, path: durable.recovered!.threadPath }
+      const thread = runner?.durable.attaching
+        ? { id: runner.recovered!.threadId!, path: runner.recovered!.threadPath }
         : await this.openThread(client, opts, endpoint);
       this.sessions.begin(`codex-${thread.id}`, thread.path);
       return new CodexSession({
         client,
-        durable,
+        durable: runner?.durable,
+        recovered: runner?.recovered,
         threadId: thread.id,
         chatId: opts.chatId,
         cwd: opts.cwd,
@@ -181,25 +193,26 @@ export class CodexBackend implements SdkBackend {
    * never recorded its thread) is dropped loudly and the process starts
    * fresh: nothing was handed to one that had no thread.
    */
-  private durableFor(opts: SdkRunOptions): DurableCodexProcess | undefined {
+  private runnerFor(opts: SdkRunOptions): CodexRunner | undefined {
     const req = opts.durableTurn;
     if (!req) return undefined;
-    if (req.attach) {
-      const dir = turnDirFor(req.config, req.chatId);
-      const threadId = DurableCodexProcess.attachable(req)
-        ? recoverCodexProcess(dir).threadId
+    if (!req.attach) return { durable: new SessionRunner(req, 'codex') };
+    const dir = turnDirFor(req.config, req.chatId, req.dirName);
+    const disk = inspectTurnDir(dir);
+    const recovered =
+      disk !== undefined &&
+      disk.state !== 'lost' &&
+      SUPPORTED_RUNNER_PROTOCOLS.includes(disk.protocol)
+        ? recoverCodexProcess(dir)
         : undefined;
-      if (!threadId) {
-        req.log.warn(
-          { chatId: req.chatId },
-          'durable codex process: the previous process never recorded its thread; starting it again',
-        );
-        keepRunnerLog(dir, 'unrecoverable');
-        retireTurn(dir);
-        return new DurableCodexProcess({ ...req, attach: undefined });
-      }
-    }
-    return new DurableCodexProcess(req);
+    if (recovered?.threadId) return { durable: new SessionRunner(req, 'codex'), recovered };
+    req.log.warn(
+      { chatId: req.chatId },
+      'durable codex process: the previous process never recorded its thread; starting it again',
+    );
+    keepRunnerLog(dir, 'unrecoverable');
+    retireTurn(dir);
+    return { durable: new SessionRunner({ ...req, attach: undefined }, 'codex') };
   }
 
   private async openThread(

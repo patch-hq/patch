@@ -1,13 +1,8 @@
 // The turns running in this process, and whether this process is going down.
 
-/**
- * What this process must let go of, not end, as it exits: a Claude turn
- * (`DurableTurn`) or a Codex one (`codexDurable.ts`).
- */
+/** What this process must let go of, not end, as it exits: a chat's agent process under its runner (`SessionRunner`). */
 export interface LiveTurn {
   readonly chatId: string;
-  /** What its runner's directory is named, where that is not the chat's id. */
-  readonly dirName?: string;
   readonly runnerUp: boolean;
   persistConsumed(): void;
   detach(): void;
@@ -50,13 +45,6 @@ export function detachDurableTurns(): number {
   detaching = true;
   for (const t of liveTurns) t.detach();
   return liveTurns.size;
-}
-
-/** Whether `chatId`'s runner directory `dirName` has a turn running under a runner right now. */
-export function hasDurableTurn(chatId: string, dirName = chatId): boolean {
-  for (const t of liveTurns)
-    if (t.chatId === chatId && (t.dirName ?? chatId) === dirName && t.runnerUp) return true;
-  return false;
 }
 
 /** Test hook: forget a previous detach, as a fresh process would. */

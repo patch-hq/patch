@@ -1,7 +1,7 @@
 // One long-lived `codex app-server` for a chat, driven over JSON-RPC. The thread
 // is started or resumed once, when the process is; from then on a message is
 // `turn/steer` while a turn is running and `turn/start` when none is. The
-// process runs under a detached runner (`codexDurable.ts`), so a restarted host
+// process runs under a detached runner (`providers/sessionRunner.ts`), so a restarted host
 // reattaches instead of starting over.
 //
 // app-server says what it took in `userMessage` items (they carry the id this
@@ -21,7 +21,8 @@ import { TurnFailedError } from './providers/claude/limits.js';
 import { trackLiveRun } from './providers/claude/permissions.js';
 import { isAccountExhausted } from './accountFailover.js';
 import type { CodexClient, CodexNotification, RpcObject } from './codexClient.js';
-import type { DurableCodexProcess } from './codexDurable.js';
+import type { RecoveredCodexProcess } from './codexClient.js';
+import type { SessionRunner } from './providers/sessionRunner.js';
 import {
   CodexTurnError,
   codexItem,
@@ -47,7 +48,9 @@ interface Turn {
 
 export interface CodexSessionDeps {
   client: CodexClient;
-  durable: DurableCodexProcess | undefined;
+  durable: SessionRunner | undefined;
+  /** What the previous host's runner holds, when `durable` carries it on. */
+  recovered: RecoveredCodexProcess | undefined;
   threadId: string;
   chatId: string | undefined;
   cwd: string;
@@ -90,8 +93,8 @@ export class CodexSession implements ProviderSession {
   constructor(private readonly deps: CodexSessionDeps) {
     this.sessionId = `codex-${deps.threadId}`;
     this.model = deps.model;
-    this.handledUntil = deps.durable?.attaching ? deps.durable.handledUpTo : 0;
-    this.answered = deps.durable?.recovered?.answered ?? new Set();
+    this.handledUntil = deps.durable?.attaching ? deps.durable.handledBefore : 0;
+    this.answered = deps.recovered?.answered ?? new Set();
     const mode = deps.permissionMode ?? 'default';
     this.tracked = deps.chatId !== undefined ? trackLiveRun(deps.chatId, mode) : undefined;
     this.permission = this.tracked?.live ?? { mode };
