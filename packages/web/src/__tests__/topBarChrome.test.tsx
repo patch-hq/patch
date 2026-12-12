@@ -86,7 +86,7 @@ describe('the top row stylesheet', () => {
   });
 
   it('gives the two sidebar actions the deliberate wider spacing', () => {
-    const brandRight = /\.sb-brand-right\s*\{([^}]*)\}/.exec(css);
+    const brandRight = /^\.sb-brand-right\s*\{([^}]*)\}/m.exec(css);
     expect(brandRight).not.toBeNull();
     const gap = (block: string): string => /gap:\s*([^;]+);/.exec(block)?.[1] ?? '';
     expect(gap(brandRight![1]!)).toBe('8px');
