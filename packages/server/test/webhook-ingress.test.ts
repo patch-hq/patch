@@ -317,13 +317,14 @@ describe('webhook ingress', () => {
       }
     });
 
-    it('answers 503 when no enabled job listens on the address', async () => {
+    it('answers 200 with no results when no enabled job listens on the address', async () => {
       const { built, hook, post, addr } = await setup();
       try {
         const a = hook({ check: token('x-k'), secret: 'A' });
         built.jobs.disable(a.id);
         const res = await post(`/api/webhooks/${addr(a)}`, '{}', json({ 'x-k': 'A' }));
-        expect(res.statusCode).toBe(503);
+        expect(res.statusCode).toBe(200);
+        expect(res.json()).toEqual({ results: [] });
       } finally {
         await built.app.close();
       }

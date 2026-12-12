@@ -30,6 +30,10 @@ export interface ServerConfig {
    * for a server with a public address of its own.
    */
   relayUrl?: string;
+  webhooks?: {
+    /** Days a request to a webhook stays in its log (`PATCH_WEBHOOK_REQUEST_RETENTION_DAYS`, default 30). */
+    requestRetentionDays: number;
+  };
 }
 
 export interface LoadConfigOptions {
@@ -121,9 +125,17 @@ export function loadConfig(opts: LoadConfigOptions = {}): ServerConfig {
       'PATCH_SOCKET cannot be combined with PATCH_RELAY_URL: the relay tunnel needs a TCP port.',
     );
   }
+  const retentionEnv = process.env.PATCH_WEBHOOK_REQUEST_RETENTION_DAYS;
+  const requestRetentionDays = retentionEnv === undefined ? 30 : Number(retentionEnv);
+  if (!Number.isInteger(requestRetentionDays) || requestRetentionDays < 1) {
+    throw new Error(
+      `PATCH_WEBHOOK_REQUEST_RETENTION_DAYS must be a whole number of days, got ${retentionEnv}`,
+    );
+  }
   return {
     port,
     host,
+    webhooks: { requestRetentionDays },
     ...(socketPath ? { socketPath } : {}),
     internalToken: internalTokenFor(dataDir),
     dataDir,

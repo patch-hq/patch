@@ -11,9 +11,10 @@ import type { GoalStrictness } from '@patch/wire';
 import { parsePersisted } from '../persisted-json.js';
 import { migrateJobGoal } from './migrate.js';
 import { upgradeStoredJob } from './webhook/legacy.js';
-import { AddressStore } from './webhook/addresses.js';
+import { AddressStore, type NewAddress } from './webhook/addresses.js';
+import { GroupStore } from './webhook/groups.js';
 import { migrateToAddress, needsAddress } from './webhook/migrate-addresses.js';
-import type { WebhookAddressPatch, WebhookAddressView } from '@patch/wire/jobs';
+import type { WebhookAddressPatch, WebhookAddressView, WebhookGroupView } from '@patch/wire/jobs';
 import {
   cpSync,
   closeSync,
@@ -40,6 +41,7 @@ import {
   type JobsChangeEvent,
   type JobsInterface,
 } from './types.js';
+import { webhookTarget } from '@patch/wire/jobs';
 import { assertValidJobId } from './logs.js';
 import {
   assertRecurrenceCanFire,
@@ -67,6 +69,11 @@ export function addressOf(job: Job | undefined): string | undefined {
   return job?.trigger.type === 'webhook' ? job.trigger.address : undefined;
 }
 
+/** The group a webhook job listens on. */
+export function groupOf(job: Job | undefined): string | undefined {
+  return job?.trigger.type === 'webhook' ? job.trigger.group : undefined;
+}
+
 export class JobStore implements JobsInterface {
   private readonly jobsDir: string;
   private readonly logger: Logger;
@@ -76,6 +83,8 @@ export class JobStore implements JobsInterface {
   private readonly cache = new Map<string, Job>();
   /** The addresses webhook jobs listen on (spec/08 § Addresses). */
   readonly addresses: AddressStore;
+  /** The groups of addresses (spec/08 § Webhook groups). */
+  readonly groups: GroupStore;
   private readonly handlers = new Set<(e: JobsChangeEvent) => void>();
   private watcher: FSWatcher | null = null;
   /**
@@ -100,6 +109,7 @@ export class JobStore implements JobsInterface {
     this.idGenerator = opts.idGenerator ?? ((): string => ulid());
     if (!existsSync(this.jobsDir)) mkdirSync(this.jobsDir, { recursive: true });
     this.addresses = new AddressStore(opts.dataDir, opts.logger, this.nowMs);
+    this.groups = new GroupStore(opts.dataDir, opts.logger, this.nowMs);
     this.loadAll();
     this.watcherReady = new Promise<void>((resolve) => {
       this.watcherReadyResolve = resolve;
@@ -326,6 +336,7 @@ export class JobStore implements JobsInterface {
         : {}),
       ...(body.ownerChatId !== undefined ? { ownerChatId: body.ownerChatId } : {}),
       ...(body.expiresAt !== undefined ? { expiresAt: body.expiresAt } : {}),
+      ...(body.subscription === true ? { subscription: true } : {}),
       createdAt: now,
       updatedAt: now,
     };
@@ -364,6 +375,11 @@ export class JobStore implements JobsInterface {
     return this.list().filter((j) => addressOf(j) === id);
   }
 
+  /** The jobs listening on a group. */
+  jobsOnGroup(id: string): Job[] {
+    return this.list().filter((j) => groupOf(j) === id);
+  }
+
   listAddresses(): WebhookAddressView[] {
     return this.addresses.list().map((a) => ({ ...a, jobCount: this.jobsOnAddress(a.id).length }));
   }
@@ -400,10 +416,144 @@ export class JobStore implements JobsInterface {
     }
   }
 
-  /** An address nobody listens on any more goes with its last job. */
+  /** An address nobody listens on any more goes with its last job, unless it was made on its own. */
   private dropIfUnused(addressId: string | undefined): void {
     if (addressId === undefined || this.jobsOnAddress(addressId).length > 0) return;
+    if (this.addresses.get(addressId)?.standalone === true) return;
     this.addresses.delete(addressId);
+  }
+
+  createStandaloneAddress(input: NewAddress): WebhookAddressView {
+    for (const g of input.groups ?? []) {
+      if (!this.groups.get(g)) throw new JobValidationError(`group not found: ${g}`, 'groups');
+    }
+    const a = this.addresses.create({ ...input, standalone: true });
+    return { ...a, jobCount: 0 };
+  }
+
+  /** Subscriptions and watches belong to a chat and go with what they listen on; any other job is the owner's to move first. */
+  deleteAddress(id: string): void {
+    if (!this.addresses.get(id))
+      throw new JobValidationError(`address not found: ${id}`, 'address');
+    const on = this.jobsOnAddress(id);
+    const ordinary = on.filter((j) => j.ownerChatId === undefined);
+    if (ordinary.length > 0) {
+      throw new JobValidationError(
+        `${ordinary.length} job${ordinary.length === 1 ? '' : 's'} listen${ordinary.length === 1 ? 's' : ''} on this address (${ordinary
+          .slice(0, 3)
+          .map((j) => j.name)
+          .join(', ')}): delete or move ${ordinary.length === 1 ? 'it' : 'them'} first`,
+        'address',
+      );
+    }
+    for (const j of on) this.delete(j.id);
+    this.addresses.delete(id);
+  }
+
+  rotateSecret(id: string, secret: string, keepOldUntil: number | null): WebhookAddressView {
+    if (!this.addresses.get(id))
+      throw new JobValidationError(`address not found: ${id}`, 'address');
+    const a = this.addresses.rotate(id, secret, keepOldUntil);
+    return { ...a, jobCount: this.jobsOnAddress(id).length };
+  }
+
+  endPreviousSecret(id: string): WebhookAddressView {
+    if (!this.addresses.get(id))
+      throw new JobValidationError(`address not found: ${id}`, 'address');
+    const a = this.addresses.endPrevious(id);
+    return { ...a, jobCount: this.jobsOnAddress(id).length };
+  }
+
+  // ---- Groups (spec/08 § Webhook groups) ----------------------------------
+
+  private groupView(id: string): WebhookGroupView {
+    const g = this.groups.get(id);
+    if (!g) throw new JobValidationError(`group not found: ${id}`, 'group');
+    return {
+      ...g,
+      addresses: this.addresses
+        .list()
+        .filter((a) => a.groups?.includes(id))
+        .map((a) => a.id),
+      jobCount: this.jobsOnGroup(id).length,
+    };
+  }
+
+  listGroups(): WebhookGroupView[] {
+    return this.groups.list().map((g) => this.groupView(g.id));
+  }
+
+  getGroup(id: string): WebhookGroupView | null {
+    return this.groups.get(id) ? this.groupView(id) : null;
+  }
+
+  private checkAddresses(ids: string[]): void {
+    for (const a of ids) {
+      if (!this.addresses.get(a))
+        throw new JobValidationError(`address not found: ${a}`, 'addresses');
+    }
+  }
+
+  createGroup(name: string, addressIds: string[]): WebhookGroupView {
+    this.checkAddresses(addressIds);
+    let group;
+    try {
+      group = this.groups.create(`g_${this.idGenerator()}`, name);
+    } catch (err) {
+      throw new JobValidationError((err as Error).message, 'name');
+    }
+    this.addToGroup(group.id, addressIds);
+    return this.groupView(group.id);
+  }
+
+  renameGroup(id: string, name: string): WebhookGroupView {
+    if (!this.groups.get(id)) throw new JobValidationError(`group not found: ${id}`, 'group');
+    try {
+      this.groups.rename(id, name);
+    } catch (err) {
+      throw new JobValidationError((err as Error).message, 'name');
+    }
+    return this.groupView(id);
+  }
+
+  /** The group goes, and with it every job and subscription listening on it. Its addresses stay. */
+  deleteGroup(id: string): void {
+    if (!this.groups.get(id)) throw new JobValidationError(`group not found: ${id}`, 'group');
+    for (const j of this.jobsOnGroup(id)) this.delete(j.id);
+    for (const a of this.addresses.list()) {
+      if (a.groups?.includes(id)) {
+        this.addresses.setGroups(
+          a.id,
+          a.groups.filter((g) => g !== id),
+        );
+      }
+    }
+    this.groups.delete(id);
+  }
+
+  addToGroup(id: string, addressIds: string[]): WebhookGroupView {
+    if (!this.groups.get(id)) throw new JobValidationError(`group not found: ${id}`, 'group');
+    this.checkAddresses(addressIds);
+    for (const aid of addressIds) {
+      const a = this.addresses.get(aid)!;
+      if (!a.groups?.includes(id)) this.addresses.setGroups(aid, [...(a.groups ?? []), id]);
+    }
+    return this.groupView(id);
+  }
+
+  removeFromGroup(id: string, addressIds: string[]): WebhookGroupView {
+    if (!this.groups.get(id)) throw new JobValidationError(`group not found: ${id}`, 'group');
+    this.checkAddresses(addressIds);
+    for (const aid of addressIds) {
+      const a = this.addresses.get(aid)!;
+      if (a.groups?.includes(id)) {
+        this.addresses.setGroups(
+          aid,
+          a.groups.filter((g) => g !== id),
+        );
+      }
+    }
+    return this.groupView(id);
   }
 
   /**
@@ -425,10 +575,23 @@ export class JobStore implements JobsInterface {
     if (input === undefined) return none(existing!.trigger);
     if (input.type !== 'webhook') return none(input);
     const path = input.path !== undefined ? { path: input.path } : {};
-    if ('address' in input) {
-      const address = this.addresses.get(input.address);
+    if ('group' in input || 'address' in input) {
+      const target = webhookTarget(input);
+      if (target === null) {
+        throw new JobValidationError(
+          'a webhook trigger names exactly one of `address` and `group`',
+          'trigger.address',
+        );
+      }
+      if (target.kind === 'group') {
+        if (!this.groups.get(target.id)) {
+          throw new JobValidationError(`group not found: ${target.id}`, 'trigger.group');
+        }
+        return none({ type: 'webhook', group: target.id, ...path });
+      }
+      const address = this.addresses.get(target.id);
       if (!address) {
-        throw new JobValidationError(`address not found: ${input.address}`, 'trigger.address');
+        throw new JobValidationError(`address not found: ${target.id}`, 'trigger.address');
       }
       this.assertCheckedIfShared(address.id, address.check, jobId);
       return none({ type: 'webhook', address: address.id, ...path });
@@ -437,6 +600,12 @@ export class JobStore implements JobsInterface {
     // moves to (the one it leaves goes if nobody else is on it). An older client
     // sends no name: the settings are the job's own, so they change the address
     // the job is alone on, and its URL does not change under a sender.
+    if (!('check' in input)) {
+      throw new JobValidationError(
+        'a webhook trigger names an address or a group',
+        'trigger.address',
+      );
+    }
     const current = input.addressName === undefined && existing ? addressOf(existing) : undefined;
     if (current !== undefined && this.addresses.get(current)) {
       const others = this.jobsOnAddress(current).filter((j) => j.id !== jobId).length;

@@ -507,7 +507,10 @@ export function registerJobRoutes(app: FastifyInstance, deps: JobRoutesDeps): vo
         return reply.code(200).send({
           webhooks: deps.jobLogs.readWebhooks(req.params.id, limit),
           // The last request belongs to the address the job listens on.
-          last: t?.type === 'webhook' ? deps.jobLogs.readLast(t.address) : {},
+          last:
+            t?.type === 'webhook' && t.address !== undefined
+              ? deps.jobLogs.readLast(t.address)
+              : {},
         });
       },
     ),

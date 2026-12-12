@@ -100,7 +100,7 @@ describe('chat job ticks', () => {
     try {
       built.jobs.create({
         name: 'hook',
-        trigger: { type: 'webhook' },
+        trigger: { type: 'webhook', check: { type: 'none' } },
         action: { type: 'message', chatId: 'chat-1', prompt: 'go' },
       });
       const ok = await built.app.inject({ method: 'GET', url: '/api/chats/chat-1/jobs', headers });

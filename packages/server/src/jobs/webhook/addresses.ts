@@ -23,6 +23,7 @@ import type { Job } from '../types.js';
 import {
   WebhookAddress,
   type WebhookAddressView,
+  type WebhookGroupView,
   type WebhookAddressPatch,
   type WebhookCheck,
   type WebhookHandshake,
@@ -49,6 +50,8 @@ export interface NewAddress {
   secret?: string | undefined;
   check: WebhookCheck;
   handshake?: WebhookHandshake | undefined;
+  standalone?: boolean | undefined;
+  groups?: string[] | undefined;
 }
 
 export class AddressStore {
@@ -103,6 +106,8 @@ export class AddressStore {
       ...(input.secret !== undefined ? { secret: input.secret } : {}),
       check: input.check,
       ...(input.handshake !== undefined ? { handshake: input.handshake } : {}),
+      ...(input.standalone === true ? { standalone: true } : {}),
+      ...(input.groups !== undefined && input.groups.length > 0 ? { groups: input.groups } : {}),
       createdAt: now,
       updatedAt: now,
     };
@@ -127,6 +132,47 @@ export class AddressStore {
     else if (patch.secret !== undefined) next.secret = patch.secret;
     if (patch.handshake === null) delete next.handshake;
     else if (patch.handshake !== undefined) next.handshake = patch.handshake;
+    this.write(next);
+    this.cache.set(id, next);
+    return next;
+  }
+
+  /** The groups an address is in. An empty list removes the field. */
+  setGroups(id: string, groups: string[]): WebhookAddress {
+    const existing = this.cache.get(id);
+    if (!existing) throw new Error(`address not found: ${id}`);
+    const next: WebhookAddress = { ...existing, updatedAt: this.nowMs() };
+    if (groups.length === 0) delete next.groups;
+    else next.groups = [...new Set(groups)];
+    this.write(next);
+    this.cache.set(id, next);
+    return next;
+  }
+
+  /**
+   * A new secret. With `keepOldUntil` the one it replaces keeps working until
+   * then (spec/08 § Secret rotation); without, any earlier overlap ends too.
+   * A secret saved by a handshake goes through `patch`, which never touches this.
+   */
+  rotate(id: string, secret: string, keepOldUntil: number | null): WebhookAddress {
+    const existing = this.cache.get(id);
+    if (!existing) throw new Error(`address not found: ${id}`);
+    const next: WebhookAddress = { ...existing, secret, updatedAt: this.nowMs() };
+    delete next.previousSecret;
+    if (keepOldUntil !== null && existing.secret !== undefined) {
+      next.previousSecret = { secret: existing.secret, until: keepOldUntil };
+    }
+    this.write(next);
+    this.cache.set(id, next);
+    return next;
+  }
+
+  /** End the overlap now. */
+  endPrevious(id: string): WebhookAddress {
+    const existing = this.cache.get(id);
+    if (!existing) throw new Error(`address not found: ${id}`);
+    const next: WebhookAddress = { ...existing, updatedAt: this.nowMs() };
+    delete next.previousSecret;
     this.write(next);
     this.cache.set(id, next);
     return next;
@@ -159,6 +205,24 @@ export class AddressStore {
 export interface AddressBook {
   listAddresses(): WebhookAddressView[];
   getAddress(id: string): WebhookAddressView | null;
+  /** The jobs whose trigger names this address (not those on a group it is in). */
   jobsOnAddress(id: string): Job[];
+  /** The jobs whose trigger names this group. */
+  jobsOnGroup(groupId: string): Job[];
   patchAddress(id: string, patch: WebhookAddressPatch): WebhookAddressView;
+  /** A new address made on its own: it stays until deleted (spec/08 § Addresses). */
+  createStandaloneAddress(input: NewAddress): WebhookAddressView;
+  /** Delete an address. Refuses while an ordinary job listens on it; subscriptions and watches go with it. */
+  deleteAddress(id: string): void;
+  /** New secret; the old one keeps working until `keepOldUntil` (epoch ms) when given. */
+  rotateSecret(id: string, secret: string, keepOldUntil: number | null): WebhookAddressView;
+  endPreviousSecret(id: string): WebhookAddressView;
+  listGroups(): WebhookGroupView[];
+  getGroup(id: string): WebhookGroupView | null;
+  createGroup(name: string, addressIds: string[]): WebhookGroupView;
+  renameGroup(id: string, name: string): WebhookGroupView;
+  /** Delete a group; jobs and subscriptions on it are deleted with it. */
+  deleteGroup(id: string): void;
+  addToGroup(id: string, addressIds: string[]): WebhookGroupView;
+  removeFromGroup(id: string, addressIds: string[]): WebhookGroupView;
 }
