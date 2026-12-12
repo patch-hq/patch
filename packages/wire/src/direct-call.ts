@@ -680,30 +680,102 @@ export function resolveDirectCall(
   };
 }
 
+/** A piece read aloud, and where in the reply's own text its first sentence starts. */
+export interface SpeakablePiece {
+  text: string;
+  start: number;
+}
+
+const FENCE_LINE = /^\s{0,3}(```|~~~)/;
+
+/**
+ * The reply's text in the units it is read in, each with where it starts: a
+ * sentence (a heading or a list item is one), or a whole block (a code block,
+ * a run of lines holding a table) that the skip list reads as one.
+ */
+function speakableUnits(markdown: string): SpeakablePiece[] {
+  const lines: { text: string; at: number }[] = [];
+  let at = 0;
+  for (const text of markdown.split('\n')) {
+    lines.push({ text, at });
+    at += text.length + 1;
+  }
+  const units: SpeakablePiece[] = [];
+  const block = (from: number, to: number): void => {
+    const first = lines[from]!;
+    const text = speakableText(
+      lines
+        .slice(from, to)
+        .map((l) => l.text)
+        .join('\n'),
+    );
+    if (text !== '') units.push({ text: text.replace(/\s+/g, ' '), start: first.at });
+  };
+  for (let i = 0; i < lines.length; ) {
+    const line = lines[i]!;
+    const fence = FENCE_LINE.exec(line.text);
+    if (fence !== null) {
+      let j = i + 1;
+      while (j < lines.length && !lines[j]!.text.trimStart().startsWith(fence[1]!)) j++;
+      block(i, Math.min(j + 1, lines.length));
+      i = j + 1;
+      continue;
+    }
+    if (line.text.includes('|')) {
+      let j = i + 1;
+      while (j < lines.length && lines[j]!.text.includes('|')) j++;
+      block(i, j);
+      i = j;
+      continue;
+    }
+    // A list marker is not a sentence end: sentences are found after it.
+    const marker = /^\s*(?:[-*+]|\d+[.)])\s+/.exec(line.text)?.[0].length ?? 0;
+    let from = 0;
+    const ends = [...line.text.slice(marker).matchAll(/[.!?]["')\]]*\s+/g)].map(
+      (m) => marker + m.index + m[0].length,
+    );
+    for (const end of [...ends, line.text.length]) {
+      const piece = line.text.slice(from, end);
+      const text = speakableText(piece).replace(/\s+/g, ' ');
+      const lead = piece.length - piece.trimStart().length;
+      if (text !== '') units.push({ text, start: line.at + from + lead });
+      from = end;
+    }
+    i++;
+  }
+  return units;
+}
+
 /**
  * Cut a reply into the pieces read aloud one after another, so the first
- * sentence plays while the next is being made. What is read is `speakableText`:
- * the skip list (code blocks, tables, link targets, bare URLs…) is dropped.
+ * sentence plays while the next is being made, each with where it starts in the
+ * reply's text (so a call moved mid-reply can say again the sentence it was in).
+ * What is read is `speakableText`: the skip list (code blocks, tables, link
+ * targets, bare URLs…) is dropped.
  */
-export function speakablePieces(markdown: string): string[] {
-  const text = speakableText(markdown).replace(/\s+/g, ' ').trim();
-  if (!text) return [];
-  const sentences = text.split(/(?<=[.!?]["')\]]*)\s+/);
-  const pieces: string[] = [];
-  let cur = '';
-  for (const raw of sentences) {
-    const s = raw.trim();
-    if (!s) continue;
+export function speakablePiecesAt(markdown: string): SpeakablePiece[] {
+  const pieces: SpeakablePiece[] = [];
+  let cur: SpeakablePiece | null = null;
+  for (const u of speakableUnits(markdown)) {
     // Join very short sentences so each request carries enough to sound natural.
-    if (cur && (cur.length < 40 || s.length < 12) && cur.length + s.length < 300)
-      cur = `${cur} ${s}`;
-    else {
-      if (cur) pieces.push(cur);
-      cur = s;
+    if (
+      cur !== null &&
+      (cur.text.length < 40 || u.text.length < 12) &&
+      cur.text.length + u.text.length < 300
+    ) {
+      cur = { text: `${cur.text} ${u.text}`, start: cur.start };
+    } else {
+      if (cur !== null) pieces.push(cur);
+      cur = u;
     }
   }
-  if (cur) pieces.push(cur);
+  if (cur !== null) pieces.push(cur);
   return pieces;
+}
+
+/** The pieces' text alone (`speakablePiecesAt`). */
+export function speakablePieces(markdown: string): string[] {
+  return speakablePiecesAt(markdown).map((p) => p.text);
 }
 
 /**

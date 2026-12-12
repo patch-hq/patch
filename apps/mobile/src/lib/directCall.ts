@@ -33,6 +33,7 @@ import {
   reportDirectCallStart,
   startDirectCall as startRuntime,
   type DirectCall,
+  type ReadingAt,
   type DirectCallMeter,
   type DirectCallPost,
   type DirectCallStreamPost,
@@ -328,6 +329,11 @@ interface Spec {
   startedAt: number;
   /** What its cloud engines were sent, across pauses, for its cost (spec/07 § Call cost). */
   meter: DirectCallMeter;
+  /**
+   * Where reading carries on from: the record's, when the call moved here from
+   * another device, then this phone's own as it reads, so a redial picks up there.
+   */
+  readFrom?: ReadingAt;
 }
 
 let call: Spec | null = null;
@@ -342,9 +348,11 @@ let deps: DirectCallDeps = {};
  * The agent's state and reply, from this phone's view of the chat. The reply is
  * read as it streams in, a sentence at a time; tool calls are never read.
  */
-function followChat(chatId: string, runtime: DirectCall): () => void {
+function followChat(chatId: string, runtime: DirectCall, readFrom?: ReadingAt): () => void {
   const start = useChatStore.getState();
-  const baseline = replyStartSeq(start.timelines[chatId], isRunning(start.chats[chatId]));
+  const from = replyStartSeq(start.timelines[chatId], isRunning(start.chats[chatId]));
+  // Carrying on from another device (or an earlier line): from where it was reading.
+  const baseline = readFrom !== undefined ? Math.min(from, readFrom.seq - 1) : from;
   const check = (): void => {
     const s = useChatStore.getState();
     const row = s.chats[chatId];
@@ -475,6 +483,8 @@ async function openLine(spec: Spec, holdAudio: HoldAudio): Promise<void> {
         },
         turnComplete: directCallTurnComplete(prefs),
         onTiming: (t) => recordTiming(chatId, spec.callId, t),
+        ...(spec.readFrom !== undefined ? { readFrom: spec.readFrom } : {}),
+        onReading: (at) => reportReading(spec, at),
         ...speechSettings(prefs),
       },
       (status) => useVoiceStore.getState().setDirectStatus(status),
@@ -484,7 +494,7 @@ async function openLine(spec: Spec, holdAudio: HoldAudio): Promise<void> {
     return;
   }
   runtime.setMuted(useVoiceStore.getState().callMuted);
-  const mine = { runtime, unsubscribe: followChat(chatId, runtime) };
+  const mine = { runtime, unsubscribe: followChat(chatId, runtime, spec.readFrom) };
   active = mine;
   const mic = deps.mic ?? { start: startMicCapture, stop: stopMicCapture };
   try {
@@ -556,11 +566,21 @@ export async function dialDirect(record: CallRecord, holdAudio: HoldAudio): Prom
           resolved,
           startedAt: Date.now(),
           meter: newDirectCallMeter((cost) => useVoiceStore.getState().setCallCost(cost)),
+          ...(record.readFrom !== undefined ? { readFrom: record.readFrom } : {}),
         };
   call = spec;
   await announce(spec);
   // Hung up while the host was being told.
   if (line?.callId === record.callId) await openLine(spec, holdAudio);
+}
+
+/** Tell the call's host where reading would carry on, so a move to another device picks up there. */
+function reportReading(spec: Spec, at: ReadingAt): void {
+  spec.readFrom = at;
+  const post = deps.post ?? api.voiceDirect;
+  post('/api/voice/direct/reading', { chatId: spec.chatId, callId: spec.callId, ...at }).catch(
+    (e: Error) => console.error('call reading:', e.message),
+  );
 }
 
 /** Tell the call's host this phone is running its line, so the call is live there. */

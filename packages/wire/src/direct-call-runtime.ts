@@ -26,7 +26,7 @@ import {
 } from './silero-vad.js';
 import {
   completeSentencesEnd,
-  speakablePieces,
+  speakablePiecesAt,
   STT_ENGINE_LABEL,
   TTS_ENGINE_LABEL,
   type CloudSttEngine,
@@ -113,6 +113,18 @@ export interface DirectCallOptions {
   turnEndQuietMs?: number;
   /** This much quiet after speech before Smart Turn is first asked (`directCallPauseMs`). */
   pauseMs?: number;
+  /**
+   * Where to start reading (spec/07 § A call can move between devices): the
+   * device the call moved from was reading message `seq` from `offset`, the
+   * start of the sentence it was saying. Messages before it are not read.
+   */
+  readFrom?: ReadingAt;
+  /**
+   * Where reading would carry on from, each time it changes: the start of the
+   * piece now playing, or of the next one queued, or the end of what has been
+   * read. The device tells the call's host, so a move picks up from there.
+   */
+  onReading?: (at: ReadingAt) => void;
   /** Clock for the agent-working timer (tests). */
   now?: () => number;
   /**
@@ -132,6 +144,12 @@ export interface DirectCallStatus {
   failure: string | null;
   /** Interim: utterances read or being sent, not yet delivered. */
   pending: number;
+}
+
+/** A place in the chat's replies: message `seq`, from character `offset` of its text. */
+export interface ReadingAt {
+  seq: number;
+  offset: number;
 }
 
 export interface DirectCall {
@@ -296,6 +314,9 @@ export function startDirectCall(
   // At most this many pieces are being made ahead of the one playing.
   const LOOKAHEAD = 2;
   interface Item {
+    /** The message it is from, and where in its text the piece starts. */
+    key: number;
+    start: number;
     text: string;
     prepared: Promise<PreparedSpeech> | null;
     /** The first piece read after a turn was sent: its first sound is timed. */
@@ -310,6 +331,25 @@ export function startDirectCall(
   let lastKey = -Infinity;
   /** Messages at or below this are not read: barge-in or a failed voice dropped the rest of them. */
   let floor = -Infinity;
+  /** The piece playing now. */
+  let playing: Item | null = null;
+  let reported = '';
+
+  /** Tell the device where reading would carry on from, when that has changed. */
+  function report(): void {
+    if (!opts.onReading || ended) return;
+    const next = playing ?? items[0];
+    const at: ReadingAt | null = next
+      ? { seq: next.key, offset: next.start }
+      : lastKey > -Infinity
+        ? { seq: lastKey, offset: consumed.get(lastKey) ?? 0 }
+        : null;
+    if (at === null) return;
+    const key = `${at.seq}:${at.offset}`;
+    if (key === reported) return;
+    reported = key;
+    opts.onReading(at);
+  }
 
   function prefetch(): void {
     for (const item of items.slice(0, LOOKAHEAD)) {
@@ -344,6 +384,8 @@ export function startDirectCall(
     current = null;
     dropQueue();
     floor = Math.max(floor, lastKey);
+    playing = null;
+    report();
     if (speaking) {
       speaking = false;
       emit();
@@ -395,6 +437,8 @@ export function startDirectCall(
           return;
         }
         items.shift();
+        playing = item;
+        report();
         prefetch();
         if (item.first && sentAt !== null) {
           timing(`first sound ${now() - sentAt}ms after the turn was sent`);
@@ -413,9 +457,11 @@ export function startDirectCall(
           return;
         }
         if (current === piece) current = null;
+        if (playing === item) playing = null;
       }
     } finally {
       pumping = false;
+      if (gen === generation) report();
       if (gen === generation) {
         if (speaking) {
           speaking = false;
@@ -429,6 +475,10 @@ export function startDirectCall(
 
   function agentText(key: number, text: string, final: boolean): void {
     if (ended || key <= floor) return;
+    const from = opts.readFrom;
+    if (from !== undefined && key < from.seq) return;
+    if (from !== undefined && key === from.seq && !consumed.has(key))
+      consumed.set(key, from.offset);
     lastKey = Math.max(lastKey, key);
     const done = consumed.get(key) ?? 0;
     if (done >= text.length) return;
@@ -440,10 +490,21 @@ export function startDirectCall(
     const cut = final ? raw.length : completeSentencesEnd(raw);
     if (cut === 0) return;
     consumed.set(key, done + cut);
-    const pieces = speakablePieces(raw.slice(0, cut));
-    if (pieces.length === 0) return;
+    const pieces = speakablePiecesAt(raw.slice(0, cut));
+    if (pieces.length === 0) {
+      report();
+      return;
+    }
     const timeFirst = sentAt !== null && !items.some((i) => i.first);
-    items.push(...pieces.map((t, i) => ({ text: t, prepared: null, first: timeFirst && i === 0 })));
+    items.push(
+      ...pieces.map((p, i) => ({
+        key,
+        start: done + p.start,
+        text: p.text,
+        prepared: null,
+        first: timeFirst && i === 0,
+      })),
+    );
     if (timeFirst && replyTextAt !== null) {
       timing(`first sentence ${now() - replyTextAt}ms after the reply's first text`);
     }
@@ -1013,8 +1074,8 @@ export function feedAgentReply(
   afterSeq: number,
 ): void {
   if (!list) return;
-  list.forEach((e, i) => {
+  list.forEach((e) => {
     if (e.seq <= afterSeq || e.kind !== 'message' || e.role !== 'assistant') return;
-    call.agentText(i, e.content ?? '', e.streaming !== true);
+    call.agentText(e.seq, e.content ?? '', e.streaming !== true);
   });
 }
