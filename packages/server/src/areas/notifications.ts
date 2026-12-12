@@ -3,7 +3,6 @@ import type { NotifyEvent } from '@patch/wire';
 import { BatchStore } from '../batch/store.js';
 import { registerBatchRoutes } from '../batch/routes.js';
 import { registerDevDiagRoutes } from '../dev-diag.js';
-import { HostUpdateStuckNotifier } from '../host-update-stuck.js';
 import type { JobsInterface } from '../jobs/types.js';
 import { AwaitingPermissionNotifier } from '../notifications/awaiting-permission.js';
 import { BatchNotifier } from '../notifications/batch.js';
@@ -152,15 +151,6 @@ export function buildNotificationsArea(
       log.warn({ err: (err as Error).message }, 'notify route failed');
     });
   };
-  const hostUpdateStuck = new HostUpdateStuckNotifier({
-    log: notificationLog,
-    notify: (event) =>
-      void router.route(event).catch((err: unknown) => {
-        log.warn({ err: (err as Error).message }, 'host update notify route failed');
-      }),
-    hostName: (hostId) => registry.hostName(hostId),
-  });
-  hostLink.onEvent((event) => hostUpdateStuck.observe(event));
   hostLink.onEvent((event) => {
     if (event.type === 'notify') {
       routeNotify(

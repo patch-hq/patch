@@ -110,11 +110,6 @@ export class NotificationLog {
     this.addHandlers.add(handler);
   }
 
-  /** Whether this host already has an entry saying exactly this. */
-  hasHostMessage(hostId: string, message: string): boolean {
-    return this.items.some((i) => i.hostId === hostId && i.message === message);
-  }
-
   markRead(target: { ids: string[] } | { chatIds: string[] } | { all: true }): void {
     const now = this.opts.nowMs ? this.opts.nowMs() : Date.now();
     const ids = 'ids' in target ? new Set(target.ids) : null;

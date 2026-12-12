@@ -17,9 +17,10 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { githubHeaders, throwIfRefused } from './github-api.js';
-import { MIN_SUPPORTED_HOST_VERSION, type HostSupport } from './host-compat.js';
-import type {
-  ClientBuild,
+import {
+  compareVersions,
+  describeCompat,
+  type ClientBuild,
   LayerBuild,
   PublishedLayer,
   VersionDrift,
@@ -45,64 +46,6 @@ export interface ArtifactSidecar {
    * not say, which reads as "nothing is pending".
    */
   release?: string;
-}
-
-/** Parsed numeric triple of a `major.minor.patch` version, or null if not semver. */
-export function parseVersion(v: string | null | undefined): [number, number, number] | null {
-  if (!v) return null;
-  const m = /^(\d+)\.(\d+)\.(\d+)/.exec(v);
-  if (!m) return null;
-  return [Number(m[1]), Number(m[2]), Number(m[3])];
-}
-
-/**
- * Compare two versions: negative if `a` is older, 0 if equal, positive if newer.
- * Returns null when either side isn't parseable semver — callers MUST treat null
- * as "can't tell" and say so, rather than assuming equality.
- */
-export function compareVersions(
-  a: string | null | undefined,
-  b: string | null | undefined,
-): number | null {
-  const pa = parseVersion(a);
-  const pb = parseVersion(b);
-  if (!pa || !pb) return null;
-  const [aMaj, aMin, aPatch] = pa;
-  const [bMaj, bMin, bPatch] = pb;
-  if (aMaj !== bMaj) return aMaj - bMaj;
-  if (aMin !== bMin) return aMin - bMin;
-  return aPatch - bPatch;
-}
-
-/**
- * Whether this server can speak to a host on `version` (spec/11
- * § Deployment). An UNKNOWN version is NOT treated as supported — a host
- * that cannot say what it runs is exactly the one most likely to be too old.
- */
-export function hostSupport(version: string | null | undefined): HostSupport {
-  if (!version) {
-    return {
-      supported: false,
-      reason: 'this host does not report a host version',
-      remedy: `reinstall the host (this server supports ${MIN_SUPPORTED_HOST_VERSION} and newer)`,
-    };
-  }
-  const cmp = compareVersions(version, MIN_SUPPORTED_HOST_VERSION);
-  if (cmp === null) {
-    return {
-      supported: false,
-      reason: `unrecognised host version: ${version}`,
-      remedy: `reinstall the host (this server supports ${MIN_SUPPORTED_HOST_VERSION} and newer)`,
-    };
-  }
-  if (cmp < 0) {
-    return {
-      supported: false,
-      reason: `host ${version} is older than this server supports (${MIN_SUPPORTED_HOST_VERSION})`,
-      remedy: 'update this host (Settings → Hosts → Update)',
-    };
-  }
-  return { supported: true };
 }
 
 /**
@@ -274,16 +217,17 @@ export function computeDrift(input: DriftInput): VersionDrift[] {
       remedy: 'reinstall the host on that host from a published artifact',
     });
   }
-  // The wire protocol is the compatibility contract (spec/11): a host
-  // outside the range this server supports is SHOWN as needing an update rather
+  // A host outside the range this server supports is SHOWN as needing an update rather
   // than left to misbehave quietly against frame shapes it cannot speak.
   for (const h of stamped) {
-    const support = hostSupport(h.version);
-    if (support.supported) continue;
+    if (!h.compat || h.compat.state === 'compatible') continue;
     drift.push({
       kind: 'host-unsupported',
-      detail: `host ${h.hostName ?? h.hostId}: ${support.reason}`,
-      remedy: support.remedy,
+      detail: `host ${h.hostName ?? h.hostId}: ${describeCompat(h.hostName ?? h.hostId, h.compat)}`,
+      remedy:
+        h.compat.remedy === 'update_host'
+          ? 'update this host (Settings → Hosts → Update)'
+          : 'update the server',
     });
   }
 

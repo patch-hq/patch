@@ -395,7 +395,7 @@ between versions. A release therefore costs each host one drop, not two:
   target version (`server restarting into <version>`). A host with exactly that
   version staged installs it at once, from the staged copy, without contacting
   the server (which is down). The server and the host come back together.
-- A host without it staged (offline, failed download) updates on reconnect: the server sees it behind and sends `host.update`.
+- A host without it staged (offline, failed download) updates on reconnect: when the server's verdict is `too_old` (`03-wire-protocol.md` § Version verdict) and the host build the channel publishes is the server's own version, the server sends `host.update`. A host inside the supported range updates itself when idle. A host ahead of the server, or too old with no matching build published, is not sent anything: every surface shows the verdict with an Update now button, and the server logs it at info.
 - The swap does not wait for running turns: every turn and other piece of
   host work survives a host restart (`02-host.md` § Host restarts).
 - A release never cuts a voice call. The server does not install its own update

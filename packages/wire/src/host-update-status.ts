@@ -201,12 +201,3 @@ export function hostIssues(report: HostReport): HostIssue[] {
 export function issueLine(issue: HostIssue): string {
   return issue.detail ? `${issue.title}: ${issue.detail}` : issue.title;
 }
-
-/** The hosts whose update is stuck, in the order given. */
-export function stuckHostReports<R extends HostReport>(
-  reports: ReadonlyArray<R | null | undefined>,
-): R[] {
-  return reports.filter(
-    (r): r is R => r !== null && r !== undefined && updateStatusOf(r)?.stuck === true,
-  );
-}

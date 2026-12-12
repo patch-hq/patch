@@ -286,7 +286,7 @@ On mobile, Settings → Account → Reconnect to server opens diagnostics even w
 
 A window is never blank. The web page ships its own boot markup in `#root` and the desktop window paints the theme colour before the page does. The desktop shell, which cannot rely on the SPA to report its own failure to load, shows the same kind of page for every failure to put the app on screen (document load failure, an HTTP error status on the document, an app that never mounts, a dead renderer): one plain-language line, "Trying again in Ns", a Try now button, and a collapsed Details section (what failed, address, shell version, attempt, time). It retries on a ladder that ends in a steady 30 s and never gives up. The SPA's diagnostics screen shows the same countdown to the next scheduled dial.
 
-A host the server refuses as too old (close 4426) asks for its update at once and redials no faster than every 5 s while it waits, rather than waiting for the next scheduled check.
+A host the server refuses as too old (close 4426) asks for its update at once and redials no faster than every 5 s while it waits, rather than waiting for the next scheduled check. The server logs the refusal at info and shows the host's last reported version as a needs-update banner (`03-wire-protocol.md` § Version verdict).
 
 Retry cancels the reconnect backoff and dials immediately (backoff resets to its first step), then re-runs the checks.
 

@@ -48,7 +48,7 @@ import { VoiceNoteOverlay } from './components/VoiceNoteOverlay.js';
 import { startVoiceNote, cancelVoiceNote } from './lib/voiceController.js';
 import { warmCallSounds } from './lib/callSound.js';
 import { UpdateBanner } from './components/UpdateBanner.js';
-import { HostUpdateStuckBanner } from './components/HostUpdateStuckBanner.js';
+import { NeedsUpdateBanner } from './components/NeedsUpdateBanner.js';
 import { OfflineBanner } from './components/OfflineBanner.js';
 import { HostOfflineBanner } from './components/HostOfflineBanner.js';
 import { useChatStore } from './stores/chatStore.js';
@@ -4973,8 +4973,8 @@ function Harness(): JSX.Element {
             testId="sidebar-divider"
           />
         )}
-        {/* Mirrors AppShell; it links, so it sits inside the router. Null until a host's update is stuck. */}
-        <HostUpdateStuckBanner />
+        {/* Mirrors AppShell; it sits inside the router. Empty until a host's verdict is not compatible. */}
+        <NeedsUpdateBanner />
         <PaneTree ws={harnessWs} navSlot={sidebarCollapsed || sidebarMini} />
         {params.get('viewsync') === '1' ? <ViewPositionSync ws={harnessWs} /> : null}
         {/* Mirrors AppShell: after the tab tree, so its no-drag hole is folded
