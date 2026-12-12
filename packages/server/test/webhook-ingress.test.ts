@@ -382,7 +382,7 @@ describe('webhook ingress', () => {
   });
 
   it('does not serve an address that does not exist', async () => {
-    const { built, post, addr } = await setup();
+    const { built, post } = await setup();
     try {
       expect((await post('/api/webhooks/j_01M9K8BGXY9G2PPKYZ9QGDX1ZW', '{}')).statusCode).toBe(404);
       expect((await post('/api/webhooks/..%2Fx', '{}')).statusCode).toBe(400);
