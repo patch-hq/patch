@@ -44,7 +44,7 @@ export interface DirectSpeechDeps {
   /** The account's `sttNoSpeechThreshold`, read per request; undefined is Whisper's default. */
   noSpeechThreshold?: () => number | undefined;
   fetchImpl?: typeof fetch;
-  logger: Pick<Logger, 'warn'>;
+  logger: Pick<Logger, 'warn' | 'info'>;
 }
 
 type ErrorCode = 'key_missing' | 'engine_failed' | 'internal';
@@ -135,6 +135,11 @@ export async function directTranscribe(
           'direct call: segment dropped, the model says it is not speech',
         );
       }
+      // What the model scored every segment, so a word nobody said can be told by its numbers.
+      deps.logger.info(
+        { engine: req.engine, model, segments: read.scored },
+        'direct call: speech to text scored',
+      );
       return read.text;
     } catch (err) {
       throw new DirectSpeechError('engine_failed', (err as Error).message);

@@ -21,7 +21,7 @@ import {
   handleDirectTranscribe,
 } from '../src/audio/direct-speech.js';
 
-const logger = { warn: vi.fn() };
+const logger = { warn: vi.fn(), info: vi.fn() };
 const keys =
   (k: Partial<Record<'groq' | 'elevenlabs' | 'openai' | 'deepgram', string>>) => (p: string) =>
     k[p as keyof typeof k];
@@ -76,7 +76,7 @@ describe('directTranscribe', () => {
         {
           key: keys({ groq: 'g' }),
           fetchImpl: fakeFetch(new Response(JSON.stringify(reply))).fetch,
-          logger: { warn },
+          logger: { warn, info: vi.fn() },
           ...(threshold !== undefined ? { noSpeechThreshold: () => threshold } : {}),
         },
       );
