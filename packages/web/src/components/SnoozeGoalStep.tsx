@@ -44,7 +44,7 @@ export function SnoozeGoalStep({
           source={null}
           text={text}
           confirmLabel="Set goal and snooze"
-          onCancel={onBack}
+          onCancel={onDone}
           onConfirm={(goals) => {
             onDone();
             void snoozeWithGoal(snoozeDeps(), row, goals, chatName(row));

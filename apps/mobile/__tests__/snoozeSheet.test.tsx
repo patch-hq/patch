@@ -195,15 +195,22 @@ describe('the Snooze sheet', () => {
   it.each([
     ['agents running', { runningAgents: 1, backgroundTasks: 1 }],
     ['a turn running', { chatStatus: { state: 'running' as const, since: 0 } }],
-  ])('Until done on a chat with %s and no goal opens the goal step', (_n, over) => {
-    draftGoalSpy.mockReturnValue(new Promise(() => {}));
-    seedThree();
-    useChatStore.getState().hydrate([row('a', { name: 'Billing', ...over })]);
-    const r = open({ kind: 'chat', chatId: 'a' });
-    press(r, 'snooze-sheet-preset-until-done');
-    expect(textOf(findHost(r.root, byTestId('snooze-sheet-title')))).toBe('Set goal to snooze');
-    expect(snoozeChatSpy).not.toHaveBeenCalled();
-  });
+  ])(
+    'Until done on a chat with %s and no goal snoozes at once without drafting one',
+    (_n, over) => {
+      seedThree();
+      useChatStore.getState().hydrate([row('a', { name: 'Billing', ...over })]);
+      const r = open({ kind: 'chat', chatId: 'a' });
+      press(r, 'snooze-sheet-preset-until-done');
+      expect(snoozeChatSpy).toHaveBeenCalledWith(
+        'a',
+        8_640_000_000_000_000,
+        expect.any(String),
+        false,
+      );
+      expect(draftGoalSpy).not.toHaveBeenCalled();
+    },
+  );
 
   it('Until done on an idle chat with no goal opens the goal step: drafting, edit, goal set, then snoozed', async () => {
     seedSettings();

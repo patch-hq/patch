@@ -247,6 +247,18 @@ describe('ChatBar — snooze', () => {
     expect(screen.getByTestId('snooze-sheet-title')).toHaveTextContent('Snooze');
   });
 
+  it('cancelling the goal step closes the sheet without snoozing', async () => {
+    vi.mocked(api.draftGoal).mockResolvedValue({ goal: 'g' } as never);
+    seed(row());
+    render(<ChatBar row={row()} />);
+    fireEvent.click(screen.getByTestId('action-more'));
+    fireEvent.click(screen.getByTestId('head-menu-snooze-until-done'));
+    await waitFor(() => expect(screen.getByTestId('goal-text')).toHaveValue('g'));
+    fireEvent.click(screen.getByTestId('goal-cancel'));
+    expect(screen.queryByTestId('snooze-sheet')).toBeNull();
+    expect(api.snoozeChat).not.toHaveBeenCalled();
+  });
+
   it('does not snooze when the goal is refused, and says so', async () => {
     vi.mocked(api.draftGoal).mockResolvedValue({ goal: 'g' } as never);
     vi.mocked(api.setGoal).mockRejectedValue(new Error('no') as never);
