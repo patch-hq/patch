@@ -17,7 +17,10 @@ export function acpProvider(o: {
 }): ProviderAdapter {
   const { acpRegistry, acpAccounts } = o;
   return {
-    run: (opts) => o.acpBackend.run(opts),
+    run: () => {
+      throw new Error('An ACP agent runs a chat on its session, not as a turn of its own');
+    },
+    openChatSession: (opts) => o.acpBackend.openChatSession(opts),
     resolveCredential: async (model, turn) => {
       const agentId = parseAcpModel(model)?.agentId;
       const agent = agentId !== undefined ? acpRegistry.agent(agentId) : undefined;

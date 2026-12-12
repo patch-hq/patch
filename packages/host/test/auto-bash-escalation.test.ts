@@ -10,7 +10,7 @@ import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { AUTO_BASH_DENIED_MESSAGE, autoBashDeniedMessage } from '../src/chat/permissionPolicy.js';
 import { createMetaStore } from '../src/meta.js';
-import { createMockSdkBackend } from '../src/sdkBackend.js';
+import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
 
 type Gate = (

@@ -6,6 +6,7 @@ import type { JudgeAsked } from '../../src/context/capture.js';
 import { makeGoalEvaluator } from '../../src/goalEvaluator.js';
 import type { GoalEvalInput } from '../../src/goalEvalTypes.js';
 import type { SdkBackend, SdkRunOptions } from '../../src/sdkBackend.js';
+import { withSessions } from '../support/sessions.js';
 
 const input = (strictness: GoalEvalInput['strictness']): GoalEvalInput => ({
   chatId: 'chat-1',
@@ -19,12 +20,12 @@ const input = (strictness: GoalEvalInput['strictness']): GoalEvalInput => ({
 });
 
 function judge(seen: SdkRunOptions[]) {
-  const sdkBackend: SdkBackend = {
+  const sdkBackend: SdkBackend = withSessions({
     run: async function* (o) {
       seen.push(o);
       yield { type: 'result', sessionId: 's' };
     },
-  };
+  });
   return makeGoalEvaluator({
     sdkBackend,
     resolveOAuth: () => ({ ok: true, accessToken: 'token' }),

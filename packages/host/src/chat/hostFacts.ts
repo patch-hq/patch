@@ -3,7 +3,7 @@ import type { ChatPart } from './context.js';
 import type { ChatState } from '../chatState.js';
 
 export type HostFactsHost = ChatPart<
-  'chatLog' | 'turnControl' | 'recovery' | 'refusals' | 'accounts' | 'parks',
+  'chatLog' | 'turnControl' | 'recovery' | 'refusals' | 'accounts' | 'parks' | 'sessionTurns',
   'hostId' | 'emit'
 >;
 
@@ -84,7 +84,7 @@ export class HostFacts {
               ...(lastEnd.stoppedBy !== undefined ? { stoppedBy: lastEnd.stoppedBy } : {}),
             }
           : null,
-      pending: recovery.isSending(chatId) ? 1 : 0,
+      pending: recovery.isSending(chatId) || this.host.sessionTurns.owes(chatId) ? 1 : 0,
       owed: park
         ? {
             ...(park.limit ?? { scope: 'unknown', message: '' }),

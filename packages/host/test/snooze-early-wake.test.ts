@@ -12,7 +12,7 @@ import pino from 'pino';
 import { SNOOZE_UNTIL_COMPLETE, type WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
-import { createMockSdkBackend } from '../src/sdkBackend.js';
+import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { createClaudeSessionProbe } from '../src/history.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
 

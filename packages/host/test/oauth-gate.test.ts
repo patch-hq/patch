@@ -15,8 +15,10 @@ import type { LoadClaudeOAuthOptions } from '@patch/auth';
 import { Daemon } from '../src/chatRunner.js';
 import { type OAuthCheckResult } from '../src/hostOptions.js';
 import { createMetaStore } from '../src/meta.js';
-import { createMockSdkBackend, type SdkEnvelope } from '../src/sdkBackend.js';
+import { createMockSdkBackend } from '../src/providers/claude/mock.js';
+import { type SdkEnvelope } from '../src/sdkBackend.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
+import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -30,7 +32,7 @@ function setup(resolveOAuth: () => OAuthCheckResult) {
   const daemon = new Daemon({
     hostId: 'd1',
     metaStore: createMetaStore(home),
-    sdkBackend: sdk,
+    sdkBackend: withSessions(sdk),
     accountService: fakeAccountService({ resolveCredential: async () => resolveOAuth() }),
     emit: (e) => events.push(e),
     logger: silent,
@@ -80,7 +82,7 @@ describe('C1 OAuth gate', () => {
     ).toEqual(['user', 'assistant']);
   });
 
-  it('gate is re-checked on EVERY query — a credential expiring mid-life refuses the next turn', async () => {
+  it('gate is re-checked on EVERY process start — a credential expiring mid-life refuses the next process', async () => {
     let valid = true;
     const { daemon, sdk, events, folder } = setup(() =>
       valid
@@ -92,7 +94,8 @@ describe('C1 OAuth gate', () => {
     await new Promise((r) => setTimeout(r, 20));
     expect(events.filter((e) => e.type === 'chat.message')).toHaveLength(2);
 
-    // Credential expires before the next user turn.
+    // The process the first turn ran in is gone, and the credential expires before the next one starts.
+    await daemon.sessionTurns.close(chatId, 'idle');
     valid = false;
     events.length = 0;
     await daemon.pump.sendInput({ chatId, message: 'again', localId: 'L2' });
@@ -122,7 +125,7 @@ function setupBackend(runImpl: () => AsyncGenerator<SdkEnvelope>): {
   const daemon = new Daemon({
     hostId: 'd1',
     metaStore: createMetaStore(home),
-    sdkBackend: { run: () => runImpl() },
+    sdkBackend: withSessions({ run: () => runImpl() }),
     // The gate PASSES: the credential is present and not locally expired. Only
     // the API knows it is dead.
     accountService: fakeAccountService(),

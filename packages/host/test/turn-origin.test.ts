@@ -7,16 +7,17 @@
 // agent's send_to) and reads the origin off the `chat.state` that settles it.
 
 import { describe, it, expect } from 'vitest';
-import { mkdtempSync, mkdirSync, realpathSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
 import type { WireEvent, TurnOrigin } from '@patch/wire';
 import { asServerSees } from './serverView.js';
 import { Daemon } from '../src/chatRunner.js';
-import { createMetaStore } from '../src/meta.js';
+import { chatDirOf, createMetaStore, type MetaStore } from '../src/meta.js';
 import type { SdkBackend } from '../src/sdkBackend.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
+import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
 const tick = (ms = 40): Promise<void> => new Promise((r) => setTimeout(r, ms));
@@ -47,8 +48,8 @@ function recordingBackend() {
   const backend: SdkBackend = {
     async *run(opts): AsyncIterable<Env> {
       prompts.push(opts.prompt);
-      yield { type: 'result', sessionId: 'sess' };
       yield { type: 'assistant', content: `reply:${opts.prompt}`, sessionId: 'sess' };
+      yield { type: 'result', sessionId: 'sess' };
     },
   };
   return { backend, prompts };
@@ -71,8 +72,8 @@ function todoBackend(script: Record<string, Array<[string, TodoStatus]>>) {
           },
         };
       }
-      yield { type: 'result', sessionId: 'sess' };
       yield { type: 'assistant', content: `reply:${opts.prompt}`, sessionId: 'sess' };
+      yield { type: 'result', sessionId: 'sess' };
     },
   };
   return backend;
@@ -88,7 +89,7 @@ function setup(backend: SdkBackend, opts: { autoAdvanceTodos?: boolean } = {}) {
   const daemon = new Daemon({
     hostId: 'd1',
     metaStore,
-    sdkBackend: backend,
+    sdkBackend: withSessions(backend),
     accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: silent,
@@ -116,6 +117,18 @@ function settledOrigins(events: WireEvent[], chatId: string): Array<TurnOrigin |
   }
   return origins;
 }
+
+/** The origins of what the chat's ledger still owes the agent. */
+const owedOrigins = (metaStore: MetaStore, chatId: string): string[] => {
+  const path = join(chatDirOf(metaStore, chatId), 'session.json');
+  if (!existsSync(path)) return [];
+  const { entries } = JSON.parse(readFileSync(path, 'utf8')) as {
+    entries: Array<{ state: string; turn: { origin?: string } }>;
+  };
+  return entries
+    .filter((e) => ['accepted', 'handed', 'started'].includes(e.state))
+    .map((e) => e.turn.origin ?? 'user');
+};
 
 describe('turn origin (spec/09 § Whose turn it was)', () => {
   it('a composer turn settles as a user turn', async () => {
@@ -230,8 +243,8 @@ describe('turn origin (spec/09 § Whose turn it was)', () => {
         backend: {
           async *run(opts): AsyncIterable<Env> {
             await new Promise<void>((resolve) => gates.push(resolve));
-            yield { type: 'result', sessionId: 'sess' };
             yield { type: 'assistant', content: `reply:${opts.prompt}`, sessionId: 'sess' };
+            yield { type: 'result', sessionId: 'sess' };
           },
         },
         // Fires once a turn is waiting on its gate, however long the queue takes to hand one over.
@@ -262,10 +275,9 @@ describe('turn origin (spec/09 § Whose turn it was)', () => {
       await tick();
       g.release();
       await Promise.all([first, second]);
-      await waitFor(() => settledOrigins(events, chatId).length === 2);
-      // Each turn settles as itself; that the user is still waiting through the
-      // machine turn is the server's to know, because it holds their message.
-      expect(settledOrigins(events, chatId)).toEqual(['machine', 'user']);
+      await waitFor(() => settledOrigins(events, chatId).length === 1);
+      // One drain, one settle: the user spoke into it, so it settles as theirs.
+      expect(settledOrigins(events, chatId)).toEqual(['user']);
     }
 
     // The other way round: the user's turn running, a self-wake / send_to queued
@@ -289,8 +301,8 @@ describe('turn origin (spec/09 § Whose turn it was)', () => {
       await tick();
       g.release();
       await Promise.all([first, second]);
-      await waitFor(() => settledOrigins(events, chatId).length === 2);
-      expect(settledOrigins(events, chatId)).toEqual(['user', 'machine']);
+      await waitFor(() => settledOrigins(events, chatId).length === 1);
+      expect(settledOrigins(events, chatId)).toEqual(['user']);
     }
   });
 
@@ -299,8 +311,8 @@ describe('turn origin (spec/09 § Whose turn it was)', () => {
     const backend: SdkBackend = {
       async *run(opts): AsyncIterable<Env> {
         await new Promise<void>((resolve) => gates.push(resolve));
-        yield { type: 'result', sessionId: 'sess' };
         yield { type: 'assistant', content: `reply:${opts.prompt}`, sessionId: 'sess' };
+        yield { type: 'result', sessionId: 'sess' };
       },
     };
     const { daemon, folder, events } = setup(backend);
@@ -326,9 +338,9 @@ describe('turn origin (spec/09 § Whose turn it was)', () => {
     await waitFor(() => gates.length > 0);
     gates.shift()?.();
     await Promise.all([first, second]);
-    await waitFor(() => settledOrigins(events, chatId).length === 2);
+    await waitFor(() => settledOrigins(events, chatId).length === 1);
 
-    expect(settledOrigins(events, chatId)).toEqual(['machine', 'machine']);
+    expect(settledOrigins(events, chatId)).toEqual(['machine']);
   });
 
   // User: "sending a completion notification when a turn is ended via
@@ -359,8 +371,8 @@ describe('turn origin (spec/09 § Whose turn it was)', () => {
                 reject(err);
               });
             });
-            yield { type: 'result', sessionId: 'sess' };
             yield { type: 'assistant', content: `reply:${opts.prompt}`, sessionId: 'sess' };
+            yield { type: 'result', sessionId: 'sess' };
           },
         },
         // The aborted turn's resolver is never shifted off by its own rejection,
@@ -388,15 +400,14 @@ describe('turn origin (spec/09 § Whose turn it was)', () => {
       await daemon.promoteInput(chatId);
       // The promoted turn has started, so the drain has genuinely moved on...
       await waitFor(() => g.prompts.length === 2);
-      // ...the interrupted turn settled as itself (the server, holding the promoted
-      // message, keeps the chat reading running through it)...
-      expect(settledOrigins(events, chatId)).toEqual(['user']);
+      // ...and the interrupted turn is not a settle: the drain goes on.
+      expect(settledOrigins(events, chatId)).toEqual([]);
 
       g.release(); // the interrupted turn's stale gate
       await tick();
       g.release(); // the promoted turn finishes
-      await waitFor(() => settledOrigins(events, chatId).length > 1);
-      expect(settledOrigins(events, chatId)).toEqual(['user', 'user']);
+      await waitFor(() => settledOrigins(events, chatId).length > 0);
+      expect(settledOrigins(events, chatId)).toEqual(['user']);
     }
 
     // A machine turn (self-wake / send_to) interrupted by the user's promoted
@@ -420,13 +431,13 @@ describe('turn origin (spec/09 § Whose turn it was)', () => {
 
       await daemon.promoteInput(chatId);
       await waitFor(() => g.prompts.length === 2);
-      expect(settledOrigins(events, chatId)).toEqual(['machine']);
+      expect(settledOrigins(events, chatId)).toEqual([]);
 
       g.release();
       await tick();
       g.release();
-      await waitFor(() => settledOrigins(events, chatId).length > 1);
-      expect(settledOrigins(events, chatId)).toEqual(['machine', 'user']);
+      await waitFor(() => settledOrigins(events, chatId).length > 0);
+      expect(settledOrigins(events, chatId)).toEqual(['user']);
     }
   });
 
@@ -444,13 +455,13 @@ describe('turn origin (spec/09 § Whose turn it was)', () => {
     const dying = new Daemon({
       hostId: 'd1',
       metaStore,
-      sdkBackend: {
+      sdkBackend: withSessions({
         async *run(opts): AsyncIterable<Env> {
           if (turn++ > 0) await new Promise<void>(() => {});
-          yield { type: 'result', sessionId: 'sess' };
           yield { type: 'assistant', content: `reply:${opts.prompt}`, sessionId: 'sess' };
+          yield { type: 'result', sessionId: 'sess' };
         },
-      },
+      }),
       accountService: fakeAccountService(),
       emit: () => {},
       logger: silent,
@@ -470,7 +481,7 @@ describe('turn origin (spec/09 § Whose turn it was)', () => {
     await tick(80);
 
     // The turn is on disk as owed, tagged host.
-    expect(metaStore.read(chatId)?.pendingTurn?.origin).toBe('machine');
+    expect(owedOrigins(metaStore, chatId)).toEqual(['machine']);
 
     // A fresh host over the same home re-sends it.
     const reborn = new Daemon({

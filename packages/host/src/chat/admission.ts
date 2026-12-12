@@ -33,29 +33,37 @@ export class Admission {
   }
 
   /**
-   * A turn reaching a host that cannot start it now goes back to the server's queue (spec/04 § Message queueing) before anything of it is
-   * taken. Says whether it went back, and whether it also answered a question that must now be stopped.
+   * spec/02 § Questions are not approvals: a person's message answers or cancels what the turn is parked on. A
+   * wake, job or hook does not. How many it released, or undefined where the message is not the chat's own to answer.
    */
-  sendBack(req: SendInputOptions): false | 'sent' | 'and-stop' {
+  answerQuestions(req: SendInputOptions): number | undefined {
     const { host } = this;
-    if (req.own === true || req.deliver !== undefined) return false;
+    if (req.own === true) return undefined;
     const { chatId } = req;
-    if (host.delegates.isDelegate(chatId)) return false;
+    if (host.delegates.isDelegate(chatId)) return undefined;
     const target = host.events.branchIdFor(chatId);
     const activeBranchId = host.metaStore.read(chatId)?.activeBranchId ?? target;
-    if (req.branchId !== undefined && req.branchId !== activeBranchId) return false;
-    // spec/02 § Questions are not approvals: a person's message answers or cancels what the turn is parked on. A wake, job or hook does not.
-    const cancelled = isPersonsMessage(req)
+    if (req.branchId !== undefined && req.branchId !== activeBranchId) return undefined;
+    return isPersonsMessage(req)
       ? host.turnControl.releaseForMessage(
           chatId,
           // A message to one branch must not cancel what another is parked on.
           (b) => (b.branchId ?? activeBranchId) === target,
         )
       : 0;
+  }
+
+  /**
+   * A turn reaching a host that cannot start it now goes back to the server's queue (spec/04 § Message queueing) before anything of it is
+   * taken. Says whether it went back, and whether it also answered a question that must now be stopped.
+   */
+  sendBack(req: SendInputOptions, cancelled: number | undefined): false | 'sent' | 'and-stop' {
+    const { host } = this;
+    if (req.deliver !== undefined || cancelled === undefined) return false;
+    const { chatId } = req;
+    // A chat takes a message straight in; it is held by the server only while a credit park or a recovery waits.
     const busy =
-      host.pump.pumping.has(chatId) ||
-      host.recovery.parked(chatId) !== undefined ||
-      host.startup.awaitingRecovery.has(chatId);
+      host.recovery.parked(chatId) !== undefined || host.startup.awaitingRecovery.has(chatId);
     if (!busy || this.seen(chatId).has(req.localId)) return false;
     if (req.fork) this.forkWaiting.add(chatId);
     this.sentBack.add(chatId);
@@ -69,23 +77,16 @@ export class Admission {
     return cancelled > 0 ? 'and-stop' : 'sent';
   }
 
-  /** Take the message into the chat, or say it must not run (a duplicate, or an owed turn already running). */
-  admit(req: SendInputOptions, state: ChatState): boolean {
+  /** spec/12 § Guaranteed input delivery: a repeat of a held id is a redelivery: re-ack it, never run it again. */
+  redelivered(chatId: string, localId: string): void {
+    this.ack(chatId, localId);
+    this.host.logger.info({ chatId, localId }, 'duplicate localId, re-acked without re-running');
+  }
+
+  /** What taking a message into the chat changes, once it is held for certain. */
+  accepted(req: SendInputOptions, state: ChatState): void {
     const { host } = this;
     const { chatId, localId } = req;
-    const seen = this.seen(chatId);
-    if (req.own === true) {
-      if (host.pump.runningTurn.get(chatId)?.localId === localId) {
-        host.logger.info({ chatId, localId }, 'owed turn already running: not run a second time');
-        return false;
-      }
-    } else if (seen.has(localId)) {
-      // spec/12 § Guaranteed input delivery: a repeat of a held id is a redelivery: re-ack it, never run it again.
-      this.ack(chatId, localId);
-      host.logger.info({ chatId, localId }, 'duplicate localId, re-acked without re-running');
-      return false;
-    }
-    seen.add(localId);
     if (req.fromUser === true) {
       state.lastUserActivity = host.now();
       host.metaStore.update(chatId, (m) => ({ ...m, lastUserActivity: state.lastUserActivity }));
@@ -107,7 +108,6 @@ export class Admission {
       state.statusKind = null;
       host.emitState(chatId);
     }
-    return true;
   }
 
   /** `sendInput`, resolving once the message is accepted rather than when its turn ends; rejects if refused first. */

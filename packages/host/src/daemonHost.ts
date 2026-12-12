@@ -16,7 +16,6 @@ import { Daemon } from './chatRunner.js';
 import { agentHeldSession, createClaudeSessionProbe, type SessionProbe } from './history.js';
 import type { ProviderId } from '@patch/wire';
 import { providerForSessionId } from '@patch/wire';
-import { QueuePullClient } from './queuePull.js';
 import { isRetiredLocalSessionId } from '@patch/wire';
 import { type SdkBackend } from './sdkBackend.js';
 import type { MeetingManager } from './meeting.js';
@@ -57,7 +56,6 @@ export interface DaemonHostDeps extends Pick<LinkPort, 'emit' | 'send'> {
   acpRegistry: AcpRegistry;
   claudeAccounts: Pick<ClaudeAccounts, 'usage'>;
   aiJobs: ReturnType<typeof createAiJobs>;
-  queuePull: Pick<QueuePullClient, 'pull'>;
   voiceReplies: Pick<ReturnType<typeof createVoiceReplyBridge>, 'turnStarted'>;
   chatVoice: Pick<ChatVoice, 'handoffStarted' | 'turnSpokenInCall'>;
   voiceLookup: Pick<ReturnType<typeof createChatLookup>, 'openChatsRoster'>;
@@ -73,7 +71,6 @@ export function createDaemon(d: DaemonHostDeps): Daemon {
   const durableTurns = resolveDurableTurns(config);
   const daemon: Daemon = new Daemon({
     ...(durableTurns ? { durableTurns } : {}),
-    pullQueued: (chatId) => d.queuePull.pull(chatId),
     hostId: hostId,
     hostName: () => settings.hostName,
     defaultModel: () => settings.defaultModel,

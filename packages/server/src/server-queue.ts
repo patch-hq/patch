@@ -26,13 +26,17 @@ import {
   type QueueDelivery,
   type ChatForkRequestEvent,
   type ChatInputEvent,
+  type ChatPromoteRequestEvent,
   type ChatSideRequestEvent,
+  type ChatUnqueueRequestEvent,
+  type ChatEditQueuedRequestEvent,
   type WireEvent,
 } from '@patch/wire';
 import type { ChatRegistry } from './chat-registry.js';
 import { hostBusy, takesMessage } from './chat-status.js';
+import { pullWaiting, releaseOneAtATime, type LegacyQueueView } from './server-queue-legacy.js';
 
-interface QueueItem {
+export interface QueueItem {
   localId: string;
   event: ChatInputEvent;
   queueSeq: number;
@@ -81,6 +85,8 @@ export interface ServerQueueDeps {
   expired?: (chatId: string, event: { message: string }, heldAt: number) => void;
   /** The host is too short of memory to start more work: nothing is handed to it until it recovers. */
   hostCritical?: (hostId: string) => boolean;
+  /** The chat's host takes a message straight into the agent it is running (a host that runs its chats on sessions). */
+  takesStraightIn?: (chatId: string) => boolean;
   now?: () => number;
   dataDir?: string;
   logger: Pick<Logger, 'info' | 'warn' | 'error'>;
@@ -206,10 +212,11 @@ export class ServerQueue {
     };
     const items = this.queues.get(event.chatId) ?? [];
     const goesNow =
-      items.length === 0 &&
       this.deps.isOnline(chat.hostId) &&
-      !this.busy(event.chatId) &&
-      !this.deps.hostCritical?.(chat.hostId);
+      !this.deps.hostCritical?.(chat.hostId) &&
+      (this.straightIn(event.chatId)
+        ? !items.some((i) => !i.sent)
+        : items.length === 0 && !this.busy(event.chatId));
     items.push(item);
     this.queues.set(event.chatId, items);
     if (goesNow) this.hand(chat.hostId, event.chatId, item);
@@ -314,7 +321,10 @@ export class ServerQueue {
       this.flushRequests(chatId, hostId);
       if (this.hasWaiting(chatId)) {
         if (this.asking(chatId)) this.handOver(chatId, hostId);
-        else if (!this.busy(chatId) && !this.deps.hostCritical?.(hostId)) {
+        else if (
+          (this.straightIn(chatId) || !this.busy(chatId)) &&
+          !this.deps.hostCritical?.(hostId)
+        ) {
           this.release(chatId, hostId);
         }
       } else this.sendNow.delete(chatId);
@@ -571,29 +581,9 @@ export class ServerQueue {
     this.save();
   }
 
-  /** The host asked, at a tool boundary: everything waiting for this chat, oldest first. */
+  /** A host older than the sessions asked, at a tool boundary: everything waiting for this chat, oldest first. */
   pull(chatId: string): ChatInputEvent[] {
-    const items = this.queues.get(chatId);
-    if (!items) return [];
-    // The leading run of plain messages, in order: a turn that needs its own run
-    // stops it, so nothing is delivered ahead of one queued before it.
-    const waiting: QueueItem[] = [];
-    for (const item of items) {
-      if (item.sent) continue;
-      if (ownsTurn(item.event)) break;
-      waiting.push(item);
-    }
-    if (waiting.length === 0) return [];
-    const rest = items.filter((i) => !waiting.includes(i));
-    if (rest.length === 0) this.queues.delete(chatId);
-    else this.queues.set(chatId, rest);
-    this.noteDelivered(
-      chatId,
-      waiting.map((i) => i.localId),
-    );
-    this.save();
-    this.refresh(chatId);
-    return waiting.map((i) => i.event);
+    return pullWaiting(this.legacyView(), chatId);
   }
 
   /** A surface cancelled a waiting message. True when it was ours. */
@@ -642,11 +632,42 @@ export class ServerQueue {
     return true;
   }
 
+  /** The host takes what it is handed whether or not its agent is busy: only an away or short-of-memory host makes a message wait here. */
+  private straightIn(chatId: string): boolean {
+    return this.deps.takesStraightIn?.(chatId) === true;
+  }
+
+  /**
+   * A control for a message this queue no longer holds goes to the host that has it, which answers
+   * (`chat.dequeued`, or `chat.queue_refused`). False when the host holds no messages of its own.
+   */
+  passToHost(
+    event: ChatUnqueueRequestEvent | ChatPromoteRequestEvent | ChatEditQueuedRequestEvent,
+    surfaceId: string,
+  ): boolean {
+    const hostId = this.deps.chats.get(event.chatId)?.hostId;
+    if (hostId === undefined || !this.straightIn(event.chatId)) return false;
+    this.deps.sendTo(hostId, surfaceId, { ...event, forSurfaceId: surfaceId });
+    return true;
+  }
+
   /**
    * A turn is running on the host, or a message handed to it has not landed
    * yet. The host's own facts, not the chat's status, which reads running for
    * what this queue owes and must not hold back a release.
    */
+  /** What the rules for hosts older than the sessions need of this queue. */
+  private legacyView(): LegacyQueueView {
+    return {
+      queues: this.queues,
+      sendNow: this.sendNow,
+      hand: (host, chatId, item) => this.hand(host, chatId, item),
+      save: () => this.save(),
+      noteDelivered: (chatId, localIds) => this.noteDelivered(chatId, localIds),
+      refresh: (chatId) => this.refresh(chatId),
+    };
+  }
+
   private busy(chatId: string): boolean {
     const facts = this.deps.chats.factsOf(chatId);
     return (
@@ -663,19 +684,16 @@ export class ServerQueue {
       this.deps.logger.warn({ chatId }, 'server-queue: host not reachable; message stays queued');
       return;
     }
-    // A send now (↑) hands over everything up to the one pressed, in order;
-    // otherwise the queue goes one message at a time.
-    const mark = this.sendNow.get(chatId);
-    if (mark !== undefined && item.queueSeq <= mark) {
+    // A host that takes messages straight in is given every one that waited, in order.
+    if (this.straightIn(chatId)) {
       for (const next of this.queues.get(chatId) ?? []) {
-        if (next.sent) continue;
-        if (next.queueSeq > mark || !this.hand(host, chatId, next)) break;
+        if (!next.sent && !this.hand(host, chatId, next)) break;
       }
       this.sendNow.delete(chatId);
       this.save();
       return;
     }
-    if (this.hand(host, chatId, item)) this.save();
+    releaseOneAtATime(this.legacyView(), chatId, host, item);
   }
 
   /** Send a message to the host. It stays here, in flight, until the host acknowledges it. */

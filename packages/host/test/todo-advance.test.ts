@@ -15,6 +15,7 @@ import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend } from '../src/sdkBackend.js';
 import { asServerSees } from './serverView.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
+import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
 const tick = (ms = 40): Promise<void> => new Promise((r) => setTimeout(r, ms));
@@ -55,8 +56,8 @@ function scriptedBackend(script: Record<string, Array<[string, TodoStatus]>>) {
       prompts.push(opts.prompt);
       const list = script[withoutReminder(opts.prompt)];
       if (list) yield todoWrite(list);
-      yield { type: 'result', sessionId: 'sess' };
       yield { type: 'assistant', content: `reply:${opts.prompt}`, sessionId: 'sess' };
+      yield { type: 'result', sessionId: 'sess' };
     },
   };
   return { backend, prompts };
@@ -72,7 +73,7 @@ function setup(backend: SdkBackend, opts: { autoAdvanceTodos?: boolean } = {}) {
   const daemon = new Daemon({
     hostId: 'd1',
     metaStore,
-    sdkBackend: backend,
+    sdkBackend: withSessions(backend),
     accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: silent,

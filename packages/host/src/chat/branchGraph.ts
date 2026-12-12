@@ -55,11 +55,34 @@ export class BranchGraph {
 
   /** The chat's track graph, creating the root branch on first use from the chat's current session. */
   graph(chatId: string): { branches: PersistedBranch[]; activeBranchId: string } {
-    const { metaStore } = this.host;
-    const meta = metaStore.read(chatId);
+    const { graph, created } = this.derive(chatId);
+    if (created) {
+      this.host.metaStore.update(chatId, (m) => ({
+        ...m,
+        branches: graph.branches,
+        activeBranchId: graph.activeBranchId,
+        updatedAt: this.host.now(),
+      }));
+    }
+    return graph;
+  }
+
+  /** The same graph without making it: for a reader that must not write a chat it only looks at. */
+  peek(chatId: string): { branches: PersistedBranch[]; activeBranchId: string } {
+    return this.derive(chatId).graph;
+  }
+
+  private derive(chatId: string): {
+    graph: { branches: PersistedBranch[]; activeBranchId: string };
+    created: boolean;
+  } {
+    const meta = this.host.metaStore.read(chatId);
     if (!meta) throw new ChatNotFoundError(chatId);
     if (meta.branches && meta.branches.length > 0 && meta.activeBranchId) {
-      return { branches: meta.branches, activeBranchId: meta.activeBranchId };
+      return {
+        graph: { branches: meta.branches, activeBranchId: meta.activeBranchId },
+        created: false,
+      };
     }
     const sessionId = this.host.chatState.get(chatId)?.sessionId;
     const root: PersistedBranch = {
@@ -70,13 +93,7 @@ export class BranchGraph {
       createdAt: meta.createdAt,
       ...(sessionId ? { sessionId } : {}),
     };
-    metaStore.update(chatId, (m) => ({
-      ...m,
-      branches: [root],
-      activeBranchId: root.branchId,
-      updatedAt: this.host.now(),
-    }));
-    return { branches: [root], activeBranchId: root.branchId };
+    return { graph: { branches: [root], activeBranchId: root.branchId }, created: true };
   }
 
   /** The graph as the wire event surfaces render the track switcher from. */
@@ -104,8 +121,14 @@ export class BranchGraph {
 
   /** The provider session a track resumes: a side branch's own, else (before it has run, and for the main track) the chat's. */
   sessionOf(chatId: string, branchId?: string): string | undefined {
-    const own = branchId === undefined ? undefined : this.find(chatId, branchId)?.sessionId;
-    return own ?? this.host.chatState.get(chatId)?.sessionId;
+    return this.ownSessionOf(chatId, branchId) ?? this.host.chatState.get(chatId)?.sessionId;
+  }
+
+  /** The session a track has recorded for itself: none for a side branch that has not run yet. */
+  ownSessionOf(chatId: string, branchId?: string): string | undefined {
+    return branchId === undefined
+      ? this.host.chatState.get(chatId)?.sessionId
+      : this.find(chatId, branchId)?.sessionId;
   }
 
   noteSession(chatId: string, branchId: string, sessionId: string): void {

@@ -15,9 +15,11 @@ import pino from 'pino';
 import { SNOOZE_UNTIL_COMPLETE, type WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
-import { TurnFailedError, type SdkBackend, type SdkEnvelope } from '../src/sdkBackend.js';
+import { TurnFailedError } from '../src/providers/claude/limits.js';
+import { type SdkBackend, type SdkEnvelope } from '../src/sdkBackend.js';
 import { lastOwed } from './serverView.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
+import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
 const NOW = 1_700_000_000_000;
@@ -26,28 +28,28 @@ const NOW = 1_700_000_000_000;
 function throwingOnce(
   errMsg: string,
   after: SdkEnvelope[] = [],
-  limit?: import('../src/sdkBackend.js').LimitFacts,
+  limit?: import('../src/providers/claude/limits.js').LimitFacts,
 ): SdkBackend {
   let calls = 0;
-  return {
+  return withSessions({
     async *run() {
       calls++;
       if (calls === 1) throw limit ? new TurnFailedError(errMsg, limit) : new Error(errMsg);
       for (const ev of after) yield ev;
     },
-  };
+  });
 }
 
 /** A backend that never succeeds, and counts how often it was asked to. */
 function alwaysThrows(errMsg: string): { backend: SdkBackend; calls: () => number } {
   let calls = 0;
   return {
-    backend: {
+    backend: withSessions({
       async *run() {
         calls++;
         throw new Error(errMsg);
       },
-    },
+    }),
     calls: () => calls,
   };
 }
@@ -62,7 +64,7 @@ function makeHost(backend: SdkBackend, tag: string) {
   const daemon = new Daemon({
     hostId: `d-${tag}`,
     metaStore,
-    sdkBackend: backend,
+    sdkBackend: withSessions(backend),
     accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: silent,
@@ -186,12 +188,12 @@ describe('a session the SDK aborted unasked is reported stopped and never re-sen
 
   it('the original prompt is not sent again, and the chat settles errored as turn_stopped', async () => {
     const prompts: string[] = [];
-    const backend: SdkBackend = {
+    const backend: SdkBackend = withSessions({
       async *run(opts: { prompt: unknown }) {
         prompts.push(typeof opts.prompt === 'string' ? opts.prompt : JSON.stringify(opts.prompt));
         throw abortErr();
       },
-    };
+    });
     const { daemon, folder } = makeHost(backend, 'abort1');
     const chatId = await daemon.spawner.spawn({ folder, prompt: 'hung scan' });
     await new Promise((r) => setTimeout(r, 150));

@@ -9,9 +9,10 @@ import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
-import { TurnFailedError } from '../src/sdkBackend.js';
+import { TurnFailedError } from '../src/providers/claude/limits.js';
 import type { SdkBackend, SdkEnvelope } from '../src/sdkBackend.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
+import { withSessions } from './support/sessions.js';
 
 const NOW = 1_700_000_000_000;
 const RESETS_AT = NOW + 3 * 3_600_000;
@@ -39,19 +40,19 @@ describe.each([true, false])(
       const home = mkdtempSync(join(tmpdir(), 'patch-delegate-limit-'));
       const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-delegate-limit-f-')));
       const events: WireEvent[] = [];
-      const backend: SdkBackend = {
+      const backend: SdkBackend = withSessions({
         // Only the subagent's turn hits the limit; the parent's own turn is fine.
         async *run(o): AsyncGenerator<SdkEnvelope> {
           if (String(o.prompt) === 'work') throw statedLimit();
           yield { type: 'assistant', content: 'ok', raw: {} };
           yield { type: 'result', sessionId: 'sess-p', content: 'ok', raw: {} };
         },
-      };
+      });
       let n = 0;
       const daemon = new Daemon({
         hostId: 'd1',
         metaStore: createMetaStore(home),
-        sdkBackend: backend,
+        sdkBackend: withSessions(backend),
         accountService: fakeAccountService({
           resolveCredential: async () => ({
             ok: true as const,

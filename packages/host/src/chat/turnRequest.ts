@@ -1,4 +1,4 @@
-import type { GoalTriggerKind, TurnOrigin } from '@patch/wire';
+import type { GoalTriggerKind, NativeRef, TurnOrigin } from '@patch/wire';
 import type { ChatStateMap } from '../chatState.js';
 import type { TurnPolicy } from './turnRun.js';
 
@@ -37,6 +37,12 @@ export interface TurnRequest {
   origin?: TurnOrigin;
   /** spec/12 § A turn is owed until it settles — the seq of the bubble a host re-send folds back onto. */
   retryOfSeq?: number;
+  /** The turn is the one the log holds open, carried on by a runner that survived a restart. */
+  resumes?: boolean;
+  /** How the agent names this message, when the host chose it: the user message is recorded under it. */
+  turnRef?: NativeRef;
+  /** The seq of a user message already in the record, delivered rather than drawn again. */
+  drawnSeq?: number;
   jobTrigger?: boolean;
   hookTrigger?: HookTriggerInfo;
   goalTrigger?: GoalTriggerInfo;

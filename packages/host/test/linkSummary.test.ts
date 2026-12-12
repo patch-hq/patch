@@ -6,7 +6,8 @@ import pino from 'pino';
 import { makeLinkSummariser } from '../src/linkSummary.js';
 import { handleLinkSummaryRequest } from '../src/link/surfaceRequests.js';
 import type { RunOnAccountWithCredit } from '../src/accountFailover.js';
-import { createMockSdkBackend } from '../src/sdkBackend.js';
+import { createMockSdkBackend } from '../src/providers/claude/mock.js';
+import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
 const input = {
@@ -27,7 +28,7 @@ describe('makeLinkSummariser', () => {
       { type: 'result', sessionId: 's' },
     ]);
     const out = await makeLinkSummariser({
-      sdkBackend: sdk,
+      sdkBackend: withSessions(sdk),
       runOnAccountWithCredit: withToken,
       smallJobModels: () => ['set-model', 'failover-model'],
     })(input);
@@ -44,7 +45,7 @@ describe('makeLinkSummariser', () => {
     sdk.enqueue([{ type: 'error', errorMessage: 'overloaded' }]);
     await expect(
       makeLinkSummariser({
-        sdkBackend: sdk,
+        sdkBackend: withSessions(sdk),
         runOnAccountWithCredit: withToken,
         smallJobModels: () => ['set-model'],
       })(input),
@@ -56,7 +57,7 @@ describe('makeLinkSummariser', () => {
     sdk.enqueue([{ type: 'result', sessionId: 's' }]);
     expect(
       await makeLinkSummariser({
-        sdkBackend: sdk,
+        sdkBackend: withSessions(sdk),
         runOnAccountWithCredit: withToken,
         smallJobModels: () => ['set-model', 'failover-model'],
       })(input),

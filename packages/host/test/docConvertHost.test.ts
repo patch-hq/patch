@@ -26,6 +26,7 @@ import { createMetaStore } from '../src/meta.js';
 import { createClaudeSessionProbe } from '../src/history.js';
 import { readSidecar } from '../src/docSidecar.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
+import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -39,11 +40,11 @@ function setup() {
   const daemon = new Daemon({
     hostId: 'd1',
     metaStore,
-    sdkBackend: {
+    sdkBackend: withSessions({
       run: async function* () {
         yield { type: 'assistant' as const, content: 'ok', sessionId: 'S1' };
       },
-    },
+    }),
     accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: silent,

@@ -29,6 +29,7 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
+import type { WireEvent } from '@patch/wire';
 
 /** One still-open permission/question, persisted at `<chatDir>/pending-decisions.json`. */
 export const PendingDecisionRecord = z
@@ -100,7 +101,20 @@ export function clearAllPendingDecisions(chatDir: string): void {
   writeAll(chatDir, []);
 }
 
-/** Every decision still on disk for a chat — read on restart, nothing else. */
-export function readPendingDecisions(chatDir: string): PendingDecisionRecord[] {
-  return readAll(chatDir);
+/** A question or permission the cut-off turn was blocked on died with its process: say each is denied, and forget them. */
+export function abandonPendingDecisions(
+  chatDir: string,
+  chatId: string,
+  emit: (event: WireEvent) => void,
+): void {
+  for (const rec of readAll(chatDir)) {
+    emit({
+      type: 'chat.permission_response',
+      chatId,
+      requestId: rec.requestId,
+      approve: false,
+      decision: 'deny',
+    });
+  }
+  clearAllPendingDecisions(chatDir);
 }

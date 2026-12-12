@@ -1,12 +1,12 @@
 import { makePreviewSnippet } from './prompt.js';
-import { listTurnDirs } from '../durableTurn.js';
+import { listTurnDirs, retireTurn, turnDirFor } from '../durableTurn.js';
 import { existsSync } from 'node:fs';
-import { ChatMeta } from '../meta.js';
+import { chatDirOf, ChatMeta } from '../meta.js';
+import { anyLedgerOwes } from '../session/ledger.js';
 import { type ChatState } from '../chatState.js';
 import type { ChatPart } from './context.js';
 import { KeyedTimers } from './keyedTimers.js';
 import { metaHasLiveWork } from '../liveChats.js';
-import { resumeAfterRestart, type RestartResumeHost } from '../restartResume.js';
 import { recordEntries } from '../recordEntries.js';
 
 /** How many records at the end of a chat's log are re-offered to the server at start. */
@@ -29,6 +29,7 @@ export type StartupHost = ChatPart<
   | 'refusals'
   | 'delegates'
   | 'readHistory'
+  | 'sessionTurns'
   | 'pump',
   'hostId' | 'durableTurns' | 'recordOnly'
 >;
@@ -50,7 +51,6 @@ export class Startup {
   private deferredStartupWork: ChatMeta[] | undefined;
   /** Chats being opened right now, so opening one that names itself does not recurse. */
   private readonly opening = new Set<string>();
-  private restartHost: RestartResumeHost | undefined;
 
   /** The chat's state, loaded from disk when not in memory; it then resumes its session on the next query. */
   ensureLoaded(chatId: string): ChatState | undefined {
@@ -134,8 +134,9 @@ export class Startup {
         this.host.opts.durableTurns ? listTurnDirs(this.host.opts.durableTurns) : [],
       );
       for (const m of metas) {
+        const dirs = this.host.sessionTurns.runnerDirs(m.chatId);
         if (
-          onDisk.has(m.chatId) ||
+          dirs.some((dir) => onDisk.has(dir)) ||
           m.pendingTurn !== undefined ||
           this.host.chatLog.openTurns(m.chatId).length > 0
         ) {
@@ -189,7 +190,10 @@ export class Startup {
       );
     }
     const live = all.filter(
-      (m) => metaHasLiveWork(m) || this.host.pending.hasScheduledWork(m.chatId),
+      (m) =>
+        metaHasLiveWork(m) ||
+        this.host.pending.hasScheduledWork(m.chatId) ||
+        anyLedgerOwes(chatDirOf(this.host.metaStore, m.chatId)),
     );
     this.host.liveChats.reset(live.map((m) => m.chatId));
     return live;
@@ -233,7 +237,7 @@ export class Startup {
   /** Is this chat holding work the host must keep an eye on? */
   private hasLiveWork(chatId: string): boolean {
     if (this.host.turnControl.isRunning(chatId) || this.host.pump.pumping.has(chatId)) return true;
-    if (this.host.recovery.isOwed(chatId)) return true;
+    if (this.host.recovery.isOwed(chatId) || this.host.sessionTurns.owes(chatId)) return true;
     const meta = this.readMetaForOpen(chatId);
     if (!meta) return false;
     return metaHasLiveWork(meta) || this.host.pending.hasScheduledWork(chatId);
@@ -367,64 +371,73 @@ export class Startup {
     }
   }
 
-  /** Restart catch-up for turns (`restartResume.ts`): put back what the previous host still owed. */
+  /** Restart catch-up: each chat's sessions pick up the runners the previous host left, and a turn directory no session claims is ended. */
   resumeInterruptedTurns(metas: ChatMeta[], retireLeftovers = true): void {
-    const reattached = resumeAfterRestart(this.restartResumeHost(), metas, retireLeftovers);
-    // Only the chats resumed in this pass: another chat's resume may still be waiting.
+    const { host } = this;
+    if (retireLeftovers)
+      this.retireLeftovers(new Set(metas.flatMap((m) => host.sessionTurns.runnerDirs(m.chatId))));
     for (const { chatId } of metas) {
-      const open = this.host.chatLog.leftOpenTurns(chatId);
-      if (open.length === 0) continue;
-      const carried = reattached.has(chatId) ? open.at(-1) : undefined;
-      for (const turn of open)
-        if (turn !== carried) this.host.chatLog.closeInterrupted(chatId, turn);
-      // A turn nothing carries on and nothing owes was stopped with the process that ran it.
-      if (
-        carried === undefined &&
-        !this.host.recovery.isOwed(chatId) &&
-        this.host.chatState.get(chatId)?.status !== 'deleted'
-      ) {
-        this.host.refusals.errored(chatId, 'turn_stopped', '');
-        this.host.delegates.onTurnSettled(chatId);
+      host.sessionTurns.resume(chatId).then(
+        (carried) => this.closeOpenSessionTurns(chatId, carried),
+        (err: unknown) => {
+          const reason = err instanceof Error ? err.message : String(err);
+          host.logger.error({ chatId, err }, 'resume: the chat session could not be picked up');
+          host.refusals.fail(chatId, 'sdk_error', `The turn could not be restarted: ${reason}`);
+        },
+      );
+    }
+  }
+
+  /** A turn directory on disk that no session claims belongs to nothing: it is ended. One unreadable folder must not stop the rest. */
+  private retireLeftovers(claimed: ReadonlySet<string>): void {
+    const { host } = this;
+    const config = host.opts.durableTurns;
+    if (!config) return;
+    for (const chatId of listTurnDirs(config)) {
+      // A session this host has already started on the chat replaced the dead one's directory: what is on disk now is live.
+      if (claimed.has(chatId) || host.pump.pumping.has(chatId) || host.runs.has(chatId)) continue;
+      host.logger.warn(
+        { chatId },
+        'resume: a turn directory on disk belongs to no session; ending it',
+      );
+      try {
+        retireTurn(turnDirFor(config, chatId));
+      } catch (err) {
+        host.logger.error(
+          { chatId, dir: turnDirFor(config, chatId), err },
+          'resume: could not retire a leftover turn directory; it is left on disk',
+        );
       }
     }
   }
 
-  private restartResumeHost(): RestartResumeHost {
-    this.restartHost ??= {
-      hostId: this.host.opts.hostId,
-      logger: this.host.logger,
-      durableTurns: this.host.opts.durableTurns,
-      metaStore: this.host.metaStore,
-      now: () => this.host.now(),
-      emit: (e) => this.host.events.emit(e),
-      restorePark: (chatId, turn) => this.host.recovery.restoreParked(chatId, turn),
-      reattachOwedTurn: (chatId, turn, localId) =>
-        this.refuseVisibly(
-          chatId,
-          this.host.recovery.reattach(chatId, turn, localId, {
-            message: turn.message,
-            ...(turn.fork ? { fork: turn.fork } : {}),
-            ...(turn.origin ? { origin: turn.origin } : {}),
-            ...(turn.retryOfSeq !== undefined ? { retryOfSeq: turn.retryOfSeq } : {}),
-            ...(turn.jobTrigger ? { jobTrigger: turn.jobTrigger } : {}),
-            ...(turn.goalTrigger ? { goalTrigger: turn.goalTrigger } : {}),
-          }),
-        ),
-      owedTurnNotReattached: (chatId, turn, localId) => {
-        // A message the log never drew was not started: its first delivery is still owed.
-        // One it drew died with its process, and `resumeInterruptedTurns` reports that.
-        if ((turn.retryOfSeq ?? this.host.chatLog.drawnSeqOf(chatId, localId)) !== undefined)
-          return;
-        this.refuseVisibly(
-          chatId,
-          this.host.recovery.resend(chatId, turn, localId, { head: turn }),
-        );
-      },
-      turnUnderway: (chatId) => this.host.pump.pumping.has(chatId) || this.host.runs.has(chatId),
-      turnFinished: (chatId, localId) => this.host.chatLog.turnFinished(chatId, localId),
-      turnEnded: (chatId, localId) => this.host.chatLog.turnOutcome(chatId, localId) !== undefined,
-    };
-    return this.restartHost;
+  /** The same for a chat on sessions, where each branch whose runner survived carries on its own last open turn. */
+  private closeOpenSessionTurns(chatId: string, carriedBranches: ReadonlySet<string>): void {
+    const open = this.host.chatLog.leftOpenTurns(chatId);
+    const carried = [...carriedBranches].flatMap((branchId) => {
+      const last = open.filter((t) => t.branchId === branchId).at(-1);
+      return last === undefined ? [] : [last];
+    });
+    this.closeUncarried(chatId, open, carried);
+  }
+
+  private closeUncarried(
+    chatId: string,
+    open: ReadonlyArray<{ turnId: string; branchId: string }>,
+    carried: ReadonlyArray<{ turnId: string; branchId: string }>,
+  ): void {
+    if (open.length === 0) return;
+    for (const turn of open)
+      if (!carried.includes(turn)) this.host.chatLog.closeInterrupted(chatId, turn);
+    if (
+      carried.length === 0 &&
+      !this.host.recovery.isOwed(chatId) &&
+      !this.host.sessionTurns.owes(chatId) &&
+      this.host.chatState.get(chatId)?.status !== 'deleted'
+    ) {
+      this.host.refusals.errored(chatId, 'turn_stopped', '');
+      this.host.delegates.onTurnSettled(chatId);
+    }
   }
 
   /** An owed turn's send that fails to start is said in the chat, not only the log: an idle chat with no word reads as finished. */

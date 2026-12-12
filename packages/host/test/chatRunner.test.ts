@@ -15,13 +15,16 @@ import { type HostOptions } from '../src/hostOptions.js';
 import { chatInputToSendOptions } from '../src/sendOptions.js';
 import { attachmentFileName } from '../src/chatAttachments.js';
 import { createMetaStore, type MetaStore } from '../src/meta.js';
-import { createMockSdkBackend, TurnFailedError, type SdkBackend } from '../src/sdkBackend.js';
+import { createMockSdkBackend } from '../src/providers/claude/mock.js';
+import { TurnFailedError } from '../src/providers/claude/limits.js';
+import { type SdkBackend } from '../src/sdkBackend.js';
 import { createClaudeSessionProbe, encodeFolder } from '../src/history.js';
 import { chatTranscriptPath } from '../src/claudeSessionStore.js';
 import { limitError } from './limitErrors.js';
 import { readBack } from './helpers/readBack.js';
 import { asServerSees, lastOwed } from './serverView.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
+import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -43,7 +46,7 @@ function setup(
   const daemon = new Daemon({
     hostId: 'd1',
     metaStore,
-    sdkBackend: sdk,
+    sdkBackend: withSessions(sdk),
     accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: silent,
@@ -83,8 +86,8 @@ describe('Host ChatRunner', () => {
   it('spawnChat creates meta + emits chat.spawned + runs the prompt query', async () => {
     const { daemon, sdk, events, folder, metaStore } = setup();
     sdk.enqueue([
-      { type: 'result', sessionId: 'sess-A' },
       { type: 'assistant', content: 'hi there', sessionId: 'sess-A' },
+      { type: 'result', sessionId: 'sess-A' },
     ]);
     const chatId = await daemon.spawner.spawn({ folder, prompt: 'hello' });
     // Allow the in-flight SDK run to flush.
@@ -295,7 +298,14 @@ describe('Host ChatRunner', () => {
     // No Chromium here: every browser call the hand-off makes is a no-op.
     const browser = new Proxy(
       {},
-      { get: (_t, prop) => (prop === 'redactedUrl' ? () => 'https://x.test/' : vi.fn()) },
+      {
+        get: (_t, prop) =>
+          prop === 'redactedUrl'
+            ? () => 'https://x.test/'
+            : prop === 'closeOwnedByChat'
+              ? async () => undefined
+              : vi.fn(),
+      },
     ) as HostOptions['browser'];
     const { daemon, events, folder } = setup({ browser });
     const chatId = await daemon.spawner.spawn({ folder, prompt: 'go' });
@@ -465,7 +475,7 @@ describe('Host ChatRunner', () => {
     const daemon = new Daemon({
       hostId: 'd1',
       metaStore: createMetaStore(home),
-      sdkBackend: sdk,
+      sdkBackend: withSessions(sdk),
       accountService: fakeAccountService(),
       emit: (e) => events.push(e),
       logger: silent,
@@ -478,15 +488,8 @@ describe('Host ChatRunner', () => {
     const p2 = daemon.pump.sendInput({ chatId, message: 'b', localId: 'B' });
     await Promise.all([p1, p2]);
 
-    // B met a busy host, so it went back to the server's queue; it is handed over
-    // again once A is done, and only then acknowledged.
-    expect(
-      events.some(
-        (e) =>
-          e.type === 'host.queue_input' &&
-          (e as { event: { localId: string } }).event.localId === 'B',
-      ),
-    ).toBe(true);
+    // B met a busy host with a live session, so it went straight to the agent and is acknowledged.
+    expect(events.some((e) => e.type === 'host.queue_input')).toBe(false);
     await vi.waitFor(() =>
       expect(
         events.some(
@@ -545,17 +548,17 @@ describe('Host ChatRunner', () => {
     const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-folder-stubborn-')));
     const events: WireEvent[] = [];
     let id = 0;
-    const stubborn: SdkBackend = {
+    const stubborn: SdkBackend = withSessions({
       async *run(): AsyncIterable<{ type: 'assistant'; content: string }> {
         yield { type: 'assistant', content: 'before' };
         await new Promise((r) => setTimeout(r, 3000));
         yield { type: 'assistant', content: 'after-stop' };
       },
-    };
+    });
     const daemon = new Daemon({
       hostId: 'd1',
       metaStore: createMetaStore(home),
-      sdkBackend: stubborn,
+      sdkBackend: withSessions(stubborn),
       accountService: fakeAccountService(),
       emit: (e) => events.push(e),
       logger: silent,
@@ -585,7 +588,7 @@ describe('Host ChatRunner', () => {
     mkdirSync(folder, { recursive: true });
     const events: WireEvent[] = [];
     let id = 0;
-    const throwingBackend: SdkBackend = {
+    const throwingBackend: SdkBackend = withSessions({
       async *run(opts): AsyncIterable<never> {
         await new Promise<void>((_resolve, reject) => {
           opts.abortController.signal.addEventListener(
@@ -599,11 +602,11 @@ describe('Host ChatRunner', () => {
           );
         });
       },
-    };
+    });
     const daemon = new Daemon({
       hostId: 'd1',
       metaStore: createMetaStore(home),
-      sdkBackend: throwingBackend,
+      sdkBackend: withSessions(throwingBackend),
       accountService: fakeAccountService(),
       emit: (e) => events.push(e),
       logger: silent,
@@ -652,7 +655,7 @@ describe('Host ChatRunner', () => {
     const daemon = new Daemon({
       hostId: 'd1',
       metaStore: createMetaStore(home),
-      sdkBackend: partialBackend,
+      sdkBackend: withSessions(partialBackend),
       accountService: fakeAccountService(),
       emit: (e) => events.push(e),
       logger: silent,
@@ -698,8 +701,8 @@ describe('Host ChatRunner', () => {
   it('G2-d4: captures the first user message as a durable preview + emits it on chat.state', async () => {
     const { daemon, sdk, events, folder, metaStore } = setup();
     sdk.enqueue([
-      { type: 'result', sessionId: 'sess-P' },
       { type: 'assistant', content: 'sure', sessionId: 'sess-P' },
+      { type: 'result', sessionId: 'sess-P' },
     ]);
     const chatId = await daemon.spawner.spawn({
       folder,
@@ -972,7 +975,7 @@ describe('Host ChatRunner', () => {
     const daemon = new Daemon({
       hostId: 'd1',
       metaStore,
-      sdkBackend: sdk,
+      sdkBackend: withSessions(sdk),
       sdkBackendKind: 'real',
       sessionProbe: createClaudeSessionProbe({ claudeProjectsRoot: projectsRoot }),
       accountService: fakeAccountService(),
@@ -1030,7 +1033,7 @@ describe('Host ChatRunner', () => {
     const daemon = new Daemon({
       hostId: 'd1',
       metaStore,
-      sdkBackend: sdk,
+      sdkBackend: withSessions(sdk),
       sdkBackendKind: 'real',
       sessionProbe: createClaudeSessionProbe({ claudeProjectsRoot: projectsRoot }),
       accountService: fakeAccountService(),
@@ -1072,7 +1075,7 @@ describe('Host ChatRunner', () => {
     const daemon = new Daemon({
       hostId: 'd1',
       metaStore,
-      sdkBackend: sdk,
+      sdkBackend: withSessions(sdk),
       sdkBackendKind: 'real',
       sessionProbe: createClaudeSessionProbe({ claudeProjectsRoot: projectsRoot }),
       accountService: fakeAccountService(),
@@ -1249,8 +1252,8 @@ describe('Host ChatRunner', () => {
   it('the record serves the whole chat under the mock SDK backend (no JSONL on disk)', async () => {
     const { daemon, sdk, folder } = setup();
     sdk.enqueue([
-      { type: 'result', sessionId: 'sess-replay' },
       { type: 'assistant', content: 'first', sessionId: 'sess-replay' },
+      { type: 'result', sessionId: 'sess-replay' },
     ]);
     const chatId = await daemon.spawner.spawn({ folder, prompt: 'hi' });
     await new Promise((r) => setTimeout(r, 20));
@@ -1269,8 +1272,8 @@ describe('Host ChatRunner', () => {
   it('reading after a seq leaves out already-seen events (reconnect resync)', async () => {
     const { daemon, sdk, folder } = setup();
     sdk.enqueue([
-      { type: 'result', sessionId: 'sess-resync' },
       { type: 'assistant', content: 'a', sessionId: 'sess-resync' },
+      { type: 'result', sessionId: 'sess-resync' },
     ]);
     const chatId = await daemon.spawner.spawn({ folder, prompt: 'go' });
     await new Promise((r) => setTimeout(r, 20));
@@ -1308,7 +1311,7 @@ describe('Host ChatRunner', () => {
       const daemon = new Daemon({
         hostId: 'd1',
         metaStore,
-        sdkBackend: sdk,
+        sdkBackend: withSessions(sdk),
         sessionProbe,
         accountService: fakeAccountService(),
         emit: () => undefined,
@@ -1317,8 +1320,8 @@ describe('Host ChatRunner', () => {
         generateChatId: () => `dup-${++id}`,
       });
       sdk.enqueue([
-        { type: 'result', sessionId: 'sess-dup' },
         { type: 'assistant', content: 'first reply', sessionId: 'sess-dup' },
+        { type: 'result', sessionId: 'sess-dup' },
       ]);
       const chatId = await daemon.spawner.spawn({ folder, prompt: 'hello' });
       await new Promise((r) => setTimeout(r, 40));
@@ -1373,7 +1376,7 @@ describe('Host ChatRunner', () => {
     const daemon = new Daemon({
       hostId: 'd1',
       metaStore,
-      sdkBackend: sdk,
+      sdkBackend: withSessions(sdk),
       accountService: fakeAccountService(),
       emit: () => undefined,
       logger: silent,
@@ -1403,7 +1406,7 @@ describe('Host ChatRunner', () => {
     const daemon = new Daemon({
       hostId: 'd1',
       metaStore: createMetaStore(home),
-      sdkBackend: sdk,
+      sdkBackend: withSessions(sdk),
       accountService: fakeAccountService(),
       emit: () => undefined,
       logger: silent,
@@ -1437,7 +1440,7 @@ describe('Host ChatRunner', () => {
       const daemon = new Daemon({
         hostId: 'd1',
         metaStore,
-        sdkBackend: sdk,
+        sdkBackend: withSessions(sdk),
         accountService: fakeAccountService(),
         emit: (e) => events.push(e),
         logger: silent,
@@ -1504,7 +1507,7 @@ describe('Host ChatRunner', () => {
       const daemon = new Daemon({
         hostId: 'd1',
         metaStore,
-        sdkBackend: {
+        sdkBackend: withSessions({
           run: async function* (opts) {
             void opts;
             // Simulate a first turn that takes a long time (e.g. 5 min) to
@@ -1512,7 +1515,7 @@ describe('Host ChatRunner', () => {
             await turnGate;
             yield { type: 'assistant', content: 'finally done', sessionId: 'sess-slow' };
           },
-        },
+        }),
         accountService: fakeAccountService(),
         emit: (e) => events.push(e),
         logger: silent,
@@ -1610,7 +1613,7 @@ describe('Host ChatRunner', () => {
       const daemon = new Daemon({
         hostId: 'd1',
         metaStore: createMetaStore(home),
-        sdkBackend: sdk,
+        sdkBackend: withSessions(sdk),
         accountService: fakeAccountService(),
         emit: () => {},
         logger: silent,
@@ -1654,7 +1657,7 @@ describe('Host ChatRunner', () => {
       const daemon = new Daemon({
         hostId: 'd1',
         metaStore,
-        sdkBackend: sdk,
+        sdkBackend: withSessions(sdk),
         accountService: fakeAccountService(),
         emit: (e) => events.push(e),
         logger: silent,
@@ -1801,7 +1804,7 @@ describe('Host ChatRunner', () => {
       const daemon = new Daemon({
         hostId: 'd1',
         metaStore,
-        sdkBackend: sdk,
+        sdkBackend: withSessions(sdk),
         accountService: fakeAccountService({
           resolveCredential: async () => {
             calls += 1;
@@ -1895,7 +1898,7 @@ describe('Host ChatRunner', () => {
       const daemon = new Daemon({
         hostId: 'd1',
         metaStore,
-        sdkBackend: sdk,
+        sdkBackend: withSessions(sdk),
         accountService: fakeAccountService(),
         emit: () => undefined,
         logger: silent,
@@ -1986,7 +1989,7 @@ describe('Host ChatRunner', () => {
       const daemon = new Daemon({
         hostId: 'd1',
         metaStore,
-        sdkBackend: sdk,
+        sdkBackend: withSessions(sdk),
         accountService: fakeAccountService(),
         emit: (e) => events.push(e),
         logger: silent,
@@ -2025,8 +2028,8 @@ describe('Host ChatRunner', () => {
       const runsBefore = sdk.calls?.length;
 
       sdk.enqueue([
-        { type: 'result', sessionId: 'sess-fresh' },
         { type: 'assistant', content: 'got it', sessionId: 'sess-fresh' },
+        { type: 'result', sessionId: 'sess-fresh' },
       ]);
       events.length = 0;
       await daemon.specialThread.rotate(chatId);
@@ -2093,8 +2096,8 @@ describe('Host ChatRunner', () => {
     it('EnterPlanMode stamps the chat onto plan and records it as automatic', async () => {
       const { daemon, sdk, events, folder } = setup();
       sdk.enqueue([
-        { type: 'result', sessionId: 's1' },
         { type: 'tool_use', tool: { name: 'EnterPlanMode', args: {}, callId: 'c1' } },
+        { type: 'result', sessionId: 's1' },
         { type: 'assistant', content: 'Let me plan this out.' },
       ]);
       const chatId = await daemon.spawner.spawn({ folder, prompt: 'do a big refactor' });
@@ -2118,8 +2121,8 @@ describe('Host ChatRunner', () => {
       await daemon.permissionMode.set(chatId, 'bypassPermissions');
 
       sdk.enqueue([
-        { type: 'result', sessionId: 's1' },
         { type: 'tool_use', tool: { name: 'EnterPlanMode', args: {}, callId: 'c1' } },
+        { type: 'result', sessionId: 's1' },
       ]);
       await daemon.pump.sendInput({ chatId, message: 'plan it', localId: 'l1' });
       await new Promise((r) => setTimeout(r, 20));
@@ -2140,8 +2143,8 @@ describe('Host ChatRunner', () => {
     it('ExitPlanMode denied (isError) does not restore — the SDK never actually left plan', async () => {
       const { daemon, sdk, folder } = setup();
       sdk.enqueue([
-        { type: 'result', sessionId: 's1' },
         { type: 'tool_use', tool: { name: 'EnterPlanMode', args: {}, callId: 'c1' } },
+        { type: 'result', sessionId: 's1' },
       ]);
       const chatId = await daemon.spawner.spawn({ folder, prompt: 'go' });
       await new Promise((r) => setTimeout(r, 20));
@@ -2348,7 +2351,7 @@ describe('Host ChatRunner', () => {
       const daemon = new Daemon({
         hostId: 'd1',
         metaStore,
-        sdkBackend: sdk,
+        sdkBackend: withSessions(sdk),
         accountService: fakeAccountService(),
         emit: () => undefined,
         logger: silent,
@@ -2390,7 +2393,7 @@ describe('Host ChatRunner', () => {
       const daemon = new Daemon({
         hostId: 'd1',
         metaStore,
-        sdkBackend: sdk,
+        sdkBackend: withSessions(sdk),
         accountService: fakeAccountService({
           resolveCredential: async () => {
             await gate;
@@ -2625,43 +2628,6 @@ describe('Host ChatRunner', () => {
   // gap between one queued turn committing and the next starting) is covered
   // deterministically in test/queue.test.ts, which already owns the
   // gated-backend harness for exercising queue-drain timing precisely.
-
-  describe('bumpSeq: envelope processing for a chat deleted mid-stream', () => {
-    it('throws loudly rather than silently dropping the event', async () => {
-      const home = mkdtempSync(join(tmpdir(), 'patch-bumpseq-race-'));
-      const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-bumpseq-race-folder-')));
-      mkdirSync(folder, { recursive: true });
-      const metaStore = createMetaStore(home);
-      let releaseGate: (() => void) | undefined;
-      const backend: SdkBackend = {
-        async *run() {
-          yield { type: 'assistant', content: 'first' };
-          await new Promise<void>((r) => {
-            releaseGate = r;
-          });
-          yield { type: 'assistant', content: 'second-after-delete' };
-        },
-      };
-      const daemon = new Daemon({
-        hostId: 'd1',
-        metaStore,
-        sdkBackend: backend,
-        accountService: fakeAccountService(),
-        emit: () => undefined,
-        logger: silent,
-        now: () => 1_700_000_000_000,
-        generateChatId: () => 'bump-race-1',
-      });
-      const chatId = await daemon.spawner.spawn({ folder });
-      const p = daemon.pump.sendInput({ chatId, message: 'go', localId: 'L1' });
-      await new Promise((r) => setTimeout(r, 15));
-      daemon.chatState.delete(chatId);
-      // A deleted chat is gone from disk too; the memory alone would just reopen it.
-      rmSync(dirname(metaStore.pathFor(chatId)), { recursive: true, force: true });
-      releaseGate?.();
-      await expect(p).rejects.toThrow(/unknown chatId|bumpSeq/);
-    });
-  });
 
   describe('handleEnvelope: skip branches', () => {
     it('skips empty assistant content, missing tool_use.tool, missing tool_result.toolResult; tracks isError; error envelope with/without a message', async () => {
@@ -2951,11 +2917,11 @@ describe('Host ChatRunner', () => {
 
   describe('isClaudeSessionInvalidError classification (via a real failing turn)', () => {
     function throwingBackend(err: unknown): SdkBackend {
-      return {
+      return withSessions({
         async *run() {
           throw err;
         },
-      };
+      });
     }
 
     const cases: Array<{ label: string; err: unknown; expectInvalid: boolean }> = [
@@ -3185,7 +3151,7 @@ describe('Host ChatRunner', () => {
       const daemon = new Daemon({
         hostId: 'd1',
         metaStore,
-        sdkBackend: sdk,
+        sdkBackend: withSessions(sdk),
         sessionProbe: createClaudeSessionProbe({ claudeProjectsRoot: projectsRoot }),
         accountService: fakeAccountService(),
         emit: (e) => events.push(e),
@@ -3592,15 +3558,15 @@ describe('Host ChatRunner', () => {
       mkdirSync(folder, { recursive: true });
       const metaStore = createMetaStore(home);
       const committed: string[] = [];
-      const failing: SdkBackend = {
+      const failing: SdkBackend = withSessions({
         async *run() {
           throw new Error('second turn blew up');
         },
-      };
+      });
       // A backend whose FIRST turn succeeds instantly and whose SECOND turn
       // throws — lets a real turn queue behind the first via a small delay.
       let call = 0;
-      const backend: SdkBackend = {
+      const backend: SdkBackend = withSessions({
         async *run(opts) {
           call += 1;
           if (call === 1) {
@@ -3612,11 +3578,11 @@ describe('Host ChatRunner', () => {
           // Triggers failing.run's synchronous throw on the first .next().
           await failing.run(opts).next();
         },
-      };
+      });
       const daemon = new Daemon({
         hostId: 'd1',
         metaStore,
-        sdkBackend: backend,
+        sdkBackend: withSessions(backend),
         accountService: fakeAccountService(),
         emit: () => undefined,
         logger: silent,
@@ -3639,17 +3605,17 @@ describe('Host ChatRunner', () => {
       const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-queue-nohook-folder-')));
       mkdirSync(folder, { recursive: true });
       const metaStore = createMetaStore(home);
-      const backend: SdkBackend = {
+      const backend: SdkBackend = withSessions({
         async *run(opts) {
           await new Promise((r) => setTimeout(r, 20));
           yield { type: 'assistant', content: `reply:${opts.prompt}`, sessionId: 's1' };
           yield { type: 'result', sessionId: 's1' };
         },
-      };
+      });
       const daemon = new Daemon({
         hostId: 'd1',
         metaStore,
-        sdkBackend: backend,
+        sdkBackend: withSessions(backend),
         accountService: fakeAccountService(),
         emit: () => undefined,
         logger: silent,
@@ -3670,18 +3636,18 @@ describe('Host ChatRunner', () => {
       const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-queue-hook-folder-')));
       mkdirSync(folder, { recursive: true });
       const metaStore = createMetaStore(home);
-      const backend: SdkBackend = {
+      const backend: SdkBackend = withSessions({
         async *run(opts) {
           await new Promise((r) => setTimeout(r, 20));
           yield { type: 'assistant', content: `reply:${opts.prompt}`, sessionId: 's1' };
           yield { type: 'result', sessionId: 's1' };
         },
-      };
+      });
       const committed: string[] = [];
       const daemon = new Daemon({
         hostId: 'd1',
         metaStore,
-        sdkBackend: backend,
+        sdkBackend: withSessions(backend),
         accountService: fakeAccountService(),
         emit: () => undefined,
         logger: silent,
@@ -3718,7 +3684,7 @@ describe('Host ChatRunner', () => {
       const daemon = new Daemon({
         hostId: 'd1',
         metaStore,
-        sdkBackend: sdk,
+        sdkBackend: withSessions(sdk),
         accountService: fakeAccountService(),
         emit: (e) => events.push(e),
         logger: silent,
@@ -3909,7 +3875,7 @@ describe('Host ChatRunner', () => {
       const daemon = new Daemon({
         hostId: 'd1',
         metaStore,
-        sdkBackend: sdk,
+        sdkBackend: withSessions(sdk),
         accountService: fakeAccountService(),
         emit: (e) => events.push(e),
         logger: silent,
@@ -3979,51 +3945,6 @@ describe('Host ChatRunner', () => {
     });
   });
 
-  describe('permission handling: mid-stream chat-state deletion', () => {
-    it('a permission envelope for a chat deleted mid-stream fails loudly (bumpSeq guards it before any folder resolution)', async () => {
-      const home = mkdtempSync(join(tmpdir(), 'patch-perm-race-'));
-      const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-perm-race-folder-')));
-      mkdirSync(folder, { recursive: true });
-      const metaStore = createMetaStore(home);
-      let releaseGate: (() => void) | undefined;
-      const backend: SdkBackend = {
-        async *run() {
-          yield { type: 'assistant', content: 'starting' };
-          await new Promise<void>((r) => {
-            releaseGate = r;
-          });
-          yield {
-            type: 'permission',
-            permission: {
-              requestId: 'p-race',
-              tool: 'Edit',
-              args: { file_path: 'a.ts', old_string: 'x', new_string: 'y' },
-              description: 'edit',
-            },
-          };
-        },
-      };
-      const daemon = new Daemon({
-        hostId: 'd1',
-        metaStore,
-        sdkBackend: backend,
-        accountService: fakeAccountService(),
-        emit: () => undefined,
-        logger: silent,
-        now: () => 1_700_000_000_000,
-        generateChatId: () => 'race-perm-1',
-      });
-      const chatId = await daemon.spawner.spawn({ folder });
-      const p = daemon.pump.sendInput({ chatId, message: 'go', localId: 'L1' });
-      await new Promise((r) => setTimeout(r, 15));
-      daemon.chatState.delete(chatId);
-      // A deleted chat is gone from disk too; the memory alone would just reopen it.
-      rmSync(dirname(metaStore.pathFor(chatId)), { recursive: true, force: true }); // simulate the chat vanishing mid-stream
-      releaseGate?.();
-      await expect(p).rejects.toThrow(/unknown chatId|bumpSeq/);
-    });
-  });
-
   describe('permissions.respond: settles to "running" when the SDK query is still in flight', () => {
     it('a non-edit permission resolved while still running settles to running, not idle', async () => {
       const home = mkdtempSync(join(tmpdir(), 'patch-perm-running-'));
@@ -4031,7 +3952,7 @@ describe('Host ChatRunner', () => {
       mkdirSync(folder, { recursive: true });
       const metaStore = createMetaStore(home);
       let releaseGate: (() => void) | undefined;
-      const backend: SdkBackend = {
+      const backend: SdkBackend = withSessions({
         async *run() {
           yield {
             type: 'permission',
@@ -4048,11 +3969,11 @@ describe('Host ChatRunner', () => {
           yield { type: 'assistant', content: 'done', sessionId: 's1' };
           yield { type: 'result', sessionId: 's1' };
         },
-      };
+      });
       const daemon = new Daemon({
         hostId: 'd1',
         metaStore,
-        sdkBackend: backend,
+        sdkBackend: withSessions(backend),
         accountService: fakeAccountService(),
         emit: () => undefined,
         logger: silent,
@@ -4076,7 +3997,7 @@ describe('Host ChatRunner', () => {
       mkdirSync(folder, { recursive: true });
       const metaStore = createMetaStore(home);
       let releaseGate: (() => void) | undefined;
-      const backend: SdkBackend = {
+      const backend: SdkBackend = withSessions({
         async *run() {
           yield {
             type: 'permission',
@@ -4093,11 +4014,11 @@ describe('Host ChatRunner', () => {
           yield { type: 'assistant', content: 'done', sessionId: 's1' };
           yield { type: 'result', sessionId: 's1' };
         },
-      };
+      });
       const daemon = new Daemon({
         hostId: 'd1',
         metaStore,
-        sdkBackend: backend,
+        sdkBackend: withSessions(backend),
         accountService: fakeAccountService(),
         emit: () => undefined,
         logger: silent,
@@ -4257,7 +4178,7 @@ describe('Host ChatRunner', () => {
       successEnvelopes: import('../src/sdkBackend.js').SdkEnvelope[],
     ): SdkBackend {
       let callCount = 0;
-      return {
+      return withSessions({
         async *run() {
           callCount++;
           if (callCount === 1) {
@@ -4271,7 +4192,7 @@ describe('Host ChatRunner', () => {
             yield ev;
           }
         },
-      };
+      });
     }
 
     it('under switch_provider: a rate-limit throw leaves the chat errored, with nothing armed', async () => {
@@ -4281,7 +4202,7 @@ describe('Host ChatRunner', () => {
       const daemon = new Daemon({
         hostId: 'd-rl',
         metaStore,
-        sdkBackend: backend,
+        sdkBackend: withSessions(backend),
         accountService: fakeAccountService(),
         emit: (e) => events.push(e),
         logger: silent,
@@ -4320,7 +4241,7 @@ describe('Host ChatRunner', () => {
       const host2 = new Daemon({
         hostId: 'd-rl2',
         metaStore: metaStore2,
-        sdkBackend: backend2,
+        sdkBackend: withSessions(backend2),
         accountService: fakeAccountService(),
         emit: (e) => events2.push(e),
         logger: silent,
@@ -4361,7 +4282,7 @@ describe('Host ChatRunner', () => {
       // usage-limit error (NOT a 529/overload). The host should schedule
       // the resume at RESETS_AT from the session window (Task 1 fix).
       let callCount3 = 0;
-      const backend3: SdkBackend = {
+      const backend3: SdkBackend = withSessions({
         async *run() {
           callCount3++;
           if (callCount3 === 1) {
@@ -4379,13 +4300,13 @@ describe('Host ChatRunner', () => {
           yield { type: 'assistant' as const, content: 'ok' };
           yield { type: 'result' as const, sessionId: 'sess-3' };
         },
-      };
+      });
 
       let id3 = 0;
       const host3 = new Daemon({
         hostId: 'd-rl3',
         metaStore: metaStore3,
-        sdkBackend: backend3,
+        sdkBackend: withSessions(backend3),
         accountService: fakeAccountService(),
         emit: (e) => events3.push(e),
         logger: silent,
@@ -4416,7 +4337,7 @@ describe('Host ChatRunner', () => {
 
       // Run emits a session resetsAt then throws a 529 overload.
       let callCount3b = 0;
-      const backend3b: SdkBackend = {
+      const backend3b: SdkBackend = withSessions({
         async *run() {
           callCount3b++;
           if (callCount3b === 1) {
@@ -4432,13 +4353,13 @@ describe('Host ChatRunner', () => {
           yield { type: 'assistant' as const, content: 'ok' };
           yield { type: 'result' as const, sessionId: 'sess-3b' };
         },
-      };
+      });
 
       let id3b = 0;
       const host3b = new Daemon({
         hostId: 'd-rl3b',
         metaStore: metaStore3b,
-        sdkBackend: backend3b,
+        sdkBackend: withSessions(backend3b),
         accountService: fakeAccountService(),
         emit: (e) => events3b.push(e),
         logger: silent,
@@ -4472,7 +4393,7 @@ describe('Host ChatRunner', () => {
       const WEEK_RESETS_AT = NOW + 3 * 24 * 3_600_000;
 
       let callCount3c = 0;
-      const backend3c: SdkBackend = {
+      const backend3c: SdkBackend = withSessions({
         async *run() {
           callCount3c++;
           if (callCount3c === 1) {
@@ -4500,13 +4421,13 @@ describe('Host ChatRunner', () => {
           yield { type: 'assistant' as const, content: 'ok' };
           yield { type: 'result' as const, sessionId: 'sess-3c' };
         },
-      };
+      });
 
       let id3c = 0;
       const host3c = new Daemon({
         hostId: 'd-rl3c',
         metaStore: metaStore3c,
-        sdkBackend: backend3c,
+        sdkBackend: withSessions(backend3c),
         accountService: fakeAccountService(),
         emit: (e) => events3c.push(e),
         logger: silent,
@@ -4537,7 +4458,7 @@ describe('Host ChatRunner', () => {
       const host4 = new Daemon({
         hostId: 'd-rl4',
         metaStore: metaStore4,
-        sdkBackend: backend4,
+        sdkBackend: withSessions(backend4),
         accountService: fakeAccountService(),
         emit: (e) => events4.push(e),
         logger: silent,
@@ -4570,7 +4491,7 @@ describe('Host ChatRunner', () => {
 
       // The second run would fail hard if it ever fires — shutdown should prevent it.
       let secondRunFired = false;
-      const backend5: SdkBackend = {
+      const backend5: SdkBackend = withSessions({
         async *run() {
           if (!secondRunFired) {
             secondRunFired = false; // first run
@@ -4579,13 +4500,13 @@ describe('Host ChatRunner', () => {
           secondRunFired = true;
           yield { type: 'assistant' as const, content: 'should not happen' };
         },
-      };
+      });
 
       let id5 = 0;
       const host5 = new Daemon({
         hostId: 'd-rl5',
         metaStore: metaStore5,
-        sdkBackend: backend5,
+        sdkBackend: withSessions(backend5),
         accountService: fakeAccountService(),
         emit: (e) => events5.push(e),
         logger: silent,
@@ -4618,7 +4539,7 @@ describe('Host ChatRunner', () => {
       const daemon = new Daemon({
         hostId: 'd1',
         metaStore,
-        sdkBackend: sdk,
+        sdkBackend: withSessions(sdk),
         accountService: fakeAccountService(),
         emit: () => undefined,
         logger: silent,
@@ -4648,7 +4569,7 @@ describe('Host ChatRunner', () => {
       const daemon = new Daemon({
         hostId: 'd1',
         metaStore,
-        sdkBackend: sdk,
+        sdkBackend: withSessions(sdk),
         accountService: fakeAccountService(),
         emit: () => undefined,
         logger: silent,

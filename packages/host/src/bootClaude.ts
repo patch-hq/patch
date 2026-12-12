@@ -9,12 +9,8 @@ import { seedPatchStore, type LoadClaudeOAuthOptions } from '@patch/auth';
 import { bootstrapClaudeOAuth } from './registration.js';
 import type { HostConfig } from './config.js';
 import type { HostLifecycle } from './hostLifecycle.js';
-import {
-  createMockSdkBackend,
-  createRealSdkBackend,
-  type SdkBackend,
-  type VoiceTurnBackend,
-} from './sdkBackend.js';
+import { createMockSdkBackend } from './providers/claude/mock.js';
+import { createRealSdkBackend, type SdkBackend, type VoiceTurnBackend } from './sdkBackend.js';
 import { withBedrockSpend } from './bedrockAccounts.js';
 
 export interface BootClaudeDeps {

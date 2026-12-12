@@ -15,8 +15,9 @@ import pino from 'pino';
 import type { ChatMessageEvent, WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
-import { createMockSdkBackend } from '../src/sdkBackend.js';
+import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
+import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -51,7 +52,7 @@ function setup() {
   const daemon = new Daemon({
     hostId: 'd1',
     metaStore: createMetaStore(home),
-    sdkBackend: sdk,
+    sdkBackend: withSessions(sdk),
     accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: silent,
@@ -109,8 +110,8 @@ describe('synthetic assistant messages', () => {
   it('still renders a real model reply', async () => {
     const { daemon, sdk, events, folder } = setup();
     sdk.enqueue([
-      { type: 'result', sessionId: 'sess' },
       { type: 'assistant', content: 'here you go', sessionId: 'sess', raw: REAL_RAW },
+      { type: 'result', sessionId: 'sess' },
     ]);
     await daemon.spawner.spawn({ folder, prompt: 'go' });
     await new Promise((r) => setTimeout(r, 20));
@@ -121,8 +122,8 @@ describe('synthetic assistant messages', () => {
   it('an envelope with no raw SDK message is not treated as synthetic', async () => {
     const { daemon, sdk, events, folder } = setup();
     sdk.enqueue([
-      { type: 'result', sessionId: 'sess' },
       { type: 'assistant', content: 'plain reply', sessionId: 'sess' },
+      { type: 'result', sessionId: 'sess' },
     ]);
     await daemon.spawner.spawn({ folder, prompt: 'go' });
     await new Promise((r) => setTimeout(r, 20));

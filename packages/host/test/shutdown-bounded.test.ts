@@ -20,12 +20,13 @@ import { testControlDeps } from './helpers/controlDeps.js';
 import { createServerLink } from '../src/serverLink.js';
 import { memoryInbox, memoryOutbox } from './helpers/memoryOutbox.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
+import { withSessions } from './support/sessions.js';
 
-const idle: SdkBackend = {
+const idle: SdkBackend = withSessions({
   run: async function* () {
     yield { type: 'result', sessionId: 'sess-1' };
   },
-};
+});
 
 describe('flushHistory writes only the chats that moved', () => {
   it('leaves untouched chats alone however many are loaded', async () => {
@@ -38,7 +39,7 @@ describe('flushHistory writes only the chats that moved', () => {
       new Daemon({
         hostId: 'd1',
         metaStore: store,
-        sdkBackend: idle,
+        sdkBackend: withSessions(idle),
         accountService: fakeAccountService(),
         emit: () => {},
         logger,

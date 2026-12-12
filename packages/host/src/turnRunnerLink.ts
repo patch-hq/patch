@@ -14,7 +14,6 @@ import {
   TURN_META,
   inspectTurnDir,
   keepRunnerLog,
-  readJson,
   retireTurn,
   turnDirFor,
   writeJsonAtomic,
@@ -44,22 +43,13 @@ export interface RunnerLaunch {
   onFail(message: string): void;
 }
 
-/** A runner of an earlier turn of this chat is still alive: it is not ours to end. */
-export class LiveRunnerLeftoverError extends Error {
-  override readonly name = 'LiveRunnerLeftoverError';
-  constructor(chatId: string) {
-    super(`chat ${chatId} still has a live turn runner; not starting another over it`);
-  }
-}
-
 /**
- * The host's half of one turn's runner, for any provider. Claude
- * (`DurableTurn`) and Codex (`DurableCodexProcess`) differ only in the protocol
- * spoken over the lines; the runner process, `turn.json`, reading its output
- * from disk, the socket, the consumed offset and who owns the directory are here.
+ * The host's half of a chat's runner, for any provider: the runner process,
+ * `turn.json`, reading its output from disk, the socket and the consumed
+ * offset. `SessionRunner` is what a provider's session holds; the protocol
+ * spoken over the lines is the provider's own.
  *
- * A turn directory belongs to one turn, named by `localId`. Directories are
- * per chat, so a newer turn of the chat reuses the one this turn made.
+ * A runner directory belongs to one process, named for the chat (and branch).
  */
 export class RunnerLink {
   readonly chatId: string;
@@ -72,31 +62,27 @@ export class RunnerLink {
   private letGo = false;
   private over = false;
   private runnerProtocol: number | undefined;
-  private drainQueued = false;
+  private drainScheduled = false;
   private readonly reader: OutReader;
   private out: RunnerOutput | undefined;
 
   constructor(private readonly req: DurableTurnRequest) {
     this.chatId = req.chatId;
-    this.dir = turnDirFor(req.config, req.chatId);
+    this.dir = turnDirFor(req.config, req.chatId, req.dirName);
     this.consumed = req.attach?.consumed ?? null;
-    this.reader = new OutReader(this.dir);
+    this.reader = new OutReader(this.dir, this.consumed?.settledOffset ?? 0);
   }
 
-  get localId(): string {
-    return this.req.localId;
+  /** How far into `out.jsonl` the host has read. */
+  get readOffset(): number {
+    return this.reader.offset;
   }
+
   get connected(): boolean {
     return this.sock !== undefined;
   }
   get detached(): boolean {
     return this.letGo;
-  }
-
-  /** Whether this turn still owns the directory (a newer turn of the chat has not taken it). */
-  ownsDir(): boolean {
-    const meta = readJson<{ localId?: string }>(join(this.dir, TURN_META));
-    return meta === undefined || meta.localId === this.req.localId;
   }
 
   /** The turn on disk this link carries on, checked: the runner is not gone and speaks a protocol we do. */
@@ -115,35 +101,14 @@ export class RunnerLink {
   }
 
   /**
-   * A turn of this chat that just ended can leave its runner alive for a moment
-   * while it shuts down, and the turn that ran it can still be registered here
-   * (stopped, not yet released). Wait for that runner to go before starting over
-   * its directory. One that outlasts `timeoutMs` is left for `launch` to refuse.
-   */
-  async awaitPreviousRunnerGone(timeoutMs = 10000): Promise<void> {
-    if (this.req.attach) return;
-    const deadline = Date.now() + timeoutMs;
-    // Any live runner, whatever turn it ran: a retry of a turn (a parked one
-    // resuming) reuses its localId while the first attempt's runner shuts down.
-    const staleLive = (): boolean => inspectTurnDir(this.dir)?.state === 'live';
-    while (staleLive() && Date.now() < deadline) {
-      await new Promise((r) => setTimeout(r, 50));
-    }
-  }
-
-  /**
-   * Start this turn's runner. A directory still on disk whose runner is gone is
-   * a turn nobody will carry on: keep its log and clear it. One whose runner
-   * is alive is not ours to end.
+   * Start the runner. A process starts only once the one before it has gone,
+   * so a directory still on disk is what a crash left: keep its log and clear it.
    */
   launch(launch: RunnerLaunch): ChildProcess {
-    const log = this.req.log;
     if (existsSync(this.dir)) {
-      if (inspectTurnDir(this.dir)?.state === 'live')
-        throw new LiveRunnerLeftoverError(this.chatId);
-      log.error(
+      this.req.log.warn(
         { chatId: this.chatId, dir: this.dir },
-        'durable turn: a previous turn of this chat was still on disk; clearing it',
+        'a runner directory was left behind; clearing it',
       );
       keepRunnerLog(this.dir, 'leftover');
       retireTurn(this.dir);
@@ -238,10 +203,10 @@ export class RunnerLink {
 
   /** One read per tick however many nudges arrived in it. */
   private queueDrain(): void {
-    if (this.drainQueued || this.over || this.letGo) return;
-    this.drainQueued = true;
+    if (this.drainScheduled || this.over || this.letGo) return;
+    this.drainScheduled = true;
     setImmediate(() => {
-      this.drainQueued = false;
+      this.drainScheduled = false;
       this.drain();
     });
   }
@@ -277,9 +242,16 @@ export class RunnerLink {
 
   /** The host has handled the runner's output up to `offset` (and `envelopes` of the message ending there). */
   noteConsumed(offset: number, envelopes: number, persist = true): void {
-    this.consumed = { offset, envelopes };
+    this.consumed = { ...this.consumed, offset, envelopes };
     this.consumedDirty = true;
     if (persist) this.persistConsumed();
+  }
+
+  /** The host has settled everything the agent said up to `offset`: a reattach reads on from there. */
+  noteSettled(offset: number): void {
+    this.consumed = { offset, envelopes: -1, settledOffset: offset };
+    this.consumedDirty = true;
+    this.persistConsumed();
   }
 
   persistConsumed(): void {
@@ -300,16 +272,5 @@ export class RunnerLink {
   stop(): void {
     this.over = true;
     this.reader.close();
-  }
-
-  /** End the socket politely, after a kill frame has been sent. */
-  endSocket(): void {
-    this.sock?.end();
-  }
-  get socketOpen(): boolean {
-    return this.sock !== undefined && !this.sock.destroyed;
-  }
-  writeRaw(frame: unknown): void {
-    this.sock?.write(`${JSON.stringify(frame)}\n`);
   }
 }

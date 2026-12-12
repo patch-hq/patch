@@ -2,7 +2,7 @@
 //
 // Tests the host's public action interface end-to-end with the mock SDK.
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { mkdtempSync, mkdirSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -13,10 +13,11 @@ import { FolderNotFoundError } from '../src/chat/errors.js';
 import { ChatNotFoundError } from '../src/chat/errors.js';
 import * as chatRunnerModule from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
-import { createMockSdkBackend } from '../src/sdkBackend.js';
+import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { createClaudeSessionProbe } from '../src/history.js';
 import { asServerSees } from './serverView.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
+import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -32,7 +33,7 @@ function setup(opts: { now?: () => number; claudeProjectsRoot?: string } = {}) {
   const daemon = new Daemon({
     hostId: 'd1',
     metaStore,
-    sdkBackend: sdk,
+    sdkBackend: withSessions(sdk),
     accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: silent,
@@ -51,7 +52,7 @@ describe('Host lifecycle (group 7)', () => {
     const daemon = new Daemon({
       hostId: 'd1',
       metaStore: createMetaStore(home),
-      sdkBackend: sdk,
+      sdkBackend: withSessions(sdk),
       accountService: fakeAccountService(),
       emit: () => {},
       logger: silent,
@@ -296,15 +297,15 @@ describe('Host lifecycle (group 7)', () => {
         if (throwSessionInvalid) {
           throw new Error('session not found: sess-stale');
         }
-        yield { type: 'result' as const, sessionId: 'sess-stale' };
         yield { type: 'assistant' as const, content: 'ok', sessionId: 'sess-stale' };
+        yield { type: 'result' as const, sessionId: 'sess-stale' };
       },
     };
     let id = 0;
     const daemon = new Daemon({
       hostId: 'd1',
       metaStore: metaStoreLocal,
-      sdkBackend: customSdk,
+      sdkBackend: withSessions(customSdk),
       accountService: fakeAccountService(),
       emit: (e) => events.push(e),
       logger: silent,
@@ -350,15 +351,15 @@ describe('Host lifecycle (group 7)', () => {
             'Claude Code returned an error result: No conversation found with session ID: d78511b4-8260-4251-8b5e-8c26d28c3ec5',
           );
         }
-        yield { type: 'result' as const, sessionId: 'sess-lost' };
         yield { type: 'assistant' as const, content: 'ok', sessionId: 'sess-lost' };
+        yield { type: 'result' as const, sessionId: 'sess-lost' };
       },
     };
     let id = 0;
     const daemon = new Daemon({
       hostId: 'd1',
       metaStore: metaStoreLocal,
-      sdkBackend: customSdk,
+      sdkBackend: withSessions(customSdk),
       accountService: fakeAccountService(),
       emit: (e) => events.push(e),
       logger: silent,
@@ -400,11 +401,15 @@ describe('Host lifecycle (group 7)', () => {
     events.length = 0;
     throwLost = false;
     await daemon.pump.sendInput({ chatId, message: 'recover', localId: 'L2' });
-    expect(events.some((e) => e.type === 'chat.error')).toBe(false);
-    const assistant = events.find(
-      (e) => e.type === 'chat.message' && (e as { role?: string }).role === 'assistant',
+    // The failed process may still be closing, in which case the message is taken and runs once it has gone.
+    await vi.waitFor(() =>
+      expect(
+        events.some(
+          (e) => e.type === 'chat.message' && (e as { role?: string }).role === 'assistant',
+        ),
+      ).toBe(true),
     );
-    expect(assistant).toBeDefined();
+    expect(events.some((e) => e.type === 'chat.error')).toBe(false);
     expect(metaStoreLocal.read(chatId)?.sessionId).toBe('sess-lost');
   });
 });

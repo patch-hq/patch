@@ -12,9 +12,10 @@ import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
-import { createMockSdkBackend } from '../src/sdkBackend.js';
-import { translateSdkMessage } from '../src/sdkBackend.js';
+import { createMockSdkBackend } from '../src/providers/claude/mock.js';
+import { translateSdkMessage } from '../src/providers/claude/translate.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
+import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -36,7 +37,7 @@ function setup() {
   const daemon = new Daemon({
     hostId: 'd1',
     metaStore: createMetaStore(home),
-    sdkBackend: sdk,
+    sdkBackend: withSessions(sdk),
     accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: silent,
@@ -99,6 +100,7 @@ describe('background task completion notices', () => {
         content: 'Background command "Build web package to compile CSS" completed (exit code 0)',
       },
       { type: 'assistant', content: 'the build is green', sessionId: 'sess-A' },
+      { type: 'result', sessionId: 'sess-A' },
     ]);
     await daemon.spawner.spawn({ folder, prompt: 'build it in the background' });
     await new Promise((r) => setTimeout(r, 20));

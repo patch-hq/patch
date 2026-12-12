@@ -12,6 +12,7 @@ import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend } from '../src/sdkBackend.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
+import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -20,8 +21,8 @@ function recordingBackend() {
   const backend: SdkBackend = {
     async *run(opts): AsyncIterable<{ type: string; [k: string]: unknown }> {
       prompts.push(opts.prompt);
-      yield { type: 'result', sessionId: 'sess' };
       yield { type: 'assistant', content: `reply:${opts.prompt}`, sessionId: 'sess' };
+      yield { type: 'result', sessionId: 'sess' };
     },
   };
   return { backend, prompts };
@@ -41,8 +42,8 @@ function gatedBackend() {
       // Block this turn until the test releases it.
       pending = new Promise<void>((resolve) => gates.push(resolve));
       await pending;
-      yield { type: 'result', sessionId: 'sess' };
       yield { type: 'assistant', content: `reply:${opts.prompt}`, sessionId: 'sess' };
+      yield { type: 'result', sessionId: 'sess' };
     },
   };
   const releaseNext = (): void => {
@@ -62,7 +63,7 @@ function setup(backend: SdkBackend) {
   const daemon = new Daemon({
     hostId: 'd1',
     metaStore,
-    sdkBackend: backend,
+    sdkBackend: withSessions(backend),
     accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: silent,
@@ -240,8 +241,8 @@ describe('self-wake on the host (spec/02 § Self-wake)', () => {
           rearmed = true;
           hostRef!.wakes.schedule(chatIdRef, { in: '0', message: 'nag again' });
         }
-        yield { type: 'result', sessionId: 'sess' };
         yield { type: 'assistant', content: `reply:${opts.prompt}`, sessionId: 'sess' };
+        yield { type: 'result', sessionId: 'sess' };
       },
     };
     const { daemon, folder } = setup(backend);
@@ -274,7 +275,7 @@ describe('self-wake on the host (spec/02 § Self-wake)', () => {
       new Daemon({
         hostId: 'd1',
         metaStore,
-        sdkBackend: b.backend,
+        sdkBackend: withSessions(b.backend),
         accountService: fakeAccountService(),
         emit: () => {},
         logger: silent,
@@ -405,7 +406,7 @@ describe('self-wake on the host (spec/02 § Self-wake)', () => {
       new Daemon({
         hostId: 'd1',
         metaStore,
-        sdkBackend: b.backend,
+        sdkBackend: withSessions(b.backend),
         accountService: fakeAccountService(),
         emit: () => {},
         logger: silent,

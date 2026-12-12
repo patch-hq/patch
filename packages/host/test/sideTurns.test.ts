@@ -1,94 +1,77 @@
 import { describe, expect, it, vi } from 'vitest';
 import { SideTurns, type SideTurnsHost } from '../src/chat/sideTurns.js';
-import type { TurnRequest } from '../src/chat/turnRequest.js';
-import { SIDE_TRACK_POLICY, type TurnRun } from '../src/chat/turnRun.js';
 import { TurnControl } from '../src/turnControl.js';
 
 function setup() {
-  const turnControl = new TurnControl<TurnRun>();
-  const log: string[] = [];
-  const ran: TurnRequest[] = [];
-  let release: (() => void) | undefined;
+  const turnControl = new TurnControl<never>();
+  const sent: Array<{ input: Record<string, unknown>; message: string }> = [];
+  const stopped: string[] = [];
+  const chatStops: string[] = [];
   const host = {
     chatState: { require: () => ({}) },
     metaStore: {
-      read: () => ({ activeBranchId: 'b0', branches: [{ branchId: 'b0' }, { branchId: 'b1' }] }),
+      read: () => ({
+        activeBranchId: 'b0',
+        branches: [{ branchId: 'b0' }, { branchId: 'b1' }, { branchId: 'b2' }],
+      }),
     },
-    events: { emit: (e: { type: string }) => log.push(e.type) },
     turnControl,
     branches: {
       graph: () => ({
-        branches: [{ branchId: 'b0' }, { branchId: 'b1', name: 'named' }],
+        branches: [{ branchId: 'b0' }, { branchId: 'b1' }, { branchId: 'b2' }],
         activeBranchId: 'b0',
       }),
-      consumeSendBacks: () => '',
-      generateName: vi.fn(),
+      consumeSendBacks: vi.fn(() => 'REMINDER '),
     },
-    browser: { closeForChat: () => log.push('browser.close') },
-    runQuery: async (req: TurnRequest) => {
-      ran.push(req);
-      log.push(`turn:${req.message}:lane=${turnControl.isRunning('c', 'b1')}`);
-      await new Promise<void>((r) => (release = r));
-      return true;
+    stopChat: async (chatId: string) => void chatStops.push(chatId),
+    sessionTurns: {
+      send: async (input: Record<string, unknown>, message: string) =>
+        void sent.push({ input, message }),
+      stop: async (_chatId: string, branchId: string) => void stopped.push(branchId),
     },
-    stopChat: async () => undefined,
   } as unknown as SideTurnsHost;
-  return { sides: new SideTurns(host), turnControl, log, ran, release: () => release?.() };
+  return { sides: new SideTurns(host), turnControl, sent, stopped, chatStops };
 }
 
-const tick = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
-
 describe('SideTurns', () => {
-  it('runs a turn on the branch with the side policy', async () => {
-    const { sides, ran, release } = setup();
-    const done = sides.send({ chatId: 'c', branchId: 'b1', message: 'one', localId: 'l1' });
-    await tick();
-    release();
-    await done;
-    expect(ran[0]).toMatchObject({ track: { branchId: 'b1' }, policy: SIDE_TRACK_POLICY });
-  });
-
-  it('keeps the branch running between queued turns and closes the browser once, after the line closes', async () => {
-    const { sides, turnControl, log, release } = setup();
-    const done = sides.send({ chatId: 'c', branchId: 'b1', message: 'one', localId: 'l1' });
-    await tick();
-    await sides.send({ chatId: 'c', branchId: 'b1', message: 'two', localId: 'l2' });
-    expect(log).toContain('chat.queued');
-    release();
-    await tick();
-    // Between the two turns nothing else held the branch, yet it is still running.
-    expect(turnControl.isRunning('c', 'b1')).toBe(true);
-    expect(log.filter((l) => l === 'browser.close')).toEqual([]);
-    release();
-    await done;
-    expect(turnControl.isRunning('c', 'b1')).toBe(false);
-    expect(log.filter((l) => l === 'browser.close')).toEqual(['browser.close']);
-    expect(log.filter((l) => l.startsWith('turn:'))).toEqual([
-      'turn:one:lane=true',
-      'turn:two:lane=true',
+  it('hands a message to the branch’s own session, behind the conclusions owed to it', async () => {
+    const { sides, sent } = setup();
+    await sides.send({ chatId: 'c', branchId: 'b1', message: 'one', localId: 'l1' });
+    expect(sent).toEqual([
+      {
+        input: { chatId: 'c', branchId: 'b1', message: 'one', localId: 'l1' },
+        message: 'REMINDER one',
+      },
     ]);
   });
 
-  it('keeps the browser open while the chat is still running its own turn', async () => {
-    const { sides, turnControl, log, release } = setup();
-    turnControl.begin('c', new AbortController());
-    const done = sides.send({ chatId: 'c', branchId: 'b1', message: 'one', localId: 'l1' });
-    await tick();
-    release();
-    await done;
-    expect(log).not.toContain('browser.close');
+  it('refuses a branch the chat does not have', async () => {
+    const { sides, sent } = setup();
+    await expect(
+      sides.send({ chatId: 'c', branchId: 'nope', message: 'one', localId: 'l1' }),
+    ).rejects.toThrow(/no branch nope/);
+    expect(sent).toEqual([]);
   });
 
-  it('cancelling the chat empties the branch queue and stops its turn', async () => {
-    const { sides, turnControl, log, release } = setup();
-    const done = sides.send({ chatId: 'c', branchId: 'b1', message: 'one', localId: 'l1' });
-    await tick();
-    await sides.send({ chatId: 'c', branchId: 'b1', message: 'two', localId: 'l2' });
+  it('stops a branch: its end is stated, and its session withdraws what it holds', async () => {
+    const { sides, turnControl, stopped } = setup();
     turnControl.begin('c', new AbortController(), 'b1');
-    sides.cancelAll('c');
+    await sides.stop('c', 'b1', 'other');
+    expect(stopped).toEqual(['b1']);
     expect(turnControl.stated('c', 'b1')).toEqual({ cause: 'stopped', stoppedBy: 'other' });
-    expect(log).toContain('chat.dequeued');
-    release();
-    await done;
+  });
+
+  it('cancelling the chat stops every branch but its own', async () => {
+    const { sides, stopped, chatStops } = setup();
+    await sides.cancelAll('c');
+    expect(stopped.sort()).toEqual(['b1', 'b2']);
+    expect(chatStops).toEqual([]);
+  });
+
+  it('stopping the chat stops the other branches first, then the chat’s own turn', async () => {
+    const { sides, stopped, chatStops } = setup();
+    await sides.stopAll('c', 'user');
+    expect(stopped.sort()).toEqual(['b1', 'b2']);
+    expect(chatStops).toEqual(['c']);
   });
 });

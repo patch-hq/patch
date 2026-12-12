@@ -62,7 +62,7 @@ describe('buildSdkEnv on a Bedrock account', () => {
   });
 
   it('sets Bedrock, the profile, region and prefix, and strips every host credential', async () => {
-    const { buildSdkEnv } = await import('../src/sdkBackend.js');
+    const { buildSdkEnv } = await import('../src/providers/claude/env.js');
     const { env } = buildSdkEnv({
       prompt: 'x',
       cwd: '/tmp',
@@ -109,7 +109,7 @@ describe('buildSdkEnv on a Bedrock account', () => {
     ],
   ] as const) {
     it(`a run on ${what} carries none of the host's Bedrock settings, and keeps its AWS profile for the agent's shell`, async () => {
-      const { buildSdkEnv } = await import('../src/sdkBackend.js');
+      const { buildSdkEnv } = await import('../src/providers/claude/env.js');
       const { env } = buildSdkEnv({
         prompt: 'x',
         cwd: '/tmp',
@@ -135,7 +135,7 @@ describe('buildSdkEnv on a Bedrock account', () => {
   }
 
   it('leaves the prefix to Claude Code for auto, even one the host set', async () => {
-    const { buildSdkEnv } = await import('../src/sdkBackend.js');
+    const { buildSdkEnv } = await import('../src/providers/claude/env.js');
     const { env } = buildSdkEnv({
       prompt: 'x',
       cwd: '/tmp',
@@ -148,7 +148,7 @@ describe('buildSdkEnv on a Bedrock account', () => {
   });
 
   it('refuses a Bedrock run that also carries a token', async () => {
-    const { buildSdkEnv } = await import('../src/sdkBackend.js');
+    const { buildSdkEnv } = await import('../src/providers/claude/env.js');
     expect(() =>
       buildSdkEnv({
         prompt: 'x',
@@ -161,7 +161,7 @@ describe('buildSdkEnv on a Bedrock account', () => {
   });
 
   it('a token run is untouched by Bedrock', async () => {
-    const { buildSdkEnv } = await import('../src/sdkBackend.js');
+    const { buildSdkEnv } = await import('../src/providers/claude/env.js');
     const { env } = buildSdkEnv({
       prompt: 'x',
       cwd: '/tmp',
@@ -214,7 +214,7 @@ describe('withBedrockSpend', () => {
   });
 
   it('reports a Bedrock run’s cost against its account', async () => {
-    const { createMockSdkBackend } = await import('../src/sdkBackend.js');
+    const { createMockSdkBackend } = await import('../src/providers/claude/mock.js');
     const { withBedrockSpend } = await import('../src/bedrockAccounts.js');
     const mock = createMockSdkBackend({ turnDelayMs: 0 });
     const spent: Array<[string, number]> = [];
@@ -276,7 +276,7 @@ describe('withBedrockSpend', () => {
   });
 
   it('refuses a Bedrock run when nothing is left of the cap', async () => {
-    const { createMockSdkBackend } = await import('../src/sdkBackend.js');
+    const { createMockSdkBackend } = await import('../src/providers/claude/mock.js');
     const { withBedrockSpend } = await import('../src/bedrockAccounts.js');
     const mock = createMockSdkBackend({ turnDelayMs: 0 });
     const backend = withBedrockSpend(
@@ -298,7 +298,7 @@ describe('withBedrockSpend', () => {
   });
 
   it('reports nothing for a run on a token', async () => {
-    const { createMockSdkBackend } = await import('../src/sdkBackend.js');
+    const { createMockSdkBackend } = await import('../src/providers/claude/mock.js');
     const { withBedrockSpend } = await import('../src/bedrockAccounts.js');
     const mock = createMockSdkBackend({ turnDelayMs: 0 });
     const spent: unknown[] = [];

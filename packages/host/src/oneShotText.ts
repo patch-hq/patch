@@ -1,9 +1,5 @@
-import {
-  sdkCredential,
-  type BedrockRun,
-  type SdkBackend,
-  type SdkRunOptions,
-} from './sdkBackend.js';
+import { sdkCredential, type BedrockRun } from './providers/claude/env.js';
+import { type SdkBackend, type SdkRunOptions } from './sdkBackend.js';
 
 export interface OneShotTextCall {
   sdkBackend: SdkBackend;

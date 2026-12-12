@@ -1,7 +1,10 @@
 // A goal's rows read the same live and after a reload (spec/04 § Goals): the record carries the
 // trigger, so nothing about a goal turn is rebuilt by guessing at its text.
 
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { chatDirOf } from '../src/meta.js';
 import type { WireEvent } from '@patch/wire';
 import { goalSetOf } from '../src/chat/goalSet.js';
 import { goalHarness, item, ruling, until } from './support/goalHarness.js';
@@ -25,14 +28,19 @@ describe('a goal turn that is owed', () => {
       origin: 'machine',
       goalTrigger: { kind: 'continue', reason: 'build it' },
     });
+    const owed = () =>
+      (
+        JSON.parse(
+          readFileSync(join(chatDirOf(daemon.metaStore, chatId), 'session.json'), 'utf8'),
+        ) as {
+          entries: Array<{ localId: string; turn: { goalTrigger?: unknown } }>;
+        }
+      ).entries.find((e) => e.localId === 'L1');
     await until(
-      () => daemon.metaStore.read(chatId)?.pendingTurn !== undefined,
+      () => existsSync(join(chatDirOf(daemon.metaStore, chatId), 'session.json')),
       'the turn to be owed',
     );
-    expect(daemon.metaStore.read(chatId)?.pendingTurn?.goalTrigger).toEqual({
-      kind: 'continue',
-      reason: 'build it',
-    });
+    expect(owed()?.turn.goalTrigger).toEqual({ kind: 'continue', reason: 'build it' });
     release();
     await sent;
   });

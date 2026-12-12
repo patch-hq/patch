@@ -14,12 +14,13 @@ import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore, type MetaStore } from '../src/meta.js';
 import type { SdkBackend } from '../src/sdkBackend.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
+import { withSessions } from './support/sessions.js';
 
-const idle: SdkBackend = {
+const idle: SdkBackend = withSessions({
   run: async function* () {
     yield { type: 'result', sessionId: 'sess-1' };
   },
-};
+});
 
 const NOW = 1_700_000_000_000;
 
@@ -49,7 +50,7 @@ function setup() {
     new Daemon({
       hostId: 'd1',
       metaStore,
-      sdkBackend: idle,
+      sdkBackend: withSessions(idle),
       accountService: fakeAccountService(),
       emit: () => {},
       logger: pino({ level: 'silent' }),

@@ -11,6 +11,7 @@ import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend } from '../src/sdkBackend.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
+import { withSessions } from './support/sessions.js';
 
 const T0 = 1_700_000_000_000;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -18,13 +19,13 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 function gated() {
   let release!: () => void;
   const gate = new Promise<void>((r) => (release = r));
-  const backend: SdkBackend = {
+  const backend: SdkBackend = withSessions({
     run: async function* () {
       await gate;
       yield { type: 'assistant', content: 'ok', sessionId: 's' };
       yield { type: 'result', sessionId: 's' };
     },
-  };
+  });
   return { backend, release };
 }
 
@@ -36,7 +37,7 @@ async function snoozedThenAsked(task: string) {
   const daemon = new Daemon({
     hostId: 'd1',
     metaStore: createMetaStore(home),
-    sdkBackend: backend,
+    sdkBackend: withSessions(backend),
     accountService: fakeAccountService(),
     emit: () => {},
     logger: pino({ level: 'silent' }),

@@ -15,6 +15,7 @@ import {
   existsSync,
   readFileSync,
   writeFileSync,
+  rmSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
@@ -22,12 +23,16 @@ import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
 import { CONTINUE_TEXT } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
-import { createMetaStore, type MetaStore } from '../src/meta.js';
+import { chatDirOf, createMetaStore, type MetaStore } from '../src/meta.js';
+import { messageUuid } from '../src/session/ledger.js';
 import { entryText, transcriptFor } from './helpers/chatTranscript.js';
-import { createMockSdkBackend, TurnFailedError, type SdkBackend } from '../src/sdkBackend.js';
+import { createMockSdkBackend } from '../src/providers/claude/mock.js';
+import { TurnFailedError } from '../src/providers/claude/limits.js';
+import { type SdkBackend } from '../src/sdkBackend.js';
 import { readBack } from './helpers/readBack.js';
 import { asServerSees, lastFacts } from './serverView.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
+import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -39,8 +44,8 @@ function gatedBackend() {
     async *run(opts): AsyncIterable<{ type: string; [k: string]: unknown }> {
       prompts.push(opts.prompt);
       await new Promise<void>((resolve) => gates.push(resolve));
-      yield { type: 'result', sessionId: 'sess' };
       yield { type: 'assistant', content: `reply:${opts.prompt}`, sessionId: 'sess' };
+      yield { type: 'result', sessionId: 'sess' };
     },
   };
   return {
@@ -84,7 +89,7 @@ function hostOver(home: string, backend: SdkBackend, accountId?: string, store?:
     ),
     hostId: 'd1',
     metaStore,
-    sdkBackend: backend,
+    sdkBackend: withSessions(backend),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => 1_700_000_000_000,
@@ -105,10 +110,41 @@ const tick = (ms = 15): Promise<void> => new Promise((r) => setTimeout(r, ms));
 /** Waits for a fact instead of sleeping: a fixed tick is too short on a loaded machine. */
 const until = (check: () => void): Promise<void> => vi.waitFor(check, { timeout: 10_000 });
 
+/** What the chat's ledger says the agent still owes: written down, handed over or begun. */
 const pendingOf = (metaStore: MetaStore, chatId: string) => {
-  const turn = metaStore.read(chatId)?.pendingTurn;
-  return turn ? [turn] : [];
+  const path = join(chatDirOf(metaStore, chatId), 'session.json');
+  if (!existsSync(path)) return [];
+  const { entries } = JSON.parse(readFileSync(path, 'utf8')) as {
+    entries: Array<{ state: string; content: string; localId: string }>;
+  };
+  return entries
+    .filter((e) => ['accepted', 'handed', 'started'].includes(e.state))
+    .map((e) => ({ message: e.content, localId: e.localId }));
 };
+
+/** The ledger a previous host left, with `entries` as the agent was still owed them. */
+function leaveOwed(
+  metaStore: MetaStore,
+  chatId: string,
+  entries: Array<{ localId: string; content: string; state: string }>,
+): void {
+  writeFileSync(
+    join(chatDirOf(metaStore, chatId), 'session.json'),
+    JSON.stringify({
+      entries: entries.map((e) => ({
+        ...e,
+        uuid: messageUuid(e.localId),
+        mode: 'normal',
+        acceptedAt: 0,
+        turn: {},
+      })),
+    }),
+  );
+  writeFileSync(
+    join(dirname(dirname(dirname(metaStore.pathFor('_')))), 'live-chats.json'),
+    JSON.stringify({ chats: [chatId] }),
+  );
+}
 
 /** Spawn a chat and settle one turn, so it has a resumable claudeSessionId. */
 async function chatWithHistory(daemon: Daemon, folder: string, g: ReturnType<typeof gatedBackend>) {
@@ -133,12 +169,12 @@ describe('resuming turns a host restart interrupted', () => {
     await tick();
 
     const seenResumeIds: Array<string | undefined> = [];
-    const secondBackend: SdkBackend = {
+    const secondBackend: SdkBackend = withSessions({
       async *run(opts) {
         seenResumeIds.push(opts.resumeSessionId);
         yield { type: 'result', sessionId: 'account-b-session' };
       },
-    };
+    });
     const second = hostOver(home, secondBackend, 'account-b');
     second.daemon.startup.hydrate();
     await tick(50);
@@ -153,7 +189,7 @@ describe('resuming turns a host restart interrupted', () => {
     expect(second.metaStore.read(chatId)?.sessionId).toBe('account-b-session');
   });
 
-  it('records the running turn; what waits behind it is the server queue’s, not the host’s', async () => {
+  it('owes everything the agent has been given until it finishes it', async () => {
     const g = gatedBackend();
     const { home, folder } = setup();
     const { daemon, metaStore } = hostOver(home, g.backend);
@@ -167,12 +203,10 @@ describe('resuming turns a host restart interrupted', () => {
     void daemon.pump.sendInput({ chatId, message: 'queued-a', localId: 'L2' });
     await tick();
 
-    // Only the turn actually in the SDK is the host's to resend: what a kill right
-    // now would destroy. It carries `retryOfSeq` — the seq of the user bubble it is
-    // ALREADY drawn as on every surface (spec/12 § A turn is owed until it
-    // settles), so the resume below does not draw it a second time.
+    // Everything the agent has been given and not finished is owed, in the one record.
     expect(pendingOf(metaStore, chatId)).toEqual([
-      { message: 'running', localId: 'L1', retryOfSeq: 2 },
+      { message: 'running', localId: 'L1' },
+      { message: 'queued-a', localId: 'L2' },
     ]);
 
     await g.drain();
@@ -207,60 +241,6 @@ describe('resuming turns a host restart interrupted', () => {
     expect(lastFacts(second.events, chatId)).toMatchObject({ turns: [] });
   });
 
-  // The fault: the host dies after a turn's end is in the log and before the record that
-  // the turn is owed is cleared. The store ignores that write and every one after it,
-  // which is what a kill at that instant leaves on disk. The log's end is the authority:
-  // the turn shows completed, with no Continue, no re-send and no interrupted line.
-  it.each(Array.from({ length: 20 }, (_, n) => n))(
-    'killed between the turn end and clearing the owed record: finished, nothing resent (run %i)',
-    async () => {
-      const g = gatedBackend();
-      const { home, folder } = setup();
-      const real = createMetaStore(home);
-      let dead = false;
-      const dying: MetaStore = {
-        ...real,
-        write: (m) => (dead ? undefined : real.write(m)),
-        update: (id, mut) => {
-          const cur = real.read(id);
-          if (dead && cur) return cur;
-          if (cur?.pendingTurn?.localId === 'L1' && mut(cur).pendingTurn === undefined) {
-            dead = true;
-            return cur;
-          }
-          return real.update(id, mut);
-        },
-      };
-      const daemon = hostOver(home, g.backend, undefined, dying).daemon;
-      const chatId = await chatWithHistory(daemon, folder, g);
-      void daemon.pump.sendInput({ chatId, message: 'done', localId: 'L1' });
-      await tick();
-      await g.drain();
-      expect(dead).toBe(true);
-      expect(real.read(chatId)?.pendingTurn?.localId).toBe('L1');
-      writeFileSync(
-        join(dirname(dirname(dirname(real.pathFor('_')))), 'live-chats.json'),
-        JSON.stringify({ chats: [chatId] }),
-      );
-
-      const g2 = gatedBackend();
-      const second = hostOver(home, g2.backend);
-      second.daemon.startup.hydrate();
-      await tick(40);
-
-      expect(g2.prompts).toEqual([]);
-      expect(second.metaStore.read(chatId)?.pendingTurn).toBeUndefined();
-      expect(second.metaStore.read(chatId)?.lastError).toBeUndefined();
-      const replayed = readBack(second.daemon, chatId, { fromSeq: 0 });
-      expect(
-        replayed.filter((e) => e.type === 'chat.message' && /interrupted/i.test(String(e.content))),
-      ).toEqual([]);
-      expect(
-        replayed.filter((e) => e.type === 'chat.message' && e.content === CONTINUE_TEXT),
-      ).toEqual([]);
-    },
-  );
-
   // live (2026-10-15, "Mac Host Offline Issues", stuck 68 minutes): the
   // check above — drop `recorded[0]` whenever the log shows the last turn
   // `completed`/`stopped` — has the SAME log/meta.json shape for a second,
@@ -271,75 +251,60 @@ describe('resuming turns a host restart interrupted', () => {
   // `recorded[0]` on the next restart — dropping it unconditionally loses it
   // forever: nothing ever resends it, and the chat is left showing whatever
   // activity it last broadcast ("running") with nothing running.
-  it('resends a turn queued behind one that settled cleanly just before the kill', async () => {
+  it('sends a message the previous host wrote down and never handed over, once', async () => {
     const g = gatedBackend();
     const { home, folder } = setup();
     const { daemon, metaStore } = hostOver(home, g.backend);
     const chatId = await chatWithHistory(daemon, folder, g);
-
-    void daemon.pump.sendInput({ chatId, message: 'running', localId: 'L1' });
-    await until(() => expect(g.prompts).toHaveLength(2));
-    g.releaseNext();
-    await until(() => expect(daemon.chatState.get(chatId)?.activity).not.toBe('running'));
-    // The turn genuinely completed — nothing owed, same as the stale-head
-    // test above up to this point. Polled, not a fixed sleep: on a loaded CI
-    // runner the settle outlasts one 15ms tick.
-    await vi.waitFor(() => expect(pendingOf(metaStore, chatId)).toEqual([]));
-
-    // Simulate the exact race: a turn was queued right behind 'running' and
-    // `persistPendingTurns` had already re-written meta.json to reflect it
-    // (the settled turn is gone, the queued one is now `recorded[0]`) when
-    // the process was killed — before `drainQueue` ever started it, so the
-    // chat log has no `turn.start` for it at all.
-    metaStore.update(chatId, (m) => ({
-      ...m,
-      pendingTurn: { message: 'queued-next', localId: 'L2' },
-    }));
+    leaveOwed(metaStore, chatId, [{ localId: 'L2', content: 'queued-next', state: 'accepted' }]);
 
     const g2 = gatedBackend();
     const second = hostOver(home, g2.backend);
     second.daemon.startup.hydrate();
-    await until(() => expect(g2.prompts).toHaveLength(1));
+    await vi.waitFor(() => expect(g2.prompts).toEqual(['queued-next']));
+    await g2.drain();
+    expect(pendingOf(second.metaStore, chatId)).toEqual([]);
 
-    // This is a turn that never began — it goes out like any other queued
-    // entry, verbatim and without the cut-off framing — not dropped as a
-    // stale duplicate of 'running', which is a different turn entirely.
-    expect(g2.prompts).toEqual(['queued-next']);
-    expect(second.daemon.chatState.get(chatId)?.activity).toBe('running');
+    const g3 = gatedBackend();
+    const third = hostOver(home, g3.backend);
+    third.daemon.startup.hydrate();
+    await tick(40);
+    expect(g3.prompts).toEqual([]);
   });
 
-  // An older host could record several owed turns. The new one owes one; the rest are
-  // handed to the server's queue as ordinary messages, once.
-  it('hands the extra turns an older host recorded to the server queue', async () => {
+  it('runs again on a new process what the agent was handed and had not begun, and not what it had begun', async () => {
     const g = gatedBackend();
     const { home, folder } = setup();
-    const { daemon } = hostOver(home, g.backend);
+    const { daemon, metaStore } = hostOver(home, g.backend);
     const chatId = await chatWithHistory(daemon, folder, g);
-    const path = join(home, 'chats', chatId, 'meta.json');
-    const onDisk = JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>;
+    leaveOwed(metaStore, chatId, [
+      { localId: 'L2', content: 'begun', state: 'started' },
+      { localId: 'L3', content: 'handed', state: 'handed' },
+    ]);
+
+    const g2 = gatedBackend();
+    const second = hostOver(home, g2.backend);
+    second.daemon.startup.hydrate();
+    await vi.waitFor(() => expect(g2.prompts).toEqual(['handed']));
+  });
+
+  it('takes over the owed turn an older host kept in the chat’s meta, once', async () => {
+    const g = gatedBackend();
+    const { home, folder } = setup();
+    const { daemon, metaStore } = hostOver(home, g.backend);
+    const chatId = await chatWithHistory(daemon, folder, g);
+    rmSync(join(chatDirOf(metaStore, chatId), 'session.json'));
+    metaStore.update(chatId, (m) => ({ ...m, pendingTurn: { message: 'owed', localId: 'L2' } }));
     writeFileSync(
-      path,
-      JSON.stringify({
-        ...onDisk,
-        pendingTurns: [
-          { message: 'owed', localId: 'L2' },
-          { message: 'extra', localId: 'L3' },
-        ],
-      }),
+      join(dirname(dirname(dirname(metaStore.pathFor('_')))), 'live-chats.json'),
+      JSON.stringify({ chats: [chatId] }),
     );
 
     const g2 = gatedBackend();
     const second = hostOver(home, g2.backend);
     second.daemon.startup.hydrate();
-    const queuedInput = () => second.events.filter((e) => e.type === 'host.queue_input');
-    await vi.waitFor(() => {
-      expect(queuedInput()).toHaveLength(1);
-      expect(g2.prompts).toEqual(['owed']);
-    });
-    const queued = queuedInput();
-    expect(queued[0]).toMatchObject({ event: { chatId, message: 'extra', localId: 'L3' } });
-    expect(g2.prompts).toEqual(['owed']);
-    expect(second.metaStore.read(chatId)?.strayTurns).toBeUndefined();
+    await vi.waitFor(() => expect(g2.prompts).toEqual(['owed']));
+    expect(second.metaStore.read(chatId)?.pendingTurn).toBeUndefined();
   });
 
   // The restart's resume ends the turns the previous process left open. A turn this
@@ -361,16 +326,16 @@ describe('resuming turns a host restart interrupted', () => {
     let release: () => void = () => {};
     const slow: SdkBackend = {
       async *run(opts): AsyncIterable<{ type: string; [k: string]: unknown }> {
-        yield { type: 'result', sessionId: 'sess' };
+        yield { type: 'assistant', content: 'working', sessionId: 'sess' };
         await new Promise<void>((resolve) => (release = resolve));
         yield { type: 'assistant', content: `reply:${opts.prompt}`, sessionId: 'sess' };
+        yield { type: 'result', sessionId: 'sess' };
       },
     };
     const second = hostOver(home, slow);
     second.daemon.startup.hydrate({ deferWorkUntilReconciled: true });
     void second.daemon.pump.sendInput({ chatId, message: 'while waiting', localId: 'L5' });
-    await tick();
-    expect(second.daemon.chatLog.openTurns(chatId)).toHaveLength(1);
+    await vi.waitFor(() => expect(second.daemon.chatLog.openTurns(chatId)).toHaveLength(1));
 
     second.daemon.startup.resumeAfterReconciliation();
     release();
@@ -392,9 +357,7 @@ describe('resuming turns a host restart interrupted', () => {
     const chatId = await chatWithHistory(first.daemon, folder, g);
     void first.daemon.pump.sendInput({ chatId, message: 'running', localId: 'L1' });
     await tick();
-    expect(pendingOf(first.metaStore, chatId)).toEqual([
-      { message: 'running', localId: 'L1', retryOfSeq: 2 },
-    ]);
+    expect(pendingOf(first.metaStore, chatId)).toEqual([{ message: 'running', localId: 'L1' }]);
 
     const g2 = gatedBackend();
     const second = hostOver(home, g2.backend);
@@ -429,7 +392,7 @@ describe('resuming turns a host restart interrupted', () => {
     const metaStore = createMetaStore(home);
     const events: WireEvent[] = [];
     const RESETS_AT = 1_700_000_000_000 + 3_600_000;
-    const rateLimited: SdkBackend = {
+    const rateLimited: SdkBackend = withSessions({
       run: async function* (): AsyncGenerator<never> {
         throw new TurnFailedError('rate limited', {
           kind: 'rate_limit',
@@ -438,11 +401,11 @@ describe('resuming turns a host restart interrupted', () => {
           resetsAt: RESETS_AT,
         });
       },
-    };
+    });
     const first = new Daemon({
       hostId: 'd1',
       metaStore,
-      sdkBackend: rateLimited,
+      sdkBackend: withSessions(rateLimited),
       accountService: fakeAccountService({
         resolveCredential: async () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
         limitInfo: () => ({ label: 'Default', scope: 'week' as const, resetsAt: RESETS_AT }),
@@ -454,7 +417,7 @@ describe('resuming turns a host restart interrupted', () => {
     });
     const chatId = await first.spawner.spawn({ folder });
     await first.pump.sendInput({ chatId, message: 'go', localId: 'L1' });
-    expect(pendingOf(metaStore, chatId).length).toBe(1);
+    expect(metaStore.read(chatId)?.pendingTurn).toBeDefined();
     first.shutdown();
 
     const g2 = gatedBackend();
@@ -471,9 +434,9 @@ describe('resuming turns a host restart interrupted', () => {
     // Still owed, but the restart did not interrupt it. It remains parked until
     // account-credit state explicitly releases it.
     expect(g2.prompts).toEqual([]);
-    expect(pendingOf(second.metaStore, chatId)).toEqual([
+    expect(second.metaStore.read(chatId)?.pendingTurn).toEqual(
       expect.objectContaining({ message: 'go', waitingFor: 'credit' }),
-    ]);
+    );
     expect(second.daemon.parks.resumeNow(chatId)).toBe(true);
     await tick();
     expect(g2.prompts).toEqual(['go']);
@@ -483,17 +446,17 @@ describe('resuming turns a host restart interrupted', () => {
   it('does not retry a legacy failed park that predates persisted wait reasons', async () => {
     const { home, folder } = setup();
     const metaStore = createMetaStore(home);
-    const failed: SdkBackend = {
+    const failed: SdkBackend = withSessions({
       run: async function* (): AsyncGenerator<never> {
         throw new TurnFailedError("You've hit your session limit · resets 3pm (UTC)", {
           kind: 'rate_limit',
         });
       },
-    };
+    });
     const first = new Daemon({
       hostId: 'd1',
       metaStore,
-      sdkBackend: failed,
+      sdkBackend: withSessions(failed),
       accountService: fakeAccountService({
         resolveCredential: async () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
       }),
@@ -522,7 +485,7 @@ describe('resuming turns a host restart interrupted', () => {
     expect(pendingOf(second.metaStore, chatId)).toEqual([]);
   });
 
-  it('hydrate does not re-send the cut-off turn, and what waited behind it stays with the server', async () => {
+  it('hydrate does not re-send the cut-off turn, and runs what the agent was handed behind it', async () => {
     const g1 = gatedBackend();
     const { home, folder } = setup();
     const first = hostOver(home, g1.backend);
@@ -540,9 +503,9 @@ describe('resuming turns a host restart interrupted', () => {
     await tick();
 
     // The turn that was mid-flight is NOT sent again, with a hidden reminder or
-    // without one (spec/12 § Continue). The one queued behind it is the server's:
-    // it goes out when the server hands it over.
-    expect(g2.prompts).toEqual([]);
+    // without one (spec/12 § Continue). The one the agent had been handed behind it
+    // had not begun, so the new process is given it.
+    await vi.waitFor(() => expect(g2.prompts).toEqual(['queued-a']));
     await g2.drain();
     expect(pendingOf(second.metaStore, chatId)).toEqual([]);
   });
@@ -767,12 +730,12 @@ describe('a turn cut off while awaiting a permission/question decision', () => {
         async *run(opts): AsyncIterable<{ type: string; [k: string]: unknown }> {
           runs.push(opts);
           await new Promise<void>((resolve) => gates.push(resolve));
-          if (sessionId) yield { type: 'result', sessionId };
           yield {
             type: 'assistant',
             content: `reply:${opts.prompt}`,
             ...(sessionId ? { sessionId } : {}),
           };
+          if (sessionId) yield { type: 'result', sessionId };
         },
       };
       return {
@@ -806,7 +769,7 @@ describe('a turn cut off while awaiting a permission/question decision', () => {
       const daemon = new Daemon({
         hostId: 'd1',
         metaStore,
-        sdkBackend: backend,
+        sdkBackend: withSessions(backend),
         accountService: fakeAccountService(),
         emit: (e: WireEvent) => void events.push(e),
         logger: silent,

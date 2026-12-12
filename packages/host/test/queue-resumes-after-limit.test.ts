@@ -18,6 +18,7 @@ import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend, SdkEnvelope } from '../src/sdkBackend.js';
 import { limitError } from './limitErrors.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
+import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
 const NOW = Date.UTC(2023, 10, 14, 12, 0, 0);
@@ -37,7 +38,7 @@ function setup() {
     release: undefined as (() => void) | undefined,
   };
   const gate = new Promise<void>((r) => (state.release = r));
-  const sdkBackend: SdkBackend = {
+  const sdkBackend: SdkBackend = withSessions({
     run: (input): AsyncGenerator<SdkEnvelope> => {
       const prompt = String((input as { prompt?: unknown }).prompt);
       async function* gen(): AsyncGenerator<SdkEnvelope> {
@@ -48,7 +49,7 @@ function setup() {
       }
       return gen();
     },
-  };
+  });
   const daemon = new Daemon({
     hostId: 'd1',
     metaStore,

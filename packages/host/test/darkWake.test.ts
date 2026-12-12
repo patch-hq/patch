@@ -14,17 +14,18 @@ import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend } from '../src/sdkBackend.js';
 import { asServerSees } from './serverView.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
+import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
 
 function countingBackend() {
   let calls = 0;
-  const backend: SdkBackend = {
+  const backend: SdkBackend = withSessions({
     async *run() {
       calls++;
       yield { type: 'result', sessionId: 'S' };
     },
-  };
+  });
   return { backend, calls: () => calls };
 }
 
@@ -36,7 +37,7 @@ function makeHost(backend: SdkBackend, darkWake: DarkWake, tag: string) {
   const daemon = new Daemon({
     hostId: `d-${tag}`,
     metaStore: createMetaStore(home),
-    sdkBackend: backend,
+    sdkBackend: withSessions(backend),
     accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: silent,

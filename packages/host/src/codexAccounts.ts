@@ -1,4 +1,3 @@
-import type { DurableCodexProcess } from './codexDurable.js';
 import { codexIdentity } from './codexIdentity.js';
 import { randomUUID } from 'node:crypto';
 import {
@@ -15,7 +14,7 @@ import type { HostAccountEvent, HostBackendAddAccountEvent, SharedCodexAccount }
 import { readCodexAuth, writeCodexAuth } from './sharedSettings.js';
 import { AccountRotation, type RouteOptions } from './accountFailover.js';
 import type { AccountStrategy } from '@patch/wire';
-import { CodexClient, type RpcObject } from './codexClient.js';
+import { CodexClient, type CodexRunner, type RpcObject } from './codexClient.js';
 import type { Logger } from 'pino';
 
 export const CODEX_BACKEND_ID = 'codex';
@@ -157,7 +156,7 @@ export class CodexAccounts {
   /** Orders the logins by the strategy; only its round-robin position is used. */
   private readonly rotation = new AccountRotation();
   private clients = new Map<string, CodexClient>();
-  private turnClients = new Set<CodexClient>();
+  private processClients = new Set<CodexClient>();
   private login: HostAccountEvent['login'];
   private pending:
     | {
@@ -729,21 +728,21 @@ export class CodexAccounts {
     if (!account) throw new Error('The OpenAI account chosen for this turn is no longer available');
     return { accountId: account.id, client: await this.client(account) };
   }
-  async turnClient(id: string, durable?: DurableCodexProcess): Promise<CodexClient> {
+  /** An app-server of its own for one chat's session, on this account's login. */
+  async processClient(id: string, runner?: CodexRunner): Promise<CodexClient> {
     const account = this.accounts.find((a) => a.id === id);
     if (!account) throw new Error('OpenAI account was disconnected');
-    await durable?.awaitPreviousRunnerGone();
     const client = new CodexClient({
       executable: this.opts.executable ?? (await this.runtime.ensure()),
       home: account.home,
       credentialStore: account.store,
       externalAuth: await this.externalAuth(account),
       onStderr: this.stderrLogger(account.id),
-      ...(durable ? { durable } : {}),
+      ...runner,
     });
     try {
       await client.start();
-      this.turnClients.add(client);
+      this.processClients.add(client);
       return client;
     } catch (error) {
       await client.close();
@@ -751,15 +750,14 @@ export class CodexAccounts {
     }
   }
   /**
-   * A turn on a model endpoint (`modelEndpoints.ts`): no Codex login at all,
+   * A session on a model endpoint (`modelEndpoints.ts`): no Codex login at all,
    * just app-server under a home of its own with the endpoint's key in `env`.
    * The endpoint is handed to the thread as a custom model provider.
    */
-  async endpointTurnClient(
+  async endpointProcessClient(
     env: Record<string, string>,
-    durable?: DurableCodexProcess,
+    runner?: CodexRunner,
   ): Promise<CodexClient> {
-    await durable?.awaitPreviousRunnerGone();
     const client = new CodexClient({
       executable: this.opts.executable ?? (await this.runtime.ensure()),
       home: this.endpointHome,
@@ -767,11 +765,11 @@ export class CodexAccounts {
       credentialStore: 'ephemeral',
       env,
       onStderr: this.stderrLogger('model-endpoint'),
-      ...(durable ? { durable } : {}),
+      ...runner,
     });
     try {
       await client.start();
-      this.turnClients.add(client);
+      this.processClients.add(client);
       return client;
     } catch (error) {
       await client.close();
@@ -786,8 +784,8 @@ export class CodexAccounts {
   get endpointHome(): string {
     return join(this.opts.root, 'endpoints');
   }
-  async releaseTurnClient(client: CodexClient): Promise<void> {
-    this.turnClients.delete(client);
+  async releaseClient(client: CodexClient): Promise<void> {
+    this.processClients.delete(client);
     await client.close();
   }
   async models(): Promise<{ id: string; label: string }[]> {
@@ -848,14 +846,8 @@ export class CodexAccounts {
   async close(): Promise<void> {
     if (this.timer) clearInterval(this.timer);
     await this.cancel();
-    await Promise.all(
-      [...this.turnClients].map(async (c) => {
-        const pids = await c.descendants();
-        c.terminateDescendants(pids);
-        await c.close();
-      }),
-    );
-    this.turnClients.clear();
+    await Promise.all([...this.processClients].map((c) => c.close()));
+    this.processClients.clear();
     await Promise.all([...this.clients.values()].map((c) => c.close()));
   }
 }

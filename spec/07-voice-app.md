@@ -311,7 +311,7 @@ The Groq transcription request pins `language=en` and `temperature=0`.
 On a host-speech conversation or a direct call, time-to-first-audio for a reply is the chat agent's own response latency plus synthesis, roughly ~600ms–1s, because the chat agent's turn is the reply. Two optimisations apply:
 
 - Kokoro kept warm — a host (or a device, for its own on-device Kokoro) that has the Kokoro component installed synthesises a throwaway phrase at startup, and again on a slow timer while it is idle, so the model load never lands on a call's critical path. Warming only at startup is not enough: the weights get paged out while the host does something else, and the first call after a quiet hour then waits out the whole load before it can say anything, which the user experiences as a call that never speaks.
-- Warm agent session for the duration of a call (`02-host.md` § Per-turn process / warm sessions) — the agent process is opened when the call starts and kept alive across turns instead of being re-spawned every utterance. Barge-in interrupts the current turn without killing it.
+- Warm agent session for the duration of a call (`02-host.md` § Chat sessions) — the agent process is opened when the call starts and kept alive across turns instead of being re-spawned every utterance. Barge-in interrupts the current turn without killing it.
 
 A voice agent call has no separate speech stage to warm — the provider's session is already speech-to-speech — so the voice agent answers at its own speed, and a hand-off never delays it.
 

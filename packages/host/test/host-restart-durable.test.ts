@@ -19,25 +19,22 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
+import { fakeClaudeSessions } from './support/sessionBackend.js';
 import { createMetaStore } from '../src/meta.js';
 import {
   agentPidFor,
-  DurableTurn,
   detachDurableTurns,
   inspectTurn,
   resetDurableTurnsForTest,
   type DurableTurnConfig,
 } from '../src/durableTurn.js';
-import type { SdkBackend, SdkEnvelope } from '../src/sdkBackend.js';
-import { CodexBackend } from '../src/codexBackend.js';
-import { CodexClient } from '../src/codexClient.js';
-import { CodexSessions } from '../src/codexSessions.js';
-import type { DurableCodexProcess } from '../src/codexDurable.js';
+import type { SdkBackend } from '../src/sdkBackend.js';
 import { WatchScheduler } from '../src/watch.js';
 import { JobRuns } from '../src/jobExec.js';
 import { isAlive } from '../src/durableTurn.js';
 import type { WireEvent as Wire } from '@patch/wire';
 import { fakeAccountService } from '../src/testingAccountService.js';
+import { withSessions } from './support/sessions.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const tsx = pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href;
@@ -52,62 +49,6 @@ async function until(pred: () => boolean, what: string): Promise<void> {
   throw new Error(`timed out waiting for ${what}`);
 }
 
-/** A backend that runs each turn the way the SDK does: through a real DurableTurn and runner. */
-function fakeClaudeBackend(prompts: string[], attached: boolean[]): SdkBackend {
-  return {
-    async *run(opts): AsyncGenerator<SdkEnvelope> {
-      prompts.push(opts.prompt);
-      attached.push(opts.durableTurn?.attach !== undefined);
-      if (!opts.durableTurn) throw new Error('test backend needs a durable turn');
-      const turn = new DurableTurn(opts.durableTurn);
-      const proc = turn.spawn({
-        command: process.execPath,
-        args: [resolve(here, 'fixtures/fake-claude.mjs')],
-        cwd: opts.cwd,
-        env: { ...process.env },
-        signal: new AbortController().signal,
-      });
-      const queue: Array<Record<string, unknown>> = [];
-      let buf = '';
-      let ended = false;
-      proc.stdout.setEncoding('utf8');
-      proc.stdout.on('data', (c: string) => {
-        buf += c;
-        let nl = buf.indexOf('\n');
-        while (nl !== -1) {
-          const msg = JSON.parse(buf.slice(0, nl)) as Record<string, unknown>;
-          turn.plan(msg);
-          queue.push(msg);
-          buf = buf.slice(nl + 1);
-          nl = buf.indexOf('\n');
-        }
-      });
-      proc.once('exit', () => (ended = true));
-      const send = (o: unknown): void => void proc.stdin.write(`${JSON.stringify(o)}\n`);
-      send({
-        type: 'control_request',
-        request_id: 'init',
-        request: { subtype: 'initialize', hooks: null },
-      });
-      send({ type: 'user', message: { role: 'user', content: opts.prompt } });
-      for (;;) {
-        const msg = queue.shift();
-        if (!msg) {
-          if (ended) break;
-          await sleep(10);
-          continue;
-        }
-        if (msg['type'] === 'assistant') {
-          yield { type: 'assistant', content: String(msg['text']), sessionId: 'sess' };
-        } else if (msg['type'] === 'result') {
-          yield { type: 'result', sessionId: 'sess' };
-        }
-      }
-      turn.release();
-    },
-  };
-}
-
 let home: string;
 let events: WireEvent[];
 
@@ -116,7 +57,7 @@ function host(backend: SdkBackend, cfg: DurableTurnConfig): Daemon {
   return new Daemon({
     hostId: 'd1',
     metaStore,
-    sdkBackend: backend,
+    sdkBackend: withSessions(backend),
     accountService: fakeAccountService(),
     durableTurns: cfg,
     emit: (e) => void events.push(e),
@@ -148,131 +89,41 @@ describe('a host restart is a blip', () => {
         args: ['--import', tsx, resolve(here, '../src/bin/turn-runner.ts')],
       },
     };
-    const prompts: string[] = [];
     const attached: boolean[] = [];
 
-    const first = host(fakeClaudeBackend(prompts, attached), cfg);
+    const first = host(fakeClaudeSessions(attached), cfg);
     const chatId = await first.spawner.spawn({ folder, prompt: 'long job' });
     await until(() => inspectTurn(cfg, chatId)?.state === 'live', 'the turn to be running');
     await until(() => agentPidFor(cfg, chatId) !== undefined, 'claude to start');
     const pid = agentPidFor(cfg, chatId);
-
-    // One identity: the id the turn was accepted under is on the owed-turn
-    // record and on the turn directory, and they are the same id.
-    const owedId = (): string | undefined =>
-      createMetaStore(home).read(chatId)?.pendingTurn?.localId;
-    const turnId = inspectTurn(cfg, chatId)?.localId;
-    expect(turnId).toBeDefined();
-    expect(owedId()).toBe(turnId);
+    const runner = inspectTurn(cfg, chatId)?.localId;
+    expect(runner).toBeDefined();
 
     for (const restartNo of [1, 2]) {
       restart();
-      const next = host(fakeClaudeBackend(prompts, attached), cfg);
+      const next = host(fakeClaudeSessions(attached), cfg);
       next.startup.hydrate();
       await until(() => attached.length === restartNo + 1, `host ${restartNo + 1} to reattach`);
       expect(attached.at(-1)).toBe(true);
       expect(agentPidFor(cfg, chatId)).toBe(pid);
       expect(inspectTurn(cfg, chatId)?.state).toBe('live');
-      expect(inspectTurn(cfg, chatId)?.localId).toBe(turnId);
-      expect(owedId()).toBe(turnId);
+      expect(inspectTurn(cfg, chatId)?.localId).toBe(runner);
     }
 
-    writeFileSync(join(folder, 'go'), '');
-    await until(() => !existsSync(join(cfg.turnsDir, chatId)), 'the turn to finish');
+    writeFileSync(join(folder, 'release-long'), '');
+    await until(
+      () => events.some((e) => e.type === 'chat.message' && e.role === 'assistant'),
+      'the turn to finish',
+    );
 
     const users = events.filter((e) => e.type === 'chat.message' && e.role === 'user');
     expect(users).toHaveLength(1);
     expect(events.filter((e) => e.type === 'chat.error')).toEqual([]);
-    expect(prompts.every((p) => p === 'long job')).toBe(true);
+    expect(readFileSync(join(folder, 'received.jsonl'), 'utf8').trim().split('\n')).toHaveLength(1);
   }, 60000);
 });
 
 describe('a host restart keeps the other long-running work going', () => {
-  it('keeps a Codex turn on the same app-server through two restarts', async () => {
-    const root = mkdtempSync(join('/tmp', 'prc-'));
-    const cwd = join(root, 'cwd');
-    mkdirSync(cwd);
-    const config: DurableTurnConfig = {
-      turnsDir: join(root, 'turns'),
-      runner: {
-        command: process.execPath,
-        args: ['--import', tsx, resolve(here, '../src/bin/turn-runner.ts')],
-      },
-    };
-    const log = { info: () => undefined, warn: () => undefined, error: () => undefined };
-    const accounts: any = {
-      resolveChosen: async () => ({ accountId: 'a' }),
-      turnClient: async (_id: string, durable?: DurableCodexProcess) => {
-        const client = new CodexClient({
-          home: join(root, 'codex-home'),
-          executable: resolve(here, 'fixtures/fake-codex.mjs'),
-          credentialStore: 'existing',
-          ...(durable ? { durable } : {}),
-        });
-        await client.start();
-        return client;
-      },
-      releaseTurnClient: async (c: CodexClient) => c.close(),
-      markExhausted: () => undefined,
-      refresh: async () => undefined,
-    };
-    const backend = new CodexBackend(accounts, new CodexSessions(root, silent));
-    const run = (
-      attach: { consumed: any } | undefined,
-      approve: () => Promise<{ approve: boolean }>,
-    ) =>
-      backend.run({
-        prompt: 'go',
-        cwd,
-        chatId: 'c1',
-        model: 'gpt',
-        permissionMode: 'default',
-        oauthAccessToken: '',
-        abortController: new AbortController(),
-        durableTurn: { config, chatId: 'c1', localId: 'L1', log, ...(attach ? { attach } : {}) },
-        onPermissionRequest: approve,
-      } as any);
-    const pump = (gen: AsyncIterable<SdkEnvelope>, into: SdkEnvelope[]): void =>
-      void (async () => {
-        for await (const e of gen) into.push(e);
-      })();
-
-    let asked = 0;
-    const never = async (): Promise<{ approve: boolean }> => {
-      asked += 1;
-      return new Promise(() => undefined);
-    };
-    pump(run(undefined, never), []);
-    await until(() => asked === 1, 'the approval to be asked');
-    const pid = agentPidFor(config, 'c1');
-    expect(pid).toBeDefined();
-
-    // Restart 1: the turn is still waiting on the user; the next host asks again.
-    detachDurableTurns();
-    await sleep(100);
-    resetDurableTurnsForTest();
-    pump(run({ consumed: inspectTurn(config, 'c1')?.consumed ?? null }, never), []);
-    await until(() => asked === 2, 'the approval to be asked again');
-    expect(agentPidFor(config, 'c1')).toBe(pid);
-
-    // Restart 2, then the user answers: the same app-server finishes the turn.
-    detachDurableTurns();
-    await sleep(100);
-    resetDurableTurnsForTest();
-    const third: SdkEnvelope[] = [];
-    for await (const e of run(
-      { consumed: inspectTurn(config, 'c1')?.consumed ?? null },
-      async () => ({
-        approve: true,
-      }),
-    ))
-      third.push(e);
-    await until(() => !existsSync(join(config.turnsDir, 'c1')), 'the turn directory to go');
-    expect(third.filter((e) => e.type === 'assistant').map((e: any) => e.content)).toEqual([
-      'second:accept',
-    ]);
-  }, 60000);
-
   it('keeps a watch on the same process, with its output continuous, through two restarts', async () => {
     const home = realpathSync(mkdtempSync(join('/tmp', 'prw-')));
     const delivered: string[] = [];
@@ -355,12 +206,12 @@ describe('other ways a host goes away', () => {
         args: ['--import', tsx, resolve(here, '../src/bin/turn-runner.ts')],
       },
     };
-    return { folder, cfg, prompts: [] as string[], attached: [] as boolean[] };
+    return { folder, cfg, attached: [] as boolean[] };
   };
 
   it('keeps a turn through a host killed outright, with nothing saved on the way out', async () => {
-    const { folder, cfg, prompts, attached } = setupLive();
-    const first = host(fakeClaudeBackend(prompts, attached), cfg);
+    const { folder, cfg, attached } = setupLive();
+    const first = host(fakeClaudeSessions(attached), cfg);
     const chatId = await first.spawner.spawn({ folder, prompt: 'long job' });
     await until(() => agentPidFor(cfg, chatId) !== undefined, 'claude to start');
     const pid = agentPidFor(cfg, chatId);
@@ -370,14 +221,17 @@ describe('other ways a host goes away', () => {
     rmSync(join(cfg.turnsDir, chatId, 'consumed.json'), { force: true });
     resetDurableTurnsForTest();
 
-    const next = host(fakeClaudeBackend(prompts, attached), cfg);
+    const next = host(fakeClaudeSessions(attached), cfg);
     next.startup.hydrate();
     await until(() => attached.length === 2, 'the next host to reattach');
     expect(attached[1]).toBe(true);
     expect(agentPidFor(cfg, chatId)).toBe(pid);
 
-    writeFileSync(join(folder, 'go'), '');
-    await until(() => !existsSync(join(cfg.turnsDir, chatId)), 'the turn to finish');
+    writeFileSync(join(folder, 'release-long'), '');
+    await until(
+      () => events.some((e) => e.type === 'chat.message' && e.role === 'assistant'),
+      'the turn to finish',
+    );
     const userMessages = events.filter((e) => e.type === 'chat.message' && e.role === 'user');
     expect(userMessages).toHaveLength(1);
     expect(events.filter((e) => e.type === 'chat.error')).toEqual([]);
@@ -385,14 +239,14 @@ describe('other ways a host goes away', () => {
   }, 60000);
 
   it('loads the live and the snoozed chat among idle, snoozed and live ones, and keeps the others as they were', async () => {
-    const { folder, cfg, prompts, attached } = setupLive();
+    const { folder, cfg, attached } = setupLive();
     let n = 0;
     const metaStore = createMetaStore(home);
     const make = (): Daemon =>
       new Daemon({
         hostId: 'd1',
         metaStore,
-        sdkBackend: fakeClaudeBackend(prompts, attached),
+        sdkBackend: fakeClaudeSessions(attached),
         accountService: fakeAccountService(),
         durableTurns: cfg,
         emit: (e) => void events.push(e),
@@ -420,8 +274,11 @@ describe('other ways a host goes away', () => {
     expect(agentPidFor(cfg, live)).toBe(pid);
     expect(metaStore.read(snoozed)?.snoozedUntil).toBeGreaterThan(Date.now());
     expect(second.chatState.get(snoozed)?.snoozedUntil).not.toBeNull();
-    writeFileSync(join(folder, 'go'), '');
-    await until(() => !existsSync(join(cfg.turnsDir, live)), 'the turn to finish');
+    writeFileSync(join(folder, 'release-long'), '');
+    await until(
+      () => events.some((e) => e.type === 'chat.message' && e.role === 'assistant'),
+      'the turn to finish',
+    );
   }, 60000);
 });
 
@@ -434,7 +291,7 @@ describe('start-up retires a turn directory no owed turn claims', () => {
       turnsDir: join(home, 'turns'),
       runner: { command: 'unused', args: [] },
     };
-    const first = host({ async *run() {} }, cfg);
+    const first = host(withSessions({ async *run() {} }), cfg);
     const chatId = await first.spawner.spawn({ folder });
     const dir = join(cfg.turnsDir, chatId);
     mkdirSync(dir, { recursive: true });
@@ -442,7 +299,7 @@ describe('start-up retires a turn directory no owed turn claims', () => {
     writeFileSync(join(dir, 'exit.json'), '{"code":0,"signal":null}');
     first.shutdown();
 
-    const second = host({ async *run() {} }, cfg);
+    const second = host(withSessions({ async *run() {} }), cfg);
     second.startup.hydrate();
     expect(second.chatState.loaded(chatId)).toBeUndefined();
     expect(existsSync(dir)).toBe(false);

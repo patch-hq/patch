@@ -9,7 +9,6 @@ function make() {
     logger: { info: () => undefined, warn: () => undefined, error: () => undefined },
     send: () => Promise.resolve(),
     persist: (chatId) => persisted.push(chatId),
-    restartPending: () => false,
     currentSessionId: () => 's1',
     model: () => 'claude-opus-5',
     cannotContinue: vi.fn(),

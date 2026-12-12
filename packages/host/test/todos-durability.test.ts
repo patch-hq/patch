@@ -15,6 +15,7 @@ import { createMetaStore } from '../src/meta.js';
 import { chatStateFromMeta } from '../src/chatState.js';
 import type { SdkBackend } from '../src/sdkBackend.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
+import { withSessions } from './support/sessions.js';
 
 const tick = (ms = 40): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
@@ -40,8 +41,8 @@ function sequencedBackend(turns: Env[][]) {
   const backend: SdkBackend = {
     async *run(): AsyncIterable<Env> {
       for (const e of turns[n++] ?? []) yield e;
-      yield { type: 'result', sessionId: 'sess' };
       yield { type: 'assistant', content: 'ok', sessionId: 'sess' };
+      yield { type: 'result', sessionId: 'sess' };
     },
   };
   return backend;
@@ -59,7 +60,7 @@ function setup(backend: SdkBackend, opts: { autoAdvanceTodos?: boolean } = {}) {
   const daemon = new Daemon({
     hostId: 'd1',
     metaStore: createMetaStore(home),
-    sdkBackend: backend,
+    sdkBackend: withSessions(backend),
     accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger,

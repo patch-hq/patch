@@ -16,8 +16,9 @@ import { carriedMessages, finishedLine } from '../src/chat/specialThread.js';
 import type { RemoteHost } from '../src/link/remoteHost.js';
 import { createMetaStore } from '../src/meta.js';
 import { readTrack } from '../src/readTrack.js';
-import { createMockSdkBackend } from '../src/sdkBackend.js';
+import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
+import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
 const MANAGER = SPECIAL_THREAD_IDS.manager;
@@ -34,7 +35,7 @@ function setup(over: Partial<HostOptions> = {}) {
   const daemon = new Daemon({
     hostId: 'd1',
     metaStore,
-    sdkBackend: sdk,
+    sdkBackend: withSessions(sdk),
     accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: silent,

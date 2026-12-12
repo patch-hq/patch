@@ -1,7 +1,7 @@
 // "Snooze → Until complete" (spec/04 § Snooze): the chat leaves the list and
 // comes back on its own once its work is done — turn returned and no goal left.
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { mkdtempSync, mkdirSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -13,6 +13,7 @@ import type { SdkBackend } from '../src/sdkBackend.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
 import { goalSetOf } from '../src/chat/goalSet.js';
 import { item, ruling } from './support/goalHarness.js';
+import { withSessions } from './support/sessions.js';
 
 const T0 = 1_700_000_000_000;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -25,13 +26,13 @@ const until = async (cond: () => boolean, ms = 3000): Promise<void> => {
 function gated() {
   let release!: () => void;
   const gate = new Promise<void>((r) => (release = r));
-  const backend: SdkBackend = {
+  const backend: SdkBackend = withSessions({
     run: async function* () {
       await gate;
       yield { type: 'assistant', content: 'ok', sessionId: 's' };
       yield { type: 'result', sessionId: 's' };
     },
-  };
+  });
   return { backend, release };
 }
 
@@ -50,7 +51,7 @@ function setup(
   const daemon = new Daemon({
     hostId: 'd1',
     metaStore,
-    sdkBackend: backend,
+    sdkBackend: withSessions(backend),
     accountService: fakeAccountService(),
     emit: emit as never,
     logger: pino({ level: 'silent' }),
@@ -366,12 +367,12 @@ describe('Snooze until complete', () => {
   });
 
   it('a turn that errors while the host is going down does not end it', async () => {
-    const failing: SdkBackend = {
+    const failing: SdkBackend = withSessions({
       run: async function* () {
         await sleep(30);
         throw new Error('claude process exited');
       },
-    };
+    });
     const { daemon, folder, metaStore } = setup(failing);
     const id = await daemon.spawner.spawn({ folder });
     void daemon.pump.sendInput({ chatId: id, message: 'go', localId: 'L1', origin: 'user' });
@@ -547,8 +548,8 @@ describe('Snooze until complete', () => {
     });
   });
 
-  describe('a message the server queue holds for the chat', () => {
-    it('two agents finishing while the parent is mid-turn do not end it; only the queue emptying does', async () => {
+  describe('a message handed to the running agent', () => {
+    it('two agents finishing while the parent is mid-turn do not end the snooze; the agent finishing them does', async () => {
       const { RawDaemon } = (await import('../src/chatRunner.js')) as unknown as {
         RawDaemon: typeof Daemon;
       };
@@ -557,7 +558,7 @@ describe('Snooze until complete', () => {
       const daemon = new RawDaemon({
         hostId: 'd1',
         metaStore: createMetaStore(mkdtempSync(join(tmpdir(), 'patch-snzc-'))),
-        sdkBackend: backend,
+        sdkBackend: withSessions(backend),
         accountService: fakeAccountService(),
         emit: (e) => sent.push(e as never),
         logger: pino({ level: 'silent' }),
@@ -584,22 +585,12 @@ describe('Snooze until complete', () => {
       void daemon.pump.sendInput(result('A1'));
       void daemon.pump.sendInput(result('A2'));
       await sleep(20);
-      expect(sent.filter((e) => e.type === 'host.queue_input')).toHaveLength(2);
+      expect(sent.filter((e) => e.type === 'host.queue_input')).toHaveLength(0);
+      expect(daemon.chatState.get(id)?.snoozedUntil).toBe(SNOOZE_UNTIL_COMPLETE);
 
-      // The parent's turn ends before the server has said anything about its queue.
       release();
       await turn;
-      await sleep(60);
-      expect(daemon.chatState.get(id)?.snoozedUntil).toBe(SNOOZE_UNTIL_COMPLETE);
-
-      daemon.pending.setQueueHeld([{ chatId: id, held: true }], false);
-      await daemon.pump.sendInput(result('A1'));
-      await daemon.pump.sendInput(result('A2'));
-      await sleep(60);
-      expect(daemon.chatState.get(id)?.snoozedUntil).toBe(SNOOZE_UNTIL_COMPLETE);
-
-      daemon.pending.setQueueHeld([{ chatId: id, held: false }], false);
-      expect(daemon.chatState.get(id)?.snoozedUntil).toBe(null);
+      await vi.waitFor(() => expect(daemon.chatState.get(id)?.snoozedUntil).toBe(null));
       daemon.shutdown();
     });
   });

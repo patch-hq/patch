@@ -10,10 +10,11 @@ import pino from 'pino';
 import { SPECIAL_THREAD_IDS, type WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
-import { createMockSdkBackend } from '../src/sdkBackend.js';
+import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { createClaudeSessionProbe } from '../src/history.js';
 import { ChatMoveError } from '../src/chatMove.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
+import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
 const settle = () => new Promise((r) => setTimeout(r, 30));
@@ -29,7 +30,7 @@ function host(hostId: string) {
   const daemon = new Daemon({
     hostId,
     metaStore,
-    sdkBackend: sdk,
+    sdkBackend: withSessions(sdk),
     accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: silent,
@@ -43,8 +44,8 @@ function host(hostId: string) {
 
 async function chatWithOneTurn(h: ReturnType<typeof host>): Promise<string> {
   h.sdk.enqueue([
-    { type: 'result', sessionId: 'sess-1' },
     { type: 'assistant', content: 'the plan is ready', sessionId: 'sess-1' },
+    { type: 'result', sessionId: 'sess-1' },
   ]);
   const chatId = await h.daemon.spawner.spawn({ folder: h.folder, prompt: 'make a plan' });
   await settle();

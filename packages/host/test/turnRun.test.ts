@@ -11,10 +11,10 @@ import type { ChatBranchesEvent, NativeRef, WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createClaudeSessionProbe } from '../src/history.js';
 import { createMetaStore } from '../src/meta.js';
-import { createMockSdkBackend } from '../src/sdkBackend.js';
+import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { TurnControl } from '../src/turnControl.js';
 import type { ChatEvents } from '../src/chat/events.js';
-import { MAIN_TRACK_POLICY, TurnRun } from '../src/chat/turnRun.js';
+import { SESSION_TURN_POLICY, TurnRun } from '../src/chat/turnRun.js';
 import { forkAt } from './forkPointFromLog.js';
 import { readBack } from './helpers/readBack.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
@@ -68,8 +68,8 @@ describe('TurnRun', () => {
   const req = { chatId: 'c1', message: 'hi' };
   const stub = { emit: vi.fn(), nextSeq: vi.fn(() => 7), record: vi.fn() } as unknown as ChatEvents;
 
-  it('takes the main track policy unless the request names another', () => {
-    expect(new TurnRun(req, stub).policy).toEqual(MAIN_TRACK_POLICY);
+  it('takes the session policy unless the request names another', () => {
+    expect(new TurnRun(req, stub).policy).toEqual(SESSION_TURN_POLICY);
     const policy = { broadcast: false, parks: false, durable: false, settlesChat: false };
     expect(new TurnRun({ ...req, policy }, stub).policy).toEqual(policy);
   });
@@ -174,10 +174,10 @@ describe('a turn on a Daemon', () => {
       'forget',
       'settle',
       'history',
-      'owed',
       'line',
       'partial',
       'delegates',
+      'owed',
     ]);
     daemon.shutdown();
   });

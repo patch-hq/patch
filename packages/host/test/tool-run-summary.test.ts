@@ -12,7 +12,8 @@ import { DEFAULT_AUTO_JOBS, type ChatToolRunSummaryEvent, type WireEvent } from 
 import { Daemon } from '../src/chatRunner.js';
 import { type HostOptions } from '../src/hostOptions.js';
 import { createMetaStore } from '../src/meta.js';
-import { createMockSdkBackend, type SdkEnvelope } from '../src/sdkBackend.js';
+import { createMockSdkBackend } from '../src/providers/claude/mock.js';
+import { type SdkEnvelope } from '../src/sdkBackend.js';
 import {
   buildToolRunPrompt,
   parseToolRunSummary,
@@ -20,6 +21,7 @@ import {
 } from '../src/toolRunGen.js';
 import { readBack } from './helpers/readBack.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
+import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -35,7 +37,7 @@ function setup(summarize: (input: SummarizeInput) => Promise<string>, turnDelayM
   const daemon = new Daemon({
     hostId: 'd1',
     metaStore: createMetaStore(home),
-    sdkBackend: sdk,
+    sdkBackend: withSessions(sdk),
     accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: silent,
@@ -344,7 +346,7 @@ describe('toolRunGen', () => {
     sdk.enqueue([{ type: 'assistant', content: 'Searched the web for Haiku pricing' }]);
     const gen = makeToolRunSummarizer({
       smallJobModels: () => ['set-model', 'failover-model'],
-      sdkBackend: sdk,
+      sdkBackend: withSessions(sdk),
       runOnAccountWithCredit: async (_label, run) => await run('tok'),
     });
     await expect(gen({ chatId: 'c', folder: '/f', calls: [] })).resolves.toBe(

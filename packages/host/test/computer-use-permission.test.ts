@@ -11,7 +11,7 @@ import type { WireEvent } from '@patch/wire';
 import { Daemon, type BrowserManager } from '../src/chatRunner.js';
 import { COMPUTER_USE_TOOL } from '../src/browserService.js';
 import { createMetaStore } from '../src/meta.js';
-import { createMockSdkBackend } from '../src/sdkBackend.js';
+import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
@@ -27,6 +27,7 @@ function setup(initiallyAlwaysAllowed = false) {
     pressKeys: vi.fn(async () => {}),
     screenshot: vi.fn(async () => ({ data: 'x', mimeType: 'image/png' })),
     viewport: vi.fn(async () => ({ width: 10, height: 10 })),
+    closeOwnedByChat: vi.fn(async () => {}),
     dispose: vi.fn(async () => {}),
   };
   const setAlwaysAllowed = vi.fn(() => {

@@ -4,7 +4,8 @@
 // position (or a surface's redelivery) is recognised and the message runs once.
 
 import { describe, it, expect, vi } from 'vitest';
-import { mkdirSync, mkdtempSync, readFileSync, existsSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, existsSync, writeFileSync } from 'node:fs';
+import { messageUuid } from '../src/session/ledger.js';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
@@ -12,8 +13,9 @@ import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createClaudeSessionProbe } from '../src/history.js';
 import { createMetaStore } from '../src/meta.js';
-import { createMockSdkBackend } from '../src/sdkBackend.js';
+import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
+import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -23,7 +25,7 @@ function boot(home: string, projectsRoot: string, turnDelayMs: number) {
   const daemon = new Daemon({
     hostId: 'd1',
     metaStore: createMetaStore(home),
-    sdkBackend: sdk,
+    sdkBackend: withSessions(sdk),
     sessionProbe: createClaudeSessionProbe({ claudeProjectsRoot: projectsRoot }),
     accountService: fakeAccountService(),
     emit: (e) => events.push(e),
@@ -35,7 +37,7 @@ function boot(home: string, projectsRoot: string, turnDelayMs: number) {
 }
 
 const onDisk = (home: string, chatId: string): string => {
-  const p = join(home, 'chats', chatId, 'events.jsonl');
+  const p = join(home, 'chats', chatId, 'session.json');
   return existsSync(p) ? readFileSync(p, 'utf8') : '';
 };
 
@@ -49,11 +51,8 @@ describe('accepting an inbox message', () => {
     const chatId = await daemon.spawner.spawn({ folder });
 
     await daemon.admission.submitInput({ chatId, message: 'first message', localId: 'L1' });
-    // The turn is still running; the host dies here. Its log is all a restart has.
+    // The turn is still running; the host dies here. Its ledger is all a restart has.
     expect(onDisk(home, chatId)).toContain('"localId":"L1"');
-
-    // A message behind it is not accepted here at all: the host sends it back to the
-    // server's queue, which keeps it on its own disk.
   });
 
   it('a restarted host that is sent the same position again runs the message once', async () => {
@@ -64,6 +63,9 @@ describe('accepting an inbox message', () => {
     const first = boot(home, projectsRoot, 0);
     const chatId = await first.daemon.spawner.spawn({ folder });
     await first.daemon.admission.submitInput({ chatId, message: 'run me once', localId: 'L1' });
+    await vi.waitFor(() =>
+      expect(first.events.some((e) => e.type === 'chat.message' && e.role === 'user')).toBe(true),
+    );
     // Crash between accept and apply: the inbox position was never recorded, so the
     // server sends it again to a host that starts from its log alone.
     const second = boot(home, projectsRoot, 0);
@@ -83,10 +85,22 @@ describe('accepting an inbox message', () => {
     const chatId = await first.daemon.spawner.spawn({ folder });
     // Accepted, then the host died before the message reached the log: the owed
     // record is the only place the id lives.
-    createMetaStore(home).update(chatId, (m) => ({
-      ...m,
-      pendingTurn: { message: 'owed message', localId: 'L9' },
-    }));
+    writeFileSync(
+      join(home, 'chats', chatId, 'session.json'),
+      JSON.stringify({
+        entries: [
+          {
+            localId: 'L9',
+            uuid: messageUuid('L9'),
+            mode: 'normal',
+            content: 'owed message',
+            state: 'accepted',
+            acceptedAt: 0,
+            turn: {},
+          },
+        ],
+      }),
+    );
     const second = boot(home, projectsRoot, 0);
     await second.daemon.pump.sendInput({ chatId, message: 'owed message', localId: 'L9' });
     await vi.waitFor(() =>
@@ -94,10 +108,10 @@ describe('accepting an inbox message', () => {
         true,
       ),
     );
-    // The restart's own send ran it once; the server's repeat was only acknowledged.
+    // The id was already in the ledger: the repeat ran it once and was acknowledged once.
     expect(
       second.events.filter((e) => e.type === 'chat.message' && e.content === 'owed message'),
     ).toHaveLength(1);
-    expect(second.events.filter((e) => e.type === 'chat.input_ack')).toHaveLength(2);
+    expect(second.events.filter((e) => e.type === 'chat.input_ack')).toHaveLength(1);
   });
 });

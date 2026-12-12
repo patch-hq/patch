@@ -4,7 +4,7 @@
 // Patch must keep the CLI's own window-fill auto-compaction but never the
 // idle one.
 import { describe, it, expect } from 'vitest';
-import { buildSdkEnv } from '../src/sdkBackend.js';
+import { buildSdkEnv } from '../src/providers/claude/env.js';
 
 const base = {
   prompt: 'x',

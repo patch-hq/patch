@@ -12,8 +12,9 @@ import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { setMcpOAuthCredentials } from '../src/mcpClient.js';
 import { createMetaStore } from '../src/meta.js';
-import { createMockSdkBackend } from '../src/sdkBackend.js';
+import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
+import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
 const REMOTE_URL = 'https://mcp.example.test/mcp';
@@ -39,7 +40,7 @@ function setup() {
   const daemon = new Daemon({
     hostId: 'd1',
     metaStore: createMetaStore(home),
-    sdkBackend: sdk,
+    sdkBackend: withSessions(sdk),
     accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: silent,
@@ -60,9 +61,7 @@ describe('a turn that throws while starting', () => {
     signIn(Date.now() - 1000);
     const chatId = await daemon.spawner.spawn({ folder });
 
-    await expect(
-      daemon.pump.sendInput({ chatId, message: 'first', localId: 'L1' }),
-    ).rejects.toThrow(/sign-in has expired/);
+    await daemon.pump.sendInput({ chatId, message: 'first', localId: 'L1' });
     await tick();
 
     // The failure is said in the chat, not only in the host's log, and the

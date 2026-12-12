@@ -14,6 +14,7 @@ function make(
     activity: 'idle' | 'running';
     goal: boolean;
     owed: boolean;
+    sessionOwes: boolean;
     turnRunning: boolean;
     permission: boolean;
   }> = {},
@@ -26,6 +27,7 @@ function make(
     activity: 'idle',
     goal: false,
     owed: false,
+    sessionOwes: false,
     turnRunning: false,
     permission: false,
     ...over,
@@ -38,6 +40,7 @@ function make(
     recovery: {
       isOwed: () => o.owed,
     },
+    sessionTurns: { owes: () => o.sessionOwes },
     turnControl: { isRunning: () => o.turnRunning },
     permissions: { hasPending: () => o.permission },
     stateEvent: { aggregateActivity: () => o.activity as 'idle' | 'running' },
@@ -75,6 +78,7 @@ describe('PendingWork', () => {
       ['a turn running', { turnRunning: true }],
       ['the chat running', { activity: 'running' as const }],
       ['a turn owed', { owed: true }],
+      ['a message the agent still owes', { sessionOwes: true }],
       ['a permission waiting', { permission: true }],
       ['a delegate running', { delegates: true }],
       ['a watch of the goal', { watches: 1 }],

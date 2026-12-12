@@ -10,11 +10,16 @@ import type { AddressInfo } from 'node:net';
 import pino from 'pino';
 import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
 import { WireTestClient } from '@patch/wire/test-client';
-import { OUT_OF_BAND_SEQ, type WireEvent, type ChatErrorCode } from '@patch/wire';
+import {
+  OUT_OF_BAND_SEQ,
+  type WireEvent,
+  type ChatErrorCode,
+  WIRE_PROTOCOL_VERSION,
+} from '@patch/wire';
 import { Daemon } from '../../host/src/chatRunner.js';
 import { ChatNotFoundError, FolderNotFoundError } from '../../host/src/chat/errors.js';
 import { createMetaStore } from '../../host/src/meta.js';
-import { createMockSdkBackend } from '../../host/src/sdkBackend.js';
+import { createMockSdkBackend } from '../../host/src/providers/claude/mock.js';
 import { createClaudeSessionProbe } from '../../host/src/history.js';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
@@ -124,6 +129,9 @@ class WiredHostLink implements HostLink {
   }
   isOnline(hostId: string): boolean {
     return hostId === 'd1';
+  }
+  hostProtocol(): number {
+    return WIRE_PROTOCOL_VERSION;
   }
   sendTo(_hostId: string, surfaceId: string, event: WireEvent): boolean {
     this.send(surfaceId, event);
@@ -242,8 +250,8 @@ describe('integration: spawn → message → pin → archive → resume → repl
       // Give the focus_change a moment to be processed before triggering output.
       await new Promise((r) => setTimeout(r, 30));
       sdk.enqueue([
-        { type: 'result', sessionId: 'sess-int' },
         { type: 'assistant', content: 'hello back', sessionId: 'sess-int' },
+        { type: 'result', sessionId: 'sess-int' },
       ]);
       c1.sendInput({ chatId, message: 'hi', localId: 'L1' });
       // `chat.message` carries a `role` (spec/03 § Session events) and the
@@ -439,8 +447,8 @@ describe('integration: spawn → message → pin → archive → resume → repl
       c1.send({ type: 'chat.focus_change', chatId });
       await new Promise((r) => setTimeout(r, 30));
       sdk.enqueue([
-        { type: 'result', sessionId: 'sess-mock' },
         { type: 'assistant', content: 'tail-msg', sessionId: 'sess-mock' },
+        { type: 'result', sessionId: 'sess-mock' },
       ]);
       c1.sendInput({ chatId, message: 'hi', localId: 'L1' });
       await c1.waitFor('chat.message', (e) => e.chatId === chatId && e.content === 'tail-msg');

@@ -13,6 +13,7 @@ import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend } from '../src/sdkBackend.js';
 import { limitError } from './limitErrors.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
+import { withSessions } from './support/sessions.js';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const SPEND_LIMIT =
@@ -24,7 +25,7 @@ describe('Snooze until complete across an account failover', () => {
     let release!: () => void;
     const gate = new Promise<void>((r) => (release = r));
     let runs = 0;
-    const backend: SdkBackend = {
+    const backend: SdkBackend = withSessions({
       run: async function* () {
         runs += 1;
         if (runs === 1) {
@@ -35,7 +36,7 @@ describe('Snooze until complete across an account failover', () => {
         yield { type: 'assistant', content: 'ok', sessionId: 's' };
         yield { type: 'result', sessionId: 's' };
       },
-    };
+    });
     const home = mkdtempSync(join(tmpdir(), 'patch-snzfo-'));
     const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-snzfo-f-')));
     mkdirSync(folder, { recursive: true });
@@ -43,7 +44,7 @@ describe('Snooze until complete across an account failover', () => {
     const daemon = new Daemon({
       hostId: 'd1',
       metaStore: createMetaStore(home),
-      sdkBackend: backend,
+      sdkBackend: withSessions(backend),
       accountService: fakeAccountService({
         resolveCredential: async () => ({ ok: true as const, accessToken: 'tok', accountId: 'a' }),
         nextAfterExhausted: () => 'b',

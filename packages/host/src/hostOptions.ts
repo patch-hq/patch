@@ -8,14 +8,14 @@ import type { Logger } from 'pino';
 import { ChatErrorCode } from '@patch/wire';
 import type { GoalStrictness, WireEvent, RateLimitWindow, McpServerConfig } from '@patch/wire';
 import { type MetaStore } from './meta.js';
-import { type BedrockRun, type SdkBackend } from './sdkBackend.js';
+import { type BedrockRun } from './providers/claude/env.js';
+import { type SdkBackend } from './sdkBackend.js';
 import { type SessionProbe } from './history.js';
 import { type SdkPermissionMode } from './chatState.js';
 import type { WebBotAuthConfig } from './webBotAuth.js';
 import { BrowserManager, type AppBrowserLink } from './browser.js';
 import { type GoalEvalInput, type GoalEvalResult } from './goalEvalTypes.js';
 import { type ToolGroup } from '@patch/wire';
-import type { ChatInputEvent } from '@patch/wire';
 import type { AccountService } from './providerAdapters.js';
 import { ChatLog } from './chatLog.js';
 
@@ -36,7 +36,14 @@ import { ChatLog } from './chatLog.js';
  */
 export type OAuthCheckResult =
   /** `bedrock` set: a Claude on Amazon Bedrock account, `accessToken` `''`. */
-  | { ok: true; accessToken: string; accountId?: string; bedrock?: BedrockRun }
+  | {
+      ok: true;
+      accessToken: string;
+      /** When the token stops working; absent when it never does (an env token). */
+      expiresAt?: number;
+      accountId?: string;
+      bedrock?: BedrockRun;
+    }
   | {
       ok: false;
       reason: string;
@@ -127,6 +134,8 @@ export interface HostOptions {
    * most tests) runs turns as children of the host, as before.
    */
   durableTurns?: DurableTurnConfig;
+  /** How long a chat's agent process may sit idle before it is closed; an hour when unset. */
+  sessionIdleCloseMs?: number;
   /**
    * Which SDK backend is wired (`'real'` | `'mock'`). The real Claude Agent
    * SDK `query({ resume })` HANGS forever (no first message, no result, no
@@ -320,12 +329,6 @@ export interface HostOptions {
    * front of a Manager session's first turn. Rejects when the server cannot be asked.
    */
   openChatsRoster?: () => Promise<string>;
-  /**
-   * Ask the server what it is holding for this chat, at a tool boundary (spec/04
-   * § Message queueing — the server-run queue). Absent, or an empty answer, means
-   * nothing is waiting there.
-   */
-  pullQueued?: (chatId: string) => Promise<ChatInputEvent[]>;
   /**
    * Enable the todo auto-advance manager (patch/todo.md § Features to add —
    * "todo list"). When set, the host mirrors each chat's native TodoWrite list

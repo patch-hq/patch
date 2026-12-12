@@ -20,7 +20,7 @@
 // provider STATED is reported in patch's words, built from what it stated; a
 // failure patch has no account of keeps its real message, in full.
 
-import type { LimitFacts } from './sdkBackend.js';
+import type { LimitFacts } from './providers/claude/limits.js';
 
 /**
  * The typed kinds that name a limit. `billing_error` is one: it is what the

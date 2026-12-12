@@ -8,12 +8,20 @@
 
 import type { AccountStrategy, ChatErrorCode, HarnessId } from '@patch/wire';
 import { providerForModel } from '@patch/wire';
-import type { BedrockRun, SdkBackend } from './sdkBackend.js';
+import type { BedrockRun } from './providers/claude/env.js';
+import type { SdkBackend } from './sdkBackend.js';
 import type { OwnConfigFile } from './providerSettings.js';
 
 export type CredentialResult =
   /** `bedrock` set: a Claude on Amazon Bedrock account, `accessToken` `''`. */
-  | { ok: true; accessToken: string; accountId?: string; bedrock?: BedrockRun }
+  | {
+      ok: true;
+      accessToken: string;
+      /** When the token stops working; absent when it never does (an env token). */
+      expiresAt?: number;
+      accountId?: string;
+      bedrock?: BedrockRun;
+    }
   /** `code` and `limit`: as `OAuthCheckResult` (chatRunner.ts). */
   | {
       ok: false;
@@ -40,6 +48,8 @@ export interface TurnAccountHint {
 export interface ProviderAdapter {
   /** Run a turn on this provider. */
   run: SdkBackend['run'];
+  /** The chat's long-lived process on this provider. */
+  openChatSession: SdkBackend['openChatSession'];
   /** The credential a turn on `model` runs under, or why there is none. */
   resolveCredential(model: string | undefined, turn?: TurnAccountHint): Promise<CredentialResult>;
   /** The accounts this host holds for the provider, in the shared order. */

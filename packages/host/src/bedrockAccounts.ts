@@ -20,7 +20,8 @@ import {
   type WireEvent,
 } from '@patch/wire';
 import type { ClaudeStoredAccount } from '@patch/auth';
-import { BEDROCK_STRIPPED_ENV, type BedrockRun, type SdkBackend } from './sdkBackend.js';
+import { BEDROCK_STRIPPED_ENV, type BedrockRun } from './providers/claude/env.js';
+import { type SdkBackend } from './sdkBackend.js';
 
 /** The exact copy a surface shows for a Bedrock account whose profile is signed out (spec/10). */
 export const AWS_SIGN_IN_EXPIRED = 'AWS sign-in expired';
@@ -464,6 +465,25 @@ export function withBedrockSpend(
           running.delete(grant);
         }
       })();
+    },
+    // A session is not one capped run: it is refused as it opens when the account has no budget, and what
+    // it spends is reported as each of its turns ends.
+    async openChatSession(opts) {
+      const bedrock = opts.bedrock;
+      if (bedrock === undefined) return backend.openChatSession(opts);
+      const left = remaining(bedrock.accountId);
+      if (left === undefined)
+        throw new Error(`Bedrock account ${bedrock.accountId} is not held on this host`);
+      if (left < BEDROCK_MIN_BUDGET_USD * 2)
+        throw new Error(`${BEDROCK_CAP_REACHED} (Bedrock account ${bedrock.accountId})`);
+      const own = opts.onResultCost;
+      return backend.openChatSession({
+        ...opts,
+        onResultCost: (costUsd) => {
+          own?.(costUsd);
+          report(bedrock.accountId, costUsd);
+        },
+      });
     },
   };
 }

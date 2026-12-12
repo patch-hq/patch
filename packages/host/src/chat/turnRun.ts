@@ -10,16 +10,14 @@ export interface TurnPolicy {
   broadcast: boolean;
   /** A usage limit parks it and an empty account fails it over; it takes a place in the resume line. */
   parks: boolean;
-  /** It is owed to the chat across a restart. */
-  durable: boolean;
   /** It is the chat's own turn: it takes the chat's queue and notes, and its start and end settle the chat (idle, closing words, title, todos, hooks, goal). */
   settlesChat: boolean;
 }
 
-export const MAIN_TRACK_POLICY: TurnPolicy = {
+/** The chat's own turn. */
+export const SESSION_TURN_POLICY: TurnPolicy = {
   broadcast: true,
   parks: true,
-  durable: true,
   settlesChat: true,
 };
 
@@ -27,7 +25,6 @@ export const MAIN_TRACK_POLICY: TurnPolicy = {
 export const SIDE_TRACK_POLICY: TurnPolicy = {
   broadcast: false,
   parks: false,
-  durable: false,
   settlesChat: false,
 };
 
@@ -99,7 +96,7 @@ export class TurnRun {
   usage: Record<string, unknown> | undefined;
   /** A reply still streaming: the seq its first delta reserved, and what has arrived. */
   pendingDelta: { seq: number; text: string } | undefined;
-  /** The provider's output for this run has shown it took the message (`providerAck.ts`). */
+  /** The provider's output for this run has shown it took the message (`TurnLoop.feed`). */
   acknowledged = false;
   /** Model output or a tool call has been seen. */
   didSomething = false;
@@ -111,7 +108,7 @@ export class TurnRun {
     events: ChatEvents,
   ) {
     this.prompt = req.message;
-    this.policy = req.policy ?? MAIN_TRACK_POLICY;
+    this.policy = req.policy ?? SESSION_TURN_POLICY;
     this.events = new TurnEvents(events, this);
   }
 

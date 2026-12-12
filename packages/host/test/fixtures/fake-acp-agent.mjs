@@ -7,6 +7,7 @@
 //   hello  — thinks, says "Hello there", asks permission for a tool call, runs
 //            it (or not), posts a plan, says "done:<outcome>:<model>:<mode>"
 //   slow   — says "working" and waits until cancelled
+//   wait X — says "waiting:X" and finishes with "done:X" once <FAKE_ACP_STATE>/release-X exists (or is cancelled)
 //   crash  — exits mid-turn
 //   limit  — refuses with a quota error
 //   echo   — says back what this session has heard so far (memory check)
@@ -128,6 +129,7 @@ const app = agent({ name: 'fake-acp' })
   .onRequest('session/prompt', async ({ params, client }) => {
     log({ method: 'session/prompt', params });
     const id = params.sessionId;
+    cancelled.delete(id);
     const s = loadState(id);
     const text = params.prompt.map((b) => (b.type === 'text' ? b.text : '')).join('');
     const say = (update) => client.notify('session/update', { sessionId: id, update });
@@ -155,6 +157,14 @@ const app = agent({ name: 'fake-acp' })
         process.env.FAKE_ACP_KEY === process.env.FAKE_ACP_LIMIT_KEY)
     )
       throw new RequestError(-32603, '429 RESOURCE_EXHAUSTED: quota exceeded for this key');
+    if (text.startsWith('wait ')) {
+      const word = text.slice(5);
+      await chunk(`waiting:${word}`);
+      while (!cancelled.has(id) && !existsSync(join(STATE, `release-${word}`))) await sleep(10);
+      if (cancelled.has(id)) return { stopReason: 'cancelled' };
+      await chunk(`done:${word}`);
+      return { stopReason: 'end_turn' };
+    }
     if (text === 'slow') {
       await chunk('working');
       for (let i = 0; i < 400 && !cancelled.has(id); i++) await sleep(25);

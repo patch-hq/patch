@@ -16,6 +16,7 @@ import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend } from '../src/sdkBackend.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
+import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
 const tick = (ms = 40): Promise<void> => new Promise((r) => setTimeout(r, ms));
@@ -27,8 +28,8 @@ function recordingBackend(): { backend: SdkBackend; prompts: string[] } {
   const backend: SdkBackend = {
     async *run(opts): AsyncIterable<Env> {
       prompts.push(opts.prompt);
-      yield { type: 'result', sessionId: 'sess' };
       yield { type: 'assistant', content: `reply:${opts.prompt}`, sessionId: 'sess' };
+      yield { type: 'result', sessionId: 'sess' };
     },
   };
   return { backend, prompts };
@@ -42,7 +43,7 @@ function setup(backend: SdkBackend) {
   const daemon = new Daemon({
     hostId: 'd1',
     metaStore: createMetaStore(home),
-    sdkBackend: backend,
+    sdkBackend: withSessions(backend),
     accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: silent,
@@ -106,8 +107,8 @@ describe('machine-origin turn (spec/09 § Whose turn it was)', () => {
     const backend: SdkBackend = {
       async *run(opts): AsyncIterable<Env> {
         await new Promise<void>((resolve) => gates.push(resolve));
-        yield { type: 'result', sessionId: 'sess' };
         yield { type: 'assistant', content: `reply:${opts.prompt}`, sessionId: 'sess' };
+        yield { type: 'result', sessionId: 'sess' };
       },
     };
     const { daemon, folder, events } = setup(backend);

@@ -1,11 +1,6 @@
 import type { AttachmentRef, TurnOrigin } from '@patch/wire';
 import { type SdkPermissionMode } from './chatState.js';
-import {
-  type ForkRun,
-  type GoalTriggerInfo,
-  type HookTriggerInfo,
-  type TurnRequest,
-} from './chat/turnRequest.js';
+import { type ForkRun, type GoalTriggerInfo, type HookTriggerInfo } from './chat/turnRequest.js';
 import type { ChatInputEvent, ChatInputSource } from '@patch/wire';
 import { voicePrefixForSource } from './specialThreads.js';
 
@@ -160,21 +155,9 @@ export function sendOptionsToChatInput(req: SendInputOptions): ChatInputEvent {
   };
 }
 
-export function turnRequestOf(req: SendInputOptions, message: string): TurnRequest {
-  return {
-    chatId: req.chatId,
-    message,
-    localId: req.localId,
-    ...(req.fork ? { fork: req.fork } : {}),
-    ...(req.origin ? { origin: req.origin } : {}),
-    ...(req.retryOfSeq !== undefined ? { retryOfSeq: req.retryOfSeq } : {}),
-    ...(req.jobTrigger ? { jobTrigger: req.jobTrigger } : {}),
-    ...(req.hookTrigger ? { hookTrigger: req.hookTrigger } : {}),
-    ...(req.goalTrigger ? { goalTrigger: req.goalTrigger } : {}),
-  };
-}
-
 export interface SendInputOptions {
+  /** The person pressed send-now: it interrupts the running turn and runs next. */
+  sendNow?: boolean;
   /** Where the message came from, when a `chat.input` named it (a job, a voice device). */
   source?: ChatInputSource;
   /**
@@ -296,6 +279,8 @@ export interface SendInputOptions {
    * the existing entry is the one the model answers.
    */
   deliverDrawn?: number;
+  /** A released park: it goes ahead of whatever was typed while it waited. */
+  ahead?: boolean;
   /**
    * Address this input at a specific branch (spec/04 § Branching). Absent
    * means the chat's active branch — today's behaviour, unchanged. Naming a

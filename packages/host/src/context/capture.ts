@@ -24,7 +24,9 @@ import { chatDirOf, patchHomeOf } from '../meta.js';
 import { chatClaudeDir } from '../claudeSessionStore.js';
 import { mcpServerInstructions } from '../mcpClient.js';
 import { discoverSkills, skillCatalogueText } from '../projectSkills.js';
-import { DISALLOWED_NATIVE_TOOLS, type ExtraMcpServer, type SdkRunOptions } from '../sdkBackend.js';
+import type { ExtraMcpServer } from '../providers/claude/env.js';
+import { DISALLOWED_NATIVE_TOOLS } from '../providers/claude/permissions.js';
+import type { SdkRunOptions } from '../sdkBackend.js';
 import { harnessTraitsForModel } from '../harnesses.js';
 import { readUserFiles, realClaudeConfigDir } from './files.js';
 import {

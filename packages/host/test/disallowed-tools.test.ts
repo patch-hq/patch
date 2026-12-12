@@ -182,7 +182,7 @@ describe('host denies native run_in_background in favour of patch_watch', () => 
   it.each(['echo a && echo b', 'a & b; wait', 'sleep 100 &', 'echo "setsidx"', 'cat x >&2'])(
     'does not flag an ordinary Bash command: %s',
     async (command) => {
-      const { detachesFromBashCall } = await import('../src/sdkBackend.js');
+      const { detachesFromBashCall } = await import('../src/providers/claude/permissions.js');
       expect(detachesFromBashCall(command)).toBe(false);
     },
   );

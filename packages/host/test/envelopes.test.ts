@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { EnvelopeHandler, type EnvelopeHost } from '../src/chat/envelopes.js';
-import { MAIN_TRACK_POLICY, type TurnRun } from '../src/chat/turnRun.js';
+import { SESSION_TURN_POLICY, type TurnRun } from '../src/chat/turnRun.js';
 
 function setup() {
   const calls: string[] = [];
@@ -21,7 +21,7 @@ function setup() {
   } as unknown as EnvelopeHost;
   const run = {
     chatId: 'c1',
-    policy: MAIN_TRACK_POLICY,
+    policy: SESSION_TURN_POLICY,
     toolsInFlight: new Map(),
     events: { nextSeq: () => 1, emit: (e: { type: string }) => calls.push(e.type) },
   } as unknown as TurnRun;

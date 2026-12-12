@@ -619,8 +619,8 @@ describe('makeResolveOAuth — remaining branches', () => {
       refreshOptions: { fetchImpl: fakeFetch },
     });
     const [a, b] = await Promise.all([resolve(), resolve()]);
-    expect(a).toEqual({ ok: true, accessToken: 'fresh' });
-    expect(b).toEqual({ ok: true, accessToken: 'fresh' });
+    expect(a).toMatchObject({ ok: true, accessToken: 'fresh' });
+    expect(b).toMatchObject({ ok: true, accessToken: 'fresh' });
     expect(calls).toBe(1);
   });
 

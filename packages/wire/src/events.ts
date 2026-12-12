@@ -5496,6 +5496,8 @@ export const ChatUnqueueRequestEvent = z
     type: z.literal('chat.unqueue_request'),
     chatId: z.string().min(1),
     localId: z.string().min(1),
+    /** Set by the server when it passes the request on to a host that holds the message. */
+    ...forSurfaceIdField,
   })
   .strict();
 export type ChatUnqueueRequestEvent = z.infer<typeof ChatUnqueueRequestEvent>;
@@ -5514,6 +5516,8 @@ export const ChatPromoteRequestEvent = z
     type: z.literal('chat.promote_request'),
     chatId: z.string().min(1),
     localId: z.string().min(1),
+    /** Set by the server when it passes the request on to a host that holds the message. */
+    ...forSurfaceIdField,
   })
   .strict();
 export type ChatPromoteRequestEvent = z.infer<typeof ChatPromoteRequestEvent>;
@@ -5532,6 +5536,8 @@ export const ChatEditQueuedRequestEvent = z
     chatId: z.string().min(1),
     localId: z.string().min(1),
     message: z.string(),
+    /** Set by the server when it passes the request on to a host that holds the message. */
+    ...forSurfaceIdField,
   })
   .strict();
 export type ChatEditQueuedRequestEvent = z.infer<typeof ChatEditQueuedRequestEvent>;

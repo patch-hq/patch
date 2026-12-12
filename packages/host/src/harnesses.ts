@@ -17,7 +17,7 @@ import {
   type PermissionMode,
 } from '@patch/wire';
 import type { Logger } from 'pino';
-import { CodexTurnError } from './codexBackend.js';
+import { CodexTurnError } from './codexTranslate.js';
 import { CODEX_BACKEND_ID } from './codexAccounts.js';
 import { ACP_BACKEND_ID } from './acpRegistry.js';
 import { AcpLimitError } from './acpBackend.js';
@@ -100,8 +100,6 @@ export interface HarnessTraits {
   readonly credentialRejection?: CredentialRejection;
   /** Is a session bound to the account that made it, so an account switch needs a rebuild? */
   readonly sessionBoundToAccount: boolean;
-  /** Does a turn run in a detached runner process the host reattaches to (spec/02 § Host restarts)? */
-  readonly detachedTurnRunner: boolean;
   /** Does the host-wide out-of-credit aggregate describe this provider's accounts? */
   readonly hostCreditAggregate: boolean;
   /** Can a chat's session move to another host with the chat? */
@@ -144,7 +142,6 @@ export const HARNESS_TRAITS: Record<HarnessId, HarnessTraits> = {
         `${hostId}'s Claude sign-in is no longer valid, so this turn can't run. Sign in again from Settings → Hosts.`,
     },
     sessionBoundToAccount: true,
-    detachedTurnRunner: true,
     hostCreditAggregate: true,
     sessionMovable: true,
     buildsAccountReport: true,
@@ -176,7 +173,6 @@ export const HARNESS_TRAITS: Record<HarnessId, HarnessTraits> = {
     sessionLost: soundsLikeLostSession,
     sessionLostCode: 'claude_session_invalid',
     sessionBoundToAccount: false,
-    detachedTurnRunner: true,
     hostCreditAggregate: false,
     sessionMovable: false,
     buildsAccountReport: false,
@@ -208,7 +204,6 @@ export const HARNESS_TRAITS: Record<HarnessId, HarnessTraits> = {
     sessionLost: soundsLikeLostSession,
     sessionLostCode: 'claude_session_invalid',
     sessionBoundToAccount: false,
-    detachedTurnRunner: true,
     hostCreditAggregate: false,
     sessionMovable: false,
     buildsAccountReport: false,

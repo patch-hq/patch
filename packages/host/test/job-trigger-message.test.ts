@@ -7,16 +7,17 @@
 // wire, the same shape a surface renders from.
 
 import { describe, it, expect } from 'vitest';
-import { mkdtempSync, mkdirSync, realpathSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
 import type { ChatMessageEvent, WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { chatInputToSendOptions } from '../src/sendOptions.js';
-import { createMetaStore } from '../src/meta.js';
+import { chatDirOf, createMetaStore } from '../src/meta.js';
 import type { SdkBackend } from '../src/sdkBackend.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
+import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
 const tick = (ms = 40): Promise<void> => new Promise((r) => setTimeout(r, ms));
@@ -28,8 +29,8 @@ function recordingBackend(): { backend: SdkBackend; prompts: string[] } {
   const backend: SdkBackend = {
     async *run(opts): AsyncIterable<Env> {
       prompts.push(opts.prompt);
-      yield { type: 'result', sessionId: 'sess' };
       yield { type: 'assistant', content: `reply:${opts.prompt}`, sessionId: 'sess' };
+      yield { type: 'result', sessionId: 'sess' };
     },
   };
   return { backend, prompts };
@@ -44,7 +45,7 @@ function setup(backend: SdkBackend, home = mkdtempSync(join(tmpdir(), 'patch-job
   const daemon = new Daemon({
     hostId: 'd1',
     metaStore,
-    sdkBackend: backend,
+    sdkBackend: withSessions(backend),
     accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: silent,
@@ -109,8 +110,8 @@ describe('job trigger turn (spec/08 § Action, spec/14 § Job trigger turn)', ()
     const backend: SdkBackend = {
       async *run(opts): AsyncIterable<Env> {
         await new Promise<void>((resolve) => gates.push(resolve));
-        yield { type: 'result', sessionId: 'sess' };
         yield { type: 'assistant', content: `reply:${opts.prompt}`, sessionId: 'sess' };
+        yield { type: 'result', sessionId: 'sess' };
       },
     };
     const { daemon, folder, events } = setup(backend);
@@ -151,8 +152,8 @@ describe('job trigger turn (spec/08 § Action, spec/14 § Job trigger turn)', ()
       sdkBackend: {
         async *run(opts): AsyncIterable<Env> {
           if (turn++ > 0) await new Promise<void>(() => {});
-          yield { type: 'result', sessionId: 'sess' };
           yield { type: 'assistant', content: `reply:${opts.prompt}`, sessionId: 'sess' };
+          yield { type: 'result', sessionId: 'sess' };
         },
       },
       accountService: fakeAccountService(),
@@ -174,12 +175,15 @@ describe('job trigger turn (spec/08 § Action, spec/14 § Job trigger turn)', ()
     await tick(80);
 
     // On disk as owed, tagged jobTrigger — exactly like `origin`.
-    expect(metaStore.read(chatId)?.pendingTurn?.jobTrigger).toBe(true);
+    const { entries } = JSON.parse(
+      readFileSync(join(chatDirOf(metaStore, chatId), 'session.json'), 'utf8'),
+    ) as { entries: Array<{ localId: string; turn: { jobTrigger?: boolean } }> };
+    expect(entries.find((e) => e.localId === 'j1')?.turn.jobTrigger).toBe(true);
 
     const reborn = new Daemon({
       hostId: 'd1',
       metaStore,
-      sdkBackend: backend,
+      sdkBackend: withSessions(backend),
       accountService: fakeAccountService(),
       emit: (e) => events.push(e),
       logger: silent,

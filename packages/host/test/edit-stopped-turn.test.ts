@@ -12,10 +12,12 @@ import type { ChatBranchesEvent, WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createClaudeSessionProbe } from '../src/history.js';
 import { createMetaStore } from '../src/meta.js';
-import { createMockSdkBackend, type SdkBackend, type SdkRunOptions } from '../src/sdkBackend.js';
+import { createMockSdkBackend } from '../src/providers/claude/mock.js';
+import { type SdkBackend, type SdkRunOptions } from '../src/sdkBackend.js';
 import { readBack } from './helpers/readBack.js';
 import { forkAt } from './forkPointFromLog.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
+import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -27,7 +29,7 @@ function setup() {
   // When `stall` is set, a turn persists nothing and waits to be stopped —
   // what a real turn looks like when Stop lands before Claude writes it.
   const ctl = { stall: false, runs: [] as SdkRunOptions[] };
-  const sdk: SdkBackend = {
+  const sdk: SdkBackend = withSessions({
     run(opts) {
       ctl.runs.push(opts);
       if (!ctl.stall) return mock.run(opts);
@@ -37,13 +39,13 @@ function setup() {
         );
       })();
     },
-  };
+  });
   const events: WireEvent[] = [];
   let id = 0;
   const daemon = new Daemon({
     hostId: 'd1',
     metaStore: createMetaStore(home),
-    sdkBackend: sdk,
+    sdkBackend: withSessions(sdk),
     sessionProbe: createClaudeSessionProbe({ claudeProjectsRoot: projectsRoot }),
     accountService: fakeAccountService(),
     emit: (e) => events.push(e),

@@ -6,7 +6,7 @@ import {
   harnessOfSessionId,
   harnessTraitsForModel,
 } from '../src/harnesses.js';
-import { CodexTurnError } from '../src/codexBackend.js';
+import { CodexTurnError } from '../src/codexTranslate.js';
 
 describe('harness traits', () => {
   it('has traits for every registered provider', () => {

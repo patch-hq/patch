@@ -16,10 +16,11 @@ import type { ChatBranchesEvent, WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createClaudeSessionProbe, encodeFolder } from '../src/history.js';
 import { createMetaStore } from '../src/meta.js';
-import { createMockSdkBackend } from '../src/sdkBackend.js';
+import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { readBack } from './helpers/readBack.js';
 import { forkAt, sideAt } from './forkPointFromLog.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
+import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -38,7 +39,7 @@ function setup(opts: { turnDelayMs?: number } = {}) {
   const daemon = new Daemon({
     hostId: 'd1',
     metaStore,
-    sdkBackend: sdk,
+    sdkBackend: withSessions(sdk),
     sessionProbe: createClaudeSessionProbe({ claudeProjectsRoot: projectsRoot }),
     accountService: fakeAccountService(),
     emit: (e) => events.push(e),
@@ -219,8 +220,8 @@ describe('spec/04 § Branching — forking while a turn is running', () => {
     // The running turn finished on the ORIGINAL session; the fork then ran on
     // its own — a fork carried through the queue forks when IT runs, never
     // earlier and never on someone else's turn.
+    await vi.waitFor(() => expect(lastBranches(events).branches).toHaveLength(2));
     const graph = lastBranches(events);
-    expect(graph.branches).toHaveLength(2);
     expect(graph.activeBranchId).toBe(graph.branches[1]!.branchId);
     expect(metaStore.read(chatId)!.sessionId).not.toBe(rootSessionId);
     const after = userMessages(replay(daemon, chatId)).map((m) => m.content);

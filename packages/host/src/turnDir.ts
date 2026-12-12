@@ -38,6 +38,8 @@ export interface DurableTurnConfig {
 export interface Consumed {
   offset: number;
   envelopes: number;
+  /** Everything before this was settled by the host; a reattaching host reads on from here. */
+  settledOffset?: number;
 }
 
 export interface DurableTurnLog {
@@ -49,6 +51,8 @@ export interface DurableTurnLog {
 export interface DurableTurnRequest {
   config: DurableTurnConfig;
   chatId: string;
+  /** What the directory is named, when the chat runs more than one turn at once. */
+  dirName?: string | undefined;
   /** The turn's id: minted when the turn is accepted, the same on `meta.pendingTurns` and in turn.json. */
   localId: string;
   /** The account the turn runs on, kept so a reattaching host blames the right one. */
@@ -80,8 +84,9 @@ export function runnerLogTail(logPath: string, maxChars = 600): string {
   return `: ${text.length > maxChars ? text.slice(-maxChars) : text}`;
 }
 
-export function turnDirFor(config: DurableTurnConfig, chatId: string): string {
-  return join(config.turnsDir, chatId);
+/** A turn's directory: named for the chat, or for `dirName` where a chat runs several at once (one per branch). */
+export function turnDirFor(config: DurableTurnConfig, chatId: string, dirName = chatId): string {
+  return join(config.turnsDir, dirName);
 }
 
 /**
@@ -119,9 +124,13 @@ export function isAlive(pid: number): boolean {
 /** Runners started by the host build before `out.jsonl` was the source of truth; they only ever finish the turns they are in. */
 export const ATTACH_RUNNER_PROTOCOL = 1;
 
+/** Runners that serve one turn: claude's stdin closes at its result, which a host sees as an ordinary exit. */
+export const ONE_TURN_RUNNER_PROTOCOL = 2;
+
 /** The runner protocols this host can talk to. */
 export const SUPPORTED_RUNNER_PROTOCOLS: readonly number[] = [
   ATTACH_RUNNER_PROTOCOL,
+  ONE_TURN_RUNNER_PROTOCOL,
   RUNNER_PROTOCOL,
 ];
 
@@ -155,8 +164,12 @@ export interface TurnOnDisk {
 }
 
 /** What is on disk for `chatId`'s turn, or undefined when it has none. */
-export function inspectTurn(config: DurableTurnConfig, chatId: string): TurnOnDisk | undefined {
-  return inspectTurnDir(turnDirFor(config, chatId));
+export function inspectTurn(
+  config: DurableTurnConfig,
+  chatId: string,
+  dirName?: string,
+): TurnOnDisk | undefined {
+  return inspectTurnDir(turnDirFor(config, chatId, dirName));
 }
 
 export function inspectTurnDir(dir: string): TurnOnDisk | undefined {
@@ -222,11 +235,15 @@ export function keepRunnerLog(dir: string, reason: string): void {
  */
 export function retireTurn(dir: string): void {
   const info = readJson<{ pid?: number; claudePid?: number | null }>(join(dir, RUNNER_INFO));
+  // The runner records claude's exit before it goes; macOS answers EPERM, not ESRCH, for a process group
+  // whose only members are zombies, so EPERM means gone only once the child is known to have exited.
+  const exited = existsSync(join(dir, RUNNER_EXIT));
   const kill = (target: number, signal: NodeJS.Signals): void => {
     try {
       process.kill(target, signal);
     } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== 'ESRCH') throw e;
+      const code = (e as NodeJS.ErrnoException).code;
+      if (code !== 'ESRCH' && !(code === 'EPERM' && exited)) throw e;
     }
   };
   if (info?.claudePid) kill(-info.claudePid, 'SIGKILL');

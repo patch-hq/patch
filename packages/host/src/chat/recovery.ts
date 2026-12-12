@@ -5,9 +5,10 @@
 import { randomUUID } from 'node:crypto';
 import type { Logger } from 'pino';
 import { CONTINUE_TEXT, modelHasCapability } from '@patch/wire';
-import type { PendingTurn } from '../restartResume.js';
+import type { ChatMeta } from '../meta.js';
 
-export type { PendingTurn };
+/** What a chat owes: the turn a park holds. */
+export type PendingTurn = NonNullable<ChatMeta['pendingTurn']>;
 
 /** Where a chat's owed turn is. A chat with no entry has nothing owed beyond what is running. */
 export type OwedState =
@@ -34,8 +35,10 @@ export interface OwedTurnInput {
   fork?: PendingTurn['fork'];
   jobTrigger?: PendingTurn['jobTrigger'];
   goalTrigger?: PendingTurn['goalTrigger'];
-  /** The provider's records show it took the message (`providerAck.ts`): the turn is carried on, not sent again. */
+  /** The provider's records show it took the message (`TurnLoop.feed`): the turn is carried on, not sent again. */
   taken?: boolean;
+  /** A released park goes ahead of what was typed while it waited. */
+  ahead?: boolean;
   /** The head of a restart's owed list, kept on disk until the run records itself. */
   head?: PendingTurn;
 }
@@ -50,6 +53,7 @@ export interface SendRequest {
   goalTrigger?: PendingTurn['goalTrigger'];
   retryOfSeq?: number;
   deliverDrawn?: number;
+  ahead?: boolean;
 }
 
 export interface RecoveryHost {
@@ -62,8 +66,6 @@ export interface RecoveryHost {
   model(chatId: string): string | undefined;
   /** A visible failure: the turn cannot be carried on. */
   cannotContinue(chatId: string, message: string): void;
-  /** The chat's previous host left a turn that start-up has not yet decided about. */
-  restartPending(chatId: string): boolean;
 }
 
 export class RecoveryOwner {
@@ -79,14 +81,6 @@ export class RecoveryOwner {
 
   state(chatId: string): OwedState | undefined {
     return this.states.get(chatId);
-  }
-
-  /**
-   * The turn is being carried on, or the restart that may carry it on has not decided yet.
-   * Nothing may call a turn gone while this holds: only the owner knows whether it survived.
-   */
-  recovering(chatId: string): boolean {
-    return this.parked(chatId) !== undefined || this.host.restartPending(chatId);
   }
 
   /** Sending or parked: the host still holds a turn for this chat. */
@@ -212,18 +206,6 @@ export class RecoveryOwner {
     this.drawn.set(`${chatId}\u0000${localId}`, seq);
   }
 
-  takeDrawn(chatId: string, localId: string | undefined): number | undefined {
-    if (localId === undefined) return undefined;
-    const key = `${chatId}\u0000${localId}`;
-    const seq = this.drawn.get(key);
-    this.drawn.delete(key);
-    return seq;
-  }
-
-  isDrawn(chatId: string, localId: string | undefined): boolean {
-    return localId !== undefined && this.drawn.has(`${chatId}\u0000${localId}`);
-  }
-
   /**
    * Send a parked or restart-found turn again under a fresh `localId`, as the
    * same turn it was: its bubble, origin, fork and job trigger carry over.
@@ -263,6 +245,7 @@ export class RecoveryOwner {
       ...(turn.fork ? { fork: turn.fork } : {}),
       ...(turn.jobTrigger ? { jobTrigger: turn.jobTrigger } : {}),
       ...(turn.goalTrigger ? { goalTrigger: turn.goalTrigger } : {}),
+      ...(turn.ahead ? { ahead: true } : {}),
     };
 
     // Never drawn: this is the turn's first delivery, not a re-send.
@@ -315,25 +298,6 @@ export class RecoveryOwner {
       'owed turn: the provider has it — continuing with one visible message',
     );
     return this.go(chatId, { ...common, message: CONTINUE_TEXT, localId: randomUUID() }, turn.head);
-  }
-
-  /** A restart's turn whose runner survived: sent on verbatim, it reattaches by its id. */
-  reattach(
-    chatId: string,
-    turn: PendingTurn,
-    localId: string,
-    send: Omit<SendRequest, 'chatId' | 'localId'>,
-  ): Promise<void> {
-    return this.go(chatId, { ...send, chatId, localId }, turn);
-  }
-
-  /**
-   * A message the host has just accepted and is about to start: owed from this
-   * moment, on disk before the server is told it was taken, so a host killed
-   * before the turn starts finds it and delivers it.
-   */
-  holdAccepted(chatId: string, turn: PendingTurn): void {
-    this.hold(chatId, turn);
   }
 
   /** The turn is owed until it runs: `head` is kept on disk so a restart finds it. */

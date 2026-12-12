@@ -13,7 +13,8 @@ import type { BrowserService } from '../browserService.js';
 import type { DocEditor } from '../docEditor.js';
 import type { LiveChats } from '../liveChats.js';
 import type { StopActor, TurnControl, TurnEnd } from '../turnControl.js';
-import type { ExtraMcpServer, SdkRunOptions } from '../sdkBackend.js';
+import type { ExtraMcpServer } from '../providers/claude/env.js';
+import type { SdkRunOptions } from '../sdkBackend.js';
 import type { WakeScheduler } from '../wake.js';
 import type { WatchScheduler } from '../watch.js';
 import type { StrayProcesses } from '../strayProcesses.js';
@@ -46,8 +47,10 @@ import type { Startup } from './startup.js';
 import type { ChatTitles } from './titles.js';
 import type { ChatTodos } from './todos.js';
 import type { ToolRuns } from './toolRuns.js';
+import type { Preflight } from './preflight.js';
+import type { SessionTurns } from './sessionTurns.js';
 import type { TurnPump } from './turnPump.js';
-import type { TurnOrigins, TurnRequest } from './turnRequest.js';
+import type { TurnOrigins } from './turnRequest.js';
 import type { TurnRun } from './turnRun.js';
 import type { VoiceBridge } from './voiceBridge.js';
 
@@ -73,7 +76,7 @@ export interface ChatContext {
   emitState(chatId: string): void;
 
   autoJobs: AutoJobSettings;
-  readonly runs: ReadonlyMap<string, Promise<unknown>>;
+  readonly runs: Map<string, Promise<unknown>>;
 
   readonly accounts: AccountRoute;
   readonly admission: Admission;
@@ -96,7 +99,9 @@ export interface ChatContext {
   readonly recovery: RecoveryOwner;
   readonly parks: ParkRegistry;
   readonly pending: PendingWork;
+  readonly preflight: Preflight;
   readonly pump: TurnPump;
+  readonly sessionTurns: SessionTurns;
   readonly permissionMode: ChatPermissionMode;
   readonly permissions: ChatPermissions;
   readonly refusals: TurnRefusals;
@@ -132,6 +137,7 @@ export interface ChatContext {
     chatId: string,
     harness: HarnessId,
     localId: string | undefined,
+    dirName?: string,
   ): Pick<SdkRunOptions, 'durableTurn'>;
   appendedPromptFor(chatId: string): AppendedPiece[];
   forgetRun(run: TurnRun): void;
@@ -144,7 +150,6 @@ export interface ChatContext {
   };
   abandonTurnOnHistoryFailure(run: TurnRun, err: HistoryWriteError): void;
   readonly sessionProbe: SessionProbe;
-  runQuery(req: TurnRequest): Promise<boolean>;
   reportHistoryFailure(chatId: string, err: HistoryWriteError, causeSeq: number | undefined): void;
 }
 

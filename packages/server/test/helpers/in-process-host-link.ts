@@ -2,7 +2,7 @@
 // instead of a real socket. Tests push synthetic host events with `emit` and
 // read what the server forwarded from `sent`.
 
-import type { WireEvent } from '@patch/wire';
+import { MIN_HOST_PROTOCOL, type WireEvent } from '@patch/wire';
 import {
   fanOut,
   type HostEventGate,
@@ -69,6 +69,13 @@ export class InProcessHostLink implements HostLink {
     const ids = new Set(this.extraOnline);
     if (this.attachedHostId !== null) ids.add(this.attachedHostId);
     return [...ids];
+  }
+
+  /** The protocol every host here speaks: the oldest supported, unless a test says otherwise. */
+  protocol: number = MIN_HOST_PROTOCOL;
+
+  hostProtocol(_hostId: string): number {
+    return this.protocol;
   }
 
   isOnline(hostId: string): boolean {

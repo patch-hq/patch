@@ -10,7 +10,7 @@ import {
 } from '@patch/wire';
 import { harnessModesInclude } from './harnesses.js';
 import type { ChatPart } from './chat/context.js';
-import { setLiveRunPermissionMode } from './sdkBackend.js';
+import { setLiveRunPermissionMode } from './providers/claude/permissions.js';
 import type { SdkPermissionMode } from './chatState.js';
 
 /**

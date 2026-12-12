@@ -1,11 +1,11 @@
-import pino from 'pino';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { describe, expect, it } from 'vitest';
 import { CodexSessions } from '../src/codexSessions.js';
 import { CodexBackend } from '../src/codexBackend.js';
-import { setLiveRunPermissionMode } from '../src/sdkBackend.js';
+import { FakeAppServer, until } from './helpers/fakeAppServer.js';
+import { setLiveRunPermissionMode } from '../src/providers/claude/permissions.js';
 
 // A mode chosen while a Codex turn is running applies from the next turn, except
 // that a turn sitting in plan moves at once ("Approve & resume bypass"): the host
@@ -15,57 +15,40 @@ async function runWithApproval(
   startMode: 'default' | 'plan' = 'default',
 ) {
   const root = mkdtempSync(join(tmpdir(), 'patch-codex-live-mode-'));
-  const history = new CodexSessions(root, pino({ level: 'silent' }));
-  let listener: ((m: any) => void) | undefined;
-  const responses: any[] = [];
+  const server = new FakeAppServer();
+  server.thread = 'thread1';
+  server.replies['thread/start'] = () => ({ thread: { id: 'thread1', path: '/p' } });
   const asked: any[] = [];
-  const emit = (method: string, params: object, id?: number): void =>
-    listener?.({
-      method,
-      ...(id !== undefined ? { id } : {}),
-      params: { threadId: 'thread1', turnId: 't1', ...params },
-    });
-  const client = {
-    subscribe: (fn: (m: any) => void) => {
-      listener = fn;
-      return () => {};
-    },
-    respond: (id: number, result: any) => responses.push({ id, result }),
-    request: async (method: string) => {
-      if (method === 'thread/start') return { thread: { id: 'thread1', path: '/p' } };
-      if (method === 'turn/start') {
-        setTimeout(async () => {
-          if (switchTo) await setLiveRunPermissionMode('c', switchTo);
-          emit('item/commandExecution/requestApproval', { command: 'ls' }, 7);
-          setTimeout(() => emit('turn/completed', { turn: { id: 't1', status: 'completed' } }), 20);
-        }, 0);
-        return { turn: { id: 't1' } };
-      }
-      throw new Error('unexpected ' + method);
-    },
-  };
   const accounts: any = {
     resolveChosen: async () => ({ accountId: 'a' }),
-    turnClient: async () => client,
-    releaseTurnClient: async () => {},
+    processClient: async () => server,
+    releaseClient: async (c: FakeAppServer) => c.close(),
   };
-  const backend = new CodexBackend(accounts, history);
-  for await (const _ of backend.run({
-    prompt: 'work',
-    cwd: root,
-    chatId: 'c',
-    model: 'gpt',
-    permissionMode: startMode,
-    oauthAccessToken: '',
-    abortController: new AbortController(),
-    onPermissionRequest: async (r: any) => {
-      asked.push(r);
-      return { approve: false };
-    },
-  } as any)) {
-    void _; // drain
-  }
-  return { responses, asked };
+  const run = (async () => {
+    for await (const _ of new CodexBackend(accounts, new CodexSessions(root)).run({
+      prompt: 'work',
+      cwd: root,
+      chatId: 'c',
+      model: 'gpt',
+      permissionMode: startMode,
+      oauthAccessToken: '',
+      abortController: new AbortController(),
+      onPermissionRequest: async (r: any) => {
+        asked.push(r);
+        return { approve: false };
+      },
+    } as any)) {
+      void _; // drain
+    }
+  })();
+  await until(() => server.turn !== undefined, 'the turn');
+  if (switchTo) await setLiveRunPermissionMode('c', switchTo);
+  server.ask(7);
+  await until(() => server.responded.length > 0, 'the approval answered');
+  server.finish();
+  await run;
+  rmSync(root, { recursive: true, force: true });
+  return { responses: server.responded, asked };
 }
 
 describe('Codex live permission mode', () => {

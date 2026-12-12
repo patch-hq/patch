@@ -1,7 +1,7 @@
 // What this host reports to the server on a timer: credentials refreshed here, and how it is
 // coping. Also whether it holds the machine awake on AC power.
 
-import { HOST_HEALTH_INTERVAL_MS } from '@patch/wire';
+import { assessHostHealth, HOST_HEALTH_INTERVAL_MS } from '@patch/wire';
 import type { Logger } from 'pino';
 import type { ClaudeAccounts } from './accounts/claudeAccounts.js';
 import type { CodexAccounts } from './codexAccounts.js';
@@ -18,6 +18,8 @@ export interface HostHealthDeps extends Pick<LinkPort, 'send' | 'isLinkOnline'> 
   settings: Pick<HostSettings, 'keepAwakeOnAc'>;
   claudeAccounts: Pick<ClaudeAccounts, 'reportRefreshedCredentials'>;
   codexAccounts: Pick<CodexAccounts, 'refreshedLogins'>;
+  /** Let go of the chat session that has been idle longest. */
+  releaseMemory: () => Promise<unknown>;
 }
 
 export function startHostHealth(d: HostHealthDeps) {
@@ -54,6 +56,7 @@ export function startHostHealth(d: HostHealthDeps) {
       return;
     }
     if (d.isLinkOnline()) d.send({ type: 'host.health', hostId: d.hostId, ...sample });
+    if (assessHostHealth(sample).critical) await d.releaseMemory();
   };
   const timer = setInterval(() => void report(), HOST_HEALTH_INTERVAL_MS);
   timer.unref();

@@ -23,6 +23,7 @@ import { createMetaStore } from '../src/meta.js';
 import { udsRequest } from '../src/mcp.js';
 import { ensureSpecialThreads } from '../src/specialThreads.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
+import { withSessions } from './support/sessions.js';
 
 // The socket is gated as a whole (spec/02 § Control IPC); the MCP child
 // presents the host's local key as a Bearer on every call.
@@ -63,13 +64,13 @@ async function startHost(): Promise<HostStack> {
   const daemon = new Daemon({
     hostId: 'd1',
     metaStore,
-    sdkBackend: {
+    sdkBackend: withSessions({
       run: async function* (opts: { prompt: string }) {
         capturedPrompts.push(opts.prompt);
         yield { type: 'assistant', content: 'ok', sessionId: 'S1' };
         yield { type: 'result', sessionId: 'S1' };
       },
-    },
+    }),
     accountService: fakeAccountService(),
     emit: (e) => upstream.push(e),
     logger: silent,
@@ -211,13 +212,13 @@ describe('TC3 [test-runner] special-thread first turn after a host RESTART (real
     const daemon = new Daemon({
       hostId: 'd1',
       metaStore,
-      sdkBackend: {
+      sdkBackend: withSessions({
         run: async function* (opts: { prompt: string }) {
           capturedPrompts.push(opts.prompt);
           yield { type: 'assistant', content: 'got it', sessionId: 'sess-tg-1' };
           yield { type: 'result', sessionId: 'sess-tg-1' };
         },
-      },
+      }),
       accountService: fakeAccountService(),
       emit: (e) => upstream.push(e),
       logger: silent,

@@ -116,6 +116,61 @@ describe('ServerQueue', () => {
     expect(q.owes('c1')).toBe(false);
   });
 
+  describe('a host that takes messages straight into its running agent', () => {
+    test('is handed a message at once while a turn runs and another is in flight', () => {
+      const q = make({ takesStraightIn: () => true });
+      hostFrame(q, state('running'));
+      q.enqueue('srf-1', input('L1'));
+      q.enqueue('srf-1', input('L2'));
+      expect(ids()).toEqual(['L1', 'L2']);
+      expect(injected.filter((e) => e.type === 'chat.queued')).toEqual([]);
+    });
+
+    test('still holds a message while the host is away, and hands all of them on its return', () => {
+      const q = make({ takesStraightIn: () => true });
+      online = false;
+      q.enqueue('srf-1', input('L1'));
+      q.enqueue('srf-1', input('L2'));
+      expect(ids()).toEqual([]);
+      online = true;
+      hostFrame(q, state('running'));
+      q.hostFactsChanged('c1', 'd1');
+      expect(ids()).toEqual(['L1', 'L2']);
+    });
+
+    test('is not handed a message while it is short of memory', () => {
+      const q = make({ takesStraightIn: () => true, hostCritical: () => true });
+      hostFrame(q, state('running'));
+      q.enqueue('srf-1', input('L1'));
+      expect(ids()).toEqual([]);
+    });
+
+    test('passes a cancel of a message it holds on to the host, tagged with the surface that asked', () => {
+      const q = make({ takesStraightIn: () => true });
+      hostFrame(q, state('running'));
+      q.enqueue('srf-1', input('L1'));
+      ack(q, 'L1');
+      expect(q.unqueue('c1', 'L1')).toBe(false);
+      expect(
+        q.passToHost({ type: 'chat.unqueue_request', chatId: 'c1', localId: 'L1' }, 'srf-2'),
+      ).toBe(true);
+      expect(sent.at(-1)).toMatchObject({
+        hostId: 'd1',
+        event: { type: 'chat.unqueue_request', localId: 'L1', forSurfaceId: 'srf-2' },
+      });
+    });
+  });
+
+  test('a host that does not take messages straight in keeps its queue, and a control is not passed on', () => {
+    const q = make();
+    hostFrame(q, state('running'));
+    q.enqueue('srf-1', input('L1'));
+    expect(ids()).toEqual([]);
+    expect(
+      q.passToHost({ type: 'chat.unqueue_request', chatId: 'c1', localId: 'L1' }, 'srf-1'),
+    ).toBe(false);
+  });
+
   test('a message sent right behind one in flight waits for it, and for the turn it starts', () => {
     const q = make();
     hostFrame(q, state('idle'));

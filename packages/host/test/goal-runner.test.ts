@@ -361,15 +361,18 @@ describe('after a failed turn and an off-track check-in', () => {
   });
 
   it('tells the agent it is off track on the nudge, and declares nothing for the user', async () => {
-    const { daemon, folder, prompts } = goalHarness((input) =>
-      input.checkIn
+    let nudged = false;
+    const { daemon, folder, prompts } = goalHarness((input) => {
+      const offTrack = input.checkIn && !nudged;
+      nudged ||= offTrack === true;
+      return offTrack
         ? ruling([item('open')], {
             reason: 'not there yet',
             onTrack: 'off_track',
             onTrackReason: 'it is rewriting the build',
           })
-        : finishing(input),
-    );
+        : finishing(input);
+    });
     const chatId = await daemon.spawner.spawn({ folder });
     await daemon.goals.set(
       chatId,

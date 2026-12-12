@@ -29,6 +29,7 @@ import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend, SdkEnvelope } from '../src/sdkBackend.js';
 import { limitError } from './limitErrors.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
+import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
 const NOW = Date.UTC(2023, 10, 14, 12, 0, 0);
@@ -54,7 +55,7 @@ interface Probe {
 }
 
 function backend(probe: Probe): SdkBackend {
-  return {
+  return withSessions({
     run: (opts): AsyncGenerator<SdkEnvelope> => {
       async function* gen(): AsyncGenerator<SdkEnvelope> {
         probe.running += 1;
@@ -76,7 +77,7 @@ function backend(probe: Probe): SdkBackend {
       }
       return gen();
     },
-  };
+  });
 }
 
 async function parkChats(n: number, opts: { admitTimeoutMs?: number } = {}) {
@@ -207,7 +208,7 @@ describe('a turn resumed onto a session with no transcript', () => {
     const daemon = new Daemon({
       hostId: 'd1',
       metaStore: createMetaStore(home),
-      sdkBackend: {
+      sdkBackend: withSessions({
         run: (opts): AsyncGenerator<SdkEnvelope> => {
           seen.push({
             prompt: opts.prompt,
@@ -231,7 +232,7 @@ describe('a turn resumed onto a session with no transcript', () => {
           }
           return gen();
         },
-      },
+      }),
       accountService: fakeAccountService({
         resolveCredential: async () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
         nextAfterExhausted: () => undefined,
@@ -290,7 +291,7 @@ describe('a chat that never answered anything', () => {
     const daemon = new Daemon({
       hostId: 'd1',
       metaStore: createMetaStore(home),
-      sdkBackend: {
+      sdkBackend: withSessions({
         run: (opts): AsyncGenerator<SdkEnvelope> => {
           runs.push({
             resume: opts.resumeSessionId,
@@ -303,7 +304,7 @@ describe('a chat that never answered anything', () => {
           }
           return gen();
         },
-      },
+      }),
       accountService: fakeAccountService({
         resolveCredential: async () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
         nextAfterExhausted: () => undefined,

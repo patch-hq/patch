@@ -16,6 +16,7 @@ import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { createClaudeSessionProbe } from '../src/history.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
+import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -32,7 +33,7 @@ function setup(opts: { costPerTurn?: number; gate?: Promise<void> } = {}) {
   const daemon = new Daemon({
     hostId: 'd1',
     metaStore,
-    sdkBackend: {
+    sdkBackend: withSessions({
       run: async function* (opts: { prompt: string }) {
         capturedPrompts.push(opts.prompt);
         if (capturedPrompts.length === 1 && gate) await gate;
@@ -45,7 +46,7 @@ function setup(opts: { costPerTurn?: number; gate?: Promise<void> } = {}) {
           };
         }
       },
-    },
+    }),
     accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: silent,

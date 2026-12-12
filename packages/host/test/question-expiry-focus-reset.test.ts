@@ -13,7 +13,7 @@ import { QUESTION_EXPIRY_SECONDS_DEFAULT } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { APPROVAL_ANSWER_TIMEOUT_MS } from '../src/chat/permissionPolicy.js';
 import { createMetaStore } from '../src/meta.js';
-import { createMockSdkBackend } from '../src/sdkBackend.js';
+import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });

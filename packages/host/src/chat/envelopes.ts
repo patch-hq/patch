@@ -6,7 +6,8 @@ import type {
 } from '@patch/wire';
 import type { SdkPermissionMode } from '../chatState.js';
 import { assistantContextTokens, resultContextWindow } from '../contextUsage.js';
-import { isModelOutput, type SdkEnvelope } from '../sdkBackend.js';
+import { isModelOutput } from '../providers/claude/limits.js';
+import { type SdkEnvelope } from '../sdkBackend.js';
 import type { ChatPart } from './context.js';
 import type { TurnRun } from './turnRun.js';
 

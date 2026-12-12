@@ -7,7 +7,7 @@
 // died on a spend limit and left its Todoist task untouched for four days.
 
 import { describe, it, expect } from 'vitest';
-import { limitFactsOf } from '../src/sdkBackend.js';
+import { limitFactsOf } from '../src/providers/claude/limits.js';
 
 /** The shape Claude Code actually emits, trimmed to the fields that matter. */
 const SPEND_LIMIT_MESSAGE = {

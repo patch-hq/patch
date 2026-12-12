@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { buildPatchToolsServer } from '../src/mcp.js';
-import { DISALLOWED_NATIVE_TOOLS } from '../src/sdkBackend.js';
+import { DISALLOWED_NATIVE_TOOLS } from '../src/providers/claude/permissions.js';
 import { getPatchToolsPrompt } from '../src/toolsPrompt.js';
 
 // A disallowed tool's exact, case-sensitive name standing alone as a word is

@@ -10,8 +10,9 @@ import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
 import type { HookCheckRequestEvent } from '@patch/wire';
 import { handleHookCheck, parseHookOutcome } from '../src/hookCheck.js';
-import { createMockSdkBackend } from '../src/sdkBackend.js';
+import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import type { OAuthCheckResult } from '../src/hostOptions.js';
+import { withSessions } from './support/sessions.js';
 
 const silentLogger = pino({ level: 'silent' });
 
@@ -209,7 +210,7 @@ describe('handleHookCheck — prompt', () => {
       prompt: { instructions: 'Be nice.', model: 'claude-haiku-4-5-20251001' },
     });
     const result = await run(event, {
-      sdkBackend: sdk,
+      sdkBackend: withSessions(sdk),
       resolveOAuth: () => ({ ok: true, accessToken: 't' }),
       logger: silentLogger,
     });
@@ -235,7 +236,7 @@ describe('handleHookCheck — prompt', () => {
       context: { ...baseEvent().context, images },
     });
     const result = await run(event, {
-      sdkBackend: sdk,
+      sdkBackend: withSessions(sdk),
       resolveOAuth: () => ({ ok: true, accessToken: 't' }),
       logger: silentLogger,
     });
@@ -258,7 +259,7 @@ describe('handleHookCheck — prompt', () => {
         context: { ...baseEvent().context, toolCallsSummary: 'Ran 2 commands, read 1 file' },
       }),
       {
-        sdkBackend: sdk,
+        sdkBackend: withSessions(sdk),
         resolveOAuth: () => ({ ok: true, accessToken: 't' }),
         logger: silentLogger,
       },
@@ -278,7 +279,7 @@ describe('handleHookCheck — prompt', () => {
         prompt: { instructions: 'x', model: 'claude-haiku-4-5-20251001' },
       }),
       {
-        sdkBackend: sdk,
+        sdkBackend: withSessions(sdk),
         resolveOAuth: () => ({ ok: true, accessToken: 't' }),
         logger: silentLogger,
       },
@@ -298,7 +299,7 @@ describe('handleHookCheck — prompt', () => {
       prompt: { instructions: 'Be nice.', model: 'claude-haiku-4-5-20251001' },
     });
     const result = await run(event, {
-      sdkBackend: sdk,
+      sdkBackend: withSessions(sdk),
       resolveOAuth: () => ({ ok: true, accessToken: 't' }),
       logger: silentLogger,
     });

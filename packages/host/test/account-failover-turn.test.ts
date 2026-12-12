@@ -10,17 +10,18 @@
 // which arrives on the credential itself — nothing is stamped on the chat.
 
 import { describe, expect, it, vi } from 'vitest';
-import { mkdirSync, mkdtempSync, realpathSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
-import { TurnFailedError } from '../src/sdkBackend.js';
+import { TurnFailedError } from '../src/providers/claude/limits.js';
 import type { SdkBackend, SdkEnvelope, SdkRunOptions } from '../src/sdkBackend.js';
 import { limitError } from './limitErrors.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
+import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
 const SPEND_LIMIT =
@@ -36,7 +37,7 @@ const SPEND_LIMIT =
  * all — that is the failover.
  */
 function backendFailingFirst(runs: { n: number }): SdkBackend {
-  return {
+  return withSessions({
     run: (_opts: SdkRunOptions): AsyncGenerator<SdkEnvelope> => {
       runs.n += 1;
       const first = runs.n === 1;
@@ -47,7 +48,7 @@ function backendFailingFirst(runs: { n: number }): SdkBackend {
       }
       return gen();
     },
-  };
+  });
 }
 
 function setup(opts: {
@@ -111,6 +112,60 @@ describe('a spent account moves the chat on and the turn runs again', () => {
     expect(daemon.chatState.get(chatId)).not.toHaveProperty('accountId');
   });
 
+  it('sends again the message the agent had started, once: the cut-off attempt is cancelled and the new one completes', async () => {
+    const prompts: string[] = [];
+    const home = mkdtempSync(join(tmpdir(), 'patch-failover-ledger-'));
+    const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-failover-ledger-folder-')));
+    const events: WireEvent[] = [];
+    let runN = 0;
+    let id = 0;
+    const daemon = new Daemon({
+      hostId: 'd1',
+      metaStore: createMetaStore(home),
+      sdkBackend: withSessions({
+        run: (opts: SdkRunOptions): AsyncGenerator<SdkEnvelope> => {
+          prompts.push(opts.prompt);
+          runN += 1;
+          const first = runN === 1;
+          async function* gen(): AsyncGenerator<SdkEnvelope> {
+            // The agent has begun the message when the account runs dry.
+            yield { type: 'assistant', content: 'working', raw: {} };
+            if (first) throw limitError(SPEND_LIMIT);
+            yield { type: 'result', sessionId: 'sess-1', content: 'done', raw: {} };
+          }
+          return gen();
+        },
+      }),
+      accountService: fakeAccountService({
+        resolveCredential: async () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
+        nextAfterExhausted: () => 'a2',
+      }),
+      emit: (e) => events.push(e),
+      logger: silent,
+      now: () => 1_700_000_000_000,
+      generateChatId: () => `chat-${++id}`,
+    });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'go', localId: 'L1' });
+    await vi.waitFor(() => expect(prompts.length).toBeGreaterThanOrEqual(2), { timeout: 10_000 });
+    await vi.waitFor(() => expect(daemon.chatState.get(chatId)?.activity).toBe('idle'), {
+      timeout: 10_000,
+    });
+
+    // The message was begun on the first account and is sent again once, on the next.
+    expect(prompts).toEqual(['go', 'go']);
+    const ledger = JSON.parse(
+      readFileSync(join(home, 'chats', chatId, 'session.json'), 'utf8'),
+    ) as { entries: Array<{ localId: string; content: string; state: string }> };
+    const forGo = ledger.entries.filter((e) => e.content === 'go');
+    expect(forGo.map((e) => e.state)).toEqual(['cancelled', 'completed']);
+    // The person sees one message, not a repeat of it.
+    const userBubbles = events.filter(
+      (e) => e.type === 'chat.message' && (e as { role?: string }).role === 'user',
+    );
+    expect(userBubbles).toHaveLength(1);
+  });
+
   it('does NOT mark the chat errored — the turn is being retried, not lost', async () => {
     const { daemon, folder } = setup({ nextAccount: () => 'a2' });
     const chatId = await daemon.spawner.spawn({ folder, accountId: 'a1' });
@@ -143,7 +198,7 @@ describe('a spent account moves the chat on and the turn runs again', () => {
     const daemon = new Daemon({
       hostId: 'd1',
       metaStore: createMetaStore(home),
-      sdkBackend: {
+      sdkBackend: withSessions({
         run: (): AsyncGenerator<SdkEnvelope> => {
           runs.n += 1;
           async function* gen(): AsyncGenerator<SdkEnvelope> {
@@ -152,7 +207,7 @@ describe('a spent account moves the chat on and the turn runs again', () => {
           }
           return gen();
         },
-      },
+      }),
       accountService: fakeAccountService({
         resolveCredential: async () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
         nextAfterExhausted: () => {
@@ -202,7 +257,7 @@ describe('a spent account moves the chat on and the turn runs again', () => {
     const daemon = new Daemon({
       hostId: 'd1',
       metaStore: createMetaStore(home),
-      sdkBackend: {
+      sdkBackend: withSessions({
         run: (): AsyncGenerator<SdkEnvelope> => {
           async function* gen(): AsyncGenerator<SdkEnvelope> {
             throw new TurnFailedError(
@@ -217,7 +272,7 @@ describe('a spent account moves the chat on and the turn runs again', () => {
           }
           return gen();
         },
-      },
+      }),
       accountService: fakeAccountService({
         resolveCredential: async () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
         nextAfterExhausted: (_chatId, _spent, _msg, limit) => {
@@ -245,7 +300,7 @@ describe('a spent account moves the chat on and the turn runs again', () => {
     const daemon = new Daemon({
       hostId: 'd1',
       metaStore: createMetaStore(home),
-      sdkBackend: {
+      sdkBackend: withSessions({
         run: (): AsyncGenerator<SdkEnvelope> => {
           async function* gen(): AsyncGenerator<SdkEnvelope> {
             throw new Error('API Error: 529 overloaded_error');
@@ -253,7 +308,7 @@ describe('a spent account moves the chat on and the turn runs again', () => {
           }
           return gen();
         },
-      },
+      }),
       accountService: fakeAccountService({
         nextAfterExhausted: () => {
           asked += 1;
@@ -386,7 +441,7 @@ describe('an account switch resumes the same session (spec/10 § Limits)', () =>
     const daemon = new Daemon({
       hostId: 'd1',
       metaStore: createMetaStore(home),
-      sdkBackend: {
+      sdkBackend: withSessions({
         run: (opts: SdkRunOptions): AsyncGenerator<SdkEnvelope> => {
           seen.push(opts);
           const fail = failNext;
@@ -405,7 +460,7 @@ describe('an account switch resumes the same session (spec/10 § Limits)', () =>
           }
           return gen();
         },
-      },
+      }),
       accountService: fakeAccountService({
         resolveCredential: async () => ({
           ok: true as const,
@@ -459,7 +514,7 @@ describe('a failure that is not about credit does not spend an account', () => {
     const daemon = new Daemon({
       hostId: 'd1',
       metaStore: createMetaStore(home),
-      sdkBackend: {
+      sdkBackend: withSessions({
         run: (): AsyncGenerator<SdkEnvelope> => {
           async function* gen(): AsyncGenerator<SdkEnvelope> {
             throw new Error('Cannot write to terminated process');
@@ -467,7 +522,7 @@ describe('a failure that is not about credit does not spend an account', () => {
           }
           return gen();
         },
-      },
+      }),
       accountService: fakeAccountService({
         resolveCredential: async () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
         limitInfo: () => ({
@@ -502,7 +557,7 @@ describe('a failure that is not about credit does not spend an account', () => {
     const daemon = new Daemon({
       hostId: 'd1',
       metaStore: createMetaStore(home),
-      sdkBackend: {
+      sdkBackend: withSessions({
         run: (): AsyncGenerator<SdkEnvelope> => {
           async function* gen(): AsyncGenerator<SdkEnvelope> {
             throw new Error('Claude Code process exited with code 143');
@@ -510,7 +565,7 @@ describe('a failure that is not about credit does not spend an account', () => {
           }
           return gen();
         },
-      },
+      }),
       accountService: fakeAccountService({
         resolveCredential: async () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
         limitInfo: () => ({ scope: 'week' as const, resetsAt: NOW + 3_600_000 }),

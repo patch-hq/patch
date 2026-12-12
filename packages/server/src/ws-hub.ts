@@ -108,7 +108,11 @@ export interface WsHubDeps {
    * Bind the host's authenticated socket to the host link. Absent: host hellos
    * are rejected (the in-process test link cannot accept a real socket).
    */
-  attachHost?: (socket: WebSocket, hostId: string, opts: { outboxEpoch: string }) => void;
+  attachHost?: (
+    socket: WebSocket,
+    hostId: string,
+    opts: { outboxEpoch: string; protocol: number },
+  ) => void;
   /** Override clock for tests (returns unix seconds). */
   nowSec?: () => number;
   /** Hello-frame timeout (override for tests). */

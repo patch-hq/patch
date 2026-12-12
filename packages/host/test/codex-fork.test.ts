@@ -1,4 +1,3 @@
-import pino from 'pino';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -6,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { CodexSessions } from '../src/codexSessions.js';
 import { CodexBackend, codexTurnHolding } from '../src/codexBackend.js';
 import type { SdkEnvelope } from '../src/sdkBackend.js';
+import { FakeAppServer, until } from './helpers/fakeAppServer.js';
 
 // A fork names the entry the new branch keeps through by the id the record
 // holds for it (an item id). Codex forks at whole turns, so the adapter asks
@@ -39,58 +39,39 @@ describe('Codex fork', () => {
   it('forks the prior thread through the turn holding the recorded entry', async () => {
     const root = mkdtempSync(join(tmpdir(), 'patch-codex-fork-'));
     try {
-      const sessions = new CodexSessions(root, pino({ level: 'silent' }));
+      const sessions = new CodexSessions(root);
       sessions.begin('codex-parent', '/codex/parent.jsonl');
-      const calls: { method: string; params: any }[] = [];
-      let listener: ((m: any) => void) | undefined;
-      const client = {
-        subscribe: (fn: (m: any) => void) => {
-          listener = fn;
-          return () => {};
-        },
-        request: async (method: string, params: any) => {
-          calls.push({ method, params });
-          if (method === 'thread/read') return { thread: { turns: TURNS } };
-          if (method === 'thread/fork')
-            return { thread: { id: 'child', path: '/codex/child.jsonl' } };
-          if (method === 'turn/start') {
-            setTimeout(
-              () =>
-                listener?.({
-                  method: 'turn/completed',
-                  params: {
-                    threadId: 'child',
-                    turnId: 't3',
-                    turn: { id: 't3', status: 'completed' },
-                  },
-                }),
-              0,
-            );
-            return { turn: { id: 't3' } };
-          }
-          throw new Error('unexpected ' + method);
-        },
-      };
+      const server = new FakeAppServer();
+      server.thread = 'child';
+      server.replies['thread/read'] = () => ({ thread: { turns: TURNS } });
+      server.replies['thread/fork'] = () => ({
+        thread: { id: 'child', path: '/codex/child.jsonl' },
+      });
       const accounts: any = {
         resolveChosen: async () => ({ accountId: 'a' }),
-        turnClient: async () => client,
-        releaseTurnClient: async () => {},
+        processClient: async () => server,
+        releaseClient: async (c: FakeAppServer) => c.close(),
       };
       const events: SdkEnvelope[] = [];
-      for await (const e of new CodexBackend(accounts, sessions).run({
-        prompt: 'again',
-        cwd: root,
-        chatId: 'c',
-        model: 'gpt',
-        permissionMode: 'acceptEdits',
-        oauthAccessToken: '',
-        abortController: new AbortController(),
-        resumeSessionId: 'codex-parent',
-        fork: { throughNativeId: 'a1' },
-      } as any))
-        events.push(e);
-      const fork = calls.find((c) => c.method === 'thread/fork')!;
-      expect(fork.params).toMatchObject({
+      const run = (async () => {
+        for await (const e of new CodexBackend(accounts, sessions).run({
+          prompt: 'again',
+          cwd: root,
+          chatId: 'c',
+          model: 'gpt',
+          permissionMode: 'acceptEdits',
+          oauthAccessToken: '',
+          abortController: new AbortController(),
+          resumeSessionId: 'codex-parent',
+          fork: { throughNativeId: 'a1' },
+        } as any))
+          events.push(e);
+      })();
+      await until(() => server.turn !== undefined, 'the turn on the fork');
+      server.finish();
+      await run;
+      const [fork] = server.callsTo('thread/fork');
+      expect(fork).toMatchObject({
         threadId: 'parent',
         path: '/codex/parent.jsonl',
         lastTurnId: 't1',

@@ -40,11 +40,13 @@ import { createMetaStore } from '../../../host/src/meta.js';
 import type { BrowserManager } from '../../../host/src/browser.js';
 import type { HostOptions } from '../../../host/src/hostOptions.js';
 import { chatInputToSendOptions } from '../../../host/src/sendOptions.js';
+import { chatFrames, createChatCommands } from '../../../host/src/link/chatCommands.js';
 import {
   createMockSdkBackend,
   type MockSdkBackend,
-  type SdkBackend,
-} from '../../../host/src/sdkBackend.js';
+} from '../../../host/src/providers/claude/mock.js';
+import { withSessions } from '../../../host/test/support/sessions.js';
+import { type SdkBackend } from '../../../host/src/sdkBackend.js';
 import { createClaudeSessionProbe } from '../../../host/src/history.js';
 import { createServerLink, type ServerLink } from '../../../host/src/serverLink.js';
 import { Outbox } from '../../../host/src/outbox.js';
@@ -127,7 +129,7 @@ export interface HarnessOptions {
    * Wrap the main host's mock SDK backend, to script what the provider does
    * (refuse a turn with a limit, hold one open). The mock stays the only mock.
    */
-  wrapSdk?: (mock: MockSdkBackend) => SdkBackend;
+  wrapSdk?: (mock: MockSdkBackend) => Pick<SdkBackend, 'run'>;
   /**
    * The main host's browser, in place of the real Chromium (which on a Mac takes
    * over the screen). Only for tests of what the host does around a hand-off.
@@ -313,7 +315,7 @@ export async function startHarness(opts: HarnessOptions = {}): Promise<E2EHarnes
     const hostDaemon = new Daemon({
       hostId: id,
       metaStore,
-      sdkBackend: opts.wrapSdk && id === hostId ? opts.wrapSdk(hostSdk) : hostSdk,
+      sdkBackend: opts.wrapSdk && id === hostId ? withSessions(opts.wrapSdk(hostSdk)) : hostSdk,
       sdkBackendKind: 'mock',
       accountService: fakeAccountService(),
       sessionProbe: createClaudeSessionProbe({ claudeProjectsRoot: hostClaudeRoot }),
@@ -625,8 +627,13 @@ async function handleServerEvent(
         await daemon.stopChat(event.chatId, 'user');
         return;
       case 'chat.promote_request':
-        // As the real host does (host/src/index.ts): interrupt so the server's queue hands over now.
-        await daemon.promoteInput(event.chatId);
+        await chatFrames[event.type](createChatCommands(daemon, silent), event);
+        return;
+      case 'chat.unqueue_request':
+        await chatFrames[event.type](createChatCommands(daemon, silent), event);
+        return;
+      case 'chat.edit_queued_request':
+        await chatFrames[event.type](createChatCommands(daemon, silent), event);
         return;
       case 'chat.resume_request':
         await daemon.resumeChat(event.chatId);

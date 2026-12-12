@@ -13,7 +13,6 @@ function make() {
       return Promise.resolve();
     },
     persist: () => undefined,
-    restartPending: () => false,
     currentSessionId: () => 's1',
     model: () => 'claude-opus-5',
     cannotContinue: (_chat, message) => failures.push(message),

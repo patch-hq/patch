@@ -8,6 +8,7 @@ import { makeGoalEvaluator } from '../src/goalEvaluator.js';
 import type { GoalEvalInput } from '../src/goalEvalTypes.js';
 import { checkRuling, verdictTool } from '../src/goalVerdictTool.js';
 import type { SdkBackend } from '../src/sdkBackend.js';
+import { withSessions } from './support/sessions.js';
 
 const input: GoalEvalInput = {
   chatId: 'chat-1',
@@ -27,7 +28,7 @@ const bad = {
 };
 
 function judgeCalling(...calls: unknown[]) {
-  const sdkBackend: SdkBackend = {
+  const sdkBackend: SdkBackend = withSessions({
     run: async function* () {
       for (const args of calls) {
         yield {
@@ -38,7 +39,7 @@ function judgeCalling(...calls: unknown[]) {
       }
       yield { type: 'result', sessionId: 's' };
     },
-  };
+  });
   const logged: Array<Record<string, unknown>> = [];
   const logger = pino(
     { level: 'warn' },

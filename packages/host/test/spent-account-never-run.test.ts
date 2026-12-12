@@ -19,6 +19,7 @@ import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend, SdkEnvelope } from '../src/sdkBackend.js';
 import { lastOwed } from './serverView.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
+import { withSessions } from './support/sessions.js';
 
 const NOW = Date.UTC(2026, 10, 23, 15);
 const HOUR = 3_600_000;
@@ -98,7 +99,7 @@ describe('a turn with nowhere to run does not start', () => {
     const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-spent-folder-')));
     const events: WireEvent[] = [];
     const calls = { n: 0 };
-    const backend: SdkBackend = {
+    const backend: SdkBackend = withSessions({
       run: (): AsyncGenerator<SdkEnvelope> => {
         calls.n += 1;
         async function* gen(): AsyncGenerator<SdkEnvelope> {
@@ -106,13 +107,13 @@ describe('a turn with nowhere to run does not start', () => {
         }
         return gen();
       },
-    };
+    });
     const asked: Array<string | undefined> = [];
     let id = 0;
     const daemon = new Daemon({
       hostId: 'd1',
       metaStore: createMetaStore(home),
-      sdkBackend: backend,
+      sdkBackend: withSessions(backend),
       accountService: fakeAccountService({
         resolveCredential: async () => credential,
         nextAfterExhausted: (_chatId, spent) => {

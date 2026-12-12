@@ -17,6 +17,7 @@ import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend } from '../src/sdkBackend.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
+import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
 const tick = (ms = 40): Promise<void> => new Promise((r) => setTimeout(r, ms));
@@ -24,14 +25,14 @@ const tick = (ms = 40): Promise<void> => new Promise((r) => setTimeout(r, ms));
 /** A backend that replies with scripted text for each prompt, no tool calls. */
 function textBackend(script: Record<string, string> = {}) {
   const prompts: string[] = [];
-  const backend: SdkBackend = {
+  const backend: SdkBackend = withSessions({
     async *run(opts) {
       prompts.push(opts.prompt);
       const reply = script[opts.prompt] ?? `reply:${opts.prompt}`;
-      yield { type: 'result', sessionId: 'sess' };
       yield { type: 'assistant', content: reply, sessionId: 'sess' };
+      yield { type: 'result', sessionId: 'sess' };
     },
-  };
+  });
   return { backend, prompts };
 }
 
@@ -45,7 +46,7 @@ function setup(backend: SdkBackend, opts: { checkAgentResponseHooks?: boolean } 
   const daemon = new Daemon({
     hostId: 'd1',
     metaStore,
-    sdkBackend: backend,
+    sdkBackend: withSessions(backend),
     accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: silent,

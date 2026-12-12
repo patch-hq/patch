@@ -18,7 +18,7 @@ import { buildAll, type BuiltApp } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { Daemon } from '../../host/src/chatRunner.js';
 import { createMetaStore } from '../../host/src/meta.js';
-import { createMockSdkBackend } from '../../host/src/sdkBackend.js';
+import { createMockSdkBackend } from '../../host/src/providers/claude/mock.js';
 import { createServerLink, type ServerLink } from '../../host/src/serverLink.js';
 import { Outbox } from '../../host/src/outbox.js';
 import { InboxCursor } from '../../host/src/inboxCursor.js';

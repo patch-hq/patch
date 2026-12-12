@@ -193,7 +193,9 @@ export class ParkRegistry {
     if (!pending) return true;
     this.host.startup.refuseVisibly(
       chatId,
-      this.host.recovery.resend(chatId, pending, this.resumeLocalId('manual', chatId)),
+      this.host.recovery.resend(chatId, pending, this.resumeLocalId('manual', chatId), {
+        ahead: true,
+      }),
     );
     return true;
   }
@@ -205,7 +207,9 @@ export class ParkRegistry {
     this.host.recovery.unpark(chatId);
     this.host.recovery.markSending(chatId);
     this.host.emitState(chatId);
-    return this.host.recovery.resend(chatId, pending, this.resumeLocalId('rl', chatId));
+    return this.host.recovery.resend(chatId, pending, this.resumeLocalId('rl', chatId), {
+      ahead: true,
+    });
   }
 
   private resumeLocalId(kind: 'manual' | 'rl', chatId: string): string {

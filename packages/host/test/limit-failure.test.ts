@@ -10,7 +10,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { limitFailureMessage, statedLimitOf } from '../src/limitFailure.js';
-import { limitFactsOf } from '../src/sdkBackend.js';
+import { limitFactsOf } from '../src/providers/claude/limits.js';
 
 /** The real message, from the 7 Sep run that died on a spend limit. */
 const SPEND_LIMIT_MESSAGE = {

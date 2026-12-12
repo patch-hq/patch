@@ -78,7 +78,7 @@ const OwedTurn = z
     waitingFor: z.enum(['credit', 'connection']).optional(),
     /**
      * The provider's own records showed it took this turn's message before the turn
-     * stopped (`providerAck.ts`). Kept with a wait so that when it ends, the turn is
+     * stopped (`TurnLoop.feed`). Kept with a wait so that when it ends, the turn is
      * carried on with Continue rather than its message sent a second time.
      */
     taken: z.literal(true).optional(),

@@ -86,10 +86,12 @@ import {
   CLASSIFIER_SYSTEM_PROMPT,
   INVESTIGATOR_SYSTEM_PROMPT,
   RESEARCH_SYSTEM_PROMPT,
+} from '../../src/providers/claude/options.js';
+import {
   backgroundToolDenyMessage,
   docModeDenyMessage,
   detachDenyMessage,
-} from '../../src/sdkBackend.js';
+} from '../../src/providers/claude/permissions.js';
 import { buildPrompt as buildTitlePrompt } from '../../src/titleGen.js';
 import { buildToolRunPrompt } from '../../src/toolRunGen.js';
 import {

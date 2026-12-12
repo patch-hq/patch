@@ -17,8 +17,9 @@ import { testControlDeps } from './helpers/controlDeps.js';
 import { MemoryJobsStore } from '../src/jobs-interface.js';
 import { createMetaStore } from '../src/meta.js';
 import { buildPatchToolsServer } from '../src/mcp.js';
-import { createMockSdkBackend } from '../src/sdkBackend.js';
+import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
+import { withSessions } from './support/sessions.js';
 
 // The socket is gated as a whole (spec/02 § Control IPC); the MCP child
 // presents the host's local key as a Bearer on every call.
@@ -35,7 +36,7 @@ describe('patch-tools MCP server — full client round-trip', () => {
   const daemon = new Daemon({
     hostId: 'd1',
     metaStore,
-    sdkBackend: sdk,
+    sdkBackend: withSessions(sdk),
     accountService: fakeAccountService(),
     emit: () => undefined,
     logger: silent,
@@ -648,7 +649,7 @@ describe('patch_activity — full MCP round-trip with a configured getActivity',
   const daemon = new Daemon({
     hostId: 'd1',
     metaStore: createMetaStore(home),
-    sdkBackend: sdk,
+    sdkBackend: withSessions(sdk),
     accountService: fakeAccountService(),
     emit: () => undefined,
     logger: silent,

@@ -17,6 +17,7 @@
 // composer: the wedge is in the host's pump, so fixing it there fixes it for
 // web, desktop, mobile and voice at once.
 
+import { whileWorkingNote } from '../src/chat/prompt.js';
 import { describe, it, expect, vi } from 'vitest';
 import { mkdtempSync, mkdirSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -29,7 +30,7 @@ import {
   questionExpiredMessage,
 } from '../src/chat/permissionPolicy.js';
 import { createMetaStore } from '../src/meta.js';
-import { createMockSdkBackend } from '../src/sdkBackend.js';
+import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
@@ -127,7 +128,7 @@ describe('sending a message cancels the outstanding AskUserQuestion (spec/02)', 
 
     // ...and the typed message is not stuck behind it — it ran as its own turn,
     // and the chat is idle rather than parked.
-    expect(assistantText(events)).toContain(`[mock] echo: ${TYPED}`);
+    expect(assistantText(events)).toContain(`[mock] echo: ${whileWorkingNote('user')}${TYPED}`);
     expect(daemon.chatState.get(chatId)?.activity).toBe('idle');
     expect(daemon.permissions.pendingFor(chatId)).toBeUndefined();
   });
@@ -147,26 +148,7 @@ describe('sending a message cancels the outstanding AskUserQuestion (spec/02)', 
     await tick(400);
 
     expect(toolResult(events, 'AskUserQuestion')).toBe(QUESTION_SUPERSEDED_MESSAGE);
-    expect(assistantText(events)).toContain(`[mock] echo: ${TYPED}`);
-    expect(daemon.chatState.get(chatId)?.activity).toBe('idle');
-  });
-
-  it('does not queue the message behind an agent that keeps working after the question is cancelled', async () => {
-    // A real agent carries on after a refusal (it writes a reply), so the typed
-    // message used to sit QUEUED until that reply finished. A question is not a
-    // running turn: the message replaces it and runs at once.
-    const { daemon, events, folder } = setup();
-    const chatId = await daemon.spawner.spawn({
-      folder,
-      prompt: '[[ask-user-question]][[linger]]',
-    });
-    await tick();
-    permissionRequest(events);
-
-    await daemon.pump.sendInput({ chatId, message: TYPED, localId: 'local-1' });
-    await tick(100);
-
-    expect(assistantText(events)).toContain(`[mock] echo: ${TYPED}`);
+    expect(assistantText(events)).toContain(`[mock] echo: ${whileWorkingNote('user')}${TYPED}`);
     expect(daemon.chatState.get(chatId)?.activity).toBe('idle');
   });
 
@@ -264,7 +246,9 @@ describe('sending a message cancels the outstanding AskUserQuestion (spec/02)', 
     await tick();
 
     expect(permissionResponses(events)).toHaveLength(1);
-    expect(assistantText(events).filter((t) => t === `[mock] echo: ${TYPED}`)).toHaveLength(1);
+    expect(
+      assistantText(events).filter((t) => t === `[mock] echo: ${whileWorkingNote('user')}${TYPED}`),
+    ).toHaveLength(1);
   });
 });
 
@@ -286,12 +270,14 @@ describe('typing does NOT decide a tool approval (spec/02)', () => {
     expect(permissionResponses(events)).toHaveLength(0);
     expect(daemon.permissions.pendingFor(chatId)).toBe(req.requestId);
     expect(daemon.chatState.get(chatId)?.activity).toBe('awaiting-permission');
-    expect(assistantText(events)).not.toContain(`[mock] echo: ${TYPED}`);
+    expect(assistantText(events)).not.toContain(`[mock] echo: ${whileWorkingNote('user')}${TYPED}`);
 
     // Answering it by hand still drains the queue, so the message was queued
     // rather than dropped.
     daemon.permissions.respond({ requestId: req.requestId, decision: 'approve' });
-    await vi.waitFor(() => expect(assistantText(events)).toContain(`[mock] echo: ${TYPED}`));
+    await vi.waitFor(() =>
+      expect(assistantText(events)).toContain(`[mock] echo: ${whileWorkingNote('user')}${TYPED}`),
+    );
   });
 });
 

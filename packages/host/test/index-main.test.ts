@@ -59,7 +59,7 @@ import { handleServerEvent } from './helpers/handleServerEvent.js';
 import type { MainTestHooks } from '../src/testing.js';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
-import { createMockSdkBackend } from '../src/sdkBackend.js';
+import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { FolderRegistry } from '../src/folders.js';
 import { UnsupportedClipFormatError, type WhisperBackend } from '../src/audio/whisper.js';
 import { mintVoiceToken } from '../src/audio/token-verifier.js';
@@ -3337,14 +3337,11 @@ describe('src/index.ts main() — full host boot', () => {
       const mockSdk = boot.ready.sdkBackend as unknown as {
         enqueue(events: Array<Record<string, unknown>>): void;
       };
-      // spawning a chat's first message ALSO fires an async title-generation
-      // turn (src/chatRunner.ts maybeGenerateTitle) that calls the SAME mock
-      // backend's `run()` and consumes from the SAME FIFO queue. It wins the
-      // race (its path to `run()` is shorter than the real turn's), so a
-      // harmless script is queued first for it to consume, and the real
-      // rate-limit-carrying script is queued second for the actual chat turn.
-      mockSdk.enqueue([{ type: 'assistant', content: 'Title' }]);
-      mockSdk.enqueue([
+      // Spawning a chat's first message ALSO fires an async title-generation turn that
+      // consumes from the SAME mock backend queue, and which of the two reaches `run()` first
+      // is not fixed. Both get the rate-limit script: a title run names no account, so its
+      // reading is dropped, and the chat's own turn reports it whichever order they land in.
+      const script = [
         {
           type: 'system',
           rateLimit: {
@@ -3353,7 +3350,9 @@ describe('src/index.ts main() — full host boot', () => {
           },
         },
         { type: 'assistant', content: 'hi' },
-      ]);
+      ];
+      mockSdk.enqueue(script);
+      mockSdk.enqueue(script);
       const spawnRes = await boot.ready.app.inject({
         method: 'POST',
         url: '/spawn-chat',
@@ -5095,9 +5094,10 @@ describe('handleFilesRequest', () => {
 
 describe('handleServerEvent', () => {
   // spec/04 ## Message queueing § Promote — the surface→host hop.
-  it('chat.promote_request is routed to daemon.promoteInput', async () => {
+  it('chat.promote_request for a waiting message is routed to daemon.promoteInput', async () => {
     const { daemon } = makeHost();
     const chatId = await daemon.spawner.spawn({ folder: makeFolder() });
+    vi.spyOn(daemon.sessionTurns, 'promotable').mockReturnValue(true);
     const spy = vi.spyOn(daemon, 'promoteInput').mockResolvedValue(undefined);
     const { sender, sent } = captureSender();
     await handleServerEvent(
@@ -5108,6 +5108,22 @@ describe('handleServerEvent', () => {
     );
     expect(spy).toHaveBeenCalledWith(chatId);
     expect(sent).toHaveLength(0);
+  });
+
+  it('chat.promote_request for a message the agent does not hold interrupts nothing', async () => {
+    const { daemon } = makeHost();
+    const chatId = await daemon.spawner.spawn({ folder: makeFolder() });
+    const refused = vi.spyOn(daemon.sessionTurns, 'promotable').mockReturnValue(false);
+    const spy = vi.spyOn(daemon, 'promoteInput').mockResolvedValue(undefined);
+    const { sender } = captureSender();
+    await handleServerEvent(
+      { type: 'chat.promote_request', chatId, localId: 'L9', forSurfaceId: 'srf-1' },
+      daemon,
+      sender,
+      silent,
+    );
+    expect(refused).toHaveBeenCalledWith(chatId, 'L9', 'srf-1');
+    expect(spy).not.toHaveBeenCalled();
   });
 
   it('a held message that carries a goal arms it on the chat before the message is delivered', async () => {
@@ -5148,6 +5164,7 @@ describe('handleServerEvent', () => {
   it('a chat command resolves a unique chat id prefix', async () => {
     const { daemon } = makeHost();
     const chatId = await daemon.spawner.spawn({ folder: makeFolder() });
+    vi.spyOn(daemon.sessionTurns, 'promotable').mockReturnValue(true);
     const spy = vi.spyOn(daemon, 'promoteInput').mockResolvedValue(undefined);
     const { sender, sent } = captureSender();
     await handleServerEvent(
@@ -5315,6 +5332,7 @@ describe('handleServerEvent', () => {
   it('a non-Error thrown value falls back to String(err) in the catch mapping', async () => {
     const { daemon } = makeHost();
     const chatId = await daemon.spawner.spawn({ folder: makeFolder() });
+    vi.spyOn(daemon.sessionTurns, 'promotable').mockReturnValue(true);
     vi.spyOn(daemon, 'promoteInput').mockImplementation(() => {
       throw 'a raw string, not an Error instance';
     });
@@ -5415,6 +5433,7 @@ describe('handleServerEvent', () => {
   it('any other thrown error -> sdk_error, chatId taken from the event when present', async () => {
     const { daemon } = makeHost();
     const chatId = await daemon.spawner.spawn({ folder: makeFolder() });
+    vi.spyOn(daemon.sessionTurns, 'promotable').mockReturnValue(true);
     vi.spyOn(daemon, 'promoteInput').mockImplementation(() => {
       throw new Error('boom');
     });
@@ -5434,6 +5453,7 @@ describe('handleServerEvent', () => {
 
   it('an event with no chatId at all, of a type other than chat.spawn_request, emits no chat.error (it would draw a ghost chat)', async () => {
     const { daemon } = makeHost();
+    vi.spyOn(daemon.sessionTurns, 'promotable').mockReturnValue(true);
     vi.spyOn(daemon, 'promoteInput').mockImplementation(() => {
       throw new Error('boom');
     });

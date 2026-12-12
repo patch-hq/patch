@@ -2,6 +2,8 @@
 // turn tests: answers `initialize`, says "a1" on the prompt, then — once the
 // file `go` appears in its cwd — says "a2" and finishes with a result. If the
 // file `die` appears instead, it writes to stderr and exits with no result.
+// It exits after its result, as a one-shot claude does: the runner no longer
+// closes stdin for it (see fake-claude-session.mjs for one that stays).
 import { existsSync, writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 
@@ -27,6 +29,7 @@ rl.on('line', (line) => {
       clearInterval(timer);
       say({ type: 'assistant', text: 'a2' });
       say({ type: 'result', text: 'done' });
+      process.stdout.write('', () => process.exit(0));
     }, 20);
   }
 });

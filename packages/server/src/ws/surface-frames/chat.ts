@@ -29,7 +29,7 @@ export interface ChatFrameDeps {
   composerDrafts?: Pick<ComposerDraftStore, 'get' | 'clear'>;
   serverQueue?: Pick<
     ServerQueue,
-    'enqueue' | 'dropMachine' | 'unqueue' | 'edit' | 'promote' | 'refuse'
+    'enqueue' | 'dropMachine' | 'unqueue' | 'edit' | 'promote' | 'refuse' | 'passToHost'
   >;
   presence: Pick<PresenceTracker, 'setFocus'>;
   activity?: Pick<ActivityLog, 'recordFocus'>;
@@ -287,17 +287,23 @@ export function queueFrames(deps: Pick<ChatFrameDeps, 'serverQueue'>): FrameTabl
   if (!queue) return {};
   return {
     'chat.unqueue_request': (event, conn) => {
-      if (!queue.unqueue(event.chatId, event.localId)) {
+      if (!queue.unqueue(event.chatId, event.localId) && !queue.passToHost(event, conn.surfaceId)) {
         queue.refuse('unqueue', event.chatId, event.localId, conn.surfaceId);
       }
     },
     'chat.edit_queued_request': (event, conn) => {
-      if (!queue.edit(event.chatId, event.localId, event.message)) {
+      if (
+        !queue.edit(event.chatId, event.localId, event.message) &&
+        !queue.passToHost(event, conn.surfaceId)
+      ) {
         queue.refuse('edit', event.chatId, event.localId, conn.surfaceId);
       }
     },
     'chat.promote_request': (event, conn) => {
-      if (!queue.promote(event.chatId, event.localId, conn.surfaceId)) {
+      if (
+        !queue.promote(event.chatId, event.localId, conn.surfaceId) &&
+        !queue.passToHost(event, conn.surfaceId)
+      ) {
         queue.refuse('promote', event.chatId, event.localId, conn.surfaceId);
       }
     },

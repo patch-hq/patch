@@ -12,6 +12,7 @@ import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend } from '../src/sdkBackend.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
+import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -22,7 +23,7 @@ function makeHost(backend: SdkBackend) {
   const daemon = new Daemon({
     hostId: 'd1',
     metaStore: createMetaStore(home),
-    sdkBackend: backend,
+    sdkBackend: withSessions(backend),
     accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: silent,
@@ -40,12 +41,12 @@ describe('a stream that ends without a result', () => {
 
   it('reports the turn as stopped instead of completing, and sends nothing again', async () => {
     let calls = 0;
-    const backend: SdkBackend = {
+    const backend: SdkBackend = withSessions({
       async *run() {
         calls++;
         yield { type: 'assistant', content: 'half done', sessionId: 'S' };
       },
-    };
+    });
     const { daemon, folder, events } = makeHost(backend);
     await daemon.spawner.spawn({ folder, prompt: 'x' });
     await vi.advanceTimersByTimeAsync(400_000);
@@ -55,12 +56,12 @@ describe('a stream that ends without a result', () => {
   });
 
   it('completes normally when the stream ends with its result', async () => {
-    const backend: SdkBackend = {
+    const backend: SdkBackend = withSessions({
       async *run() {
         yield { type: 'assistant', content: 'done', sessionId: 'S' };
         yield { type: 'result', sessionId: 'S' };
       },
-    };
+    });
     const { daemon, folder, events } = makeHost(backend);
     await daemon.spawner.spawn({ folder, prompt: 'x' });
     await vi.advanceTimersByTimeAsync(1_000);

@@ -15,7 +15,7 @@ import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import {
   agentPidFor,
-  DurableTurn,
+  ClaudeRunner,
   detachDurableTurns,
   inspectTurn,
   resetDurableTurnsForTest,
@@ -23,6 +23,7 @@ import {
 } from '../src/durableTurn.js';
 import type { SdkBackend, SdkEnvelope } from '../src/sdkBackend.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
+import { withSessions } from './support/sessions.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const tsx = pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href;
@@ -38,13 +39,13 @@ async function until(pred: () => boolean, what: string): Promise<void> {
   throw new Error(`timed out waiting for ${what}`);
 }
 
-/** Runs each turn through a real DurableTurn runner and the fake claude. */
+/** Runs each turn through a real ClaudeRunner runner and the fake claude. */
 function fakeClaudeBackend(prompts: string[]): SdkBackend {
-  return {
+  return withSessions({
     async *run(opts): AsyncGenerator<SdkEnvelope> {
       prompts.push(opts.prompt);
       if (!opts.durableTurn) throw new Error('test backend needs a durable turn');
-      const turn = new DurableTurn(opts.durableTurn);
+      const turn = new ClaudeRunner(opts.durableTurn);
       const proc = turn.spawn({
         command: process.execPath,
         args: [resolve(here, 'fixtures/fake-claude.mjs')],
@@ -90,7 +91,7 @@ function fakeClaudeBackend(prompts: string[]): SdkBackend {
       }
       turn.release();
     },
-  };
+  });
 }
 
 let home: string;
@@ -100,7 +101,7 @@ function host(backend: SdkBackend, cfg: DurableTurnConfig): Daemon {
   return new Daemon({
     hostId: 'd1',
     metaStore: createMetaStore(home),
-    sdkBackend: backend,
+    sdkBackend: withSessions(backend),
     accountService: fakeAccountService(),
     durableTurns: cfg,
     emit: (e) => void events.push(e),

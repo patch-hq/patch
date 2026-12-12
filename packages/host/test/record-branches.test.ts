@@ -13,13 +13,14 @@ import WS, { type WebSocket } from 'ws';
 import { WIRE_PROTOCOL_VERSION, type WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
-import { createMockSdkBackend } from '../src/sdkBackend.js';
+import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { createServerLink } from '../src/serverLink.js';
 import { Outbox } from '../src/outbox.js';
 import { InboxCursor } from '../src/inboxCursor.js';
 import { createClaudeSessionProbe } from '../src/history.js';
 import { sideAt } from './forkPointFromLog.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
+import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
 const dirs: string[] = [];
@@ -40,7 +41,7 @@ function setup() {
   const daemon = new Daemon({
     hostId: 'd1',
     metaStore: createMetaStore(tmp('record-branches-')),
-    sdkBackend: sdk,
+    sdkBackend: withSessions(sdk),
     sessionProbe: createClaudeSessionProbe({ claudeProjectsRoot: projectsRoot }),
     accountService: fakeAccountService(),
     emit: (e) => events.push(e),

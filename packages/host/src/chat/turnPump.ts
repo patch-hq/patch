@@ -1,15 +1,13 @@
-import { randomUUID } from 'node:crypto';
-import type { ChatMessageEvent, ChatStoppedEvent } from '@patch/wire';
+import { type MaybeAsync } from '../session/maybeAsync.js';
+import { SPECIAL_THREAD_IDS, type ChatStoppedEvent } from '@patch/wire';
 import { parseLeadingGoal } from '../goalCommand.js';
-import { persistedUserContent } from '../history.js';
-import { extractNotes } from '../notes.js';
-import type { PendingTurn } from '../restartResume.js';
-import { turnRequestOf, type SendInputOptions } from '../sendOptions.js';
+import { type SendInputOptions } from '../sendOptions.js';
 import type { DarkWake } from '../darkWake.js';
+import type { TurnEnd } from '../turnControl.js';
 import type { ChatPart } from './context.js';
 import { buildHookAdviceBlock } from './agentResponseHooks.js';
-import { buildPrompt, type PromptHost } from './prompt.js';
-import { isPersonsMessage, type ForkRun, type TurnRequest } from './turnRequest.js';
+import { attachmentBlockOf, buildPrompt, withAttachments, type PromptHost } from './prompt.js';
+import { isPersonsMessage, type ForkRun } from './turnRequest.js';
 
 /** How often a turn held for a sleeping host asks whether it has woken. */
 const WAKE_POLL_MS = 15_000;
@@ -27,11 +25,12 @@ export type TurnPumpHost = ChatPart<
   | 'recovery'
   | 'sideTurns'
   | 'snooze'
+  | 'preflight'
+  | 'sessionTurns'
   | 'turnControl'
   | 'turnOrigins'
   | 'voice'
   | 'wake'
-  | 'runQuery'
   | 'stopChat',
   'directCallNote' | 'onDrawnTurnStarted' | 'onTurnCommitted' | 'preprocessInput' | 'sleepGuard'
 >;
@@ -48,17 +47,37 @@ export class TurnPump {
    * the pump's first `await`, so concurrent `sendInput` calls can't both start a turn (no race).
    */
   readonly pumping = new Set<string>();
-  /** The turn currently being run, keyed by chatId: what `persistPendingTurn` writes to meta.json. */
-  readonly runningTurn = new Map<string, PendingTurn>();
   /** Chats whose turn is held until the host is fully awake, and since when. */
   readonly waitingForWakeSince = new Map<string, number>();
-  /**
-   * What runs after the current turn without the server: the turn this host itself owes
-   * (a failover re-run, a retry), and a message for a subagent, which the server never sees.
-   */
-  private readonly owedNext = new Map<string, TurnRequest[]>();
+  private readonly sleepHolds = new Map<string, () => void>();
 
   constructor(private readonly host: TurnPumpHost) {}
+
+  /** What the agent is given for a message sent to a chat that runs over a session. */
+  sessionMessage(req: SendInputOptions): MaybeAsync<string> {
+    if (req.branchId !== undefined && req.branchId !== this.activeBranchOf(req.chatId))
+      return this.sideBranchMessage(req);
+    const state = this.host.chatState.require(req.chatId);
+    const prompt = buildPrompt(this.promptHost(req), state, req);
+    const manager = req.chatId === SPECIAL_THREAD_IDS.manager && !req.fork;
+    return manager
+      ? this.host.preflight.managerPrefix(req.chatId, state).then((prefix) => prefix + prompt)
+      : prompt;
+  }
+
+  /** A side branch's prompt is its text and its attachments: the chat's reminders are the active branch's. */
+  private sideBranchMessage(req: SendInputOptions): string {
+    return withAttachments(
+      req.message,
+      attachmentBlockOf(this.promptHost(req), req.chatId, req.attachments),
+    );
+  }
+
+  private activeBranchOf(chatId: string): string {
+    return (
+      this.host.metaStore.read(chatId)?.activeBranchId ?? this.host.chatEvents.branchIdFor(chatId)
+    );
+  }
 
   async sendInput(req: SendInputOptions): Promise<void> {
     const state = this.host.chatState.require(req.chatId);
@@ -85,7 +104,9 @@ export class TurnPump {
     if (req.deliverDrawn !== undefined && req.localId !== undefined) {
       this.host.recovery.noteDrawn(req.chatId, req.localId, req.deliverDrawn);
     }
-    const sentBack = this.host.admission.sendBack(req);
+    const released =
+      req.deliver === undefined ? this.host.admission.answerQuestions(req) : undefined;
+    const sentBack = this.host.admission.sendBack(req, released);
     if (sentBack !== false) {
       // A turn parked on a question was not working: the message that replaced the
       // question must not wait for the agent to finish its reply to the refusal.
@@ -143,48 +164,18 @@ export class TurnPump {
         await this.host.sideTurns.send({
           chatId: req.chatId,
           branchId: req.branchId,
-          message: req.message,
+          message: this.sideBranchMessage(req),
           localId: req.localId,
         });
         return;
       }
     }
 
-    if (!this.host.admission.admit(req, state)) return;
-
-    const message = buildPrompt(this.promptHost(req), state, req);
-
-    // A message the server's queue pulled at a tool boundary goes into the running
-    // turn: recorded now, handed to the agent in front of its next tool result.
-    if (req.deliver !== undefined) {
-      req.deliver(this.deliverMidTurn(req, message));
-      return;
-    }
-    // The turn this host itself owes (a retry, a failover re-run) is sent while the turn
-    // that failed is still ending, and a subagent's messages wait for its turn: they run
-    // as soon as that one is over.
-    if ((req.own === true || state.subagent) && this.pumping.has(req.chatId)) {
-      this.owedNext.set(req.chatId, [
-        ...(this.owedNext.get(req.chatId) ?? []),
-        turnRequestOf(req, message),
-      ]);
-      return;
-    }
-    // Owed from the moment it is taken: the ack above and the inbox position the
-    // server is told about must not outrun the record that this turn exists.
-    this.host.recovery.holdAccepted(req.chatId, {
-      message: req.message,
-      localId: req.localId,
-      ...(req.fork ? { fork: { throughNativeId: req.fork.throughNativeId } } : {}),
-      ...(req.origin && req.origin !== 'user' ? { origin: req.origin } : {}),
-      ...(req.retryOfSeq !== undefined ? { retryOfSeq: req.retryOfSeq } : {}),
-      ...(req.jobTrigger ? { jobTrigger: true } : {}),
-      ...(req.goalTrigger ? { goalTrigger: req.goalTrigger } : {}),
-    });
-    // Idle: run THIS turn now, then drain anything that queues up while it (and
-    // each subsequent queued turn) runs. Awaiting the full drain preserves the
-    // "await sendInput ⇒ my turn ran" contract callers/tests rely on.
-    await this.runTurnsFrom(turnRequestOf(req, message));
+    // A message is taken the moment it is sent: nothing waits before it is written down unless the prompt must be fetched.
+    const built = this.sessionMessage(req);
+    await this.host.sessionTurns.send(req, built instanceof Promise ? await built : built);
+    // What the turn was parked on is answered by this message: it runs at once, not after the agent's reply to the refusal.
+    if (released !== undefined && released > 0) await this.host.stopChat(req.chatId, 'message');
   }
 
   private promptHost(req: SendInputOptions): PromptHost {
@@ -210,123 +201,49 @@ export class TurnPump {
     };
   }
 
-  /**
-   * Own the per-chat serial pump: run `firstMessage`, then drain any turns that
-   * queued up while it (and each subsequent turn) ran. The single execution path
-   * for both a fresh idle turn (`sendInput`) and a spawn's initial prompt — so
-   * input arriving during the spawn turn queues correctly too.
-   */
-  async runTurnsFrom(first: TurnRequest): Promise<void> {
-    const { chatId } = first;
+  /** The chat has work in hand: it is busy until `endDrain`. */
+  beginDrain(chatId: string): void {
     this.pumping.add(chatId);
-    const releaseSleep = this.host.opts.sleepGuard?.acquire();
-    // The turn's one identity: minted here when the caller (a spawn prompt, a
-    // tick) brought none, so the owed-turn record and the turn directory name
-    // the same id from the moment the turn is accepted.
-    try {
-      const committed = await this.host.runQuery({
-        ...first,
-        localId: first.localId ?? randomUUID(),
-      });
-      if (committed) this.host.opts.onTurnCommitted?.(chatId);
-      // A stop that ended the turn has to be on the wire before anything else is
-      // said about the chat (see `announceStopped`).
-      this.announceStopped(chatId);
-      // The turn the host owes (a failover re-run, a retry) runs next; everything
-      // else waits in the server's queue.
-      for (
-        let next = this.owedNext.get(chatId)?.shift();
-        next;
-        next = this.owedNext.get(chatId)?.shift()
-      ) {
-        const ran = await this.host.runQuery(next);
-        if (ran) this.host.opts.onTurnCommitted?.(chatId);
-        this.announceStopped(chatId);
-      }
-    } finally {
-      this.owedNext.delete(chatId);
-      releaseSleep?.();
-      this.pumping.delete(chatId);
-      this.host.recovery.pumpEnded(chatId);
-      this.host.hostFacts.emit(chatId, this.host.admission.sentBack.delete(chatId));
-      // spec/02 § Self-wake — "count the interval from the end of the turn":
-      // the chat's pump is genuinely empty now, so this is what arms a loop
-      // that was left `waiting` on it (its own just-finished delivery, or an
-      // unrelated turn that collided with a tick). No-op for every chat
-      // without one.
-      const rearmedLoop = this.host.wake.onTurnEnd(chatId);
-      // A settled turn only hands `running` on to the next queued turn (see
-      // runQuery), so the pump is what finally settles the chat — and it must do
-      // that however it ended. When `runQuery` throws, the queue behind it is
-      // abandoned right here and no turn is left to emit the idle: without this
-      // the chat would claim to be running forever. Anything the turn itself
-      // settled on (idle, errored, awaiting-permission) is left alone.
-      if (this.host.chatState.get(chatId)?.activity === 'running') {
-        this.host.turnOrigins.settle(chatId);
-        this.host.chatState.setActivity(chatId, 'idle');
-        this.host.emitState(chatId);
-      } else if (rearmedLoop) {
-        // The turn settled on something other than idle (errored,
-        // awaiting-permission — its own code already emitted that), so the
-        // branch above won't re-emit. The loop's next `fireAt` just moved —
-        // say so, or the wake bar sits on a stale time until something else
-        // happens to touch this chat's state.
-        this.host.emitState(chatId);
-      }
-      this.host.turnOrigins.endDrain(chatId);
-      // The pump is done, so the chat owes nothing. Clears the crash marker even
-      // when `runQuery` threw before its own finally could (a preflight failure
-      // leaves the queue behind it un-drained).
-      this.persistPendingTurn(chatId);
-    }
+    const release = this.host.opts.sleepGuard?.acquire();
+    if (release !== undefined) this.sleepHolds.set(chatId, release);
   }
 
-  /**
-   * Take one message the server's queue pulled, into the running turn at a tool
-   * boundary instead of leaving it for after the whole turn (spec/04 § Message
-   * delivery). Recorded in the transcript here and announced as delivered; the
-   * text for the agent is returned, to go in front of it.
-   */
-  private deliverMidTurn(req: SendInputOptions, message: string): string {
-    const { chatId, localId } = req;
-    const content = persistedUserContent(message);
-    const drawn = this.host.recovery.isDrawn(chatId, localId);
-    if (drawn) {
-      // Already in the chat where it was said; delivered here, recorded once.
-      this.host.recovery.takeDrawn(chatId, localId);
-      this.host.opts.onDrawnTurnStarted?.(chatId, localId);
-    } else if (content !== null) {
-      this.host.chatEvents.notes(chatId, extractNotes(message));
-      // Same as the turn-opening message: lift the `[Attachments]` block into
-      // structured refs so the bubble shows the image, not the raw path text.
-      const [hydrated] = this.host.attachments.hydrateReplay(chatId, [
-        {
-          type: 'chat.message',
-          chatId,
-          role: 'user',
-          content,
-          seq: this.host.chatEvents.nextSeq(chatId),
-          createdAt: this.host.now(),
-          localId,
-          midTurn: true,
-          ...(req.origin === 'machine' ? { origin: 'machine' as const } : {}),
-        },
-      ]);
-      this.host.chatEvents.emit(hydrated as ChatMessageEvent);
+  /** What the chat is owed has all been worked through, however it ended: it is at rest. */
+  endDrain(chatId: string): void {
+    this.sleepHolds.get(chatId)?.();
+    this.sleepHolds.delete(chatId);
+    this.pumping.delete(chatId);
+    this.host.recovery.pumpEnded(chatId);
+    this.host.hostFacts.emit(chatId, this.host.admission.sentBack.delete(chatId));
+    // spec/02 § Self-wake — "count the interval from the end of the turn":
+    // the chat's pump is genuinely empty now, so this is what arms a loop
+    // that was left `waiting` on it (its own just-finished delivery, or an
+    // unrelated turn that collided with a tick). No-op for every chat
+    // without one.
+    const rearmedLoop = this.host.wake.onTurnEnd(chatId);
+    // A settled turn only hands `running` on to the next queued turn (see
+    // runQuery), so the pump is what finally settles the chat — and it must do
+    // that however it ended. When `runQuery` throws, the queue behind it is
+    // abandoned right here and no turn is left to emit the idle: without this
+    // the chat would claim to be running forever. Anything the turn itself
+    // settled on (idle, errored, awaiting-permission) is left alone.
+    if (this.host.chatState.get(chatId)?.activity === 'running') {
+      this.host.turnOrigins.settle(chatId);
+      this.host.chatState.setActivity(chatId, 'idle');
+      this.host.emitState(chatId);
+    } else if (rearmedLoop) {
+      // The turn settled on something other than idle (errored,
+      // awaiting-permission — its own code already emitted that), so the
+      // branch above won't re-emit. The loop's next `fireAt` just moved —
+      // say so, or the wake bar sits on a stale time until something else
+      // happens to touch this chat's state.
+      this.host.emitState(chatId);
     }
-    if (!drawn) {
-      this.host.chatEvents.emit({
-        type: 'chat.dequeued',
-        chatId,
-        localId,
-        reason: 'running',
-        delivered: true,
-      });
-    }
-    if (req.origin !== 'machine') this.host.turnOrigins.personSpoke(chatId);
-    return req.origin === 'machine'
-      ? `An automatic message arrived while you were working:\n\n${message}`
-      : `The user sent a message while you were working:\n\n${message}`;
+    this.host.turnOrigins.endDrain(chatId);
+    // The pump is done, so the chat owes nothing. Clears the crash marker even
+    // when `runQuery` threw before its own finally could (a preflight failure
+    // leaves the queue behind it un-drained).
+    this.persistPendingTurn(chatId);
   }
 
   /**
@@ -342,12 +259,11 @@ export class TurnPump {
    * nothing to resume, so a missing file is not an error here.
    */
   persistPendingTurn(chatId: string): void {
-    const running = this.runningTurn.get(chatId);
     const parked = this.host.recovery.parked(chatId);
     const resumeOwed = this.host.recovery.headOwedTurn(chatId);
     // A parked turn IS the running one waiting to go round again, so one write
     // moves the turn from running to owed. A restart finds it here.
-    const turn = parked ?? running ?? resumeOwed;
+    const turn = parked ?? resumeOwed;
     if (!this.host.metaStore.read(chatId)) return;
     this.host.metaStore.update(chatId, (m) => {
       const { pendingTurn: _prev, ...rest } = m;
@@ -418,8 +334,8 @@ export class TurnPump {
    * idempotent because `stopChat` still needs to announce when the queue is
    * empty and there is no drain to do it.
    */
-  announceStopped(chatId: string): void {
-    const end = this.host.turnControl.takeAnnouncement(chatId);
+  announceStopped(chatId: string, stated?: TurnEnd): void {
+    const end = stated ?? this.host.turnControl.takeAnnouncement(chatId);
     if (!end) return;
     // A promote names itself: a surface must not have to guess interrupted from
     // stopped off whether the chat has already flipped back to `running`.

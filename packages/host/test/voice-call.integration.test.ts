@@ -41,6 +41,7 @@ import { MockVad } from '../src/audio/vad.js';
 import { DEFAULT_VOICE_INSTRUCTIONS } from '@patch/wire';
 import { PASS_TO_AGENT_TOOL_NAME } from '../src/audio/voiceAgent.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
+import { withSessions } from './support/sessions.js';
 
 const SECRET = 'integration-test-internal-token-aaaaaaa';
 const silent = pino({ level: 'silent' });
@@ -112,7 +113,7 @@ function world(voiceConfig?: Partial<VoiceConfig>) {
   const daemon = new Daemon({
     hostId: 'd1',
     metaStore: createMetaStore(home),
-    sdkBackend: {
+    sdkBackend: withSessions({
       run: async function* (opts: { prompt: string }) {
         // The reply names what it was asked, so a test can tell whose answer it is.
         const asked = opts.prompt.replace(/\s+/g, ' ').trim().slice(-30);
@@ -124,7 +125,7 @@ function world(voiceConfig?: Partial<VoiceConfig>) {
           raw: { type: 'result', total_cost_usd: COST_PER_TURN },
         };
       },
-    },
+    }),
     accountService: fakeAccountService(),
     emit: (e) => {
       events.push(e);

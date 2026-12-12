@@ -1,8 +1,8 @@
-// The per-turn runner (spec/02 § Turns outlive the host).
+// The chat's process runner (spec/02 § Turns outlive the host).
 //
-// A turn's `claude` process used to be a child of the host, talking over pipes
+// A chat's `claude` process used to be a child of the host, talking over pipes
 // the host held. When the host went — a self-update, `launchctl kickstart`, a
-// systemd restart — those pipes closed and the turn died with it, which is why
+// systemd restart — those pipes closed and its work died with it, which is why
 // an update had to wait for a moment when nothing on the host was mid-turn.
 //
 // This process sits between the two. The host starts it detached (its own
@@ -15,7 +15,7 @@
 // where the last one stopped (`durableTurn.ts`).
 //
 // It is deliberately small and imports nothing from the host: it is started
-// once per turn and lives as long as the turn does.
+// once per agent process and lives as long as that process does.
 //
 // Files in the turn directory:
 //   runner.json   { pid, claudePid, script }    written once claude is spawned
@@ -48,7 +48,7 @@ import { claudeStderrLogPath, noteClaudeProcess } from './claudeStderrLog.js';
 export interface RunnerSpawnSpec {
   command: string;
   args: string[];
-  cwd: string;
+  cwd?: string | undefined;
   env: Record<string, string | undefined>;
 }
 
@@ -61,12 +61,12 @@ export const RUNNER_INFO = 'runner.json';
 
 /**
  * The socket/file protocol this runner speaks, written to `runner.json`. A
- * runner is tiny and rarely changes; when its protocol does, bump this. Runners
- * are per turn, so an old one finishes its own turn and the chat's next turn
- * starts on a new one — a host never has to wait for, or hold, anything.
- * Runners that predate the field speak protocol 1.
+ * runner is tiny and rarely changes; when its protocol does, bump this. Protocol
+ * 3 keeps claude's stdin open after a result, so one runner serves a chat's
+ * process for its whole life; an older runner ends with its first result, which
+ * a host sees as an ordinary exit. Runners that predate the field speak protocol 1.
  */
-export const RUNNER_PROTOCOL = 2;
+export const RUNNER_PROTOCOL = 3;
 
 /** The nudge the runner sends a host: there is more in the turn directory to read. */
 export const RUNNER_MORE = { t: 'more' } as const;
@@ -102,7 +102,12 @@ export async function runTurnRunner(dir: string): Promise<void> {
   let stdinEnded = false;
   // A fault here must not take the runner, and with it claude, down: the turn's
   // record is the files, and the runner is what keeps writing them.
-  process.on('uncaughtException', (err) => log(`uncaught: ${err.stack ?? err.message}`));
+  // Once claude has gone the runner is only winding down, and a fault there (the turn's folder removed
+  // under it) must end it: swallowed, nothing would ever close the server and the runner would hang.
+  process.on('uncaughtException', (err) => {
+    log(`uncaught: ${err.stack ?? err.message}`);
+    if (exited !== null) process.exit(1);
+  });
 
   const send = (sock: Socket, frame: unknown): void => {
     if (!sock.destroyed) sock.write(`${JSON.stringify(frame)}\n`);
@@ -174,17 +179,6 @@ export async function runTurnRunner(dir: string): Promise<void> {
   const emitLine = (line: string): void => {
     writeSync(outFd, `${line}\n`);
     nudge();
-    // A one-shot turn's input ends with its result: the SDK closes claude's
-    // stdin the moment the result arrives. Doing it here too means a turn
-    // that finishes while no host is attached still exits, instead of
-    // waiting forever on a stdin nobody will close.
-    if (line.includes('"result"')) {
-      try {
-        if ((JSON.parse(line) as { type?: unknown }).type === 'result') endStdin();
-      } catch {
-        // Not JSON: the SDK skips such lines too.
-      }
-    }
   };
   claudeOut.setEncoding('utf8');
   claudeOut.on('data', (chunk: string) => {

@@ -5,7 +5,11 @@ import { updateClaudeCli } from './claudeCliUpdate.js';
 import { resolveClaudeExecutable } from './claudeExecutable.js';
 import { installClaudeCode, installFailure, type ClaudeInstallResult } from './claudeInstall.js';
 import type { HostLifecycle } from './hostLifecycle.js';
-import { forgetClaudeExecutable, setClaudeEnsure, setClaudeInstallGate } from './sdkBackend.js';
+import {
+  forgetClaudeExecutable,
+  setClaudeEnsure,
+  setClaudeInstallGate,
+} from './providers/claude/options.js';
 
 export type ClaudeProvisionState = {
   state: 'present' | 'installing' | 'absent' | 'failed';

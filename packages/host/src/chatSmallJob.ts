@@ -2,7 +2,8 @@ import { isEndpointModel, providerForModel, type HarnessId } from '@patch/wire';
 import type { Logger } from 'pino';
 import type { RunOnAccountWithCredit } from './accountFailover.js';
 import type { OAuthCheckResult } from './hostOptions.js';
-import type { BedrockRun, SdkBackend } from './sdkBackend.js';
+import type { BedrockRun } from './providers/claude/env.js';
+import type { SdkBackend } from './sdkBackend.js';
 import { runSmallJob } from './smallJobModels.js';
 
 /** A route to a chat's own model, through its backend and the model-aware credential gate. */

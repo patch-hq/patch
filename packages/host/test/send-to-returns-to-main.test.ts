@@ -12,15 +12,16 @@ import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend } from '../src/sdkBackend.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
+import { withSessions } from './support/sessions.js';
 
 const NOW = 1_700_000_000_000;
 
-const backend: SdkBackend = {
+const backend: SdkBackend = withSessions({
   run: async function* () {
     yield { type: 'assistant', content: 'ok', sessionId: 's' };
     yield { type: 'result', sessionId: 's' };
   },
-};
+});
 
 function setup() {
   const home = mkdtempSync(join(tmpdir(), 'patch-sendto-'));
@@ -31,7 +32,7 @@ function setup() {
   const daemon = new Daemon({
     hostId: 'd1',
     metaStore,
-    sdkBackend: backend,
+    sdkBackend: withSessions(backend),
     accountService: fakeAccountService(),
     emit: () => undefined,
     logger: pino({ level: 'silent' }),

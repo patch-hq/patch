@@ -20,10 +20,11 @@ import { MemoryJobsStore, JobNotFoundError, JobsLinkOfflineError } from '../src/
 import type { Job, JobsStore } from '../src/jobs-interface.js';
 import { createMetaStore } from '../src/meta.js';
 import { RateLimiter } from '../src/rate-limit.js';
-import { createMockSdkBackend } from '../src/sdkBackend.js';
+import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { ChatStateMap, type ChatState } from '../src/chatState.js';
 import { memoryInbox, memoryOutbox } from './helpers/memoryOutbox.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
+import { withSessions } from './support/sessions.js';
 
 /**
  * A minimal Daemon-shaped test double for exercising control.ts's own
@@ -118,7 +119,7 @@ function setup() {
   const daemon = new Daemon({
     hostId: 'd1',
     metaStore: createMetaStore(home),
-    sdkBackend: sdk,
+    sdkBackend: withSessions(sdk),
     accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: silent,
@@ -625,7 +626,7 @@ describe('C1 Control IPC: link + resume diagnostics (spec/12 ## Observability)',
     }
   });
 
-  it('GET /internal/diag/resume/:id surfaces the SDK resume arg of the last query', async () => {
+  it('GET /internal/diag/resume/:id surfaces the SDK resume arg of the last query started', async () => {
     const { daemon, sdk, jobs, folder } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
     const app = await buildControl(testControlDeps({ daemon, jobs, localKey: LOCAL_KEY }));
@@ -652,12 +653,26 @@ describe('C1 Control IPC: link + resume diagnostics (spec/12 ## Observability)',
       expect(fresh.statusCode).toBe(200);
       expect(fresh.json().resumeSessionId).toBeNull();
 
-      // Second turn resumes the captured session id — observable here.
+      // The chat's agent process stays up, so a second message is not a new query.
       sdk.enqueue([
         { type: 'assistant', content: 'second' },
         { type: 'result', sessionId: 'sess-resume-diag' },
       ]);
       await daemon.pump.sendInput({ chatId, message: 'two', localId: 'r-2' });
+      const same = await app.inject({
+        method: 'GET',
+        url: `/internal/diag/resume/${chatId}`,
+        headers: AUTH,
+      });
+      expect(same.json().resumeSessionId).toBeNull();
+
+      // A process started after the first one closed resumes the captured session id — observable here.
+      await daemon.sessionTurns.close(chatId, 'idle');
+      sdk.enqueue([
+        { type: 'assistant', content: 'third' },
+        { type: 'result', sessionId: 'sess-resume-diag' },
+      ]);
+      await daemon.pump.sendInput({ chatId, message: 'three', localId: 'r-3' });
       const resumed = await app.inject({
         method: 'GET',
         url: `/internal/diag/resume/${chatId}`,

@@ -8,7 +8,7 @@
 // all of them, so a retired or overloaded model is changed in one place.
 //
 import type { RunOnAccountWithCredit } from './accountFailover.js';
-import type { BedrockRun } from './sdkBackend.js';
+import type { BedrockRun } from './providers/claude/env.js';
 
 // This is a model failover, separate from account failover (accountFailover.ts):
 // the account gate picks the credential, this picks the model on that

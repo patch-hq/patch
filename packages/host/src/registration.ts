@@ -157,13 +157,15 @@ export function makeResolveOAuth(opts: {
   logger?: Pick<Logger, 'info' | 'warn' | 'error'>;
 }): (
   accountId?: string,
-) => Promise<{ ok: true; accessToken: string } | { ok: false; reason: string }> {
+) => Promise<
+  { ok: true; accessToken: string; expiresAt?: number } | { ok: false; reason: string }
+> {
   // One refresh at a time per credential. The refresh token rotates, so a
   // second chat refreshing the same stale token at the same moment spent one
   // the first had already used and was refused; it now shares the first's.
   const refreshing = new Map<
     string,
-    Promise<{ ok: true; accessToken: string } | { ok: false; reason: string }>
+    Promise<{ ok: true; accessToken: string; expiresAt?: number } | { ok: false; reason: string }>
   >();
   return async (accountId?: string) => {
     if (opts.sdkBackend === 'mock') {
@@ -200,13 +202,19 @@ export function makeResolveOAuth(opts: {
         refreshing.delete(key);
       }
     }
-    return { ok: true, accessToken: cred.accessToken };
+    return {
+      ok: true,
+      accessToken: cred.accessToken,
+      ...(cred.expiresAt !== undefined ? { expiresAt: cred.expiresAt } : {}),
+    };
   };
 
   async function refreshOnce(
     refreshToken: string,
     cred: Parameters<typeof persistClaudeOAuth>[0],
-  ): Promise<{ ok: true; accessToken: string } | { ok: false; reason: string }> {
+  ): Promise<
+    { ok: true; accessToken: string; expiresAt?: number } | { ok: false; reason: string }
+  > {
     try {
       const rotated = await refreshClaudeOAuth(refreshToken, opts.refreshOptions ?? {});
       persistClaudeOAuth(cred, rotated, opts.persistOptions ?? {});
@@ -214,7 +222,11 @@ export function makeResolveOAuth(opts: {
         { source: cred.sourcePath, expiresAt: rotated.expiresAt },
         'Claude OAuth token refreshed (was expiring) and persisted',
       );
-      return { ok: true, accessToken: rotated.accessToken };
+      return {
+        ok: true,
+        accessToken: rotated.accessToken,
+        ...(rotated.expiresAt !== undefined ? { expiresAt: rotated.expiresAt } : {}),
+      };
     } catch (err) {
       opts.logger?.error(
         { err: (err as Error).message },

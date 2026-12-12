@@ -1,5 +1,9 @@
 import type { FastifyInstance } from 'fastify';
-import { heldMessageExpiredText, OUT_OF_BAND_SEQ } from '@patch/wire';
+import {
+  heldMessageExpiredText,
+  OUT_OF_BAND_SEQ,
+  SESSION_HOST_PROTOCOL,
+} from '@patch/wire';
 import type { BuildOptions } from '../app.js';
 import { attachApiRpcBridge } from '../api-rpc-bridge.js';
 import { registerCrossHostBridge } from '../cross-host.js';
@@ -85,6 +89,10 @@ export function buildHubArea(
       hostLink.sendTo(hostId, surfaceId, event, { direct: true }),
     isOnline: (hostId) => hostLink.isOnline(hostId),
     hostCritical: (hostId) => hostHealth.critical(hostId),
+    takesStraightIn: (chatId) => {
+      const chat = chatRegistry.get(chatId);
+      return chat !== undefined && hostLink.hostProtocol(chat.hostId) >= SESSION_HOST_PROTOCOL;
+    },
     userWaiting: (chatId) => notifications.chatCompletionNotifier.userWaiting(chatId),
     inject: (event) => hostLink.injectHostEvent(event),
     onOwedChange: (chatId) => chatRegistry.recompute(chatId),

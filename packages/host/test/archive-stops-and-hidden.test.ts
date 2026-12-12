@@ -20,6 +20,7 @@ import { createMetaStore, type MetaStore } from '../src/meta.js';
 import type { SdkBackend } from '../src/sdkBackend.js';
 import { asServerSees } from './serverView.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
+import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
 const NOW = 1_700_000_000_000;
@@ -29,7 +30,7 @@ const NOW = 1_700_000_000_000;
  * answers and settles at once. `prompts` records every turn that actually ran.
  */
 function backend(prompts: string[]): SdkBackend {
-  return {
+  return withSessions({
     run: async function* (opts) {
       prompts.push(opts.prompt);
       if (opts.prompt.includes('hang')) {
@@ -42,7 +43,7 @@ function backend(prompts: string[]): SdkBackend {
       yield { type: 'assistant', content: 'ok', sessionId: 'sess-1' };
       yield { type: 'result', sessionId: 'sess-1' };
     },
-  };
+  });
 }
 
 function setup(home = mkdtempSync(join(tmpdir(), 'patch-archstop-'))) {

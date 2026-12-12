@@ -12,12 +12,13 @@ import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend } from '../src/sdkBackend.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
+import { withSessions } from './support/sessions.js';
 
-const idle: SdkBackend = {
+const idle: SdkBackend = withSessions({
   run: async function* () {
     yield { type: 'result', sessionId: 'sess-1' };
   },
-};
+});
 
 function hostAt(home: string, logs: Array<Record<string, unknown>> = []) {
   const logger = pino(
@@ -28,7 +29,7 @@ function hostAt(home: string, logs: Array<Record<string, unknown>> = []) {
   return new Daemon({
     hostId: 'd1',
     metaStore: createMetaStore(home),
-    sdkBackend: idle,
+    sdkBackend: withSessions(idle),
     accountService: fakeAccountService(),
     emit: () => {},
     logger,

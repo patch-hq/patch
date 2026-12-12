@@ -11,16 +11,17 @@ import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend, SdkEnvelope } from '../src/sdkBackend.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
+import { withSessions } from './support/sessions.js';
 
 const NOW = 1_700_000_000_000;
-const backend: SdkBackend = {
+const backend: SdkBackend = withSessions({
   run: (): AsyncGenerator<SdkEnvelope> => {
     async function* gen(): AsyncGenerator<SdkEnvelope> {
       /* settles with no output */
     }
     return gen();
   },
-};
+});
 
 describe('archive then restore', () => {
   it('logs what archiving stopped, once', async () => {
@@ -31,7 +32,7 @@ describe('archive then restore', () => {
       home,
       hostId: 'd1',
       metaStore: createMetaStore(home),
-      sdkBackend: backend,
+      sdkBackend: withSessions(backend),
       accountService: fakeAccountService({
         resolveCredential: async () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
       }),

@@ -5,7 +5,7 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import type { WireEvent } from '@patch/wire';
 import type { SdkEnvelope } from '../../../host/src/sdkBackend.js';
-import { TurnFailedError } from '../../../host/src/sdkBackend.js';
+import { TurnFailedError } from '../../../host/src/providers/claude/limits.js';
 import { startHarness, record, until, type E2EHarness } from './harness.js';
 
 let h: E2EHarness | undefined;

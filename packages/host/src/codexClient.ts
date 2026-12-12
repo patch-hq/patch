@@ -2,13 +2,82 @@ import { CodexRuntime } from './codexRuntime.js';
 import { inWorkSlice } from './workSlice.js';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { execFile, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { createInterface } from 'node:readline';
-import { mkdirSync } from 'node:fs';
-import { promisify } from 'node:util';
-import type { DurableCodexProcess } from './codexDurable.js';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import type { SessionRunner } from './providers/sessionRunner.js';
+import { RUNNER_IN, RUNNER_OUT } from './turnRunner.js';
 
 export type RpcObject = Record<string, any>;
+
+function parseObject(line: string): RpcObject | undefined {
+  try {
+    const v = JSON.parse(line) as unknown;
+    return typeof v === 'object' && v !== null ? (v as RpcObject) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function linesOf(path: string): string[] {
+  return existsSync(path)
+    ? readFileSync(path, 'utf8')
+        .split('\n')
+        .filter((l) => l.length > 0)
+    : [];
+}
+
+/** The runner a chat's app-server goes under, and what it holds when it carries on a previous host's. */
+export interface CodexRunner {
+  durable: SessionRunner;
+  recovered?: RecoveredCodexProcess | undefined;
+}
+
+/** What a runner directory says about the app-server process it holds. */
+export interface RecoveredCodexProcess {
+  threadId?: string;
+  threadPath?: string;
+  /** The highest request id the previous host used, so new ones start past it. */
+  maxRequestId: number;
+  /** Ids of app-server's own requests that a host has already answered. */
+  answered: Set<number | string>;
+}
+
+/**
+ * Read what the process's host said to app-server (`in.jsonl`) and what it
+ * answered (`out.jsonl`), to find the thread the process is on. A restarted
+ * host is handed everything since the chat last settled and works out for
+ * itself what was handled; its request ids start past the highest the
+ * previous one used, so a replayed answer never meets a new waiter.
+ */
+export function recoverCodexProcess(dir: string): RecoveredCodexProcess {
+  const methodById = new Map<number | string, string>();
+  const answered = new Set<number | string>();
+  let maxRequestId = 0;
+  for (const line of linesOf(join(dir, RUNNER_IN))) {
+    const m = parseObject(line);
+    if (!m || m['id'] === undefined) continue;
+    if (typeof m['method'] === 'string') {
+      methodById.set(m['id'], m['method']);
+      if (typeof m['id'] === 'number') maxRequestId = Math.max(maxRequestId, m['id']);
+    } else answered.add(m['id']);
+  }
+  const out: RecoveredCodexProcess = { maxRequestId, answered };
+  for (const line of linesOf(join(dir, RUNNER_OUT))) {
+    const m = parseObject(line);
+    if (!m || typeof m['method'] === 'string') continue;
+    const method = methodById.get(m['id']);
+    const result = m['result'] as RpcObject | undefined;
+    if (
+      (method === 'thread/start' || method === 'thread/resume' || method === 'thread/fork') &&
+      typeof result?.thread?.id === 'string'
+    ) {
+      out.threadId = result.thread.id;
+      if (typeof result.thread.path === 'string') out.threadPath = result.thread.path;
+    }
+  }
+  return out;
+}
 
 /** Strip terminal colour and anything shaped like a JWT or API key. */
 export function redactCodexLine(line: string): string {
@@ -40,14 +109,16 @@ export class CodexClient {
   >();
   private listeners = new Set<(message: CodexNotification) => void>();
   private started: Promise<void> | undefined;
-  /** Messages that arrived on a reattached turn before anyone subscribed. */
+  /** Messages that arrived on a reattached process before anyone subscribed. */
   private held: CodexNotification[] | undefined;
   private durableExited = false;
+  /** Settles once the runner holding app-server is gone. */
+  private durableGone: Promise<void> | undefined;
   get processId(): number | undefined {
-    return this.options.durable ? this.options.durable.codexPid() : this.child?.pid;
+    return this.child?.pid;
   }
   get alive(): boolean {
-    if (this.options.durable) return !this.durableExited && !this.options.durable.exited;
+    if (this.options.durable) return !this.durableExited;
     return !!this.child && this.child.exitCode === null && !this.child.killed;
   }
   constructor(
@@ -62,10 +133,12 @@ export class CodexClient {
       /** Each stderr line, ANSI-stripped and with token-shaped strings redacted. */
       onStderr?: (line: string) => void;
       /**
-       * Run app-server under a detached runner so the turn outlives a host
-       * restart (spec/02 § Host restarts), or reattach to one that already is.
+       * Run app-server under a detached runner so the process outlives a host
+       * restart (spec/02 § Chat sessions), or reattach to one that already is.
        */
-      durable?: DurableCodexProcess;
+      durable?: SessionRunner;
+      /** What the previous host's runner holds, when `durable` carries it on. */
+      recovered?: RecoveredCodexProcess;
     },
   ) {}
 
@@ -114,20 +187,31 @@ export class CodexClient {
     const durable = this.options.durable;
     if (durable) {
       // The runner is itself started in the work slice, so app-server is not wrapped again.
+      let settleGone = (): void => undefined;
+      this.durableGone = new Promise<void>((resolve) => (settleGone = resolve));
       const handlers = {
-        onLine: (line: string, end: number) => this.onLine(line, end),
-        onExit: (reason: string, stopped: boolean) => {
+        line: (line: string, end: number) => this.onLine(line, end),
+        gone: (
+          exit: { code: number | null; signal: string | null } | undefined,
+          fault?: string,
+        ) => {
           this.durableExited = true;
           this.reportDurableStderr(durable);
-          this.fail(new Error(reason), stopped);
+          this.fail(
+            new Error(
+              fault ?? `ChatGPT process exited (${exit?.signal ?? exit?.code ?? 'unknown'})`,
+            ),
+            fault === undefined,
+          );
+          settleGone();
         },
       };
       if (durable.attaching) {
         // Carry on the ids the previous host used, so a replayed answer can never meet a new waiter.
-        this.nextId = durable.recovered?.maxRequestId ?? 0;
+        this.nextId = this.options.recovered?.maxRequestId ?? 0;
         this.held = [];
         durable.attach(handlers);
-        // The turn was initialised, and signed in, by the host that started it.
+        // The process was initialised, and signed in, by the host that started it.
         return;
       }
       durable.start({ command: executable, args: appArgs, cwd: homedir(), env }, handlers);
@@ -168,10 +252,10 @@ export class CodexClient {
       });
     }
   }
-  private reportDurableStderr(durable: DurableCodexProcess): void {
+  private reportDurableStderr(durable: SessionRunner): void {
     const onStderr = this.options.onStderr;
     if (!onStderr) return;
-    for (const line of durable.stderrTail()) {
+    for (const line of durable.stderrTail(8192).split('\n')) {
       const clean = redactCodexLine(line);
       if (clean) onStderr(clean);
     }
@@ -276,7 +360,7 @@ export class CodexClient {
       method: 'patch/processFailed',
       params: { message: error.message, ...(stopped ? { stopped } : {}) },
     };
-    // On a reattached turn nobody has subscribed yet: the failure waits behind the replay.
+    // On a reattached process nobody has subscribed yet: the failure waits behind the replay.
     if (this.held) this.held.push(failure);
     for (const listener of this.listeners) listener(failure);
   }
@@ -292,55 +376,17 @@ export class CodexClient {
       if (code !== 'ESRCH' && !(code === 'EPERM' && gone)) throw error;
     }
   }
-  async descendants(): Promise<number[]> {
-    const root = this.processId;
-    if (!root || process.platform === 'win32') return [];
-    const { stdout } = await promisify(execFile)('ps', ['-axo', 'pid=,ppid=']);
-    const rows = stdout
-      .trim()
-      .split('\n')
-      .map((line) => line.trim().split(/\s+/).map(Number));
-    const owned = new Set([root]);
-    let changed = true;
-    while (changed) {
-      changed = false;
-      for (const [pid, parent] of rows)
-        if (pid && parent && owned.has(parent) && !owned.has(pid)) {
-          owned.add(pid);
-          changed = true;
-        }
-    }
-    owned.delete(root);
-    return [...owned].reverse();
-  }
-  terminateDescendants(pids: number[]): void {
-    for (const pid of pids) {
-      try {
-        process.kill(pid, 'SIGKILL');
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
-      }
-    }
-  }
   async close(): Promise<void> {
     const durable = this.options.durable;
     if (durable) {
-      // The host going down lets the turn carry on under the next one; only a
-      // turn that is over, or abandoned, ends its app-server.
-      if (durable.letGo) return;
-      this.fail(
-        new Error(
-          'The ChatGPT session was closed while this turn was running, usually because the Patch host restarted',
-        ),
-      );
-      durable.release();
+      // The host going down lets the process carry on under the next one; only
+      // a session that is closed ends its app-server, and it is closed once its runner is gone.
+      if (durable.letGo || this.durableGone === undefined) return;
+      durable.close();
+      await this.durableGone;
       return;
     }
-    this.fail(
-      new Error(
-        'The ChatGPT session was closed while this turn was running, usually because the Patch host restarted',
-      ),
-    );
+    this.fail(new Error('The ChatGPT session was closed'));
     const child = this.child;
     this.child = undefined;
     if (!child || child.exitCode !== null) return;
