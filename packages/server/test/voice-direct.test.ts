@@ -513,6 +513,30 @@ describe('direct call routes', () => {
     }
   });
 
+  it('reading passes where the device would carry on reading to the call’s host, stamped with who said it', async () => {
+    const { built, hostLink, auth } = await makeApp();
+    try {
+      const res = await built.app.inject({
+        method: 'POST',
+        url: '/api/voice/direct/reading',
+        headers: auth,
+        payload: { chatId: 'c1', callId: 'call-7', seq: 12, offset: 40 },
+      });
+      expect(res.statusCode).toBe(200);
+      expect(hostLink.sent.find((e) => e.type === 'patch.voice.direct_call_reading')).toMatchObject(
+        {
+          chatId: 'c1',
+          callId: 'call-7',
+          seq: 12,
+          offset: 40,
+          surfaceId: expect.any(String),
+        },
+      );
+    } finally {
+      await built.app.close();
+    }
+  });
+
   it('end refuses a usage the wire does not describe', async () => {
     const { built, hostLink, auth } = await makeApp();
     try {

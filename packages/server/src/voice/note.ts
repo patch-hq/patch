@@ -672,6 +672,36 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
     }),
   );
 
+  // Where a direct call's device would carry on reading (spec/07 § A call can move
+  // between devices): the call's host keeps it, so a move picks up from there.
+  const ReadingBody = z
+    .object({
+      chatId: z.string().min(1),
+      callId: z.string().min(1),
+      seq: z.number().int().nonnegative(),
+      offset: z.number().int().nonnegative(),
+    })
+    .strict();
+  app.post(
+    '/api/voice/direct/reading',
+    authed(deps.registry, async (req, reply, auth) => {
+      const body = ReadingBody.safeParse(req.body);
+      if (!body.success) return reply.code(400).send({ error: body.error.issues[0]?.message });
+      if (!deps.chatRegistry.get(body.data.chatId)) {
+        return reply.code(404).send({ error: `chat not found: ${body.data.chatId}` });
+      }
+      deps.hostLink.send(auth.surfaceId, {
+        type: 'patch.voice.direct_call_reading',
+        chatId: body.data.chatId,
+        callId: body.data.callId,
+        surfaceId: auth.surfaceId,
+        seq: body.data.seq,
+        offset: body.data.offset,
+      });
+      return reply.code(200).send({ ok: true });
+    }),
+  );
+
   // How long a direct call's turns took on its device, written to the chat's host log
   // so a slow call can be read afterwards (spec/07 § Direct calls).
   const TimingBody = z

@@ -34,7 +34,10 @@ export interface VoiceFramesDeps {
   >;
   chatVoice: Pick<ChatVoice, 'directCallStarted' | 'directCallEnded'>;
   audioServer: () => AudioServerHandle | undefined;
-  calls: Pick<CallRegistry, 'command' | 'surfaceGone' | 'directLive' | 'snapshot' | 'ring'>;
+  calls: Pick<
+    CallRegistry,
+    'command' | 'surfaceGone' | 'directLive' | 'directReading' | 'snapshot' | 'ring'
+  >;
 }
 
 export function createVoiceFrames(d: VoiceFramesDeps) {
@@ -87,6 +90,11 @@ export function createVoiceFrames(d: VoiceFramesDeps) {
           );
         }
       },
+      'patch.voice.direct_call_reading': (event) =>
+        d.calls.directReading(event.callId, event.surfaceId, {
+          seq: event.seq,
+          offset: event.offset,
+        }),
       'patch.voice.direct_call_end': (event) => {
         // Prices what the call's cloud engines were sent and leaves its line in the chat.
         const open = (directCallChats.get(event.chatId) ?? 0) - 1;

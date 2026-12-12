@@ -66,6 +66,19 @@ describe('commands', () => {
     ]);
   });
 
+  test('a direct call moved to another device carries where its old device would have read on from', () => {
+    const { calls, emitted } = build();
+    calls.command(cmd({ op: 'start', chatId: 'c1', kind: 'direct' }));
+    // Only the holder's position counts.
+    calls.directReading('call-1', 'phone', { seq: 9, offset: 0 });
+    calls.directReading('call-1', 'web', { seq: 7, offset: 52 });
+    calls.command(cmd({ op: 'move', callId: 'call-1', surfaceId: 'phone', surfaceKind: 'mobile' }));
+    expect(emitted.at(-1)).toMatchObject({ surfaceId: 'phone', readFrom: { seq: 7, offset: 52 } });
+    // Taken once: the next change does not carry it on.
+    calls.directLive('call-1');
+    expect(emitted.at(-1)!.readFrom).toBeUndefined();
+  });
+
   test('start opens a connecting call held by the sender', () => {
     const { calls, emitted } = build();
     calls.command(cmd({ op: 'start', chatId: 'c1', kind: 'agent' }));

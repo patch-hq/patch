@@ -181,6 +181,11 @@ describe('a direct call on the phone', () => {
     } as never);
     await flush();
     expect(calls.speak).toEqual(['Yes, green.']);
+    // spec/07 § A call can move between devices — the host is told where reading would carry on.
+    expect(posts).toContainEqual([
+      '/api/voice/direct/reading',
+      { chatId: 'c1', callId: expect.any(String), seq: 3, offset: 0 },
+    ]);
     // spec/07 § Call cost — hanging up tells the host, which leaves the call's line.
     // The phone's own engines sent nothing to a cloud engine, so nothing is counted.
     await endDirectCall();

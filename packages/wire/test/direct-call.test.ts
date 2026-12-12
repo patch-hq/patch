@@ -18,6 +18,7 @@ import {
   resolveDirectCall,
   completeSentencesEnd,
   speakablePieces,
+  speakablePiecesAt,
   type SpeechEngineReport,
 } from '../src/direct-call.js';
 
@@ -191,6 +192,16 @@ describe('speakablePieces', () => {
     const a = 'This is the first sentence and it is long enough to stand alone.';
     const b = 'This is the second sentence which also stands on its own.';
     expect(speakablePieces(`${a} ${b}`)).toEqual([a, b]);
+  });
+  it('says where each piece starts in the reply, skipping what is not read', () => {
+    const reply =
+      '- First item is a sentence long enough to stand alone.\n\n```\ncode\n```\n| a | b |\n| - | - |\nThen a closing sentence that is long enough.';
+    const pieces = speakablePiecesAt(reply);
+    expect(pieces.map((p) => p.text)).toEqual([
+      'First item is a sentence long enough to stand alone.',
+      'Then a closing sentence that is long enough.',
+    ]);
+    expect(pieces.map((p) => reply.slice(p.start, p.start + 5))).toEqual(['- Fir', 'Then ']);
   });
   it('an empty reply has nothing to say', () => {
     expect(speakablePieces('```\ncode\n```')).toEqual([]);

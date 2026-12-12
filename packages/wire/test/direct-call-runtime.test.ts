@@ -9,6 +9,7 @@ import {
   type DirectCallStatus,
   PLAY_MARGIN_MS,
   type PreparedSpeech,
+  type ReadingAt,
 } from '../src/direct-call-runtime.js';
 
 const RATE = 16000;
@@ -189,6 +190,38 @@ describe('direct call runtime', () => {
       /^turn check 0\.30 \(finished at 0\.8\) after \d+\.\ds: still listening$/,
     );
     expect(checks[1]).toMatch(/^turn check 0\.85 \(finished at 0\.8\) after \d+\.\ds: sent$/);
+  });
+
+  describe('a call moved mid-reply (spec/07 § A call can move between devices)', () => {
+    const reply =
+      'The first sentence is long enough to stand alone. The second one is also quite long enough.';
+    const second = reply.indexOf('The second');
+
+    it('reports where reading would carry on: the start of the piece playing, then the end', async () => {
+      const at: ReadingAt[] = [];
+      const h = harness({}, { onReading: (a) => at.push(a) });
+      h.call.agentText(7, reply, true);
+      await flush();
+      await flush();
+      expect(at).toEqual([{ seq: 7, offset: 0 }]);
+      h.plays.shift()!();
+      await flush();
+      await flush();
+      expect(at.at(-1)).toEqual({ seq: 7, offset: second });
+      h.plays.shift()!();
+      await flush();
+      await flush();
+      expect(at.at(-1)).toEqual({ seq: 7, offset: reply.length });
+    });
+
+    it('starts from the sentence the old device was saying, and reads nothing before it', async () => {
+      const h = harness({}, { readFrom: { seq: 7, offset: second } });
+      h.call.agentText(5, 'An older reply that was already heard.', true);
+      h.call.agentText(7, reply, true);
+      await flush();
+      await flush();
+      expect(h.played).toEqual(['The second one is also quite long enough.']);
+    });
   });
 
   it('utterances are sent in the order spoken even when reads finish out of order', async () => {
@@ -793,7 +826,7 @@ describe('cloud engines', () => {
 });
 
 describe('feedAgentReply', () => {
-  it('reads assistant messages after the baseline, whole or streaming, and nothing else', async () => {
+  it('reads assistant messages after the baseline, whole or streaming, and nothing else, keyed by seq', async () => {
     const h = harness();
     const said: Array<[number, string, boolean]> = [];
     const call = {
@@ -812,7 +845,7 @@ describe('feedAgentReply', () => {
       ],
       4,
     );
-    expect(said).toEqual([[3, 'Streaming now.', false]]);
+    expect(said).toEqual([[7, 'Streaming now.', false]]);
     feedAgentReply(call, undefined, 0);
     expect(said.length).toBe(1);
   });
