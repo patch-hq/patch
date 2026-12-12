@@ -2797,6 +2797,9 @@ export const STT_NO_SPEECH_THRESHOLD_MIN = 0.1;
 export const STT_NO_SPEECH_THRESHOLD_MAX = 0.9;
 export const DIRECT_CALL_MIN_SPEECH_MS_MIN = 50;
 export const DIRECT_CALL_MIN_SPEECH_MS_MAX = 1000;
+/** Direct calls: the quiet after speech before Smart Turn is first asked whether the speaker has finished. */
+export const DIRECT_CALL_PAUSE_MS_MIN = 100;
+export const DIRECT_CALL_PAUSE_MS_MAX = 3000;
 export const DIRECT_CALL_TURN_END_QUIET_MS_MIN = 500;
 export const DIRECT_CALL_TURN_END_QUIET_MS_MAX = 30_000;
 export const DICTATION_PAUSE_SECONDS_MIN = 1;
@@ -3115,6 +3118,16 @@ export const SharedSettings = z
       .int()
       .min(DIRECT_CALL_MIN_SPEECH_MS_MIN)
       .max(DIRECT_CALL_MIN_SPEECH_MS_MAX)
+      .optional(),
+    /**
+     * Direct calls: this much quiet after speech before Smart Turn is asked whether
+     * the speaker has finished. Absent is Pipecat's `stop_secs` with Smart Turn, 200.
+     */
+    directCallPauseMs: z
+      .number()
+      .int()
+      .min(DIRECT_CALL_PAUSE_MS_MIN)
+      .max(DIRECT_CALL_PAUSE_MS_MAX)
       .optional(),
     /** Direct calls: this much quiet ends the turn whatever Smart Turn says. Absent is Pipecat Smart Turn's `stop_secs`, 3000. */
     directCallTurnEndQuietMs: z
