@@ -134,6 +134,7 @@ export interface ChatContext {
     chatId: string,
     harness: HarnessId,
     localId: string | undefined,
+    dirName?: string,
   ): Pick<SdkRunOptions, 'durableTurn'>;
   appendedPromptFor(chatId: string): { toolsPrompt?: string };
   forgetRun(run: TurnRun): void;

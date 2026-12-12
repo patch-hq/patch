@@ -686,11 +686,12 @@ export class Daemon implements ChatContext {
     chatId: string,
     harness: HarnessId,
     localId: string | undefined,
+    dirName?: string,
   ): Pick<SdkRunOptions, 'durableTurn'> {
     const config = this.opts.durableTurns;
     if (!config || !HARNESS_TRAITS[harness].detachedTurnRunner) return {};
     if (localId === undefined) throw new Error(`durableTurnFor: chat ${chatId} turn has no id`);
-    const surviving = survivingTurn(config, chatId, localId);
+    const surviving = survivingTurn(config, chatId, localId, dirName);
     // A reattached turn is replayed whatever the previous host had not marked
     // as handled, which can include a message it had already logged. Nothing
     // arrives twice (spec/05 § Loading): what the log holds is not logged again.
@@ -704,6 +705,7 @@ export class Daemon implements ChatContext {
       durableTurn: {
         config,
         chatId,
+        ...(dirName !== undefined ? { dirName } : {}),
         localId,
         ...(this.accounts.ranOn.has(chatId) ? { accountId: this.accounts.ranOn.get(chatId) } : {}),
         ...(surviving !== undefined ? { attach: { consumed: surviving.consumed } } : {}),

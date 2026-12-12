@@ -73,9 +73,10 @@ export function survivingTurn(
   config: DurableTurnConfig,
   chatId: string,
   localId: string,
+  dirName?: string,
 ): TurnOnDisk | undefined {
-  if (hasDurableTurn(chatId)) return undefined;
-  const disk = inspectTurn(config, chatId);
+  if (hasDurableTurn(chatId, dirName)) return undefined;
+  const disk = inspectTurn(config, chatId, dirName);
   return disk !== undefined && disk.state !== 'lost' && disk.localId === localId ? disk : undefined;
 }
 
@@ -106,6 +107,7 @@ export interface MessagePlan {
 
 export class DurableTurn {
   readonly chatId: string;
+  readonly dirName: string;
   readonly dir: string;
   readonly link: RunnerLink;
   private proc: RunnerProcess | undefined;
@@ -113,6 +115,7 @@ export class DurableTurn {
 
   constructor(private readonly req: DurableTurnRequest) {
     this.chatId = req.chatId;
+    this.dirName = req.dirName ?? req.chatId;
     this.link = new RunnerLink(req);
     this.dir = this.link.dir;
     this.skipUntil = req.attach ? (req.attach.consumed ?? null) : null;

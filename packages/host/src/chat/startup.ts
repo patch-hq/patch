@@ -2,7 +2,7 @@ import { makePreviewSnippet } from './prompt.js';
 import { listTurnDirs } from '../durableTurn.js';
 import { existsSync } from 'node:fs';
 import { chatDirOf, ChatMeta } from '../meta.js';
-import { ledgerOwes, ledgerPath } from '../session/ledger.js';
+import { anyLedgerOwes } from '../session/ledger.js';
 import { type ChatState } from '../chatState.js';
 import type { ChatPart } from './context.js';
 import { KeyedTimers } from './keyedTimers.js';
@@ -136,8 +136,11 @@ export class Startup {
         this.host.opts.durableTurns ? listTurnDirs(this.host.opts.durableTurns) : [],
       );
       for (const m of metas) {
+        const dirs = this.host.sessionTurns.handles(m.chatId)
+          ? this.host.sessionTurns.runnerDirs(m.chatId)
+          : [m.chatId];
         if (
-          onDisk.has(m.chatId) ||
+          dirs.some((dir) => onDisk.has(dir)) ||
           m.pendingTurn !== undefined ||
           this.host.chatLog.openTurns(m.chatId).length > 0
         ) {
@@ -194,7 +197,7 @@ export class Startup {
       (m) =>
         metaHasLiveWork(m) ||
         this.host.pending.hasScheduledWork(m.chatId) ||
-        ledgerOwes(ledgerPath(chatDirOf(this.host.metaStore, m.chatId))),
+        anyLedgerOwes(chatDirOf(this.host.metaStore, m.chatId)),
     );
     this.host.liveChats.reset(live.map((m) => m.chatId));
     return live;
@@ -381,12 +384,12 @@ export class Startup {
       this.restartResumeHost(),
       rest,
       retireLeftovers,
-      new Set(sessions.map((m) => m.chatId)),
+      new Set(sessions.flatMap((m) => host.sessionTurns.runnerDirs(m.chatId))),
     );
     for (const { chatId } of rest) this.closeOpenTurns(chatId, reattached.has(chatId));
     for (const { chatId } of sessions) {
       host.sessionTurns.resume(chatId).then(
-        (carriedOn) => this.closeOpenTurns(chatId, carriedOn),
+        (carried) => this.closeOpenSessionTurns(chatId, carried),
         (err: unknown) => {
           const reason = err instanceof Error ? err.message : String(err);
           host.logger.error({ chatId, err }, 'resume: the chat session could not be picked up');
@@ -399,11 +402,29 @@ export class Startup {
   /** The log's open turns that nothing carries on were stopped with the process that ran them. */
   private closeOpenTurns(chatId: string, carriedOn: boolean): void {
     const open = this.host.chatLog.leftOpenTurns(chatId);
+    this.closeUncarried(chatId, open, carriedOn && open.length > 0 ? [open.at(-1)!] : []);
+  }
+
+  /** The same for a chat on sessions, where each branch whose runner survived carries on its own last open turn. */
+  private closeOpenSessionTurns(chatId: string, carriedBranches: ReadonlySet<string>): void {
+    const open = this.host.chatLog.leftOpenTurns(chatId);
+    const carried = [...carriedBranches].flatMap((branchId) => {
+      const last = open.filter((t) => t.branchId === branchId).at(-1);
+      return last === undefined ? [] : [last];
+    });
+    this.closeUncarried(chatId, open, carried);
+  }
+
+  private closeUncarried(
+    chatId: string,
+    open: ReadonlyArray<{ turnId: string; branchId: string }>,
+    carried: ReadonlyArray<{ turnId: string; branchId: string }>,
+  ): void {
     if (open.length === 0) return;
-    const carried = carriedOn ? open.at(-1) : undefined;
-    for (const turn of open) if (turn !== carried) this.host.chatLog.closeInterrupted(chatId, turn);
+    for (const turn of open)
+      if (!carried.includes(turn)) this.host.chatLog.closeInterrupted(chatId, turn);
     if (
-      carried === undefined &&
+      carried.length === 0 &&
       !this.host.recovery.isOwed(chatId) &&
       !this.host.sessionTurns.owes(chatId) &&
       this.host.chatState.get(chatId)?.status !== 'deleted'

@@ -175,7 +175,7 @@ const newSeen = () => ({
 
 describe('a chat session over a real runner', () => {
   it('runs three messages sent milliseconds apart in one process and settles once', async () => {
-    const ledger = new Ledger(join(root, 'session.json'), () => Date.now());
+    const ledger = new Ledger(join(root, 'session.json'), 'b0', () => Date.now());
     const seen = newSeen();
     const session = chat(ledger, seen);
     await Promise.all([
@@ -203,7 +203,7 @@ describe('a chat session over a real runner', () => {
   }, 30000);
 
   it('reattaches mid-turn after the host goes away, without repeating anything', async () => {
-    const ledger = new Ledger(join(root, 'session.json'), () => Date.now());
+    const ledger = new Ledger(join(root, 'session.json'), 'b0', () => Date.now());
     const first = newSeen();
     const s1 = chat(ledger, first);
     await s1.send({ localId: 'a', content: 'alpha please' });
@@ -218,7 +218,7 @@ describe('a chat session over a real runner', () => {
     const second = newSeen();
     const s2 = new ChatSession({
       chatId: 'chat1',
-      ledger: new Ledger(join(root, 'session.json'), () => Date.now()),
+      ledger: new Ledger(join(root, 'session.json'), 'b0', () => Date.now()),
       start: async () => ({
         provider: await ClaudeSession.start(runOptions({ consumed })),
         spec,
@@ -245,7 +245,7 @@ describe('a chat session over a real runner', () => {
   }, 30000);
 
   it('adopts a protocol-2 runner, which ends with its result, as an ordinary exit', async () => {
-    const ledger = new Ledger(join(root, 'session.json'), () => Date.now());
+    const ledger = new Ledger(join(root, 'session.json'), 'b0', () => Date.now());
     const first = newSeen();
     const s1 = chat(ledger, first);
     await s1.send({ localId: 'a', content: 'alpha please' });
@@ -261,7 +261,7 @@ describe('a chat session over a real runner', () => {
     ) as { offset: number; envelopes: number };
 
     const second = newSeen();
-    const ledger2 = new Ledger(join(root, 'session.json'), () => Date.now());
+    const ledger2 = new Ledger(join(root, 'session.json'), 'b0', () => Date.now());
     const s2 = chat(ledger2, second, { consumed });
     await s2.resume({
       provider: await ClaudeSession.start(runOptions({ consumed })),
@@ -276,7 +276,7 @@ describe('a chat session over a real runner', () => {
   }, 30000);
 
   it('after the process is killed, re-sends what it had not started under the same uuid and reports the one it had', async () => {
-    const ledger = new Ledger(join(root, 'session.json'), () => Date.now());
+    const ledger = new Ledger(join(root, 'session.json'), 'b0', () => Date.now());
     const first = newSeen();
     const s1 = chat(ledger, first);
     await s1.send({ localId: 'a', content: 'alpha please' });
@@ -296,7 +296,7 @@ describe('a chat session over a real runner', () => {
     rmSync(join(cwd, 'received.jsonl'));
 
     const second = newSeen();
-    const ledger2 = new Ledger(join(root, 'session.json'), () => Date.now());
+    const ledger2 = new Ledger(join(root, 'session.json'), 'b0', () => Date.now());
     const s2 = chat(ledger2, second);
     await s2.resume(undefined);
     expect(second.cutOff).toEqual([['a']]);
@@ -310,7 +310,7 @@ describe('a chat session over a real runner', () => {
   }, 30000);
 
   it('send-now interrupts the running turn, runs first, and the interrupt is not reported as a failure', async () => {
-    const ledger = new Ledger(join(root, 'session.json'), () => Date.now());
+    const ledger = new Ledger(join(root, 'session.json'), 'b0', () => Date.now());
     const seen = newSeen();
     const session = chat(ledger, seen);
     await session.send({ localId: 'a', content: 'slow please' });
@@ -326,7 +326,7 @@ describe('a chat session over a real runner', () => {
   }, 30000);
 
   it('stop withdraws what is queued, interrupts, and resolves once the agent is idle', async () => {
-    const ledger = new Ledger(join(root, 'session.json'), () => Date.now());
+    const ledger = new Ledger(join(root, 'session.json'), 'b0', () => Date.now());
     const seen = newSeen();
     const session = chat(ledger, seen);
     await session.send({ localId: 'a', content: 'slow please' });
@@ -348,7 +348,7 @@ describe('a chat session over a real runner', () => {
 
   it('hands a message written but not yet delivered to the next process under the same uuid', async () => {
     const ledgerPath = join(root, 'session.json');
-    const ledger = new Ledger(ledgerPath, () => Date.now());
+    const ledger = new Ledger(ledgerPath, 'b0', () => Date.now());
     ledger.accept({
       localId: 'late',
       uuid: messageUuid('late'),
@@ -356,7 +356,7 @@ describe('a chat session over a real runner', () => {
       content: 'late please',
     });
     const seen = newSeen();
-    const session = chat(new Ledger(ledgerPath, () => Date.now()), seen);
+    const session = chat(new Ledger(ledgerPath, 'b0', () => Date.now()), seen);
     await session.deliverOwed();
     await until(() => received().length === 1, 'the owed message at claude');
     expect(received()[0]?.uuid).toBe(messageUuid('late'));
@@ -366,7 +366,7 @@ describe('a chat session over a real runner', () => {
   }, 30000);
 
   it('withdraws a queued message with cancel, and stop leaves nothing queued', async () => {
-    const ledger = new Ledger(join(root, 'session.json'), () => Date.now());
+    const ledger = new Ledger(join(root, 'session.json'), 'b0', () => Date.now());
     const seen = newSeen();
     const session = chat(ledger, seen);
     await session.send({ localId: 'a', content: 'first please' });

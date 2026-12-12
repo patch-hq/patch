@@ -47,7 +47,7 @@ export function createChatCommands(
     async stop(id: string, opts: StopOptions): Promise<boolean> {
       const chatId = target(id);
       if (daemon.refusals.refuseUnlessCapable(chatId, 'interrupt')) return false;
-      if (opts.branchId !== undefined) daemon.sideTurns.stop(chatId, opts.branchId, opts.by);
+      if (opts.branchId !== undefined) await daemon.sideTurns.stop(chatId, opts.branchId, opts.by);
       else if (opts.withBranches) await daemon.sideTurns.stopAll(chatId, opts.by);
       else await daemon.stopChat(chatId, opts.by);
       return true;

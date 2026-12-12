@@ -218,12 +218,14 @@ export class Preflight {
   }
 
   /**
-   * Everything that must hold before the chat's agent process is started. Refusing says why in the chat
-   * and returns false; clearing it returns what the process is started with.
+   * Everything that must hold before a branch's agent process is started. Refusing says why where the process
+   * lives (in the chat, or only on a side `track`) and returns false; clearing it returns what the process is
+   * started with.
    */
   async gateProcess(
     chatId: string,
     signal: AbortSignal,
+    track: string | undefined,
     /** The id of a surviving runner this process takes over, which keeps the account it ran on. */
     survivorId?: string,
   ): Promise<ProcessCleared | false> {
@@ -233,52 +235,87 @@ export class Preflight {
     // The retired local-model loop keeps its history but cannot continue (spec/02): say so, never run it elsewhere.
     const retired = retiredModelNotice(state.model);
     if (retired)
-      return host.refusals.refuse(
+      return this.refuseStart(
         chatId,
+        track,
         { code: 'model_retired', message: retired.message },
         false,
       );
     if (!existsSync(state.folder) || !statSync(state.folder).isDirectory()) {
-      host.refusals.fail(chatId, 'folder_missing', `chat folder no longer exists: ${state.folder}`);
-      return false;
+      return this.failOn(
+        chatId,
+        track,
+        'folder_missing',
+        `chat folder no longer exists: ${state.folder}`,
+      );
     }
     const envProblem = host.opts.userEnv?.refusal();
-    if (envProblem !== undefined) {
-      host.refusals.fail(chatId, 'sdk_error', envProblem);
-      return false;
-    }
+    if (envProblem !== undefined) return this.failOn(chatId, track, 'sdk_error', envProblem);
     const folderAdvice =
       process.platform === 'darwin' ? await checkChatFolderAccess(state.folder) : null;
-    if (folderAdvice !== null) {
-      host.refusals.fail(chatId, 'sdk_error', folderAdvice);
-      return false;
-    }
+    if (folderAdvice !== null) return this.failOn(chatId, track, 'sdk_error', folderAdvice);
     const { darkWake } = host.opts;
     if (darkWake !== undefined && !(await darkWake.isFullyAwake())) {
       await host.pump.holdUntilFullyAwake(chatId, darkWake, signal);
     }
-    if (signal.aborted) return host.refusals.idle(chatId);
-    const { oauth, refusedAtLimit } = await this.resolveAccount(chatId, state, survivorId, true);
-    if (signal.aborted) return host.refusals.idle(chatId);
+    if (signal.aborted) return this.idleStart(chatId, track);
+    const { oauth, refusedAtLimit } = await this.resolveAccount(
+      chatId,
+      state,
+      survivorId,
+      track === undefined,
+    );
+    if (signal.aborted) return this.idleStart(chatId, track);
     if (!oauth.ok && oauth.code !== undefined) {
       const { code, reason } = oauth;
       host.logger.warn({ chatId, reason }, 'runQuery refused');
-      return host.refusals.refuse(chatId, { code, message: reason });
+      return this.refuseStart(chatId, track, { code, message: reason });
     }
     if (!oauth.ok) {
-      return host.refusals.refuse(chatId, this.signedOutRefusal(chatId, state, oauth.reason));
+      return this.refuseStart(chatId, track, this.signedOutRefusal(chatId, state, oauth.reason));
     }
-    this.retireOrphanedSession(chatId, state);
+    if (track === undefined) this.retireOrphanedSession(chatId, state);
     return { state, oauth, refusedAtLimit };
   }
 
-  /** The chat's own turn, as the session reaches it: it holds the chat and is on the record. False when it could not be recorded. */
+  /** A refused start, said in the chat when the process is the chat's own, otherwise only on its side track. */
+  private refuseStart(
+    chatId: string,
+    track: string | undefined,
+    error: { code: ChatErrorCode; message: string },
+    remember = true,
+  ): false {
+    const { host } = this;
+    if (track === undefined) return host.refusals.refuse(chatId, error, remember);
+    const ctx = { branchId: track, track, quiet: true };
+    host.chatEvents.emit(
+      { type: 'chat.error', chatId, error, seq: host.chatEvents.nextSeq(chatId, ctx) },
+      { ctx },
+    );
+    return false;
+  }
+
+  /** Fail the chat, or only its side `track`, before its process runs. */
+  failOn(chatId: string, track: string | undefined, code: ChatErrorCode, message: string): false {
+    if (track !== undefined) return this.refuseStart(chatId, track, { code, message });
+    this.host.refusals.fail(chatId, code, message);
+    return false;
+  }
+
+  /** A start stopped before it began leaves the chat as it was. */
+  private idleStart(chatId: string, track: string | undefined): false {
+    return track === undefined ? this.host.refusals.idle(chatId) : false;
+  }
+
+  /** A turn as the session reaches it: it holds its track and is on the record. False when it could not be recorded. */
   beginSessionTurn(run: TurnRun): { turnIds: TurnIds } | false {
     const { host } = this;
     const state = host.chatState.get(run.chatId);
     if (!state) throw new Error(`beginSessionTurn: unknown chatId ${run.chatId}`);
-    host.delegates.rearm(run.chatId);
-    this.noteStarting(run, state);
+    if (run.policy.settlesChat) {
+      host.delegates.rearm(run.chatId);
+      this.noteStarting(run, state);
+    }
     host.turnControl.begin(run.chatId, run.abort, run.track, run);
     return this.start(run, state, run.req.drawnSeq);
   }
@@ -463,12 +500,16 @@ export class Preflight {
 
     // The user message goes out after every gate so live and persisted numbering agree. A turn whose runner survived a restart is still
     // the log's open turn and writes no second start.
+    const onBranch = run.track ?? host.events.branchIdFor(chatId);
     const carriedTurn =
       run.req.resumes === true ||
       (localId !== undefined &&
         host.opts.durableTurns !== undefined &&
         survivingTurn(host.opts.durableTurns, chatId, localId) !== undefined)
-        ? host.chatLog.openTurns(chatId).at(-1)
+        ? host.chatLog
+            .openTurns(chatId)
+            .filter((t) => t.branchId === onBranch)
+            .at(-1)
         : undefined;
     const turnId = carriedTurn?.turnId ?? randomUUID();
     const session = host.branches.sessionOf(chatId, run.track);

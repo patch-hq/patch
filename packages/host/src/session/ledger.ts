@@ -6,7 +6,7 @@
 // is a no-op the second time.
 
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import { writeFileAtomicSync } from '../atomicWrite.js';
 import type { SessionMessage } from '../providers/session.js';
@@ -62,17 +62,45 @@ export function messageUuid(localId: string): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
-/** Where a chat's ledger lives. */
-export const ledgerPath = (chatDir: string): string => join(chatDir, 'session.json');
-
-/** Whether the ledger at `path` holds a message the agent has not finished with. */
-export function ledgerOwes(path: string): boolean {
-  return existsSync(path) && readEntries(path).some((e) => RANK[e.state] < RANK.completed);
+/**
+ * Where a branch's ledger lives. The chat's root branch keeps `session.json`, the one name a chat's ledger had
+ * before each branch had its own; every other branch's is beside it.
+ */
+export function ledgerPath(chatDir: string, branchId: string, rootBranchId: string): string {
+  return join(chatDir, branchId === rootBranchId ? 'session.json' : `session.${branchId}.json`);
 }
 
-function readEntries(path: string): LedgerEntry[] {
-  return (JSON.parse(readFileSync(path, 'utf8')) as { entries: LedgerEntry[] }).entries;
+/**
+ * A ledger written before branches had their own belongs to the branch that was active: when that was not
+ * the root, it moves to that branch's name so the root does not run what the active branch was owed.
+ */
+export function adoptUnstampedLedger(
+  chatDir: string,
+  rootBranchId: string,
+  activeId: string,
+): void {
+  const legacy = ledgerPath(chatDir, rootBranchId, rootBranchId);
+  if (activeId === rootBranchId || !existsSync(legacy)) return;
+  if (readFile(legacy).branchId !== undefined) return;
+  renameSync(legacy, ledgerPath(chatDir, activeId, rootBranchId));
 }
+
+/** Whether any of the chat's ledgers holds a message its agent has not finished with. */
+export function anyLedgerOwes(chatDir: string): boolean {
+  if (!existsSync(chatDir)) return false;
+  return readdirSync(chatDir)
+    .filter((f) => /^session(\..+)?\.json$/.test(f))
+    .some((f) => readEntries(join(chatDir, f)).some((e) => RANK[e.state] < RANK.completed));
+}
+
+interface LedgerFile {
+  /** Absent on a ledger written before branches had their own. */
+  branchId?: string;
+  entries: LedgerEntry[];
+}
+
+const readFile = (path: string): LedgerFile => JSON.parse(readFileSync(path, 'utf8')) as LedgerFile;
+const readEntries = (path: string): LedgerEntry[] => readFile(path).entries;
 
 export class Ledger {
   private entries: LedgerEntry[];
@@ -81,6 +109,7 @@ export class Ledger {
   /** `migrate` supplies what an older host recorded elsewhere; called only when there is no file yet. */
   constructor(
     private readonly path: string,
+    private readonly branchId: string,
     private readonly now: () => number,
     migrate?: () => Array<SessionMessage & { turn: TurnMeta }>,
   ) {
@@ -163,6 +192,10 @@ export class Ledger {
   }
 
   private save(): void {
-    writeFileAtomicSync(this.path, `${JSON.stringify({ entries: this.entries })}\n`, 0o600);
+    writeFileAtomicSync(
+      this.path,
+      `${JSON.stringify({ branchId: this.branchId, entries: this.entries })}\n`,
+      0o600,
+    );
   }
 }

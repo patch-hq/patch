@@ -106,7 +106,11 @@ function harness(
     takes?: Takes;
   } = {},
 ) {
-  const ledger = new Ledger(over.ledgerPath ?? join(dir, `session-${harnesses++}.json`), () => now);
+  const ledger = new Ledger(
+    over.ledgerPath ?? join(dir, `session-${harnesses++}.json`),
+    'b0',
+    () => now,
+  );
   const procs: FakeProvider[] = [];
   const calls = {
     settle: 0,
@@ -194,7 +198,7 @@ describe('ledger', () => {
   });
 
   it('moves entries forward only, so a replayed event changes nothing', () => {
-    const l = new Ledger(join(dir, 'session.json'), () => now);
+    const l = new Ledger(join(dir, 'session.json'), 'b0', () => now);
     l.accept({ localId: 'a', uuid: uuidOf('a'), mode: 'normal', content: 'hi' });
     expect(l.advance(uuidOf('a'), 'started')?.state).toBe('started');
     expect(l.advance(uuidOf('a'), 'handed')).toBeUndefined();
@@ -205,7 +209,7 @@ describe('ledger', () => {
 
   it('is on disk before accept returns, and a duplicate is not written twice', () => {
     const path = join(dir, 'session.json');
-    const l = new Ledger(path, () => now);
+    const l = new Ledger(path, 'b0', () => now);
     expect(l.accept({ localId: 'a', uuid: uuidOf('a'), mode: 'normal', content: 'hi' })).toBe(
       'new',
     );
@@ -214,11 +218,11 @@ describe('ledger', () => {
     );
     const onDisk = JSON.parse(readFileSync(path, 'utf8')) as { entries: { content: string }[] };
     expect(onDisk.entries.map((e) => e.content)).toEqual(['hi']);
-    expect(new Ledger(path, () => now).has('a')).toBe(true);
+    expect(new Ledger(path, 'b0', () => now).has('a')).toBe(true);
   });
 
   it('keeps only the newest finished entries', () => {
-    const l = new Ledger(join(dir, 'session.json'), () => now);
+    const l = new Ledger(join(dir, 'session.json'), 'b0', () => now);
     for (let i = 0; i < KEPT_FINISHED + 5; i++) {
       l.accept({ localId: `m${i}`, uuid: uuidOf(`m${i}`), mode: 'normal', content: 'x' });
       l.advance(uuidOf(`m${i}`), 'completed');
@@ -238,10 +242,10 @@ describe('ledger', () => {
         turn: {},
       },
     ]);
-    expect(new Ledger(path, () => now, migrate).in('accepted').map((e) => e.localId)).toEqual([
-      'old',
-    ]);
-    new Ledger(path, () => now, migrate);
+    expect(new Ledger(path, 'b0', () => now, migrate).in('accepted').map((e) => e.localId)).toEqual(
+      ['old'],
+    );
+    new Ledger(path, 'b0', () => now, migrate);
     expect(migrate).toHaveBeenCalledTimes(1);
   });
 });
@@ -602,7 +606,7 @@ describe('resuming after a restart', () => {
 
   it('without a survivor re-sends what was not started, verbatim, and reports what was cut off', async () => {
     const ledgerPath = join(dir, `left-by-the-last-host-${harnesses++}.json`);
-    const previous = new Ledger(ledgerPath, () => now);
+    const previous = new Ledger(ledgerPath, 'b0', () => now);
     for (const id of ['a', 'b', 'c'])
       previous.accept({ localId: id, uuid: uuidOf(id), mode: 'normal', content: id });
     previous.advance(uuidOf('a'), 'handed');

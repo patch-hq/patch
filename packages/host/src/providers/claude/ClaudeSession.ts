@@ -9,6 +9,7 @@ import type { Query, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import { DurableTurn } from '../../durableTurn.js';
 import { McpSupervisor } from '../../mcpSupervisor.js';
 import { skillsReloader } from '../../projectSkills.js';
+import { turnKey } from '../../turnControl.js';
 import { loadSdk, type SdkEnvelope, type SdkRunOptions } from '../../sdkBackend.js';
 import type { LiveSettings, ProviderSession, SessionEvent, SessionMessage } from '../session.js';
 import { PushStream } from '../../session/pushStream.js';
@@ -112,7 +113,7 @@ export class ClaudeSession implements ProviderSession {
     session.q = query({ prompt: session.input, options }) as CancellableQuery;
     live.query = session.q;
     sup?.bind(session.q);
-    if (opts.chatId !== undefined) liveRuns.set(opts.chatId, live);
+    if (opts.chatId !== undefined) liveRuns.set(turnKey(opts.chatId, opts.track), live);
     void session.pump();
     return session;
   }
@@ -184,8 +185,10 @@ export class ClaudeSession implements ProviderSession {
       });
     } finally {
       this.sup?.stop();
-      if (this.opts.chatId !== undefined && liveRuns.get(this.opts.chatId) === this.live) {
-        liveRuns.delete(this.opts.chatId);
+      const key =
+        this.opts.chatId === undefined ? undefined : turnKey(this.opts.chatId, this.opts.track);
+      if (key !== undefined && liveRuns.get(key) === this.live) {
+        liveRuns.delete(key);
       }
       for (const w of this.idleWaiters.splice(0)) w();
       const exit = this.durable.exitOf() ?? this.claudeExit;

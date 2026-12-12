@@ -303,6 +303,8 @@ export class ChatSession {
     this.launchAbort = undefined;
     this.attach(started);
     this.flush(true);
+    // A stop that came while the process was starting withdrew what it was started for: it has nothing to do.
+    if (this.status === 'starting') await this.settle(started);
   }
 
   private attach(started: StartedProcess): void {

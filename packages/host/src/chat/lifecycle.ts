@@ -198,7 +198,7 @@ export class ChatLifecycle {
     host.goals.stop(chatId);
     host.recovery.unpark(chatId);
     host.pump.persistPendingTurn(chatId);
-    host.sideTurns.cancelAll(chatId);
+    await host.sideTurns.cancelAll(chatId);
   }
 
   private workToStop(chatId: string): string[] {

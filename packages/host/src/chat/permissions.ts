@@ -245,7 +245,7 @@ export class ChatPermissions {
     this.host.lifecycle.unarchiveForNotify(chatId);
     this.host.emitState(chatId);
     // A message the agent was handed before it asked is the answer: it cannot be read while the question stands.
-    if (question && this.host.sessionTurns.personWaits(chatId)) {
+    if (question && this.host.sessionTurns.personWaits(chatId, resolvedBranch)) {
       this.host.turnControl.releaseForMessage(chatId);
       return;
     }
