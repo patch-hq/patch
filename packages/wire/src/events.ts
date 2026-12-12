@@ -5427,6 +5427,8 @@ export const ChatUnqueueRequestEvent = z
     type: z.literal('chat.unqueue_request'),
     chatId: z.string().min(1),
     localId: z.string().min(1),
+    /** Set by the server when it passes the request on to a host that holds the message. */
+    ...forSurfaceIdField,
   })
   .strict();
 export type ChatUnqueueRequestEvent = z.infer<typeof ChatUnqueueRequestEvent>;

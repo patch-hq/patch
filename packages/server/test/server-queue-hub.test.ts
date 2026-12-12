@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
+import { SESSION_HOST_PROTOCOL } from '@patch/wire';
 import { WireTestClient } from '@patch/wire/test-client';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
@@ -103,6 +104,26 @@ describe('server-run queue through the hub', () => {
       await wait();
       expect(got).toEqual(['ack:L1', 'queued:L1', 'dequeued:L1:running']);
       expect(t.hostLink.sent.filter((s) => s.event.type === 'chat.input')).toHaveLength(1);
+    } finally {
+      await t.client.close();
+      await t.built.app.close();
+    }
+  });
+
+  it('hands a message to a host that takes them straight in even while its turn runs, and passes a cancel on to it', async () => {
+    const t = await start();
+    try {
+      t.hostLink.protocol = SESSION_HOST_PROTOCOL;
+      t.state('running');
+      t.client.sendInput({ chatId: 'c1', message: 'while you work', localId: 'L1' });
+      await wait();
+      expect(t.hostLink.sent.filter((s) => s.event.type === 'chat.input')).toHaveLength(1);
+
+      t.client.send({ type: 'chat.unqueue_request', chatId: 'c1', localId: 'L1' });
+      await wait();
+      const passed = t.hostLink.sent.filter((s) => s.event.type === 'chat.unqueue_request');
+      expect(passed).toHaveLength(1);
+      expect(passed[0]!.event).toMatchObject({ localId: 'L1', forSurfaceId: 'srf-1' });
     } finally {
       await t.client.close();
       await t.built.app.close();
