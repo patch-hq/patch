@@ -75,17 +75,6 @@ export class ChatSnooze {
     if (until === SNOOZE_UNTIL_COMPLETE) {
       const joinsBusySet =
         opts.waitForSet === true && this.setMembers(opts.setId!).some((id) => id !== chatId);
-      // A chat with no goal is drafted one, and the goal is what it waits for. A running turn or
-      // running agents are already something to wait for, so a chat with either is snoozed on
-      // them as it is. A watch or a self-wake is not: those still get a goal.
-      if (
-        state.goal === null &&
-        opts.waitForSet !== true &&
-        state.snoozedUntil !== until &&
-        !this.host.pending.hasRunningTurnOrDelegates(chatId)
-      ) {
-        await this.draftGoal(chatId, state);
-      }
       if (!this.host.pending.hasWorkToComplete(chatId) && !joinsBusySet) {
         throw new Error(`setSnoozed: ${chatId} has nothing to wait for, so it was not snoozed`);
       }
@@ -335,15 +324,6 @@ export class ChatSnooze {
       folder: state.folder,
       ...(state.model ? { chatModel: state.model } : {}),
     });
-  }
-
-  private async draftGoal(chatId: string, state: ChatState): Promise<void> {
-    const goal = await this.writeGoal(chatId, state);
-    if (goal === undefined) return;
-    if (goal === null) {
-      throw new Error('setSnoozed: could not draft a goal from this chat, so it was not snoozed');
-    }
-    await this.host.goals.setGoal(chatId, goal);
   }
 
   /** Chats snoozed until complete as part of one project snooze (same set id). */

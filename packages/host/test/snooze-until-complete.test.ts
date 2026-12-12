@@ -436,35 +436,17 @@ describe('Snooze until complete', () => {
   });
 
   describe('until done: held by a goal', () => {
-    it('drafts a goal for a chat that has none, and sets it without sending a turn', async () => {
+    it('does not set a goal for a chat that has none: with nothing running it is refused', async () => {
       const { backend } = gated();
-      const drafts: string[] = [];
       const { daemon, folder } = setup(backend, undefined, undefined, {
-        draftGoal: async (i: { chatId: string }) => {
-          drafts.push(i.chatId);
-          return 'Get the quote and bring Tom the decision';
+        draftGoal: async () => {
+          throw new Error('must not draft');
         },
       });
       const id = await daemon.spawner.spawn({ folder });
-      daemon.chatState.pushMessage(id, { role: 'user', content: 'get the quote', seq: 1, ts: T0 });
-      daemon.watches.start(id, { command: 'sleep 30', description: 'w', timeoutSec: 60 });
-      await daemon.snooze.set(id, SNOOZE_UNTIL_COMPLETE);
-      expect(drafts).toEqual([id]);
-      expect(daemon.chatState.get(id)?.goal).toBe('Get the quote and bring Tom the decision');
-      expect(daemon.chatState.get(id)?.snoozedUntil).toBe(SNOOZE_UNTIL_COMPLETE);
-      daemon.shutdown();
-    });
-
-    it('drafts a goal for an idle chat with nothing running, and snoozes on it', async () => {
-      const { backend } = gated();
-      const { daemon, folder } = setup(backend, undefined, undefined, {
-        draftGoal: async () => 'Finish the refactor',
-      });
-      const id = await daemon.spawner.spawn({ folder });
       daemon.chatState.pushMessage(id, { role: 'user', content: 'refactor it', seq: 1, ts: T0 });
-      await daemon.snooze.set(id, SNOOZE_UNTIL_COMPLETE);
-      expect(daemon.chatState.get(id)?.goal).toBe('Finish the refactor');
-      expect(daemon.chatState.get(id)?.snoozedUntil).toBe(SNOOZE_UNTIL_COMPLETE);
+      await expect(daemon.snooze.set(id, SNOOZE_UNTIL_COMPLETE)).rejects.toThrow(/nothing to wait for/);
+      expect(daemon.chatState.get(id)?.goal).toBe(null);
       daemon.shutdown();
     });
 
@@ -521,19 +503,6 @@ describe('Snooze until complete', () => {
       daemon.shutdown();
     });
 
-    it('refuses the snooze when no goal can be drafted', async () => {
-      const { backend } = gated();
-      const { daemon, folder } = setup(backend, undefined, undefined, {
-        draftGoal: async () => null,
-      });
-      const id = await daemon.spawner.spawn({ folder });
-      daemon.chatState.pushMessage(id, { role: 'user', content: 'get the quote', seq: 1, ts: T0 });
-      daemon.watches.start(id, { command: 'sleep 30', description: 'w', timeoutSec: 60 });
-      await expect(daemon.snooze.set(id, SNOOZE_UNTIL_COMPLETE)).rejects.toThrow(/draft a goal/);
-      expect(daemon.chatState.get(id)?.snoozedUntil).toBe(null);
-      daemon.shutdown();
-    });
-
     it('a watch finishing does not end it: the goal is still open', async () => {
       const { backend } = gated();
       const { daemon, folder } = setup(backend, undefined, undefined, {
@@ -546,6 +515,7 @@ describe('Snooze until complete', () => {
         description: 'w',
         timeoutSec: 60,
       });
+      await daemon.goals.setGoal(id, 'Get the quote');
       await daemon.snooze.set(id, SNOOZE_UNTIL_COMPLETE);
       daemon.watches.stop(id, rec.taskId);
       await sleep(300);
@@ -560,7 +530,7 @@ describe('Snooze until complete', () => {
         backend,
         undefined,
         undefined,
-        { draftGoal: async () => 'Get the quote', snoozeStrandedGraceMs: 150 },
+        { snoozeStrandedGraceMs: 150 },
         (e) => events.push(e as never),
       );
       const id = await daemon.spawner.spawn({ folder });
@@ -570,6 +540,7 @@ describe('Snooze until complete', () => {
         description: 'w',
         timeoutSec: 60,
       });
+      await daemon.goals.setGoal(id, 'Get the quote');
       await daemon.snooze.set(id, SNOOZE_UNTIL_COMPLETE);
       daemon.watches.stop(id, rec.taskId);
       await sleep(600);
@@ -587,7 +558,6 @@ describe('Snooze until complete', () => {
         undefined,
         undefined,
         {
-          draftGoal: async () => 'Get the quote',
           snoozeUntilDoneLimitMs: 100,
           snoozeStrandedGraceMs: 10_000,
           now: () => T0 + (Date.now() - t0),
@@ -601,6 +571,7 @@ describe('Snooze until complete', () => {
         description: 'w',
         timeoutSec: 60,
       });
+      await daemon.goals.setGoal(id, 'Get the quote');
       await daemon.snooze.set(id, SNOOZE_UNTIL_COMPLETE);
       daemon.watches.stop(id, rec.taskId);
       await sleep(400);
@@ -620,7 +591,6 @@ describe('Snooze until complete', () => {
         undefined,
         undefined,
         {
-          draftGoal: async () => 'Get the quote',
           snoozeUntilDoneLimitMs: 100,
           now: () => T0 + (Date.now() - t0),
         },
@@ -629,6 +599,7 @@ describe('Snooze until complete', () => {
       const id = await daemon.spawner.spawn({ folder });
       daemon.chatState.pushMessage(id, { role: 'user', content: 'get the quote', seq: 1, ts: T0 });
       daemon.watches.start(id, { command: 'sleep 30', description: 'w', timeoutSec: 60 });
+      await daemon.goals.setGoal(id, 'Get the quote');
       await daemon.snooze.set(id, SNOOZE_UNTIL_COMPLETE);
       await sleep(400);
       expect(daemon.chatState.get(id)?.snoozedUntil).toBe(SNOOZE_UNTIL_COMPLETE);
