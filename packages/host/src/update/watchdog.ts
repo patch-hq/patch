@@ -9,7 +9,6 @@
 
 import { spawn } from 'node:child_process';
 import { pruneVersions } from '../installer/post/prune.js';
-import { markAttemptedForOlderBuilds } from './legacyProbation.js';
 import { afterFailure } from './policy.js';
 import { readHealth } from './probation.js';
 import { readRecord, updateRecord, type ReportProblem } from './record.js';
@@ -104,7 +103,6 @@ export async function runWatchdog(deps: WatchdogDeps): Promise<ProbationVerdict>
   deps.log(`${reason} — rolling back to ${attempt.from}`);
   try {
     await deps.rollBack(attempt.from);
-    markAttemptedForOlderBuilds(deps.home, attempt.to);
   } catch (err) {
     reason += `; ROLLBACK FAILED: ${(err as Error).message}`;
   }

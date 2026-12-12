@@ -8,7 +8,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { writeFileAtomicSync } from '../atomicWrite.js';
-import { readLegacyProbation } from './legacyProbation.js';
 import { readRecord, type ReportProblem } from './record.js';
 
 export interface Health {
@@ -21,16 +20,12 @@ export interface Health {
 
 const healthPath = (home: string): string => join(home, 'update-probation.health.json');
 
-/** The update being judged: the attempt in the record, or the one an older host left in its own file. */
+/** The update being judged: the attempt in the record. */
 export function probationOf(
   home: string,
   report: ReportProblem,
 ): { from: string; to: string } | undefined {
-  return readRecord(home, report).attempt ?? readLegacyProbation(home);
-}
-
-export function onProbation(home: string, version: string, report: ReportProblem): boolean {
-  return probationOf(home, report)?.to === version;
+  return readRecord(home, report).attempt;
 }
 
 /** A damaged file is reported and read as no facts: the watchdog then waits for its backstop. */

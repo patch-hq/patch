@@ -244,10 +244,8 @@ async function startHost(
     version: VERSION,
     target: BUILD_TARGET,
     autoUpdateHosts: () => settings.autoUpdateHosts,
-    isLinkOnline: port.isLinkOnline,
     activeCalls: () => audioServer?.activeCount() ?? 0,
     announce: () => emit(describeHost()),
-    send: emit,
     logger,
     lifecycle,
   });
