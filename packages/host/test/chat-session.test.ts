@@ -637,7 +637,7 @@ describe('SessionRegistry', () => {
       return made[id]!.session;
     });
     for (const id of ['a', 'b', 'c']) {
-      await registry.open(id).send({ localId: `${id}1`, content: 'x' });
+      await registry.open(id, 'root').send({ localId: `${id}1`, content: 'x' });
     }
     work(made['b']!.procs[0]!, 'b1');
     made['b']!.procs[0]!.emit({ type: 'idle' });

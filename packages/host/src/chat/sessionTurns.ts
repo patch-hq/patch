@@ -52,6 +52,8 @@ export type SessionTurnsHost = ProcessHost & RunLoopHost;
 /** One branch's session, and the turn open on it. */
 interface BranchTurns {
   readonly branchId: string;
+  /** Whether the branch is a side one, as it was when it took its work: its turns settle by that, not by a look at the graph after the chat may be gone. */
+  side: boolean;
   /** What the branch's first message holds open until the session is at rest: the chat's drain, or a side branch's line. */
   holds: 'drain' | 'line' | undefined;
   loop: TurnLoop | undefined;
@@ -67,6 +69,11 @@ interface BranchTurns {
   /** The messages shown to surfaces as waiting behind the agent's work: their queue position, and what was asked. */
   shownQueued: Map<string, { queueSeq: number; req: SendInputOptions }>;
   queueSeq: number;
+}
+
+/** The side track a branch's turns are logged to: none while it is the chat's own. */
+function trackOf(turns: BranchTurns): string | undefined {
+  return turns.side ? turns.branchId : undefined;
 }
 
 function modeOf(req: SendInputOptions): SendMode {
@@ -137,10 +144,10 @@ export class SessionTurns {
     )
       host.preflight.reactivateUnrunTrack(chatId);
     const branchId = req.branchId ?? this.activeBranch(chatId);
-    const side = this.isSide(chatId, branchId);
     if (!this.known(chatId, branchId)) throw new Error(`chat ${chatId} has no branch ${branchId}`);
     const session = this.registry.open(chatId, branchId);
     const turns = this.turnsOf(chatId, branchId);
+    const side = (turns.side = this.isSide(chatId, branchId));
     const working = session.state === 'busy' || session.state === 'starting';
     const mode = modeOf(req);
     const taken = session.accept({ localId: req.localId, content: message }, mode, turnMetaOf(req));
@@ -345,7 +352,7 @@ export class SessionTurns {
    */
   async resume(chatId: string): Promise<Set<string>> {
     const { host } = this;
-    const { branches, activeBranchId } = host.branches.graph(chatId);
+    const { branches, activeBranchId } = host.branches.peek(chatId);
     const carried = new Set<string>();
     for (const { branchId } of branches) {
       // The active branch is always picked up: it is where a host from before sessions left what it owed.
@@ -367,6 +374,8 @@ export class SessionTurns {
   private async resumeBranch(chatId: string, branchId: string): Promise<boolean> {
     const { host } = this;
     const session = this.registry.open(chatId, branchId);
+    const turns = this.turnsOf(chatId, branchId);
+    turns.side = this.isSide(chatId, branchId);
     const config = host.opts.durableTurns;
     const onDisk =
       config === undefined
@@ -379,7 +388,7 @@ export class SessionTurns {
     } else if (onDisk !== undefined && onDisk.state !== 'lost' && onDisk.localId !== undefined) {
       return this.takeOver(chatId, branchId, session, onDisk.localId, carried);
     }
-    if (!this.isSide(chatId, branchId))
+    if (!turns.side)
       abandonPendingDecisions(chatDirOf(host.metaStore, chatId), chatId, (e) => host.opts.emit(e));
     await session.resume(undefined);
     return false;
@@ -396,7 +405,7 @@ export class SessionTurns {
     const survivor = await startProcess(
       this.host,
       chatId,
-      this.processBranch(chatId, branchId),
+      this.processBranch(chatId, branchId, turns.side),
       { uuid: '', fork: undefined },
       new AbortController(),
       survivorId,
@@ -406,7 +415,7 @@ export class SessionTurns {
     // The open turn must exist before the replay reaches it.
     if (carried !== undefined) {
       this.reopen(chatId, turns, carried);
-      if (this.isSide(chatId, branchId)) this.hold(chatId, turns, true);
+      if (turns.side) this.hold(chatId, turns, true);
     }
     await session.resume(survivor);
     return carried !== undefined;
@@ -415,11 +424,11 @@ export class SessionTurns {
   // ---- which branch, and what that means --------------------------------------
 
   private activeBranch(chatId: string): string {
-    return this.host.branches.graph(chatId).activeBranchId;
+    return this.host.branches.peek(chatId).activeBranchId;
   }
 
   private known(chatId: string, branchId: string): boolean {
-    return this.host.branches.graph(chatId).branches.some((b) => b.branchId === branchId);
+    return this.host.branches.peek(chatId).branches.some((b) => b.branchId === branchId);
   }
 
   /** A branch that is not the chat's active one: its turns are logged to its own track and are no business of the chat's. */
@@ -429,7 +438,7 @@ export class SessionTurns {
 
   /** Where a branch's ledger and runner live: the chat's root branch under the names a chat had before branches had their own. */
   private rootBranch(chatId: string): string {
-    const root = this.host.branches.graph(chatId).branches.find((b) => b.parentBranchId === null);
+    const root = this.host.branches.peek(chatId).branches.find((b) => b.parentBranchId === null);
     if (root === undefined) throw new Error(`chat ${chatId} has no root branch`);
     return root.branchId;
   }
@@ -442,10 +451,10 @@ export class SessionTurns {
     return branchId === this.rootBranch(chatId) ? chatId : branchId;
   }
 
-  private processBranch(chatId: string, branchId: string): ProcessBranch {
+  private processBranch(chatId: string, branchId: string, side: boolean): ProcessBranch {
     return {
       branchId,
-      track: this.isSide(chatId, branchId) ? branchId : undefined,
+      track: side ? branchId : undefined,
       dirName: this.dirNameOf(chatId, branchId),
     };
   }
@@ -456,6 +465,7 @@ export class SessionTurns {
     if (turns === undefined) {
       turns = {
         branchId,
+        side: false,
         holds: undefined,
         loop: undefined,
         turnOver: undefined,
@@ -474,7 +484,7 @@ export class SessionTurns {
   private create(chatId: string, branchId: string): ChatSession {
     const { host } = this;
     const turns = this.turnsOf(chatId, branchId);
-    const { activeBranchId } = host.branches.graph(chatId);
+    const { activeBranchId } = host.branches.peek(chatId);
     adoptUnstampedLedger(
       chatDirOf(host.metaStore, chatId),
       this.rootBranch(chatId),
@@ -494,7 +504,7 @@ export class SessionTurns {
         const started = await startProcess(
           host,
           chatId,
-          this.processBranch(chatId, branchId),
+          this.processBranch(chatId, branchId, turns.side),
           { uuid: first!.uuid, fork: first!.turn.fork },
           abort,
         );
@@ -513,7 +523,7 @@ export class SessionTurns {
         wantedSpec(
           host,
           chatId,
-          this.processBranch(chatId, branchId).track,
+          turns.side ? branchId : undefined,
           entry.turn.fork,
           turns.newSessionId,
         ),
@@ -568,7 +578,7 @@ export class SessionTurns {
       gaveUp: (_entries, exit) => {
         this.host.preflight.failOn(
           chatId,
-          this.processBranch(chatId, turns.branchId).track,
+          trackOf(turns),
           'sdk_error',
           `The agent process exited (${exit.code ?? exit.signal ?? 'unknown'}) before starting the message.`,
         );
@@ -580,8 +590,7 @@ export class SessionTurns {
   }
 
   private started(chatId: string, turns: BranchTurns, entry: LedgerEntry): void {
-    const side = this.isSide(chatId, turns.branchId);
-    if (!side) this.host.recovery.turnStarted(chatId);
+    if (!turns.side) this.host.recovery.turnStarted(chatId);
     if (turns.loop !== undefined) {
       this.recordMerged(chatId, turns.loop.run, entry);
       this.dequeued(chatId, turns, entry.localId, 'running', true);
@@ -598,7 +607,7 @@ export class SessionTurns {
 
   private begin(chatId: string, turns: BranchTurns, entry: LedgerEntry, resumes: boolean): void {
     const { host } = this;
-    const side = this.isSide(chatId, turns.branchId);
+    const { side } = turns;
     const run = new TurnRun(
       {
         ...requestOf(chatId, entry),
@@ -722,7 +731,7 @@ export class SessionTurns {
     const { host } = this;
     // The agent went idle with a turn still open: it ended without a result.
     const closed = await this.endOpenTurn(turns, undefined);
-    if (this.isSide(chatId, turns.branchId)) {
+    if (turns.side) {
       this.nameBranch(chatId, turns.branchId);
     } else {
       if (turns.last?.naturalEnd === 'completed') settleChat(host, turns.last);
@@ -734,7 +743,7 @@ export class SessionTurns {
 
   /** A side branch is named from its first message once it has run, unless it already has a name. */
   private nameBranch(chatId: string, branchId: string): void {
-    const branch = this.host.branches.graph(chatId).branches.find((b) => b.branchId === branchId);
+    const branch = this.host.branches.peek(chatId).branches.find((b) => b.branchId === branchId);
     if (branch !== undefined && !branch.name)
       this.host.branches.generateName(
         chatId,
@@ -748,7 +757,7 @@ export class SessionTurns {
     turns: BranchTurns,
     failure: SessionFailure,
   ): Promise<boolean> {
-    const side = this.isSide(chatId, turns.branchId);
+    const { side } = turns;
     await this.endOpenTurn(turns, failure.error);
     if (!side) this.host.pump.announceStopped(chatId);
     const parked = !side && this.host.recovery.parked(chatId) !== undefined;
@@ -764,7 +773,7 @@ export class SessionTurns {
     error: Error,
   ): Promise<void> {
     const { host } = this;
-    const { track } = this.processBranch(chatId, turns.branchId);
+    const track = trackOf(turns);
     if (error instanceof LimitRefused && entries[0] !== undefined) {
       // The turn the limit refuses is still on the record, under a session the provider never made.
       turns.newSessionId ??= randomUUID();
@@ -790,10 +799,7 @@ export class SessionTurns {
     const { host } = this;
     // A failover re-run or a retry the failure just wrote down is work still to come.
     if (!kept && this.registry.get(chatId, turns.branchId)?.owes() === true) return;
-    if (
-      turns.holds === 'line' ||
-      (turns.holds === undefined && this.isSide(chatId, turns.branchId))
-    ) {
+    if (turns.holds === 'line' || (turns.holds === undefined && turns.side)) {
       host.turnControl.closeLane(chatId, turns.branchId);
       if (!host.turnControl.isRunning(chatId) && !host.turnControl.sideTurnRunning(chatId))
         host.browser.closeForChat(chatId);

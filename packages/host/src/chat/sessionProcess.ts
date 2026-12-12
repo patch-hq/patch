@@ -64,7 +64,8 @@ export function wantedSpec(
     systemPrompt: [host.harnessConfig.systemPrompt, host.appendedPromptFor(chatId).toolsPrompt]
       .filter((p) => p !== undefined && p !== '')
       .join('\n\n'),
-    resumeSessionId: fork?.fromSessionId ?? liveSessionId ?? host.branches.sessionOf(chatId, track),
+    resumeSessionId:
+      fork?.fromSessionId ?? host.branches.ownSessionOf(chatId, track) ?? liveSessionId,
     fork,
     settingSources: undefined,
     effort: state.effort,
