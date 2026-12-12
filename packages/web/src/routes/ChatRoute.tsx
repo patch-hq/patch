@@ -11,6 +11,7 @@ import { ModelSwitchRule } from '../components/ModelSwitchRule.js';
 import { isHostAway } from '@patch/wire';
 import { useChatStore } from '../stores/chatStore.js';
 import { ChatBar } from '../components/ChatBar.js';
+import { SubscribedRows } from '../chat/SubscribedRows.js';
 import { RateLimitCard } from '../components/RateLimitCard.js';
 import { PageFind } from '../components/PageFind.js';
 import { ArchivedBanner } from '../components/ArchivedBanner.js';
@@ -189,6 +190,7 @@ export function ChatRoute({
           focused pane draws it, so a split view shows it once. */}
       {focused ? <RemoteCallBanner /> : null}
       <PageFind key={chatId} streamRef={streamRef} label="chat" onOpen={() => expandTo(0, false)} />
+      <SubscribedRows chatId={row.chatId} />
       <JobTickBar chatId={row.chatId} />
       {row.jobId ? (
         <JobBar chatId={row.chatId} jobId={row.jobId} at={row.lastUserActivity} />

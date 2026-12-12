@@ -32,6 +32,7 @@ import { formatClock } from '../../lib/formatDateTime.js';
 import { formatReset } from '../../lib/usage.js';
 import type { ChatEventEntry } from '../../stores/chatStore.js';
 import { CallReplyCard } from './NoticeLines.js';
+import { WebhookSubscriptionCard } from './WebhookSubscriptionCard.js';
 import { useLineActions, type LineAction } from './lineActions.js';
 
 export const ICONS: Record<LineIcon, LucideIcon> = {
@@ -166,6 +167,9 @@ export function SystemLines({
     <div className="sysline-group">
       {entries.map((e) => {
         const line = e.line!;
+        if (line.type === 'webhook_subscription') {
+          return <WebhookSubscriptionCard key={e.key} line={line} />;
+        }
         return line.type === 'call_reply' ? (
           <CallReplyCard key={e.key} reply={line} />
         ) : (

@@ -1048,6 +1048,21 @@ useChatStore.getState().hydrate([
     disabled: false,
     lastUpdated: 0,
   },
+  // spec/08 § Subscriptions — drives the webhook-subscription e2e: the card asking to allow a
+  // subscription and a request it delivered.
+  {
+    chatId: 'chat_webhook_sub',
+    hostId: 'd1',
+    permissionMode: 'auto' as const,
+    name: 'Christmas parcels',
+    folder: '/home/tom/projects/parcels',
+    chatStatus: { state: 'idle', since: 0 },
+    status: 'active',
+    pinned: false,
+    pinnedAt: null,
+    disabled: false,
+    lastUpdated: 0,
+  },
   // spec/14 § Background task completions — drives the raw-notification e2e: a
   // replayed chat where a background task's whole `<task-notification>` block
   // arrived as a user turn.
@@ -1536,6 +1551,27 @@ const monitorEntries: ChatEventEntry[] = [
     callId: 'call-monitor-1',
   },
 ];
+// What a webhook subscription's delivery says to the chat: the line it gave, then the event.
+const webhookDeliveryText = `Work on your own.
+
+Delivery updates from Royal Mail, Evri and DPD
+
+Trigger event:
+\`\`\`json
+${JSON.stringify(
+  {
+    payload: {
+      app: 'Royal Mail',
+      title: 'Out for delivery',
+      text: 'Your parcel from Lakeland is out for delivery',
+    },
+    headers: {},
+    webhook: { id: 'a_phone', name: 'Phone' },
+  },
+  null,
+  2,
+)}
+\`\`\``;
 // A context compression part-way through the chat (spec/14 § Context
 // compression) — the quiet one-line disclosure that expands to the figures.
 const compactionEntry: ChatEventEntry = {
@@ -2824,6 +2860,49 @@ useChatStore.setState((s) => ({
           body: JSON.stringify({ event: 'departure', route: '36', etaMinutes: 4 }, null, 2),
         },
         at: 2,
+      },
+    ],
+    // spec/08 § Subscriptions — the Allow card, then a delivered request as a job fire carrying
+    // the subscription's line and the event.
+    chat_webhook_sub: [
+      {
+        seq: 0,
+        kind: 'message',
+        role: 'user',
+        content: 'tell me when my parcels move',
+        at: 0,
+      },
+      {
+        seq: 1,
+        kind: 'line',
+        line: {
+          type: 'webhook_subscription',
+          jobId: 'j_sub',
+          name: 'Delivery updates from Royal Mail, Evri and DPD',
+          target: 'Personal messages',
+          targetKind: 'group',
+        },
+        at: 1,
+      },
+      {
+        seq: 2,
+        kind: 'message',
+        role: 'user',
+        content: webhookDeliveryText,
+        line: {
+          type: 'trigger',
+          source: 'job',
+          detail: 'Work on your own.',
+          body: webhookDeliveryText,
+        },
+        at: 2,
+      },
+      {
+        seq: 3,
+        kind: 'message',
+        role: 'assistant',
+        content: 'Lakeland is out for delivery.',
+        at: 3,
       },
     ],
     // job-editor-origin e2e (job-editor-back.spec.ts) — an "Open job" row for

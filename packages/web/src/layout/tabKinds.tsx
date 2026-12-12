@@ -8,6 +8,8 @@ import {
   FolderTree,
   History,
   ListOrdered,
+  ShieldCheck,
+  Webhook,
   Globe,
   Hourglass,
   InboxIcon,
@@ -216,7 +218,7 @@ export const TAB_KINDS: { [K in Kind]: KindBehaviour<RefOf<K>> } = {
     icon: FolderTree,
     ...simple('jobs', '/jobs'),
     Content: content(
-      () => import('../routes/jobs/list/JobsList.js').then((m) => m.JobsList),
+      () => import('../routes/jobs/list/JobsPage.js').then((m) => m.JobsPage),
       (Jobs) => <Jobs />,
     ),
   },
@@ -276,6 +278,60 @@ export const TAB_KINDS: { [K in Kind]: KindBehaviour<RefOf<K>> } = {
     Content: content(
       () => import('../routes/jobs/sequence/SequenceTab.js').then((m) => m.SequenceTab),
       (Sequence, { ref, tab }) => <Sequence head={ref.head} tabId={tab.id} />,
+    ),
+  },
+  webhook: {
+    title: (r, ctx) => (r.addressId === 'new' ? 'New webhook' : (ctx.name(r) ?? 'Webhook')),
+    icon: Webhook,
+    path: (r) => `/jobs/webhooks/${enc(r.addressId)}`,
+    parse: (url) => {
+      const [head, sub, addressId, ...rest] = segments(url);
+      return head === 'jobs' &&
+        sub === 'webhooks' &&
+        addressId &&
+        addressId !== 'access' &&
+        addressId !== 'group' &&
+        rest.length === 0
+        ? { kind: 'webhook', addressId }
+        : null;
+    },
+    Content: content(
+      () => import('../routes/webhooks/WebhookTab.js').then((m) => m.WebhookTab),
+      (Tab, { ref, tab }) => <Tab addressId={ref.addressId} tabId={tab.id} />,
+    ),
+  },
+  webhookGroup: {
+    title: (r, ctx) => ctx.name(r) ?? 'Webhook group',
+    icon: Webhook,
+    path: (r) => `/jobs/webhooks/group/${enc(r.groupId)}`,
+    parse: (url) => {
+      const [head, sub, group, groupId, ...rest] = segments(url);
+      return head === 'jobs' &&
+        sub === 'webhooks' &&
+        group === 'group' &&
+        groupId &&
+        rest.length === 0
+        ? { kind: 'webhookGroup', groupId }
+        : null;
+    },
+    Content: content(
+      () => import('../routes/webhooks/GroupTab.js').then((m) => m.GroupTab),
+      (Tab, { ref }) => <Tab groupId={ref.groupId} />,
+    ),
+  },
+  webhookAccess: {
+    title: () => 'Chat access',
+    icon: ShieldCheck,
+    path: () => '/jobs/webhooks/access',
+    parse: (url) => {
+      const [head, sub, access, ...rest] = segments(url);
+      return head === 'jobs' && sub === 'webhooks' && access === 'access' && rest.length === 0
+        ? { kind: 'webhookAccess' }
+        : null;
+    },
+    Content: content(
+      () => import('../routes/webhooks/AccessTab.js').then((m) => m.AccessTab),
+      (Tab) => <Tab />,
     ),
   },
   settings: {
