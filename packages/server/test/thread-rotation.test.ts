@@ -164,6 +164,7 @@ describe('ThreadRotator against the real settings store', () => {
   const makeService = () =>
     new SharedSettingsService({
       hostName: (id) => id,
+      hostGone: (id) => `${id} is offline`,
       dataDir: dir,
       keyStore: memoryKeyStore(dir),
       sendToHost: () => {},

@@ -71,6 +71,7 @@ describe('Bedrock accounts in the shared settings', () => {
       now: () => now,
       profileCheckTimeoutMs: 50,
       hostName: (id) => (id === 'mac' ? 'Mac mini' : id),
+      hostGone: (id) => `${id === 'mac' ? 'Mac mini' : id} is offline`,
       sendToHost: (hostId, event) => {
         sent.push({ hostId, event });
         if (event.type === 'patch.aws_profile_check.request' && answer !== 'silent') {

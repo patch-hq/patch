@@ -25,6 +25,7 @@ export function buildSettingsArea(
     onlineHostIds: () => hostLink.onlineHostIds(),
     broadcast: (event) => void connections.sendToAll(event),
     hostName: (hostId) => registry.hostLabel(hostId),
+    hostGone: (hostId) => chatRegistry.hostGonePhrase(hostId, registry.hostLabel(hostId)),
     ...(opts.validateClaudeToken ? { validateClaude: opts.validateClaudeToken } : {}),
     ...(opts.validateOpenAIKey ? { validateOpenAIKey: opts.validateOpenAIKey } : {}),
     ...(opts.keyCheckFetch ? { keyCheckFetch: opts.keyCheckFetch } : {}),

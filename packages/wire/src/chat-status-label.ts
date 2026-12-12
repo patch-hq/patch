@@ -11,12 +11,28 @@ export interface ChatStatusLabel {
   text: string;
 }
 
+/** How a host that is away reads, wherever it is named: in a label, a banner or a refusal. */
+export function hostAwayPhrase(hostName: string, away: 'restarting' | 'offline'): string {
+  return `${hostName} is ${away === 'restarting' ? 'updating' : 'offline'}`;
+}
+
 /** The label for a status that needs one, or null for a status that reads as itself (idle, running). */
 export function chatStatusLabel(status: ChatStatusInfo | null | undefined): ChatStatusLabel | null {
-  if (status?.state === 'queued_offline') return { kind: 'waiting', text: 'Waiting' };
-  if (status?.away === 'offline') return { kind: 'offline', text: `${status.hostName} is offline` };
+  if (status?.state === 'queued_offline' && status.away !== 'restarting') {
+    return { kind: 'waiting', text: 'Waiting' };
+  }
+  if (status?.away === 'offline') {
+    return { kind: 'offline', text: hostAwayPhrase(status.hostName, 'offline') };
+  }
   if (status?.away === 'restarting') {
-    return { kind: 'updating', text: `${status.hostName} is updating` };
+    const text = hostAwayPhrase(status.hostName, 'restarting');
+    return {
+      kind: 'updating',
+      text:
+        status.state === 'queued_offline'
+          ? `${text}, your message will be delivered when it's back`
+          : text,
+    };
   }
   switch (status?.state) {
     case 'failed':
@@ -49,14 +65,14 @@ export function hostBanner(
   if (status.away === 'offline') {
     return {
       kind: 'offline',
-      title: `${status.hostName} is offline`,
+      title: hostAwayPhrase(status.hostName, 'offline'),
       detail: `Last seen ${formatClock(status.awaySince)}`,
     };
   }
   if (status.away === 'restarting') {
     return {
       kind: 'updating',
-      title: `${status.hostName} is updating`,
+      title: hostAwayPhrase(status.hostName, 'restarting'),
       detail: 'Back in about a minute',
     };
   }

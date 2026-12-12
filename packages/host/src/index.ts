@@ -763,6 +763,7 @@ async function startHost(
     homeLock,
     daemon,
     send: port.send,
+    updating: () => selfUpdate.installing(),
     stopHealth: () => health.stop(),
     noteShutdown,
     dispose: () => boot.dispose(),

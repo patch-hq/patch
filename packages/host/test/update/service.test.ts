@@ -73,6 +73,19 @@ describe('an unattended update', () => {
     expect(rec().attempt).toMatchObject({ from: '1.0.0', to: '1.0.1', phase: 'activate' });
   });
 
+  it('is installing while the installer runs, which is when the host stops for the update', async () => {
+    let during: boolean | undefined;
+    const run = service({
+      runInstaller: async () => {
+        during = run.svc.installing();
+        return exited(0);
+      },
+    });
+    expect(run.svc.installing()).toBe(false);
+    await run.svc.update();
+    expect(during).toBe(true);
+  });
+
   it('a failed installer is on the record with its code, a retry time and the wish kept', async () => {
     const { svc } = service({
       installer: exited(EXIT.selfcheck, 'patch install: the new build cannot start'),

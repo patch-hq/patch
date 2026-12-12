@@ -204,6 +204,8 @@ export interface SharedSettingsOptions {
   /** A host's name, for labels made unique on import. */
   /** How a host is named in words (`Registry.hostLabel`). */
   hostName: (hostId: string) => string;
+  /** Why a host that is not connected is not (`ChatRegistry.hostGonePhrase`). */
+  hostGone: (hostId: string) => string;
   validateClaude?: (token: string) => Promise<ClaudeTokenValidation>;
   validateOpenAIKey?: ValidateOpenAIKey;
   /** The HTTP client the provider-key checks use (tests inject one). */
@@ -1222,7 +1224,7 @@ export class SharedSettingsService {
   ): Promise<PatchAwsProfileCheckResponseEvent> {
     const name = this.opts.hostName(hostId);
     if (!this.opts.onlineHostIds().includes(hostId)) {
-      throw new SettingsError(409, 'host_offline', `${name} is offline`);
+      throw new SettingsError(409, 'host_offline', this.opts.hostGone(hostId));
     }
     if (!this.awsProfiles.has(hostId)) {
       throw new SettingsError(

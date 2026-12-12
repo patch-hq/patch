@@ -370,7 +370,7 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     totalBytes: 340_000_000,
   },
   'host.update': { type: 'host.update', hostId: 'host-a' },
-  'host.restarting': { type: 'host.restarting', hostId: 'host-a' },
+  'host.restarting': { type: 'host.restarting', hostId: 'host-a', reason: 'update' },
   'host.update_failed': {
     type: 'host.update_failed',
     hostId: 'host-a',

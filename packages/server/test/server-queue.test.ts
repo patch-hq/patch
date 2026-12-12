@@ -219,6 +219,19 @@ describe('ServerQueue', () => {
       expect(chats.get('c1')?.chatStatus).toMatchObject({ state: 'queued_offline' });
     });
 
+    test('an updating host holds the message the same way and says updating', () => {
+      const q = make();
+      hostFrame(q, state('idle'));
+      online = false;
+      expect(q.enqueue('srf-1', input('L1'))).toBe(true);
+      markAway(chats, 'd1', 'restarting');
+      expect(chats.get('c1')?.chatStatus).toMatchObject({
+        state: 'queued_offline',
+        away: 'restarting',
+      });
+      expect(q.hasWaiting('c1')).toBe(true);
+    });
+
     test('hands it over when the host is back and speaks for the chat', () => {
       const q = make();
       hostFrame(q, state('idle'));
