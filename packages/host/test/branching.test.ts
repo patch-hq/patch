@@ -429,6 +429,40 @@ describe('spec/04 § Branching — active track and written track never disagree
     expect(metaStore.read(chatId)!.activeBranchId).toBe(`${chatId}-b0`);
     expect(userMessages(replay(daemon, chatId)).map((m) => m.content)).toContain('second question');
   });
+
+  it('abandons the phantom track even when the root track record never noted its session (#2135)', async () => {
+    const { daemon, events, folder, metaStore } = setup();
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'first question', localId: 'l1' });
+
+    // The root's record carries no sessionId (the chat's session lives on its state), and a cut-off fork is active.
+    metaStore.update(chatId, (m) => ({
+      ...m,
+      branches: [
+        {
+          branchId: `${chatId}-b0`,
+          parentBranchId: null,
+          forkFromSeq: null,
+          label: 'main',
+          createdAt: m.updatedAt,
+        },
+        {
+          branchId: `${chatId}-b1`,
+          parentBranchId: `${chatId}-b0`,
+          forkFromSeq: 0,
+          label: 'edit 1',
+          createdAt: m.updatedAt,
+        },
+      ],
+      activeBranchId: `${chatId}-b1`,
+    }));
+
+    events.length = 0;
+    await daemon.pump.sendInput({ chatId, message: 'second question', localId: 'l2' });
+
+    expect(events.find((e) => e.type === 'chat.error')).toBeUndefined();
+    expect(metaStore.read(chatId)!.activeBranchId).toBe(`${chatId}-b0`);
+  });
 });
 
 describe('spec/04 § Branching — the fork point comes from the record', () => {
