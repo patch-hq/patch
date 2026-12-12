@@ -115,7 +115,7 @@ describe('a provider that cannot be reached while the server link is up', () => 
     await daemon.pump.sendInput({ chatId, message: 'go', localId: 'l1' });
     await tick();
     expect(lastFacts(events, chatId)).toMatchObject({
-      retrying: { cause: 'unreachable', provider: 'Claude', attempt: 1 },
+      retrying: { cause: 'outage', unreachable: true, provider: 'Claude', attempt: 1 },
     });
     expect(lastFacts(events, chatId)?.waitingForConnection).toBeUndefined();
     await tick(5_100);

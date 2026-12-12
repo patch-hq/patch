@@ -235,14 +235,13 @@ function stateOf(
   if (owed || host.pending > 0) return { state: 'running' };
   if (host.waitingForConnection) return { state: 'paused', reason: 'no_connection' };
   if (host.retrying) {
-    const { cause, attempt, of, retryAt, provider } = host.retrying;
+    const { cause, attempt, of, retryAt, provider, unreachable } = host.retrying;
     const at = retryAt !== undefined ? ` · trying again ${formatResumeTime(retryAt)}` : '';
-    const message =
-      cause === 'unreachable'
-        ? `Can't reach ${provider ?? 'the provider'}${at}`
-        : cause === 'outage'
-          ? `Provider erroring${at}`
-          : `Error, trying again (attempt ${(attempt ?? 1) + 1}${of !== undefined ? ` of ${of}` : ''})${at}`;
+    const message = unreachable
+      ? `Can't reach ${provider ?? 'the provider'}${at}`
+      : cause === 'outage'
+        ? `Provider erroring${at}`
+        : `Error, trying again (attempt ${(attempt ?? 1) + 1}${of !== undefined ? ` of ${of}` : ''})${at}`;
     return { state: 'paused', reason: 'retrying', message };
   }
   if (host.owed) {

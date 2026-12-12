@@ -26,8 +26,8 @@ function isAtRest(f: HostChatFacts): boolean {
 function retryingOf(wait: Wait | undefined, model: string | undefined): HostChatFacts['retrying'] {
   if (wait === undefined || wait.cause === 'network') return null;
   return {
-    cause: wait.unreachable ? 'unreachable' : wait.cause,
-    ...(wait.unreachable ? { provider: providerLabelForModel(model) } : {}),
+    cause: wait.cause,
+    ...(wait.unreachable ? { unreachable: true, provider: providerLabelForModel(model) } : {}),
     attempt: wait.attempt,
     ...(wait.cause === 'broken' ? { of: RETRY_POLICY.broken.tries } : {}),
     ...(wait.retryAt !== undefined ? { retryAt: wait.retryAt } : {}),

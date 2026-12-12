@@ -118,7 +118,7 @@ describe('deriveStatus: every status from its facts', () => {
       'Provider erroring',
     );
     const unreachable = deriveStatus(
-      facts({ retrying: { cause: 'unreachable', provider: 'Claude', attempt: 1 } }),
+      facts({ retrying: { cause: 'outage', unreachable: true, provider: 'Claude', attempt: 1 } }),
     );
     expect(unreachable.message).toBe("Can't reach Claude");
   });

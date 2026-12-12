@@ -22,6 +22,7 @@ const facts = (over: Partial<FailureFacts> = {}): FailureFacts => ({
   canWait: true,
   brokenTries: 0,
   reachable: async () => true,
+  linkUp: false,
   ...over,
 });
 
@@ -126,6 +127,12 @@ const table: Array<[string, unknown, Partial<FailureFacts>, string]> = [
     err(),
     { reachable: async () => false },
     'wait:network',
+  ],
+  [
+    'nothing named, the provider does not answer but the server link is up',
+    err(),
+    { reachable: async () => false, linkUp: true },
+    'wait:outage',
   ],
 ];
 
