@@ -122,9 +122,9 @@ The mobile equivalent is OS-level (persistent foreground notification + launcher
 
 ### Desktop packaging (Electron)
 
-The macOS desktop app (`@patch/desktop`) wraps the deployed web app in an Electron shell, plus the menu-bar surface above.
+The macOS desktop app (`@patch/desktop`) wraps the web app in an Electron shell, plus the menu-bar surface above.
 
-The app is a window onto Patch. On its own Mac it installs and manages a
+The app is a window onto Patch, and it carries its own screens (`11-deployment.md` § Desktop web bundle): the window loads the web UI from a copy on this computer, served from a loopback address, and asks the connected server only for data. It downloads newer screens in the background as one complete, verified version and shows nothing while it does; once a version has fully arrived it runs it on Restart, or by itself when the app is idle and the account updates automatically. A server that cannot be reached leaves the app open on the data it holds, with the server-unreachable state. On its own Mac it installs and manages a
 server and a host, each a separate OS service with its own lifetime, and shows
 that host's status alongside every other host. See `11-deployment.md` and
 `02-host.md` § Desktop app and the local host.

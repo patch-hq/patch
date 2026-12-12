@@ -3,7 +3,9 @@ import { authed } from '../http/authed.js';
 import { readChannel, writeChannel } from '../release-channel.js';
 import { readAvailableRelease } from '../release-mirror.js';
 import { isNewer } from '../self-update.js';
+import { MIN_SURFACE_PROTOCOL, WIRE_PROTOCOL_VERSION } from '@patch/wire';
 import { GIT_SHA, SERVER_SHA, VERSION } from '../version.js';
+import { describeWebBundle, type WebBundleManifest } from '../web-bundle.js';
 import { buildVersionReport, readPublishedArtifact, readWebLayer } from '../version-report.js';
 import type { WsHub } from '../ws-hub.js';
 import type { CoreArea } from './core.js';
@@ -23,6 +25,35 @@ export function buildUpdatesArea(
   const { updateControl } = downloads;
   // Compared against the SPA's deployedAt to expose a server that was redeployed while the UI was left behind.
   const serverStartedAt = new Date().toISOString();
+
+  // The web UI as one complete set the desktop app downloads and carries
+  // (spec/11 § Desktop web bundle). Unauthenticated like the update feed: the app
+  // asks before it holds any credential, and the files are the public /app.
+  // Described once per deployed build; a deploy changes index.html's mtime.
+  let described: { key: string; manifest: Promise<WebBundleManifest | null> } | null = null;
+  app.get('/api/web-bundle', { logLevel: 'warn' }, async (_req, reply) => {
+    const layer = web.root === null ? null : readWebLayer(web.root);
+    if (web.root === null || layer === null) {
+      return reply.code(404).send({ error: 'this server serves no web UI' });
+    }
+    const key = `${layer.bundle}:${layer.deployedAt}`;
+    if (described?.key !== key) {
+      described = {
+        key,
+        manifest: describeWebBundle(web.root, {
+          protocol: WIRE_PROTOCOL_VERSION,
+          minSurfaceProtocol: MIN_SURFACE_PROTOCOL,
+        }),
+      };
+    }
+    const manifest = await described.manifest;
+    if (manifest === null) {
+      return reply.code(404).send({ error: 'the served web UI carries no version stamp' });
+    }
+    return reply
+      .header('cache-control', 'no-store')
+      .send({ ...manifest, autoUpdate: updateControl.isAutoUpdate() });
+  });
 
   // The server, then every host, move to the newest release whatever the
   // auto-update switch says. The hold returns once all are on it.

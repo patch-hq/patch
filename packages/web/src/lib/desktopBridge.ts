@@ -28,6 +28,18 @@ export interface PatchDesktopBridge {
    * no shell and no window chrome to compensate for.
    */
   overlayTitleBar?: boolean;
+  /**
+   * The server this window's data comes from, when the page is served from the app's own
+   * screens on a loopback address (spec/05 § Desktop web bundle). Absent in a browser and on
+   * shells that still load the page from the server, where the page's own origin is the server.
+   */
+  serverOrigin?: string;
+  /**
+   * The server refused this page's screens as too old: fetch the server's, run them and reload.
+   * 'applied' means this window is reloading; 'current' that there is nothing newer to run.
+   * Absent in a browser and on shells that load the page from the server.
+   */
+  updateWebBundle?(): Promise<'applied' | 'current'>;
   /** This computer's fixed id and name, or why the shell could not give them. */
   deviceIdentity?: { deviceId: string; deviceName: string } | { error: string };
   /**

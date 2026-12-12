@@ -69,8 +69,18 @@ const deviceIdentity = ipcRenderer.sendSync('patch:device-identity') as
   | { deviceId: string; deviceName: string }
   | { error: string };
 
+// The server this window's data comes from, when the page itself is served from this app's own
+// screens (spec/05 § Desktop web bundle): empty when the page is on the server's own address.
+const serverOrigin = ipcRenderer.sendSync('patch:server-origin') as string;
+
 contextBridge.exposeInMainWorld('patch', {
   deviceIdentity,
+  ...(serverOrigin ? { serverOrigin } : {}),
+  // The server refused this page's screens as too old: fetch the server's, run them and reload.
+  // Resolves 'applied' (the window is reloading) or 'current' (there is nothing newer to run).
+  async updateWebBundle(): Promise<'applied' | 'current'> {
+    return (await ipcRenderer.invoke('patch:web-bundle:update')) as 'applied' | 'current';
+  },
   // A call's microphone, output and audio processing, into the desktop log (ui.log).
   logCallAudio(detail: string): void {
     ipcRenderer.send('patch:call-audio', detail);

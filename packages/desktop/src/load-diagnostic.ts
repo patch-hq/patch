@@ -61,6 +61,9 @@ export function isDiagnosticPage(url: string): boolean {
 export function plainLine(f: LoadFailure): string {
   switch (f.kind) {
     case 'http':
+      // The screens are this app's own: its listener answers 500 only when they are gone from disk.
+      if (f.status === 500)
+        return 'Patch’s own screens are missing from this app. Install Patch again.';
       return f.status === 503 || f.status === 502 || f.status === 504
         ? 'The Patch server is starting up or updating.'
         : 'The Patch server answered with an error.';

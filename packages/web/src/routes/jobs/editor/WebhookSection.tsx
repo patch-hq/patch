@@ -17,6 +17,7 @@ import {
 } from './webhookCheck.js';
 import { useAddresses } from './useAddresses.js';
 import { useWebhookLast } from './useWebhookLast.js';
+import { serverOrigin } from '../../../lib/serverOrigin.js';
 
 /** The value of the Address drop-down's first option, which makes an address for this job. */
 const NEW_ADDRESS = '';
@@ -103,7 +104,7 @@ export function WebhookSection({
           <AddressFields
             address={editing}
             setAddress={setAddress}
-            url={`${window.location.origin}/api/webhooks/${chosen.id}`}
+            url={`${serverOrigin()}/api/webhooks/${chosen.id}`}
             problem={problems.webhook}
           />
           <p className="je-hint">

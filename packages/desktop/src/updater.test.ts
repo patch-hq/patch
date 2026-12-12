@@ -670,9 +670,9 @@ test('nothing behind: nothing to restart for', () => {
   assert.equal(state().restart, 'none');
 });
 
-test('a build on the feed but not yet staged is preparing, and staged is ready', () => {
+test('a build on the feed but not yet staged shows nothing, and staged is ready', () => {
   const found = reduceUpdater(state(), { type: 'available', version: '0.1.320', at: AT });
-  assert.equal(found.restart, 'preparing');
+  assert.equal(found.restart, 'none');
   const staged = reduceUpdater(found, { type: 'downloaded', version: '0.1.320', at: later(5_000) });
   assert.equal(staged.restart, 'ready');
 });
@@ -684,49 +684,30 @@ test('the same version seen again after it is staged stays ready', () => {
   assert.equal(again.downloaded, true);
 });
 
-test('a newer version after one is staged is preparing until it is staged too', () => {
+test('a newer version after one is staged stays ready: the staged one is whole', () => {
   const staged = reduceUpdater(state(), { type: 'downloaded', version: '0.1.320', at: AT });
   const newer = reduceUpdater(staged, { type: 'available', version: '0.1.321', at: later(1) });
-  assert.equal(newer.restart, 'preparing');
+  assert.equal(newer.restart, 'none');
 });
 
-test('a page that is behind waits until the server has said whether a Mac build is coming', () => {
+test('a complete web bundle waiting is ready at once: nothing else is coming for it', () => {
   const s = reduceUpdater(state(), { type: 'page-stale', since: AT });
-  assert.equal(s.restart, 'preparing');
+  assert.equal(s.restart, 'ready');
   assert.equal(s.staleSince, AT);
 });
 
-test('a page that is behind with no build coming is ready: reloading is all there is', () => {
-  const stale = reduceUpdater(state(), { type: 'page-stale', since: AT });
-  const answered = reduceUpdater(stale, { type: 'build-pending', pending: false });
-  assert.equal(answered.restart, 'ready');
-});
-
-test('a server that cannot be asked leaves the page reloadable, with the failure recorded', () => {
+test('a failed check leaves a waiting bundle ready, with the failure recorded', () => {
   const stale = reduceUpdater(state(), { type: 'page-stale', since: AT });
   const failed = reduceUpdater(stale, { type: 'error', kind: 'check', message: 'x', at: later(1) });
   assert.equal(failed.restart, 'ready');
   assert.equal(failed.lastResult, 'error');
 });
 
-test('a page that is behind while the server says the Mac build is coming waits', () => {
+test('once the bundle is running the page fact and the clock clear', () => {
   const stale = reduceUpdater(state(), { type: 'page-stale', since: AT });
-  const waiting = reduceUpdater(stale, { type: 'build-pending', pending: true });
-  assert.equal(waiting.restart, 'preparing');
-  const arrived = reduceUpdater(waiting, {
-    type: 'build-pending',
-    pending: false,
-  });
-  assert.equal(arrived.restart, 'ready');
-});
-
-test('a page that is current again clears the page fact and the clock', () => {
-  const stale = reduceUpdater(state(), { type: 'page-stale', since: AT });
-  const waiting = reduceUpdater(stale, { type: 'build-pending', pending: true });
-  const reloaded = reduceUpdater(waiting, { type: 'page-stale', since: null });
-  assert.equal(reloaded.restart, 'none');
-  assert.equal(reloaded.buildPending, false);
-  assert.equal(reloaded.staleSince, null);
+  const applied = reduceUpdater(stale, { type: 'page-stale', since: null });
+  assert.equal(applied.restart, 'none');
+  assert.equal(applied.staleSince, null);
 });
 
 test('a staged build and a stale page are one state, with the earlier clock', () => {
@@ -750,7 +731,7 @@ test('pressing Restart is installing; a refused install is failed; the state is 
   assert.equal(refused.installing, false);
 });
 
-test('a failed check while a build is being fetched does not leave the banner preparing for ever', () => {
+test('a failed check while a build is being fetched leaves the banner quiet', () => {
   const found = reduceUpdater(state(), { type: 'available', version: '0.1.320', at: AT });
   const failed = reduceUpdater(found, { type: 'error', kind: 'check', message: 'x', at: later(1) });
   assert.equal(restartOf(failed), 'none');

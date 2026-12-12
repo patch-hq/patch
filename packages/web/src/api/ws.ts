@@ -883,6 +883,21 @@ export class PatchWs {
     this.stopRunningResync();
     usePresenceStore.getState().setConnection('offline');
     this.ws?.close();
+    // The desktop app carries its screens, so reloading brings back the same ones: it fetches the
+    // server's instead, and reloads onto them.
+    const bridge = getDesktopBridge();
+    if (what === 'bundle' && bridge?.updateWebBundle) {
+      void bridge.updateWebBundle().then(
+        (result) => {
+          if (result === 'current') usePresenceStore.getState().setUpdateNeeded('shell');
+        },
+        (err: unknown) => {
+          console.error("updating the app's screens failed", err);
+          usePresenceStore.getState().setUpdateNeeded('bundle');
+        },
+      );
+      return;
+    }
     if (what === 'bundle' && reloadForCurrentBundle() === 'reloading') return;
     usePresenceStore
       .getState()

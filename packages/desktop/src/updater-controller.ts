@@ -29,11 +29,12 @@ import {
   type UpdaterState,
 } from './updater';
 import { appendUpdateLog, type UpdateLogEvent } from './updateLog';
+import { shouldApplyWhileIdle, type WebBundleSync } from './web-bundle/sync';
 
 /** A tray app runs for days; re-check hourly so a deploy reaches it without anyone asking. */
 const CHECK_INTERVAL_MS = 60 * 60 * 1000;
-/** While the server says the Mac build is still coming, ask again this often. */
-const BUILD_PENDING_POLL_MS = 60_000;
+/** How often a staged web bundle is considered for applying while nobody is looking. */
+const IDLE_APPLY_INTERVAL_MS = 60_000;
 
 export interface UpdaterDeps {
   /** The server this app is connected to, or '' while it has none. */
@@ -43,6 +44,20 @@ export interface UpdaterDeps {
    * app quits. Returns what takes it down again if the restart does not go ahead.
    */
   showUpdating(version: string): () => void;
+  /**
+   * The app's own screens, when it takes them from a server (spec/05 § Desktop web
+   * bundle); absent when it runs its own server (the app carries that release) or
+   * is a developer run loading a dev server.
+   */
+  webBundle?: {
+    sync: WebBundleSync;
+    /** Run the staged bundle from now on and reload the windows onto it; false when none is staged. */
+    applyAndReload(): boolean;
+    /** Run the staged bundle from the next launch, leaving open windows as they are. */
+    applyForNextLaunch(): void;
+    /** A call is live in some window. */
+    inCall(): boolean;
+  };
 }
 
 /**
@@ -186,26 +201,21 @@ export function checkForUpdates(): Promise<void> {
   return runCheck ? runCheck() : Promise.resolve();
 }
 
-/** Whether the Mac build for the server's release is still coming; a failed one is said so, loudly. */
-async function buildPending(origin: string): Promise<boolean> {
-  const res = await fetch(`${origin}/api/desktop/status`, { signal: AbortSignal.timeout(10_000) });
-  // Servers before 1.1.2901 have no such route and never hold a restart.
-  if (res.status === 404) return false;
-  if (!res.ok) throw new Error(`the server's desktop status answered ${res.status}`);
-  const { build } = (await res.json()) as { build: 'current' | 'pending' | 'failed' };
-  if (build === 'failed') {
-    logUpdate('build-failed', "the Mac build for the server's release failed; it will not arrive");
-  }
-  return build === 'pending';
-}
-
 async function restart(deps: UpdaterDeps): Promise<void> {
   if (!state || state.installing) return;
   logUpdate('install-requested', state.availableVersion ?? 'none staged');
   if (!state.downloaded) {
+    // No new app build is staged: what is waiting is the web bundle, which runs without a relaunch.
+    if (deps.webBundle?.applyAndReload()) {
+      apply({ type: 'page-stale', since: null });
+      logUpdate('bundle-applied', 'restart pressed');
+      return;
+    }
     apply({ type: 'error', kind: 'install', message: 'nothing is staged to install', at: now() });
     return;
   }
+  // The relaunched app runs the newer of the screens it carries and this bundle.
+  deps.webBundle?.applyForNextLaunch();
   apply({ type: 'installing' });
   (app as unknown as { isQuitting: boolean }).isQuitting = true;
   let closeWindow = (): void => undefined;
@@ -282,6 +292,11 @@ export function startUpdater(deps: UpdaterDeps): void {
   ipcMain.on('patch:updater:install', () => void restart(deps));
   // A window reports whether its page is behind the server, and again when that changes.
   ipcMain.on('patch:updater:page-stale', (e, since: string | null) => {
+    // An app that carries its screens decides for itself what is staged; the page only says the server has moved.
+    if (deps.webBundle) {
+      if (since !== null) void checkForUpdates();
+      return;
+    }
     const id = e.sender.id;
     if (since === null) pageStaleSince.delete(id);
     else {
@@ -294,50 +309,96 @@ export function startUpdater(deps: UpdaterDeps): void {
   });
   // Pages before 1.1.2901 say "a deploy landed" this way, with no state to carry.
   ipcMain.on('patch:updater:check-now', () => void checkForUpdates());
+  // The server refused this page's bundle as too old (spec/05 § Desktop web bundle): fetch the
+  // server's, run it, and reload. Says plainly when there is nothing newer to run.
+  ipcMain.handle('patch:web-bundle:update', async () => {
+    if (!deps.webBundle) throw new Error('this app takes its screens from no server');
+    await deps.webBundle.sync.check();
+    if (!deps.webBundle.applyAndReload()) return 'current';
+    apply({ type: 'page-stale', since: null });
+    logUpdate('bundle-applied', 'the server refused the running bundle as too old');
+    return 'applied';
+  });
 
   runCheck = createCheckRunner({
     start: () => apply({ type: 'check-started' }),
     record: apply,
     check: async () => {
+      let bundleError: unknown = null;
+      if (deps.webBundle) {
+        try {
+          await deps.webBundle.sync.check();
+        } catch (err) {
+          bundleError = err;
+        }
+        const staged = deps.webBundle.sync.staged();
+        if (staged) logUpdate('bundle-staged', staged.version);
+        apply({ type: 'page-stale', since: staged ? (state?.staleSince ?? now()) : null });
+      }
       if (!shouldPollFeed({ hasUpdateConfig, feedUrl }) || origin === null) {
+        // No feed for the app's own build: the screens are all there is to check, and they were.
+        if (deps.webBundle) {
+          if (bundleError) throw bundleError;
+          apply({ type: 'up-to-date', at: now() });
+          return;
+        }
         throw new Error(state?.disabledReason ?? 'this app has no server to take updates from');
       }
       await autoUpdater.checkForUpdates();
-      if (state?.pageStale) {
-        apply({ type: 'build-pending', pending: await buildPending(origin) });
-      }
+      // The failure stays a failure: recorded as this check's error, never a quiet "up to date".
+      if (bundleError) throw bundleError;
     },
     hasOutcomeSinceStart: () => state?.checking === false,
   });
-  if (!shouldPollFeed({ hasUpdateConfig, feedUrl }) || feedUrl === null) return;
+  // The app's own build comes from the feed; its screens come from the server directly (below), so a
+  // build with no feed still keeps its screens current.
+  const feedLive = shouldPollFeed({ hasUpdateConfig, feedUrl }) && feedUrl !== null;
+  if (feedLive) {
+    autoUpdater.logger = createFileLogger(join(app.getPath('userData'), 'updater.log'));
+    autoUpdater.setFeedURL({ provider: 'generic', url: feedUrl, channel: 'latest' });
+    autoUpdater.autoDownload = false;
+    autoUpdater.on('update-available', (info: { version: string }) => {
+      apply({ type: 'available', version: info.version, at: now() });
+      if (handedOver === info.version) return;
+      handedOver = info.version;
+      void autoUpdater.downloadUpdate().catch(() => undefined); // reported by the 'error' event
+    });
+    autoUpdater.on('update-not-available', () => apply({ type: 'up-to-date', at: now() }));
+    // electron-updater says "downloaded" ~12s before Squirrel has staged anything.
+    // Only Squirrel's own event means quitting installs; Linux has no Squirrel.
+    const staged = (): void => {
+      if (handedOver !== null) apply({ type: 'downloaded', version: handedOver, at: now() });
+    };
+    if (process.platform === 'darwin') squirrel.on('update-downloaded', staged);
+    else autoUpdater.on('update-downloaded', staged);
+    autoUpdater.on('error', (err: Error) => {
+      // A failure while staging is retried by the next check; once staged, an
+      // error is only about a check and must not hand the same version over again.
+      if (!state?.downloaded) handedOver = null;
+      apply({ type: 'error', kind: 'check', message: err.message, at: now() });
+    });
+  }
 
-  autoUpdater.logger = createFileLogger(join(app.getPath('userData'), 'updater.log'));
-  autoUpdater.setFeedURL({ provider: 'generic', url: feedUrl, channel: 'latest' });
-  autoUpdater.autoDownload = false;
-  autoUpdater.on('update-available', (info: { version: string }) => {
-    apply({ type: 'available', version: info.version, at: now() });
-    if (handedOver === info.version) return;
-    handedOver = info.version;
-    void autoUpdater.downloadUpdate().catch(() => undefined); // reported by the 'error' event
-  });
-  autoUpdater.on('update-not-available', () => apply({ type: 'up-to-date', at: now() }));
-  // electron-updater says "downloaded" ~12s before Squirrel has staged anything.
-  // Only Squirrel's own event means quitting installs; Linux has no Squirrel.
-  const staged = (): void => {
-    if (handedOver !== null) apply({ type: 'downloaded', version: handedOver, at: now() });
-  };
-  if (process.platform === 'darwin') squirrel.on('update-downloaded', staged);
-  else autoUpdater.on('update-downloaded', staged);
-  autoUpdater.on('error', (err: Error) => {
-    // A failure while staging is retried by the next check; once staged, an
-    // error is only about a check and must not hand the same version over again.
-    if (!state?.downloaded) handedOver = null;
-    apply({ type: 'error', kind: 'check', message: err.message, at: now() });
-  });
-
+  if (!feedLive && !deps.webBundle) return;
   void checkForUpdates();
   setInterval(() => void checkForUpdates(), CHECK_INTERVAL_MS);
-  setInterval(() => {
-    if (state?.pageStale && state.buildPending !== false) void checkForUpdates();
-  }, BUILD_PENDING_POLL_MS);
+  const web = deps.webBundle;
+  if (web) {
+    // The one Update automatically switch decides whether a staged bundle runs by itself.
+    setInterval(() => {
+      const idle = shouldApplyWhileIdle({
+        autoUpdate: web.sync.autoUpdate,
+        staged: web.sync.staged() !== null,
+        inCall: web.inCall(),
+        windows: BrowserWindow.getAllWindows().map((w) => ({
+          visible: w.isVisible(),
+          focused: w.isFocused(),
+        })),
+      });
+      if (idle && web.applyAndReload()) {
+        apply({ type: 'page-stale', since: null });
+        logUpdate('bundle-applied', 'while idle, auto-update on');
+      }
+    }, IDLE_APPLY_INTERVAL_MS);
+  }
 }

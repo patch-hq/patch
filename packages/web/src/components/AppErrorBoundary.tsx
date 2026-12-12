@@ -8,6 +8,7 @@
 import { Component } from 'react';
 import type { ErrorInfo, ReactNode } from 'react';
 import { ErrorPage } from './ErrorPage.js';
+import { getDesktopBridge } from '../lib/desktopBridge.js';
 import { reloadNow } from '../lib/liveUpdate.js';
 import { useWebUpdateStore } from '../stores/webUpdateStore.js';
 
@@ -38,9 +39,12 @@ export class AppErrorBoundary extends Component<Props, State> {
   override render(): ReactNode {
     const { error } = this.state;
     if (error === null) return this.props.children;
-    // A deploy that landed while this window was open removes the old hashed
-    // chunks, so a screen crashing while an update is staged is the stale page.
-    const updateStaged = useWebUpdateStore.getState().bundle !== null;
+    // A browser tab open across a deploy can crash on a chunk of the release it
+    // booted from, so a crash while an update is staged is the stale page. The
+    // desktop app runs screens it carries itself: they never go stale mid-run,
+    // so a crash there is a crash.
+    const updateStaged =
+      getDesktopBridge() === undefined && useWebUpdateStore.getState().bundle !== null;
     return (
       <ErrorPage
         testId="app-error"
