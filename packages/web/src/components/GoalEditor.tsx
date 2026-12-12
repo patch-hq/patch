@@ -6,7 +6,9 @@
 
 import { useEffect, useRef, useState, type JSX } from 'react';
 import { Plus, X } from 'lucide-react';
-import type { ReminderEvery } from '@patch/wire';
+import { errorCopy, type ReminderEvery } from '@patch/wire';
+import { api } from '../api/rest.js';
+import { useUiStore } from '../stores/uiStore.js';
 import type { ChatRow, GoalPlan } from '../stores/types.js';
 import { ModalOverlay } from './ModalOverlay.js';
 
@@ -82,10 +84,13 @@ export function GoalEditor({
   onSaveAndSnooze,
   onClose,
   initialText,
+  chatId,
 }: {
   goal: string | null;
   /** Text to start with when there is no goal yet, e.g. a drafted one. */
   initialText?: string;
+  /** When given, offers "Draft from chat": the host writes goal text from the conversation. */
+  chatId?: string;
   plan: Required<GoalPlan>;
   /** `goal: null` clears. Called only when something changed. */
   onSave: (draft: GoalDraft) => void;
@@ -97,6 +102,7 @@ export function GoalEditor({
   const [then, setThen] = useState<string[]>(plan.then);
   const [remind, setRemind] = useState<ReminderEvery | null>(plan.remindEvery);
   const [checkIn, setCheckIn] = useState<ReminderEvery | null>(plan.checkInEvery);
+  const [drafting, setDrafting] = useState(false);
   const ref = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
     ref.current?.focus();
@@ -132,6 +138,18 @@ export function GoalEditor({
     if (next === '' && goal === null) return;
     if (changed) onSave(draft());
     onClose();
+  }
+
+  function draftFromChat(): void {
+    if (chatId === undefined) return;
+    setDrafting(true);
+    api
+      .draftGoal(chatId)
+      .then((r) => setText(r.goal))
+      .catch((err: Error) =>
+        useUiStore.getState().pushError(errorCopy.failed('draft goal'), { detail: err.message }),
+      )
+      .finally(() => setDrafting(false));
   }
 
   function saveAndSnooze(): void {
@@ -202,6 +220,17 @@ export function GoalEditor({
           onChange={setCheckIn}
         />
         <div className="modal-actions">
+          {chatId !== undefined ? (
+            <button
+              type="button"
+              className="modal-btn"
+              data-testid="goal-edit-draft"
+              disabled={drafting}
+              onClick={draftFromChat}
+            >
+              {drafting ? 'Drafting…' : 'Draft from chat'}
+            </button>
+          ) : null}
           <button
             type="button"
             className="modal-btn"

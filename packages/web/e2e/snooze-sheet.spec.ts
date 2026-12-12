@@ -165,28 +165,6 @@ test.describe('snooze sheet', () => {
     await expect(page.getByText('snoozed until complete')).toBeVisible();
   });
 
-  test('Until complete on an idle chat with no goal offers a drafted goal before snoozing', async ({
-    page,
-  }) => {
-    const calls = await stubSnooze(page);
-    await page.route('**/api/chats/*/goal-draft', (route) =>
-      route.fulfill({ json: { goal: 'Finish the billing migration' } }),
-    );
-    await page.route('**/api/chats/*/goal', (route) => route.fulfill({ json: { ok: true } }));
-    await seed(page, THREE({ chatStatus: { state: 'idle', since: 0 } }));
-    await page.getByTestId('action-more').click();
-    await page.getByTestId('action-snooze').click();
-    const uc = page.getByTestId('snooze-sheet-preset-until-complete');
-    await expect(uc).toBeEnabled();
-    await uc.click();
-    await page.getByTestId('snooze-sheet-confirm').click();
-    await expect(page.getByTestId('goal-edit-input')).toHaveValue('Finish the billing migration');
-    expect(calls).toHaveLength(0);
-    await page.getByTestId('goal-edit-save-snooze').click();
-    await expect.poll(() => calls.length).toBe(1);
-    expect(calls[0]!.body.snoozedUntil).toBe(8_640_000_000_000_000);
-  });
-
   test('Until complete is enabled for an idle chat with a one-shot wake pending', async ({
     page,
   }) => {

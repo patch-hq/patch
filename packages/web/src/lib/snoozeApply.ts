@@ -8,9 +8,8 @@ import { useChatStore } from '../stores/chatStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { api } from '../api/rest.js';
 import { navigateAfterArchive } from './archiveNav.js';
-import { SNOOZE_UNTIL_COMPLETE, isSnoozeUntilComplete, errorCopy } from '@patch/wire';
+import { isSnoozeUntilComplete, errorCopy } from '@patch/wire';
 import { formatWakeAt } from './snoozePresets.js';
-import { deriveChatTitle } from './chatTitle.js';
 import { stripMarkdown } from './stripMarkdown.js';
 import type { ChatRow } from '../stores/types.js';
 import { isRunning } from '../stores/types.js';
@@ -90,23 +89,4 @@ export function applySnooze(opts: {
       }
     },
   );
-}
-
-/**
- * "Until complete" for one chat. A chat with a goal snoozes on it, and so does one with a turn or
- * agents running, which wait for those; any other is offered a drafted goal first, because the
- * goal is what brings the chat back.
- */
-export function snoozeUntilComplete(row: ChatRow, navigate: NavigateFunction): void {
-  if (row.goal === null && !isRunning(row) && !((row.runningAgents ?? 0) > 0)) {
-    useUiStore.getState().openGoalDraftSnooze(row.chatId);
-    return;
-  }
-  applySnooze({
-    targets: [row],
-    until: SNOOZE_UNTIL_COMPLETE,
-    name: stripMarkdown(deriveChatTitle(row.name ?? null)),
-    isProject: false,
-    navigate,
-  });
 }

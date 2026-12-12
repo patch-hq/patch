@@ -208,6 +208,7 @@ export function GoalBanner({
       {editing && (
         <GoalEditor
           goal={goal}
+          chatId={row.chatId}
           plan={planOf(row)}
           onSave={(d: GoalDraft) => void writeGoal(d.goal, d.plan)}
           onClose={() => setEditing(false)}

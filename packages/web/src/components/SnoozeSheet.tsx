@@ -31,7 +31,7 @@ import {
   snoozeSliderLabel,
   type SnoozePreset,
 } from '../lib/snoozePresets.js';
-import { applySnooze, snoozeUntilComplete } from '../lib/snoozeApply.js';
+import { applySnooze } from '../lib/snoozeApply.js';
 import type { ChatRow } from '../stores/types.js';
 import { isRunning } from '../stores/types.js';
 import { errorCopy } from '@patch/wire';
@@ -128,11 +128,6 @@ function SheetBody({ target }: { target: SnoozeSheetTarget }): JSX.Element {
       at = wakeFor(selected, '', allPresets, sliderIndex)!;
     }
     close();
-    // A chat with no goal is offered a drafted one first.
-    if (selected === UNTIL_COMPLETE_PRESET.id && target.kind === 'chat' && targets[0]) {
-      snoozeUntilComplete(targets[0], navigate);
-      return;
-    }
     if (target.kind === 'chats') useSelectionStore.getState().clear();
     applySnooze({ targets, until: at, name, isProject, navigate });
   }

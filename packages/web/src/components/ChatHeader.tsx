@@ -1166,6 +1166,7 @@ export function ChatHeader({
         {goalOpen ? (
           <GoalEditor
             goal={row.goal ?? null}
+            chatId={row.chatId}
             plan={planOf(row)}
             onSave={saveGoal}
             onSaveAndSnooze={(d) => saveGoal(d, true)}

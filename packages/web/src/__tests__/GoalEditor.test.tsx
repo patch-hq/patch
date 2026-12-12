@@ -10,7 +10,7 @@ import { api } from '../api/rest.js';
 import { useChatStore } from '../stores/chatStore.js';
 import type { ChatRow } from '../stores/types.js';
 
-vi.mock('../api/rest.js', () => ({ api: { setGoal: vi.fn(async () => undefined) } }));
+vi.mock('../api/rest.js', () => ({ api: { setGoal: vi.fn(async () => undefined), draftGoal: vi.fn() } }));
 
 const emptyPlan = { then: [], remindEvery: null, checkInEvery: null };
 
@@ -18,6 +18,27 @@ afterEach(cleanup);
 beforeEach(() => vi.clearAllMocks());
 
 describe('GoalEditor', () => {
+  it('"Draft from chat" fills the goal text from the host and sets nothing', async () => {
+    vi.mocked(api.draftGoal).mockResolvedValue({ goal: 'Finish the refactor' });
+    const onSave = vi.fn();
+    render(
+      <GoalEditor chatId="c1" goal={null} plan={emptyPlan} onSave={onSave} onClose={vi.fn()} />,
+    );
+    fireEvent.click(screen.getByTestId('goal-edit-draft'));
+    await waitFor(() =>
+      expect((screen.getByTestId('goal-edit-input') as HTMLTextAreaElement).value).toBe(
+        'Finish the refactor',
+      ),
+    );
+    expect(api.draftGoal).toHaveBeenCalledWith('c1');
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it('has no draft button without a chat to draft from', () => {
+    render(<GoalEditor goal={null} plan={emptyPlan} onSave={vi.fn()} onClose={vi.fn()} />);
+    expect(screen.queryByTestId('goal-edit-draft')).toBeNull();
+  });
+
   it('saves a goal with follow-on goals and both cadences', () => {
     const onSave = vi.fn();
     render(<GoalEditor goal={null} plan={emptyPlan} onSave={onSave} onClose={vi.fn()} />);

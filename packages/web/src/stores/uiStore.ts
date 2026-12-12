@@ -730,10 +730,6 @@ interface UiState {
   snoozeSheet: SnoozeSheetTarget | null;
   openSnoozeSheet(target: SnoozeSheetTarget): void;
   closeSnoozeSheet(): void;
-  /** The chat whose "Snooze until complete" is being offered a drafted goal, or `null`. */
-  goalDraftSnooze: { chatId: string } | null;
-  openGoalDraftSnooze(chatId: string): void;
-  closeGoalDraftSnooze(): void;
   /** The toast after a snooze: a title, an optional second line, and Undo. */
   pushSnoozeToast(title: string, subline: string | null, undo: () => void): void;
   codexSignInHost: string | null;
@@ -1561,13 +1557,6 @@ export const useUiStore = create<UiState>((set, get) => ({
   },
   closeSnoozeSheet() {
     set({ snoozeSheet: null });
-  },
-  goalDraftSnooze: null,
-  openGoalDraftSnooze(chatId) {
-    set({ goalDraftSnooze: { chatId } });
-  },
-  closeGoalDraftSnooze() {
-    set({ goalDraftSnooze: null });
   },
   pushSnoozeToast(title, subline, undo) {
     set({

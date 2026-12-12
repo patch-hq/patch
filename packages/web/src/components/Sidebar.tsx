@@ -88,7 +88,7 @@ import { isAskOutstanding, pressAskDone, pressAskReject } from '../lib/askDone.j
 import { snoozedRowsForStore } from '../lib/snoozedRows.js';
 import { folderBackPill, rowBack } from '../lib/snoozeBack.js';
 import { deriveChatTitle } from '../lib/chatTitle.js';
-import { applySnooze, snoozeUntilComplete } from '../lib/snoozeApply.js';
+import { applySnooze } from '../lib/snoozeApply.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { distinctPresets, snoozePresets } from '../lib/snoozePresets.js';
 import { useAmbiguousHostLabel } from '../lib/hostLabel.js';
@@ -2530,7 +2530,8 @@ const ChatRowView = memo(function ChatRowView({
               id: 'snooze-until-done',
               label: 'Snooze until done',
               icon: <Clock size={14} aria-hidden />,
-              run: () => snoozeUntilComplete(row, navigate),
+              run: () =>
+                useUiStore.getState().openSnoozeSheet({ kind: 'chat', chatId: row.chatId }),
             },
           ]),
       ...(hidden

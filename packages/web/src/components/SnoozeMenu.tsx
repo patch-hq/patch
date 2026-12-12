@@ -15,7 +15,6 @@ import { api } from '../api/rest.js';
 import { isSnoozed } from '../stores/types.js';
 import type { ChatRow } from '../stores/types.js';
 import { formatWakeTime } from '../lib/snoozePresets.js';
-import { snoozeUntilComplete } from '../lib/snoozeApply.js';
 import { errorCopy } from '@patch/wire';
 
 export { formatWakeTime };
@@ -37,9 +36,6 @@ export function SnoozeMenu({
   const openSnoozeSheet = useUiStore((s) => s.openSnoozeSheet);
   const navigate = useNavigate();
   const snoozed = isSnoozed(row);
-  function snoozeUntilCompleteNow(): void {
-    snoozeUntilComplete(row, navigate);
-  }
 
   async function unsnooze(): Promise<void> {
     const previous = row.snoozedUntil;
@@ -78,7 +74,7 @@ export function SnoozeMenu({
           className="head-menu-item"
           role="menuitem"
           data-testid="action-snooze-until-complete"
-          onClick={snoozeUntilCompleteNow}
+          onClick={() => openSnoozeSheet({ kind: 'chat', chatId: row.chatId })}
         >
           <CircleCheck size={iconSize} aria-hidden />
           Snooze until complete
