@@ -252,10 +252,17 @@ export class ContextCapture {
 
   /** A callback for the judge's evaluator to report what it asks; bound to the chat it judges. */
   judgeSink(chatId: string): (asked: JudgeAsked) => void {
-    return (asked) => this.judgeAsked(chatId, asked);
+    return (asked) => {
+      this.judgeAsked(chatId, asked);
+    };
   }
 
-  judgeAsked(chatId: string, asked: JudgeAsked): void {
+  /**
+   * Record what the judge was asked. Returns the seq of the `chat.judge_ruling` entry it wrote,
+   * or null when none was written, so the goal runner can tell its own bookkeeping apart from
+   * the chat moving on.
+   */
+  judgeAsked(chatId: string, asked: JudgeAsked): number | null {
     const at = this.host.now();
     const throughSeq = this.host.chatLog.recordedHighWater(chatId);
     const id = `${at}-${sha256(asked.prompt).slice(0, 8)}`;
@@ -271,29 +278,31 @@ export class ContextCapture {
     try {
       const { hash, bytes } = this.store.put(asked.prompt);
       this.store.addJudge(chatId, { ...base, promptHash: hash, promptBytes: bytes });
-      this.announceJudge(chatId, { ...base, promptHash: hash, promptBytes: bytes });
+      return this.announceJudge(chatId, { ...base, promptHash: hash, promptBytes: bytes });
     } catch (err) {
       const error = err instanceof Error ? err.message : String(err);
       this.host.logger.error({ chatId, err: error }, 'judge capture failed');
       try {
         const failed = { ...base, promptHash: null, promptBytes: 0, error };
         this.store.addJudge(chatId, failed);
-        this.announceJudge(chatId, failed);
+        return this.announceJudge(chatId, failed);
       } catch (storeErr) {
         this.host.logger.error(
           { chatId, err: (storeErr as Error).message },
           'judge capture failure could not be recorded either',
         );
+        return null;
       }
     }
   }
 
   /** Tell the surfaces a ruling's received context exists, so a goal row can link to it. */
-  private announceJudge(chatId: string, ruling: JudgeRulingRecord): void {
+  private announceJudge(chatId: string, ruling: JudgeRulingRecord): number {
+    const seq = this.host.events.nextSeq(chatId);
     this.host.events.emit({
       type: 'chat.judge_ruling',
       chatId,
-      seq: this.host.events.nextSeq(chatId),
+      seq,
       rulingId: ruling.id,
       at: ruling.at,
       model: ruling.model,
@@ -305,6 +314,7 @@ export class ContextCapture {
       ...(ruling.error === undefined ? {} : { error: ruling.error }),
       createdAt: this.host.now(),
     });
+    return seq;
   }
 
   // ---------- serving ----------

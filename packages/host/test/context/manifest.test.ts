@@ -77,11 +77,11 @@ describe('buildManifest', () => {
     expect(byId(manifest.items, 'provider.preset')).toMatchObject({ grade: 'not_visible' });
     expect(byId(manifest.items, 'provider.preset')!.label).toContain('2.1.346');
     expect(byId(manifest.items, 'provider.tools')).toMatchObject({ grade: 'listed' });
-    expect(byId(manifest.items, 'skill.plugin-skill')).toMatchObject({
-      grade: 'listed',
-      owner: 'third_party',
-    });
+    expect(byId(manifest.items, 'skill.plugin-skill')).toMatchObject({ grade: 'listed' });
     expect(byId(manifest.items, 'plugin.reviewer')).toMatchObject({ grade: 'listed' });
+    // A name Patch found no file or plugin for is not claimed as a third party's.
+    expect(byId(manifest.items, 'skill.deploy')).toMatchObject({ owner: 'provider' });
+    expect(byId(manifest.items, 'skill.deploy')!.source).toContain('a folder Patch does not read');
     expect(byId(manifest.items, 'provider.output-style')).toMatchObject({ grade: 'listed' });
   });
 
@@ -145,7 +145,10 @@ describe('buildManifest', () => {
       grade: 'listed',
       tokens: 410,
     });
-    expect(byId(manifest.items, 'skill.plugin-skill')).toMatchObject({ tokens: 33 });
+    expect(byId(manifest.items, 'skill.plugin-skill')).toMatchObject({
+      tokens: 33,
+      owner: 'third_party',
+    });
   });
 
   it('a file Patch found but could not read is an item with the error, not a gap', () => {
