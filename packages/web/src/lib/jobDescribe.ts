@@ -62,6 +62,7 @@ export function describeTrigger(
       return zone === null ? label : `${label} · ${zone}`;
     }
     case 'webhook': {
+      if (trigger.group !== undefined) return 'Request to a group';
       return sender ? `${sender} event` : 'Incoming request';
     }
     case 'follows':

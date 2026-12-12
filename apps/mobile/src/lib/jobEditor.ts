@@ -75,6 +75,8 @@ export function addressSummary(a: Pick<WebhookAddressView, 'preset' | 'check'>):
 
 function webhookTriggerOf(form: FormState): JobCreateBody['trigger'] {
   const path = form.webhookPath ? { path: form.webhookPath } : {};
+  // A group the job listens on is kept as it is; choosing one is done on the web.
+  if (form.webhookGroup !== '') return { type: 'webhook', group: form.webhookGroup, ...path };
   // An address that exists: the job names it; editing it is done on the web.
   if (form.webhookAddress !== '') {
     return { type: 'webhook', address: form.webhookAddress, ...path };
@@ -124,6 +126,8 @@ export interface FormState {
   recurrenceTimezone: string;
   /** The address the job listens on; empty makes a new one, named below. */
   webhookAddress: string;
+  /** The group the job listens on, kept as it came; empty when it listens on an address. */
+  webhookGroup: string;
   /** The label the job came with, written back as it was. */
   webhookPath: string;
   /** A new address: its name, the sender's preset id (empty is any service) and secret. */
@@ -220,6 +224,7 @@ const BASE_FORM: FormState = {
   recurrenceRule: 'FREQ=WEEKLY;BYDAY=SU;BYHOUR=9;BYMINUTE=0',
   recurrenceTimezone: '',
   webhookAddress: '',
+  webhookGroup: '',
   webhookPath: '',
   webhookAddressName: '',
   webhookSender: '',
@@ -291,7 +296,8 @@ export function jobToForm(job: Job, accountTimeZone: string): FormState {
     f.recurrenceTimezone = job.trigger.timezone;
   }
   if (job.trigger.type === 'webhook') {
-    f.webhookAddress = job.trigger.address;
+    f.webhookAddress = job.trigger.address ?? '';
+    f.webhookGroup = job.trigger.group ?? '';
     f.webhookPath = job.trigger.path ?? '';
   }
   if (job.trigger.type === 'follows') {

@@ -42,7 +42,14 @@ export function triggerOf(draft: JobDraft): JobTriggerInput {
 /** What changed in an existing address the editor opened, or nothing. */
 export function addressChange(draft: JobDraft): AddressChange | undefined {
   const { trigger, address } = draft;
-  if (trigger.type !== 'webhook' || trigger.address === '' || !address?.from) return undefined;
+  if (
+    trigger.type !== 'webhook' ||
+    trigger.address === undefined ||
+    trigger.address === '' ||
+    !address?.from
+  ) {
+    return undefined;
+  }
   const was = address.from;
   const body: WebhookAddressPatch = {};
   if (address.name !== was.name) body.name = address.name;

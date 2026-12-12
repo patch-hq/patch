@@ -43,7 +43,10 @@ export function whatRuns(job: Job): string {
 
 /** Search matches what the row shows, plus the group it sits under. */
 function haystack(job: Job, senders: ReadonlyMap<string, string>): string {
-  const sender = job.trigger.type === 'webhook' ? senders.get(job.trigger.address) : undefined;
+  const sender =
+    job.trigger.type === 'webhook' && job.trigger.address !== undefined
+      ? senders.get(job.trigger.address)
+      : undefined;
   return [job.name, job.group ?? '', shortSchedule(job.trigger, undefined, sender), whatRuns(job)]
     .join(' ')
     .toLowerCase();
