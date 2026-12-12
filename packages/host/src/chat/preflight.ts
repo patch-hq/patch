@@ -53,6 +53,11 @@ export type PreflightHost = ChatPart<
   | 'onDrawnTurnStarted'
 >;
 
+/** What a chat's agent process is started with once it has cleared its gates. */
+export type ProcessCleared = Omit<Cleared, 'deliverDrawn'>;
+
+type TurnIds = ReturnType<ChatContext['branches']['userTurnIds']>;
+
 /** What a turn that cleared its gates goes on with. */
 export interface Cleared {
   state: ChatState;
@@ -129,7 +134,51 @@ export class Preflight {
       await host.pump.holdUntilFullyAwake(chatId, darkWake, run.abort.signal);
     }
 
-    // OAuth gate (spec/10-auth.md): none is a refusal, never an API-key fallback, and the chat stays idle, not errored.
+    const { oauth, refusedAtLimit } = await this.resolveAccount(
+      chatId,
+      state,
+      localId,
+      policy.settlesChat,
+    );
+    if (run.abort.signal.aborted) {
+      return refuseHeld(() => (policy.settlesChat ? host.refusals.idle(chatId) : false));
+    }
+    if (!oauth.ok && oauth.code !== undefined) {
+      const { code, reason } = oauth;
+      return refuseHeld(() => {
+        host.logger.warn({ chatId, reason }, 'runQuery refused');
+        return this.refuse(run, { code, message: reason });
+      });
+    }
+    if (!oauth.ok) {
+      const { reason } = oauth;
+      return refuseHeld(() => this.refuse(run, this.signedOutRefusal(chatId, state, reason)));
+    }
+    if (
+      state.sessionId !== undefined &&
+      state.sessionAccountId !== undefined &&
+      oauth.accountId !== undefined &&
+      state.sessionAccountId !== oauth.accountId
+    ) {
+      host.logger.info(
+        { chatId, sessionId: state.sessionId, runningOn: oauth.accountId },
+        'account changed — resuming the same provider session on the new account',
+      );
+    }
+    return { state, oauth, refusedAtLimit, deliverDrawn };
+  }
+
+  /**
+   * OAuth gate (spec/10-auth.md): none is a refusal, never an API-key fallback, and the chat stays idle, not errored.
+   * A cap Patch enforces is reported as a refusal the turn meets as if the provider had said it.
+   */
+  private async resolveAccount(
+    chatId: string,
+    state: ChatState,
+    localId: string | undefined,
+    settlesChat: boolean,
+  ): Promise<{ oauth: OAuthCheckResult; refusedAtLimit: Cleared['refusedAtLimit'] }> {
+    const { host } = this;
     const credential = await host.opts.accountService.resolveCredential(state.model, {
       chatId,
       ...(state.preferredAccountId !== undefined
@@ -148,7 +197,7 @@ export class Preflight {
       refusedAtLimit !== undefined
         ? { ok: true, accessToken: '', accountId: refusedAtLimit.accountId }
         : credential;
-    if (oauth.ok && policy.settlesChat) {
+    if (oauth.ok && settlesChat) {
       const previous = host.accounts.ranOn.get(chatId);
       const carriedOn =
         localId !== undefined && host.opts.durableTurns
@@ -165,32 +214,73 @@ export class Preflight {
         this.sayAccountSwitch(chatId, state.model, previous, oauth.accountId);
       }
     }
-    if (run.abort.signal.aborted) {
-      return refuseHeld(() => (policy.settlesChat ? host.refusals.idle(chatId) : false));
+    return { oauth, refusedAtLimit };
+  }
+
+  /**
+   * Everything that must hold before the chat's agent process is started. Refusing says why in the chat
+   * and returns false; clearing it returns what the process is started with.
+   */
+  async gateProcess(
+    chatId: string,
+    signal: AbortSignal,
+    /** The id of a surviving runner this process takes over, which keeps the account it ran on. */
+    survivorId?: string,
+  ): Promise<ProcessCleared | false> {
+    const { host } = this;
+    const state = host.chatState.get(chatId);
+    if (!state) throw new Error(`gateProcess: unknown chatId ${chatId}`);
+    // The retired local-model loop keeps its history but cannot continue (spec/02): say so, never run it elsewhere.
+    const retired = retiredModelNotice(state.model);
+    if (retired)
+      return host.refusals.refuse(
+        chatId,
+        { code: 'model_retired', message: retired.message },
+        false,
+      );
+    if (!existsSync(state.folder) || !statSync(state.folder).isDirectory()) {
+      host.refusals.fail(chatId, 'folder_missing', `chat folder no longer exists: ${state.folder}`);
+      return false;
     }
+    const envProblem = host.opts.userEnv?.refusal();
+    if (envProblem !== undefined) {
+      host.refusals.fail(chatId, 'sdk_error', envProblem);
+      return false;
+    }
+    const folderAdvice =
+      process.platform === 'darwin' ? await checkChatFolderAccess(state.folder) : null;
+    if (folderAdvice !== null) {
+      host.refusals.fail(chatId, 'sdk_error', folderAdvice);
+      return false;
+    }
+    const { darkWake } = host.opts;
+    if (darkWake !== undefined && !(await darkWake.isFullyAwake())) {
+      await host.pump.holdUntilFullyAwake(chatId, darkWake, signal);
+    }
+    if (signal.aborted) return host.refusals.idle(chatId);
+    const { oauth, refusedAtLimit } = await this.resolveAccount(chatId, state, survivorId, true);
+    if (signal.aborted) return host.refusals.idle(chatId);
     if (!oauth.ok && oauth.code !== undefined) {
       const { code, reason } = oauth;
-      return refuseHeld(() => {
-        host.logger.warn({ chatId, reason }, 'runQuery refused');
-        return this.refuse(run, { code, message: reason });
-      });
+      host.logger.warn({ chatId, reason }, 'runQuery refused');
+      return host.refusals.refuse(chatId, { code, message: reason });
     }
     if (!oauth.ok) {
-      const { reason } = oauth;
-      return refuseHeld(() => this.signedOut(run, state, reason));
+      return host.refusals.refuse(chatId, this.signedOutRefusal(chatId, state, oauth.reason));
     }
-    if (
-      state.sessionId !== undefined &&
-      state.sessionAccountId !== undefined &&
-      oauth.accountId !== undefined &&
-      state.sessionAccountId !== oauth.accountId
-    ) {
-      host.logger.info(
-        { chatId, sessionId: state.sessionId, runningOn: oauth.accountId },
-        'account changed — resuming the same provider session on the new account',
-      );
-    }
-    return { state, oauth, refusedAtLimit, deliverDrawn };
+    this.retireOrphanedSession(chatId, state);
+    return { state, oauth, refusedAtLimit };
+  }
+
+  /** The chat's own turn, as the session reaches it: it holds the chat and is on the record. False when it could not be recorded. */
+  beginSessionTurn(run: TurnRun): { turnIds: TurnIds } | false {
+    const { host } = this;
+    const state = host.chatState.get(run.chatId);
+    if (!state) throw new Error(`beginSessionTurn: unknown chatId ${run.chatId}`);
+    host.delegates.rearm(run.chatId);
+    this.noteStarting(run, state);
+    host.turnControl.begin(run.chatId, run.abort, run.track, run);
+    return this.start(run, state, run.req.drawnSeq);
   }
 
   /** The chat's own turn is about to start: it is the chat's preview and title, and the Manager's fresh session carries its recent past. */
@@ -218,19 +308,21 @@ export class Preflight {
 
   /** The Manager's session carries a bounded window; past it a fresh one starts, with the recent conversation as a note (spec/06). */
   private async noteManager(run: TurnRun, state: ChatState): Promise<void> {
+    run.prompt = (await this.managerPrefix(run.chatId, state)) + run.prompt;
+  }
+
+  /** What the Manager's message is read after: its prompt, and on a fresh session every open chat. A roster that cannot be read fails the turn. */
+  async managerPrefix(chatId: string, state: ChatState): Promise<string> {
     const { host } = this;
-    run.prompt = host.specialThread.beforeTurn(run.chatId) + run.prompt;
-    // A fresh Manager session knows every open chat; a roster that cannot be read fails the turn.
-    if (!state.sessionId && host.opts.openChatsRoster) {
-      run.prompt = noteBlock('Open chats', await host.opts.openChatsRoster()) + run.prompt;
-    }
+    const before = host.specialThread.beforeTurn(chatId);
+    if (state.sessionId || !host.opts.openChatsRoster) return before;
+    return noteBlock('Open chats', await host.opts.openChatsRoster()) + before;
   }
 
   /** The chat's own turn writes to its active track and resumes a session that is still there. False when it is refused. */
   private onActiveTrack(run: TurnRun, state: ChatState): boolean {
     const { host } = this;
     const { chatId, fork } = run;
-    const isResume = host.startup.hydratedFromDisk.has(chatId);
     if (fork) host.admission.forkWaiting.delete(chatId);
     if (!fork) {
       const meta = host.metaStore.read(chatId);
@@ -241,25 +333,7 @@ export class Preflight {
         activeBranch !== writingTo &&
         !host.admission.forkWaiting.has(chatId)
       ) {
-        const sessionOf = (id: string) => meta?.branches?.find((b) => b.branchId === id);
-        // A fork cut off before it ran leaves an active track nothing can land on: abandon it, or every later message is refused.
-        if (
-          sessionOf(activeBranch) &&
-          !sessionOf(activeBranch)?.sessionId &&
-          sessionOf(writingTo)?.sessionId
-        ) {
-          host.logger.warn(
-            { chatId, abandoned: activeBranch, resumed: writingTo },
-            'active track is a fork that never ran; reactivating the track being resumed',
-          );
-          host.metaStore.update(chatId, (m) => ({
-            ...m,
-            activeBranchId: writingTo,
-            updatedAt: host.now(),
-          }));
-          host.branches.emit(chatId);
-          host.emitState(chatId);
-        } else {
+        if (!this.reactivateUnrunTrack(chatId)) {
           this.fail(
             run,
             'sdk_error',
@@ -270,7 +344,46 @@ export class Preflight {
       }
     }
 
-    // The real SDK's `query({ resume })` hangs on a resume id with no transcript: start fresh instead (spec/04 ## Resume).
+    this.retireOrphanedSession(chatId, state);
+    return true;
+  }
+
+  /**
+   * A fork cut off before it ran leaves an active track nothing can land on: the track being resumed is
+   * made the active one again, or every later message is refused. Says whether it did.
+   */
+  reactivateUnrunTrack(chatId: string): boolean {
+    const { host } = this;
+    const meta = host.metaStore.read(chatId);
+    const activeBranch = meta?.activeBranchId;
+    const writingTo = host.events.branchIdFor(chatId);
+    const sessionOf = (id: string) => meta?.branches?.find((b) => b.branchId === id);
+    if (
+      activeBranch === undefined ||
+      activeBranch === writingTo ||
+      !sessionOf(activeBranch) ||
+      sessionOf(activeBranch)?.sessionId ||
+      !sessionOf(writingTo)?.sessionId
+    )
+      return false;
+    host.logger.warn(
+      { chatId, abandoned: activeBranch, resumed: writingTo },
+      'active track is a fork that never ran; reactivating the track being resumed',
+    );
+    host.metaStore.update(chatId, (m) => ({
+      ...m,
+      activeBranchId: writingTo,
+      updatedAt: host.now(),
+    }));
+    host.branches.emit(chatId);
+    host.emitState(chatId);
+    return true;
+  }
+
+  /** The real SDK's `query({ resume })` hangs on a resume id with no transcript: start fresh instead (spec/04 ## Resume). */
+  private retireOrphanedSession(chatId: string, state: ChatState): void {
+    const { host } = this;
+    const isResume = host.startup.hydratedFromDisk.has(chatId);
     if (
       isResume &&
       host.opts.sdkBackendKind === 'real' &&
@@ -289,7 +402,6 @@ export class Preflight {
       );
       host.specialThread.retireSession(chatId, { why: 'its session is no longer on this host' });
     }
-    return true;
   }
 
   /** A refusal said where the turn lives: in the chat, or only on its own track. */
@@ -352,9 +464,10 @@ export class Preflight {
     // The user message goes out after every gate so live and persisted numbering agree. A turn whose runner survived a restart is still
     // the log's open turn and writes no second start.
     const carriedTurn =
-      localId !== undefined &&
-      host.opts.durableTurns !== undefined &&
-      survivingTurn(host.opts.durableTurns, chatId, localId) !== undefined
+      run.req.resumes === true ||
+      (localId !== undefined &&
+        host.opts.durableTurns !== undefined &&
+        survivingTurn(host.opts.durableTurns, chatId, localId) !== undefined)
         ? host.chatLog.openTurns(chatId).at(-1)
         : undefined;
     const turnId = carriedTurn?.turnId ?? randomUUID();
@@ -390,10 +503,11 @@ export class Preflight {
     }
     const userContent = persistedUserContent(run.prompt);
     const reattachesDrawnTurn =
-      retryOfSeq !== undefined &&
-      localId !== undefined &&
-      host.opts.durableTurns !== undefined &&
-      survivingTurn(host.opts.durableTurns, chatId, localId) !== undefined;
+      run.req.resumes === true ||
+      (retryOfSeq !== undefined &&
+        localId !== undefined &&
+        host.opts.durableTurns !== undefined &&
+        survivingTurn(host.opts.durableTurns, chatId, localId) !== undefined);
     const deliversDrawnTurn = !reattachesDrawnTurn && deliverDrawn !== undefined;
     const ownSession =
       session !== undefined && harnessOfSessionId(session) === harnessOfModel(state.model)
@@ -404,9 +518,13 @@ export class Preflight {
     const turnIds =
       reattachesDrawnTurn || deliversDrawnTurn
         ? undefined
-        : host.branches.userTurnIds(chatId, turnResumeId, fork !== undefined);
+        : req.turnRef !== undefined
+          ? { promptId: req.turnRef.id, ref: req.turnRef }
+          : host.branches.userTurnIds(chatId, turnResumeId, fork !== undefined);
     if (reattachesDrawnTurn) {
-      run.userMessageSeq = retryOfSeq;
+      run.userMessageSeq =
+        retryOfSeq ??
+        (localId !== undefined ? host.chatLog.drawnSeqOf(chatId, localId) : undefined);
     } else if (deliversDrawnTurn) {
       run.userMessageSeq = deliverDrawn;
       if (localId !== undefined) host.opts.onDrawnTurnStarted?.(chatId, localId);
@@ -468,10 +586,13 @@ export class Preflight {
     return { turnIds };
   }
 
-  /** No credential for the provider: said to Settings and in the chat, never answered with an API-key fallback. */
-  private signedOut(run: TurnRun, state: ChatState, reason: string): false {
+  /** No credential for the provider: said to Settings, and the refusal for the chat — never answered with an API-key fallback. */
+  private signedOutRefusal(
+    chatId: string,
+    state: ChatState,
+    reason: string,
+  ): { code: ChatErrorCode; message: string } {
     const { host } = this;
-    const { chatId } = run;
     const traits = harnessTraitsForModel(state.model);
     host.events.emit({
       type: 'host.unauthenticated',
@@ -483,14 +604,14 @@ export class Preflight {
       { chatId, reason },
       'runQuery refused: no credential for this provider (NO API-key fallback)',
     );
-    return this.refuse(run, {
+    return {
       code: requireKnown(
         ChatErrorCode,
         providerDescriptor(harnessOfModel(state.model)).loginRequiredCode,
         'The error code',
       ),
       message: traits.signedOutMessage(host.opts.hostId, reason),
-    });
+    };
   }
 
   /**

@@ -25,6 +25,7 @@ export type LifecycleHost = ChatPart<
   | 'recovery'
   | 'sideTurns'
   | 'stopChat'
+  | 'sessionTurns'
   | 'chatLog'
   | 'branches'
   | 'startup'
@@ -131,6 +132,7 @@ export class ChatLifecycle {
         archiveStopped: stopped.length > 0 ? stopped : undefined,
       }));
       await this.stopAllWork(chatId);
+      await this.host.sessionTurns.close(chatId, 'archive');
       this.host.browser.closeForChat(chatId);
     } else {
       this.announceArchiveStopped(chatId);
@@ -142,6 +144,7 @@ export class ChatLifecycle {
     if (!this.moveTo(chatId, deleted ? 'deleted' : 'active', false)) return;
     if (deleted) {
       await this.stopAllWork(chatId);
+      await this.host.sessionTurns.close(chatId, 'delete');
       this.host.browser.closeForChat(chatId);
     }
     this.host.emitState(chatId);

@@ -5,7 +5,7 @@ import { assertOrdinaryThread } from './errors.js';
 import { SnoozeClock } from './snoozeClock.js';
 import { SnoozeRecords } from './snoozeRecords.js';
 
-export type SnoozeHost = ChatPart<'chatLog' | 'pending' | 'stateEvent'>;
+export type SnoozeHost = ChatPart<'chatLog' | 'pending' | 'sessionTurns' | 'stateEvent'>;
 
 /** Why a snooze ended: the person, an agent (a message into the chat, an urgent notification), its time, or its work being done. */
 export type SnoozeEnd = 'user' | 'time' | 'done';
@@ -133,6 +133,7 @@ export class ChatSnooze {
     this.bumpForSectionMove(state);
     this.records.persist(chatId, state);
     this.arm(chatId, state);
+    void this.host.sessionTurns.closeWhenIdle(chatId, 'snooze');
   }
 
   /** What watches for the end: the clock for a time, the project set for an until-done snooze. */

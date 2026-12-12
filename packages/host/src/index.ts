@@ -342,6 +342,7 @@ async function startHost(
     settings,
     claudeAccounts,
     codexAccounts,
+    releaseMemory: () => daemon.sessionTurns.releaseMemory(),
     ...port,
   });
   const { sleepGuard } = health;

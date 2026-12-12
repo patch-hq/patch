@@ -60,14 +60,14 @@ export interface SessionObserver {
   /** The agent began this message. */
   started(entry: LedgerEntry): void;
   /** What the agent said. */
-  output(output: unknown): void;
+  output(output: unknown): void | Promise<void>;
   /** Everything handed over has been worked through; the one place the chat is settled. */
-  settle(): void;
+  settle(): void | Promise<void>;
   /** The process went before finishing these started messages. */
-  cutOff(entries: LedgerEntry[]): void;
+  cutOff(entries: LedgerEntry[]): void | Promise<void>;
   /** The provider reported a failure; the process is closed and the owner decides what it means. */
   /** True when the failure parked the chat: what is still owed waits for the park to lift. */
-  failed(failure: SessionFailure): boolean;
+  failed(failure: SessionFailure): boolean | Promise<boolean>;
   /** The process kept dying before starting anything: these messages are kept, not run, until the owner delivers them again. */
   gaveUp(entries: LedgerEntry[], exit: { code: number | null; signal: string | null }): void;
   requiresAction(): void;
@@ -102,6 +102,8 @@ export class ChatSession {
   private startedSinceLaunch = false;
   private launching: Promise<void> | undefined;
   private parked = false;
+  /** Events are handled one at a time, in the order they came, because the owner's steps on them can wait. */
+  private events: Promise<void> = Promise.resolve();
   private launchAbort: AbortController | undefined;
   private readonly stateListeners: ((state: SessionState) => void)[] = [];
 
@@ -319,6 +321,13 @@ export class ChatSession {
   }
 
   private onEvent(from: StartedProcess, event: SessionEvent): void {
+    const next = this.events.then(() => this.handle(from, event));
+    this.events = next.catch(() => undefined);
+    // A step of the owner that threw is not swallowed: it surfaces as an unhandled rejection.
+    void next;
+  }
+
+  private async handle(from: StartedProcess, event: SessionEvent): Promise<void> {
     if (from !== this.current) return;
     const { ledger, observer } = this.deps;
     switch (event.type) {
@@ -339,7 +348,7 @@ export class ChatSession {
         ledger.advance(event.uuid, 'cancelled');
         break;
       case 'output':
-        observer.output(event.output);
+        await observer.output(event.output);
         break;
       case 'requiresAction':
         observer.requiresAction();
@@ -348,24 +357,24 @@ export class ChatSession {
         // What it had started is what failed; the owner is told once, and what was only handed over goes to the next process.
         for (const uuid of event.failure.startedUuids) ledger.advance(uuid, 'cancelled');
         this.closing ??= 'failed';
-        this.parked = observer.failed(event.failure);
+        this.parked = await observer.failed(event.failure);
         from.provider.close();
         break;
       case 'idle':
         // A message handed over as the agent finished is still to be run: the idle that follows it is the real one.
-        if (!ledger.unsettled) this.settle(from);
+        if (!ledger.unsettled) await this.settle(from);
         break;
       case 'exited':
-        this.onExit(event);
+        await this.onExit(event);
         break;
     }
   }
 
-  private settle(from: StartedProcess): void {
+  private async settle(from: StartedProcess): Promise<void> {
     this.setState('idle');
     // Recorded first: a crash during the steps after it leaves them undone, not run twice.
     from.provider.markSettled();
-    this.deps.observer.settle();
+    await this.deps.observer.settle();
     // What settling sent the agent (the next todo, a goal's nudge) has it busy again.
     if (this.status !== 'idle') return;
     const reason = this.closeReasonAtSettle(from);
@@ -384,7 +393,7 @@ export class ChatSession {
     return undefined;
   }
 
-  private onExit(exit: { code: number | null; signal: string | null }): void {
+  private async onExit(exit: { code: number | null; signal: string | null }): Promise<void> {
     const { ledger } = this.deps;
     const requested = this.closing !== undefined && this.closing !== 'failed';
     this.current = undefined;
@@ -395,7 +404,7 @@ export class ChatSession {
     this.setState('closed');
     for (const w of this.exitWaiters.splice(0)) w();
     if (requested) return;
-    this.cutOff(this.deps.ledger.in('started'));
+    await this.cutOff(this.deps.ledger.in('started'));
     if (!this.startedSinceLaunch) this.futileExits++;
     const owed = ledger.in('accepted');
     const parked = this.parked;
@@ -406,10 +415,10 @@ export class ChatSession {
   }
 
   /** Messages the agent had started that its process did not finish: withdrawn, and the owner told. */
-  private cutOff(cutOff: LedgerEntry[]): void {
+  private async cutOff(cutOff: LedgerEntry[]): Promise<void> {
     if (cutOff.length === 0) return;
     for (const e of cutOff) this.deps.ledger.advance(e.uuid, 'cancelled');
-    this.deps.observer.cutOff(cutOff);
+    await this.deps.observer.cutOff(cutOff);
   }
 
   private untilExited(): Promise<void> {

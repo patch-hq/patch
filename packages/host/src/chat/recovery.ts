@@ -36,6 +36,8 @@ export interface OwedTurnInput {
   goalTrigger?: PendingTurn['goalTrigger'];
   /** The provider's records show it took the message (`providerAck.ts`): the turn is carried on, not sent again. */
   taken?: boolean;
+  /** A released park goes ahead of what was typed while it waited. */
+  ahead?: boolean;
   /** The head of a restart's owed list, kept on disk until the run records itself. */
   head?: PendingTurn;
 }
@@ -50,6 +52,7 @@ export interface SendRequest {
   goalTrigger?: PendingTurn['goalTrigger'];
   retryOfSeq?: number;
   deliverDrawn?: number;
+  ahead?: boolean;
 }
 
 export interface RecoveryHost {
@@ -263,6 +266,7 @@ export class RecoveryOwner {
       ...(turn.fork ? { fork: turn.fork } : {}),
       ...(turn.jobTrigger ? { jobTrigger: turn.jobTrigger } : {}),
       ...(turn.goalTrigger ? { goalTrigger: turn.goalTrigger } : {}),
+      ...(turn.ahead ? { ahead: true } : {}),
     };
 
     // Never drawn: this is the turn's first delivery, not a re-send.

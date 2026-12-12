@@ -70,6 +70,7 @@ import type { HostOptions, OAuthCheckResult } from './hostOptions.js';
 import { Admission } from './chat/admission.js';
 import { TurnPump } from './chat/turnPump.js';
 import { Preflight } from './chat/preflight.js';
+import { SessionTurns } from './chat/sessionTurns.js';
 import { EnvelopeHandler } from './chat/envelopes.js';
 import { Startup } from './chat/startup.js';
 import { ToolRuns } from './chat/toolRuns.js';
@@ -77,7 +78,7 @@ import { FailureHandler } from './chat/failure.js';
 import { TurnRun } from './chat/turnRun.js';
 import { AmbientEvents } from './chat/ambientEvents.js';
 import { runLoop } from './chat/runLoop.js';
-import { buildSdkOptions } from './chat/sdkOptions.js';
+import { buildSdkOptions, turnSubject } from './chat/sdkOptions.js';
 import { TurnRefusals } from './chat/refusals.js';
 import { TurnOrigins, type TurnRequest } from './chat/turnRequest.js';
 import { BrowserService } from './browserService.js';
@@ -203,7 +204,7 @@ export class Daemon implements ChatContext {
   });
   readonly sessionProbe: SessionProbe;
   /** Where the provider keeps sessions shared across chats; absent means its own default. */
-  private readonly sessionStoreRoot: string | undefined;
+  readonly sessionStoreRoot: string | undefined;
   /** The chats' own history log and seq authority (spec/04 § History). */
   readonly chatLog: ChatLog;
   readonly chatEvents: ChatEvents;
@@ -357,6 +358,7 @@ export class Daemon implements ChatContext {
     this.startup = new Startup(this);
     this.admission = new Admission(this);
     this.preflight = new Preflight(this);
+    this.sessionTurns = new SessionTurns(this);
     this.envelopes = new EnvelopeHandler(this);
   }
 
@@ -517,7 +519,7 @@ export class Daemon implements ChatContext {
 
   readonly startup: Startup;
   readonly admission: Admission;
-  private readonly preflight: Preflight;
+  readonly preflight: Preflight;
   readonly envelopes: EnvelopeHandler;
   readonly liveChats: LiveChats;
 
@@ -663,6 +665,7 @@ export class Daemon implements ChatContext {
 
   readonly refusals: TurnRefusals;
   readonly pump: TurnPump = new TurnPump(this);
+  readonly sessionTurns: SessionTurns;
   readonly cleanup = new ChatCleanup(this);
   readonly spawner = new ChatSpawner(this);
   readonly settings = new ChatSettings(this);
@@ -703,9 +706,7 @@ export class Daemon implements ChatContext {
         chatId,
         localId,
         ...(this.accounts.ranOn.has(chatId) ? { accountId: this.accounts.ranOn.get(chatId) } : {}),
-        ...(surviving !== undefined
-          ? { attach: { consumed: surviving.consumed, resendsPrompt: true } }
-          : {}),
+        ...(surviving !== undefined ? { attach: { consumed: surviving.consumed } } : {}),
         log: this.opts.logger,
       },
     };
@@ -738,6 +739,10 @@ export class Daemon implements ChatContext {
     // Started, not awaited, and stopped in parallel: Stop must abort THIS
     // chat's turn at once, not wait for each subagent to wind down first.
     const delegatesStopped = this.delegates.stopAllOf(chatId);
+    const sessionStopped =
+      by === 'message'
+        ? this.sessionTurns.interrupt(chatId).then(() => 0)
+        : this.sessionTurns.stop(chatId);
     // Stated BEFORE the abort it makes, so whichever settling frame the aborted
     // run produces already carries it (spec/09 § A turn the user stopped).
     const ended = this.turnControl.end(chatId, statedEndOf(by));
@@ -746,6 +751,9 @@ export class Daemon implements ChatContext {
       // running and be holding messages for it, and it releases them only on an
       // idle report — silence here left them queued for ever.
       await delegatesStopped;
+      // Messages withdrawn before the agent began them are what this stop ended.
+      if ((await sessionStopped) > 0)
+        this.pump.announceStopped(chatId, { turnId: undefined, ...statedEndOf(by) });
       if (!this.pump.pumping.has(chatId) && this.chatState.get(chatId)?.activity === 'idle') {
         this.emitState(chatId);
       }
@@ -753,6 +761,7 @@ export class Daemon implements ChatContext {
     }
     const run = this.runs.get(chatId);
     if (run) await run.catch(() => undefined);
+    await sessionStopped;
     await delegatesStopped;
     // Backstop: if no queue drain got there first, announce it here.
     this.pump.announceStopped(chatId);
@@ -895,7 +904,7 @@ export class Daemon implements ChatContext {
     if (resumeId !== undefined && !modelHasCapability(state.model, 'resume')) {
       throw new CapabilityUnsupportedError(chatId, 'resume');
     }
-    const sdkOpts = await buildSdkOptions(this, run, {
+    const sdkOpts = await buildSdkOptions(this, turnSubject(this, run), {
       state,
       oauth,
       session,

@@ -7,7 +7,7 @@
 // entirely. SDK_BACKEND=real loads it.
 
 import { type EffortLevel, type MessageCompaction, type RateLimitWindow } from '@patch/wire';
-import { DurableTurn, type DurableTurnRequest } from './durableTurn.js';
+import { type DurableTurnRequest } from './durableTurn.js';
 import { AGENT_SDK_PACKAGE } from './installPaths.js';
 import { McpSupervisor } from './mcpSupervisor.js';
 import { skillsReloader } from './projectSkills.js';
@@ -25,7 +25,6 @@ import {
 import {
   createLimitEventMemory,
   createResultCostDelta,
-  handledResultToReplay,
   noteStopReason,
   ProcessExit,
 } from './providers/claude/limits.js';
@@ -181,7 +180,7 @@ export interface SdkRunOptions {
   /**
    * Run claude under a detached per-turn runner so the turn outlives a host
    * restart, or — with `attach` — carry on a turn a previous host started
-   * (durableTurn.ts, spec/02 § Turns outlive the host). One-shot path only.
+   * (durableTurn.ts, spec/02 § Turns outlive the host). A chat session or a Codex/ACP turn.
    */
   durableTurn?: DurableTurnRequest | undefined;
   /**
@@ -460,8 +459,6 @@ async function* oneShotRun(opts: SdkRunOptions): AsyncGenerator<SdkEnvelope> {
   const { mcpServers } = built;
   // Before anything starts: a settings file that would override the account refuses the run.
   const settings = sdkFlagSettings(opts);
-  const durable = opts.durableTurn ? new DurableTurn(opts.durableTurn) : undefined;
-  await durable?.awaitPreviousRunnerGone();
   const sup = mcpServers === undefined ? undefined : new McpSupervisor({});
   let claudeExit: ProcessExit | undefined;
   // The chat's mode can change while this process is running (the composer's
@@ -476,24 +473,18 @@ async function* oneShotRun(opts: SdkRunOptions): AsyncGenerator<SdkEnvelope> {
   // A skill added or edited mid-turn reaches this process at the next tool
   // boundary (a new process on the next turn reads them anyway).
   const reloadSkills = skillsReloader(opts.cwd, () => q.reloadPlugins());
-  const boundaryOpts = {
-    onToolBoundary: async () => {
-      await reloadSkills();
-      return opts.onToolBoundary?.();
-    },
-  };
   const q: Query = query({
     prompt: oneShotPrompt(opts),
     options: await claudeQueryOptions(opts, {
       built,
       settings,
       live,
-      durable,
+      durable: undefined,
       sup,
       onExit: (e) => {
         claudeExit = e;
       },
-      onToolBoundary: boundaryOpts.onToolBoundary,
+      reloadSkills,
     }),
   });
   live.query = q;
@@ -504,7 +495,6 @@ async function* oneShotRun(opts: SdkRunOptions): AsyncGenerator<SdkEnvelope> {
   let sawResult = false;
   let lastStopReason: string | undefined;
   let sessionId: string | undefined;
-  let skippedResult: SdkEnvelope | undefined;
   const costDelta = createResultCostDelta();
   try {
     for await (const msg of q) {
@@ -512,16 +502,9 @@ async function* oneShotRun(opts: SdkRunOptions): AsyncGenerator<SdkEnvelope> {
       lastStopReason = noteStopReason(msg, lastStopReason);
       const sid = (msg as { session_id?: unknown } | null)?.session_id;
       if (typeof sid === 'string' && sid !== '') sessionId = sid;
-      // A reattached turn replays claude's whole output so the per-turn state
-      // below is rebuilt; what the previous host already handled is skipped.
-      const plan = durable?.plan(msg) ?? { offset: undefined, skip: 0 };
       limitEvents.note(msg);
       const envs = translateSdkMessage(msg, toolNames);
-      skippedResult = skippedResult ?? handledResultToReplay(envs, plan.skip);
-      // Read even on a replayed result the previous host already reported, so
-      // a later result in this same process counts only what it added.
       const cost = costDelta(msg);
-      if (plan.skip === -1) continue;
       // Counted before an error result throws: a failed run still cost what it cost.
       if (cost !== undefined) opts.onResultCost?.(cost);
       // A process that listed its skills before one was added would answer
@@ -529,31 +512,16 @@ async function* oneShotRun(opts: SdkRunOptions): AsyncGenerator<SdkEnvelope> {
       if (skillsMissingFromInit(msg, opts.cwd).length > 0) await q.reloadPlugins();
       const mismatch = permissionModeMismatch(msg, startedMode);
       limitEvents.assertNotAnError(msg);
-      if (mismatch !== undefined && plan.skip === 0) {
-        yield permissionModeMismatchEnvelope(startedMode, mismatch);
-      }
-      // Recorded as each envelope is handled — the consumer handles it before
-      // asking for the next — so a restart resumes exactly after it. Streaming
-      // deltas are only kept in memory (written out as this process exits):
-      // losing one to a hard kill re-sends a fragment of live text, nothing more.
-      const persist = (msg as { type?: unknown } | null)?.type !== 'stream_event';
-      for (const [i, env] of envs.entries()) {
-        if (i < plan.skip) continue;
-        yield env;
-        if (plan.offset !== undefined) durable?.noteConsumed(plan.offset, i + 1, persist);
-      }
-      if (plan.offset !== undefined) durable?.noteConsumed(plan.offset, -1, persist);
+      if (mismatch !== undefined) yield permissionModeMismatchEnvelope(startedMode, mismatch);
+      for (const env of envs) yield env;
       await returnFromPlanMode(q, envs, live.mode);
     }
-    // The previous host handled the `result` before it went down, so the skip
-    // above swallowed it. The turn did finish; the consumer must still hear so.
-    if (skippedResult !== undefined) yield skippedResult;
     // Claude's own record of the end is a `result`, or a main-thread reply that
     // stated end_turn before the process exited cleanly. With neither, the
     // process ended without saying how the turn went.
     if (!sawResult && !opts.abortController.signal.aborted) {
-      const exit = durable?.endedWithoutResult() ?? claudeExit;
-      const diedBadly = exit !== undefined && (exit.code !== 0 || exit.signal !== null);
+      const diedBadly =
+        claudeExit !== undefined && (claudeExit.code !== 0 || claudeExit.signal !== null);
       if (lastStopReason === 'end_turn' && !diedBadly) {
         yield { type: 'result', sessionId };
         return;
@@ -561,7 +529,6 @@ async function* oneShotRun(opts: SdkRunOptions): AsyncGenerator<SdkEnvelope> {
       throw new TurnStoppedError();
     }
   } finally {
-    durable?.release();
     sup?.stop();
     if (opts.chatId !== undefined && liveRuns.get(opts.chatId) === live) {
       liveRuns.delete(opts.chatId);

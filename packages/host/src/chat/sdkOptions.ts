@@ -70,18 +70,43 @@ function toolBoundary(host: SdkOptionsHost, run: TurnRun): () => Promise<string 
   };
 }
 
-/** What the SDK is asked to run for one turn. */
+/** What the options are built for: a turn, or a chat's session process. */
+export interface OptionsSubject {
+  chatId: string;
+  track: string | undefined;
+  fork: TurnRun['fork'];
+  prompt: string;
+  abort: AbortController;
+  /** The id its durable runner is kept under; absent when nothing about it is durable. */
+  durableId: string | undefined;
+  onToolBoundary: (() => Promise<string | undefined>) | undefined;
+}
+
+/** A turn as the one the options are built for. */
+export function turnSubject(host: SdkOptionsHost, run: TurnRun): OptionsSubject {
+  return {
+    chatId: run.chatId,
+    track: run.track,
+    fork: run.fork,
+    prompt: run.prompt,
+    abort: run.abort,
+    durableId: run.policy.durable ? run.localId : undefined,
+    onToolBoundary: run.policy.settlesChat ? toolBoundary(host, run) : undefined,
+  };
+}
+
+/** What the SDK is asked to run. */
 export async function buildSdkOptions(
   host: SdkOptionsHost,
-  run: TurnRun,
+  subject: OptionsSubject,
   i: TurnSdkInputs,
 ): Promise<SdkRunOptions> {
-  const { chatId, fork } = run;
+  const { chatId, fork } = subject;
   const { state, oauth, turnIds } = i;
-  const mcpServer = host.mcpServerFor(chatId, state.model, run.track);
+  const mcpServer = host.mcpServerFor(chatId, state.model, subject.track);
   const harness = host.harnessConfig;
   return {
-    prompt: run.prompt,
+    prompt: subject.prompt,
     cwd: state.folder,
     chatId,
     resumeSessionId: i.resumeId,
@@ -90,7 +115,7 @@ export async function buildSdkOptions(
     ...(fork ? { fork } : {}),
     ...(turnIds ? { promptId: turnIds.promptId } : {}),
     ...(turnIds?.newSessionId !== undefined ? { newSessionId: turnIds.newSessionId } : {}),
-    abortController: run.abort,
+    abortController: subject.abort,
     ...sdkCredential(oauth),
     ...(oauth.accountId ? { accountId: oauth.accountId } : {}),
     ...(mcpServer ? { mcpServer } : {}),
@@ -99,7 +124,9 @@ export async function buildSdkOptions(
     permissionMode: i.permissionMode,
     // Talking to the user is the parent's job, so a subagent never gets the tools that do it.
     disabledTools: host.disabledTools(chatId, state.disabledTools),
-    ...(run.policy.durable ? host.durableTurnFor(chatId, i.harness, run.localId) : {}),
+    ...(subject.durableId !== undefined
+      ? host.durableTurnFor(chatId, i.harness, subject.durableId)
+      : {}),
     // Wired for every mode: the SDK can still escalate a safety check under `auto` or
     // `bypassPermissions`, and with nowhere to go the turn hung.
     onPermissionRequest: (ask: PermissionAsk) =>
@@ -108,12 +135,12 @@ export async function buildSdkOptions(
         ask.tool,
         ask.args,
         ask.description,
-        run.track,
+        subject.track,
         ask.decisionReason,
       ),
     onReapRefused: (message: string) => host.chatEvents.reapRefused(chatId, message),
     // The chat's queue is the chat's own turn's.
-    ...(run.policy.settlesChat ? { onToolBoundary: toolBoundary(host, run) } : {}),
+    ...(subject.onToolBoundary ? { onToolBoundary: subject.onToolBoundary } : {}),
     ...(harness.systemPrompt ? { systemPrompt: harness.systemPrompt } : {}),
     // The patch-tools guidance rides as an append, so it adds to whichever prompt is in force.
     ...host.appendedPromptFor(chatId),

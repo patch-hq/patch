@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import type { ChatMessageEvent, ChatStoppedEvent } from '@patch/wire';
+import { SPECIAL_THREAD_IDS, type ChatMessageEvent, type ChatStoppedEvent } from '@patch/wire';
 import { parseLeadingGoal } from '../goalCommand.js';
 import { persistedUserContent } from '../history.js';
 import { extractNotes } from '../notes.js';
 import type { PendingTurn } from '../restartResume.js';
 import { turnRequestOf, type SendInputOptions } from '../sendOptions.js';
 import type { DarkWake } from '../darkWake.js';
+import type { TurnEnd } from '../turnControl.js';
 import type { ChatPart } from './context.js';
 import { buildHookAdviceBlock } from './agentResponseHooks.js';
 import { buildPrompt, type PromptHost } from './prompt.js';
@@ -27,6 +28,8 @@ export type TurnPumpHost = ChatPart<
   | 'recovery'
   | 'sideTurns'
   | 'snooze'
+  | 'preflight'
+  | 'sessionTurns'
   | 'turnControl'
   | 'turnOrigins'
   | 'voice'
@@ -57,6 +60,7 @@ export class TurnPump {
    * (a failover re-run, a retry), and a message for a subagent, which the server never sees.
    */
   private readonly owedNext = new Map<string, TurnRequest[]>();
+  private readonly sleepHolds = new Map<string, () => void>();
 
   constructor(private readonly host: TurnPumpHost) {}
 
@@ -85,7 +89,8 @@ export class TurnPump {
     if (req.deliverDrawn !== undefined && req.localId !== undefined) {
       this.host.recovery.noteDrawn(req.chatId, req.localId, req.deliverDrawn);
     }
-    const sentBack = this.host.admission.sendBack(req);
+    const viaSession = this.host.sessionTurns.handles(req.chatId);
+    const sentBack = this.host.admission.sendBack(req, viaSession);
     if (sentBack !== false) {
       // A turn parked on a question was not working: the message that replaced the
       // question must not wait for the agent to finish its reply to the refusal.
@@ -150,6 +155,15 @@ export class TurnPump {
       }
     }
 
+    if (viaSession) {
+      const prompt = buildPrompt(this.promptHost(req), state, req);
+      const manager = req.chatId === SPECIAL_THREAD_IDS.manager && !req.fork;
+      const message = manager
+        ? (await this.host.preflight.managerPrefix(req.chatId, state)) + prompt
+        : prompt;
+      await this.host.sessionTurns.send(req, message);
+      return;
+    }
     if (!this.host.admission.admit(req, state)) return;
 
     const message = buildPrompt(this.promptHost(req), state, req);
@@ -218,8 +232,11 @@ export class TurnPump {
    */
   async runTurnsFrom(first: TurnRequest): Promise<void> {
     const { chatId } = first;
-    this.pumping.add(chatId);
-    const releaseSleep = this.host.opts.sleepGuard?.acquire();
+    if (this.host.sessionTurns.handles(chatId)) {
+      await this.host.sessionTurns.send(first, first.message);
+      return;
+    }
+    this.beginDrain(chatId);
     // The turn's one identity: minted here when the caller (a spawn prompt, a
     // tick) brought none, so the owed-turn record and the turn directory name
     // the same id from the moment the turn is accepted.
@@ -245,40 +262,53 @@ export class TurnPump {
       }
     } finally {
       this.owedNext.delete(chatId);
-      releaseSleep?.();
-      this.pumping.delete(chatId);
-      this.host.recovery.pumpEnded(chatId);
-      this.host.hostFacts.emit(chatId, this.host.admission.sentBack.delete(chatId));
-      // spec/02 § Self-wake — "count the interval from the end of the turn":
-      // the chat's pump is genuinely empty now, so this is what arms a loop
-      // that was left `waiting` on it (its own just-finished delivery, or an
-      // unrelated turn that collided with a tick). No-op for every chat
-      // without one.
-      const rearmedLoop = this.host.wake.onTurnEnd(chatId);
-      // A settled turn only hands `running` on to the next queued turn (see
-      // runQuery), so the pump is what finally settles the chat — and it must do
-      // that however it ended. When `runQuery` throws, the queue behind it is
-      // abandoned right here and no turn is left to emit the idle: without this
-      // the chat would claim to be running forever. Anything the turn itself
-      // settled on (idle, errored, awaiting-permission) is left alone.
-      if (this.host.chatState.get(chatId)?.activity === 'running') {
-        this.host.turnOrigins.settle(chatId);
-        this.host.chatState.setActivity(chatId, 'idle');
-        this.host.emitState(chatId);
-      } else if (rearmedLoop) {
-        // The turn settled on something other than idle (errored,
-        // awaiting-permission — its own code already emitted that), so the
-        // branch above won't re-emit. The loop's next `fireAt` just moved —
-        // say so, or the wake bar sits on a stale time until something else
-        // happens to touch this chat's state.
-        this.host.emitState(chatId);
-      }
-      this.host.turnOrigins.endDrain(chatId);
-      // The pump is done, so the chat owes nothing. Clears the crash marker even
-      // when `runQuery` threw before its own finally could (a preflight failure
-      // leaves the queue behind it un-drained).
-      this.persistPendingTurn(chatId);
+      this.endDrain(chatId);
     }
+  }
+
+  /** The chat has work in hand: it is busy until `endDrain`. */
+  beginDrain(chatId: string): void {
+    this.pumping.add(chatId);
+    const release = this.host.opts.sleepGuard?.acquire();
+    if (release !== undefined) this.sleepHolds.set(chatId, release);
+  }
+
+  /** What the chat is owed has all been worked through, however it ended: it is at rest. */
+  endDrain(chatId: string): void {
+    this.sleepHolds.get(chatId)?.();
+    this.sleepHolds.delete(chatId);
+    this.pumping.delete(chatId);
+    this.host.recovery.pumpEnded(chatId);
+    this.host.hostFacts.emit(chatId, this.host.admission.sentBack.delete(chatId));
+    // spec/02 § Self-wake — "count the interval from the end of the turn":
+    // the chat's pump is genuinely empty now, so this is what arms a loop
+    // that was left `waiting` on it (its own just-finished delivery, or an
+    // unrelated turn that collided with a tick). No-op for every chat
+    // without one.
+    const rearmedLoop = this.host.wake.onTurnEnd(chatId);
+    // A settled turn only hands `running` on to the next queued turn (see
+    // runQuery), so the pump is what finally settles the chat — and it must do
+    // that however it ended. When `runQuery` throws, the queue behind it is
+    // abandoned right here and no turn is left to emit the idle: without this
+    // the chat would claim to be running forever. Anything the turn itself
+    // settled on (idle, errored, awaiting-permission) is left alone.
+    if (this.host.chatState.get(chatId)?.activity === 'running') {
+      this.host.turnOrigins.settle(chatId);
+      this.host.chatState.setActivity(chatId, 'idle');
+      this.host.emitState(chatId);
+    } else if (rearmedLoop) {
+      // The turn settled on something other than idle (errored,
+      // awaiting-permission — its own code already emitted that), so the
+      // branch above won't re-emit. The loop's next `fireAt` just moved —
+      // say so, or the wake bar sits on a stale time until something else
+      // happens to touch this chat's state.
+      this.host.emitState(chatId);
+    }
+    this.host.turnOrigins.endDrain(chatId);
+    // The pump is done, so the chat owes nothing. Clears the crash marker even
+    // when `runQuery` threw before its own finally could (a preflight failure
+    // leaves the queue behind it un-drained).
+    this.persistPendingTurn(chatId);
   }
 
   /**
@@ -418,8 +448,8 @@ export class TurnPump {
    * idempotent because `stopChat` still needs to announce when the queue is
    * empty and there is no drain to do it.
    */
-  announceStopped(chatId: string): void {
-    const end = this.host.turnControl.takeAnnouncement(chatId);
+  announceStopped(chatId: string, stated?: TurnEnd): void {
+    const end = stated ?? this.host.turnControl.takeAnnouncement(chatId);
     if (!end) return;
     // A promote names itself: a surface must not have to guess interrupted from
     // stopped off whether the chat has already flipped back to `running`.

@@ -14,7 +14,14 @@ import type { OwnConfigFile } from './providerSettings.js';
 
 export type CredentialResult =
   /** `bedrock` set: a Claude on Amazon Bedrock account, `accessToken` `''`. */
-  | { ok: true; accessToken: string; accountId?: string; bedrock?: BedrockRun }
+  | {
+      ok: true;
+      accessToken: string;
+      /** When the token stops working; absent when it never does (an env token). */
+      expiresAt?: number;
+      accountId?: string;
+      bedrock?: BedrockRun;
+    }
   /** `code` and `limit`: as `OAuthCheckResult` (chatRunner.ts). */
   | {
       ok: false;

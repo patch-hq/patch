@@ -65,6 +65,8 @@ export function createChatCommands(
     continueTurn: (id: string): Promise<boolean> => daemon.continueChat(target(id)),
     resume: (id: string) => daemon.resumeChat(target(id)),
     promote: (id: string) => daemon.promoteInput(target(id)),
+    unqueue: (id: string, localId: string, forSurfaceId: string | undefined) =>
+      daemon.sessionTurns.unqueue(target(id), localId, forSurfaceId),
 
     archive: (id: string, archived: boolean) => daemon.lifecycle.setArchived(target(id), archived),
     disable: (id: string, disabled: boolean) => daemon.lifecycle.setDisabled(target(id), disabled),
@@ -120,6 +122,7 @@ export const chatFrames = {
   'chat.continue_request': (c, e) => c.continueTurn(e.chatId),
   'chat.resume_now_request': (c, e) => c.resumeNow(e.chatId),
   'chat.promote_request': (c, e) => c.promote(e.chatId),
+  'chat.unqueue_request': (c, e) => c.unqueue(e.chatId, e.localId, e.forSurfaceId),
   'chat.resume_request': (c, e) => c.resume(e.chatId),
   'chat.pin_request': (c, e) => c.pin(e.chatId, e.pinned),
   'chat.archive_request': (c, e) => c.archive(e.chatId, e.archived),

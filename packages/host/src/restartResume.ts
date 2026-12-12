@@ -21,7 +21,7 @@ import {
 } from './durableTurn.js';
 import type { DurableTurnConfig } from './durableTurn.js';
 import type { ChatMeta, MetaStore } from './meta.js';
-import { clearAllPendingDecisions, readPendingDecisions } from './pendingDecisions.js';
+import { abandonPendingDecisions } from './pendingDecisions.js';
 
 export type PendingTurn = NonNullable<ChatMeta['pendingTurn']>;
 
@@ -58,10 +58,12 @@ export function resumeAfterRestart(
   host: RestartResumeHost,
   metas: ChatMeta[],
   retireLeftovers: boolean,
+  /** Chats whose runner something else picks up. */
+  claimed: ReadonlySet<string> = new Set(),
 ): Set<string> {
   const reattached = new Set<string>();
   const config = host.durableTurns;
-  const unclaimed = new Set(config ? listTurnDirs(config) : []);
+  const unclaimed = new Set((config ? listTurnDirs(config) : []).filter((id) => !claimed.has(id)));
   try {
     for (const m of metas) resumeChat(host, m, unclaimed, reattached);
   } finally {
@@ -247,17 +249,7 @@ function resumeChat(
   // A question or permission the cut-off turn was blocked on died with its
   // process (spec/12 § Continue): clear the record and tell the server it is
   // resolved, so the chat does not read "waiting on you" for a request nobody can answer.
-  const chatDir = dirname(host.metaStore.pathFor(m.chatId));
-  for (const rec of readPendingDecisions(chatDir)) {
-    host.emit({
-      type: 'chat.permission_response',
-      chatId: m.chatId,
-      requestId: rec.requestId,
-      approve: false,
-      decision: 'deny',
-    });
-  }
-  clearAllPendingDecisions(chatDir);
+  abandonPendingDecisions(dirname(host.metaStore.pathFor(m.chatId)), m.chatId, host.emit);
 
   const localId = turn.localId ?? randomUUID();
   if (reattach) host.reattachOwedTurn(m.chatId, turn, localId);

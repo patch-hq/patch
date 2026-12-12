@@ -1,7 +1,8 @@
 import { makePreviewSnippet } from './prompt.js';
 import { listTurnDirs } from '../durableTurn.js';
 import { existsSync } from 'node:fs';
-import { ChatMeta } from '../meta.js';
+import { chatDirOf, ChatMeta } from '../meta.js';
+import { ledgerOwes, ledgerPath } from '../session/ledger.js';
 import { type ChatState } from '../chatState.js';
 import type { ChatPart } from './context.js';
 import { KeyedTimers } from './keyedTimers.js';
@@ -29,6 +30,7 @@ export type StartupHost = ChatPart<
   | 'refusals'
   | 'delegates'
   | 'readHistory'
+  | 'sessionTurns'
   | 'pump',
   'hostId' | 'durableTurns' | 'recordOnly'
 >;
@@ -189,7 +191,10 @@ export class Startup {
       );
     }
     const live = all.filter(
-      (m) => metaHasLiveWork(m) || this.host.pending.hasScheduledWork(m.chatId),
+      (m) =>
+        metaHasLiveWork(m) ||
+        this.host.pending.hasScheduledWork(m.chatId) ||
+        ledgerOwes(ledgerPath(chatDirOf(this.host.metaStore, m.chatId))),
     );
     this.host.liveChats.reset(live.map((m) => m.chatId));
     return live;
@@ -233,7 +238,7 @@ export class Startup {
   /** Is this chat holding work the host must keep an eye on? */
   private hasLiveWork(chatId: string): boolean {
     if (this.host.turnControl.isRunning(chatId) || this.host.pump.pumping.has(chatId)) return true;
-    if (this.host.recovery.isOwed(chatId)) return true;
+    if (this.host.recovery.isOwed(chatId) || this.host.sessionTurns.owes(chatId)) return true;
     const meta = this.readMetaForOpen(chatId);
     if (!meta) return false;
     return metaHasLiveWork(meta) || this.host.pending.hasScheduledWork(chatId);
@@ -369,23 +374,42 @@ export class Startup {
 
   /** Restart catch-up for turns (`restartResume.ts`): put back what the previous host still owed. */
   resumeInterruptedTurns(metas: ChatMeta[], retireLeftovers = true): void {
-    const reattached = resumeAfterRestart(this.restartResumeHost(), metas, retireLeftovers);
-    // Only the chats resumed in this pass: another chat's resume may still be waiting.
-    for (const { chatId } of metas) {
-      const open = this.host.chatLog.leftOpenTurns(chatId);
-      if (open.length === 0) continue;
-      const carried = reattached.has(chatId) ? open.at(-1) : undefined;
-      for (const turn of open)
-        if (turn !== carried) this.host.chatLog.closeInterrupted(chatId, turn);
-      // A turn nothing carries on and nothing owes was stopped with the process that ran it.
-      if (
-        carried === undefined &&
-        !this.host.recovery.isOwed(chatId) &&
-        this.host.chatState.get(chatId)?.status !== 'deleted'
-      ) {
-        this.host.refusals.errored(chatId, 'turn_stopped', '');
-        this.host.delegates.onTurnSettled(chatId);
-      }
+    const { host } = this;
+    const sessions = metas.filter((m) => host.sessionTurns.handles(m.chatId));
+    const rest = metas.filter((m) => !host.sessionTurns.handles(m.chatId));
+    const reattached = resumeAfterRestart(
+      this.restartResumeHost(),
+      rest,
+      retireLeftovers,
+      new Set(sessions.map((m) => m.chatId)),
+    );
+    for (const { chatId } of rest) this.closeOpenTurns(chatId, reattached.has(chatId));
+    for (const { chatId } of sessions) {
+      host.sessionTurns.resume(chatId).then(
+        (carriedOn) => this.closeOpenTurns(chatId, carriedOn),
+        (err: unknown) => {
+          const reason = err instanceof Error ? err.message : String(err);
+          host.logger.error({ chatId, err }, 'resume: the chat session could not be picked up');
+          host.refusals.fail(chatId, 'sdk_error', `The turn could not be restarted: ${reason}`);
+        },
+      );
+    }
+  }
+
+  /** The log's open turns that nothing carries on were stopped with the process that ran them. */
+  private closeOpenTurns(chatId: string, carriedOn: boolean): void {
+    const open = this.host.chatLog.leftOpenTurns(chatId);
+    if (open.length === 0) return;
+    const carried = carriedOn ? open.at(-1) : undefined;
+    for (const turn of open) if (turn !== carried) this.host.chatLog.closeInterrupted(chatId, turn);
+    if (
+      carried === undefined &&
+      !this.host.recovery.isOwed(chatId) &&
+      !this.host.sessionTurns.owes(chatId) &&
+      this.host.chatState.get(chatId)?.status !== 'deleted'
+    ) {
+      this.host.refusals.errored(chatId, 'turn_stopped', '');
+      this.host.delegates.onTurnSettled(chatId);
     }
   }
 

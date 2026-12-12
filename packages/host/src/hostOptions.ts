@@ -36,7 +36,14 @@ import { ChatLog } from './chatLog.js';
  */
 export type OAuthCheckResult =
   /** `bedrock` set: a Claude on Amazon Bedrock account, `accessToken` `''`. */
-  | { ok: true; accessToken: string; accountId?: string; bedrock?: BedrockRun }
+  | {
+      ok: true;
+      accessToken: string;
+      /** When the token stops working; absent when it never does (an env token). */
+      expiresAt?: number;
+      accountId?: string;
+      bedrock?: BedrockRun;
+    }
   | {
       ok: false;
       reason: string;
@@ -127,6 +134,8 @@ export interface HostOptions {
    * most tests) runs turns as children of the host, as before.
    */
   durableTurns?: DurableTurnConfig;
+  /** How long a chat's agent process may sit idle before it is closed; an hour when unset. */
+  sessionIdleCloseMs?: number;
   /**
    * Which SDK backend is wired (`'real'` | `'mock'`). The real Claude Agent
    * SDK `query({ resume })` HANGS forever (no first message, no result, no

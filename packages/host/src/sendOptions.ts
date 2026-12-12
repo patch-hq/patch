@@ -175,6 +175,8 @@ export function turnRequestOf(req: SendInputOptions, message: string): TurnReque
 }
 
 export interface SendInputOptions {
+  /** The person pressed send-now: it interrupts the running turn and runs next. */
+  sendNow?: boolean;
   /** Where the message came from, when a `chat.input` named it (a job, a voice device). */
   source?: ChatInputSource;
   /**
@@ -296,6 +298,8 @@ export interface SendInputOptions {
    * the existing entry is the one the model answers.
    */
   deliverDrawn?: number;
+  /** A released park: it goes ahead of whatever was typed while it waited. */
+  ahead?: boolean;
   /**
    * Address this input at a specific branch (spec/04 § Branching). Absent
    * means the chat's active branch — today's behaviour, unchanged. Naming a

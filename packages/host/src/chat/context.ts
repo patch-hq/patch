@@ -45,6 +45,8 @@ import type { Startup } from './startup.js';
 import type { ChatTitles } from './titles.js';
 import type { ChatTodos } from './todos.js';
 import type { ToolRuns } from './toolRuns.js';
+import type { Preflight } from './preflight.js';
+import type { SessionTurns } from './sessionTurns.js';
 import type { TurnPump } from './turnPump.js';
 import type { TurnOrigins, TurnRequest } from './turnRequest.js';
 import type { TurnRun } from './turnRun.js';
@@ -72,7 +74,7 @@ export interface ChatContext {
   emitState(chatId: string): void;
 
   autoJobs: AutoJobSettings;
-  readonly runs: ReadonlyMap<string, Promise<unknown>>;
+  readonly runs: Map<string, Promise<unknown>>;
 
   readonly accounts: AccountRoute;
   readonly admission: Admission;
@@ -94,7 +96,9 @@ export interface ChatContext {
   readonly recovery: RecoveryOwner;
   readonly parks: ParkRegistry;
   readonly pending: PendingWork;
+  readonly preflight: Preflight;
   readonly pump: TurnPump;
+  readonly sessionTurns: SessionTurns;
   readonly permissionMode: ChatPermissionMode;
   readonly permissions: ChatPermissions;
   readonly refusals: TurnRefusals;

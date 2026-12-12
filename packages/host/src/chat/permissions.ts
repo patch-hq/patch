@@ -32,7 +32,7 @@ import {
 const SETTLED_ECHO_CAP = 200;
 
 export type PermissionsHost = ChatPart<
-  'turnControl' | 'permissionMode' | 'turnOrigins' | 'lifecycle' | 'snooze'
+  'turnControl' | 'permissionMode' | 'turnOrigins' | 'lifecycle' | 'snooze' | 'sessionTurns'
 >;
 
 export interface PermissionResult {
@@ -244,6 +244,11 @@ export class ChatPermissions {
     if (isActive) this.host.chatState.setActivity(chatId, 'awaiting-permission');
     this.host.lifecycle.unarchiveForNotify(chatId);
     this.host.emitState(chatId);
+    // A message the agent was handed before it asked is the answer: it cannot be read while the question stands.
+    if (question && this.host.sessionTurns.personWaits(chatId)) {
+      this.host.turnControl.releaseForMessage(chatId);
+      return;
+    }
     if (window) {
       this.arm(requestId, window.timeoutMs, false);
       if (question && this.isFocused(chatId)) this.refreshQuestion(chatId);
