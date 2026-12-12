@@ -263,7 +263,7 @@ describe('CodexSession failures', () => {
     });
     const failed = events.find((e) => e.type === 'failed');
     expect(failed).toMatchObject({ failure: { startedUuids: ['a'] } });
-    const error = (failed as { failure: { error: CodexTurnError } }).failure.error;
+    const error = (failed as unknown as { failure: { error: CodexTurnError } }).failure.error;
     expect(error).toBeInstanceOf(CodexTurnError);
     expect(error.retrySafe).toBe(true);
     expect(error.limit).toMatchObject({ kind: 'usage_limit_exceeded' });
@@ -277,7 +277,7 @@ describe('CodexSession failures', () => {
     await until(() => events.some((e) => e.type === 'started'), 'a started');
     server.tool();
     server.finish('failed', { message: 'broke' });
-    const failed = events.find((e) => e.type === 'failed') as {
+    const failed = events.find((e) => e.type === 'failed') as unknown as {
       failure: { error: CodexTurnError };
     };
     expect(failed.failure.error.retrySafe).toBe(false);
