@@ -20,7 +20,6 @@ import { ChatStatusBadge } from './ChatStatusBadge.js';
 
 export function MiniSidebar(): JSX.Element {
   const chats = useChatStore((s) => s.chats);
-  const folderRoster = useChatStore((s) => s.folderRoster);
   const highlighted = useLayoutStore((s) => focusedChatId(s));
   const setSidebarMini = useUiStore((s) => s.setSidebarMini);
   const { running: batchRunning } = useBatchView();
@@ -30,8 +29,8 @@ export function MiniSidebar(): JSX.Element {
   const manualOrder = useUiStore((s) => s.manualOrder);
   const groupSort = useUiStore((s) => s.groupSort);
   const grouped = useMemo(
-    () => groupChats(Object.values(chats), folderRoster, { chatSort, groupSort, manualOrder }),
-    [chats, folderRoster, chatSort, groupSort, manualOrder],
+    () => groupChats(Object.values(chats), { chatSort, groupSort, manualOrder }),
+    [chats, chatSort, groupSort, manualOrder],
   );
   // Same order as the full sidebar: Manager, pinned, then each project's rows,
   // with a hairline between projects.

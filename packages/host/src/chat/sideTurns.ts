@@ -3,7 +3,7 @@ import type { ChatPart } from './context.js';
 import type { ForkRun } from './turnRequest.js';
 
 export type SideTurnsHost = ChatPart<
-  'branches' | 'metaStore' | 'stopChat' | 'sessionTurns' | 'turnControl'
+  'branches' | 'metaStore' | 'parks' | 'stopChat' | 'sessionTurns' | 'turnControl'
 >;
 
 /**
@@ -37,6 +37,7 @@ export class SideTurns {
   /** Stop one branch's running turn, or do nothing if it has none. */
   async stop(chatId: string, branchId: string, by: StopActor): Promise<void> {
     const { host } = this;
+    host.parks.cancelBranchWait(chatId, branchId);
     // Stated before the turn can end, so the end it makes already carries it.
     const stopped = host.sessionTurns.stop(chatId, branchId);
     host.turnControl.end(chatId, statedEndOf(by), branchId);

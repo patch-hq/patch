@@ -5,7 +5,6 @@ import { useHostNames, useProjectLabel } from '../../lib/useProjectLabel.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { ChatRowView } from '../SidebarChatRow.js';
 import { DraftsSection } from '../SidebarDrafts.js';
-import { RecentFolders } from '../SidebarRecentFolders.js';
 import { TasksList } from '../TasksList.js';
 import { ProjectSection, StatusSection } from './ListSections.js';
 import { useHasChats, type SidebarModel } from './useSidebarView.js';
@@ -24,26 +23,15 @@ function Skeleton(): JSX.Element {
   );
 }
 
-/** The active chats: pinned, drafts, then the groups, and recent projects. */
+/** The active chats: pinned, drafts, then the groups. */
 export function ChatList({ model }: { model: SidebarModel }): JSX.Element {
-  const {
-    grouped,
-    view,
-    grouping,
-    statusGroups,
-    tasksView,
-    pinnedShown,
-    collapsed,
-    attentionOnly,
-  } = model;
+  const { view, grouping, statusGroups, tasksView, pinnedShown, collapsed, attentionOnly } = model;
   const hydrated = useChatStore((s) => s.hydrated);
   const hasChats = useHasChats();
   const loading = useChatStore((s) => !s.hydrated && Object.keys(s.chats).length === 0);
   const projectsManual = useUiStore(
     (s) => (s.groupSort === 'same-as-chats' ? s.chatSort : s.groupSort) === 'manual',
   );
-  const forgotten = useUiStore((s) => s.forgottenFolders);
-  const forgetFolder = useUiStore((s) => s.forgetFolder);
   const toggleCollapsed = useUiStore((s) => s.toggleFolderCollapsed);
   const hostNames = useHostNames();
   const projectOf = useProjectLabel();
@@ -105,18 +93,6 @@ export function ChatList({ model }: { model: SidebarModel }): JSX.Element {
             />
           ))
         : null}
-      {attentionOnly ? null : (
-        <RecentFolders
-          folders={grouped.recentFolders.filter(
-            // A bare path is a forget saved before recents were per host: it
-            // forgot that path wherever it lived.
-            (f) => !forgotten.includes(f.key) && !forgotten.includes(f.folder),
-          )}
-          shownProjects={view.folders}
-          hostNames={hostNames}
-          onForget={forgetFolder}
-        />
-      )}
     </>
   );
 }

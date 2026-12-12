@@ -19,6 +19,7 @@ import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { type SdkEnvelope } from '../src/sdkBackend.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
+import { refused } from './support/refused.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -193,7 +194,7 @@ describe('C1 credential rejected by the API', () => {
 
   it('an ordinary SDK failure is still a generic sdk_error and still errors the chat', async () => {
     const { daemon, events, folder } = setupBackend(async function* () {
-      throw new Error('the model refused the request');
+      throw refused('the model refused the request');
     });
     const chatId = await daemon.spawner.spawn({ folder, prompt: 'hello' });
     await new Promise((r) => setTimeout(r, 20));
@@ -208,7 +209,7 @@ describe('C1 credential rejected by the API', () => {
 
   it('a 401 from the agent\u2019s own tool call is NOT read as our credential failing', async () => {
     const { daemon, events, folder } = setupBackend(async function* () {
-      throw new Error('Bash failed: curl https://example.com/api returned API Error: 401');
+      throw refused('Bash failed: curl https://example.com/api returned API Error: 401');
     });
     await daemon.spawner.spawn({ folder, prompt: 'hello' });
     await new Promise((r) => setTimeout(r, 20));

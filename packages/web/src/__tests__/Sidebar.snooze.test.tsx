@@ -63,7 +63,7 @@ describe('Sidebar — snoozed chats', () => {
     usePresenceStore.getState().setConnection('connected');
     useVoiceStore.setState({ activeDevices: {} });
     useUiStore.getState().setAttentionOnly(false);
-    useUiStore.setState({ forgottenFolders: [], errors: [] });
+    useUiStore.setState({ errors: [] });
     useUiStore.getState().setSearchQuery('');
     vi.spyOn(api, 'snoozeChat').mockResolvedValue(undefined as never);
     vi.spyOn(Date, 'now').mockReturnValue(NOW);

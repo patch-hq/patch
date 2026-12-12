@@ -3,7 +3,7 @@
 // order without drawing it (spec/04 § Lifecycle: where archiving the open chat
 // takes you next).
 
-import type { ChatRow, FolderRosterEntry } from '../stores/types.js';
+import type { ChatRow } from '../stores/types.js';
 import { inSnoozedSection, deriveBadge, folderGroupKey } from '@patch/wire';
 import { isHidden } from '../stores/types.js';
 import { statusOf } from '../stores/types.js';
@@ -51,18 +51,6 @@ export interface Grouped {
    * reshuffle everything above them.
    */
   automations: ChatRow[];
-  /**
-   * Every folder that has ≥1 non-deleted chat — active OR archived — with
-   * special-thread folders excluded. Recency-ordered. Backs the Recent folders
-   * list (E6): a folder whose chats are ALL archived still appears here as an
-   * entry point to start a new chat.
-   *
-   * Union of `groupChats`'s two inputs: the store's own rows AND the server
-   * folder roster passed as the second argument. The roster is what makes the
-   * "all archived" half of that promise survive a reload — the store's rows
-   * come from `GET /api/chats`, which excludes archived chats.
-   */
-  recentFolders: Array<{ key: string; hostId: string; folder: string }>;
 }
 
 const MANAGER_THREAD_ID = 'thread_manager';
@@ -217,7 +205,6 @@ function cmpFolders(
 
 export function groupChats(
   all: ChatRow[],
-  folderRoster: FolderRosterEntry[] = [],
   ordering: ChatOrdering = DEFAULT_CHAT_ORDERING,
 ): Grouped {
   let manager: ChatRow | null = null;
@@ -237,29 +224,6 @@ export function groupChats(
     if (!group) byFolder.set(key, (group = { key, hostId, folder, rows: [] }));
     return group;
   };
-  // Folder → most-recent lastUpdated across its non-deleted chats, for the
-  // Recent folders list. Special threads never contribute (E2).
-  //
-  // Seeded from the server's folder roster BEFORE the store's own rows, because
-  // the store alone cannot answer this: the cold-start roster excludes archived
-  // chats, so after a reload a folder whose chats are all archived has no row
-  // here at all and the folder vanished from Recent projects (Todoist:
-  // "archiving the last chat in a project makes the project disappear from the
-  // sidebar"). The roster is a FLOOR, not a ceiling — the loop below still
-  // raises a folder's recency from a live row, and `deleted` rows still retire
-  // a folder outright (handled after the loop).
-  const folderRecency = new Map<string, number>();
-  const recentRefs = new Map<string, { key: string; hostId: string; folder: string }>();
-  const noteRecent = (hostId: string, folder: string, lastUpdated: number): void => {
-    const key = folderGroupKey(hostId, folder);
-    recentRefs.set(key, { key, hostId, folder });
-    folderRecency.set(key, Math.max(folderRecency.get(key) ?? 0, lastUpdated));
-  };
-  for (const entry of folderRoster) noteRecent(entry.hostId, entry.folder, entry.lastUpdated);
-  // Folders retired since the roster was fetched. A soft-delete is the one
-  // thing that DOES drop a folder, so a stale roster row must not resurrect it.
-  const deletedFolders = new Set<string>();
-  const liveFolders = new Set<string>();
   // spec/04 § Provider switches — a thread of linked chats is listed once, as
   // its newest chat; an earlier one is reached from the divider in the chat
   // that continues it. One whose continuation is gone (deleted, or not
@@ -282,7 +246,6 @@ export function groupChats(
     }
     if (c.status === 'deleted') {
       deleted.push(c);
-      if (c.folder) deletedFolders.add(folderGroupKey(c.hostId, c.folder));
       continue;
     }
     // Automations (spec/14 § Sidebar): non-exclusive — deliberately no
@@ -290,11 +253,6 @@ export function groupChats(
     // bucket below it belongs in (archived, snoozed, pinned, or a folder).
     if (c.jobId !== null) {
       automations.push(c);
-    }
-    // A non-deleted chat's folder is a "recent folder" (active or archived).
-    if (c.folder) {
-      liveFolders.add(folderGroupKey(c.hostId, c.folder));
-      noteRecent(c.hostId, c.folder, c.lastUpdated);
     }
     if (c.status === 'archived') {
       archived.push(c);
@@ -370,23 +328,6 @@ export function groupChats(
     if (la !== lb) return la ? -1 : 1;
     return (la ? a.lastUpdated - b.lastUpdated : b.lastUpdated - a.lastUpdated) || cmpId(a, b);
   });
-  // Recent folders: most-recently-active first, but ONLY folders that aren't
-  // already shown above as an open Folders section or a pinned chat — otherwise
-  // the same folder is listed twice. Recent folders then reads as "other
-  // folders you could start a chat in" (e.g. folders whose chats are all
-  // archived).
-  // A folder soft-deleted since the roster was fetched drops out — but only if
-  // nothing else still lives in it (deleting ONE chat in a busy folder must not
-  // retire the whole folder).
-  for (const folder of deletedFolders) {
-    if (!liveFolders.has(folder)) folderRecency.delete(folder);
-  }
-  const shownFolders = new Set<string>(byFolder.keys());
-  for (const p of pinned) if (p.folder) shownFolders.add(folderGroupKey(p.hostId, p.folder));
-  const recentFolders = Array.from(folderRecency.entries())
-    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-    .map(([key]) => recentRefs.get(key)!)
-    .filter((ref) => !shownFolders.has(ref.key));
   return {
     manager,
     pinned,
@@ -396,7 +337,6 @@ export function groupChats(
     snoozed,
     hidden,
     automations,
-    recentFolders,
   };
 }
 
@@ -619,7 +559,7 @@ export function nextChatAfterArchive(
   attentionOnly: boolean,
   ordering: ChatOrdering = DEFAULT_CHAT_ORDERING,
 ): string | null {
-  const { pinned, folders } = groupChats(all, [], ordering);
+  const { pinned, folders } = groupChats(all, ordering);
   const rows = [...pinned, ...folders.flatMap((f) => f.rows)];
   const order = (
     attentionOnly ? rows.filter((c) => needsAttention(c) || c.chatId === currentChatId) : rows

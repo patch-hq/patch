@@ -136,6 +136,8 @@ export interface HostOptions {
   durableTurns?: DurableTurnConfig;
   /** How long a chat's agent process may sit idle before it is closed; an hour when unset. */
   sessionIdleCloseMs?: number;
+  /** How long Stop waits for an agent to say it is idle before the process is ended instead. 15 s by default. */
+  sessionStopGraceMs?: number;
   /**
    * Which SDK backend is wired (`'real'` | `'mock'`). The real Claude Agent
    * SDK `query({ resume })` HANGS forever (no first message, no result, no
@@ -198,6 +200,8 @@ export interface HostOptions {
   now?: () => number;
   /** How long the resume line waits for a released turn's first model output before the next chat starts anyway. 30 s by default. */
   resumeAdmitTimeoutMs?: number;
+  /** How long a turn waits before it is tried again after its `attempt`th failure in a row (`retryPolicy.ts`). Test hook. */
+  retryDelayMs?: (cls: 'outage' | 'broken', attempt: number) => number;
   /** Whether a provider's API answers from here (`providerReach.ts`). A mock backend's provider always answers. */
   providerReachable?: (origin: string) => Promise<boolean>;
   /** Test hook: id generator. */

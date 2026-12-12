@@ -16,6 +16,7 @@ function setup() {
       }),
     },
     turnControl,
+    parks: { cancelBranchWait: () => undefined },
     branches: {
       graph: () => ({
         branches: [{ branchId: 'b0' }, { branchId: 'b1' }, { branchId: 'b2' }],

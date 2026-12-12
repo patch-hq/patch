@@ -397,8 +397,11 @@ export class Preflight {
         (localId !== undefined ? host.chatLog.drawnSeqOf(chatId, localId) : undefined);
     } else if (deliversDrawnTurn) {
       run.userMessageSeq = deliverDrawn;
+      // The bubble is that one still, so a turn that fails again and waits again goes round on it, not on a new one.
+      run.anchorSeq = deliverDrawn;
       if (localId !== undefined) host.opts.onDrawnTurnStarted?.(chatId, localId);
-    } else if (userContent !== null) {
+    } else if (userContent !== null && userContent.trim() !== '') {
+      // An empty message is never drawn: a turn the agent opened itself has no words of anyone's to show.
       host.chatEvents.notes(chatId, extractNotes(run.prompt), run.ctx);
       const triggerLine: SystemLine | undefined = hookTrigger
         ? {

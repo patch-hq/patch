@@ -9,6 +9,8 @@ import type { CoreArea } from './core.js';
 export interface ArtifactsArea {
   /** Where published pages live, and where signed pad links take their secret from. */
   artifactsDir: string;
+  /** Sends the pending changes on a chat's Pads; called when the user messages that chat. */
+  sendPendingPads: (chatId: string) => Promise<void>;
 }
 
 /**
@@ -27,7 +29,7 @@ export function buildArtifactsArea(app: FastifyInstance, core: CoreArea): Artifa
   });
   const captures = new CaptureStore(join(accountDir, 'captures'));
   registerCaptureRoutes(app, { registry, store: captures });
-  registerPadRoutes(app, {
+  const pads = registerPadRoutes(app, {
     captures,
     logger: log.child({ component: 'pads' }),
     hostLink,
@@ -38,5 +40,5 @@ export function buildArtifactsArea(app: FastifyInstance, core: CoreArea): Artifa
     padsDir: process.env['PATCH_PADS_DIR'] ?? join(accountDir, 'pads'),
     secretDir: artifactsDir,
   });
-  return { artifactsDir };
+  return { artifactsDir, sendPendingPads: pads.sendPendingFor };
 }

@@ -12,6 +12,7 @@ import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend, SdkEnvelope } from '../src/sdkBackend.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
+import { refused } from './support/refused.js';
 
 /** The first run fails, after saying `before`; every later one answers. */
 function failsFirst(prompts: string[], before: SdkEnvelope[]): SdkBackend {
@@ -22,7 +23,7 @@ function failsFirst(prompts: string[], before: SdkEnvelope[]): SdkBackend {
       async function* gen(): AsyncGenerator<SdkEnvelope> {
         if (first) {
           yield* before;
-          throw new Error('The provider refused this request');
+          throw refused('The provider refused this request');
         }
         yield { type: 'assistant', content: 'done', sessionId: 's1' };
         yield { type: 'result', sessionId: 's1' };

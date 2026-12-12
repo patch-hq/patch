@@ -11,6 +11,7 @@
 // reads them. An expired sign-in is an error here, never a connection without
 // credentials.
 
+import { TurnFailedError } from './providers/claude/limits.js';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
@@ -57,8 +58,12 @@ export function mcpHttpHeaders(
   const shared = oauthCredentials[spec.url];
   if (shared === undefined) return {};
   if (shared.expiresAt !== undefined && shared.expiresAt <= Date.now()) {
-    throw new Error(
+    // Only a person signing in again changes this, so it is never tried again.
+    throw new TurnFailedError(
       `MCP server "${spec.name}": its sign-in has expired and could not be renewed; sign in again (Settings → MCP)`,
+      undefined,
+      false,
+      true,
     );
   }
   return { Authorization: `Bearer ${shared.accessToken}` };

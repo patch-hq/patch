@@ -27,7 +27,7 @@ export interface FirstRunApi {
       code: string,
       name?: string,
     ): Promise<{ ok: boolean; exitCode: number | null; output: string }>;
-    hostInstalled(): boolean;
+    hostInstalled(origin: string, credential: string): Promise<boolean>;
   }): Promise<{
     appUrl: string;
     mode: 'local' | 'remote' | 'relay';

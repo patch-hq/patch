@@ -1850,8 +1850,19 @@ export const HostChatFacts = z
     owed: OwedLimit.nullable(),
     /** A turn owed on it waits for its provider to be reachable again. Absent from hosts that predate it. */
     waitingForConnection: z.boolean().optional(),
-    /** Retired: no host schedules a retry. Still stated, always null, until the minimum protocol next rises. */
-    retrying: z.object({ retryAt: z.number().int().optional() }).strict().nullable(),
+    /**
+     * A turn owed on it is waiting to be tried again after a failure that passes: the provider erroring
+     * (`outage`) or a failure nothing named (`broken`, `attempt` of `of`), and when it goes again. Null when none is.
+     */
+    retrying: z
+      .object({
+        retryAt: z.number().int().optional(),
+        cause: z.enum(['outage', 'broken']).optional(),
+        attempt: z.number().int().positive().optional(),
+        of: z.number().int().positive().optional(),
+      })
+      .strict()
+      .nullable(),
     /** The agent declared it is blocked on the user. */
     declaredQuestion: z.boolean(),
     /** When the oldest tool call still running began; null when none is. */
@@ -2995,6 +3006,8 @@ export const SharedSettings = z
     experimentalPhoneControl: z.boolean().default(false),
     /** Whether the experimental Dictation feature is shown (see `EXPERIMENTAL_FEATURES`). Settings → Experimental features. */
     experimentalDictation: z.boolean().default(false),
+    /** Whether the experimental Hooks feature is shown (see `EXPERIMENTAL_FEATURES`). Settings → Experimental features. */
+    experimentalHooks: z.boolean().default(false),
     /** Whether the Inbox page is shown; Settings → Experimental features. */
     experimentalInbox: z.boolean(),
     /** Whether the Triage page is shown; Settings → Experimental features. */
@@ -3501,6 +3514,11 @@ export const EXPERIMENTAL_FEATURES = [
     label: 'Phone dictation',
     description: 'The microphone button in the phone composer.',
   },
+  {
+    key: 'experimentalHooks',
+    label: 'Hooks',
+    description: 'The Hooks settings page: scripts that run when things happen in a chat.',
+  },
   { key: 'experimentalInbox', label: 'Inbox', description: 'The Inbox page.' },
   { key: 'experimentalTriage', label: 'Triage', description: 'Every waiting chat on one page.' },
   { key: 'experimentalWaiting', label: 'Waiting', description: 'What agents are waiting on.' },
@@ -3529,6 +3547,7 @@ export const DEFAULT_SHARED_SETTINGS: SharedSettings = {
   experimentalComputerUse: false,
   experimentalPhoneControl: false,
   experimentalDictation: false,
+  experimentalHooks: false,
   experimentalInbox: false,
   experimentalTriage: false,
   experimentalWaiting: false,

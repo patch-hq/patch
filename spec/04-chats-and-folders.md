@@ -618,7 +618,7 @@ server as its own roster, separate from the chat list: one entry per folder that
 holds at least one chat, carrying that folder's host and the timestamp of its
 most-recent chat, most-recent first. A surface loads it on cold start alongside
 the chat list, and it is what "folders seen in recent chats" resolves to in the
-picker and in the sidebar's recent projects.
+picker.
 
 Archiving does not retire a folder — a folder whose chats are all archived stays
 in the roster, so it remains a one-tap entry point for starting the next chat

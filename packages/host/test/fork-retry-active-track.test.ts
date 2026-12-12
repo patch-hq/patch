@@ -15,6 +15,7 @@ import type { SdkBackend, SdkEnvelope, SdkRunOptions } from '../src/sdkBackend.j
 import { fakeAccountService } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
 import { readBack } from './helpers/readBack.js';
+import { refused } from './support/refused.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -47,7 +48,7 @@ function setup(gate?: { call: number; open: Promise<void> }) {
         session,
       });
       async function* gen(): AsyncGenerator<SdkEnvelope> {
-        if (call === 2) throw new Error('provider fell over');
+        if (call === 2) throw refused('provider fell over');
         if (gate?.call === call) await gate.open;
         yield { type: 'result', sessionId: session, content: `reply to ${o.prompt}`, raw: {} };
       }

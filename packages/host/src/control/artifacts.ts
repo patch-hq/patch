@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { statSync, type Stats } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, extname, isAbsolute, resolve, join } from 'node:path';
@@ -53,6 +54,12 @@ export function registerArtifacts(app: FastifyInstance, kit: RouteKit, deps: Art
     return state;
   };
 
+  // The served URL is cached by the client, so an id keyed on the path alone would keep showing
+  // the first version of a file rewritten in place. Keying on the content gives each version its
+  // own URL, and cards already in the chat keep the version they showed.
+  const contentId = (chatId: string, key: string, content: string): string =>
+    artifactIdFor(chatId, `${key}\u0000${createHash('sha256').update(content).digest('hex')}`);
+
   /** The inline preview page of a previewable file; a preview that cannot be built says why and leaves the card intact. */
   const publishPreview = async (
     chatId: string,
@@ -65,12 +72,13 @@ export function registerArtifacts(app: FastifyInstance, kit: RouteKit, deps: Art
     const ext = extname(absPath).toLowerCase();
     if (!previewable(ext)) return {};
     try {
+      const html = await buildPreviewHtml(absPath, ext, name);
       const published = await publishArtifact({
         chatId,
-        artifactId: artifactIdFor(chatId, `${idPrefix}\u0000${idKey}`),
+        artifactId: contentId(chatId, `${idPrefix}\u0000${idKey}`, html),
         title: name,
         path,
-        html: await buildPreviewHtml(absPath, ext, name),
+        html,
       });
       return { previewUrl: published.url };
     } catch (err) {
@@ -193,7 +201,11 @@ export function registerArtifacts(app: FastifyInstance, kit: RouteKit, deps: Art
       url = (
         await publishArtifact({
           chatId: callerChatId,
-          artifactId: artifactIdFor(callerChatId, `view_file\u0000${relPath}`),
+          artifactId: contentId(
+            callerChatId,
+            `view_file\u0000${relPath}`,
+            raw?.base64 ?? html ?? '',
+          ),
           title: name,
           path: relPath,
           ...(html !== undefined ? { html } : {}),

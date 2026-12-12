@@ -159,7 +159,12 @@ describe('a turn the provider cannot take just now', () => {
       undefined,
       [],
       net,
-      'Claude Code returned an error result: API Error: 400 invalid_request_error',
+      new TurnFailedError(
+        'Claude Code returned an error result: API Error: 400 invalid_request_error',
+        undefined,
+        false,
+        true,
+      ),
     );
     const chatId = await daemon.spawner.spawn({ folder });
     await daemon.pump.sendInput({ chatId, message: 'plan the porch lights', localId: 'l1' });

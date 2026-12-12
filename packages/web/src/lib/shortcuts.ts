@@ -27,6 +27,7 @@
 //   - 1 / 2 / 3 inside a focused permission card.
 
 import { useEffect, useRef } from 'react';
+import type { ExperimentalFeatureKey } from '@patch/wire';
 
 import { useUiStore } from '../stores/uiStore.js';
 import { matchesChord } from './dictateChord.js';
@@ -200,6 +201,8 @@ export interface ShortcutEntry {
   ids?: ActionId[];
   /** The row's keys are the rebindable dictate chord, not `keys`. */
   dictate?: true;
+  /** The row exists only while this experimental switch is on. */
+  feature?: ExperimentalFeatureKey;
 }
 
 /** Source-of-truth list rendered by the cheat-sheet modal. */
@@ -234,26 +237,51 @@ export const SHORTCUT_TABLE: ShortcutEntry[] = [
     action: 'Back / Forward through the navigation history',
     scope: other('Chat panel shown, no field focused'),
   },
-  { keys: '⌘ 1', ids: ['jumpManager'], action: 'Jump to Manager', scope: CHAT_VIEW },
+  {
+    keys: '⌘ 1',
+    ids: ['jumpManager'],
+    action: 'Jump to Manager',
+    scope: CHAT_VIEW,
+    feature: 'experimentalManager',
+  },
   { keys: '⌘ J', ids: ['jumpUnread'], action: 'Jump to oldest unread chat', scope: CHAT_VIEW },
   { keys: '⌘ ⌥ A', ids: ['archiveCurrent'], action: 'Archive current chat', scope: CHAT_VIEW },
   { keys: '⌘ ⇧ A', ids: ['toggleArchived'], action: 'Toggle archived view', scope: CHAT_VIEW },
-  { keys: '⌘ ⇧ E', action: 'Toggle fullscreen editor', scope: other('Editor open') },
-  { keys: "⌘ ⇧ '", ids: ['fileBrowser'], action: 'Open file browser', scope: ANYWHERE },
+  {
+    keys: '⌘ ⇧ E',
+    action: 'Toggle fullscreen editor',
+    scope: other('Editor open'),
+    feature: 'experimentalEditor',
+  },
+  {
+    keys: "⌘ ⇧ '",
+    ids: ['fileBrowser'],
+    action: 'Open file browser',
+    scope: ANYWHERE,
+    feature: 'experimentalFiles',
+  },
   { keys: 'Esc', action: 'Exit fullscreen / cancel modal', scope: ANYWHERE },
   {
     keys: '⌥ E',
     ids: ['toggleEditor'],
     action: 'Toggle editor rail',
     scope: other('Composer focused'),
+    feature: 'experimentalEditor',
   },
   {
     keys: "⌘ '",
     ids: ['diffViewer'],
     action: 'Open diff for last edit',
     scope: other('Chat focused'),
+    feature: 'experimentalEditor',
   },
-  { keys: '⌃ `', ids: ['toggleTerminal'], action: 'Toggle terminal', scope: other('Chat focused') },
+  {
+    keys: '⌃ `',
+    ids: ['toggleTerminal'],
+    action: 'Toggle terminal',
+    scope: other('Chat focused'),
+    feature: 'experimentalTerminal',
+  },
   {
     keys: '⌘ ⇧ K',
     ids: ['captureScreen'],
@@ -268,7 +296,13 @@ export const SHORTCUT_TABLE: ShortcutEntry[] = [
     scope: ANYWHERE,
   },
   { keys: '⌘ \\', ids: ['splitPane'], action: 'Split pane', scope: ANYWHERE },
-  { keys: '⌘ P', ids: ['filePicker'], action: 'File picker (project-wide)', scope: ANYWHERE },
+  {
+    keys: '⌘ P',
+    ids: ['filePicker'],
+    action: 'File picker (project-wide)',
+    scope: ANYWHERE,
+    feature: 'experimentalFiles',
+  },
   { keys: '⌘ ⇧ F', ids: ['searchChats'], action: 'Search all chats', scope: ANYWHERE },
   {
     keys: '⌃ G',
@@ -310,6 +344,7 @@ export const SHORTCUT_TABLE: ShortcutEntry[] = [
     ids: ['globalVoice'],
     action: 'Voice note to Manager (hold to talk, tap to keep listening)',
     scope: other('Menu-bar'),
+    feature: 'experimentalManager',
   },
   { keys: '↵', action: 'Accept incoming call', scope: other('Incoming-call banner') },
   { keys: 'Esc', action: 'Dismiss incoming call', scope: other('Incoming-call banner') },
@@ -319,6 +354,19 @@ export const SHORTCUT_TABLE: ShortcutEntry[] = [
     scope: other('Permission card'),
   },
 ];
+
+type ExperimentalOn = Readonly<Record<ExperimentalFeatureKey, boolean>>;
+
+/** The rows whose experimental switch (if any) is on. */
+export function visibleShortcuts(on: ExperimentalOn): ShortcutEntry[] {
+  return SHORTCUT_TABLE.filter((r) => r.feature === undefined || on[r.feature]);
+}
+
+/** Whether a rebindable action's row is visible: its switch, if it has one, is on. */
+export function actionVisible(id: ActionId, on: ExperimentalOn): boolean {
+  const row = SHORTCUT_TABLE.find((r) => r.ids?.includes(id));
+  return row?.feature === undefined || on[row.feature];
+}
 
 /** A "chat view" is `/`, `/chats/new`, or `/chats/:chatId` — not its
  *  editor-window pop-out (`/chats/:chatId/editor-window`), which has no chat

@@ -235,11 +235,14 @@ export class TurnFailedError extends Error {
   readonly limit: LimitFacts | undefined;
   /** The provider's own fact that this is trouble on its side that passes (a 5xx, `server_error`, an overload), not a refusal. */
   readonly passing: boolean;
-  constructor(message: string, limit: LimitFacts | undefined, passing = false) {
+  /** The provider's own fact that this request is refused for good (a 400, an unknown model, a missing install): sending it again cannot help. */
+  readonly permanent: boolean;
+  constructor(message: string, limit: LimitFacts | undefined, passing = false, permanent = false) {
     super(message);
     this.name = 'TurnFailedError';
     this.limit = limit;
     this.passing = passing;
+    this.permanent = permanent;
   }
 }
 
@@ -247,6 +250,14 @@ export class TurnFailedError extends Error {
 function claudeTroublePasses(msg: Record<string, unknown>): boolean {
   const status = msg['api_error_status'] ?? msg['apiErrorStatus'];
   return (typeof status === 'number' && status >= 500) || msg['error'] === 'server_error';
+}
+
+/** Claude Code's typed facts for a refusal that stays: an HTTP 4xx other than a timeout, a conflict or a rate limit, or the SDK's own `invalid_request` kind. */
+function claudeRefusedForGood(msg: Record<string, unknown>): boolean {
+  const status = msg['api_error_status'] ?? msg['apiErrorStatus'];
+  if (typeof status === 'number')
+    return status >= 400 && status < 500 && ![408, 409, 429].includes(status);
+  return msg['error'] === 'invalid_request';
 }
 
 /**
@@ -302,6 +313,7 @@ function assertResultNotAnError(msg: unknown, rejected?: LimitFacts): void {
       `Claude Code returned an error result: ${text}`,
       mergeRejectedLimit(limitFactsOf(msg), rejectedForWindowNamedIn(text, rejected)),
       claudeTroublePasses(msg as Record<string, unknown>),
+      claudeRefusedForGood(msg as Record<string, unknown>),
     );
   }
 }

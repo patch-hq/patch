@@ -155,7 +155,13 @@ function serveFileUnder(root: string, rel: string): { type: string; body: Buffer
   };
 }
 
-export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): () => void {
+export interface PadService {
+  unsub: () => void;
+  /** Send every Pad of this chat that has pending changes, as the Pad's Send does. Failures are logged, never thrown. */
+  sendPendingFor: (chatId: string) => Promise<void>;
+}
+
+export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): PadService {
   const store = new PadStore(deps.padsDir);
   const secret = loadLinkSecret(deps.secretDir);
   const sign = (id: string): string =>
@@ -972,7 +978,25 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): ()
     };
   }
 
-  return unsub;
+  /**
+   * A message from the user is the moment every change they have made in this
+   * chat's Pads goes through, so none sits unsent behind a forgotten Send.
+   */
+  async function sendPendingFor(chatId: string): Promise<void> {
+    for (const pad of store.list()) {
+      if (pad.chatId !== chatId || !pad.changes.some((c) => c.status === 'pending')) continue;
+      try {
+        await collect(pad);
+      } catch (err) {
+        log.error(
+          { chatId, padId: pad.id, err: (err as Error).message },
+          'could not send pending pad changes',
+        );
+      }
+    }
+  }
+
+  return { unsub, sendPendingFor };
 }
 
 const BLANK_PAGE =

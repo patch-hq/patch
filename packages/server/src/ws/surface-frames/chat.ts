@@ -27,6 +27,7 @@ export interface ChatFrameDeps {
   chatRegistry: Pick<ChatRegistry, 'get' | 'stateEventFor'>;
   chatLogStore?: Pick<ChatLogStore, 'forkPoint'>;
   composerDrafts?: Pick<ComposerDraftStore, 'get' | 'clear'>;
+  onUserInput?: (chatId: string) => Promise<void>;
   serverQueue?: Pick<
     ServerQueue,
     'enqueue' | 'dropMachine' | 'unqueue' | 'edit' | 'promote' | 'refuse' | 'passToHost'
@@ -165,8 +166,10 @@ export function chatFrames(deps: ChatFrameDeps): FrameTable {
       } = event;
       void [_spoofGuard, _trigger, _fork, _prefix, _reveal, _drawn];
       const sanitizedEvent = sanitized as typeof event;
-      if (deps.serverQueue?.enqueue(conn.surfaceId, sanitizedEvent)) return;
-      relayToHost(conn, sanitizedEvent, log);
+      if (!deps.serverQueue?.enqueue(conn.surfaceId, sanitizedEvent)) {
+        relayToHost(conn, sanitizedEvent, log);
+      }
+      void deps.onUserInput?.(event.chatId);
     },
     'chat.spawn_request': (event, conn) => {
       // The ChatId is allocated here and the host honours it.

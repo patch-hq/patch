@@ -22,6 +22,7 @@ import type { Ledger, LedgerEntry, TurnMeta } from './ledger.js';
 import { messageUuid } from './ledger.js';
 import { specHash, type SessionSpec } from './spec.js';
 import { andThen, type MaybeAsync } from './maybeAsync.js';
+import { backoffMs, RETRY_POLICY } from '../retryPolicy.js';
 
 export type SessionState = 'closed' | 'starting' | 'busy' | 'idle';
 
@@ -37,16 +38,21 @@ export type CloseReason =
   | 'account'
   | 'log'
   | 'failed'
+  | 'stop'
   | 'shutdown';
 
 /** After this long idle the process is closed. */
 export const IDLE_CLOSE_MS = 60 * 60 * 1000;
+/** A hidden chat is background work nobody is watching (a job's run): its process goes soon after it finishes, and a later message resumes the session. */
+export const HIDDEN_IDLE_CLOSE_MS = 2 * 60 * 1000;
 /** A credential this close to expiring is not carried into another stretch of work. */
 export const TOKEN_EXPIRY_MARGIN_MS = 15 * 60 * 1000;
 /** Output kept on disk for one process; past this a settled session closes so the next starts a fresh log. */
 export const MAX_OUTPUT_BYTES = 50 * 1024 * 1024;
 /** Unexpected exits in a row with no message finished in between, before the owner is told instead: work that kills its process every time is not carried on for ever. */
-const MAX_FUTILE_RESTARTS = 2;
+/** A stop the agent has not answered by now ends its process instead: Stop always ends the turn. */
+export const STOP_GRACE_MS = 15_000;
+const MAX_FUTILE_RESTARTS = RETRY_POLICY.broken.tries;
 
 export interface StartedProcess {
   provider: ProviderSession;
@@ -68,6 +74,8 @@ export interface SessionObserver {
   settle(): MaybeAsync<void>;
   /** The process went before finishing these started messages: the turn it was in ends quietly, and they are owed again. */
   cutOff(entries: LedgerEntry[]): MaybeAsync<void>;
+  /** The runner a previous host left could not be reached; said once, loudly, before its work is carried on without it. */
+  survivorLost?(error: Error): void;
   /** The provider reported a failure; the process is closed and the owner decides what it means. */
   /** True when the failure parked the chat: what is still owed waits for the park to lift. */
   failed(failure: SessionFailure): MaybeAsync<boolean>;
@@ -91,7 +99,11 @@ export interface ChatSessionDeps {
   inLog(localId: string): boolean;
   observer: SessionObserver;
   now(): number;
-  idleCloseMs?: number;
+  /** How long to wait before starting the process again after the `n`th unexpected exit in a row; the retry policy's own unless a test says. */
+  restartDelayMs?(n: number): number;
+  /** How long a stop waits for the agent to say it is idle before the process is ended instead. */
+  stopGraceMs?: number;
+  idleCloseMs?: number | (() => number);
 }
 
 export class ChatSession {
@@ -102,6 +114,7 @@ export class ChatSession {
   private closing: CloseReason | undefined;
   private pendingClose: CloseReason | undefined;
   private futileExits = 0;
+  private restartTimer: NodeJS.Timeout | undefined;
   private launching: Promise<void> | undefined;
   private parked = false;
   private pending: Promise<void> | undefined;
@@ -126,6 +139,8 @@ export class ChatSession {
   ): 'accepted' | 'duplicate' {
     const { ledger } = this.deps;
     if (this.deps.inLog(input.localId) || ledger.has(input.localId)) return 'duplicate';
+    if (input.content.trim() === '' && !input.images?.length)
+      throw new Error(`message ${input.localId} is empty: an empty message is never sent`);
     ledger.accept({ ...input, uuid: messageUuid(input.localId), mode }, turn);
     this.futileExits = 0;
     return 'accepted';
@@ -195,17 +210,76 @@ export class ChatSession {
 
   /** Stop everything: messages not yet started are withdrawn, and the running turn is interrupted. Returns the ones withdrawn. */
   async stop(): Promise<LedgerEntry[]> {
+    this.clearRestartTimer();
     this.launchAbort?.abort();
     const withdrawn: LedgerEntry[] = [];
     for (const entry of this.deps.ledger.in('accepted', 'handed')) {
       if (await this.cancel(entry.localId)) withdrawn.push(entry);
     }
-    await this.current?.provider.stop();
+    await this.stopCurrent();
     return withdrawn;
+  }
+
+  /** Ask the agent to stop and be idle; one that does not answer, or whose process is no longer there, is ended. */
+  private async stopCurrent(): Promise<void> {
+    const proc = this.current;
+    if (proc === undefined) return;
+    const grace = this.deps.stopGraceMs ?? STOP_GRACE_MS;
+    const answered = await this.within(
+      grace,
+      proc.provider.stop().then(
+        () => true,
+        () => false,
+      ),
+    );
+    if (answered === true) return;
+    // Nothing came back: the agent is stuck, or what it ran in is gone. Its process is ended, which ends its turn.
+    if (this.current === proc) await this.endProcess(proc, 'stop', grace);
+  }
+
+  /** End the process; one that will not report its exit is taken as gone after `grace`. */
+  private async endProcess(
+    proc: StartedProcess,
+    reason: CloseReason,
+    grace: number,
+  ): Promise<void> {
+    this.closing = reason;
+    const gone = this.untilExited();
+    try {
+      proc.provider.close();
+    } catch {
+      // A process that cannot be told to close is gone already; its exit is taken below.
+    }
+    if (
+      (await this.within(
+        grace,
+        gone.then(() => true),
+      )) === true
+    )
+      return;
+    if (this.current === proc) await this.onExit({ code: null, signal: 'SIGKILL' });
+  }
+
+  private within<T>(ms: number, p: Promise<T>): Promise<T | undefined> {
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => resolve(undefined), ms);
+      timer.unref();
+      void p.then(
+        (v) => {
+          clearTimeout(timer);
+          resolve(v);
+        },
+        () => {
+          clearTimeout(timer);
+          resolve(undefined);
+        },
+      );
+    });
   }
 
   async close(reason: CloseReason): Promise<void> {
     this.clearIdleTimer();
+    this.clearRestartTimer();
     if (this.launching !== undefined) await this.launching;
     if (this.current === undefined) return;
     this.closing = reason;
@@ -266,16 +340,28 @@ export class ChatSession {
    * and is handed to the process it attaches, never to a second one started beside it.
    */
   async takeOver(start: () => Promise<StartedProcess>): Promise<void> {
+    let lost = false;
     this.launching = start()
-      .then((survivor) => this.resume(survivor))
+      .then(
+        (survivor) => this.resume(survivor),
+        (error: unknown) => {
+          // The runner went between being seen and being reached: its work is carried on as if it had never been there.
+          lost = true;
+          this.deps.observer.survivorLost?.(
+            error instanceof Error ? error : new Error(String(error)),
+          );
+        },
+      )
       .finally(() => {
         this.launching = undefined;
       });
     await this.launching;
+    if (lost) await this.resume(undefined);
   }
 
   /** Give the agent every message written down for it that it does not yet have. */
   async deliverOwed(): Promise<void> {
+    this.clearRestartTimer();
     for (;;) {
       if (this.closing !== undefined) await this.untilExited();
       while (this.launching !== undefined) await this.launching;
@@ -490,8 +576,15 @@ export class ChatSession {
       const parked = this.parked;
       this.parked = false;
       if (owed.length === 0 || parked) return;
-      if (this.futileExits < MAX_FUTILE_RESTARTS) void this.deliverOwed();
-      else this.deps.observer.gaveUp(owed, exit);
+      if (this.futileExits >= MAX_FUTILE_RESTARTS) return this.deps.observer.gaveUp(owed, exit);
+      // The retry policy's short wait for a failure nothing named, so a process that dies at once is not spun up in a tight loop.
+      const wait =
+        this.deps.restartDelayMs?.(this.futileExits) ?? backoffMs('broken', this.futileExits);
+      this.restartTimer = setTimeout(() => {
+        this.restartTimer = undefined;
+        void this.deliverOwed();
+      }, wait);
+      this.restartTimer.unref();
     });
   }
 
@@ -508,9 +601,9 @@ export class ChatSession {
     if (held) ledger.continueTaken(started);
   }
 
-  /** The turn the dead process was in is over for the owner, quietly: what it had begun is owed again by `carryOn`. */
+  /** The turn the dead process was in is over for the owner, quietly: what it had begun is owed again by `carryOn`. A turn the agent opened itself has no entry, and ends with its process all the same. */
   private endTurnOf(started: LedgerEntry[]): MaybeAsync<void> {
-    return started.length === 0 ? undefined : this.deps.observer.cutOff(started);
+    return this.deps.observer.cutOff(started);
   }
 
   private untilExited(): Promise<void> {
@@ -526,11 +619,17 @@ export class ChatSession {
 
   private armIdleTimer(): void {
     this.clearIdleTimer();
+    const { idleCloseMs } = this.deps;
     this.idleTimer = setTimeout(
       () => void this.close('idle'),
-      this.deps.idleCloseMs ?? IDLE_CLOSE_MS,
+      (typeof idleCloseMs === 'function' ? idleCloseMs() : idleCloseMs) ?? IDLE_CLOSE_MS,
     );
     this.idleTimer.unref();
+  }
+
+  private clearRestartTimer(): void {
+    if (this.restartTimer !== undefined) clearTimeout(this.restartTimer);
+    this.restartTimer = undefined;
   }
 
   private clearIdleTimer(): void {

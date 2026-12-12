@@ -6,6 +6,7 @@ import { goalSetOf } from '../src/chat/goalSet.js';
 import type { Ruling } from '../src/chat/goalRuling.js';
 import type { GoalEvalInput } from '../src/goalEvalTypes.js';
 import { goalHarness, item, ruling, tick, until } from './support/goalHarness.js';
+import { refused } from './support/refused.js';
 
 const set = (...goals: Array<{ text: string; items?: string[] }>): GoalSetInput =>
   goalSetOf(goals, { strictness: 'review' });
@@ -349,7 +350,7 @@ describe('after a failed turn and an off-track check-in', () => {
   it('does not judge a chat whose last turn ended in error: nothing automatic follows a failure', async () => {
     const { daemon, folder, judged } = goalHarness(finishing, {
       backend: async () => {
-        throw new Error('the provider fell over');
+        throw refused('the provider fell over');
       },
     });
     const chatId = await daemon.spawner.spawn({ folder });

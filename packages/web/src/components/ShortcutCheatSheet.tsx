@@ -3,10 +3,11 @@
 
 import type { JSX } from 'react';
 import { useEffect } from 'react';
-import { SHORTCUT_TABLE, shortcutLabel, shortcutScopeLabel } from '../lib/shortcuts.js';
+import { visibleShortcuts, shortcutLabel, shortcutScopeLabel } from '../lib/shortcuts.js';
 import { chordGlyphs } from '../lib/dictateChord.js';
 import { actionGlyphs } from '../lib/keymap.js';
 import { useUiStore } from '../stores/uiStore.js';
+import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { CloseIcon } from './icons.js';
 
 export function ShortcutCheatSheet(): JSX.Element | null {
@@ -14,6 +15,7 @@ export function ShortcutCheatSheet(): JSX.Element | null {
   const setOpen = useUiStore((s) => s.setCheatSheetOpen);
   const dictateChord = useUiStore((s) => s.dictateChord);
   const overrides = useUiStore((s) => s.shortcutOverrides);
+  const prefs = usePreferencesStore((s) => s.preferences);
 
   useEffect(() => {
     if (!open) return;
@@ -52,7 +54,7 @@ export function ShortcutCheatSheet(): JSX.Element | null {
             </tr>
           </thead>
           <tbody>
-            {SHORTCUT_TABLE.map((row) => (
+            {visibleShortcuts(prefs).map((row) => (
               <tr key={`${row.keys}-${row.action}`}>
                 {/* The table is written in macOS glyphs; the sheet draws it for
                     the keyboard reading it (spec/14 § Discoverability). */}

@@ -21,6 +21,7 @@ import type { SdkBackend, SdkEnvelope } from '../src/sdkBackend.js';
 import { lastOwed } from './serverView.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
+import { refused } from './support/refused.js';
 
 const NOW = 1_700_000_000_000;
 const RESETS_AT = NOW + 3 * 3_600_000;
@@ -206,7 +207,7 @@ describe('a limit failure nobody parked', () => {
 describe('a failure patch has no structured account of', () => {
   it('keeps its real message, in full', async () => {
     const { daemon, events, folder } = setup({
-      err: () => new Error('Error: the SDK stream held a message it could not read'),
+      err: () => refused('Error: the SDK stream held a message it could not read'),
       accountBlocked: false,
     });
     const chatId = await daemon.spawner.spawn({ folder });

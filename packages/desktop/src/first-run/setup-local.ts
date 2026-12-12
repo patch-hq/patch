@@ -18,8 +18,8 @@ export interface LocalDeps {
     body: unknown,
     bearer?: string,
   ): Promise<{ status: number; json: { credential?: string; nonce?: string; error?: string } }>;
-  /** Whether this computer already runs a host. */
-  hostInstalled(): boolean;
+  /** Whether this computer already runs a host that this server knows. */
+  hostInstalled(origin: string, credential: string): Promise<boolean>;
   installHost(
     origin: string,
     code: string,
@@ -73,7 +73,7 @@ export async function bringUpLocal(
       saved = { connection: { mode: 'local', port }, credential: made.json.credential };
       d.save(saved);
     }
-    if (!d.hostInstalled()) {
+    if (!(await d.hostInstalled(server.origin, saved.credential))) {
       d.progress('host');
       const started = await d.call(
         server.origin,

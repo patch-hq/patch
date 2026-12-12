@@ -39,7 +39,6 @@ describe('Sidebar — manual project order', () => {
       groupSort: 'same-as-chats',
       manualOrder: [],
       folderOrder: [],
-      forgottenFolders: [],
     });
   });
   afterEach(() => {

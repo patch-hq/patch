@@ -1,6 +1,8 @@
 import type { HostChatFacts, HostChatFactsEvent } from '@patch/wire';
 import type { ChatPart } from './context.js';
 import type { ChatState } from '../chatState.js';
+import { RETRY_POLICY } from '../retryPolicy.js';
+import type { Wait } from './park.js';
 
 export type HostFactsHost = ChatPart<
   'chatLog' | 'turnControl' | 'recovery' | 'refusals' | 'accounts' | 'parks' | 'sessionTurns',
@@ -15,9 +17,20 @@ function isAtRest(f: HostChatFacts): boolean {
     f.pending === 0 &&
     f.owed === null &&
     f.waitingForConnection !== true &&
+    f.retrying === null &&
     !f.declaredQuestion &&
     f.failed === null
   );
+}
+
+function retryingOf(wait: Wait | undefined): HostChatFacts['retrying'] {
+  if (wait === undefined || wait.cause === 'network') return null;
+  return {
+    cause: wait.cause,
+    attempt: wait.attempt,
+    ...(wait.cause === 'broken' ? { of: RETRY_POLICY.broken.tries } : {}),
+    ...(wait.retryAt !== undefined ? { retryAt: wait.retryAt } : {}),
+  };
 }
 
 /**
@@ -92,8 +105,10 @@ export class HostFacts {
             ...recovery.parkState(chatId),
           }
         : null,
-      retrying: null,
-      ...(recovery.parkedOnConnection(chatId) ? { waitingForConnection: true } : {}),
+      retrying: retryingOf(this.host.parks.waitOf(chatId)),
+      ...(this.host.parks.waitOf(chatId)?.cause === 'network'
+        ? { waitingForConnection: true }
+        : {}),
       declaredQuestion: s.statusKind === 'question' && s.declaredStatus !== null,
       toolSince: this.oldestToolInFlight(chatId),
       failed:
