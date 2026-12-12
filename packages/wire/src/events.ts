@@ -9733,6 +9733,12 @@ export const PatchBlobRequestEvent = z
     chatId: z.string().min(1),
     /** Content hash of the wanted blob, as carried on the reference. */
     sha: z.string().regex(/^[0-9a-f]{64}$/),
+    /**
+     * What the hash names. Absent is a chat blob (a tool result or a picture in the chat's log);
+     * `context` is text the agent was handed (a CLAUDE.md, a memory file), which the host holds in
+     * its content store and the server relays without keeping (BUILD-PLAN § 2).
+     */
+    kind: z.literal('context').optional(),
   })
   .strict();
 export type PatchBlobRequestEvent = z.infer<typeof PatchBlobRequestEvent>;

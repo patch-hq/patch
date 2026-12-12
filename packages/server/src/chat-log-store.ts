@@ -105,6 +105,8 @@ export function isTranscriptEvent(event: WireEvent): boolean {
     case 'chat.tool_call':
     case 'chat.tool_result':
     case 'chat.provider_context':
+    // What the agent was handed (BUILD-PLAN § 2): kept so "in force at turn N" can be answered.
+    case 'chat.context':
     case 'chat.note':
     case 'chat.error':
     case 'chat.artifact':
