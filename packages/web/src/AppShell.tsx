@@ -511,6 +511,7 @@ export function AppShell(): JSX.Element {
       onPrevFolder: () => navigateFolder(-1),
       onNextFolder: () => navigateFolder(1),
       onJumpManager: () => {
+        if (!experimentalOn('experimentalManager')) return;
         // Manager is the stable special thread — match by chatId, not the
         // host's lowercase folder/name (spec/06 ## Sidebar placement).
         const manager = useChatStore.getState().chats[SPECIAL_THREAD_IDS.manager];
@@ -598,6 +599,7 @@ export function AppShell(): JSX.Element {
       onGlobalVoiceStart: () => {
         // ⌃Space held — global hotkey, target = Manager (spec/07 ## Overlay
         // surfaces — placement summary).
+        if (!experimentalOn('experimentalManager')) return;
         const manager = useChatStore.getState().chats[SPECIAL_THREAD_IDS.manager];
         if (manager) void startVoiceNote(manager.chatId, 'ptt');
       },

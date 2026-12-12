@@ -7,6 +7,7 @@
 import type { JSX } from 'react';
 import { useEffect, useState } from 'react';
 import { useUiStore } from '../../stores/uiStore.js';
+import { usePreferencesStore } from '../../stores/preferencesStore.js';
 import {
   chordFromEvent,
   chordGlyphs,
@@ -20,13 +21,19 @@ import {
   recordChord,
   type ActionId,
 } from '../../lib/keymap.js';
-import { SHORTCUT_TABLE, shortcutLabel, shortcutScopeLabel } from '../../lib/shortcuts.js';
+import {
+  actionVisible,
+  visibleShortcuts,
+  shortcutLabel,
+  shortcutScopeLabel,
+} from '../../lib/shortcuts.js';
 import { Group, Row, SettingsPage } from './ui.js';
 
 type Target = ActionId | 'dictate';
 
 export function ShortcutsPage(): JSX.Element {
   const overrides = useUiStore((s) => s.shortcutOverrides);
+  const prefs = usePreferencesStore((s) => s.preferences);
   const setShortcutChord = useUiStore((s) => s.setShortcutChord);
   const dictate = useUiStore((s) => s.dictateChord);
   const setDictate = useUiStore((s) => s.setDictateChord);
@@ -82,12 +89,12 @@ export function ShortcutsPage(): JSX.Element {
     setRecording(recording === target ? null : target);
   }
 
-  const fixed = SHORTCUT_TABLE.filter((r) => !r.ids && !r.dictate);
+  const fixed = visibleShortcuts(prefs).filter((r) => !r.ids && !r.dictate);
 
   return (
     <SettingsPage intro="Keyboard shortcuts." title="Shortcuts" testid="settings-shortcuts">
       <Group label="Customisable" testid="settings-shortcuts-bindable">
-        {ACTIONS.map((a) => {
+        {ACTIONS.filter((a) => actionVisible(a.id, prefs)).map((a) => {
           const custom = overrides[a.id] !== undefined;
           const active = recording === a.id;
           return (
