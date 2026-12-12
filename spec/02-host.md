@@ -122,7 +122,7 @@ Update tries the rejected one again.
 
 A host restart, whether a self-update or a service restart, leaves the host's
 work running. Every long-lived piece of it runs as its own process rather than
-as a child of the host: each turn under a detached runner, each terminal session
+as a child of the host: each chat session's agent process under a detached runner, each terminal session
 (§ Terminal sessions), each watch and each `patch_watch` job (§ Background work),
 and each script job's command (`08-triggers-and-jobs.md` § Action — `script`). The host
 reattaches to each on start.
@@ -139,28 +139,31 @@ process (a pid reused after a reboot is not adopted), killing the whole group,
 and telling a command that finished from one that was lost, and whether the
 machine rebooted since.
 
-A turn's runner owns the provider process's stdio and keeps everything said to
-and by it on disk, under `<patchHome>/turns/<chatId>/`. On start the host reads
-those directories against the chats' owed turns. A turn whose runner is still up,
-or whose provider process finished while no host was attached, is reattached:
-everything the provider said meanwhile is read back, what the previous host had
-already recorded is skipped, and a permission the turn was waiting on is asked
-again. A directory belonging to no owed turn is ended and removed, and a finished
-turn's directory is removed. Until the host has done this for a chat (start-up
-work waits for the server's `host.reconciled`), a message, wake or job reaching
-that chat is queued behind the turn being reattached and runs after it; it never
-starts over it, and starting a turn over a live runner is an error, not a kill.
-The provider runs to completion whether or not a host is attached. The host reads
-what it said from the runner's `out.jsonl` by byte offset, the one record of the
-turn; the runner's socket carries only what the host says to it and a nudge that
-there is more to read. A turn is complete when the host has read the file to its
-end and `exit.json` exists. A turn that is complete with neither a `result` nor
-a final end-of-turn reply from the provider is reported as `turn_stopped`, with
-no message of Patch's own. An install never prunes a version folder a live runner
-started from.
+A session's runner owns the agent process's stdio and keeps everything said to
+and by it on disk, under `<patchHome>/turns/<dir>/` (named for the chat, and for
+the branch where it is not the chat's own). One runner serves one process for its
+whole life, and one class (`SessionRunner`) is the host's end of it for every
+provider: Claude, Codex and ACP differ only in the lines they speak. On start the
+host reads each branch's ledger (§ Chat sessions) against those directories. A
+process whose runner is still up, or which finished while no host was attached, is
+reattached: everything it said meanwhile is read back, what the previous host had
+already handled is skipped, and a permission it was waiting on is asked again. A
+directory no ledger entry owes is ended and removed. Until the host has done this
+for a chat (start-up work waits for the server's `host.reconciled`), a message,
+wake or job reaching that chat is written to its ledger and given to the process
+once it is reattached; it never starts a second process beside it. The agent runs
+whether or not a host is attached. The host reads what it said from the runner's
+`out.jsonl` by byte offset, the one record of the process; the runner's socket
+carries only what the host says to it and a nudge that there is more to read. A
+process is gone when the host has read the file to its end and `exit.json`
+exists. The host reports a process as exited only once its runner has gone too and
+its directory is removed, so a chat's next process never starts over the last
+one's. A directory still on disk when a runner is started is what a crash left: its
+log is kept in `turn-failures/` and it is cleared. An install never prunes a version
+folder a live runner started from.
 
 A Codex chat is no different. Its `codex app-server` process (one per chat, § Chat sessions) runs
-under the same runner, which records app-server's JSON-RPC lines in both
+under the same runner and the same host class, which records app-server's JSON-RPC lines in both
 directions. The thread id is read back from that record, so a reattached process neither
 resumes the thread nor starts it again; one whose thread was never recorded had not begun, and
 starts again. Everything app-server said since the chat last settled is replayed; the session
@@ -185,39 +188,26 @@ that has the fire recorded as unanswered first; the result it reports when it
 returns, interrupted included, is then recorded against the same fire and shown in
 place of the unanswered row (`08-triggers-and-jobs.md` § Logs).
 
-A host owes a chat at most one turn, kept in its meta (`pendingTurn`, written
+A host owes a chat at most one parked turn, kept in its meta (`pendingTurn`, written
 to disk as a one-entry `pendingTurns` list so a build rolled back by
-self-update still reads it). An older host could record several: the first is
-the owed turn and the rest are handed once, at the next start, to the server's
-queue as ordinary messages.
+self-update still reads it): the turn a credit or connection park holds. Everything
+else the chat owes the agent is in the branch ledger (§ Chat sessions), which names
+each message by its id; the runner's `turn.json` names the process, and a restart
+reattaches by the ledger, never by matching ids across the two. The host's duplicate
+guard reads the ids in the chat's log and the ledger, so any repeat of an id it holds,
+however it arrives (a surface's retry, the server's re-send after a restart), is
+acknowledged and never run again.
 
-A turn has one identity, its turn id, minted when the host accepts the turn (a
-spawn prompt, every job-fired chat's first turn, is given one then). The id is
-written to the chat's owed turn and to the turn's directory (`turn.json`)
-before the provider starts, and reattachment is decided by that id alone: the
-directory in `turns/<chatId>/` is the owed turn's when their ids are equal, and
-nothing else matches. Claude and Codex turns differ only in the protocol they
-speak over the runner's socket; the runner process, the directory, the socket
-link, the handled-offset record and the rule for who owns the directory are one
-piece of code. An owed turn from a host that predates ids has nothing to match
-and is treated as cut off. The host's duplicate guard reads the ids in the chat's
-log and the id of the turn it owes, so any repeat of an id it holds, however it
-arrives (a surface's retry, the server's re-send after a restart), is
-acknowledged and never run again; the host's own re-sends of the turn it owes are
-the one thing that skips the guard.
-
-A turn that is owed and cannot be reattached (its runner is gone, or it was
-never started) is handed to a single hook in restart resume
-(`owedTurnNotReattached`). A message the log never drew was not started, and is
-delivered once as the person sent it. A turn the log drew died with its process
-and is reported as `turn_stopped`; nothing is sent to the provider for it.
+A process that cannot be reattached (its runner is gone) is not carried on: what the
+ledger shows it had not started goes to a new process, and what it had started is
+reported cut off as `turn_stopped`; nothing is sent to the provider for it.
 
 Each runner states the protocol it speaks in `runner.json` (`protocol`; absent means
-1). Runners are tiny and change rarely. Because a runner lives for exactly one turn,
-a new protocol needs no coordination: the old runner finishes its own turn, the
-chat's next turn starts on a new runner, and the host never holds anything for it.
-A host asked to reattach to a runner whose protocol it does not speak fails that
-turn loudly rather than guessing.
+1). The host speaks protocols 1 to 3 and reattaches to any of them; a runner now lives
+as long as its process, which closes when idle, so a new protocol is taken up by the
+next process the chat starts and the old runner is left to end its own. A host asked
+to reattach to a runner whose protocol it does not speak fails that session loudly
+rather than guessing.
 
 A turn whose process did not survive (the machine went down) is not re-sent. Its
 chat settles errored with `turn_stopped`, which carries Retry and Continue, and
@@ -1249,7 +1239,7 @@ last-used model.
 ## Stack
 
 - Node (pinned runtime, shipped with the host artifact), TypeScript, single process.
-- Drives each provider through its adapter (§ Provider adapters), each turn in its own runner process (§ Host restarts).
+- Drives each provider through its adapter (§ Provider adapters), each chat's session in its own runner process (§ Host restarts).
 - Local storage, all of it resolved from the host user's `HOME` so it is the same on every start — with two deliberate test-only overrides, `PATCH_HOME` and `PATCH_DAEMON_SOCKET`, which exist so several hosts can run on one box for the multi-host test rig (`18-tech-stack.md` § Testing). An ordinary install sets neither, and nothing in the product writes them: `~/.patch/` (config, credentials, socket) + `~/.patch/chats/<chat-id>/` (per-chat state: `meta.json`, `wake.json` and the `seq` counter) + `~/.patch/outbox/` (§ Host outbox) + `~/.patch/turns/` and `~/.patch/job-runs/` (§ Host restarts) + `~/.patch/threads/{manager,speakers}/` on the Manager host (each special thread's working folder — `06-threads-manager-speakers.md` § Where special threads run). Each provider's own session files stay where the provider keeps them (§ Provider adapters); they are not the record.
 - Connects to server via WebSocket. Reconnects with exponential backoff; durable events wait in the outbox during a disconnect (§ Host outbox). See `12-error-and-offline.md`.
 
@@ -1381,7 +1371,7 @@ A chat that runs on Claude, Codex or an ACP agent has one session per branch, an
 
 **Codex.** A Codex session is one `codex app-server` with the chat's thread started or resumed once per process. A message sent while a turn runs is `turn/steer` into it; one sent with none running is `turn/start`; a steer refused because the turn had just completed starts a turn of its own. App-server has no queue behind a running turn, so an after-turn message is held in the ledger until `turn/completed`. Send-now is `turn/interrupt`, then `turn/start` once the turn has completed. Stop is `turn/interrupt` and withdraws everything not started. A message can be cancelled only while the session has not yet given it to app-server; a steered message is taken at once. The model and permission mode are sent with the next `turn/start`; the folder, account, MCP servers and instructions belong to the thread and are in the spec hash. A turn that fails on an account out of credit marks the account and closes the session; the messages it had started are sent again on the next account.
 
-**Not on the session.** The host's own title and status turns never join a chat's session. A host too old to take a message straight in keeps being served by the server's queue.
+**Not on the session.** Every provider opens a chat's session through its backend's `openChatSession`; `run` answers one message and is what the host's own one-shot callers use. The host's own title and status turns never join a chat's session. A host too old to take a message straight in keeps being served by the server's queue.
 
 A message the agent harness generated is not a message the model wrote, and is never rendered as one. Claude Code injects its own turns — stamped `model: "<synthetic>"` with zero input tokens — and on resuming a session whose last turn died it answers its own `Continue from where you left off.` with something like `No response requested.`. Shown as the assistant's reply, that is a turn which produced nothing reading as a turn which answered: the silent success this app has no room for. A synthetic assistant message is not forwarded at all: the host drops it and logs a warning, and a real API error or limit reaches the chat through its own typed path. Records written before this change hold it as a `system` notice flagged `synthetic`; the fold drops those, and the field is still accepted on read. The marker must be PRESENT to fire: a provider that carries no such marker is not synthetic, and relabelling its replies would be the worse bug. A placeholder Claude Code writes into its own session without sending it over the SDK stream is not shown: Patch does not read the session (§ Provider adapters). Claude Code also sends these placeholders back to the model on later resumes; that is the provider's behaviour and is left as is.
 
