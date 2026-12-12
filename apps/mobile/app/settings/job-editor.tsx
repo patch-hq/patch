@@ -25,7 +25,8 @@ import {
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { ChevronDown, ChevronLeft, Trash2 } from 'lucide-react-native';
 import { JobWithCounts } from '@patch/wire/jobs';
-import type { JobAction, JobTrigger, WebhookScheme } from '@patch/wire/jobs';
+import { WEBHOOK_PRESETS } from '@patch/wire/jobs';
+import type { JobAction, JobTrigger, WebhookAddressView } from '@patch/wire/jobs';
 import { api } from '../../src/api/rest';
 import { useRosterRows } from '../../src/stores/chatStore';
 import { useFolderStore } from '../../src/stores/folderStore';
@@ -38,6 +39,8 @@ import {
   type FormState,
   buildGroupOptions,
   formToBody,
+  addressSummary,
+  jobsWord,
   jobToForm,
   resolveSkillEditTarget,
   validateForm,
@@ -258,6 +261,24 @@ export default function JobEditor(): React.ReactElement {
   const skillFolder = form.actionType === 'message' ? messageChatFolder : form.spawnFolder;
   const skillHostId =
     form.actionType === 'message' ? (messageChat?.hostId ?? '') : form.spawnHostId;
+
+  // The addresses a webhook job can listen on.
+  const [addresses, setAddresses] = React.useState<readonly WebhookAddressView[]>([]);
+  const chosenAddress = addresses.find((a) => a.id === form.webhookAddress);
+  React.useEffect(() => {
+    let live = true;
+    void api
+      .listAddresses()
+      .then((r) => {
+        if (live) setAddresses(r.addresses);
+      })
+      .catch((e: Error) => {
+        if (live) Alert.alert('Failed to load addresses', e.message);
+      });
+    return () => {
+      live = false;
+    };
+  }, []);
 
   // Load the jobs list for the Group picker's options.
   React.useEffect(() => {
@@ -905,26 +926,65 @@ export default function JobEditor(): React.ReactElement {
 
           {form.triggerType === 'webhook' ? (
             <>
-              <Field label="Scheme">
-                <Pills<WebhookScheme>
-                  value={form.webhookScheme}
-                  onChange={(v) => setForm({ ...form, webhookScheme: v })}
+              <Field label="Address">
+                <OptionPicker
+                  testID="job-webhook-address"
+                  selectedId={form.webhookAddress}
+                  selectedLabel={
+                    form.webhookAddress === ''
+                      ? 'New address'
+                      : chosenAddress
+                        ? `${chosenAddress.name} · ${jobsWord(chosenAddress.jobCount)}`
+                        : 'Unknown address'
+                  }
+                  emptyText="No addresses yet."
                   options={[
-                    { value: 'none', label: 'none' },
-                    { value: 'hmac-sha256', label: 'hmac-sha256' },
-                    { value: 'github', label: 'github' },
-                    { value: 'stripe', label: 'stripe' },
-                    { value: 'bearer', label: 'bearer' },
+                    { id: '', label: 'New address' },
+                    ...addresses.map((a) => ({
+                      id: a.id,
+                      label: `${a.name} · ${jobsWord(a.jobCount)}`,
+                    })),
                   ]}
+                  onSelect={(id) => setForm({ ...form, webhookAddress: id })}
                 />
               </Field>
-              <Field label="Secret">
-                <Input
-                  value={form.webhookSecret}
-                  onChangeText={(v) => setForm({ ...form, webhookSecret: v })}
-                  autoCapitalize="none"
-                />
-              </Field>
+              {form.webhookAddress === '' ? (
+                <>
+                  <Field label="Name this address">
+                    <Input
+                      value={form.webhookAddressName}
+                      onChangeText={(v) => setForm({ ...form, webhookAddressName: v })}
+                      placeholder="e.g. Todoist, or GitHub · patch"
+                      testID="job-address-name"
+                    />
+                  </Field>
+                  <Field label="Sent by">
+                    <Pills<string>
+                      value={form.webhookSender}
+                      onChange={(v) => setForm({ ...form, webhookSender: v })}
+                      options={[
+                        { value: '', label: 'Any service' },
+                        ...WEBHOOK_PRESETS.map((p) => ({ value: p.id, label: p.label })),
+                      ]}
+                    />
+                  </Field>
+                  <Field label="Secret">
+                    <Input
+                      value={form.webhookSecret}
+                      onChangeText={(v) => setForm({ ...form, webhookSecret: v })}
+                      autoCapitalize="none"
+                      testID="job-webhook-secret"
+                    />
+                  </Field>
+                </>
+              ) : chosenAddress ? (
+                <Text
+                  style={{ ...typography.meta, color: colors.ink3 }}
+                  testID="job-address-summary"
+                >
+                  {addressSummary(chosenAddress)} · Edit address on the web
+                </Text>
+              ) : null}
             </>
           ) : null}
 

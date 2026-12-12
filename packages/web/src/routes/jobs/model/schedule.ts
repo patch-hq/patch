@@ -9,12 +9,6 @@ import { describeTrigger } from '../../../lib/jobDescribe.js';
 import { parseNaturalSchedule } from '../../../lib/naturalCron.js';
 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-const SOURCE: Record<string, string> = {
-  github: 'GitHub',
-  stripe: 'Stripe',
-  todoist: 'Todoist',
-};
-
 const pad = (n: number): string => String(n).padStart(2, '0');
 const isInt = (s: string): boolean => /^\d+$/.test(s);
 
@@ -42,7 +36,12 @@ export function shortCron(expression: string): string | null {
   return day === null ? null : `${day} ${pad(Number(hour))}:${pad(Number(min))}`;
 }
 
-export function shortSchedule(trigger: JobTrigger, viewerTimeZone?: string): string {
+export function shortSchedule(
+  trigger: JobTrigger,
+  viewerTimeZone?: string,
+  /** The sender of a webhook's address, when the caller knows it. */
+  sender?: string,
+): string {
   switch (trigger.type) {
     case 'cron': {
       const short = shortCron(trigger.expression);
@@ -51,11 +50,9 @@ export function shortSchedule(trigger: JobTrigger, viewerTimeZone?: string): str
       return zone === null ? short : `${short} ${zone}`;
     }
     case 'webhook':
-      return SOURCE[trigger.scheme] ?? 'Webhook';
+      return sender ?? 'Webhook';
     case 'follows':
       return trigger.on === 'any' ? 'After a run' : 'After success';
-    case 'tap':
-      return 'Webhook tap';
     case 'recurrence':
       return describeTrigger(trigger, viewerTimeZone);
   }

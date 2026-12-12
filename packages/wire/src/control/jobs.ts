@@ -6,7 +6,6 @@ import { route } from './route.js';
 const WebhookWatchBody = z
   .object({
     chatId: z.string().min(1),
-    jobId: z.string().min(1).optional(),
     filter: z.string().min(1).optional(),
     message: z.string().min(1).optional(),
     until: z.string().optional(),
@@ -27,7 +26,6 @@ export const webhookWatch = route({
     id: z.string(),
     hookPath: z.string().optional(),
     secret: z.string().optional(),
-    tapping: z.string().optional(),
     expiresAt: z.string().optional(),
   }),
 });

@@ -30,6 +30,7 @@ import type {
   GoalSetInput,
   GoalSetView,
 } from '@patch/wire';
+import type { WebhookLast } from '@patch/wire/jobs';
 import type { MemoryDetail, MemoryList } from '@patch/wire';
 import { CHAT_SEARCH_MAX_LIMIT, isExpiredAnswer, SESSION_EXPIRED } from '@patch/wire';
 
@@ -625,6 +626,14 @@ export const api = {
   createJob: (body: unknown) => request<unknown>('/api/jobs', { method: 'POST', body }),
   patchJob: (id: string, body: unknown) =>
     request<unknown>(`/api/jobs/${id}`, { method: 'PATCH', body }),
+  /** The addresses webhook jobs listen on, each with how many jobs use it. */
+  listAddresses: () =>
+    request<{ addresses: import('@patch/wire/jobs').WebhookAddressView[] }>('/api/addresses'),
+  patchAddress: (id: string, body: unknown) =>
+    request<import('@patch/wire/jobs').WebhookAddressView>(
+      `/api/addresses/${encodeURIComponent(id)}`,
+      { method: 'PATCH', body },
+    ),
   deleteJob: (id: string) => request<unknown>(`/api/jobs/${id}`, { method: 'DELETE' }),
   /** Settings → Computer use: is an agent driving each host's browser. */
   computerUse: () => request<{ hosts: ComputerUseHost[] }>('/api/browser-use'),
@@ -699,6 +708,8 @@ export const api = {
       clearTimeout(timer);
     }
   },
+  jobWebhooks: (id: string) =>
+    request<{ webhooks: unknown[]; last?: WebhookLast }>(`/api/jobs/${id}/webhooks?limit=1`),
   jobRuns: (id: string, limit = 5) =>
     request<{
       runs: Array<{

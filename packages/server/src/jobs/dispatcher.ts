@@ -436,7 +436,7 @@ interface GatePassed {
  * this fire's gate said if it had one.
  *
  * Every trigger wraps its own payload as `{ payload }` before dispatching
- * (`cron.ts`, `webhooks.ts`, `todoist.ts`), which is why prompts say
+ * (`cron.ts`, `webhook/ingress.ts`), which is why prompts say
  * `{{payload.…}}`. A gate's words arrive alongside it, not inside it — the
  * payload is what the world sent, the gate is what this host made of it:
  *
@@ -459,6 +459,9 @@ interface GatePassed {
  * shape this is legitimately handed — it is there so a hand-built payload
  * cannot throw inside a fire whose gate has already approved it.
  */
+/** Most of a webhook event that follows the prompt; a 25 MB body must not become a 25 MB turn. */
+const EVENT_PROMPT_CAP = 20_000;
+
 function renderView(payload: unknown, gated: GatePassed | undefined): unknown {
   if (gated === undefined) return payload;
   const stdout = gated.gateStdout.trim();
@@ -1405,26 +1408,10 @@ export class JobDispatcher {
     }
   }
 
-  /**
-   * Offer a verified delivery of webhook job `jobId` to every enabled job whose
-   * `tap` trigger names it (spec/08 § Tap). The payload is the one the tapped
-   * job built, so a tap's filter sees exactly what the tapped job's own would.
-   * Each tap fires or is turned away on its own; none can cost the tapped job
-   * its own handling.
-   */
-  fireTaps(jobId: string, payload: ReturnType<typeof filterContext>): void {
-    if (!this.jobs) return;
-    for (const tap of this.jobs.list()) {
-      const t = tap.trigger;
-      if (t.type !== 'tap' || t.jobId !== jobId || !jobFires(tap)) continue;
-      void this.fireFollower(tap, payload, 'tap');
-    }
-  }
-
   private async fireFollower(
     follower: Job,
     payload: ReturnType<typeof filterContext>,
-    trigger: 'follows' | 'tap',
+    trigger: 'follows',
   ): Promise<void> {
     const base = {
       ts: this.nowMs(),
@@ -2062,7 +2049,12 @@ export class JobDispatcher {
     // cron/recurrence payload is only `firedAt`, and `includePayload: false` is
     // the job's own opt-out (spec/08 § Action).
     const appendEvent = triggerType === 'webhook' && action.includePayload !== false;
-    const eventJson = `Trigger event:\n\`\`\`json\n${JSON.stringify(view, null, 2)}\n\`\`\``;
+    const eventText = JSON.stringify(view, null, 2);
+    const eventShown =
+      eventText.length > EVENT_PROMPT_CAP
+        ? `${eventText.slice(0, EVENT_PROMPT_CAP)}\n… ${eventText.length - EVENT_PROMPT_CAP} more characters not shown`
+        : eventText;
+    const eventJson = `Trigger event:\n\`\`\`json\n${eventShown}\n\`\`\``;
     const renderedPrompt = hasPrompt
       ? `${Mustache.render(action.prompt as string, view, {}, NO_ESCAPE)}${appendEvent ? `\n\n${eventJson}` : ''}`
       : undefined;

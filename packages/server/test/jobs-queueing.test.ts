@@ -23,7 +23,10 @@ function makeJob(overrides: Partial<Job> = {}): Job {
     id: JOB_ID,
     name: 'q',
     enabled: true,
-    trigger: { type: 'webhook', scheme: 'todoist', secret: 's3cret' },
+    trigger: {
+      type: 'webhook',
+      address: 'a_test',
+    },
     filter: null,
     action: { type: 'spawn', hostId: 'd1', folder: '/work', prompt: 'go' },
     createdAt: 1,
@@ -264,7 +267,7 @@ describe('queueing validation in the store', () => {
 
   const body = {
     name: 'x',
-    trigger: { type: 'webhook' as const, scheme: 'none' as const },
+    trigger: { type: 'webhook' as const, check: { type: 'none' as const } },
     action: { type: 'spawn' as const, hostId: 'd1', folder: '/w', prompt: 'p' },
   };
   const open = (): JobStore => new JobStore({ dataDir: dir, logger: silentLogger, watch: false });

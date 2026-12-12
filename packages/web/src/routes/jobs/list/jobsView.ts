@@ -42,8 +42,9 @@ export function whatRuns(job: Job): string {
 }
 
 /** Search matches what the row shows, plus the group it sits under. */
-function haystack(job: Job): string {
-  return [job.name, job.group ?? '', shortSchedule(job.trigger), whatRuns(job)]
+function haystack(job: Job, senders: ReadonlyMap<string, string>): string {
+  const sender = job.trigger.type === 'webhook' ? senders.get(job.trigger.address) : undefined;
+  return [job.name, job.group ?? '', shortSchedule(job.trigger, undefined, sender), whatRuns(job)]
     .join(' ')
     .toLowerCase();
 }
@@ -58,9 +59,11 @@ export function buildView(
   query: string,
   filter: JobFilter,
   sort: JobSort,
+  /** The sender's name for each address, so a search for "todoist" finds its jobs. */
+  senders: ReadonlyMap<string, string> = new Map(),
 ): JobsView {
   const needle = query.trim().toLowerCase();
-  const searched = needle ? jobs.filter((j) => haystack(j).includes(needle)) : jobs;
+  const searched = needle ? jobs.filter((j) => haystack(j, senders).includes(needle)) : jobs;
   const matches = sortJobs(filterJobs(searched, filter), sort);
   const kept = new Set(matches.map((j) => j.id));
   const { recurring, oneOff, expired, archived } = groupJobs(matches);

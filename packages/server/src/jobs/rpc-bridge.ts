@@ -14,6 +14,7 @@
 import type { Logger } from 'pino';
 import type { WireEvent } from '@patch/wire';
 import { JobCreateBody, JobPatchBody } from '@patch/wire/jobs';
+import { upgradeLegacyBody } from './webhook/legacy.js';
 import type { HostLink } from '../host-link.js';
 import { JOB_ID_REGEX, type JobLogs } from './logs.js';
 import { JobValidationError } from './validate.js';
@@ -92,7 +93,7 @@ function handle(
         return;
       }
       case 'create': {
-        const parsed = JobCreateBody.safeParse(event.body);
+        const parsed = JobCreateBody.safeParse(upgradeLegacyBody(event.body));
         if (!parsed.success) {
           return reply(false, undefined, {
             code: 'invalid_input',
@@ -105,7 +106,7 @@ function handle(
       case 'patch': {
         if (!event.jobId)
           return reply(false, undefined, { code: 'invalid_input', message: 'missing jobId' });
-        const parsed = JobPatchBody.safeParse(event.body);
+        const parsed = JobPatchBody.safeParse(upgradeLegacyBody(event.body));
         if (!parsed.success) {
           return reply(false, undefined, {
             code: 'invalid_input',

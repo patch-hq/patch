@@ -3,8 +3,9 @@
 
 import { describe, it, expect } from 'vitest';
 import type { Job } from '@patch/wire/jobs';
-import { JobAction, JobCreateBody } from '@patch/wire/jobs';
+import { JobAction, JobCreateBody, webhookPreset } from '@patch/wire/jobs';
 import {
+  addressSummary,
   buildGroupOptions,
   defaultForm,
   type FormState,
@@ -233,7 +234,8 @@ describe('formToBody', () => {
       form({
         name: 'Hook',
         triggerType: 'webhook',
-        webhookScheme: 'none',
+        webhookAddressName: 'Hook',
+        webhookSender: '',
         filter: '$minutesToStart < 15',
         actionType: 'message',
         messageChatId: 'c1',
@@ -241,7 +243,7 @@ describe('formToBody', () => {
       }),
     );
     expect(body.filter).toBe('$minutesToStart < 15');
-    expect(body.trigger).toEqual({ type: 'webhook', scheme: 'none' });
+    expect(body.trigger).toEqual({ type: 'webhook', addressName: 'Hook', check: { type: 'none' } });
     expect(() => JobCreateBody.parse(body)).not.toThrow();
   });
 
@@ -250,14 +252,20 @@ describe('formToBody', () => {
       form({
         name: 'Hook',
         triggerType: 'webhook',
-        webhookScheme: 'none',
+        webhookAddressName: 'Stripe',
+        webhookSender: 'stripe',
         webhookSecret: '',
         actionType: 'spawn',
         spawnFolder: '/p',
         spawnPrompt: 'go',
       }),
     );
-    expect(body.trigger).toEqual({ type: 'webhook', scheme: 'none' });
+    expect(body.trigger).toEqual({
+      type: 'webhook',
+      addressName: 'Stripe',
+      check: webhookPreset('stripe')!.check,
+      preset: 'stripe',
+    });
   });
 
   it('includes a non-empty webhook secret', () => {
@@ -265,14 +273,21 @@ describe('formToBody', () => {
       form({
         name: 'Hook',
         triggerType: 'webhook',
-        webhookScheme: 'hmac-sha256',
+        webhookAddressName: ' GitHub ',
+        webhookSender: 'github',
         webhookSecret: 's3cret',
         actionType: 'spawn',
         spawnFolder: '/p',
         spawnPrompt: 'go',
       }),
     );
-    expect(body.trigger).toEqual({ type: 'webhook', scheme: 'hmac-sha256', secret: 's3cret' });
+    expect(body.trigger).toEqual({
+      type: 'webhook',
+      addressName: 'GitHub',
+      check: webhookPreset('github')!.check,
+      preset: 'github',
+      secret: 's3cret',
+    });
     expect(() => JobCreateBody.parse(body)).not.toThrow();
   });
 
@@ -466,33 +481,33 @@ describe('jobToForm', () => {
     const job: Job = {
       ...base,
       name: 'Hook job',
-      trigger: { type: 'webhook', scheme: 'hmac-sha256', secret: 's3cret' },
+      trigger: { type: 'webhook', address: 'a1', path: 'hook' },
       filter: null,
       action: { type: 'spawn', hostId: 'd1', folder: '/p', prompt: 'go' },
     };
     const f = jobToForm(job, 'Europe/London');
     expect(f.triggerType).toBe('webhook');
-    expect(f.webhookScheme).toBe('hmac-sha256');
-    expect(f.webhookSecret).toBe('s3cret');
+    expect(f.webhookAddress).toBe('a1');
+    expect(f.webhookPath).toBe('hook');
   });
 
-  it('loads a webhook-trigger job with no secret (default kept)', () => {
+  it('loads a webhook-trigger job with no label (default kept)', () => {
     const job: Job = {
       ...base,
       name: 'Hook job 2',
-      trigger: { type: 'webhook', scheme: 'none' },
+      trigger: { type: 'webhook', address: 'a1' },
       filter: null,
       action: { type: 'spawn', hostId: 'd1', folder: '/p', prompt: 'go' },
     };
     const f = jobToForm(job, 'Europe/London');
-    expect(f.webhookSecret).toBe('');
+    expect(f.webhookPath).toBe('');
   });
 
   it('loads a message job into the message fields', () => {
     const job: Job = {
       ...base,
       name: 'Msg',
-      trigger: { type: 'webhook', scheme: 'todoist' },
+      trigger: { type: 'webhook', address: 'a1' },
       filter: 'x',
       action: { type: 'message', chatId: 'c9', prompt: 'p' },
     };
@@ -507,7 +522,7 @@ describe('jobToForm', () => {
     const job: Job = {
       ...base,
       name: 'Msg2',
-      trigger: { type: 'webhook', scheme: 'todoist' },
+      trigger: { type: 'webhook', address: 'a1' },
       filter: null,
       action: { type: 'message', chatId: 'c9', skill: 's1' },
     };
@@ -654,7 +669,7 @@ describe('fields with no mobile control still survive a save', () => {
     id: 'j1',
     name: 'Patch Updates',
     enabled: true,
-    trigger: { type: 'webhook', scheme: 'todoist' } as const,
+    trigger: { type: 'webhook', address: 'a1' } as const,
     filter: null,
     createdAt: 1,
     updatedAt: 1,
@@ -911,5 +926,44 @@ describe('structured recurrence builder helpers', () => {
     expect(j.parseTimeHHMM('9:05')).toEqual({ hour: 9, minute: 5 });
     expect(j.parseTimeHHMM('24:00')).toBeNull();
     expect(j.parseTimeHHMM('9')).toBeNull();
+  });
+});
+
+describe('a webhook address', () => {
+  const job = (trigger: Job['trigger']): Job => ({
+    id: 'j1',
+    name: 'Hook',
+    enabled: true,
+    trigger,
+    filter: null,
+    createdAt: 1,
+    updatedAt: 1,
+    action: { type: 'message', chatId: 'c1', prompt: 'go' },
+  });
+
+  it('an existing address is named by the job, with nothing of its settings sent', () => {
+    const t = { type: 'webhook' as const, address: 'a1', path: 'hook' };
+    const f = jobToForm(job(t), 'Europe/London');
+    expect(formToBody({ ...f, webhookSecret: 'changed', webhookSender: 'github' }).trigger).toEqual(
+      t,
+    );
+  });
+
+  it('a new address needs a name', () => {
+    const f = jobToForm(job({ type: 'webhook', address: 'a1' }), 'Europe/London');
+    expect(validateForm({ ...f, webhookAddress: '', webhookAddressName: '  ' })).toBe(
+      'Name this address.',
+    );
+    expect(validateForm({ ...f, webhookAddress: '', webhookAddressName: 'Todoist' })).toBeNull();
+  });
+
+  it('summarises an address in one line', () => {
+    expect(addressSummary({ preset: 'github', check: webhookPreset('github')!.check })).toBe(
+      'Sent by GitHub · signature checked',
+    );
+    expect(addressSummary({ check: { type: 'none' } })).toBe('Sent by any service · not checked');
+    expect(addressSummary({ preset: 'todoist', check: webhookPreset('todoist')!.check })).toMatch(
+      /^Sent by Todoist · (signature|token) checked$/,
+    );
   });
 });

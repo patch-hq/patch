@@ -45,6 +45,7 @@ vi.mock('../src/api/rest', () => ({
     skills: vi.fn(),
     models: vi.fn(),
     listJobs: vi.fn(),
+    listAddresses: vi.fn(),
   },
 }));
 
@@ -92,6 +93,7 @@ beforeEach(() => {
   vi.mocked(api.skills).mockReset().mockResolvedValue({ skills: [] });
   vi.mocked(api.models).mockReset().mockResolvedValue({ models: [] });
   vi.mocked(api.listJobs).mockReset().mockResolvedValue({ jobs: [] });
+  vi.mocked(api.listAddresses).mockReset().mockResolvedValue({ addresses: [] });
   __resetRouterMock();
   __clearLastAlert();
   __setLocalSearchParams({});

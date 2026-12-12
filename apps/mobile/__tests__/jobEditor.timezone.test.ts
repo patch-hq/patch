@@ -74,7 +74,7 @@ describe('formToBody', () => {
 
   it('carries no zone on a non-cron trigger', () => {
     const body = formToBody(
-      form({ triggerType: 'webhook', webhookScheme: 'none', cronTimezone: 'Europe/London' }),
+      form({ triggerType: 'webhook', webhookSender: '', cronTimezone: 'Europe/London' }),
     );
     expect(body.trigger).not.toHaveProperty('timezone');
   });
@@ -126,7 +126,12 @@ describe('validateForm', () => {
   it('ignores the zone entirely for a non-cron trigger', () => {
     expect(
       validateForm(
-        form({ triggerType: 'webhook', webhookScheme: 'none', cronTimezone: 'not a zone' }),
+        form({
+          triggerType: 'webhook',
+          webhookAddressName: 'Hook',
+          webhookSender: '',
+          cronTimezone: 'not a zone',
+        }),
       ),
     ).toBeNull();
   });

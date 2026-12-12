@@ -350,7 +350,7 @@ describe('the header and facts', () => {
   it('leaves Next run out for an event job and calls a script "Script"', async () => {
     world.job = {
       ...base,
-      trigger: { type: 'webhook', scheme: 'todoist' },
+      trigger: { type: 'webhook', check: { type: 'none' }, preset: 'todoist' },
       action: { type: 'script', hostId: 'd1', folder: '/x/y', command: 'true' },
     };
     renderTab();

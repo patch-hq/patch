@@ -21,6 +21,9 @@ import type { Registry } from '../registry.js';
 import type { ChatRegistry } from '../chat-registry.js';
 import type { HostLink } from '../host-link.js';
 import { checkRegisteredHost, UNKNOWN_HOST_STATUS } from '../host-addressing.js';
+import { upgradeLegacyBody } from './webhook/legacy.js';
+import { ADDRESS_ID_REGEX, type AddressBook } from './webhook/addresses.js';
+import { WebhookAddressPatch } from '@patch/wire/jobs';
 import { JobCreateBody, JobPatchBody, jobFires, type JobsInterface } from './types.js';
 import { JobLogs } from './logs.js';
 import { JOB_ID_REGEX, JOB_LOG_MAX_LIMIT } from './logs.js';
@@ -35,6 +38,8 @@ export interface JobRoutesDeps {
   logger: Logger;
   registry: Registry;
   jobs: JobsInterface;
+  /** The addresses webhook jobs listen on; absent in wiring with no job store. */
+  addresses?: AddressBook;
   /** Used to validate `action.message.chatId` at create/patch time (DX-M3). */
   chatRegistry?: ChatRegistry;
   /** Used by /api/jobs/:id/runs and /webhooks (DX-M4). */
@@ -213,6 +218,50 @@ export function registerJobRoutes(app: FastifyInstance, deps: JobRoutesDeps): vo
     }),
   );
 
+  // Addresses (spec/08 § Addresses): listed and edited here, created and removed
+  // with the jobs that use them. A change applies to every job on the address.
+  if (deps.addresses) {
+    const book = deps.addresses;
+    app.get(
+      '/api/addresses',
+      authed(deps.registry, async () => ({ addresses: book.listAddresses() })),
+    );
+    app.get(
+      '/api/addresses/:id',
+      authed<{ Params: { id: string } }>(deps.registry, async (req, reply) => {
+        const a = ADDRESS_ID_REGEX.test(req.params.id) ? book.getAddress(req.params.id) : null;
+        if (!a) return reply.code(404).send({ error: 'address not found' });
+        return reply.code(200).send(a);
+      }),
+    );
+    app.patch(
+      '/api/addresses/:id',
+      rl,
+      authed<{ Params: { id: string } }>(deps.registry, async (req, reply) => {
+        if (!ADDRESS_ID_REGEX.test(req.params.id) || !book.getAddress(req.params.id)) {
+          return reply.code(404).send({ error: 'address not found' });
+        }
+        const parsed = WebhookAddressPatch.safeParse(req.body);
+        if (!parsed.success) {
+          return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
+        }
+        try {
+          return reply.code(200).send(book.patchAddress(req.params.id, parsed.data));
+        } catch (err) {
+          if (err instanceof JobValidationError) {
+            return reply.code(400).send({
+              error: 'invalid body',
+              issues: [
+                { code: z.ZodIssueCode.custom, path: err.field.split('.'), message: err.message },
+              ],
+            });
+          }
+          throw err;
+        }
+      }),
+    );
+  }
+
   app.get(
     '/api/jobs',
     authed(deps.registry, async (req, reply) => {
@@ -233,7 +282,7 @@ export function registerJobRoutes(app: FastifyInstance, deps: JobRoutesDeps): vo
     '/api/jobs',
     rl,
     authed(deps.registry, async (req, reply) => {
-      const parsed = JobCreateBody.safeParse(req.body);
+      const parsed = JobCreateBody.safeParse(upgradeLegacyBody(req.body));
       if (!parsed.success) {
         return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
       }
@@ -281,7 +330,7 @@ export function registerJobRoutes(app: FastifyInstance, deps: JobRoutesDeps): vo
       if (!deps.jobs.get(req.params.id)) {
         return reply.code(404).send({ error: 'job not found' });
       }
-      const parsed = JobPatchBody.safeParse(req.body);
+      const parsed = JobPatchBody.safeParse(upgradeLegacyBody(req.body));
       if (!parsed.success) {
         return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
       }
@@ -364,7 +413,7 @@ export function registerJobRoutes(app: FastifyInstance, deps: JobRoutesDeps): vo
       let job = saved;
       const rawBody = req.body as { draft?: unknown } | undefined | null;
       if (rawBody && rawBody.draft !== undefined) {
-        const parsed = JobPatchBody.safeParse(rawBody.draft);
+        const parsed = JobPatchBody.safeParse(upgradeLegacyBody(rawBody.draft));
         if (!parsed.success) {
           return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
         }
@@ -454,7 +503,12 @@ export function registerJobRoutes(app: FastifyInstance, deps: JobRoutesDeps): vo
         const limit = rawLimit
           ? Math.min(JOB_LOG_MAX_LIMIT, Math.max(1, Number(rawLimit) || 50))
           : 50;
-        return reply.code(200).send({ webhooks: deps.jobLogs.readWebhooks(req.params.id, limit) });
+        const t = deps.jobs.get(req.params.id)?.trigger;
+        return reply.code(200).send({
+          webhooks: deps.jobLogs.readWebhooks(req.params.id, limit),
+          // The last request belongs to the address the job listens on.
+          last: t?.type === 'webhook' ? deps.jobLogs.readLast(t.address) : {},
+        });
       },
     ),
   );

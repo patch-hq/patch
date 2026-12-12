@@ -33,8 +33,8 @@ export class RestClient {
     this.fetchFn = opts.fetchFn ?? fetch;
   }
 
-  private headers(): Record<string, string> {
-    const h: Record<string, string> = { 'content-type': 'application/json' };
+  private headers(withBody: boolean): Record<string, string> {
+    const h: Record<string, string> = withBody ? { 'content-type': 'application/json' } : {};
     if (this.bearer) h['authorization'] = `Bearer ${this.bearer}`;
     return h;
   }
@@ -43,7 +43,7 @@ export class RestClient {
     const url = this.base + path;
     const init: RequestInit = {
       method,
-      headers: this.headers(),
+      headers: this.headers(body !== undefined),
     };
     if (body !== undefined) init.body = JSON.stringify(body);
     const res = await this.fetchFn(url, init);

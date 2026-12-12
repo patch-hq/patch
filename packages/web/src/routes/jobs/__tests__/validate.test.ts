@@ -35,10 +35,41 @@ describe('validateDraft', () => {
 
   it('puts a webhook problem on the webhook field', () => {
     const p = validateDraft(
-      { ...good, trigger: { type: 'webhook', scheme: 'bearer', secret: '' } },
+      {
+        ...good,
+        trigger: { type: 'webhook', address: '' },
+        address: {
+          name: 'Mine',
+          check: { type: 'token', from: { in: 'header', name: 'x' } },
+          from: null,
+        },
+      },
       [],
     );
     expect(p.webhook).toBeDefined();
+    expect(p.address).toBeUndefined();
+  });
+
+  it('asks a new address for a name', () => {
+    const blank = { name: ' ', check: { type: 'none' as const }, from: null };
+    const p = validateDraft(
+      { ...good, trigger: { type: 'webhook', address: '' }, address: blank },
+      [],
+    );
+    expect(p.address).toBeDefined();
+    const named = validateDraft(
+      {
+        ...good,
+        trigger: { type: 'webhook', address: '' },
+        address: { ...blank, name: 'Billing' },
+      },
+      [],
+    );
+    expect(named.address).toBeUndefined();
+    // A job that names an existing address has nothing more to say about it.
+    expect(
+      validateDraft({ ...good, trigger: { type: 'webhook', address: 'todoist' } }, []).address,
+    ).toBeUndefined();
   });
 
   it('validates a patch against the patch schema', () => {
@@ -59,7 +90,7 @@ describe('validateDraft', () => {
   });
 
   it('refuses wake host on anything but a cron schedule', () => {
-    const hook = { type: 'webhook' as const, scheme: 'none' as const };
+    const hook = { type: 'webhook' as const, address: 'a' };
     expect(validateDraft({ ...good, wakeHost: true, trigger: hook }, []).wakeHost).toBeDefined();
     expect(validateDraft({ ...good, wakeHost: true }, []).wakeHost).toBeUndefined();
     expect(validateDraft({ ...good, trigger: hook }, []).wakeHost).toBeUndefined();

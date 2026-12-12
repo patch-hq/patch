@@ -24,7 +24,7 @@ export interface DescribableTrigger {
   expression?: string;
   timezone?: string;
   rrule?: string;
-  scheme?: string;
+  address?: string;
   filter?: string;
 }
 
@@ -37,6 +37,8 @@ export interface DescribableTrigger {
 export function triggerLabel(
   trigger: DescribableTrigger | undefined,
   viewerTimeZone?: string,
+  /** The webhook's sender, from its address. */
+  sender?: string,
 ): string {
   const zone = viewerTimeZone ?? runtimeTimeZone();
   switch (trigger?.type) {
@@ -48,10 +50,8 @@ export function triggerLabel(
       return trigger.rrule
         ? recurrenceRowSubtitle(trigger.rrule, trigger.timezone ?? 'UTC', zone)
         : 'recurrence';
-    case 'webhook': {
-      const scheme = trigger.scheme === 'none' || !trigger.scheme ? 'unsigned' : trigger.scheme;
-      return `${scheme} webhook`;
-    }
+    case 'webhook':
+      return sender ? `${sender} webhook` : 'webhook';
     default:
       return trigger?.type ?? 'trigger';
   }

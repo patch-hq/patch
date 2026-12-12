@@ -25,7 +25,10 @@ const job: Job = {
   id: JOB_ID,
   name: 'app updates',
   enabled: true,
-  trigger: { type: 'webhook', scheme: 'todoist', secret: 's3cret' },
+  trigger: {
+    type: 'webhook',
+    address: 'a_test',
+  },
   filter: null,
   action: { type: 'spawn', hostId: 'd1', folder: '/work', prompt: 'go' },
   createdAt: 1,

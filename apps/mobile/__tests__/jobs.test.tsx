@@ -29,6 +29,7 @@ import { EXPERIMENTAL_ON } from './testUtils/experimentalOn';
 vi.mock('../src/api/rest', () => ({
   api: {
     listJobs: vi.fn(),
+    listAddresses: vi.fn(),
     enableJob: vi.fn(),
     disableJob: vi.fn(),
   },
@@ -51,6 +52,7 @@ function deferred<T>(): {
 
 beforeEach(() => {
   vi.mocked(api.listJobs).mockReset();
+  vi.mocked(api.listAddresses).mockReset().mockResolvedValue({ addresses: [] });
   vi.mocked(api.enableJob).mockReset().mockResolvedValue(undefined);
   vi.mocked(api.disableJob).mockReset().mockResolvedValue(undefined);
   __clearLastAlert();

@@ -7,8 +7,9 @@ const view = (
   jobs: ListJob[],
   query = '',
   filter = NO_JOB_FILTER,
+  senders: ReadonlyMap<string, string> = new Map(),
   sort: Parameters<typeof buildView>[4] = 'name',
-) => buildView(jobs, sequencesOf(jobs), query, filter, sort);
+) => buildView(jobs, sequencesOf(jobs), query, filter, sort, senders);
 
 describe('whatRuns', () => {
   it('names the skill, else Script or Prompt', () => {
@@ -66,13 +67,15 @@ describe('buildView', () => {
       makeJob({
         id: 'c',
         name: 'Third',
-        trigger: { type: 'webhook', scheme: 'todoist' } as ListJob['trigger'],
+        trigger: { type: 'webhook', address: 'todoist' } as ListJob['trigger'],
       }),
     ];
-    const names = (q: string) => view(jobs, q).groups.flatMap((g) => g.jobs.map((j) => j.id));
+    const names = (q: string, senders: ReadonlyMap<string, string> = new Map()) =>
+      view(jobs, q, NO_JOB_FILTER, senders).groups.flatMap((g) => g.jobs.map((j) => j.id));
     expect(names('culture')).toEqual(['a']);
     expect(names('pipelines')).toEqual(['b']);
-    expect(names('todoist')).toEqual(['c']);
+    expect(names('todoist')).toEqual([]);
+    expect(names('todoist', new Map([['todoist', 'Todoist']]))).toEqual(['c']);
     expect(names('mon 07:00')).toEqual(['b', 'a']);
   });
 

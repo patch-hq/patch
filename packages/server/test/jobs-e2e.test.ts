@@ -84,6 +84,11 @@ async function startServer(
   };
 }
 
+/** The address a webhook job listens on: the last part of its URL. */
+function addr(h: Harness, jobId: string): string {
+  return (h.built.jobs.get(jobId)!.trigger as { address: string }).address;
+}
+
 async function api(
   h: Harness,
   method: string,
@@ -94,7 +99,7 @@ async function api(
     method,
     headers: {
       authorization: `Bearer ${h.jwt}`,
-      'content-type': 'application/json',
+      ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
     },
     ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
   });
@@ -510,7 +515,7 @@ describe('jobs E2E [running server]', () => {
       action: { type: 'spawn', hostId: 'd1', folder: '/w', prompt: 'hit' },
     });
     const jobId = created.json.id;
-    const url = `/api/webhooks/${jobId}`;
+    const url = `/api/webhooks/${addr(h, jobId)}`;
     const rawBody = JSON.stringify({ hello: 'world' });
 
     // Bad signature → 401. Spec/08: generic hmac is BARE hex (no prefix).
@@ -527,10 +532,11 @@ describe('jobs E2E [running server]', () => {
       true,
     );
 
-    // EVERY inbound hit (incl. the failure) is in webhooks.jsonl.
+    // An accepted hit is in the job's webhooks.jsonl; a refused one is kept only
+    // as the address's last rejection (anonymous callers cannot grow the log).
     const hooks = readJsonl(join(dir, 'webhooks', `${jobId}.jsonl`));
-    expect(hooks.some((w) => w.status === 401 && w.signature === 'fail')).toBe(true);
     expect(hooks.some((w) => w.status === 200 && w.filter === 'pass')).toBe(true);
+    expect(existsSync(join(dir, 'webhooks', `${addr(h, jobId)}.rejected.json`))).toBe(true);
   });
 
   it('webhook scheme=github: X-Hub-Signature-256 verified', async () => {
@@ -543,7 +549,7 @@ describe('jobs E2E [running server]', () => {
     const jobId = created.json.id;
     const rawBody = JSON.stringify({ action: 'closed' });
     const sig = createHmac('sha256', secret).update(rawBody).digest('hex');
-    const res = await postWebhook(h, `/api/webhooks/${jobId}`, rawBody, {
+    const res = await postWebhook(h, `/api/webhooks/${addr(h, jobId)}`, rawBody, {
       'x-hub-signature-256': `sha256=${sig}`,
     });
     expect(res.status).toBe(200);
@@ -561,7 +567,7 @@ describe('jobs E2E [running server]', () => {
     const rawBody = JSON.stringify({ id: 'evt_1', type: 'payment_intent.succeeded' });
     const t = Math.floor(Date.now() / 1000);
     const v1 = createHmac('sha256', secret).update(`${t}.${rawBody}`).digest('hex');
-    const res = await postWebhook(h, `/api/webhooks/${jobId}`, rawBody, {
+    const res = await postWebhook(h, `/api/webhooks/${addr(h, jobId)}`, rawBody, {
       'stripe-signature': `t=${t},v1=${v1}`,
     });
     expect(res.status).toBe(200);
@@ -575,7 +581,7 @@ describe('jobs E2E [running server]', () => {
       action: { type: 'spawn', hostId: 'd1', folder: '/w', prompt: 'none' },
     });
     const jobId = created.json.id;
-    const res = await postWebhook(h, `/api/webhooks/${jobId}`, JSON.stringify({ x: 1 }));
+    const res = await postWebhook(h, `/api/webhooks/${addr(h, jobId)}`, JSON.stringify({ x: 1 }));
     expect(res.status).toBe(200);
     expect(res.json.status).toBe('sent');
   });
@@ -590,7 +596,7 @@ describe('jobs E2E [running server]', () => {
       action: { type: 'spawn', hostId: 'd1', folder: '/w', prompt: 'merged' },
     });
     const jobId = created.json.id;
-    const url = `/api/webhooks/${jobId}`;
+    const url = `/api/webhooks/${addr(h, jobId)}`;
     const sign = (raw: string): string => createHmac('sha256', secret).update(raw).digest('hex');
 
     // Matching → fires.
@@ -629,7 +635,7 @@ describe('jobs E2E [running server]', () => {
     });
     const jobId = created.json.id;
     const before = h.hostLink.sent.length;
-    const res = await postWebhook(h, `/api/webhooks/${jobId}`, JSON.stringify({ a: 1 }));
+    const res = await postWebhook(h, `/api/webhooks/${addr(h, jobId)}`, JSON.stringify({ a: 1 }));
     expect(res.status).toBe(200);
     expect(res.json.status).toBe('filter-error');
     expect(h.hostLink.sent.length).toBe(before); // no dispatch
@@ -653,7 +659,7 @@ describe('jobs E2E [running server]', () => {
     };
     const fire = async (jobId: string, body: unknown): Promise<any> => {
       const before = h.hostLink.sent.length;
-      await postWebhook(h, `/api/webhooks/${jobId}`, JSON.stringify(body));
+      await postWebhook(h, `/api/webhooks/${addr(h, jobId)}`, JSON.stringify(body));
       return h.hostLink.sent.slice(before).at(-1)!.event;
     };
 
@@ -663,9 +669,10 @@ describe('jobs E2E [running server]', () => {
     expect(e1.type).toBe('chat.spawn_request');
     const e1Prefix = `/bus-watch\n\n${DEFAULT_JOB_AUTONOMY_PROMPT}\n\n`;
     expect(e1.prompt.startsWith(`${e1Prefix}{`)).toBe(true);
-    // The first turn is the filter's root object: `{ payload, now }` (spec/08 § Filter).
+    // The first turn is the filter's root object: `{ payload, headers, now }` (spec/08 § Filter).
     expect(JSON.parse(e1.prompt.slice(e1Prefix.length))).toEqual({
       payload: { stop: 'X' },
+      headers: expect.objectContaining({ 'content-type': 'application/json' }),
       now: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/),
     });
 
@@ -707,10 +714,10 @@ describe('jobs E2E [running server]', () => {
       action: { type: 'spawn', hostId: 'd1', folder: '/w', skill: 'todoist-handler' },
     });
     const jobId = created.json.id;
-    const url = '/api/webhooks/todoist';
+    const url = `/api/webhooks/${addr(h, jobId)}`;
     const rawBody = JSON.stringify({ event_name: 'item:added', event_data: { id: '7' } });
 
-    // Bad sig → refused on the shared URL (no job to attribute it to).
+    // Bad sig → refused at the address (no job decides it).
     const bad = await postWebhook(h, url, rawBody, { 'x-todoist-hmac-sha256': 'bm90Cg==' });
     expect(bad.status).toBe(401);
     // Good sig → logged as pass.
@@ -718,9 +725,9 @@ describe('jobs E2E [running server]', () => {
     await postWebhook(h, url, rawBody, { 'x-todoist-hmac-sha256': sig });
 
     const hooks = readJsonl(join(dir, 'webhooks', `${jobId}.jsonl`));
-    expect(hooks.some((w) => w.scheme === 'todoist' && w.filter === 'pass')).toBe(true);
+    expect(hooks.some((w) => w.check === 'signature' && w.filter === 'pass')).toBe(true);
     const got = await api(h, 'GET', `/api/jobs/${jobId}/webhooks`);
-    expect(got.json.webhooks.some((w: any) => w.scheme === 'todoist')).toBe(true);
+    expect(got.json.webhooks.some((w: any) => w.check === 'signature')).toBe(true);
   });
 
   // --- Logs: runs.jsonl shape ----------------------------------------------
@@ -731,7 +738,7 @@ describe('jobs E2E [running server]', () => {
       action: { type: 'spawn', hostId: 'd1', folder: '/w', prompt: 'x' },
     });
     const jobId = created.json.id;
-    await postWebhook(h, `/api/webhooks/${jobId}`, JSON.stringify({ a: 1 }));
+    await postWebhook(h, `/api/webhooks/${addr(h, jobId)}`, JSON.stringify({ a: 1 }));
     // The run is written from the host's own answer (spec/08 step 6).
     hostConfirms(h.hostLink);
     const runs = readJsonl(join(dir, 'runs', `${jobId}.jsonl`));
@@ -818,7 +825,7 @@ describe('jobs E2E [running server]', () => {
 
     // Host goes offline.
     h.hostLink.setStatus('offline');
-    const res = await postWebhook(h, `/api/webhooks/${jobId}`, JSON.stringify({ a: 1 }));
+    const res = await postWebhook(h, `/api/webhooks/${addr(h, jobId)}`, JSON.stringify({ a: 1 }));
     expect(res.status).toBe(200);
     expect(res.json.status).toBe('buffered');
 

@@ -6,11 +6,11 @@
 
 export {
   CronTrigger,
-  WebhookScheme,
   WebhookTrigger,
   RecurrenceTrigger,
   FollowsTrigger,
   JobTrigger,
+  JobTriggerInput,
   SpawnAction,
   MessageAction,
   JobAction,

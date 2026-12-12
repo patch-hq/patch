@@ -2,16 +2,56 @@
 // from `base`, so fields the form does not show (and fields another surface
 // changed meanwhile) are never overwritten. A new job gets a full create body.
 
-import type { JobCreateBody, JobPatchBody } from '@patch/wire/jobs';
+import type {
+  JobCreateBody,
+  JobPatchBody,
+  JobTriggerInput,
+  WebhookAddressPatch,
+} from '@patch/wire/jobs';
 import {
   buildFilterFromDateRange,
   parseDateRangeFromFilter,
 } from '../../../lib/jobDateRangeFilter.js';
 import { deepEqual, draftFromJob, type JobDraft } from './draft.js';
 
+/** Changes to the address the job names, saved before the job so the job sees them. */
+export interface AddressChange {
+  id: string;
+  body: WebhookAddressPatch;
+}
+
 export type JobBody =
-  | { kind: 'create'; body: JobCreateBody }
-  | { kind: 'patch'; id: string; body: JobPatchBody };
+  | { kind: 'create'; body: JobCreateBody; address?: AddressChange }
+  | { kind: 'patch'; id: string; body: JobPatchBody; address?: AddressChange };
+
+/** What the draft's webhook trigger is on the wire: a named address, or the settings of a new one. */
+export function triggerOf(draft: JobDraft): JobTriggerInput {
+  const { trigger, address } = draft;
+  if (trigger.type !== 'webhook' || trigger.address !== '' || !address) return trigger;
+  return {
+    type: 'webhook',
+    addressName: address.name,
+    check: address.check,
+    ...(address.secret !== undefined ? { secret: address.secret } : {}),
+    ...(address.handshake !== undefined ? { handshake: address.handshake } : {}),
+    ...(address.preset !== undefined ? { preset: address.preset } : {}),
+    ...(trigger.path !== undefined ? { path: trigger.path } : {}),
+  };
+}
+
+/** What changed in an existing address the editor opened, or nothing. */
+export function addressChange(draft: JobDraft): AddressChange | undefined {
+  const { trigger, address } = draft;
+  if (trigger.type !== 'webhook' || trigger.address === '' || !address?.from) return undefined;
+  const was = address.from;
+  const body: WebhookAddressPatch = {};
+  if (address.name !== was.name) body.name = address.name;
+  if (address.preset !== was.preset) body.preset = address.preset ?? null;
+  if (address.secret !== was.secret) body.secret = address.secret ?? null;
+  if (!deepEqual(address.check, was.check)) body.check = address.check;
+  if (!deepEqual(address.handshake, was.handshake)) body.handshake = address.handshake ?? null;
+  return Object.keys(body).length > 0 ? { id: trigger.address, body } : undefined;
+}
 
 /** The stored filter for the draft. Untouched parts keep the stored text byte for byte. */
 export function filterOf(draft: JobDraft): string | null {
@@ -31,13 +71,16 @@ export function filterOf(draft: JobDraft): string | null {
 export function toBody(draft: JobDraft): JobBody {
   const filter = filterOf(draft);
   const { base } = draft;
+  const trigger = triggerOf(draft);
+  const address = addressChange(draft);
   if (!base) {
     return {
       kind: 'create',
+      ...(address ? { address } : {}),
       body: {
         name: draft.name,
         enabled: draft.enabled,
-        trigger: draft.trigger,
+        trigger,
         action: draft.action,
         ...(filter !== null ? { filter } : {}),
         ...(draft.group !== '' ? { group: draft.group } : {}),
@@ -56,7 +99,7 @@ export function toBody(draft: JobDraft): JobBody {
   const body: JobPatchBody = {};
   if (draft.name !== was.name) body.name = draft.name;
   if (draft.enabled !== was.enabled) body.enabled = draft.enabled;
-  if (!deepEqual(draft.trigger, was.trigger)) body.trigger = draft.trigger;
+  if (!deepEqual(draft.trigger, was.trigger)) body.trigger = trigger;
   if (filter !== base.filter) body.filter = filter;
   if (!deepEqual(draft.action, was.action)) body.action = draft.action;
   if (draft.group !== was.group) body.group = draft.group;
@@ -67,5 +110,5 @@ export function toBody(draft: JobDraft): JobBody {
   if (!deepEqual(draft.queueing, was.queueing)) body.queueing = draft.queueing;
   if (draft.oneOff !== was.oneOff) body.oneOff = draft.oneOff;
   if (draft.wakeHost !== was.wakeHost) body.wakeHost = draft.wakeHost;
-  return { kind: 'patch', id: base.id, body };
+  return { kind: 'patch', id: base.id, body, ...(address ? { address } : {}) };
 }

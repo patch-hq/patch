@@ -430,7 +430,7 @@ describe('auth REST routes', () => {
     }
   });
 
-  it('POST /api/webhooks/:jobId returns 404 for an unknown (well-formed) job (group 9 task B)', async () => {
+  it('POST /api/webhooks/:address returns 404 for an unknown (well-formed) address (group 9 task B)', async () => {
     const registry = Registry.load(dir);
     const { app } = await makeApp(registry);
     try {
@@ -440,13 +440,13 @@ describe('auth REST routes', () => {
         payload: {},
       });
       expect(res.statusCode).toBe(404);
-      expect(res.json()).toEqual({ error: 'job not found' });
+      expect(res.json()).toEqual({ error: 'address not found' });
     } finally {
       await app.close();
     }
   });
 
-  it('POST /api/webhooks/:jobId rejects path traversal with 400 (CRITICAL C1)', async () => {
+  it('POST /api/webhooks/:address rejects path traversal with 400 (CRITICAL C1)', async () => {
     const registry = Registry.load(dir);
     const { app } = await makeApp(registry);
     try {
@@ -456,7 +456,7 @@ describe('auth REST routes', () => {
         payload: {},
       });
       expect(res.statusCode).toBe(400);
-      expect(res.json()).toEqual({ error: 'invalid jobId' });
+      expect(res.json()).toEqual({ error: 'invalid address' });
     } finally {
       await app.close();
     }

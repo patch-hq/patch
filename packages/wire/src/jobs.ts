@@ -11,6 +11,9 @@ import { isValidTimeZone } from './cron-tz.js';
 import { PermissionMode } from './events.js';
 import { GoalSetInput } from './goals.js';
 import { DEFAULT_JOB_AUTONOMY_PROMPT } from './job-autonomy-prompt.js';
+import { WebhookCheck, WebhookHandshake } from './webhook.js';
+
+export * from './webhook.js';
 
 /**
  * An IANA zone name (`Europe/London`, `UTC`, …). Validated against the
@@ -52,27 +55,42 @@ export const CronTrigger = z
   .strict();
 export type CronTrigger = z.infer<typeof CronTrigger>;
 
-export const WebhookScheme = z.enum([
-  'none',
-  'bearer',
-  'hmac-sha256',
-  'github',
-  'stripe',
-  'todoist',
-]);
-export type WebhookScheme = z.infer<typeof WebhookScheme>;
-
+/**
+ * A webhook job listens on an address (spec/08 § Addresses). The address holds
+ * the name, sender, secret, check and URL; the job holds only which one.
+ */
 export const WebhookTrigger = z
   .object({
     type: z.literal('webhook'),
-    scheme: WebhookScheme,
-    /** Shared secret. Required for all schemes other than `none`. */
-    secret: z.string().min(1).optional(),
-    /** Cosmetic label only — URL secrecy comes from the unguessable jobId. */
+    /** The address the job listens on: `/api/webhooks/<address>`. */
+    address: z.string().min(1),
+    /** Cosmetic label only. */
     path: z.string().optional(),
   })
   .strict();
 export type WebhookTrigger = z.infer<typeof WebhookTrigger>;
+
+/**
+ * What a client sends for a webhook trigger: an existing address, or the
+ * settings of a new one, which the server creates for the job. The second form
+ * is also what older clients send.
+ */
+export const WebhookTriggerInput = z.union([
+  WebhookTrigger,
+  z
+    .object({
+      type: z.literal('webhook'),
+      /** Names the new address; the job's name when omitted. */
+      addressName: z.string().min(1).optional(),
+      check: WebhookCheck,
+      secret: z.string().min(1).optional(),
+      handshake: WebhookHandshake.optional(),
+      preset: z.string().min(1).optional(),
+      path: z.string().optional(),
+    })
+    .strict(),
+]);
+export type WebhookTriggerInput = z.infer<typeof WebhookTriggerInput>;
 
 /**
  * A general recurring schedule expressed as an RFC 5545 RRULE (spec/08 §
@@ -125,28 +143,22 @@ export const FollowsTrigger = z
   .strict();
 export type FollowsTrigger = z.infer<typeof FollowsTrigger>;
 
-/**
- * Listens in on another webhook job's deliveries (spec/08 § Tap). `jobId` is
- * the webhook job being tapped. Every delivery that job's own signature check
- * accepts is also offered to this job, whatever the tapped job's own filter
- * says, so a chat can watch a shared hook without owning it.
- */
-export const TapTrigger = z
-  .object({
-    type: z.literal('tap'),
-    jobId: z.string().min(1),
-  })
-  .strict();
-export type TapTrigger = z.infer<typeof TapTrigger>;
-
 export const JobTrigger = z.discriminatedUnion('type', [
   CronTrigger,
   WebhookTrigger,
   RecurrenceTrigger,
   FollowsTrigger,
-  TapTrigger,
 ]);
 export type JobTrigger = z.infer<typeof JobTrigger>;
+
+/** A trigger as a create or patch body states it. */
+export const JobTriggerInput = z.union([
+  CronTrigger,
+  WebhookTriggerInput,
+  RecurrenceTrigger,
+  FollowsTrigger,
+]);
+export type JobTriggerInput = z.infer<typeof JobTriggerInput>;
 
 /**
  * The model the action's chat runs on (spec/08 § Action), from the catalogue of
@@ -911,6 +923,8 @@ export const Job = z
      * OPTIONAL: absent never expires.
      */
     expiresAt: z.number().int().optional(),
+    /** Why the server switched this job off, shown on the job. Cleared when its trigger is rewritten. */
+    problem: z.string().min(1).optional(),
     createdAt: z.number().int(),
     updatedAt: z.number().int(),
   })
@@ -1017,7 +1031,7 @@ export const JobCreateBody = z
   .object({
     name: z.string().min(1),
     enabled: z.boolean().optional(),
-    trigger: JobTrigger,
+    trigger: JobTriggerInput,
     filter: z.string().nullable().optional(),
     gate: JobGate.nullable().optional(),
     action: JobAction,
@@ -1052,7 +1066,7 @@ export const JobPatchBody = z
   .object({
     name: z.string().min(1).optional(),
     enabled: z.boolean().optional(),
-    trigger: JobTrigger.optional(),
+    trigger: JobTriggerInput.optional(),
     filter: z.string().nullable().optional(),
     /** `null` removes the gate; omitted leaves it as it is. */
     gate: JobGate.nullable().optional(),
