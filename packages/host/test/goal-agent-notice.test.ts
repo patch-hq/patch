@@ -55,6 +55,15 @@ describe('the agent is told its goal was set or cleared', () => {
     expect(prompts[1]).not.toContain('Ship the release');
   });
 
+  it('tells a spawned chat its goal on its first turn', async () => {
+    const { daemon, prompts, folder } = setup();
+    await daemon.spawner.spawnWithGoal({ folder, prompt: 'start' }, 'Ship the release');
+    await tick();
+    expect(prompts[0]).toContain('[Note: ');
+    expect(prompts[0]).toContain('Ship the release');
+    expect(prompts[0]).toContain('start');
+  });
+
   it('tells it when the goal is cleared', async () => {
     const { daemon, prompts, folder } = setup();
     const chatId = await daemon.spawner.spawn({ folder });

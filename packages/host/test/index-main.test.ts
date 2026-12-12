@@ -5293,7 +5293,7 @@ describe('handleServerEvent', () => {
       silent,
     );
     expect(sent).toHaveLength(0);
-    expect(spy).toHaveBeenCalledWith({ folder });
+    expect(spy).toHaveBeenCalledWith({ folder }, expect.any(Function));
   });
 
   it('chat.spawn_request carrying goal sets it on the newly spawned chat (spec/04 § Goals, spec/08 ## Action)', async () => {
