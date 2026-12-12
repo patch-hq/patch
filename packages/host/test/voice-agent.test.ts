@@ -21,7 +21,7 @@ import {
   VoiceAgentCall,
   type VoiceAgentEngine,
 } from '../src/audio/voiceAgentCall.js';
-import { SpokenReply, unspokenAfter } from '../src/audio/spokenReply.js';
+import { fromSentenceStart, SpokenReply, unspokenAfter } from '../src/audio/spokenReply.js';
 import { emptyToolbox, fakeVoiceAgentLink } from './helpers/fakeVoiceAgentLink.js';
 
 const logger = pino({ level: 'silent' });
@@ -163,16 +163,17 @@ describe('SpokenReply', () => {
     }
   });
 
-  test('unspoken is what the surface has still to say, and nothing once the reply is cut or played out', () => {
+  test('unspoken is the rest from the start of the sentence being said, and nothing once the reply is cut or played out', () => {
     vi.useFakeTimers();
     try {
       const reply = new SpokenReply(writer().begin);
-      reply.append('one two three four');
-      expect(reply.unspoken()).toBe('one two three four');
+      reply.append('One two. Three four five six seven.');
+      expect(reply.unspoken()).toBe('One two. Three four five six seven.');
       reply.audio(48_000);
       reply.end();
+      // Half heard: inside the second sentence, which is said again whole.
       vi.advanceTimersByTime(1_000);
-      expect(reply.unspoken()).toBe('three four');
+      expect(reply.unspoken()).toBe('Three four five six seven.');
       reply.cut();
       expect(reply.unspoken()).toBe('');
 
@@ -185,6 +186,21 @@ describe('SpokenReply', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  test('fromSentenceStart: the sentence being said is said again whole, one heard to its end is not', () => {
+    const words = 'First one here. Second one goes on! Third? Last line\nnext line';
+    expect(fromSentenceStart(words, '')).toBe(words);
+    expect(fromSentenceStart(words, 'First one')).toBe(words);
+    expect(fromSentenceStart(words, 'First one here.')).toBe(
+      'Second one goes on! Third? Last line\nnext line',
+    );
+    expect(fromSentenceStart(words, 'First one here. Second one goes')).toBe(
+      'Second one goes on! Third? Last line\nnext line',
+    );
+    expect(
+      fromSentenceStart(words, 'First one here. Second one goes on! Third? Last line\nne'),
+    ).toBe('next line');
   });
 
   test('what was said never un-says itself while it plays', () => {
