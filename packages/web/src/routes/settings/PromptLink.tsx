@@ -30,8 +30,8 @@ export function PromptLink({
     <div className="set-row" data-testid={`prompt-${id}`}>
       <div className="set-row-head">
         <div className="set-row-text">
-          <span className="set-row-title">
-            {title}{' '}
+          <span className="set-row-title prompts-title">
+            <span>{title}</span>
             <Chip state={edited ? 'on' : undefined} testid={`prompt-${id}-state`}>
               {edited ? 'Edited' : 'Default'}
             </Chip>

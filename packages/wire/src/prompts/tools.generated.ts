@@ -1148,7 +1148,7 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
     {
       name: 'patch_watch_webhook',
       description:
-        'Wake THIS chat when a webhook fires: each matching delivery arrives here as a new turn carrying the payload. You do NOT wait — call this and END your turn. Without `jobId` it creates a new hook for this watch (the result gives `hookPath` and a bearer `secret`; the full URL is the server URL plus the path, see `patch hooks list`). With `jobId` it taps an existing webhook job: that job keeps doing what it does and this chat is ALSO sent each delivery it accepts. `filter` is JSONata over `{ payload, now }`. `until` (ISO 8601) or `for` ("2h", "90m") ends the watch; it also ends when this chat is archived. List with `patch_watch_webhook_list`, end early with `patch_watch_webhook_cancel`. Not for processes or files (that is `patch_watch`) and not for time (that is `patch_wake_me`).',
+        'Wake THIS chat when a webhook fires: each matching delivery arrives here as a new turn carrying the payload. You do NOT wait — call this and END your turn. It creates a new hook for this watch (the result gives `hookPath` and a bearer `secret`; the full URL is the server URL plus the path, see `patch hooks list`). `filter` is JSONata over `{ payload, headers, now }`. `until` (ISO 8601) or `for` ("2h", "90m") ends the watch; it also ends when this chat is archived. List with `patch_watch_webhook_list`, end early with `patch_watch_webhook_cancel`. Not for processes or files (that is `patch_watch`) and not for time (that is `patch_wake_me`).',
       params: [],
     },
     {
