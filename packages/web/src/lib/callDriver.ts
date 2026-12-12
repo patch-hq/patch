@@ -275,6 +275,7 @@ const driver: CallDriver = {
     quiet.clear();
     stopCallVideo();
   },
+  reannounce: () => reannounceDirect(),
 };
 
 const controller = new CallController(driver, () => mySurfaceId() ?? '');

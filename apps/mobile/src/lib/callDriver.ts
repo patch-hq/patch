@@ -84,6 +84,7 @@ const driver: CallDriver = {
     hangUpDirect();
     quiet.clear();
   },
+  reannounce: () => reannounceDirect(),
 };
 
 const controller = new CallController(driver, () => mySurfaceId() ?? '');
