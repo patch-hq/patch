@@ -667,6 +667,8 @@ export class SessionTurns {
       },
       host.chatEvents,
     );
+    // The branch's own session decides where its turn writes, even if a fork has since made another one active.
+    run.branchId = turns.branchId;
     if (host.preflight.beginSessionTurn(run) === false) {
       void this.registry.get(chatId, turns.branchId)?.stop();
       return;

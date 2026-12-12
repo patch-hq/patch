@@ -96,7 +96,6 @@ export type ChatEventsPort = { [K in Exclude<keyof ChatEvents, HostOnly>]: ChatE
 
 /** The one place a chat's events become history and wire traffic. */
 export class ChatEvents {
-  private readonly branchIds = new Map<string, string>();
   private readonly historyFailures = new Map<string, HistoryWriteError>();
 
   constructor(private readonly host: ChatEventsHost) {}
@@ -152,24 +151,9 @@ export class ChatEvents {
     this.host.chatLog.closeAll();
   }
 
+  /** The track the chat writes to: the active branch, which the chat's branch graph alone decides. */
   branchIdFor(chatId: string): string {
-    const cached = this.branchIds.get(chatId);
-    if (cached !== undefined) return cached;
-    const meta = this.host.metaStore.read(chatId);
-    const currentSessionId = this.host.chatState.get(chatId)?.sessionId;
-    // The resumed session names the track (spec/04 § Branching): `activeBranchId`
-    // moves when `forkChat` is called, long before the fork runs. A branch with
-    // no session yet falls to `activeBranchId`.
-    const bySession = currentSessionId
-      ? meta?.branches?.find((b) => b.sessionId === currentSessionId)?.branchId
-      : undefined;
-    const branchId = bySession ?? meta?.activeBranchId ?? `${chatId}-b0`;
-    this.branchIds.set(chatId, branchId);
-    return branchId;
-  }
-
-  forgetBranch(chatId: string): void {
-    this.branchIds.delete(chatId);
+    return this.host.metaStore.read(chatId)?.activeBranchId ?? `${chatId}-b0`;
   }
 
   historyFailure(chatId: string, track?: string): HistoryWriteError | undefined {
