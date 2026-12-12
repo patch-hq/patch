@@ -295,5 +295,8 @@ const OUTBOX_EVENT_TYPES: ReadonlySet<string> = new Set([
   ...LOGGED_EVENT_TYPES,
   ...TURN_BOUNDARY_TYPES,
   'chat.provider_context',
+  // What the agent was handed: written only when it changes, so one lost to a dropped link would
+  // never be sent again. The host's outbox keeps it until the server has it.
+  'chat.context',
   'chat.error',
 ]);

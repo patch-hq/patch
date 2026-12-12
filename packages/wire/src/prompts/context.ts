@@ -49,6 +49,11 @@ export const ContextItem = z
     tokens: z.number().int().nonnegative().optional(),
     /** For `not_sent`: why this provider did not get it ("ACP agents take no system prompt"). */
     reason: z.string().optional(),
+    /**
+     * Set when Patch tried to capture this item and could not: the panel says "unavailable: <error>"
+     * on the row. An item that failed is never left out, and never shown as if it were empty.
+     */
+    error: z.string().min(1).optional(),
   })
   .strict();
 export type ContextItem = z.infer<typeof ContextItem>;
