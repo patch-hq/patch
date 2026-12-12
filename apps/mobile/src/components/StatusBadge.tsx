@@ -80,13 +80,14 @@ function WorkingPulse({
 
 export function StatusBadge({ badge, size = 12, statusKind }: Props): React.ReactElement {
   const colors = useTheme();
+  const ringSize = size + 8;
   if (badge === 'read') {
     // empty grey outline circle
     return (
       <View
         style={{
-          width: size + 4,
-          height: size + 4,
+          width: ringSize,
+          height: ringSize,
           alignItems: 'center',
           justifyContent: 'center',
         }}
@@ -105,7 +106,6 @@ export function StatusBadge({ badge, size = 12, statusKind }: Props): React.Reac
     );
   }
   const color = badgeColor(badge, colors);
-  const ringSize = size + 8;
   if (badge === 'working') {
     return <WorkingPulse size={size} ringSize={ringSize} color={color} />;
   }
