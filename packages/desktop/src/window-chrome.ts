@@ -43,14 +43,14 @@ export const TRAFFIC_LIGHT_POSITION = { x: 18, y: 31 } as const;
 /**
  * Width (px) of the top-left strip the SPA must keep clear of the traffic
  * lights: three 12px buttons on a 20px pitch from `TRAFFIC_LIGHT_POSITION.x`
- * (18 + 52 = 70) plus breathing room.
+ * (18 + 52 = 70) plus a 26px gap before content.
  *
  * MIRRORED by `--overlay-titlebar-inset` in `packages/web/src/styles/shell/window-chrome.css`.
  * The renderer is a separate bundle served over HTTP — it cannot import this
  * constant — so the two are kept in step by hand and asserted by
  * `window-chrome.test.ts`, which reads the stylesheet.
  */
-export const TRAFFIC_LIGHT_INSET = 84;
+export const TRAFFIC_LIGHT_INSET = 96;
 
 /**
  * Whether this platform can hide the title bar and still leave the user a way
