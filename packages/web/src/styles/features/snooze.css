@@ -145,34 +145,6 @@
   cursor: default;
 }
 
-/* A project's snoozed chats as one row under it (spec/04 § Snooze) */
-.sb-snoozed-row {
-  display: grid;
-  grid-template-columns: 18px 1fr auto;
-  align-items: center;
-  gap: 0 8px;
-  width: calc(100% - var(--sb-inset) - var(--sb-inset-right));
-  margin: 0 var(--sb-inset-right) 0 var(--sb-inset);
-  padding: 8px 14px;
-  border: 0;
-  border-radius: var(--radius);
-  background: transparent;
-  color: var(--ink-3);
-  font: inherit;
-  font-size: var(--text-min);
-  text-align: left;
-  cursor: pointer;
-}
-.sb-snoozed-row:hover {
-  background: var(--accent-tint);
-}
-.sb-snoozed-row svg {
-  justify-self: center;
-}
-.sb-snoozed-row-back {
-  font-size: var(--text-min);
-  font-variant-numeric: tabular-nums;
-}
 .snooze-divider {
   display: flex;
   align-items: center;

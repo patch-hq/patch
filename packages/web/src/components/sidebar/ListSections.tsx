@@ -6,7 +6,6 @@ import { newDraft } from '../../model/workspace.js';
 import { folderName, projectLabel } from '@patch/wire';
 import { useUiStore } from '../../stores/uiStore.js';
 import { ProjectSnoozeMenu } from '../ProjectSnoozeMenu.js';
-import { ProjectSnoozedRow } from '../ProjectSnoozedRow.js';
 import { ChatRowView } from '../SidebarChatRow.js';
 import { StatusBadge } from '../StatusBadge.js';
 import { archiveAllInProject, archiveProject } from '../SidebarSelection.js';
@@ -70,7 +69,7 @@ export function StatusSection({
 
 /**
  * A project (grouping by project): a heading that folds it, hover actions, its
- * rows, and its snoozed chats as one line. A chat whose folder is not yet known
+ * rows. A chat whose folder is not yet known
  * is listed without a heading rather than hidden.
  */
 export function ProjectSection({
@@ -89,7 +88,7 @@ export function ProjectSection({
 }): JSX.Element {
   const toggle = useUiStore((s) => s.toggleFolderCollapsed);
   const [dropOver, setDropOver] = useState(false);
-  const { key, hostId, folder, rows, snoozed } = group;
+  const { key, hostId, folder, rows } = group;
   if (folderName(folder) === '') {
     return (
       <section className="sb-folder" data-testid="folder-section-unfiled">
@@ -188,7 +187,6 @@ export function ProjectSection({
         </span>
       </div>
       {collapsed ? null : rows.map((c) => <ChatRowView key={c.chatId} row={c} />)}
-      {collapsed ? null : <ProjectSnoozedRow folder={folder} hostId={hostId} rows={snoozed} />}
     </section>
   );
 }

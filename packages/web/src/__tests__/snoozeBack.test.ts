@@ -84,26 +84,23 @@ describe('groupChats: snoozed chats stay in their project', () => {
     return { ...useChatStore.getState().chats[id]!, ...over };
   }
 
-  it('keeps a project with snoozed chats, listing them apart from its active rows', () => {
+  it('leaves snoozed chats out of their project, which has no section when all are snoozed', () => {
     const future = Date.now() + 3_600_000;
     const a = row('a', '/p/work');
     const b = row('b', '/p/work', { snoozedUntil: future });
     const c = row('c', '/p/home', { snoozedUntil: future });
     const g = groupChats([a, b, c]);
     const work = g.folders.find((f) => f.folder === '/p/work')!;
-    const home = g.folders.find((f) => f.folder === '/p/home')!;
     expect(work.rows.map((r) => r.chatId)).toEqual(['a']);
-    expect(work.snoozed.map((r) => r.chatId)).toEqual(['b']);
-    expect([home.rows.length, home.snoozed.map((r) => r.chatId)]).toEqual([0, ['c']]);
+    expect(g.folders.some((f) => f.folder === '/p/home')).toBe(false);
     expect(g.snoozed.map((r) => r.chatId).sort()).toEqual(['b', 'c']);
-    expect(g.recentFolders.map((f) => f.folder)).not.toContain('/p/home');
+    expect(g.recentFolders.map((f) => f.folder)).toContain('/p/home');
   });
 
   it('draws a snoozed chat that needs the user in its project, not in Snoozed', () => {
     const future = Date.now() + 3_600_000;
     const g = groupChats([row('a', '/p/work', { snoozedUntil: future, snoozeShown: true })]);
     expect(g.folders[0]!.rows.map((r) => r.chatId)).toEqual(['a']);
-    expect(g.folders[0]!.snoozed).toEqual([]);
     expect(g.snoozed).toEqual([]);
   });
 });

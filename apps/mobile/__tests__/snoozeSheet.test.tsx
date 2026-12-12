@@ -360,7 +360,7 @@ describe('the Snooze sheet', () => {
 });
 
 describe('the Chats tab', () => {
-  it('a project with snoozed chats closes its card with one line, even when all are snoozed, that opens the Snoozed screen', () => {
+  it('a project’s snoozed chats leave no line on its card', () => {
     useChatStore
       .getState()
       .hydrate([
@@ -369,19 +369,10 @@ describe('the Chats tab', () => {
         row('z', { folder: '/home/tom/projects/other', snoozedUntil: 8_640_000_000_000_000 }),
       ]);
     const r = renderRN(<ChatsScreen />);
-    const work = findHost(r.root, byTestId(`folder-snoozed-${FOLDER}`));
-    expect(hasText(work, '1 snoozed · back 17:05')).toBe(true);
-    const other = findHost(r.root, byTestId('folder-snoozed-/home/tom/projects/other'));
-    expect(hasText(other, 'back when done')).toBe(true);
-    expect(findAllHost(r.root, byTestId('folder-snooze-/home/tom/projects/other'))).toHaveLength(1);
-    actSync(() => other.props['onPress']());
-    expect(routerMock.push).toHaveBeenCalledWith('/lifecycle/snoozed');
-  });
-
-  it('a project with nothing snoozed has no row', () => {
-    useChatStore.getState().hydrate([row('a')]);
-    const r = renderRN(<ChatsScreen />);
     expect(findAllHost(r.root, byTestId(`folder-snoozed-${FOLDER}`))).toHaveLength(0);
+    expect(findAllHost(r.root, byTestId('folder-snoozed-/home/tom/projects/other'))).toHaveLength(
+      0,
+    );
   });
 
   it('a snoozed chat that needs you is in the live list with a quiet line, not in Snoozed', () => {

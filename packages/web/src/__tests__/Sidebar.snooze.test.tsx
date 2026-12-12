@@ -5,15 +5,13 @@
 // because "snoozed" is derived from `snoozedUntil > now`.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { render, screen, fireEvent, cleanup } from '@testing-library/react';
+import { render, screen, cleanup } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { Sidebar } from '../components/Sidebar.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
-import { useLayoutStore } from '../stores/layoutStore.js';
-import { focusedRef } from '../model/select.js';
 import { api } from '../api/rest.js';
 
 const NOW = 1_700_000_000_000;
@@ -82,46 +80,8 @@ describe('Sidebar — snoozed chats', () => {
     expect(screen.getByTestId('chat-row-c2')).toBeInTheDocument();
   });
 
-  it('names the project’s snoozed chats on one row under it, which opens the Snoozed view', () => {
+  it('leaves a project’s snoozed chats off its section, with no row for them', () => {
     seed(NOW + 3_600_000);
-    renderSidebar();
-    const projectRow = screen.getByTestId('folder-snoozed-~/proj');
-    expect(projectRow).toHaveTextContent('1 snoozed');
-    expect(projectRow).toHaveTextContent(/back \d\d:\d\d|back [A-Z][a-z]{2} /);
-    fireEvent.click(projectRow);
-    expect(focusedRef(useLayoutStore.getState())).toEqual({
-      kind: 'lifecycle',
-      section: 'snoozed',
-      folder: '~/proj',
-      host: 'd1',
-    });
-  });
-
-  it('says "back when done" when every snoozed chat is until done, and keeps a fully snoozed project', () => {
-    useChatStore.getState().hydrate([
-      ...['c1', 'c2'].map((chatId) => ({
-        chatId,
-        hostId: 'd1',
-        permissionMode: 'bypassPermissions' as const,
-        name: chatId,
-        folder: '~/proj',
-        chatStatus: { state: 'idle', since: 0 },
-        status: 'active' as const,
-        pinned: false,
-        pinnedAt: null,
-        disabled: false,
-        lastUpdated: NOW,
-        snoozedUntil: 8_640_000_000_000_000,
-      })),
-    ]);
-    renderSidebar();
-    expect(screen.getByTestId('folder-snoozed-~/proj')).toHaveTextContent(
-      '2 snoozedback when done',
-    );
-  });
-
-  it('has no project row when nothing in it is snoozed', () => {
-    seed(null);
     renderSidebar();
     expect(screen.queryByTestId('folder-snoozed-~/proj')).toBeNull();
   });

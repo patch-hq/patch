@@ -10,7 +10,7 @@ import { ChatRowItem } from '../ChatRow';
 import { EmptyState } from '../EmptyState';
 import { DraftsSection } from './DraftsSection';
 import { ManagerRow } from './ManagerCard';
-import { ProjectHeader, SnoozedLine } from './ProjectCard';
+import { ProjectHeader } from './ProjectCard';
 import { RecentFolders } from './RecentFolders';
 
 const EMPTY = {
@@ -37,8 +37,6 @@ export function ListEntryView({
       return <ProjectHeader label={entry.label} project={entry.project} />;
     case 'row':
       return <ChatRowItem chatId={entry.chatId} position={entry.pos} />;
-    case 'snoozed-line':
-      return <SnoozedLine {...entry} />;
     case 'tasks':
       return renderTask(entry.entry);
     case 'recent':
