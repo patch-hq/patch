@@ -124,10 +124,10 @@ test('groups are cards, and focus is the accent line only', async ({ page }) => 
   }
 });
 
-test('tab titles are 15px', async ({ page }) => {
+test('tab titles are 14px', async ({ page }) => {
   await page.setViewportSize({ width: 1400, height: 800 });
   await page.goto(HARNESS);
-  await expect(tabs(page).first().locator('.pane-tab-title')).toHaveCSS('font-size', '15px');
+  await expect(tabs(page).first().locator('.pane-tab-title')).toHaveCSS('font-size', '14px');
 });
 
 test('New group ends only the top-right group’s tab row', async ({ page }) => {

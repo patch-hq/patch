@@ -42,7 +42,6 @@ export function SidebarBrandRow({
           </button>
         ) : null}
         <NotificationBell />
-        {searching ? null : <NavButtons />}
         {standalone ? null : (
           <button
             type="button"
@@ -55,6 +54,7 @@ export function SidebarBrandRow({
             <ChevronLeft size={16} aria-hidden />
           </button>
         )}
+        {searching ? null : <NavButtons />}
       </span>
     </header>
   );

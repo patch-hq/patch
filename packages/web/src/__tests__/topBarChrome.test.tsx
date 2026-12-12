@@ -34,14 +34,15 @@ describe('the sidebar brand row', () => {
     cleanup();
   });
 
-  it('carries Back / Forward right next to the notification bell', () => {
+  it('ends the bell cluster with collapse, then Back / Forward', () => {
     render(
       <MemoryRouter>
         <Sidebar />
       </MemoryRouter>,
     );
     const nav = screen.getByTestId('nav-history');
-    expect(nav.previousElementSibling).toContain(screen.getByTestId('notif-bell'));
+    expect(nav.previousElementSibling).toBe(screen.getByTestId('sidebar-collapse'));
+    expect(nav.nextElementSibling).toBeNull();
   });
 
   it('seats the connection dot inside the wordmark lockup, not in the icon cluster', () => {
