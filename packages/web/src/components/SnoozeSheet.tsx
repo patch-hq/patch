@@ -289,6 +289,20 @@ function SheetBody({ target }: { target: SnoozeSheetTarget }): JSX.Element {
           </div>
         ) : null}
 
+        {!isProject && selected === UNTIL_COMPLETE_PRESET.id && targets[0]?.goal === null ? (
+          <button
+            type="button"
+            className="status-link"
+            data-testid="snooze-sheet-set-goal"
+            onClick={() => {
+              close();
+              useUiStore.getState().openSnoozeGoalEditor(targets[0]!.chatId);
+            }}
+          >
+            Set a goal for it to wait on…
+          </button>
+        ) : null}
+
         <div className="snooze-rule">Snoozed chats keep running and reappear when scheduled</div>
 
         <div className="snooze-actions">

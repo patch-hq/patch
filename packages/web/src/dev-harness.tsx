@@ -37,6 +37,7 @@ import { useSideThreadsStore } from './stores/sideThreadsStore.js';
 import { ConfirmModal } from './components/ConfirmModal.js';
 import { PromptModal } from './components/PromptModal.js';
 import { DevErrorOverlay } from './components/DevErrorOverlay.js';
+import { SnoozeGoalEditor } from './components/SnoozeGoalEditor.js';
 import { SnoozeSheet } from './components/SnoozeSheet.js';
 import { ErrorToasts } from './components/ErrorToasts.js';
 import { FeatureSetupModal } from './components/FeatureSetupModal.js';
@@ -4822,6 +4823,7 @@ function Harness(): JSX.Element {
         <DictationPopup />
         <FeatureSetupModal />
         <SnoozeSheet />
+        <SnoozeGoalEditor />
         <TooltipHost />
         <DevErrorOverlay />
       </MemoryRouter>

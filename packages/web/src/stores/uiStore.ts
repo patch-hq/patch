@@ -730,6 +730,10 @@ interface UiState {
   snoozeSheet: SnoozeSheetTarget | null;
   openSnoozeSheet(target: SnoozeSheetTarget): void;
   closeSnoozeSheet(): void;
+  /** The goal editor opened from the Snooze sheet, to set a goal and then snooze on it, or `null`. */
+  snoozeGoalEditor: { chatId: string } | null;
+  openSnoozeGoalEditor(chatId: string): void;
+  closeSnoozeGoalEditor(): void;
   /** The toast after a snooze: a title, an optional second line, and Undo. */
   pushSnoozeToast(title: string, subline: string | null, undo: () => void): void;
   codexSignInHost: string | null;
@@ -1550,6 +1554,13 @@ export const useUiStore = create<UiState>((set, get) => ({
         },
       ],
     });
+  },
+  snoozeGoalEditor: null,
+  openSnoozeGoalEditor(chatId) {
+    set({ snoozeGoalEditor: { chatId } });
+  },
+  closeSnoozeGoalEditor() {
+    set({ snoozeGoalEditor: null });
   },
   snoozeSheet: null,
   openSnoozeSheet(target) {

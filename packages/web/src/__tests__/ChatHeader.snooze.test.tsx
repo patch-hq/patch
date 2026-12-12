@@ -93,6 +93,7 @@ describe('ChatHeader — snooze', () => {
     useChatStore.getState()._reset();
     useUiStore.getState().clearToasts();
     useUiStore.getState().closeSnoozeSheet();
+    useUiStore.getState().closeSnoozeGoalEditor();
     vi.mocked(api.snoozeChat)
       .mockReset()
       .mockResolvedValue(undefined as never);
@@ -121,6 +122,20 @@ describe('ChatHeader — snooze', () => {
     ]) {
       expect(menu).toHaveTextContent(label);
     }
+  });
+
+  it('the sheet offers "Set a goal" on Until complete for a chat with none, and opens the goal editor', () => {
+    const r = row();
+    seed(r);
+    render(<ChatHeader row={r} />);
+    fireEvent.click(screen.getByTestId('action-more'));
+    fireEvent.click(screen.getByTestId('action-snooze'));
+    expect(screen.queryByTestId('snooze-sheet-set-goal')).toBeNull();
+    fireEvent.click(screen.getByTestId('snooze-sheet-preset-until-complete'));
+    fireEvent.click(screen.getByTestId('snooze-sheet-set-goal'));
+    expect(useUiStore.getState().snoozeSheet).toBeNull();
+    expect(useUiStore.getState().snoozeGoalEditor).toEqual({ chatId: 'c1' });
+    expect(api.snoozeChat).not.toHaveBeenCalled();
   });
 
   it('menu "Snooze until complete" opens the sheet, applying nothing until confirmed', () => {

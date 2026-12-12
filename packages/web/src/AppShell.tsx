@@ -14,6 +14,7 @@ import { Routes, Route, useNavigate, useLocation } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { SPECIAL_THREAD_IDS, errorCopy, type ExperimentalFeatureKey } from '@patch/wire';
 import { Sidebar } from './components/Sidebar.js';
+import { SnoozeGoalEditor } from './components/SnoozeGoalEditor.js';
 import { SnoozeSheet } from './components/SnoozeSheet.js';
 import { loadSnoozedChats } from './lib/snoozedRows.js';
 import { pruneDeviceCopy } from './lib/pruneDeviceCopy.js';
@@ -877,6 +878,7 @@ export function AppShell(): JSX.Element {
       <ConnectionDiagnosticsGate />
       <ErrorToasts />
       <SnoozeSheet />
+      <SnoozeGoalEditor />
       <ConfirmModal />
       <SpeechSetupModal />
       <FeatureSetupModal />
