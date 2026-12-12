@@ -2,7 +2,7 @@
 // REST/WS/upload path pushes to `uiStore`, so without this the failure is invisible and the control that triggered
 // it reads as a dead no-op.
 //
-// Rendered once at the root layout, above every screen and overlay, pinned to the top below the status bar so a toast
+// Rendered once at the root layout, above every screen and overlay except a ringing call, pinned to the top below the status bar so a toast
 // never covers the composer. Each toast is a level icon, a bold title, an optional detail (two lines; a tap on the toast
 // opens it in full), an optional action and a × to dismiss. An error stays until it is dismissed; info and ok leave by themselves after a few seconds, and wait
 // while a finger is on them. A success has no ×. Up to three show at once; older ones wait behind.
@@ -15,6 +15,9 @@ import { TOAST_STACK_MAX, TOAST_TTL_MS, type UiError, useUiStore } from '../stor
 import { fonts, space, useTheme } from '../lib/theme';
 
 export { TOAST_TTL_MS };
+
+/** A toast's elevation: below a ringing call's sheet, which must never be covered. */
+export const TOAST_ELEVATION = 6;
 
 export function ErrorToasts(): React.ReactElement | null {
   const insets = useSafeAreaInsets();
@@ -85,7 +88,7 @@ function Toast({ toast: e }: { toast: UiError }): React.ReactElement {
         alignSelf: 'center',
         width: '100%',
         maxWidth: 460,
-        elevation: 6,
+        elevation: TOAST_ELEVATION,
       }}
     >
       <Icon size={20} color={tone} testID={`toast-icon-${e.level}`} />

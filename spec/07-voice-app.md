@@ -809,7 +809,7 @@ The same overlay vocabulary applies wherever voice is initiated:
 | Call button with call mode `direct` (any surface)    | Call bar in `call`, direct (target = current chat)         |
 | Hands-free control (web sidebar, mobile chat detail) | Voice bar (mobile: call bar) in `hands-free` (Manager)     |
 | Long-press the bottom Voice tab (mobile)             | Voice-note overlay (target = Manager)                      |
-| Agent-initiated incoming call (Manager)              | Incoming-call banner → on accept, the voice bar / call bar |
+| Agent-initiated incoming call (the calling chat)     | Incoming-call banner → on accept, the voice bar / call bar |
 
 ## End-to-end voice transport
 

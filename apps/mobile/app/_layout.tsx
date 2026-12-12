@@ -377,7 +377,6 @@ export default function RootLayout(): React.ReactElement | null {
             </>
           )}
           <TimeZoneOffer />
-          <IncomingCallSheet />
           <SignInApprovalSheet />
           <VoiceNoteOverlay />
           <ChatLongPressSheet />
@@ -397,6 +396,8 @@ export default function RootLayout(): React.ReactElement | null {
           {/* A dictation whose input is not on screen: the pill, spec/07. */}
           <DictationPill />
           <ErrorToasts />
+          {/* A ringing call goes over the toasts: nothing may cover Accept and Decline. */}
+          <IncomingCallSheet />
           <PermissionExplainerModal />
         </RootFrame>
       </View>

@@ -14,6 +14,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderRN, findHost, byLabel, hasText } from './testUtils/render';
 import { IncomingCallSheet } from '../src/components/IncomingCallSheet';
 import { useVoiceStore } from '../src/stores/voiceStore';
+import { useChatStore } from '../src/stores/chatStore';
+import { TOAST_ELEVATION } from '../src/components/ErrorToasts';
+import { INCOMING_CALL_ELEVATION } from '../src/components/IncomingCallSheet';
 import { startVoiceCall } from '../src/lib/voiceCall';
 
 vi.mock('../src/lib/voiceCall', () => ({
@@ -111,6 +114,33 @@ describe('IncomingCallSheet — rendering the incoming call', () => {
     const r = renderRN(<IncomingCallSheet />);
     expect(hasText(r.root, 'Manager is calling')).toBe(true);
     expect(hasText(r.root, 'Quick check-in?')).toBe(false);
+  });
+
+  it('names the chat that is calling, not the Manager', () => {
+    useChatStore.setState({
+      chats: {
+        c9: { chatId: 'c9', name: 'Call notifications duplicated', folder: '/x' } as never,
+      },
+    });
+    useVoiceStore.setState({
+      incomingCall: { callId: 'c1', chatId: 'c9', message: 'Test', receivedAt: Date.now() },
+    });
+    const r = renderRN(<IncomingCallSheet />);
+    expect(hasText(r.root, 'Call notifications duplicated is calling')).toBe(true);
+    expect(hasText(r.root, 'Manager is calling')).toBe(false);
+    useChatStore.setState({ chats: {} });
+  });
+
+  it('draws above the error toasts, so no toast covers Accept or Decline', () => {
+    expect(INCOMING_CALL_ELEVATION).toBeGreaterThan(TOAST_ELEVATION);
+    useVoiceStore.setState({
+      incomingCall: { callId: 'c1', chatId: 'thread_manager', message: undefined, receivedAt: 1 },
+    });
+    const r = renderRN(<IncomingCallSheet />);
+    const sheet = findHost(r.root, (n) => n.props.testID === 'incoming-call');
+    const style = [sheet.props.style].flat().reduce((a, b) => ({ ...a, ...b }), {});
+    expect(style.elevation).toBe(INCOMING_CALL_ELEVATION);
+    expect(style.zIndex).toBe(INCOMING_CALL_ELEVATION);
   });
 });
 
