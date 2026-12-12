@@ -27,7 +27,6 @@ import {
   resolveCommand,
   sessionModels,
 } from '../src/acpRegistry.js';
-import { HARNESS_TRAITS } from '../src/harnesses.js';
 import { recover, writeRecord } from '../src/providers/acp/record.js';
 
 describe('the acp provider', () => {
