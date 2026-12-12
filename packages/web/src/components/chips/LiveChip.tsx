@@ -1,7 +1,7 @@
 import type { JSX } from 'react';
 import { Bot, CalendarClock, Eye, Globe, SquareTerminal, type LucideIcon } from 'lucide-react';
 import type { LiveKind } from '@patch/wire';
-import { MEASURE_KEY, PLANNED } from '../../lib/useRowWidths.js';
+import { MEASURE_KEY } from '../../lib/useRowWidths.js';
 
 export const LIVE_ICON: Record<LiveKind, LucideIcon> = {
   agent: Bot,
@@ -43,7 +43,6 @@ function RunChip({ kind, text, testId, measureKey, expanded, onPress }: RunChipP
       className="chat-chip chip-run"
       data-testid={testId}
       data-kind={kind}
-      {...{ [PLANNED]: '' }}
       title={text}
       aria-expanded={expanded}
       onClick={onPress}
@@ -88,7 +87,6 @@ export function MoreChip({
       type="button"
       className="chat-chip chip-more"
       data-testid="running-more"
-      {...{ [PLANNED]: '' }}
       aria-expanded={expanded}
       aria-label={`${hidden} more running`}
       onClick={onPress}
