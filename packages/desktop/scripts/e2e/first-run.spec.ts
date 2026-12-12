@@ -25,6 +25,8 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
+  readFileSync,
   readlinkSync,
   writeFileSync,
 } from 'node:fs';
@@ -226,12 +228,27 @@ async function throwawayServer(): Promise<{ code: string; stop: () => void; orig
     HOST: '127.0.0.1',
   };
   const launcher = join(RESOURCES, 'server', 'patch-server');
-  const child: ChildProcess = spawn('/bin/sh', [launcher], { env, stdio: 'ignore' });
+  const logPath = join(home, 'logs', 'e2e-server.log');
+  const log = openSync(logPath, 'w');
+  const child: ChildProcess = spawn('/bin/sh', [launcher], { env, stdio: ['ignore', log, log] });
   const origin = `http://127.0.0.1:${port}`;
+  // The first launch of a freshly unpacked, unsigned app can take minutes on a CI runner;
+  // an exited server is a failure now, with its own output, not a timeout later.
   await expect
-    .poll(async () => (await fetch(`${origin}/api/healthz`).catch(() => null))?.ok ?? false, {
-      timeout: 60_000,
-    })
+    .poll(
+      async () => {
+        if (child.exitCode !== null) {
+          throw new Error(
+            `patch-server exited ${child.exitCode} before it was healthy:\n${readFileSync(logPath, 'utf8')}`,
+          );
+        }
+        return (await fetch(`${origin}/api/healthz`).catch(() => null))?.ok ?? false;
+      },
+      {
+        timeout: 180_000,
+        message: `patch-server never became healthy (log: ${logPath})`,
+      },
+    )
     .toBe(true);
   const out = execFileSync('/bin/sh', [launcher, 'pair', '--url', origin], {
     env,
