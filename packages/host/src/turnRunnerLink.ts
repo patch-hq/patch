@@ -14,7 +14,6 @@ import {
   TURN_META,
   inspectTurnDir,
   keepRunnerLog,
-  readJson,
   retireTurn,
   turnDirFor,
   writeJsonAtomic,
@@ -63,7 +62,7 @@ export class RunnerLink {
   private letGo = false;
   private over = false;
   private runnerProtocol: number | undefined;
-  private drainQueued = false;
+  private drainScheduled = false;
   private readonly reader: OutReader;
   private out: RunnerOutput | undefined;
 
@@ -204,10 +203,10 @@ export class RunnerLink {
 
   /** One read per tick however many nudges arrived in it. */
   private queueDrain(): void {
-    if (this.drainQueued || this.over || this.letGo) return;
-    this.drainQueued = true;
+    if (this.drainScheduled || this.over || this.letGo) return;
+    this.drainScheduled = true;
     setImmediate(() => {
-      this.drainQueued = false;
+      this.drainScheduled = false;
       this.drain();
     });
   }
@@ -273,16 +272,5 @@ export class RunnerLink {
   stop(): void {
     this.over = true;
     this.reader.close();
-  }
-
-  /** End the socket politely, after a kill frame has been sent. */
-  endSocket(): void {
-    this.sock?.end();
-  }
-  get socketOpen(): boolean {
-    return this.sock !== undefined && !this.sock.destroyed;
-  }
-  writeRaw(frame: unknown): void {
-    this.sock?.write(`${JSON.stringify(frame)}\n`);
   }
 }

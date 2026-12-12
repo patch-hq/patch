@@ -66,8 +66,6 @@ export interface RecoveryHost {
   model(chatId: string): string | undefined;
   /** A visible failure: the turn cannot be carried on. */
   cannotContinue(chatId: string, message: string): void;
-  /** The chat's previous host left a turn that start-up has not yet decided about. */
-  restartPending(chatId: string): boolean;
 }
 
 export class RecoveryOwner {
@@ -83,14 +81,6 @@ export class RecoveryOwner {
 
   state(chatId: string): OwedState | undefined {
     return this.states.get(chatId);
-  }
-
-  /**
-   * The turn is being carried on, or the restart that may carry it on has not decided yet.
-   * Nothing may call a turn gone while this holds: only the owner knows whether it survived.
-   */
-  recovering(chatId: string): boolean {
-    return this.parked(chatId) !== undefined || this.host.restartPending(chatId);
   }
 
   /** Sending or parked: the host still holds a turn for this chat. */
@@ -308,16 +298,6 @@ export class RecoveryOwner {
       'owed turn: the provider has it — continuing with one visible message',
     );
     return this.go(chatId, { ...common, message: CONTINUE_TEXT, localId: randomUUID() }, turn.head);
-  }
-
-  /** A restart's turn whose runner survived: sent on verbatim, it reattaches by its id. */
-  reattach(
-    chatId: string,
-    turn: PendingTurn,
-    localId: string,
-    send: Omit<SendRequest, 'chatId' | 'localId'>,
-  ): Promise<void> {
-    return this.go(chatId, { ...send, chatId, localId }, turn);
   }
 
   /** The turn is owed until it runs: `head` is kept on disk so a restart finds it. */

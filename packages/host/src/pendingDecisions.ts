@@ -101,11 +101,6 @@ export function clearAllPendingDecisions(chatDir: string): void {
   writeAll(chatDir, []);
 }
 
-/** Every decision still on disk for a chat — read on restart, nothing else. */
-export function readPendingDecisions(chatDir: string): PendingDecisionRecord[] {
-  return readAll(chatDir);
-}
-
 /** A question or permission the cut-off turn was blocked on died with its process: say each is denied, and forget them. */
 export function abandonPendingDecisions(
   chatDir: string,

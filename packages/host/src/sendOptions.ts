@@ -4,7 +4,6 @@ import {
   type ForkRun,
   type GoalTriggerInfo,
   type HookTriggerInfo,
-  type TurnRequest,
 } from './chat/turnRequest.js';
 import type { ChatInputEvent, ChatInputSource } from '@patch/wire';
 import { voicePrefixForSource } from './specialThreads.js';
@@ -157,20 +156,6 @@ export function sendOptionsToChatInput(req: SendInputOptions): ChatInputEvent {
     ...(req.hookTrigger
       ? { trigger: { kind: 'hook' as const, hooks: req.hookTrigger.hooks } }
       : {}),
-  };
-}
-
-export function turnRequestOf(req: SendInputOptions, message: string): TurnRequest {
-  return {
-    chatId: req.chatId,
-    message,
-    localId: req.localId,
-    ...(req.fork ? { fork: req.fork } : {}),
-    ...(req.origin ? { origin: req.origin } : {}),
-    ...(req.retryOfSeq !== undefined ? { retryOfSeq: req.retryOfSeq } : {}),
-    ...(req.jobTrigger ? { jobTrigger: req.jobTrigger } : {}),
-    ...(req.hookTrigger ? { hookTrigger: req.hookTrigger } : {}),
-    ...(req.goalTrigger ? { goalTrigger: req.goalTrigger } : {}),
   };
 }
 

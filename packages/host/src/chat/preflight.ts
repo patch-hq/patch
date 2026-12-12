@@ -336,10 +336,7 @@ export class Preflight {
     // the log's open turn and writes no second start.
     const onBranch = run.track ?? host.events.branchIdFor(chatId);
     const carriedTurn =
-      run.req.resumes === true ||
-      (localId !== undefined &&
-        host.opts.durableTurns !== undefined &&
-        survivingTurn(host.opts.durableTurns, chatId, localId) !== undefined)
+      run.req.resumes === true
         ? host.chatLog
             .openTurns(chatId)
             .filter((t) => t.branchId === onBranch)
@@ -377,12 +374,7 @@ export class Preflight {
       return false;
     }
     const userContent = persistedUserContent(run.prompt);
-    const reattachesDrawnTurn =
-      run.req.resumes === true ||
-      (retryOfSeq !== undefined &&
-        localId !== undefined &&
-        host.opts.durableTurns !== undefined &&
-        survivingTurn(host.opts.durableTurns, chatId, localId) !== undefined);
+    const reattachesDrawnTurn = run.req.resumes === true;
     const deliversDrawnTurn = !reattachesDrawnTurn && deliverDrawn !== undefined;
     const ownSession =
       session !== undefined && harnessOfSessionId(session) === harnessOfModel(state.model)
