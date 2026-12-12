@@ -36,6 +36,7 @@ afterEach(() => {
 
 function setup() {
   const events: ChatContextEvent[] = [];
+  const announced: WireEvent[] = [];
   let seq = 0;
   const store = new ContextStore(join(home, 'context'), silent);
   const capture = new ContextCapture(
@@ -43,6 +44,12 @@ function setup() {
       logger: silent,
       now: () => 1_700_000_000_000,
       chatLog: { recordedHighWater: () => 42 },
+      metaStore: { pathFor: (id: string) => join(home, 'chats', id, 'meta.json') },
+      harnessConfig: { agentToolGroupsOff: ['timers'] },
+      events: {
+        nextSeq: () => (seq += 1),
+        emit: (e: WireEvent) => announced.push(e),
+      },
     } as never,
     store,
   );
@@ -55,7 +62,7 @@ function setup() {
         emit: (e: WireEvent) => events.push(e as ChatContextEvent),
       },
     }) as unknown as TurnRun;
-  return { capture, store, events, run };
+  return { capture, store, events, announced, run };
 }
 
 const turn = (
@@ -98,7 +105,13 @@ describe('emit only on change', () => {
     const t = setup();
     t.capture.turnStarted(t.run(), turn({ model: 'openai/gpt-5' }));
     const again = new ContextCapture(
-      { logger: silent, now: () => 1, chatLog: { recordedHighWater: () => 0 } } as never,
+      {
+        logger: silent,
+        now: () => 1,
+        chatLog: { recordedHighWater: () => 0 },
+        metaStore: { pathFor: (id: string) => join(home, 'chats', id, 'meta.json') },
+        harnessConfig: {},
+      } as never,
       new ContextStore(join(home, 'context'), silent),
     );
     const events: WireEvent[] = [];
@@ -262,6 +275,22 @@ describe('the goal judge', () => {
     expect(t.capture.readText('c1', r!.promptHash!)!.toString('utf8')).toBe('RULE ON THESE GOALS');
   });
 
+  it('announces the ruling so a goal row can link to it', () => {
+    const t = setup();
+    t.capture.judgeAsked('c1', { model: 'm', strictness: 'review', prompt: 'p', tools: ['Read'] });
+    const [r] = t.store.judgeRulings('c1');
+    expect(t.announced).toEqual([
+      expect.objectContaining({
+        type: 'chat.judge_ruling',
+        chatId: 'c1',
+        rulingId: r!.id,
+        promptHash: r!.promptHash,
+        tools: ['Read'],
+        history: { chatId: 'c1', throughSeq: 42 },
+      }),
+    ]);
+  });
+
   it('at trust there is no history file to point at', () => {
     const t = setup();
     t.capture.judgeAsked('c1', {
@@ -284,5 +313,17 @@ describe('the goal judge', () => {
       });
     }
     expect(t.store.judgeRulings('c1')).toHaveLength(20);
+  });
+});
+
+describe('what a chat loses', () => {
+  it('lists the Patch tools of a group switched off for agents on this host', () => {
+    const t = setup();
+    const run = t.run();
+    t.capture.turnStarted(run, turn());
+    t.capture.noteMessage(run, INIT_MESSAGE);
+    const item = t.events[0]!.manifest.items.find((i) => i.id === 'tools.native-removals');
+    const text = t.capture.readText('c1', item!.hash!)!.toString('utf8');
+    expect(text).toContain('patch_set_timer');
   });
 });

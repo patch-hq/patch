@@ -1392,6 +1392,38 @@ export const ChatContextEvent = z
 export type ChatContextEvent = z.infer<typeof ChatContextEvent>;
 
 /**
+ * A goal judge ruling's received context: what the judge was asked, announced when it is asked so
+ * a goal row can link to it. "In force at a goal row" is the latest ruling with a `seq` at or below
+ * the row's. Carries no text: the rendered prompt is a blob the host serves by `promptHash`, the
+ * judge's history file is rebuilt from the chat's record up to `history.throughSeq`.
+ */
+export const ChatJudgeRulingEvent = z
+  .object({
+    type: z.literal('chat.judge_ruling'),
+    chatId: z.string().min(1),
+    seq: z.number().int().nonnegative(),
+    /** Unique within the chat. */
+    rulingId: z.string().min(1),
+    at: z.number().int().nonnegative(),
+    model: z.string(),
+    strictness: z.string(),
+    /** sha256 of the rendered prompt; absent when it could not be kept (`error` says why). */
+    promptHash: z.string().min(1).optional(),
+    promptBytes: z.number().int().nonnegative(),
+    /** The tools the judge had, by name. */
+    tools: z.array(z.string()),
+    history: z
+      .object({ chatId: z.string().min(1), throughSeq: z.number().int().nonnegative() })
+      .strict()
+      .nullable(),
+    error: z.string().min(1).optional(),
+    createdAt: z.number().optional(),
+    ...forSurfaceIdField,
+  })
+  .strict();
+export type ChatJudgeRulingEvent = z.infer<typeof ChatJudgeRulingEvent>;
+
+/**
  * One block of a tool result's structured `content`, when it IS Anthropic's
  * content-block shape (see the comment on `ChatToolResultEvent.result`
  * above). Exported so any consumer that wants to detect an image (currently
@@ -11804,6 +11836,7 @@ export const WireEvent = z.discriminatedUnion('type', [
   ChatToolResultEvent,
   ChatProviderContextEvent,
   ChatContextEvent,
+  ChatJudgeRulingEvent,
   ChatNoteEvent,
   ChatPermissionRequestEvent,
   ChatPermissionExpiryUpdateEvent,
@@ -12172,6 +12205,7 @@ export const EVENT_SCHEMAS = {
   'chat.tool_result': ChatToolResultEvent,
   'chat.provider_context': ChatProviderContextEvent,
   'chat.context': ChatContextEvent,
+  'chat.judge_ruling': ChatJudgeRulingEvent,
   'chat.note': ChatNoteEvent,
   'chat.permission_request': ChatPermissionRequestEvent,
   'chat.permission_expiry_update': ChatPermissionExpiryUpdateEvent,

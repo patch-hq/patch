@@ -18,6 +18,11 @@ export interface FileSources {
   /** Claude Code's config directory: where the user's CLAUDE.md, skills and memory live. */
   configDir: string;
   cwd: string;
+  /**
+   * The chat's own `CLAUDE_CONFIG_DIR` (`~/.patch/chats/<id>/claude`). Claude Code writes and reads
+   * auto memory there, not in `configDir`, which only holds what is linked in from the user's own.
+   */
+  chatConfigDir?: string;
   /** The user's home, for personal skills. */
   home?: string;
   /** Auto memory is switched off for this chat. */
@@ -107,7 +112,12 @@ export function readUserFiles(src: FileSources): { files: FileRead[]; failures: 
 
   // Auto memory: MEMORY.md and its topic files.
   if (src.memoryOff !== true) {
-    const memoryDir = join(src.configDir, 'projects', encodeProjectDir(src.cwd), 'memory');
+    const memoryDir = join(
+      src.chatConfigDir ?? src.configDir,
+      'projects',
+      encodeProjectDir(src.cwd),
+      'memory',
+    );
     try {
       for (const name of readdirSync(memoryDir)
         .filter((n) => n.endsWith('.md'))

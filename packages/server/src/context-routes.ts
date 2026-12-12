@@ -2,7 +2,7 @@
 //
 //   GET /api/chats/:chatId/context[?atSeq=N]
 //       The manifest in force at `atSeq` (default: now) and the list of captures, so a surface can
-//       offer "Now" and "At turn N". Manifests are `chat.context` events in the chat's log; the
+//       offer "Now" and "At turn N", and the goal judge's rulings (`judgeRulings`). Manifests are `chat.context` events in the chat's log; the
 //       server keeps them like the rest of the history. Carries no text.
 //   GET /api/chats/:chatId/context/blob/:sha
 //       The text behind one manifest item (a CLAUDE.md, a memory file), asked of the host that
@@ -15,7 +15,7 @@
 // slow host keeps its own status.
 
 import type { FastifyInstance } from 'fastify';
-import type { ChatContextEvent, WireEvent } from '@patch/wire';
+import type { ChatContextEvent, ChatJudgeRulingEvent, WireEvent } from '@patch/wire';
 import type { ChatLogStore } from './chat-log-store.js';
 import type { ChatRegistry } from './chat-registry.js';
 import type { HostLink } from './host-link.js';
@@ -37,6 +37,11 @@ const STATUS_BY_CODE = { not_found: 404, too_large: 413, internal: 502 } as cons
 
 const captures = (log: Pick<ChatLogStore, 'read'>, chatId: string): ChatContextEvent[] =>
   log.read(chatId, -1).filter((e: WireEvent): e is ChatContextEvent => e.type === 'chat.context');
+
+const rulings = (log: Pick<ChatLogStore, 'read'>, chatId: string): ChatJudgeRulingEvent[] =>
+  log
+    .read(chatId, -1)
+    .filter((e: WireEvent): e is ChatJudgeRulingEvent => e.type === 'chat.judge_ruling');
 
 export function registerContextRoutes(app: FastifyInstance, deps: ContextRoutesDeps): void {
   type ContextRoute = { Params: { chatId: string }; Querystring: { atSeq?: string } };
@@ -69,6 +74,8 @@ export function registerContextRoutes(app: FastifyInstance, deps: ContextRoutesD
           hash: c.hash,
           capturedAt: c.manifest.capturedAt,
         })),
+        // What each goal judge ruling was asked, newest last; the goal rows link by `seq`.
+        judgeRulings: rulings(deps.chatLogStore, chatId).map(({ type: _type, ...r }) => r),
       });
     }),
   );
@@ -86,9 +93,10 @@ export function registerContextRoutes(app: FastifyInstance, deps: ContextRoutesD
           .code(404)
           .send({ error: 'chat_not_found', message: `chat not found: ${chatId}` });
       }
-      const named = captures(deps.chatLogStore, chatId).some((c) =>
-        c.manifest.items.some((item) => item.hash === sha),
-      );
+      const named =
+        captures(deps.chatLogStore, chatId).some((c) =>
+          c.manifest.items.some((item) => item.hash === sha),
+        ) || rulings(deps.chatLogStore, chatId).some((r) => r.promptHash === sha);
       if (!named) {
         return reply
           .code(404)

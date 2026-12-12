@@ -10,12 +10,18 @@
 // and nothing here throws into the turn that is being recorded.
 
 import { join } from 'node:path';
-import { providerForModel, type ProviderId, type ContextManifest } from '@patch/wire';
+import {
+  agentDisabledToolIds,
+  providerForModel,
+  type ProviderId,
+  type ContextManifest,
+} from '@patch/wire';
 import type { AppendedPiece } from '../chat/appendedPrompt.js';
 import { joinAppended } from '../chat/appendedPrompt.js';
 import type { ChatPart } from '../chat/context.js';
 import type { TurnRun } from '../chat/turnRun.js';
-import { patchHomeOf } from '../meta.js';
+import { chatDirOf, patchHomeOf } from '../meta.js';
+import { chatClaudeDir } from '../claudeSessionStore.js';
 import { mcpServerInstructions } from '../mcpClient.js';
 import { discoverSkills, skillCatalogueText } from '../projectSkills.js';
 import { DISALLOWED_NATIVE_TOOLS, type ExtraMcpServer, type SdkRunOptions } from '../sdkBackend.js';
@@ -31,9 +37,9 @@ import {
   type McpServerListing,
   type ParsedInit,
 } from './manifest.js';
-import { ContextStore, sha256 } from './store.js';
+import { ContextStore, sha256, type JudgeRulingRecord } from './store.js';
 
-export type ContextCaptureHost = ChatPart<'chatLog'>;
+export type ContextCaptureHost = ChatPart<'chatLog' | 'harnessConfig' | 'events' | 'metaStore'>;
 
 /** What a turn hands over when it has assembled the provider's options. */
 export interface TurnCapture {
@@ -115,7 +121,7 @@ export class ContextCapture {
     const { chatId } = run;
     const provider = providerForModel(input.options.model);
     try {
-      const base = this.gather(provider, input);
+      const base = this.gather(provider, input, chatId);
       const prior = this.chats.get(chatId);
       const init = base.traits.reportsInit ? prior?.init : undefined;
       this.chats.set(chatId, { base, init });
@@ -144,7 +150,7 @@ export class ContextCapture {
   }
 
   /** What the manifest needs from this turn, read now. Throws only for what cannot be a section. */
-  private gather(provider: ProviderId, input: TurnCapture): CaptureInputs {
+  private gather(provider: ProviderId, input: TurnCapture, chatId: string): CaptureInputs {
     const { options, pieces } = input;
     const { context: traits } = harnessTraitsForModel(options.model);
     // The text each provider is actually sent: some change it on the way (Codex drops sentences that are Claude Code's).
@@ -157,6 +163,7 @@ export class ContextCapture {
     const reads = traits.loadsUserFiles
       ? readUserFiles({
           configDir: realClaudeConfigDir(),
+          chatConfigDir: chatClaudeDir(chatDirOf(this.host.metaStore, chatId)),
           cwd: options.cwd,
           memoryOff: options.memoryEnabled === false,
         })
@@ -177,7 +184,12 @@ export class ContextCapture {
       pieces: sent,
       systemPrompt: options.systemPrompt,
       toolEdits: input.toolEdits,
-      nativeRemovals: [...DISALLOWED_NATIVE_TOOLS, ...(options.disabledTools ?? [])],
+      nativeRemovals: [
+        ...DISALLOWED_NATIVE_TOOLS,
+        ...(options.disabledTools ?? []),
+        // A Patch tool whose group is switched off for agents on this host is removed too.
+        ...agentDisabledToolIds(this.host.harnessConfig.agentToolGroupsOff ?? []),
+      ],
       mcpServers: listing(options),
       patchMcpOff: options.patchMcpOff === true || options.mcpServer === undefined,
       skillCatalogue,
@@ -257,11 +269,14 @@ export class ContextCapture {
     try {
       const { hash, bytes } = this.store.put(asked.prompt);
       this.store.addJudge(chatId, { ...base, promptHash: hash, promptBytes: bytes });
+      this.announceJudge(chatId, { ...base, promptHash: hash, promptBytes: bytes });
     } catch (err) {
       const error = err instanceof Error ? err.message : String(err);
       this.host.logger.error({ chatId, err: error }, 'judge capture failed');
       try {
-        this.store.addJudge(chatId, { ...base, promptHash: null, promptBytes: 0, error });
+        const failed = { ...base, promptHash: null, promptBytes: 0, error };
+        this.store.addJudge(chatId, failed);
+        this.announceJudge(chatId, failed);
       } catch (storeErr) {
         this.host.logger.error(
           { chatId, err: (storeErr as Error).message },
@@ -269,6 +284,25 @@ export class ContextCapture {
         );
       }
     }
+  }
+
+  /** Tell the surfaces a ruling's received context exists, so a goal row can link to it. */
+  private announceJudge(chatId: string, ruling: JudgeRulingRecord): void {
+    this.host.events.emit({
+      type: 'chat.judge_ruling',
+      chatId,
+      seq: this.host.events.nextSeq(chatId),
+      rulingId: ruling.id,
+      at: ruling.at,
+      model: ruling.model,
+      strictness: ruling.strictness,
+      ...(ruling.promptHash === null ? {} : { promptHash: ruling.promptHash }),
+      promptBytes: ruling.promptBytes,
+      tools: ruling.tools,
+      history: ruling.history,
+      ...(ruling.error === undefined ? {} : { error: ruling.error }),
+      createdAt: this.host.now(),
+    });
   }
 
   // ---------- serving ----------

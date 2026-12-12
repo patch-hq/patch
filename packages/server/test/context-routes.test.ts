@@ -108,7 +108,7 @@ describe('context routes', () => {
       headers: auth,
     });
     expect(res.statusCode).toBe(200);
-    expect(res.json()).toEqual({ chatId: 'c1', context: null, captures: [] });
+    expect(res.json()).toEqual({ chatId: 'c1', context: null, captures: [], judgeRulings: [] });
   });
 
   it('answers the capture in force at a turn, and lists them all', async () => {
@@ -128,6 +128,37 @@ describe('context routes', () => {
     expect((await get('?atSeq=5')).json().context).toMatchObject({ seq: 2, hash: 'h2' });
     expect((await get('?atSeq=1')).json().context).toBeNull();
     expect((await get('?atSeq=x')).statusCode).toBe(400);
+  });
+
+  it('lists the goal judge rulings, and relays the text a ruling names', async () => {
+    const { built, link, auth } = await boot();
+    link.emit({
+      type: 'chat.judge_ruling',
+      chatId: 'c1',
+      seq: 6,
+      rulingId: 'r1',
+      at: 5,
+      model: 'm',
+      strictness: 'review',
+      promptHash: SHA,
+      promptBytes: 3,
+      tools: ['Read'],
+      history: { chatId: 'c1', throughSeq: 5 },
+    } as WireEvent);
+    const list = await built.app.inject({
+      method: 'GET',
+      url: '/api/chats/c1/context',
+      headers: auth,
+    });
+    expect(list.json().judgeRulings).toEqual([
+      expect.objectContaining({ seq: 6, rulingId: 'r1', promptHash: SHA, tools: ['Read'] }),
+    ]);
+    const blob = await built.app.inject({
+      method: 'GET',
+      url: `/api/chats/c1/context/blob/${SHA}`,
+      headers: auth,
+    });
+    expect(blob.statusCode).toBe(200);
   });
 
   it('needs a credential and a chat the account has', async () => {
