@@ -1817,6 +1817,36 @@ describe('PatchWs — server refuses the hello as too old', () => {
     expect(usePresenceStore.getState().updateNeeded).toBe('bundle');
   });
 
+  it("a desktop app carrying its screens fetches the server's and does not just reload the same ones", async () => {
+    const updateWebBundle = vi.fn().mockResolvedValue('applied');
+    (window as unknown as { patch: unknown }).patch = { updateWebBundle };
+    const { fake } = await connectAndOpen();
+    fake.close(CLOSE_CLIENT_TOO_OLD, CLIENT_TOO_OLD_REASON);
+    expect(updateWebBundle).toHaveBeenCalledTimes(1);
+    expect(reload).not.toHaveBeenCalled();
+    expect(usePresenceStore.getState().updateNeeded).toBeNull();
+  });
+
+  it('with nothing newer to run it says the app itself needs updating', async () => {
+    (window as unknown as { patch: unknown }).patch = {
+      updateWebBundle: vi.fn().mockResolvedValue('current'),
+    };
+    const { fake } = await connectAndOpen();
+    fake.close(CLOSE_CLIENT_TOO_OLD, CLIENT_TOO_OLD_REASON);
+    await vi.waitFor(() => expect(usePresenceStore.getState().updateNeeded).toBe('shell'));
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it('a failed bundle update is said, not retried in a loop', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    (window as unknown as { patch: unknown }).patch = {
+      updateWebBundle: vi.fn().mockRejectedValue(new Error('the server cannot be reached')),
+    };
+    const { fake } = await connectAndOpen();
+    fake.close(CLOSE_CLIENT_TOO_OLD, CLIENT_TOO_OLD_REASON);
+    await vi.waitFor(() => expect(usePresenceStore.getState().updateNeeded).toBe('bundle'));
+  });
+
   it('a desktop shell from before identities still connects, saying who it is like a browser', async () => {
     (window as unknown as { patch: unknown }).patch = {};
     const { fake } = await connectAndOpen();

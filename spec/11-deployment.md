@@ -168,7 +168,8 @@ On a Mac the server is its own launchd service, like the host (`02-host.md`
 app's first run (`05-surfaces.md` § Desktop first run) installs the server
 release the app carries into an install home laid out as in § Server
 installation, registers it as a launchd agent for the user, and starts it.
-The desktop app is only a window onto it: quitting the app leaves the server
+The desktop app is the server's client, not its host: it carries its own screens
+(§ Desktop web bundle) and takes only data from the server. Quitting the app leaves the server
 running, and opening the app again connects to the running server. The server
 runs while the Mac is awake; it stops when the Mac sleeps and when it shuts
 down, and starts again at login and on wake. There is no in-app stop. A newer desktop app installs the server release it carries and
@@ -437,13 +438,74 @@ Updating one part on its own while the switch is off is a bug.
 - `GET /api/version` reports `release: { available, autoUpdate, updating }`.
 - The window has one prompt, never two: "A new version of Patch is ready." with
   one Restart button. In the desktop app the shell owns the question: it folds
-  its build staged by Squirrel, the page being behind the server, and the
-  server's `pending` into one state the banner displays. A page behind while a
-  Mac build is pending waits for it (up to 45 minutes), so one press does both.
-  Pressing it relaunches the app into its staged build, or reloads the page.
+  its build staged by Squirrel and a newer web bundle that has fully arrived
+  (§ Desktop web bundle) into one state the banner displays. Nothing is shown
+  while either is still downloading. Pressing it relaunches the app into its
+  staged build, or runs the new web bundle. With the switch on, a staged web
+  bundle runs by itself once no window is in front and no call is live, so the
+  prompt only appears for what cannot apply unseen.
   Each version is handed to Squirrel once, and a copy of the app opened while
   Squirrel's installer is running hands over to a helper and quits. Hosts and the server never
   prompt. A restart that fails says so and says what to do.
+
+## Desktop web bundle
+
+The desktop app carries its own screens, like the phone app. The window never
+loads screen code from the server: it loads the web UI the app holds on disk and
+asks the server only for data. A screen not opened yet therefore never depends on
+the server still holding the version the window started on, and with the server
+unreachable the app still opens.
+
+- Two copies. The web build inside the server release the app carries
+  (`resources/server/web`) is the floor. Newer versions are downloaded under the
+  app's data folder (`web-bundle/versions/<version>`). The app runs the newest of
+  the carried build and the downloaded one it last applied, so installing a newer
+  app is never undone by an older download.
+- Served locally. The app starts a listener on a loopback port, chosen once and
+  kept so the page keeps one origin and its stored data. `/app/*` is read from the
+  running bundle (content-hashed `assets/*` from any version held, so a window on
+  an older version never meets a chunk that has gone; an asset none holds is a
+  plain 404). Everything else (`/api`, `/ws`, `/device`, `/audio`) is carried to
+  the connected server, WebSockets byte for byte so close codes arrive as sent,
+  through the relay bridge when the server is reached by relay. The page reads and
+  writes its own origin and cannot tell. A server that cannot be reached drops the
+  connection, which the page reports as the server being unreachable, over the
+  data it already holds. Pairing codes, install commands and share links name the
+  server, not the loopback address: the shell hands the page the server's origin
+  (`window.patch.serverOrigin`). A web build missing from disk is a fault, said as
+  one (the load diagnostic: "Patch's own screens are missing from this app").
+- Published by the server. `GET /api/web-bundle` (unauthenticated, like the
+  update feed) describes the web build the server serves: version, the wire
+  protocol and the oldest surface protocol it still serves, the account's Update
+  automatically switch, and every file with its size and sha256. The files
+  themselves are `/app/<path>`. A server that runs from the carried release
+  (the Mac's own server) publishes nothing the app takes: it is the release the
+  app carries.
+- Downloaded whole. The shell checks at launch, hourly and when a page sees the
+  server on another bundle. A newer version is fetched into a scratch folder, each
+  file checked against its size and checksum, the bundle's own manifest written
+  last, and the folder renamed into place. A download that fails any check, or
+  stops half way, leaves nothing behind and is reported as a failed check, never
+  as up to date. A version is applied only when every file it names is present.
+- Applied on restart, or when idle. Nothing runs from a download until it is
+  applied. Restart applies it and reloads the windows. With Update automatically
+  on it applies by itself once no window is focused and no call is live. The
+  previous two versions stay on disk so open windows keep their chunks.
+- Negotiated by the wire protocol. A bundle older than the server's
+  `MIN_SURFACE_PROTOCOL` is refused at `hello` (`CLOSE_CLIENT_TOO_OLD`); the page
+  asks the shell (`updateWebBundle`) to fetch and run the server's bundle, which
+  reloads the window onto it. When the server's bundle is no newer than the one
+  running, the page says the app itself needs updating. A bundle newer than the
+  server's reads like any newer client: the compatibility contract
+  (`03-wire-protocol.md`) is what keeps older supported clients working.
+- Not in the bundle. Anything that needs new native code (a preload method, a new
+  permission, a shell feature) still needs a new app build. A page uses such a
+  feature only when the shell reports it, so an older shell with newer screens
+  degrades by lacking the feature, never by failing.
+
+A browser keeps loading `/app` from the server. So that an open tab is never left
+without a chunk, the server answers a hashed asset from any release the install
+still keeps (§ SPA cache headers above).
 
 ## Mobile updates (Android)
 

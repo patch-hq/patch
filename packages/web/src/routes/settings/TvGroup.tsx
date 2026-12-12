@@ -11,6 +11,7 @@ import { useUiStore } from '../../stores/uiStore.js';
 import { Group, Note, OnlineDot, Row } from './ui.js';
 import { useDevices } from './DevicesPage.js';
 import { errorCopy } from '@patch/wire';
+import { serverOrigin } from '../../lib/serverOrigin.js';
 
 function AddTv({ onClose }: { onClose: () => void }): JSX.Element {
   const [label, setLabel] = useState('');
@@ -18,7 +19,7 @@ function AddTv({ onClose }: { onClose: () => void }): JSX.Element {
   const [error, setError] = useState<string | null>(null);
   const [token, setToken] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
-  const server = window.location.origin;
+  const server = serverOrigin();
   const qc = useQueryClient();
 
   const add = async (): Promise<void> => {

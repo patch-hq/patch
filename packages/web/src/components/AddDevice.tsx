@@ -10,13 +10,14 @@ import { useRef, useState } from 'react';
 import { screenAddress } from '@patch/wire/device-control';
 import { api } from '../api/rest.js';
 import { COPY_FAILED, useCopy } from '../lib/useCopy.js';
+import { serverOrigin } from '../lib/serverOrigin.js';
 
 export function AddDevice({ onClose }: { onClose: () => void }): JSX.Element {
   const [label, setLabel] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [token, setToken] = useState<string | null>(null);
-  const server = window.location.origin;
+  const server = serverOrigin();
   const id = 'screen';
 
   const add = async (): Promise<void> => {

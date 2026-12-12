@@ -20,6 +20,7 @@
 // from.
 
 import { useWebUpdateStore } from '../stores/webUpdateStore.js';
+import { getDesktopBridge } from './desktopBridge.js';
 
 const BUNDLE_RE = /assets\/index-[A-Za-z0-9_-]+\.js/;
 
@@ -45,6 +46,13 @@ export function onServerVersion(deployedBundle: string | null | undefined): void
   if (!deployedBundle) return;
   const running = runningBundle();
   if (!running || running === deployedBundle) return;
+  // The desktop app runs the screens it carries, which are not the server's to replace: the
+  // shell fetches the server's in the background and offers them once they have fully arrived.
+  const bridge = getDesktopBridge();
+  if (bridge?.updateWebBundle) {
+    bridge.checkForUpdateNow?.();
+    return;
+  }
   useWebUpdateStore.getState().setAvailable(deployedBundle);
 }
 

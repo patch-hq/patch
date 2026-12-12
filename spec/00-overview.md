@@ -4,7 +4,7 @@ Patch runs and steers coding agents from anywhere. Each agent is a provider reac
 
 Surfaces, hosts and one server. A host is any machine whose files and commands the agent works with: an always-on box, a laptop, a work machine. It is installed on each machine and runs as an OS-managed service, starting at boot and running independently of any surface. See `02-host.md`.
 
-The server is a role, not a machine. It holds every chat's record, decides every chat's status and is the one place surfaces read from. It runs on its own always-on box, or on a user's Mac as its own background service that the desktop app is only a window onto. Its data is one self-contained folder. A server with no public address is reached through an optional relay, which holds no state. See `01-server.md` and `11-deployment.md`.
+The server is a role, not a machine. It holds every chat's record, decides every chat's status and is the one place surfaces read from. It runs on its own always-on box, or on a user's Mac as its own background service that the desktop app connects to (the app carries its own screens and takes only data from it). Its data is one self-contained folder. A server with no public address is reached through an optional relay, which holds no state. See `01-server.md` and `11-deployment.md`.
 
 The server and hosts are separate roles even when they share a machine, because a host is usually unreachable and is only a worker. Hosts dial out to the server and hold that connection, which is what lets a laptop behind NAT be a host at all. A server on an always-on box also gives webhooks and push a fixed address to arrive at while every host is asleep; a server on a Mac stops when that Mac sleeps or shuts down.
 

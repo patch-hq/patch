@@ -12,6 +12,7 @@ import { patchShared } from './sharedWrite.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { OpenAtLoginRow } from './OpenAtLoginRow.js';
 import { Group, Row, SettingsPage } from './ui.js';
+import { serverOrigin } from '../../lib/serverOrigin.js';
 
 export function AccountPage(): JSX.Element {
   const pushError = useUiStore((s) => s.pushError);
@@ -82,7 +83,7 @@ export function AccountPage(): JSX.Element {
             testid="build-line"
             sub={
               <>
-                <code data-testid="build-origin">{window.location.origin}</code>
+                <code data-testid="build-origin">{serverOrigin()}</code>
                 {' · '}
                 <code data-testid="build-sha">{health?.gitSha ?? '—'}</code>
               </>
