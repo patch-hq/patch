@@ -61,6 +61,7 @@ import { playCallSound } from './callSounds';
 import { waitForCallRoute } from './callRoute';
 import { useReadAloud } from './readAloud';
 import { startMicCapture, stopMicCapture } from './voiceMic';
+import { ensurePermission } from './permissionGate';
 import { errorCopy } from '@patch/wire';
 
 export interface PatchDirectCallModule {
@@ -320,6 +321,8 @@ interface DirectCallDeps {
   };
   /** Open Settings → Voice calls when this phone has a step still to pick (tests stub it). */
   openSetup?: () => void;
+  /** Ask for the microphone (tests stub it). */
+  micPermission?: () => Promise<boolean>;
 }
 
 interface Spec {
@@ -458,6 +461,13 @@ function recordTiming(chatId: string, callId: string, line: string): void {
 
 async function openLine(spec: Spec, holdAudio: HoldAudio): Promise<void> {
   const { chatId, resolved } = spec;
+  // The call service promotes itself to a microphone foreground service, and
+  // Android kills the whole app when that happens without the permission. A call
+  // that can resume at launch reaches here before anything else has asked.
+  if (!(await (deps.micPermission ?? (() => ensurePermission('microphone')))())) {
+    failLine('micFailed', 'Patch has no permission to use the microphone.');
+    return;
+  }
   const prefs = useSettingsStore.getState().data!.preferences;
   let runtime: DirectCall;
   try {
