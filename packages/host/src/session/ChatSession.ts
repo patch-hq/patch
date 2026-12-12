@@ -19,6 +19,7 @@ import type {
 import type { Ledger, LedgerEntry, TurnMeta } from './ledger.js';
 import { messageUuid } from './ledger.js';
 import { specHash, type SessionSpec } from './spec.js';
+import { andThen, type MaybeAsync } from './maybeAsync.js';
 
 export type SessionState = 'closed' | 'starting' | 'busy' | 'idle';
 
@@ -60,14 +61,14 @@ export interface SessionObserver {
   /** The agent began this message. */
   started(entry: LedgerEntry): void;
   /** What the agent said. */
-  output(output: unknown): void | Promise<void>;
+  output(output: unknown): MaybeAsync<void>;
   /** Everything handed over has been worked through; the one place the chat is settled. */
-  settle(): void | Promise<void>;
+  settle(): MaybeAsync<void>;
   /** The process went before finishing these started messages. */
-  cutOff(entries: LedgerEntry[]): void | Promise<void>;
+  cutOff(entries: LedgerEntry[]): MaybeAsync<void>;
   /** The provider reported a failure; the process is closed and the owner decides what it means. */
   /** True when the failure parked the chat: what is still owed waits for the park to lift. */
-  failed(failure: SessionFailure): boolean | Promise<boolean>;
+  failed(failure: SessionFailure): MaybeAsync<boolean>;
   /** The process kept dying before starting anything: these messages are kept, not run, until the owner delivers them again. */
   gaveUp(entries: LedgerEntry[], exit: { code: number | null; signal: string | null }): void;
   requiresAction(): void;
@@ -102,8 +103,7 @@ export class ChatSession {
   private startedSinceLaunch = false;
   private launching: Promise<void> | undefined;
   private parked = false;
-  /** Events are handled one at a time, in the order they came, because the owner's steps on them can wait. */
-  private events: Promise<void> = Promise.resolve();
+  private pending: Promise<void> | undefined;
   private launchAbort: AbortController | undefined;
   private readonly stateListeners: ((state: SessionState) => void)[] = [];
 
@@ -250,7 +250,7 @@ export class ChatSession {
       return;
     }
     const { handed, started } = this.deps.ledger.takeInherited();
-    this.cutOff(started);
+    await this.cutOff(started);
     this.deps.ledger.requeueHanded(handed);
     if (this.deps.ledger.in('accepted').length > 0) await this.deliverOwed();
   }
@@ -321,11 +321,19 @@ export class ChatSession {
     let handed = 0;
     for (const entry of owed) {
       if (!(launched && handed === 0) && this.needsOther(entry, proc)) break;
+      if (this.mustHold(entry, proc)) break;
       proc.provider.send(entry);
       this.deps.ledger.advance(entry.uuid, 'handed');
       handed++;
     }
     if (handed > 0) this.setState('busy');
+  }
+
+  /** The agent is working on something and cannot take this message into it: it waits in the ledger for the agent to be idle. */
+  private mustHold(entry: LedgerEntry, proc: StartedProcess): boolean {
+    if (entry.mode === 'now' || this.deps.ledger.in('handed', 'started').length === 0) return false;
+    const { takes } = proc.provider;
+    return !takes.steer || (entry.mode === 'afterTurn' && !takes.afterTurn);
   }
 
   /** A model or permission mode changed since the process last heard of it: it is told before the next message. */
@@ -350,14 +358,20 @@ export class ChatSession {
     });
   }
 
+  /** One event at a time, in the order they came: the owner's step on one can take time, and the next waits for it. */
   private onEvent(from: StartedProcess, event: SessionEvent): void {
-    const next = this.events.then(() => this.handle(from, event));
-    this.events = next.catch(() => undefined);
+    const step = (): MaybeAsync<void> => this.handle(from, event);
+    const result = this.pending === undefined ? step() : this.pending.then(step);
+    if (!(result instanceof Promise)) return;
+    const mine = result.finally(() => {
+      if (this.pending === mine) this.pending = undefined;
+    });
+    this.pending = mine;
     // A step of the owner that threw is not swallowed: it surfaces as an unhandled rejection.
-    void next;
+    void mine;
   }
 
-  private async handle(from: StartedProcess, event: SessionEvent): Promise<void> {
+  private handle(from: StartedProcess, event: SessionEvent): MaybeAsync<void> {
     if (from !== this.current) return;
     const { ledger, observer } = this.deps;
     switch (event.type) {
@@ -378,8 +392,7 @@ export class ChatSession {
         ledger.advance(event.uuid, 'cancelled');
         break;
       case 'output':
-        await observer.output(event.output);
-        break;
+        return observer.output(event.output);
       case 'requiresAction':
         observer.requiresAction();
         break;
@@ -387,29 +400,33 @@ export class ChatSession {
         // What it had started is what failed; the owner is told once, and what was only handed over goes to the next process.
         for (const uuid of event.failure.startedUuids) ledger.advance(uuid, 'cancelled');
         this.closing ??= 'failed';
-        this.parked = await observer.failed(event.failure);
-        from.provider.close();
-        break;
+        return andThen(observer.failed(event.failure), (parked) => {
+          this.parked = parked;
+          from.provider.close();
+        });
       case 'idle':
         // A message handed over as the agent finished is still to be run: the idle that follows it is the real one.
-        if (!ledger.unsettled) await this.settle(from);
+        if (ledger.unsettled) break;
+        // What the agent could not take while it worked goes in now; the chat settles when nothing is left.
+        this.flush();
+        if (!ledger.unsettled) return this.settle(from);
         break;
       case 'exited':
-        await this.onExit(event);
-        break;
+        return this.onExit(event);
     }
   }
 
-  private async settle(from: StartedProcess): Promise<void> {
+  private settle(from: StartedProcess): MaybeAsync<void> {
     this.setState('idle');
     // Recorded first: a crash during the steps after it leaves them undone, not run twice.
     from.provider.markSettled();
-    await this.deps.observer.settle();
-    // What settling sent the agent (the next todo, a goal's nudge) has it busy again.
-    if (this.status !== 'idle') return;
-    const reason = this.closeReasonAtSettle(from);
-    if (reason !== undefined) void this.close(reason);
-    else this.armIdleTimer();
+    return andThen(this.deps.observer.settle(), () => {
+      // What settling sent the agent (the next todo, a goal's nudge) has it busy again.
+      if (this.status !== 'idle') return;
+      const reason = this.closeReasonAtSettle(from);
+      if (reason !== undefined) void this.close(reason);
+      else this.armIdleTimer();
+    });
   }
 
   private closeReasonAtSettle(from: StartedProcess): CloseReason | undefined {
@@ -423,7 +440,7 @@ export class ChatSession {
     return undefined;
   }
 
-  private async onExit(exit: { code: number | null; signal: string | null }): Promise<void> {
+  private onExit(exit: { code: number | null; signal: string | null }): MaybeAsync<void> {
     const { ledger } = this.deps;
     const requested = this.closing !== undefined && this.closing !== 'failed';
     this.current = undefined;
@@ -434,21 +451,22 @@ export class ChatSession {
     this.setState('closed');
     for (const w of this.exitWaiters.splice(0)) w();
     if (requested) return;
-    await this.cutOff(this.deps.ledger.in('started'));
-    if (!this.startedSinceLaunch) this.futileExits++;
-    const owed = ledger.in('accepted');
-    const parked = this.parked;
-    this.parked = false;
-    if (owed.length === 0 || parked) return;
-    if (this.futileExits < MAX_FUTILE_RESTARTS) void this.deliverOwed();
-    else this.deps.observer.gaveUp(owed, exit);
+    return andThen(this.cutOff(ledger.in('started')), () => {
+      if (!this.startedSinceLaunch) this.futileExits++;
+      const owed = ledger.in('accepted');
+      const parked = this.parked;
+      this.parked = false;
+      if (owed.length === 0 || parked) return;
+      if (this.futileExits < MAX_FUTILE_RESTARTS) void this.deliverOwed();
+      else this.deps.observer.gaveUp(owed, exit);
+    });
   }
 
   /** Messages the agent had started that its process did not finish: withdrawn, and the owner told. */
-  private async cutOff(cutOff: LedgerEntry[]): Promise<void> {
+  private cutOff(cutOff: LedgerEntry[]): MaybeAsync<void> {
     if (cutOff.length === 0) return;
     for (const e of cutOff) this.deps.ledger.advance(e.uuid, 'cancelled');
-    await this.deps.observer.cutOff(cutOff);
+    return this.deps.observer.cutOff(cutOff);
   }
 
   private untilExited(): Promise<void> {

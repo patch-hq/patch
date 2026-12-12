@@ -7,6 +7,7 @@ import type {
   ProviderSession,
   SessionEvent,
   SessionMessage,
+  Takes,
 } from '../src/providers/session.js';
 import {
   ChatSession,
@@ -26,6 +27,7 @@ class FakeProvider implements ProviderSession {
   closed = false;
   bytes = 0;
   cancellable = true;
+  takes: Takes = { steer: true, afterTurn: true };
   onEvent(h: (e: SessionEvent) => void): void {
     this.handler = h;
   }
@@ -101,6 +103,7 @@ function harness(
     ledgerPath?: string;
     live?: () => LiveSettings;
     startedLive?: LiveSettings;
+    takes?: Takes;
   } = {},
 ) {
   const ledger = new Ledger(over.ledgerPath ?? join(dir, `session-${harnesses++}.json`), () => now);
@@ -144,6 +147,7 @@ function harness(
     ledger,
     start: () => {
       const provider = new FakeProvider();
+      if (over.takes !== undefined) provider.takes = over.takes;
       procs.push(provider);
       return Promise.resolve({
         provider,
@@ -526,6 +530,63 @@ describe('ChatSession', () => {
     ]);
     expect(h.ledger.in('accepted', 'handed')).toEqual([]);
     expect(failing.state).toBe('closed');
+  });
+});
+
+describe('an agent that cannot take a message while it works', () => {
+  const noSteer = { steer: false, afterTurn: false };
+
+  it('holds what arrives mid-work in the ledger and hands it over when the agent is idle', async () => {
+    const h = harness({ takes: noSteer });
+    await h.session.send({ localId: 'a', content: '1' });
+    const p = h.procs[0]!;
+    await h.session.send({ localId: 'b', content: '2' });
+    await h.session.send({ localId: 'c', content: '3' });
+    expect(p.sent.map((m) => m.uuid)).toEqual([uuidOf('a')]);
+    expect(h.ledger.in('accepted').map((e) => e.localId)).toEqual(['b', 'c']);
+    work(p, 'a');
+    p.emit({ type: 'idle' });
+    expect(p.sent.map((m) => m.uuid)).toEqual([uuidOf('a'), uuidOf('b')]);
+    work(p, 'b');
+    p.emit({ type: 'idle' });
+    expect(p.sent.map((m) => m.uuid)).toEqual([uuidOf('a'), uuidOf('b'), uuidOf('c')]);
+    expect(h.calls.settle).toBe(0);
+    work(p, 'c');
+    p.emit({ type: 'idle' });
+    expect(h.calls.settle).toBe(1);
+  });
+
+  it('lets a person cancel a held message, and a stop drops what is held', async () => {
+    const h = harness({ takes: noSteer });
+    await h.session.send({ localId: 'a', content: '1' });
+    const p = h.procs[0]!;
+    p.emit({ type: 'started', uuid: uuidOf('a') });
+    await h.session.send({ localId: 'b', content: '2' });
+    await h.session.send({ localId: 'c', content: '3' });
+    expect(await h.session.cancel('b')).toBe(true);
+    expect(p.cancelled).toEqual([]);
+    const withdrawn = await h.session.stop();
+    expect(withdrawn.map((e) => e.localId)).toEqual(['c']);
+    expect(p.sent.map((m) => m.uuid)).toEqual([uuidOf('a')]);
+  });
+
+  it('hands a send-now straight in', async () => {
+    const h = harness({ takes: noSteer });
+    await h.session.send({ localId: 'a', content: '1' });
+    await h.session.send({ localId: 'n', content: 'now' }, 'now');
+    expect(h.procs[0]!.sent.map((m) => m.uuid)).toEqual([uuidOf('a'), uuidOf('n')]);
+  });
+
+  it('holds only an after-turn message when the agent steers but cannot hold one', async () => {
+    const h = harness({ takes: { steer: true, afterTurn: false } });
+    await h.session.send({ localId: 'a', content: '1' });
+    const p = h.procs[0]!;
+    await h.session.send({ localId: 'b', content: '2' });
+    await h.session.send({ localId: 'c', content: '3' }, 'afterTurn');
+    expect(p.sent.map((m) => m.uuid)).toEqual([uuidOf('a'), uuidOf('b')]);
+    work(p, 'a', 'b');
+    p.emit({ type: 'idle' });
+    expect(p.sent.map((m) => m.uuid)).toEqual([uuidOf('a'), uuidOf('b'), uuidOf('c')]);
   });
 });
 

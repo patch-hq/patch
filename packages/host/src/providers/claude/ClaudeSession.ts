@@ -68,6 +68,7 @@ function userMessage(m: SessionMessage): SDKUserMessage {
 }
 
 export class ClaudeSession implements ProviderSession {
+  readonly takes = { steer: true, afterTurn: true };
   private handler: (event: SessionEvent) => void = () => undefined;
   private readonly input = new PushStream<SDKUserMessage>();
   private readonly toolNames = new Map<string, string>();

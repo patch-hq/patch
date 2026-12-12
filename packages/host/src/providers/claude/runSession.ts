@@ -98,6 +98,7 @@ export function sessionOverRun(
   }
 
   return {
+    takes: { steer: true, afterTurn: true },
     onEvent(next) {
       handler = next;
     },

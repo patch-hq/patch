@@ -35,7 +35,16 @@ export type SessionEvent =
   /** The process is gone, however it ended. */
   | { type: 'exited'; code: number | null; signal: string | null };
 
+/** What an agent takes while it is working; what it cannot take waits in the chat's ledger until the agent is idle. */
+export interface Takes {
+  /** A message joins the turn running now. */
+  steer: boolean;
+  /** A message is held by the agent until the turn running now has ended. */
+  afterTurn: boolean;
+}
+
 export interface ProviderSession {
+  readonly takes: Takes;
   /** Subscribe once, before the first `send`. */
   onEvent(handler: (event: SessionEvent) => void): void;
   send(message: SessionMessage): void;
