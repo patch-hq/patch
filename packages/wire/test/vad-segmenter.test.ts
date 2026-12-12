@@ -4,6 +4,7 @@ import { DEFAULT_SHARED_SETTINGS, SharedSettings } from '../src/events.js';
 import { directCallTurnComplete } from '../src/smart-turn.js';
 import {
   createSileroStepper,
+  DEFAULT_END_BAND,
   DEFAULT_TURN_END_QUIET_MS,
   directCallVadSettings,
   SILERO_WINDOW,
@@ -121,14 +122,22 @@ describe('VAD segmenter', () => {
     expect(seg.speaking).toBe(false);
   });
 
-  it('keeps only Silero’s 30 ms speech pad before the speech, no longer lead-in', () => {
-    const { seg, cuts } = make({ finished: true });
-    feed(seg, ms(2000), 0.01); // long quiet before
+  it('starts where the speech rose past the end band, so a soft first word is kept, and keeps nothing before it', () => {
+    const { seg, cuts } = make({ threshold: 0.8, finished: true });
+    feed(seg, ms(2000), 0.01); // quiet before: not kept
+    feed(seg, 3, 0.7); // the soft onset: under the threshold, over the band
     feed(seg, ms(500), 0.9);
     feed(seg, ms(200), 0.01);
-    // 1 pad window + the speech + the quiet that ended it.
-    const windows = cuts[0]!.pcm.length / W;
-    expect(windows).toBeLessThanOrEqual(1 + ms(500) + ms(MIN_SILENCE_MS) + 1);
+    expect(cuts[0]!.pcm.length / W).toBe(3 + ms(500) + ms(MIN_SILENCE_MS));
+  });
+
+  it('a rise that falls back under the band before reaching the threshold is not kept', () => {
+    const { seg, cuts } = make({ threshold: 0.8, finished: true });
+    feed(seg, 3, 0.7);
+    feed(seg, 1, 0.3);
+    feed(seg, ms(500), 0.9);
+    feed(seg, ms(200), 0.01);
+    expect(cuts[0]!.pcm.length / W).toBe(ms(500) + ms(MIN_SILENCE_MS));
   });
 
   it('the threshold is the setting: 0.6 is speech at 0.5 and not at 0.7', () => {
@@ -160,20 +169,59 @@ describe('VAD segmenter', () => {
     expect(seg.speaking).toBe(true);
   });
 
-  it.each([0.1, 0.5, 0.8, 0.95])(
-    'at threshold %s noise just under it after speech ends the utterance within silenceMs',
+  it('a soft syllable just under the threshold is not a pause: Smart Turn is not asked mid-sentence', () => {
+    const { seg, pauses, cuts } = make({ threshold: 0.8, finished: true });
+    feed(seg, ms(600), 0.95);
+    feed(seg, ms(400), 0.7); // softer, still speech by Silero's end rule
+    feed(seg, ms(600), 0.95);
+    expect(pauses).toEqual([]);
+    feed(seg, ms(MIN_SILENCE_MS), 0.01);
+    expect(cuts).toHaveLength(1);
+    expect(cuts[0]!.speechMs).toBeGreaterThanOrEqual(1200);
+  });
+
+  it.each([0.5, 0.8, 0.95])(
+    'at threshold %s quiet below the end band after speech asks within the pause',
     (threshold) => {
       const { seg, pauses, cuts } = make({ threshold, finished: true });
       feed(seg, ms(600), Math.min(threshold + 0.04, 1));
       expect(seg.speaking).toBe(true);
-      feed(seg, ms(MIN_SILENCE_MS) - 1, threshold - 0.01);
+      const below = threshold - DEFAULT_END_BAND - 0.01;
+      feed(seg, ms(MIN_SILENCE_MS) - 1, below);
       expect(pauses).toEqual([]);
-      feed(seg, 1, threshold - 0.01);
+      feed(seg, 1, below);
       expect(pauses).toHaveLength(1);
       expect(cuts).toHaveLength(1);
       expect(seg.speaking).toBe(false);
     },
   );
+
+  it.each([0.1, 0.5, 0.8, 0.95])(
+    'at threshold %s noise held just under it still ends the turn at the turn end',
+    (threshold) => {
+      const finals: boolean[] = [];
+      const seg = createVadSegmenter({ threshold, onPause: (_p, _s, f) => finals.push(f) });
+      feed(seg, ms(600), Math.min(threshold + 0.04, 1));
+      feed(seg, ms(DEFAULT_TURN_END_QUIET_MS) - 1, threshold - 0.01);
+      expect(finals).toEqual([]);
+      feed(seg, 1, threshold - 0.01);
+      expect(finals).toEqual([true]);
+    },
+  );
+
+  it('the end band is the caller’s: with none, anything under the threshold is quiet', () => {
+    const pauses: number[] = [];
+    const seg = createVadSegmenter({
+      threshold: 0.5,
+      endBand: 0,
+      onPause: (_p, seq, final) => {
+        if (!final) pauses.push(seq);
+      },
+    });
+    feed(seg, ms(600), 0.9);
+    feed(seg, ms(MIN_SILENCE_MS), 0.49);
+    expect(pauses).toHaveLength(1);
+  });
 
   it('asks once per stop of speech, and cut ends it', () => {
     const { seg, pauses } = make();
@@ -252,6 +300,7 @@ describe('direct-call speech settings', () => {
       interruptMinSpeechMs: 200,
       turnEndQuietMs: 3000,
       pauseMs: 200,
+      endBand: 0.15,
     });
     expect(
       directCallVadSettings({ directCallVadThreshold: 0.7, directCallMinSpeechMs: 100 }),
@@ -274,6 +323,9 @@ describe('direct-call speech preferences on the wire', () => {
     expect(SharedSettings.parse(JSON.parse(JSON.stringify(set)))).toEqual(set);
     expect(SharedSettings.safeParse({ ...set, directCallVadThreshold: 1.5 }).success).toBe(false);
     expect(SharedSettings.safeParse({ ...set, directCallMinSpeechMs: 0 }).success).toBe(false);
+    const banded = { ...set, directCallEndBand: 0 };
+    expect(SharedSettings.parse(JSON.parse(JSON.stringify(banded)))).toEqual(banded);
+    expect(SharedSettings.safeParse({ ...set, directCallEndBand: 0.9 }).success).toBe(false);
   });
 
   it('the no-speech threshold: absent is Whisper’s 0.6, it round-trips, and out-of-range is refused', () => {

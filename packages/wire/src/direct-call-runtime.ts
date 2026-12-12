@@ -113,6 +113,8 @@ export interface DirectCallOptions {
   turnEndQuietMs?: number;
   /** This much quiet after speech before Smart Turn is first asked (`directCallPauseMs`). */
   pauseMs?: number;
+  /** Speech under way has stopped only this far below the threshold (`directCallEndBand`). */
+  endBand?: number;
   /**
    * Where to start reading (spec/07 § A call can move between devices): the
    * device the call moved from was reading message `seq` from `offset`, the
@@ -194,6 +196,7 @@ export function startDirectCall(
     minSpeechMs: opts.minSpeechMs ?? DEFAULT_MIN_SPEECH_MS,
     turnEndQuietMs: opts.turnEndQuietMs ?? DEFAULT_TURN_END_QUIET_MS,
     pauseMs: opts.pauseMs ?? DEFAULT_PAUSE_MS,
+    ...(opts.endBand !== undefined ? { endBand: opts.endBand } : {}),
     onPause: (pcm, seq, final) => {
       const seconds = (pcm.length / DIRECT_CALL_SAMPLE_RATE).toFixed(1);
       if (final) {
@@ -1079,3 +1082,4 @@ export function feedAgentReply(
     call.agentText(e.seq, e.content ?? '', e.streaming !== true);
   });
 }
+export * from './jitter-buffer.js';

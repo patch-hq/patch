@@ -27,6 +27,8 @@ import {
   type SliderControl,
 } from '@patch/wire/audio';
 import {
+  DIRECT_CALL_END_BAND_MAX,
+  DIRECT_CALL_END_BAND_MIN,
   DIRECT_CALL_TURN_COMPLETE_MAX,
   DIRECT_CALL_TURN_COMPLETE_MIN,
   DIRECT_CALL_VAD_THRESHOLD_MAX,
@@ -34,6 +36,7 @@ import {
   compactModelLabel,
 } from '@patch/wire';
 import {
+  DEFAULT_END_BAND,
   DEFAULT_VAD_THRESHOLD,
   directCallVadSettings,
   INTERRUPT_MIN_SPEECH_MS_CHOICES,
@@ -340,6 +343,16 @@ const TURN_COMPLETE_SLIDER: SliderControl = {
   step: 0.01,
 };
 
+const END_BAND_SLIDER: SliderControl = {
+  kind: 'slider',
+  key: 'directCallEndBand',
+  label: 'Speech end band',
+  default: DEFAULT_END_BAND,
+  min: DIRECT_CALL_END_BAND_MIN,
+  max: DIRECT_CALL_END_BAND_MAX,
+  step: 0.05,
+};
+
 /**
  * How a direct call tells speech from noise (spec/07 § Direct calls): Silero
  * VAD's speech probability threshold, and the least speech that counts. Absent
@@ -350,7 +363,8 @@ export function DirectCallSpeechRows({
 }: {
   preferences: AccountPreferences;
 }): React.ReactElement {
-  const { interruptMinSpeechMs, turnEndQuietMs, pauseMs } = directCallVadSettings(preferences);
+  const { interruptMinSpeechMs, turnEndQuietMs, pauseMs, endBand } =
+    directCallVadSettings(preferences);
   return (
     <>
       <Row title="Speech needed to interrupt" testID="direct-interrupt-row" stack>
@@ -367,6 +381,15 @@ export function DirectCallSpeechRows({
               directCallInterruptMinSpeechMs: Number(c),
             })
           }
+        />
+      </Row>
+      <Row title="Speech ends below the threshold by" testID="direct-end-band-row" stack>
+        <SoundSlider
+          control={END_BAND_SLIDER}
+          value={endBand}
+          disabled={false}
+          testID="direct-end-band"
+          onCommit={(n) => void patchShared('Speech end band', { directCallEndBand: n })}
         />
       </Row>
       <Row title="Pause before checking" testID="direct-pause-row" stack>

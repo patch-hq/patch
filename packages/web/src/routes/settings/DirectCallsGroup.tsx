@@ -35,6 +35,8 @@ import {
 import { directCallTurnComplete } from '@patch/wire/smart-turn';
 import { CALL_ROW, CHATS_OWN_AGENT, type CatalogProvider } from '@patch/wire/audio';
 import {
+  DIRECT_CALL_END_BAND_MAX,
+  DIRECT_CALL_END_BAND_MIN,
   DIRECT_CALL_TURN_COMPLETE_MAX,
   DIRECT_CALL_TURN_COMPLETE_MIN,
   DIRECT_CALL_VAD_THRESHOLD_MAX,
@@ -368,7 +370,7 @@ function ThresholdSlider({
 export function DirectCallSpeechRows(): JSX.Element {
   const prefs = usePreferencesStore((s) => s.preferences);
   const loaded = usePreferencesStore((s) => s.loaded);
-  const { interruptMinSpeechMs, turnEndQuietMs, pauseMs } = directCallVadSettings(prefs);
+  const { interruptMinSpeechMs, turnEndQuietMs, pauseMs, endBand } = directCallVadSettings(prefs);
   return (
     <>
       <Row
@@ -387,6 +389,23 @@ export function DirectCallSpeechRows(): JSX.Element {
           onChange={(next) =>
             void patchShared('interrupt speech', { directCallInterruptMinSpeechMs: Number(next) })
           }
+        />
+      </Row>
+      <Row
+        title="Speech ends below the threshold by"
+        sub="How far a soft syllable can dip under the speech threshold before it counts as a pause."
+        testid="direct-end-band-row"
+        className="stack set-row-choices"
+      >
+        <ThresholdSlider
+          value={endBand}
+          disabled={!loaded}
+          min={DIRECT_CALL_END_BAND_MIN}
+          max={DIRECT_CALL_END_BAND_MAX}
+          step={0.05}
+          label="Speech end band"
+          testid="direct-end-band"
+          onCommit={(n) => void patchShared('speech end band', { directCallEndBand: n })}
         />
       </Row>
       <Row

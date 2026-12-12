@@ -66,6 +66,8 @@ function fakeRecorder() {
     onLevel: () => {},
     onPcm: (cb) => {
       onPcm = cb;
+      // A live microphone delivers audio from the start, silence included.
+      cb(new Int16Array(320));
     },
     stop: async () => new Blob(),
     cancel,
@@ -493,3 +495,68 @@ describe('pausing a direct call', () => {
     expect(useVoiceStore.getState().call?.paused).toBeNull();
   });
 });
+
+describe('direct call sounds', () => {
+  it('rings until the microphone delivers audio, and only then says it connected', async () => {
+    sounds.cues.length = 0;
+    let deliver: (pcm: Int16Array) => void = () => {};
+    const rec: VoiceRecording = {
+      onLevel: () => {},
+      onPcm: (cb) => {
+        deliver = cb;
+      },
+      stop: async () => new Blob(),
+      cancel: vi.fn(),
+    };
+    const started = startDirectCall('c1', {
+      recorder: async () => rec,
+      vad: fakeVad,
+      turn: async () => ({ label: 'Smart Turn', probability: async () => 0.9 }),
+      post: vi.fn(async () => ({ ok: true })) as never,
+      stream: speakStream(() => {}),
+      player: () => ({
+        prepare: (): PreparedSpeech => ({ play: async () => {}, stop: () => {} }),
+        open: () => silentPlayback,
+        close: () => {},
+      }),
+    });
+    await flush();
+    // The microphone is open but has delivered nothing: the call is not ready yet.
+    expect(sounds.loops.get('connecting')).toBe(true);
+    expect(sounds.cues).not.toContain('connected');
+    expect(useVoiceStore.getState().call?.phase).toBe('connecting');
+    deliver(new Int16Array(320));
+    await act(async () => {
+      await started;
+    });
+    expect(sounds.loops.get('connecting')).toBe(false);
+    expect(sounds.cues).toEqual(['connected']);
+    expect(useVoiceStore.getState().call?.phase).toBe('listening');
+  });
+
+  it('says nothing about connecting when the call ended before it was ready', async () => {
+    sounds.cues.length = 0;
+    await startDirectCall('c1', {
+      recorder: async () => silentMic(),
+      vad: fakeVad,
+      turn: async () => ({ label: 'Smart Turn', probability: async () => 0.9 }),
+      post: vi.fn(async () => ({ ok: true })) as never,
+      stream: speakStream(() => {}),
+      player: () => ({
+        prepare: (): PreparedSpeech => ({ play: async () => {}, stop: () => {} }),
+        open: () => silentPlayback,
+        close: () => {},
+      }),
+    });
+    expect(sounds.loops.get('connecting')).toBe(true);
+    endVoiceCall({ silent: true });
+    await flush();
+    expect(sounds.cues).not.toContain('connected');
+    expect(useVoiceStore.getState().call).toBeNull();
+  });
+});
+
+/** A microphone that opens and never delivers a frame. */
+function silentMic(): VoiceRecording {
+  return { onLevel: () => {}, onPcm: () => {}, stop: async () => new Blob(), cancel: vi.fn() };
+}

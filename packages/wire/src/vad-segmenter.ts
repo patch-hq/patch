@@ -1,21 +1,30 @@
 // Cuts a direct call's microphone into utterances from Silero's per-window
 // speech probabilities (spec/07 § Direct calls). No loudness is looked at: the
-// model decides what is speech. Every window is either speech (probability at
-// or above `threshold`) or quiet, so however high the threshold, an utterance
-// always ends once the speaker stops: there is no band between the two that
-// holds one open. `minSpeechMs` of speech makes it real, and a stretch that
-// never got there is dropped once speech has stopped for `MIN_SILENCE_MS`.
-// These are Pipecat's: `start_secs` 0.2, `stop_secs` 0.2 with Smart Turn.
+// model decides what is speech.
+//
+// Speech is a stretch of windows at or above `threshold - endBand`, made real
+// by a window at or above `threshold` (Silero's reference rule, applied at both
+// ends). An utterance starts where that stretch began, so the soft onset of a
+// first word that scored under the threshold is kept, and nothing from before
+// it is. Once one is under way speech has stopped only below
+// `threshold - endBand`, so a soft syllable is not a pause. The turn's hard end
+// counts windows under the threshold itself, so however high the threshold, an
+// utterance always ends once the speaker stops. `minSpeechMs` of speech makes
+// it real, and a stretch that never got there is dropped once speech has
+// stopped for `MIN_SILENCE_MS`. These are Pipecat's: `start_secs` 0.2,
+// `stop_secs` 0.2 with Smart Turn.
 //
 // Speech that has stopped for `MIN_SILENCE_MS` calls `onPause` with the
 // utterance so far, and the caller (Smart Turn) decides whether to end it with
 // `cut` or `flush`. If it does not, `TURN_END_QUIET_MS` of quiet calls `onPause`
 // again as `final`: the turn ends whatever Smart Turn thinks (Pipecat Smart
-// Turn's `stop_secs`). There is no maximum length.
+// Turn's `stop_secs`). There is no maximum length. A soft stretch that never
+// reaches the threshold is held no longer than `turnEndQuietMs` either.
 //
 // Time is counted in windows of 512 samples (32 ms), never wall-clock.
 
 import {
+  DEFAULT_END_BAND,
   DEFAULT_MIN_SPEECH_MS,
   DEFAULT_TURN_END_QUIET_MS,
   DEFAULT_VAD_THRESHOLD,
@@ -29,6 +38,8 @@ export interface VadSegmenterOptions {
   minSpeechMs?: number;
   /** This much quiet after speech ends the turn whatever the caller said. */
   turnEndQuietMs?: number;
+  /** Speech under way has stopped only below `threshold - endBand` (Silero's reference: 0.15). */
+  endBand?: number;
   /** The quiet after speech at which `onPause` first fires. Default `MIN_SILENCE_MS`; Infinity never asks. */
   pauseMs?: number;
   /**
@@ -42,8 +53,6 @@ export interface VadSegmenterOptions {
 
 /** Pipecat's `stop_secs` with Smart Turn: speech has stopped after this much quiet, and speech that never reached `minSpeechMs` is dropped. */
 export const MIN_SILENCE_MS = 200;
-/** Silero's `speech_pad_ms` default: audio kept either side of the speech. */
-export const SPEECH_PAD_MS = 30;
 
 export interface Utterance {
   pcm: Int16Array;
@@ -85,13 +94,14 @@ export function createVadSegmenter(opts: VadSegmenterOptions): VadSegmenter {
   const minSilenceWindows = Math.ceil(MIN_SILENCE_MS / w);
   const pauseWindows = Math.ceil((opts.pauseMs ?? MIN_SILENCE_MS) / w);
   const turnEndWindows = Math.ceil((opts.turnEndQuietMs ?? DEFAULT_TURN_END_QUIET_MS) / w);
-  const padWindows = Math.ceil(SPEECH_PAD_MS / w);
+  const endThreshold = threshold - (opts.endBand ?? DEFAULT_END_BAND);
 
   let pad: Int16Array[] = [];
   let chunks: Int16Array[] = [];
   let active = false; // a stretch of speech has started
   let voiced = 0; // windows at or above the threshold in this utterance
-  let quiet = 0; // trailing quiet windows
+  let quiet = 0; // trailing windows below the end threshold: speech has stopped
+  let under = 0; // trailing windows below the threshold, for the turn's hard end
   let confirmed = false; // voiced has reached the minimum
   let heard = 0; // speech windows across the session, so a pause can be named by it
   let paused = false;
@@ -101,6 +111,7 @@ export function createVadSegmenter(opts: VadSegmenterOptions): VadSegmenter {
     active = false;
     voiced = 0;
     quiet = 0;
+    under = 0;
     confirmed = false;
     paused = false;
   }
@@ -131,8 +142,14 @@ export function createVadSegmenter(opts: VadSegmenterOptions): VadSegmenter {
       const isSpeech = probability >= threshold;
       if (!active) {
         if (!isSpeech) {
-          pad.push(window);
-          if (pad.length > padWindows) pad.shift();
+          // The onset of speech, scoring under the threshold but over the end band, is kept until
+          // the threshold confirms it; a window under the band means it was not one.
+          if (probability >= endThreshold) {
+            pad.push(window);
+            if (pad.length > turnEndWindows) pad.shift();
+          } else {
+            pad = [];
+          }
           return;
         }
         active = true;
@@ -142,14 +159,20 @@ export function createVadSegmenter(opts: VadSegmenterOptions): VadSegmenter {
       chunks.push(window);
       if (isSpeech) {
         voiced++;
+        if (voiced >= minSpeechWindows) confirmed = true;
+        under = 0;
+      } else {
+        under++;
+      }
+      if (probability >= endThreshold) {
+        // Speech, or speech carrying on softly: a pause asked about is over.
         heard++;
         quiet = 0;
         paused = false;
-        if (voiced >= minSpeechWindows) confirmed = true;
       } else {
         quiet++;
       }
-      if (!confirmed && quiet >= minSilenceWindows) {
+      if (!confirmed && (quiet >= minSilenceWindows || under >= turnEndWindows)) {
         reset();
         return;
       }
@@ -157,7 +180,7 @@ export function createVadSegmenter(opts: VadSegmenterOptions): VadSegmenter {
         paused = true;
         opts.onPause(concat(chunks), heard, false);
       }
-      if (confirmed && quiet === turnEndWindows) opts.onPause(concat(chunks), heard, true);
+      if (confirmed && under === turnEndWindows) opts.onPause(concat(chunks), heard, true);
     },
   };
 }

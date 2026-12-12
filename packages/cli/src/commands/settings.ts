@@ -247,6 +247,7 @@ const SETTING_KEYS: Record<string, string> = {
   'direct-call-interrupt-min-speech': 'directCallInterruptMinSpeechMs',
   'direct-call-turn-end-quiet': 'directCallTurnEndQuietMs',
   'direct-call-pause': 'directCallPauseMs',
+  'direct-call-end-band': 'directCallEndBand',
   'stt-no-speech-threshold': 'sttNoSpeechThreshold',
   'stt-logprob-threshold': 'sttLogprobThreshold',
   memory: 'harnessMemoryEnabled',

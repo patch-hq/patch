@@ -32,6 +32,7 @@ import {
   reportDirectCallEnd,
   reportDirectCallStart,
   startDirectCall as startRuntime,
+  createJitterBuffer,
   type DirectCall,
   type ReadingAt,
   type DirectCallMeter,
@@ -162,12 +163,21 @@ function nativePlayer(mod: PatchDirectCallModule) {
   };
 }
 
-/** The phone's streaming player, when this build's native module has one. */
+/**
+ * The phone's streaming player, when this build's native module has one. Chunks
+ * reach the native track through the call's adaptive jitter buffer, as on web.
+ */
 function nativeStreamPlayer(mod: PatchDirectCallModule): PcmStreamPlayer | null {
   const { openPcmStream, appendPcm, finishPcmStream } = mod;
   if (!openPcmStream || !appendPcm || !finishPcmStream) return null;
+  const buffer = createJitterBuffer({
+    onDry: (ms) => console.log(`direct call: reply audio ran dry for ${ms}ms`),
+    onBuffer: (ms) => console.log(`direct call: reply buffer now ${ms}ms`),
+  });
+  const now = (): number => performance.now() / 1000;
   return {
     open(sampleRate) {
+      const piece = buffer.piece<Int16Array>();
       let stopped = false;
       let opened = false;
       // Native calls go one after another: open, then each chunk, then finish.
@@ -180,10 +190,19 @@ function nativeStreamPlayer(mod: PatchDirectCallModule): PcmStreamPlayer | null 
         (queue = queue.then(() => (stopped ? undefined : f())));
       return {
         write(pcm) {
-          const b64 = pcmToBase64(pcm);
-          void then(() => appendPcm.call(mod, b64)).catch(() => undefined);
+          if (stopped || pcm.length === 0) return;
+          for (const chunk of piece.push(pcm, pcm.length / sampleRate, now())) {
+            const b64 = pcmToBase64(chunk);
+            void then(() => appendPcm.call(mod, b64)).catch(() => undefined);
+          }
         },
-        finish: () => then(() => finishPcmStream.call(mod)),
+        finish: () => {
+          for (const chunk of piece.finish(now())) {
+            const b64 = pcmToBase64(chunk);
+            void then(() => appendPcm.call(mod, b64)).catch(() => undefined);
+          }
+          return then(() => finishPcmStream.call(mod));
+        },
         stop() {
           if (stopped) return;
           stopped = true;

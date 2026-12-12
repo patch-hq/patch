@@ -2890,6 +2890,8 @@ export const DIRECT_CALL_PAUSE_MS_MIN = 100;
 export const DIRECT_CALL_PAUSE_MS_MAX = 3000;
 export const DIRECT_CALL_TURN_END_QUIET_MS_MIN = 500;
 export const DIRECT_CALL_TURN_END_QUIET_MS_MAX = 30_000;
+export const DIRECT_CALL_END_BAND_MIN = 0;
+export const DIRECT_CALL_END_BAND_MAX = 0.5;
 export const DICTATION_PAUSE_SECONDS_MIN = 1;
 export const DICTATION_PAUSE_SECONDS_MAX = 30;
 /** The pauses Settings offers; any value in range can be set through the CLI. */
@@ -3225,6 +3227,16 @@ export const SharedSettings = z
       .int()
       .min(DIRECT_CALL_TURN_END_QUIET_MS_MIN)
       .max(DIRECT_CALL_TURN_END_QUIET_MS_MAX)
+      .optional(),
+    /**
+     * Direct calls: speech under way has stopped only this far below the speech
+     * threshold (spec/07 § Direct calls). Absent is Silero's reference, 0.15;
+     * absent so a build from before it existed still reads settings.
+     */
+    directCallEndBand: z
+      .number()
+      .min(DIRECT_CALL_END_BAND_MIN)
+      .max(DIRECT_CALL_END_BAND_MAX)
       .optional(),
     /**
      * Direct calls: Smart Turn's probability at or above which the speaker has
