@@ -6,6 +6,7 @@ import { screen, waitFor, fireEvent } from '@testing-library/react';
 import { DEFAULT_SHARED_SETTINGS, EXPERIMENTAL_FEATURES } from '@patch/wire';
 import { usePreferencesStore, DEFAULT_PREFERENCES } from '../stores/preferencesStore.js';
 import { visibleSettingsPages } from '../routes/settings/pages.js';
+import { actionVisible, visibleShortcuts } from '../lib/shortcuts.js';
 import { resetSettingsState, makeFetch, renderSettings, json } from './settingsHarness.js';
 
 describe('Experimental features — settings', () => {
@@ -31,11 +32,29 @@ describe('Experimental features — settings', () => {
       ['manager', 'experimentalManager'],
       ['voice', 'experimentalCalls'],
       ['hooks', 'experimentalHooks'],
+      ['meetings', 'experimentalMeetings'],
       ['computer', 'experimentalComputerUse'],
     ] as const) {
       expect(ids(none)).not.toContain(page);
       expect(ids({ ...none, [key]: true })).toContain(page);
     }
+  });
+
+  it('shortcut rows for a feature show only while its switch is on', () => {
+    const actions = (prefs: typeof none): string[] =>
+      visibleShortcuts(prefs).flatMap((r) => r.ids ?? []);
+    for (const [id, key] of [
+      ['jumpManager', 'experimentalManager'],
+      ['fileBrowser', 'experimentalFiles'],
+      ['toggleEditor', 'experimentalEditor'],
+      ['toggleTerminal', 'experimentalTerminal'],
+    ] as const) {
+      expect(actions(none)).not.toContain(id);
+      expect(actionVisible(id, none)).toBe(false);
+      expect(actions({ ...none, [key]: true })).toContain(id);
+      expect(actionVisible(id, { ...none, [key]: true })).toBe(true);
+    }
+    expect(actionVisible('newChat', none)).toBe(true);
   });
 
   it('one feature switch does not turn on another', () => {
