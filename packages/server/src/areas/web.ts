@@ -1,5 +1,5 @@
-import { existsSync, readFileSync, statSync } from 'node:fs';
-import { dirname, join, resolve as resolvePath, sep } from 'node:path';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { basename, dirname, join, resolve as resolvePath, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { FastifyInstance } from 'fastify';
 import helmetPlugin from '@fastify/helmet';
@@ -27,6 +27,21 @@ export const SCREEN_PAGE_CSP = [
   "object-src 'none'",
   "frame-ancestors 'self'",
 ].join('; ');
+
+/**
+ * The web folders of the other releases an install keeps (`versions/<release>/web`,
+ * the running one and the two before it: spec/11 § Server installation). Empty for a
+ * web folder that is not part of such a layout (a checkout, a container).
+ */
+export function retainedWebRoots(root: string): string[] {
+  const rootAbs = resolvePath(root);
+  const versions = dirname(dirname(rootAbs));
+  if (basename(rootAbs) !== 'web' || basename(versions) !== 'versions') return [];
+  const others = readdirSync(versions, { withFileTypes: true })
+    .filter((e) => e.isDirectory() && join(versions, e.name, 'web') !== rootAbs)
+    .map((e) => join(versions, e.name, 'web'));
+  return others.filter((dir) => existsSync(join(dir, 'assets')));
+}
 
 export interface WebArea {
   /** The mounted SPA's directory; null when this server serves none. */
@@ -119,6 +134,19 @@ export async function buildWebArea(app: FastifyInstance, opts: BuildOptions): Pr
       const insideRoot = candidate === rootAbs || candidate.startsWith(rootAbs + sep);
       if (rel && insideRoot && existsSync(candidate) && statSync(candidate).isFile()) {
         return reply.sendFile(rel);
+      }
+      // A page opened before a deploy still asks for the chunks of the release it
+      // booted from. Their names carry a content hash, so an older release the
+      // install still keeps can answer without ever shadowing the current one.
+      if (rel.startsWith('assets/')) {
+        for (const older of retainedWebRoots(rootAbs)) {
+          const file = resolvePath(older, rel);
+          if (file.startsWith(older + sep) && existsSync(file) && statSync(file).isFile()) {
+            return reply
+              .header('cache-control', 'public, max-age=31536000, immutable')
+              .sendFile(rel, older);
+          }
+        }
       }
       // A build asset that is not on disk is a broken or half-finished deploy,
       // never a client route: serving the shell would answer a <script> request
