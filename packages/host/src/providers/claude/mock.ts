@@ -749,19 +749,26 @@ export function mockSession(
         abortController: abort,
       })
       [Symbol.asyncIterator]();
+    let seenResult = false;
     try {
       for (;;) {
         const pending = envelopes.next();
         pending.catch(() => undefined);
-        const next = await Promise.race([pending, stopped]);
+        // A stream can go on after its result (a background task reporting in) or never end (a lingering child).
+        const next = await Promise.race([
+          pending,
+          stopped,
+          ...(seenResult
+            ? [new Promise<'stopped'>((resolve) => setTimeout(() => resolve('stopped'), 30))]
+            : []),
+        ]);
         if (next === 'stopped') break;
         if (next.done === true) break;
         const env = next.value;
         if (env.sessionId !== undefined && env.sessionId !== '') sessionId = env.sessionId;
         // What the chat does about one envelope (a stop, a failure) lands before the next is read.
         await emit({ type: 'output', output: { envelopes: [env] } satisfies ClaudeOutput });
-        // The result is the agent's end of the message, whether or not its stream goes on (a lingering child).
-        if (env.type === 'result') break;
+        if (env.type === 'result') seenResult = true;
       }
       void Promise.resolve(envelopes.return?.()).catch(() => undefined);
       // A process that was closed says nothing more about what it was doing: its end is its `exited`.
@@ -829,8 +836,14 @@ export function mockSession(
       return Promise.resolve(true);
     },
     interrupt() {
-      running?.abort.abort();
-      return Promise.resolve();
+      // What the agent was already saying (the refusal that ended its question) is heard before the interrupt is.
+      const ending = running;
+      return new Promise<void>((resolve) =>
+        setImmediate(() => {
+          ending?.abort.abort();
+          resolve();
+        }),
+      );
     },
     async stop() {
       if (!working) return;

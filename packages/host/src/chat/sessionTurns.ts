@@ -740,8 +740,11 @@ export class SessionTurns {
   private async feed(turns: BranchTurns, env: SdkEnvelope): Promise<void> {
     const { loop } = turns;
     if (loop === undefined) return;
-    // A turn ended on purpose reads nothing more; its result still closes it.
-    if (this.host.turnControl.stated(loop.run.chatId, loop.run.track) === undefined) {
+    // A turn ended on purpose reads nothing more but the answers to calls already made (a refused question's card closes); its result still closes it.
+    if (
+      env.type === 'tool_result' ||
+      this.host.turnControl.stated(loop.run.chatId, loop.run.track) === undefined
+    ) {
       try {
         loop.feed(env);
       } catch (err) {

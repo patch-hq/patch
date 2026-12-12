@@ -35,6 +35,7 @@ function open(over: Partial<CodexSessionDeps> = {}) {
   const session = new CodexSession({
     client: server as never,
     durable: undefined,
+    recovered: undefined,
     threadId: 'th',
     chatId: undefined,
     cwd,
@@ -371,8 +372,7 @@ describe('CodexSession after a host restart', () => {
     const consumed: Array<[number, boolean]> = [];
     const durable = {
       attaching: true,
-      handledUpTo,
-      recovered: { answered: new Set(answered), maxRequestId: 0 },
+      handledBefore: handledUpTo,
       noteConsumed: (offset: number, persist = true) => consumed.push([offset, persist]),
       noteSettled: vi.fn(),
       outputBytes: () => 42,
@@ -381,7 +381,11 @@ describe('CodexSession after a host restart', () => {
     return {
       consumed,
       durable,
-      ...open({ durable: durable as never, onPermissionRequest: async () => ({ approve: true }) }),
+      ...open({
+        durable: durable as never,
+        recovered: { answered: new Set(answered), maxRequestId: 0 },
+        onPermissionRequest: async () => ({ approve: true }),
+      }),
     };
   }
 

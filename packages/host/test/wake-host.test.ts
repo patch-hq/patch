@@ -275,7 +275,7 @@ describe('self-wake on the host (spec/02 § Self-wake)', () => {
       new Daemon({
         hostId: 'd1',
         metaStore,
-        sdkBackend: b.backend,
+        sdkBackend: withSessions(b.backend),
         accountService: fakeAccountService(),
         emit: () => {},
         logger: silent,
@@ -406,7 +406,7 @@ describe('self-wake on the host (spec/02 § Self-wake)', () => {
       new Daemon({
         hostId: 'd1',
         metaStore,
-        sdkBackend: b.backend,
+        sdkBackend: withSessions(b.backend),
         accountService: fakeAccountService(),
         emit: () => {},
         logger: silent,

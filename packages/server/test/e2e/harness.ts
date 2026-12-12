@@ -45,6 +45,7 @@ import {
   createMockSdkBackend,
   type MockSdkBackend,
 } from '../../../host/src/providers/claude/mock.js';
+import { withSessions } from '../../../host/test/support/sessions.js';
 import { type SdkBackend } from '../../../host/src/sdkBackend.js';
 import { createClaudeSessionProbe } from '../../../host/src/history.js';
 import { createServerLink, type ServerLink } from '../../../host/src/serverLink.js';
@@ -128,7 +129,7 @@ export interface HarnessOptions {
    * Wrap the main host's mock SDK backend, to script what the provider does
    * (refuse a turn with a limit, hold one open). The mock stays the only mock.
    */
-  wrapSdk?: (mock: MockSdkBackend) => SdkBackend;
+  wrapSdk?: (mock: MockSdkBackend) => Pick<SdkBackend, 'run'>;
   /**
    * The main host's browser, in place of the real Chromium (which on a Mac takes
    * over the screen). Only for tests of what the host does around a hand-off.
@@ -314,7 +315,7 @@ export async function startHarness(opts: HarnessOptions = {}): Promise<E2EHarnes
     const hostDaemon = new Daemon({
       hostId: id,
       metaStore,
-      sdkBackend: opts.wrapSdk && id === hostId ? opts.wrapSdk(hostSdk) : hostSdk,
+      sdkBackend: opts.wrapSdk && id === hostId ? withSessions(opts.wrapSdk(hostSdk)) : hostSdk,
       sdkBackendKind: 'mock',
       accountService: fakeAccountService(),
       sessionProbe: createClaudeSessionProbe({ claudeProjectsRoot: hostClaudeRoot }),

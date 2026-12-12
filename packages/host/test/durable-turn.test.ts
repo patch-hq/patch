@@ -153,7 +153,7 @@ describe('a durable turn', () => {
     const offset = a1?.[OFFSET_FIELD] as number;
     expect(offset).toBeGreaterThan(0);
     // The host handled a1, then went down.
-    first.noteConsumed(offset, -1, true);
+    first.noteConsumed(offset, true);
     detachDurableTurns();
     resetDurableTurnsForTest();
     expect(inspectTurn(cfg, 'c2')).toMatchObject({
