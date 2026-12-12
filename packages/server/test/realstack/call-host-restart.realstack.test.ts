@@ -51,6 +51,9 @@ check(
         const held = line === null ? undefined : set.calls[line.callId];
         if (held !== undefined) void announce(held);
       },
+      follow: () => {
+        log.push('follow');
+      },
     };
     const controller = new CallController(driver, () => 's1');
     let seen = 0;
