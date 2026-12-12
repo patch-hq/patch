@@ -120,17 +120,29 @@ An address is its own object, owned by the account: `name`, `preset` (the sender
 
 One delivery fans out: every enabled job on the address whose own filter passes fires, so one request may fire several jobs. An address with no check can have only one job (a second is refused, as is removing the check from an address several jobs use). A request that fails the address's check is `401` and is written to the address's last-rejected file; an unknown address is `404`. Deleting a job keeps its address while other jobs use it; an address a job created for itself (the second body form) goes with its last job. An address made on its own, in Jobs → Webhooks or by `patch_webhook_create`, is `standalone` and stays until it is deleted. An address with no enabled job still takes requests: it checks and logs them and answers `200` with an empty `results`, because chats and the log read it too. Addresses are created and edited in the job editor, in Jobs → Webhooks, and by the webhook tools.
 
+`POST /api/addresses { name, preset | bearer | check, groups? }` makes a standalone address and generates its secret (none for a check of `none`, or for a sender whose handshake saves it). Exactly one of `preset`, `bearer` (`Authorization: Bearer <secret>`) and `check` is given. In the webhook tools, the sender `other` is a plain secret in an `X-Webhook-Secret` header. `DELETE /api/addresses/:id` refuses while an ordinary job listens on the address, naming the jobs; subscriptions and watches on it are deleted with it, and the address's request log goes too. An address that has several jobs on it must have a check, as before, and that includes subscriptions.
+
 #### Webhook groups
 
 A group is a named set of addresses, like a label: an address can be in any number of groups ("Personal messages" and "All messages"), and a group holds any number of addresses. Groups are stored in `<dataDir>/webhook-groups.json` (`{ id, name, createdAt }`), and membership on the address as `groups: [groupId]`. Deleting a group leaves its addresses and ends every job and subscription on it. A job or subscription can listen on a group instead of one address, `{ "type": "webhook", "group": "<groupId>" }`; a request to any address in the group then reaches it, already checked by that address. The event a group listener sees is the address's payload with `webhook` (`{ id, name }`) added, so one filter can tell the senders apart.
+
+`webhook` sits beside `payload`, not inside it, because a body is not always an object: a group listener's filter and message read `{ payload, headers, now, webhook: { id, name } }`, so `webhook.name = 'Phone'` picks one sender. A job on an address alone sees no `webhook`. A group job's request is checked, logged and answered by the address it came to; one request to an address in two groups reaches a job on each. Group names are unique, ignoring case; the chat tools name groups and webhooks by name (or id). `DELETE /api/webhook-groups/:id` ends every job and subscription on it and removes the group from its addresses. Membership is changed with `POST /api/webhook-groups/:id/addresses` and `.../addresses/remove`, or `PUT /api/addresses/:id/groups` for one address.
 
 #### Request log
 
 Every request to an address is logged, accepted or not: `<dataDir>/webhook-requests/<addressId>/<YYYY-MM-DD>.jsonl`, one line per request with `id`, `at`, `outcome` (`accepted`, `rejected`, `handshake`), the rejection if any, method, headers (proof headers shown as `••••`), body (to 256 KB) and `reached`: the jobs and chats whose filter passed. Lines older than the retention (default 30 days, `webhooks.requestRetentionDays` in server config) are removed daily. An unknown address writes nothing. The log is read newest first, for one address or a whole group, with `filter` (JSONata over `{ payload, headers, now }`), `since`, `last` (the most recent N), or pages of `limit` (default 20, at most 100) and `cursor`; each read returns the total that match. Lists cut bodies to 2 KB; one request by id comes back in full. The last-request files above stay as they are.
 
+A request's `id` is `r_` and a ULID, so its day is in it. Newest first means by arrival time, then id. `cursor` is opaque; it is the last request of the page before. `last` is at most 100, replaces `limit` and `cursor`, and returns no cursor. `since` is an ISO time or epoch milliseconds. A bad filter, cursor or time is a `400` saying which. The filter reads a JSON or form body as its fields and any other body as text; the proof headers (`••••`) are not in `headers`. A request whose address no longer exists is gone from the log with it. The sweep also runs at start.
+
+`reached` lists, for each job whose filter passed, `{ jobId, name, chatId?, subscription?, status }` (`status` as in the response below); a request that reached nothing has an empty list. A log line that cannot be written is logged as an error and does not change the answer the sender gets.
+
+The retention is `webhooks.requestRetentionDays` in the server's config, set with `PATCH_WEBHOOK_REQUEST_RETENTION_DAYS`; a value that is not a whole number of days stops the boot.
+
 #### Secret rotation
 
 Rotating an address's secret makes a new one and, if asked, keeps the old one valid for a while (`none`, `1h`, `24h`, `7d`) so the sender can be changed without losing requests. The address carries `previousSecret: { secret, until }` while the overlap lasts; a request that fails the check with the new secret is tried against the old one until `until`. "End now" removes it. A handshake that saves a secret never touches `previousSecret`.
+
+`POST /api/addresses/:id/rotate-secret { keepOldFor?: 'none' | '1h' | '24h' | '7d' }` returns `{ address, secret }` (the new secret; `none` is the default and also ends any overlap still running). `POST /api/addresses/:id/end-previous-secret` is "End now". An address with no check has no secret to rotate and refuses. Rotating again replaces `previousSecret` with the secret just replaced; the one before it stops working.
 
 Response is the per-job outcome list: `{ "results": [ { "jobId": "j_...", "status": "sent" | "buffered" | "queued" | "refused" | "filter-rejected" | "filter-error", "fireId"?: "..." } ] }`.
 
@@ -167,9 +179,15 @@ A subscription is how a chat waits for a webhook it does not own: a chat watch o
 
 A delivery shows in the chat as an inbound row from the webhook, marked Automatic, with the subscription's line as its summary; the payload is shown only when the row is opened.
 
+The job is marked `subscription: true`, which is how it is told from a `patch_watch_webhook` watch. The chat can only see and change its own, and another chat's is reported as not found. Changing the description changes the name and the message the chat is sent. Subscribing to an address with no check is refused when another job already listens on it (the one-job rule above). A subscription made without access stays switched off until the user answers; Allow switches on every subscription that chat was waiting on, not only the one on the card.
+
 ## Chat access
 
 One setting covers every webhook: Any chat, or Chats I allow (a list of chats), in `<dataDir>/webhook-access.json`. Every chat can list webhooks and groups. Reading a secret or the request log, subscribing, and creating, changing or deleting webhooks and groups need access. A chat without it that calls `patch_subscribe` gets its subscription made but disabled, and an Allow card in the chat asks the user: Allow adds the chat to the list and turns the subscription on; Deny deletes it. Other calls without access are refused with a message saying the user must allow the chat in Jobs → Webhooks → Chat access. Chats the user started are not treated differently.
+
+The check is made on the server, from the id of the calling chat, in one place for every tool. `GET`/`PUT /api/webhook-access` read and set the setting (`{ mode, chatIds }`); with nothing saved it is Chats I allow with no chats.
+
+The Allow card is a system line on the chat, `{ type: 'webhook_subscription', jobId, name, target, targetKind }`, written by the host when `patch_subscribe` comes back pending. Older clients do not know the line and show the message's plain text, which says the chat asked and where to allow it. The card is answered with `POST /api/webhook-subscriptions/:jobId/allow` or `/deny`; `GET /api/webhook-subscriptions/:jobId` says whether it is still `pending`, `allowed`, or `gone` (denied or ended), so a card drawn again after a reload shows where it stands.
 
 ## Webhook tools
 
