@@ -34,10 +34,15 @@ describe('the manifest of a data folder', () => {
     const first = await buildManifest(dir, { PATCH_RELAY_URL: 'wss://r' });
     const other = mkdtempSync(join(tmpdir(), 'patch-manifest-'));
     try {
-      mkdirSync(join(other, 'y'));
-      writeFileSync(join(other, 'y', '2'), 'b');
-      mkdirSync(join(other, 'x'));
-      writeFileSync(join(other, 'x', '1'), 'a');
+      // The same file mode as `put`, so the machine's umask can't change the root.
+      for (const [rel, body] of [
+        ['y/2', 'b'],
+        ['x/1', 'a'],
+      ] as const) {
+        mkdirSync(join(other, rel, '..'));
+        writeFileSync(join(other, rel), body);
+        chmodSync(join(other, rel), 0o644);
+      }
       expect((await buildManifest(other, { PATCH_RELAY_URL: 'wss://r' })).rootHash).toBe(
         first.rootHash,
       );
