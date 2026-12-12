@@ -91,7 +91,7 @@ test.describe('desktop', () => {
     await expect(page.getByTestId('job-trigger-alpha')).toHaveText('Mon 07:00');
     await expect(page.getByTestId('job-what-alpha')).toHaveText('alpha-skill');
     await expect(page.getByTestId('job-what-gamma')).toHaveText('Script');
-    await expect(page.getByTestId('job-trigger-gamma')).toHaveText('Todoist');
+    await expect(page.getByTestId('job-trigger-gamma')).toHaveText('Webhook');
     await expect(page.getByTestId('job-last-alpha')).toHaveText('1h ago');
     await expect(page.getByTestId('job-dot-beta')).toHaveAttribute('title', 'Off');
     await expect(page.getByTestId('job-dot-alpha')).toHaveAttribute('title', 'Last run succeeded');
