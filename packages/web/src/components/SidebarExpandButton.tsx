@@ -10,7 +10,7 @@
 // visibility.
 
 import type { JSX } from 'react';
-import { ChevronRight } from 'lucide-react';
+import { PanelLeftOpen } from 'lucide-react';
 import { useUiStore } from '../stores/uiStore.js';
 import { shortcutTitle } from '../lib/shortcuts.js';
 
@@ -29,7 +29,7 @@ export function SidebarExpandButton(): JSX.Element | null {
       title={shortcutTitle('Expand sidebar', '⌘/')}
       onClick={() => setSidebarCollapsed(false)}
     >
-      <ChevronRight size={16} aria-hidden />
+      <PanelLeftOpen size={16} aria-hidden />
     </button>
   );
 }
