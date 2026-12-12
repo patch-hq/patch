@@ -58,6 +58,25 @@ const JOBS = [
 ];
 
 async function stubJobs(page: import('@playwright/test').Page): Promise<void> {
+  // The webhook row names its sender, read from the job's address.
+  await page.route('**/api/addresses', (r) =>
+    r.fulfill({
+      contentType: 'application/json',
+      body: JSON.stringify({
+        addresses: [
+          {
+            id: 'a_hook',
+            name: 'GitHub',
+            preset: 'github',
+            check: { type: 'none' },
+            createdAt: 1,
+            updatedAt: 1,
+            jobCount: 1,
+          },
+        ],
+      }),
+    }),
+  );
   // Row-level runs lookups first — they are also under /api/jobs.
   await page.route('**/api/jobs/*/runs**', (route) =>
     route.fulfill({
@@ -94,7 +113,7 @@ test.describe('jobs list — cron zone labelling, read from Europe/London', () =
     await expect(page.getByTestId('job-trigger-ny')).toHaveText('Weekdays 09:00 America/New_York');
 
     // A non-cron trigger has no schedule and gains nothing.
-    await expect(page.getByTestId('job-trigger-hook')).toHaveText('Webhook');
+    await expect(page.getByTestId('job-trigger-hook')).toHaveText('GitHub');
   });
 
   test('the zone label is searchable, because search matches what the row shows', async ({
