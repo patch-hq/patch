@@ -26,7 +26,7 @@ import { pcmFromWav } from './smartTurn.js';
 import { readKey, type KeySource } from './keySource.js';
 import { ParakeetWhisperBackend } from './parakeet.js';
 import { speechOf, type VerboseTranscription } from './stt-confidence.js';
-import { DEFAULT_NO_SPEECH_THRESHOLD } from '@patch/wire/silero-vad';
+import { DEFAULT_LOGPROB_THRESHOLD, DEFAULT_NO_SPEECH_THRESHOLD } from '@patch/wire/silero-vad';
 import { killOnHostExit, reclaimPort, tailOutput, waitForSidecar } from './sidecarGuard.js';
 
 /** Subset of the host's audio config the credential check needs. */
@@ -250,6 +250,11 @@ export interface CreateWhisperOptions {
    * above it is dropped.
    */
   noSpeechThreshold?: () => number | undefined;
+  /**
+   * The account's `sttLogprobThreshold`, read per request; undefined is
+   * Whisper's own default. A segment whose `avg_logprob` is below it is dropped.
+   */
+  logprobThreshold?: () => number | undefined;
   /** Test hook: substitute fetch (used by groq-backend tests). */
   fetchImpl?: typeof fetch;
   /** Test hook: injectable clock for the request-quota window. */
@@ -500,21 +505,20 @@ export class GroqWhisperBackend implements WhisperBackend {
 
   /**
    * The words of the segments Whisper believed. A dropped segment is logged with
-   * its probability (a final at warn: it is a turn that did not happen; a partial
+   * its scores (a final at warn: it is a turn that did not happen; a partial
    * at debug, since a growing prefix is re-read every second).
    */
   private speech(reply: VerboseTranscription, priority: 'final' | 'partial'): string {
-    const read = speechOf(
-      'groq whisper',
-      reply,
-      this.opts.noSpeechThreshold?.() ?? DEFAULT_NO_SPEECH_THRESHOLD,
-    );
+    const read = speechOf('groq whisper', reply, {
+      noSpeech: this.opts.noSpeechThreshold?.() ?? DEFAULT_NO_SPEECH_THRESHOLD,
+      logprob: this.opts.logprobThreshold?.() ?? DEFAULT_LOGPROB_THRESHOLD,
+    });
     const log = priority === 'final' ? this.opts.logger.warn : this.opts.logger.debug;
     for (const r of read.rejected) {
       log.call(
         this.opts.logger,
-        { text: r.text, noSpeechProb: r.noSpeechProb, priority },
-        'groq whisper: segment dropped, the model says it is not speech',
+        { ...r, priority },
+        'groq whisper: segment dropped, the model does not believe it is speech',
       );
     }
     // A final's scores, kept or dropped, so a word nobody said can be told by its numbers.

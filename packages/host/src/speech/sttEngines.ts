@@ -29,8 +29,8 @@ export interface SttHost {
   providerKeys: Pick<ProviderKeyStore, 'get' | 'has'>;
   voice: VoiceFiles;
   logger: Logger;
-  /** Read per request: the account's no-speech threshold. */
-  settings: Pick<HostSettings, 'sttNoSpeechThreshold'>;
+  /** Read per request: the account's speech-to-text confidence cut-offs. */
+  settings: Pick<HostSettings, 'sttNoSpeechThreshold' | 'sttLogprobThreshold'>;
 }
 
 export interface SttEngine {
@@ -103,6 +103,7 @@ function buildProduct(id: Exclude<HostSpeechBackend, 'mock'>, host: SttHost): Wh
     logger: host.logger,
     groqApiKey: () => host.providerKeys.get('groq'),
     noSpeechThreshold: () => host.settings.sttNoSpeechThreshold,
+    logprobThreshold: () => host.settings.sttLogprobThreshold,
     ...(audio.parakeetModelDir !== undefined ? { parakeetModelDir: audio.parakeetModelDir } : {}),
     sherpaEntry: () => host.voice.loc().sherpaEntry,
     ...(audio.whisperLocalSidecarUrl !== undefined
@@ -148,6 +149,7 @@ function resolveProduct(
             logger: host.logger,
             groqApiKey: () => host.providerKeys.get('groq'),
             noSpeechThreshold: () => host.settings.sttNoSpeechThreshold,
+            logprobThreshold: () => host.settings.sttLogprobThreshold,
           }),
         );
   }

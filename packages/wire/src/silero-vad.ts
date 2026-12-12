@@ -141,6 +141,12 @@ export const DEFAULT_NO_SPEECH_THRESHOLD = 0.6;
 /** What Settings → Voice calls → Direct calls offers; the CLI may set any value in the preference's range. */
 export const NO_SPEECH_CHOICES = ['0.3', '0.4', '0.5', '0.6', '0.7', '0.8'] as const;
 
+/** OpenAI Whisper's own `logprob_threshold`: a segment whose `avg_logprob` is below it is not believed. */
+export const DEFAULT_LOGPROB_THRESHOLD = -1;
+
+/** What Settings offers for word confidence; the CLI may set any value in the preference's range. */
+export const LOGPROB_CHOICES = ['-1.5', '-1.2', '-1', '-0.8', '-0.6'] as const;
+
 const SPEECH_TUNING_KEYS = [
   'directCallVadThreshold',
   'directCallMinSpeechMs',
@@ -149,6 +155,7 @@ const SPEECH_TUNING_KEYS = [
   'directCallPauseMs',
   'directCallTurnComplete',
   'sttNoSpeechThreshold',
+  'sttLogprobThreshold',
 ] as const;
 
 /** Whether any speech-detection threshold or timing has been set away from its default. */
@@ -161,4 +168,9 @@ export function speechTuningIsCustom(
 /** The speech-to-text "no speech" threshold, an absent one at Whisper's default. */
 export function sttNoSpeechThreshold(prefs: { sttNoSpeechThreshold?: number | undefined }): number {
   return prefs.sttNoSpeechThreshold ?? DEFAULT_NO_SPEECH_THRESHOLD;
+}
+
+/** The speech-to-text word-confidence threshold, an absent one at Whisper's default. */
+export function sttLogprobThreshold(prefs: { sttLogprobThreshold?: number | undefined }): number {
+  return prefs.sttLogprobThreshold ?? DEFAULT_LOGPROB_THRESHOLD;
 }

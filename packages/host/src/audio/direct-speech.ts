@@ -12,7 +12,7 @@ import {
   type DirectTtsSound,
   type HostTtsEngine,
 } from '@patch/wire/direct-call';
-import { DEFAULT_NO_SPEECH_THRESHOLD } from '@patch/wire/silero-vad';
+import { DEFAULT_LOGPROB_THRESHOLD, DEFAULT_NO_SPEECH_THRESHOLD } from '@patch/wire/silero-vad';
 import { speechOf, type VerboseTranscription } from './stt-confidence.js';
 import { withoutSymbols } from './speechText.js';
 import type { TtsBackend } from './tts.js';
@@ -43,6 +43,8 @@ export interface DirectSpeechDeps {
   ttsBackend?: (engine: HostTtsEngine) => TtsBackend;
   /** The account's `sttNoSpeechThreshold`, read per request; undefined is Whisper's default. */
   noSpeechThreshold?: () => number | undefined;
+  /** The account's `sttLogprobThreshold`, read per request; undefined is Whisper's default. */
+  logprobThreshold?: () => number | undefined;
   fetchImpl?: typeof fetch;
   logger: Pick<Logger, 'warn' | 'info'>;
 }
@@ -124,15 +126,14 @@ export async function directTranscribe(
     }
     if (!verbose) return body.text.trim();
     try {
-      const read = speechOf(
-        req.engine,
-        body,
-        deps.noSpeechThreshold?.() ?? DEFAULT_NO_SPEECH_THRESHOLD,
-      );
+      const read = speechOf(req.engine, body, {
+        noSpeech: deps.noSpeechThreshold?.() ?? DEFAULT_NO_SPEECH_THRESHOLD,
+        logprob: deps.logprobThreshold?.() ?? DEFAULT_LOGPROB_THRESHOLD,
+      });
       for (const r of read.rejected) {
         deps.logger.warn(
-          { engine: req.engine, text: r.text, noSpeechProb: r.noSpeechProb },
-          'direct call: segment dropped, the model says it is not speech',
+          { engine: req.engine, ...r },
+          'direct call: segment dropped, the model does not believe it is speech',
         );
       }
       // What the model scored every segment, so a word nobody said can be told by its numbers.

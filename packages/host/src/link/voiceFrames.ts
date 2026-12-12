@@ -63,6 +63,7 @@ export function createVoiceFrames(d: VoiceFramesDeps) {
             key: (p: 'groq' | 'elevenlabs' | 'openai' | 'deepgram') => providerKeys.get(p),
             ttsBackend: (engine: HostTtsEngine) => voice.ready().tts.backends[engine],
             noSpeechThreshold: () => settings.sttNoSpeechThreshold,
+            logprobThreshold: () => settings.sttLogprobThreshold,
             logger,
           };
           if (event.type === 'patch.voice.direct_transcribe_request') {
