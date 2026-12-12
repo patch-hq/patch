@@ -9,6 +9,7 @@ import { ChatHeader } from '../../src/components/chat/ChatHeader';
 import { ChatNotFound } from '../../src/components/ChatNotFound';
 import { ChatStatus } from '../../src/components/chat/status/ChatStatus';
 import { ComposerArea } from '../../src/components/chat/ComposerArea';
+import { SubscribedRows } from '../../src/components/chat/SubscribedRows';
 import { MessageActionsHost } from '../../src/components/MessageActions';
 import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
 import { Transcript } from '../../src/components/chat/Transcript';
@@ -102,6 +103,7 @@ function ChatDetailBody(): React.ReactElement {
       {chatId === SPECIAL_THREAD_IDS.manager ? <ManagerBar chatId={chatId} row={row} /> : null}
       {find.open ? <ChatFindBar {...find.barProps} /> : null}
       <ChatStatus chatId={chatId} row={row} onReviewPending={scroll.goToNewest} />
+      <SubscribedRows chatId={chatId} />
       {/* The Android window is adjustResize, so only iOS pads (spec/15 § Composer). */}
       <KeyboardAvoidingView
         style={{ flex: 1 }}

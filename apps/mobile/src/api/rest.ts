@@ -1100,6 +1100,43 @@ export const api = {
   /** The addresses webhook jobs listen on, each with how many jobs use it. */
   listAddresses: () =>
     request<{ addresses: import('@patch/wire/jobs').WebhookAddressView[] }>('/api/addresses'),
+  // Webhooks as their own list (spec/08 § Addresses, § Request log, § Chat access); the same
+  // calls as web's rest client.
+  listWebhookGroups: () =>
+    request<{ groups: import('@patch/wire/jobs').WebhookGroupView[] }>('/api/webhook-groups'),
+  /** The log of one webhook, newest first; `filter` narrows it by an expression over each request. */
+  webhookRequests: (
+    address: string,
+    q: { filter?: string; limit?: number; cursor?: string } = {},
+  ) => {
+    const params = new URLSearchParams();
+    for (const [k, v] of Object.entries(q)) if (v !== undefined) params.set(k, String(v));
+    const qs = params.toString();
+    const base = `/api/addresses/${encodeURIComponent(address)}/requests`;
+    return request<import('@patch/wire/jobs').WebhookRequestPage>(qs ? `${base}?${qs}` : base);
+  },
+  webhookRequest: (id: string) =>
+    request<import('@patch/wire/jobs').WebhookRequest>(
+      `/api/webhook-requests/${encodeURIComponent(id)}`,
+    ),
+  rotateWebhookSecret: (id: string, keepOldFor: import('@patch/wire/jobs').KeepOldFor) =>
+    request<{ address: import('@patch/wire/jobs').WebhookAddressView; secret: string }>(
+      `/api/addresses/${encodeURIComponent(id)}/rotate-secret`,
+      { method: 'POST', body: { keepOldFor } },
+    ),
+  endPreviousWebhookSecret: (id: string) =>
+    request<unknown>(`/api/addresses/${encodeURIComponent(id)}/end-previous-secret`, {
+      method: 'POST',
+    }),
+  webhookSubscription: (jobId: string) =>
+    request<{ state: 'pending' | 'allowed' | 'gone'; chatId?: string }>(
+      `/api/webhook-subscriptions/${encodeURIComponent(jobId)}`,
+    ),
+  answerWebhookSubscription: (jobId: string, answer: 'allow' | 'deny') =>
+    request<{ state: 'allowed' | 'gone' }>(
+      `/api/webhook-subscriptions/${encodeURIComponent(jobId)}/${answer}`,
+      { method: 'POST' },
+    ),
   getJob: (id: string) => request<unknown>(`/api/jobs/${id}`),
   // The enabled scheduled jobs that re-prompt a chat, with their next fire.
   chatJobTicks: (chatId: string) =>

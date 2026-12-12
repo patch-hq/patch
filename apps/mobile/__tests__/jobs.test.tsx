@@ -30,6 +30,7 @@ vi.mock('../src/api/rest', () => ({
   api: {
     listJobs: vi.fn(),
     listAddresses: vi.fn(),
+    listWebhookGroups: vi.fn(),
     enableJob: vi.fn(),
     disableJob: vi.fn(),
   },
@@ -53,10 +54,31 @@ function deferred<T>(): {
 beforeEach(() => {
   vi.mocked(api.listJobs).mockReset();
   vi.mocked(api.listAddresses).mockReset().mockResolvedValue({ addresses: [] });
+  vi.mocked(api.listWebhookGroups).mockReset().mockResolvedValue({ groups: [] });
   vi.mocked(api.enableJob).mockReset().mockResolvedValue(undefined);
   vi.mocked(api.disableJob).mockReset().mockResolvedValue(undefined);
   __clearLastAlert();
   __resetRouterMock();
+});
+
+describe('Jobs — Webhooks view', () => {
+  it('switches from Jobs to Webhooks and lists the webhooks', async () => {
+    vi.mocked(api.listJobs).mockResolvedValue({ jobs: [] });
+    vi.mocked(api.listAddresses).mockResolvedValue({
+      addresses: [{ id: 'a1', name: 'Phone', groups: [] }],
+    } as never);
+    const r = renderRN(<Jobs />);
+    await flush();
+    expect(findAllHost(r.root, byTestId('webhooks-list'))).toHaveLength(0);
+    await actAsync(() => findHost(r.root, byTestId('jobs-view-webhooks')).props.onPress());
+    await flush();
+    expect(hasText(r.root, 'Phone')).toBe(true);
+    // New and Pads are the Jobs list's; the Webhooks view has neither.
+    expect(findAllHost(r.root, byTestId('job-new'))).toHaveLength(0);
+    expect(findAllHost(r.root, byTestId('pads-open'))).toHaveLength(0);
+    await actAsync(() => findHost(r.root, byTestId('jobs-view-jobs')).props.onPress());
+    expect(findAllHost(r.root, byTestId('webhooks-list'))).toHaveLength(0);
+  });
 });
 
 describe('Jobs — header', () => {
