@@ -50,6 +50,11 @@ const ALLOWED: Record<string, [number, string]> = {
     3,
     "a prompt's one-line preview, its slot names ({goals}) and its word diff, all prompt text shown verbatim",
   ],
+  'src/components/webhooks/RequestsTab.tsx': [
+    3,
+    "a webhook request's one-line body, the filter expression typed over them and a request opened as JSON",
+  ],
+  'src/components/chat/SubscribedRows.tsx': [1, "a subscription's filter expression"],
   'src/components/chat/ContextSheet.tsx': [
     3,
     "an item's source path, a model and tool list, and the text of what the agent was handed, shown verbatim",

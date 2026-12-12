@@ -1,6 +1,7 @@
 import React from 'react';
 import { Composer } from '../Composer';
 import { NeedsYouCard } from './NeedsYouCard';
+import { SubscriptionAskCards } from './SubscriptionAskCard';
 
 export function ComposerArea({
   chatId,
@@ -12,6 +13,7 @@ export function ComposerArea({
   return (
     <>
       <NeedsYouCard chatId={chatId} />
+      <SubscriptionAskCards chatId={chatId} />
       <Composer key={chatId} chatId={chatId} folder={folder} />
     </>
   );

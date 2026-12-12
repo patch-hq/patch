@@ -140,3 +140,4 @@ export const Cpu = icon('Cpu');
 export const Send = icon('Send');
 export const ListPlus = icon('ListPlus');
 export const Link2Off = icon('Link2Off');
+export const Funnel = icon('Funnel');

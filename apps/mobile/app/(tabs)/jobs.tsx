@@ -12,6 +12,8 @@
 // on the Chats tab: one plain text field, filtering the already-loaded list on
 // every keystroke (`lib/jobsFilter.ts`), no request and nothing to submit.
 
+import { Seg } from '../../src/components/webhooks/Seg';
+import { WebhooksList } from '../../src/components/webhooks/WebhooksList';
 import { useRaisedStatusBar } from '../../src/lib/statusBarTone';
 import { webhookPreset } from '@patch/wire/jobs';
 import React from 'react';
@@ -160,6 +162,7 @@ export default function Jobs(): React.ReactElement {
   useRaisedStatusBar();
   const [jobs, setJobs] = React.useState<JobShape[]>([]);
   const [loading, setLoading] = React.useState(true);
+  const [view, setView] = React.useState<'jobs' | 'webhooks'>('jobs');
   // The search box's raw text. The visible list is derived from it on every
   // render rather than stored, so the two can never disagree.
   const [query, setQuery] = React.useState('');
@@ -321,181 +324,208 @@ export default function Jobs(): React.ReactElement {
         }}
       >
         <Text style={{ ...typography.title, color: colors.ink, flex: 1 }}>Jobs</Text>
-        {triageOn ? (
-          <Pressable
-            onPress={() => router.push('/triage' as Href)}
-            testID="triage-open"
-            accessibilityRole="button"
-            accessibilityLabel="Triage"
-            style={{
-              paddingVertical: space.xs,
-              paddingHorizontal: space.sm,
-              marginRight: space.sm,
-              borderRadius: radii.md,
-              borderWidth: 1,
-              borderColor: colors.divider,
-            }}
-          >
-            <Text style={{ color: colors.ink2, fontFamily: fonts.bodyBold, fontSize: textMin }}>
-              Triage
-            </Text>
-          </Pressable>
-        ) : null}
-        <Pressable
-          onPress={() => router.push('/pads' as Href)}
-          testID="pads-open"
-          accessibilityRole="button"
-          accessibilityLabel="Pads"
-          style={{
-            paddingVertical: space.xs,
-            paddingHorizontal: space.sm,
-            marginRight: space.sm,
-            borderRadius: radii.md,
-            borderWidth: 1,
-            borderColor: colors.divider,
-          }}
-        >
-          <Text style={{ color: colors.ink2, fontFamily: fonts.bodyBold, fontSize: textMin }}>
-            Pads
-          </Text>
-        </Pressable>
-        <Pressable
-          onPress={() => openEditor()}
-          testID="job-new"
-          accessibilityLabel="New job"
-          style={{
-            flexDirection: 'row',
-            alignItems: 'center',
-            paddingVertical: space.xs,
-            paddingHorizontal: space.sm,
-            borderRadius: radii.md,
-            backgroundColor: colors.leaf,
-          }}
-        >
-          <Plus size={16} color={colors.onAccent} />
-          <Text
-            style={{
-              color: colors.onAccent,
-              marginLeft: space.xs,
-              fontFamily: fonts.bodyBold,
-              fontSize: textMin,
-            }}
-          >
-            New
-          </Text>
-        </Pressable>
-      </View>
-      {/* Search + sort/filter — shown once there is a list to narrow. Same
-          shape as the archived-chats box (spec/15 § Chats tab). */}
-      {!loading && jobs.length > 0 ? (
-        <View style={{ marginHorizontal: space.lg, marginTop: space.md }}>
-          <View
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              backgroundColor: colors.paperRaised,
-              borderColor: colors.divider,
-              borderWidth: 1,
-              borderRadius: radii.md,
-              paddingHorizontal: space.md,
-            }}
-          >
-            <TextInput
-              value={query}
-              onChangeText={setQuery}
-              returnKeyType="search"
-              placeholder={JOBS_SEARCH_PLACEHOLDER}
-              placeholderTextColor={colors.ink3}
-              accessibilityLabel="jobs-search"
-              testID="jobs-search"
-              style={{ flex: 1, color: colors.ink, paddingVertical: space.sm, fontSize: 14 }}
-            />
-          </View>
-          <View
-            style={{
-              flexDirection: 'row',
-              flexWrap: 'wrap',
-              gap: space.sm,
-              marginTop: space.sm,
-            }}
-          >
-            <OptionPicker
-              testID="jobs-sort"
-              selectedId={sort}
-              selectedLabel={JOB_SORTS.find((o) => o.value === sort)!.label}
-              emptyText="No sorts"
-              options={JOB_SORTS.map((o) => ({ id: o.value, label: o.label }))}
-              onSelect={(v) => setSort(v as JobSort)}
-            />
-            <OptionPicker
-              testID="jobs-filter-status"
-              selectedId={filter.status}
-              selectedLabel={JOB_STATUS_FILTERS.find((o) => o.value === filter.status)!.label}
-              emptyText="No filters"
-              options={JOB_STATUS_FILTERS.map((o) => ({ id: o.value, label: o.label }))}
-              onSelect={(v) => setFilter({ ...filter, status: v as JobFilter['status'] })}
-            />
-            <OptionPicker
-              testID="jobs-filter-trigger"
-              selectedId={filter.trigger}
-              selectedLabel={JOB_TRIGGER_FILTERS.find((o) => o.value === filter.trigger)!.label}
-              emptyText="No filters"
-              options={JOB_TRIGGER_FILTERS.map((o) => ({ id: o.value, label: o.label }))}
-              onSelect={(v) => setFilter({ ...filter, trigger: v as JobFilter['trigger'] })}
-            />
-          </View>
-        </View>
-      ) : null}
-      <ScrollView contentContainerStyle={{ padding: space.lg }}>
-        {loading ? (
-          <Text style={{ color: colors.ink3 }}>Loading…</Text>
-        ) : jobs.length === 0 ? (
-          <EmptyState icon={Clock} title={EMPTY_STATES.jobs.title} body={EMPTY_STATES.jobs.body} />
-        ) : visible.length === 0 ? (
-          <EmptyState
-            icon={Clock}
-            title={EMPTY_STATES.jobSearch.title}
-            body={
-              query.trim().length === 0 && isJobFilterActive(filter)
-                ? 'No jobs match the filter.'
-                : EMPTY_STATES.jobSearch.body
-            }
-          />
-        ) : (
+        {view === 'jobs' ? (
           <>
-            <JobSection
-              jobs={groups.recurring}
-              title={grouped ? 'Recurring' : undefined}
-              actions={rowActions}
-            />
-            {groups.oneOff.length > 0 ? (
-              <JobSection jobs={groups.oneOff} title="One-off" actions={rowActions} />
+            {triageOn ? (
+              <Pressable
+                onPress={() => router.push('/triage' as Href)}
+                testID="triage-open"
+                accessibilityRole="button"
+                accessibilityLabel="Triage"
+                style={{
+                  paddingVertical: space.xs,
+                  paddingHorizontal: space.sm,
+                  marginRight: space.sm,
+                  borderRadius: radii.md,
+                  borderWidth: 1,
+                  borderColor: colors.divider,
+                }}
+              >
+                <Text style={{ color: colors.ink2, fontFamily: fonts.bodyBold, fontSize: textMin }}>
+                  Triage
+                </Text>
+              </Pressable>
             ) : null}
-            <FoldedSection
-              kind="jobsExpired"
-              label="Expired"
-              jobs={groups.expired}
-              open={expiredOpen}
-              setOpen={(v) => {
-                setExpiredOpen(v);
-                setSectionOpen('jobsExpired', v);
+            <Pressable
+              onPress={() => router.push('/pads' as Href)}
+              testID="pads-open"
+              accessibilityRole="button"
+              accessibilityLabel="Pads"
+              style={{
+                paddingVertical: space.xs,
+                paddingHorizontal: space.sm,
+                marginRight: space.sm,
+                borderRadius: radii.md,
+                borderWidth: 1,
+                borderColor: colors.divider,
               }}
-              actions={rowActions}
-            />
-            <FoldedSection
-              kind="jobsArchived"
-              label="Archived"
-              jobs={groups.archived}
-              open={archivedOpen}
-              setOpen={(v) => {
-                setArchivedOpen(v);
-                setSectionOpen('jobsArchived', v);
+            >
+              <Text style={{ color: colors.ink2, fontFamily: fonts.bodyBold, fontSize: textMin }}>
+                Pads
+              </Text>
+            </Pressable>
+            <Pressable
+              onPress={() => openEditor()}
+              testID="job-new"
+              accessibilityLabel="New job"
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                paddingVertical: space.xs,
+                paddingHorizontal: space.sm,
+                borderRadius: radii.md,
+                backgroundColor: colors.leaf,
               }}
-              actions={rowActions}
-            />
+            >
+              <Plus size={16} color={colors.onAccent} />
+              <Text
+                style={{
+                  color: colors.onAccent,
+                  marginLeft: space.xs,
+                  fontFamily: fonts.bodyBold,
+                  fontSize: textMin,
+                }}
+              >
+                New
+              </Text>
+            </Pressable>
           </>
-        )}
-      </ScrollView>
+        ) : null}
+      </View>
+      <View style={{ marginHorizontal: space.lg, marginTop: space.md }}>
+        <Seg<'jobs' | 'webhooks'>
+          testID="jobs-view"
+          value={view}
+          onChange={setView}
+          options={[
+            { id: 'jobs', label: 'Jobs' },
+            { id: 'webhooks', label: 'Webhooks' },
+          ]}
+        />
+      </View>
+      {view === 'webhooks' ? (
+        <ScrollView contentContainerStyle={{ padding: space.lg }}>
+          <WebhooksList />
+        </ScrollView>
+      ) : (
+        <>
+          {/* Search + sort/filter — shown once there is a list to narrow. Same
+          shape as the archived-chats box (spec/15 § Chats tab). */}
+          {!loading && jobs.length > 0 ? (
+            <View style={{ marginHorizontal: space.lg, marginTop: space.md }}>
+              <View
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  backgroundColor: colors.paperRaised,
+                  borderColor: colors.divider,
+                  borderWidth: 1,
+                  borderRadius: radii.md,
+                  paddingHorizontal: space.md,
+                }}
+              >
+                <TextInput
+                  value={query}
+                  onChangeText={setQuery}
+                  returnKeyType="search"
+                  placeholder={JOBS_SEARCH_PLACEHOLDER}
+                  placeholderTextColor={colors.ink3}
+                  accessibilityLabel="jobs-search"
+                  testID="jobs-search"
+                  style={{ flex: 1, color: colors.ink, paddingVertical: space.sm, fontSize: 14 }}
+                />
+              </View>
+              <View
+                style={{
+                  flexDirection: 'row',
+                  flexWrap: 'wrap',
+                  gap: space.sm,
+                  marginTop: space.sm,
+                }}
+              >
+                <OptionPicker
+                  testID="jobs-sort"
+                  selectedId={sort}
+                  selectedLabel={JOB_SORTS.find((o) => o.value === sort)!.label}
+                  emptyText="No sorts"
+                  options={JOB_SORTS.map((o) => ({ id: o.value, label: o.label }))}
+                  onSelect={(v) => setSort(v as JobSort)}
+                />
+                <OptionPicker
+                  testID="jobs-filter-status"
+                  selectedId={filter.status}
+                  selectedLabel={JOB_STATUS_FILTERS.find((o) => o.value === filter.status)!.label}
+                  emptyText="No filters"
+                  options={JOB_STATUS_FILTERS.map((o) => ({ id: o.value, label: o.label }))}
+                  onSelect={(v) => setFilter({ ...filter, status: v as JobFilter['status'] })}
+                />
+                <OptionPicker
+                  testID="jobs-filter-trigger"
+                  selectedId={filter.trigger}
+                  selectedLabel={JOB_TRIGGER_FILTERS.find((o) => o.value === filter.trigger)!.label}
+                  emptyText="No filters"
+                  options={JOB_TRIGGER_FILTERS.map((o) => ({ id: o.value, label: o.label }))}
+                  onSelect={(v) => setFilter({ ...filter, trigger: v as JobFilter['trigger'] })}
+                />
+              </View>
+            </View>
+          ) : null}
+          <ScrollView contentContainerStyle={{ padding: space.lg }}>
+            {loading ? (
+              <Text style={{ color: colors.ink3 }}>Loading…</Text>
+            ) : jobs.length === 0 ? (
+              <EmptyState
+                icon={Clock}
+                title={EMPTY_STATES.jobs.title}
+                body={EMPTY_STATES.jobs.body}
+              />
+            ) : visible.length === 0 ? (
+              <EmptyState
+                icon={Clock}
+                title={EMPTY_STATES.jobSearch.title}
+                body={
+                  query.trim().length === 0 && isJobFilterActive(filter)
+                    ? 'No jobs match the filter.'
+                    : EMPTY_STATES.jobSearch.body
+                }
+              />
+            ) : (
+              <>
+                <JobSection
+                  jobs={groups.recurring}
+                  title={grouped ? 'Recurring' : undefined}
+                  actions={rowActions}
+                />
+                {groups.oneOff.length > 0 ? (
+                  <JobSection jobs={groups.oneOff} title="One-off" actions={rowActions} />
+                ) : null}
+                <FoldedSection
+                  kind="jobsExpired"
+                  label="Expired"
+                  jobs={groups.expired}
+                  open={expiredOpen}
+                  setOpen={(v) => {
+                    setExpiredOpen(v);
+                    setSectionOpen('jobsExpired', v);
+                  }}
+                  actions={rowActions}
+                />
+                <FoldedSection
+                  kind="jobsArchived"
+                  label="Archived"
+                  jobs={groups.archived}
+                  open={archivedOpen}
+                  setOpen={(v) => {
+                    setArchivedOpen(v);
+                    setSectionOpen('jobsArchived', v);
+                  }}
+                  actions={rowActions}
+                />
+              </>
+            )}
+          </ScrollView>
+        </>
+      )}
     </View>
   );
 }
