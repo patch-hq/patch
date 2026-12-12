@@ -143,7 +143,6 @@ describe('Settings tab — the list', () => {
       'Dictation',
       'Meetings',
       'Tools (MCP)',
-      'Hooks',
       'Provider settings',
       'Agent identity',
       'Updates',
@@ -164,12 +163,7 @@ describe('Settings tab — the list', () => {
     ]);
     expect(inGroup('Agents')).toEqual(['Agent', 'Chats', 'Goals', 'Memories', 'Prompts']);
     expect(inGroup('Voice')).toEqual(['Dictation', 'Meetings']);
-    expect(inGroup('Advanced')).toEqual([
-      'Tools (MCP)',
-      'Hooks',
-      'Provider settings',
-      'Agent identity',
-    ]);
+    expect(inGroup('Advanced')).toEqual(['Tools (MCP)', 'Provider settings', 'Agent identity']);
     expect(inGroup('App')).toEqual(['Updates', 'Experimental features', 'Account']);
     // Every row says what its page is for, except Prompts, which is titles only.
     expect(textOf(findHost(r.root, byTestId('settings-intro-agent')))).toMatch(/new chat/);
@@ -186,6 +180,7 @@ describe('Settings tab — the list', () => {
     expect(rowTitles(r)).toContain('Manager');
     expect(rowTitles(r).indexOf('Manager')).toBe(rowTitles(r).indexOf('Prompts') + 1);
     expect(rowTitles(r)).toContain('Voice calls');
+    expect(rowTitles(r)).toContain('Hooks');
     // Experimental pages are marked in the list.
     expect(findHost(r.root, byTestId('settings-exp-manager'))).toBeTruthy();
     expect(findHost(r.root, byTestId('settings-exp-voice'))).toBeTruthy();
