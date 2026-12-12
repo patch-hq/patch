@@ -271,7 +271,8 @@ describe('a chat session over a real runner', () => {
     release('alpha');
     await until(() => s2.state === 'closed', 'the protocol-2 process to exit');
     expect(second.texts).toEqual(['done alpha']);
-    expect(second.cutOff).toEqual([]);
+    // The exit asks the owner to end an open turn; the ledger had begun nothing for it to cut.
+    expect(second.cutOff).toEqual([[]]);
     expect(ledger2.in('completed').map((e) => e.localId)).toEqual(['a']);
   }, 30000);
 

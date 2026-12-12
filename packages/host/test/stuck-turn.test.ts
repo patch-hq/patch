@@ -40,7 +40,7 @@ function agent(over: { stopHangs?: boolean } = {}) {
     },
   };
   const say = (event: SessionEvent): unknown => handler(event);
-  const speak = (...envelopes: Array<{ type: string; content?: string }>) =>
+  const speak = (...envelopes: Array<{ type: string; content?: string; sessionId?: string }>) =>
     say({ type: 'output', output: { envelopes } });
   return { session, sent, say, speak, closed: () => closes };
 }
