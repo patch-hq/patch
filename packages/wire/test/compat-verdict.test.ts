@@ -11,13 +11,14 @@ import {
 
 const SERVER = '9.9.9';
 
-const report = (over: Partial<HostReport>): HostReport => ({
-  hostId: 'mac',
-  hostName: 'Work Mac',
-  hostVersion: '1.1.3200',
-  backends: [],
-  ...over,
-});
+const report = (over: Partial<HostReport>): HostReport =>
+  ({
+    hostId: 'mac',
+    hostName: 'Work Mac',
+    hostVersion: '1.1.3200',
+    backends: [],
+    ...over,
+  }) as HostReport;
 const STUCK = {
   wanted: '1.1.3500',
   stuck: true,
@@ -61,10 +62,10 @@ describe('hostCompat', () => {
 
 describe('describeCompat', () => {
   it('names the host, both versions and what to update', () => {
-    expect(describeCompat('Work Mac', hostCompat('0.0.1', SERVER))).toBe(
+    expect(describeCompat('Work Mac', hostCompat('0.0.1', SERVER)!)).toBe(
       `The server has upgraded. Work Mac is on 0.0.1 and needs ${MIN_SUPPORTED_HOST_VERSION} or newer.`,
     );
-    expect(describeCompat('Work Mac', hostCompat('9.9.10', SERVER))).toBe(
+    expect(describeCompat('Work Mac', hostCompat('9.9.10', SERVER)!)).toBe(
       'Work Mac is ahead of the server. The server is on 9.9.9 and needs 9.9.10 or newer.',
     );
   });
