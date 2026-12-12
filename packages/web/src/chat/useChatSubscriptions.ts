@@ -1,10 +1,8 @@
 // A chat's own webhook subscriptions (spec/08 § Subscriptions): the jobs it owns that listen on a
-// webhook or a group. The chat shows each on its Subscribed row, and tells a delivery from any
-// other job fire by the line the subscription gave.
+// webhook or a group. The chat shows each on its Subscribed row.
 
 import { useQuery } from '@tanstack/react-query';
 import type { Job, WebhookAddressView, WebhookGroupView } from '@patch/wire/jobs';
-import type { WebhookSubscriptionRef } from '@patch/wire/rows';
 import { api } from '../api/rest.js';
 import { targetWords } from '../routes/webhooks/model.js';
 
@@ -59,8 +57,4 @@ export function useChatSubscriptions(chatId: string): ChatSubscription[] {
       },
     ];
   });
-}
-
-export function subscriptionRefs(subs: readonly ChatSubscription[]): WebhookSubscriptionRef[] {
-  return subs.map((s) => ({ name: s.line, sender: s.target }));
 }

@@ -1,4 +1,4 @@
-import type { GoalTriggerKind, NativeRef, TurnOrigin } from '@patch/wire';
+import type { GoalTriggerKind, NativeRef, TurnOrigin, WebhookDelivery } from '@patch/wire';
 import type { ChatStateMap } from '../chatState.js';
 import type { TurnPolicy } from './turnRun.js';
 
@@ -44,6 +44,8 @@ export interface TurnRequest {
   /** The seq of a user message already in the record, delivered rather than drawn again. */
   drawnSeq?: number;
   jobTrigger?: boolean;
+  /** A chat's subscription or watch delivering a webhook request: drawn as a `webhook` trigger line. */
+  webhookDelivery?: WebhookDelivery;
   hookTrigger?: HookTriggerInfo;
   goalTrigger?: GoalTriggerInfo;
   /** The track it runs on; absent is the chat's main track. */

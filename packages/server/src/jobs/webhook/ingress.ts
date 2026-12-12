@@ -106,10 +106,11 @@ export function registerWebhookRoutes(app: FastifyInstance, deps: WebhookIngress
     const check = address.check.type;
     const signature = check === 'none' ? 'none' : 'ok';
     const base0 = filterContext(nowMs(), req.body, visibleHeaders(address.check, req.headers));
-    // A job on a group is told which address the request came to (spec/08 § Webhook groups).
+    // A job on a group is told which address the request came to (spec/08 § Webhook groups), and
+    // so is a chat's subscription or watch, whose delivery names the sender (§ Subscriptions).
     // `webhook` sits beside `payload`, not inside it: a body is not always an object.
     const payload =
-      job.trigger.group !== undefined
+      job.trigger.group !== undefined || job.ownerChatId !== undefined
         ? { ...base0, webhook: { id: address.id, name: address.name } }
         : base0;
     const base = { ts: nowMs(), jobId, signature, check } as const;

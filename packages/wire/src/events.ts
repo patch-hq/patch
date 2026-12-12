@@ -35,6 +35,7 @@ import { HostUpdateStatus, SandboxState, UserEnvState } from './host-update-stat
 import { RecoveryLine } from './recovery-line.js';
 import { PermissionMode } from './permission-mode.js';
 import { SystemLine } from './line.js';
+import { WebhookDelivery } from './webhook-delivery.js';
 import { isValidTimeZone } from './cron-tz.js';
 import {
   CatalogProvider,
@@ -5000,6 +5001,8 @@ export const ChatInputSource = z.discriminatedUnion('kind', [
     .object({
       kind: z.literal('job'),
       jobId: z.string().min(1),
+      /** Set when the fire is a subscription or watch delivering a webhook request. */
+      webhook: WebhookDelivery.optional(),
     })
     .strict(),
   /**

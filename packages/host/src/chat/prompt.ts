@@ -1,7 +1,13 @@
 import { cutAt } from '../textClean.js';
 import { currentGoal, goalOpen, renderGoal } from './goalSet.js';
 import type { AttachmentRef, ChatMessageEvent } from '@patch/wire';
-import { inboundOf, inboundSource, lineOf, type Inbound } from '@patch/wire/rows';
+import {
+  inboundOf,
+  inboundSource,
+  lineOf,
+  webhookDeliveryLine,
+  type Inbound,
+} from '@patch/wire/rows';
 import { ATTACHMENT_BLOCK_HEADER, attachmentLine } from '../chatAttachments.js';
 import type { ChatState } from '../chatState.js';
 import { prefixKeepingCommandFirst } from '../leadCommand.js';
@@ -211,6 +217,7 @@ export function inboundOfTurn(req: {
   message: string;
   origin?: 'user' | 'machine' | undefined;
   jobTrigger?: boolean | undefined;
+  webhookDelivery?: { sender: string; line: string } | undefined;
   hookTrigger?: ChatMessageEvent['hookTrigger'];
   goalTrigger?: ChatMessageEvent['goalTrigger'];
 }): Inbound | null {
@@ -221,6 +228,15 @@ export function inboundOfTurn(req: {
     req.goalTrigger !== undefined;
   if (!machine) return null;
   const content = splitLeadingNotes(req.message).rest;
+  if (req.webhookDelivery !== undefined) {
+    const { sender, line: subscription } = req.webhookDelivery;
+    return inboundOf({
+      kind: 'message',
+      role: 'user',
+      content,
+      line: webhookDeliveryLine(content, { sender, line: subscription }),
+    });
+  }
   const line = lineOf({
     type: 'chat.message',
     chatId: req.chatId,

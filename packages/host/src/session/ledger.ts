@@ -26,6 +26,7 @@ const RANK: Record<EntryState, number> = {
 export interface TurnMeta {
   origin?: 'machine';
   jobTrigger?: boolean;
+  webhookDelivery?: { sender: string; line: string };
   hookTrigger?: { hooks: Array<{ hookId: string; hookName: string }> };
   goalTrigger?: { kind?: string; reason: string };
   /** The bubble in the record this message folds back onto. */

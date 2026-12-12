@@ -148,6 +148,15 @@ function describeGoal(line: SystemLineOf<'goal'>): LineView {
 export function describeTrigger(line: SystemLineOf<'trigger'>): LineView {
   const t = line.source === 'goal' && line.step ? GOAL_STEP[line.step] : TRIGGERS[line.source];
   if (t === undefined) return unrecognised(`trigger (${line.step ?? line.source})`);
+  if (line.webhook !== undefined) {
+    return withBody(
+      withDetail(
+        { icon: 'eye', label: `${line.webhook.sender} webhook`, tone: 'neutral' },
+        line.webhook.line,
+      ),
+      line.body,
+    );
+  }
   return withBody(
     withDetail(
       {

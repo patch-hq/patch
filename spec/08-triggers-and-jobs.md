@@ -179,7 +179,9 @@ A subscription is how a chat waits for a webhook it does not own: a chat watch o
 
 A delivery shows in the chat as an inbound row from the webhook, marked Automatic, with the subscription's line as its summary; the payload is shown only when the row is opened.
 
-The job is marked `subscription: true`, which is how it is told from a `patch_watch_webhook` watch. The chat can only see and change its own, and another chat's is reported as not found. Changing the description changes the name and the message the chat is sent. Subscribing to an address with no check is refused when another job already listens on it (the one-job rule above). A subscription made without access stays switched off until the user answers; Allow switches on every subscription that chat was waiting on, not only the one on the card.
+The delivery says what it is, so no surface reads the message's text to find out. The dispatcher puts `webhook: { sender, line }` on the `job` source of the `chat.input` for a subscription, or a `patch_watch_webhook` watch, delivering a request (`sender` is the webhook that took it, `line` the subscription's line or the watch's name); every such request carries `webhook: { id, name }` beside its payload, so a subscription on one webhook names the sender as a group's does. The host writes the turn as a `trigger` line with source `job` (as before) and a `webhook: { sender, line }` field. It keeps `jobTrigger`, so the message is still a job fire. The row reads "<Sender> webhook", Automatic, summary the line, and opens to the payload. The row is the same after the chat unsubscribes.
+
+Older clients: the wire contract forbids a new value in the closed `source` list, so the delivery is a new optional field on the existing source instead. A `trigger` line is strict, so a client built before `webhook` fails to read it and drops the line (as it does an unknown line type); it then draws the turn from `jobTrigger` and the message's text as the "Job fired" row it always was. Older hosts ignore `source.webhook` and write no line, which draws the same. Nothing about the older path is lost, so no protocol version is raised.
 
 ## Chat access
 

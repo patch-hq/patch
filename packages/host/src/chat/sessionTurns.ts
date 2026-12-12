@@ -104,6 +104,7 @@ function turnMetaOf(req: SendInputOptions): TurnMeta {
   return {
     ...(req.origin === 'machine' ? { origin: 'machine' as const } : {}),
     ...(req.jobTrigger ? { jobTrigger: true } : {}),
+    ...(req.webhookDelivery ? { webhookDelivery: req.webhookDelivery } : {}),
     ...(req.hookTrigger ? { hookTrigger: req.hookTrigger } : {}),
     ...(req.goalTrigger ? { goalTrigger: req.goalTrigger } : {}),
     ...(req.retryOfSeq !== undefined ? { retryOfSeq: req.retryOfSeq } : {}),
@@ -124,6 +125,7 @@ function requestOf(chatId: string, entry: LedgerEntry): TurnRequest {
     localId: entry.localId,
     ...(turn.origin ? { origin: turn.origin } : {}),
     ...(turn.jobTrigger ? { jobTrigger: true } : {}),
+    ...(turn.webhookDelivery ? { webhookDelivery: turn.webhookDelivery } : {}),
     ...(turn.hookTrigger ? { hookTrigger: turn.hookTrigger } : {}),
     ...(turn.goalTrigger ? { goalTrigger: turn.goalTrigger as TurnRequest['goalTrigger'] } : {}),
     ...(turn.retryOfSeq !== undefined ? { retryOfSeq: turn.retryOfSeq } : {}),

@@ -38,81 +38,50 @@ export type Inbound =
       webhook?: true;
     };
 
-/** A chat's own subscription, as the row needs it to tell a delivery from any other job fire. */
-export interface WebhookSubscriptionRef {
-  /** The one line the chat gave for what it waits for; the delivered message carries it. */
-  name: string;
-  /** The webhook or group it listens on, named for the row when the request does not say which sender it was. */
-  sender?: string;
-}
-
 const EVENT_MARK = '\n\nTrigger event:\n```json\n';
 
-/** The request a subscription delivered: the JSON after "Trigger event:", and the sender it names. */
-function deliveredEvent(body: string, at: number): { json: string; sender?: string } {
+/** The request a delivery carried: the JSON of the last "Trigger event:" block Patch put after the prompt. */
+function deliveredEvent(body: string): string {
+  const at = body.lastIndexOf(EVENT_MARK);
+  if (at < 0) return body;
   const start = at + EVENT_MARK.length;
   const end = body.lastIndexOf('\n```');
   const text = end > start ? body.slice(start, end) : body.slice(start);
   try {
     const event: unknown = JSON.parse(text);
-    if (typeof event !== 'object' || event === null) return { json: text };
-    const { payload, webhook } = event as { payload?: unknown; webhook?: { name?: unknown } };
-    const sender = typeof webhook?.name === 'string' ? webhook.name : undefined;
-    return {
-      json: JSON.stringify(payload === undefined ? event : payload, null, 2),
-      ...(sender !== undefined ? { sender } : {}),
-    };
+    if (typeof event !== 'object' || event === null) return text;
+    const { payload } = event as { payload?: unknown };
+    return JSON.stringify(payload === undefined ? event : payload, null, 2);
   } catch {
     // A body cut at the prompt's cap is not whole JSON: show it as it came.
-    return { json: text };
+    return text;
   }
-}
-
-/** The subscription whose line this job fire carried, with the request it delivered; null for any other fire. */
-function deliveryOf(
-  body: string,
-  subscriptions: readonly WebhookSubscriptionRef[],
-): { sub: WebhookSubscriptionRef; json: string; sender?: string } | null {
-  for (const sub of subscriptions) {
-    const at = body.indexOf(`${sub.name}${EVENT_MARK}`);
-    if (at < 0) continue;
-    return { sub, ...deliveredEvent(body, at + sub.name.length) };
-  }
-  return null;
 }
 
 /** What a message is when it did not come from the person, or null when it did. */
-export function inboundOf(
-  e: {
-    kind?: string;
-    role?: string;
-    content?: string;
-    line?: SystemLine;
-  },
-  subscriptions: readonly WebhookSubscriptionRef[] = [],
-): Inbound | null {
+export function inboundOf(e: {
+  kind?: string;
+  role?: string;
+  content?: string;
+  line?: SystemLine;
+}): Inbound | null {
   const { line } = e;
-  if (line !== undefined) return line.type === 'trigger' ? automaticOf(line, subscriptions) : null;
+  if (line !== undefined) return line.type === 'trigger' ? automaticOf(line) : null;
   if (e.kind !== undefined && e.kind !== 'message') return null;
   if (e.role !== 'user') return null;
   const send = parseChatSend(e.content ?? '');
   return send ? { kind: 'from', ...send } : null;
 }
 
-function automaticOf(
-  line: SystemLineOf<'trigger'>,
-  subscriptions: readonly WebhookSubscriptionRef[],
-): Inbound | null {
+function automaticOf(line: SystemLineOf<'trigger'>): Inbound | null {
   if (PERSON_STARTED.has(line.source)) return null;
-  const delivery = line.source === 'job' ? deliveryOf(line.body, subscriptions) : null;
-  if (delivery) {
-    const sender = delivery.sender ?? delivery.sub.sender;
+  if (line.webhook !== undefined) {
     return {
       kind: 'automatic',
-      what: sender === undefined ? 'Webhook' : `${sender} webhook`,
+      what: `${line.webhook.sender} webhook`,
       icon: 'eye',
-      detail: delivery.sub.name,
-      body: delivery.json,
+      ...(line.webhook.line !== '' ? { detail: line.webhook.line } : {}),
+      body: deliveredEvent(line.body),
       generic: false,
       webhook: true,
     };
