@@ -52,9 +52,11 @@ interface Rig {
 }
 
 const rigs: Rig[] = [];
+/** Every host started, the newest last: a restart leaves the one it replaced behind. */
+const hosts: Daemon[] = [];
 
 function startHost(rig: Pick<Rig, 'home' | 'cfg' | 'events' | 'attached'>): Daemon {
-  return new Daemon({
+  const daemon = new Daemon({
     hostId: 'd1',
     metaStore: createMetaStore(rig.home),
     sdkBackend: fakeClaudeSessions(rig.attached),
@@ -65,6 +67,8 @@ function startHost(rig: Pick<Rig, 'home' | 'cfg' | 'events' | 'attached'>): Daem
     now: () => Date.now(),
     generateChatId: () => 'chat-1',
   });
+  hosts.push(daemon);
+  return daemon;
 }
 
 function rig(): Rig {
@@ -84,8 +88,13 @@ function rig(): Rig {
 }
 
 afterEach(async () => {
+  // The host a restart replaced still hears its agent end, and answers it: it is given time to, then closed too.
+  const [current] = hosts.slice(-1);
+  await current?.sessionTurns.closeAll('shutdown');
+  for (const r of rigs) await endRunners(r.cfg.turnsDir);
+  await sleep(300);
+  for (const d of hosts.splice(0)) await d.sessionTurns.closeAll('shutdown');
   for (const r of rigs.splice(0)) {
-    await r.daemon.sessionTurns.closeAll('shutdown');
     await endRunners(r.cfg.turnsDir);
     const gone = { recursive: true, force: true, maxRetries: 20, retryDelay: 100 };
     rmSync(r.home, gone);
@@ -119,7 +128,7 @@ const processesStarted = (r: Rig): number =>
     .filter((l) => l !== '').length;
 
 /** A chat whose agent is part-way through a message when the host goes away, and the host that replaces it. */
-async function interruptedChat(r: Rig, beforeRestart?: (chatId: string) => void) {
+async function interruptedChat(r: Rig, beforeRestart?: (chatId: string) => void | Promise<void>) {
   release(r, 'first');
   const chatId = await r.daemon.spawner.spawn({ folder: r.folder, prompt: 'first job' });
   await until(
@@ -130,7 +139,7 @@ async function interruptedChat(r: Rig, beforeRestart?: (chatId: string) => void)
   );
   void r.daemon.pump.sendInput({ chatId, message: 'running job', localId: 'L1' });
   await until(() => received(r).includes('running job'), 'the agent to begin the message');
-  beforeRestart?.(chatId);
+  await beforeRestart?.(chatId);
   detachDurableTurns();
   resetDurableTurnsForTest();
   const next = startHost(r);
@@ -143,7 +152,7 @@ describe('a host restart while the agent is working', () => {
   // took the reattach marker and killed the surviving runner.
   it('an overdue wake must not kill the reattached runner: it fires after the work in hand', async () => {
     const r = rig();
-    const { next } = await interruptedChat(r, (chatId) => {
+    const { chatId, next } = await interruptedChat(r, (chatId) => {
       const dir = join(r.home, 'chats', chatId);
       mkdirSync(dir, { recursive: true });
       writeFileSync(
@@ -164,12 +173,13 @@ describe('a host restart while the agent is working', () => {
     expect(processesStarted(r)).toBe(1);
 
     release(r, 'running');
-    release(r, 'check');
+    release(r, 'An');
     await until(() => received(r).some((m) => m.includes('check in')), 'the wake to be delivered');
     // Nothing was refused on the way: the wake did not try to start a second process beside the one taken over.
     expect(r.events.filter((e) => e.type === 'chat.error')).toEqual([]);
     expect(received(r).filter((m) => m === 'running job')).toHaveLength(1);
     expect(processesStarted(r)).toBe(1);
+    await until(() => next.chatState.get(chatId)?.activity === 'idle', 'the chat to settle');
   }, 60_000);
 
   // 2026-11-23, a self-update: a message the server held across the restart arrived after auth but before
@@ -201,5 +211,38 @@ describe('a host restart while the agent is working', () => {
       'the carried message to settle',
     );
     expect(received(r).filter((m) => m === 'running job')).toHaveLength(1);
+  }, 60_000);
+
+  it('a waiting message can still be edited once the host has restarted', async () => {
+    const r = rig();
+    const { chatId, next } = await interruptedChat(r, async (chatId) => {
+      void r.daemon.pump.sendInput({ chatId, message: 'second one', localId: 'L2' });
+      await until(
+        () => received(r).some((m) => m.includes('second one')),
+        'the agent to hold the second message',
+      );
+    });
+    next.startup.hydrate();
+    await until(() => r.attached.length === 2, 'the agent process to be taken over');
+
+    await next.sessionTurns.edit(chatId, 'L2', 'second edited', 'surface-1');
+    expect(r.events.filter((e) => e.type === 'chat.queue_refused')).toEqual([]);
+
+    release(r, 'running');
+    release(r, 'The');
+    await until(
+      () => received(r).some((m) => m.includes('second edited')),
+      'the edited message to reach the agent',
+    );
+    expect(received(r).filter((m) => m.includes('second one'))).toHaveLength(1);
+    await until(() => next.chatState.get(chatId)?.activity === 'idle', 'the chat to settle');
+    const ledger = JSON.parse(
+      readFileSync(join(r.home, 'chats', chatId, 'session.json'), 'utf8'),
+    ) as {
+      entries: Array<{ localId: string; turn: { asked?: { message: string } } }>;
+    };
+    expect(ledger.entries.find((e) => e.localId === 'L2')?.turn.asked?.message).toBe(
+      'second edited',
+    );
   }, 60_000);
 });

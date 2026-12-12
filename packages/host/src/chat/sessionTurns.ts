@@ -83,6 +83,15 @@ function modeOf(req: SendInputOptions): SendMode {
   return req.sendNow ? 'now' : req.afterTurn ? 'afterTurn' : 'normal';
 }
 
+/** What the person sent, kept so a waiting message can be built again from it. */
+function askedOf(req: SendInputOptions): NonNullable<TurnMeta['asked']> {
+  return {
+    message: req.message,
+    ...(req.attachments !== undefined ? { attachments: req.attachments } : {}),
+    ...(req.voicePrefix !== undefined ? { voicePrefix: req.voicePrefix } : {}),
+  };
+}
+
 function turnMetaOf(req: SendInputOptions): TurnMeta {
   return {
     ...(req.origin === 'machine' ? { origin: 'machine' as const } : {}),
@@ -93,11 +102,7 @@ function turnMetaOf(req: SendInputOptions): TurnMeta {
     ...(req.deliverDrawn !== undefined ? { drawnSeq: req.deliverDrawn } : {}),
     ...(req.fork ? { fork: req.fork } : {}),
     ...(req.ahead ? { ahead: true } : {}),
-    asked: {
-      message: req.message,
-      ...(req.attachments !== undefined ? { attachments: req.attachments } : {}),
-      ...(req.voicePrefix !== undefined ? { voicePrefix: req.voicePrefix } : {}),
-    },
+    asked: askedOf(req),
     whileWorking: whileWorkingNote(req.origin),
   };
 }
@@ -283,7 +288,7 @@ export class SessionTurns {
     }
     const req = { ...shown.req, message };
     const built = await this.host.pump.sessionMessage(req);
-    if (!(await held.session.edit(localId, built))) {
+    if (!(await held.session.edit(localId, built, askedOf(req)))) {
       this.refuse(chatId, localId, 'edit', 'delivered', forSurfaceId);
       return;
     }

@@ -152,11 +152,12 @@ export class Ledger {
     return entry;
   }
 
-  /** Change what a message not yet begun says. */
-  rewrite(uuid: string, content: string): void {
+  /** Change what a message not yet begun says, and what it was sent as. */
+  rewrite(uuid: string, content: string, asked?: TurnMeta['asked']): void {
     const entry = this.entries.find((e) => e.uuid === uuid);
     if (entry === undefined || RANK[entry.state] >= RANK.started) return;
     entry.content = content;
+    if (asked !== undefined) entry.turn = { ...entry.turn, asked };
     this.save();
   }
 

@@ -16,6 +16,7 @@ import { createClaudeSessionProbe } from '../src/history.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend, type MockSdkBackend } from '../src/providers/claude/mock.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
+import { sideAt } from './forkPointFromLog.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -84,6 +85,43 @@ describe('composer attachments — host', () => {
     expect(prompt).toContain('[Attachments]');
     expect(prompt).toContain(stored.path);
     expect(prompt).toContain('shot.png');
+  });
+
+  it('folds the attachment paths into a message sent to a side branch too', async () => {
+    const { daemon, sdk, folder } = setup();
+    const chatId = await daemon.spawner.spawn({ folder });
+    const stored = daemon.attachments.store({
+      chatId,
+      id: '01ARZ3NDEKTSV4RRFFQ69G5FAW',
+      name: 'side.png',
+      mimeType: 'image/png',
+      kind: 'image',
+      bytes: Buffer.from([0x89, 0x50, 0x4e, 0x47]),
+    });
+    await daemon.pump.sendInput({ chatId, message: 'main question', localId: 'm1' });
+    const answer = daemon
+      .readHistory({ chatId })
+      .events.find((e) => e.type === 'chat.message' && e.role === 'assistant') as { seq: number };
+    await sideAt(daemon, { chatId, seq: answer.seq, message: 'aside', localId: 's1' });
+    const branchId = daemon.branches
+      .graph(chatId)
+      .branches.find((b) => b.parentBranchId !== null)!.branchId;
+
+    const attachments: AttachmentRef[] = [
+      { id: '01ARZ3NDEKTSV4RRFFQ69G5FAW', name: 'side.png', mimeType: 'image/png', kind: 'image' },
+    ];
+    await daemon.pump.sendInput({
+      chatId,
+      branchId,
+      message: 'look at this on the side',
+      localId: 's2',
+      attachments,
+    });
+
+    const prompt = sdk.lastOptions()?.prompt ?? '';
+    expect(prompt).toContain('look at this on the side');
+    expect(prompt).toContain('[Attachments]');
+    expect(prompt).toContain(stored.path);
   });
 
   it('fails the turn loudly when a ref has no stored file (NO FALLBACK)', async () => {
