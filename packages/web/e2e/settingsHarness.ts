@@ -148,7 +148,16 @@ export async function stubSettingsApi(
     if (r.request().method() === 'PATCH') {
       const patch = r.request().postDataJSON() as Record<string, unknown>;
       server.patches.push(patch);
-      preferences = { ...preferences, ...patch };
+      const { promptOverrides, ...rest } = patch;
+      // Like the server: prompts are a merge by id, `null` deletes one.
+      const merged: Record<string, unknown> = {
+        ...(preferences['promptOverrides'] as Record<string, unknown> | undefined),
+      };
+      for (const [id, o] of Object.entries((promptOverrides ?? {}) as Record<string, unknown>)) {
+        if (o === null) delete merged[id];
+        else merged[id] = o;
+      }
+      preferences = { ...preferences, ...rest, promptOverrides: merged };
       version += 1;
       return r.fulfill(json({ preferences }));
     }

@@ -8,9 +8,6 @@ import type { JSX } from 'react';
 import {
   QUESTION_EXPIRY_SECONDS_MAX,
   QUESTION_EXPIRY_SECONDS_MIN,
-  DEFAULT_LINK_SUMMARY_PROMPT,
-  DEFAULT_QUESTION_EXPIRED_PROMPT,
-  DEFAULT_WATCH_CHECK_IN_PROMPT,
   CONTEXT_NOTES_LABELS,
   ContextNotesVerbosity,
   LIMIT_BEHAVIOUR_LABELS,
@@ -28,8 +25,8 @@ import { PERMISSION_MODES } from '../../lib/approvalModes.js';
 import { patchShared } from './sharedWrite.js';
 import { useModelOptions } from './modelOptions.js';
 import { Group, Pills, Row, SettingsPage } from './ui.js';
-import { DEFAULT_JOB_AUTONOMY_PROMPT } from '@patch/wire/jobs';
-import { PromptRow } from './PromptRow.js';
+import {} from '@patch/wire/jobs';
+import { PromptLink } from './PromptLink.js';
 import { PositiveNumberInput } from './PositiveNumberInput.js';
 
 export function AgentPage(): JSX.Element {
@@ -206,22 +203,7 @@ function QuestionsGroup(): JSX.Element {
 }
 
 function QuestionExpiredPromptRow(): JSX.Element {
-  const current = usePreferencesStore((s) => s.preferences.questionExpiredPrompt);
-  return (
-    <PromptRow
-      id="question-expired"
-      title="When a question times out"
-      sub="{seconds} is the wait."
-      defaultText={DEFAULT_QUESTION_EXPIRED_PROMPT}
-      current={current}
-      onSave={(text) => patchShared('question timeout prompt', { questionExpiredPrompt: text })}
-      onDefault={() =>
-        patchShared('question timeout prompt', {
-          questionExpiredPrompt: DEFAULT_QUESTION_EXPIRED_PROMPT,
-        })
-      }
-    />
-  );
+  return <PromptLink id="agent.question-expired" title="When a question times out" />;
 }
 
 /** How an agent is nudged while its background task runs (spec/02 § Background tasks). */
@@ -239,55 +221,25 @@ function BackgroundTasksGroup(): JSX.Element {
         />
         <span className="set-unit">minutes</span>
       </Row>
-      <PromptRow
-        id="watch-check-in"
-        title="Check-in message"
-        sub="{description}, {running}, {lastOutput} and {taskId} are filled in."
-        defaultText={DEFAULT_WATCH_CHECK_IN_PROMPT}
-        current={p.watchCheckInPrompt}
-        onSave={(text) => patchShared('check-in prompt', { watchCheckInPrompt: text })}
-        onDefault={() =>
-          patchShared('check-in prompt', { watchCheckInPrompt: DEFAULT_WATCH_CHECK_IN_PROMPT })
-        }
-      />
+      <PromptLink id="agent.watch-check-in" title="Check-in message" />
     </Group>
   );
 }
 
 /** What starts every job's first message (spec/08 § Autonomy prompt). */
 function JobsGroup(): JSX.Element {
-  const current = usePreferencesStore((s) => s.preferences.jobAutonomyPrompt);
   return (
     <Group label="Jobs" testid="settings-jobs">
-      <PromptRow
-        id="job-autonomy"
-        title="How jobs work on their own"
-        defaultText={DEFAULT_JOB_AUTONOMY_PROMPT}
-        current={current}
-        onSave={(text) => patchShared('autonomy prompt', { jobAutonomyPrompt: text })}
-        onDefault={() =>
-          patchShared('autonomy prompt', { jobAutonomyPrompt: DEFAULT_JOB_AUTONOMY_PROMPT })
-        }
-      />
+      <PromptLink id="job.autonomy" title="How jobs work on their own" />
     </Group>
   );
 }
 
 /** The prompt the Summarise button beside a message link runs with. */
 function LinkSummaryGroup(): JSX.Element {
-  const prompt = usePreferencesStore((s) => s.preferences.linkSummaryPrompt);
   return (
     <Group label="Link summaries" testid="settings-link-summary">
-      <PromptRow
-        id="link-summary"
-        title="Summarise prompt"
-        defaultText={DEFAULT_LINK_SUMMARY_PROMPT}
-        current={prompt}
-        onSave={(text) => patchShared('link summary prompt', { linkSummaryPrompt: text })}
-        onDefault={() =>
-          patchShared('link summary prompt', { linkSummaryPrompt: DEFAULT_LINK_SUMMARY_PROMPT })
-        }
-      />
+      <PromptLink id="oneshot.link-summary.instruction" title="Summarise prompt" />
     </Group>
   );
 }

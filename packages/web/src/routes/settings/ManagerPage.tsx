@@ -7,25 +7,17 @@
 import type { JSX } from 'react';
 import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import {
-  DEFAULT_MANAGER_PROMPT,
-  DEFAULT_MANAGER_VOICE_PROMPT,
-  SPECIAL_THREAD_IDS,
-  finishedStatusLine,
-  type ManagerWake,
-  errorCopy,
-} from '@patch/wire';
+import { SPECIAL_THREAD_IDS, finishedStatusLine, type ManagerWake, errorCopy } from '@patch/wire';
 import { api } from '../../api/rest.js';
 import { usePreferencesStore } from '../../stores/preferencesStore.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { Toggle } from '../../components/Toggle.js';
 import { useModelOptions } from './modelOptions.js';
 import { Group, Pills, Row, SettingsPage } from './ui.js';
-import { patchShared } from './sharedWrite.js';
 import { PositiveNumberInput } from './PositiveNumberInput.js';
 import { BatchIntervalSlider } from './BatchIntervalSlider.js';
 import { ManagerHomeGroup, serverSays } from './ManagerHomeGroup.js';
-import { PromptRow } from './PromptRow.js';
+import { PromptLink } from './PromptLink.js';
 import { count } from '@patch/wire';
 import { HANDS_FREE_FOLLOW_UP_CHOICES } from '@patch/wire/audio';
 
@@ -160,26 +152,8 @@ export function ManagerOptions(): JSX.Element {
       <ManagerHomeGroup />
 
       <Group label="Prompts" testid="settings-manager-prompts">
-        <PromptRow
-          id="manager"
-          title="Prompt"
-          defaultText={DEFAULT_MANAGER_PROMPT}
-          current={preferences.managerPrompt}
-          onSave={(text) => patchShared('Manager prompt', { managerPrompt: text })}
-          onDefault={() => patchShared('Manager prompt', { managerPrompt: DEFAULT_MANAGER_PROMPT })}
-        />
-        <PromptRow
-          id="manager-voice"
-          title="Call prompt"
-          defaultText={DEFAULT_MANAGER_VOICE_PROMPT}
-          current={preferences.managerVoicePrompt}
-          onSave={(text) => patchShared('Manager voice prompt', { managerVoicePrompt: text })}
-          onDefault={() =>
-            patchShared('Manager voice prompt', {
-              managerVoicePrompt: DEFAULT_MANAGER_VOICE_PROMPT,
-            })
-          }
-        />
+        <PromptLink id="agent.manager-prompt" title="Prompt" />
+        <PromptLink id="voice.manager.prompt" title="Call prompt" />
       </Group>
 
       <Group label="Finished chats" testid="settings-manager-wake">

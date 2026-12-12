@@ -3,32 +3,20 @@
 // the dispatcher that reads them runs on the server.
 
 import type { JSX } from 'react';
-import { DEFAULT_JOB_AUTONOMY_PROMPT } from '@patch/wire/jobs';
 import { errorCopy } from '@patch/wire';
 import { usePreferencesStore } from '../../stores/preferencesStore.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { Group, Row, SettingsPage } from './ui.js';
-import { PromptRow } from './PromptRow.js';
-import { patchShared } from './sharedWrite.js';
+import { PromptLink } from './PromptLink.js';
 import { useModelOptions } from './modelOptions.js';
 
 export function JobsPage(): JSX.Element {
-  const prompt = usePreferencesStore((s) => s.preferences.jobAutonomyPrompt);
   return (
     <SettingsPage title="Jobs" intro="Defaults every job starts from." testid="settings-jobs-page">
       <Group label="Defaults for all jobs" testid="job-defaults-group">
         <JobDefaultModelRow />
         <AgentDefaultModelRow />
-        <PromptRow
-          id="job-autonomy"
-          title="Autonomy prompt"
-          defaultText={DEFAULT_JOB_AUTONOMY_PROMPT}
-          current={prompt}
-          onSave={(text) => patchShared('autonomy prompt', { jobAutonomyPrompt: text })}
-          onDefault={() =>
-            patchShared('autonomy prompt', { jobAutonomyPrompt: DEFAULT_JOB_AUTONOMY_PROMPT })
-          }
-        />
+        <PromptLink id="job.autonomy" title="Autonomy prompt" />
       </Group>
     </SettingsPage>
   );

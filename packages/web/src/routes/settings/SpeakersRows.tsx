@@ -11,7 +11,6 @@ import type { JSX } from 'react';
 import { useEffect, useState } from 'react';
 import {
   addVoiceSample,
-  DEFAULT_VOICE_GUEST_PROMPT,
   voicePersonDefault,
   voicePersonPrompt,
   VOICE_MATCH_LEVELS,
@@ -28,6 +27,7 @@ import { useUiStore } from '../../stores/uiStore.js';
 import { recordVoiceSample, VOICE_SAMPLE_SECONDS } from '../../lib/voiceSample.js';
 import { patchShared, problemText } from './sharedWrite.js';
 import { Disclosure, Note, Pills, Row } from './ui.js';
+import { PromptLink } from './PromptLink.js';
 import { PromptRow } from './PromptRow.js';
 import { count } from '@patch/wire';
 
@@ -450,18 +450,5 @@ function RecentVoices({
 }
 
 export function GuestPromptRow(): JSX.Element {
-  const current = usePreferencesStore((s) => s.preferences.voiceGuestPrompt);
-  return (
-    <PromptRow
-      id="voice-guest"
-      title="Guests"
-      sub="Told to the voice about anyone it does not recognise, and about a guest with no prompt of their own."
-      defaultText={DEFAULT_VOICE_GUEST_PROMPT}
-      current={current}
-      onSave={(text) => patchShared('guest prompt', { voiceGuestPrompt: text })}
-      onDefault={() =>
-        patchShared('guest prompt', { voiceGuestPrompt: DEFAULT_VOICE_GUEST_PROMPT })
-      }
-    />
-  );
+  return <PromptLink id="voice.guest" title="Guests" />;
 }

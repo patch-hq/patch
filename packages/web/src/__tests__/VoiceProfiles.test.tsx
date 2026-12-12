@@ -109,18 +109,13 @@ describe('Settings → Voice calls → Who is speaking', () => {
     await waitFor(() => expect(lastProfiles(server.writes)[0]!.prompt).toBe('Keep it simple.'));
   });
 
-  it('edits the guest prompt', async () => {
+  it('links the guest prompt to its entry in Prompts', async () => {
     seed([]);
-    const server = serve();
+    serve();
     renderSettings('/settings/voice');
     fireEvent.click(await screen.findByTestId('voice-instructions-section-toggle'));
-    fireEvent.click(await screen.findByTestId('prompt-voice-guest-edit'));
-    fireEvent.change(screen.getByTestId('prompt-voice-guest-text'), {
-      target: { value: 'A visitor.' },
-    });
-    fireEvent.click(screen.getByTestId('prompt-voice-guest-save'));
-    await waitFor(() =>
-      expect(server.writes.some((w) => JSON.stringify(w).includes('A visitor.'))).toBe(true),
+    expect((await screen.findByTestId('prompt-voice.guest-open')).getAttribute('href')).toBe(
+      '/app/settings/prompts?prompt=voice.guest',
     );
   });
 

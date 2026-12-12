@@ -6,7 +6,8 @@
 // server's own sentence.
 
 import type { AccountPreferences, SharedState } from '../../api/rest.js';
-import { errorCopy, isFailedVerb } from '@patch/wire';
+import { errorCopy, isFailedVerb, type PromptOverridesPatch } from '@patch/wire';
+import { problemsByPrompt } from '../../lib/prompts.js';
 import { usePreferencesStore } from '../../stores/preferencesStore.js';
 import { useUiStore } from '../../stores/uiStore.js';
 
@@ -64,5 +65,34 @@ export async function patchShared(
   } catch (e) {
     reportShared(what, e);
     return false;
+  }
+}
+
+export type PromptSave =
+  | { ok: true }
+  | {
+      ok: false;
+      /** What the server refused, by prompt, to show inline where the text was typed. */
+      byId: Map<string, string[]>;
+      /** Refusals that name no prompt on the page; shown with the row being saved. */
+      rest: string[];
+    };
+
+/**
+ * Save or delete prompts (a merge by id). The server's `invalid_prompt` refusal comes back by
+ * prompt so the page can show each problem under its own text; any other failure is reported
+ * like every other settings write.
+ */
+export async function savePrompts(patch: PromptOverridesPatch): Promise<PromptSave> {
+  try {
+    await usePreferencesStore.getState().updatePrompts(patch);
+    return { ok: true };
+  } catch (e) {
+    const body = (e as { body?: { error?: unknown } } | null)?.body;
+    if (body && typeof body === 'object' && body.error === 'invalid_prompt') {
+      return { ok: false, ...problemsByPrompt(problemText(e)) };
+    }
+    reportShared('prompts', e);
+    return { ok: false, byId: new Map(), rest: [problemText(e)] };
   }
 }

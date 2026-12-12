@@ -20,23 +20,14 @@ describe('job defaults on the Settings Jobs page', () => {
     vi.restoreAllMocks();
   });
 
-  it('the account autonomy prompt is edited on the Jobs page, and Reset restores the built-in default', async () => {
+  it('the account autonomy prompt is previewed on the Jobs page and edited in Prompts', async () => {
     const DEFAULT = "You are running autonomously, don't stop to ask the user questions";
-    const server = preferencesServer(() => ({ ...usePreferencesStore.getState().preferences }));
-    vi.stubGlobal('fetch', makeFetch({}, server.handler));
+    vi.stubGlobal('fetch', makeFetch());
     renderSettings('/settings/jobs');
-    fireEvent.click(await screen.findByTestId('prompt-job-autonomy-edit'));
-    const box = screen.getByTestId('prompt-job-autonomy-text') as HTMLTextAreaElement;
-    expect(box.value).toBe(DEFAULT);
-    fireEvent.change(box, { target: { value: 'House rule.' } });
-    fireEvent.click(screen.getByTestId('prompt-job-autonomy-save'));
-    await waitFor(() => expect(server.writes).toEqual([{ jobAutonomyPrompt: 'House rule.' }]));
-    fireEvent.click(screen.getByTestId('prompt-job-autonomy-edit'));
-    expect((screen.getByTestId('prompt-job-autonomy-text') as HTMLTextAreaElement).value).toBe(
-      'House rule.',
+    expect((await screen.findByTestId('prompt-job.autonomy-shown')).textContent).toBe(DEFAULT);
+    expect(screen.getByTestId('prompt-job.autonomy-open').getAttribute('href')).toBe(
+      '/app/settings/prompts?prompt=job.autonomy',
     );
-    fireEvent.click(screen.getByTestId('prompt-job-autonomy-reset'));
-    await waitFor(() => expect(server.writes[1]).toEqual({ jobAutonomyPrompt: DEFAULT }));
   });
 
   it('the default model for jobs is picked on the Jobs page and written to the account', async () => {

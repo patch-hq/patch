@@ -10,6 +10,7 @@ export type SettingsPageId =
   | 'mcp'
   | 'provider-settings'
   | 'memories'
+  | 'prompts'
   | 'manager'
   | 'goals'
   | 'jobs'
@@ -45,6 +46,7 @@ export const SETTINGS_PAGES: { id: SettingsPageId; title: string; group: string 
   { id: 'goals', title: 'Goals', group: 'Agents' },
   { id: 'jobs', title: 'Jobs', group: 'Agents' },
   { id: 'memories', title: 'Memories', group: 'Agents' },
+  { id: 'prompts', title: 'Prompts', group: 'Agents' },
   { id: 'manager', title: 'Manager', group: 'Agents' },
   { id: 'voice', title: 'Voice calls', group: 'Voice' },
   { id: 'dictation', title: 'Dictation', group: 'Voice' },
@@ -61,9 +63,8 @@ export const SETTINGS_PAGES: { id: SettingsPageId; title: string; group: string 
   { id: 'account', title: 'Account', group: 'App' },
 ];
 
-/** Old addresses that still land somewhere: the Prompts page's prompts now live on their own pages, and AI accounts became Providers. */
+/** Old addresses that still land somewhere: AI accounts became Providers. */
 export const SETTINGS_PAGE_ALIASES: Readonly<Record<string, SettingsPageId>> = {
-  prompts: 'agent',
   usage: 'providers',
 };
 

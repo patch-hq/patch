@@ -8,7 +8,7 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { screen, waitFor, fireEvent, act, within } from '@testing-library/react';
-import { DEFAULT_LINK_SUMMARY_PROMPT, DEFAULT_MANAGER_PROMPT } from '@patch/wire';
+import { DEFAULT_MANAGER_PROMPT } from '@patch/wire';
 import { useUiStore } from '../stores/uiStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
@@ -31,6 +31,7 @@ const PAGE_TESTID: Record<string, string> = {
   agent: 'settings-agent',
   mcp: 'settings-mcp',
   memories: 'settings-memories',
+  prompts: 'settings-prompts-page',
   manager: 'settings-manager-page',
   experimental: 'settings-experimental-page',
   goals: 'settings-goals-page',
@@ -89,6 +90,7 @@ describe('Settings shell — one pane tab, pages as internal state', () => {
       'Goals',
       'Jobs',
       'Memories',
+      'Prompts',
       'Manager',
       'Voice calls',
       'Dictation',
@@ -132,8 +134,8 @@ describe('Settings shell — one pane tab, pages as internal state', () => {
     for (const p of SETTINGS_PAGES) {
       const view = renderSettings(`/settings/${p.id}`);
       await waitFor(() => expect(screen.getByTestId(PAGE_TESTID[p.id]!)).toBeInTheDocument());
-      // Voice calls, Dictation and Server say nothing about themselves: titles and labels only.
-      if (p.id === 'voice' || p.id === 'dictation' || p.id === 'server') {
+      // Voice calls, Dictation, Server and Prompts say nothing about themselves: titles and labels only.
+      if (p.id === 'voice' || p.id === 'dictation' || p.id === 'server' || p.id === 'prompts') {
         expect(screen.queryByTestId('settings-intro')).toBeNull();
       } else {
         expect(screen.getByTestId('settings-intro').textContent?.length).toBeGreaterThan(10);
@@ -433,23 +435,15 @@ describe('Settings has no host switcher (spec/01 § Settings: shared settings be
 });
 
 describe('Settings → Goals (account-wide)', () => {
-  it('starts with no extra guidance, saves some, edits it again, and Reset clears it', async () => {
-    const server = preferencesServer(() => ({ ...usePreferencesStore.getState().preferences }));
-    vi.stubGlobal('fetch', makeFetch({}, server.handler));
+  it('links the judge instructions and the extra guidance to their entries in Prompts', async () => {
+    vi.stubGlobal('fetch', makeFetch());
     renderSettings('/settings/goals');
-    fireEvent.click(await screen.findByTestId('prompt-goal-judge-edit'));
-    const box = screen.getByTestId('prompt-goal-judge-text') as HTMLTextAreaElement;
-    expect(box.value).toBe('');
-    fireEvent.change(box, { target: { value: 'Judge harshly.' } });
-    fireEvent.click(screen.getByTestId('prompt-goal-judge-save'));
-    await waitFor(() => expect(server.writes).toEqual([{ goalGuidance: 'Judge harshly.' }]));
-    // Saved guidance can be opened again.
-    fireEvent.click(await screen.findByTestId('prompt-goal-judge-edit'));
-    expect((screen.getByTestId('prompt-goal-judge-text') as HTMLTextAreaElement).value).toBe(
-      'Judge harshly.',
+    expect((await screen.findByTestId('prompt-goal.judge.core-open')).getAttribute('href')).toBe(
+      '/app/settings/prompts?prompt=goal.judge.core',
     );
-    fireEvent.click(screen.getByTestId('prompt-goal-judge-reset'));
-    await waitFor(() => expect(server.writes[1]).toEqual({ goalGuidance: '' }));
+    expect(screen.getByTestId('prompt-goal.judge.guidance-shown').textContent).toBe('None');
+    expect(screen.getByTestId('prompt-goal.judge.guidance-state').textContent).toBe('Default');
+    expect(screen.queryByTestId('prompt-goal.judge.guidance-edit')).toBeNull();
   });
 
   it('shows the stringency as 2 by default and writes the one picked', async () => {
@@ -520,20 +514,14 @@ describe('Settings → Manager (account-wide)', () => {
     await waitFor(() => expect(server.writes).toEqual([{ handsFreeFollowUpSeconds: 60 }]));
   });
 
-  it('Manager prompt: edits it, and Reset restores the built-in one', async () => {
-    const server = preferencesServer(() => ({ ...usePreferencesStore.getState().preferences }));
-    vi.stubGlobal('fetch', makeFetch({}, server.handler));
+  it('Manager prompt: previewed here, edited in Prompts', async () => {
+    vi.stubGlobal('fetch', makeFetch());
     renderSettings('/settings/manager');
-    fireEvent.click(await screen.findByTestId('prompt-manager-edit'));
-    const box = screen.getByTestId('prompt-manager-text') as HTMLTextAreaElement;
-    expect(box.value).toBe(DEFAULT_MANAGER_PROMPT);
-    fireEvent.change(box, { target: { value: 'Be extra terse.' } });
-    fireEvent.click(screen.getByTestId('prompt-manager-save'));
-    await waitFor(() => expect(server.writes).toEqual([{ managerPrompt: 'Be extra terse.' }]));
-    fireEvent.click(await screen.findByTestId('prompt-manager-edit'));
-    fireEvent.click(screen.getByTestId('prompt-manager-reset'));
-    await waitFor(() =>
-      expect(server.writes[1]).toEqual({ managerPrompt: DEFAULT_MANAGER_PROMPT }),
+    expect(
+      (await screen.findByTestId('prompt-agent.manager-prompt-open')).getAttribute('href'),
+    ).toBe('/app/settings/prompts?prompt=agent.manager-prompt');
+    expect(screen.getByTestId('prompt-agent.manager-prompt-shown').textContent).toBe(
+      DEFAULT_MANAGER_PROMPT.split('\n')[0],
     );
   });
 
@@ -582,21 +570,14 @@ describe('Settings → Manager (account-wide)', () => {
     );
   });
 
-  it('link summary prompt: edits it on the Agent page, and Reset restores the built-in one', async () => {
-    const server = preferencesServer(() => ({ ...usePreferencesStore.getState().preferences }));
-    vi.stubGlobal('fetch', makeFetch({}, server.handler));
+  it('link summary prompt: previewed on the Agent page, edited in Prompts', async () => {
+    vi.stubGlobal('fetch', makeFetch());
     renderSettings('/settings/agent');
-    fireEvent.click(await screen.findByTestId('prompt-link-summary-edit'));
-    const box = screen.getByTestId('prompt-link-summary-text') as HTMLTextAreaElement;
-    expect(box.value).toBe(DEFAULT_LINK_SUMMARY_PROMPT);
-    fireEvent.change(box, { target: { value: 'One line only.' } });
-    fireEvent.click(screen.getByTestId('prompt-link-summary-save'));
-    await waitFor(() => expect(server.writes).toEqual([{ linkSummaryPrompt: 'One line only.' }]));
-    fireEvent.click(await screen.findByTestId('prompt-link-summary-edit'));
-    fireEvent.click(screen.getByTestId('prompt-link-summary-reset'));
-    await waitFor(() =>
-      expect(server.writes[1]).toEqual({ linkSummaryPrompt: DEFAULT_LINK_SUMMARY_PROMPT }),
-    );
+    expect(
+      (await screen.findByTestId('prompt-oneshot.link-summary.instruction-open')).getAttribute(
+        'href',
+      ),
+    ).toBe('/app/settings/prompts?prompt=oneshot.link-summary.instruction');
   });
 
   it('keeps the saved special-thread model as an option and writes a new pick', async () => {

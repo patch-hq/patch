@@ -13,8 +13,7 @@ import { usePreferencesStore } from '../../stores/preferencesStore.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { useModelOptions } from './modelOptions.js';
 import { Group, Row, SettingsPage } from './ui.js';
-import { PromptRow } from './PromptRow.js';
-import { patchShared } from './sharedWrite.js';
+import { PromptLink } from './PromptLink.js';
 
 export function GoalsPage(): JSX.Element {
   const preferences = usePreferencesStore((s) => s.preferences);
@@ -63,17 +62,8 @@ export function GoalsPage(): JSX.Element {
             ))}
           </select>
         </Row>
-        <PromptRow
-          id="goal-judge"
-          title="Extra guidance"
-          sub="Added to the judge's built-in instructions, which always apply. Leave empty for none."
-          defaultText=""
-          allowEmpty
-          emptyLabel="None"
-          current={preferences.goalGuidance}
-          onSave={(text) => patchShared('goal judge guidance', { goalGuidance: text })}
-          onDefault={() => patchShared('goal judge guidance', { goalGuidance: '' })}
-        />
+        <PromptLink id="goal.judge.core" title="Judge instructions" />
+        <PromptLink id="goal.judge.guidance" title="Extra guidance" emptyLabel="None" />
       </Group>
     </SettingsPage>
   );

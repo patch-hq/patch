@@ -13,6 +13,7 @@ import { create } from 'zustand';
 import {
   DEFAULT_SHARED_SETTINGS,
   type ExperimentalFeatureKey,
+  type PromptOverridesPatch,
   ACCOUNT_PROVIDERS,
   modelAccountConnected,
   withDisplayLabels,
@@ -38,6 +39,8 @@ interface PreferencesState {
   load(): Promise<void>;
   /** Write a partial update through to the server and settle on its answer. */
   update(patch: Partial<AccountPreferences>): Promise<void>;
+  /** Save or delete prompts: a merge by id, `null` deletes. Settles on the server's committed state. */
+  updatePrompts(patch: PromptOverridesPatch): Promise<void>;
 }
 
 /**
@@ -110,6 +113,17 @@ export const usePreferencesStore = create<PreferencesState>((set, get) => ({
       const got = (preferences as unknown as Record<string, unknown>)[key];
       if (!sameValue(got, want)) {
         throw new Error(`the server did not save ${key}`);
+      }
+    }
+    set({ preferences, loaded: true });
+  },
+  async updatePrompts(patch) {
+    const { preferences } = await api.setPreferences({ promptOverrides: patch });
+    // NO FALLBACK: a prompt the server did not commit as asked is a failure, not a success.
+    for (const [id, want] of Object.entries(patch)) {
+      const got = preferences.promptOverrides[id];
+      if (want === null ? got !== undefined : got !== undefined && got.text !== want.text) {
+        throw new Error(`the server did not save ${id}`);
       }
     }
     set({ preferences, loaded: true });

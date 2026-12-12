@@ -30,7 +30,13 @@ import type {
   GoalSetInput,
   GoalSetView,
 } from '@patch/wire';
-import type { MemoryDetail, MemoryList } from '@patch/wire';
+import type {
+  ChatJudgeRulingEvent,
+  ContextManifest,
+  MemoryDetail,
+  MemoryList,
+  PromptOverridesPatch,
+} from '@patch/wire';
 import { CHAT_SEARCH_MAX_LIMIT, isExpiredAnswer, SESSION_EXPIRED } from '@patch/wire';
 
 /** A server-drafted linked chat (spec/04 § Provider switches): a new-chat draft naming the chat it continues. */
@@ -304,6 +310,19 @@ async function uploadMultipart(
  * host, and the same on every surface.
  */
 export type AccountPreferences = SharedSettings;
+
+/** What a chat's agent was handed: the capture in force, every capture, and the goal judge's rulings. */
+export interface ChatContextAnswer {
+  chatId: string;
+  context: { seq: number; hash: string; manifest: ContextManifest } | null;
+  captures: { seq: number; hash: string; capturedAt: number }[];
+  judgeRulings: Omit<ChatJudgeRulingEvent, 'type'>[];
+}
+
+/** A write to the shared settings: `promptOverrides` is a merge by id, `null` deletes one. */
+export type PreferencesPatch = Omit<Partial<AccountPreferences>, 'promptOverrides'> & {
+  promptOverrides?: PromptOverridesPatch;
+};
 
 /** A Claude on Amazon Bedrock account as it is added (spec/10 § Signing in). */
 export interface BedrockAccountInput {
@@ -1135,8 +1154,35 @@ export const api = {
       /** Secrets as source and last four only, and each host's applied version. */
       shared?: Omit<SharedState, 'settings'>;
     }>('/api/settings'),
+  // GET /api/chats/:id/context — what the chat's agent was handed, at `atSeq` or now.
+  chatContext: (chatId: string, atSeq?: number) =>
+    request<ChatContextAnswer>(
+      `/api/chats/${encodeURIComponent(chatId)}/context${atSeq === undefined ? '' : `?atSeq=${atSeq}`}`,
+    ),
+  // The text behind one item of a capture, relayed from the chat's host. A refusal is the server's own sentence.
+  chatContextText: async (chatId: string, sha: string): Promise<string> => {
+    const cred = loadCredential();
+    const headers = new Headers();
+    if (cred) headers.set('authorization', `Bearer ${cred}`);
+    const res = await fetch(
+      `/api/chats/${encodeURIComponent(chatId)}/context/blob/${encodeURIComponent(sha)}`,
+      { headers },
+    );
+    const text = await res.text();
+    if (!res.ok) {
+      let message = `HTTP ${res.status}`;
+      try {
+        const body = JSON.parse(text) as { message?: unknown };
+        if (typeof body.message === 'string') message = body.message;
+      } catch {
+        /* the status is all there is */
+      }
+      throw new ApiError(res.status, message, text);
+    }
+    return text;
+  },
   // PATCH /api/settings — write the account-wide preferences. Partial body.
-  setPreferences: (patch: Partial<AccountPreferences>) =>
+  setPreferences: (patch: PreferencesPatch) =>
     request<{ preferences: AccountPreferences }>('/api/settings', {
       method: 'PATCH',
       body: patch,

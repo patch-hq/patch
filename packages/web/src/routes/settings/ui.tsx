@@ -24,6 +24,11 @@ const RequestedHostContext = createContext<string | undefined>(undefined);
 export const RequestedHostProvider = RequestedHostContext.Provider;
 export const useRequestedHost = (): string | undefined => useContext(RequestedHostContext);
 
+/** The prompt the Settings tab's ref asks the Prompts page to scroll to. */
+const RequestedPromptContext = createContext<string | undefined>(undefined);
+export const RequestedPromptProvider = RequestedPromptContext.Provider;
+export const useRequestedPrompt = (): string | undefined => useContext(RequestedPromptContext);
+
 /** A page: back arrow (phone only), title and actions. */
 export function SettingsPage({
   title,

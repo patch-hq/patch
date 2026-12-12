@@ -24,7 +24,11 @@ import {
   type SettingsPageId,
 } from './settings/pages.js';
 import { PageFind } from '../components/PageFind.js';
-import { RequestedHostProvider, SettingsNavProvider } from './settings/ui.js';
+import {
+  RequestedHostProvider,
+  RequestedPromptProvider,
+  SettingsNavProvider,
+} from './settings/ui.js';
 import { useBehind } from './settings/UpdatesPage.js';
 import { ChatsPage } from './settings/ChatsPage.js';
 import { AgentPage } from './settings/AgentPage.js';
@@ -50,6 +54,7 @@ import { NotificationsPage } from './settings/NotificationsPage.js';
 import { UpdatesPage } from './settings/UpdatesPage.js';
 import { AccountPage } from './settings/AccountPage.js';
 import { JobsPage } from './settings/JobsPage.js';
+import { PromptsPage } from './settings/PromptsPage.js';
 import { BugReportsPage } from './settings/BugReportsPage.js';
 
 const PAGE_COMPONENTS: Record<SettingsPageId, () => JSX.Element> = {
@@ -58,6 +63,7 @@ const PAGE_COMPONENTS: Record<SettingsPageId, () => JSX.Element> = {
   mcp: McpPage,
   'provider-settings': ProviderSettingsPage,
   memories: MemoriesPage,
+  prompts: PromptsPage,
   manager: ManagerPage,
   goals: GoalsPage,
   jobs: JobsPage,
@@ -89,10 +95,12 @@ interface SettingsRouteProps {
   page: string | undefined;
   /** A host for the Hosts page to show. */
   host?: string | undefined;
+  /** A prompt for the Prompts page to scroll to. */
+  prompt?: string | undefined;
   tabId: string;
 }
 
-export function SettingsRoute({ page, host, tabId }: SettingsRouteProps): JSX.Element {
+export function SettingsRoute({ page, host, prompt, tabId }: SettingsRouteProps): JSX.Element {
   if (page !== undefined && !isPageId(page)) throw new Error(`Unknown settings page "${page}"`);
   const current = page ?? null;
   const mainRef = useRef<HTMLDivElement>(null);
@@ -133,18 +141,20 @@ export function SettingsRoute({ page, host, tabId }: SettingsRouteProps): JSX.El
   return (
     <SettingsNavProvider value={show}>
       <RequestedHostProvider value={host}>
-        <main
-          className={`settings-route${current ? ' open' : ''}`}
-          data-testid="settings-route"
-          data-page={current ?? 'index'}
-        >
-          <SettingsNav current={current ?? DEFAULT_SETTINGS_PAGE} onSelect={(p) => show(p)} />
-          <PageFind streamRef={mainRef} label="settings" />
-          <div className="set-main" data-testid="settings-main" ref={mainRef}>
-            <SecretsProblem />
-            <Current />
-          </div>
-        </main>
+        <RequestedPromptProvider value={prompt}>
+          <main
+            className={`settings-route${current ? ' open' : ''}`}
+            data-testid="settings-route"
+            data-page={current ?? 'index'}
+          >
+            <SettingsNav current={current ?? DEFAULT_SETTINGS_PAGE} onSelect={(p) => show(p)} />
+            <PageFind streamRef={mainRef} label="settings" />
+            <div className="set-main" data-testid="settings-main" ref={mainRef}>
+              <SecretsProblem />
+              <Current />
+            </div>
+          </main>
+        </RequestedPromptProvider>
       </RequestedHostProvider>
     </SettingsNavProvider>
   );

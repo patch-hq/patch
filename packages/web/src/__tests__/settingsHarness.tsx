@@ -197,7 +197,17 @@ export function preferencesServer(current: () => Record<string, unknown>): {
       if (!url.includes('/api/settings') || init?.method !== 'PATCH') return null;
       const patch = JSON.parse(String(init.body)) as Record<string, unknown>;
       writes.push(patch);
-      return json({ preferences: { ...current(), ...patch } });
+      const { promptOverrides, ...rest } = patch;
+      const now = current();
+      // Like the server: prompts are a merge by id, `null` deletes one.
+      const merged: Record<string, unknown> = {
+        ...(now['promptOverrides'] as Record<string, unknown> | undefined),
+      };
+      for (const [id, o] of Object.entries((promptOverrides ?? {}) as Record<string, unknown>)) {
+        if (o === null) delete merged[id];
+        else merged[id] = o;
+      }
+      return json({ preferences: { ...now, ...rest, promptOverrides: merged } });
     },
   };
 }

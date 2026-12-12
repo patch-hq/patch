@@ -1,7 +1,6 @@
 import { useLayoutStore } from '../stores/layoutStore.js';
-// Every prompt Patch sends lives once, on the page for the feature it drives,
-// previewed on one line, edited in place, with a way back to the default. The old Prompts
-// address lands on the Agent page.
+// Every prompt Patch sends is previewed on the page for the feature it drives, with a link to its
+// entry in Settings → Prompts, where it is edited (PromptsPage.test.tsx).
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { screen, waitFor, fireEvent } from '@testing-library/react';
@@ -20,7 +19,6 @@ import { DEFAULT_JOB_AUTONOMY_PROMPT } from '@patch/wire/jobs';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { setActiveWs } from '../api/ws.js';
-import { reportHost } from './presenceHelpers.js';
 import {
   makeFetch,
   preferencesServer,
@@ -55,26 +53,26 @@ describe('Settings prompts', () => {
       [
         'agent',
         [
-          ['question-expired', DEFAULT_QUESTION_EXPIRED_PROMPT],
-          ['watch-check-in', DEFAULT_WATCH_CHECK_IN_PROMPT],
-          ['job-autonomy', DEFAULT_JOB_AUTONOMY_PROMPT],
-          ['link-summary', DEFAULT_LINK_SUMMARY_PROMPT],
+          ['agent.question-expired', DEFAULT_QUESTION_EXPIRED_PROMPT],
+          ['agent.watch-check-in', DEFAULT_WATCH_CHECK_IN_PROMPT],
+          ['job.autonomy', DEFAULT_JOB_AUTONOMY_PROMPT],
+          ['oneshot.link-summary.instruction', DEFAULT_LINK_SUMMARY_PROMPT],
         ],
       ],
-      ['goals', [['goal-judge', 'None']]],
+      ['goals', [['goal.judge.guidance', 'None']]],
       [
         'manager',
         [
-          ['manager', DEFAULT_MANAGER_PROMPT],
-          ['manager-voice', DEFAULT_MANAGER_VOICE_PROMPT],
+          ['agent.manager-prompt', DEFAULT_MANAGER_PROMPT],
+          ['voice.manager.prompt', DEFAULT_MANAGER_VOICE_PROMPT],
         ],
       ],
       [
         'meetings',
         [
-          ['meeting-now', DEFAULT_MEETING_NOW_PROMPT],
-          ['meeting-notes', DEFAULT_MEETING_NOTES_PROMPT],
-          ['meeting-actions', DEFAULT_MEETING_ACTIONS_PROMPT],
+          ['meeting.now', DEFAULT_MEETING_NOW_PROMPT],
+          ['meeting.notes', DEFAULT_MEETING_NOTES_PROMPT],
+          ['meeting.actions', DEFAULT_MEETING_ACTIONS_PROMPT],
         ],
       ],
     ];
@@ -91,20 +89,10 @@ describe('Settings prompts', () => {
   it('the provider settings page holds the Claude Code layers', async () => {
     serve();
     renderSettings('/settings/provider-settings');
-    expect(await screen.findByTestId('prompt-tools')).toBeTruthy();
-    expect(screen.getByTestId('prompt-system-shown').textContent).toBe(
+    expect(await screen.findByTestId('prompt-agent.tools-guidance')).toBeTruthy();
+    expect(screen.getByTestId('prompt-agent.system-prompt-shown').textContent).toBe(
       "Claude Code's own system prompt.",
     );
-  });
-
-  it('an emptied tools guidance can be saved, and reads as Off', async () => {
-    const server = serve();
-    reportHost('d1', { harnessToolsPromptDefault: 'Use the patch tools.' });
-    renderSettings('/settings/provider-settings');
-    fireEvent.click(await screen.findByTestId('prompt-tools-edit'));
-    fireEvent.change(screen.getByTestId('prompt-tools-text'), { target: { value: '' } });
-    fireEvent.click(screen.getByTestId('prompt-tools-save'));
-    await waitFor(() => expect(server.writes).toEqual([{ harnessToolsPrompt: '' }]));
   });
 
   it('writes the check-in interval, and ignores a value that is not a positive whole number', async () => {
@@ -118,74 +106,20 @@ describe('Settings prompts', () => {
     await waitFor(() => expect(server.writes).toEqual([{ watchCheckInMinutes: 15 }]));
   });
 
-  it('edits in place seeded with the text in force, saves, then resets to the default', async () => {
-    const server = serve();
-    renderSettings('/settings/agent');
-    fireEvent.click(await screen.findByTestId('prompt-watch-check-in-edit'));
-    const box = screen.getByTestId('prompt-watch-check-in-text') as HTMLTextAreaElement;
-    expect(box.value).toBe(DEFAULT_WATCH_CHECK_IN_PROMPT);
-    expect(screen.queryByTestId('prompt-watch-check-in-reset')).toBeNull();
-    fireEvent.change(box, { target: { value: 'Still alive, {description}?' } });
-    fireEvent.click(screen.getByTestId('prompt-watch-check-in-save'));
-    await waitFor(() =>
-      expect(server.writes).toEqual([{ watchCheckInPrompt: 'Still alive, {description}?' }]),
-    );
-    await waitFor(() =>
-      expect(screen.getByTestId('prompt-watch-check-in-shown').textContent).toBe(
-        'Still alive, {description}?',
-      ),
-    );
-    fireEvent.click(screen.getByTestId('prompt-watch-check-in-edit'));
-    fireEvent.click(screen.getByTestId('prompt-watch-check-in-reset'));
-    await waitFor(() =>
-      expect(server.writes[1]).toEqual({ watchCheckInPrompt: DEFAULT_WATCH_CHECK_IN_PROMPT }),
-    );
-    await waitFor(() =>
-      expect(screen.getByTestId('prompt-watch-check-in-shown').textContent).toBe(
-        firstLine(DEFAULT_WATCH_CHECK_IN_PROMPT),
-      ),
-    );
-  });
-
-  it('cancelling an edit writes nothing', async () => {
-    const server = serve();
-    renderSettings('/settings/manager');
-    fireEvent.click(await screen.findByTestId('prompt-manager-edit'));
-    fireEvent.click(screen.getByTestId('prompt-manager-cancel'));
-    expect(server.writes).toEqual([]);
-    expect(screen.queryByTestId('prompt-manager-text')).toBeNull();
-  });
-
-  it('the Meetings page has the now, notes and actions prompts, editable', async () => {
-    const server = serve();
+  it('the Meetings page has the now, notes and actions prompts, linked', async () => {
+    serve();
     renderSettings('/settings/meetings');
     const group = await screen.findByTestId('settings-meeting-prompts');
     expect(group).toBeTruthy();
     const shown = (id: string) => screen.getByTestId(`prompt-${id}-shown`).textContent;
-    expect(shown('meeting-now')).toBe(firstLine(DEFAULT_MEETING_NOW_PROMPT));
-    expect(shown('meeting-notes')).toBe(firstLine(DEFAULT_MEETING_NOTES_PROMPT));
-    expect(shown('meeting-actions')).toBe(firstLine(DEFAULT_MEETING_ACTIONS_PROMPT));
-    fireEvent.click(screen.getByTestId('prompt-meeting-notes-edit'));
-    fireEvent.change(screen.getByTestId('prompt-meeting-notes-text'), {
-      target: { value: 'Terse.' },
-    });
-    fireEvent.click(screen.getByTestId('prompt-meeting-notes-save'));
-    await waitFor(() => expect(server.writes).toEqual([{ meetingNotesPrompt: 'Terse.' }]));
-  });
-
-  it('disables Save for a blank or unchanged prompt draft', async () => {
-    const server = serve();
-    renderSettings('/settings/meetings');
-    fireEvent.click(await screen.findByTestId('prompt-meeting-notes-edit'));
-    const save = screen.getByTestId('prompt-meeting-notes-save') as HTMLButtonElement;
-    const box = screen.getByTestId('prompt-meeting-notes-text');
-    expect(save.disabled).toBe(true);
-    fireEvent.change(box, { target: { value: '  ' } });
-    expect(save.disabled).toBe(true);
-    fireEvent.click(save);
-    fireEvent.change(box, { target: { value: 'Terse.' } });
-    expect(save.disabled).toBe(false);
-    expect(server.writes).toEqual([]);
+    expect(shown('meeting.now')).toBe(firstLine(DEFAULT_MEETING_NOW_PROMPT));
+    expect(shown('meeting.notes')).toBe(firstLine(DEFAULT_MEETING_NOTES_PROMPT));
+    expect(shown('meeting.actions')).toBe(firstLine(DEFAULT_MEETING_ACTIONS_PROMPT));
+    // Each links to its entry; the editing is on the Prompts page.
+    expect(screen.getByTestId('prompt-meeting.notes-open').getAttribute('href')).toBe(
+      '/app/settings/prompts?prompt=meeting.notes',
+    );
+    expect(screen.queryByTestId('prompt-meeting.notes-edit')).toBeNull();
   });
 
   it('the Meetings page shows the models and interval, with no transcription model field, and writes the interval', async () => {
