@@ -1,6 +1,5 @@
 import type { FastifyInstance } from 'fastify';
 import {
-  harnessForModel,
   heldMessageExpiredText,
   OUT_OF_BAND_SEQ,
   SESSION_HOST_PROTOCOL,
@@ -92,11 +91,7 @@ export function buildHubArea(
     hostCritical: (hostId) => hostHealth.critical(hostId),
     takesStraightIn: (chatId) => {
       const chat = chatRegistry.get(chatId);
-      return (
-        chat !== undefined &&
-        harnessForModel(chat.model) === 'claude' &&
-        hostLink.hostProtocol(chat.hostId) >= SESSION_HOST_PROTOCOL
-      );
+      return chat !== undefined && hostLink.hostProtocol(chat.hostId) >= SESSION_HOST_PROTOCOL;
     },
     userWaiting: (chatId) => notifications.chatCompletionNotifier.userWaiting(chatId),
     inject: (event) => hostLink.injectHostEvent(event),
