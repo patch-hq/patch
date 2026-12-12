@@ -3,7 +3,7 @@ import { PROMPT_CATALOGUE } from '@patch/wire';
 import { prompts } from '../../promptStore.js';
 import { resolveClaudeExecutable } from '../../claudeExecutable.js';
 import { spawnClaudeInGroup } from '../../claudeSpawn.js';
-import { DurableTurn } from '../../durableTurn.js';
+import { ClaudeRunner } from '../../durableTurn.js';
 import { McpSupervisor, supervisorHooks } from '../../mcpSupervisor.js';
 import { discoverSkills } from '../../projectSkills.js';
 // Type-only import — erased at runtime, so it does NOT trigger the heavy lazy
@@ -141,7 +141,7 @@ function claudeExecutablePath(): string | undefined {
 /** SDK options shared by both run paths, including the host's CLI. */
 export function hostOpts(
   opts: SdkRunOptions,
-  durable?: DurableTurn,
+  durable?: ClaudeRunner,
   onPid?: (pid: number | undefined) => void,
   onExit?: (exit: ProcessExit) => void,
 ): {
@@ -326,7 +326,7 @@ export interface QueryOptionsContext {
   built: ReturnType<typeof buildSdkEnv>;
   settings: ReturnType<typeof sdkFlagSettings>;
   live: LiveRun;
-  durable: DurableTurn | undefined;
+  durable: ClaudeRunner | undefined;
   sup: McpSupervisor | undefined;
   onExit: (exit: ProcessExit) => void;
   reloadSkills: () => Promise<void>;

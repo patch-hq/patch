@@ -15,7 +15,7 @@ import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import {
   agentPidFor,
-  DurableTurn,
+  ClaudeRunner,
   detachDurableTurns,
   inspectTurn,
   resetDurableTurnsForTest,
@@ -39,13 +39,13 @@ async function until(pred: () => boolean, what: string): Promise<void> {
   throw new Error(`timed out waiting for ${what}`);
 }
 
-/** Runs each turn through a real DurableTurn runner and the fake claude. */
+/** Runs each turn through a real ClaudeRunner runner and the fake claude. */
 function fakeClaudeBackend(prompts: string[]): SdkBackend {
   return withSessions({
     async *run(opts): AsyncGenerator<SdkEnvelope> {
       prompts.push(opts.prompt);
       if (!opts.durableTurn) throw new Error('test backend needs a durable turn');
-      const turn = new DurableTurn(opts.durableTurn);
+      const turn = new ClaudeRunner(opts.durableTurn);
       const proc = turn.spawn({
         command: process.execPath,
         args: [resolve(here, 'fixtures/fake-claude.mjs')],

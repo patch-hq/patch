@@ -75,7 +75,7 @@ export interface MessagePlan {
   skip: number;
 }
 
-export class DurableTurn {
+export class ClaudeRunner {
   readonly chatId: string;
   readonly dir: string;
   readonly runner: SessionRunner;
@@ -86,11 +86,6 @@ export class DurableTurn {
     this.runner = new SessionRunner(req, 'claude');
     this.dir = this.runner.dir;
     this.skipUntil = req.attach ? (req.attach.consumed ?? null) : null;
-  }
-
-  /** Log a warning about this process to the host log. */
-  warn(fields: Record<string, unknown>, msg: string): void {
-    this.req.log.warn({ chatId: this.chatId, ...fields }, msg);
   }
 
   /** Bytes of agent output on disk for this process. */
@@ -262,7 +257,7 @@ export function mapHookIds(oldHooks: HookConfig, newHooks: HookConfig): Map<stri
   return map;
 }
 
-/** Tag a stream-json line with its end offset, for `DurableTurn.plan`. */
+/** Tag a stream-json line with its end offset, for `ClaudeRunner.plan`. */
 export function tagLine(line: string, end: number): string {
   if (!line.startsWith('{') || /^\{\s*\}$/.test(line)) return line;
   return `{"${OFFSET_FIELD}":${end},${line.slice(1)}`;
@@ -288,7 +283,7 @@ class RunnerProcess extends EventEmitter implements SpawnedProcess {
   private readonly attach: AttachState | undefined;
 
   constructor(
-    private readonly turn: DurableTurn,
+    private readonly turn: ClaudeRunner,
     private readonly mode: 'fresh' | 'attach',
   ) {
     super();

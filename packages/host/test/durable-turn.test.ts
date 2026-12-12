@@ -1,5 +1,5 @@
 // Turns outlive the host (spec/02 § Turns outlive the host): a real runner
-// process, a fake claude, and a second `DurableTurn` standing in for the host
+// process, a fake claude, and a second `ClaudeRunner` standing in for the host
 // that comes up after a restart.
 
 import { afterEach, describe, expect, it } from 'vitest';
@@ -23,7 +23,7 @@ import { createServer } from 'node:net';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { SpawnedProcess } from '@anthropic-ai/claude-agent-sdk';
 import {
-  DurableTurn,
+  ClaudeRunner,
   detachDurableTurns,
   inspectTurn,
   mapHookIds,
@@ -121,7 +121,7 @@ afterEach(() => {
 describe('a durable turn', () => {
   it('runs claude under a runner and removes its directory once the runner is gone', async () => {
     const { cfg, cwd } = fresh();
-    const turn = new DurableTurn({ config: cfg, chatId: 'c1', localId: 'L1', log });
+    const turn = new ClaudeRunner({ config: cfg, chatId: 'c1', localId: 'L1', log });
     const d = drive(turn.spawn({ ...spawnOpts, cwd }));
     d.send(initialize('r1'));
     d.send(prompt);
@@ -138,7 +138,7 @@ describe('a durable turn', () => {
 
   it('survives the host going away and is picked up, without repeats, by the next one', async () => {
     const { cfg, cwd } = fresh();
-    const first = new DurableTurn({
+    const first = new ClaudeRunner({
       config: cfg,
       chatId: 'c2',
       localId: 'L2',
@@ -168,7 +168,7 @@ describe('a durable turn', () => {
     await sleep(300);
 
     const disk = inspectTurn(cfg, 'c2');
-    const second = new DurableTurn({
+    const second = new ClaudeRunner({
       config: cfg,
       chatId: 'c2',
       localId: 'L2',
@@ -195,7 +195,7 @@ describe('a durable turn', () => {
 
   it('can be reattached after claude has already exited', async () => {
     const { cfg, cwd } = fresh();
-    const first = new DurableTurn({ config: cfg, chatId: 'c3', localId: 'L3', log });
+    const first = new ClaudeRunner({ config: cfg, chatId: 'c3', localId: 'L3', log });
     const d1 = drive(first.spawn({ ...spawnOpts, cwd }));
     d1.send(initialize('r1'));
     d1.send(prompt);
@@ -206,7 +206,7 @@ describe('a durable turn', () => {
     for (let i = 0; i < 200 && inspectTurn(cfg, 'c3')?.state !== 'exited'; i++) await sleep(25);
     expect(inspectTurn(cfg, 'c3')?.state).toBe('exited');
 
-    const second = new DurableTurn({
+    const second = new ClaudeRunner({
       config: cfg,
       chatId: 'c3',
       localId: 'L3',
@@ -227,7 +227,7 @@ describe('a durable turn', () => {
     // when `process.exitCode !== null` and stdin is still open — and replaying
     // a finished turn sets exitCode at once. The turn then died with a banner.
     const { cfg, cwd } = fresh();
-    const first = new DurableTurn({ config: cfg, chatId: 'c3w', localId: 'L3w', log });
+    const first = new ClaudeRunner({ config: cfg, chatId: 'c3w', localId: 'L3w', log });
     const d1 = drive(first.spawn({ ...spawnOpts, cwd }));
     d1.send(initialize('r1'));
     d1.send(prompt);
@@ -237,7 +237,7 @@ describe('a durable turn', () => {
     writeFileSync(join(cwd, 'go'), '');
     for (let i = 0; i < 200 && inspectTurn(cfg, 'c3w')?.state !== 'exited'; i++) await sleep(25);
 
-    const second = new DurableTurn({
+    const second = new ClaudeRunner({
       config: cfg,
       chatId: 'c3w',
       localId: 'L3w',
@@ -258,7 +258,7 @@ describe('a durable turn', () => {
 
   it('keeps runner.log when the runner dies without reporting claude exit', async () => {
     const { cfg, cwd } = fresh();
-    const turn = new DurableTurn({ config: cfg, chatId: 'c7', localId: 'L7', log });
+    const turn = new ClaudeRunner({ config: cfg, chatId: 'c7', localId: 'L7', log });
     const proc = turn.spawn({ ...spawnOpts, cwd });
     proc.on('error', () => undefined);
     const d = drive(proc);
@@ -280,7 +280,7 @@ describe('a durable turn', () => {
 
   it('a claude that exits with no result keeps its stderr', async () => {
     const { cfg, cwd } = fresh();
-    const turn = new DurableTurn({ config: cfg, chatId: 'c8', localId: 'L8', log });
+    const turn = new ClaudeRunner({ config: cfg, chatId: 'c8', localId: 'L8', log });
     const d = drive(turn.spawn({ ...spawnOpts, cwd }));
     d.send(initialize('r1'));
     d.send(prompt);
@@ -301,7 +301,7 @@ describe('a durable turn', () => {
 
   it('retireTurn ends a runner and claude and removes the directory', async () => {
     const { cfg, cwd } = fresh();
-    const turn = new DurableTurn({ config: cfg, chatId: 'c4', localId: 'L4', log });
+    const turn = new ClaudeRunner({ config: cfg, chatId: 'c4', localId: 'L4', log });
     const d = drive(turn.spawn({ ...spawnOpts, cwd }));
     d.send(initialize('r1'));
     d.send(prompt);
@@ -328,7 +328,7 @@ describe('a durable turn', () => {
     );
     const idlePath = idle.replace(/\.mjs$/, '.cjs');
     renameSync(idle, idlePath);
-    const turn = new DurableTurn({
+    const turn = new ClaudeRunner({
       config: { ...cfg, runner: { command: process.execPath, args: [idlePath] } },
       chatId: 'c-retired',
       localId: 'L1',
@@ -351,7 +351,7 @@ describe('a durable turn', () => {
       idle,
       "require('node:fs').writeFileSync(process.argv[2] + '/runner.json', JSON.stringify({ pid: process.pid }));\nsetInterval(() => undefined, 1000);\n",
     );
-    const turn = new DurableTurn({
+    const turn = new ClaudeRunner({
       config: { ...cfg, runner: { command: process.execPath, args: [idle] } },
       chatId: 'c-gone',
       localId: 'L1',
@@ -373,7 +373,7 @@ describe('a durable turn', () => {
     const { cfg, cwd } = fresh();
     const dying = join(root, 'dying-runner.mjs');
     writeFileSync(dying, "console.error('turn-runner: fatal: kaboom-reason'); process.exit(1);\n");
-    const turn = new DurableTurn({
+    const turn = new ClaudeRunner({
       config: { ...cfg, runner: { command: process.execPath, args: [dying] } },
       chatId: 'c-dead',
       localId: 'L1',
@@ -415,7 +415,7 @@ describe('a runner record from before a reboot', () => {
 describe('runner protocol version', () => {
   it('a runner states its protocol in runner.json, and the host reads it', async () => {
     const { cfg, cwd } = fresh();
-    const turn = new DurableTurn({ config: cfg, chatId: 'p1', localId: 'LP', log });
+    const turn = new ClaudeRunner({ config: cfg, chatId: 'p1', localId: 'LP', log });
     const d = drive(turn.spawn({ ...spawnOpts, cwd }));
     d.send(initialize('r1'));
     d.send(prompt);
@@ -479,7 +479,7 @@ describe('runner protocol version', () => {
     });
     await new Promise<void>((r) => server.listen(join(dir, 's'), r));
     try {
-      const turn = new DurableTurn({
+      const turn = new ClaudeRunner({
         config: cfg,
         chatId: 'p4',
         localId: 'Lp4',
@@ -510,7 +510,7 @@ describe('runner protocol version', () => {
       JSON.stringify({ pid: process.pid, protocol: 999, claudePid: null }),
     );
     writeFileSync(join(dir, 's'), '');
-    const turn = new DurableTurn({
+    const turn = new ClaudeRunner({
       config: cfg,
       chatId: 'p3',
       localId: 'Lp3',

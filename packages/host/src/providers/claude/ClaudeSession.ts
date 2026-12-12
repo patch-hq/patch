@@ -6,7 +6,7 @@
 // runner, so a restarted host reattaches instead of starting over.
 
 import type { Query, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
-import { DurableTurn } from '../../durableTurn.js';
+import { ClaudeRunner } from '../../durableTurn.js';
 import { McpSupervisor } from '../../mcpSupervisor.js';
 import { skillsReloader } from '../../projectSkills.js';
 import { turnKey } from '../../turnControl.js';
@@ -82,7 +82,7 @@ export class ClaudeSession implements ProviderSession {
 
   private constructor(
     private readonly opts: SdkRunOptions,
-    private readonly durable: DurableTurn,
+    private readonly durable: ClaudeRunner,
     private readonly live: LiveRun,
     private readonly sup: McpSupervisor | undefined,
     private q: CancellableQuery | undefined = undefined,
@@ -94,7 +94,7 @@ export class ClaudeSession implements ProviderSession {
     const { query } = await loadSdk();
     const built = buildSdkEnv(opts);
     const settings = sdkFlagSettings(opts);
-    const durable = new DurableTurn(opts.durableTurn);
+    const durable = new ClaudeRunner(opts.durableTurn);
     const sup = built.mcpServers === undefined ? undefined : new McpSupervisor({});
     const live: LiveRun = { mode: opts.permissionMode ?? 'auto' };
     const session = new ClaudeSession(opts, durable, live, sup);
