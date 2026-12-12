@@ -886,29 +886,55 @@ describe('ChatRoute regression', () => {
       expect(screen.getByTestId('agent-msg-status').textContent).toBe('Not sent');
     });
 
-    it('draws a reply another chat sent here as a "From" card that opens it', () => {
+    it('draws a message another chat sent here as one collapsed "From" row that opens it', () => {
       seedChat('c-agents', [
         {
           seq: 1,
           kind: 'message',
           role: 'user',
-          content: '[from Old name; chat c-sender] Rebased, tests green.',
+          content: '[from Old name; chat c-sender] Rebased, tests green.\n\nDetails below.',
         },
       ]);
       renderWithChatPage('c-agents');
-      const card = screen.getByTestId('agent-msg-from');
+      const row = screen.getByTestId('inbound-row');
+      expect(row.getAttribute('data-kind')).toBe('from');
+      expect(screen.getByTestId('inbound-chip').textContent).toBe('From');
       // The name it carried when the chat is not known here...
-      expect(card.textContent).toContain('Old name');
-      expect(card.textContent).toContain('Rebased, tests green.');
-      expect(card.textContent).not.toContain('[from');
-      expect(card.getAttribute('data-chat-id')).toBe('c-sender');
+      expect(screen.getByTestId('inbound-name').textContent).toBe('Old name');
+      expect(row.textContent).toContain('Rebased, tests green.');
+      expect(row.textContent).not.toContain('[from');
+      // Collapsed: one line, the rest only once opened.
+      expect(row.textContent).not.toContain('Details below.');
+      expect(screen.queryByTestId('msg')).toBeNull();
+      fireEvent.click(screen.getByTestId('inbound-toggle'));
+      expect(screen.getByTestId('inbound-body').textContent).toContain('Details below.');
+      fireEvent.click(screen.getByTestId('inbound-open-chat'));
+      expect(shownPath()).toBe('/chats/c-sender');
       cleanup();
       // ...and its current name when it is.
       nameChat('c-sender', 'Release notes');
       renderWithChatPage('c-agents');
-      expect(screen.getByTestId('agent-msg-from').textContent).toContain('Release notes');
-      fireEvent.click(screen.getByTestId('agent-msg-link'));
-      expect(shownPath()).toBe('/chats/c-sender');
+      expect(screen.getByTestId('inbound-name').textContent).toBe('Release notes');
+    });
+
+    it('draws a turn Patch started as an "Automatic" row saying what it is', () => {
+      seedChat('c-agents', [
+        {
+          seq: 1,
+          kind: 'message',
+          role: 'user',
+          content: '[wake] check the build',
+          line: {
+            type: 'trigger',
+            source: 'wake',
+            detail: 'check the build',
+            body: '[wake] check the build',
+          },
+        },
+      ]);
+      renderWithChatPage('c-agents');
+      expect(screen.getByTestId('inbound-chip').textContent).toBe('Automatic');
+      expect(screen.getByTestId('inbound-name').textContent).toBe('Scheduled wake');
     });
 
     it('draws another chat\'s answer to a call as a formatted "From" card that opens it', () => {

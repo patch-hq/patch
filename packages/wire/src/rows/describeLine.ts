@@ -144,6 +144,23 @@ function describeGoal(line: SystemLineOf<'goal'>): LineView {
   }
 }
 
+/** What started a turn the chat did not get from a person: the same words wherever it is drawn or told to the agent. */
+export function describeTrigger(line: SystemLineOf<'trigger'>): LineView {
+  const t = line.source === 'goal' && line.step ? GOAL_STEP[line.step] : TRIGGERS[line.source];
+  if (t === undefined) return unrecognised(`trigger (${line.step ?? line.source})`);
+  return withBody(
+    withDetail(
+      {
+        icon: 'icon' in t ? t.icon : 'target',
+        label: t.label,
+        tone: t.tone ?? 'neutral',
+      },
+      line.detail,
+    ),
+    line.body,
+  );
+}
+
 /** A stored line of a type this build does not know draws as a plain note rather than breaking the chat. */
 function unknownLine(line: never): LineView {
   const { type } = line as { type: string };
@@ -210,21 +227,8 @@ export function describeLine(line: DescribableLine, fmt: LineFormat): LineView {
             : `${line.from} is out until ${fmt.reset(line.until)}`,
         tone: 'neutral',
       };
-    case 'trigger': {
-      const t = line.source === 'goal' && line.step ? GOAL_STEP[line.step] : TRIGGERS[line.source];
-      if (t === undefined) return unrecognised(`trigger (${line.step ?? line.source})`);
-      return withBody(
-        withDetail(
-          {
-            icon: 'icon' in t ? t.icon : 'target',
-            label: t.label,
-            tone: t.tone ?? 'neutral',
-          },
-          line.detail,
-        ),
-        line.body,
-      );
-    }
+    case 'trigger':
+      return describeTrigger(line);
     case 'goal':
       return describeGoal(line);
     case 'goal_appeal':

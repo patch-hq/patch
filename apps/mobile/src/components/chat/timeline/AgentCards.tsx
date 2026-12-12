@@ -1,6 +1,6 @@
 import React from 'react';
 import { AgentMessageCard, useChatName } from '../../AgentMessageCard';
-import type { CallReply, ChatSend } from '@patch/wire';
+import type { CallReply } from '@patch/wire';
 
 /** A `patch_send_to` this chat made: "Sent to <chat>" with the message. */
 export function SentToCard({
@@ -25,12 +25,6 @@ export function SentToCard({
       {...(extraTargets ? { extraTargets } : {})}
     />
   );
-}
-
-/** Another chat's `patch_send_to` that landed here, tagged with its sender. */
-export function FromChatCard({ send }: { send: ChatSend }): React.ReactElement {
-  const name = useChatName(send.chatId, send.title);
-  return <AgentMessageCard direction="from" name={name} chatId={send.chatId} text={send.message} />;
 }
 
 /** spec/07 § Send to chat — another chat's answer to what a call sent it. */

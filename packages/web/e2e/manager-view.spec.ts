@@ -49,7 +49,7 @@ test.describe('Manager view', () => {
     await expect(page.getByTestId('reach-switch')).toHaveCount(0);
   });
 
-  test('finished chats arrive as collapsed "Finished · <name>" notes and Patch’s own line', async ({
+  test('finished chats arrive as one collapsed "Automatic" row listing each chat', async ({
     page,
   }) => {
     await page.goto(MANAGER);
@@ -74,20 +74,24 @@ test.describe('Manager view', () => {
       seq: base + 2,
       createdAt: Date.now(),
     });
-    const notes = page.locator('[data-line-type="note"]');
-    await expect(notes.filter({ hasText: 'Finished · Bus tracker' })).toHaveCount(1);
-    await expect(notes.filter({ hasText: 'Finished · Garden podcast' })).toHaveCount(1);
-    const toggle = notes.filter({ hasText: 'Finished · Bus tracker' }).locator('.sl-main').first();
+    // One collapsed "Automatic · Chats finished" row holding every chat, not a line per chat.
+    const row = page.getByTestId('inbound-row');
+    await expect(row).toHaveCount(1);
+    await expect(page.locator('[data-line-type="note"]')).toHaveCount(0);
+    await expect(row.getByTestId('inbound-chip')).toHaveText('Automatic');
+    await expect(row.getByTestId('inbound-name')).toHaveText('Chats finished');
+    await expect(row).toContainText('Bus tracker and Garden podcast');
+    const toggle = row.getByTestId('inbound-toggle');
     await expect(toggle).toHaveAttribute('aria-expanded', 'false');
     await expect(page.getByText('Should I carry on?')).toHaveCount(0);
     await toggle.click();
+    await expect(row.getByTestId('inbound-item')).toHaveCount(2);
     await expect(page.getByText('Should I carry on?').first()).toBeVisible();
-    // Not drawn as the user typing: Patch's own quiet row.
-    await expect(
-      page
-        .locator('[data-line-type="trigger"]')
-        .filter({ hasText: '2 chats finished in the last 30 min.' }),
-    ).toHaveCount(1);
+    await expect(row.getByTestId('inbound-body')).toContainText(
+      '2 chats finished in the last 30 min.',
+    );
+    // Not drawn as the user typing.
+    await expect(page.locator('.msg-user')).toHaveCount(0);
   });
 
   test('the sidebar Manager row carries a voice note and a call', async ({ page }) => {

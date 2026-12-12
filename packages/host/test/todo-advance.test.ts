@@ -16,6 +16,7 @@ import type { SdkBackend } from '../src/sdkBackend.js';
 import { asServerSees } from './serverView.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
+import { withoutLabel } from './support/automaticLabel.js';
 
 const silent = pino({ level: 'silent' });
 const tick = (ms = 40): Promise<void> => new Promise((r) => setTimeout(r, ms));
@@ -42,7 +43,7 @@ function todoWrite(items: Array<[string, TodoStatus]>): Env {
  * key on that, so a test reads as the turn the chat actually shows.
  */
 const withoutReminder = (prompt: string): string =>
-  prompt.replace(/^(?:\[Note: [^\]\n]+\]\n[\s\S]*?\n\[End note\]\s*)+/, '');
+  withoutLabel(prompt).replace(/^(?:\[Note: [^\]\n]+\]\n[\s\S]*?\n\[End note\]\s*)+/, '');
 
 /**
  * A backend that emits a scripted TodoWrite list for each prompt, so the test
@@ -53,7 +54,7 @@ function scriptedBackend(script: Record<string, Array<[string, TodoStatus]>>) {
   const prompts: string[] = [];
   const backend: SdkBackend = {
     async *run(opts): AsyncIterable<Env> {
-      prompts.push(opts.prompt);
+      prompts.push(withoutLabel(opts.prompt));
       const list = script[withoutReminder(opts.prompt)];
       if (list) yield todoWrite(list);
       yield { type: 'assistant', content: `reply:${opts.prompt}`, sessionId: 'sess' };

@@ -98,6 +98,7 @@ export function renderRows(rows: readonly Row[], v: TranscriptView): JSX.Element
           <TimelineEntry
             key={r.key}
             entry={entry}
+            {...(r.notes ? { notes: r.notes } : {})}
             chatId={chatId}
             isJobTrigger={entry.seq === model.firstUserSeq}
             {...(r.handoff ? { handoff: r.handoff } : {})}

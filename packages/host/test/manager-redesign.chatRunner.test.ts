@@ -339,7 +339,10 @@ describe('finished chats', () => {
     await tick();
     expect(result).toEqual({ type: 'manager.finished_result', runId: 'r1', delivered: 1 });
     const prompt = t.sdk.lastOptions()!.prompt;
-    expect(prompt).toMatch(/^\[Note: Finished · Bus tracker\]\n/);
+    // The Manager is told the turn is automatic and what it is before the notes.
+    expect(prompt).toMatch(
+      /^An automatic message \(Chats finished\):\n\n\[Note: Finished · Bus tracker\]\n/,
+    );
     expect(prompt).toContain(`Chat: ${c1}`);
     expect(prompt).toContain(`Link: patch://chats/${c1}`);
     expect(prompt).toContain('Should I use the paid timetable API?');
@@ -422,7 +425,9 @@ describe('finished chats', () => {
     );
     await tick();
     const prompt = t.sdk.lastOptions()!.prompt;
-    expect(prompt).toMatch(/^\[Note: Finished · bus-tracker\]\n/);
+    expect(prompt).toMatch(
+      /^An automatic message \(Chats finished\):\n\n\[Note: Finished · bus-tracker\]\n/,
+    );
     expect(prompt).toContain('Host: Studio Mac');
     expect(prompt).toContain('Host: d3');
     expect(prompt).toContain('Done on the other host.');

@@ -18,6 +18,7 @@ import { chatDirOf, createMetaStore, type MetaStore } from '../src/meta.js';
 import type { SdkBackend } from '../src/sdkBackend.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
+import { withoutLabel } from './support/automaticLabel.js';
 
 const silent = pino({ level: 'silent' });
 const tick = (ms = 40): Promise<void> => new Promise((r) => setTimeout(r, ms));
@@ -41,13 +42,13 @@ type Env = { type: string; [k: string]: unknown };
 type TodoStatus = 'pending' | 'in_progress' | 'completed';
 
 const withoutReminder = (prompt: string): string =>
-  prompt.replace(/^(?:\[Note: [^\]\n]+\]\n[\s\S]*?\n\[End note\]\s*)+/, '');
+  withoutLabel(prompt).replace(/^(?:\[Note: [^\]\n]+\]\n[\s\S]*?\n\[End note\]\s*)+/, '');
 
 function recordingBackend() {
   const prompts: string[] = [];
   const backend: SdkBackend = {
     async *run(opts): AsyncIterable<Env> {
-      prompts.push(opts.prompt);
+      prompts.push(withoutLabel(opts.prompt));
       yield { type: 'assistant', content: `reply:${opts.prompt}`, sessionId: 'sess' };
       yield { type: 'result', sessionId: 'sess' };
     },
@@ -362,7 +363,7 @@ describe('turn origin (spec/09 § Whose turn it was)', () => {
         prompts,
         backend: {
           async *run(opts): AsyncIterable<Env> {
-            prompts.push(opts.prompt);
+            prompts.push(withoutLabel(opts.prompt));
             await new Promise<void>((resolve, reject) => {
               gates.push(resolve);
               opts.abortController?.signal.addEventListener('abort', () => {

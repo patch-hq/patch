@@ -4,11 +4,10 @@ import { Link } from 'react-router-dom';
 import {
   isTransientChatError,
   isTurnFailureCode,
-  parseChatSend,
   ASK_USER_QUESTION,
   type TrackNav,
 } from '@patch/wire';
-import { jobSpawnLine } from '@patch/wire/rows';
+import { inboundOf, jobSpawnLine } from '@patch/wire/rows';
 import { AgentMessageCard } from '../../components/AgentMessageCard.js';
 import { CONNECT_PATH } from '../../components/ClaudeDisconnectedBanner.js';
 import { TurnFailure } from './TurnFailure.js';
@@ -17,7 +16,8 @@ import { VoiceHandoffRow } from '../../components/VoiceHandoffRow.js';
 import { QuestionCard } from '../../components/QuestionCard.js';
 import { ArtifactCard } from './MessageAttachments.js';
 import { MessageEntry } from './MessageEntry.js';
-import { FromChatCard, stripVoiceTag } from './NoticeLines.js';
+import { InboundRow } from './InboundRow.js';
+import { stripVoiceTag } from './NoticeLines.js';
 import { PermissionCard } from './PermissionCard.js';
 import { SystemLines } from './SystemLine.js';
 import { ToolCall } from './tools/ToolCall.js';
@@ -26,6 +26,7 @@ import { ToolResult } from './tools/toolResult.js';
 // One transcript entry is one memoised render unit: the store keeps the identity of untouched entries.
 export const TimelineEntry = memo(function TimelineEntry({
   entry,
+  notes,
   chatId,
   isJobTrigger,
   handoff,
@@ -55,6 +56,8 @@ export const TimelineEntry = memo(function TimelineEntry({
   onAttemptAt,
 }: {
   entry: ChatEventEntry;
+  /** A message not from the person: the notes that arrived with it, drawn inside its row. */
+  notes?: readonly ChatEventEntry[] | undefined;
   chatId: string;
   /** Whether an edit or a side thread here would fork. */
   branchPoint?: { edit: boolean; side: boolean } | undefined;
@@ -110,6 +113,9 @@ export const TimelineEntry = memo(function TimelineEntry({
     (isJobTrigger && entry.kind === 'message' && entry.role === 'user'
       ? jobSpawnLine(entry.content ?? '')
       : undefined);
+  // Not from the person: another chat's `patch_send_to`, or a turn Patch started itself.
+  const inbound = inboundOf(line ? { ...entry, line } : entry);
+  if (inbound) return <InboundRow inbound={inbound} notes={notes} at={entry.messageAt} />;
   if (line) return <SystemLines entries={[{ ...entry, line }]} chatId={chatId} />;
   if (entry.kind === 'message' && entry.role === 'user' && entry.voiceHandoff) {
     return (
@@ -119,11 +125,6 @@ export const TimelineEntry = memo(function TimelineEntry({
         at={entry.messageAt}
       />
     );
-  }
-  // Another chat's `patch_send_to` landing here: "From <chat>", opening it.
-  if (entry.kind === 'message' && entry.role === 'user') {
-    const send = parseChatSend(entry.content ?? '');
-    if (send) return <FromChatCard send={send} />;
   }
   // A side thread's conclusion arriving on this track.
   if (entry.kind === 'message' && entry.role === 'system' && entry.branchSendBack) {

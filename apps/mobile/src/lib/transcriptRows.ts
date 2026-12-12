@@ -16,7 +16,7 @@ export type TimelineRow =
 export function rowFirstSeq(row: TimelineRow): number | null {
   switch (row.kind) {
     case 'entry':
-      return row.entry.seq;
+      return row.notes?.[0]?.seq ?? row.entry.seq;
     case 'lines':
       return row.entries[0]?.seq ?? null;
     case 'tool':
