@@ -4,7 +4,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, cleanup, fireEvent, act } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { AgentsPopover } from '../components/chips/AgentsPopover.js';
+import { RunningPopover, type RunningScope } from '../components/chips/RunningPopover.js';
 import { RunningProblemsBanner } from '../components/RunningProblemsBanner.js';
 import { useBrowserHandoffStore } from '../stores/browserHandoffStore.js';
 import { useChatStore } from '../stores/chatStore.js';
@@ -69,15 +69,15 @@ function publish(items: Item[], problems?: Item[]): void {
   });
 }
 
-function renderList(): void {
+function renderList(scope: RunningScope = null): void {
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <AgentsPopover chatId="c1" />
+      <RunningPopover chatId="c1" scope={scope} />
     </QueryClientProvider>,
   );
 }
 
-describe('AgentsPopover', () => {
+describe('RunningPopover', () => {
   const send = vi.fn();
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
@@ -246,5 +246,43 @@ describe('AgentsPopover', () => {
       vi.advanceTimersByTime(5_000);
     });
     expect(screen.getAllByTestId('running-entry')[0]!.textContent).toContain('1m 05s');
+  });
+
+  describe('scoped to one thing or one kind', () => {
+    const mixed = (): Item[] => [
+      agent('a1', 'one'),
+      agent('a2', 'two'),
+      watch('w1', 'build'),
+      proc('p1', 'node'),
+    ];
+
+    it('lists only the kind it is scoped to', () => {
+      renderList({ kind: 'agent' });
+      publish(mixed());
+      expect(screen.getAllByTestId('running-item')).toHaveLength(2);
+    });
+
+    it('lists only the one item it is scoped to, with no list-wide controls', () => {
+      renderList({ kind: 'watch', itemId: 'w1' });
+      publish(mixed());
+      expect(screen.getAllByTestId('running-item')).toHaveLength(1);
+      expect(screen.queryByTestId('running-stop-all')).toBeNull();
+    });
+
+    it('opens a scoped agent with its transcript showing', async () => {
+      renderList({ kind: 'agent', itemId: 'a2' });
+      await act(async () => {
+        publish(mixed());
+      });
+      expect(screen.getAllByTestId('running-item')).toHaveLength(1);
+      expect(screen.getByTestId('delegate-transcript-stream')).toBeTruthy();
+    });
+
+    it('stops a scoped watch', () => {
+      renderList({ kind: 'watch', itemId: 'w1' });
+      publish(mixed());
+      fireEvent.click(screen.getByTestId('running-stop'));
+      expect(send).toHaveBeenCalledWith({ type: 'chat.running_stop', chatId: 'c1', itemId: 'w1' });
+    });
   });
 });

@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import type { RunningItem } from '../src/events.js';
 import type { GoalPhase, GoalSetView } from '../src/goals.js';
 import {
   ARTIFACT_CHIP_LIMIT,
@@ -8,7 +7,11 @@ import {
   goalStateWord,
   overflowCount,
   type ArtifactRef,
+  liveItemOf,
+  liveKindCount,
   type ChatStatusInput,
+  type LiveItem,
+  type LiveKind,
 } from '../src/chat-status.js';
 
 const NOW = Date.UTC(2026, 11, 11, 12, 0);
@@ -50,25 +53,16 @@ const describe_ = (over: Partial<ChatStatusInput> = {}) =>
   describeChatStatus({ ...base, ...over }, NOW);
 const kinds = (over: Partial<ChatStatusInput>) => describe_(over).map((e) => e.kind);
 
-const agent = (id: string, endedAt?: number): RunningItem => ({
-  kind: 'agent',
+const live = (kind: LiveKind, id: string, startedAt = 1, endedAt?: number): LiveItem => ({
   id,
-  label: id,
-  status: endedAt === undefined ? 'running' : 'done',
-  startedAt: 1,
-  canStop: endedAt === undefined,
+  kind,
+  label: `${kind} ${id}`,
+  startedAt,
   ...(endedAt === undefined ? {} : { endedAt }),
 });
-const watch = (id: string): RunningItem => ({
-  kind: 'watch',
-  id,
-  label: id,
-  status: 'running',
-  startedAt: 1,
-  canStop: true,
-  command: 'sleep 1',
-  outputFile: '/tmp/o',
-});
+const agent = (id: string, startedAt?: number, endedAt?: number): LiveItem =>
+  live('agent', id, startedAt, endedAt);
+const watch = (id: string, startedAt?: number): LiveItem => live('watch', id, startedAt);
 const artifacts = (n: number): ArtifactRef[] =>
   Array.from({ length: n }, (_, i) => ({
     artifactId: `a${n - i}`,
@@ -153,7 +147,7 @@ describe('describeChatStatus', () => {
       artifacts: artifacts(2),
     });
     expect(all.map((e) => e.kind)).toEqual([
-      'agents',
+      'agent',
       'goal',
       'tasks',
       'artifact',
@@ -166,44 +160,80 @@ describe('describeChatStatus', () => {
       'snoozed',
     ]);
     expect(new Set(all.map((e) => e.id)).size).toBe(all.length);
-    expect(STATUS_ORDER.indexOf('agents')).toBeLessThan(STATUS_ORDER.indexOf('goal'));
+    expect(STATUS_ORDER.indexOf('agent')).toBeLessThan(STATUS_ORDER.indexOf('goal'));
   });
 });
 
-describe('agents entry', () => {
-  it('counts live items only', () => {
-    const e = describe_({ running: [agent('a'), agent('b'), agent('c', 5)] });
-    expect(e).toEqual([{ id: 'agents', kind: 'agents', text: '2 agents', count: '2', chip: true }]);
-  });
-
-  it('uses the singular for one agent', () => {
-    expect(describe_({ running: [agent('a')] })[0]!.text).toBe('1 agent');
-  });
-
-  it('says "running" when anything live is not an agent', () => {
-    const e = describe_({ running: [agent('a'), watch('w')] })[0]!;
-    expect(e.text).toBe('2 running');
-    expect(e.count).toBe('2');
-  });
-
-  it('counts sources outside the host list in the same single entry', () => {
-    const e = describe_({ running: [agent('a'), { kind: 'browser' }, { kind: 'job' }] });
-    expect(e).toEqual([
-      { id: 'agents', kind: 'agents', text: '3 running', count: '3', chip: true },
+describe('live entries', () => {
+  it('is one entry per live item, named by its own label', () => {
+    expect(describe_({ running: [agent('a'), watch('w')] })).toEqual([
+      { id: 'agent:a', kind: 'agent', itemId: 'a', text: 'agent a', chip: true },
+      { id: 'watch:w', kind: 'watch', itemId: 'w', text: 'watch w', chip: true },
     ]);
-    expect(describe_({ running: [{ kind: 'job' }] })[0]!.text).toBe('1 running');
   });
 
-  it('ignores an ended non-agent, and has no entry when nothing is live', () => {
-    expect(describe_({ running: [agent('a'), { ...watch('w'), endedAt: 3 }] })[0]!.text).toBe(
-      '1 agent',
-    );
-    expect(describe_({ running: [agent('a', 3)] })).toEqual([]);
+  it('never merges kinds: agents, watches, processes, browser, ticks, in that order', () => {
+    const running = [
+      live('tick', 't'),
+      live('browser', 'b'),
+      live('process', 'p'),
+      watch('w'),
+      agent('a'),
+    ];
+    expect(kinds({ running })).toEqual(['agent', 'watch', 'process', 'browser', 'tick']);
+  });
+
+  it('puts the newest first within a kind', () => {
+    const running = [agent('old', 1), watch('w', 5), agent('new', 9), agent('mid', 4)];
+    expect(describe_({ running }).map((e) => e.itemId)).toEqual(['new', 'mid', 'old', 'w']);
+  });
+
+  it('leaves out ended items, and has no entry when nothing is live', () => {
+    expect(describe_({ running: [agent('a'), agent('b', 1, 3)] }).map((e) => e.itemId)).toEqual([
+      'a',
+    ]);
+    expect(describe_({ running: [agent('a', 1, 3)] })).toEqual([]);
+  });
+
+  it('keeps two kinds that share an item id apart', () => {
+    const e = describe_({ running: [agent('x'), watch('x')] });
+    expect(new Set(e.map((x) => x.id)).size).toBe(2);
   });
 
   it('handles 100 agents', () => {
-    const running = Array.from({ length: 100 }, (_, i) => agent(`a${i}`));
-    expect(describe_({ running })[0]).toMatchObject({ text: '100 agents', count: '100' });
+    const running = Array.from({ length: 100 }, (_, i) => agent(`a${i}`, i));
+    expect(describe_({ running })).toHaveLength(100);
+  });
+
+  it('names a process by its command and keeps the item as the list had it', () => {
+    const item = {
+      kind: 'process',
+      id: 'p1',
+      label: 'node',
+      command: 'node server.js',
+      pid: 7,
+      status: 'running',
+      startedAt: 4,
+      canStop: true,
+    } as const;
+    expect(liveItemOf(item)).toEqual({
+      id: 'p1',
+      kind: 'process',
+      label: 'node server.js',
+      startedAt: 4,
+      endedAt: undefined,
+    });
+  });
+});
+
+describe('liveKindCount', () => {
+  it.each([
+    ['agent', 3, '3 agents'],
+    ['watch', 2, '2 watches'],
+    ['process', 2, '2 processes'],
+    ['agent', 1, '1 agent'],
+  ] as const)('%s x%i is "%s"', (kind, n, text) => {
+    expect(liveKindCount(kind, n)).toBe(text);
   });
 });
 

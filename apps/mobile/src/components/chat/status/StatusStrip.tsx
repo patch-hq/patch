@@ -1,12 +1,12 @@
 import React, { type ReactElement } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
+import { isLiveKind } from '@patch/wire';
 import { radii, space, typography, useTheme } from '../../../lib/theme';
-import { Spinner } from '../../ui/Spinner';
 import type { StatusChip } from './types';
 
 function Chip({ chip, onPress }: { chip: StatusChip; onPress: () => void }): ReactElement {
   const colors = useTheme();
-  const running = chip.kind === 'agents';
+  const running = isLiveKind(chip.kind);
   const Icon = chip.icon;
   const tone = chip.warn ? colors.amber : running ? colors.leaf : colors.ink2;
   return (
@@ -26,11 +26,7 @@ function Chip({ chip, onPress }: { chip: StatusChip; onPress: () => void }): Rea
         backgroundColor: running ? colors.accentTint : colors.paperRaised,
       }}
     >
-      {running ? (
-        <Spinner color={colors.leaf} size={14} />
-      ) : Icon ? (
-        <Icon size={14} color={chip.kind === 'artifact' ? colors.leaf : tone} />
-      ) : null}
+      {Icon ? <Icon size={14} color={chip.kind === 'artifact' ? colors.leaf : tone} /> : null}
       <Text numberOfLines={1} style={{ ...typography.meta, flexShrink: 1, color: tone }}>
         {chip.label}
       </Text>

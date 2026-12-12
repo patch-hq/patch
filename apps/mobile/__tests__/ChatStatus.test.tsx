@@ -112,7 +112,7 @@ describe('ChatStatus — tiers', () => {
       'status-chip-archived',
     ]);
     expect(hasText(findHost(r.root, byTestId('status-chip-tasks')), '1/3')).toBe(true);
-    expect(queryHost(r.root, byTestId('status-chip-agents'))).toBeNull();
+    expect(queryHost(r.root, byTestId('status-chip-agent'))).toBeNull();
     openSheet(r);
     expect(hasText(findHost(r.root, byTestId('status-sheet')), 'Reminder')).toBe(true);
     expect(hasText(findHost(r.root, byTestId('status-sheet')), 'Running')).toBe(false);

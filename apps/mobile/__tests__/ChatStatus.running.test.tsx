@@ -1,5 +1,5 @@
 // The Running tier (spec/15 § Chat detail → Status): the host's running list (watches, processes), job
-// ticks and the agent's browser, each reported as a running item counted under the one spinner.
+// ticks and the agent's browser, each reported as a running item, counted on a chip of its kind.
 // (Delegate agents are covered in chatDetail.delegate.test.tsx.)
 
 import React from 'react';
@@ -124,7 +124,7 @@ describe('the running list', () => {
     vi.setSystemTime(1_800_000_000_000);
     const r = renderRN(<Harness />);
     setRunning([watch({ startedAt: 1_800_000_000_000 - 3_000 })]);
-    expect(hasText(findHost(r.root, byTestId('status-chip-agents')), '1')).toBe(true);
+    expect(hasText(findHost(r.root, byTestId('status-chip-watch')), '1 watch')).toBe(true);
     openSheet(r);
     const row = findHost(r.root, byTestId('status-task'));
     expect(hasText(row, 'Build web package to compile CSS')).toBe(true);
@@ -139,9 +139,9 @@ describe('the running list', () => {
   it('a new list replaces the old one', () => {
     const r = renderRN(<Harness />);
     setRunning([watch({ id: 'a' }), watch({ id: 'b' })]);
-    expect(hasText(findHost(r.root, byTestId('status-chip-agents')), '2')).toBe(true);
+    expect(hasText(findHost(r.root, byTestId('status-chip-watch')), '2 watches')).toBe(true);
     setRunning([watch({ id: 'b' })]);
-    expect(hasText(findHost(r.root, byTestId('status-chip-agents')), '1')).toBe(true);
+    expect(hasText(findHost(r.root, byTestId('status-chip-watch')), '1 watch')).toBe(true);
     setRunning([]);
     expect(queryHost(r.root, byTestId('status-strip'))).toBeNull();
   });
@@ -223,7 +223,8 @@ describe('the running list', () => {
       watch({ id: 't2', status: 'done', canStop: false, endedAt: 9, label: 'done one' }),
       proc({ id: '9:1', status: 'stopped', canStop: false, endedAt: 9 }),
     ]);
-    expect(hasText(findHost(r.root, byTestId('status-chip-agents')), '1')).toBe(true);
+    expect(hasText(findHost(r.root, byTestId('status-chip-watch')), '1 watch')).toBe(true);
+    expect(queryHost(r.root, byTestId('status-chip-process'))).toBeNull();
     openSheet(r);
     expect(findAllHost(r.root, byTestId('status-task'))).toHaveLength(1);
     expect(findAllHost(r.root, byTestId('status-stray'))).toHaveLength(0);
@@ -252,12 +253,12 @@ describe('the running list', () => {
   it('a thousand items is one list: the sheet shows the live ones and counts them', () => {
     const r = renderRN(<Harness />);
     setRunning(Array.from({ length: 1000 }, (_, i) => proc({ id: `${i}:1`, pid: i + 1 })));
-    expect(hasText(findHost(r.root, byTestId('status-chip-agents')), '1000')).toBe(true);
+    expect(hasText(findHost(r.root, byTestId('status-chip-process')), '1000 processes')).toBe(true);
   });
 });
 
-describe('the agents chip', () => {
-  it('counts the host list, the browser and job ticks as one chip', async () => {
+describe('the running chips', () => {
+  it('keeps each kind apart: a chip per kind, never merged', async () => {
     apiMocks.chatJobTicks.mockResolvedValue({
       jobs: [
         {
@@ -273,11 +274,11 @@ describe('the agents chip', () => {
     const r = renderRN(<Harness />);
     setRunning([watch()]);
     await tick();
-    expect(findAllHost(r.root, byTestId('status-chip-agents'))).toHaveLength(1);
-    expect(hasText(findHost(r.root, byTestId('status-chip-agents')), '2 running')).toBe(true);
+    expect(hasText(findHost(r.root, byTestId('status-chip-watch')), '1 watch')).toBe(true);
+    expect(hasText(findHost(r.root, byTestId('status-chip-tick')), '1 job tick')).toBe(true);
     expect(
       findAllHost(r.root, (i) => String(i.props.testID ?? '').startsWith('status-chip-')),
-    ).toHaveLength(1);
+    ).toHaveLength(2);
   });
 });
 
@@ -301,7 +302,7 @@ describe('job ticks', () => {
     await act(async () => {
       await Promise.resolve();
     });
-    expect(hasText(findHost(r.root, byTestId('status-chip-agents')), '1')).toBe(true);
+    expect(hasText(findHost(r.root, byTestId('status-chip-tick')), '1 job tick')).toBe(true);
     openSheet(r);
     const row = findHost(r.root, byTestId('status-job-tick'));
     expect(hasText(row, 'Resume Cadence Delivery')).toBe(true);
@@ -364,7 +365,7 @@ describe('the agent’s browser', () => {
       useBrowserHandoffStore.getState().applyStatus(status({ since: Date.now() - 61_000 })),
     );
     const r = renderRN(<Harness />);
-    expect(hasText(findHost(r.root, byTestId('status-chip-agents')), '1')).toBe(true);
+    expect(hasText(findHost(r.root, byTestId('status-chip-browser')), '1 browser')).toBe(true);
     openSheet(r);
     const row = findHost(r.root, byTestId('status-browser'));
     expect(hasText(row, 'Comparing Saturday trains')).toBe(true);

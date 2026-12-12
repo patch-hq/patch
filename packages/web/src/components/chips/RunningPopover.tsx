@@ -1,6 +1,6 @@
 import { useState, type JSX } from 'react';
 import { CalendarClock, Globe } from 'lucide-react';
-import { isLive, watchTailCommand, type RunningItem } from '@patch/wire';
+import { isLive, watchTailCommand, type LiveKind, type RunningItem } from '@patch/wire';
 import { getActiveWs } from '../../api/ws.js';
 import { useOffListLive } from '../../chat/useChatStatus.js';
 import { tickSchedule } from '../../lib/jobTicks.js';
@@ -15,16 +15,39 @@ import { CheckInForm } from '../running/CheckInForm.js';
 import { RunningRow } from '../running/RunningRow.js';
 import { Paged } from './Paged.js';
 
-/** Everything running in the chat: stop it, read an agent's transcript, or change a watch's check-in. */
-export function AgentsPopover({ chatId }: { chatId: string }): JSX.Element {
-  const items = useRunningItems(chatId);
+/** Which of the chat's live things the popover is about: one thing, one kind of thing, or all. */
+const sameItem = (scope: { itemId?: string }, id: string): boolean =>
+  scope.itemId === undefined || scope.itemId === id;
+
+export type RunningScope = { kind: LiveKind; itemId?: string } | null;
+
+/**
+ * What is running in the chat: stop it, read an agent's transcript, or change a watch's check-in.
+ * Given a scope it lists only that thing or kind; a single agent opens with its transcript showing.
+ */
+export function RunningPopover({
+  chatId,
+  scope,
+}: {
+  chatId: string;
+  scope: RunningScope;
+}): JSX.Element {
+  const all = useRunningItems(chatId);
+  const items = all.filter((i) => !scope || (i.kind === scope.kind && sameItem(scope, i.id)));
   const showEnded = useUiStore((s) => s.runningListShowEnded);
   const setShowEnded = useUiStore((s) => s.setRunningListShowEnded);
   const queuePending = useTerminalStore((s) => s.queuePending);
   const terminalOn = useExperimental('experimentalTerminal');
-  const [shownId, setShownId] = useState<string | null>(null);
+  const [shownId, setShownId] = useState<string | null>(
+    scope?.kind === 'agent' ? (scope.itemId ?? null) : null,
+  );
   const [editingId, setEditingId] = useState<string | null>(null);
-  const { browsing, jobs } = useOffListLive(chatId);
+  const off = useOffListLive(chatId);
+  const browsing = off.browsing && (!scope || scope.kind === 'browser');
+  const jobs = off.jobs.filter(
+    (j) => !scope || (scope.kind === 'tick' && sameItem(scope, j.jobId)),
+  );
+  const focused = scope?.itemId !== undefined;
   const live = items.filter(isLive);
   const ended = items.filter((i) => !isLive(i));
   const now = useNow(live.length > 0);
@@ -72,7 +95,7 @@ export function AgentsPopover({ chatId }: { chatId: string }): JSX.Element {
   return (
     <>
       <div className="chip-popover-head">
-        {ended.length > 0 ? (
+        {!focused && ended.length > 0 ? (
           <button
             type="button"
             data-testid="running-show-ended"
@@ -82,7 +105,7 @@ export function AgentsPopover({ chatId }: { chatId: string }): JSX.Element {
             {showEnded ? 'Hide ended' : `Show ended (${ended.length})`}
           </button>
         ) : null}
-        {stoppable.length > 1 ? (
+        {!focused && stoppable.length > 1 ? (
           <button
             type="button"
             data-testid="running-stop-all"
@@ -92,7 +115,7 @@ export function AgentsPopover({ chatId }: { chatId: string }): JSX.Element {
           </button>
         ) : null}
       </div>
-      <Paged items={showEnded ? [...live, ...ended] : live} render={entry} />
+      <Paged items={showEnded && !focused ? [...live, ...ended] : live} render={entry} />
       {browsing ? (
         <div className="prow" data-testid="browser-row">
           <Globe size={14} aria-hidden />

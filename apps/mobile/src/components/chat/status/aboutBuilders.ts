@@ -24,6 +24,8 @@ import {
   describeReminderEvery,
   GOAL_PHASE_LABEL,
   goalPosition,
+  isLiveKind,
+  liveKindCount,
   shortSpan,
   STATUS_ORDER,
   type ArtifactRef,
@@ -63,6 +65,16 @@ const ORDER: readonly Kind[] = STATUS_ORDER.flatMap((k) =>
   k === 'job' ? [k, 'context' as const] : [k],
 );
 
+/** The strip is one row of small chips, so each kind of live thing is one chip counting its items; the sheet lists them. */
+function countLive(entries: StatusEntry[]): StatusEntry[] {
+  return entries.flatMap((e, n) => {
+    if (!isLiveKind(e.kind)) return [e];
+    if (entries.findIndex((o) => o.kind === e.kind) !== n) return [];
+    const total = entries.filter((o) => o.kind === e.kind).length;
+    return [{ id: e.kind, kind: e.kind, text: liveKindCount(e.kind, total), chip: true }];
+  });
+}
+
 const own = (kind: Kind, text: string, count?: string): AboutEntry => ({
   id: kind,
   kind,
@@ -79,18 +91,20 @@ export function aboutEntries(
   now: number,
 ): AboutEntry[] {
   const { row, queuedTasks, tasksSummoned, providerContext, contextVerbosity } = ctx;
-  const wire: AboutEntry[] = describeChatStatus(
-    {
-      ...row,
-      goalSet: row.goalSet ?? null,
-      reminder: row.reminder ?? null,
-      jobId: row.jobId ?? null,
-      parentName: ctx.parentName ?? row.parentChatName,
-      jobName: ctx.jobName,
-      running,
-      artifacts,
-    },
-    now,
+  const wire: AboutEntry[] = countLive(
+    describeChatStatus(
+      {
+        ...row,
+        goalSet: row.goalSet ?? null,
+        reminder: row.reminder ?? null,
+        jobId: row.jobId ?? null,
+        parentName: ctx.parentName ?? row.parentChatName,
+        jobName: ctx.jobName,
+        running,
+        artifacts,
+      },
+      now,
+    ),
   );
   const has = (kind: Kind): boolean => wire.some((e) => e.kind === kind);
   const queued = queuedTasks ? ` · ${queuedTasks} queued` : '';
