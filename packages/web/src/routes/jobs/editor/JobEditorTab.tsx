@@ -57,8 +57,16 @@ function Editor({
 
   // A new job is not nagged about what it has not been given yet; what is being
   // typed into the schedule box is judged at once, as it decides what the box offers.
+  // A new address, just chosen, is not told its name is missing until a save is tried.
+  const { address: unnamed, ...rest } = problems;
   const shown =
-    isNew && !attempted ? (problems.schedule ? { schedule: problems.schedule } : {}) : problems;
+    isNew && !attempted
+      ? problems.schedule
+        ? { schedule: problems.schedule }
+        : {}
+      : attempted || !unnamed
+        ? problems
+        : rest;
   const sections = { draft, update, problems: shown };
   const reloadKey = `${jobId}:${draft.base?.updatedAt ?? 0}`;
   const { base } = draft;

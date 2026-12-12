@@ -82,7 +82,9 @@ test.describe('webhook', () => {
     await expect(page.getByTestId('job-webhook-source')).toBeVisible();
     await expect(page.getByTestId('job-webhook-url')).toHaveValue('Made when you save');
     // An address with no name is not saved.
-    await expect(page.getByTestId('job-save')).toBeDisabled();
+    await page.getByTestId('job-save').click();
+    await expect(page.getByText('Name this address').first()).toBeVisible();
+    expect(writes.patches).toEqual([]);
     await page.getByTestId('job-address-name').fill('Billing');
     await page.getByTestId('job-webhook-source').selectOption('github');
     await page.getByTestId('job-webhook-secret').fill('new-secret');

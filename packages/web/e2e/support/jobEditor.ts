@@ -35,7 +35,7 @@ const json = (body: unknown, status = 200) => ({
 });
 
 export async function stubEditor(page: Page, opts: Options = {}): Promise<Writes> {
-  const jobs = opts.jobs ?? [];
+  const jobs = structuredClone(opts.jobs ?? []);
   const writes: Writes = { patches: [], creates: [], runs: [], addressPatches: [] };
   await page.route('**/api/folders**', (r) =>
     r.fulfill(json({ hosts: opts.hosts ?? [{ hostId: 'd1', roots: [FOLDER], recent: [] }] })),
@@ -50,7 +50,7 @@ export async function stubEditor(page: Page, opts: Options = {}): Promise<Writes
     const hostId = new URL(r.request().url()).searchParams.get('hostId') ?? '';
     return r.fulfill(json({ models: opts.models?.(hostId) ?? [] }));
   });
-  const addresses = opts.addresses ?? [];
+  const addresses = structuredClone(opts.addresses ?? []);
   await page.route('**/api/addresses**', (route: Route) => {
     const req = route.request();
     if (req.method() === 'PATCH') {
