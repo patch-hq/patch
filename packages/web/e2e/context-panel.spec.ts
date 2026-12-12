@@ -27,9 +27,7 @@ test('a note row links to the prompt it is', async ({ page }) => {
   await expect(row).toBeInViewport();
 });
 
-test('a goal row links to the judge instructions, and opens what the judge received', async ({
-  page,
-}) => {
+test('a goal row opens what the judge received', async ({ page }) => {
   await stubSettingsApi(page);
   await serveContext(page, 'chat_furniture', {
     chatId: 'chat_furniture',

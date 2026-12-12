@@ -138,7 +138,7 @@ describe('SystemLines', () => {
       expect(screen.queryByTestId('note-prompt-link')).toBeNull();
     });
 
-    it('a goal ruling links to the judge instructions and opens what the judge received at its place', () => {
+    it('a goal ruling carries one link, opening what the judge received at its place', () => {
       draw([
         { type: 'notice', text: 'before' },
         {
@@ -150,10 +150,7 @@ describe('SystemLines', () => {
           total: 0,
         },
       ]);
-      expect(screen.getByTestId('goal-judge-prompt-link')).toHaveAttribute(
-        'href',
-        '/app/settings/prompts?prompt=goal.judge.core',
-      );
+      expect(screen.queryByTestId('goal-judge-prompt-link')).toBeNull();
       fireEvent.click(screen.getByTestId('goal-judge-context-link'));
       expect(useUiStore.getState().contextPanel).toEqual({ chatId: 'c1', seq: 2 });
       useUiStore.setState({ contextPanel: null });

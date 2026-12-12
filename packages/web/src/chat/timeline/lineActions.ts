@@ -76,15 +76,11 @@ export function useLineActions(line: SystemLine, chatId: string, seq?: number): 
           ];
     }
     case 'goal':
-      // A ruling: the instructions the judge reads, and what it was handed for this one.
+      // A ruling: what the judge was handed for this one. The panel links on to the judge's
+      // instructions, so the row carries one link and stays readable at phone width.
       return line.kind === 'started'
         ? []
         : [
-            {
-              label: 'Judge instructions',
-              testid: 'goal-judge-prompt-link',
-              opens: promptRef('goal.judge.core'),
-            },
             {
               label: 'What the judge received',
               testid: 'goal-judge-context-link',
