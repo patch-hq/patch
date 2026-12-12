@@ -27,6 +27,7 @@ function setup(initiallyAlwaysAllowed = false) {
     pressKeys: vi.fn(async () => {}),
     screenshot: vi.fn(async () => ({ data: 'x', mimeType: 'image/png' })),
     viewport: vi.fn(async () => ({ width: 10, height: 10 })),
+    closeOwnedByChat: vi.fn(async () => {}),
     dispose: vi.fn(async () => {}),
   };
   const setAlwaysAllowed = vi.fn(() => {
