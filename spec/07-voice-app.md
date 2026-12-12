@@ -196,13 +196,14 @@ Everything the voice agent does and is given is in the chat. Each tool the voice
 
 A call leaves quiet system lines in its chat, in the same style as the cost line, on every surface and kind of call (the voice agent, hands-free, a call to the Manager, a direct call):
 
-- `Call started`, when the call opens.
-- `Call ended · 4:12 · Gemini Flash · $0.012`, when it ends. This is the cost line (§ Call cost) with the word `ended`; there is no second line. A Local call's dollars are broken down after the total, `$0.35 (voice in $0.003, model $0.01, voice out $0.34)`, with `model on subscription` when its model ran on Claude subscriptions. When answers are still owed (a hand-off or a message to another chat that has not answered) it ends with `1 answer to come`, or `N answers to come`; each answer lands as its own card below the line when it arrives.
+- `Call started`, when the call opens; once per call, not again when it moves to another device, is resumed after a pause or is redialled.
+- `Call moved to the phone` (or `the desktop app`, `the browser`), whenever the call moves to another device.
+- `Call ended · 4:12 · Gemini Flash · $0.012`, when it ends. This is the cost line (§ Call cost) with the word `ended`; there is no second line. A call has one, however many sessions or devices it ran on: each part (an agent session, or a device's direct-call engines) is kept on the usage ledger as it ends, and the call record owns the line, written once the record has ended and its last part is in, from the call's first start to its last end, with the parts' dollars and tokens added up. A part that reaches the host after the line is written is logged as an error and kept on the ledger, never a second line. A Local call's dollars are broken down after the total, `$0.35 (voice in $0.003, model $0.01, voice out $0.34)`, with `model on subscription` when its model ran on Claude subscriptions. When answers are still owed (a hand-off or a message to another chat that has not answered) it ends with `1 answer to come`, or `N answers to come`; each answer lands as its own card below the line when it arrives.
 - `Switched to a new call`, when the provider's session ended (its limit, an idle close, a dropped transport) and the call went on in a new one (§ A provider's session limit). The device plays the switch-over sound (§ Call sounds).
 
 - `ElevenLabs is out of credits. Switch provider in Settings → Voice calls.`, when a call ends or is refused for a provider that is out of credits (§ A provider that is out of credits), before the `Call ended` line when there is one.
 
-A direct call runs on its device, so the device tells the chat's host when it opens (`patch.voice.direct_call_start`, from `POST /api/voice/direct/start`) and when it ends (`patch.voice.direct_call_end`), and the host writes both lines. A voice agent call that never connected writes `Call ended · it never connected`, not a cost.
+A direct call runs on its device, so the device tells the chat's host when it opens (`patch.voice.direct_call_start`, from `POST /api/voice/direct/start`) and when it ends (`patch.voice.direct_call_end`, naming the call's record so each device's part joins the call's one line), and the host writes both lines. A voice agent call that never connected writes `Call ended · it never connected`, not a cost.
 
 ### A provider that is out of credits
 

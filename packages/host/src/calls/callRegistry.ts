@@ -27,6 +27,8 @@ export interface CallRegistryOptions {
   logger: Logger;
   emit: (event: WireEvent) => void;
   lines: CallLines;
+  /** Each announced change, with the record as it was (absent for a new call) and as it is now. */
+  changed?: (prev: CallRecord | undefined, next: CallRecord) => void;
   resumeWindowMs?: number;
   ringMs?: number;
   now?: () => number;
@@ -149,6 +151,7 @@ export class CallRegistry {
     if (announce) {
       this.o.store.save(this.snapshot());
       this.o.emit({ type: 'call.record', record: next });
+      this.o.changed?.(record, next);
     }
     return next;
   }

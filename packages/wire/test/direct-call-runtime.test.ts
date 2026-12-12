@@ -630,6 +630,7 @@ describe('cloud engines', () => {
     await reportDirectCallEnd({
       post,
       chatId: 'c1',
+      callId: 'call-1',
       startedAt: 5,
       call: {
         stt: { engine: 'groq', where: 'cloud', model: 'm' },
@@ -641,6 +642,7 @@ describe('cloud engines', () => {
       '/api/voice/direct/end',
       {
         chatId: 'c1',
+        callId: 'call-1',
         startedAt: 5,
         usage: {
           stt: { engine: 'groq', model: 'm', utteranceSeconds: [0.5] },
@@ -685,11 +687,12 @@ describe('cloud engines', () => {
         sound: {},
       },
     };
-    await reportDirectCallEnd({ post, chatId: 'c1', startedAt: 1, call, meter });
+    await reportDirectCallEnd({ post, chatId: 'c1', callId: 'call-1', startedAt: 1, call, meter });
     expect(posts[1]![1]).toMatchObject({ usage: { tts: { audioSeconds: 0.5 } } });
     await reportDirectCallEnd({
       post,
       chatId: 'c1',
+      callId: 'call-1',
       startedAt: 1,
       call: { ...call, tts: { ...call.tts, engine: 'cartesia' } },
       meter,

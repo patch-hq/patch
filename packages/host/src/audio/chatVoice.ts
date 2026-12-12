@@ -18,12 +18,18 @@ import type { ChatPermissions } from '../chat/permissions.js';
 import type { TurnPump } from '../chat/turnPump.js';
 import { randomUUID } from 'node:crypto';
 import type { Logger } from 'pino';
-import type { ChatVoiceHandoffEvent, VoiceRelayInstructions, WireEvent } from '@patch/wire';
+import type {
+  CallRecord,
+  ChatVoiceHandoffEvent,
+  VoiceRelayInstructions,
+  WireEvent,
+} from '@patch/wire';
 import { parseYesNo, type SessionDeps, type SessionInit, type VoiceTurnSource } from './session.js';
 import type { VoiceReplyBridge } from './replyBridge.js';
 import type { VoiceSessionLike, VoiceTimeline } from './voice-session-like.js';
 import {
   callSummaryLine,
+  mergeCallCostings,
   costCall,
   mergeRealCharges,
   type CallCosting,
@@ -121,14 +127,26 @@ export interface ChatVoice {
    * ends, before the chat's settling state goes out; cleared as the next starts.
    */
   turnSpokenInCall(chatId: string): boolean;
-  /** An app call opened: its quiet `Call started` line in the chat. */
-  callStarted(init: SessionInit): void;
+  /**
+   * An app call's session opened: the call's quiet `Call started` line in the chat,
+   * once per call (`callId`), not again for a session it moved or resumed to.
+   */
+  callStarted(init: SessionInit, callId?: string): void;
   /** A provider's session limit ended a call's provider session and the call went on in a new one. */
   providerSessionSwitched(info: { init: SessionInit; chatId: string }): void;
-  /** A direct call opened on its device. */
-  directCallStarted(info: { chatId: string }): void;
+  /** A direct call opened on its device: `Call started`, once per call. */
+  directCallStarted(info: { chatId: string; callId?: string }): void;
+  /**
+   * A call's record changed (spec/07 § Call lines): a move to another device is
+   * said in the chat, and a call that ended with no session open has its line
+   * written from the parts it already ran.
+   */
+  callRecordChanged(prev: CallRecord | undefined, next: CallRecord): void;
+  /** One session of a call ended, with what it used: one part of the call's one line. */
   callEnded(info: {
     init: SessionInit;
+    /** The call record the session carried; absent for a session no record held. */
+    callId?: string;
     chatId: string;
     startedAt: number;
     endedAt: number;
@@ -140,9 +158,9 @@ export interface ChatVoice {
   callRefused(info: { chatId: string; message: string }): void;
   /**
    * A direct call ended on its device (spec/07 § Call cost): kept on the
-   * ledger, and its one line written into the chat, as every call's is.
+   * ledger, and one part of the call's one line, as every session is.
    */
-  directCallEnded(costing: CallCosting): void;
+  directCallEnded(costing: CallCosting, callId?: string): void;
 }
 
 /** A hand-off: where it stands, as recorded in the chat, and the call that made it. */
@@ -169,6 +187,20 @@ interface ChatNow {
   handoffs: Map<string, number>;
 }
 
+/** What a call's `Call moved to …` line calls the device it moved to. */
+export function deviceWord(surfaceKind: string | null): string {
+  switch (surfaceKind) {
+    case 'mobile':
+      return 'the phone';
+    case 'desktop':
+      return 'the desktop app';
+    case 'web':
+      return 'the browser';
+    default:
+      return surfaceKind ?? 'another device';
+  }
+}
+
 export function createChatVoice(deps: {
   /** The user's relay instructions (Settings → Voice calls), read for each push. */
   relayInstructions: () => VoiceRelayInstructions;
@@ -181,6 +213,11 @@ export function createChatVoice(deps: {
   isDirectCall: (chatId: string) => boolean;
   /** The ids of the app calls open on a chat. */
   openCallIdsOn: (chatId: string) => string[];
+  /**
+   * Whether call `callId`'s record is still open (not ended). A call's line waits
+   * for it to end; absent, every part is written as its own line.
+   */
+  callOpen?: (callId: string) => boolean;
   /** One open session by id; undefined once it has closed. */
   sessionById?: (sessionId: string) => VoiceSessionLike | undefined;
   /** How many of a chat's last messages a call starts with (`voiceStartMessages`), read at each call start. */
@@ -704,6 +741,11 @@ export function createChatVoice(deps: {
         'voice: the ElevenLabs agent never opened, no call line written',
       );
       handoffCounts.delete(init.sessionId);
+      // One session of a call that ran in others: those parts are the call's line.
+      if (info.callId !== undefined && callParts.has(info.callId)) {
+        if (deps.callOpen?.(info.callId) === false) flushCall(info.callId);
+        return;
+      }
       note(chatId, 'Call ended · it never connected');
       return;
     }
@@ -736,22 +778,69 @@ export function createChatVoice(deps: {
         }
       }
     }
-    settle(costing, owed);
+    settle(costing, owed, info.callId);
   }
 
-  /** Keep a costed call on the ledger and leave its line in the chat. */
-  function settle(costing: CallCosting, owed = 0): void {
+  /** The parts of each call still open, by call record: its line waits for the call to end. */
+  const callParts = new Map<string, { parts: CallCosting[]; owed: number }>();
+  /** Calls whose line is written, so a late part is reported rather than given a second line. */
+  const linesWritten: string[] = [];
+  /** Calls whose `Call started` line is written. */
+  const callsAnnounced = new Set<string>();
+
+  /** Keep a costed part on the ledger; the call's line waits for its last part. */
+  function settle(costing: CallCosting, owed = 0, callId?: string): void {
     deps.ledger.record(costing);
-    logger.info({ costing }, 'voice: call costed');
+    logger.info({ costing, callId }, 'voice: call costed');
+    deps.onCosted();
+    if (callId === undefined || deps.callOpen === undefined) {
+      writeCallLine(costing.chatId, [costing], owed);
+      return;
+    }
+    if (linesWritten.includes(callId)) {
+      logger.error(
+        { callId, sessionId: costing.sessionId, surfaceKind: costing.surfaceKind },
+        'voice: a part of a call arrived after its line was written; it is on the ledger, the line is not written again',
+      );
+      return;
+    }
+    const entry = callParts.get(callId) ?? { parts: [], owed: 0 };
+    entry.parts.push(costing);
+    entry.owed += owed;
+    callParts.set(callId, entry);
+    if (!deps.callOpen(callId)) flushCall(callId);
+  }
+
+  /** The call has ended and its last part is in: its one line. */
+  function flushCall(callId: string): void {
+    const entry = callParts.get(callId);
+    if (entry === undefined) return;
+    callParts.delete(callId);
+    callsAnnounced.delete(callId);
+    linesWritten.push(callId);
+    if (linesWritten.length > 100) linesWritten.shift();
+    const last = entry.parts[entry.parts.length - 1]!;
+    writeCallLine(last.chatId, entry.parts, entry.owed);
+  }
+
+  function writeCallLine(chatId: string, parts: CallCosting[], owed: number): void {
     try {
-      daemon.voice.recordCallNote(costing.chatId, callSummaryLine(costing, owed));
+      daemon.voice.recordCallNote(chatId, callSummaryLine(mergeCallCostings(parts), owed));
     } catch (err) {
       logger.error(
-        { chatId: costing.chatId, err: (err as Error).message },
+        { chatId, err: (err as Error).message },
         'voice: could not write the call summary into the chat',
       );
     }
-    deps.onCosted();
+  }
+
+  /** `Call started`, once per call. */
+  function announceCall(chatId: string, callId: string | undefined): void {
+    if (callId !== undefined) {
+      if (callsAnnounced.has(callId)) return;
+      callsAnnounced.add(callId);
+    }
+    note(chatId, 'Call started');
   }
 
   return {
@@ -936,20 +1025,35 @@ export function createChatVoice(deps: {
       return spokenTurns.has(chatId);
     },
 
-    directCallEnded(costing) {
-      settle(costing);
+    directCallEnded(costing, callId) {
+      settle(costing, 0, callId);
     },
 
-    callStarted(init) {
-      note(init.chatId, 'Call started');
+    callStarted(init, callId) {
+      announceCall(init.chatId, callId);
+    },
+
+    callRecordChanged(prev, next) {
+      if (
+        next.state !== 'ended' &&
+        prev?.surfaceId != null &&
+        next.surfaceId !== null &&
+        prev.surfaceId !== next.surfaceId
+      ) {
+        note(next.chatId, `Call moved to ${deviceWord(next.surfaceKind)}`);
+      }
+      // An agent call ended while no session held it (paused, or lost): no session will end to write its line.
+      if (next.state === 'ended' && next.kind !== 'direct' && prev?.sessionId == null) {
+        flushCall(next.callId);
+      }
     },
 
     providerSessionSwitched({ chatId }) {
       note(chatId, CALL_SWITCHED_LINE);
     },
 
-    directCallStarted({ chatId }) {
-      note(chatId, 'Call started');
+    directCallStarted({ chatId, callId }) {
+      announceCall(chatId, callId);
     },
 
     callRefused({ chatId, message }) {
