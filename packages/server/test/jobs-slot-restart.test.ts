@@ -27,8 +27,7 @@ const job: Job = {
   enabled: true,
   trigger: {
     type: 'webhook',
-    check: { type: 'token', from: { in: 'header', name: 'x-test' } },
-    secret: 's3cret',
+    address: 'a_test',
   },
   filter: null,
   action: { type: 'spawn', hostId: 'd1', folder: '/work', prompt: 'go' },

@@ -327,8 +327,7 @@ describe('JobDispatcher', () => {
         makeJob({
           trigger: {
             type: 'webhook',
-            check: { type: 'token', from: { in: 'header', name: 'x-test' } },
-            secret: 's3cret',
+            address: 'a_test',
           },
           action,
         }),

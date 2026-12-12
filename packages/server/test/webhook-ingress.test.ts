@@ -11,6 +11,7 @@ import { WEBHOOK_PRESETS, webhookPreset, type JobCreateBody } from '@patch/wire/
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { JobLogs } from '../src/jobs/logs.js';
+import type { JobStore } from '../src/jobs/store.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
 
 const ACTION = { type: 'spawn', hostId: 'd1', folder: '/x', prompt: 'go' } as const;
@@ -32,12 +33,12 @@ describe('webhook ingress', () => {
     const hook = (trigger: Record<string, unknown>, extra: Partial<JobCreateBody> = {}) =>
       built.jobs.create({
         name: 'hook',
-        trigger: { type: 'webhook', ...trigger } as JobCreateBody['trigger'],
+        trigger: { type: 'webhook', ...trigger } as unknown as JobCreateBody['trigger'],
         action: ACTION,
         ...extra,
       });
     const addr = (job: { trigger: { type: string } }) =>
-      (job.trigger as { address: string }).address;
+      (job.trigger as unknown as { address: string }).address;
     const spawns = () => link.sent.filter((s) => s.event.type === 'chat.spawn_request');
     const last = (id: string) => new JobLogs(dir).readLast(id);
     const post = (
@@ -238,12 +239,12 @@ describe('webhook ingress', () => {
         expect((await post(url, JSON.stringify({ verification_token: 'tok-1' }))).json()).toEqual({
           status: 'handshake',
         });
-        expect(built.jobs.getAddress(addr(j))).toMatchObject({ secret: 'tok-1' });
+        expect((built.jobs as JobStore).getAddress(addr(j))).toMatchObject({ secret: 'tok-1' });
         // Offered again, it is just an unsigned request now.
         expect((await post(url, JSON.stringify({ verification_token: 'tok-2' }))).statusCode).toBe(
           401,
         );
-        expect(built.jobs.getAddress(addr(j))).toMatchObject({ secret: 'tok-1' });
+        expect((built.jobs as JobStore).getAddress(addr(j))).toMatchObject({ secret: 'tok-1' });
         const body = '{"type":"page.created"}';
         const good = await post(url, body, {
           'content-type': 'application/json',
@@ -332,7 +333,7 @@ describe('webhook ingress', () => {
       const { built, post, spawns } = await setup();
       try {
         // What migration leaves behind: addresses named by the URL they replace.
-        built.jobs.addresses.create({ id: 'todoist', name: 'Todoist', check: NONE });
+        (built.jobs as JobStore).addresses.create({ id: 'todoist', name: 'Todoist', check: NONE });
         built.jobs.create({
           name: 'td',
           trigger: { type: 'webhook', address: 'todoist' },
