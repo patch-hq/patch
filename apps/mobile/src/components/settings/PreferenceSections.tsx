@@ -18,7 +18,9 @@
 import { pickerIds, pickerLabels, pickerProviders } from '@patch/wire/providerPickers';
 import React from 'react';
 import { SetupLine } from './SetupLine';
-import { Alert } from 'react-native';
+import { Alert, Text, View } from 'react-native';
+import { AudioLines } from 'lucide-react-native';
+import { fonts, radii, useTheme } from '../../lib/theme';
 import { api, type AccountPreferences } from '../../api/rest';
 import { useAccountKeys } from '../../lib/accountKeys';
 import { useSettingsStore } from '../../stores/settingsStore';
@@ -27,6 +29,7 @@ import {
   speechToTextLabel,
   SpeechToTextEngine,
   backendSetupLine,
+  dictationIsLive,
   tidyApplies,
   type AudioSurfaceKind,
   DictationEngineSchema,
@@ -425,6 +428,31 @@ function ContextWindowRow({ value }: { value: number }): React.ReactElement {
 // ── Voice ────────────────────────────────────────────────────────────────────
 
 const DICTATION_LABELS = pickerLabels<DictationEngine>(pickerProviders('dictation'));
+
+/** The Live chip on each engine that transcribes word by word as you speak. */
+function LiveChip(): React.ReactElement {
+  const colors = useTheme();
+  return (
+    <View
+      testID="dictation-live-chip"
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 3,
+        paddingHorizontal: 6,
+        borderRadius: radii.pill,
+        backgroundColor: colors.dangerTint,
+      }}
+    >
+      <AudioLines size={11} color={colors.red} />
+      <Text
+        style={{ fontSize: 11, lineHeight: 16, fontFamily: fonts.bodyMedium, color: colors.red }}
+      >
+        Live
+      </Text>
+    </View>
+  );
+}
 /** Devices that dictate: phones, desktop apps and browsers. */
 const DICTATING_KINDS = new Set(['mobile', 'desktop', 'web']);
 const MEETING_ENGINES = pickerIds<MeetingEngine>(pickerProviders('meeting'));
@@ -756,6 +784,7 @@ function DictateWith(): React.ReactElement {
                 // Chosen on a newer build, it can be an engine this one does not list: nothing is selected, and the row's setup line says to update.
                 selected={DictationEngineSchema.isKnown(engine) ? engine : undefined}
                 labelOf={(e) => DICTATION_LABELS[e]}
+                badgeOf={(e) => (dictationIsLive(e) ? <LiveChip /> : null)}
                 disabled={busy}
                 testIDPrefix={`dictation-device-${d.surfaceId}`}
                 labelPrefix={`${d.label} dictation`}
