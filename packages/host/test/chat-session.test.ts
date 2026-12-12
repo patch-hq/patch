@@ -482,6 +482,19 @@ describe('ChatSession', () => {
     expect(h.calls.gaveUp).toEqual([{ ids: ['a'], code: 1 }]);
   });
 
+  it('gives up on a message that kills its process every time it is carried on, however far it gets', async () => {
+    const h = harness({ spec: { ...baseSpec, resumeSessionId: 's' } });
+    await h.session.send({ localId: 'a', content: '1' });
+    h.procs[0]!.emit({ type: 'started', uuid: uuidOf('a') });
+    h.procs[0]!.crash();
+    await vi.waitFor(() => expect(h.procs).toHaveLength(2));
+    h.procs[1]!.emit({ type: 'started', uuid: uuidOf('continue:a') });
+    h.procs[1]!.crash();
+    await Promise.resolve();
+    expect(h.procs).toHaveLength(2);
+    expect(h.calls.gaveUp).toHaveLength(1);
+  });
+
   it('a new message after giving up is a fresh try', async () => {
     const h = harness();
     await h.session.send({ localId: 'a', content: '1' });

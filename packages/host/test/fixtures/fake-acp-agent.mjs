@@ -8,7 +8,7 @@
 //            it (or not), posts a plan, says "done:<outcome>:<model>:<mode>"
 //   slow   — says "working" and waits until cancelled
 //   wait X — says "waiting:X" and finishes with "done:X" once <FAKE_ACP_STATE>/release-X exists (or is cancelled)
-//   crash  — exits mid-turn
+//   crash  — exits mid-turn, the first time only
 //   limit  — refuses with a quota error
 //   echo   — says back what this session has heard so far (memory check)
 //
@@ -139,8 +139,9 @@ const app = agent({ name: 'fake-acp' })
       s.heard.push(text);
       saveState(id, s);
     };
-    if (text === 'crash') {
+    if (text === 'crash' && !existsSync(join(STATE, 'crashed'))) {
       await chunk('about to crash');
+      writeFileSync(join(STATE, 'crashed'), '');
       process.exit(3);
     }
     if (

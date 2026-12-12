@@ -45,7 +45,7 @@ export const IDLE_CLOSE_MS = 60 * 60 * 1000;
 export const TOKEN_EXPIRY_MARGIN_MS = 15 * 60 * 1000;
 /** Output kept on disk for one process; past this a settled session closes so the next starts a fresh log. */
 export const MAX_OUTPUT_BYTES = 50 * 1024 * 1024;
-/** Unexpected exits in a row with no message started in between, before the owner is told instead. */
+/** Unexpected exits in a row with no message finished in between, before the owner is told instead: work that kills its process every time is not carried on for ever. */
 const MAX_FUTILE_RESTARTS = 2;
 
 export interface StartedProcess {
@@ -102,7 +102,6 @@ export class ChatSession {
   private closing: CloseReason | undefined;
   private pendingClose: CloseReason | undefined;
   private futileExits = 0;
-  private startedSinceLaunch = false;
   private launching: Promise<void> | undefined;
   private parked = false;
   private pending: Promise<void> | undefined;
@@ -308,7 +307,6 @@ export class ChatSession {
 
   private async launch(): Promise<void> {
     this.setState('starting');
-    this.startedSinceLaunch = false;
     let started: StartedProcess;
     const abort = (this.launchAbort = new AbortController());
     try {
@@ -408,13 +406,12 @@ export class ChatSession {
         break;
       case 'started': {
         const entry = ledger.advance(event.uuid, 'started');
-        this.startedSinceLaunch = true;
-        this.futileExits = 0;
         if (entry !== undefined) observer.started(entry);
         break;
       }
       case 'completed':
         ledger.advance(event.uuid, 'completed');
+        this.futileExits = 0;
         break;
       case 'cancelled':
         ledger.advance(event.uuid, 'cancelled');
@@ -488,7 +485,7 @@ export class ChatSession {
     const started = ledger.in('started');
     this.carryOn(started);
     return andThen(this.endTurnOf(started), () => {
-      if (!this.startedSinceLaunch) this.futileExits++;
+      this.futileExits++;
       const owed = ledger.in('accepted');
       const parked = this.parked;
       this.parked = false;
