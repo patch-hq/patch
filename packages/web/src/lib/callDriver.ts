@@ -14,7 +14,13 @@ import { callSurface, mySurfaceId, quiet } from './callSurface.js';
 import { startCallVideo, stopCallVideo } from './callVideo.js';
 import { playCallSound } from './callSound.js';
 import { openAudioSession, type AudioSessionDeps } from './audioSession.js';
-import { dialDirect, directLine, hangUpDirect, reannounceDirect } from './direct/directCall.js';
+import {
+  dialDirect,
+  directLine,
+  followDirect,
+  hangUpDirect,
+  reannounceDirect,
+} from './direct/directCall.js';
 import { openFeatureSetup } from './featureSetup.js';
 import { addressWordOrNull, usePreferencesStore } from '../stores/preferencesStore.js';
 import { useChatStore } from '../stores/chatStore.js';
@@ -276,6 +282,7 @@ const driver: CallDriver = {
     stopCallVideo();
   },
   reannounce: () => reannounceDirect(),
+  follow: (record) => followDirect(record),
 };
 
 const controller = new CallController(driver, () => mySurfaceId() ?? '');

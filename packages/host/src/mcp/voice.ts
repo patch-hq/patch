@@ -41,7 +41,7 @@ export function registerVoice(ctx: ToolCtx): void {
     'patch_switch_call',
     {
       description:
-        "Move the user's open voice call to another chat, as the voice agent's own switch chat does, when the user asks for it (e.g. 'open the mockups chat and switch the call there'). The call carries on in that chat and its voice agent is told where it is. Returns moved:false when no call is open on this chat. Fails with the reason when the name fits no chat or several, or the chat is on another computer: ask the user which.",
+        "Move the user's open voice call to another chat, as the voice agent's own switch chat does, when the user asks for it (e.g. 'open the mockups chat and switch the call there'). The call carries on in that chat exactly as if the user had opened it. Returns moved:false only when no call is open on this chat. Fails with the reason when the name fits no chat or several, or the chat is on another computer: ask the user which.",
       inputSchema: {
         chat: z.string().min(1).describe('The chat to move the call to: its name or id.'),
         chatId: z

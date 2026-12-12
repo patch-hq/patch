@@ -16,8 +16,11 @@ import {
 
 /** The audio of one surface, which owns the line (the mic, the engines, the attempts and backoff). */
 export interface CallDriver {
-  /** The call the line is on, from the moment `dial` is called until it is hung up; null with none. */
-  line(): { callId: string } | null;
+  /**
+   * The call the line is on, from the moment `dial` is called until it is hung
+   * up; null with none. A direct call's line says the chat it is on.
+   */
+  line(): { callId: string; chatId?: string } | null;
   /** Open the line for the call: a new one, a redial after a drop, or a resume after a pause or a host restart. */
   dial(record: CallRecord): void;
   /** Stop the line and say nothing about it: the call is over, paused or someone else's now. */
@@ -28,12 +31,18 @@ export interface CallDriver {
    * line here carried on.
    */
   reannounce(): void;
+  /**
+   * The direct call's record is on another chat now (spec/07 § Switching a call's
+   * chat): carry the line on there, as if that chat had been opened.
+   */
+  follow(record: CallRecord): void;
 }
 
 export type CallAction =
   | { kind: 'dial'; record: CallRecord }
   | { kind: 'hangUp' }
-  | { kind: 'reannounce' };
+  | { kind: 'reannounce' }
+  | { kind: 'follow'; record: CallRecord };
 
 /** The line is wanted while its call is held by this surface and not paused. */
 const wanted = (r: CallRecord): boolean => r.state !== 'paused' && r.state !== 'ringing';
@@ -41,16 +50,22 @@ const wanted = (r: CallRecord): boolean => r.state !== 'paused' && r.state !== '
 export function reconcile(
   set: CallSet,
   surfaceId: string,
-  line: { callId: string } | null,
+  line: { callId: string; chatId?: string } | null,
 ): CallAction[] {
   const mine = heldBy(set, surfaceId).filter(wanted);
   if (line !== null) {
     // A call that ended, was moved, was paused, or is not in the set at all: its line is not wanted.
     const held = mine.find((r) => r.callId === line.callId);
     if (held === undefined) return [{ kind: 'hangUp' }];
+    if (held.kind !== 'direct') return [];
+    // An agent call's session moves with it on the host; a direct call's line is here, so it follows.
+    const follow: CallAction[] =
+      line.chatId !== undefined && line.chatId !== held.chatId
+        ? [{ kind: 'follow', record: held }]
+        : [];
     // A direct call's line runs on this surface, so only it can say the line is up again. An
     // agent call's line is its audio socket, which redials by itself.
-    return held.kind === 'direct' && held.state === 'lost' ? [{ kind: 'reannounce' }] : [];
+    return held.state === 'lost' ? [...follow, { kind: 'reannounce' }] : follow;
   }
   return mine.slice(0, 1).map((record) => ({ kind: 'dial', record }));
 }
@@ -66,6 +81,7 @@ export class CallController {
     for (const action of reconcile(set, this.surfaceId(), this.driver.line())) {
       if (action.kind === 'dial') this.driver.dial(action.record);
       else if (action.kind === 'reannounce') this.driver.reannounce();
+      else if (action.kind === 'follow') this.driver.follow(action.record);
       else this.driver.hangUp();
     }
   }

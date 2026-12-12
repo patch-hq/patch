@@ -13,7 +13,7 @@ import { callSurface, mySurfaceId, quiet } from './callSurface';
 import { playCallSound } from './callSounds';
 import { holdCallService, setTransientFocus } from './callService';
 import { nativeCallClock } from './callTransport';
-import { dialDirect, directLine, hangUpDirect, reannounceDirect } from './directCall';
+import { dialDirect, directLine, followDirect, hangUpDirect, reannounceDirect } from './directCall';
 import { usePresenceStore } from '../stores/presenceStore';
 import { useUiStore } from '../stores/uiStore';
 import { useVoiceStore } from '../stores/voiceStore';
@@ -85,6 +85,7 @@ const driver: CallDriver = {
     quiet.clear();
   },
   reannounce: () => reannounceDirect(),
+  follow: (record) => void followDirect(record),
 };
 
 const controller = new CallController(driver, () => mySurfaceId() ?? '');

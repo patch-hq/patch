@@ -292,9 +292,24 @@ function closeLine(): void {
   a.player.close();
 }
 
-/** The call this device's line is for, from the moment it was told to dial. */
-export function directLine(): { callId: string } | null {
-  return line;
+/** The call this device's line is for, from the moment it was told to dial, and the chat it is on. */
+export function directLine(): { callId: string; chatId?: string } | null {
+  if (line === null) return null;
+  return call?.callId === line.callId ? { callId: line.callId, chatId: call.chatId } : line;
+}
+
+/**
+ * The call was switched to another chat (spec/07 § Switching a call's chat): the
+ * line carries on there, as if that chat had been opened. The same call, its
+ * meter and its record; the words go to the new chat and its replies are read.
+ */
+export function followDirect(record: CallRecord): void {
+  const spec = call;
+  if (spec === null || spec.callId !== record.callId || spec.chatId === record.chatId) return;
+  spec.chatId = record.chatId;
+  delete spec.readFrom;
+  closeLine();
+  if (line?.callId === record.callId) void openLine(spec);
 }
 
 export function setDirectCallMuted(muted: boolean): void {

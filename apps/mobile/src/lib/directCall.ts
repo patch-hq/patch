@@ -358,6 +358,8 @@ interface Spec {
 let call: Spec | null = null;
 /** The call this phone's line is for, from the moment it was told to dial. */
 let line: { callId: string } | null = null;
+/** The audio hold the line was dialled with, so a switch to another chat reopens it the same way. */
+let hold: HoldAudio | null = null;
 /** The open line: its engines and the microphone. */
 let active: { runtime: DirectCall; unsubscribe: () => void } | null = null;
 /** The test seams of the call being started, kept for its dial, its resume and its hang-up. */
@@ -554,8 +556,24 @@ function failLine(title: Parameters<typeof errorCopy.title>[0], detail: string):
   callSurface.endHeld();
 }
 
-export function directLine(): { callId: string } | null {
-  return line;
+/** The call this phone's line is for, and the chat it is on. */
+export function directLine(): { callId: string; chatId?: string } | null {
+  if (line === null) return null;
+  return call?.callId === line.callId ? { callId: line.callId, chatId: call.chatId } : line;
+}
+
+/**
+ * The call was switched to another chat (spec/07 § Switching a call's chat): the
+ * line carries on there, as if that chat had been opened. The same call, its
+ * meter and its record; the words go to the new chat and its replies are read.
+ */
+export async function followDirect(record: CallRecord): Promise<void> {
+  const spec = call;
+  if (spec === null || spec.callId !== record.callId || spec.chatId === record.chatId) return;
+  spec.chatId = record.chatId;
+  delete spec.readFrom;
+  await closeLine();
+  if (line?.callId === record.callId && hold !== null) await openLine(spec, hold);
 }
 
 export function setDirectCallMuted(muted: boolean): void {
@@ -567,6 +585,7 @@ type HoldAudio = (chatId: string) => Promise<void>;
 /** Open this phone's line for the call: a new one, a resume after a pause, or a redial after the host restarted. */
 export async function dialDirect(record: CallRecord, holdAudio: HoldAudio): Promise<void> {
   line = { callId: record.callId };
+  hold = holdAudio;
   const resolved = await resolveEngines(deps);
   if (line?.callId !== record.callId) return;
   if (resolved === null) {

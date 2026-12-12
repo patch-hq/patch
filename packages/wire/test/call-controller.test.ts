@@ -24,13 +24,21 @@ const record = (over: Partial<CallRecord> = {}): CallRecord => ({
 /** A surface's audio: it has a line from the moment it is told to dial, as a real one does. */
 class FakeDriver implements CallDriver {
   lineOn: string | null = null;
+  chatOn: string | undefined;
   log: string[] = [];
   line() {
-    return this.lineOn === null ? null : { callId: this.lineOn };
+    return this.lineOn === null
+      ? null
+      : { callId: this.lineOn, ...(this.chatOn !== undefined ? { chatId: this.chatOn } : {}) };
   }
   dial(r: CallRecord) {
     this.lineOn = r.callId;
+    if (r.kind === 'direct') this.chatOn = r.chatId;
     this.log.push(`dial ${r.callId}:${r.state}`);
+  }
+  follow(r: CallRecord) {
+    this.chatOn = r.chatId;
+    this.log.push(`follow ${r.chatId}`);
   }
   hangUp() {
     this.lineOn = null;
@@ -62,6 +70,23 @@ describe('the surface controller', () => {
     // Announced, the host marks it live again, and nothing more is sent.
     s.record(record({ kind: 'direct', state: 'live', rev: 3 }));
     expect(s.driver.log).toEqual(['dial c1:live', 'reannounce']);
+  });
+
+  it('a direct call switched to another chat is followed there by the line, not hung up', () => {
+    const s = surface('me');
+    s.record(record({ kind: 'direct', state: 'live' }));
+    s.record(record({ kind: 'direct', state: 'live', chatId: 'other', rev: 2 }));
+    expect(s.driver.log).toEqual(['dial c1:live', 'follow other']);
+    // Told again, it is already there.
+    s.record(record({ kind: 'direct', state: 'live', chatId: 'other', rev: 3 }));
+    expect(s.driver.log).toEqual(['dial c1:live', 'follow other']);
+  });
+
+  it('an agent call switched to another chat is left to its session, which moved on the host', () => {
+    const s = surface('me');
+    s.record(record({ state: 'live' }));
+    s.record(record({ state: 'live', chatId: 'other', rev: 2 }));
+    expect(s.driver.log).toEqual(['dial c1:live']);
   });
 
   it("an agent call marked lost is left to its own line's redial", () => {
