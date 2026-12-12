@@ -1,4 +1,5 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { prompts, type PromptStore } from './promptStore.js';
 import { dirname, join, resolve } from 'node:path';
 import { homedir } from 'node:os';
 import { parseFrontmatterFields } from './claudeSettings.js';
@@ -71,16 +72,16 @@ export function discoverSkills(
  * `.claude/skills`, so a Codex turn gets the catalogue as text. Returns
  * undefined when there are no skills.
  */
-export function skillCatalogueText(skills: readonly FoundSkill[]): string | undefined {
+export function skillCatalogueText(
+  skills: readonly FoundSkill[],
+  store: PromptStore = prompts,
+): string | undefined {
   if (skills.length === 0) return undefined;
   const lines = skills.map((s) => {
     const d = s.description.length > 160 ? s.description.slice(0, 157) + '...' : s.description;
     return `- ${s.name}: ${d} (${s.file})`;
   });
-  return [
-    'Project and host skills (from .claude/skills). When the user types /<name> or the task matches one, read its SKILL.md at the path given and follow it.',
-    ...lines,
-  ].join('\n');
+  return [store.text('agent.codex-skill-catalogue'), ...lines].join('\n');
 }
 
 /**

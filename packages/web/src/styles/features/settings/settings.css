@@ -636,3 +636,61 @@ button.set-row-open.vs-more-btn {
   outline-offset: 2px;
   border-radius: var(--radius-xs);
 }
+
+/* Settings → Prompts. */
+.prompts-mono {
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+}
+.prompts-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.prompts-slots {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-min);
+  color: var(--ink-3);
+}
+.prompts-diff {
+  margin: 0;
+  padding: 10px 12px;
+  max-height: 260px;
+  overflow: auto;
+  white-space: pre-wrap;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-sm);
+  background: var(--bg-soft);
+}
+.prompts-diff ins {
+  text-decoration: none;
+  background: var(--accent-tint);
+  color: var(--accent-strong);
+}
+.prompts-diff del {
+  color: var(--danger);
+}
+button.set-row-open.prompts-more {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  color: var(--ink-2);
+}
+.set-row-title.prompts-title {
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+.prompts-title .vs-chip {
+  max-width: 100%;
+}
+/* A prompt row linking to its entry on the Prompts page. */
+.prompts-link {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}

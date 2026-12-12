@@ -1,0 +1,3 @@
+Leave a NEW comment thread on a Markdown document, anchored to a passage — available in every mode (it never touches the document's text). Use when you have something to say about a passage that doesn't call for patch_doc_suggest/Edit — a question, a flag, a note. `anchor` should be a short exact quote from the document.
+[param] path: The document's path, relative to this chat's folder.
+[param] anchor: A short exact quote from the document this comment is about.

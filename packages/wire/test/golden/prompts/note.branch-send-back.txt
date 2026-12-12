@@ -1,0 +1,4 @@
+[Note: From Retry loop]
+From Retry loop (2 min ago): It backs off for 30 seconds.
+[End note]
+

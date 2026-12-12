@@ -1,0 +1,2 @@
+The tab's network requests (last 500): { id, method, url, resourceType, status, mimeType, ms, failure }. `urlContains` filters, `limit` the newest N (default 100), `clear` empties the buffer. Pass `bodyOf` (an id from the list) to get that response's body instead (text up to 100000 chars; binary is only sized).
+[param] tabId: The tabId returned by patch_browser_open (or listed by patch_browser_tabs).

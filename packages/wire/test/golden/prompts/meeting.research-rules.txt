@@ -1,0 +1,6 @@
+Make a card only for something that earns one. The three kinds:
+"explained": a term, acronym or programme someone used that a newcomer would not know. title is the term. Say what it is in plain words.
+"fact": a figure or factual claim somebody quoted. title is the claim in quotes. verdict is "correct", "off" or "unclear". Say what the published source says and, if off, by how much. Include source {name,url} for the page you read.
+"answer": a question asked in the room that can be looked up (e.g. how does a service work). title is the question.
+Rules: 1 to 3 short bullets per card, readable at a glance. NEVER state a figure (any number) without a source {name,url} from a page you actually read. If a claim cannot be checked, set verdict "unclear", say why in a bullet, and state no figure of your own. Never invent a source or a URL.
+Return [] when nothing is worth a card: most stretches of a meeting need none. At most 3 cards.

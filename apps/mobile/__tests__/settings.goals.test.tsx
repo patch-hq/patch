@@ -1,11 +1,9 @@
 // Settings → Goals (spec/14 § `/settings` details — Goals): the judge model, the
-// default judge for new goals, and the judge prompt, edited in the
-// same full-screen editor as the other prompts. Account-wide shared settings.
+// default judge for new goals, and the judge's prompts as link rows into Settings → Prompts. Account-wide shared settings.
 
 import React from 'react';
 import { act } from 'react-test-renderer';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { LayerEditor } from '../src/components/settings/AgentBehaviorSection';
 import { GoalsPage } from '../src/components/settings/GoalsSection';
 import { SETTINGS_PAGES, settingsPage } from '../src/components/settings/pages';
 import { renderRN, findHost, byTestId, textOf, actAsync, flush } from './testUtils/render';
@@ -95,51 +93,28 @@ describe('Settings → Goals', () => {
     expect(api.setPreferences).toHaveBeenCalledWith({ goalStringency: 3 });
   });
 
-  it('says whether the judge prompt is the built-in one, and opens its editor', async () => {
+  it('links the judge instructions and the extra guidance into Prompts', async () => {
     const r = mount(<GoalsPage />);
-    expect(textOf(get(r, 'goal-judge-summary'))).toBe('None');
-    await actAsync(() => get(r, 'goal-judge-edit').props.onPress());
+    expect(textOf(get(r, 'prompt-goal.judge.guidance-shown'))).toBe('None');
+    expect(textOf(get(r, 'prompt-goal.judge.core-state'))).toBe('Default');
+    await actAsync(() => get(r, 'prompt-goal.judge.guidance-open').props.onPress());
     expect(routerMock.push).toHaveBeenCalledWith({
-      pathname: '/settings/layer',
-      params: { layer: 'goal-judge' },
+      pathname: '/settings/[page]',
+      params: { page: 'prompts', prompt: 'goal.judge.guidance' },
     });
   });
 
-  it('shows the first line of a prompt that has been edited', async () => {
+  it('shows the first line of guidance that has been edited', async () => {
     seedSettings({
-      preferences: { ...settingsFixture().preferences, goalGuidance: 'Judge harshly.\nAlways.' },
+      preferences: {
+        ...settingsFixture().preferences,
+        promptOverrides: {
+          'goal.judge.guidance': { text: 'Judge harshly.\nAlways.', baseHash: 'x', editedAt: 1 },
+        },
+      },
     });
     const r = mount(<GoalsPage />);
-    expect(textOf(get(r, 'goal-judge-summary'))).toBe('Judge harshly.');
-  });
-});
-
-describe('the goal judge guidance editor', () => {
-  it('starts empty, saves guidance and returns', async () => {
-    const r = mount(<LayerEditor layer="goal-judge" />);
-    expect(get(r, 'layer-editor-text').props.value).toBe('');
-    expect(get(r, 'layer-editor-save').props.disabled).toBe(true);
-    await actAsync(() => get(r, 'layer-editor-text').props.onChangeText('Judge harshly.'));
-    await actAsync(async () => {
-      get(r, 'layer-editor-save').props.onPress();
-      await flush();
-    });
-    expect(api.setPreferences).toHaveBeenCalledWith({ goalGuidance: 'Judge harshly.' });
-    expect(routerMock.back).toHaveBeenCalled();
-  });
-
-  it('Reset is disabled on the default, and with an edited prompt writes the default back', async () => {
-    const r1 = mount(<LayerEditor layer="goal-judge" />);
-    expect(get(r1, 'layer-editor-reset').props.disabled).toBe(true);
-
-    seedSettings({
-      preferences: { ...settingsFixture().preferences, goalGuidance: 'Mine.' },
-    });
-    const r2 = mount(<LayerEditor layer="goal-judge" />);
-    await actAsync(async () => {
-      get(r2, 'layer-editor-reset').props.onPress();
-      await flush();
-    });
-    expect(api.setPreferences).toHaveBeenCalledWith({ goalGuidance: '' });
+    expect(textOf(get(r, 'prompt-goal.judge.guidance-shown'))).toBe('Judge harshly.');
+    expect(textOf(get(r, 'prompt-goal.judge.guidance-state'))).toBe('Edited');
   });
 });

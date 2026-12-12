@@ -1,0 +1,4 @@
+Control the TV: play, pause, seek (seconds from the start), volume (0 to 100), standby, wake. Play and wake are refused during the TV's bedtime unless the PIN has been entered on the TV that night.
+[param] tv: Which TV: its name or id (from patch_list_screens). Empty when there is only one.
+[param] command: What to do. seek and volume need a value.
+[param] value: Seconds for seek; 0 to 100 for volume.

@@ -103,6 +103,8 @@ import {
   SpeechEngineReport,
 } from './direct-call.js';
 import { DEFAULT_JOB_AUTONOMY_PROMPT } from './job-autonomy-prompt.js';
+import { ContextManifest } from './prompts/context.js';
+import { PromptOverrides, PromptOverridesPatch } from './prompts/types.js';
 import {
   DEFAULT_WATCH_CHECK_IN_MINUTES,
   DEFAULT_WATCH_CHECK_IN_PROMPT,
@@ -1369,6 +1371,58 @@ export const ChatNoteEvent = z
   })
   .strict();
 export type ChatNoteEvent = z.infer<typeof ChatNoteEvent>;
+
+/**
+ * What a chat's agent was handed (BUILD-PLAN § 2): the manifest of the pieces Patch built and the
+ * provider reported, each graded by how much Patch knows. Written only when the manifest differs
+ * from the previous one, so "in force at turn N" is the latest `chat.context` with a `seq` at or
+ * below N. Carries no text: items point at the catalogue or at a content hash the host serves.
+ */
+export const ChatContextEvent = z
+  .object({
+    type: z.literal('chat.context'),
+    chatId: z.string().min(1),
+    seq: z.number().int().nonnegative(),
+    /** sha256 of the manifest, so a reader can tell two captures apart without comparing them. */
+    hash: z.string().min(1),
+    manifest: ContextManifest,
+    createdAt: z.number().optional(),
+    ...forSurfaceIdField,
+  })
+  .strict();
+export type ChatContextEvent = z.infer<typeof ChatContextEvent>;
+
+/**
+ * A goal judge ruling's received context: what the judge was asked, announced when it is asked so
+ * a goal row can link to it. "In force at a goal row" is the latest ruling with a `seq` at or below
+ * the row's. Carries no text: the rendered prompt is a blob the host serves by `promptHash`, the
+ * judge's history file is rebuilt from the chat's record up to `history.throughSeq`.
+ */
+export const ChatJudgeRulingEvent = z
+  .object({
+    type: z.literal('chat.judge_ruling'),
+    chatId: z.string().min(1),
+    seq: z.number().int().nonnegative(),
+    /** Unique within the chat. */
+    rulingId: z.string().min(1),
+    at: z.number().int().nonnegative(),
+    model: z.string(),
+    strictness: z.string(),
+    /** sha256 of the rendered prompt; absent when it could not be kept (`error` says why). */
+    promptHash: z.string().min(1).optional(),
+    promptBytes: z.number().int().nonnegative(),
+    /** The tools the judge had, by name. */
+    tools: z.array(z.string()),
+    history: z
+      .object({ chatId: z.string().min(1), throughSeq: z.number().int().nonnegative() })
+      .strict()
+      .nullable(),
+    error: z.string().min(1).optional(),
+    createdAt: z.number().optional(),
+    ...forSurfaceIdField,
+  })
+  .strict();
+export type ChatJudgeRulingEvent = z.infer<typeof ChatJudgeRulingEvent>;
 
 /**
  * One block of a tool result's structured `content`, when it IS Anthropic's
@@ -3306,6 +3360,14 @@ export const SharedSettings = z
      */
     toolPromptOverrides: z.record(z.string().min(1), z.string().min(1)),
     /**
+     * The user's edits of Patch's prompts (BUILD-PLAN § 1), one per catalogue id. A prompt absent
+     * here is the default, so a better default reaches everyone who has not edited it. Written
+     * as a merge by id (`SharedSettingsPatch.promptOverrides`), never replaced whole. Defaulted so
+     * a settings snapshot from an older server still reads. The older prompt settings stay in the
+     * snapshot, derived from this, until the minimum protocol next rises.
+     */
+    promptOverrides: PromptOverrides.default({}),
+    /**
      * The ordered model list the small one-shot jobs run on (spec/02 § Small
      * jobs): the first entry is the set model, each later one a failover. No
      * empty list and no model named twice.
@@ -3359,7 +3421,13 @@ export const SharedSettings = z
   .strict();
 export type SharedSettings = z.infer<typeof SharedSettings>;
 /** A write: any subset of the settings. */
-export const SharedSettingsPatch = SharedSettings.partial().strict();
+export const SharedSettingsPatch = SharedSettings.omit({ promptOverrides: true })
+  .partial()
+  .extend({
+    /** A merge by prompt id: an override sets that id, `null` removes it, other ids are untouched. */
+    promptOverrides: PromptOverridesPatch.optional(),
+  })
+  .strict();
 export type SharedSettingsPatch = z.infer<typeof SharedSettingsPatch>;
 
 /**
@@ -3549,6 +3617,7 @@ export const DEFAULT_SHARED_SETTINGS: SharedSettings = {
   harnessSystemPrompt: '',
   harnessToolsPrompt: null,
   toolPromptOverrides: {},
+  promptOverrides: {},
   smallJobModels: [...DEFAULT_SMALL_JOB_MODELS],
   harnessSkills: null,
   harnessMemoryEnabled: false,
@@ -9720,6 +9789,12 @@ export const PatchBlobRequestEvent = z
     chatId: z.string().min(1),
     /** Content hash of the wanted blob, as carried on the reference. */
     sha: z.string().regex(/^[0-9a-f]{64}$/),
+    /**
+     * What the hash names. Absent is a chat blob (a tool result or a picture in the chat's log);
+     * `context` is text the agent was handed (a CLAUDE.md, a memory file), which the host holds in
+     * its content store and the server relays without keeping (BUILD-PLAN § 2).
+     */
+    kind: z.literal('context').optional(),
   })
   .strict();
 export type PatchBlobRequestEvent = z.infer<typeof PatchBlobRequestEvent>;
@@ -11791,6 +11866,8 @@ export const WireEvent = z.discriminatedUnion('type', [
   ChatToolCallEvent,
   ChatToolResultEvent,
   ChatProviderContextEvent,
+  ChatContextEvent,
+  ChatJudgeRulingEvent,
   ChatNoteEvent,
   ChatPermissionRequestEvent,
   ChatPermissionExpiryUpdateEvent,
@@ -12159,6 +12236,8 @@ export const EVENT_SCHEMAS = {
   'chat.tool_call': ChatToolCallEvent,
   'chat.tool_result': ChatToolResultEvent,
   'chat.provider_context': ChatProviderContextEvent,
+  'chat.context': ChatContextEvent,
+  'chat.judge_ruling': ChatJudgeRulingEvent,
   'chat.note': ChatNoteEvent,
   'chat.permission_request': ChatPermissionRequestEvent,
   'chat.permission_expiry_update': ChatPermissionExpiryUpdateEvent,

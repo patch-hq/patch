@@ -56,7 +56,23 @@ const STATUS_BY_CODE: Record<ErrorCode, number> = {
   internal: 502,
 };
 
-export function registerBlobRoutes(app: FastifyInstance, deps: BlobRoutesDeps): void {
+/** Asks the host that owns a chat for one blob, and waits for its answer. */
+export interface HostBlobRelay {
+  request(ask: {
+    hostId: string;
+    chatId: string;
+    sha: string;
+    kind?: 'context';
+  }): Promise<Response | 'timeout'>;
+}
+
+/**
+ * The request/response pairing for `patch.blob.request`. One per server: each makes its own
+ * listener, so the routes that need a host's blob share this one.
+ */
+export function createHostBlobRelay(
+  deps: Pick<BlobRoutesDeps, 'hostLink' | 'logger' | 'idGenerator'>,
+): HostBlobRelay {
   const pending = new Map<
     string,
     { resolve: (ev: Response) => void; timeout: NodeJS.Timeout; hostId: string }
@@ -80,6 +96,33 @@ export function registerBlobRoutes(app: FastifyInstance, deps: BlobRoutesDeps): 
     w.resolve(event);
   });
 
+  return {
+    request: ({ hostId, chatId, sha, kind }) => {
+      const requestId = deps.idGenerator();
+      return new Promise<Response | 'timeout'>((resolve) => {
+        const timeout = setTimeout(() => {
+          pending.delete(requestId);
+          resolve('timeout');
+        }, BLOB_TIMEOUT_MS);
+        pending.set(requestId, { resolve, timeout, hostId });
+        deps.hostLink.sendTo(hostId, BRIDGE_SURFACE_ID, {
+          type: 'patch.blob.request',
+          requestId,
+          hostId,
+          chatId,
+          sha,
+          ...(kind !== undefined ? { kind } : {}),
+        });
+      });
+    },
+  };
+}
+
+export function registerBlobRoutes(
+  app: FastifyInstance,
+  deps: BlobRoutesDeps,
+  relay: HostBlobRelay = createHostBlobRelay(deps),
+): void {
   app.get<{ Params: { chatId: string; sha: string }; Querystring: { w?: string } }>(
     '/api/chats/:chatId/blob/:sha',
     async (req, reply) => {
@@ -119,21 +162,7 @@ export function registerBlobRoutes(app: FastifyInstance, deps: BlobRoutesDeps): 
           .send({ error: 'host_offline', message: `${hostId} is offline`, hostId });
       }
 
-      const requestId = deps.idGenerator();
-      const result = await new Promise<Response | 'timeout'>((resolve) => {
-        const timeout = setTimeout(() => {
-          pending.delete(requestId);
-          resolve('timeout');
-        }, BLOB_TIMEOUT_MS);
-        pending.set(requestId, { resolve, timeout, hostId });
-        deps.hostLink.sendTo(hostId, BRIDGE_SURFACE_ID, {
-          type: 'patch.blob.request',
-          requestId,
-          hostId,
-          chatId,
-          sha,
-        });
-      });
+      const result = await relay.request({ hostId, chatId, sha });
 
       if (result === 'timeout') {
         deps.logger.warn({ chatId, sha, hostId }, 'blob: host did not answer in time');

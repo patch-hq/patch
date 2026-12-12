@@ -1,0 +1,2 @@
+Fill several fields of a form in one call: `fields` is a list of `{ref, value}` from patch_browser_read's snapshot. Handles text inputs, checkboxes/radios ("true"/"false") and <select>s. Does NOT submit the form — call patch_browser_click on the submit button after, and ask the user first if submitting is irreversible (a payment, a booking, a message).
+[param] tabId: The tabId returned by patch_browser_open (or listed by patch_browser_tabs).

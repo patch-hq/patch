@@ -1,0 +1,10 @@
+THE CHAT AS IT STANDS
+It is now Tuesday 20 October 10:30 BST.
+Chat: Release
+Goal: Ship the release
+Questions to the user still open:
+- Which changelog?
+The last messages, oldest first:
+[10:28 BST, 2 min ago] User: how is it going
+[10:29 BST, 1 min ago] Agent: Tests pass; changelog next.
+For anything older, use look_back.

@@ -3,6 +3,9 @@ import type { ChatState } from '../chatState.js';
 import { sdkCredential, type BedrockRun } from '../providers/claude/env.js';
 import { type SdkRunOptions } from '../sdkBackend.js';
 import type { ChatPart } from './context.js';
+import { joinAppended } from './appendedPrompt.js';
+import { prompts } from '../promptStore.js';
+import type { TurnCapture } from '../context/capture.js';
 import { chatInputToSendOptions } from '../sendOptions.js';
 import type { TurnRun } from './turnRun.js';
 
@@ -21,6 +24,7 @@ export type SdkOptionsHost = ChatPart<
   | 'disabledTools'
   | 'durableTurnFor'
   | 'appendedPromptFor'
+  | 'contextCapture'
   | 'chatEvents'
   | 'pump',
   'pullQueued'
@@ -84,6 +88,8 @@ export interface OptionsSubject {
   /** The id its durable runner is kept under; absent when nothing about it is durable. */
   durableId: string | undefined;
   onToolBoundary: (() => Promise<string | undefined>) | undefined;
+  /** Told what the agent is about to be handed, to record it (spec/02 § Context capture). */
+  capture?: ((input: TurnCapture) => void) | undefined;
 }
 
 /** A turn as the one the options are built for. */
@@ -96,6 +102,7 @@ export function turnSubject(host: SdkOptionsHost, run: TurnRun): OptionsSubject 
     abort: run.abort,
     durableId: run.policy.durable ? run.localId : undefined,
     onToolBoundary: run.policy.settlesChat ? toolBoundary(host, run) : undefined,
+    capture: (input) => host.contextCapture.turnStarted(run, input),
   };
 }
 
@@ -109,7 +116,11 @@ export async function buildSdkOptions(
   const { state, oauth, turnIds } = i;
   const mcpServer = host.mcpServerFor(chatId, state.model, subject.track);
   const harness = host.harnessConfig;
-  return {
+  // A tool edit that cannot be applied stops the turn here, naming the prompt, rather than in the tool server.
+  const toolEdits = prompts.editsWithPrefix('tool.', 'tools.');
+  const systemPrompt = prompts.text('agent.system-prompt');
+  const appended = host.appendedPromptFor(chatId);
+  const options: SdkRunOptions = {
     prompt: subject.prompt,
     cwd: state.folder,
     chatId,
@@ -146,12 +157,15 @@ export async function buildSdkOptions(
     onReapRefused: (message: string) => host.chatEvents.reapRefused(chatId, message),
     // The chat's queue is the chat's own turn's.
     ...(subject.onToolBoundary ? { onToolBoundary: subject.onToolBoundary } : {}),
-    ...(harness.systemPrompt ? { systemPrompt: harness.systemPrompt } : {}),
+    ...(systemPrompt ? { systemPrompt } : {}),
     // The patch-tools guidance rides as an append, so it adds to whichever prompt is in force.
-    ...host.appendedPromptFor(chatId),
+    ...(appended.length > 0 ? { toolsPrompt: joinAppended(appended) } : {}),
     ...(harness.skills !== undefined ? { skills: harness.skills } : {}),
     ...(harness.memoryEnabled !== undefined ? { memoryEnabled: harness.memoryEnabled } : {}),
     extraMcpServers: await host.extraMcpServers(state.folder),
     ...(harness.patchMcpEnabled === false ? { patchMcpOff: true } : {}),
   };
+  // What the agent is about to be handed, recorded from the same pieces the string above is joined from.
+  subject.capture?.({ options, pieces: appended, toolEdits });
+  return options;
 }

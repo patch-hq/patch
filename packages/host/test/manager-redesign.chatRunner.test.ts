@@ -1,7 +1,10 @@
 // The Manager's prompt, folder, Clear and finished-chats delivery (spec/06 §
 // Manager prompt and folder, § Bounded context, § Finished chats).
 
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { editPrompts, resetPrompts } from './helpers/promptEdits.js';
+
+afterEach(resetPrompts);
 import { mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -108,8 +111,10 @@ describe('the Manager prompt', () => {
   it('is appended to the Manager’s turns after the tools guidance, and to no other chat', async () => {
     n = 0;
     const t = setup();
-    t.daemon.setHarnessConfig({ toolsPrompt: 'TOOLS' });
-    t.daemon.specialThread.setPrompt('You are the Manager.');
+    editPrompts({
+      'agent.tools-guidance': 'TOOLS',
+      'agent.manager-prompt': 'You are the Manager.',
+    });
     const manager = await t.daemon.spawner.spawn({ folder: t.folder });
     await turn(t, manager);
     expect(t.sdk.lastOptions()?.toolsPrompt).toBe('TOOLS\n\nYou are the Manager.');
@@ -121,7 +126,7 @@ describe('the Manager prompt', () => {
   it('is there on the first turn of a fresh session too', async () => {
     n = 0;
     const t = setup();
-    t.daemon.specialThread.setPrompt('You are the Manager.');
+    editPrompts({ 'agent.tools-guidance': '', 'agent.manager-prompt': 'You are the Manager.' });
     const manager = await t.daemon.spawner.spawn({ folder: t.folder });
     await turn(t, manager);
     await t.daemon.specialThread.rotate(manager, { carry: false });
@@ -156,7 +161,7 @@ describe('the Manager prompt on an ACP agent', () => {
   it('is said not to apply, once per session rather than every turn', async () => {
     n = 0;
     const t = setup();
-    t.daemon.specialThread.setPrompt('You are the Manager.');
+    editPrompts({ 'agent.tools-guidance': '', 'agent.manager-prompt': 'You are the Manager.' });
     const manager = await t.daemon.spawner.spawn({ folder: t.folder });
     t.daemon.chatState.get(manager)!.model = 'acp/gemini/gemini-pro';
     const notes = (): string[] =>
@@ -174,7 +179,7 @@ describe('the Manager prompt on an ACP agent', () => {
   it('says nothing on an agent that takes the prompt', async () => {
     n = 0;
     const t = setup();
-    t.daemon.specialThread.setPrompt('You are the Manager.');
+    editPrompts({ 'agent.tools-guidance': '', 'agent.manager-prompt': 'You are the Manager.' });
     const manager = await t.daemon.spawner.spawn({ folder: t.folder });
     await turn(t, manager);
     expect(systemLines(t.events).some((l) => l.startsWith('Manager prompt not applied'))).toBe(

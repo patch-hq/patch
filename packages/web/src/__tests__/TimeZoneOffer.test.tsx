@@ -15,7 +15,7 @@ import { TimeZoneOffer } from '../components/TimeZoneOffer.js';
 import { AccountPage } from '../routes/settings/AccountPage.js';
 import { SettingsFrame } from './helpers/settingsFrame.js';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { api } from '../api/rest.js';
+import { api, type AccountPreferences } from '../api/rest.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { sharedState } from './sharedHelpers.js';
 
@@ -30,7 +30,10 @@ beforeEach(() => {
   saved = [];
   vi.spyOn(api, 'setPreferences').mockImplementation(async (patch) => {
     saved.push(patch);
-    const preferences = { ...usePreferencesStore.getState().preferences, ...patch };
+    const preferences = {
+      ...usePreferencesStore.getState().preferences,
+      ...patch,
+    } as AccountPreferences;
     return { preferences };
   });
 });

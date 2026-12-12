@@ -1,5 +1,6 @@
 // Meeting mode (meeting.ts): local Whisper unless the account's meeting engine setting picks a hosted one, never chosen just because a key exists.
 
+import { prompts } from './promptStore.js';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Logger } from 'pino';
@@ -40,10 +41,7 @@ export interface MeetingSetupDeps {
   patchHome: string;
   /** The working folder meeting analysis runs in. */
   hostCwd: string;
-  settings: Pick<
-    HostSettings,
-    'voiceConfig' | 'meetingModels' | 'meetingResearchSeconds' | 'meetingPrompts'
-  >;
+  settings: Pick<HostSettings, 'voiceConfig' | 'meetingModels' | 'meetingResearchSeconds'>;
   components: Pick<ComponentManager, 'describe' | 'install'>;
   providerKeys: Pick<ProviderKeyStore, 'get' | 'has'>;
   voiceLedger: ReturnType<typeof createVoiceLedger>;
@@ -201,7 +199,11 @@ export function createMeetings(deps: MeetingSetupDeps): MeetingManager {
         .map((l) => l.trim())
         .filter((l) => l !== '' && !l.startsWith('#'));
     },
-    prompts: () => settings.meetingPrompts,
+    prompts: () => ({
+      now: prompts.text('meeting.now'),
+      notes: prompts.text('meeting.notes'),
+      actions: prompts.text('meeting.actions'),
+    }),
     emit,
     startChat: async (parentChatId, message) => {
       const parent = daemon.chatState.get(parentChatId);

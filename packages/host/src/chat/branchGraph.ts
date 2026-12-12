@@ -12,7 +12,7 @@ import { accountTimeZone } from '../accountTime.js';
 import type { SendInputOptions } from '../sendOptions.js';
 import type { ForkRun } from './turnRequest.js';
 import type { ChatMeta } from '../meta.js';
-import { noteBlock } from '../notes.js';
+import { noteFor } from '../notes.js';
 import { ChatNotFoundError } from './errors.js';
 import type { ChatPart } from './context.js';
 
@@ -23,6 +23,18 @@ interface SendBack {
   fromBranchName: string | null;
   summary: string;
   at: number;
+}
+
+/** The note that carries a side branch's conclusion to its parent; `when` is already spoken ("2 min ago"). */
+export function sendBackNote(
+  sb: { fromBranchName: string | null; summary: string },
+  when: string,
+): string {
+  return noteFor(
+    'note.branch-send-back',
+    { branch: sb.fromBranchName ?? 'a side branch', when, summary: sb.summary },
+    (sb.fromBranchName ?? 'a side branch').replace(/[\]\r\n]+/g, ' '),
+  );
 }
 
 export type BranchGraphHost = ChatPart<
@@ -339,14 +351,7 @@ export class BranchGraph {
     const owed = this.owed.get(chatId)?.get(branchId) ?? [];
     this.owed.get(chatId)?.delete(branchId);
     const now = this.host.now();
-    return owed
-      .map((sb) =>
-        noteBlock(
-          `From ${(sb.fromBranchName ?? 'a side branch').replace(/[\]\r\n]+/g, ' ')}`,
-          `From ${sb.fromBranchName ?? 'a side branch'} (${spokenTime(sb.at, now, accountTimeZone())}): ${sb.summary}`,
-        ),
-      )
-      .join('');
+    return owed.map((sb) => sendBackNote(sb, spokenTime(sb.at, now, accountTimeZone()))).join('');
   }
 
   /**

@@ -29,6 +29,7 @@ import {
 } from './claudeAdapter.js';
 import { chatClaudeDir } from './claudeSessionStore.js';
 import { agentHeldSession, createClaudeSessionProbe, type SessionProbe } from './history.js';
+import { toolsPromptForCodex } from './toolsPrompt.js';
 
 /** What a provider needs to make a chat's session ready for a turn. */
 export interface SessionContext {
@@ -53,7 +54,28 @@ export interface CredentialRejection {
   message(hostId: string): string;
 }
 
+/**
+ * How a provider's chat is recorded as "what the agent received" (BUILD-PLAN § 2). The capture reads
+ * these, never the provider's name.
+ */
+export interface ContextTraits {
+  /** Its start-up message says what it loaded (Claude Code's `init`), so the record waits for that message. */
+  readonly reportsInit: boolean;
+  /** It loads the user's CLAUDE.md, memory and skills itself; Patch reads the same files so they can be shown. */
+  readonly loadsUserFiles: boolean;
+  /** Patch hands it the skill catalogue as text on every turn, because it does not scan `.claude/skills` itself. */
+  readonly skillCatalogueAsText: boolean;
+  /** Its own prompt and rules files, which Patch is not given. Absent when Patch can list what it loads instead. */
+  readonly ownInstructions?: { id: string; label: string; source: string };
+  /** The working folder is one of the few things Patch hands it, so it is listed. */
+  readonly listsWorkingFolder: boolean;
+  /** A piece of the appended prompt as this provider is sent it. */
+  readonly sentText: (text: string) => string;
+}
+
 export interface HarnessTraits {
+  /** How the chat's record of "what the agent received" is built. */
+  readonly context: ContextTraits;
   /** The `backendId` this provider's credentials report under (`host.unauthenticated`). */
   readonly backendId: string;
   /** Is the parked-turn rate-limit resume sweep this provider's to run? */
@@ -100,6 +122,13 @@ export interface HarnessTraits {
 
 export const HARNESS_TRAITS: Record<HarnessId, HarnessTraits> = {
   claude: {
+    context: {
+      reportsInit: true,
+      loadsUserFiles: true,
+      skillCatalogueAsText: false,
+      listsWorkingFolder: false,
+      sentText: (text) => text,
+    },
     backendId: CLAUDE_BACKEND_ID,
     rateLimitSweeps: true,
     turnRetrySafe: () => true,
@@ -127,6 +156,19 @@ export const HARNESS_TRAITS: Record<HarnessId, HarnessTraits> = {
     apiOrigin: 'https://api.anthropic.com',
   },
   codex: {
+    context: {
+      reportsInit: false,
+      loadsUserFiles: false,
+      skillCatalogueAsText: true,
+      ownInstructions: {
+        id: 'codex.own',
+        label: "Codex's own instructions and AGENTS.md",
+        source: 'Codex reads these itself; Patch is not given them',
+      },
+      listsWorkingFolder: false,
+      // Codex is sent the tools guidance with the Claude Code-only sentences removed.
+      sentText: toolsPromptForCodex,
+    },
     backendId: CODEX_BACKEND_ID,
     rateLimitSweeps: false,
     turnRetrySafe: (err) => err instanceof CodexTurnError && err.retrySafe,
@@ -148,6 +190,18 @@ export const HARNESS_TRAITS: Record<HarnessId, HarnessTraits> = {
   // session is the agent's own and stays where the agent keeps it, and its
   // credential is a provider key or the agent's own sign-in.
   acp: {
+    context: {
+      reportsInit: false,
+      loadsUserFiles: false,
+      skillCatalogueAsText: false,
+      ownInstructions: {
+        id: 'acp.own',
+        label: "The agent's own prompt and rules files",
+        source: 'The agent reads these itself; Patch is not given them',
+      },
+      listsWorkingFolder: true,
+      sentText: (text) => text,
+    },
     backendId: ACP_BACKEND_ID,
     rateLimitSweeps: false,
     // A limit refused before any tool ran can run again on the agent's next account.

@@ -13,6 +13,7 @@
 // client, because a rule this module cannot confidently produce is exactly
 // the case that must fail loudly rather than save something unconfirmed.
 
+import { prompts, type PromptStore } from './promptStore.js';
 import type { SdkBackend } from './sdkBackend.js';
 import { oneShotText } from './oneShotText.js';
 import type { RunOnAccountWithCredit } from './accountFailover.js';
@@ -66,26 +67,8 @@ export function sanitizeRecurrenceRule(raw: string): string | null {
   return t === '' ? null : t;
 }
 
-function buildPrompt(phrase: string): string {
-  return [
-    'Translate this schedule description into a single RRULE (RFC 5545)',
-    'value string for a job scheduler.',
-    '',
-    `Schedule: ${phrase}`,
-    '',
-    'Reply with ONLY the bare RRULE value — no `RRULE:` label, no `DTSTART`',
-    'line, no markdown, no explanation. Uppercase FREQ/BYDAY/etc keys.',
-    'Use only these fields: FREQ (WEEKLY, MONTHLY or YEARLY), BYDAY',
-    '(SU/MO/TU/WE/TH/FR/SA), BYSETPOS (1,2,3,4 or -1 for "last") for an',
-    'nth-weekday pattern, BYMONTH (1-12, comma-separated) to restrict which',
-    'months it fires in, BYHOUR and BYMINUTE for the time of day.',
-    'If the phrase does not name a time of day, default to BYHOUR=9;BYMINUTE=0.',
-    'If the phrase cannot be expressed with only those fields, reply with',
-    'exactly the word UNSURE and nothing else — do not guess or approximate.',
-    '',
-    'Example: "every 3rd Sunday between May and August" ->',
-    'FREQ=MONTHLY;BYDAY=SU;BYSETPOS=3;BYMONTH=5,6,7,8;BYHOUR=9;BYMINUTE=0',
-  ].join('\n');
+export function buildPrompt(phrase: string, store: PromptStore = prompts): string {
+  return store.render('oneshot.recurrence', { phrase });
 }
 
 /**

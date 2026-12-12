@@ -1,0 +1,1 @@
+List the shared Claude and ChatGPT accounts, in the order a chat with no account of its own tries them, with each backend's routing strategy. Each account has an `id` and a `label` — either is accepted as `account` on patch_spawn. Reordering is a CLI job (`patch accounts order`).

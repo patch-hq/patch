@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import type { BuildOptions } from '../app.js';
-import { registerBlobRoutes } from '../blob-routes.js';
+import { createHostBlobRelay, registerBlobRoutes } from '../blob-routes.js';
+import { registerContextRoutes } from '../context-routes.js';
 import { registerChatContinueRoutes } from '../chat-continue-routes.js';
 import { registerChatQueryRoutes } from '../chat-query-routes.js';
 import { registerChatRoutes } from '../chat-routes.js';
@@ -85,12 +86,22 @@ export function buildChatsArea(
     chatLogStore,
   });
   // Where a tool-output body comes from once a reader opens that row of a replay.
-  registerBlobRoutes(app, {
+  const blobDeps = {
     logger: log.child({ component: 'blob-routes' }),
     chatRegistry,
     hostLink,
     chatLogStore,
     idGenerator,
+  };
+  const hostBlobs = createHostBlobRelay(blobDeps);
+  registerBlobRoutes(app, blobDeps, hostBlobs);
+  // What a chat's agent was handed, and the text of the files in it, relayed from the host.
+  registerContextRoutes(app, {
+    registry,
+    chatRegistry,
+    chatLogStore,
+    hostLink,
+    relay: hostBlobs,
   });
   // Provider switch, move, and a session that is gone.
   registerChatContinueRoutes(app, {

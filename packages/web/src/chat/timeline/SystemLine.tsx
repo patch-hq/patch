@@ -32,7 +32,7 @@ import { formatClock } from '../../lib/formatDateTime.js';
 import { formatReset } from '../../lib/usage.js';
 import type { ChatEventEntry } from '../../stores/chatStore.js';
 import { CallReplyCard } from './NoticeLines.js';
-import { useLineAction } from './lineActions.js';
+import { useLineActions, type LineAction } from './lineActions.js';
 
 const ICONS: Record<LineIcon, LucideIcon> = {
   compact: Minimize2,
@@ -85,16 +85,37 @@ function Body({ body }: { body: LineBody }): JSX.Element {
   );
 }
 
+function ActionControl({ action }: { action: LineAction }): JSX.Element {
+  return action.opens !== undefined ? (
+    <OpenableLink className="sl-action" opens={action.opens} data-testid={action.testid}>
+      {action.label}
+    </OpenableLink>
+  ) : (
+    <button
+      type="button"
+      className="sl-action"
+      data-testid={action.testid}
+      disabled={action.disabled ?? false}
+      onClick={action.onClick}
+    >
+      {action.label}
+    </button>
+  );
+}
+
 /** One thing the chat says that is neither message nor reply: an icon, a label, a quiet detail. */
 export const SystemLine = memo(function SystemLine({
   line,
   chatId,
+  seq,
 }: {
   line: Exclude<Line, { type: 'call_reply' }>;
   chatId: string;
+  /** Where the line sits in the chat's record, when it has a place in it. */
+  seq?: number;
 }): JSX.Element {
   const view = describeLine(line, FORMAT);
-  const action = useLineAction(line, chatId);
+  const actions = useLineActions(line, chatId, seq);
   const [open, setOpen] = useState(false);
   const Icon = ICONS[view.icon];
   const text = (
@@ -120,21 +141,9 @@ export const SystemLine = memo(function SystemLine({
         ) : (
           <span className="sl-main">{text}</span>
         )}
-        {action?.opens !== undefined ? (
-          <OpenableLink className="sl-action" opens={action.opens} data-testid={action.testid}>
-            {action.label}
-          </OpenableLink>
-        ) : action ? (
-          <button
-            type="button"
-            className="sl-action"
-            data-testid={action.testid}
-            disabled={action.disabled ?? false}
-            onClick={action.onClick}
-          >
-            {action.label}
-          </button>
-        ) : null}
+        {actions.map((action) => (
+          <ActionControl key={action.testid} action={action} />
+        ))}
       </div>
       {view.body && open ? (
         <div className="sl-body" data-testid="system-line-body">
@@ -160,7 +169,7 @@ export function SystemLines({
         return line.type === 'call_reply' ? (
           <CallReplyCard key={e.key} reply={line} />
         ) : (
-          <SystemLine key={e.key} line={line} chatId={chatId} />
+          <SystemLine key={e.key} line={line} chatId={chatId} seq={e.seq} />
         );
       })}
     </div>

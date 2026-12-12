@@ -17,6 +17,24 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { ToolListChangedNotificationSchema } from '@modelcontextprotocol/sdk/types.js';
 import type { McpOAuthCredential, McpServerConfig } from '@patch/wire';
 
+/**
+ * The `instructions` each server gave Patch's own connection to it, by server name. `null`: it
+ * connected and gave none. A server Patch never connected to is absent, which the context view
+ * says outright rather than treating as "no instructions".
+ */
+const serverInstructions = new Map<string, string | null>();
+
+/** What a server told Patch about itself when Patch last connected to it. */
+export function mcpServerInstructions(): Readonly<Record<string, string | null>> {
+  return Object.fromEntries(serverInstructions);
+}
+
+/** Forget what was learned (tests; a server removed from Settings). */
+export function forgetMcpInstructions(name?: string): void {
+  if (name === undefined) serverInstructions.clear();
+  else serverInstructions.delete(name);
+}
+
 let oauthCredentials: Record<string, McpOAuthCredential> = {};
 let tokens: Record<string, string> = {};
 
@@ -80,5 +98,8 @@ export async function connectMcpClient(
     client.setNotificationHandler(ToolListChangedNotificationSchema, () => onToolsChanged());
   }
   await client.connect(transport, { timeout: opts.timeoutMs });
+  // The field the server sends at connect and Claude Code puts in the agent's prompt. Kept so the
+  // context view can show it, labelled as what Patch's own connection was told.
+  serverInstructions.set(spec.name, client.getInstructions() ?? null);
   return client;
 }

@@ -1,0 +1,4 @@
+Move an EXISTING tab: `goto` a url, go `back` or `forward` in its history, or `reload`. Returns { title, url, status? }. patch_browser_open is for a new tab; this keeps the tab, its cookies and its place in the tab list. Call patch_browser_read after.
+[param] tabId: The tabId returned by patch_browser_open (or listed by patch_browser_tabs).
+[param] action: goto needs url; the rest move through history or reload.
+[param] url: Required for goto.

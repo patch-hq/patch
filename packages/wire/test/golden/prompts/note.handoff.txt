@@ -1,0 +1,8 @@
+[Note: Handoff]
+This is a fresh session of the Manager thread. The last 2 messages of its conversation follow, as Patch recorded them; older ones are in its history.
+
+User: how is it going
+
+Manager: well
+[End note]
+

@@ -1,11 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { RunningItem } from '@patch/wire';
-import {
-  DEFAULT_CHECK_IN_MS,
-  DEFAULT_CHECK_IN_PROMPT,
-  type WatchProgress,
-  type WatchRecord,
-} from '../watch.js';
+import { DEFAULT_CHECK_IN_MS, type WatchProgress, type WatchRecord } from '../watch.js';
 import type { ChatPart } from './context.js';
 import { ChatNotFoundError } from './errors.js';
 import { MAX_ENDED_ITEMS } from './running.js';
@@ -14,14 +9,14 @@ export type ChatWatchesHost = ChatPart<'lifecycle' | 'pump' | 'startup' | 'watch
 
 /** A chat's durable background tasks (patch_watch): started, listed and stopped for the chat that owns them. */
 export class ChatWatches {
-  /** The periodic check-in: how often, and the prompt the owning agent is sent. */
-  checkIn = { intervalMs: DEFAULT_CHECK_IN_MS, prompt: DEFAULT_CHECK_IN_PROMPT };
+  /** The periodic check-in: how often (its prompt is `agent.watch-check-in`). */
+  checkIn = { intervalMs: DEFAULT_CHECK_IN_MS };
 
   constructor(private readonly host: ChatWatchesHost) {}
 
-  configureCheckIn(cfg: { intervalMs: number; prompt: string }): void {
-    if (!(cfg.intervalMs > 0) || cfg.prompt.trim() === '') {
-      throw new Error('configureCheckIn: intervalMs must be positive and prompt non-empty');
+  configureCheckIn(cfg: { intervalMs: number }): void {
+    if (!(cfg.intervalMs > 0)) {
+      throw new Error('configureCheckIn: intervalMs must be positive');
     }
     this.checkIn = cfg;
   }

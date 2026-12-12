@@ -25,6 +25,7 @@ import { UpdatesPage } from './VersionSection';
 import { ExperimentalPage } from './ExperimentalSection';
 import type { ExperimentalFeatureKey } from '@patch/wire';
 import { AgentIdentityPage } from './AgentIdentitySection';
+import { PromptsPage } from './PromptsPage';
 
 type SettingsGroup = 'Setup' | 'Agents' | 'Voice' | 'Advanced' | 'App';
 
@@ -119,6 +120,13 @@ export const SETTINGS_PAGES: readonly SettingsPageEntry[] = [
     intro: 'What Claude Code remembers between chats, on every host.',
   },
   {
+    id: 'prompts',
+    title: 'Prompts',
+    group: 'Agents',
+    Page: PromptsPage,
+    intro: '',
+  },
+  {
     id: 'manager',
     title: 'Manager',
     group: 'Agents',
@@ -205,9 +213,8 @@ export const SETTINGS_PAGES: readonly SettingsPageEntry[] = [
   },
 ];
 
-/** Old addresses that still land somewhere: the Prompts page's prompts now live on their own pages, and AI accounts became Providers. */
+/** Old addresses that still land somewhere: AI accounts became Providers. */
 const SETTINGS_PAGE_ALIASES: Readonly<Record<string, string>> = {
-  prompts: 'agent',
   usage: 'providers',
 };
 

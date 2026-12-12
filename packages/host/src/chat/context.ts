@@ -1,4 +1,5 @@
 import type { Logger } from 'pino';
+import type { AppendedPiece } from './appendedPrompt.js';
 import type { WireEvent, AutoJobSettings, HarnessId } from '@patch/wire';
 import type { ChatLog, HistoryWriteError } from '../chatLog.js';
 import type { ChatFiles } from '../chatFiles.js';
@@ -23,6 +24,7 @@ import type { AccountRoute } from './accountRoute.js';
 import type { AgentResponseHooks } from './agentResponseHooks.js';
 import type { Admission } from './admission.js';
 import type { BranchGraph } from './branchGraph.js';
+import type { ContextCapture } from '../context/capture.js';
 import type { Delegates } from './delegates.js';
 import type { EnvelopeHandler } from './envelopes.js';
 import type { ChatEvents, ChatEventsPort } from './events.js';
@@ -86,6 +88,7 @@ export interface ChatContext {
   readonly delegates: Delegates;
   readonly docs: DocEditor;
   readonly envelopes: EnvelopeHandler;
+  readonly contextCapture: ContextCapture;
   readonly failures: FailureHandler;
   readonly files: ChatFiles;
   readonly goalJudge: GoalJudgeInput;
@@ -136,7 +139,7 @@ export interface ChatContext {
     localId: string | undefined,
     dirName?: string,
   ): Pick<SdkRunOptions, 'durableTurn'>;
-  appendedPromptFor(chatId: string): { toolsPrompt?: string };
+  appendedPromptFor(chatId: string): AppendedPiece[];
   forgetRun(run: TurnRun): void;
   closeTurnInHistory(run: TurnRun, end: TurnEnd): void;
   finalisePartialReply(run: TurnRun): void;

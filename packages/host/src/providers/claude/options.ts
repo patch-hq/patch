@@ -1,4 +1,6 @@
 import { homedir } from 'node:os';
+import { PROMPT_CATALOGUE } from '@patch/wire';
+import { prompts } from '../../promptStore.js';
 import { resolveClaudeExecutable } from '../../claudeExecutable.js';
 import { spawnClaudeInGroup } from '../../claudeSpawn.js';
 import { DurableTurn } from '../../durableTurn.js';
@@ -32,14 +34,13 @@ export const SHARED_OPTS = {
  * A five-word label must not pay for a complete Claude Code agent session.
  * Spread last so these invariants override the ordinary one-shot defaults.
  */
-const CLASSIFIER_SYSTEM_PROMPT =
-  'Follow the user instruction exactly. Return only the requested answer. Do not use tools.';
+export const CLASSIFIER_SYSTEM_PROMPT = PROMPT_CATALOGUE.get('oneshot.system.classifier').default;
 
-const RESEARCH_SYSTEM_PROMPT =
-  'Follow the user instruction exactly. Use web search to check what you are asked about, then return only the requested answer.';
+export const RESEARCH_SYSTEM_PROMPT = PROMPT_CATALOGUE.get('oneshot.system.research').default;
 
-const INVESTIGATOR_SYSTEM_PROMPT =
-  'Follow the user instruction exactly. Use the read-only file tools to check what you are asked about, then return only the requested answer.';
+export const INVESTIGATOR_SYSTEM_PROMPT = PROMPT_CATALOGUE.get(
+  'oneshot.system.investigator',
+).default;
 
 export function inferenceProfileOptions(opts: SdkRunOptions): Partial<Options> {
   // A classifier that may look at the working folder: read-only tools, bounded steps.
@@ -48,7 +49,7 @@ export function inferenceProfileOptions(opts: SdkRunOptions): Partial<Options> {
       tools: ['Read', 'Grep', 'Glob'],
       skills: [],
       settingSources: [],
-      systemPrompt: INVESTIGATOR_SYSTEM_PROMPT,
+      systemPrompt: prompts.text('oneshot.system.investigator'),
       thinking: { type: 'disabled' },
       effort: 'low',
       maxTurns: 30,
@@ -63,7 +64,7 @@ export function inferenceProfileOptions(opts: SdkRunOptions): Partial<Options> {
       tools: ['WebSearch', 'WebFetch'],
       skills: [],
       settingSources: [],
-      systemPrompt: RESEARCH_SYSTEM_PROMPT,
+      systemPrompt: prompts.text('oneshot.system.research'),
       thinking: { type: 'disabled' },
       effort: 'low',
       maxTurns: 8,
@@ -77,7 +78,7 @@ export function inferenceProfileOptions(opts: SdkRunOptions): Partial<Options> {
     tools: [],
     skills: [],
     settingSources: [],
-    systemPrompt: CLASSIFIER_SYSTEM_PROMPT,
+    systemPrompt: prompts.text('oneshot.system.classifier'),
     thinking: { type: 'disabled' },
     effort: 'low',
     maxTurns: 1,
@@ -293,7 +294,7 @@ export async function answerToolOptions(tool: AnswerTool | undefined): Promise<P
     ],
   }));
   server.server.setRequestHandler(CallToolRequestSchema, () => ({
-    content: [{ type: 'text' as const, text: 'Recorded. Your answer is complete; stop now.' }],
+    content: [{ type: 'text' as const, text: prompts.text('goal.verdict.ack') }],
   }));
   return {
     allowedTools: [`mcp__${tool.server}__${tool.name}`],

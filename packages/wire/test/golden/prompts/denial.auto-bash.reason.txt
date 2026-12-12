@@ -1,0 +1,3 @@
+Not run: auto mode could not approve this Bash command and nobody is available to decide. It was denied, not approved. Do not retry the same call blind. Carry on without it where the work does not depend on it, and say plainly in your report that it was skipped.
+
+Classifier response: Looks destructive.

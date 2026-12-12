@@ -1,7 +1,7 @@
 import { callNoteLine } from '@patch/wire';
 import type { ChatPermissionRequestEvent, ChatVoiceHandoffEvent, WireEvent } from '@patch/wire';
 import type { StartFacts, StartMessage } from '../audio/voiceAgent.js';
-import { noteBlock } from '../notes.js';
+import { noteFor } from '../notes.js';
 import { readTrack } from '../readTrack.js';
 import type { ChatPart } from './context.js';
 import { ChatNotFoundError } from './errors.js';
@@ -263,12 +263,7 @@ export class VoiceBridge {
       .filter((m) => m.text.trim() !== '')
       .map((m) => `${m.role === 'user' ? 'User' : 'Voice'}: ${m.text}`);
     if (lines.length === 0) return '';
-    return noteBlock(
-      'Voice conversation',
-      'The user talked to this chat by voice since your last turn. A fast voice model answered ' +
-        'them without you. The conversation, in order:\n' +
-        lines.join('\n'),
-    );
+    return voiceConversationNote(lines);
   }
 
   private requireChat(chatId: string): void {
@@ -309,4 +304,9 @@ export class VoiceBridge {
       read: (fromSeq = -1) => readTrack(this.host.chatLog, chatId, meta, branchId, fromSeq),
     };
   }
+}
+
+/** The note that gives an agent the voice exchanges it has not seen, one line each. */
+export function voiceConversationNote(lines: readonly string[]): string {
+  return noteFor('note.voice-conversation', { conversation: lines.join('\n') });
 }

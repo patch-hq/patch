@@ -60,6 +60,7 @@ import { createVoiceHost } from './speech/voiceHost.js';
 import { createHostDescription } from './hostDescription.js';
 import { createMemorySync, withMemorySync } from './memorySync.js';
 import { createHostSettings } from './hostSettings.js';
+import { hostPromptSource, prompts } from './promptStore.js';
 import { AudioRelayBridge } from './audio-relay-bridge.js';
 import { mcpAppServers } from './mcpServers.js';
 import { McpApps, mcpAppConnector } from './mcpApps.js';
@@ -162,6 +163,8 @@ async function startHost(
   const persistedHostState = hostStateStore.get();
   /** The host's shared settings: host.json, then each snapshot (hostSettings.ts). */
   const settings = createHostSettings(hostStateStore, config.hostName);
+  // Every prompt Patch sends reads the user's edits from these settings, at send time.
+  prompts.attach(hostPromptSource(settings));
   const accounts = assembleAccounts({
     patchHome: config.patchHome,
     hostId: selfHostId,
@@ -241,10 +244,8 @@ async function startHost(
     version: VERSION,
     target: BUILD_TARGET,
     autoUpdateHosts: () => settings.autoUpdateHosts,
-    isLinkOnline: port.isLinkOnline,
     activeCalls: () => audioServer?.activeCount() ?? 0,
     announce: () => emit(describeHost()),
-    send: emit,
     logger,
     lifecycle,
   });
@@ -520,7 +521,6 @@ async function startHost(
   });
   daemon.watches.configureCheckIn({
     intervalMs: settings.watchCheckInMinutes * 60_000,
-    prompt: settings.watchCheckInPrompt,
   });
   meetings = createMeetings({
     patchHome: config.patchHome,
@@ -546,7 +546,6 @@ async function startHost(
   daemon.permissions.setQuestionExpiry({
     enabled: settings.questionExpiry,
     seconds: settings.questionExpirySeconds,
-    expiredPrompt: settings.questionExpiredPrompt,
   });
   // Apply persisted harness config (Task 3; spec/14 § Agent behavior) before hydrate.
   harness.apply();

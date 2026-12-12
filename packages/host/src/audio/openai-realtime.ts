@@ -46,6 +46,7 @@
 // (`onFatal`) rather than leaving a call bar that says "Listening" over a dead
 // engine.
 
+import { prompts } from '../promptStore.js';
 import { ProviderLimitError, limitAudioError, providerLimitFrom } from './providerLimits.js';
 import { isRecoverableClose } from './providerClose.js';
 import { Keepalive } from './keepalive.js';
@@ -67,7 +68,6 @@ import {
 } from './openai-session-config.js';
 import { identifyVoice, type VoiceProfile } from '@patch/wire';
 import {
-  HANDOFF_REFUSED,
   handoffSpeakerLine,
   mayHearHistory,
   mayUseAgent,
@@ -1088,7 +1088,7 @@ export class OpenAIRealtimeSession implements VoiceSessionLike, VideoSession {
         { sessionId: this.init.sessionId, args },
         'openai-realtime: hand-off refused, speaker not recognised',
       );
-      result = HANDOFF_REFUSED;
+      result = prompts.text('voice.speaker.handoff-refused');
     } else {
       if (name === PASS_TO_AGENT_TOOL_NAME && this.gate && this.speaker !== null) {
         args = {

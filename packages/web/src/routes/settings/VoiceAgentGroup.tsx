@@ -46,18 +46,9 @@ import { Toggle } from '../../components/Toggle.js';
 import { patchShared } from './sharedWrite.js';
 import { sendToHost } from './hostWrite.js';
 import { Disclosure, Pills, Row } from './ui.js';
-import { PromptRow } from './PromptRow.js';
+import { PromptLink } from './PromptLink.js';
 import { ThinkingModelPicker } from './ThinkingModelPicker.js';
-import {
-  DEFAULT_VOICE_INSTRUCTIONS,
-  DEFAULT_VOICE_RELAY_CHAT_REPLY,
-  DEFAULT_VOICE_RELAY_FAILURE,
-  DEFAULT_VOICE_RELAY_HANDOFF_ANSWER,
-  DEFAULT_VOICE_RELAY_UNPROMPTED,
-  providerAttentionLines,
-  TtsBackendId,
-  TTS_BACKEND_LABEL,
-} from '@patch/wire';
+import { providerAttentionLines, TtsBackendId, TTS_BACKEND_LABEL } from '@patch/wire';
 import { plural } from '@patch/wire';
 
 // Local first, then the hosted providers.
@@ -653,69 +644,34 @@ function LocalAgentRows(): JSX.Element {
 
 /** What the voice agent is told it is (spec/07 § Voice instructions): the user's own text. */
 export function VoiceInstructionsRow(): JSX.Element {
-  const current = usePreferencesStore((s) => s.preferences.voiceInstructions);
-  return (
-    <PromptRow
-      id="voice-instructions"
-      title="Voice instructions"
-      sub="Who the voice is and how it talks. Given to it once, when a call starts."
-      defaultText={DEFAULT_VOICE_INSTRUCTIONS}
-      current={current}
-      onSave={(text) => patchShared('voice instructions', { voiceInstructions: text })}
-      onDefault={() =>
-        patchShared('voice instructions', { voiceInstructions: DEFAULT_VOICE_INSTRUCTIONS })
-      }
-    />
-  );
+  return <PromptLink id="voice.instructions" title="Voice instructions" />;
 }
 
 const RELAY_ROWS = [
   {
-    id: 'voice-relay-handoff-answer',
+    id: 'voice.relay.handoff-answer',
     title: 'Hand-off answer',
-    sub: "How the voice says an answer from this chat's agent to something it passed on.",
-    key: 'voiceRelayHandoffAnswer',
-    def: DEFAULT_VOICE_RELAY_HANDOFF_ANSWER,
   },
   {
-    id: 'voice-relay-chat-reply',
+    id: 'voice.relay.chat-reply',
     title: 'Reply from another chat',
-    sub: 'How the voice says the reply from another chat it sent a message to.',
-    key: 'voiceRelayChatReply',
-    def: DEFAULT_VOICE_RELAY_CHAT_REPLY,
   },
   {
-    id: 'voice-relay-unprompted',
+    id: 'voice.relay.unprompted',
     title: 'Unprompted message',
-    sub: "How the voice says a message this chat's agent posts during the call without being asked.",
-    key: 'voiceRelayUnprompted',
-    def: DEFAULT_VOICE_RELAY_UNPROMPTED,
   },
   {
-    id: 'voice-relay-failure',
+    id: 'voice.relay.failure',
     title: 'Failure',
-    sub: 'How the voice says that a hand-off or a message to another chat did not work.',
-    key: 'voiceRelayFailure',
-    def: DEFAULT_VOICE_RELAY_FAILURE,
   },
 ] as const;
 
 /** How the voice relays each kind of push (spec/07 § Pushes): the user's own instruction per kind. */
 export function VoiceRelayRows(): JSX.Element {
-  const preferences = usePreferencesStore((s) => s.preferences);
   return (
     <>
       {RELAY_ROWS.map((r) => (
-        <PromptRow
-          key={r.id}
-          id={r.id}
-          title={r.title}
-          sub={r.sub}
-          defaultText={r.def}
-          current={preferences[r.key]}
-          onSave={(text) => patchShared(r.title, { [r.key]: text })}
-          onDefault={() => patchShared(r.title, { [r.key]: r.def })}
-        />
+        <PromptLink key={r.id} id={r.id} title={r.title} />
       ))}
     </>
   );

@@ -2335,10 +2335,10 @@ describe('src/index.ts main() — full host boot', () => {
       let after: unknown;
       for (let i = 0; i < 200; i++) {
         after = await served();
-        if (JSON.stringify(after) === '{"patch_peek":"Edited."}') break;
+        if (JSON.stringify(after) === '{"tool.patch_peek":"Edited."}') break;
         await new Promise((r) => setTimeout(r, 10));
       }
-      expect(after).toEqual({ patch_peek: 'Edited.' });
+      expect(after).toEqual({ 'tool.patch_peek': 'Edited.' });
       const hostJson = JSON.parse(readFileSync(join(boot.home, 'host.json'), 'utf8'));
       expect(hostJson.toolPromptOverrides).toEqual({ patch_peek: 'Edited.' });
     } finally {

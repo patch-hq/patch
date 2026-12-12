@@ -25,6 +25,7 @@ import {
   AutoJobSettings,
   LimitBehaviour,
   McpServerList,
+  PromptOverrides,
   PermissionMode,
   ToolGroup,
   TtsBackendId,
@@ -126,11 +127,6 @@ const HostStateFile = z
     /** Whether this host installs a published build on its own (shared `autoUpdateHosts`). */
     autoUpdateHosts: z.boolean().optional(),
     /**
-     * Written only by a rollback, for older builds that skip a version they remember
-     * trying. Nothing here reads it; delete with those builds.
-     */
-    lastAutoUpdateAttempt: z.string().min(1).optional(),
-    /**
      * Whether an unanswered `AskUserQuestion` on this host expires
      * (`host.settings` → `questionExpiry`), and the window in seconds it is
      * given. Absent means the host's own default: on, at
@@ -154,6 +150,8 @@ const HostStateFile = z
     harnessToolsPrompt: z.string().optional(),
     /** Edits of Patch tools' descriptions (`shared` → `toolPromptOverrides`). */
     toolPromptOverrides: z.record(z.string(), z.string()).optional(),
+    /** The user's edits of Patch's prompts, by catalogue id (`shared` → `promptOverrides`). */
+    promptOverrides: PromptOverrides.optional(),
     /** The small-job model list (shared `smallJobModels`); absent until the first snapshot. */
     smallJobModels: z.array(z.string().min(1)).min(1).optional(),
     /**

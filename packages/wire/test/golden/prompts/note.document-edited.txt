@@ -1,0 +1,9 @@
+[Note: Document edited]
+The user edited notes.md since you last saw it. Diff:
+```diff
+@@ -1 +1 @@
+-old
++new
+```
+[End note]
+

@@ -144,8 +144,12 @@ export class McpSupervisor {
   }
 }
 
-export function restoredNotice(names: readonly string[]): string {
-  return `MCP server${names.length > 1 ? 's' : ''} ${names.join(', ')} failed to start earlier and ${names.length > 1 ? 'are' : 'is'} now connected: the tools ${names.length > 1 ? 'are' : 'is'} available again.`;
+import { prompts, type PromptStore } from './promptStore.js';
+
+export function restoredNotice(names: readonly string[], store: PromptStore = prompts): string {
+  return store.render(names.length > 1 ? 'note.mcp-restored.many' : 'note.mcp-restored.one', {
+    names: names.join(', '),
+  });
 }
 
 /** Hooks: a call to an MCP tool waits for its server's reconnect; restored servers are announced at the next tool boundary. */

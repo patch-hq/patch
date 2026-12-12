@@ -1,0 +1,16 @@
+{
+  "type": "object",
+  "properties": {
+    "level": {
+      "type": "integer",
+      "description": "How loud. Also accepts a string. (0 to 10)"
+    },
+    "mute": {
+      "type": "string",
+      "description": "Mute it. Give the value as plain text, for example true or 5."
+    }
+  },
+  "required": [
+    "level"
+  ]
+}

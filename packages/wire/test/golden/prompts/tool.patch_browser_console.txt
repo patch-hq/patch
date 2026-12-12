@@ -1,0 +1,2 @@
+The tab's console messages and uncaught page errors since it opened (last 500): { type, text, url }. `level` filters (log, warning, error, pageerror …), `limit` the newest N (default 100), `clear` empties the buffer.
+[param] tabId: The tabId returned by patch_browser_open (or listed by patch_browser_tabs).

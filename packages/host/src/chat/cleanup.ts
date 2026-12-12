@@ -10,7 +10,7 @@ import { chatDirOf } from '../meta.js';
 import type { ChatPart } from './context.js';
 
 export type ChatCleanupHost = ChatPart<
-  'chatLog' | 'listAll' | 'pending' | 'sessionProbe' | 'startup' | 'turnControl'
+  'chatLog' | 'contextCapture' | 'listAll' | 'pending' | 'sessionProbe' | 'startup' | 'turnControl'
 >;
 
 /** Takes chats off the host: the ones Claude Code has lost, and the ones idle past the retention period. */
@@ -23,6 +23,7 @@ export class ChatCleanup {
     await rm(chatDirOf(host.metaStore, chatId), { recursive: true, force: true });
     host.turnControl.forget(chatId);
     host.chatState.delete(chatId);
+    host.contextCapture.forget(chatId);
     host.startup.hydratedFromDisk.delete(chatId);
   }
 

@@ -1,4 +1,5 @@
-import { DEFAULT_QUESTION_EXPIRED_PROMPT, type ChatPermissionResponseEvent } from '@patch/wire';
+import { PROMPT_CATALOGUE, type ChatPermissionResponseEvent } from '@patch/wire';
+import { prompts, type PromptStore } from '../promptStore.js';
 import type { SdkPermissionMode } from '../chatState.js';
 
 /** The agent's built-in question tool (spec/02 § Questions are not approvals). */
@@ -15,42 +16,37 @@ export type PermissionDecision = NonNullable<ChatPermissionResponseEvent['decisi
 export const APPROVAL_ANSWER_TIMEOUT_MS = 60 * 60 * 1000;
 
 /** What the agent is told when a question expires: a function of the window, since the window is a host setting. */
-export function questionExpiredMessage(
-  seconds: number,
-  template: string = DEFAULT_QUESTION_EXPIRED_PROMPT,
-): string {
-  return template.replaceAll('{seconds}', String(seconds));
+export function questionExpiredMessage(seconds: number, store: PromptStore = prompts): string {
+  return store.render('agent.question-expired', { seconds: String(seconds) });
 }
 
+// The default wording of each refusal; what is sent is read through the prompt store at the time.
+const defaultOf = (id: string): string => PROMPT_CATALOGUE.get(id).default;
+
 /** Auto mode's classifier gave up on a Bash call and nobody is there to decide. */
-export const AUTO_BASH_DENIED_MESSAGE =
-  'Not run: auto mode could not approve this Bash command and nobody is available to decide. It was denied, not approved. Do not retry the same call blind. Carry on without it where the work does not depend on it, and say plainly in your report that it was skipped.';
+export const AUTO_BASH_DENIED_MESSAGE = defaultOf('denial.auto-bash');
 
 /** The auto-mode denial with the classifier's own reason appended when the SDK gave one. */
-export function autoBashDeniedMessage(reason?: string): string {
+export function autoBashDeniedMessage(reason?: string, store: PromptStore = prompts): string {
   const r = reason?.trim();
-  return r ? `${AUTO_BASH_DENIED_MESSAGE}\n\nClassifier response: ${r}` : AUTO_BASH_DENIED_MESSAGE;
+  const base = store.text('denial.auto-bash');
+  return r ? base + store.render('denial.auto-bash.reason', { reason: r }) : base;
 }
 
 /** A `patch_agent` child that needs a decision is told to hand it up: its parent makes those, not the user. */
-export const SUBAGENT_PERMISSION_DENIED_MESSAGE =
-  'Not run: you are a subagent and nobody is available to approve or answer this. It was denied, not approved. Do not retry the same call blind. Carry on without it where the work does not depend on it, and say plainly in your final reply what you needed and why, so your parent can decide.';
+export const SUBAGENT_PERMISSION_DENIED_MESSAGE = defaultOf('denial.subagent');
 
 /** An approval expired. Not a refusal. */
-export const APPROVAL_EXPIRED_MESSAGE =
-  'Not approved: the approval request timed out after 60 minutes without an answer. The user did not refuse — nobody saw it, and this chat may be unattended. Do not retry the same call blind. Carry on without it where the work does not depend on it, and say plainly in your report that it was skipped.';
+export const APPROVAL_EXPIRED_MESSAGE = defaultOf('denial.approval-expired');
 
 /** The user sent a message instead of answering a question; that message is the answer. */
-export const QUESTION_SUPERSEDED_MESSAGE =
-  'No answer through this tool: the user replied with a message instead of picking an option. That message is the next user turn in this conversation — read it and take it as the answer. Do not assume any of the options you offered, and do not ask the same question again.';
+export const QUESTION_SUPERSEDED_MESSAGE = defaultOf('denial.question-superseded');
 
 /** The user stopped the turn while a request was outstanding. Not a refusal of the call. */
-export const PERMISSION_STOPPED_MESSAGE =
-  'Not approved: the user stopped this turn while the request was still outstanding. They did not refuse the call itself — the turn is over. Stop work here; do not retry it or start anything else.';
+export const PERMISSION_STOPPED_MESSAGE = defaultOf('denial.permission-stopped');
 
 /** Cancel on a question card: declining to answer, not refusing the plan. Without it the SDK's generic denial reads as a refusal. */
-export const QUESTION_CANCELLED_MESSAGE =
-  'No answer: the user cancelled this question without picking an option. This is not a refusal of your plan — they are declining to answer, not telling you to stop. Continue the turn and use your own judgement on anything you can decide yourself. Only stop and come back to them if what is next is genuinely something only they can resolve: an ambiguity you cannot settle any other way, or a step that is destructive, irreversible, spends money, or otherwise affects the real world.';
+export const QUESTION_CANCELLED_MESSAGE = defaultOf('denial.question-cancelled');
 
 export interface PermissionCall {
   tool: string;
@@ -69,7 +65,7 @@ export interface PermissionCall {
 export function refusal(call: PermissionCall): { message: string; log: string } | null {
   if (call.subagent) {
     return {
-      message: SUBAGENT_PERMISSION_DENIED_MESSAGE,
+      message: prompts.text('denial.subagent'),
       log: 'subagent permission request denied, not raised',
     };
   }
@@ -85,7 +81,6 @@ export function refusal(call: PermissionCall): { message: string; log: string } 
 export interface QuestionExpirySetting {
   enabled: boolean;
   seconds: number;
-  expiredPrompt: string;
 }
 
 export interface AnswerWindow {
@@ -96,12 +91,15 @@ export interface AnswerWindow {
 /** How long a request gets and what the agent is told when it runs out; null for a question on a host with expiry off. */
 export function answerWindow(tool: string, setting: QuestionExpirySetting): AnswerWindow | null {
   if (tool !== ASK_USER_QUESTION) {
-    return { timeoutMs: APPROVAL_ANSWER_TIMEOUT_MS, denyMessage: APPROVAL_EXPIRED_MESSAGE };
+    return {
+      timeoutMs: APPROVAL_ANSWER_TIMEOUT_MS,
+      denyMessage: prompts.text('denial.approval-expired'),
+    };
   }
   if (!setting.enabled) return null;
   return {
     timeoutMs: setting.seconds * 1000,
-    denyMessage: questionExpiredMessage(setting.seconds, setting.expiredPrompt),
+    denyMessage: questionExpiredMessage(setting.seconds),
   };
 }
 
@@ -112,6 +110,6 @@ export function defaultDenyMessage(
   userReason: string | undefined,
 ): string | undefined {
   if (decision !== 'deny') return undefined;
-  if (userReason !== undefined) return `The user denied this and said: ${userReason}`;
-  return tool === ASK_USER_QUESTION ? QUESTION_CANCELLED_MESSAGE : undefined;
+  if (userReason !== undefined) return prompts.render('denial.user-reason', { reason: userReason });
+  return tool === ASK_USER_QUESTION ? prompts.text('denial.question-cancelled') : undefined;
 }

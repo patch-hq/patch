@@ -130,7 +130,7 @@ describe('Direct calls', () => {
     expect(screen.getByTestId('direct-stt-device')).toHaveAttribute('aria-pressed', 'false');
     // Speech to text, the agent and text to speech all show from the start, nothing chosen.
     const titles = [...screen.getByTestId('settings-calls').querySelectorAll('.set-row-title')].map(
-      (t) => t.textContent,
+      (t) => (t.firstElementChild ?? t).textContent,
     );
     expect(titles).toEqual([
       'Call with',

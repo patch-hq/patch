@@ -12,7 +12,7 @@ import {
   buildTodoEditNote,
   buildTodoFireNote,
 } from '../src/todos.js';
-import { VOICE_HANDOFF_REMINDER } from '../src/chat/prompt.js';
+import { voiceHandoffReminder } from '../src/chat/prompt.js';
 
 describe('noteBlock / splitLeadingNotes', () => {
   it('round-trips a label and body, leaving the message', () => {
@@ -64,7 +64,7 @@ describe('every note Patch sends the model is plain visible text, not a <system-
     ['Reminder', 'periodic reminder', buildPeriodicReminder('drink water')],
     ['Hidden', 'hidden', buildHiddenNote('hidden')],
     ['Hidden', 'shown', buildHiddenNote('shown')],
-    ['Voice hand-off', 'voice hand-off', VOICE_HANDOFF_REMINDER],
+    ['Voice hand-off', 'voice hand-off', voiceHandoffReminder()],
   ];
 
   it.each(sent)('%s (%s)', (label, _name, text) => {

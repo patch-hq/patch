@@ -1,0 +1,2 @@
+A PNG screenshot of the tab's viewport, to see what patch_browser_read's text cannot (layout, an image, a captcha/bot check). `ref` shoots just that element; `fullPage` shoots the whole scrollable page.
+[param] tabId: The tabId returned by patch_browser_open (or listed by patch_browser_tabs).

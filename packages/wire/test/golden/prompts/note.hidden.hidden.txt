@@ -1,0 +1,4 @@
+[Note: Hidden]
+This chat is now in hidden mode: the user has moved it out of their chat list. You are still running and nothing about the task changes, but they are not watching. Use patch_ask_human if you need them, or patch_surface for something worth seeing; either brings the chat back into the list.
+[End note]
+

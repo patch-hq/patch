@@ -45,6 +45,7 @@ import {
   type ProcessHost,
 } from './sessionProcess.js';
 import { chatAtRest, settleChat, TurnLoop, type RunLoopHost } from './runLoop.js';
+import type { TurnCapture } from '../context/capture.js';
 import { SIDE_TRACK_POLICY, TurnRun } from './turnRun.js';
 import type { TurnRequest } from './turnRequest.js';
 
@@ -63,6 +64,8 @@ interface BranchTurns {
   /** The branch's latest turn: what settling it speaks of. */
   last: TurnRun | undefined;
   newSessionId: string | undefined;
+  /** What the process was handed, until a turn on it has recorded it. */
+  capture: TurnCapture | undefined;
   /** The credential the process runs on: what a live mode change is resolved against. */
   accessToken: string;
   /** Callers waiting for the branch to settle. */
@@ -412,6 +415,7 @@ export class SessionTurns {
       survivorId,
     );
     turns.newSessionId = survivor.newSessionId;
+    turns.capture = survivor.capture;
     turns.accessToken = survivor.accessToken;
     // The open turn must exist before the replay reaches it.
     if (carried !== undefined) {
@@ -472,6 +476,7 @@ export class SessionTurns {
         turnOver: undefined,
         last: undefined,
         newSessionId: undefined,
+        capture: undefined,
         accessToken: '',
         waiting: [],
         shownQueued: new Map(),
@@ -510,6 +515,7 @@ export class SessionTurns {
           abort,
         );
         turns.newSessionId = started.newSessionId;
+        turns.capture = started.capture;
         turns.accessToken = started.accessToken;
         return started;
       },
@@ -630,6 +636,8 @@ export class SessionTurns {
       void this.registry.get(chatId, turns.branchId)?.stop();
       return;
     }
+    if (turns.capture !== undefined) host.contextCapture.turnStarted(run, turns.capture);
+    turns.capture = undefined;
     turns.last = run;
     turns.loop = new TurnLoop(host, run, false);
     if (!side) host.runs.set(chatId, new Promise<void>((resolve) => (turns.turnOver = resolve)));

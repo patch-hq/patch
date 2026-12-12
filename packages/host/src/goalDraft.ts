@@ -7,6 +7,7 @@
 import { type BedrockRun } from './providers/claude/env.js';
 import { type SdkBackend } from './sdkBackend.js';
 import { oneShotText } from './oneShotText.js';
+import { prompts, type PromptStore } from './promptStore.js';
 import { makeChatSmallJob, type ChatSmallJobOptions } from './chatSmallJob.js';
 import { cutAt, stripWrappingQuotes } from './textClean.js';
 import type { ChatState } from './chatState.js';
@@ -42,21 +43,8 @@ export function sanitizeGoal(raw: string): string | null {
   return t;
 }
 
-function buildPrompt(input: DraftGoalInput): string {
-  return [
-    'The user has set this chat aside until its work is finished. Write the goal that says ' +
-      'when that is: the outcome the user is waiting for, judged from the conversation below.',
-    '',
-    'The goal is one sentence naming what must be true for the user to want the chat back, ' +
-      'including what is handed to them at the end, e.g. "Get the supplier\'s quote and bring ' +
-      'the user the buy/don\'t-buy decision". It covers the whole job, not just the step the ' +
-      'agent is on now. No quotes, no markdown, no preamble.',
-    '',
-    'Conversation:',
-    input.transcript,
-    '',
-    'Reply with ONLY the goal.',
-  ].join('\n');
+export function buildPrompt(input: DraftGoalInput, store: PromptStore = prompts): string {
+  return store.render('goal.draft', { transcript: input.transcript });
 }
 
 async function runDraftQuery(

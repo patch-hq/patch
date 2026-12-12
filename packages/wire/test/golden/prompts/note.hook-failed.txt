@@ -1,0 +1,6 @@
+[Note: Hook failed]
+One or more agent_response hooks could not be run on your last reply (never resubmitted — nothing to redo):
+
+"tone" failed to run: timed out
+[End note]
+

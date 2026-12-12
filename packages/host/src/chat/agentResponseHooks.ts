@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { isReservedSpecialThread, type HookAgentResponseOutcomeEvent } from '@patch/wire';
 import type { HookAdviceNote } from '../chatState.js';
-import { noteBlock } from '../notes.js';
+import { noteFor } from '../notes.js';
 import type { ChatPart } from './context.js';
 
 /** After this many consecutive `block` resubmits the chat is surfaced instead, so a hook cannot loop for ever. */
@@ -138,10 +138,7 @@ export function buildHookAdviceBlock(notes: HookAdviceNote[]): string {
     return `"${n.hookName}": ${n.analysis}${suggestion}`;
   });
   const failed = notes.some((n) => n.failed);
-  const intro = failed
-    ? 'One or more agent_response hooks could not be run on your last reply (never resubmitted — nothing to redo):'
-    : 'One or more agent_response hooks advised on your last reply (they did not block it):';
-  return noteBlock(failed ? 'Hook failed' : 'Hook advice', `${intro}\n\n${lines.join('\n\n')}`);
+  return noteFor(failed ? 'note.hook-failed' : 'note.hook-advice', { hooks: lines.join('\n\n') });
 }
 
 function buildBlockMessage(

@@ -50,14 +50,12 @@ test.describe('overlay title bar', () => {
     await page.goto(HARNESS);
     await expect(page.getByTestId('sidebar')).toBeVisible();
 
-    expect(Math.round((await page.locator('.brand-mark').boundingBox())!.x)).toBe(INSET);
-
-    // The measurement that actually matters: nothing in the top row is left of
-    // where the lights are drawn. The lights are native and paint OVER the web
-    // content, so an un-inset wordmark is not merely cramped — it is covered.
-    const mark = await page.locator('.brand-mark').boundingBox();
-    expect(mark).not.toBeNull();
-    expect(mark!.x).toBeGreaterThanOrEqual(LIGHTS_RIGHT_EDGE);
+    // The measurement that actually matters: nothing on the lights' line is left
+    // of where they are drawn. The lights are native and paint OVER the web
+    // content, so an un-inset control is not merely cramped — it is covered.
+    // The wordmark starts the line below, clear of them.
+    const mark = (await page.locator('.brand-mark').boundingBox())!;
+    expect(mark.y).toBeGreaterThanOrEqual(LIGHTS_BOTTOM_EDGE);
     for (const btn of await page.locator('.sb-brand button').all()) {
       const box = await btn.boundingBox();
       if (box) expect(box.x).toBeGreaterThanOrEqual(LIGHTS_RIGHT_EDGE);
@@ -174,9 +172,10 @@ test.describe('overlay title bar', () => {
     await asDesktopWindow(page);
     await page.goto('/app/dev-harness.html?route=/sidebar-window');
     await expect(page.getByTestId('sidebar')).toBeVisible();
-    expect(Math.round((await page.locator('.brand-mark').boundingBox())!.x)).toBe(INSET);
-    const mark = await page.locator('.brand-mark').boundingBox();
-    expect(mark!.x).toBeGreaterThanOrEqual(LIGHTS_RIGHT_EDGE);
+    const mark = (await page.locator('.brand-mark').boundingBox())!;
+    expect(mark.y).toBeGreaterThanOrEqual(LIGHTS_BOTTOM_EDGE);
+    const bell = (await page.getByTestId('notif-bell').boundingBox())!;
+    expect(bell.x).toBeGreaterThanOrEqual(LIGHTS_RIGHT_EDGE);
   });
 
   test('the wordmark survives the inset at the sidebar default width', async ({ page }) => {
@@ -323,8 +322,8 @@ for (const banner of BANNERS) {
 
     const topRow = async () => {
       const brand = (await page.locator('.sb-brand').boundingBox())!;
-      const mark = (await page.locator('.brand-mark').boundingBox())!;
-      return { brand, mark };
+      const collapse = (await page.getByTestId('sidebar-collapse').boundingBox())!;
+      return { brand, collapse };
     };
 
     // Baseline: the staged-update banner is present from boot, so for that
@@ -337,9 +336,10 @@ for (const banner of BANNERS) {
     // The row is flush to the window's top, clears the lights horizontally,
     // and is exactly where it is with no banner (y=0, inset intact).
     expect(withBanner.brand.y).toBe(0);
-    expect(Math.round((await page.locator('.brand-mark').boundingBox())!.x)).toBe(INSET);
-    expect(withBanner.mark.x).toBeGreaterThanOrEqual(LIGHTS_RIGHT_EDGE);
-    expect(withBanner.mark.y + withBanner.mark.height / 2).toBeLessThan(LIGHTS_BOTTOM_EDGE + 3);
+    expect(withBanner.collapse.x).toBeGreaterThanOrEqual(LIGHTS_RIGHT_EDGE);
+    expect(withBanner.collapse.y + withBanner.collapse.height / 2).toBeLessThan(
+      LIGHTS_BOTTOM_EDGE + 3,
+    );
 
     // The banner is below the top row, not over it, and the app still fills
     // the window (nothing pushed off the bottom).

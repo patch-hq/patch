@@ -3,9 +3,8 @@ import { render, screen, fireEvent, cleanup, act } from '@testing-library/react'
 import type { JSX } from 'react';
 import { openPath } from '../lib/open.js';
 import { ToolsPanel } from '../components/ToolsPanel.js';
-import { api } from '../api/rest.js';
 import { usePreferencesStore, DEFAULT_PREFERENCES } from '../stores/preferencesStore.js';
-import { usePresenceStore, type HostPresence } from '../stores/presenceStore.js';
+import { usePresenceStore } from '../stores/presenceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { useToolsStore, loadDisabledFromStorage } from '../stores/toolsStore.js';
 import { useChatStore } from '../stores/chatStore.js';
@@ -506,9 +505,8 @@ describe('ToolsPanel — closes when the chat it belongs to leaves the screen', 
   });
 });
 
-// spec/06 § Tool prompts — the description the model reads for each Patch tool
-// is editable here; the edit is a shared setting.
-describe('ToolsPanel — editing a Patch tool prompt', () => {
+// A Patch tool's description is edited in Settings → Prompts; the panel links to it.
+describe('ToolsPanel — a Patch tool prompt', () => {
   beforeEach(() => {
     usePreferencesStore.setState({
       preferences: { ...DEFAULT_PREFERENCES, ...EXPERIMENTAL_ON },
@@ -516,66 +514,37 @@ describe('ToolsPanel — editing a Patch tool prompt', () => {
     window.localStorage.clear();
     useToolsStore.getState()._reset();
     useUiStore.setState({ toolsPanelChatId: 'c1' });
-    usePreferencesStore.setState({ preferences: DEFAULT_PREFERENCES });
-    usePresenceStore.setState({
-      hosts: {
-        h1: {
-          host: { toolPromptDefaults: { patch_peek: 'Built-in peek text.' } },
-        } as unknown as HostPresence,
-      },
-    });
   });
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();
-    usePresenceStore.setState({ hosts: {} });
   });
 
-  it('saves an edit as a shared setting and shows it as edited', async () => {
-    const spy = vi.spyOn(api, 'setPreferences').mockImplementation(
-      async (patch) =>
-        ({
-          preferences: { ...DEFAULT_PREFERENCES, ...patch },
-        }) as never,
-    );
+  it('links to the tool in Prompts, with no editor of its own', () => {
     renderPanel();
-    fireEvent.click(screen.getByTestId('tool-prompt-edit-patch_peek'));
-    const input = screen.getByTestId('tool-prompt-input-patch_peek') as HTMLTextAreaElement;
-    expect(input.value).toBe('Built-in peek text.');
-    fireEvent.change(input, { target: { value: 'My peek text.' } });
-    await act(async () => {
-      fireEvent.click(screen.getByTestId('tool-prompt-save-patch_peek'));
-    });
-    expect(spy).toHaveBeenCalledWith({ toolPromptOverrides: { patch_peek: 'My peek text.' } });
-    expect(screen.getByTestId('tool-prompt-edited-patch_peek')).toBeInTheDocument();
-  });
-
-  it('opens an existing edit, and Reset removes it', async () => {
-    usePreferencesStore.setState({
-      preferences: { ...DEFAULT_PREFERENCES, toolPromptOverrides: { patch_peek: 'Old edit.' } },
-    });
-    const spy = vi.spyOn(api, 'setPreferences').mockImplementation(
-      async (patch) =>
-        ({
-          preferences: { ...DEFAULT_PREFERENCES, ...patch },
-        }) as never,
+    expect(screen.getByTestId('tool-prompt-edit-patch_peek').getAttribute('href')).toBe(
+      '/app/settings/prompts?prompt=tool.patch_peek',
     );
-    renderPanel();
-    fireEvent.click(screen.getByTestId('tool-prompt-edit-patch_peek'));
-    expect((screen.getByTestId('tool-prompt-input-patch_peek') as HTMLTextAreaElement).value).toBe(
-      'Old edit.',
-    );
-    await act(async () => {
-      fireEvent.click(screen.getByTestId('tool-prompt-reset-patch_peek'));
-    });
-    expect(spy).toHaveBeenCalledWith({ toolPromptOverrides: {} });
+    expect(screen.queryByTestId('tool-prompt-input-patch_peek')).not.toBeInTheDocument();
     expect(screen.queryByTestId('tool-prompt-edited-patch_peek')).not.toBeInTheDocument();
   });
 
-  it('offers no editor on a built-in tool, nor when no host has reported the text', () => {
+  it('says when the tool has been edited', () => {
+    usePreferencesStore.setState({
+      preferences: {
+        ...DEFAULT_PREFERENCES,
+        promptOverrides: {
+          'tool.patch_peek': { text: 'Old edit.', baseHash: 'h', editedAt: 1 },
+        },
+      },
+    });
+    renderPanel();
+    expect(screen.getByTestId('tool-prompt-edited-patch_peek')).toBeInTheDocument();
+  });
+
+  it('offers no link on a built-in tool', () => {
     renderPanel();
     expect(screen.queryByTestId('tool-prompt-edit-Bash')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('tool-prompt-edit-patch_history')).not.toBeInTheDocument();
   });
 });
 

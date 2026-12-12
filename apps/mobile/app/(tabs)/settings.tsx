@@ -136,19 +136,21 @@ export default function SettingsScreen(): React.ReactElement {
                       />
                     ) : null}
                   </View>
-                  <Text
-                    testID={`settings-intro-${p.id}`}
-                    numberOfLines={2}
-                    style={{
-                      fontFamily: fonts.body,
-                      fontSize: textMin,
-                      lineHeight: 19,
-                      color: colors.ink3,
-                      marginTop: 2,
-                    }}
-                  >
-                    {p.intro}
-                  </Text>
+                  {p.intro === '' ? null : (
+                    <Text
+                      testID={`settings-intro-${p.id}`}
+                      numberOfLines={2}
+                      style={{
+                        fontFamily: fonts.body,
+                        fontSize: textMin,
+                        lineHeight: 19,
+                        color: colors.ink3,
+                        marginTop: 2,
+                      }}
+                    >
+                      {p.intro}
+                    </Text>
+                  )}
                 </View>
                 {p.id === 'updates' && behind ? (
                   <View

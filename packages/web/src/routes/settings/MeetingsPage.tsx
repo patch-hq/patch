@@ -11,16 +11,10 @@ import { getDesktopBridge } from '../../lib/desktopBridge.js';
 import { reenableSpeakerNames, setNamesDeclined, useMeetingSetup } from '../../lib/meetingSetup.js';
 import { Toggle } from '../../components/Toggle.js';
 import { Group, Pills, Row, SettingsPage } from './ui.js';
-import {
-  DEFAULT_MEETING_ACTIONS_PROMPT,
-  DEFAULT_MEETING_NOTES_PROMPT,
-  DEFAULT_MEETING_NOW_PROMPT,
-  errorCopy,
-} from '@patch/wire';
+import { errorCopy } from '@patch/wire';
 import { MeetingModelRows, MeetingTimingRows } from './MeetingRows.js';
-import { PromptRow } from './PromptRow.js';
+import { PromptLink } from './PromptLink.js';
 import { pickerIds, pickerLabels, pickerProviders } from '@patch/wire/providerPickers';
-import { patchShared } from './sharedWrite.js';
 
 export function MeetingsPage(): JSX.Element {
   return (
@@ -105,44 +99,11 @@ function MeetingNamesRow(): JSX.Element | null {
 
 /** The three meeting-analysis instructions; the speaker rules and reply shape stay fixed so it parses. */
 function MeetingPromptsGroup(): JSX.Element {
-  const p = usePreferencesStore((s) => s.preferences);
   return (
     <Group label="Prompts" testid="settings-meeting-prompts">
-      <PromptRow
-        id="meeting-now"
-        title="Now"
-        sub="How the live Now block is written."
-        defaultText={DEFAULT_MEETING_NOW_PROMPT}
-        current={p.meetingNowPrompt}
-        onSave={(text) => patchShared('meeting: now prompt', { meetingNowPrompt: text })}
-        onDefault={() =>
-          patchShared('meeting: now prompt', { meetingNowPrompt: DEFAULT_MEETING_NOW_PROMPT })
-        }
-      />
-      <PromptRow
-        id="meeting-notes"
-        title="Notes"
-        sub="How the key points are written and condensed."
-        defaultText={DEFAULT_MEETING_NOTES_PROMPT}
-        current={p.meetingNotesPrompt}
-        onSave={(text) => patchShared('meeting: notes prompt', { meetingNotesPrompt: text })}
-        onDefault={() =>
-          patchShared('meeting: notes prompt', { meetingNotesPrompt: DEFAULT_MEETING_NOTES_PROMPT })
-        }
-      />
-      <PromptRow
-        id="meeting-actions"
-        title="Actions"
-        sub="What counts as an action."
-        defaultText={DEFAULT_MEETING_ACTIONS_PROMPT}
-        current={p.meetingActionsPrompt}
-        onSave={(text) => patchShared('meeting: actions prompt', { meetingActionsPrompt: text })}
-        onDefault={() =>
-          patchShared('meeting: actions prompt', {
-            meetingActionsPrompt: DEFAULT_MEETING_ACTIONS_PROMPT,
-          })
-        }
-      />
+      <PromptLink id="meeting.now" title="Now" />
+      <PromptLink id="meeting.notes" title="Notes" />
+      <PromptLink id="meeting.actions" title="Actions" />
     </Group>
   );
 }

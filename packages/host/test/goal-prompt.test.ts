@@ -3,8 +3,8 @@
 
 import { describe, expect, it } from 'vitest';
 import type { GoalEvalInput } from '../src/goalEvalTypes.js';
-import { APPEAL_PROMPT, buildPrompt } from '../src/goalPrompt.js';
-import { VERDICT_DEFINITIONS } from '../src/goalVerdictTool.js';
+import { appealPrompt, buildPrompt } from '../src/goalPrompt.js';
+import { verdictDefinitions } from '../src/goalVerdictTool.js';
 import { buildGoalNote } from '../src/todos.js';
 
 const TOOLS = 'You have read-only';
@@ -26,7 +26,7 @@ function input(strictness: GoalEvalInput['strictness'], historyFile?: string): G
 
 describe('the judge prompt says only what the judge has', () => {
   it('at trust: no tools sentence and no history file', () => {
-    const p = buildPrompt(input('trust'), '');
+    const p = buildPrompt(input('trust'));
     expect(p).not.toContain(TOOLS);
     expect(p).not.toContain(HISTORY_IN_CORE);
     expect(p).not.toContain('HISTORY FILE');
@@ -34,7 +34,7 @@ describe('the judge prompt says only what the judge has', () => {
   });
 
   it.each(['review', 'full'] as const)('at %s: the tools and history sentence, verbatim', (s) => {
-    const p = buildPrompt(input(s, '/tmp/h.txt'), '');
+    const p = buildPrompt(input(s, '/tmp/h.txt'));
     expect(p).toContain(
       "You have read-only\ntools (Read, Grep, Glob): read the chat's history file (it holds every message, tool call and tool\nresult, including any skill that was loaded) and the files in the working folder whenever what you\nare about to rule depends on them. Do not rule from the agent's own words alone.",
     );
@@ -42,7 +42,7 @@ describe('the judge prompt says only what the judge has', () => {
   });
 
   it('speaks of item marks, not the removed verdicts', () => {
-    const p = buildPrompt(input('full', '/tmp/h.txt'), '');
+    const p = buildPrompt(input('full', '/tmp/h.txt'));
     for (const gone of [
       'not_met',
       'judge blocked',
@@ -53,14 +53,14 @@ describe('the judge prompt says only what the judge has', () => {
       expect(p).not.toContain(gone);
     }
     expect(p).toContain('needs_you, not open');
-    expect(APPEAL_PROMPT).toContain('the right mark');
-    expect(APPEAL_PROMPT).not.toContain('verdict');
+    expect(appealPrompt()).toContain('the right mark');
+    expect(appealPrompt()).not.toContain('verdict');
   });
 });
 
 describe('verdict definitions', () => {
   it('has no refused or waiting verdict', () => {
-    expect(Object.keys(VERDICT_DEFINITIONS).sort()).toEqual([
+    expect(Object.keys(verdictDefinitions()).sort()).toEqual([
       'blocked',
       'impossible',
       'met',

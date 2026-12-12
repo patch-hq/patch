@@ -47,8 +47,6 @@ function service(
     announce: () => undefined,
     logger: quietLogger,
     lifecycle: { own: () => undefined } as never,
-    send: () => undefined,
-    isLinkOnline: () => true,
     fetchImpl: build
       ? release(dir, build)
       : ((async () => new Response('{"version":"1.0.0","artifacts":[]}')) as never),

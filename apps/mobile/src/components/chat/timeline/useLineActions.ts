@@ -1,6 +1,8 @@
 import React from 'react';
 import { type Href, useRouter } from 'expo-router';
 import { errorCopy } from '@patch/wire';
+import { promptHref } from '../../settings/PromptLink';
+import { promptForNoteLabel } from '../../../lib/prompts';
 import { draftLinkedChat, linkedChatError } from '../../../lib/linkedChat';
 import { type ChatEventEntry, useChatStore } from '../../../stores/chatStore';
 import { useUiStore } from '../../../stores/uiStore';
@@ -49,6 +51,31 @@ export function useLineActions(entry: ChatEventEntry, chatId: string): LineActio
           onPress: () => router.push(`/chats/${line.chatId}` as Href),
         },
       ];
+    case 'note': {
+      // A note says which prompt it is: the one the catalogue declares under this label.
+      const entry = promptForNoteLabel(line.label);
+      return entry === null
+        ? []
+        : [
+            {
+              label: 'Open in Prompts',
+              testID: 'note-prompt-link',
+              onPress: () => router.push(promptHref(entry.id)),
+            },
+          ];
+    }
+    case 'goal':
+      // A ruling: what the judge was handed for this one. The sheet links on to the judge's
+      // instructions, so the row carries one link and stays readable at phone width.
+      return line.kind === 'started'
+        ? []
+        : [
+            {
+              label: 'What the judge received',
+              testID: 'goal-judge-context-link',
+              onPress: () => useUiStore.getState().openContextSheet({ chatId, seq: entry.seq }),
+            },
+          ];
     default:
       return [];
   }

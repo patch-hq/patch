@@ -44,6 +44,7 @@ interface ChatMenuState {
 /** The shared menu items the phone carries. */
 const ON_PHONE: ReadonlySet<ChatMenuItemId> = new Set([
   'tools',
+  'context',
   'goal',
   'wake',
   'tasks',

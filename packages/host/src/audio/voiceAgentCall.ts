@@ -19,6 +19,7 @@
 // conversation silently, how to add it and have the voice agent speak, and
 // whether the line is quiet. Everything else is the same on every provider.
 
+import { withVoiceToolEdits } from './voiceToolEdits.js';
 import {
   providerSchema,
   UnsupportedToolSchema,
@@ -191,10 +192,12 @@ export class VoiceAgentCall {
     if (!mcp) throw new Error('voice call: tools declared before they were loaded');
     this.declared = declarationKey(mcp.specs);
     const off = new Set(this.opts.toolbox.groupsOff());
-    const own = [...(opts.quick ?? []), ...voiceAgentTools(opts)].filter((t) => {
-      const group = toolGroupOf(t.name);
-      return group === undefined || !off.has(group);
-    });
+    const own = withVoiceToolEdits([...(opts.quick ?? []), ...voiceAgentTools(opts)]).filter(
+      (t) => {
+        const group = toolGroupOf(t.name);
+        return group === undefined || !off.has(group);
+      },
+    );
     // Patch's own schemas are ours: one that cannot be declared is a bug and fails loudly.
     const declared: DeclaredTool[] = own.map((t) => declare(opts.provider, t));
     this.ownSchemas = new Map(own.map((t) => [t.name, t.schema]));

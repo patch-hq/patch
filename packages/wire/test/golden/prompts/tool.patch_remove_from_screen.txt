@@ -1,0 +1,3 @@
+Take a page off a screen. With nothing left showing, the screen goes back to the clock.
+[param] screen: Which screen: its name or id (from patch_list_screens). Empty when there is only one.
+[param] page: Which page: its id or title (from patch_list_screens). Empty when only one page is showing.

@@ -1,0 +1,2 @@
+Hang up the open voice call on this chat once the conversation is finished. Pass message to say a short goodbye first. Returns ended:false when no call is open. Never end a call while the user is still mid-thought or has asked for something you have not done.
+[param] chatId: Chat whose call to end; defaults to this chat.

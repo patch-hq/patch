@@ -12,6 +12,9 @@ import type { SessionSpec } from '../session/spec.js';
 import type { StartedProcess } from '../session/ChatSession.js';
 import { CapabilityUnsupportedError } from './errors.js';
 import type { ChatContext, ChatOpts } from './context.js';
+import type { TurnCapture } from '../context/capture.js';
+import { prompts } from '../promptStore.js';
+import { joinAppended } from './appendedPrompt.js';
 import { buildSdkOptions, type OptionsSubject, type SdkOptionsHost } from './sdkOptions.js';
 import type { Preflight } from './preflight.js';
 
@@ -61,7 +64,7 @@ export function wantedSpec(
     cwd: state.folder,
     accountId: state.preferredAccountId ?? '',
     disabledTools: host.disabledTools(chatId, state.disabledTools) ?? [],
-    systemPrompt: [host.harnessConfig.systemPrompt, host.appendedPromptFor(chatId).toolsPrompt]
+    systemPrompt: [prompts.text('agent.system-prompt'), joinAppended(host.appendedPromptFor(chatId))]
       .filter((p) => p !== undefined && p !== '')
       .join('\n\n'),
     resumeSessionId:
@@ -84,7 +87,14 @@ export async function startProcess(
   first: { uuid: string; fork: LedgerEntry['turn']['fork'] },
   abort: AbortController,
   survivorId?: string,
-): Promise<StartedProcess & { newSessionId: string | undefined; accessToken: string }> {
+): Promise<
+  StartedProcess & {
+    newSessionId: string | undefined;
+    accessToken: string;
+    /** What the agent was handed, for the first turn on the process to record. */
+    capture: TurnCapture | undefined;
+  }
+> {
   const gate = await host.preflight.gateProcess(chatId, abort.signal, branch.track, survivorId);
   if (gate === false) throw new StartRefused();
   const { state, oauth, refusedAtLimit } = gate;
@@ -105,6 +115,7 @@ export async function startProcess(
     throw new CapabilityUnsupportedError(chatId, 'resume');
   }
   const newSessionId = fork !== undefined || resumeId === undefined ? randomUUID() : undefined;
+  let captured: TurnCapture | undefined;
   const subject: OptionsSubject = {
     chatId,
     track: branch.track,
@@ -115,6 +126,9 @@ export async function startProcess(
     abort,
     durableId: survivorId ?? randomUUID(),
     onToolBoundary: undefined,
+    capture: (input) => {
+      captured = input;
+    },
   };
   const permissionMode = host.permissionMode.forTurn(chatId, state.model, oauth.accessToken);
   const opts: SdkRunOptions = await buildSdkOptions(host, subject, {
@@ -145,6 +159,7 @@ export async function startProcess(
     live: { ...(state.model !== undefined ? { model: state.model } : {}), permissionMode },
     ...(oauth.expiresAt !== undefined ? { credentialExpiresAt: oauth.expiresAt } : {}),
     newSessionId: minted,
+    capture: captured,
     accessToken: oauth.accessToken,
   };
 }

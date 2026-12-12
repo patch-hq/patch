@@ -28,6 +28,7 @@ export type EnvelopeHost = ChatPart<
   | 'accounts'
   | 'branches'
   | 'chatLog'
+  | 'contextCapture'
   | 'failures'
   | 'files'
   | 'hostFacts'
@@ -71,6 +72,8 @@ export class EnvelopeHandler {
         id: env.nativeId,
       };
     }
+    // Claude Code's `init` says what it loaded itself; it completes the record of what the agent was handed.
+    host.contextCapture.noteMessage(run, env.raw);
     try {
       this.translate(run, env);
     } finally {

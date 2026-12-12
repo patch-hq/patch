@@ -9,6 +9,8 @@
 // words it came with. Once words have streamed a failure ends the call's reply
 // rather than moving to another account, which would speak the reply twice.
 
+import { PROMPT_CATALOGUE } from '@patch/wire';
+import { prompts, type PromptStore } from '../promptStore.js';
 import type { RunOnAccountWithCredit } from '../accountFailover.js';
 import type { VoiceTurnBackend } from '../sdkBackend.js';
 import { sdkCredential } from '../providers/claude/env.js';
@@ -29,8 +31,7 @@ export interface ClaudeSubscriptionModelOptions {
 }
 
 /** What every round is told after the call's own instructions: kept in the system prompt so it never moves. */
-export const REPLY_AS_YOU =
-  'Below is the conversation so far, one part per line. Reply as "You", to the latest message. Say only your next words, with no "You:" label.';
+export const REPLY_AS_YOU = PROMPT_CATALOGUE.get('voice.cascade.reply-as-you').default;
 
 /**
  * The conversation as the one user message a round answers (Claude Code takes
@@ -38,7 +39,10 @@ export const REPLY_AS_YOU =
  * with the last round's, unchanged, so the provider's prompt cache reads them
  * back rather than reading the whole conversation again.
  */
-export function conversationPrompt(messages: ChatMessage[]): { system: string; parts: string[] } {
+export function conversationPrompt(
+  messages: ChatMessage[],
+  store: PromptStore = prompts,
+): { system: string; parts: string[] } {
   const system: string[] = [];
   const lines: string[] = [];
   for (const m of messages) {
@@ -53,7 +57,7 @@ export function conversationPrompt(messages: ChatMessage[]): { system: string; p
     }
   }
   return {
-    system: [...system, REPLY_AS_YOU].join('\n\n'),
+    system: [...system, store.text('voice.cascade.reply-as-you')].join('\n\n'),
     parts: lines.length > 0 ? lines : ['(The call has just started.)'],
   };
 }

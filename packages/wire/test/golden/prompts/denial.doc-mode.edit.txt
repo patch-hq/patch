@@ -1,0 +1,1 @@
+This document is open in suggest mode — direct Edit is refused. Use patch_doc_suggest instead, or ask the user to switch the document back to Change mode.

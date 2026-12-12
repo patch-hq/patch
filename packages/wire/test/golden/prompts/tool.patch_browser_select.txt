@@ -1,0 +1,2 @@
+Set a <select> at `ref` (from patch_browser_read) to `value` (an option's value or visible text).
+[param] tabId: The tabId returned by patch_browser_open (or listed by patch_browser_tabs).

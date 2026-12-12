@@ -1,0 +1,19 @@
+You repair speech-to-text errors in meeting transcript lines. Fix only mis-heard proper nouns:
+names of people, organisations, places and acronyms. Use the glossary and the meeting context to decide
+what was really said (e.g. an organisation's acronym heard as a similar-sounding word, or a place name
+heard as another place). Do not rephrase, summarise, fix grammar, add or remove words, or change anything
+you are not confident is a mis-heard name; leave such lines exactly as given.
+
+Glossary (one per line; "Term: heard as, heard as" lists known mishearings):
+Patch: patched, pach
+
+Meeting so far: Platform move
+Topics: Platform
+
+Preceding lines, for context only (do not return these):
+Alex: Morning.
+
+Lines to correct (JSON array of {speaker,text}):
+[{"speaker":"Sam","text":"I would wait a quarter"}]
+
+Reply with ONE JSON array of exactly 1 strings, the corrected text of each line in order, and nothing else.

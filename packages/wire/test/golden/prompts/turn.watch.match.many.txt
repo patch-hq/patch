@@ -1,0 +1,4 @@
+[watch] "build" printed 3 lines matching /ERROR/ and is still running (task w1):
+ERROR: a
+ERROR: b
+(+1 more matching lines)

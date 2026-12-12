@@ -1,0 +1,7 @@
+Tell the user the gist in a sentence or two. If it is only a receipt with no answer in it, say nothing.
+
+Chat: Release
+
+Your message: how is it going
+
+It is going well.

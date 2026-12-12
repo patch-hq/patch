@@ -282,18 +282,6 @@
 .tool-prompt {
   margin: 4px 0 6px;
 }
-.tool-prompt-input {
-  width: 100%;
-  box-sizing: border-box;
-  font: inherit;
-  font-size: var(--text-min);
-  color: var(--ink);
-  background: var(--bg-elevated);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  padding: 6px 8px;
-  resize: vertical;
-}
 .tool-prompt-actions {
   display: flex;
   align-items: center;
@@ -345,4 +333,41 @@
 }
 .delegate-transcript-error {
   color: var(--danger);
+}
+
+/* "What the agent received" — the Tools column's frame, with its own rows. */
+.ctx-panel select {
+  width: 100%;
+  margin-bottom: 8px;
+}
+.ctx-toggle {
+  all: unset;
+  flex: 1;
+  min-width: 0;
+  cursor: pointer;
+}
+.ctx-toggle:focus-visible {
+  outline: 2px solid var(--accent);
+}
+.ctx-chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
+}
+.ctx-text {
+  margin: 6px 0 0;
+  padding: 8px;
+  max-height: 280px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: var(--font-mono);
+  font-size: var(--text-min);
+  background: var(--bg-soft);
+  border-radius: var(--radius-sm);
+}
+.ctx-note {
+  color: var(--ink-3);
+  font-size: var(--text-min);
 }

@@ -60,13 +60,13 @@ test.describe('Settings → Manager', () => {
       'settings-manager-calls',
     ]);
     await expect(page.getByTestId('manager-folder')).toBeVisible();
-    await expect(page.getByTestId('prompt-manager')).toBeVisible();
+    await expect(page.getByTestId('prompt-agent.manager-prompt')).toBeVisible();
     // Titles and the one-line preview only: no explainer lines under the new rows.
     await expect(
-      page.getByTestId('prompt-manager').locator('.set-sub:not(.set-preview)'),
+      page.getByTestId('prompt-agent.manager-prompt').locator('.set-sub:not(.set-preview)'),
     ).toHaveCount(0);
     await expect(page.getByTestId('manager-folder').locator('.set-sub')).toHaveCount(0);
-    await expect(page.getByTestId('prompt-manager-voice')).toBeVisible();
+    await expect(page.getByTestId('prompt-voice.manager.prompt')).toBeVisible();
     await expect(page.getByTestId('settings-sweep')).toHaveCount(0);
     await expect(page.getByTestId('manager-instructions')).toHaveCount(0);
     await expect(page.getByTestId('prompt-sweep')).toHaveCount(0);
@@ -118,12 +118,13 @@ test.describe('Settings → Manager', () => {
     await expect(page.getByTestId('error-toasts')).toContainText(message);
   });
 
-  test('the Manager prompt saves', async ({ page }) => {
-    await page.getByTestId('prompt-manager-edit').click();
-    await page.getByTestId('prompt-manager-text').fill('Answer in one line.');
-    const patch = patchOf(page);
-    await page.getByTestId('prompt-manager-save').click();
-    expect((await patch).postDataJSON()).toEqual({ managerPrompt: 'Answer in one line.' });
+  test('the Manager prompt opens its entry in Prompts', async ({ page }) => {
+    await page.getByTestId('prompt-agent.manager-prompt-open').click();
+    await expect(page.getByTestId('settings-prompts-page')).toBeVisible();
+    await expect(page.getByTestId('prompt-agent.manager-prompt')).toHaveAttribute(
+      'aria-current',
+      'location',
+    );
   });
 
   test('the folder is saved through the server, which checks it on the home host', async ({

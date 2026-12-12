@@ -17,7 +17,7 @@ export const KINDS = {
   jobRuns: { id: ['jobId'], data: ['run?'], home: 'jobs' },
   jobPrompt: { id: ['jobId'], data: [], home: 'jobs' },
   jobSequence: { id: ['head'], data: [], home: 'jobs', dirtyAware: true },
-  settings: { id: [], data: ['page?', 'host?'], home: 'self' },
+  settings: { id: [], data: ['page?', 'host?', 'prompt?'], home: 'self' },
   pads: { id: [], data: [], home: 'self' },
   pad: { id: ['padId'], data: [], home: 'pads' },
   newPad: { id: ['chatId?'], data: [], home: 'pads' },

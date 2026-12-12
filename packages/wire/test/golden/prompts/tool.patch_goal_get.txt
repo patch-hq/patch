@@ -1,0 +1,1 @@
+Read THIS chat's goals: each goal's checklist with the judge's marks and notes (open, done, needs_you), which goal is current, and the phase (working, needs_you, waiting, paused, met, impossible). `null` if no goal is set on this chat (none was ever set, or it was cleared).

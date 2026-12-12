@@ -12,6 +12,7 @@ import {
   ListPlus,
   Pencil,
   Power,
+  ScrollText,
   Target,
   Volume2,
   Wrench,
@@ -104,6 +105,10 @@ export function useChatMenu(row: ChatRow): {
   const doing: Partial<Record<ChatMenuItemId, Omit<ContextMenuItem, 'id' | 'label'>>> = {
     rename: { icon: <Pencil size={ICON} aria-hidden />, run: () => void renameChat(chatId) },
     tools: { icon: <Wrench size={ICON} aria-hidden />, run: () => ui.setToolsPanelChatId(chatId) },
+    context: {
+      icon: <ScrollText size={ICON} aria-hidden />,
+      run: () => ui.openContextPanel({ chatId }),
+    },
     goal: { icon: <Target size={ICON} aria-hidden />, run: editGoal },
     wake: { icon: <Clock size={ICON} aria-hidden />, run: () => setDialog('wake') },
     tasks: { icon: <ListPlus size={ICON} aria-hidden />, run: () => ui.setTaskAddChatId(chatId) },

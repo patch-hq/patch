@@ -1,0 +1,55 @@
+# Maestro flow: edit a prompt in Settings → Prompts, see it marked Edited, then reset it.
+#
+# Pre-req: a paired device (the settings load from the server).
+#
+# Usage: maestro test apps/mobile/maestro/flows/prompts-edit-reset.yml
+
+appId: dev.patchhq.app
+---
+- launchApp
+- assertVisible: 'Chats'
+- tapOn: 'Settings'
+- tapOn:
+    id: 'settings-row-prompts'
+- assertVisible:
+    id: 'settings-prompts-page'
+
+# Find the prompt by its title and open its editor.
+- tapOn:
+    id: 'prompts-search'
+- inputText: 'Check-in on a background task'
+- hideKeyboard
+- tapOn:
+    id: 'prompt-agent.watch-check-in-edit'
+- assertVisible:
+    id: 'prompt-agent.watch-check-in-text'
+- assertVisible:
+    id: 'prompt-agent.watch-check-in-slots'
+- takeScreenshot: prompts-01-editor
+
+# Change the text, compare it with the default, and save.
+- tapOn:
+    id: 'prompt-agent.watch-check-in-text'
+- inputText: ' Maestro edit.'
+- hideKeyboard
+- tapOn:
+    id: 'prompt-agent.watch-check-in-compare'
+- assertVisible:
+    id: 'prompt-agent.watch-check-in-diff'
+- takeScreenshot: prompts-02-compare
+- tapOn:
+    id: 'prompt-agent.watch-check-in-save'
+- assertNotVisible:
+    id: 'prompt-agent.watch-check-in-text'
+- assertVisible: 'Edited'
+- takeScreenshot: prompts-03-edited
+
+# Reset it: the row goes back to Default.
+- tapOn:
+    id: 'prompt-agent.watch-check-in-edit'
+- tapOn:
+    id: 'prompt-agent.watch-check-in-reset'
+- assertNotVisible:
+    id: 'prompt-agent.watch-check-in-text'
+- assertVisible: 'Default'
+- takeScreenshot: prompts-04-reset

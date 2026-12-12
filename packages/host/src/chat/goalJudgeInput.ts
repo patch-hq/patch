@@ -46,34 +46,25 @@ export class GoalJudgeInput {
    */
   private describeBackground(chatId: string): string {
     const recs = this.host.watch.list(chatId);
-    const lines: string[] = [];
-    for (const r of recs.filter((r) => r.status === 'running')) {
-      lines.push(`- RUNNING watch: ${r.description}`);
-    }
-    for (const d of this.host.delegates.running(chatId)) {
-      lines.push(`- RUNNING delegated agent: ${d.label}`);
-    }
     const wake = this.host.wake.peek(chatId);
-    if (wake !== null) {
-      lines.push(
-        `- PENDING ${wake.every !== undefined ? 'recurring wake (loop)' : 'wake'} due ${spokenTime(wake.fireAt, Date.now(), accountTimeZone())}: ${wake.message.slice(0, 120)}`,
-      );
-    }
-    const ended = recs
-      .filter((r) => r.status !== 'running')
-      .slice(0, 5)
-      .map(
-        (r) =>
-          `- ended watch: ${r.description}: ${r.status} (exit ${r.exitCode ?? 'unknown'}${r.signal ? `, signal ${r.signal}` : ''})`,
-      );
-    if (lines.length === 0 && ended.length === 0) {
-      return 'No background tasks or monitors are running or have run.';
-    }
-    const head =
-      lines.length > 0
-        ? `Running or pending now:\n${lines.join('\n')}`
-        : 'Nothing is running or pending now.';
-    return ended.length > 0 ? `${head}\nRecently ended:\n${ended.join('\n')}` : head;
+    return backgroundText({
+      running: [
+        ...recs.filter((r) => r.status === 'running').map((r) => `RUNNING watch: ${r.description}`),
+        ...this.host.delegates.running(chatId).map((d) => `RUNNING delegated agent: ${d.label}`),
+        ...(wake !== null
+          ? [
+              `PENDING ${wake.every !== undefined ? 'recurring wake (loop)' : 'wake'} due ${spokenTime(wake.fireAt, Date.now(), accountTimeZone())}: ${wake.message.slice(0, 120)}`,
+            ]
+          : []),
+      ],
+      ended: recs
+        .filter((r) => r.status !== 'running')
+        .slice(0, 5)
+        .map(
+          (r) =>
+            `ended watch: ${r.description}: ${r.status} (exit ${r.exitCode ?? 'unknown'}${r.signal ? `, signal ${r.signal}` : ''})`,
+        ),
+    });
   }
 
   /** The chat's whole record as one text file for the judge to read, rewritten before each judgement. */
@@ -106,4 +97,21 @@ export class GoalJudgeInput {
       return undefined;
     }
   }
+}
+
+/** The host-verified list of background work the judge is shown: what is running or pending, what ended. */
+export function backgroundText(work: {
+  running: readonly string[];
+  ended: readonly string[];
+}): string {
+  if (work.running.length === 0 && work.ended.length === 0) {
+    return 'No background tasks or monitors are running or have run.';
+  }
+  const head =
+    work.running.length > 0
+      ? `Running or pending now:\n${work.running.map((l) => `- ${l}`).join('\n')}`
+      : 'Nothing is running or pending now.';
+  return work.ended.length > 0
+    ? `${head}\nRecently ended:\n${work.ended.map((l) => `- ${l}`).join('\n')}`
+    : head;
 }

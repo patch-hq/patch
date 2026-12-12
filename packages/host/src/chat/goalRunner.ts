@@ -8,6 +8,7 @@ import {
   type GoalStrictness,
 } from '@patch/wire';
 import { renderAgentStatement } from '../goalRender.js';
+import { prompts, type PromptStore } from '../promptStore.js';
 import { buildGoalNote } from '../todos.js';
 import type { ChatPart } from './context.js';
 import { GoalLog } from './goalLog.js';
@@ -23,10 +24,8 @@ import {
 } from './goalSet.js';
 import { KeyedTimers } from './keyedTimers.js';
 
-const NOT_MET_PREFIX = '[goal: not met]';
-
 export type GoalRunnerHost = ChatPart<
-  'pending' | 'goalJudge' | 'lifecycle' | 'turnControl' | 'pump' | 'chatLog',
+  'pending' | 'goalJudge' | 'contextCapture' | 'lifecycle' | 'turnControl' | 'pump' | 'chatLog',
   'evaluateGoal' | 'goalStrictness'
 >;
 
@@ -131,7 +130,7 @@ export class GoalRunner {
     const input = this.host.goalJudge.build(chatId, set, { checkIn: this.checkInDue(set) });
     void (async () => {
       try {
-        const ruling = await evaluate(input);
+        const ruling = await evaluate(input, this.host.contextCapture.judgeSink(chatId));
         if (
           this.host.chatLog.recordedHighWater(chatId) !== seq ||
           this.host.turnControl.holdsGoal(chatId)
@@ -313,7 +312,16 @@ const headline = (lines: string[]): string =>
   lines.length === 1 ? lines[0]! : `${count(lines.length, 'thing')} need you`;
 
 /** An off-track check-in is the agent's to act on, not the user's: it rides on the nudge. */
-function notMetMessage(condition: string, reason: string, offTrack?: string): string {
-  const checkIn = offTrack === undefined ? '' : `\n\nCheck-in: off track. ${offTrack}`;
-  return `${NOT_MET_PREFIX}\nGoal: ${condition}\n\n${reason}${checkIn}`;
+export function notMetMessage(
+  condition: string,
+  reason: string,
+  offTrack?: string,
+  store: PromptStore = prompts,
+): string {
+  return store.render('goal.nudge.not-met', {
+    goal: condition,
+    reason,
+    'check-in':
+      offTrack === undefined ? '' : store.render('goal.nudge.off-track', { reason: offTrack }),
+  });
 }

@@ -17,7 +17,7 @@ import { makeLinkSummariser } from './linkSummary.js';
 
 export interface AiJobsDeps {
   logger: Logger;
-  settings: Pick<HostSettings, 'smallJobModels' | 'goalGuidance' | 'goalModel' | 'goalStringency'>;
+  settings: Pick<HostSettings, 'smallJobModels' | 'goalModel' | 'goalStringency'>;
   sdkBackend: SdkBackend;
   /** The backend that routes a chat to its own provider. */
   routedBackend: SdkBackend;
@@ -56,7 +56,6 @@ export function createAiJobs(d: AiJobsDeps) {
     evaluateGoal: makeGoalEvaluator({
       ...own,
       settings: () => ({
-        guidance: settings.goalGuidance,
         model: settings.goalModel,
       }),
       logger,

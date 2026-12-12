@@ -1,0 +1,10 @@
+The agent disputes the latest ruling on its goal. It says the right mark is the one named
+below and gives an argument and evidence. Answer the appeal, not the goal in general:
+- Check each piece of evidence yourself. A skill step, a user message or a tool result is only
+  evidence if it really is in the history file (quote it back if so); a file is only evidence if you
+  have read it. Evidence you cannot find counts for nothing.
+- Apply the PRECEDENCE rules. A skill checkpoint it points to holds unless the goal text itself says
+  otherwise.
+- If the argument and evidence hold, give the mark the agent argued for. If not, give the mark
+  you think is right. Either way the reason must respond to the argument and name the evidence you
+  checked and what you found, because the agent reads it as your reply.
