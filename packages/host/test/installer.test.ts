@@ -933,6 +933,79 @@ describe('a host added with only a pairing code (no --internal-token)', () => {
     expect(streams(ctx).err).toContain('did not hand over its voice-session secret');
   });
 
+  // A host first paired to one server (e.g. a desktop app's own) and later
+  // paired to another must take the new server's secret, or every voice token
+  // that server mints fails on this host as "signature mismatch".
+  it('paired again with a code, takes the new server’s secret over the stored one', async () => {
+    const home = mkTmp('patch-home-');
+    const patchHome = join(home, '.patch');
+    mkdirSync(patchHome, { recursive: true });
+    writeDaemonKey(patchHome, 'old-key');
+    writeMachineSettings(patchHome, {
+      serverUrl: 'http://old',
+      internalToken: 'old-secret',
+      hostName: 'h',
+    });
+    const ops = recordingOps();
+    const server = pairingServer({ daemonKey: 'k', internalToken: 'new-secret' });
+    const ctx = makeCtx({
+      home,
+      serviceOps: ops,
+      argv: ['--non-interactive', '--server', 'http://new', '--code', 'abc'],
+      fetchImpl: server.fetchImpl,
+    });
+    const res = await runInstaller(ctx);
+    expect(res.code).toBe(0);
+    expect(server.completes()).toBe(1);
+    expect(readMachineSettings(patchHome)).toMatchObject({
+      serverUrl: 'http://new',
+      internalToken: 'new-secret',
+    });
+  });
+
+  it('pointed at another server without a code, does not carry the old secret over: it asks for a code', async () => {
+    const home = mkTmp('patch-home-');
+    const patchHome = join(home, '.patch');
+    mkdirSync(patchHome, { recursive: true });
+    writeDaemonKey(patchHome, 'old-key');
+    writeMachineSettings(patchHome, {
+      serverUrl: 'http://old',
+      internalToken: 'old-secret',
+      hostName: 'h',
+    });
+    const ops = recordingOps();
+    const ctx = makeCtx({
+      home,
+      serviceOps: ops,
+      argv: ['--non-interactive', '--server', 'http://new'],
+    });
+    const res = await runInstaller(ctx);
+    expect(res.code).toBe(64);
+    expect(ops.registered).toBe(0);
+    expect(readMachineSettings(patchHome).internalToken).toBe('old-secret');
+  });
+
+  it('re-installed for the same server, keeps the stored secret', async () => {
+    const home = mkTmp('patch-home-');
+    const patchHome = join(home, '.patch');
+    mkdirSync(patchHome, { recursive: true });
+    writeDaemonKey(patchHome, 'key');
+    writeMachineSettings(patchHome, {
+      serverUrl: 'http://s/',
+      internalToken: 'kept',
+      hostName: 'h',
+    });
+    const ops = recordingOps();
+    const ctx = makeCtx({
+      home,
+      serviceOps: ops,
+      argv: ['--non-interactive', '--server', 'http://s'],
+    });
+    const res = await runInstaller(ctx);
+    expect(res.code).toBe(0);
+    expect(readMachineSettings(patchHome).internalToken).toBe('kept');
+  });
+
   it('with neither a code nor the secret, asks for a code', async () => {
     const home = mkTmp('patch-home-');
     const ops = recordingOps();
