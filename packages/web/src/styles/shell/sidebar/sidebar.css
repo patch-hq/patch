@@ -1,11 +1,31 @@
 /* Sidebar up (docked, or alone in a detached sidebar window): its brand row is
-   the window's top-left, so the wordmark moves right of the lights. Only the
-   first line shares their row; controls that wrap below it use the full width. */
+   the window's top-left. As in a Mac title bar, the sidebar's controls share the
+   lights' line, right of them; the wordmark (or open search) starts the line
+   below at the sidebar's own left edge. */
 .overlay-titlebar .sb-brand {
   -webkit-app-region: drag;
+  /* 13px: half the 26px controls, which centre on the lights. */
+  padding-top: calc(var(--overlay-titlebar-lights-centre) - 13px);
+}
+.overlay-titlebar .sb-brand-right {
+  order: -1;
 }
 .overlay-titlebar .sb-brand > :first-child {
-  margin-left: calc(var(--overlay-titlebar-inset) - 20px);
+  flex-basis: 100%;
+}
+/* Too narrow for the controls to clear the lights (inset + ~155px of controls):
+   the wordmark takes the lights' line and the controls wrap below it. */
+@container sidebar (width < 260px) {
+  .overlay-titlebar .sb-brand {
+    padding-top: 18px;
+  }
+  .overlay-titlebar .sb-brand-right {
+    order: 0;
+  }
+  .overlay-titlebar .sb-brand > :first-child {
+    flex-basis: auto;
+    margin-left: calc(var(--overlay-titlebar-inset) - 20px);
+  }
 }
 .overlay-titlebar .sb-brand button,
 .overlay-titlebar .sb-brand input,
@@ -162,9 +182,8 @@
      collapse chevron is the last thing before the sidebar's edge. */
   padding: 18px var(--sb-inset) 14px 20px;
   gap: 8px;
-  /* When the wordmark and the controls cannot share a line (the 200px floor, or
-     the desktop shell's lights taking the left of the row) the controls drop to
-     a second line rather than clipping either. */
+  /* When the wordmark and the controls cannot share a line (the 200px floor)
+     the controls drop to a second line rather than clipping either. */
   flex-wrap: wrap;
   row-gap: 4px;
   border-bottom: 1px solid var(--line-soft);
