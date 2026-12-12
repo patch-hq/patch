@@ -1,10 +1,9 @@
 import type { SdkEnvelope } from '../sdkBackend.js';
-import { acknowledged } from '../providerAck.js';
 import { TurnStoppedError } from '../turnStopped.js';
-import type { ChatPart } from './context.js';
-import type { TurnRun } from './turnRun.js';
+import type { ChatPart } from '../chat/context.js';
+import type { TurnRun } from '../chat/turnRun.js';
 
-export type RunLoopHost = ChatPart<
+export type SettleHost = ChatPart<
   | 'turnControl'
   | 'parks'
   | 'permissions'
@@ -35,7 +34,7 @@ export class TurnLoop {
   private sawResult = false;
 
   constructor(
-    private readonly host: RunLoopHost,
+    private readonly host: SettleHost,
     readonly run: TurnRun,
   ) {}
 
@@ -43,7 +42,8 @@ export class TurnLoop {
   feed(env: SdkEnvelope): void {
     const { host, run } = this;
     if (env.type === 'result' || env.type === 'error') this.sawResult = true;
-    run.acknowledged ||= acknowledged([env]);
+    // An error is the provider refusing the message; anything else it said shows it took it (spec/12 § Continue).
+    run.acknowledged ||= env.type !== 'error';
     host.envelopes.handle(run, env);
   }
 
@@ -86,14 +86,14 @@ export class TurnLoop {
 }
 
 /** The chat has nothing more running: what waited on its turns (the browser, a parent awaiting a subagent, stray processes) is told. */
-export function chatAtRest(host: RunLoopHost, chatId: string): void {
+export function chatAtRest(host: SettleHost, chatId: string): void {
   if (!host.turnControl.sideTurnRunning(chatId)) host.browser.closeForChat(chatId);
   host.delegates.onTurnSettled(chatId);
   host.strays.note(chatId);
 }
 
 /** The turn finished cleanly: the chat is back at rest, and whatever waits on a rested chat runs. */
-export function settleChat(host: RunLoopHost, run: TurnRun): boolean {
+export function settleChat(host: SettleHost, run: TurnRun): boolean {
   const { chatId, policy } = run;
   const state = host.chatState.get(chatId);
   // A completed turn recovers an errored chat, including the stale reason a retried failure left.

@@ -35,7 +35,7 @@ export interface OwedTurnInput {
   fork?: PendingTurn['fork'];
   jobTrigger?: PendingTurn['jobTrigger'];
   goalTrigger?: PendingTurn['goalTrigger'];
-  /** The provider's records show it took the message (`providerAck.ts`): the turn is carried on, not sent again. */
+  /** The provider's records show it took the message (`TurnLoop.feed`): the turn is carried on, not sent again. */
   taken?: boolean;
   /** A released park goes ahead of what was typed while it waited. */
   ahead?: boolean;

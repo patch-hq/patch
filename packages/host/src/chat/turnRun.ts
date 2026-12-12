@@ -96,7 +96,7 @@ export class TurnRun {
   usage: Record<string, unknown> | undefined;
   /** A reply still streaming: the seq its first delta reserved, and what has arrived. */
   pendingDelta: { seq: number; text: string } | undefined;
-  /** The provider's output for this run has shown it took the message (`providerAck.ts`). */
+  /** The provider's output for this run has shown it took the message (`TurnLoop.feed`). */
   acknowledged = false;
   /** Model output or a tool call has been seen. */
   didSomething = false;

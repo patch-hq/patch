@@ -43,12 +43,12 @@ import {
   type ProcessBranch,
   type ProcessHost,
 } from './sessionProcess.js';
-import { chatAtRest, settleChat, TurnLoop, type RunLoopHost } from './runLoop.js';
+import { chatAtRest, settleChat, TurnLoop, type SettleHost } from '../session/settle.js';
 import type { TurnCapture } from '../context/capture.js';
 import { SESSION_TURN_POLICY, SIDE_TRACK_POLICY, TurnRun } from './turnRun.js';
 import type { TurnRequest } from './turnRequest.js';
 
-export type SessionTurnsHost = ProcessHost & RunLoopHost;
+export type SessionTurnsHost = ProcessHost & SettleHost;
 
 /** One branch's session, and the turn open on it. */
 interface BranchTurns {
