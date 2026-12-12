@@ -62,7 +62,7 @@ import { ThinkingModelPicker } from './ThinkingModelPicker';
 import { DirectCallRows, FineTuning } from './DirectCallsSection';
 import { SettingsSection } from '../SettingsSection';
 import { sendToHost } from './hostSend';
-import { TextPromptLink } from './PromptRows';
+import { PromptLink } from './PromptLink';
 import { patchShared } from './sharedWrite';
 import {
   Chips,
@@ -678,19 +678,15 @@ function LocalAgentRows({ preferences }: { preferences: AccountPreferences }): R
 }
 
 /** The voice agent's instructions, how it relays a push, and what guests are told. */
-export function InstructionsRows({
-  preferences,
-}: {
-  preferences: AccountPreferences;
-}): React.ReactElement {
+export function InstructionsRows(): React.ReactElement {
   return (
     <>
-      <TextPromptLink layer="voice-instructions" preferences={preferences} />
-      <TextPromptLink layer="voice-relay-handoff-answer" preferences={preferences} />
-      <TextPromptLink layer="voice-relay-chat-reply" preferences={preferences} />
-      <TextPromptLink layer="voice-relay-unprompted" preferences={preferences} />
-      <TextPromptLink layer="voice-relay-failure" preferences={preferences} />
-      <TextPromptLink layer="voice-guest" preferences={preferences} />
+      <PromptLink id="voice.instructions" title="Voice instructions" />
+      <PromptLink id="voice.relay.handoff-answer" title="Hand-off answer" />
+      <PromptLink id="voice.relay.chat-reply" title="Reply from another chat" />
+      <PromptLink id="voice.relay.unprompted" title="Unprompted message" />
+      <PromptLink id="voice.relay.failure" title="Failure" />
+      <PromptLink id="voice.guest" title="Guests" />
     </>
   );
 }
@@ -766,7 +762,7 @@ export function CallSection(): React.ReactElement {
             ) : (
               <>
                 <DirectCallRows devices={data.devices} preferences={data.preferences} />
-                <TextPromptLink layer="voice-direct-call-reply" preferences={data.preferences} />
+                <PromptLink id="voice.direct-call-reply" title="How the agent answers on a call" />
               </>
             )}
             <Row title="Pause when quiet for" testID="pause-when-quiet-row" stack>

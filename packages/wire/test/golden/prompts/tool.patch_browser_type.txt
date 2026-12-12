@@ -1,0 +1,2 @@
+Type `text` into the element at `ref` as real keystrokes, human-paced — not a value set directly. `submit` (default false) presses Enter afterwards. Ask the user first before typing and submitting something irreversible (e.g. sending a message).
+[param] tabId: The tabId returned by patch_browser_open (or listed by patch_browser_tabs).

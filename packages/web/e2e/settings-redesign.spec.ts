@@ -175,6 +175,7 @@ test.describe('Settings — desktop', () => {
       'Goals',
       'Jobs',
       'Memories',
+      'Prompts',
       'Manager',
       'Voice calls',
       'Dictation',

@@ -1,0 +1,3 @@
+[watch] "build" was killed because the machine rebooted, and has NOT been re-run. Command: pnpm build. Last output:
+(none)
+Call patch_watch_output("w1") for the full output. Decide whether to run it again.

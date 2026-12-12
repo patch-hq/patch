@@ -1,0 +1,9 @@
+{
+  "system": "You are the voice.\n\nBelow is the conversation so far, one part per line. Reply as \"You\", to the latest message. Say only your next words, with no \"You:\" label.",
+  "parts": [
+    "User: Hello",
+    "You: Hi",
+    "You called check_status (k1) with {}",
+    "Tool result (k1): idle"
+  ]
+}

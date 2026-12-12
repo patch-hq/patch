@@ -1,0 +1,4 @@
+[Note: Open chats]
+- Release (chat-9) in /work/app
+[End note]
+

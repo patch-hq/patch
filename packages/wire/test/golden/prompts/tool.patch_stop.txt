@@ -1,0 +1,2 @@
+Stop a running chat (aborts the in-flight SDK query). Idempotent: already-idle chats no-op.
+[param] chatId: The target chat's id (from patch_list_chats).

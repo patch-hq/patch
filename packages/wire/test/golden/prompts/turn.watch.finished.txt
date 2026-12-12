@@ -1,0 +1,1 @@
+[watch] "build" finished (exit 1). Command: pnpm build. Call patch_watch_output("w1") to read its output.

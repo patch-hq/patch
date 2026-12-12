@@ -9,7 +9,7 @@
 // and the host wiring in chatRunner stays thin.
 
 import type { AttachmentRef, TodoItem } from '@patch/wire';
-import { noteBlock } from './notes.js';
+import { noteFor } from './notes.js';
 
 /** Data marker on a fired todo turn — parity with `[wake]` (self-wake). */
 export const TODO_PREFIX = '[todo] ';
@@ -53,22 +53,17 @@ const STATUS_LABEL: Record<TodoItem['status'], string> = {
  * text is JSON.stringify'd so quotes/newlines can't break the numbered list.
  */
 export function buildTodoEditNote(todos: TodoItem[]): string {
-  const body =
-    todos.length === 0
-      ? "The user emptied this chat's task list. Call TodoWrite with an empty list to match, then continue."
-      : `The user edited this chat's task list. It is now, in order:\n${todos
-          .map(
-            (t, i) =>
-              `${i + 1}. [${STATUS_LABEL[t.status]}] ${JSON.stringify(t.text)}${
-                t.attachments?.length
-                  ? ` (${t.attachments.length} attached, sent when it fires)`
-                  : ''
-              }`,
-          )
-          .join(
-            '\n',
-          )}\nThis replaces your own list. Call TodoWrite with exactly these items and statuses before continuing, then work the list as usual.`;
-  return noteBlock('Todo list updated', body);
+  if (todos.length === 0) return noteFor('note.todo-list-emptied');
+  return noteFor('note.todo-list-updated', {
+    items: todos
+      .map(
+        (t, i) =>
+          `${i + 1}. [${STATUS_LABEL[t.status]}] ${JSON.stringify(t.text)}${
+            t.attachments?.length ? ` (${t.attachments.length} attached, sent when it fires)` : ''
+          }`,
+      )
+      .join('\n'),
+  });
 }
 
 /**
@@ -79,13 +74,7 @@ export function buildTodoEditNote(todos: TodoItem[]): string {
  * `chat.note` entry ahead of the turn.
  */
 export function buildTodoFireNote(text: string): string {
-  return noteBlock(
-    'Todo item fired',
-    `This turn was fired from this chat's task list, from the item ${JSON.stringify(text)} — an ` +
-      'item on your own TodoWrite list. Call TodoWrite to mark it in_progress now, and again to ' +
-      'mark it completed the moment it is genuinely done; the list does not advance past it until ' +
-      'you do. If you cannot finish it, leave it incomplete and say what you need.',
-  );
+  return noteFor('note.todo-fired', { item: JSON.stringify(text) });
 }
 
 /**
@@ -198,11 +187,7 @@ export function markTodoStarted(todos: TodoItem[], ref: TodoRef): TodoItem[] | n
  * next turn, once per change.
  */
 export function buildGoalNote(goal: string | null): string {
-  const body =
-    goal === null
-      ? "This chat's goal has been cleared: there is no longer a condition to meet, and nothing is evaluating your work against one."
-      : `A goal has been set on this chat: ${goal}\nKeep working until this condition is met. When this chat stops, the host checks it and will send you back if it is not yet satisfied. If it can never be met, say so plainly.`;
-  return noteBlock(goal === null ? 'Goal cleared' : 'Goal set', body);
+  return goal === null ? noteFor('note.goal-cleared') : noteFor('note.goal-set', { goal });
 }
 
 /**
@@ -210,10 +195,7 @@ export function buildGoalNote(goal: string | null): string {
  * goal's own cadence (spec/04 § Goals — reminders).
  */
 export function buildGoalReminder(goal: string): string {
-  return noteBlock(
-    'Reminder',
-    `Reminder: this chat's goal is still active and not yet met: ${goal}\nKeep working towards it.`,
-  );
+  return noteFor('note.goal-reminder', { goal });
 }
 
 /**
@@ -221,10 +203,7 @@ export function buildGoalReminder(goal: string): string {
  * (spec/04 § Reminders), re-injected on the chat's cadence.
  */
 export function buildPeriodicReminder(text: string): string {
-  return noteBlock(
-    'Reminder',
-    `Reminder set on this chat by the user, repeated periodically:\n${text}`,
-  );
+  return noteFor('note.periodic-reminder', { reminder: text });
 }
 
 /**
@@ -234,9 +213,5 @@ export function buildPeriodicReminder(text: string): string {
  * whether the user is watching the chat in their list.
  */
 export function buildHiddenNote(state: 'hidden' | 'shown'): string {
-  const body =
-    state === 'hidden'
-      ? 'This chat is now in hidden mode: the user has moved it out of their chat list. You are still running and nothing about the task changes, but they are not watching. Use patch_ask_human if you need them, or patch_surface for something worth seeing; either brings the chat back into the list.'
-      : "This chat is no longer in hidden mode: it is back in the user's chat list and they may be reading along.";
-  return noteBlock('Hidden', body);
+  return noteFor(state === 'hidden' ? 'note.hidden' : 'note.shown');
 }

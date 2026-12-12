@@ -1,0 +1,4 @@
+Summarise the web page below for someone deciding whether to read it.
+Give the gist in two or three short sentences, then up to three bullet points
+with the key facts. Plain text, no preamble, and say so if the text looks like
+a login wall, cookie notice or error page rather than real content.

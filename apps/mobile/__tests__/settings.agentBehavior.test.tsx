@@ -1,20 +1,15 @@
 // Settings → Agent (design/settings-redesign): how chats run on the host picked
 // in the switcher. Defaults (Model for new chats — account-wide — and the
 // host's Permission mode), Questions (expiry, per host), Chats (Warn before
-// switching provider, account-wide) and the three Layers added to Claude Code,
-// each opened in a full-screen LayerEditor. Per-host writes go to THAT host
+// switching provider, account-wide) and the two layers added to Claude Code,
+// each a link row into Settings → Prompts. Per-host writes go to THAT host
 // with `host.settings`; a host that cannot hear
 // them is refused up front, naming it.
 
 import React from 'react';
 import { act } from 'react-test-renderer';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import {
-  AgentPage,
-  LayerEditor,
-  promptSummary,
-  toolsPromptSummary,
-} from '../src/components/settings/AgentBehaviorSection';
+import { AgentPage } from '../src/components/settings/AgentBehaviorSection';
 import { ProviderSettingsPage } from '../src/components/settings/ProviderSettingsSection';
 import {
   renderRN,
@@ -318,102 +313,39 @@ describe('Agent page: Chats', () => {
 });
 
 describe('Provider settings page: Layers added to Claude Code', () => {
-  it('summarises each layer, reading the built-in tools text from a host', async () => {
+  it('links each layer into Prompts, Default until edited', async () => {
     const r = await renderProviderSettings();
-    expect(textOf(get(r, 'tools-summary'))).toBe('Built-in default');
-    expect(textOf(get(r, 'system-summary'))).toBe('None');
+    expect(textOf(get(r, 'prompt-agent.tools-guidance-state'))).toBe('Default');
+    expect(textOf(get(r, 'prompt-agent.system-prompt-state'))).toBe('Default');
+    // The system prompt's default is empty: the row says what that means.
+    expect(textOf(get(r, 'prompt-agent.system-prompt-shown'))).toBe(
+      "Claude Code's own system prompt.",
+    );
     // settings.json is the account's own text, a row of its own — not a layer.
     expect(queryHost(r.root, byTestId('claude-shared-summary'))).toBeNull();
     expect(queryHost(r.root, byTestId('claude-darwin-edit'))).toBeNull();
   });
 
-  it('says Off / Edited for the tools prompt, and clips the system prompt’s first line', async () => {
+  it('says Edited, with the first line, for an edited layer', async () => {
     seedSettings({
       preferences: {
         ...settingsFixture().preferences,
-        harnessToolsPrompt: '',
-        harnessSystemPrompt: 'Be terse.\nAlways.',
+        promptOverrides: {
+          'agent.system-prompt': { text: 'Be terse.\nAlways.', baseHash: 'x', editedAt: 1 },
+        },
       },
     });
     const r = await renderProviderSettings();
-    expect(textOf(get(r, 'tools-summary'))).toBe('Off');
-    expect(textOf(get(r, 'system-summary'))).toBe('Be terse.');
+    expect(textOf(get(r, 'prompt-agent.system-prompt-state'))).toBe('Edited');
+    expect(textOf(get(r, 'prompt-agent.system-prompt-shown'))).toBe('Be terse.');
   });
 
-  it('each Edit opens that layer’s editor', async () => {
+  it('each row opens that prompt in Prompts', async () => {
     const r = await renderProviderSettings();
-    await actAsync(() => get(r, 'system-edit').props.onPress());
+    await actAsync(() => get(r, 'prompt-agent.system-prompt-open').props.onPress());
     expect(routerMock.push).toHaveBeenCalledWith({
-      pathname: '/settings/layer',
-      params: { layer: 'system' },
+      pathname: '/settings/[page]',
+      params: { page: 'prompts', prompt: 'agent.system-prompt' },
     });
-  });
-
-  it('summary helpers', () => {
-    expect(promptSummary(undefined)).toBe('None');
-    expect(promptSummary('x'.repeat(60))).toHaveLength(48);
-    expect(toolsPromptSummary(null, 'd')).toBe('Built-in default');
-    expect(toolsPromptSummary('d', 'd')).toBe('Built-in default');
-    expect(toolsPromptSummary('', 'd')).toBe('Off');
-    expect(toolsPromptSummary('', '')).toBe('Off');
-    expect(toolsPromptSummary('mine', 'd')).toBe('Edited');
-  });
-});
-
-describe('LayerEditor', () => {
-  it('tools: starts from the built-in default; Save is disabled until changed, then writes and returns', async () => {
-    const r = mount(<LayerEditor layer="tools" />);
-    expect(get(r, 'layer-editor-text').props.value).toBe('Use patch tools.');
-    expect(get(r, 'layer-editor-save').props.disabled).toBe(true);
-    await actAsync(() => get(r, 'layer-editor-text').props.onChangeText('Mine.'));
-    await actAsync(async () => {
-      get(r, 'layer-editor-save').props.onPress();
-      await flush();
-    });
-    expect(api.setPreferences).toHaveBeenCalledWith({ harnessToolsPrompt: 'Mine.' });
-    expect(routerMock.back).toHaveBeenCalled();
-  });
-
-  it('tools: Reset is disabled with no custom prompt; with one it writes null', async () => {
-    const r1 = mount(<LayerEditor layer="tools" />);
-    expect(get(r1, 'layer-editor-reset').props.disabled).toBe(true);
-    seedSettings({
-      preferences: { ...settingsFixture().preferences, harnessToolsPrompt: 'Mine.' },
-    });
-    const r2 = mount(<LayerEditor layer="tools" />);
-    await actAsync(async () => {
-      get(r2, 'layer-editor-reset').props.onPress();
-      await flush();
-    });
-    expect(api.setPreferences).toHaveBeenCalledWith({ harnessToolsPrompt: null });
-  });
-
-  it('a refusal is shown in the server’s own words, and the editor stays', async () => {
-    vi.mocked(api.setPreferences).mockRejectedValue(
-      Object.assign(new Error('HTTP 400'), {
-        body: { error: 'invalid_input', message: 'harnessSystemPrompt is not valid' },
-      }),
-    );
-    const r = mount(<LayerEditor layer="system" />);
-    await actAsync(() => get(r, 'layer-editor-text').props.onChangeText('{'));
-    await actAsync(async () => {
-      get(r, 'layer-editor-save').props.onPress();
-      await flush();
-    });
-    expect(textOf(get(r, 'layer-editor-error'))).toContain('is not valid');
-    expect(routerMock.back).not.toHaveBeenCalled();
-  });
-
-  it('Cancel returns without writing', async () => {
-    const r = mount(<LayerEditor layer="system" />);
-    await actAsync(() => get(r, 'layer-editor-cancel').props.onPress());
-    expect(api.setPreferences).not.toHaveBeenCalled();
-    expect(routerMock.back).toHaveBeenCalled();
-  });
-
-  it('says so while settings have not loaded', () => {
-    useSettingsStore.getState()._reset();
-    const r = mount(<LayerEditor layer="tools" />);
-    expect(get(r, 'layer-editor-unavailable')).toBeTruthy();
   });
 });

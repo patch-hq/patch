@@ -1,0 +1,330 @@
+[
+  {
+    "name": "set_timer",
+    "description": "Start a timer (\"ten minutes\") or set an alarm (\"for 7am\"). Patch keeps it and rings it when it is done, even after this conversation ends. Give seconds for a timer, or at for an alarm. Never use it to ask how a timer is going: that is list_timers.",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "seconds": {
+          "type": "string",
+          "description": "How long, in whole seconds (ten minutes is 600); empty for an alarm."
+        },
+        "at": {
+          "type": "string",
+          "description": "For an alarm: the time, in the account time zone, ISO (2026-12-01T07:00:00); empty for a timer."
+        },
+        "label": {
+          "type": "string",
+          "description": "What it is for (\"pasta\"); empty if the user did not say."
+        }
+      },
+      "required": []
+    }
+  },
+  {
+    "name": "list_timers",
+    "description": "Read the timers and alarms that are set and how long each has left. Answers at once. Use it for \"how are my timers\", \"how long is left\", \"what timers do I have\". It sets nothing.",
+    "schema": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    }
+  },
+  {
+    "name": "cancel_timer",
+    "description": "Cancel a timer or alarm, or stop one that is ringing. Say which by its label or id; empty when there is only one.",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "timer": {
+          "type": "string",
+          "description": "The timer's label or id; empty when there is only one."
+        }
+      },
+      "required": []
+    }
+  },
+  {
+    "name": "update_timer",
+    "description": "Change a timer: pause it, resume it, add or take off time, set a new time left, or rename it. Give what to change; more than one at once is fine.",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "timer": {
+          "type": "string",
+          "description": "The timer's label or id; empty when there is only one."
+        },
+        "add_seconds": {
+          "type": "string",
+          "description": "Seconds to add; negative to take off (\"two more minutes\" is 120)."
+        },
+        "set_seconds": {
+          "type": "string",
+          "description": "Make it this many seconds from now, replacing the time left."
+        },
+        "state": {
+          "type": "string",
+          "description": "The word \"pause\" to hold it, or \"resume\" to start it again; otherwise empty."
+        },
+        "rename": {
+          "type": "string",
+          "description": "A new name for it; otherwise empty."
+        }
+      },
+      "required": []
+    }
+  },
+  {
+    "name": "list_screens",
+    "description": "Read the screens set up in the house: each one, whether it is online and what it shows. Answers at once. It changes nothing.",
+    "schema": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    }
+  },
+  {
+    "name": "show_on_screen",
+    "description": "Put a page on a screen: a recipe, a list, a chart, anything you can write as HTML. Answers at once with the page id. One page fills the screen; more become tabs. Timers and the clock are drawn by Patch, so never put them in the page.",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "screen": {
+          "type": "string",
+          "description": "The screen's name; empty when there is only one."
+        },
+        "title": {
+          "type": "string",
+          "description": "The name on the page's tab, a word or two."
+        },
+        "html": {
+          "type": "string",
+          "description": "The page, as complete HTML."
+        },
+        "fullscreen": {
+          "type": "string",
+          "description": "The word \"true\" to fill the screen with no frame, otherwise empty."
+        }
+      },
+      "required": [
+        "title",
+        "html"
+      ]
+    }
+  },
+  {
+    "name": "update_screen",
+    "description": "Change a page that is on a screen: new HTML, a new tab name, or full screen on or off. Say which page by its title or id; empty when only one is showing.",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "screen": {
+          "type": "string",
+          "description": "The screen's name; empty when there is only one."
+        },
+        "page": {
+          "type": "string",
+          "description": "The page's title or id; empty when only one is showing."
+        },
+        "title": {
+          "type": "string",
+          "description": "A new tab name; otherwise empty."
+        },
+        "html": {
+          "type": "string",
+          "description": "The new page, as complete HTML; otherwise empty."
+        },
+        "fullscreen": {
+          "type": "string",
+          "description": "The word \"true\" or \"false\" to change full screen; otherwise empty."
+        }
+      },
+      "required": []
+    }
+  },
+  {
+    "name": "remove_from_screen",
+    "description": "Take a page off a screen; with nothing left it goes back to the clock. Say which page by its title or id; empty when only one is showing.",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "screen": {
+          "type": "string",
+          "description": "The screen's name; empty when there is only one."
+        },
+        "page": {
+          "type": "string",
+          "description": "The page's title or id; empty when only one is showing."
+        }
+      },
+      "required": []
+    }
+  },
+  {
+    "name": "show_card",
+    "description": "Leave a small note on the idle screens, like \"Bins out tonight\". Answers at once with the card id. The user taps it to dismiss it.",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string",
+          "description": "The note, a few words."
+        },
+        "detail": {
+          "type": "string",
+          "description": "A short line under it; otherwise empty."
+        },
+        "until": {
+          "type": "string",
+          "description": "When it goes by itself, in the account time zone, ISO (2026-12-04T22:00:00); otherwise empty."
+        },
+        "screens": {
+          "type": "string",
+          "description": "The screens it is for, names separated by commas; empty for every screen."
+        }
+      },
+      "required": [
+        "text"
+      ]
+    }
+  },
+  {
+    "name": "list_cards",
+    "description": "Read the notes showing on the screens. Answers at once. It changes nothing.",
+    "schema": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    }
+  },
+  {
+    "name": "dismiss_card",
+    "description": "Take a note down from every screen. Say which by its text or id; empty when only one is showing.",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "card": {
+          "type": "string",
+          "description": "The card's text or id; empty when only one."
+        }
+      },
+      "required": []
+    }
+  },
+  {
+    "name": "tv_status",
+    "description": "Say what is on the TV: which app, playing or paused, and the title when it is known. Answers at once. It changes nothing.",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "tv": {
+          "type": "string",
+          "description": "The TV's name; empty when there is only one."
+        }
+      },
+      "required": []
+    }
+  },
+  {
+    "name": "tv_open",
+    "description": "Open an app on the TV by its name, or a link (a YouTube link opens straight to the video). At bedtime it is refused until the PIN has been entered on the TV: say the reason it gives.",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "tv": {
+          "type": "string",
+          "description": "The TV's name; empty when there is only one."
+        },
+        "target": {
+          "type": "string",
+          "description": "The app name, or a link."
+        }
+      },
+      "required": [
+        "target"
+      ]
+    }
+  },
+  {
+    "name": "tv_control",
+    "description": "Control the TV: play, pause, seek, volume, standby or wake. At bedtime play and wake are refused until the PIN has been entered on the TV: say the reason it gives.",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "tv": {
+          "type": "string",
+          "description": "The TV's name; empty when there is only one."
+        },
+        "command": {
+          "type": "string",
+          "description": "One of play, pause, seek, volume, standby, wake."
+        },
+        "value": {
+          "type": "string",
+          "description": "For seek, the number of seconds from the start; for volume, 0 to 100; otherwise empty."
+        }
+      },
+      "required": [
+        "command"
+      ]
+    }
+  },
+  {
+    "name": "tv_show",
+    "description": "Put a note on the TV screen, drawn large. Answers at once. Use the screen tools for a full page.",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "tv": {
+          "type": "string",
+          "description": "The TV's name; empty when there is only one."
+        },
+        "note": {
+          "type": "string",
+          "description": "The words to show."
+        },
+        "title": {
+          "type": "string",
+          "description": "A short name for it; otherwise empty."
+        }
+      },
+      "required": [
+        "note"
+      ]
+    }
+  },
+  {
+    "name": "tv_limits",
+    "description": "Read the TV's bedtime, or change it. At bedtime the TV goes to standby and asks for a PIN when woken. Give a start and/or an end as HH:MM to change it; empty to just read it.",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "start": {
+          "type": "string",
+          "description": "Bedtime start as HH:MM, 24 hour; otherwise empty."
+        },
+        "end": {
+          "type": "string",
+          "description": "Bedtime end as HH:MM, 24 hour; otherwise empty."
+        }
+      },
+      "required": []
+    }
+  },
+  {
+    "name": "archive_chat",
+    "description": "Archive a chat, by its name or id, when the user asks to archive it. It stops anything the chat is running and takes it off the list; a later message to it brings it back. Answers at once. If several chats match it says so: ask the user which.",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "chat": {
+          "type": "string",
+          "description": "The chat's name (as the user said it) or its id."
+        }
+      },
+      "required": [
+        "chat"
+      ]
+    }
+  }
+]

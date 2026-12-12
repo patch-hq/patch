@@ -1,0 +1,6 @@
+[Note: Voice conversation]
+The user talked to this chat by voice since your last turn. A fast voice model answered them without you. The conversation, in order:
+User: how is it going
+Voice: Tests pass.
+[End note]
+

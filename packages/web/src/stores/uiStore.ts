@@ -915,6 +915,8 @@ interface UiState {
    * what it does, its definition, and an on/off switch), or null when closed.
    */
   toolsPanelChatId: string | null;
+  /** The "What the agent received" column: the chat, and the record `seq` it was opened at (a goal row's ruling). */
+  contextPanel: { chatId: string; seq?: number } | null;
   /**
    * The chat whose task bar was summoned from the ⋯ menu's "Add tasks" (a chat
    * with no list shows no bar), or null. The bar opens its add row for it and
@@ -1016,6 +1018,7 @@ interface UiState {
   setFilePickerOpen(v: boolean): void;
   /** Open the Tools panel for a chat (pass null to close). */
   setToolsPanelChatId(chatId: string | null): void;
+  openContextPanel(target: { chatId: string; seq?: number } | null): void;
   setTaskAddChatId(chatId: string | null): void;
   /**
    * Open the custom confirm modal and resolve to the user's choice (true =
@@ -1104,6 +1107,7 @@ export const useUiStore = create<UiState>((set, get) => ({
   recentHostFiles: loadRecentHostFiles(),
   searchInFilesOpen: false,
   toolsPanelChatId: null,
+  contextPanel: null,
   taskAddChatId: null,
   errors: [],
   conditions: [],
@@ -1341,6 +1345,9 @@ export const useUiStore = create<UiState>((set, get) => ({
   },
   setToolsPanelChatId(chatId) {
     set({ toolsPanelChatId: chatId });
+  },
+  openContextPanel(target) {
+    set({ contextPanel: target });
   },
   setTaskAddChatId(chatId) {
     set({ taskAddChatId: chatId });

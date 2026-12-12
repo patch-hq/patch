@@ -1,0 +1,2 @@
+Files the browser downloaded, saved on THIS computer: { filename, path, bytes, state: saving|done|failed }. Give `tabId` for one tab or omit it for all. `waitSeconds` waits for downloads still saving. Open the `path` with your ordinary file tools.
+[param] tabId: The tabId returned by patch_browser_open (or listed by patch_browser_tabs).

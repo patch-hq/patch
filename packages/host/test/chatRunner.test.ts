@@ -6,6 +6,7 @@ import { mkdtempSync, mkdirSync, realpathSync, writeFileSync, rmSync } from 'nod
 import { tmpdir, homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import pino from 'pino';
+import { editPrompts, resetPrompts } from './helpers/promptEdits.js';
 import type { WireEvent } from '@patch/wire';
 import { DEFAULT_AUTO_JOBS, SPECIAL_THREAD_IDS } from '@patch/wire';
 import { Daemon, OUT_OF_BAND_SEQ } from '../src/chatRunner.js';
@@ -2527,10 +2528,14 @@ describe('Host ChatRunner', () => {
     it('passes harnessConfig.systemPrompt through to the SDK when set (Task 3)', async () => {
       const { daemon, sdk, folder } = setup();
       sdk.enqueue([{ type: 'result', sessionId: 's1' }]);
-      daemon.setHarnessConfig({ systemPrompt: 'You are a gardening assistant.' });
-      await daemon.spawner.spawn({ folder, prompt: 'hello' });
-      await new Promise((r) => setTimeout(r, 20));
-      expect(sdk.lastOptions()?.systemPrompt).toBe('You are a gardening assistant.');
+      editPrompts({ 'agent.system-prompt': 'You are a gardening assistant.' });
+      try {
+        await daemon.spawner.spawn({ folder, prompt: 'hello' });
+        await new Promise((r) => setTimeout(r, 20));
+        expect(sdk.lastOptions()?.systemPrompt).toBe('You are a gardening assistant.');
+      } finally {
+        resetPrompts();
+      }
     });
 
     it('passes harnessConfig.skills through to the SDK when set (Task 3)', async () => {

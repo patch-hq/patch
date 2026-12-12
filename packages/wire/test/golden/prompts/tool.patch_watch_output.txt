@@ -1,0 +1,2 @@
+Read a patch_watch task's combined stdout+stderr. Pass `tail` to get only the last N lines of a long-running task instead of the whole thing.
+[param] taskId: The taskId returned by patch_watch.

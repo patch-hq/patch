@@ -8,7 +8,8 @@ import {
   type ManagerFinishedChat,
   type ManagerFinishedResultEvent,
 } from '@patch/wire';
-import { noteBlock } from '../notes.js';
+import { noteFor } from '../notes.js';
+import { prompts } from '../promptStore.js';
 import { readTrack } from '../readTrack.js';
 import type { ChatPart } from './context.js';
 import type { RemoteHost } from '../link/remoteHost.js';
@@ -46,6 +47,32 @@ function chatLabel(chat: { name: string; folder: string }): string {
   return chat.name.trim() || basename(chat.folder) || chat.folder;
 }
 
+/** The note that tells the Manager a chat finished: where it is, and its last reply. */
+export function managerFinishedNote(
+  chat: { name: string; folder: string; chatId: string; hostName?: string | null; hostId: string },
+  reply: string,
+): string {
+  return noteFor(
+    'note.manager-finished',
+    {
+      chat: chat.chatId,
+      host: chat.hostName ?? chat.hostId,
+      folder: chat.folder,
+      reply,
+    },
+    chatLabel(chat).replace(/[\]\n]/g, ' '),
+  );
+}
+
+/** The note a fresh session of a special thread starts with: the recent conversation, quoted. */
+export function handoffNote(name: string, carried: number, lines: readonly string[]): string {
+  return noteFor('note.handoff', {
+    thread: name,
+    count: String(carried),
+    conversation: lines.join('\n\n'),
+  });
+}
+
 /** The plain line after a finished-chats delivery's notes: the chat by name for one, a count otherwise, and the interval for a batch. */
 export function finishedLine(
   chats: readonly { name: string; folder: string }[],
@@ -70,7 +97,6 @@ export type SpecialThreadHost = ChatPart<
  * owns session retirement, which a chat whose session is lost shares.
  */
 export class SpecialThread {
-  private prompt: string | undefined;
   /** A Manager folder waiting for the Manager to be idle. */
   private wantedFolder: string | undefined;
 
@@ -80,22 +106,18 @@ export class SpecialThread {
     private window?: number,
   ) {}
 
-  setPrompt(prompt: string): void {
-    this.prompt = prompt;
-  }
-
   setContextWindow(window: number): void {
     this.window = window;
   }
 
   /** The Manager prompt, for the chat's turn: only the Manager gets it. */
   promptFor(chatId: string): string | undefined {
-    return chatId === SPECIAL_THREAD_IDS.manager ? this.prompt : undefined;
+    return chatId === SPECIAL_THREAD_IDS.manager ? prompts.text('agent.manager-prompt') : undefined;
   }
 
   /** A provider that takes no system prompt is never given the Manager prompt; said once per session. */
   noteNotApplied(chatId: string, model: string | undefined): void {
-    if (this.prompt === undefined || this.prompt.trim() === '') return;
+    if (prompts.text('agent.manager-prompt').trim() === '') return;
     const meta = this.host.metaStore.read(chatId);
     if (!meta || meta.managerPromptNoted === true) return;
     this.host.metaStore.update(chatId, (m) => ({ ...m, managerPromptNoted: true }));
@@ -291,18 +313,7 @@ export class SpecialThread {
           );
           reply = `(its last reply could not be read: ${(err as Error).message})`;
         }
-        return noteBlock(
-          `Finished · ${chatLabel(chat).replace(/[\]\n]/g, ' ')}`,
-          [
-            `Chat: ${chat.chatId}`,
-            `Host: ${chat.hostName ?? chat.hostId}`,
-            `Folder: ${chat.folder}`,
-            `Link: patch://chats/${chat.chatId}`,
-            '',
-            'Last reply:',
-            reply,
-          ].join('\n'),
-        );
+        return managerFinishedNote(chat, reply);
       }),
     );
     try {
@@ -404,10 +415,7 @@ export class SpecialThread {
     });
     return {
       carried: recent.length,
-      note: noteBlock(
-        'Handoff',
-        `This is a fresh session of the ${name} thread. The last ${recent.length} messages of its conversation follow, as Patch recorded them; older ones are in its history.\n\n${lines.join('\n\n')}`,
-      ),
+      note: handoffNote(name, recent.length, lines),
     };
   }
 

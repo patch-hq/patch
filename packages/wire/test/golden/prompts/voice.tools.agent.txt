@@ -1,0 +1,145 @@
+[
+  {
+    "name": "pass_to_agent",
+    "description": "Pass a request to the chat's agent, which has the user's files, data and tools and can do real work. Use it for anything you cannot answer from the chat and your own knowledge, and for every action. It answers \"received\" at once: say in a few words of your own that you have passed it on, then carry on talking and answer anything else the user says. The agent takes it when it is free. Its answer arrives later as a message: relay it as that message instructs. Until that message arrives the request is not done, so never say it is, and never pass the same request on twice.",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "request": {
+          "type": "string",
+          "description": "What the user wants, in plain words, with anything the agent needs to know to do it."
+        }
+      },
+      "required": [
+        "request"
+      ]
+    }
+  },
+  {
+    "name": "check_status",
+    "description": "Where the work you passed on stands, read from Patch at once: each request on this call (what was asked; waiting, being worked on or answered; how long ago it was sent) and what the chat's agent is doing now (idle or working, the step it is in and for how long, its last message and how old it is). Call it only when the user asks how something is going or you need to know; answers arrive by themselves.",
+    "schema": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    }
+  },
+  {
+    "name": "look_back",
+    "description": "Search this chat for earlier messages about something the chat context does not cover. Give a few key words from the question. It returns the matching messages at once; no work is done. Use it before saying you do not know something about earlier in the chat.",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string",
+          "description": "A few key words to search the chat for."
+        }
+      },
+      "required": [
+        "query"
+      ]
+    }
+  },
+  {
+    "name": "find_chats",
+    "description": "Find the user's chats by a few words of a name or folder. Answers at once, grouped under headings: active chats first, then snoozed, hidden and archived, each line saying which it is, whether the chat is working and when it was last active. The default scope is active chats only; when none match but snoozed, hidden or archived ones do, the answer counts them. Use scope all only when the user wants a snoozed, hidden or archived chat; a message to an archived chat brings it back. The Manager chat is found by its name. An empty query lists the open chats, active ones first. Never read an id aloud.",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string",
+          "description": "A few words of the chat name or folder; empty to list the open chats."
+        },
+        "scope": {
+          "type": "string",
+          "description": "active (the default, or empty) or all, to include snoozed, hidden and archived chats."
+        }
+      },
+      "required": []
+    }
+  },
+  {
+    "name": "list_open_chats",
+    "description": "List the open chats (not archived), active ones first, then snoozed and hidden ones, each line saying which it is, newest activity first within each, a page at a time, with whether it is working and when it was last active. The call started with the chats that are not hidden; use this for a fresh list, the next page, or the hidden ones (hidden true) and job chats (jobs true).",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "offset": {
+          "type": "string",
+          "description": "Where the page starts; 0 or empty for the first page."
+        },
+        "hidden": {
+          "type": "string",
+          "description": "true for only hidden chats, false for only chats that are not hidden; empty for both."
+        },
+        "jobs": {
+          "type": "string",
+          "description": "true for only chats a job started, false for only chats a person started; empty for both."
+        }
+      },
+      "required": []
+    }
+  },
+  {
+    "name": "chat_status",
+    "description": "Where one chat stands now: its status line, goal, open to-dos and the last few messages. Pass the chat's name or id. Answers at once.",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "chat": {
+          "type": "string",
+          "description": "The chat's name (as the user said it, or from find_chats) or its id."
+        }
+      },
+      "required": [
+        "chat"
+      ]
+    }
+  },
+  {
+    "name": "send_to_chat",
+    "description": "Send a message to another chat, by its name or id, to tell or ask it something. Its agent receives it as if the user had typed it and works on it. It always goes: it answers \"sent\" at once, or \"queued behind the current turn\" when that chat is busy and will take it next, in order, or \"queued: ...\" when the chat's computer is offline and it will get the message when it is back. Say in a few words of your own that it has gone, then carry on. When that chat has replied, the reply arrives as a message naming the chat: tell the user the gist in a sentence or two, not the whole text. If the reply is only a receipt (the chat saying it has passed the request on, with no answer in it), say nothing. Until a reply arrives the question is not answered, so never say it is. A message to an archived chat brings it back. If the name fits no chat or several, the result says so: ask the user which.",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "chat": {
+          "type": "string",
+          "description": "The chat's name (as the user said it, or from find_chats) or its id."
+        },
+        "message": {
+          "type": "string",
+          "description": "What to tell the chat, written as the user would put it to that chat."
+        }
+      },
+      "required": [
+        "chat",
+        "message"
+      ]
+    }
+  },
+  {
+    "name": "end_call",
+    "description": "Hang up. Use it only when the user says goodbye or asks you to hang up, or, on a call an agent made to the user, once they have answered and anything they asked for has been passed on. Never hang up because the user is quiet: silence is not the end of a call, and the user may be busy or listening. Say a short goodbye first; the call ends once it has been heard.",
+    "schema": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    }
+  },
+  {
+    "name": "switch_chat",
+    "description": "Move this call to another chat, when the user asks to talk to a different chat. Give the chat as the user named it, or its id. The call carries on there and that chat as it stands arrives as a message; answers still owed from this chat arrive as before, labelled with their chat. If the name fits no chat or several, the result says so: ask the user which.",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "chat": {
+          "type": "string",
+          "description": "The chat to move to, as the user named it, or its id."
+        }
+      },
+      "required": [
+        "chat"
+      ]
+    }
+  }
+]

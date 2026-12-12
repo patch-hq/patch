@@ -23,6 +23,7 @@ import type { AddressBook } from '../jobs/webhook/addresses.js';
 import { registerWebhookRoutes } from '../jobs/webhook/ingress.js';
 import { registerJobsDiagRoutes } from '../dev-diag.js';
 import { accountZone, DEFAULT_SETTINGS } from '../settings.js';
+import { promptTextFrom } from '../prompt-text.js';
 import type { SharedSettingsService } from '../shared-settings.js';
 import type { WsHub } from '../ws-hub.js';
 import type { CoreArea } from './core.js';
@@ -84,6 +85,8 @@ export function buildJobsArea(
     hostLink,
   } = core;
   const { jobs, settings, notifications, hub } = deps;
+  // The catalogue text the jobs write, read at each send so a Settings edit reaches the next fire.
+  const promptText = promptTextFrom(() => settings.current().promptOverrides);
 
   const jobAlerts = new JobAlerts(
     accountDir,
@@ -129,7 +132,8 @@ export function buildJobsArea(
     chatLinks: jobChatLinks,
     // Read per fire so a change in Settings reaches the next one.
     defaultModel: () => settings.current().jobDefaultModel ?? DEFAULT_SETTINGS.jobDefaultModel,
-    autonomyPrompt: () => settings.current().jobAutonomyPrompt,
+    promptText,
+    autonomyPrompt: () => promptText('job.autonomy'),
     // Retires a one-off job once a fire settles ok.
     jobs,
   });

@@ -1,0 +1,1 @@
+The chat's agent called the user and they have just answered. Open the call by telling them why it called, in a sentence or two, then wait for their answer: "The build finished."

@@ -5,7 +5,10 @@
 // status reflects the chat as a whole; and a side branch can send its
 // conclusion back into its parent track.
 
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { editPrompts, resetPrompts } from './helpers/promptEdits.js';
+
+afterEach(resetPrompts);
 import { mkdtempSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -372,7 +375,7 @@ describe('spec/04 § Branching — parallel branches', () => {
   it('a side turn is an ordinary turn: it gets the tools guidance and its end is accounted like any other', async () => {
     const ended: string[] = [];
     const { daemon, sdk, folder } = setup({ onTurnEnd: (chatId) => ended.push(chatId) });
-    daemon.setHarnessConfig({ toolsPrompt: 'TOOLS' });
+    editPrompts({ 'agent.tools-guidance': 'TOOLS' });
     const prompts: Array<string | undefined> = [];
     const realRun = sdk.run.bind(sdk);
     sdk.run = ((o) => {

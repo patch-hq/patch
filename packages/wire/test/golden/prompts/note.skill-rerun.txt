@@ -1,0 +1,7 @@
+[Note: Skill /deploy re-run]
+You were already given /deploy earlier in this chat. This is its current content on disk; follow it in place of the earlier version.
+
+# Deploy
+Run the deploy.
+[End note]
+

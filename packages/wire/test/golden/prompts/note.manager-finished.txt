@@ -1,0 +1,10 @@
+[Note: Finished · Release]
+Chat: chat-9
+Host: studio
+Folder: /work/app
+Link: patch://chats/chat-9
+
+Last reply:
+Tests pass; the changelog is written.
+[End note]
+

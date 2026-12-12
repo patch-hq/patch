@@ -29,6 +29,7 @@ import { MiniSidebar } from './components/MiniSidebar.js';
 import { SidebarExpandButton } from './components/SidebarExpandButton.js';
 import { SidebarBackdrop } from './components/SidebarBackdrop.js';
 import { ToolsPanel } from './components/ToolsPanel.js';
+import { ContextPanel } from './components/ContextPanel.js';
 import { SideThreadsPanel, SideThreadsReconciler } from './components/SideThreadsPanel.js';
 import { ColumnDivider } from './components/ColumnDivider.js';
 import { OfflineBanner } from './components/OfflineBanner.js';
@@ -739,6 +740,7 @@ export function AppShell(): JSX.Element {
         {/* The Tools sidebar's own column. It renders null unless a chat has
             it open, so it costs nothing the rest of the time. */}
         {zen ? null : <ToolsPanel />}
+        {zen ? null : <ContextPanel />}
         {/* spec/14 § Side threads panel — docked panels live inside their
             chat's tab (PaneArea); this arms new-thread opening and hosts the
             popped-out floating window. */}

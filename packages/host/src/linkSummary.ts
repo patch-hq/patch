@@ -6,6 +6,7 @@
 // NO FALLBACK: an OAuth miss, SDK error, timeout or empty reply is a thrown
 // error / null the handler turns into `ok:false` — never an empty summary.
 
+import { prompts, type PromptStore } from './promptStore.js';
 import type { SdkBackend } from './sdkBackend.js';
 import { oneShotText } from './oneShotText.js';
 import type { RunOnAccountWithCredit } from './accountFailover.js';
@@ -22,8 +23,22 @@ export interface SummariseLinkInput {
   folder: string;
 }
 
-export function buildLinkSummaryPrompt(input: Pick<SummariseLinkInput, 'prompt' | 'url' | 'text'>) {
-  return [input.prompt, '', `URL: ${input.url}`, '', 'Page text:', input.text].join('\n');
+/**
+ * The instruction is the user's edit when this host holds one; until the server's settings move onto
+ * `promptOverrides`, an edit made in the old field reaches the host only in the request's `prompt`.
+ */
+export function buildLinkSummaryPrompt(
+  input: Pick<SummariseLinkInput, 'prompt' | 'url' | 'text'>,
+  store: PromptStore = prompts,
+) {
+  const instruction = store.edited('oneshot.link-summary.instruction')
+    ? store.text('oneshot.link-summary.instruction')
+    : input.prompt;
+  return [
+    instruction,
+    '',
+    store.render('oneshot.link-summary.page', { url: input.url, text: input.text }),
+  ].join('\n');
 }
 
 export function makeLinkSummariser(opts: {

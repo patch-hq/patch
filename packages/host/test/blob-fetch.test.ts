@@ -14,11 +14,26 @@ import { handleBlobRequest, type BlobSource } from '../src/blobFetch.js';
 const silent = pino({ level: 'silent' });
 const SHA = 'b'.repeat(64);
 
-function ask(source: BlobSource): Extract<WireEvent, { type: 'patch.blob.response' }>[] {
+/** A source whose context reader fails the test if asked: these cases are about chat blobs. */
+const noContext: BlobSource['readContextBlob'] = () => {
+  throw new Error('a chat blob request must not read the context store');
+};
+
+function ask(
+  source: Pick<BlobSource, 'readChatBlob'> & Partial<BlobSource>,
+  kind?: 'context',
+): Extract<WireEvent, { type: 'patch.blob.response' }>[] {
   const sent: WireEvent[] = [];
   handleBlobRequest(
-    { type: 'patch.blob.request', requestId: 'r1', hostId: 'd1', chatId: 'c1', sha: SHA },
-    source,
+    {
+      type: 'patch.blob.request',
+      requestId: 'r1',
+      hostId: 'd1',
+      chatId: 'c1',
+      sha: SHA,
+      ...(kind ? { kind } : {}),
+    },
+    { readContextBlob: noContext, ...source },
     (e) => sent.push(e),
     silent,
     'd1',
@@ -78,5 +93,35 @@ describe('handleBlobRequest', () => {
     expect(out).toHaveLength(1);
     expect(out[0]!.ok).toBe(false);
     expect(out[0]!.error).toMatchObject({ code: 'internal', message: 'chat not found: c1' });
+  });
+
+  describe("kind 'context'", () => {
+    const noChat: BlobSource['readChatBlob'] = () => {
+      throw new Error('a context request must not read the chat blobs');
+    };
+
+    it('serves the context store, not the chat blobs, with the text it holds', () => {
+      const bytes = Buffer.from('# CLAUDE.md', 'utf8');
+      const out = ask(
+        {
+          readChatBlob: noChat,
+          readContextBlob: () => ({ bytes, mime: 'text/plain; charset=utf-8' }),
+        },
+        'context',
+      );
+      expect(out).toHaveLength(1);
+      expect(out[0]).toMatchObject({
+        ok: true,
+        mime: 'text/plain; charset=utf-8',
+        data: bytes.toString('base64'),
+      });
+    });
+
+    it('a hash the chat does not hold is not_found, never an empty success', () => {
+      const out = ask({ readChatBlob: noChat, readContextBlob: () => null }, 'context');
+      expect(out[0]!.ok).toBe(false);
+      expect(out[0]!.error?.code).toBe('not_found');
+      expect(out[0]!.data).toBeUndefined();
+    });
   });
 });

@@ -1,0 +1,2 @@
+Run JavaScript in the page (or in the iframe whose address contains `frameUrl`) and return its JSON value: an expression ("document.title") or a function ("() => localStorage.length"); promises are awaited. Cut at 100000 characters. For debugging and for reading what the page holds that patch_browser_read does not.
+[param] tabId: The tabId returned by patch_browser_open (or listed by patch_browser_tabs).

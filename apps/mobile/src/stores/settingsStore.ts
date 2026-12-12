@@ -11,7 +11,11 @@
 // account's real ones.
 
 import { create } from 'zustand';
-import { withDisplayLabels, type ExperimentalFeatureKey } from '@patch/wire';
+import {
+  withDisplayLabels,
+  type ExperimentalFeatureKey,
+  type PromptOverridesPatch,
+} from '@patch/wire';
 import { api, type AccountPreferences, type SettingsResponse, type SharedState } from '../api/rest';
 
 interface SettingsState {
@@ -25,6 +29,11 @@ interface SettingsState {
    * Rejects on failure so the control that asked can report it.
    */
   updatePreferences(patch: Partial<AccountPreferences>): Promise<void>;
+  /**
+   * Save or delete prompts (a merge by id, `null` deletes). Rejects when the server refuses
+   * (`invalid_prompt`) or did not commit what was asked.
+   */
+  updatePrompts(patch: PromptOverridesPatch): Promise<void>;
   /**
    * Take a committed shared state (spec/01 § Settings) — a write's answer or a
    * `settings.changed` push. A state older than the one held is ignored.
@@ -71,6 +80,18 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   },
   async updatePreferences(patch) {
     const { preferences } = await api.setPreferences(patch);
+    const current = get().data;
+    if (current) set({ data: { ...current, preferences } });
+  },
+  async updatePrompts(patch) {
+    const { preferences } = await api.setPreferences({ promptOverrides: patch });
+    // NO FALLBACK: a prompt the server did not commit as asked is a failure, not a success.
+    for (const [id, want] of Object.entries(patch)) {
+      const got = preferences.promptOverrides[id];
+      if (want === null ? got !== undefined : got !== undefined && got.text !== want.text) {
+        throw new Error(`the server did not save ${id}`);
+      }
+    }
     const current = get().data;
     if (current) set({ data: { ...current, preferences } });
   },

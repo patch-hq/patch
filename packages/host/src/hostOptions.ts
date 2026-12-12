@@ -1,3 +1,4 @@
+import type { JudgeAsked } from './context/capture.js';
 import type { SendInputOptions } from './sendOptions.js';
 import { type DurableTurnConfig } from './durableTurn.js';
 import type { SleepGuard } from './sleepGuard.js';
@@ -263,7 +264,10 @@ export interface HostOptions {
    * next stop tries again. Optional so existing host tests never touch the SDK
    * for a goal.
    */
-  evaluateGoal?: (input: GoalEvalInput) => Promise<GoalEvalResult | null>;
+  evaluateGoal?: (
+    input: GoalEvalInput,
+    onAsked?: (asked: JudgeAsked) => void,
+  ) => Promise<GoalEvalResult | null>;
   /** The strictness a goal set made by the host (`/goal <text>`, a job, the agent) starts with: Settings → Goals, read per goal. */
   goalStrictness?: () => GoalStrictness;
   /**
@@ -352,12 +356,9 @@ export interface HostOptions {
   titleGenRetryDelayMs?: number;
   /**
    * Per-host harness config (Task 3). When set, overrides the SDK query
-   * options for every turn on this host. `systemPrompt` replaces the SDK
-   * default; `skills` controls which skills are visible.
+   * options for every turn on this host. `skills` controls which skills are visible.
    */
   harnessConfig?: {
-    systemPrompt?: string;
-    toolsPrompt?: string;
     skills?: string[] | 'all';
     /** spec/14 § Agent behavior — Memory toggle, applied by the adapter. */
     memoryEnabled?: boolean;

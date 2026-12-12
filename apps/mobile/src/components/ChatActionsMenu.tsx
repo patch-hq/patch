@@ -155,6 +155,9 @@ export function ChatActionsMenu({
       case 'tasks':
         useUiStore.getState().setTaskAddChatId(chatId);
         return;
+      case 'context':
+        useUiStore.getState().openContextSheet({ chatId });
+        return;
       case 'goal':
         showGoalEditor({ chatId });
         return;

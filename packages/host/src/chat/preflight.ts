@@ -16,11 +16,14 @@ import { checkChatFolderAccess } from '../folderAccess.js';
 import { harnessOfModel, harnessOfSessionId, harnessTraitsForModel } from '../harnesses.js';
 import { persistedUserContent } from '../history.js';
 import type { OAuthCheckResult } from '../hostOptions.js';
-import { extractNotes, noteBlock } from '../notes.js';
+import { extractNotes, noteFor } from '../notes.js';
 import { chatDirOf } from '../meta.js';
 import type { ChatContext, ChatPart } from './context.js';
 import { makePreviewSnippet } from './prompt.js';
 import type { TurnRun } from './turnRun.js';
+
+/** The note a fresh Manager session starts with: every chat that is open. */
+export const openChatsNote = (roster: string): string => noteFor('note.open-chats', { roster });
 
 export type PreflightHost = ChatPart<
   | 'accounts'
@@ -222,7 +225,7 @@ export class Preflight {
     run.prompt = host.specialThread.beforeTurn(run.chatId) + run.prompt;
     // A fresh Manager session knows every open chat; a roster that cannot be read fails the turn.
     if (!state.sessionId && host.opts.openChatsRoster) {
-      run.prompt = noteBlock('Open chats', await host.opts.openChatsRoster()) + run.prompt;
+      run.prompt = openChatsNote(await host.opts.openChatsRoster()) + run.prompt;
     }
   }
 

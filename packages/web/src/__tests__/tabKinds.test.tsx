@@ -62,7 +62,11 @@ describe('addresses that already exist keep working', () => {
     ['/jobs/sequence/h1', { kind: 'jobSequence', head: 'h1' }],
     ['/settings', { kind: 'settings' }],
     ['/settings/usage', { kind: 'settings', page: 'providers' }],
-    ['/settings/prompts', { kind: 'settings', page: 'agent' }],
+    ['/settings/prompts', { kind: 'settings', page: 'prompts' }],
+    [
+      '/settings/prompts?prompt=goal.judge.core',
+      { kind: 'settings', page: 'prompts', prompt: 'goal.judge.core' },
+    ],
     ['/settings/no-such-page', { kind: 'settings' }],
     ['/pads', { kind: 'pads' }],
     ['/pads/new', { kind: 'newPad' }],

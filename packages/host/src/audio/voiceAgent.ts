@@ -28,7 +28,8 @@ import { unknownArgs, unknownArgsMessage } from '../toolArgs.js';
 import type { VoiceRelayInstructions } from '@patch/wire';
 import type { VoiceHandoff } from '@patch/wire/audio';
 import type { VoiceTurnSource } from './session.js';
-import { spokenNow, spokenTime } from '@patch/wire';
+import { PROMPT_CATALOGUE, spokenNow, spokenTime } from '@patch/wire';
+import { prompts, type PromptStore } from '../promptStore.js';
 import { accountTimeZone } from '../accountTime.js';
 
 export const PASS_TO_AGENT_TOOL_NAME = 'pass_to_agent';
@@ -250,8 +251,7 @@ export function voiceAgentTools(opts: {
 }
 
 /** What the voice must know about its own output, whatever the user's instructions say. */
-export const SPOKEN_REPLY_RULE =
-  'Your replies are spoken aloud, not read: use plain spoken sentences, with no emoji, symbols or markdown.';
+export const SPOKEN_REPLY_RULE = PROMPT_CATALOGUE.get('voice.spoken-reply-rule').default;
 
 /**
  * The voice agent's instructions: the user's voice instructions, then any
@@ -259,18 +259,21 @@ export const SPOKEN_REPLY_RULE =
  * speaking-aloud prompt, who is speaking), then the tone, then the start
  * context, then the one fixed rule that replies are spoken.
  */
-export function voiceAgentInstructions(parts: {
-  instructions: string;
-  extra?: string[];
-  tone?: string;
-  startContext?: string;
-}): string {
+export function voiceAgentInstructions(
+  parts: {
+    instructions: string;
+    extra?: string[];
+    tone?: string;
+    startContext?: string;
+  },
+  store: PromptStore = prompts,
+): string {
   return [
     parts.instructions,
     ...(parts.extra ?? []),
     parts.tone ?? '',
     parts.startContext ?? '',
-    SPOKEN_REPLY_RULE,
+    store.text('voice.spoken-reply-rule'),
   ]
     .map((p) => p.trim())
     .filter((p) => p !== '')
@@ -374,28 +377,39 @@ export interface StartFacts {
 }
 
 /** The instant part of the start context. */
-export function startContextText(facts: StartFacts, now: number): string {
-  const lines = ['THE CHAT AS IT STANDS', `It is now ${spokenNow(now, accountTimeZone())}.`];
-  lines.push(`Chat: ${facts.name ?? 'not named yet'}`);
-  if (facts.goal) lines.push(`Goal: ${facts.goal}`);
+export function startContextText(
+  facts: StartFacts,
+  now: number,
+  store: PromptStore = prompts,
+): string {
+  const lines = [
+    store.render('voice.start-context.head', {
+      now: spokenNow(now, accountTimeZone()),
+      name: facts.name ?? 'not named yet',
+    }),
+  ];
+  if (facts.goal) lines.push(store.render('voice.start-context.goal', { goal: facts.goal }));
   if (facts.openQuestions.length > 0) {
-    lines.push('Questions to the user still open:', ...facts.openQuestions.map((q) => `- ${q}`));
+    lines.push(
+      store.text('voice.start-context.open-questions'),
+      ...facts.openQuestions.map((q) => `- ${q}`),
+    );
   }
   if (facts.recent.length === 0) {
-    lines.push('The chat has no messages yet.');
+    lines.push(store.text('voice.start-context.no-messages'));
   } else {
-    lines.push('The last messages, oldest first:');
+    lines.push(store.text('voice.start-context.recent'));
     for (const m of facts.recent) {
       const text =
         m.text.length > START_MESSAGE_MAX_CHARS
-          ? `${m.text.slice(0, START_MESSAGE_MAX_CHARS).trimEnd()} … (cut; look_back for more)`
+          ? `${m.text.slice(0, START_MESSAGE_MAX_CHARS).trimEnd()}${store.text('voice.start-context.cut')}`
           : m.text;
       lines.push(
         `[${spokenTime(m.at, now, accountTimeZone())}] ${m.role === 'user' ? 'User' : 'Agent'}: ${text}`,
       );
     }
   }
-  lines.push(`For anything older, use ${LOOK_BACK_TOOL_NAME}.`);
+  lines.push(store.render('voice.start-context.older', { tool: LOOK_BACK_TOOL_NAME }));
   return lines.join('\n');
 }
 
@@ -404,16 +418,17 @@ export function startContextText(facts: StartFacts, now: number): string {
  * Agent-initiated voice): the voice opens by telling the user why the agent
  * called, then waits for their answer.
  */
-export function callOpening(reason: string): string {
-  return (
-    "The chat's agent called the user and they have just answered. Open the call by telling " +
-    `them why it called, in a sentence or two, then wait for their answer: "${reason.trim()}"`
-  );
+export function callOpening(reason: string, store: PromptStore = prompts): string {
+  return store.render('voice.call-opening', { reason: reason.trim() });
 }
 
 /** What the voice is told when the call has moved to another chat. */
-export function switchedMessage(name: string, context: string): string {
-  return `The call is now on the chat "${name}".\n${context}`;
+export function switchedMessage(
+  name: string,
+  context: string,
+  store: PromptStore = prompts,
+): string {
+  return store.render('voice.switched', { name, context });
 }
 
 /**
@@ -421,8 +436,8 @@ export function switchedMessage(name: string, context: string): string {
  * the call moves to its device mid-reply: the rest of the reply, from the start
  * of the sentence the old device was saying.
  */
-export function continuedMessage(unspoken: string): string {
-  return `The user moved this call to another device while you were speaking. Carry on from the start of the sentence you were in, in the same voice and with no greeting or mention of the move, saying exactly these words and nothing before them:\n${unspoken}`;
+export function continuedMessage(unspoken: string, store: PromptStore = prompts): string {
+  return store.render('voice.continued', { unspoken });
 }
 
 /** How long ago, in words the voice can say. */

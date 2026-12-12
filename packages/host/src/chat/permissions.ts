@@ -2,7 +2,6 @@ import { randomUUID } from 'node:crypto';
 import { dirname } from 'node:path';
 import type { ChatPermissionRequestEvent, PermissionDecisionBy, WireEvent } from '@patch/wire';
 import {
-  DEFAULT_QUESTION_EXPIRED_PROMPT,
   QUESTION_EXPIRY_SECONDS_DEFAULT,
   QUESTION_EXPIRY_SECONDS_MAX,
   QUESTION_EXPIRY_SECONDS_MIN,
@@ -11,6 +10,7 @@ import { clearPendingDecision, persistPendingDecision } from '../pendingDecision
 import type { ReleaseCause } from '../turnControl.js';
 import type { ChatPart } from './context.js';
 import { KeyedTimers } from './keyedTimers.js';
+import { prompts } from '../promptStore.js';
 import {
   PermissionEditInvalidError,
   computeEditInfo,
@@ -19,8 +19,6 @@ import {
 } from './permissionEdits.js';
 import {
   ASK_USER_QUESTION,
-  PERMISSION_STOPPED_MESSAGE,
-  QUESTION_SUPERSEDED_MESSAGE,
   answerWindow,
   defaultDenyMessage,
   refusal,
@@ -81,7 +79,6 @@ export class ChatPermissions {
   private questionExpiry: QuestionExpirySetting = {
     enabled: true,
     seconds: QUESTION_EXPIRY_SECONDS_DEFAULT,
-    expiredPrompt: DEFAULT_QUESTION_EXPIRED_PROMPT,
   };
 
   constructor(private readonly host: PermissionsHost) {}
@@ -91,7 +88,7 @@ export class ChatPermissions {
   }
 
   /** Throws on a window outside the wire's bounds: a clamp would leave Settings showing a number the host is not running. */
-  setQuestionExpiry(next: { enabled?: boolean; seconds?: number; expiredPrompt?: string }): void {
+  setQuestionExpiry(next: { enabled?: boolean; seconds?: number }): void {
     if (next.seconds !== undefined) {
       if (
         !Number.isInteger(next.seconds) ||
@@ -105,7 +102,6 @@ export class ChatPermissions {
       this.questionExpiry.seconds = next.seconds;
     }
     if (next.enabled !== undefined) this.questionExpiry.enabled = next.enabled;
-    if (next.expiredPrompt !== undefined) this.questionExpiry.expiredPrompt = next.expiredPrompt;
   }
 
   questionExpirySetting(): { enabled: boolean; seconds: number } {
@@ -442,7 +438,10 @@ export class ChatPermissions {
     this.respond({
       requestId,
       decision: 'deny',
-      denyMessage: cause === 'message' ? QUESTION_SUPERSEDED_MESSAGE : PERMISSION_STOPPED_MESSAGE,
+      denyMessage:
+        cause === 'message'
+          ? prompts.text('denial.question-superseded')
+          : prompts.text('denial.permission-stopped'),
       by: 'cancelled',
     });
   }

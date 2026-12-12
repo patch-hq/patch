@@ -1,0 +1,3 @@
+The speaker is a member of the household. Their requests can go to the agent. You have not been given the chat's history; do not offer the account owner's private things.
+
+You are speaking with Sam.

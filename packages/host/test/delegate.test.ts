@@ -8,7 +8,10 @@
 // delegate-specific code paths worth re-testing here (see the "restart"
 // describe block below for what that leaves to verify directly).
 
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { editPrompts, resetPrompts } from './helpers/promptEdits.js';
+
+afterEach(resetPrompts);
 import { mkdtempSync, mkdirSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -162,7 +165,7 @@ describe('patch_delegate', () => {
 
   it('tells the child its final reply is delivered automatically, and tells no other chat', async () => {
     const { daemon, sdk, events, folder } = setup();
-    daemon.setHarnessConfig({ toolsPrompt: 'TOOLS' });
+    editPrompts({ 'agent.tools-guidance': 'TOOLS' });
     const runs: Array<{ prompt?: string; toolsPrompt?: string | undefined }> = [];
     const realRun = sdk.run.bind(sdk);
     sdk.run = ((o) => {

@@ -1,5 +1,6 @@
 // How a voice call reaches the account's chats: one lookup, one delivery path, per-call voice, the Manager's voice tools. The Daemon is attached later.
 
+import { prompts } from './promptStore.js';
 import type { PlanCredits } from './audio/elevenlabs-usage.js';
 import {
   fetchConversationBreakdown,
@@ -21,10 +22,7 @@ import type { Logger } from 'pino';
 type VoiceDeps = Parameters<typeof createChatVoice>[0];
 
 export interface ChatVoiceWiringDeps {
-  settings: Pick<
-    HostSettings,
-    'voiceRelay' | 'voiceStartMessages' | 'managerVoicePrompt' | 'managerPrompt' | 'runsManager'
-  >;
+  settings: Pick<HostSettings, 'voiceStartMessages' | 'runsManager'>;
   serverAsk: ServerAsk;
   serverApi: Pick<ServerApiClient, 'request'>;
   peekFromServer: (req: {
@@ -121,7 +119,12 @@ export function createChatVoiceWiring(deps: ChatVoiceWiringDeps): ChatVoiceWirin
 
   const chatVoice = createChatVoice({
     replies: deps.replies,
-    relayInstructions: () => settings.voiceRelay,
+    relayInstructions: () => ({
+      handoffAnswer: prompts.text('voice.relay.handoff-answer'),
+      chatReply: prompts.text('voice.relay.chat-reply'),
+      unprompted: prompts.text('voice.relay.unprompted'),
+      failure: prompts.text('voice.relay.failure'),
+    }),
     daemon: {
       get voice() {
         return daemon().voice;
@@ -189,8 +192,8 @@ export function createChatVoiceWiring(deps: ChatVoiceWiringDeps): ChatVoiceWirin
 
   const managerVoice = createManagerVoiceTools({
     logger: logger.child({ component: 'manager-voice' }),
-    voicePrompt: () => settings.managerVoicePrompt,
-    managerPrompt: () => settings.managerPrompt,
+    voicePrompt: () => prompts.text('voice.manager.prompt'),
+    managerPrompt: () => prompts.text('agent.manager-prompt'),
     lookup,
     timers: serverAsk.timers,
     screens: serverAsk.screens,

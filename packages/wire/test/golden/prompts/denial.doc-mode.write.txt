@@ -1,0 +1,1 @@
+This document is open in comment mode — direct Write is refused. Use patch_doc_suggest or patch_doc_comment instead, or ask the user to switch the document back to Change mode.

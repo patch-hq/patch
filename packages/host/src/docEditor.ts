@@ -18,7 +18,7 @@ import {
   type DocSuggestion,
   type DocThread,
 } from './docSidecar.js';
-import { noteBlock } from './notes.js';
+import { noteFor } from './notes.js';
 import { unifiedDiff } from './unifiedDiff.js';
 
 /** Why a doc view/action was refused; `path_escape`/`not_found` come from the folder guard. */
@@ -148,13 +148,7 @@ export class DocEditor {
         continue;
       }
       if (after === before) continue;
-      out += noteBlock(
-        'Document edited',
-        `The user edited ${relPath} since you last saw it. Diff:\n` +
-          '```diff\n' +
-          unifiedDiff(relPath, before, after) +
-          '```',
-      );
+      out += documentEditedNote(relPath, unifiedDiff(relPath, before, after));
     }
     return out;
   }
@@ -164,16 +158,7 @@ export class DocEditor {
     const owed = this.pendingComments.get(chatId);
     if (!owed || owed.length === 0) return '';
     this.pendingComments.delete(chatId);
-    return owed
-      .map((c) =>
-        noteBlock(
-          'New comment',
-          `The user left a comment on ${c.path} (thread ${c.threadId}), anchored to: "${c.anchor}"\n` +
-            `Comment: ${c.text}\n` +
-            `Reply with patch_doc_reply({ path: ${JSON.stringify(c.path)}, threadId: ${JSON.stringify(c.threadId)}, text: ... }).`,
-        ),
-      )
-      .join('');
+    return owed.map((c) => newCommentNote(c)).join('');
   }
 
   private queueComment(
@@ -519,4 +504,26 @@ export class DocEditor {
       },
     };
   }
+}
+
+/** The note that tells the agent the user edited a document: the unified diff. */
+export function documentEditedNote(relPath: string, diff: string): string {
+  return noteFor('note.document-edited', { path: relPath, diff });
+}
+
+/** The note that tells the agent the user commented on a document, and how to reply. */
+export function newCommentNote(c: {
+  path: string;
+  threadId: string;
+  anchor: string;
+  text: string;
+}): string {
+  return noteFor('note.new-comment', {
+    path: c.path,
+    thread: c.threadId,
+    anchor: c.anchor,
+    comment: c.text,
+    'path-json': JSON.stringify(c.path),
+    'thread-json': JSON.stringify(c.threadId),
+  });
 }

@@ -1,0 +1,5 @@
+Leave a small glance card on the user's idle screens and in the app, e.g. "Bins out tonight". Use it for a short reminder they should notice in passing, not for anything that needs a page (use patch_show_on_screen). The user taps it to dismiss it, which dismisses it everywhere. Give `until` so it goes by itself when it stops being true. Returns the card id.
+[param] text: The note, a few words (120 characters at most).
+[param] detail: A short line under it (300 characters at most).
+[param] until: When it expires, with its UTC offset, ISO 8601 (2026-12-04T22:00:00+00:00). Absent: it stays until dismissed.
+[param] screens: The screens it is for, by name or id (from patch_list_screens). Absent: every screen.

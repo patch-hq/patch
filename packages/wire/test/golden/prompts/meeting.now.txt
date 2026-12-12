@@ -1,0 +1,1 @@
+"now": a one-line headline on what is being discussed right now, at most 3 short bullets, and who has been speaking (or empty).

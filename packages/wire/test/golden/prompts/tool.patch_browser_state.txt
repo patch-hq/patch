@@ -1,0 +1,5 @@
+Cookies and localStorage of the tab's browser profile, e.g. to sign in with a saved session. `action`: get (cookies + localStorage origins, optionally only `domain`; the values ARE returned to you), set (`cookies`, `origins` [{origin, localStorage:[{name,value}]}], and/or `localStorage` {key:value} for the page's own origin), save (write the whole state to `path` on this computer, mode 600 — returns only counts, so secrets stay out of the conversation), load (apply a state file from `path`), clear (`cookies` and/or `localStorage`). The "logged-in" profile is shared by every chat on this computer: what you set stays set.
+[param] tabId: The tabId returned by patch_browser_open (or listed by patch_browser_tabs).
+[param] path: save/load: an absolute path on this computer.
+[param] cookies: set: cookie objects (name, value, and domain+path or url); clear: true to clear cookies.
+[param] localStorage: set: {key:value} for the current origin; clear: true to clear it.

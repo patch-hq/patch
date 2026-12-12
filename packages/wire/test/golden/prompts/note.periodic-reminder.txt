@@ -1,0 +1,5 @@
+[Note: Reminder]
+Reminder set on this chat by the user, repeated periodically:
+Drink water.
+[End note]
+

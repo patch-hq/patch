@@ -1,0 +1,2 @@
+Cancel a timer or alarm, or stop one that is ringing.
+[param] timer: Which timer: its label or id (from patch_list_timers). Empty when there is only one.

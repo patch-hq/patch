@@ -8,21 +8,11 @@ import { settingsUrl, stubSettingsApi } from './settingsHarness.js';
 test('Prompts page: Enter in the autonomy prompt adds a newline', async ({ page }) => {
   await stubSettingsApi(page);
   await page.goto(settingsUrl('prompts'));
-  await page.getByTestId('prompt-job-autonomy-edit').click();
-  const box = page.getByTestId('prompt-job-autonomy-text');
+  await page.getByTestId('prompts-search').fill('autonomously');
+  await page.getByTestId('prompt-job.autonomy-edit').click();
+  const box = page.getByTestId('prompt-job.autonomy-text');
   await box.fill('one');
   await box.press('End');
-  await box.press('Enter');
-  await box.pressSequentially('two');
-  await expect(box).toHaveValue('one\ntwo');
-});
-
-test('Jobs defaults: Enter in the autonomy prompt adds a newline', async ({ page }) => {
-  await stubSettingsApi(page);
-  await page.goto(settingsUrl('jobs'));
-  await page.getByTestId('prompt-job-autonomy-edit').click();
-  const box = page.getByTestId('prompt-job-autonomy-text');
-  await box.fill('one');
   await box.press('Enter');
   await box.pressSequentially('two');
   await expect(box).toHaveValue('one\ntwo');

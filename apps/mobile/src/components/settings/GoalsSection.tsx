@@ -1,16 +1,14 @@
 // Settings → Goals (spec/14 § `/settings` details — Goals): the judge model, the
-// default judge for new goals, and optional extra guidance for the
-// judge (full screen, in the same editor as the other prompts). Account-wide
+// default judge for new goals, and the judge's prompts (links into Settings → Prompts). Account-wide
 // shared settings; every host applies them on its next judgement.
 
 import React from 'react';
-import { useRouter } from 'expo-router';
 import { SettingsSection } from '../SettingsSection';
 import { ModelChoice } from './ModelChoice';
-import { promptSummary } from './AgentBehaviorSection';
+import { PromptLink } from './PromptLink';
 import { writePreferences } from './PreferenceSections';
 import { SettingsPage } from './SettingsPage';
-import { Chips, SettingsButton, WithSettings } from './ui';
+import { Chips, WithSettings } from './ui';
 import { Row } from '../ui/Row';
 import { GOAL_STRICTNESS_LABELS, GOAL_STRINGENCIES, strictnessFromSetting } from '@patch/wire';
 import type { GoalStringency } from '@patch/wire';
@@ -27,7 +25,6 @@ export function GoalsPage(): React.ReactElement {
 }
 
 function GoalControls({ preferences }: { preferences: AccountPreferences }): React.ReactElement {
-  const router = useRouter();
   return (
     <SettingsSection title="Goals" testID="settings-goals">
       <ModelChoice
@@ -51,21 +48,8 @@ function GoalControls({ preferences }: { preferences: AccountPreferences }): Rea
           />
         }
       />
-      <Row
-        title="Judge guidance"
-        subtitle={promptSummary(preferences.goalGuidance)}
-        subtitleTestID="goal-judge-summary"
-        right={
-          <SettingsButton
-            testID="goal-judge-edit"
-            label="Edit"
-            variant="quiet"
-            onPress={() =>
-              router.push({ pathname: '/settings/layer', params: { layer: 'goal-judge' } })
-            }
-          />
-        }
-      />
+      <PromptLink id="goal.judge.core" title="Judge instructions" />
+      <PromptLink id="goal.judge.guidance" title="Extra guidance" emptyLabel="None" />
     </SettingsSection>
   );
 }

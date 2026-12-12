@@ -1,0 +1,2 @@
+Kill a running patch_watch task outright (its whole process group). Idempotent: stopping an already-ended task returns `stopped: false` rather than erroring.
+[param] taskId: The taskId returned by patch_watch.

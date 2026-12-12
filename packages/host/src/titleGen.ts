@@ -8,6 +8,7 @@
 // timeout, empty reply — resolves to null, and the host leaves the chat
 // unnamed (client shows folder / "New chat"), logged.
 
+import { prompts, type PromptStore } from './promptStore.js';
 import { type BedrockRun, type SdkBackend } from './sdkBackend.js';
 import { oneShotText } from './oneShotText.js';
 import { makeChatSmallJob, type ChatSmallJobOptions } from './chatSmallJob.js';
@@ -51,20 +52,8 @@ export function sanitizeTitle(raw: string): string | null {
   return t === '' ? null : t;
 }
 
-function buildPrompt(input: GenerateTitleInput): string {
-  return [
-    'Name this chat by what the user wants done: the task and its subject, ' +
-      'so it is recognisable in a list of chats.',
-    '',
-    `First user message: ${input.firstUserMessage}`,
-    '',
-    'The title is a label for the job, not a quote, opinion or remark taken from ' +
-      'the message. If the message asks for help with something ("help me respond", ' +
-      '"fix", "plan"), the title names that action and its object, e.g. ' +
-      '"Reply To Workday Form", "Fix Login Redirect Bug".',
-    'Reply with ONLY a concise title of 2-6 words in sentence case (only the first word and proper nouns capitalised). No ' +
-      'surrounding quotes, no trailing punctuation, no file paths or URLs, no markdown.',
-  ].join('\n');
+export function buildPrompt(input: GenerateTitleInput, store: PromptStore = prompts): string {
+  return store.render('oneshot.title', { message: input.firstUserMessage });
 }
 
 /**

@@ -1,0 +1,3 @@
+Open an app on the TV by name, or a link (YouTube links open straight to the video). Refused during the TV's bedtime unless the PIN has been entered on the TV that night.
+[param] tv: Which TV: its name or id (from patch_list_screens). Empty when there is only one.
+[param] target: An app name, or a link.

@@ -1,0 +1,5 @@
+Put a page on a screen. `html` is a complete HTML page drawn in a plain box (a recipe, a chart, a full-page image: whatever you build); it runs sandboxed and cannot reach Patch. One page fills the screen; more become tabs the user can close. Timers and the clock are Patch's own, drawn over your page: do not draw them. Returns the page id for patch_update_screen and patch_remove_from_screen.
+[param] screen: Which screen: its name or id (from patch_list_screens). Empty when there is only one.
+[param] title: The name on the page's tab (60 characters at most).
+[param] html: The page, as HTML.
+[param] fullscreen: true draws the page with no frame, filling the screen (an image, a poster).

@@ -123,6 +123,9 @@ interface UiState {
    */
   taskAddChatId: string | null;
   setTaskAddChatId(chatId: string | null): void;
+  /** The "What the agent received" sheet: the chat, and the record `seq` it was opened at (a goal row's ruling). */
+  contextSheet: { chatId: string; seq?: number } | null;
+  openContextSheet(target: { chatId: string; seq?: number } | null): void;
   /** An error toast: a title and an optional detail line. Stays until dismissed. */
   pushError(title: ErrorTitle, opts?: PushErrorOptions): void;
   /** A neutral, auto-dismissing toast. */
@@ -153,6 +156,10 @@ export const useUiStore = create<UiState>((set, get) => ({
   diagnosticsOpen: false,
   diagnosticsBlockingClosed: false,
   taskAddChatId: null,
+  contextSheet: null,
+  openContextSheet(target) {
+    set({ contextSheet: target });
+  },
   setTaskAddChatId(chatId) {
     set({ taskAddChatId: chatId });
   },

@@ -6,17 +6,9 @@
 import { z } from 'zod';
 import type { SdkBackend } from './sdkBackend.js';
 import { oneShotText } from './oneShotText.js';
+import { prompts } from './promptStore.js';
 import type { RunOnAccountWithCredit } from './accountFailover.js';
-import {
-  DEFAULT_MEETING_MODEL,
-  formatMeetingClock,
-  MEETING_CLEANUP_INSTRUCTIONS,
-  MEETING_NOTES_FRAME,
-  MEETING_RESEARCH_INSTRUCTIONS,
-  MEETING_RESEARCH_RULES,
-  MEETING_WRITEUP_INSTRUCTIONS,
-  MeetingWriteup,
-} from '@patch/wire';
+import { DEFAULT_MEETING_MODEL, formatMeetingClock, MeetingWriteup } from '@patch/wire';
 import {
   MeetingAnalysis,
   MeetingResearchResult,
@@ -44,7 +36,7 @@ export function buildMeetingPrompt(input: AnalyseInput): string {
     `[${l.clock} ${l.speaker}] ${l.text}`;
   const transcript = input.newLines.map(line).join('\n');
   return [
-    ...MEETING_NOTES_FRAME,
+    prompts.text('meeting.frame'),
     '',
     `Meeting time so far: ${formatMeetingClock(input.elapsedMs)}`,
     '',
@@ -195,7 +187,7 @@ export function makeMeetingAnalyser(opts: {
 
 export function buildCorrectionPrompt(input: CorrectInput): string {
   return [
-    ...MEETING_CLEANUP_INSTRUCTIONS,
+    prompts.text('meeting.cleanup-instructions'),
     '',
     'Glossary (one per line; "Term: heard as, heard as" lists known mishearings):',
     input.glossary.length ? input.glossary.join('\n') : '(none)',
@@ -259,7 +251,7 @@ const RESEARCH_TIMEOUT_MS = 180_000;
 export function buildResearchPrompt(input: ResearchInput): string {
   const transcript = input.lines.map((l) => `[${l.clock} ${l.speaker}] ${l.text}`).join('\n');
   return [
-    ...MEETING_RESEARCH_INSTRUCTIONS,
+    prompts.text('meeting.research-instructions'),
     '',
     `Meeting so far: ${input.context.now ?? '(not yet known)'}`,
     `Already researched (do not repeat these): ${input.existing.join('; ') || '(none)'}`,
@@ -267,7 +259,7 @@ export function buildResearchPrompt(input: ResearchInput): string {
     'NEW transcript:',
     transcript,
     '',
-    ...MEETING_RESEARCH_RULES,
+    prompts.text('meeting.research-rules'),
     '',
     'Reply with ONE JSON object and nothing else:',
     '{"cards":[{"kind":"explained | fact | answer","title":"","atSeconds":0,"bullets":[""],"verdict":"correct | off | unclear (kind fact only; omit for explained and answer)","source":{"name":"","url":""}}]}',
@@ -318,7 +310,7 @@ const WRITEUP_TIMEOUT_MS = 180_000;
 export function buildWriteupPrompt(input: WriteupInput): string {
   const transcript = input.lines.map((l) => `[${l.clock} ${l.speaker}] ${l.text}`).join('\n');
   return [
-    ...MEETING_WRITEUP_INSTRUCTIONS,
+    prompts.text('meeting.writeup-instructions'),
     '',
     `Meeting: ${input.date}, ${input.durationMinutes} min.`,
     `Points the live notes picked out (for emphasis only; the transcript is the source): ${input.points.join('; ') || '(none)'}`,

@@ -1,0 +1,1 @@
+Background task "{description}" has been running for {running}. Last output: {lastOutput}. Is it still working as intended? Check patch_watch_output("{taskId}") and patch_watch_stop it if it is stuck or failing.

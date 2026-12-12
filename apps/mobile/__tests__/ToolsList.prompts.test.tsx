@@ -1,77 +1,56 @@
-// Editing a Patch tool's prompt from the mobile Tools page (spec/06 § Tool
-// prompts): Edit opens the text the model reads, Save/Reset write the shared
-// setting.
+// A Patch tool's prompt on the mobile Tools page (spec/06 § Tool prompts): the description the
+// model reads is edited in Settings → Prompts with its parameters, so the tool row links there,
+// and says when it has been edited.
 
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { PROMPT_CATALOGUE } from '@patch/wire';
 import { ToolsList } from '../src/components/ToolsList';
-import { api } from '../src/api/rest';
 import { useSettingsStore } from '../src/stores/settingsStore';
-import { renderRN, findHost, queryHost, byTestId, actAsync, flush } from './testUtils/render';
-import {
-  reportHost,
-  resetHosts,
-  seedSettings,
-  settingsFixture,
-} from './testUtils/settingsFixtures';
+import { renderRN, findHost, queryHost, byTestId, actAsync } from './testUtils/render';
+import { routerMock, __resetRouterMock } from './stubs/expo-router';
+import { seedSettings, settingsFixture } from './testUtils/settingsFixtures';
 
 vi.mock('../src/api/ws', () => ({ getWs: () => ({ send: vi.fn() }) }));
-vi.mock('../src/api/rest', () => ({
-  api: { settings: vi.fn(), setPreferences: vi.fn() },
-}));
+vi.mock('../src/api/rest', () => ({ api: { settings: vi.fn(), setPreferences: vi.fn() } }));
 
 const get = (r: ReturnType<typeof renderRN>, id: string) => findHost(r.root, byTestId(id));
 const query = (r: ReturnType<typeof renderRN>, id: string) => queryHost(r.root, byTestId(id));
 
 beforeEach(() => {
+  __resetRouterMock();
   useSettingsStore.getState()._reset();
-  vi.mocked(api.setPreferences)
-    .mockReset()
-    .mockImplementation(async (patch) => ({
-      preferences: { ...settingsFixture().preferences, ...patch },
-    }));
-  resetHosts();
-  reportHost('d1', { toolPromptDefaults: { patch_peek: 'Built-in peek text.' } });
   seedSettings();
 });
 
-describe('ToolsList — editing a Patch tool prompt', () => {
-  it('opens the built-in text, saves an edit as a shared setting and marks it edited', async () => {
+describe('ToolsList — a Patch tool prompt', () => {
+  it('links to the tool in Prompts, with no editor of its own', async () => {
+    expect(PROMPT_CATALOGUE.has('tool.patch_peek')).toBe(true);
     const r = renderRN(<ToolsList chatId="c1" />);
+    expect(query(r, 'tool-prompt-input-patch_peek')).toBeNull();
     await actAsync(() => get(r, 'tool-prompt-edit-patch_peek').props.onPress());
-    expect(get(r, 'tool-prompt-input-patch_peek').props.value).toBe('Built-in peek text.');
-    await actAsync(() => get(r, 'tool-prompt-input-patch_peek').props.onChangeText('My peek.'));
-    await actAsync(async () => {
-      get(r, 'tool-prompt-save-patch_peek').props.onPress();
-      await flush();
+    expect(routerMock.push).toHaveBeenCalledWith({
+      pathname: '/settings/[page]',
+      params: { page: 'prompts', prompt: 'tool.patch_peek' },
     });
-    expect(api.setPreferences).toHaveBeenCalledWith({
-      toolPromptOverrides: { patch_peek: 'My peek.' },
-    });
-    expect(query(r, 'tool-prompt-edited-patch_peek')).not.toBeNull();
   });
 
-  it('Reset removes an existing edit', async () => {
+  it('says Edited once the tool prompt has been edited', () => {
+    expect(query(renderRN(<ToolsList chatId="c1" />), 'tool-prompt-edited-patch_peek')).toBeNull();
     seedSettings({
       preferences: {
         ...settingsFixture().preferences,
-        toolPromptOverrides: { patch_peek: 'Old edit.' },
+        promptOverrides: { 'tool.patch_peek': { text: 'Mine.', baseHash: 'x', editedAt: 1 } },
       },
     });
-    const r = renderRN(<ToolsList chatId="c1" />);
-    await actAsync(() => get(r, 'tool-prompt-edit-patch_peek').props.onPress());
-    expect(get(r, 'tool-prompt-input-patch_peek').props.value).toBe('Old edit.');
-    await actAsync(async () => {
-      get(r, 'tool-prompt-reset-patch_peek').props.onPress();
-      await flush();
-    });
-    expect(api.setPreferences).toHaveBeenCalledWith({ toolPromptOverrides: {} });
-    expect(query(r, 'tool-prompt-edited-patch_peek')).toBeNull();
+    expect(
+      query(renderRN(<ToolsList chatId="c1" />), 'tool-prompt-edited-patch_peek'),
+    ).not.toBeNull();
   });
 
-  it('offers no editor on a built-in tool, nor for a tool no host has reported', () => {
+  it('offers no link on a built-in tool, nor on a tool that has no prompt', () => {
     const r = renderRN(<ToolsList chatId="c1" />);
     expect(query(r, 'tool-prompt-edit-Bash')).toBeNull();
-    expect(query(r, 'tool-prompt-edit-patch_history')).toBeNull();
+    expect(PROMPT_CATALOGUE.has('tool.Bash')).toBe(false);
   });
 });

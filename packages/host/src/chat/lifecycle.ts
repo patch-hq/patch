@@ -26,6 +26,7 @@ export type LifecycleHost = ChatPart<
   | 'sideTurns'
   | 'stopChat'
   | 'chatLog'
+  | 'contextCapture'
   | 'branches'
   | 'startup'
   | 'admission'
@@ -331,6 +332,7 @@ export class ChatLifecycle {
     const keptAt = setAsideMovedChat(chatId, this.movePaths(), this.host.now());
     this.host.turnControl.forget(chatId);
     this.host.chatState.delete(chatId);
+    this.host.contextCapture.forget(chatId);
     this.host.branches.forget(chatId);
     this.host.startup.hydratedFromDisk.delete(chatId);
     this.host.admission.forget(chatId);

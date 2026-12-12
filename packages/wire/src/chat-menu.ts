@@ -7,6 +7,7 @@ import { SPECIAL_THREAD_IDS, isReservedSpecialThread } from './index.js';
 export type ChatMenuItemId =
   | 'rename'
   | 'tools'
+  | 'context'
   | 'goal'
   | 'wake'
   | 'tasks'
@@ -58,6 +59,7 @@ export function chatMenuItems(chatId: string, s: ChatMenuState): ChatMenuItem[] 
   const all: (ChatMenuItem & { when: boolean })[] = [
     { id: 'rename', label: 'Rename', section: 'open', when: !special },
     { id: 'tools', label: 'Tools', section: 'open', when: true },
+    { id: 'context', label: 'What the agent received', section: 'open', when: true },
     { id: 'goal', label: 'Set goal…', section: 'open', when: true },
     { id: 'wake', label: 'Loop or wake…', section: 'open', when: true },
     { id: 'tasks', label: 'Add tasks', section: 'open', when: s.noTasks },

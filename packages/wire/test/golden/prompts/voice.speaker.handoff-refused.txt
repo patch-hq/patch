@@ -1,0 +1,1 @@
+Refused: this speaker is not recognised as someone who may use the agent. Tell them you can only do that for someone you recognise.

@@ -2,7 +2,7 @@ import type { GoalAppeal } from '../goalEvalTypes.js';
 import type { ChatPart } from './context.js';
 import { currentGoal, goalOpen } from './goalSet.js';
 
-export type GoalAppealsHost = ChatPart<'goals' | 'goalJudge', 'evaluateGoal'>;
+export type GoalAppealsHost = ChatPart<'goals' | 'goalJudge' | 'contextCapture', 'evaluateGoal'>;
 
 export interface AppealResult {
   accepted: boolean;
@@ -29,6 +29,7 @@ export class GoalAppeals {
     const previous = `item "${item.text}" is ${item.mark}${item.note ? `: ${item.note}` : ''}`;
     const ruling = await evaluate(
       host.goalJudge.build(chatId, set, { appeal: { ...appeal, previous } }),
+      host.contextCapture.judgeSink(chatId),
     );
     if (ruling === null)
       throw new Error('The goal judge gave no answer, so the mark stands. Try the appeal again.');

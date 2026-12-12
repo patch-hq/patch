@@ -10,8 +10,6 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { ReactTestRenderer } from 'react-test-renderer';
 import SettingsScreen from '../app/(tabs)/settings';
 import SettingsPageScreen from '../app/settings/[page]';
-import LayerEditorScreen from '../app/settings/layer';
-import { TEXT_PROMPTS } from '../src/components/settings/AgentBehaviorSection';
 import MemoryScreen from '../app/settings/memory';
 import McpServerScreen from '../app/settings/mcp-server';
 import {
@@ -141,6 +139,7 @@ describe('Settings tab — the list', () => {
       'Chats',
       'Goals',
       'Memories',
+      'Prompts',
       'Dictation',
       'Meetings',
       'Tools (MCP)',
@@ -163,7 +162,7 @@ describe('Settings tab — the list', () => {
       'Connected services',
       'Notifications',
     ]);
-    expect(inGroup('Agents')).toEqual(['Agent', 'Chats', 'Goals', 'Memories']);
+    expect(inGroup('Agents')).toEqual(['Agent', 'Chats', 'Goals', 'Memories', 'Prompts']);
     expect(inGroup('Voice')).toEqual(['Dictation', 'Meetings']);
     expect(inGroup('Advanced')).toEqual([
       'Tools (MCP)',
@@ -172,7 +171,7 @@ describe('Settings tab — the list', () => {
       'Agent identity',
     ]);
     expect(inGroup('App')).toEqual(['Updates', 'Experimental features', 'Account']);
-    // Every row says what its page is for.
+    // Every row says what its page is for, except Prompts, which is titles only.
     expect(textOf(findHost(r.root, byTestId('settings-intro-agent')))).toMatch(/new chat/);
   });
 
@@ -185,7 +184,7 @@ describe('Settings tab — the list', () => {
     const r = render(<SettingsScreen />);
     await flush();
     expect(rowTitles(r)).toContain('Manager');
-    expect(rowTitles(r).indexOf('Manager')).toBe(rowTitles(r).indexOf('Memories') + 1);
+    expect(rowTitles(r).indexOf('Manager')).toBe(rowTitles(r).indexOf('Prompts') + 1);
     expect(rowTitles(r)).toContain('Voice calls');
     // Experimental pages are marked in the list.
     expect(findHost(r.root, byTestId('settings-exp-manager'))).toBeTruthy();
@@ -386,8 +385,7 @@ describe('/settings/[page]', () => {
     expect(findHost(r.root, byTestId('settings-page-unknown'))).toBeTruthy();
     expect(settingsPage('nope')).toBeNull();
     expect(settingsPage('usage')?.id).toBe('providers');
-    // The old Prompts address lands on Agent, where the agent's prompts are.
-    expect(settingsPage('prompts')?.id).toBe('agent');
+    expect(settingsPage('prompts')?.id).toBe('prompts');
   });
 
   it('a page shows its registry title, one-line intro and, when experimental, the tag', async () => {
@@ -428,31 +426,18 @@ describe('/settings/[page]', () => {
 });
 
 describe('the pages’ own routes', () => {
-  it('layer, memory and mcp-server render their screens from params', async () => {
-    __setLocalSearchParams({ layer: 'system' });
-    let r = render(<LayerEditorScreen />);
-    expect(findHost(r.root, byTestId('settings-layer-editor'))).toBeTruthy();
+  it('memory and mcp-server render their screens from params', async () => {
     __setLocalSearchParams({ id: 'm1' });
-    r = render(<MemoryScreen />);
+    let r = render(<MemoryScreen />);
     expect(findHost(r.root, byTestId('settings-memory-detail'))).toBeTruthy();
     __setLocalSearchParams({});
     r = render(<McpServerScreen />);
     expect(textOf(findHost(r.root, byTestId('settings-page-title')))).toBe('Add server');
   });
 
-  it('the layer editor opens for every text prompt', () => {
-    for (const layer of Object.keys(TEXT_PROMPTS)) {
-      __setLocalSearchParams({ layer });
-      const r = render(<LayerEditorScreen />);
-      expect(findHost(r.root, byTestId('settings-layer-editor'))).toBeTruthy();
-    }
-  });
-
   it('each refuses to open without the params it needs', () => {
     const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
-      __setLocalSearchParams({ layer: 'bogus' });
-      expect(() => renderRN(<LayerEditorScreen />)).toThrow(/unknown layer/);
       __setLocalSearchParams({});
       expect(() => renderRN(<MemoryScreen />)).toThrow(/without an id/);
     } finally {

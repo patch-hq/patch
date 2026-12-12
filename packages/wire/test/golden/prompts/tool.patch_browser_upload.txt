@@ -1,0 +1,3 @@
+Attach one or more local files (absolute paths on THIS computer). `ref` (from patch_browser_read) may be a file input, or the button that opens a file chooser — it is clicked and the chooser filled. Omit `ref` when a click you already made opened a chooser (patch_browser_read says `fileChooserOpen`).
+[param] tabId: The tabId returned by patch_browser_open (or listed by patch_browser_tabs).
+[param] filePaths: Absolute paths of the files to attach, on this computer.

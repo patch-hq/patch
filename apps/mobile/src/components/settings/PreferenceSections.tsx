@@ -64,7 +64,8 @@ import { patchShared } from './sharedWrite';
 import { ModelChoice } from './ModelChoice';
 import { ManagerHomeSection } from './ManagerHomeSection';
 import { SettingsPage } from './SettingsPage';
-import { MeetingControls, TextPromptLink } from './PromptRows';
+import { PromptLink } from './PromptLink';
+import { MeetingControls } from './PromptRows';
 import { SpeakersRows } from './VoiceProfilesSection';
 import {
   Chevron,
@@ -140,8 +141,8 @@ export function ManagerOptions(): React.ReactElement {
         <>
           <ManagerHomeSection folder={data.preferences.managerFolder} />
           <SettingsSection title="Prompts" testID="settings-manager-prompts">
-            <TextPromptLink layer="manager" preferences={data.preferences} />
-            <TextPromptLink layer="manager-voice" preferences={data.preferences} />
+            <PromptLink id="agent.manager-prompt" title="Prompt" />
+            <PromptLink id="voice.manager.prompt" title="Call prompt" />
           </SettingsSection>
           <SettingsSection title="Finished chats" testID="settings-manager-wake">
             <FinishedChatsControls preferences={data.preferences} />
@@ -487,9 +488,9 @@ export function MeetingsPage(): React.ReactElement {
               <MeetingControls preferences={data.preferences} />
             </SettingsSection>
             <SettingsSection title="Prompts" testID="settings-meeting-prompts">
-              <TextPromptLink layer="meeting-now" preferences={data.preferences} />
-              <TextPromptLink layer="meeting-notes" preferences={data.preferences} />
-              <TextPromptLink layer="meeting-actions" preferences={data.preferences} />
+              <PromptLink id="meeting.now" title="Now" />
+              <PromptLink id="meeting.notes" title="Notes" />
+              <PromptLink id="meeting.actions" title="Actions" />
             </SettingsSection>
           </>
         )}
@@ -599,7 +600,7 @@ function MoreSection({
         summary={instructionsCustom ? 'Custom' : 'Default'}
         testID="voice-instructions-section"
       >
-        <InstructionsRows preferences={preferences} />
+        <InstructionsRows />
       </Disclosure>
       <SpokenSpeechRows />
       {usages.length > 0 ? (

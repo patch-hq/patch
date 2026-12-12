@@ -1,7 +1,64 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
+import { patchToolPromptId } from '@patch/wire';
 import { strictArgsSchema } from '../toolArgs.js';
 import type { PatchToolsServerOptions } from './assembly.js';
+
+type AnyZod = z.ZodTypeAny & { _def: Record<string, unknown> };
+
+/** A copy of a zod type with some of its definition replaced; every zod type is built from its definition. */
+function cloneWith(schema: AnyZod, patch: Record<string, unknown>): AnyZod {
+  const Ctor = schema.constructor as new (def: Record<string, unknown>) => AnyZod;
+  return new Ctor({ ...schema._def, ...patch });
+}
+
+/**
+ * The schema with the user's edits of parameter descriptions applied. A parameter's id is the
+ * tool's id and the path to it (`tool.patch_x.a`, `tool.patch_x.items[].b`), the same paths the
+ * catalogue is generated with. Where a wrapper (optional, default) and the type inside it both
+ * carry a description, each layer at that path is edited.
+ */
+function redescribe(
+  schema: AnyZod,
+  path: string,
+  edit: (path: string) => string | undefined,
+): AnyZod {
+  const def = schema._def;
+  const innerKey = def['innerType'] !== undefined ? 'innerType' : 'schema';
+  const inner = def[innerKey] as AnyZod | undefined;
+  let out = schema;
+  if (inner !== undefined) {
+    out = cloneWith(schema, { [innerKey]: redescribe(inner, path, edit) });
+  } else if (def['typeName'] === 'ZodArray') {
+    out = cloneWith(schema, { type: redescribe(def['type'] as AnyZod, `${path}[]`, edit) });
+  } else if (def['typeName'] === 'ZodObject') {
+    const shape = (def['shape'] as () => Record<string, AnyZod>)();
+    const next = Object.fromEntries(
+      Object.entries(shape).map(([k, v]) => [
+        k,
+        redescribe(v, path === '' ? k : `${path}.${k}`, edit),
+      ]),
+    );
+    out = cloneWith(schema, { shape: () => next });
+  }
+  const text = typeof def['description'] === 'string' ? edit(path) : undefined;
+  return text === undefined ? out : out.describe(text);
+}
+
+function describeParams(
+  tool: string,
+  inputSchema: unknown,
+  edits: Readonly<Record<string, string>>,
+): unknown {
+  const edit = (path: string): string | undefined => edits[patchToolPromptId(tool, path)];
+  if (inputSchema instanceof z.ZodType) return redescribe(inputSchema as AnyZod, '', edit);
+  return Object.fromEntries(
+    Object.entries(inputSchema as Record<string, AnyZod>).map(([k, v]) => [
+      k,
+      redescribe(v, k, edit),
+    ]),
+  );
+}
 
 /** The one browser tool that is always listed; calling it enables the others. */
 const BROWSER_ENTRY_TOOL = 'patch_browser_open';
@@ -23,9 +80,14 @@ export function wrapRegisterTool(
   const registerTool = server.registerTool.bind(server) as typeof server.registerTool;
   server.registerTool = ((name: string, ...rest: unknown[]) => {
     const config = rest[0] as { description?: string; inputSchema?: unknown };
-    const override = opts.toolPromptOverrides?.[name];
+    const edits = opts.toolPromptOverrides ?? {};
+    const override = edits[patchToolPromptId(name)];
     if (override !== undefined) rest[0] = { ...config, description: override };
-    const shape = config.inputSchema;
+    let shape = config.inputSchema;
+    if (shape !== undefined && shape !== null) {
+      shape = describeParams(name, shape, edits);
+      rest[0] = { ...(rest[0] as object), inputSchema: shape };
+    }
     if (shape !== undefined && shape !== null && !(shape instanceof z.ZodType)) {
       rest[0] = {
         ...(rest[0] as object),

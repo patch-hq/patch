@@ -25,6 +25,7 @@ import {
   AutoJobSettings,
   LimitBehaviour,
   McpServerList,
+  PromptOverrides,
   PermissionMode,
   ToolGroup,
   TtsBackendId,
@@ -154,6 +155,8 @@ const HostStateFile = z
     harnessToolsPrompt: z.string().optional(),
     /** Edits of Patch tools' descriptions (`shared` → `toolPromptOverrides`). */
     toolPromptOverrides: z.record(z.string(), z.string()).optional(),
+    /** The user's edits of Patch's prompts, by catalogue id (`shared` → `promptOverrides`). */
+    promptOverrides: PromptOverrides.optional(),
     /** The small-job model list (shared `smallJobModels`); absent until the first snapshot. */
     smallJobModels: z.array(z.string().min(1)).min(1).optional(),
     /**

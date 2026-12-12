@@ -1,0 +1,4 @@
+Start a timer ("ten minutes") or set an alarm (a clock time). Patch keeps it, shows it and rings it on the user's devices when it is done, whether or not this chat is still running. Give `seconds` for a timer or `at` for an alarm. This is for the user's own timers; to be woken yourself use patch_wake_me.
+[param] seconds: A timer: how long, in seconds.
+[param] at: An alarm: the time with its UTC offset, ISO 8601 (2026-12-01T07:00:00+00:00).
+[param] label: What it is for ("pasta").

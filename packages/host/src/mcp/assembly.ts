@@ -31,7 +31,10 @@ export interface PatchToolsServerOptions {
   localKey: string | (() => string);
   /** The side branch this turn runs on (PATCH_BRANCH_ID); absent on the chat's active branch. */
   branchId?: string;
-  /** The user's edits of tool descriptions, by tool name (spec/06 § Tool prompts). */
+  /**
+   * The user's edits of tool prompts, by catalogue id: `tool.<name>` for a description,
+   * `tool.<name>.<path>` for a parameter's, `tools.server-instructions` for the server's own text.
+   */
   toolPromptOverrides?: Record<string, string>;
   /**
    * A browser tab is already open on this computer as the server starts. The gated
@@ -69,6 +72,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
     {
       capabilities: { tools: {} },
       instructions:
+        opts.toolPromptOverrides?.['tools.server-instructions'] ??
         'To show a design or UI for the user to react to, use a Pad (patch_pad_create) instead of describing it.',
     },
   );

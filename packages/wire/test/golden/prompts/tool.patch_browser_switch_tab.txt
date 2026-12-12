@@ -1,0 +1,2 @@
+Bring a tab to the front, as a person clicks its tab. A link that opens a new tab (target=_blank, window.open) appears in patch_browser_tabs on its own, with `openerTabId`; switch to it, or just use its tabId directly.
+[param] tabId: The tabId returned by patch_browser_open (or listed by patch_browser_tabs).

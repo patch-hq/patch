@@ -46,6 +46,14 @@ const ALLOWED: Record<string, [number, string]> = {
   'src/components/settings/ui.tsx': [1, "Field's `code` variant, for JSON input"],
   'src/components/settings/AddHost.tsx': [1, 'the add-host shell command'],
   'src/components/ToolsList.tsx': [1, "a tool's definition"],
+  'src/components/settings/PromptsPage.tsx': [
+    3,
+    "a prompt's one-line preview, its slot names ({goals}) and its word diff, all prompt text shown verbatim",
+  ],
+  'src/components/chat/ContextSheet.tsx': [
+    3,
+    "an item's source path, a model and tool list, and the text of what the agent was handed, shown verbatim",
+  ],
 };
 
 function sources(dir: string): string[] {

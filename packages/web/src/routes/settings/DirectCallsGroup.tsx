@@ -44,8 +44,8 @@ import { patchShared } from './sharedWrite.js';
 import { useDevices } from './DevicesPage.js';
 import { useChatStore } from '../../stores/chatStore.js';
 import { Disclosure, Note, Pills, Row } from './ui.js';
-import { PromptRow } from './PromptRow.js';
-import { DEFAULT_VOICE_DIRECT_CALL_REPLY } from '@patch/wire';
+import { PromptLink } from './PromptLink.js';
+import {} from '@patch/wire';
 import { getDesktopBridge } from '../../lib/desktopBridge.js';
 import { LOCAL_TTS_TASK, downloadLocalTtsModel } from '../../lib/localTtsModel.js';
 import { useAppTasksStore } from '../../stores/appTasksStore.js';
@@ -532,18 +532,5 @@ export function FineTuning(): JSX.Element {
 
 /** What the chat's agent is told on each turn spoken on a direct call (spec/07 § Direct calls). */
 export function DirectCallReplyRow(): JSX.Element {
-  const current = usePreferencesStore((s) => s.preferences.voiceDirectCallReply);
-  return (
-    <PromptRow
-      id="voice-direct-call-reply"
-      title="How the agent answers on a call"
-      sub="Added to each thing you say on the call, before the chat's agent reads it."
-      defaultText={DEFAULT_VOICE_DIRECT_CALL_REPLY}
-      current={current}
-      onSave={(text) => patchShared('call answers', { voiceDirectCallReply: text })}
-      onDefault={() =>
-        patchShared('call answers', { voiceDirectCallReply: DEFAULT_VOICE_DIRECT_CALL_REPLY })
-      }
-    />
-  );
+  return <PromptLink id="voice.direct-call-reply" title="How the agent answers on a call" />;
 }

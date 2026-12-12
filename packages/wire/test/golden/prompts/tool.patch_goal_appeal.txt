@@ -1,0 +1,7 @@
+Dispute the goal judge's mark on one item of THIS chat's current goal. Name the item (its id is in patch_goal_get), say which mark you think is right (done, needs_you or open), argue why, and give evidence the judge can check itself: a step of a skill you are following (for example one that says to stop and confirm with the user), a message from the user, a file, or a tool result. The judge reads the evidence itself and answers your appeal specifically, accepting or rejecting with a reason; you get that reply back. If it accepts, the item takes that mark. If it rejects, carry on, or appeal again with better evidence. Use it when you think the mark is wrong, not to avoid work you can do yourself.
+[param] itemId: The id of the item whose mark you dispute.
+[param] mark: The mark you say is right.
+[param] argument: Why that mark is right and the ruling is not.
+[param] evidence[].kind: What sort of evidence this is.
+[param] evidence[].where: Where the judge finds it: the skill and step, the message, the file path, the tool call.
+[param] evidence[].quote: The exact words, when it is text.
