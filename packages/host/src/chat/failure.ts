@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+import { CONTINUE_TEXT } from '@patch/wire';
 import type {
   ChatErrorCode,
   ChatErrorEvent,
@@ -70,6 +72,8 @@ export type FailureAction =
       sessionInvalid: boolean;
       blockedOnCredit: boolean;
       hostOutOfCredit: boolean;
+      /** Nothing named the cause: it is failed loudly and tagged, to be found and named later. */
+      unclassified: boolean;
     };
 
 /** What to do about a failure, and the accounts the failover walk has now tried. */
@@ -179,7 +183,16 @@ export async function decideFailure(err: unknown, f: FailureFacts): Promise<Fail
     (passingCause(err) || !(await f.reachable()))
   )
     return withTried({ kind: 'connection' });
-  return withTried({ kind: 'fail', sessionInvalid, blockedOnCredit, hostOutOfCredit });
+  // The catch-all: a provider's own refusal, a lost session, a credit block and a passing cause are all named.
+  const unclassified =
+    !sessionInvalid && !blockedOnCredit && !(err instanceof TurnFailedError) && !passingCause(err);
+  return withTried({
+    kind: 'fail',
+    sessionInvalid,
+    blockedOnCredit,
+    hostOutOfCredit,
+    unclassified,
+  });
 }
 
 export type FailureHost = ChatPart<
@@ -189,6 +202,7 @@ export type FailureHost = ChatPart<
   | 'turnControl'
   | 'startup'
   | 'specialThread'
+  | 'sideTurns'
   | 'snooze'
   | 'reportHistoryFailure',
   'hostId' | 'accountService' | 'durableTurns' | 'providerReachable'
@@ -234,38 +248,30 @@ export class FailureHandler {
     );
   }
 
-  /** A side track's turn failed: said on its own track, never on the chat's status, and nothing is parked or failed over for it. */
-  private failOnTrack(chatId: string, err: unknown, turn: TurnRun): FailureOutcome {
-    const { host } = this;
-    if (host.turnControl.stated(chatId, turn.track) !== undefined) return { turnError: undefined };
-    const history = host.events.historyFailure(chatId, turn.track);
-    const message = history?.message ?? (err as Error).message ?? String(err);
-    host.logger.error({ chatId, branchId: turn.track, err }, 'side branch turn failed');
-    if (history) return { turnError: { code: 'history_write_failed', message } };
-    turn.events.emit(this.emitError(turn, 'sdk_error', message));
-    return { turnError: { code: 'sdk_error', message } };
-  }
-
   async handle(chatId: string, err: unknown, turn: TurnRun): Promise<FailureOutcome> {
     const { host } = this;
-    if (!turn.policy.settlesChat) return this.failOnTrack(chatId, err, turn);
+    // A side branch's turn is decided the same way; it owes nothing on the chat, so credit facts are not its own.
+    const side = !turn.policy.settlesChat;
     const errMsg = (err as Error).message ?? String(err);
     const model = host.chatState.get(chatId)?.model;
     const traits = harnessTraitsForModel(model);
-    const limit = err instanceof TurnFailedError ? err.limit : undefined;
+    const limit = !side && err instanceof TurnFailedError ? err.limit : undefined;
     const failed = host.accounts.ranOn.get(chatId);
     const scopes = host.parks.scopeResetsOf(chatId);
     const plan = await decideFailure(err, {
       traits,
       historyFailure:
-        host.events.historyFailure(chatId) ?? (err instanceof HistoryWriteError ? err : undefined),
-      stopStated: host.turnControl.stated(chatId) !== undefined,
+        host.events.historyFailure(chatId, turn.track) ??
+        (err instanceof HistoryWriteError ? err : undefined),
+      stopStated: host.turnControl.stated(chatId, turn.track) !== undefined,
       limit,
       now: host.now(),
       limitBehaviour: host.parks.limitBehaviour,
       hostOutOfCredit:
-        traits.hostCreditAggregate && host.opts.accountService.hostOutOfCredit(chatId) === true,
-      accountOutOfCredit: this.accountOutOfCredit(chatId, limit),
+        !side &&
+        traits.hostCreditAggregate &&
+        host.opts.accountService.hostOutOfCredit(chatId) === true,
+      accountOutOfCredit: !side && this.accountOutOfCredit(chatId, limit),
       failover: {
         failed,
         tried: host.accounts.triedOf(chatId),
@@ -285,16 +291,15 @@ export class FailureHandler {
           );
         },
       },
-      knownResets: [
-        scopes?.session,
-        scopes?.week,
-        host.opts.accountService.limitInfo(failed)?.resetsAt,
-      ],
+      knownResets: side
+        ? []
+        : [scopes?.session, scopes?.week, host.opts.accountService.limitInfo(failed)?.resetsAt],
       credentialRejected: this.credentialRejection(chatId, errMsg) !== undefined,
-      canWait: turn.policy.parks && traits.apiOrigin !== undefined,
+      canWait: traits.apiOrigin !== undefined,
       reachable: () => host.opts.providerReachable(traits.apiOrigin!),
     });
     if (plan.tried) host.accounts.setTried(chatId, plan.tried);
+    if (side) return this.applyOnTrack(chatId, err, errMsg, plan.action, turn);
     return this.apply(chatId, err, errMsg, limit, plan.action, turn);
   }
 
@@ -311,6 +316,82 @@ export class FailureHandler {
     host.emitState(chatId);
     host.logger.warn({ chatId }, 'provider unreachable: the turn waits for the connection');
     return { turnError: undefined };
+  }
+
+  /** A side track's verdict: said or waited out on its own track, never on the chat's status, and nothing parked or failed over. */
+  private applyOnTrack(
+    chatId: string,
+    err: unknown,
+    errMsg: string,
+    action: FailureAction,
+    turn: TurnRun,
+  ): FailureOutcome {
+    const { host } = this;
+    const traits = harnessTraitsForModel(host.chatState.get(chatId)?.model);
+    const said = (
+      code: ChatErrorCode,
+      message: string,
+      extra: Partial<TurnError> = {},
+    ): FailureOutcome => {
+      turn.events.emit(this.emitError(turn, code, message, extra.provider));
+      host.logger.error({ chatId, branchId: turn.track, err, code }, 'side branch turn failed');
+      return { turnError: { code, message, ...extra } };
+    };
+    switch (action.kind) {
+      case 'stopped':
+      case 'continued':
+        return { turnError: undefined };
+      case 'history':
+        return { turnError: { code: 'history_write_failed', message: action.failure.message } };
+      case 'connection': {
+        const branchId = turn.track!;
+        // What the agent took is carried on with one visible Continue; what it never took is sent as it was.
+        const message = turn.acknowledged ? CONTINUE_TEXT : turn.prompt;
+        host.parks.waitOnBranch(chatId, branchId, traits.apiOrigin!, () =>
+          host.sideTurns.send({ chatId, branchId, message, localId: randomUUID() }),
+        );
+        host.logger.warn(
+          { chatId, branchId },
+          'provider unreachable: the side branch waits for the connection',
+        );
+        return { turnError: undefined };
+      }
+      case 'credentialRejected': {
+        const rejection = this.credentialRejection(chatId, errMsg)!;
+        return said(rejection.code, rejection.message(host.opts.hostId));
+      }
+      case 'modeDowngraded':
+        return said('permission_mode_downgraded', errMsg);
+      case 'fail': {
+        const code: ChatErrorCode = action.sessionInvalid ? traits.sessionLostCode : 'sdk_error';
+        const provider = providerErrorOf(traits.backendId, errMsg);
+        return said(code, errMsg, {
+          provider,
+          ...(action.unclassified
+            ? this.unclassified(chatId, err, traits.backendId, provider)
+            : {}),
+        });
+      }
+      case 'failover':
+      case 'limitPark':
+        throw new Error(
+          `a side branch's turn was given a ${action.kind}, which it has no facts for`,
+        );
+    }
+  }
+
+  /** The failure matched no named cause: logged with everything raw, and tagged on the turn's error. */
+  private unclassified(
+    chatId: string,
+    err: unknown,
+    backendId: string,
+    provider: ProviderError | undefined,
+  ): { unclassified: true } {
+    this.host.logger.error(
+      { chatId, err, provider: backendId, providerError: provider, unclassified: true },
+      'turn failed with no named cause (unclassified): find it and name it in decideFailure',
+    );
+    return { unclassified: true };
   }
 
   private apply(
@@ -613,6 +694,13 @@ export class FailureHandler {
     host.emitState(chatId);
     turn.events.emit(errorEvent);
     host.logger.error({ chatId, err, code }, 'SDK run errored');
-    return { turnError: { code, message, provider } };
+    return {
+      turnError: {
+        code,
+        message,
+        provider,
+        ...(action.unclassified ? this.unclassified(chatId, err, traits.backendId, provider) : {}),
+      },
+    };
   }
 }

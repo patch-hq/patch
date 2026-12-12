@@ -19,6 +19,14 @@ import type { ChatContext, ChatOpts } from './context.js';
 import { ChatNotFoundError } from './errors.js';
 import type { TurnError } from '../providerError.js';
 
+/** The error as the log keeps it: the host-only unclassified tag stays out of the record. */
+function recordedError({
+  unclassified: _unclassified,
+  ...error
+}: TurnError): Omit<TurnError, 'unclassified'> {
+  return error;
+}
+
 export type ChatEventsHost = Pick<
   ChatContext,
   | 'chatLog'
@@ -198,7 +206,7 @@ export class ChatEvents {
           k: 'turn.end',
           outcome,
           ...stoppedByField(stoppedBy),
-          ...(error !== undefined ? { error } : {}),
+          ...(error !== undefined ? { error: recordedError(error) } : {}),
           ...(usage !== undefined ? { usage } : {}),
         },
         {

@@ -88,6 +88,49 @@ export class ParkRegistry {
     this.awaitConnection();
   }
 
+  /**
+   * A side branch's turn could not reach its provider: it waits on its own, looking at the same slowing pace,
+   * and `resume` sends it on that branch. Nothing is owed on the chat (spec/12 § Continue): the chat's own track is untouched.
+   */
+  waitOnBranch(
+    chatId: string,
+    branchId: string,
+    origin: string,
+    resume: () => Promise<void>,
+    ms = CONNECTION_LOOK_MS,
+  ): void {
+    const key = `\0side\0${chatId}\0${branchId}`;
+    this.timers.set(key, ms, () => {
+      void (async () => {
+        if (!(await this.host.opts.providerReachable(origin))) {
+          this.waitOnBranch(
+            chatId,
+            branchId,
+            origin,
+            resume,
+            Math.min(ms * 2, CONNECTION_LOOK_MAX_MS),
+          );
+          return;
+        }
+        this.host.logger.info(
+          { chatId, branchId, origin },
+          'provider reachable again: resuming the side branch',
+        );
+        await resume();
+      })().catch((err: unknown) => {
+        this.host.logger.error(
+          { chatId, branchId, err },
+          'side branch could not be resumed after its wait',
+        );
+      });
+    });
+  }
+
+  /** The branch's turn was ended on purpose: it no longer waits. */
+  cancelBranchWait(chatId: string, branchId: string): void {
+    this.timers.clear(`\0side\0${chatId}\0${branchId}`);
+  }
+
   /** Something says the network may be back (the host's own link returned): look now. */
   lookForConnection(): void {
     if (this.host.recovery.connectionParks().length === 0) return;
