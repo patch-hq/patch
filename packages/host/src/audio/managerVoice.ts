@@ -21,16 +21,7 @@ import {
 } from '@patch/wire';
 import { accountTimeZone } from '../accountTime.js';
 import { prompts, type PromptStore } from '../promptStore.js';
-import {
-  CHAT_STATUS_TOOL_NAME,
-  FIND_CHATS_TOOL_NAME,
-  LIST_OPEN_CHATS_TOOL_NAME,
-  PASS_TO_AGENT_TOOL_NAME,
-  SEND_TO_CHAT_TOOL_NAME,
-  refuseUnknownArgs,
-  stringParamsSchema,
-  type VoiceToolSpec,
-} from './voiceAgent.js';
+import { refuseUnknownArgs, stringParamsSchema, type VoiceToolSpec } from './voiceAgent.js';
 import { ChatLookupError, displayName, MANAGER_CHAT_ID, type ChatLookup } from './chatLookup.js';
 
 /**

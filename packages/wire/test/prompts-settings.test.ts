@@ -124,9 +124,9 @@ describe('LEGACY_PROMPT_FIELDS', () => {
 });
 
 describe('the catalogue', () => {
-  it('is empty until part 1 moves the text in, and valid', () => {
-    expect(PROMPT_ENTRIES).toEqual([]);
-    expect(PROMPT_CATALOGUE.all).toEqual([]);
+  it('holds every entry, built once and valid', () => {
+    expect(PROMPT_ENTRIES.length).toBeGreaterThan(0);
+    expect(PROMPT_CATALOGUE.all).toEqual(PROMPT_ENTRIES);
   });
 
   it('has the groups of the Prompts page, in order', () => {
