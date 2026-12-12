@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { existsSync, realpathSync, statSync } from 'node:fs';
 import { expandHome } from '../expandHome.js';
 import { chatStateFromMeta } from '../chatState.js';
@@ -7,7 +8,7 @@ import type { ChatPart } from './context.js';
 import { FolderNotFoundError, NoModelCatalogueError } from './errors.js';
 
 export type ChatSpawnerHost = ChatPart<
-  'chatEvents' | 'goals' | 'permissionMode' | 'sessionTurns',
+  'chatEvents' | 'goals' | 'permissionMode' | 'pump',
   'defaultModel' | 'generateChatId' | 'hostId'
 >;
 
@@ -29,7 +30,45 @@ export class ChatSpawner {
 
   constructor(private readonly host: ChatSpawnerHost) {}
 
-  async spawn(req: SpawnChatOptions): Promise<string> {
+  /**
+   * Makes the chat, runs `beforeFirstTurn` on it, then starts its first turn, so that turn is told
+   * what was set up (a goal) like any other. If `beforeFirstTurn` throws the chat stays made and no
+   * first turn runs.
+   */
+  async spawn(
+    req: SpawnChatOptions,
+    beforeFirstTurn?: (chatId: string) => Promise<void>,
+  ): Promise<string> {
+    const created = await this.create(req);
+    if (!created.fresh) return created.chatId;
+    const { chatId } = created;
+    await beforeFirstTurn?.(chatId);
+    if (req.prompt !== undefined && req.prompt.length > 0) {
+      // Run in the background; failures surface as chat.error rather than rejecting the spawn (the chat exists either way).
+      // Sent through the pump like any message, so the chat's notes ride with it and input arriving DURING it joins the turn (spec/04).
+      void this.host.pump
+        .sendInput({ chatId, message: req.prompt, localId: randomUUID() })
+        .catch((err: unknown) =>
+          this.host.chatEvents.backgroundFailure(chatId, 'spawn-prompt run failed', err),
+        );
+    }
+    return chatId;
+  }
+
+  /** `spawn` with `goal` armed first; a goal that cannot be set throws `SpawnGoalError`. */
+  async spawnWithGoal(req: SpawnChatOptions, goal?: string): Promise<string> {
+    return this.spawn(
+      req,
+      goal === undefined
+        ? undefined
+        : (chatId) =>
+            this.host.goals.setProse(chatId, goal).catch((err: unknown) => {
+              throw new SpawnGoalError(chatId, err);
+            }),
+    );
+  }
+
+  private async create(req: SpawnChatOptions): Promise<{ chatId: string; fresh: boolean }> {
     const { host } = this;
     // The "type a path" field (new chat, job editor) is typed the way a shell
     // accepts paths — `~/projects/x` — but `req.folder` never goes through a
@@ -54,7 +93,7 @@ export class ChatSpawner {
           { localId: req.localId, chatId: existing },
           'spawnChat: duplicate localId, returning existing chatId',
         );
-        return existing;
+        return { chatId: existing, fresh: false };
       }
     }
     const chatId = req.chatId ?? host.opts.generateChatId();
@@ -66,7 +105,7 @@ export class ChatSpawner {
       // is a real id collision and still refuses.
       if (req.chatId !== undefined && already.folder === folder) {
         host.logger.info({ chatId }, 'spawnChat: duplicate chatId, returning existing chat');
-        return chatId;
+        return { chatId, fresh: false };
       }
       throw new Error(`spawnChat: chatId ${chatId} already exists`);
     }
@@ -134,29 +173,7 @@ export class ChatSpawner {
     // Emit initial chat.state so surfaces have full sidebar info immediately.
     host.emitState(chatId);
 
-    if (req.prompt !== undefined && req.prompt.length > 0) {
-      // Kick off the first SDK run in the background; surface errors via
-      // chat.error rather than rejecting spawnChat (the chat exists either way).
-      // Sent to the chat's session, so input arriving DURING the spawn turn joins it (spec/04).
-      void host.sessionTurns
-        .send({ chatId, message: req.prompt }, req.prompt)
-        .catch((err: unknown) =>
-          host.chatEvents.backgroundFailure(chatId, 'spawn-prompt run failed', err),
-        );
-    }
-
-    return chatId;
-  }
-
-  /** `spawn`, then arms `goal` on the new chat; a goal that cannot be set leaves the chat made and throws `SpawnGoalError`. */
-  async spawnWithGoal(req: SpawnChatOptions, goal?: string): Promise<string> {
-    const chatId = await this.spawn(req);
-    if (goal !== undefined) {
-      await this.host.goals.setProse(chatId, goal).catch((err: unknown) => {
-        throw new SpawnGoalError(chatId, err);
-      });
-    }
-    return chatId;
+    return { chatId, fresh: true };
   }
 
   /** `chat.spawned` for a chat this host just made (or just made independent of its parent). */

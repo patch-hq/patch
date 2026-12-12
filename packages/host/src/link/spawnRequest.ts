@@ -90,37 +90,44 @@ export async function handleSpawnRequest(
       return;
     }
   }
-  const spawnedChatId = await daemon.spawner.spawn({
-    folder: event.folder,
-    ...(event.prompt !== undefined ? { prompt: event.prompt } : {}),
-    ...(event.name !== undefined ? { name: event.name } : {}),
-    ...(event.chatId !== undefined ? { chatId: event.chatId } : {}),
-    ...(event.localId !== undefined ? { localId: event.localId } : {}),
-    // `archived` is what a server that predates the rename sends for hiding the run.
-    ...(event.hidden === true || event.archived === true ? { hidden: true } : {}),
-    ...(event.model !== undefined ? { model: event.model } : {}),
-    ...(event.permissionMode !== undefined ? { permissionMode: event.permissionMode } : {}),
-    ...(event.preferredAccountId !== undefined
-      ? { preferredAccountId: event.preferredAccountId }
-      : {}),
-  });
   // A job's spawn/continue action can set the goal and arm a loop at creation, before the first turn.
-  if (event.goals !== undefined) {
-    await daemon.goals.set(spawnedChatId, event.goals).catch((err: unknown) => {
-      logger.warn({ op, chatId: spawnedChatId, err }, 'chat.spawn_request: setting goals failed');
-    });
-  }
-  if (event.loop !== undefined) {
-    try {
-      daemon.wakes.schedule(spawnedChatId, {
-        message: event.loop.message,
-        every: event.loop.every,
-        ownedByGoal: false,
-      });
-    } catch (err) {
-      logger.error({ op, chatId: spawnedChatId, err }, 'chat.spawn_request: loop failed');
-    }
-  }
+  await daemon.spawner.spawn(
+    {
+      folder: event.folder,
+      ...(event.prompt !== undefined ? { prompt: event.prompt } : {}),
+      ...(event.name !== undefined ? { name: event.name } : {}),
+      ...(event.chatId !== undefined ? { chatId: event.chatId } : {}),
+      ...(event.localId !== undefined ? { localId: event.localId } : {}),
+      // `archived` is what a server that predates the rename sends for hiding the run.
+      ...(event.hidden === true || event.archived === true ? { hidden: true } : {}),
+      ...(event.model !== undefined ? { model: event.model } : {}),
+      ...(event.permissionMode !== undefined ? { permissionMode: event.permissionMode } : {}),
+      ...(event.preferredAccountId !== undefined
+        ? { preferredAccountId: event.preferredAccountId }
+        : {}),
+    },
+    async (spawnedChatId) => {
+      if (event.goals !== undefined) {
+        await daemon.goals.set(spawnedChatId, event.goals).catch((err: unknown) => {
+          logger.warn(
+            { op, chatId: spawnedChatId, err },
+            'chat.spawn_request: setting goals failed',
+          );
+        });
+      }
+      if (event.loop !== undefined) {
+        try {
+          daemon.wakes.schedule(spawnedChatId, {
+            message: event.loop.message,
+            every: event.loop.every,
+            ownedByGoal: false,
+          });
+        } catch (err) {
+          logger.error({ op, chatId: spawnedChatId, err }, 'chat.spawn_request: loop failed');
+        }
+      }
+    },
+  );
 }
 
 /** A chat's agent asked for a chat here, relayed by the server; the outcome always goes back to the caller. */
