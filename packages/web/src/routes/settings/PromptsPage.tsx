@@ -149,8 +149,8 @@ function PromptItem({
     >
       <div className="set-row-head">
         <div className="set-row-text">
-          <span className="set-row-title">
-            {row.title}{' '}
+          <span className="set-row-title prompts-title">
+            <span>{row.title}</span>
             <Chip state={edited ? 'on' : undefined} testid={`prompt-${row.id}-state`}>
               {edited ? 'Edited' : 'Default'}
             </Chip>

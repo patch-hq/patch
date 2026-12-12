@@ -673,9 +673,19 @@ button.set-row-open.vs-more-btn {
 .prompts-diff del {
   color: var(--danger);
 }
-.set-row.prompts-more {
+button.set-row-open.prompts-more {
+  flex-direction: row;
+  align-items: center;
   justify-content: space-between;
+  gap: 14px;
   color: var(--ink-2);
+}
+.set-row-title.prompts-title {
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+.prompts-title .vs-chip {
+  max-width: 100%;
 }
 /* A prompt row linking to its entry on the Prompts page. */
 .prompts-link {
