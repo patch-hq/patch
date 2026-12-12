@@ -187,27 +187,18 @@ export function forkOptsFor(opts: SdkRunOptions): Record<string, unknown> {
   };
 }
 
-/**
- * The SDK `hooks` option that delivers {@link SdkRunOptions.onToolBoundary}
- * text at each tool boundary. Empty when the run has no boundary callback, so a
- * run without one is configured exactly as before.
- */
-export function boundaryHooks(opts: Pick<SdkRunOptions, 'onToolBoundary'>): {
-  hooks?: { PostToolBatch: HookCallbackMatcher[] };
+/** The SDK `hooks` option that runs `reload` at each tool boundary: a skill changed mid-turn is seen by the next step. */
+export function boundaryHooks(reload: () => Promise<void>): {
+  hooks: { PostToolBatch: HookCallbackMatcher[] };
 } {
-  const { onToolBoundary } = opts;
-  if (onToolBoundary === undefined) return {};
   return {
     hooks: {
       PostToolBatch: [
         {
           hooks: [
             async () => {
-              const text = await onToolBoundary();
-              if (text === undefined || text === '') return {};
-              return {
-                hookSpecificOutput: { hookEventName: 'PostToolBatch', additionalContext: text },
-              };
+              await reload();
+              return {};
             },
           ],
         },
@@ -226,7 +217,7 @@ export function withMcpSupervisor(
   return {
     hooks: {
       ...h,
-      PostToolBatch: [...(base.hooks?.PostToolBatch ?? []), ...h.PostToolBatch],
+      PostToolBatch: [...base.hooks.PostToolBatch, ...h.PostToolBatch],
     },
   };
 }
@@ -337,7 +328,7 @@ export interface QueryOptionsContext {
   durable: DurableTurn | undefined;
   sup: McpSupervisor | undefined;
   onExit: (exit: ProcessExit) => void;
-  onToolBoundary: () => Promise<string | undefined>;
+  reloadSkills: () => Promise<void>;
 }
 
 /** The SDK options for one agent process: shared by a one-shot run and a chat's long-lived session. */
@@ -360,7 +351,7 @@ export async function claudeQueryOptions(
       : {}),
     ...SHARED_OPTS,
     ...hostOpts(opts, ctx.durable, undefined, ctx.onExit),
-    ...withMcpSupervisor(boundaryHooks({ onToolBoundary: ctx.onToolBoundary }), ctx.sup),
+    ...withMcpSupervisor(boundaryHooks(ctx.reloadSkills), ctx.sup),
     disallowedTools: disallowedToolsFor(opts),
     env,
     mcpServers,

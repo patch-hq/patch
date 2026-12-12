@@ -9,6 +9,7 @@
 // after going idle the session closes, and the next message starts it again.
 
 import type {
+  LiveSettings,
   ProviderSession,
   SendMode,
   SessionEvent,
@@ -48,6 +49,8 @@ export interface StartedProcess {
   provider: ProviderSession;
   /** What the process was started with; the session id is filled in once the provider names it. */
   spec: SessionSpec;
+  /** The settings the process runs under that can change without a new one. */
+  live: LiveSettings;
   /** When the credential the process was started with stops working. */
   credentialExpiresAt?: number | undefined;
 }
@@ -63,7 +66,8 @@ export interface SessionObserver {
   /** The process went before finishing these started messages. */
   cutOff(entries: LedgerEntry[]): void;
   /** The provider reported a failure; the process is closed and the owner decides what it means. */
-  failed(failure: SessionFailure): void;
+  /** True when the failure parked the chat: what is still owed waits for the park to lift. */
+  failed(failure: SessionFailure): boolean;
   /** The process kept dying before starting anything: these messages are kept, not run, until the owner delivers them again. */
   gaveUp(entries: LedgerEntry[], exit: { code: number | null; signal: string | null }): void;
   requiresAction(): void;
@@ -74,8 +78,10 @@ export interface SessionObserver {
 export interface ChatSessionDeps {
   chatId: string;
   ledger: Ledger;
-  /** Start the process. Called only with no process running. */
-  start(): Promise<StartedProcess>;
+  /** Start the process. Called only with no process running; `abort` is fired by a stop that comes before it is up. */
+  start(abort: AbortController): Promise<StartedProcess>;
+  /** The live-changeable settings the chat wants now. */
+  wantedLive(): LiveSettings;
   /** What a process must have been started with to be given this message. */
   wantedSpec(entry: LedgerEntry): SessionSpec;
   /** Whether the chat's log already holds this localId. */
@@ -95,6 +101,8 @@ export class ChatSession {
   private futileExits = 0;
   private startedSinceLaunch = false;
   private launching: Promise<void> | undefined;
+  private parked = false;
+  private launchAbort: AbortController | undefined;
   private readonly stateListeners: ((state: SessionState) => void)[] = [];
 
   constructor(private readonly deps: ChatSessionDeps) {}
@@ -142,10 +150,20 @@ export class ChatSession {
     return true;
   }
 
-  /** Stop everything: messages not yet started are withdrawn, and the running turn is interrupted. */
-  async stop(): Promise<void> {
-    for (const entry of this.deps.ledger.in('accepted', 'handed')) await this.cancel(entry.localId);
+  /** End the turn running now; what was handed behind it runs next. */
+  async interrupt(): Promise<void> {
+    await this.current?.provider.interrupt();
+  }
+
+  /** Stop everything: messages not yet started are withdrawn, and the running turn is interrupted. Returns the ones withdrawn. */
+  async stop(): Promise<LedgerEntry[]> {
+    this.launchAbort?.abort();
+    const withdrawn: LedgerEntry[] = [];
+    for (const entry of this.deps.ledger.in('accepted', 'handed')) {
+      if (await this.cancel(entry.localId)) withdrawn.push(entry);
+    }
     await this.current?.provider.stop();
+    return withdrawn;
   }
 
   async close(reason: CloseReason): Promise<void> {
@@ -156,6 +174,27 @@ export class ChatSession {
     const gone = this.untilExited();
     this.current.provider.close();
     await gone;
+  }
+
+  /** The provider named the session the process is on: a later message resumes that one, not another. */
+  continuesSession(sessionId: string): void {
+    if (this.current !== undefined)
+      this.current.spec = { ...this.current.spec, resumeSessionId: sessionId };
+  }
+
+  /** Whether a message is written down that the agent has not finished with. */
+  owes(): boolean {
+    return this.deps.ledger.in('accepted', 'handed', 'started').length > 0;
+  }
+
+  /** A person's message written down that the agent has not begun. */
+  personWaits(): boolean {
+    return this.deps.ledger.in('accepted', 'handed').some((e) => e.turn.origin !== 'machine');
+  }
+
+  /** The messages the agent began and has not finished. */
+  startedEntries(): LedgerEntry[] {
+    return this.deps.ledger.in('started');
   }
 
   /** Close once the agent next settles; at once if it already has. */
@@ -174,11 +213,13 @@ export class ChatSession {
       this.attach(survivor);
       const busy = this.deps.ledger.in('handed', 'started', 'accepted').length > 0;
       this.setState(busy ? 'busy' : 'idle');
+      if (!busy) this.armIdleTimer();
       this.flush();
       return;
     }
-    this.cutOffStarted();
-    this.deps.ledger.requeueHanded();
+    const { handed, started } = this.deps.ledger.takeInherited();
+    this.cutOff(started);
+    this.deps.ledger.requeueHanded(handed);
     if (this.deps.ledger.in('accepted').length > 0) await this.deliverOwed();
   }
 
@@ -206,15 +247,20 @@ export class ChatSession {
   /** The next message owed needs a process started differently from this one. */
   private staleFor(proc: StartedProcess): boolean {
     const [next] = this.deps.ledger.in('accepted');
-    return next !== undefined && specHash(this.deps.wantedSpec(next)) !== specHash(proc.spec);
+    return next !== undefined && this.needsOther(next, proc);
+  }
+
+  private needsOther(entry: LedgerEntry, proc: StartedProcess): boolean {
+    return specHash(this.deps.wantedSpec(entry)) !== specHash(proc.spec);
   }
 
   private async launch(): Promise<void> {
     this.setState('starting');
     this.startedSinceLaunch = false;
     let started: StartedProcess;
+    const abort = (this.launchAbort = new AbortController());
     try {
-      started = await this.deps.start();
+      started = await this.deps.start(abort);
     } catch (err) {
       this.setState('closed');
       const asked = this.deps.ledger.in('accepted');
@@ -222,8 +268,9 @@ export class ChatSession {
       this.deps.observer.startFailed(asked, err instanceof Error ? err : new Error(String(err)));
       return;
     }
+    this.launchAbort = undefined;
     this.attach(started);
-    this.flush();
+    this.flush(true);
   }
 
   private attach(started: StartedProcess): void {
@@ -231,18 +278,44 @@ export class ChatSession {
     started.provider.onEvent((event) => this.onEvent(started, event));
   }
 
-  /** Hand over what is owed, in order, up to the first message that needs a differently started process. */
-  private flush(): void {
+  /**
+   * Hand over what is owed, in order, up to the first message that needs a differently started process.
+   * The message a process was started for is always its first.
+   */
+  private flush(launched = false): void {
     const proc = this.current!;
     const owed = this.deps.ledger.in('accepted');
+    if (owed.length > 0) this.applyLive(proc);
     let handed = 0;
     for (const entry of owed) {
-      if (specHash(this.deps.wantedSpec(entry)) !== specHash(proc.spec)) break;
+      if (!(launched && handed === 0) && this.needsOther(entry, proc)) break;
       proc.provider.send(entry);
       this.deps.ledger.advance(entry.uuid, 'handed');
       handed++;
     }
     if (handed > 0) this.setState('busy');
+  }
+
+  /** A model or permission mode changed since the process last heard of it: it is told before the next message. */
+  private applyLive(proc: StartedProcess): void {
+    const want = this.deps.wantedLive();
+    const changed: LiveSettings = {
+      ...(want.model !== undefined && want.model !== proc.live.model ? { model: want.model } : {}),
+      ...(want.permissionMode !== undefined && want.permissionMode !== proc.live.permissionMode
+        ? { permissionMode: want.permissionMode }
+        : {}),
+    };
+    if (Object.keys(changed).length === 0) return;
+    proc.live = { ...proc.live, ...changed };
+    proc.provider.settings(changed).catch((error: unknown) => {
+      this.onEvent(proc, {
+        type: 'failed',
+        failure: {
+          error: error instanceof Error ? error : new Error(String(error)),
+          startedUuids: [],
+        },
+      });
+    });
   }
 
   private onEvent(from: StartedProcess, event: SessionEvent): void {
@@ -272,9 +345,10 @@ export class ChatSession {
         observer.requiresAction();
         break;
       case 'failed':
-        // Nothing more is written to a process that has failed; the owner says what happens next.
+        // What it had started is what failed; the owner is told once, and what was only handed over goes to the next process.
+        for (const uuid of event.failure.startedUuids) ledger.advance(uuid, 'cancelled');
         this.closing ??= 'failed';
-        observer.failed(event.failure);
+        this.parked = observer.failed(event.failure);
         from.provider.close();
         break;
       case 'idle':
@@ -292,6 +366,8 @@ export class ChatSession {
     // Recorded first: a crash during the steps after it leaves them undone, not run twice.
     from.provider.markSettled();
     this.deps.observer.settle();
+    // What settling sent the agent (the next todo, a goal's nudge) has it busy again.
+    if (this.status !== 'idle') return;
     const reason = this.closeReasonAtSettle(from);
     if (reason !== undefined) void this.close(reason);
     else this.armIdleTimer();
@@ -311,7 +387,6 @@ export class ChatSession {
   private onExit(exit: { code: number | null; signal: string | null }): void {
     const { ledger } = this.deps;
     const requested = this.closing !== undefined && this.closing !== 'failed';
-    const failed = this.closing === 'failed';
     this.current = undefined;
     this.closing = undefined;
     this.pendingClose = undefined;
@@ -320,18 +395,18 @@ export class ChatSession {
     this.setState('closed');
     for (const w of this.exitWaiters.splice(0)) w();
     if (requested) return;
-    this.cutOffStarted();
-    if (failed) return;
+    this.cutOff(this.deps.ledger.in('started'));
     if (!this.startedSinceLaunch) this.futileExits++;
     const owed = ledger.in('accepted');
-    if (owed.length === 0) return;
+    const parked = this.parked;
+    this.parked = false;
+    if (owed.length === 0 || parked) return;
     if (this.futileExits < MAX_FUTILE_RESTARTS) void this.deliverOwed();
     else this.deps.observer.gaveUp(owed, exit);
   }
 
   /** Messages the agent had started that its process did not finish: withdrawn, and the owner told. */
-  private cutOffStarted(): void {
-    const cutOff = this.deps.ledger.in('started');
+  private cutOff(cutOff: LedgerEntry[]): void {
     if (cutOff.length === 0) return;
     for (const e of cutOff) this.deps.ledger.advance(e.uuid, 'cancelled');
     this.deps.observer.cutOff(cutOff);

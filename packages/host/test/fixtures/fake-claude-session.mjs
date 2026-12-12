@@ -5,6 +5,9 @@
 // reports `command_lifecycle` and `session_state_changed` as the real CLI does
 // with CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS set. It stays up until stdin closes.
 //
+// With a file `merge` in the cwd, a message arriving mid-turn joins the turn at once, the way the
+// real CLI folds it in at the next tool boundary: it starts then, and finishes with the turn's one result.
+//
 // Each message takes until the file `release-<first word of its text>` appears
 // in the cwd, so a test decides exactly when a message finishes. Every user line
 // received is appended to `received.jsonl`.
@@ -15,6 +18,7 @@ const say = (o) => process.stdout.write(`${JSON.stringify(o)}\n`);
 const queue = [];
 let working = false;
 let current;
+let merged = [];
 let timer;
 let n = 0;
 const id = () => `00000000-0000-4000-8000-${String(++n).padStart(12, '0')}`;
@@ -66,13 +70,16 @@ function next() {
       total_cost_usd: 0,
       usage: {},
     });
-    say({
-      type: 'command_lifecycle',
-      command_uuid: m.uuid,
-      state: 'completed',
-      uuid: id(),
-      session_id: 'sess',
-    });
+    for (const done of [m, ...merged]) {
+      say({
+        type: 'command_lifecycle',
+        command_uuid: done.uuid,
+        state: 'completed',
+        uuid: id(),
+        session_id: 'sess',
+      });
+    }
+    merged = [];
     working = false;
     // A protocol-2 runner closes claude's stdin at the result; a file here makes this one go the same way.
     if (existsSync('exit-after-result')) process.exit(0);
@@ -163,8 +170,19 @@ createInterface({ input: process.stdin })
         uuid: id(),
         session_id: 'sess',
       });
-      queue.push(m);
-      next();
+      if (working && m.priority !== 'now' && m.priority !== 'later' && existsSync('merge')) {
+        merged.push(m);
+        say({
+          type: 'command_lifecycle',
+          command_uuid: m.uuid,
+          state: 'started',
+          uuid: id(),
+          session_id: 'sess',
+        });
+      } else {
+        queue.push(m);
+        next();
+      }
     }
   })
   .on('close', () => process.exit(0));

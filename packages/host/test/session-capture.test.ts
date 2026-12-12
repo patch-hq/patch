@@ -39,8 +39,8 @@ describe('C1 session-ID capture', () => {
   it('captures session_id from the early result message into meta.json', async () => {
     const { daemon, sdk, metaStore, folder } = setup();
     sdk.enqueue([
-      { type: 'result', sessionId: 'sess-initial' },
       { type: 'assistant', content: 'hi', sessionId: 'sess-initial' },
+      { type: 'result', sessionId: 'sess-initial' },
     ]);
     const chatId = await daemon.spawner.spawn({ folder, prompt: 'go' });
     await new Promise((r) => setTimeout(r, 20));
@@ -58,8 +58,8 @@ describe('C1 session-ID capture', () => {
 
     // Next turn rotates to sess-B (post /clear).
     sdk.enqueue([
-      { type: 'result', sessionId: 'sess-B' },
       { type: 'assistant', content: 'fresh context', sessionId: 'sess-B' },
+      { type: 'result', sessionId: 'sess-B' },
     ]);
     await daemon.pump.sendInput({ chatId, message: '/clear', localId: 'L2' });
     expect(metaStore.read(chatId)?.sessionId).toBe('sess-B');

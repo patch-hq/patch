@@ -4,6 +4,8 @@ import type { SdkEnvelope, SdkRunOptions } from '../src/sdkBackend.js';
 import type { SessionEvent, SessionMessage } from '../src/providers/session.js';
 
 const opts = { cwd: '/tmp', abortController: new AbortController() } as unknown as SdkRunOptions;
+/** A real process answers over a pipe, so nothing starts within the write that asked. */
+const pipe = (): Promise<void> => new Promise((r) => setImmediate(r));
 const msg = (id: string, mode: SessionMessage['mode'] = 'normal'): SessionMessage => ({
   localId: id,
   uuid: `u-${id}`,
@@ -61,11 +63,18 @@ describe('a session over one-message runs', () => {
   });
 
   it('withdraws a message that has not started, and not one that has', async () => {
-    const { session, events, idle } = setup();
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const { session, events, idle } = setup(async function* (o) {
+      if (o.prompt === 'a') await gate;
+      yield { type: 'result' };
+    });
     session.send(msg('a'));
     session.send(msg('b'));
+    await pipe();
     expect(await session.cancel('u-b')).toBe(true);
     expect(await session.cancel('u-a')).toBe(false);
+    release();
     await idle();
     expect(events.filter((e) => e.type === 'started')).toHaveLength(1);
   });
@@ -79,6 +88,7 @@ describe('a session over one-message runs', () => {
     });
     session.send(msg('a'));
     session.send(msg('b'));
+    await pipe();
     session.send(msg('now', 'now'));
     release();
     await idle();
@@ -92,6 +102,7 @@ describe('a session over one-message runs', () => {
     });
     session.send(msg('a'));
     session.send(msg('b'));
+    await pipe();
     await session.stop();
     expect(seen.map((o) => o.prompt)).toEqual(['a']);
   });

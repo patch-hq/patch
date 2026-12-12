@@ -41,6 +41,8 @@ export interface ProviderSession {
   send(message: SessionMessage): void;
   /** Whether the message was withdrawn before the agent started it. */
   cancel(uuid: string): Promise<boolean>;
+  /** End the running turn; what is queued behind it goes on to run. */
+  interrupt(): Promise<void>;
   /** Interrupt the running turn and resolve once the agent is idle. */
   stop(): Promise<void>;
   /** Apply a setting that does not need a new process. */

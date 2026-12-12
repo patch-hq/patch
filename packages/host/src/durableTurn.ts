@@ -136,11 +136,6 @@ export class DurableTurn {
     this.req.log.warn({ chatId: this.chatId, ...fields }, msg);
   }
 
-  /** Whether the caller sends its first prompt again on reattaching, so the copy claude already has is dropped. */
-  get resendsPrompt(): boolean {
-    return this.req.attach?.resendsPrompt === true;
-  }
-
   /** Bytes of agent output on disk for this process. */
   outputBytes(): number {
     return statSync(join(this.dir, RUNNER_OUT)).size;
@@ -314,11 +309,6 @@ export interface AttachState {
   initHooks: HookConfig;
   /** Control requests from claude that a host has already answered. */
   answered: Set<string>;
-  /**
-   * The first host got a turn's prompt to claude (a host killed before that left claude
-   * waiting for it). `unknown` when the runner kept no record: nothing then proves it was not.
-   */
-  promptSent: boolean | 'unknown';
 }
 
 function parseLine(line: string): Record<string, unknown> | undefined {
@@ -337,10 +327,8 @@ export function readAttachState(dir: string): AttachState {
     initRequestId: undefined,
     initHooks: null,
     answered: new Set(),
-    promptSent: 'unknown',
   };
   if (!existsSync(path)) return state;
-  state.promptSent = false;
   for (const line of readFileSync(path, 'utf8').split('\n')) {
     if (line.length === 0) continue;
     const m = parseLine(line);
@@ -354,8 +342,6 @@ export function readAttachState(dir: string): AttachState {
     } else if (m['type'] === 'control_response') {
       const id = (m as unknown as ControlResponseLine).response?.request_id;
       if (typeof id === 'string') state.answered.add(id);
-    } else if (m['type'] === 'user') {
-      state.promptSent = true;
     }
   }
   return state;
@@ -428,7 +414,6 @@ class RunnerProcess extends EventEmitter implements SpawnedProcess {
   private readonly issued = new Set<string>();
   private initRequestId: string | undefined;
   private initAnswered = false;
-  private promptDropped = false;
 
   constructor(
     private readonly turn: DurableTurn,
@@ -502,15 +487,6 @@ class RunnerProcess extends EventEmitter implements SpawnedProcess {
         return;
       }
       this.issued.add(r.request_id);
-    } else if (
-      m?.['type'] === 'user' &&
-      !this.promptDropped &&
-      this.turn.resendsPrompt &&
-      this.attach?.promptSent === true
-    ) {
-      // claude has had this prompt since the first host sent it.
-      this.promptDropped = true;
-      return;
     } else if (m?.['type'] === 'control_response') {
       const id = (m as unknown as ControlResponseLine).response?.request_id;
       if (typeof id === 'string') this.attach?.answered.add(id);

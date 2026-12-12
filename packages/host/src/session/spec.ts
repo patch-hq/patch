@@ -11,6 +11,7 @@ export interface SessionSpec {
   resumeSessionId: string | undefined;
   fork: { throughNativeId: string | null } | undefined;
   settingSources: readonly string[] | undefined;
+  effort: string | undefined;
 }
 
 /** The same spec always hashes the same; a change to any field changes it. */
@@ -23,6 +24,7 @@ export function specHash(spec: SessionSpec): string {
     spec.resumeSessionId ?? null,
     spec.fork ?? null,
     spec.settingSources === undefined ? null : [...spec.settingSources].sort(),
+    spec.effort ?? null,
   ]);
   return createHash('sha256').update(canonical).digest('hex');
 }

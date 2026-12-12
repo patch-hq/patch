@@ -7,6 +7,7 @@
 
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { writeFileAtomicSync } from '../atomicWrite.js';
 import type { SessionMessage } from '../providers/session.js';
 
@@ -31,6 +32,8 @@ export interface TurnMeta {
   /** The message is already in the record at this seq: it is delivered, not drawn again. */
   drawnSeq?: number;
   fork?: { throughNativeId: string | null; fromSessionId?: string };
+  /** Runs before the messages accepted while it waited (a released park). */
+  ahead?: boolean;
 }
 
 export interface LedgerEntry extends SessionMessage {
@@ -57,8 +60,21 @@ export function messageUuid(localId: string): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
+/** Where a chat's ledger lives. */
+export const ledgerPath = (chatDir: string): string => join(chatDir, 'session.json');
+
+/** Whether the ledger at `path` holds a message the agent has not finished with. */
+export function ledgerOwes(path: string): boolean {
+  return existsSync(path) && readEntries(path).some((e) => RANK[e.state] < RANK.completed);
+}
+
+function readEntries(path: string): LedgerEntry[] {
+  return (JSON.parse(readFileSync(path, 'utf8')) as { entries: LedgerEntry[] }).entries;
+}
+
 export class Ledger {
   private entries: LedgerEntry[];
+  private readonly inherited = new Set<string>();
 
   /** `migrate` supplies what an older host recorded elsewhere; called only when there is no file yet. */
   constructor(
@@ -67,7 +83,9 @@ export class Ledger {
     migrate?: () => Array<SessionMessage & { turn: TurnMeta }>,
   ) {
     if (existsSync(path)) {
-      this.entries = (JSON.parse(readFileSync(path, 'utf8')) as { entries: LedgerEntry[] }).entries;
+      this.entries = readEntries(path);
+      for (const e of this.entries)
+        if (e.state === 'handed' || e.state === 'started') this.inherited.add(e.uuid);
     } else {
       const at = now();
       this.entries = (migrate?.() ?? []).map((m) => ({ ...m, state: 'accepted', acceptedAt: at }));
@@ -82,7 +100,10 @@ export class Ledger {
   /** Write the message down. A localId already held is a redelivery and changes nothing. */
   accept(message: SessionMessage, turn: TurnMeta = {}): 'new' | 'duplicate' {
     if (this.has(message.localId)) return 'duplicate';
-    this.entries.push({ ...message, turn, state: 'accepted', acceptedAt: this.now() });
+    const entry: LedgerEntry = { ...message, turn, state: 'accepted', acceptedAt: this.now() };
+    const first = turn.ahead ? this.entries.findIndex((e) => e.state === 'accepted') : -1;
+    if (first >= 0) this.entries.splice(first, 0, entry);
+    else this.entries.push(entry);
     this.save();
     return 'new';
   }
@@ -98,19 +119,19 @@ export class Ledger {
   }
 
   /** The agent is gone: what it had been handed but not started goes back to be written to the next one. */
-  requeueHanded(): LedgerEntry[] {
-    const handed = this.in('handed');
+  requeueHanded(handed: LedgerEntry[] = this.in('handed')): void {
     for (const e of handed) e.state = 'accepted';
     if (handed.length > 0) this.save();
-    return handed;
   }
 
-  /** Put messages the agent had started back in line, for a different process to run again. */
-  requeueStarted(): LedgerEntry[] {
-    const started = this.in('started');
-    for (const e of started) e.state = 'accepted';
-    if (started.length > 0) this.save();
-    return started;
+  /** What a previous host left handed or begun and no process of this one has spoken of; asked once, at the restart. */
+  takeInherited(): { handed: LedgerEntry[]; started: LedgerEntry[] } {
+    const left = this.entries.filter((e) => this.inherited.has(e.uuid));
+    this.inherited.clear();
+    return {
+      handed: left.filter((e) => e.state === 'handed'),
+      started: left.filter((e) => e.state === 'started'),
+    };
   }
 
   in(...states: EntryState[]): LedgerEntry[] {

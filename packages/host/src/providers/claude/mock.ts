@@ -466,11 +466,6 @@ export function createMockSdkBackend(opts: MockSdkBackendOptions = {}): MockSdkB
                 isError: true,
               },
             };
-            // `[[linger]]`: the agent keeps working after a refusal (a real
-            // agent writes a reply), until something aborts it.
-            if (runOpts.prompt.includes('[[linger]]')) {
-              await abortableDelay(60_000, runOpts.abortController.signal);
-            }
             yield { type: 'result' as const, sessionId };
             return;
           }

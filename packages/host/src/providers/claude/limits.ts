@@ -1,8 +1,3 @@
-// Type-only import — erased at runtime, so it does NOT trigger the heavy lazy
-// SDK load (the package is still imported dynamically in the real backend).
-
-import { SdkEnvelope } from '../../sdkBackend.js';
-
 /** `total_cost_usd` on a Claude Code `result` message, when it carries one. */
 export function resultCostUsd(msg: unknown): number | undefined {
   if (typeof msg !== 'object' || msg === null) return undefined;
@@ -355,21 +350,4 @@ export function noteStopReason(msg: unknown, previous: string | undefined): stri
 export interface ProcessExit {
   code: number | null;
   signal: string | null;
-}
-
-/**
- * A reattached turn replays what Claude already said, and the envelopes the
- * previous host handled are skipped (`skip` -1 = all, n = the first n). When
- * that includes the `result`, return a bare one to deliver at the end, so the
- * consumer sees the turn finish instead of a stream with no result.
- */
-export function handledResultToReplay(
-  envs: readonly SdkEnvelope[],
-  skip: number,
-): SdkEnvelope | undefined {
-  const i = envs.findIndex((e) => e.type === 'result');
-  if (i === -1) return undefined;
-  if (skip !== -1 && i >= skip) return undefined;
-  const sessionId = envs[i]?.sessionId;
-  return { type: 'result', ...(sessionId !== undefined ? { sessionId } : {}) };
 }

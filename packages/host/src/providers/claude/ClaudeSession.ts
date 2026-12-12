@@ -11,6 +11,7 @@ import { McpSupervisor } from '../../mcpSupervisor.js';
 import { skillsReloader } from '../../projectSkills.js';
 import { loadSdk, type SdkEnvelope, type SdkRunOptions } from '../../sdkBackend.js';
 import type { LiveSettings, ProviderSession, SessionEvent, SessionMessage } from '../session.js';
+import { PushStream } from '../../session/pushStream.js';
 import { buildSdkEnv, sdkFlagSettings } from './env.js';
 import { createLimitEventMemory, createResultCostDelta, type ProcessExit } from './limits.js';
 import { claudeQueryOptions, skillsMissingFromInit } from './options.js';
@@ -48,35 +49,6 @@ type CancellableQuery = Query & { cancelAsyncMessage(uuid: string): Promise<bool
 
 type ImageMediaType = 'image/jpeg' | 'image/png' | 'image/gif' | 'image/webp';
 
-/** A queue the SDK reads user messages from, which stays open until the session is closed. */
-class InputQueue implements AsyncIterable<SDKUserMessage> {
-  private readonly waiting: SDKUserMessage[] = [];
-  private wake: (() => void) | undefined;
-  private ended = false;
-
-  push(message: SDKUserMessage): void {
-    this.waiting.push(message);
-    this.wake?.();
-  }
-
-  end(): void {
-    this.ended = true;
-    this.wake?.();
-  }
-
-  async *[Symbol.asyncIterator](): AsyncGenerator<SDKUserMessage> {
-    for (;;) {
-      const next = this.waiting.shift();
-      if (next !== undefined) {
-        yield next;
-        continue;
-      }
-      if (this.ended) return;
-      await new Promise<void>((resolve) => (this.wake = resolve));
-    }
-  }
-}
-
 function userMessage(m: SessionMessage): SDKUserMessage {
   const images = (m.images ?? []).map((i) => ({
     type: 'image' as const,
@@ -97,7 +69,7 @@ function userMessage(m: SessionMessage): SDKUserMessage {
 
 export class ClaudeSession implements ProviderSession {
   private handler: (event: SessionEvent) => void = () => undefined;
-  private readonly input = new InputQueue();
+  private readonly input = new PushStream<SDKUserMessage>();
   private readonly toolNames = new Map<string, string>();
   private readonly limitEvents = createLimitEventMemory();
   private readonly costDelta = createResultCostDelta();
@@ -134,10 +106,7 @@ export class ClaudeSession implements ProviderSession {
       onExit: (exit) => {
         session.claudeExit = exit;
       },
-      onToolBoundary: async () => {
-        await reloadSkills();
-        return opts.onToolBoundary?.();
-      },
+      reloadSkills,
     });
     session.q = query({ prompt: session.input, options }) as CancellableQuery;
     live.query = session.q;
@@ -163,7 +132,7 @@ export class ClaudeSession implements ProviderSession {
   }
 
   /** The turn running now ends in an error result of claude's own making; it is not a failure. */
-  private interrupt(): Promise<void> {
+  interrupt(): Promise<void> {
     this.interrupted = true;
     return this.query.interrupt();
   }

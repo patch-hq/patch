@@ -2,7 +2,12 @@ import { mkdtempSync, rmSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ProviderSession, SessionEvent, SessionMessage } from '../src/providers/session.js';
+import type {
+  LiveSettings,
+  ProviderSession,
+  SessionEvent,
+  SessionMessage,
+} from '../src/providers/session.js';
 import {
   ChatSession,
   IDLE_CLOSE_MS,
@@ -41,7 +46,12 @@ class FakeProvider implements ProviderSession {
     this.settledTimes++;
     order.push('markSettled');
   }
-  settings(): Promise<void> {
+  interrupt(): Promise<void> {
+    return Promise.resolve();
+  }
+  readonly applied: LiveSettings[] = [];
+  settings(changed: LiveSettings): Promise<void> {
+    this.applied.push(changed);
     return Promise.resolve();
   }
   outputBytes(): number {
@@ -80,11 +90,20 @@ const baseSpec: SessionSpec = {
   resumeSessionId: undefined,
   fork: undefined,
   settingSources: undefined,
+  effort: undefined,
 };
 
 let harnesses = 0;
-function harness(over: { expiresAt?: number; idleCloseMs?: number } = {}) {
-  const ledger = new Ledger(join(dir, `session-${harnesses++}.json`), () => now);
+function harness(
+  over: {
+    expiresAt?: number;
+    idleCloseMs?: number;
+    ledgerPath?: string;
+    live?: () => LiveSettings;
+    startedLive?: LiveSettings;
+  } = {},
+) {
+  const ledger = new Ledger(over.ledgerPath ?? join(dir, `session-${harnesses++}.json`), () => now);
   const procs: FakeProvider[] = [];
   const calls = {
     settle: 0,
@@ -105,7 +124,10 @@ function harness(over: { expiresAt?: number; idleCloseMs?: number } = {}) {
       order.push('settle');
     },
     cutOff: (es) => calls.cutOff.push(es.map((e) => e.localId)),
-    failed: (f) => calls.failed.push(f.error.message),
+    failed: (f) => {
+      calls.failed.push(f.error.message);
+      return false;
+    },
     gaveUp: (es, exit) => calls.gaveUp.push({ ids: es.map((e) => e.localId), code: exit.code }),
     requiresAction: () => undefined,
     startFailed: (es, err) =>
@@ -118,9 +140,15 @@ function harness(over: { expiresAt?: number; idleCloseMs?: number } = {}) {
     start: () => {
       const provider = new FakeProvider();
       procs.push(provider);
-      return Promise.resolve({ provider, spec: wanted, credentialExpiresAt: over.expiresAt });
+      return Promise.resolve({
+        provider,
+        spec: wanted,
+        live: over.startedLive ?? {},
+        credentialExpiresAt: over.expiresAt,
+      });
     },
     wantedSpec: () => wanted,
+    wantedLive: () => over.live?.() ?? {},
     inLog: () => false,
     observer,
     now: () => now,
@@ -212,6 +240,7 @@ describe('spec hash', () => {
     resumeSessionId: 's',
     fork: undefined,
     settingSources: ['user'],
+    effort: 'low',
   };
   it('is the same for the same spec whatever the order of its lists', () => {
     expect(specHash({ ...base, disabledTools: ['y', 'x'] })).toBe(specHash(base));
@@ -224,12 +253,26 @@ describe('spec hash', () => {
     ['resumed session', { resumeSessionId: 't' }],
     ['fork', { fork: { throughNativeId: 'n' } }],
     ['setting sources', { settingSources: ['project'] }],
+    ['effort', { effort: 'high' }],
   ])('changes with the %s', (_n, change) => {
     expect(specHash({ ...base, ...change })).not.toBe(specHash(base));
   });
 });
 
 describe('ChatSession', () => {
+  it('tells the running process of a changed model or mode before the message that follows, and only then', async () => {
+    let wanted: LiveSettings = { model: 'm1', permissionMode: 'auto' };
+    const h = harness({ live: () => wanted, startedLive: { model: 'm1', permissionMode: 'auto' } });
+    await h.session.send({ localId: 'a', content: '1' });
+    expect(h.procs[0]!.applied).toEqual([]);
+    h.procs[0]!.emit({ type: 'idle' });
+    wanted = { model: 'm2', permissionMode: 'auto' };
+    await h.session.send({ localId: 'b', content: '2' });
+    expect(h.procs).toHaveLength(1);
+    expect(h.procs[0]!.applied).toEqual([{ model: 'm2' }]);
+    expect(h.procs[0]!.sent.map((m) => m.localId)).toEqual(['a', 'b']);
+  });
+
   it('starts one process for messages sent together and hands each over in order', async () => {
     const { session, procs, ledger } = harness();
     await Promise.all([
@@ -402,7 +445,7 @@ describe('ChatSession', () => {
     expect(h.procs[2]!.sent.map((m) => m.localId)).toEqual(['a', 'b']);
   });
 
-  it('closes a process that reports a failure, reports what it had started, and does not restart it by itself', async () => {
+  it('closes a process that reports a failure and says so once; what it was only handed goes to the next process', async () => {
     const h = harness();
     await h.session.send({ localId: 'a', content: '1' });
     await h.session.send({ localId: 'b', content: '2' });
@@ -412,12 +455,9 @@ describe('ChatSession', () => {
       failure: { error: new Error('limit'), startedUuids: [uuidOf('a')] },
     });
     expect(h.procs[0]!.closed).toBe(true);
-    await vi.waitFor(() => expect(h.session.state).toBe('closed'));
+    await vi.waitFor(() => expect(h.procs).toHaveLength(2));
     expect(h.calls.failed).toEqual(['limit']);
-    expect(h.calls.cutOff).toEqual([['a']]);
-    expect(h.procs).toHaveLength(1);
-    await h.session.deliverOwed();
-    expect(h.procs).toHaveLength(2);
+    expect(h.calls.cutOff).toEqual([]);
     expect(h.procs[1]!.sent.map((m) => m.localId)).toEqual(['b']);
   });
 
@@ -425,10 +465,10 @@ describe('ChatSession', () => {
     const busy = harness();
     busy.ledger.accept({ localId: 'a', uuid: uuidOf('a'), mode: 'normal', content: '1' });
     busy.ledger.advance(uuidOf('a'), 'started');
-    await busy.session.resume({ provider: new FakeProvider(), spec: baseSpec });
+    await busy.session.resume({ provider: new FakeProvider(), spec: baseSpec, live: {} });
     expect(busy.session.state).toBe('busy');
     const idle = harness();
-    await idle.session.resume({ provider: new FakeProvider(), spec: baseSpec });
+    await idle.session.resume({ provider: new FakeProvider(), spec: baseSpec, live: {} });
     expect(idle.session.state).toBe('idle');
   });
   it('holds a message that needs a differently started process until the agent settles, then starts a new one', async () => {
@@ -452,13 +492,14 @@ describe('ChatSession', () => {
       ledger: h.ledger,
       start: () => Promise.reject(new Error('no credential')),
       wantedSpec: () => baseSpec,
+      wantedLive: () => ({}),
       inLog: () => false,
       observer: {
         started: () => undefined,
         output: () => undefined,
         settle: () => undefined,
         cutOff: () => undefined,
-        failed: () => undefined,
+        failed: () => false,
         gaveUp: () => undefined,
         requiresAction: () => undefined,
         startFailed: (es, err) =>
@@ -488,12 +529,14 @@ describe('resuming after a restart', () => {
   });
 
   it('without a survivor re-sends what was not started, verbatim, and reports what was cut off', async () => {
-    const h = harness();
+    const ledgerPath = join(dir, `left-by-the-last-host-${harnesses++}.json`);
+    const previous = new Ledger(ledgerPath, () => now);
     for (const id of ['a', 'b', 'c'])
-      h.ledger.accept({ localId: id, uuid: uuidOf(id), mode: 'normal', content: id });
-    h.ledger.advance(uuidOf('a'), 'handed');
-    h.ledger.advance(uuidOf('a'), 'started');
-    h.ledger.advance(uuidOf('b'), 'handed');
+      previous.accept({ localId: id, uuid: uuidOf(id), mode: 'normal', content: id });
+    previous.advance(uuidOf('a'), 'handed');
+    previous.advance(uuidOf('a'), 'started');
+    previous.advance(uuidOf('b'), 'handed');
+    const h = harness({ ledgerPath });
     await h.session.resume(undefined);
     expect(h.calls.cutOff).toEqual([['a']]);
     expect(h.procs).toHaveLength(1);
