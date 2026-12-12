@@ -159,19 +159,17 @@ a final end-of-turn reply from the provider is reported as `turn_stopped`, with
 no message of Patch's own. An install never prunes a version folder a live runner
 started from.
 
-A Codex turn is no different. Its `codex app-server` process (one per turn) runs
+A Codex chat is no different. Its `codex app-server` process (one per chat, § Chat sessions) runs
 under the same runner, which records app-server's JSON-RPC lines in both
-directions. The thread and turn ids are read back from that record, so a
-reattached turn neither resumes the thread nor sends the prompt again; a turn whose
-thread or turn was never recorded had not begun, and starts again as a new turn.
-What app-server said after the point the previous host had handled is replayed,
-along with each request of its (an approval, a question) that no host had answered,
-so the user is asked again. Responses to the previous host's own requests are not
-replayed, and the new host's request ids continue past the highest the old one
-used. A replayed item the chat's log already holds, found by its item id, is not
-logged again.
+directions. The thread id is read back from that record, so a reattached process neither
+resumes the thread nor starts it again; one whose thread was never recorded had not begun, and
+starts again. Everything app-server said since the chat last settled is replayed; the session
+works out from the point the previous host had handled what to say again, and each request of
+app-server's (an approval, a question) that no host had answered is asked again. Responses to
+the previous host's own requests are not replayed, and the new host's request ids continue past
+the highest the old one used.
 
-A chat on a model endpoint is no different either: it is a Codex turn (or a
+A chat on a model endpoint is no different either: it is a Codex chat (or a
 Claude Code one) like any other, and is reattached the same way.
 
 A script job's command runs detached in its own process group, with its output
@@ -1368,7 +1366,7 @@ Patch shapes no output style. The only system-prompt content it sets is the patc
 
 ## Chat sessions
 
-A chat that runs on Claude has one owner, its session, and the session owns one long-lived agent process inside the chat's detached runner (§ Turns outlive the host). The process starts with the chat's first message after nothing was running and ends when the session closes; the host never starts a second beside it and never starts one before the last has gone.
+A chat that runs on Claude or Codex has one owner, its session, and the session owns one long-lived agent process inside the chat's detached runner (§ Turns outlive the host). The process starts with the chat's first message after nothing was running and ends when the session closes; the host never starts a second beside it and never starts one before the last has gone.
 
 **Messages.** A message is written to the chat's ledger (`<chatDir>/session.json`) before it is acknowledged, then written to the process as it arrives. The agent decides what to do with it: a message sent mid-turn joins the turn at the next tool boundary, one sent while the agent is idle starts a turn. The ledger is the only record of work the chat owes the agent: each entry is `accepted` (written down), `handed` (given to the process), `started`, `completed` or `cancelled`, only ever moving forward, and an entry carries what its turn needs (origin, trigger, the bubble it retries, a fork). A restart reads the ledger and nothing else; an entry seen twice is a no-op the second time.
 
@@ -1382,7 +1380,9 @@ A chat that runs on Claude has one owner, its session, and the session owns one 
 
 **Restarts.** A host that comes back finds each chat's runner. Where the process survived, the session takes it over and hands it anything the ledger holds that it never received. Where it did not, what the agent had not started goes to a new process and what it had started is reported cut off. Nothing is run twice: the ledger and the chat's log both name each message.
 
-**Not on the session.** The host's own title and status turns never join a chat's session. Codex and ACP chats still run a process per turn through the host's queue; a host too old to take a message straight in keeps being served by the server's queue.
+**Codex.** A Codex session is one `codex app-server` with the chat's thread started or resumed once per process. A message sent while a turn runs is `turn/steer` into it; one sent with none running is `turn/start`; a steer refused because the turn had just completed starts a turn of its own. App-server has no queue behind a running turn, so an after-turn message is held in the ledger until `turn/completed`. Send-now is `turn/interrupt`, then `turn/start` once the turn has completed. Stop is `turn/interrupt` and withdraws everything not started. A message can be cancelled only while the session has not yet given it to app-server; a steered message is taken at once. The model and permission mode are sent with the next `turn/start`; the folder, account, MCP servers and instructions belong to the thread and are in the spec hash. A turn that fails on an account out of credit marks the account and closes the session; the messages it had started are sent again on the next account.
+
+**Not on the session.** The host's own title and status turns never join a chat's session. ACP chats still run a process per turn through the host's queue; a host too old to take a message straight in keeps being served by the server's queue.
 
 A message the agent harness generated is not a message the model wrote, and is never rendered as one. Claude Code injects its own turns — stamped `model: "<synthetic>"` with zero input tokens — and on resuming a session whose last turn died it answers its own `Continue from where you left off.` with something like `No response requested.`. Shown as the assistant's reply, that is a turn which produced nothing reading as a turn which answered: the silent success this app has no room for. A synthetic assistant message is not forwarded at all: the host drops it and logs a warning, and a real API error or limit reaches the chat through its own typed path. Records written before this change hold it as a `system` notice flagged `synthetic`; the fold drops those, and the field is still accepted on read. The marker must be PRESENT to fire: a provider that carries no such marker is not synthetic, and relabelling its replies would be the worse bug. A placeholder Claude Code writes into its own session without sending it over the SDK stream is not shown: Patch does not read the session (§ Provider adapters). Claude Code also sends these placeholders back to the model on later resumes; that is the provider's behaviour and is left as is.
 
