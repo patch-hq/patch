@@ -53,7 +53,6 @@ import { usePairedPhone } from '../lib/usePairedPhone.js';
 import { PROVIDERS as PROVIDER_CARDS } from './settings/providers.js';
 import { useModelOptions } from './settings/modelOptions.js';
 import { patchShared } from './settings/sharedWrite.js';
-import { serverOrigin } from '../lib/serverOrigin.js';
 
 /** Where a new user gets the phone app. */
 export const ANDROID_APK_URL =
@@ -679,7 +678,7 @@ function PairPhase({ onNext }: { onNext: () => void }): JSX.Element {
     refetchOnWindowFocus: false,
   });
   const payload = data
-    ? (data.uri ?? encodePairingUri({ nonce: data.nonce, server: serverOrigin() }))
+    ? (data.uri ?? encodePairingUri({ nonce: data.nonce, server: window.location.origin }))
     : null;
   // Waits on the account's own device list: the phone shows up there once the
   // code is scanned.

@@ -1,10 +1,9 @@
 // Desktop shell auto-update state (spec/11 § Version reporting, § One update switch).
 //
 // The shell is the one owner of "is there something to restart for on this
-// machine". It folds two facts into one `restart` state that the banner only
-// displays: its own build staged by Squirrel, and a newer, complete web bundle
-// downloaded and waiting (spec/05 § Desktop web bundle). Nothing is shown while
-// either is still downloading.
+// machine". It folds three facts into one `restart` state that the banner only
+// displays: its own build staged by Squirrel, the page being behind the server,
+// and the server saying the Mac build for the current release is still coming.
 //
 // Every outcome is recorded and reportable, failure included: "I checked and
 // there is nothing new" and "I could not check" never look the same.
@@ -55,8 +54,13 @@ export interface UpdaterState {
   staleSince: string | null;
   /** True while a check is in flight. */
   checking: boolean;
-  /** A newer web bundle has been downloaded whole and waits for a restart to run. */
+  /** A page in one of this shell's windows is running an older web bundle than the server serves. */
   pageStale: boolean;
+  /**
+   * The server says the Mac build for its current release has not been published yet;
+   * null until it has been asked since the page fell behind.
+   */
+  buildPending: boolean | null;
   /** Restart was pressed and the quit is under way. */
   installing: boolean;
   /** What the one banner shows; derived from the facts above by `restartOf`. */
@@ -65,17 +69,22 @@ export interface UpdaterState {
 
 /**
  * Whether there is something to restart for on this machine, and how far along it is.
- *   none        nothing has fully arrived; a download in flight shows nothing
- *   ready       Restart finishes the update: relaunch into the staged build, or run the new web bundle
+ *   none        nothing is behind
+ *   preparing   something is behind and on its way here; Restart would do half the job
+ *   ready       Restart finishes the update: relaunch into the staged build, or reload the page
  *   installing  Restart was pressed
  *   failed      the install was refused
  */
-export type RestartState = 'none' | 'ready' | 'installing' | 'failed';
+export type RestartState = 'none' | 'preparing' | 'ready' | 'installing' | 'failed';
 
 export function restartOf(s: UpdaterState): RestartState {
   if (s.installing) return 'installing';
   if (s.lastResult === 'error' && s.lastErrorKind === 'install') return 'failed';
   if (s.downloaded) return 'ready';
+  const quiet = s.lastResult === 'error';
+  const shellComing = s.availableVersion !== null && !quiet;
+  const buildComing = s.pageStale && s.buildPending !== false && !quiet;
+  if (shellComing || buildComing) return 'preparing';
   return s.pageStale ? 'ready' : 'none';
 }
 
@@ -220,6 +229,7 @@ export type UpdaterEvent =
   | { type: 'downloaded'; version: string; at: string }
   | { type: 'error'; kind: 'check' | 'install'; message: string; at: string }
   | { type: 'page-stale'; since: string | null }
+  | { type: 'build-pending'; pending: boolean }
   | { type: 'installing' };
 
 function settle(state: UpdaterState): UpdaterState {
@@ -290,8 +300,11 @@ function step(state: UpdaterState, event: UpdaterEvent): UpdaterState {
       return {
         ...state,
         pageStale: event.since !== null,
+        buildPending: event.since === null ? false : state.pageStale ? state.buildPending : null,
         staleSince: state.staleSince ?? event.since,
       };
+    case 'build-pending':
+      return { ...state, buildPending: event.pending };
     case 'installing':
       return { ...state, installing: true };
   }
@@ -387,6 +400,7 @@ export function initialUpdaterState(args: {
     // clears this, and it clears it by replacing the binary.
     staleSince: persisted.staleSince,
     pageStale: false,
+    buildPending: false,
     installing: false,
     restart: 'none',
   });
