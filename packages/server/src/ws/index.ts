@@ -35,7 +35,12 @@ export function assembleWsHub(deps: WsHubDeps, ports: WsHubPorts): WsPieces {
   const { connections } = ports;
   const { logger, registry, presence, hostLink, chatRegistry } = deps;
 
-  const reports = new HostReports({ registry, hostLink, connections });
+  const reports = new HostReports({
+    registry,
+    hostLink,
+    connections,
+    ...(deps.serverVersion ? { serverVersion: deps.serverVersion } : {}),
+  });
   const calls = new CallRelay({
     logger,
     sendToAll: (event) => connections.sendToAll(event),

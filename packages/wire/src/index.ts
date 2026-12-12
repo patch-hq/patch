@@ -4,6 +4,7 @@
 // Per spec/18-tech-stack.md: pure TS, zero runtime deps beyond zod.
 
 import type { LoopLagSummary } from './loop-lag.js';
+import type { CompatVerdict } from './compat-verdict.js';
 export type { LoopLagSummary } from './loop-lag.js';
 export { formatBytes } from './format-bytes.js';
 export { pickHost, type NamedHost } from './pick-host.js';
@@ -187,6 +188,8 @@ export interface VersionReport {
     version: string | null;
     gitSha: string | null;
     builtAt: string | null;
+    /** The server's verdict on this host; absent from a server that predates it, or for a host with no version. */
+    compat?: CompatVerdict;
   }[];
   /** Newest desktop shell on the update feed, or null when nothing is published. */
   desktop: PublishedLayer | null;
@@ -247,6 +250,7 @@ export * from './openEnum.js';
 export * from './compatContract.js';
 export * from './host-health.js';
 export * from './host-update-stuck.js';
+export * from './compat-verdict.js';
 export * from './host-update-status.js';
 export * from './chat-status-label.js';
 export * from './stop-warning.js';

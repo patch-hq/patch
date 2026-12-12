@@ -38,7 +38,7 @@ import type {
   PromptOverridesPatch,
 } from '@patch/wire';
 import type { WebhookLast } from '@patch/wire/jobs';
-import { CHAT_SEARCH_MAX_LIMIT, isExpiredAnswer, SESSION_EXPIRED } from '@patch/wire';
+import { CHAT_SEARCH_MAX_LIMIT, isExpiredAnswer, sendRenewing, SESSION_EXPIRED } from '@patch/wire';
 
 /** A server-drafted linked chat (spec/04 § Provider switches): a new-chat draft naming the chat it continues. */
 export type LinkedChatDraft = import('@patch/wire').NewChatDraftBody & {
@@ -202,23 +202,22 @@ export interface HostJoinStatus {
 }
 
 async function request<T>(path: string, init: RequestInit2 = {}): Promise<T> {
-  try {
-    return await requestOnce<T>(path, init);
-  } catch (e) {
-    // The credential ran out (spec/10 § Renewal). Wait for the one renewal the
-    // socket also uses and ask again with the fresh credential; a renewal the
-    // server refuses signs out like any refusal.
-    if (!(e instanceof ApiError) || !isExpiredAnswer(e.status, e.message)) throw e;
-    const { renewSession } = await import('../lib/renewCredential.js');
-    const outcome = await renewSession();
-    if (outcome.kind === 'renewed') return requestOnce<T>(path, init);
-    if (outcome.kind === 'refused') {
-      window.dispatchEvent(
-        new CustomEvent('patch:credential-rejected', { detail: SESSION_EXPIRED }),
-      );
-    }
-    throw e;
-  }
+  // The credential ran out (spec/10 § Renewal): renew it once, the renewal the
+  // socket also uses, and ask again; a renewal the server refuses signs out
+  // like any refusal.
+  return sendRenewing<T>({
+    loadCredential,
+    send: () => requestOnce<T>(path, init),
+    isExpired: (e) => e instanceof ApiError && isExpiredAnswer(e.status, e.message),
+    renew: async () => (await import('../lib/renewCredential.js')).renewSession(),
+    renewalFailed: (outcome) => {
+      if (outcome.kind === 'refused') {
+        window.dispatchEvent(
+          new CustomEvent('patch:credential-rejected', { detail: SESSION_EXPIRED }),
+        );
+      }
+    },
+  });
 }
 
 async function requestOnce<T>(path: string, init: RequestInit2): Promise<T> {

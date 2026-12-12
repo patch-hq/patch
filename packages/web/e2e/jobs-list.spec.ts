@@ -91,7 +91,7 @@ test.describe('desktop', () => {
     await expect(page.getByTestId('job-trigger-alpha')).toHaveText('Mon 07:00');
     await expect(page.getByTestId('job-what-alpha')).toHaveText('alpha-skill');
     await expect(page.getByTestId('job-what-gamma')).toHaveText('Script');
-    await expect(page.getByTestId('job-trigger-gamma')).toHaveText('Todoist');
+    await expect(page.getByTestId('job-trigger-gamma')).toHaveText('Webhook');
     await expect(page.getByTestId('job-last-alpha')).toHaveText('1h ago');
     await expect(page.getByTestId('job-dot-beta')).toHaveAttribute('title', 'Off');
     await expect(page.getByTestId('job-dot-alpha')).toHaveAttribute('title', 'Last run succeeded');
@@ -173,7 +173,7 @@ test.describe('desktop', () => {
   test('search narrows the rows and says when nothing matches', async ({ page }) => {
     await stub(page);
     await page.goto(ROUTE);
-    await page.getByTestId('jobs-search').fill('todoist');
+    await page.getByTestId('jobs-search').fill('webhook');
     await expect(page.getByTestId('job-gamma')).toBeVisible();
     await expect(page.getByTestId('job-alpha')).toHaveCount(0);
     await page.getByTestId('jobs-search').fill('zzzz');

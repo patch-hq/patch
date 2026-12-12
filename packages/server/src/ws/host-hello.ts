@@ -3,6 +3,7 @@ import {
   CLOSE_AUTH_FAILED,
   CLOSE_CLIENT_TOO_OLD,
   encode,
+  hostCompat,
   MIN_HOST_PROTOCOL,
   WIRE_PROTOCOL_VERSION,
   type WireEvent,
@@ -11,10 +12,9 @@ import { verifyDaemonKey } from '@patch/auth';
 import type { Logger } from 'pino';
 import type WebSocket from 'ws';
 import { serverClose } from '../areas/connections.js';
-import { hostLockstep, hostStageTarget } from '../host-lockstep.js';
+import { hostStageTarget } from '../host-lockstep.js';
 import type { ClientBuildInfo } from '../presence.js';
 import type { Registry } from '../registry.js';
-import { hostSupport } from '../version-report.js';
 import type { HostPresence } from './host-presence.js';
 import type { HostReports } from './host-reports.js';
 
@@ -114,9 +114,9 @@ export class HostHello {
 
     // There is no second way of talking to a host below the minimum protocol (spec/03 § Host protocol).
     if ((hello.protocol ?? 0) < MIN_HOST_PROTOCOL || hello.outboxEpoch === undefined) {
-      log.error(
+      log.info(
         { clientVersion: hello.clientVersion, protocol: hello.protocol ?? null },
-        'host hello rejected: its protocol is older than this server supports; update the host',
+        'host hello rejected: its protocol is older than this server supports; it updates itself and surfaces show the verdict',
       );
       serverClose(socket, CLOSE_CLIENT_TOO_OLD, CLIENT_TOO_OLD_REASON);
       return null;
@@ -180,9 +180,9 @@ export class HostHello {
   }
 
   /**
-   * A host on a different version from this server is a fault, not a state
-   * (host-lockstep.ts). Behind with the matching build published: tell it to
-   * update. Anything else it cannot fix is logged as an error naming which side is stale.
+   * A host outside the supported range is handled, not a fault: surfaces show the verdict the
+   * reports stamp (`hostCompat`). A host that is too old with the matching build published is
+   * also told to update; one still inside the range updates itself when idle.
    */
   private bringInStep(socket: WebSocket, hostId: string, hostVersion: string, log: Logger): void {
     const { serverVersion, publishedHost, autoUpdateHosts } = this.deps;
@@ -195,32 +195,16 @@ export class HostHello {
       log.info({ hostId, hostVersion, serverVersion, stage }, 'telling host to stage the release');
       socket.send(encode({ type: 'host.stage', hostId, version: stage }));
     }
-    const step = hostLockstep({ serverVersion, hostVersion, publishedVersion });
-    const ctx = { hostId, hostVersion, serverVersion, publishedVersion };
-    switch (step.kind) {
-      case 'in-step':
-      case 'incomparable':
-        return;
-      case 'update':
-        if (autoUpdateHosts && !autoUpdateHosts()) return;
-        // A host inside the supported window still speaks to this server, so it catches
-        // up on its own scheduled check, when idle. Forcing it here restarts it mid-chat.
-        if (hostSupport(hostVersion).supported) {
-          log.info(ctx, 'host is behind the server but supported; it will update when idle');
-          return;
-        }
-        log.warn(ctx, 'host is behind the server; telling it to update');
-        socket.send(encode({ type: 'host.update', hostId }));
-        return;
-      case 'unpublished':
-        log.error(
-          ctx,
-          'host is behind the server and the matching host build is not published — deploy the host',
-        );
-        return;
-      case 'server-behind':
-        log.error(ctx, 'host is AHEAD of the server — the server is stale; deploy the server');
-        return;
+    const verdict = hostCompat(hostVersion, serverVersion);
+    if (!verdict || verdict.state === 'compatible') return;
+    const ctx = { hostId, hostVersion, serverVersion, publishedVersion, verdict };
+    if (verdict.remedy === 'update_server') {
+      log.info(ctx, 'host is ahead of the server; surfaces tell the user to update the server');
+    } else if (publishedVersion !== serverVersion) {
+      log.info(ctx, 'host is too old and the matching host build is not published yet');
+    } else if (!autoUpdateHosts || autoUpdateHosts()) {
+      log.info(ctx, 'host is too old for the server; telling it to update');
+      socket.send(encode({ type: 'host.update', hostId }));
     }
   }
 }

@@ -1,9 +1,10 @@
-import type {
-  AuthOkHost,
+import {
+  hostCompat,
+  type AuthOkHost,
   FoldersListEvent,
   HostAccountEvent,
   HostInfoEvent,
-  WireEvent,
+  type WireEvent,
 } from '@patch/wire';
 import type { SurfaceConnections } from '../areas/connections.js';
 import type { HostLink } from '../host-link.js';
@@ -13,6 +14,8 @@ export interface HostReportsDeps {
   registry: Pick<Registry, 'listedHostIds' | 'managerHostId' | 'hostName' | 'markHostReported'>;
   hostLink: Pick<HostLink, 'onlineHostIds' | 'isOnline'>;
   connections: Pick<SurfaceConnections, 'sendToAll'>;
+  /** Absent: reports carry no verdict. */
+  serverVersion?: string;
 }
 
 /**
@@ -43,13 +46,16 @@ export class HostReports {
     return this.deps.registry.managerHostId() ?? this.registeredHostIds()[0] ?? null;
   }
 
-  /** The name and the Manager flag belong to the registry, not to what the host reports. */
+  /** The name, the Manager flag and the version verdict belong to the server, not to what the host reports. */
   private withServerOwnedFields(event: HostInfoEvent): HostInfoEvent {
     const name = this.deps.registry.hostName(event.hostId);
     return {
       ...event,
       ...(name !== undefined ? { hostName: name } : {}),
       runsManager: this.managerHostId() === event.hostId,
+      compat: this.deps.serverVersion
+        ? hostCompat(event.hostVersion, this.deps.serverVersion)
+        : undefined,
     };
   }
 

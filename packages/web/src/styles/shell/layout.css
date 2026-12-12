@@ -64,7 +64,8 @@
   min-width: 0;
   min-height: 0;
   box-sizing: border-box;
-  padding: 8px;
+  --pane-pad: 8px;
+  padding: var(--pane-pad);
   --bg-recessed: color-mix(in srgb, var(--bg-soft) 80%, var(--line));
   background: var(--bg-recessed);
 }
@@ -136,7 +137,7 @@
    edge to edge (spec/14 § Groups). */
 @media (width < 768px) {
   .pane-area {
-    padding: 0;
+    --pane-pad: 0px;
   }
   .group-view {
     border: 0;
@@ -183,12 +184,19 @@
   --nav-width: 59px;
   --nav-slot: calc(var(--row-start) + var(--nav-width));
 }
+/* At phone width the slot sits flush at the edge and the buttons run 2px past 59px,
+   into the first tab; this must come after the .pane-area rule above to win. */
+@media (width < 768px) {
+  .pane-area {
+    --nav-width: 61px;
+  }
+}
 /* With the sidebar collapsed or a rail, Back / Forward sit over the start of the first
    group's tab row, which leaves room for them. */
 .nav-fixed {
   position: absolute;
-  top: 8px;
-  left: 8px;
+  top: var(--pane-pad);
+  left: var(--pane-pad);
   z-index: 6;
   display: flex;
   align-items: center;

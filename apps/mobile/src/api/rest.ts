@@ -5,6 +5,7 @@ import {
   assertVersionReport,
   CHAT_SEARCH_MAX_LIMIT,
   isExpiredAnswer,
+  sendRenewing,
   type ManagerFinishedStatus,
   type MemoryDetail,
   type MemoryList,
@@ -112,17 +113,15 @@ function errorMessageFrom(parsed: unknown, status: number): string {
 }
 
 async function request<T>(path: string, init: RequestInit2 = {}): Promise<T> {
-  try {
-    return await requestOnce<T>(path, init);
-  } catch (e) {
-    // The credential ran out (spec/10 § Renewal). Wait for the one renewal the
-    // socket also uses and ask again with the fresh credential. A renewal that
-    // fails leaves the answer as it was; the socket says why.
-    if (!(e instanceof ApiError) || !isExpiredAnswer(e.status, e.message)) throw e;
-    const { renewCredential } = await import('../lib/renewCredential');
-    if ((await renewCredential()).kind !== 'renewed') throw e;
-    return requestOnce<T>(path, init);
-  }
+  // The credential ran out (spec/10 § Renewal): renew it once, the renewal the
+  // socket also uses, and ask again. A renewal that fails leaves the answer as
+  // it was; the socket says why.
+  return sendRenewing<T>({
+    loadCredential,
+    send: () => requestOnce<T>(path, init),
+    isExpired: (e) => e instanceof ApiError && isExpiredAnswer(e.status, e.message),
+    renew: async () => (await import('../lib/renewCredential')).renewCredential(),
+  });
 }
 
 async function requestOnce<T>(path: string, init: RequestInit2): Promise<T> {
@@ -476,6 +475,7 @@ export const api = {
       { method: 'POST', body: { kind: 'voice-device', label } },
     ),
   /** The voices the devices heard lately, newest first (Settings → Who is speaking). */
+  updateAll: () => request<{ ok: true }>('/api/update-all', { method: 'POST' }),
   recentVoices: () => request<{ recent: RecentVoice[] }>('/api/voice/recent-voices'),
   addScreen: (label: string) =>
     request<{ surfaceId: string; label: string; token: string }>('/api/devices', {

@@ -170,6 +170,43 @@ export function isExpiredAnswer(status: number, error: string): boolean {
   return status === 401 && error === AUTH_CLOSE_REASONS.expired;
 }
 
+/** What a surface binds to its REST client so an expired answer is renewed once and the call asked again. */
+export interface RenewingRequest<T> {
+  /** The credential store the call reads its bearer from. */
+  loadCredential(): string | null;
+  /** One attempt, reading the stored credential as it starts. */
+  send(): Promise<T>;
+  /** Whether a thrown error is the server saying the credential ran out. */
+  isExpired(error: unknown): boolean;
+  renew(): Promise<RenewalOutcome>;
+  /** A renewal that did not happen; the call then throws its original expired error. */
+  renewalFailed?(outcome: Exclude<RenewalOutcome, { kind: 'renewed' }>): void;
+}
+
+/**
+ * Send a REST call and, when the server answers that the credential ran out,
+ * ask again with a fresh one. The call remembers the credential it was sent
+ * with: when the stored one has since changed, another renewal already
+ * finished and the call just retries with it. Only a call still holding the
+ * stored credential renews it.
+ */
+export async function sendRenewing<T>(req: RenewingRequest<T>): Promise<T> {
+  const sentWith = req.loadCredential();
+  try {
+    return await req.send();
+  } catch (e) {
+    if (!req.isExpired(e)) throw e;
+    if (req.loadCredential() === sentWith) {
+      const outcome = await req.renew();
+      if (outcome.kind !== 'renewed') {
+        req.renewalFailed?.(outcome);
+        throw e;
+      }
+    }
+    return req.send();
+  }
+}
+
 async function renewOnce(keeper: CredentialKeeper): Promise<RenewalOutcome> {
   const credential = keeper.loadCredential();
   if (!credential) return { kind: 'refused', reason: 'no credential' };

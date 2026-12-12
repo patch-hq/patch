@@ -4,7 +4,6 @@ import {
   hostIssues,
   HostUpdateStatus,
   HostUpdateStuck,
-  stuckHostReports,
   updateStatusOf,
 } from '../src/index.js';
 import type { HostInfoEvent } from '../src/index.js';
@@ -68,15 +67,6 @@ describe('updateStatusOf', () => {
   });
   it('is undefined for a host with nothing stuck', () => {
     expect(updateStatusOf({} as HostInfoEvent)).toBeUndefined();
-  });
-});
-
-describe('stuckHostReports', () => {
-  it('keeps only hosts with a stuck update, new or old shape', () => {
-    const a = { hostId: 'a', updateStuck: { reason: 'call', since: 1 } } as HostInfoEvent;
-    const b = { hostId: 'b' } as HostInfoEvent;
-    const c = { hostId: 'c', update: stuck('network') } as HostInfoEvent;
-    expect(stuckHostReports([a, b, null, c]).map((h) => h.hostId)).toEqual(['a', 'c']);
   });
 });
 

@@ -105,6 +105,7 @@ export function buildUpdatesArea(
             version: h.host?.hostVersion ?? null,
             gitSha: h.host?.gitSha ?? null,
             builtAt: h.host?.builtAt ?? null,
+            ...(h.host?.compat ? { compat: h.host.compat } : {}),
           })),
           release: {
             available: readAvailableRelease(downloads.dir)?.version ?? null,

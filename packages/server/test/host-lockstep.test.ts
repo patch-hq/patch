@@ -1,18 +1,19 @@
 // A host that connects on a different version from the server
-// (src/host-lockstep.ts): the policy, and the live hello path sending
-// `host.update` to a host that is behind.
+// (src/host-lockstep.ts): staging, and the live hello path sending
+// `host.update` to a host that is too old.
 
-import { MIN_SUPPORTED_HOST_VERSION } from '../src/host-compat.js';
+import { MIN_SUPPORTED_HOST_VERSION } from '@patch/wire';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { Writable } from 'node:stream';
 import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { generateUserKeypair, mintDaemonKey } from '@patch/auth';
 import { WireTestClient } from '@patch/wire/test-client';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
-import { hostLockstep, hostStageTarget } from '../src/host-lockstep.js';
+import { hostStageTarget } from '../src/host-lockstep.js';
 import { VERSION } from '../src/version.js';
 
 describe('hostStageTarget', () => {
@@ -55,77 +56,6 @@ describe('hostStageTarget', () => {
   });
 });
 
-describe('hostLockstep', () => {
-  it('a host on the server version is in step', () => {
-    expect(
-      hostLockstep({
-        serverVersion: '0.1.1310',
-        hostVersion: '0.1.1310',
-        publishedVersion: '0.1.1310',
-      }),
-    ).toEqual({ kind: 'in-step' });
-  });
-
-  it('a host behind the server updates when the server version is published', () => {
-    expect(
-      hostLockstep({
-        serverVersion: '0.1.1310',
-        hostVersion: '0.1.1307',
-        publishedVersion: '0.1.1310',
-      }),
-    ).toEqual({ kind: 'update', to: '0.1.1310' });
-  });
-
-  it('does not send a host to a published build that is not the server version', () => {
-    // 2026-09-30: server 0.1.1310, published host 0.1.1307. Updating the Mac
-    // to 1307 would have changed nothing.
-    expect(
-      hostLockstep({
-        serverVersion: '0.1.1310',
-        hostVersion: '0.1.1286',
-        publishedVersion: '0.1.1307',
-      }),
-    ).toEqual({ kind: 'unpublished', published: '0.1.1307' });
-    expect(
-      hostLockstep({
-        serverVersion: '0.1.1310',
-        hostVersion: '0.1.1286',
-        publishedVersion: null,
-      }),
-    ).toEqual({ kind: 'unpublished', published: null });
-  });
-
-  it('a host ahead of the server names the server as the stale side', () => {
-    expect(
-      hostLockstep({
-        serverVersion: '0.1.1307',
-        hostVersion: '0.1.1310',
-        publishedVersion: '0.1.1310',
-      }),
-    ).toEqual({ kind: 'server-behind' });
-  });
-
-  it('compares numerically, not as strings', () => {
-    expect(
-      hostLockstep({
-        serverVersion: '0.1.1000',
-        hostVersion: '0.1.999',
-        publishedVersion: '0.1.1000',
-      }),
-    ).toEqual({ kind: 'update', to: '0.1.1000' });
-  });
-
-  it('a version that does not parse is not compared', () => {
-    expect(
-      hostLockstep({
-        serverVersion: '0.1.1310',
-        hostVersion: 'dev',
-        publishedVersion: '0.1.1310',
-      }),
-    ).toEqual({ kind: 'incomparable' });
-  });
-});
-
 describe('host hello brings a stale host in step', () => {
   let dir: string;
   let downloads: string;
@@ -160,6 +90,7 @@ describe('host hello brings a stale host in step', () => {
   async function connectHost(
     clientVersion: string,
     settings?: Record<string, unknown>,
+    logLines?: string[],
   ): Promise<{
     frames: string[];
     recheck: () => void;
@@ -170,7 +101,18 @@ describe('host hello brings a stale host in step', () => {
     const registry = Registry.load(dir);
     registry.bootstrapAccount({ keypair: user });
     registry.setDaemonKey({ hostId: 'daemon-1', publicKey: user.publicKey, issuedAt: 1 });
-    const built = await buildAll({ logger: false, registry });
+    const logger = logLines
+      ? {
+          level: 'info',
+          stream: new Writable({
+            write(chunk, _enc, cb) {
+              logLines.push(String(chunk));
+              cb();
+            },
+          }),
+        }
+      : false;
+    const built = await buildAll({ logger, registry });
     await built.app.listen({ port: 0, host: '127.0.0.1' });
     const addr = built.app.server.address() as AddressInfo;
     const daemonKey = await mintDaemonKey({
@@ -211,7 +153,27 @@ describe('host hello brings a stale host in step', () => {
     }
   });
 
-  it('leaves a behind host inside the supported window to update itself when idle', async () => {
+  it('logs a host outside the supported range as handled, never as an error', async () => {
+    publish(VERSION);
+    const lines: string[] = [];
+    const c = await connectHost('0.0.1', undefined, lines);
+    try {
+      const records = lines
+        .flatMap((l) => l.split('\n'))
+        .filter(Boolean)
+        .map((l) => JSON.parse(l));
+      const told = records.find((r) => /telling it to update/.test(r.msg));
+      expect(told).toMatchObject({
+        level: 30,
+        verdict: { state: 'too_old', remedy: 'update_host' },
+      });
+      expect(records.filter((r) => r.level >= 50)).toEqual([]);
+    } finally {
+      await c.close();
+    }
+  });
+
+  it('leaves a host inside the supported range to update itself when idle', async () => {
     publish(VERSION);
     const c = await connectHost(MIN_SUPPORTED_HOST_VERSION);
     try {

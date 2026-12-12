@@ -30,6 +30,7 @@ import {
   ServerMoveStartEvent,
 } from './server-move.js';
 import { HostUpdateStuck } from './host-update-stuck.js';
+import { CompatVerdict } from './compat-verdict.js';
 import { HostUpdateStatus, SandboxState, UserEnvState } from './host-update-status.js';
 import { RecoveryLine } from './recovery-line.js';
 import { PermissionMode } from './permission-mode.js';
@@ -4312,6 +4313,8 @@ export const HostInfoEvent = z
     updateStuck: HostUpdateStuck.optional(),
     /** The update record's projection; `updateStuck` and the fields above are derived from it for older readers. */
     update: HostUpdateStatus.optional(),
+    /** The server's verdict on this host's version, stamped by the server on every relay and replay; a host never sends it. */
+    compat: CompatVerdict.optional(),
     /** The PATH chats run with: resolving, resolved, or why it could not be read. */
     userEnv: UserEnvState.optional(),
     /** Whether the agent sandbox works on this host. */

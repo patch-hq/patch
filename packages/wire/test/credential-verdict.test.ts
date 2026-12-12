@@ -3,7 +3,7 @@
 // areas/connections.ts). Phone, web and desktop all read it here; only a
 // refusal signs a surface out.
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import {
   AUTH_CLOSE_REASONS,
   cannotRenewDetail,
@@ -14,6 +14,7 @@ import {
   needsDeviceKey,
   RENEWAL_PROTOCOL,
   renewalRefused,
+  sendRenewing,
   verdictOfClose,
   verdictOfFrame,
   WIRE_PROTOCOL_VERSION,
@@ -161,5 +162,83 @@ describe('signedOutReason', () => {
   });
   it('says nothing for a device that was never linked', () => {
     expect(signedOutReason('this device is not linked yet', 'phone')).toBeNull();
+  });
+});
+
+describe('sendRenewing', () => {
+  const expired = new Error('credential expired');
+
+  function setup(sendFn: (stored: { value: string }) => Promise<string>) {
+    const stored = { value: 'old' };
+    const renew = vi.fn(async () => {
+      stored.value = 'fresh';
+      return { kind: 'renewed' } as const;
+    });
+    const run = () =>
+      sendRenewing({
+        loadCredential: () => stored.value,
+        send: () => sendFn(stored),
+        isExpired: (e) => e === expired,
+        renew,
+      });
+    return { stored, renew, run };
+  }
+
+  it('renews once and retries when the call still holds the stored credential', async () => {
+    const { renew, run } = setup(async (s) => {
+      if (s.value === 'old') throw expired;
+      return 'ok';
+    });
+    expect(await run()).toBe('ok');
+    expect(renew).toHaveBeenCalledTimes(1);
+  });
+
+  it('retries without renewing when a renewal finished while the call was in flight', async () => {
+    let answer!: () => void;
+    const { stored, renew, run } = setup(
+      (s) =>
+        new Promise<string>((resolve, reject) => {
+          if (s.value === 'fresh') return resolve('ok');
+          answer = () => reject(expired);
+        }),
+    );
+    const call = run();
+    stored.value = 'fresh';
+    answer();
+    expect(await call).toBe('ok');
+    expect(renew).not.toHaveBeenCalled();
+  });
+
+  it('throws the expired error and reports a renewal that did not happen', async () => {
+    const failed = vi.fn();
+    const outcome = { kind: 'failed', reason: 'offline' } as const;
+    await expect(
+      sendRenewing({
+        loadCredential: () => 'old',
+        send: async () => {
+          throw expired;
+        },
+        isExpired: (e) => e === expired,
+        renew: async () => outcome,
+        renewalFailed: failed,
+      }),
+    ).rejects.toBe(expired);
+    expect(failed).toHaveBeenCalledWith(outcome);
+  });
+
+  it('passes other errors through untouched', async () => {
+    const other = new Error('boom');
+    const renew = vi.fn();
+    await expect(
+      sendRenewing({
+        loadCredential: () => 'old',
+        send: async () => {
+          throw other;
+        },
+        isExpired: (e) => e === expired,
+        renew,
+      }),
+    ).rejects.toBe(other);
+    expect(renew).not.toHaveBeenCalled();
   });
 });
