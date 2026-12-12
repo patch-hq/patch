@@ -6,6 +6,7 @@
 // credential gate a real chat turn uses). Either way the host answers
 // `hook.check_result`, never silently.
 
+import { prompts, type PromptStore } from './promptStore.js';
 import { tailCodePoints } from '@patch/wire';
 import { execFile } from 'node:child_process';
 import { existsSync, statSync } from 'node:fs';
@@ -159,23 +160,29 @@ function runScriptHook(
   child.unref();
 }
 
-export function buildPromptHookQuery(event: HookCheckRequestEvent): string {
+export function buildPromptHookQuery(
+  event: HookCheckRequestEvent,
+  store: PromptStore = prompts,
+): string {
   const prompt = event.prompt;
   const images = event.context.images?.length ?? 0;
   return [
     prompt?.instructions ?? '',
     '',
-    `Message to check: ${event.context.message}`,
+    store.render('oneshot.hook-check.message', { message: event.context.message }),
     ...(event.context.toolCallsSummary !== undefined
-      ? ['', `Tool calls this turn: ${event.context.toolCallsSummary}`]
+      ? ['', store.render('oneshot.hook-check.tools', { summary: event.context.toolCallsSummary })]
       : []),
     ...(images > 0
-      ? ['', `The message came with ${images} attached ${plural(images, 'image')}, shown above.`]
+      ? [
+          '',
+          store.render('oneshot.hook-check.images', {
+            attached: `${images} attached ${plural(images, 'image')}`,
+          }),
+        ]
       : []),
     '',
-    'Reply with ONLY a JSON object of the shape ' +
-      '{"decision":"pass"|"advise"|"block","analysis"?:"...","suggestion"?:"..."}. ' +
-      '`analysis` is required unless decision is "pass". No prose outside the JSON.',
+    store.text('oneshot.hook-check.reply'),
   ].join('\n');
 }
 

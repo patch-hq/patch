@@ -14,6 +14,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } fr
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join } from 'node:path';
 import {
+  PROMPT_CATALOGUE,
   isAnthropicApiKey,
   taskNotificationSummary,
   type BedrockRegionPrefix,
@@ -1573,14 +1574,13 @@ const SHARED_OPTS = {
  * A five-word label must not pay for a complete Claude Code agent session.
  * Spread last so these invariants override the ordinary one-shot defaults.
  */
-export const CLASSIFIER_SYSTEM_PROMPT =
-  'Follow the user instruction exactly. Return only the requested answer. Do not use tools.';
+export const CLASSIFIER_SYSTEM_PROMPT = PROMPT_CATALOGUE.get('oneshot.system.classifier').default;
 
-export const RESEARCH_SYSTEM_PROMPT =
-  'Follow the user instruction exactly. Use web search to check what you are asked about, then return only the requested answer.';
+export const RESEARCH_SYSTEM_PROMPT = PROMPT_CATALOGUE.get('oneshot.system.research').default;
 
-export const INVESTIGATOR_SYSTEM_PROMPT =
-  'Follow the user instruction exactly. Use the read-only file tools to check what you are asked about, then return only the requested answer.';
+export const INVESTIGATOR_SYSTEM_PROMPT = PROMPT_CATALOGUE.get(
+  'oneshot.system.investigator',
+).default;
 
 function inferenceProfileOptions(opts: SdkRunOptions): Partial<Options> {
   // A classifier that may look at the working folder: read-only tools, bounded steps.
@@ -1589,7 +1589,7 @@ function inferenceProfileOptions(opts: SdkRunOptions): Partial<Options> {
       tools: ['Read', 'Grep', 'Glob'],
       skills: [],
       settingSources: [],
-      systemPrompt: INVESTIGATOR_SYSTEM_PROMPT,
+      systemPrompt: prompts.text('oneshot.system.investigator'),
       thinking: { type: 'disabled' },
       effort: 'low',
       maxTurns: 30,
@@ -1604,7 +1604,7 @@ function inferenceProfileOptions(opts: SdkRunOptions): Partial<Options> {
       tools: ['WebSearch', 'WebFetch'],
       skills: [],
       settingSources: [],
-      systemPrompt: RESEARCH_SYSTEM_PROMPT,
+      systemPrompt: prompts.text('oneshot.system.research'),
       thinking: { type: 'disabled' },
       effort: 'low',
       maxTurns: 8,
@@ -1618,7 +1618,7 @@ function inferenceProfileOptions(opts: SdkRunOptions): Partial<Options> {
     tools: [],
     skills: [],
     settingSources: [],
-    systemPrompt: CLASSIFIER_SYSTEM_PROMPT,
+    systemPrompt: prompts.text('oneshot.system.classifier'),
     thinking: { type: 'disabled' },
     effort: 'low',
     maxTurns: 1,

@@ -8,7 +8,6 @@
 
 import {
   DEFAULT_GOAL_MODEL,
-  DEFAULT_LINK_SUMMARY_PROMPT,
   DEFAULT_MANAGER_VOICE_PROMPT,
   DEFAULT_VOICE_DIRECT_CALL_REPLY,
   DEFAULT_VOICE_GUEST_PROMPT,
@@ -370,9 +369,9 @@ export function buildPromptGoldens(): Goldens {
     lastAssistantText: 'It backs off for 30 seconds on every attempt.',
   });
   g['oneshot.recurrence'] = buildRecurrencePrompt('every 3rd Sunday between May and August');
-  g['oneshot.link-summary.instruction'] = DEFAULT_LINK_SUMMARY_PROMPT;
+  g['oneshot.link-summary.instruction'] = promptStore.text('oneshot.link-summary.instruction');
   g['oneshot.link-summary'] = buildLinkSummaryPrompt({
-    prompt: DEFAULT_LINK_SUMMARY_PROMPT,
+    prompt: promptStore.text('oneshot.link-summary.instruction'),
     url: 'https://example.com/post',
     text: 'The page text.',
   });

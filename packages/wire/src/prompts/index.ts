@@ -6,6 +6,7 @@ import { AGENT_ENTRIES } from './agent.js';
 import { GOAL_ENTRIES } from './goal.js';
 import { JOB_ENTRIES, MEETING_ENTRIES } from './meetings.js';
 import { NOTE_ENTRIES } from './notes.js';
+import { ONESHOT_ENTRIES } from './oneshots.js';
 import type { PromptEntry } from './types.js';
 
 export * from './types.js';
@@ -22,6 +23,7 @@ export const PROMPT_ENTRIES: readonly PromptEntry[] = [
   ...AGENT_ENTRIES,
   ...JOB_ENTRIES,
   ...MEETING_ENTRIES,
+  ...ONESHOT_ENTRIES,
 ];
 
 export const PROMPT_CATALOGUE = createCatalogue(PROMPT_ENTRIES);

@@ -11,6 +11,7 @@
 // records the attempt, with the failure as the text, rather than silently
 // saying nothing — principles.md § no invisible injection applies here too).
 
+import { prompts, type PromptStore } from './promptStore.js';
 import type { SdkBackend } from './sdkBackend.js';
 import { oneShotText } from './oneShotText.js';
 import type { RunOnAccountWithCredit } from './accountFailover.js';
@@ -46,21 +47,14 @@ function clip(text: string, max: number): string {
   return t.length > max ? `${cutAt(t, max - 1)}…` : t;
 }
 
-export function buildBranchSendBackPrompt(input: GenerateBranchSendBackInput): string {
-  return [
-    'A side conversation ("branch") just finished and is reporting its',
-    'conclusion back to the main conversation it branched from. Write the',
-    'one-line summary of what it found or did — like a short status update,',
-    'not a transcript.',
-    '',
-    `It was asked: ${clip(input.firstMessage, PROSE_SNIPPET_LEN) || '(unknown)'}`,
-    `It last said: ${clip(input.lastAssistantText, PROSE_SNIPPET_LEN) || '(nothing)'}`,
-    '',
-    'Say what it concluded, in one sentence, past tense — e.g. "Found three',
-    'candidate flights, cheapest is the Tuesday redeye", "Confirmed the bug is',
-    'in the retry loop, not the parser". Reply with the summary only: no',
-    'quotes, no markdown, no trailing full stop.',
-  ].join('\n');
+export function buildBranchSendBackPrompt(
+  input: GenerateBranchSendBackInput,
+  store: PromptStore = prompts,
+): string {
+  return store.render('oneshot.branch-send-back', {
+    asked: clip(input.firstMessage, PROSE_SNIPPET_LEN) || '(unknown)',
+    said: clip(input.lastAssistantText, PROSE_SNIPPET_LEN) || '(nothing)',
+  });
 }
 
 /** First non-empty line, stripped of quotes/markdown/trailing stop, capped. */
