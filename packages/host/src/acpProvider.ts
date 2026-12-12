@@ -20,7 +20,7 @@ export function acpProvider(o: {
     run: () => {
       throw new Error('An ACP agent runs a chat on its session, not as a turn of its own');
     },
-    openSession: (opts) => o.acpBackend.openChatSession(opts),
+    openChatSession: (opts) => o.acpBackend.openChatSession(opts),
     resolveCredential: async (model, turn) => {
       const agentId = parseAcpModel(model)?.agentId;
       const agent = agentId !== undefined ? acpRegistry.agent(agentId) : undefined;

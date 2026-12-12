@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { codexPermission, codexItem } from '../src/codexBackend.js';
+import { codexPermission, codexItem } from '../src/codexTranslate.js';
 import { permissionModesFor } from '@patch/wire';
 describe('OpenAI execution contract', () => {
   it('does not offer Claude auto approval for OpenAI models', () => {

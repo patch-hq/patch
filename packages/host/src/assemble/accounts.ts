@@ -13,8 +13,7 @@ import { ModelCatalog } from '../modelCatalog.js';
 import { ModelEndpointRegistry } from '../modelEndpoints.js';
 import { adapterForModel, type ProviderAdapters } from '../providerAdapters.js';
 import type { ProviderKeyStore } from '../providerKeys.js';
-import { sessionOverRun } from '../providers/claude/runSession.js';
-import type { SdkBackend } from '../sdkBackend.js';
+import { openSessionOn, type SdkBackend } from '../sdkBackend.js';
 import type { ClaudeAccounts, HostSettings, Lifecycle, Port } from './types.js';
 
 export interface AccountsDeps {
@@ -57,7 +56,7 @@ export function assembleAccounts(d: AccountsDeps) {
       d.send({ type: 'settings.account_signed_in', hostId, requestId, account }),
   });
   d.lifecycle.own('codex accounts', 'edges', () => codexAccounts.close());
-  const codexSessions = new CodexSessions(join(patchHome, 'openai-history'), logger);
+  const codexSessions = new CodexSessions(join(patchHome, 'openai-history'));
   const codexBackend = new CodexBackend(codexAccounts, codexSessions, modelEndpoints);
   const acp = createAcpHost({
     hostId,
@@ -98,10 +97,8 @@ export function assembleAccounts(d: AccountsDeps) {
     acp,
     providerAdapters,
     routedBackend: {
-      ...routed,
-      openChatSession: (opts) =>
-        adapterForModel(providerAdapters, opts.model).openSession?.(opts) ??
-        Promise.resolve(sessionOverRun(routed, opts)),
+      run: (opts) => adapterForModel(providerAdapters, opts.model).run(opts),
+      openChatSession: (opts) => openSessionOn(adapterForModel(providerAdapters, opts.model), opts),
     } satisfies SdkBackend,
     accountService: createAccountService({
       adapters: providerAdapters,

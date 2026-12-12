@@ -1,26 +1,17 @@
 // What the Codex adapter keeps about each of its threads, beside Codex's own
-// store: where Codex saved the thread (so a resume finds it under whichever
-// account wrote it), and the turn in flight when a process died (so a restart
-// can tell a turn that ran from one that never started). No conversation
-// content: what a chat shows comes from Patch's record (spec/04 § History).
+// store: where Codex saved the thread, so a resume finds it under whichever
+// account wrote it. No conversation content: what a chat shows comes from
+// Patch's record (spec/04 § History).
 //
-// Files live under `<patch home>/openai-history` as `<sessionId>.jsonl.path`
-// and `<sessionId>.jsonl.pending`, the names older hosts used, so existing
-// threads still resume. Older hosts also wrote `<sessionId>.jsonl`, a copy of
-// each thread's events; nothing reads or writes those any more.
+// Files live under `<patch home>/openai-history` as `<sessionId>.jsonl.path`,
+// the name older hosts used, so existing threads still resume.
 
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { Logger } from 'pino';
 import type { SessionProbe } from './history.js';
 
-let tmpCounter = 0;
-
 export class CodexSessions implements SessionProbe {
-  constructor(
-    private readonly root: string,
-    private readonly logger: Logger,
-  ) {
+  constructor(private readonly root: string) {
     mkdirSync(root, { recursive: true, mode: 0o700 });
   }
 
@@ -41,27 +32,6 @@ export class CodexSessions implements SessionProbe {
     if (!existsSync(path)) return undefined;
     const value = readFileSync(path, 'utf8');
     return value.length > 0 ? value : undefined;
-  }
-
-  pending(id: string): { id: string; prompt: string } | null {
-    const path = this.path(id) + '.pending';
-    if (!existsSync(path)) return null;
-    try {
-      return JSON.parse(readFileSync(path, 'utf8'));
-    } catch (err) {
-      // The marker is re-derivable: an unreadable one means no pending turn.
-      // Log it and remove it so it cannot wedge every later turn of the chat.
-      this.logger.error({ err, sessionId: id, path }, 'corrupt codex pending marker, discarding');
-      rmSync(path, { force: true });
-      return null;
-    }
-  }
-
-  setPending(id: string, value: { id: string; prompt: string } | null): void {
-    const path = this.path(id) + '.pending';
-    const tmp = `${path}.${process.pid}.${tmpCounter++}.new`;
-    writeFileSync(tmp, JSON.stringify(value), { mode: 0o600, flush: true });
-    renameSync(tmp, path);
   }
 
   hasSession(opts: { sessionId: string }): boolean {

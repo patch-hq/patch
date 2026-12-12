@@ -17,7 +17,7 @@ import {
   type PermissionMode,
 } from '@patch/wire';
 import type { Logger } from 'pino';
-import { CodexTurnError } from './codexBackend.js';
+import { CodexTurnError } from './codexTranslate.js';
 import { CODEX_BACKEND_ID } from './codexAccounts.js';
 import { ACP_BACKEND_ID } from './acpRegistry.js';
 import { AcpLimitError } from './acpBackend.js';
@@ -138,7 +138,7 @@ export const HARNESS_TRAITS: Record<HarnessId, HarnessTraits> = {
     sessionLostCode: 'claude_session_invalid',
     sessionBoundToAccount: false,
     detachedTurnRunner: true,
-    chatSession: false,
+    chatSession: true,
     hostCreditAggregate: false,
     sessionMovable: false,
     buildsAccountReport: false,

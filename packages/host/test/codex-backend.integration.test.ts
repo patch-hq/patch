@@ -1,4 +1,3 @@
-import pino from 'pino';
 import { mkdtempSync, rmSync, readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { homedir, tmpdir } from 'node:os';
@@ -31,7 +30,7 @@ describe('real OpenAI backend', () => {
         executable: process.env['PATCH_CODEX_EXECUTABLE'] ?? 'codex',
         onChange: () => {},
       });
-      const history = new CodexSessions(join(root, 'history'), pino({ level: 'silent' }));
+      const history = new CodexSessions(join(root, 'history'));
       try {
         // This host's own Codex login, as the server would send it back (spec/01 § Settings).
         await accounts.applyShared([hostLogin()]);
@@ -118,10 +117,7 @@ it.skipIf(process.env['PATCH_REAL_CODEX'] !== '1')(
       await accounts.applyShared([hostLogin()]);
       const models = await accounts.models();
       const model = models.find((m) => /mini|luna/.test(m.id)) ?? models[0]!;
-      const backend = new CodexBackend(
-        accounts,
-        new CodexSessions(join(root, 'history'), pino({ level: 'silent' })),
-      );
+      const backend = new CodexBackend(accounts, new CodexSessions(join(root, 'history')));
       let toolSeen = false;
       let failure = '';
       try {
