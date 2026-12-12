@@ -32,6 +32,7 @@ import { type SdkBackend } from '../src/sdkBackend.js';
 import { readBack } from './helpers/readBack.js';
 import { asServerSees, lastFacts } from './serverView.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
+import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -88,7 +89,7 @@ function hostOver(home: string, backend: SdkBackend, accountId?: string, store?:
     ),
     hostId: 'd1',
     metaStore,
-    sdkBackend: backend,
+    sdkBackend: withSessions(backend),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => 1_700_000_000_000,
@@ -168,12 +169,12 @@ describe('resuming turns a host restart interrupted', () => {
     await tick();
 
     const seenResumeIds: Array<string | undefined> = [];
-    const secondBackend: SdkBackend = {
+    const secondBackend: SdkBackend = withSessions({
       async *run(opts) {
         seenResumeIds.push(opts.resumeSessionId);
         yield { type: 'result', sessionId: 'account-b-session' };
       },
-    };
+    });
     const second = hostOver(home, secondBackend, 'account-b');
     second.daemon.startup.hydrate();
     await tick(50);
@@ -391,7 +392,7 @@ describe('resuming turns a host restart interrupted', () => {
     const metaStore = createMetaStore(home);
     const events: WireEvent[] = [];
     const RESETS_AT = 1_700_000_000_000 + 3_600_000;
-    const rateLimited: SdkBackend = {
+    const rateLimited: SdkBackend = withSessions({
       run: async function* (): AsyncGenerator<never> {
         throw new TurnFailedError('rate limited', {
           kind: 'rate_limit',
@@ -400,11 +401,11 @@ describe('resuming turns a host restart interrupted', () => {
           resetsAt: RESETS_AT,
         });
       },
-    };
+    });
     const first = new Daemon({
       hostId: 'd1',
       metaStore,
-      sdkBackend: rateLimited,
+      sdkBackend: withSessions(rateLimited),
       accountService: fakeAccountService({
         resolveCredential: async () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
         limitInfo: () => ({ label: 'Default', scope: 'week' as const, resetsAt: RESETS_AT }),
@@ -445,17 +446,17 @@ describe('resuming turns a host restart interrupted', () => {
   it('does not retry a legacy failed park that predates persisted wait reasons', async () => {
     const { home, folder } = setup();
     const metaStore = createMetaStore(home);
-    const failed: SdkBackend = {
+    const failed: SdkBackend = withSessions({
       run: async function* (): AsyncGenerator<never> {
         throw new TurnFailedError("You've hit your session limit · resets 3pm (UTC)", {
           kind: 'rate_limit',
         });
       },
-    };
+    });
     const first = new Daemon({
       hostId: 'd1',
       metaStore,
-      sdkBackend: failed,
+      sdkBackend: withSessions(failed),
       accountService: fakeAccountService({
         resolveCredential: async () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
       }),
@@ -768,7 +769,7 @@ describe('a turn cut off while awaiting a permission/question decision', () => {
       const daemon = new Daemon({
         hostId: 'd1',
         metaStore,
-        sdkBackend: backend,
+        sdkBackend: withSessions(backend),
         accountService: fakeAccountService(),
         emit: (e: WireEvent) => void events.push(e),
         logger: silent,

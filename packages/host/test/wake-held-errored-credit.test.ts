@@ -13,6 +13,7 @@ import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend, SdkEnvelope } from '../src/sdkBackend.js';
 import { limitError } from './limitErrors.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
+import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -37,7 +38,7 @@ describe('wake into a chat errored on credit', () => {
     const daemon = new Daemon({
       hostId: 'd-wake-err',
       metaStore: createMetaStore(home),
-      sdkBackend: backend,
+      sdkBackend: withSessions(backend),
       accountService: fakeAccountService({
         resolveCredential: async () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
       }),

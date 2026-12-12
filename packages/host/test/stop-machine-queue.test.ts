@@ -11,6 +11,7 @@ import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend } from '../src/sdkBackend.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
+import { withSessions } from './support/sessions.js';
 
 const tick = (ms = 60): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
@@ -36,7 +37,7 @@ function setup() {
   const daemon = new Daemon({
     hostId: 'd1',
     metaStore: createMetaStore(home),
-    sdkBackend: backend,
+    sdkBackend: withSessions(backend),
     accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: pino({ level: 'silent' }),

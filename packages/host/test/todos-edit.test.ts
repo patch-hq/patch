@@ -20,6 +20,7 @@ import { chatStateFromMeta } from '../src/chatState.js';
 import { buildTodoEditNote } from '../src/todos.js';
 import { asServerSees } from './serverView.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
+import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -39,12 +40,12 @@ function setup() {
   const daemon = new Daemon({
     hostId: 'd1',
     metaStore,
-    sdkBackend: {
+    sdkBackend: withSessions({
       run: async function* (opts: { prompt: string }) {
         capturedPrompts.push(opts.prompt);
         yield { type: 'assistant' as const, content: 'ok', sessionId: 'S1' };
       },
-    },
+    }),
     accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: silent,

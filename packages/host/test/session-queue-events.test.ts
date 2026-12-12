@@ -12,13 +12,14 @@ import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend, SdkEnvelope } from '../src/sdkBackend.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
+import { withSessions } from './support/sessions.js';
 
 const tick = (ms = 15): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
 function setup() {
   const gates: Array<() => void> = [];
   const prompts: string[] = [];
-  const backend: SdkBackend = {
+  const backend: SdkBackend = withSessions({
     async *run(opts): AsyncIterable<SdkEnvelope> {
       prompts.push(opts.prompt);
       await new Promise<void>((resolve, reject) => {
@@ -30,12 +31,12 @@ function setup() {
       yield { type: 'assistant', content: `reply:${opts.prompt}`, sessionId: 'sess' };
       yield { type: 'result', sessionId: 'sess' };
     },
-  };
+  });
   const events: WireEvent[] = [];
   const daemon = new Daemon({
     hostId: 'd1',
     metaStore: createMetaStore(mkdtempSync(join(tmpdir(), 'patch-sqe-'))),
-    sdkBackend: backend,
+    sdkBackend: withSessions(backend),
     accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: pino({ level: 'silent' }),

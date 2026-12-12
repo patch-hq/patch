@@ -12,13 +12,14 @@ import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend, SdkEnvelope } from '../src/sdkBackend.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
+import { withSessions } from './support/sessions.js';
 
 const settle = (ms = 100) => new Promise((r) => setTimeout(r, ms));
 
 describe('continue after a stopped, unanswered turn', () => {
   it('sends the model exactly the message the user sent', async () => {
     const prompts: string[] = [];
-    const backend: SdkBackend = {
+    const backend: SdkBackend = withSessions({
       run: (opts): AsyncGenerator<SdkEnvelope> => {
         async function* gen(): AsyncGenerator<SdkEnvelope> {
           prompts.push(opts.prompt);
@@ -33,11 +34,11 @@ describe('continue after a stopped, unanswered turn', () => {
         }
         return gen();
       },
-    };
+    });
     const daemon = new Daemon({
       hostId: 'd1',
       metaStore: createMetaStore(mkdtempSync(join(tmpdir(), 'patch-cont-'))),
-      sdkBackend: backend,
+      sdkBackend: withSessions(backend),
       accountService: fakeAccountService({
         resolveCredential: async () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
         nextAfterExhausted: () => undefined,

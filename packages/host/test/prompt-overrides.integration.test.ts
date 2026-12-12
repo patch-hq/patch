@@ -22,6 +22,7 @@ import { PromptStore, prompts } from '../src/promptStore.js';
 import type { SdkBackend, SdkRunOptions } from '../src/sdkBackend.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
 import { editPrompts, resetPrompts } from './helpers/promptEdits.js';
+import { withSessions } from './support/sessions.js';
 
 afterEach(resetPrompts);
 
@@ -55,12 +56,12 @@ const judgeInput: GoalEvalInput = {
 };
 
 function judgeWith(store: PromptStore, seen: SdkRunOptions[]) {
-  const sdkBackend: SdkBackend = {
+  const sdkBackend: SdkBackend = withSessions({
     run: async function* (o) {
       seen.push(o);
       yield { type: 'result', sessionId: 's' };
     },
-  };
+  });
   return makeGoalEvaluator({
     sdkBackend,
     prompts: store,
@@ -92,19 +93,19 @@ describe('a note on a turn', () => {
   it("carries the user's edit of the note", async () => {
     editPrompts({ 'note.goal-set': 'EDITED: the goal is {goal}.' });
     const turns: string[] = [];
-    const backend: SdkBackend = {
+    const backend: SdkBackend = withSessions({
       run: async function* (o) {
         turns.push(o.prompt);
         yield { type: 'assistant', content: 'ok', sessionId: 's' };
         yield { type: 'result', sessionId: 's' };
       },
-    };
+    });
     const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-override-folder-')));
     let id = 0;
     const daemon = new Daemon({
       hostId: 'd1',
       metaStore: createMetaStore(mkdtempSync(join(tmpdir(), 'patch-override-meta-'))),
-      sdkBackend: backend,
+      sdkBackend: withSessions(backend),
       accountService: fakeAccountService(),
       emit: () => undefined,
       logger: pino({ level: 'silent' }),
@@ -176,18 +177,18 @@ describe('a tool description', () => {
     editPrompts({ 'tool.patch_peek': '' });
     const events: Array<{ type: string }> = [];
     let ran = 0;
-    const backend: SdkBackend = {
+    const backend: SdkBackend = withSessions({
       run: async function* () {
         ran += 1;
         yield { type: 'assistant', content: 'ok', sessionId: 's' };
         yield { type: 'result', sessionId: 's' };
       },
-    };
+    });
     const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-override-folder-')));
     const daemon = new Daemon({
       hostId: 'd1',
       metaStore: createMetaStore(mkdtempSync(join(tmpdir(), 'patch-override-meta-'))),
-      sdkBackend: backend,
+      sdkBackend: withSessions(backend),
       accountService: fakeAccountService(),
       emit: (e) => void events.push(e),
       logger: pino({ level: 'silent' }),

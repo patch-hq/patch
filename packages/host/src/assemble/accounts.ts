@@ -13,7 +13,7 @@ import { ModelCatalog } from '../modelCatalog.js';
 import { ModelEndpointRegistry } from '../modelEndpoints.js';
 import { adapterForModel, type ProviderAdapters } from '../providerAdapters.js';
 import type { ProviderKeyStore } from '../providerKeys.js';
-import { openSessionOn, type SdkBackend } from '../sdkBackend.js';
+import type { SdkBackend } from '../sdkBackend.js';
 import type { ClaudeAccounts, HostSettings, Lifecycle, Port } from './types.js';
 
 export interface AccountsDeps {
@@ -95,7 +95,8 @@ export function assembleAccounts(d: AccountsDeps) {
     providerAdapters,
     routedBackend: {
       run: (opts) => adapterForModel(providerAdapters, opts.model).run(opts),
-      openChatSession: (opts) => openSessionOn(adapterForModel(providerAdapters, opts.model), opts),
+      openChatSession: (opts) =>
+        adapterForModel(providerAdapters, opts.model).openChatSession(opts),
     } satisfies SdkBackend,
     accountService: createAccountService({
       adapters: providerAdapters,

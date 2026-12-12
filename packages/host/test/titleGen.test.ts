@@ -8,6 +8,7 @@ import { sanitizeTitle, makeTitleGenerator } from '../src/titleGen.js';
 import type { RunOnAccountWithCredit } from '../src/accountFailover.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import type { OAuthCheckResult } from '../src/hostOptions.js';
+import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -102,7 +103,7 @@ describe('makeTitleGenerator', () => {
     ]);
     const generateTitle = makeTitleGenerator({
       smallJobModels: () => ['set-model', 'failover-model'],
-      sdkBackend: sdk,
+      sdkBackend: withSessions(sdk),
       runOnAccountWithCredit: runWith(okOAuth),
       logger: silent,
     });
@@ -126,7 +127,7 @@ describe('makeTitleGenerator', () => {
     ]);
     const generateTitle = makeTitleGenerator({
       smallJobModels: () => ['set-model', 'failover-model'],
-      sdkBackend: sdk,
+      sdkBackend: withSessions(sdk),
       runOnAccountWithCredit: runWith(okOAuth),
       logger: silent,
     });
@@ -146,7 +147,7 @@ describe('makeTitleGenerator', () => {
     ]);
     const generateTitle = makeTitleGenerator({
       smallJobModels: () => ['set-model', 'failover-model'],
-      sdkBackend: sdk,
+      sdkBackend: withSessions(sdk),
       runOnAccountWithCredit: runWith(okOAuth),
       logger: silent,
     });
@@ -162,7 +163,7 @@ describe('makeTitleGenerator', () => {
     ]);
     const generateTitle = makeTitleGenerator({
       smallJobModels: () => ['set-model', 'failover-model'],
-      sdkBackend: sdk,
+      sdkBackend: withSessions(sdk),
       runOnAccountWithCredit: runWith(okOAuth),
       logger: silent,
     });
@@ -180,7 +181,7 @@ describe('makeTitleGenerator', () => {
     ]);
     const generateTitle = makeTitleGenerator({
       smallJobModels: () => ['set-model'],
-      sdkBackend: sdk,
+      sdkBackend: withSessions(sdk),
       runOnAccountWithCredit: runWith(okOAuth),
       logger: silent,
     });
@@ -193,7 +194,7 @@ describe('makeTitleGenerator', () => {
     sdk.enqueue([{ type: 'assistant', content: 'Fix Login Bug' }]);
     const generateTitle = makeTitleGenerator({
       smallJobModels: () => ['set-model', 'failover-model'],
-      sdkBackend: sdk,
+      sdkBackend: withSessions(sdk),
       runOnAccountWithCredit: runWith(okOAuth),
       logger: silent,
     });
@@ -207,7 +208,7 @@ describe('makeTitleGenerator', () => {
     sdk.enqueue([{ type: 'error', errorMessage: 'model overloaded' }]);
     const generateTitle = makeTitleGenerator({
       smallJobModels: () => ['set-model', 'failover-model'],
-      sdkBackend: sdk,
+      sdkBackend: withSessions(sdk),
       runOnAccountWithCredit: runWith(okOAuth),
       logger: silent,
     });
@@ -218,7 +219,7 @@ describe('makeTitleGenerator', () => {
     const sdk = createMockSdkBackend();
     const generateTitle = makeTitleGenerator({
       smallJobModels: () => ['set-model', 'failover-model'],
-      sdkBackend: sdk,
+      sdkBackend: withSessions(sdk),
       runOnAccountWithCredit: runWith(() => {
         throw new Error('token store unavailable');
       }),
@@ -232,7 +233,7 @@ describe('makeTitleGenerator', () => {
     const sdk = createMockSdkBackend();
     const generateTitle = makeTitleGenerator({
       smallJobModels: () => ['set-model', 'failover-model'],
-      sdkBackend: sdk,
+      sdkBackend: withSessions(sdk),
       runOnAccountWithCredit: runWith(() => ({ ok: false, reason: 'no-oauth-account' })),
       logger: silent,
     });
@@ -257,7 +258,7 @@ describe('makeTitleGenerator', () => {
     };
     const generateTitle = makeTitleGenerator({
       smallJobModels: () => ['set-model', 'failover-model'],
-      sdkBackend: throwingBackend,
+      sdkBackend: withSessions(throwingBackend),
       runOnAccountWithCredit: runWith(okOAuth),
       logger: silent,
     });
@@ -278,7 +279,7 @@ describe('makeTitleGenerator', () => {
     const resolveOAuth = vi.fn((): OAuthCheckResult => ({ ok: true, accessToken: 'tok' }));
     const generateTitle = makeTitleGenerator({
       smallJobModels: () => ['set-model', 'failover-model'],
-      sdkBackend: sdk,
+      sdkBackend: withSessions(sdk),
       runOnAccountWithCredit: runWith(resolveOAuth),
       logger: silent,
     });
@@ -308,7 +309,7 @@ describe('makeTitleGenerator', () => {
       };
       const generateTitle = makeTitleGenerator({
         smallJobModels: () => ['set-model', 'failover-model'],
-        sdkBackend: backend,
+        sdkBackend: withSessions(backend),
         runOnAccountWithCredit: runWith(okOAuth),
         logger: silent,
       });
@@ -339,9 +340,9 @@ describe('makeTitleGenerator', () => {
     const runOnAccountWithCredit = vi.fn(runWith(okOAuth));
     const generateTitle = makeTitleGenerator({
       smallJobModels: () => ['set-model', 'failover-model'],
-      sdkBackend: claude,
+      sdkBackend: withSessions(claude),
       runOnAccountWithCredit,
-      codex: { sdkBackend: codex, resolveOAuth },
+      codex: { sdkBackend: withSessions(codex), resolveOAuth },
       logger: silent,
     });
     const title = await generateTitle({ ...baseInput, chatModel: 'openai/gpt-5-codex' });
@@ -359,7 +360,7 @@ describe('makeTitleGenerator', () => {
       sdkBackend: createMockSdkBackend(),
       runOnAccountWithCredit: runWith(okOAuth),
       codex: {
-        sdkBackend: codex,
+        sdkBackend: withSessions(codex),
         resolveOAuth: () => ({ ok: false, reason: 'no codex login' }) as OAuthCheckResult,
       },
       logger: silent,

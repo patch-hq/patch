@@ -17,7 +17,7 @@ const tick = (ms = 15): Promise<void> => new Promise((r) => setTimeout(r, ms));
 function setup() {
   const gates: Array<() => void> = [];
   const prompts: string[] = [];
-  const backend: SdkBackend = {
+  const backend: SdkBackend = withSessions({
     async *run(opts): AsyncIterable<SdkEnvelope> {
       prompts.push(opts.prompt);
       await new Promise<void>((resolve, reject) => {
@@ -29,12 +29,12 @@ function setup() {
       yield { type: 'assistant', content: `reply:${opts.prompt}`, sessionId: 'sess' };
       yield { type: 'result', sessionId: 'sess' };
     },
-  };
+  });
   const events: WireEvent[] = [];
   const daemon = new Daemon({
     hostId: 'd1',
     metaStore: createMetaStore(mkdtempSync(join(tmpdir(), 'patch-sqe-'))),
-    sdkBackend: backend,
+    sdkBackend: withSessions(backend),
     accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: pino({ level: 'silent' }),
@@ -49,6 +49,7 @@ function setup() {
 
 import { WAKE_PREFIX } from '../src/wake.js';
 import { WATCH_PREFIX } from '../src/watch.js';
+import { withSessions } from './support/sessions.js';
 
 describe('what the agent is told about a message that reaches it while it works', () => {
   it('says whether a person or Patch sent it, keeping the source\u2019s own tag', async () => {

@@ -22,6 +22,7 @@ import type { LimitFacts } from '../src/providers/claude/limits.js';
 import type { SdkBackend, SdkEnvelope } from '../src/sdkBackend.js';
 import { lastOwed } from './serverView.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
+import { withSessions } from './support/sessions.js';
 
 const NOW = 1_700_000_000_000;
 const STATED_RESET = NOW + 3 * 3_600_000;
@@ -30,14 +31,14 @@ const NO_RESET_SENTENCE =
   'Claude Code returned an error result: You have hit your usage limit for this account.';
 
 function alwaysFails(err: () => Error): SdkBackend {
-  return {
+  return withSessions({
     run: (): AsyncGenerator<SdkEnvelope> => {
       async function* gen(): AsyncGenerator<SdkEnvelope> {
         throw err();
       }
       return gen();
     },
-  };
+  });
 }
 
 function setup(opts: { err: () => Error; accountResetsAt?: number }) {

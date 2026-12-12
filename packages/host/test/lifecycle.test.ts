@@ -17,6 +17,7 @@ import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { createClaudeSessionProbe } from '../src/history.js';
 import { asServerSees } from './serverView.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
+import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -32,7 +33,7 @@ function setup(opts: { now?: () => number; claudeProjectsRoot?: string } = {}) {
   const daemon = new Daemon({
     hostId: 'd1',
     metaStore,
-    sdkBackend: sdk,
+    sdkBackend: withSessions(sdk),
     accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: silent,
@@ -51,7 +52,7 @@ describe('Host lifecycle (group 7)', () => {
     const daemon = new Daemon({
       hostId: 'd1',
       metaStore: createMetaStore(home),
-      sdkBackend: sdk,
+      sdkBackend: withSessions(sdk),
       accountService: fakeAccountService(),
       emit: () => {},
       logger: silent,
@@ -304,7 +305,7 @@ describe('Host lifecycle (group 7)', () => {
     const daemon = new Daemon({
       hostId: 'd1',
       metaStore: metaStoreLocal,
-      sdkBackend: customSdk,
+      sdkBackend: withSessions(customSdk),
       accountService: fakeAccountService(),
       emit: (e) => events.push(e),
       logger: silent,
@@ -358,7 +359,7 @@ describe('Host lifecycle (group 7)', () => {
     const daemon = new Daemon({
       hostId: 'd1',
       metaStore: metaStoreLocal,
-      sdkBackend: customSdk,
+      sdkBackend: withSessions(customSdk),
       accountService: fakeAccountService(),
       emit: (e) => events.push(e),
       logger: silent,

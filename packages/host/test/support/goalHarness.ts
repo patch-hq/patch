@@ -9,6 +9,7 @@ import type { Ruling, RulingItem } from '../../src/chat/goalRuling.js';
 import { createMetaStore } from '../../src/meta.js';
 import type { SdkBackend } from '../../src/sdkBackend.js';
 import { fakeAccountService } from '../../src/testingAccountService.js';
+import { withSessions } from '../support/sessions.js';
 
 export type Judge = (input: GoalEvalInput) => Ruling | null | Promise<Ruling | null>;
 
@@ -20,20 +21,20 @@ export function goalHarness(
   const prompts: string[] = [];
   const judged: GoalEvalInput[] = [];
   const events: WireEvent[] = [];
-  const backend: SdkBackend = {
+  const backend: SdkBackend = withSessions({
     run: async function* (o) {
       prompts.push(o.prompt);
       await opts.backend?.();
       yield { type: 'assistant', content: 'ok', sessionId: 'sess-1' };
       yield { type: 'result', sessionId: 'sess-1' };
     },
-  };
+  });
   const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-goal-folder-')));
   let id = 0;
   const daemon = new Daemon({
     hostId: 'd1',
     metaStore: createMetaStore(mkdtempSync(join(tmpdir(), 'patch-goal-meta-'))),
-    sdkBackend: backend,
+    sdkBackend: withSessions(backend),
     accountService: fakeAccountService(),
     emit: (ev) => events.push(ev),
     logger: pino({ level: 'silent' }),

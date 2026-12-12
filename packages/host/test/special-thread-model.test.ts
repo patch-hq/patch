@@ -15,6 +15,7 @@ import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { ensureSpecialThreads } from '../src/specialThreads.js';
 import { asServerSees } from './serverView.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
+import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
 const CATALOGUE = ['claude-sonnet-5', 'claude-opus-5'];
@@ -27,7 +28,7 @@ function setup() {
   const daemon = new Daemon({
     hostId: 'd1',
     metaStore,
-    sdkBackend: sdk,
+    sdkBackend: withSessions(sdk),
     accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: silent,

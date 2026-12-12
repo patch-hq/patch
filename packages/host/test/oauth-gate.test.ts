@@ -18,6 +18,7 @@ import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { type SdkEnvelope } from '../src/sdkBackend.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
+import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -31,7 +32,7 @@ function setup(resolveOAuth: () => OAuthCheckResult) {
   const daemon = new Daemon({
     hostId: 'd1',
     metaStore: createMetaStore(home),
-    sdkBackend: sdk,
+    sdkBackend: withSessions(sdk),
     accountService: fakeAccountService({ resolveCredential: async () => resolveOAuth() }),
     emit: (e) => events.push(e),
     logger: silent,
@@ -124,7 +125,7 @@ function setupBackend(runImpl: () => AsyncGenerator<SdkEnvelope>): {
   const daemon = new Daemon({
     hostId: 'd1',
     metaStore: createMetaStore(home),
-    sdkBackend: { run: () => runImpl() },
+    sdkBackend: withSessions({ run: () => runImpl() }),
     // The gate PASSES: the credential is present and not locally expired. Only
     // the API knows it is dead.
     accountService: fakeAccountService(),

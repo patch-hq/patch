@@ -20,6 +20,7 @@ import { MemoryJobsStore } from '../src/jobs-interface.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
+import { withSessions } from './support/sessions.js';
 
 const LOCAL_KEY = 'test-local-key';
 const silent = pino({ level: 'silent' });
@@ -40,7 +41,7 @@ describe('patch_job_create / patch_job_update carry a cron timezone', () => {
   const daemon = new Daemon({
     hostId: 'd1',
     metaStore,
-    sdkBackend: sdk,
+    sdkBackend: withSessions(sdk),
     accountService: fakeAccountService(),
     emit: () => undefined,
     logger: silent,

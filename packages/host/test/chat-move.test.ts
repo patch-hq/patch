@@ -14,6 +14,7 @@ import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { createClaudeSessionProbe } from '../src/history.js';
 import { ChatMoveError } from '../src/chatMove.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
+import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
 const settle = () => new Promise((r) => setTimeout(r, 30));
@@ -29,7 +30,7 @@ function host(hostId: string) {
   const daemon = new Daemon({
     hostId,
     metaStore,
-    sdkBackend: sdk,
+    sdkBackend: withSessions(sdk),
     accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: silent,

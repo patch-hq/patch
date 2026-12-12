@@ -23,6 +23,7 @@ import { createMetaStore } from '../src/meta.js';
 import { PermissionModeDowngradedError } from '../src/providers/claude/permissions.js';
 import type { SdkBackend, SdkEnvelope, SdkRunOptions } from '../src/sdkBackend.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
+import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -49,7 +50,7 @@ function setup(sdkBackend: SdkBackend) {
 }
 
 function backend(run: (opts: SdkRunOptions) => AsyncGenerator<SdkEnvelope>): SdkBackend {
-  return { run };
+  return withSessions({ run });
 }
 
 describe('a downgrade to any OTHER mode still refuses the turn', () => {

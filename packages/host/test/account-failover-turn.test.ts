@@ -21,6 +21,7 @@ import { TurnFailedError } from '../src/providers/claude/limits.js';
 import type { SdkBackend, SdkEnvelope, SdkRunOptions } from '../src/sdkBackend.js';
 import { limitError } from './limitErrors.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
+import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
 const SPEND_LIMIT =
@@ -36,7 +37,7 @@ const SPEND_LIMIT =
  * all — that is the failover.
  */
 function backendFailingFirst(runs: { n: number }): SdkBackend {
-  return {
+  return withSessions({
     run: (_opts: SdkRunOptions): AsyncGenerator<SdkEnvelope> => {
       runs.n += 1;
       const first = runs.n === 1;
@@ -47,7 +48,7 @@ function backendFailingFirst(runs: { n: number }): SdkBackend {
       }
       return gen();
     },
-  };
+  });
 }
 
 function setup(opts: {
@@ -121,7 +122,7 @@ describe('a spent account moves the chat on and the turn runs again', () => {
     const daemon = new Daemon({
       hostId: 'd1',
       metaStore: createMetaStore(home),
-      sdkBackend: {
+      sdkBackend: withSessions({
         run: (opts: SdkRunOptions): AsyncGenerator<SdkEnvelope> => {
           prompts.push(opts.prompt);
           runN += 1;
@@ -134,7 +135,7 @@ describe('a spent account moves the chat on and the turn runs again', () => {
           }
           return gen();
         },
-      },
+      }),
       accountService: fakeAccountService({
         resolveCredential: async () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
         nextAfterExhausted: () => 'a2',
@@ -197,7 +198,7 @@ describe('a spent account moves the chat on and the turn runs again', () => {
     const daemon = new Daemon({
       hostId: 'd1',
       metaStore: createMetaStore(home),
-      sdkBackend: {
+      sdkBackend: withSessions({
         run: (): AsyncGenerator<SdkEnvelope> => {
           runs.n += 1;
           async function* gen(): AsyncGenerator<SdkEnvelope> {
@@ -206,7 +207,7 @@ describe('a spent account moves the chat on and the turn runs again', () => {
           }
           return gen();
         },
-      },
+      }),
       accountService: fakeAccountService({
         resolveCredential: async () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
         nextAfterExhausted: () => {
@@ -256,7 +257,7 @@ describe('a spent account moves the chat on and the turn runs again', () => {
     const daemon = new Daemon({
       hostId: 'd1',
       metaStore: createMetaStore(home),
-      sdkBackend: {
+      sdkBackend: withSessions({
         run: (): AsyncGenerator<SdkEnvelope> => {
           async function* gen(): AsyncGenerator<SdkEnvelope> {
             throw new TurnFailedError(
@@ -271,7 +272,7 @@ describe('a spent account moves the chat on and the turn runs again', () => {
           }
           return gen();
         },
-      },
+      }),
       accountService: fakeAccountService({
         resolveCredential: async () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
         nextAfterExhausted: (_chatId, _spent, _msg, limit) => {
@@ -299,7 +300,7 @@ describe('a spent account moves the chat on and the turn runs again', () => {
     const daemon = new Daemon({
       hostId: 'd1',
       metaStore: createMetaStore(home),
-      sdkBackend: {
+      sdkBackend: withSessions({
         run: (): AsyncGenerator<SdkEnvelope> => {
           async function* gen(): AsyncGenerator<SdkEnvelope> {
             throw new Error('API Error: 529 overloaded_error');
@@ -307,7 +308,7 @@ describe('a spent account moves the chat on and the turn runs again', () => {
           }
           return gen();
         },
-      },
+      }),
       accountService: fakeAccountService({
         nextAfterExhausted: () => {
           asked += 1;
@@ -440,7 +441,7 @@ describe('an account switch resumes the same session (spec/10 § Limits)', () =>
     const daemon = new Daemon({
       hostId: 'd1',
       metaStore: createMetaStore(home),
-      sdkBackend: {
+      sdkBackend: withSessions({
         run: (opts: SdkRunOptions): AsyncGenerator<SdkEnvelope> => {
           seen.push(opts);
           const fail = failNext;
@@ -459,7 +460,7 @@ describe('an account switch resumes the same session (spec/10 § Limits)', () =>
           }
           return gen();
         },
-      },
+      }),
       accountService: fakeAccountService({
         resolveCredential: async () => ({
           ok: true as const,
@@ -513,7 +514,7 @@ describe('a failure that is not about credit does not spend an account', () => {
     const daemon = new Daemon({
       hostId: 'd1',
       metaStore: createMetaStore(home),
-      sdkBackend: {
+      sdkBackend: withSessions({
         run: (): AsyncGenerator<SdkEnvelope> => {
           async function* gen(): AsyncGenerator<SdkEnvelope> {
             throw new Error('Cannot write to terminated process');
@@ -521,7 +522,7 @@ describe('a failure that is not about credit does not spend an account', () => {
           }
           return gen();
         },
-      },
+      }),
       accountService: fakeAccountService({
         resolveCredential: async () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
         limitInfo: () => ({
@@ -556,7 +557,7 @@ describe('a failure that is not about credit does not spend an account', () => {
     const daemon = new Daemon({
       hostId: 'd1',
       metaStore: createMetaStore(home),
-      sdkBackend: {
+      sdkBackend: withSessions({
         run: (): AsyncGenerator<SdkEnvelope> => {
           async function* gen(): AsyncGenerator<SdkEnvelope> {
             throw new Error('Claude Code process exited with code 143');
@@ -564,7 +565,7 @@ describe('a failure that is not about credit does not spend an account', () => {
           }
           return gen();
         },
-      },
+      }),
       accountService: fakeAccountService({
         resolveCredential: async () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
         limitInfo: () => ({ scope: 'week' as const, resetsAt: NOW + 3_600_000 }),

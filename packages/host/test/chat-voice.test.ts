@@ -26,6 +26,7 @@ import type { SessionInit } from '../src/audio/session.js';
 import { createChatLookup, type ChatEntry } from '../src/audio/chatLookup.js';
 import { costDirectCall, ZERO_TOKENS, type RealCharge } from '../src/audio/voiceCost.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
+import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -54,7 +55,7 @@ function setup(
   const daemon = new Daemon({
     hostId: 'd1',
     metaStore: createMetaStore(home),
-    sdkBackend: {
+    sdkBackend: withSessions({
       run: async function* (args: { prompt?: unknown }) {
         // A turn asked to show progress writes a message mid-turn before its final one.
         if (JSON.stringify(args.prompt ?? '').includes('with progress')) {
@@ -73,7 +74,7 @@ function setup(
           raw: { type: 'result', total_cost_usd: 0.2 },
         };
       },
-    },
+    }),
     accountService: fakeAccountService(),
     emit: (e) => {
       events.push(e);

@@ -18,6 +18,7 @@ import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { RateLimiter } from '../src/rate-limit.js';
 import { RemoteRelayError } from '../src/remote-relay.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
+import { withSessions } from './support/sessions.js';
 
 // The control socket is gated as a whole (spec/02 § Control IPC): every
 // route but /healthz needs the host's local key.
@@ -35,7 +36,7 @@ function setup() {
   const daemon = new Daemon({
     hostId: 'd1',
     metaStore: createMetaStore(home),
-    sdkBackend: sdk,
+    sdkBackend: withSessions(sdk),
     accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: silent,

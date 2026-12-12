@@ -45,7 +45,6 @@ import {
 } from './providers/claude/permissions.js';
 import { translateSdkMessage } from './providers/claude/translate.js';
 import { realVoiceTurn } from './providers/claude/voice.js';
-import { sessionOverRun } from './providers/claude/runSession.js';
 import type { ProviderSession } from './providers/session.js';
 
 export interface SdkEnvelope {
@@ -351,13 +350,8 @@ export interface SdkRunOptions {
 export interface SdkBackend {
   /** Spawn a query — returns an async iterable of envelope events. */
   run(opts: SdkRunOptions): AsyncIterable<SdkEnvelope>;
-  /** A chat's long-lived process. A backend without one runs messages one at a time (`openSessionOn`). */
-  openChatSession?(opts: SdkRunOptions): Promise<ProviderSession>;
-}
-
-/** The chat's session on `backend`: its own where it has one, otherwise one run per message. */
-export function openSessionOn(backend: SdkBackend, opts: SdkRunOptions): Promise<ProviderSession> {
-  return backend.openChatSession?.(opts) ?? Promise.resolve(sessionOverRun(backend, opts));
+  /** A chat's long-lived process: every message to the chat goes to it, and it lives until the session closes. */
+  openChatSession(opts: SdkRunOptions): Promise<ProviderSession>;
 }
 
 /**

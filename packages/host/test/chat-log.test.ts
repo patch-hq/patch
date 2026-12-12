@@ -19,6 +19,7 @@ import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend, type MockSdkBackend } from '../src/providers/claude/mock.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
+import { withSessions } from './support/sessions.js';
 
 /** A real, complete 1x1 PNG — so the IHDR parse has something true to read. */
 const PNG_1X1 =
@@ -574,7 +575,7 @@ function makeHost(
   const daemon = new Daemon({
     hostId: 'd1',
     metaStore: createMetaStore(home),
-    sdkBackend: sdk,
+    sdkBackend: withSessions(sdk),
     accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: silent,
@@ -762,14 +763,14 @@ describe('Host → history log', () => {
     // settled) when shutdown hits, which is what "died mid-turn" means to the
     // log a restart reads.
     {
-      const heldOpen: MockSdkBackend = {
+      const heldOpen = withSessions({
         async *run() {
           yield { type: 'assistant', content: 'two', sessionId: 'S' };
           await new Promise<void>(() => undefined);
         },
         enqueue: () => undefined,
         lastOptions: () => undefined,
-      };
+      }) as unknown as MockSdkBackend;
       const { daemon } = makeHost(home, heldOpen);
       daemon.startup.hydrate();
       void daemon.pump.sendInput({ chatId: 'ids', message: 'second', localId: 'L-second' });

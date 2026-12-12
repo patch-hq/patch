@@ -30,6 +30,7 @@ import {
   SPECIAL_THREAD_FOLDER_NAMES,
 } from '../src/specialThreads.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
+import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -70,13 +71,13 @@ async function startHost(opts: { home?: string; cwd?: string } = {}): Promise<St
   const daemon = new Daemon({
     hostId: 'd1',
     metaStore,
-    sdkBackend: {
+    sdkBackend: withSessions({
       run: async function* (runOpts: { prompt: string }) {
         capturedPrompts.push(runOpts.prompt);
         yield { type: 'assistant', content: 'ok', sessionId: 'S1' };
         yield { type: 'result', sessionId: 'S1' };
       },
-    },
+    }),
     accountService: fakeAccountService(),
     emit: (e) => upstream.push(e),
     logger: silent,

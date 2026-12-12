@@ -5,7 +5,7 @@ import { modelHasCapability, parseAcpModel, SPECIAL_THREAD_IDS, type HarnessId }
 import type { ChatState } from '../chatState.js';
 import { harnessOfSessionId, HARNESS_TRAITS } from '../harnesses.js';
 import { chatDirOf } from '../meta.js';
-import { openSessionOn, type SdkRunOptions } from '../sdkBackend.js';
+import type { SdkRunOptions } from '../sdkBackend.js';
 import { TurnFailedError } from '../providers/claude/limits.js';
 import type { LedgerEntry } from '../session/ledger.js';
 import type { SessionSpec } from '../session/spec.js';
@@ -148,7 +148,7 @@ export async function startProcess(
   );
   if (branch.track === undefined)
     host.lastQuery.set(chatId, { resumeSessionId: state.sessionId, at: host.now() });
-  const provider = await openSessionOn(host.opts.sdkBackend, opts);
+  const provider = await host.opts.sdkBackend.openChatSession(opts);
   // A provider that names its sessions itself says which one it opened.
   const minted = newSessionId === undefined ? undefined : (provider.sessionId ?? newSessionId);
   return {

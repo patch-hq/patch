@@ -20,6 +20,7 @@ import { TurnFailedError } from '../src/providers/claude/limits.js';
 import type { SdkBackend, SdkEnvelope } from '../src/sdkBackend.js';
 import { lastOwed } from './serverView.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
+import { withSessions } from './support/sessions.js';
 
 const NOW = 1_700_000_000_000;
 const RESETS_AT = NOW + 3 * 3_600_000;
@@ -31,7 +32,7 @@ const PROVIDER_SENTENCE =
 
 /** Throws on the first run; succeeds after that, so a re-send is observable. */
 function failingBackend(runs: { n: number; prompts: string[] }, err: () => Error): SdkBackend {
-  return {
+  return withSessions({
     run: (o): AsyncGenerator<SdkEnvelope> => {
       runs.n += 1;
       runs.prompts.push(String(o.prompt));
@@ -43,7 +44,7 @@ function failingBackend(runs: { n: number; prompts: string[] }, err: () => Error
       }
       return gen();
     },
-  };
+  });
 }
 
 function setup(opts: { err: () => Error; autoResume?: boolean; accountBlocked?: boolean }) {

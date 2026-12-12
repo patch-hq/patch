@@ -48,8 +48,8 @@ export interface TurnAccountHint {
 export interface ProviderAdapter {
   /** Run a turn on this provider. */
   run: SdkBackend['run'];
-  /** The chat's long-lived process on this provider; absent where messages run one at a time. */
-  openChatSession?: SdkBackend['openChatSession'];
+  /** The chat's long-lived process on this provider. */
+  openChatSession: SdkBackend['openChatSession'];
   /** The credential a turn on `model` runs under, or why there is none. */
   resolveCredential(model: string | undefined, turn?: TurnAccountHint): Promise<CredentialResult>;
   /** The accounts this host holds for the provider, in the shared order. */

@@ -24,6 +24,7 @@ import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { ChatStateMap, type ChatState } from '../src/chatState.js';
 import { memoryInbox, memoryOutbox } from './helpers/memoryOutbox.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
+import { withSessions } from './support/sessions.js';
 
 /**
  * A minimal Daemon-shaped test double for exercising control.ts's own
@@ -118,7 +119,7 @@ function setup() {
   const daemon = new Daemon({
     hostId: 'd1',
     metaStore: createMetaStore(home),
-    sdkBackend: sdk,
+    sdkBackend: withSessions(sdk),
     accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: silent,

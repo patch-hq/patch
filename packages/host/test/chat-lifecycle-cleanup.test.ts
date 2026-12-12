@@ -16,6 +16,7 @@ import { Daemon } from '../src/chatRunner.js';
 import { chatDirOf, createMetaStore } from '../src/meta.js';
 import type { SdkBackend } from '../src/sdkBackend.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
+import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
 const tick = (ms = 30): Promise<void> => new Promise((r) => setTimeout(r, ms));
@@ -33,7 +34,7 @@ function setup(backend: SdkBackend, extra: Partial<ConstructorParameters<typeof 
   const daemon = new Daemon({
     hostId: 'd1',
     metaStore: createMetaStore(home),
-    sdkBackend: backend,
+    sdkBackend: withSessions(backend),
     accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: silent,
@@ -47,13 +48,13 @@ function setup(backend: SdkBackend, extra: Partial<ConstructorParameters<typeof 
 describe('a goal verdict that arrives after archiving', () => {
   it('is dropped: the chat stays archived and no continuation turn runs', async () => {
     let turns = 0;
-    const backend: SdkBackend = {
+    const backend: SdkBackend = withSessions({
       async *run() {
         turns += 1;
         yield { type: 'assistant', content: 'ok', sessionId: 'sess' };
         yield { type: 'result', sessionId: 'sess' };
       },
-    };
+    });
     let release!: (v: Ruling) => void;
     const verdict = new Promise<Ruling>((r) => (release = r));
     let evaluations = 0;
@@ -83,7 +84,7 @@ describe('a goal verdict that arrives after archiving', () => {
 describe('soft-deleting a chat', () => {
   it('stops the running turn, and what waited behind it never runs, as archiving does', async () => {
     const prompts: string[] = [];
-    const backend: SdkBackend = {
+    const backend: SdkBackend = withSessions({
       run: async function* (opts) {
         prompts.push(opts.prompt);
         if (opts.prompt.includes('hang')) {
@@ -96,7 +97,7 @@ describe('soft-deleting a chat', () => {
         yield { type: 'assistant', content: 'ok', sessionId: 'sess' };
         yield { type: 'result', sessionId: 'sess' };
       },
-    };
+    });
     const { daemon, folder } = setup(backend);
     const chatId = await daemon.spawner.spawn({ folder });
     void daemon.pump.sendInput({ chatId, message: 'hang on this', localId: 'L1', fromUser: true });
@@ -116,7 +117,7 @@ describe('soft-deleting a chat', () => {
 
 describe('removing a chat past the retention period', () => {
   it('takes its whole directory, Claude session transcripts included', async () => {
-    const backend: SdkBackend = { async *run() {} };
+    const backend: SdkBackend = withSessions({ async *run() {} });
     const { daemon, folder } = setup(backend);
     const chatId = await daemon.spawner.spawn({ folder });
     const dir = chatDirOf(daemon.metaStore, chatId);

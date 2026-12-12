@@ -35,6 +35,7 @@ import type { MeetingWriteup } from '@patch/wire';
 import { nameFixes } from '../src/meetingVocab.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { handleServerEvent } from './helpers/handleServerEvent.js';
+import { withSessions } from './support/sessions.js';
 
 const logger = pino({ level: 'silent' });
 
@@ -1517,7 +1518,7 @@ describe('makeMeetingAnalyser', () => {
       { type: 'result', sessionId: 's' },
     ]);
     const gen = makeMeetingAnalyser({
-      sdkBackend: sdk,
+      sdkBackend: withSessions(sdk),
       runOnAccountWithCredit: async (_l, run) => run('tok'),
       cwd: '/home/x',
       model: () => MEETING_MODEL,
@@ -1539,7 +1540,7 @@ describe('makeMeetingAnalyser', () => {
       ]);
     let model = 'claude-haiku-4-5-20251001';
     const gen = makeMeetingAnalyser({
-      sdkBackend: sdk,
+      sdkBackend: withSessions(sdk),
       runOnAccountWithCredit: async (_l, run) => run('tok'),
       cwd: '/home/x',
       model: () => model,
@@ -1568,7 +1569,7 @@ describe('makeMeetingAnalyser', () => {
       { type: 'result', sessionId: 's' },
     ]);
     const gen = makeMeetingAnalyser({
-      sdkBackend: sdk,
+      sdkBackend: withSessions(sdk),
       runOnAccountWithCredit: async (_l, run) => run('tok'),
       cwd: '/home/x',
       model: () => MEETING_MODEL,

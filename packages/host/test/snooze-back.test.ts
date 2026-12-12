@@ -13,22 +13,23 @@ import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend } from '../src/sdkBackend.js';
 import { asServerSees } from './serverView.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
+import { withSessions } from './support/sessions.js';
 
 const T0 = 1_700_000_000_000;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-const finishing: SdkBackend = {
+const finishing: SdkBackend = withSessions({
   run: async function* () {
     yield { type: 'assistant', content: 'ok', sessionId: 's' };
     yield { type: 'result', sessionId: 's' };
   },
-};
+});
 
-const failing: SdkBackend = {
+const failing: SdkBackend = withSessions({
   run: async function* () {
     throw new Error('API Error: 500 Internal');
   },
-};
+});
 
 function setup(backend: SdkBackend = finishing, home?: string, clockRef?: { t: number }) {
   const h = home ?? mkdtempSync(join(tmpdir(), 'patch-snzb-'));
@@ -41,7 +42,7 @@ function setup(backend: SdkBackend = finishing, home?: string, clockRef?: { t: n
   const daemon = new Daemon({
     hostId: 'd1',
     metaStore,
-    sdkBackend: backend,
+    sdkBackend: withSessions(backend),
     accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: pino({ level: 'silent' }),

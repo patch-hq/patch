@@ -3,6 +3,7 @@ import pino from 'pino';
 import { makeBranchSendBackSummarizer } from '../src/branchSendBackGen.js';
 import type { RunOnAccountWithCredit } from '../src/accountFailover.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
+import { withSessions } from './support/sessions.js';
 
 const withToken: RunOnAccountWithCredit = (_label, run) => run('tok');
 const input = {
@@ -18,7 +19,7 @@ describe('makeBranchSendBackSummarizer', () => {
     const sdk = createMockSdkBackend();
     sdk.enqueue([{ type: 'assistant', content: 'Build is green' }]);
     const gen = makeBranchSendBackSummarizer({
-      sdkBackend: sdk,
+      sdkBackend: withSessions(sdk),
       runOnAccountWithCredit: withToken,
       smallJobModels: () => ['set-model', 'failover-model'],
       logger: pino({ level: 'silent' }),
@@ -32,7 +33,7 @@ describe('makeBranchSendBackSummarizer', () => {
     sdk.enqueue([{ type: 'error', errorMessage: 'model not found' }]);
     sdk.enqueue([{ type: 'assistant', content: 'Build is green' }]);
     const gen = makeBranchSendBackSummarizer({
-      sdkBackend: sdk,
+      sdkBackend: withSessions(sdk),
       runOnAccountWithCredit: withToken,
       smallJobModels: () => ['set-model', 'failover-model'],
       logger: pino({ level: 'silent' }),

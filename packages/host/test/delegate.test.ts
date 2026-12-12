@@ -25,6 +25,7 @@ import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { type SdkBackend } from '../src/sdkBackend.js';
 import { RecordImport } from '../src/recordImport.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
+import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -39,7 +40,7 @@ function setup(extra: Record<string, unknown> = {}) {
   const daemon = new Daemon({
     hostId: 'd1',
     metaStore,
-    sdkBackend: sdk,
+    sdkBackend: withSessions(sdk),
     accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: silent,
@@ -345,7 +346,7 @@ describe('patch_delegate', () => {
     const daemon = new Daemon({
       hostId: 'd1',
       metaStore: createMetaStore(home),
-      sdkBackend: sdk,
+      sdkBackend: withSessions(sdk),
       accountService: fakeAccountService(),
       emit: (e) => events.push(e),
       logger: silent,
@@ -383,15 +384,15 @@ describe('patch_delegate', () => {
     const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-delegate-fail-folder-')));
     mkdirSync(folder, { recursive: true });
     const events: WireEvent[] = [];
-    const failing: SdkBackend = {
+    const failing: SdkBackend = withSessions({
       async *run(): AsyncIterable<never> {
         throw new Error('session not found'); // terminal, non-retrying (isSessionInvalid)
       },
-    };
+    });
     const daemon = new Daemon({
       hostId: 'd1',
       metaStore: createMetaStore(home),
-      sdkBackend: failing,
+      sdkBackend: withSessions(failing),
       accountService: fakeAccountService(),
       emit: (e) => events.push(e),
       logger: silent,
@@ -521,7 +522,7 @@ describe('patch_delegate', () => {
    *  "running" for as long as the test needs, no timing race against the mock's
    *  normal (near-instant) completion. */
   function hangingBackend(): SdkBackend {
-    return {
+    return withSessions({
       async *run(opts): AsyncIterable<never> {
         await new Promise<void>((_resolve, reject) => {
           opts.abortController.signal.addEventListener(
@@ -535,7 +536,7 @@ describe('patch_delegate', () => {
           );
         });
       },
-    };
+    });
   }
 
   function setupHanging(extra: Record<string, unknown> = {}) {
@@ -674,12 +675,12 @@ describe('patch_delegate', () => {
   });
 
   it('a child whose process exits without a result reports turn_stopped to its parent at once', async () => {
-    const stopped: SdkBackend = {
+    const stopped: SdkBackend = withSessions({
       async *run() {
         yield { type: 'assistant', content: 'partial' } as never;
       },
-    };
-    const { daemon, events, folder } = setup({ sdkBackend: stopped });
+    });
+    const { daemon, events, folder } = setup({ sdkBackend: withSessions(stopped) });
     const parentChatId = await daemon.spawner.spawn({ folder });
     const { id } = await daemon.delegates.create({ parentChatId, prompt: 'work' });
     await flushUntil(() =>
@@ -823,7 +824,7 @@ describe('patch_delegate', () => {
 
   it("stopping a parent aborts the parent's own turn at once, not after its subagents settle", async () => {
     const aborted = new Map<string, number>();
-    const backend: SdkBackend = {
+    const backend: SdkBackend = withSessions({
       async *run(opts): AsyncIterable<never> {
         const id = String(opts.chatId);
         await new Promise<void>((_resolve, reject) => {
@@ -844,14 +845,14 @@ describe('patch_delegate', () => {
           );
         });
       },
-    };
+    });
     const home = mkdtempSync(join(tmpdir(), 'patch-delegate-fast-'));
     const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-delegate-fast-folder-')));
     let n = 0;
     const daemon = new Daemon({
       hostId: 'd1',
       metaStore: createMetaStore(home),
-      sdkBackend: backend,
+      sdkBackend: withSessions(backend),
       accountService: fakeAccountService(),
       emit: () => undefined,
       logger: silent,
@@ -927,17 +928,17 @@ describe('patch_delegate', () => {
     const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-delegate-tools-folder-')));
     mkdirSync(folder, { recursive: true });
     const disabledByChatId = new Map<string, string[] | undefined>();
-    const capturingBackend: SdkBackend = {
+    const capturingBackend: SdkBackend = withSessions({
       async *run(opts) {
         disabledByChatId.set(opts.chatId ?? '', opts.disabledTools);
         yield { type: 'assistant', content: 'ok' };
         yield { type: 'result' };
       },
-    };
+    });
     const daemon = new Daemon({
       hostId: 'd1',
       metaStore: createMetaStore(home),
-      sdkBackend: capturingBackend,
+      sdkBackend: withSessions(capturingBackend),
       accountService: fakeAccountService(),
       emit: () => undefined,
       logger: silent,
@@ -975,7 +976,7 @@ describe('patch_delegate', () => {
     const events: WireEvent[] = [];
     let denyMessage: string | undefined;
     let asked = false;
-    const askingBackend: SdkBackend = {
+    const askingBackend: SdkBackend = withSessions({
       async *run(opts) {
         // Only the child asks; the parent's turn that receives its result must not.
         if (asked) {
@@ -992,11 +993,11 @@ describe('patch_delegate', () => {
         yield { type: 'assistant', content: decision.approve ? 'took approach A' : 'gave up' };
         yield { type: 'result' };
       },
-    };
+    });
     const daemon = new Daemon({
       hostId: 'd1',
       metaStore: createMetaStore(home),
-      sdkBackend: askingBackend,
+      sdkBackend: withSessions(askingBackend),
       accountService: fakeAccountService(),
       emit: (e) => events.push(e),
       logger: silent,
@@ -1041,16 +1042,16 @@ describe('patch_delegate', () => {
     it('wait: true reports a failure inline too', async () => {
       const home = mkdtempSync(join(tmpdir(), 'patch-delegate-waitfail-'));
       const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-delegate-waitfail-f-')));
-      const failing: SdkBackend = {
+      const failing: SdkBackend = withSessions({
         async *run(): AsyncIterable<never> {
           throw new Error('session not found');
         },
-      };
+      });
       let n = 0;
       const daemon = new Daemon({
         hostId: 'd1',
         metaStore: createMetaStore(home),
-        sdkBackend: failing,
+        sdkBackend: withSessions(failing),
         accountService: fakeAccountService(),
         emit: () => undefined,
         logger: silent,
@@ -1069,18 +1070,18 @@ describe('patch_delegate', () => {
       const home = mkdtempSync(join(tmpdir(), 'patch-delegate-caps-'));
       const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-delegate-caps-folder-')));
       const seen = new Map<string, string[] | undefined>();
-      const backend: SdkBackend = {
+      const backend: SdkBackend = withSessions({
         async *run(opts) {
           seen.set(opts.chatId ?? '', opts.disabledTools);
           yield { type: 'assistant', content: 'ok' };
           yield { type: 'result' };
         },
-      };
+      });
       let n = 0;
       const daemon = new Daemon({
         hostId: 'd1',
         metaStore: createMetaStore(home),
-        sdkBackend: backend,
+        sdkBackend: withSessions(backend),
         accountService: fakeAccountService(),
         emit: () => undefined,
         logger: silent,
@@ -1166,7 +1167,7 @@ describe('patch_delegate across a host restart', () => {
     const daemon = new Daemon({
       hostId: 'd1',
       metaStore: createMetaStore(home),
-      sdkBackend: sdk,
+      sdkBackend: withSessions(sdk),
       accountService: fakeAccountService(),
       emit: (e) => events.push(e),
       logger: silent,
@@ -1255,7 +1256,7 @@ describe('patch_delegate across a host restart', () => {
       }));
       await new Promise((r) => setTimeout(r, 50));
       // the middle agent has settled; now its own child starts and hangs
-      (daemon as unknown as { opts: { sdkBackend: SdkBackend } }).opts.sdkBackend = held;
+      (daemon as unknown as { opts: { sdkBackend: withSessions(SdkBackend) } }).opts.sdkBackend = held;
       ({ id: leafId } = await daemon.delegates.create({
         parentChatId: midId,
         prompt: 'leaf',

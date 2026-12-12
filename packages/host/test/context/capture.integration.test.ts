@@ -16,6 +16,7 @@ import { createMockSdkBackend } from '../../src/providers/claude/mock.js';
 import { fakeAccountService } from '../../src/testingAccountService.js';
 import { editPrompts, resetPrompts } from '../helpers/promptEdits.js';
 import { INIT_MESSAGE } from './fixtures.js';
+import { withSessions } from '../support/sessions.js';
 
 const silent = pino({ level: 'silent' });
 const tick = (ms = 30): Promise<void> => new Promise((r) => setTimeout(r, ms));
@@ -47,7 +48,7 @@ function setup() {
   const daemon = new Daemon({
     hostId: 'd1',
     metaStore: createMetaStore(home),
-    sdkBackend: sdk,
+    sdkBackend: withSessions(sdk),
     accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: silent,

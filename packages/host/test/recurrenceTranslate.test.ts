@@ -9,6 +9,7 @@ import { sanitizeRecurrenceRule, makeRecurrenceTranslator } from '../src/recurre
 import type { RunOnAccountWithCredit } from '../src/accountFailover.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import type { OAuthCheckResult } from '../src/hostOptions.js';
+import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -92,7 +93,7 @@ describe('makeRecurrenceTranslator', () => {
     ]);
     const translate = makeRecurrenceTranslator({
       smallJobModels: () => ['set-model', 'failover-model'],
-      sdkBackend: sdk,
+      sdkBackend: withSessions(sdk),
       runOnAccountWithCredit: runWith(okOAuth),
       logger: silent,
     });
@@ -117,7 +118,7 @@ describe('makeRecurrenceTranslator', () => {
     ]);
     const translate = makeRecurrenceTranslator({
       smallJobModels: () => ['set-model', 'failover-model'],
-      sdkBackend: sdk,
+      sdkBackend: withSessions(sdk),
       runOnAccountWithCredit: runWith(okOAuth),
       logger: silent,
     });
@@ -132,7 +133,7 @@ describe('makeRecurrenceTranslator', () => {
     ]);
     const translate = makeRecurrenceTranslator({
       smallJobModels: () => ['set-model', 'failover-model'],
-      sdkBackend: sdk,
+      sdkBackend: withSessions(sdk),
       runOnAccountWithCredit: runWith(okOAuth),
       logger: silent,
     });
@@ -147,7 +148,7 @@ describe('makeRecurrenceTranslator', () => {
     ]);
     const translate = makeRecurrenceTranslator({
       smallJobModels: () => ['set-model', 'failover-model'],
-      sdkBackend: sdk,
+      sdkBackend: withSessions(sdk),
       runOnAccountWithCredit: runWith(okOAuth),
       logger: silent,
     });
@@ -162,7 +163,7 @@ describe('makeRecurrenceTranslator', () => {
     ]);
     const translate = makeRecurrenceTranslator({
       smallJobModels: () => ['set-model'],
-      sdkBackend: sdk,
+      sdkBackend: withSessions(sdk),
       runOnAccountWithCredit: runWith(okOAuth),
       logger: silent,
     });
@@ -173,7 +174,7 @@ describe('makeRecurrenceTranslator', () => {
     const sdk = createMockSdkBackend();
     const translate = makeRecurrenceTranslator({
       smallJobModels: () => ['set-model', 'failover-model'],
-      sdkBackend: sdk,
+      sdkBackend: withSessions(sdk),
       runOnAccountWithCredit: runWith(() => {
         throw new Error('token store unavailable');
       }),
@@ -187,7 +188,7 @@ describe('makeRecurrenceTranslator', () => {
     const sdk = createMockSdkBackend();
     const translate = makeRecurrenceTranslator({
       smallJobModels: () => ['set-model', 'failover-model'],
-      sdkBackend: sdk,
+      sdkBackend: withSessions(sdk),
       runOnAccountWithCredit: runWith(() => ({ ok: false, reason: 'no-oauth-account' })),
       logger: silent,
     });
@@ -212,7 +213,7 @@ describe('makeRecurrenceTranslator', () => {
     };
     const translate = makeRecurrenceTranslator({
       smallJobModels: () => ['set-model', 'failover-model'],
-      sdkBackend: throwingBackend,
+      sdkBackend: withSessions(throwingBackend),
       runOnAccountWithCredit: runWith(okOAuth),
       logger: silent,
     });
@@ -228,7 +229,7 @@ describe('makeRecurrenceTranslator', () => {
     const resolveOAuth = vi.fn((): OAuthCheckResult => ({ ok: true, accessToken: 'tok' }));
     const translate = makeRecurrenceTranslator({
       smallJobModels: () => ['set-model', 'failover-model'],
-      sdkBackend: sdk,
+      sdkBackend: withSessions(sdk),
       runOnAccountWithCredit: runWith(resolveOAuth),
       logger: silent,
     });
@@ -258,7 +259,7 @@ describe('makeRecurrenceTranslator', () => {
       };
       const translate = makeRecurrenceTranslator({
         smallJobModels: () => ['set-model', 'failover-model'],
-        sdkBackend: backend,
+        sdkBackend: withSessions(backend),
         runOnAccountWithCredit: runWith(okOAuth),
         logger: silent,
       });

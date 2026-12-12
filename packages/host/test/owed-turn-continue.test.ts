@@ -20,6 +20,7 @@ import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend, SdkEnvelope, SdkRunOptions } from '../src/sdkBackend.js';
 import { limitError } from './limitErrors.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
+import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
 const NOW = Date.UTC(2023, 10, 14, 12, 0, 0);
@@ -39,7 +40,7 @@ function setup(scripts: Script[]) {
   const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-owed-f-')));
   const runs: SdkRunOptions[] = [];
   const events: WireEvent[] = [];
-  const backend: SdkBackend = {
+  const backend: SdkBackend = withSessions({
     run: (opts): AsyncGenerator<SdkEnvelope> => {
       runs.push(opts);
       const script = scripts.shift() ?? { out: [], end: 'ok' };
@@ -59,12 +60,12 @@ function setup(scripts: Script[]) {
       }
       return gen();
     },
-  };
+  });
   let clock = 0;
   const daemon = new Daemon({
     hostId: 'd1',
     metaStore: createMetaStore(home),
-    sdkBackend: backend,
+    sdkBackend: withSessions(backend),
     accountService: fakeAccountService({
       resolveCredential: async () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
       nextAfterExhausted: () => undefined,
@@ -181,7 +182,7 @@ describe('an owed turn after a host restart', () => {
       return new Daemon({
         hostId: 'd1',
         metaStore: createMetaStore(home),
-        sdkBackend: {
+        sdkBackend: withSessions({
           run: (opts): AsyncGenerator<SdkEnvelope> => {
             runs.push(opts);
             const script = scripts.shift() ?? { out: [], end: 'ok' };
@@ -193,7 +194,7 @@ describe('an owed turn after a host restart', () => {
             }
             return gen();
           },
-        },
+        }),
         accountService: fakeAccountService({
           resolveCredential: async () => ({
             ok: true as const,

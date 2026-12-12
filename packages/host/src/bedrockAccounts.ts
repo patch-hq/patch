@@ -466,5 +466,24 @@ export function withBedrockSpend(
         }
       })();
     },
+    // A session is not one capped run: it is refused as it opens when the account has no budget, and what
+    // it spends is reported as each of its turns ends.
+    async openChatSession(opts) {
+      const bedrock = opts.bedrock;
+      if (bedrock === undefined) return backend.openChatSession(opts);
+      const left = remaining(bedrock.accountId);
+      if (left === undefined)
+        throw new Error(`Bedrock account ${bedrock.accountId} is not held on this host`);
+      if (left < BEDROCK_MIN_BUDGET_USD * 2)
+        throw new Error(`${BEDROCK_CAP_REACHED} (Bedrock account ${bedrock.accountId})`);
+      const own = opts.onResultCost;
+      return backend.openChatSession({
+        ...opts,
+        onResultCost: (costUsd) => {
+          own?.(costUsd);
+          report(bedrock.accountId, costUsd);
+        },
+      });
+    },
   };
 }

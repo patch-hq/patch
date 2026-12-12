@@ -12,6 +12,7 @@ import { createMetaStore } from '../src/meta.js';
 import { TurnFailedError } from '../src/providers/claude/limits.js';
 import type { SdkBackend, SdkEnvelope } from '../src/sdkBackend.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
+import { withSessions } from './support/sessions.js';
 
 const NOW = 1_700_000_000_000;
 const RESETS_AT = NOW + 3 * 3_600_000;
@@ -29,7 +30,7 @@ describe('resume-now on a chat locked to a spent account', () => {
     const home = mkdtempSync(join(tmpdir(), 'patch-resume-any-'));
     const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-resume-any-f-')));
     let limited = true;
-    const backend: SdkBackend = {
+    const backend: SdkBackend = withSessions({
       async *run(): AsyncGenerator<SdkEnvelope> {
         if (limited) {
           throw new TurnFailedError('limit', {
@@ -42,12 +43,12 @@ describe('resume-now on a chat locked to a spent account', () => {
         yield { type: 'assistant', content: 'ok', raw: {} };
         yield { type: 'result', sessionId: 's1', content: 'ok', raw: {} };
       },
-    };
+    });
     const asks: Array<boolean | undefined> = [];
     const daemon = new Daemon({
       hostId: 'd1',
       metaStore: createMetaStore(home),
-      sdkBackend: backend,
+      sdkBackend: withSessions(backend),
       accountService: fakeAccountService({
         resolveCredential: async (_model, turn) => {
           if (turn) asks.push(turn.anyAccount);

@@ -13,13 +13,14 @@ import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend, SdkEnvelope } from '../src/sdkBackend.js';
 import { lastFacts } from './serverView.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
+import { withSessions } from './support/sessions.js';
 
 const REFUSED =
   'Claude Code returned an error result: API Error: Connection refused — a firewall or proxy may be blocking it (ECONNREFUSED)';
 
 /** The first run fails as the provider being unreachable did; every later one answers. */
 function failsOnce(prompts: string[]): SdkBackend {
-  return {
+  return withSessions({
     run: (o): AsyncGenerator<SdkEnvelope> => {
       prompts.push(o.prompt);
       const first = prompts.length === 1;
@@ -30,7 +31,7 @@ function failsOnce(prompts: string[]): SdkBackend {
       }
       return gen();
     },
-  };
+  });
 }
 
 function setup(

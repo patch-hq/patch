@@ -16,6 +16,7 @@ import { createMetaStore } from '../src/meta.js';
 import { limitError } from './limitErrors.js';
 import type { SdkBackend, SdkEnvelope } from '../src/sdkBackend.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
+import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
 const NOW = Date.UTC(2023, 10, 14, 12, 0, 0);
@@ -26,7 +27,7 @@ function setup(resetsAt: number | undefined) {
   const home = mkdtempSync(join(tmpdir(), 'patch-limit-fact-'));
   const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-limit-fact-f-')));
   const events: WireEvent[] = [];
-  const backend: SdkBackend = {
+  const backend: SdkBackend = withSessions({
     run: (): AsyncGenerator<SdkEnvelope> => {
       async function* gen(): AsyncGenerator<SdkEnvelope> {
         throw limitError(LIMIT);
@@ -34,11 +35,11 @@ function setup(resetsAt: number | undefined) {
       }
       return gen();
     },
-  };
+  });
   const daemon = new Daemon({
     hostId: 'd1',
     metaStore: createMetaStore(home),
-    sdkBackend: backend,
+    sdkBackend: withSessions(backend),
     accountService: fakeAccountService({
       resolveCredential: async () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
       nextAfterExhausted: () => undefined,

@@ -13,6 +13,7 @@ import { createMetaStore, type MetaStore } from '../src/meta.js';
 import type { DurableTurnConfig } from '../src/durableTurn.js';
 import type { SdkBackend, SdkRunOptions } from '../src/sdkBackend.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
+import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
 const tick = (ms = 15): Promise<void> => new Promise((r) => setTimeout(r, ms));
@@ -30,7 +31,7 @@ function host(
   const daemon = new Daemon({
     hostId: 'd1',
     metaStore,
-    sdkBackend: backend,
+    sdkBackend: withSessions(backend),
     accountService: fakeAccountService(),
     durableTurns,
     emit: (e) => void events.push(e),
@@ -79,12 +80,12 @@ async function interruptedChat(
   };
   // The first host: a turn that never finishes.
   const gates: Array<() => void> = [];
-  const firstBackend: SdkBackend = {
+  const firstBackend: SdkBackend = withSessions({
     async *run() {
       await new Promise<void>((r) => gates.push(r));
       yield { type: 'result', sessionId: 'sess' };
     },
-  };
+  });
   const first = host(home, firstBackend, cfg);
   const chatId = await first.daemon.spawner.spawn({ folder });
   void first.daemon.pump.sendInput({ chatId, message: 'first', localId: 'L0' });
@@ -98,12 +99,12 @@ async function interruptedChat(
   const dir = leaveTurn(cfg, chatId, 'L1', state, { offset: 42, envelopes: 2 });
 
   const seen: SdkRunOptions[] = [];
-  const secondBackend: SdkBackend = {
+  const secondBackend: SdkBackend = withSessions({
     async *run(opts) {
       seen.push(opts);
       yield { type: 'result', sessionId: 'sess2' };
     },
-  };
+  });
   const secondEvents: unknown[] = [];
   beforeSecondHost?.(cfg, chatId);
   const second = host(home, secondBackend, cfg, secondEvents, logger);
@@ -133,11 +134,11 @@ async function finishedTurnLeftover(
     turnsDir: join(home, 'turns'),
     runner: { command: 'unused', args: [] },
   };
-  const done: SdkBackend = {
+  const done: SdkBackend = withSessions({
     async *run() {
       yield { type: 'result', sessionId: 'sess' };
     },
-  };
+  });
   const first = host(home, done, cfg);
   const chatId = await first.daemon.spawner.spawn({ folder });
   void first.daemon.pump.sendInput({ chatId, message: 'finished', localId: 'L1' });
@@ -155,12 +156,12 @@ async function finishedTurnLeftover(
   const seen: SdkRunOptions[] = [];
   const second = host(
     home,
-    {
-      async *run(opts) {
+    withSessions({
+      async *run(opts: SdkRunOptions) {
         seen.push(opts);
         yield { type: 'result', sessionId: 'sess2' };
       },
-    },
+    }),
     cfg,
   );
   second.daemon.startup.hydrate();
@@ -216,7 +217,7 @@ describe('resuming a turn that outlived the host', () => {
       runner: { command: 'unused', args: [] },
     };
     const dir = leaveTurn(cfg, 'ghost-chat', 'L9', 'exited');
-    const backend: SdkBackend = { async *run() {} };
+    const backend: SdkBackend = withSessions({ async *run() {} });
     host(home, backend, cfg).daemon.startup.hydrate();
     await tick(30);
     expect(existsSync(dir)).toBe(false);
@@ -226,16 +227,16 @@ describe('resuming a turn that outlived the host', () => {
     const home = mkdtempSync(join(tmpdir(), 'patch-dres-'));
     const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-dresf-')));
     const seen: SdkRunOptions[] = [];
-    const backend: SdkBackend = {
+    const backend: SdkBackend = withSessions({
       async *run(opts) {
         seen.push(opts);
         yield { type: 'result', sessionId: 's' };
       },
-    };
+    });
     const daemon = new Daemon({
       hostId: 'd1',
       metaStore: createMetaStore(home),
-      sdkBackend: backend,
+      sdkBackend: withSessions(backend),
       accountService: fakeAccountService(),
       emit: () => undefined,
       logger: silent,

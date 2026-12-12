@@ -20,6 +20,7 @@ import { createVoiceReplyBridge } from '../src/audio/replyBridge.js';
 import { createChatVoice, type ChatVoice } from '../src/audio/chatVoice.js';
 import { createVoiceLedger } from '../src/audio/voiceLedger.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
+import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
 const tick = (ms = 15): Promise<void> => new Promise((r) => setTimeout(r, ms));
@@ -49,7 +50,7 @@ function setup(backend: SdkBackend, durableTurns?: DurableTurnConfig) {
   const daemon = new Daemon({
     hostId: 'd1',
     metaStore: createMetaStore(home),
-    sdkBackend: backend,
+    sdkBackend: withSessions(backend),
     ...(durableTurns ? { durableTurns } : {}),
     accountService: fakeAccountService(),
     emit: (e) => {

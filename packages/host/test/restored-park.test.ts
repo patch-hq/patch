@@ -24,6 +24,7 @@ import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend, SdkEnvelope } from '../src/sdkBackend.js';
 import { limitError } from './limitErrors.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
+import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
 const LIMIT = "Claude Code returned an error result: You've hit your session limit";
@@ -34,7 +35,7 @@ interface Provider {
 }
 
 function backend(p: Provider): SdkBackend {
-  return {
+  return withSessions({
     run: (opts): AsyncGenerator<SdkEnvelope> =>
       (async function* () {
         p.ran.push(opts.prompt);
@@ -42,7 +43,7 @@ function backend(p: Provider): SdkBackend {
         yield { type: 'assistant', content: 'done', raw: {} };
         yield { type: 'result', sessionId: 's-1', content: 'done', raw: {} };
       })(),
-  };
+  });
 }
 
 function host(

@@ -19,6 +19,7 @@ import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { createClaudeSessionProbe } from '../src/history.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
+import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -33,12 +34,12 @@ function setup() {
   const daemon = new Daemon({
     hostId: 'd1',
     metaStore,
-    sdkBackend: {
+    sdkBackend: withSessions({
       run: async function* (opts: { prompt: string }) {
         capturedPrompts.push(opts.prompt);
         yield { type: 'assistant' as const, content: 'ok', sessionId: 'S1' };
       },
-    },
+    }),
     accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: silent,
@@ -166,12 +167,12 @@ describe('document editor — diff-since-last-seen (spec/14 § Document editor)'
     const daemon = new Daemon({
       hostId: 'd1',
       metaStore: createMetaStore(home),
-      sdkBackend: {
+      sdkBackend: withSessions({
         run: async function* (opts: { prompt: string }) {
           capturedPrompts.push(opts.prompt);
           yield { type: 'assistant' as const, content: 'ok', sessionId: 'S1' };
         },
-      },
+      }),
       accountService: fakeAccountService(),
       emit: () => {},
       logger: silent,

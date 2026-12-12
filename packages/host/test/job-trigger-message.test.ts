@@ -17,6 +17,7 @@ import { chatInputToSendOptions } from '../src/sendOptions.js';
 import { chatDirOf, createMetaStore } from '../src/meta.js';
 import type { SdkBackend } from '../src/sdkBackend.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
+import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
 const tick = (ms = 40): Promise<void> => new Promise((r) => setTimeout(r, ms));
@@ -44,7 +45,7 @@ function setup(backend: SdkBackend, home = mkdtempSync(join(tmpdir(), 'patch-job
   const daemon = new Daemon({
     hostId: 'd1',
     metaStore,
-    sdkBackend: backend,
+    sdkBackend: withSessions(backend),
     accountService: fakeAccountService(),
     emit: (e) => events.push(e),
     logger: silent,
@@ -182,7 +183,7 @@ describe('job trigger turn (spec/08 § Action, spec/14 § Job trigger turn)', ()
     const reborn = new Daemon({
       hostId: 'd1',
       metaStore,
-      sdkBackend: backend,
+      sdkBackend: withSessions(backend),
       accountService: fakeAccountService(),
       emit: (e) => events.push(e),
       logger: silent,

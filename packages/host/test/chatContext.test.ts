@@ -10,17 +10,18 @@ import pino from 'pino';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
+import { withSessions } from './support/sessions.js';
 
 describe('the Daemon as the chat modules’ context', () => {
   it('builds with every module in place and runs a chat through them', async () => {
     const daemon = new Daemon({
       hostId: 'd1',
       metaStore: createMetaStore(mkdtempSync(join(tmpdir(), 'patch-ctx-h-'))),
-      sdkBackend: {
+      sdkBackend: withSessions({
         run: async function* () {
           yield { type: 'result', sessionId: 's', content: '', raw: {} };
         },
-      },
+      }),
       accountService: fakeAccountService({
         resolveCredential: async () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
       }),

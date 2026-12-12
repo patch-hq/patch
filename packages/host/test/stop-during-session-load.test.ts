@@ -15,6 +15,7 @@ import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { type SdkBackend } from '../src/sdkBackend.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
+import { withSessions } from './support/sessions.js';
 
 describe('stop while a resumed turn is getting ready', () => {
   it('aborts the turn instead of letting it run', async () => {
@@ -23,12 +24,12 @@ describe('stop while a resumed turn is getting ready', () => {
     const projectsRoot = mkdtempSync(join(tmpdir(), 'patch-stop-load-projects-'));
     const mock = createMockSdkBackend({ claudeProjectsRoot: projectsRoot });
     let runs = 0;
-    const sdk: SdkBackend = {
+    const sdk: SdkBackend = withSessions({
       run(opts) {
         runs++;
         return mock.run(opts);
       },
-    };
+    });
     const events: WireEvent[] = [];
     let id = 0;
     // The second turn's credential is slow, so Stop lands inside that wait.
@@ -44,7 +45,7 @@ describe('stop while a resumed turn is getting ready', () => {
       }),
       hostId: 'd1',
       metaStore: createMetaStore(home),
-      sdkBackend: sdk,
+      sdkBackend: withSessions(sdk),
       sdkBackendKind: 'real',
       sessionProbe: createClaudeSessionProbe({ claudeProjectsRoot: projectsRoot }),
 

@@ -34,6 +34,7 @@ import { JobRuns } from '../src/jobExec.js';
 import { isAlive } from '../src/durableTurn.js';
 import type { WireEvent as Wire } from '@patch/wire';
 import { fakeAccountService } from '../src/testingAccountService.js';
+import { withSessions } from './support/sessions.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const tsx = pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href;
@@ -56,7 +57,7 @@ function host(backend: SdkBackend, cfg: DurableTurnConfig): Daemon {
   return new Daemon({
     hostId: 'd1',
     metaStore,
-    sdkBackend: backend,
+    sdkBackend: withSessions(backend),
     accountService: fakeAccountService(),
     durableTurns: cfg,
     emit: (e) => void events.push(e),
@@ -290,7 +291,7 @@ describe('start-up retires a turn directory no owed turn claims', () => {
       turnsDir: join(home, 'turns'),
       runner: { command: 'unused', args: [] },
     };
-    const first = host({ async *run() {} }, cfg);
+    const first = host(withSessions({ async *run() {} }), cfg);
     const chatId = await first.spawner.spawn({ folder });
     const dir = join(cfg.turnsDir, chatId);
     mkdirSync(dir, { recursive: true });
@@ -298,7 +299,7 @@ describe('start-up retires a turn directory no owed turn claims', () => {
     writeFileSync(join(dir, 'exit.json'), '{"code":0,"signal":null}');
     first.shutdown();
 
-    const second = host({ async *run() {} }, cfg);
+    const second = host(withSessions({ async *run() {} }), cfg);
     second.startup.hydrate();
     expect(second.chatState.loaded(chatId)).toBeUndefined();
     expect(existsSync(dir)).toBe(false);

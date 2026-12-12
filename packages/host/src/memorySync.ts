@@ -302,5 +302,19 @@ export function withMemorySync(
         }
       })();
     },
+    async openChatSession(opts) {
+      await sync
+        .prepare(opts.cwd)
+        .catch((err: unknown) => logger.error({ err }, 'memory sync: could not prepare a project'));
+      const session = await backend.openChatSession(opts);
+      // A turn in a project ending is when what Claude Code wrote there is read back.
+      const subscribe = session.onEvent.bind(session);
+      session.onEvent = (handler) =>
+        subscribe((event) => {
+          handler(event);
+          if (event.type === 'idle' || event.type === 'exited') sync.afterTurn(opts.cwd);
+        });
+      return session;
+    },
   };
 }

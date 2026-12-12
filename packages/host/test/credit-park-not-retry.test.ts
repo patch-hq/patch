@@ -32,6 +32,7 @@ import { limitError } from './limitErrors.js';
 import type { SdkBackend, SdkEnvelope } from '../src/sdkBackend.js';
 import { lastOwed } from './serverView.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
+import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
 const NOW = Date.UTC(2023, 10, 14, 12, 0, 0);
@@ -52,7 +53,7 @@ const NO_RESET_SPEND_LIMIT =
 const PROCESS_KILLED = 'Claude Code process exited with code 143';
 
 function alwaysFailing(message: string, runs: { n: number }, resetsAt?: number): SdkBackend {
-  return {
+  return withSessions({
     run: (): AsyncGenerator<SdkEnvelope> => {
       runs.n += 1;
       async function* gen(): AsyncGenerator<SdkEnvelope> {
@@ -63,7 +64,7 @@ function alwaysFailing(message: string, runs: { n: number }, resetsAt?: number):
       }
       return gen();
     },
-  };
+  });
 }
 
 function setup(opts: {
