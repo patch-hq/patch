@@ -9,6 +9,7 @@
 // that reconnected and got the request replayed, would show a window that has
 // already partly elapsed as if it were whole.
 
+import { editPrompts, resetPrompts } from './helpers/promptEdits.js';
 import { describe, it, expect, vi } from 'vitest';
 import { mkdtempSync, mkdirSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -130,15 +131,13 @@ describe('the question-expiry setting drives the timer', () => {
     vi.useFakeTimers();
     try {
       const { daemon, events, folder } = setup();
-      daemon.permissions.setQuestionExpiry({
-        enabled: true,
-        seconds: 10,
-        expiredPrompt: 'Keep going, {seconds}s passed.',
-      });
+      editPrompts({ 'agent.question-expired': 'Keep going, {seconds}s passed.' });
+      daemon.permissions.setQuestionExpiry({ enabled: true, seconds: 10 });
       await daemon.spawner.spawn({ folder, prompt: '[[ask-user-question]]' });
       await vi.advanceTimersByTimeAsync(11_000);
       expect(askResult(events)?.result).toBe('Keep going, 10s passed.');
     } finally {
+      resetPrompts();
       vi.useRealTimers();
     }
   });

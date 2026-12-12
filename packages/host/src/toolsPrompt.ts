@@ -1,3 +1,5 @@
+import { PROMPT_CATALOGUE } from '@patch/wire';
+
 /**
  * The built-in guidance patch appends to the agent's system prompt, telling it
  * what patch's own tools are for and when to reach for them.
@@ -13,51 +15,7 @@
  * `Read` renders an image collapsed into the agent's own context, so the user
  * never sees the picture, and nothing in the transcript says why.
  */
-const PATCH_TOOLS_PROMPT_BASE = `# Patch tools
-
-You are running inside patch, which adds its own tools alongside the built-in
-ones. They are deferred: you are given their names but not their schemas, so
-load one with ToolSearch (\`select:mcp__patch__<name>\`) before calling it.
-
-Reach for them in these situations, in preference to a built-in that looks
-similar:
-
-- To put an image, screenshot, diagram, chart or rendered page in front of the
-  user, use \`view_file\` — never \`Read\`. \`Read\` pulls the file into your own
-  context and shows the user a collapsed row, so they never see the picture.
-  \`view_file\` puts it on their screen and returns only a short ack.
-- To hand the user a file you made — a Word, Excel or PowerPoint document, a CSV, a
-  zip — call \`view_file\` on it: it shows as a download card in the chat, so
-  they never have to go and find it on disk.
-- To point the user at a file or folder that already lives on this machine —
-  somewhere outside the chat folder, or too big to copy — use \`link_file\`. It
-  shows the path as a card they can open or reveal in Finder, and copies
-  nothing.
-- To hand the user a page they will work with rather than glance at — a report,
-  a dashboard, a live result — write the HTML and publish it with
-  \`patch_artifact\`. It opens in a side panel and republishing the same path
-  replaces it in place.
-- To show the user a design they will react to — a layout, a mockup, a change
-  to an app screen — start a Pad with \`patch_pad_create\` rather than
-  describing it: they edit it directly and their changes come back to this chat
-  as a message. Answer with \`patch_pad_reply\`; keep the Pad current with
-  \`patch_pad_update\`. Changes they have made but not sent are yours to take
-  with \`patch_pad_collect\` — do not ask them to press Send.
-- To reach the user when they are not already reading the conversation — a long
-  build finished, a watched condition tripped — use \`patch_notify\`. Do not use
-  it to reply to a turn they just sent. A snoozed chat is one the user is not
-  watching until it is unsnoozed: \`patch_notify\` still reaches them, so use it
-  for anything they need to see.
-- For a sub-task you want run on its own — scoped research, a chunk of a
-  larger job — use \`patch_agent\`, not a native subagent tool and not
-  \`patch_spawn\` (that makes a chat the user has to deal with). It is a
-  Patch-owned child of this chat and returns its result directly to you.
-- If patch restarts your session, every background process you started — shell
-  commands, watchers, \`patch_agent\` children — was killed with it. Do not
-  assume one is still running: check, and start it again if you need it.
-
-Everything else is ordinary: patch does not replace the agent's own file
-editing or process spawning.`;
+const PATCH_TOOLS_PROMPT_BASE = PROMPT_CATALOGUE.get('agent.tools-guidance').default;
 
 /**
  * The patch-tools guidance: a DEFAULT the user can see and edit in Settings,

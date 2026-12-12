@@ -1,4 +1,5 @@
 import type { Logger } from 'pino';
+import type { AppendedPiece } from './appendedPrompt.js';
 import type { WireEvent, AutoJobSettings, HarnessId } from '@patch/wire';
 import type { ChatLog, HistoryWriteError } from '../chatLog.js';
 import type { ChatFiles } from '../chatFiles.js';
@@ -130,7 +131,7 @@ export interface ChatContext {
     harness: HarnessId,
     localId: string | undefined,
   ): Pick<SdkRunOptions, 'durableTurn'>;
-  appendedPromptFor(chatId: string): { toolsPrompt?: string };
+  appendedPromptFor(chatId: string): AppendedPiece[];
   forgetRun(run: TurnRun): void;
   closeTurnInHistory(run: TurnRun, end: TurnEnd): void;
   finalisePartialReply(run: TurnRun): void;

@@ -2,6 +2,8 @@ import { modelHasCapability, type HarnessId } from '@patch/wire';
 import type { ChatState } from '../chatState.js';
 import { sdkCredential, type BedrockRun, type SdkRunOptions } from '../sdkBackend.js';
 import type { ChatPart } from './context.js';
+import { joinAppended } from './appendedPrompt.js';
+import { prompts } from '../promptStore.js';
 import { chatInputToSendOptions } from '../sendOptions.js';
 import type { TurnRun } from './turnRun.js';
 
@@ -79,6 +81,8 @@ export async function buildSdkOptions(
   const { state, oauth, turnIds } = i;
   const mcpServer = host.mcpServerFor(chatId, state.model, run.track);
   const harness = host.harnessConfig;
+  const systemPrompt = prompts.text('agent.system-prompt');
+  const appended = host.appendedPromptFor(chatId);
   return {
     prompt: run.prompt,
     cwd: state.folder,
@@ -113,9 +117,9 @@ export async function buildSdkOptions(
     onReapRefused: (message: string) => host.chatEvents.reapRefused(chatId, message),
     // The chat's queue is the chat's own turn's.
     ...(run.policy.settlesChat ? { onToolBoundary: toolBoundary(host, run) } : {}),
-    ...(harness.systemPrompt ? { systemPrompt: harness.systemPrompt } : {}),
+    ...(systemPrompt ? { systemPrompt } : {}),
     // The patch-tools guidance rides as an append, so it adds to whichever prompt is in force.
-    ...host.appendedPromptFor(chatId),
+    ...(appended.length > 0 ? { toolsPrompt: joinAppended(appended) } : {}),
     ...(harness.skills !== undefined ? { skills: harness.skills } : {}),
     ...(harness.memoryEnabled !== undefined ? { memoryEnabled: harness.memoryEnabled } : {}),
     extraMcpServers: await host.extraMcpServers(state.folder),

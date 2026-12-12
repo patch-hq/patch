@@ -521,7 +521,6 @@ async function startHost(
   });
   daemon.watches.configureCheckIn({
     intervalMs: settings.watchCheckInMinutes * 60_000,
-    prompt: settings.watchCheckInPrompt,
   });
   meetings = createMeetings({
     patchHome: config.patchHome,
@@ -547,7 +546,6 @@ async function startHost(
   daemon.permissions.setQuestionExpiry({
     enabled: settings.questionExpiry,
     seconds: settings.questionExpirySeconds,
-    expiredPrompt: settings.questionExpiredPrompt,
   });
   // Apply persisted harness config (Task 3; spec/14 § Agent behavior) before hydrate.
   harness.apply();

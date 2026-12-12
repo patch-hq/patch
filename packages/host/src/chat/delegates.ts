@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { RunningItem } from '@patch/wire';
-import { formatAgentReturn, spokenTime } from '@patch/wire';
+import { PROMPT_CATALOGUE, formatAgentReturn, spokenTime } from '@patch/wire';
+import { prompts } from '../promptStore.js';
 import { accountTimeZone } from '../accountTime.js';
 import type { ChatState, ChatSubagentInfo } from '../chatState.js';
 import { lastAssistantMessage } from '../chatState.js';
@@ -63,8 +64,7 @@ const DISALLOWED_PATCH_TOOLS = [
 ];
 
 /** Appended to a `patch_agent` child's system prompt: its final reply already reaches the parent. */
-export const SUBAGENT_REPLY_INSTRUCTION =
-  'Your final reply is delivered to the chat that started you automatically.';
+export const SUBAGENT_REPLY_INSTRUCTION = PROMPT_CATALOGUE.get('agent.subagent-reply').default;
 
 export type DelegatesHost = ChatPart<
   | 'recovery'
@@ -394,7 +394,9 @@ export class Delegates {
 
   /** What a subagent's system prompt adds: its final reply already reaches the parent. */
   replyInstruction(chatId: string): string | undefined {
-    return this.host.metaStore.read(chatId)?.subagent ? SUBAGENT_REPLY_INSTRUCTION : undefined;
+    return this.host.metaStore.read(chatId)?.subagent
+      ? prompts.text('agent.subagent-reply')
+      : undefined;
   }
 
   noteActivity(chatId: string): void {

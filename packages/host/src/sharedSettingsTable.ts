@@ -167,7 +167,6 @@ function table(d: SharedSettingsDeps): Entry[] {
       apply: () =>
         daemon.watches.configureCheckIn({
           intervalMs: s.watchCheckInMinutes * 60_000,
-          prompt: s.watchCheckInPrompt,
         }),
       log: ['watch check-in settings changed', 'watchCheckInMinutes'],
     },
@@ -186,7 +185,6 @@ function table(d: SharedSettingsDeps): Entry[] {
         daemon.permissions.setQuestionExpiry({
           enabled: s.questionExpiry,
           seconds: s.questionExpirySeconds,
-          expiredPrompt: s.questionExpiredPrompt,
         }),
     },
     {

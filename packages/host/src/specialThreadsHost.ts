@@ -39,7 +39,6 @@ export function createSpecialThreadsHost(deps: SpecialThreadsHostDeps) {
   const applyManagerSettings = (): void => {
     if (!settings.runsManager) return;
     const { specialThread } = deps.daemon();
-    if (settings.managerPrompt !== undefined) specialThread.setPrompt(settings.managerPrompt);
     if (settings.managerFolder === undefined) return;
     specialThread.setFolder(
       settings.managerFolder === ''

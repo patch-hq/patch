@@ -23,6 +23,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
+import { editPrompts, resetPrompts } from './helpers/promptEdits.js';
 import { WatchScheduler, readProgress, WATCH_OUTPUT_MAX_BYTES } from '../src/watch.js';
 
 const silent = pino({ level: 'silent' });
@@ -670,12 +671,12 @@ describe('WatchScheduler — timeout, progress and stall nudge', () => {
 
   it('checks in with the agent every interval while running, filling the prompt template', async () => {
     let t = 1_000_000;
+    editPrompts({
+      'agent.watch-check-in': '"{description}" up {running}, last: {lastOutput} ({taskId})',
+    });
     const deps = makeDeps({
       now: () => t,
-      checkIn: () => ({
-        intervalMs: 3_600_000,
-        prompt: '"{description}" up {running}, last: {lastOutput} ({taskId})',
-      }),
+      checkIn: () => ({ intervalMs: 3_600_000 }),
     });
     const scheduler = mkScheduler(deps);
     try {
@@ -699,6 +700,7 @@ describe('WatchScheduler — timeout, progress and stall nudge', () => {
       await flushUntil(() => deps.delivered.length === 2);
       scheduler.stop('c-ci', rec.taskId);
     } finally {
+      resetPrompts();
       scheduler.dispose();
     }
   });

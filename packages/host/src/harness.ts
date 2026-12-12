@@ -7,7 +7,6 @@ import { VoiceToolbox } from './audio/voiceTools.js';
 import type { Daemon } from './chatRunner.js';
 import type { HostSettings } from './hostSettings.js';
 import { enabledMcpServers } from './mcpServers.js';
-import { getPatchToolsPrompt } from './toolsPrompt.js';
 
 export interface HarnessDeps {
   logger: Logger;
@@ -48,8 +47,6 @@ export function createHarness(deps: HarnessDeps) {
     /** Push the harness fields from the settings into the daemon; called after any of them changes. */
     apply(): void {
       deps.daemon().setHarnessConfig({
-        systemPrompt: settings.harnessSystemPrompt,
-        toolsPrompt: settings.harnessToolsPrompt ?? getPatchToolsPrompt(),
         skills: settings.harnessSkills,
         memoryEnabled: settings.harnessMemoryEnabled,
         mcpServers: enabledMcpServers(settings.harnessMcpServers),

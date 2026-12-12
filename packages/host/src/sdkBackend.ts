@@ -32,7 +32,7 @@ import { resolveClaudeExecutable } from './claudeExecutable.js';
 import { discoverSkills, skillsReloader } from './projectSkills.js';
 import { McpSupervisor, MCP_START_TIMEOUT_MS, supervisorHooks } from './mcpSupervisor.js';
 import { readSidecar, type DocMode } from './docSidecar.js';
-import { prompts } from './promptStore.js';
+import { prompts, type PromptStore } from './promptStore.js';
 // Type-only import — erased at runtime, so it does NOT trigger the heavy lazy
 // SDK load (the package is still imported dynamically in the real backend).
 import type {
@@ -1546,14 +1546,8 @@ export function detachesFromBashCall(command: unknown): boolean {
   return /(^|[\s;&|(])(nohup|setsid|disown)(\s|$)/.test(command);
 }
 
-export function detachDenyMessage(): string {
-  return (
-    'nohup/setsid/disown will not make this outlive the turn: the turn runs in a systemd scope that ' +
-    'is torn down when the turn ends (a cgroup kill), taking every process in it. Use ' +
-    'patch_watch(command, description, timeoutSec) instead — the host owns the process, it survives ' +
-    'the turn, and patch_watch_output shows what it has printed so far (e.g. an `aws sso login ' +
-    '--use-device-code` URL and code). A plain `&` that only needs to live within this turn is fine.'
-  );
+export function detachDenyMessage(store: PromptStore = prompts): string {
+  return store.text('denial.detach');
 }
 
 /**
@@ -1563,15 +1557,8 @@ export function detachDenyMessage(): string {
  * tools guidance, see the comment on `SHARED_OPTS` below) — delivered
  * exactly when it's relevant instead of prepended to every turn.
  */
-export function backgroundToolDenyMessage(toolName: string): string {
-  return (
-    `${toolName}'s run_in_background is disabled. The SDK spawns that process INSIDE its own ` +
-    'process tree, so the host never gets a real pid for it — only an inherited output file it ' +
-    "can find indirectly (via lsof) — which means it can't be killed reliably and can't survive a " +
-    'host restart (backgroundTaskStats.ts). Use patch_watch(command, description) instead: the ' +
-    'host spawns it directly, holds a real pid, can kill it outright, re-attaches to it across a ' +
-    'restart, and delivers a message into this chat when it finishes.'
-  );
+export function backgroundToolDenyMessage(toolName: string, store: PromptStore = prompts): string {
+  return store.render('denial.background-tool', { tool: toolName });
 }
 
 // Patch's only system-prompt content is the tools guidance it appends (`toolsPrompt.ts`,
@@ -1779,12 +1766,14 @@ function denyForDocMode(
 }
 
 /** What the agent is told when it edits a document that is open in suggest or comment mode. */
-export function docModeDenyMessage(toolName: string, mode: string): string {
-  const tool = toolName === 'Edit' ? 'patch_doc_suggest' : 'patch_doc_suggest or patch_doc_comment';
-  return (
-    `This document is open in ${mode} mode — direct ${toolName} is refused. ` +
-    `Use ${tool} instead, or ask the user to switch the document back to Change mode.`
-  );
+export function docModeDenyMessage(
+  toolName: string,
+  mode: string,
+  store: PromptStore = prompts,
+): string {
+  const instead =
+    toolName === 'Edit' ? 'patch_doc_suggest' : 'patch_doc_suggest or patch_doc_comment';
+  return store.render('denial.doc-mode', { mode, tool: toolName, instead });
 }
 
 /**

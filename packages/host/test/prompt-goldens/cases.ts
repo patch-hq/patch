@@ -9,12 +9,10 @@
 import {
   DEFAULT_GOAL_MODEL,
   DEFAULT_LINK_SUMMARY_PROMPT,
-  DEFAULT_MANAGER_PROMPT,
   DEFAULT_MANAGER_VOICE_PROMPT,
   DEFAULT_MEETING_ACTIONS_PROMPT,
   DEFAULT_MEETING_NOTES_PROMPT,
   DEFAULT_MEETING_NOW_PROMPT,
-  DEFAULT_QUESTION_EXPIRED_PROMPT,
   DEFAULT_VOICE_DIRECT_CALL_REPLY,
   DEFAULT_VOICE_GUEST_PROMPT,
   DEFAULT_VOICE_INSTRUCTIONS,
@@ -22,7 +20,6 @@ import {
   DEFAULT_VOICE_RELAY_FAILURE,
   DEFAULT_VOICE_RELAY_HANDOFF_ANSWER,
   DEFAULT_VOICE_RELAY_UNPROMPTED,
-  DEFAULT_WATCH_CHECK_IN_PROMPT,
   MEETING_CLEANUP_INSTRUCTIONS,
   MEETING_NOTES_FRAME,
   MEETING_RESEARCH_INSTRUCTIONS,
@@ -65,7 +62,7 @@ import {
 } from '../../src/audio/deviceVoice.js';
 import { providerSchema, type VoiceProvider } from '../../src/audio/toolSchemas.js';
 import { voiceHandoffReminder } from '../../src/chat/prompt.js';
-import { SUBAGENT_REPLY_INSTRUCTION } from '../../src/chat/delegates.js';
+import { joinAppended } from '../../src/chat/appendedPrompt.js';
 import { notMetMessage } from '../../src/chat/goalRunner.js';
 import { buildHookAdviceBlock } from '../../src/chat/agentResponseHooks.js';
 import {
@@ -132,7 +129,7 @@ import {
   buildTodoEditNote,
   buildTodoFireNote,
 } from '../../src/todos.js';
-import { getPatchToolsPrompt, toolsPromptForCodex } from '../../src/toolsPrompt.js';
+import { toolsPromptForCodex } from '../../src/toolsPrompt.js';
 
 export type Goldens = Record<string, string>;
 
@@ -265,21 +262,23 @@ export function buildPromptGoldens(): Goldens {
   const g: Goldens = {};
 
   // --- Chat agent: the appended system text, per provider branch -----------------------------
-  const tools = getPatchToolsPrompt();
-  const sub = SUBAGENT_REPLY_INSTRUCTION;
-  const join = (parts: string[]): string => parts.filter((p) => p.trim() !== '').join('\n\n');
+  const tools = promptStore.text('agent.tools-guidance');
+  const sub = promptStore.text('agent.subagent-reply');
+  const manager = promptStore.text('agent.manager-prompt');
+  const join = (parts: string[]): string =>
+    joinAppended(parts.filter((p) => p.trim() !== '').map((text) => ({ id: 'golden', text })));
   g['agent.tools-guidance'] = tools;
   g['agent.tools-guidance.codex'] = toolsPromptForCodex(tools);
   g['agent.subagent-reply'] = sub;
-  g['agent.manager-prompt'] = DEFAULT_MANAGER_PROMPT;
+  g['agent.manager-prompt'] = manager;
   // appendedPromptFor: [tools guidance, Manager prompt (Manager only), subagent line], joined.
   g['agent.append.claude.chat'] = join([tools]);
-  g['agent.append.claude.manager'] = join([tools, DEFAULT_MANAGER_PROMPT]);
+  g['agent.append.claude.manager'] = join([tools, manager]);
   g['agent.append.claude.subagent'] = join([tools, sub]);
   g['agent.append.codex.chat'] = toolsPromptForCodex(join([tools]));
-  g['agent.append.codex.manager'] = toolsPromptForCodex(join([tools, DEFAULT_MANAGER_PROMPT]));
+  g['agent.append.codex.manager'] = toolsPromptForCodex(join([tools, manager]));
   g['agent.append.codex.subagent'] = toolsPromptForCodex(join([tools, sub]));
-  g['agent.append.claude.manager.tools-off'] = join(['', DEFAULT_MANAGER_PROMPT]);
+  g['agent.append.claude.manager.tools-off'] = join(['', manager]);
   g['agent.append.acp'] = '';
   Object.assign(g, toolGoldens());
 
@@ -478,14 +477,15 @@ export function buildPromptGoldens(): Goldens {
 
   // --- Settings-backed defaults ---------------------------------------------------------------
   g['job.autonomy'] = DEFAULT_JOB_AUTONOMY_PROMPT;
-  g['agent.question-expired'] = DEFAULT_QUESTION_EXPIRED_PROMPT;
+  g['agent.question-expired'] = promptStore.text('agent.question-expired');
   g['agent.question-expired.rendered'] = questionExpiredMessage(120);
-  g['agent.watch-check-in'] = DEFAULT_WATCH_CHECK_IN_PROMPT;
-  g['agent.watch-check-in.rendered'] = DEFAULT_WATCH_CHECK_IN_PROMPT.replace(
-    /\{(\w+)\}/g,
-    (m, k: string) =>
-      ({ description: 'build', running: '12m', lastOutput: 'ok', taskId: 'w1' })[k] ?? m,
-  );
+  g['agent.watch-check-in'] = promptStore.text('agent.watch-check-in');
+  g['agent.watch-check-in.rendered'] = promptStore.render('agent.watch-check-in', {
+    description: 'build',
+    running: '12m',
+    lastOutput: 'ok',
+    taskId: 'w1',
+  });
 
   // --- Voice ----------------------------------------------------------------------------------
   g['voice.instructions'] = DEFAULT_VOICE_INSTRUCTIONS;
@@ -700,7 +700,7 @@ export function buildPromptGoldens(): Goldens {
     '\n(+1 more matching lines)',
   );
   g['turn.watch.finished'] = watchFinishedMessage(watched, 'finished (exit 1)');
-  g['turn.watch.check-in'] = watchCheckInMessage(DEFAULT_WATCH_CHECK_IN_PROMPT, {
+  g['turn.watch.check-in'] = watchCheckInMessage({
     description: 'build',
     running: '12m',
     lastOutput: 'ok',
