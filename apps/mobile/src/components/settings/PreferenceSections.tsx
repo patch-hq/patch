@@ -18,9 +18,17 @@
 import { pickerIds, pickerLabels, pickerProviders } from '@patch/wire/providerPickers';
 import React from 'react';
 import { SetupLine } from './SetupLine';
-import { Alert, Text, View } from 'react-native';
+import {
+  Alert,
+  Modal,
+  Pressable,
+  Text,
+  useWindowDimensions,
+  View,
+  type ViewInstance,
+} from 'react-native';
 import { AudioLines } from 'lucide-react-native';
-import { fonts, radii, useTheme } from '../../lib/theme';
+import { radii, space, typography, useTheme } from '../../lib/theme';
 import { api, type AccountPreferences } from '../../api/rest';
 import { useAccountKeys } from '../../lib/accountKeys';
 import { useSettingsStore } from '../../stores/settingsStore';
@@ -82,6 +90,7 @@ import {
   WithSettings,
 } from './ui';
 import { Row } from '../ui/Row';
+import { separated } from '../ui/Group';
 import { count } from '@patch/wire';
 
 /** Write a preferences patch; a failure is reported, never swallowed. */
@@ -429,30 +438,74 @@ function ContextWindowRow({ value }: { value: number }): React.ReactElement {
 
 const DICTATION_LABELS = pickerLabels<DictationEngine>(pickerProviders('dictation'));
 
-/** The Live chip on each engine that transcribes word by word as you speak. */
-function LiveChip(): React.ReactElement {
+const LIVE_HINT = 'Live: words appear as you speak';
+
+/**
+ * The Live mark on each engine that transcribes word by word as you speak: an
+ * icon, whose words open in a small popover above it when it is tapped.
+ */
+function LiveMark(): React.ReactElement {
   const colors = useTheme();
+  const { width, height } = useWindowDimensions();
+  const ref = React.useRef<ViewInstance>(null);
+  const [at, setAt] = React.useState<{ x: number; y: number } | null>(null);
+  const bubble = 240;
   return (
-    <View
-      testID="dictation-live-chip"
-      style={{
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 3,
-        paddingHorizontal: 6,
-        borderRadius: radii.pill,
-        backgroundColor: colors.dangerTint,
-      }}
-    >
-      <AudioLines size={11} color={colors.red} />
-      <Text
-        style={{ fontSize: 11, lineHeight: 16, fontFamily: fonts.bodyMedium, color: colors.red }}
+    <>
+      <Pressable
+        ref={ref}
+        testID="dictation-live-chip"
+        accessibilityRole="button"
+        accessibilityLabel={LIVE_HINT}
+        hitSlop={6}
+        onPress={() => ref.current?.measureInWindow((x, y, w) => setAt({ x: x + w / 2, y }))}
       >
-        Live
-      </Text>
-    </View>
+        <AudioLines size={14} color={colors.red} />
+      </Pressable>
+      <Modal
+        transparent
+        statusBarTranslucent
+        animationType="fade"
+        visible={at !== null}
+        onRequestClose={() => setAt(null)}
+      >
+        <Pressable
+          testID="dictation-live-popover-backdrop"
+          style={{ flex: 1 }}
+          onPress={() => setAt(null)}
+        >
+          {at !== null ? (
+            <View
+              testID="dictation-live-popover"
+              style={{
+                position: 'absolute',
+                left: Math.min(Math.max(space.md, at.x - bubble / 2), width - bubble - space.md),
+                bottom: height - at.y + space.xs,
+                width: bubble,
+                alignItems: 'center',
+              }}
+            >
+              <Text
+                style={{
+                  ...typography.meta,
+                  color: colors.paperRaised,
+                  backgroundColor: colors.ink,
+                  borderRadius: radii.md,
+                  overflow: 'hidden',
+                  paddingHorizontal: space.sm,
+                  paddingVertical: space.xs,
+                }}
+              >
+                {LIVE_HINT}
+              </Text>
+            </View>
+          ) : null}
+        </Pressable>
+      </Modal>
+    </>
   );
 }
+
 /** Devices that dictate: phones, desktop apps and browsers. */
 const DICTATING_KINDS = new Set(['mobile', 'desktop', 'web']);
 const MEETING_ENGINES = pickerIds<MeetingEngine>(pickerProviders('meeting'));
@@ -467,34 +520,38 @@ export function DictationPage(): React.ReactElement {
         <WithSettings testID="voice-dictation">
           {(data) => (
             <>
-              <ToggleRow
-                label="Dictation: detect when I've finished"
-                testID="dictation-turn-detection"
-                value={data.preferences.dictationTurnDetection}
-                onChange={(next) =>
-                  void patchShared('Turn detection', { dictationTurnDetection: next })
-                }
-              />
-              <Row
-                title={
-                  data.preferences.dictationTurnDetection
-                    ? 'Send anyway after a pause of'
-                    : 'Send after a pause of'
-                }
-                testID="dictation-pause-row"
-                stack
-              >
-                <Chips
-                  options={DICTATION_PAUSE_CHOICES}
-                  selected={String(data.preferences.dictationPauseSeconds) as DictationPauseChoice}
-                  testIDPrefix="dictation-pause"
-                  labelPrefix="Dictation pause"
-                  labelOf={(c) => `${c}s`}
-                  onSelect={(c) =>
-                    void patchShared('Dictation pause', { dictationPauseSeconds: Number(c) })
+              {separated([
+                <ToggleRow
+                  label="Dictation: detect when I've finished"
+                  testID="dictation-turn-detection"
+                  value={data.preferences.dictationTurnDetection}
+                  onChange={(next) =>
+                    void patchShared('Turn detection', { dictationTurnDetection: next })
                   }
-                />
-              </Row>
+                />,
+                <Row
+                  title={
+                    data.preferences.dictationTurnDetection
+                      ? 'Send anyway after a pause of'
+                      : 'Send after a pause of'
+                  }
+                  testID="dictation-pause-row"
+                  stack
+                >
+                  <Chips
+                    options={DICTATION_PAUSE_CHOICES}
+                    selected={
+                      String(data.preferences.dictationPauseSeconds) as DictationPauseChoice
+                    }
+                    testIDPrefix="dictation-pause"
+                    labelPrefix="Dictation pause"
+                    labelOf={(c) => `${c}s`}
+                    onSelect={(c) =>
+                      void patchShared('Dictation pause', { dictationPauseSeconds: Number(c) })
+                    }
+                  />
+                </Row>,
+              ])}
             </>
           )}
         </WithSettings>
@@ -784,7 +841,7 @@ function DictateWith(): React.ReactElement {
                 // Chosen on a newer build, it can be an engine this one does not list: nothing is selected, and the row's setup line says to update.
                 selected={DictationEngineSchema.isKnown(engine) ? engine : undefined}
                 labelOf={(e) => DICTATION_LABELS[e]}
-                badgeOf={(e) => (dictationIsLive(e) ? <LiveChip /> : null)}
+                badgeOf={(e) => (dictationIsLive(e) ? <LiveMark /> : null)}
                 disabled={busy}
                 testIDPrefix={`dictation-device-${d.surfaceId}`}
                 labelPrefix={`${d.label} dictation`}
@@ -799,47 +856,50 @@ function DictateWith(): React.ReactElement {
           );
         };
         const tidyOptions = ['off', ...SpeechToTextEngine.options] as const;
+        // Separated here: the section sees this render as one child, so it cannot draw the hairlines between these rows itself.
         return (
           <>
-            {here !== undefined ? engineRow(here, 'This device') : null}
-            {here !== undefined && tidyApplies(engineOf(here)) ? (
-              <Row title="Tidy up each phrase with" testID="dictation-tidy-row" stack>
-                <Chips
-                  options={tidyOptions}
-                  selected={dictation.tidy ? voiceConfig.speechToText : 'off'}
-                  labelOf={(e) => (e === 'off' ? 'Off' : speechToTextLabel(e))}
-                  disabled={busy}
-                  testIDPrefix="dictation-tidy"
-                  labelPrefix="Tidy up each phrase with"
-                  onSelect={(next) => {
-                    setBusy(true);
-                    // One speech-to-text setting: choosing an engine here sets it for calls and notes too.
-                    const config =
-                      next === 'off'
-                        ? { ...voiceConfig, dictation: { ...dictation, tidy: false } }
-                        : {
-                            ...voiceConfig,
-                            speechToText: next,
-                            dictation: { ...dictation, tidy: true },
-                          };
-                    void useSettingsStore
-                      .getState()
-                      .updatePreferences({ voiceConfig: config })
-                      .catch((e: Error) => Alert.alert('Settings failed', e.message))
-                      .finally(() => setBusy(false));
-                  }}
-                />
-              </Row>
-            ) : null}
-            {others.length > 0 ? (
-              <Disclosure
-                title="Other devices"
-                summary={`${others.length}`}
-                testID="dictation-others"
-              >
-                {others.map((d) => engineRow(d, d.label))}
-              </Disclosure>
-            ) : null}
+            {separated([
+              here !== undefined ? engineRow(here, 'This device') : null,
+              here !== undefined && tidyApplies(engineOf(here)) ? (
+                <Row title="Tidy up each phrase with" testID="dictation-tidy-row" stack>
+                  <Chips
+                    options={tidyOptions}
+                    selected={dictation.tidy ? voiceConfig.speechToText : 'off'}
+                    labelOf={(e) => (e === 'off' ? 'Off' : speechToTextLabel(e))}
+                    disabled={busy}
+                    testIDPrefix="dictation-tidy"
+                    labelPrefix="Tidy up each phrase with"
+                    onSelect={(next) => {
+                      setBusy(true);
+                      // One speech-to-text setting: choosing an engine here sets it for calls and notes too.
+                      const config =
+                        next === 'off'
+                          ? { ...voiceConfig, dictation: { ...dictation, tidy: false } }
+                          : {
+                              ...voiceConfig,
+                              speechToText: next,
+                              dictation: { ...dictation, tidy: true },
+                            };
+                      void useSettingsStore
+                        .getState()
+                        .updatePreferences({ voiceConfig: config })
+                        .catch((e: Error) => Alert.alert('Settings failed', e.message))
+                        .finally(() => setBusy(false));
+                    }}
+                  />
+                </Row>
+              ) : null,
+              others.length > 0 ? (
+                <Disclosure
+                  title="Other devices"
+                  summary={`${others.length}`}
+                  testID="dictation-others"
+                >
+                  {others.map((d) => engineRow(d, d.label))}
+                </Disclosure>
+              ) : null,
+            ])}
           </>
         );
       }}

@@ -94,7 +94,11 @@ export function Row({
           </View>
         ) : null}
       </View>
-      {children}
+      {stack && children !== undefined && children !== null ? (
+        <View style={{ marginTop: space.sm }}>{children}</View>
+      ) : (
+        children
+      )}
     </>
   );
   const style = {

@@ -1326,7 +1326,7 @@ describe('Dictation page: one engine per device', () => {
     expect(queryHost(r.root, byTestId('dictation-device-mac-1-device'))).toBeNull();
   });
 
-  it('marks only the engines that transcribe live with a Live chip', () => {
+  it('marks only the engines that transcribe live with a Live mark', () => {
     seedSettings({ devices: DEVICES });
     const r = renderRN(<DictationPage />);
     const chip = (engine: string) =>
@@ -1337,6 +1337,20 @@ describe('Dictation page: one engine per device', () => {
     for (const live of ['device', 'deepgram', 'elevenlabs', 'host'])
       expect(chip(live)).toBeTruthy();
     for (const notLive of ['groq', 'whisper']) expect(chip(notLive)).toBeNull();
+  });
+
+  it('the Live mark is an icon whose words open in a popover when tapped', () => {
+    seedSettings({ devices: DEVICES });
+    const r = renderRN(<DictationPage />);
+    const mark = findHost(
+      findHost(r.root, byTestId('dictation-device-phone-1-deepgram')),
+      byTestId('dictation-live-chip'),
+    );
+    expect(queryHost(r.root, byTestId('dictation-live-popover'))).toBeNull();
+    act(() => mark.props.onPress());
+    expect(findHost(r.root, byTestId('dictation-live-popover'))).toBeTruthy();
+    act(() => findHost(r.root, byTestId('dictation-live-popover-backdrop')).props.onPress());
+    expect(queryHost(r.root, byTestId('dictation-live-popover'))).toBeNull();
   });
 
   it('a change writes that device’s own engine', async () => {
