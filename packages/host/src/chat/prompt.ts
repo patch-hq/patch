@@ -4,7 +4,7 @@ import type { AttachmentRef } from '@patch/wire';
 import { ATTACHMENT_BLOCK_HEADER, attachmentLine } from '../chatAttachments.js';
 import type { ChatState } from '../chatState.js';
 import { prefixKeepingCommandFirst } from '../leadCommand.js';
-import { noteBlock } from '../notes.js';
+import { noteBlock, noteFor } from '../notes.js';
 import { discoverSkills } from '../projectSkills.js';
 import { readFileSync } from 'node:fs';
 import {
@@ -19,14 +19,7 @@ import {
  * Folded into a voice hand-off's turn: the request was spoken to the call's fast voice
  * and relayed here, and the answer is read aloud to the person on the call.
  */
-export const VOICE_HANDOFF_REMINDER = noteBlock(
-  'Voice hand-off',
-  "This turn is a request spoken on a voice call and relayed to you by the call's voice. " +
-    'Do exactly what it asks and nothing more: do not resume, continue or report on any other ' +
-    'work you have in progress, and do not start anything else. Reply in a sentence or two that ' +
-    'reads well aloud, with no formatting. If it asks about something you are mid-way through, ' +
-    'say where it stands.',
-);
+export const voiceHandoffReminder = (): string => noteFor('note.voice-handoff');
 
 /**
  * The prompt is built AROUND the typed text: `head` is everything folded in front of it (voice
@@ -123,10 +116,7 @@ function skillRerunNote(state: ChatState, message: string): string | undefined {
 
 /** The note that carries a skill's current text when it is run a second time in a chat. */
 export function skillRerunBlock(name: string, content: string): string {
-  return noteBlock(
-    `Skill /${name} re-run`,
-    `You were already given /${name} earlier in this chat. This is its current content on disk; follow it in place of the earlier version.\n\n${content}`,
-  );
+  return noteFor('note.skill-rerun', { skill: name, content }, `${name} re-run`);
 }
 
 /**
@@ -183,7 +173,7 @@ function reminders(host: PromptHost, state: ChatState, input: PromptInput): stri
   // an interjection and every spoken request fans out into the earlier work. A turn spoken on a
   // direct call is answered aloud by the device, so it is told to answer at spoken length.
   if (input.voicePrefix?.startsWith('[voice hand-off')) {
-    out.push(VOICE_HANDOFF_REMINDER);
+    out.push(voiceHandoffReminder());
   } else if (input.voicePrefix?.startsWith('[voice')) {
     const callNote = host.directCallNote(input.chatId);
     if (callNote !== undefined) out.push(noteBlock('Direct call', callNote));

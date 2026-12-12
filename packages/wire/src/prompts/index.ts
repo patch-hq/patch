@@ -3,6 +3,7 @@
 
 import { createCatalogue } from './catalogue.js';
 import { GOAL_ENTRIES } from './goal.js';
+import { NOTE_ENTRIES } from './notes.js';
 import type { PromptEntry } from './types.js';
 
 export * from './types.js';
@@ -13,6 +14,6 @@ export * from './context.js';
 export * from './sent.js';
 
 /** Every Patch prompt, group by group in the order of the Prompts page. */
-export const PROMPT_ENTRIES: readonly PromptEntry[] = [...GOAL_ENTRIES];
+export const PROMPT_ENTRIES: readonly PromptEntry[] = [...GOAL_ENTRIES, ...NOTE_ENTRIES];
 
 export const PROMPT_CATALOGUE = createCatalogue(PROMPT_ENTRIES);

@@ -13,7 +13,8 @@ import { accountTimeZone } from './accountTime.js';
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
-import { noteBlock } from './notes.js';
+import { noteBlock, noteLabelOf } from './notes.js';
+import { prompts } from './promptStore.js';
 import { nameFixes } from './meetingVocab.js';
 import type { Logger } from 'pino';
 import type { MeetingEngine } from '@patch/wire/audio';
@@ -179,7 +180,10 @@ export function meetingContextNote(
   now: number,
 ): string {
   const lines: string[] = [
-    `A meeting is ${s.status} in this chat (running ${formatMeetingClock(meetingElapsedMs(s, now))}). Answer questions about it from what follows; look things up and use your tools when asked. Do not take actions on other people\'s behalf unless the user asks. When the user asks you to add to or change the notes (a point, research on a point, the summary), do it with the patch_meeting_notes tool and say what you changed; never state a figure without a source.`,
+    prompts.render('note.meeting-context', {
+      status: s.status,
+      elapsed: formatMeetingClock(meetingElapsedMs(s, now)),
+    }),
   ];
   if (s.summary)
     lines.push(`Summary: ${s.summary.headline}`, ...s.summary.bullets.map((b) => `- ${b}`));
@@ -210,7 +214,7 @@ export function meetingContextNote(
     if (tx.length > MAX_PROMPT_TRANSCRIPT_CHARS) tx = `…${tx.slice(-MAX_PROMPT_TRANSCRIPT_CHARS)}`;
     lines.push('New transcript since your last turn:', tx);
   }
-  return noteBlock('Meeting context', lines.join('\n'));
+  return noteBlock(noteLabelOf('note.meeting-context'), lines.join('\n'));
 }
 
 export class MeetingNotice extends Error {

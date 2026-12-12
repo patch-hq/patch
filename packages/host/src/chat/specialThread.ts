@@ -8,7 +8,7 @@ import {
   type ManagerFinishedChat,
   type ManagerFinishedResultEvent,
 } from '@patch/wire';
-import { noteBlock } from '../notes.js';
+import { noteFor } from '../notes.js';
 import { readTrack } from '../readTrack.js';
 import type { ChatPart } from './context.js';
 import type { RemoteHost } from '../link/remoteHost.js';
@@ -51,26 +51,25 @@ export function managerFinishedNote(
   chat: { name: string; folder: string; chatId: string; hostName?: string | null; hostId: string },
   reply: string,
 ): string {
-  return noteBlock(
-    `Finished · ${chatLabel(chat).replace(/[\]\n]/g, ' ')}`,
-    [
-      `Chat: ${chat.chatId}`,
-      `Host: ${chat.hostName ?? chat.hostId}`,
-      `Folder: ${chat.folder}`,
-      `Link: patch://chats/${chat.chatId}`,
-      '',
-      'Last reply:',
+  return noteFor(
+    'note.manager-finished',
+    {
+      chat: chat.chatId,
+      host: chat.hostName ?? chat.hostId,
+      folder: chat.folder,
       reply,
-    ].join('\n'),
+    },
+    chatLabel(chat).replace(/[\]\n]/g, ' '),
   );
 }
 
 /** The note a fresh session of a special thread starts with: the recent conversation, quoted. */
 export function handoffNote(name: string, carried: number, lines: readonly string[]): string {
-  return noteBlock(
-    'Handoff',
-    `This is a fresh session of the ${name} thread. The last ${carried} messages of its conversation follow, as Patch recorded them; older ones are in its history.\n\n${lines.join('\n\n')}`,
-  );
+  return noteFor('note.handoff', {
+    thread: name,
+    count: String(carried),
+    conversation: lines.join('\n\n'),
+  });
 }
 
 /** The plain line after a finished-chats delivery's notes: the chat by name for one, a count otherwise, and the interval for a batch. */

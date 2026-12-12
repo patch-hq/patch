@@ -64,7 +64,7 @@ import {
   speakerInstruction,
 } from '../../src/audio/deviceVoice.js';
 import { providerSchema, type VoiceProvider } from '../../src/audio/toolSchemas.js';
-import { VOICE_HANDOFF_REMINDER } from '../../src/chat/prompt.js';
+import { voiceHandoffReminder } from '../../src/chat/prompt.js';
 import { SUBAGENT_REPLY_INSTRUCTION } from '../../src/chat/delegates.js';
 import { notMetMessage } from '../../src/chat/goalRunner.js';
 import { buildHookAdviceBlock } from '../../src/chat/agentResponseHooks.js';
@@ -610,7 +610,7 @@ export function buildPromptGoldens(): Goldens {
   g['note.periodic-reminder'] = buildPeriodicReminder('Drink water.');
   g['note.hidden.hidden'] = buildHiddenNote('hidden');
   g['note.hidden.shown'] = buildHiddenNote('shown');
-  g['note.voice-handoff'] = VOICE_HANDOFF_REMINDER;
+  g['note.voice-handoff'] = voiceHandoffReminder();
   g['note.hook-advice'] = buildHookAdviceBlock([
     { hookName: 'tone', analysis: 'Too brisk.', suggestion: 'Soften it.' },
   ] as never);

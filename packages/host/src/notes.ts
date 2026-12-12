@@ -5,6 +5,8 @@
 // block is not hidden markup: the record shows each one as its own `chat.note`
 // entry carrying exactly the text the model was sent.
 
+import { prompts, type PromptStore } from './promptStore.js';
+
 export interface NoteItem {
   label: string;
   text: string;
@@ -32,6 +34,34 @@ export function noteBlock(label: string, body: string): string {
     throw new Error(`notes: label must be non-empty, single-line and free of "]": ${label}`);
   }
   return `[Note: ${label}]\n${escapeNoteText(body)}\n${NOTE_END}\n\n`;
+}
+
+/** The label a (fixed-label) note entry appears under. */
+export function noteLabelOf(id: string, store: PromptStore = prompts): string {
+  const label = store.entry(id).noteLabel;
+  if (label === undefined || label.prefix === true) {
+    throw new Error(`notes: ${id} has no fixed label`);
+  }
+  return label.text;
+}
+
+/**
+ * A note built from a catalogue entry: the body is the entry's text with its slots filled, the
+ * label is the entry's `noteLabel`. A prefix label (`Finished · `) takes the rest from `suffix`.
+ */
+export function noteFor(
+  id: string,
+  values: Readonly<Record<string, string>> = {},
+  suffix?: string,
+  store: PromptStore = prompts,
+): string {
+  const label = store.entry(id).noteLabel;
+  if (label === undefined) throw new Error(`notes: ${id} is not a note`);
+  if (label.prefix === true) {
+    if (suffix === undefined) throw new Error(`notes: ${id} needs the rest of its label`);
+    return noteBlock(label.text + suffix, store.render(id, values));
+  }
+  return noteBlock(label.text, store.render(id, values));
 }
 
 const NOTE_RE = /^\[Note: ([^\]\n]+)\]\n([\s\S]*?)\n\[End note\]\s*/;

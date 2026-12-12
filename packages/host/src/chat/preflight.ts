@@ -16,14 +16,14 @@ import { checkChatFolderAccess } from '../folderAccess.js';
 import { harnessOfModel, harnessOfSessionId, harnessTraitsForModel } from '../harnesses.js';
 import { persistedUserContent } from '../history.js';
 import type { OAuthCheckResult } from '../hostOptions.js';
-import { extractNotes, noteBlock } from '../notes.js';
+import { extractNotes, noteFor } from '../notes.js';
 import { chatDirOf } from '../meta.js';
 import type { ChatContext, ChatPart } from './context.js';
 import { makePreviewSnippet } from './prompt.js';
 import type { TurnRun } from './turnRun.js';
 
 /** The note a fresh Manager session starts with: every chat that is open. */
-export const openChatsNote = (roster: string): string => noteBlock('Open chats', roster);
+export const openChatsNote = (roster: string): string => noteFor('note.open-chats', { roster });
 
 export type PreflightHost = ChatPart<
   | 'accounts'

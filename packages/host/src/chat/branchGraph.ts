@@ -12,7 +12,7 @@ import { accountTimeZone } from '../accountTime.js';
 import type { SendInputOptions } from '../sendOptions.js';
 import type { ForkRun } from './turnRequest.js';
 import type { ChatMeta } from '../meta.js';
-import { noteBlock } from '../notes.js';
+import { noteFor } from '../notes.js';
 import { ChatNotFoundError } from './errors.js';
 import type { ChatPart } from './context.js';
 
@@ -30,9 +30,10 @@ export function sendBackNote(
   sb: { fromBranchName: string | null; summary: string },
   when: string,
 ): string {
-  return noteBlock(
-    `From ${(sb.fromBranchName ?? 'a side branch').replace(/[\]\r\n]+/g, ' ')}`,
-    `From ${sb.fromBranchName ?? 'a side branch'} (${when}): ${sb.summary}`,
+  return noteFor(
+    'note.branch-send-back',
+    { branch: sb.fromBranchName ?? 'a side branch', when, summary: sb.summary },
+    (sb.fromBranchName ?? 'a side branch').replace(/[\]\r\n]+/g, ' '),
   );
 }
 
