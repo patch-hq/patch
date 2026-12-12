@@ -20,6 +20,9 @@ export type CallSoundName =
   | 'switched'
   | 'failed';
 
+/** How often the reconnecting sound repeats while the line is reconnecting (spec/07 § Call sounds). */
+export const RECONNECTING_EVERY_S = 5;
+
 export interface CallSoundSpec {
   /**
    * Draw the sound into `ctx` from time `t`; returns its length in seconds. A
@@ -89,15 +92,14 @@ export const CALL_SOUNDS: Record<CallSoundName, CallSoundSpec> = {
       return 0.65;
     },
   },
-  // Reconnecting F: a muted two-tone, like a line searching.
+  // Reconnecting F: a muted two-tone, like a line searching, then quiet: one every
+  // RECONNECTING_EVERY_S, a reminder rather than a constant sound.
   reconnecting: {
     loop: true,
     draw: (c, t) => {
-      for (let i = 0; i < 3; i++) {
-        note(c, t + i * 0.9, 600, 0.12, { type: 'square', gain: 0.03 });
-        note(c, t + i * 0.9 + 0.15, 600, 0.12, { type: 'square', gain: 0.03 });
-      }
-      return 2.7;
+      note(c, t, 600, 0.12, { type: 'square', gain: 0.03 });
+      note(c, t + 0.15, 600, 0.12, { type: 'square', gain: 0.03 });
+      return RECONNECTING_EVERY_S;
     },
   },
   // Reconnected A: the connected sound.

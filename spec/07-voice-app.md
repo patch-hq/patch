@@ -652,7 +652,7 @@ The device plays each sound itself; none comes from the provider or costs anythi
 | Connecting                             | A soft single-note pulse, repeating until connected    |
 | Connected                              | A short rising two-note                                |
 | Passed to agent                        | A single low tick                                      |
-| Reconnecting                           | A muted two-tone, repeating, like a line searching     |
+| Reconnecting                           | A muted two-tone, like a line searching, every 5 s     |
 | Reconnected                            | The connected sound                                    |
 | Paused                                 | Two soft descending notes                              |
 | Ended                                  | A descending three-note                                |
