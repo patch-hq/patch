@@ -15,7 +15,6 @@ import { usePreferencesStore, DEFAULT_PREFERENCES } from '../stores/preferencesS
 import { useChatStore } from '../stores/chatStore.js';
 import { useBatchStore } from '../stores/batchStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
-import { reportHost } from './presenceHelpers.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { api, ApiError } from '../api/rest.js';
@@ -146,7 +145,6 @@ describe('Sidebar', () => {
     usePresenceStore.setState({ hostOnline: true });
     useVoiceStore.setState({ activeDevices: {} });
     useUiStore.getState().setAttentionOnly(false);
-    useUiStore.setState({ forgottenFolders: [] });
     useUiStore.setState({ toolsPanelChatId: null });
     useUiStore.getState().setSearchQuery('');
     useUiStore.setState({ errors: [] });
@@ -1638,106 +1636,7 @@ describe('Sidebar', () => {
 
   // ---- E5: soft-delete + Deleted section + restore ----
 
-  // ---- E6: recent folders ----
-
-  it('recent folders lists ONLY folders not already open above (archived-only surfaces; open folder is excluded); forget removes it', () => {
-    useChatStore.getState().hydrate([
-      // Only an archived chat in this folder — not shown above, so it surfaces
-      // as a recent-folder entry point (a folder with no active chats).
-      rowFixture({ chatId: 'arc-only', folder: '/home/tom/proj-archived', status: 'archived' }),
-      // An active chat — shown above as an open Folders section, so it must NOT
-      // be duplicated into recent folders.
-      rowFixture({ chatId: 'act', folder: '/home/tom/proj-active', status: 'active' }),
-    ]);
-    renderInRouter();
-    expect(screen.getByTestId('recent-folders')).toBeInTheDocument();
-    expect(screen.getByTestId('recent-folder-/home/tom/proj-archived')).toBeInTheDocument();
-    // Already open above → excluded from recent folders (no duplicate).
-    expect(screen.queryByTestId('recent-folder-/home/tom/proj-active')).not.toBeInTheDocument();
-    // Forget the archived-only folder → it leaves the list.
-    fireEvent.click(screen.getByTestId('recent-folder-forget-/home/tom/proj-archived'));
-    expect(screen.queryByTestId('recent-folder-/home/tom/proj-archived')).not.toBeInTheDocument();
-    expect(useUiStore.getState().forgottenFolders).toContain('d1\u0000/home/tom/proj-archived');
-  });
-
-  it('the same path on two hosts is two recents: each named by host, linking and forgetting on its own host', () => {
-    reportHost('d1', { hostName: 'mac' });
-    reportHost('d2', { hostName: 'netcup' });
-    useChatStore
-      .getState()
-      .hydrate([
-        rowFixture({ chatId: 'a1', folder: '/srv/app', hostId: 'd1', status: 'archived' }),
-        rowFixture({ chatId: 'a2', folder: '/srv/app', hostId: 'd2', status: 'archived' }),
-      ]);
-    renderInRouter();
-    const names = Array.from(
-      screen.getByTestId('recent-folders').querySelectorAll('.recent-folder-name'),
-    ).map((n) => n.textContent);
-    expect(names.sort()).toEqual(['app (mac)', 'app (netcup)']);
-    fireEvent.click(screen.getAllByTestId('recent-folder-start-/srv/app')[1]!);
-    expect(shown()).toMatchObject({
-      kind: 'newChat',
-      folder: '/srv/app',
-      host: expect.stringMatching(/^d[12]$/),
-    });
-    fireEvent.click(screen.getAllByTestId('recent-folder-forget-/srv/app')[0]!);
-    expect(screen.getAllByTestId('recent-folder-/srv/app')).toHaveLength(1);
-    expect(useUiStore.getState().forgottenFolders).toHaveLength(1);
-  });
-
-  it('the recents section is headed "Recent projects" — never the word "folders" (spec/14 §4b)', () => {
-    useChatStore
-      .getState()
-      .hydrate([rowFixture({ chatId: 'rf', folder: '/home/tom/x', status: 'archived' })]);
-    renderInRouter();
-    const head = screen.getByTestId('recent-folders').querySelector('.folder-head');
-    expect(head?.textContent).toBe('Recent projects');
-    expect(screen.queryByText('Recent folders')).not.toBeInTheDocument();
-  });
-
-  it('a recent-folder row starts a new chat in that folder (does not throw / is clickable)', () => {
-    // Archived-only so the folder is not open above and thus appears in recent folders.
-    useChatStore
-      .getState()
-      .hydrate([rowFixture({ chatId: 'rf', folder: '/home/tom/x', status: 'archived' })]);
-    renderInRouter();
-    expect(() =>
-      fireEvent.click(screen.getByTestId('recent-folder-start-/home/tom/x')),
-    ).not.toThrow();
-  });
-
-  it('a root ("/") folder falls back to the raw path as its recent-folder label', () => {
-    // Archived-only so it surfaces in recent folders (not open above).
-    useChatStore
-      .getState()
-      .hydrate([rowFixture({ chatId: 'rootc', folder: '/', status: 'archived' })]);
-    renderInRouter();
-    const start = screen.getByTestId('recent-folder-start-/');
-    expect(start.querySelector('.recent-folder-name')?.textContent).toBe('/');
-  });
-
-  it('recent-folder labels are just the basename, disambiguated only when two share a name', () => {
-    // Two archived-only folders share the basename `portfolio`; a third is
-    // unique. The shared pair must grow a parent segment; the unique one stays a
-    // plain name (todo: "recent should just show folder name, extra only if
-    // needed for disambiguation").
-    useChatStore
-      .getState()
-      .hydrate([
-        rowFixture({ chatId: 'p1', folder: '/home/tom/projects/portfolio', status: 'archived' }),
-        rowFixture({ chatId: 'p2', folder: '/home/tom/work/portfolio', status: 'archived' }),
-        rowFixture({ chatId: 'u1', folder: '/home/tom/code/thing', status: 'archived' }),
-      ]);
-    renderInRouter();
-    const nameOf = (folder: string): string | undefined =>
-      screen.getByTestId(`recent-folder-start-${folder}`).querySelector('.recent-folder-name')
-        ?.textContent ?? undefined;
-    expect(nameOf('/home/tom/projects/portfolio')).toBe('…/projects/portfolio');
-    expect(nameOf('/home/tom/work/portfolio')).toBe('…/work/portfolio');
-    expect(nameOf('/home/tom/code/thing')).toBe('thing');
-  });
-
-  // ---- E2: exactly one Manager, never duplicated into recent folders ----
+  // ---- E2: exactly one Manager ----
 
   // ---- Needs-attention mode (todo: "Add a mode showing just what needs
   // attention and no other chats — i.e. chats that have finished.") ----
@@ -1993,7 +1892,7 @@ describe('Sidebar', () => {
     expect(screen.getByTestId('attention-empty')).toBeInTheDocument();
   });
 
-  it('needs-attention mode hides the other-chats sections (Recent folders, Archived, Deleted)', () => {
+  it('needs-attention mode hides the other-chats sections (Archived, Deleted)', () => {
     useChatStore
       .getState()
       .hydrate([
@@ -2004,17 +1903,15 @@ describe('Sidebar', () => {
     // Present with the mode off.
     expect(screen.getByTestId('archived-toggle')).toBeInTheDocument();
     expect(screen.getByTestId('deleted-toggle')).toBeInTheDocument();
-    expect(screen.getByTestId('recent-folders')).toBeInTheDocument();
 
     selectUnreadView();
     expect(screen.queryByTestId('archived-toggle')).not.toBeInTheDocument();
     expect(screen.queryByTestId('deleted-toggle')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('recent-folders')).not.toBeInTheDocument();
     // The needs-attention chat still shows.
     expect(screen.getByTestId('chat-row-need')).toBeInTheDocument();
   });
 
-  it('the Manager thread renders exactly once and its folder is not listed under Recent folders', () => {
+  it('the Manager thread renders exactly once', () => {
     useChatStore.getState().hydrate([
       {
         chatId: 'thread_manager',
@@ -2033,12 +1930,6 @@ describe('Sidebar', () => {
     renderInRouter();
     // Rendered exactly once (the top slot), never duplicated elsewhere.
     expect(screen.getAllByTestId('chat-row-thread_manager')).toHaveLength(1);
-    // No Recent-folders entry for the special-thread folders (E2 + E6).
-    expect(
-      screen.queryByTestId('recent-folder-/home/tom/.patch/threads/manager'),
-    ).not.toBeInTheDocument();
-    // In fact, with only special threads present, there are no recent folders.
-    expect(screen.queryByTestId('recent-folders')).not.toBeInTheDocument();
   });
 
   // patch/todo.md § Features to add — "Current status": the agent's

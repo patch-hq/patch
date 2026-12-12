@@ -36,7 +36,7 @@ describe('Sidebar — hover freezes the order', () => {
     useChatStore.getState()._reset();
     usePresenceStore.getState().setConnection('connected');
     useVoiceStore.setState({ activeDevices: {} });
-    useUiStore.setState({ chatSort: 'recent', groupSort: 'same-as-chats', forgottenFolders: [] });
+    useUiStore.setState({ chatSort: 'recent', groupSort: 'same-as-chats' });
   });
   afterEach(() => {
     vi.restoreAllMocks();

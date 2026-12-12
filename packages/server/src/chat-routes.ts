@@ -483,8 +483,8 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRoutesDeps): 
   // The folder roster (spec/04 § Folders → Folder roster): one row per distinct
   // folder across every non-deleted chat, archived included.
   //
-  // The sidebar's "Recent projects" is defined as every folder that has a chat
-  // INCLUDING folders whose chats are all archived (spec/14 §4b), but it used to
+  // The recent projects offered for a new chat are every folder that has a chat
+  // INCLUDING folders whose chats are all archived, but they used to
   // be derived from the cold-start `GET /api/chats` roster — which excludes
   // archived chats — so archiving the last chat in a folder made the folder
   // vanish on the next reload. Serving the roster separately fixes that without

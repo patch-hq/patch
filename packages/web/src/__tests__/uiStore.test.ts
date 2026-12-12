@@ -201,46 +201,6 @@ describe('uiStore sidebarCollapsed initial state (§ New windows)', () => {
   });
 });
 
-describe('uiStore forgotten folders (E6)', () => {
-  beforeEach(() => {
-    localStorage.clear();
-    useUiStore.setState({ forgottenFolders: [] });
-  });
-
-  it('forgetFolder appends + persists, and is idempotent for a folder already forgotten', () => {
-    useUiStore.getState().forgetFolder('/a');
-    expect(useUiStore.getState().forgottenFolders).toEqual(['/a']);
-    expect(JSON.parse(localStorage.getItem('patch.sidebar.forgottenFolders')!)).toEqual(['/a']);
-    // Idempotent — forgetting the same folder again does not duplicate it.
-    useUiStore.getState().forgetFolder('/a');
-    expect(useUiStore.getState().forgottenFolders).toEqual(['/a']);
-    useUiStore.getState().forgetFolder('/b');
-    expect(useUiStore.getState().forgottenFolders).toEqual(['/a', '/b']);
-  });
-
-  it('restores a persisted forgotten-folders list on a fresh store (reload path)', async () => {
-    localStorage.setItem('patch.sidebar.forgottenFolders', JSON.stringify(['/x', 42, '/y']));
-    vi.resetModules();
-    const fresh = await import('../stores/uiStore.js');
-    // Non-string entries are filtered out (NO FALLBACK to a bad value).
-    expect(fresh.useUiStore.getState().forgottenFolders).toEqual(['/x', '/y']);
-  });
-
-  it('falls back to an empty list when the stored value is not an array', async () => {
-    localStorage.setItem('patch.sidebar.forgottenFolders', JSON.stringify({ not: 'an array' }));
-    vi.resetModules();
-    const fresh = await import('../stores/uiStore.js');
-    expect(fresh.useUiStore.getState().forgottenFolders).toEqual([]);
-  });
-
-  it('falls back to an empty list when the stored value is unparseable JSON', async () => {
-    localStorage.setItem('patch.sidebar.forgottenFolders', '{not json');
-    vi.resetModules();
-    const fresh = await import('../stores/uiStore.js');
-    expect(fresh.useUiStore.getState().forgottenFolders).toEqual([]);
-  });
-});
-
 describe('uiStore pending diffs + file diffs', () => {
   beforeEach(() => {
     useUiStore.setState({

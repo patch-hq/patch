@@ -332,67 +332,6 @@
   border-color: var(--accent-strong);
 }
 
-/* Recent folders (E6) — compact entry points to start a new chat in a folder,
-   each with a forget (×) affordance revealed on row hover. */
-.sb-recent-folders {
-  margin-top: 12px;
-}
-.recent-folder-row {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  /* Same box as every other sidebar row (it highlights on hover like one); the
-     label keeps its deeper 20px start as padding rather than as a narrower box. */
-  margin: 0 var(--sb-inset-right) 0 var(--sb-inset);
-  padding: 2px 4px 2px 12px;
-  border-radius: var(--radius);
-}
-.recent-folder-row:hover {
-  background: var(--bg-soft);
-}
-.recent-folder-start {
-  flex: 1;
-  min-width: 0;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 5px 6px;
-  background: transparent;
-  border: 0;
-  border-radius: var(--radius-sm);
-  color: var(--ink-2);
-  font-size: var(--text-min);
-  cursor: pointer;
-  text-align: left;
-}
-.recent-folder-start:hover {
-  color: var(--accent-strong);
-}
-.recent-folder-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.recent-folder-forget {
-  display: none;
-  align-items: center;
-  justify-content: center;
-  width: 22px;
-  height: 22px;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  border: 0;
-  padding: 0;
-  color: var(--ink-3);
-  cursor: pointer;
-}
-.recent-folder-forget:hover {
-  color: var(--accent-strong);
-  background: var(--bg-elevated);
-}
-.recent-folder-row:hover .recent-folder-forget {
-  display: inline-flex;
-}
 /* In the sidebar grid the badge track is 18px; centre every state in it so a
    10px disc and a 16px glyph box share the same axis. */
 .sb-row > .badge {

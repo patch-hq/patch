@@ -104,7 +104,7 @@ describe('putting the open chat away moves on', () => {
     usePresenceStore.getState().setConnection('connected');
     useVoiceStore.setState({ activeDevices: {} });
     useUiStore.getState().setAttentionOnly(false);
-    useUiStore.setState({ forgottenFolders: [], errors: [], snoozeSheet: null });
+    useUiStore.setState({ errors: [], snoozeSheet: null });
     useUiStore.getState().setSearchQuery('');
     useSelectionStore.setState({ order: [], anchor: null, selected: [] });
     vi.spyOn(api, 'snoozeChat').mockResolvedValue(undefined as never);

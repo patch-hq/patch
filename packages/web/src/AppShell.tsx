@@ -238,9 +238,7 @@ export function AppShell(): JSX.Element {
   // Cold-start: GET /api/chats/folders → the folder roster (spec/04 § Folders →
   // Folder roster). Separate from the chats query above because that one
   // excludes archived chats, so it cannot see a folder whose chats are ALL
-  // archived — which is exactly the folder Recent projects has to keep offering
-  // (Todoist: "archiving the last chat in a project makes the project disappear
-  // from the sidebar"). One row per folder, so it stays cheap.
+  // archived — which is exactly the folder the new-chat picker has to keep offering. One row per folder, so it stays cheap.
   const { error: folderRosterError } = useQuery({
     queryKey: ['chat-folders'],
     queryFn: async () => {

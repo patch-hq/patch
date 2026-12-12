@@ -1292,8 +1292,8 @@ export class ChatRegistry {
    * carrying that folder's most-recent chat's `lastUpdated` and the host it
    * lives on. Most-recent-first.
    *
-   * Served separately from `list()` because the sidebar's "Recent projects"
-   * must include folders whose chats are ALL archived, while the cold-start
+   * Served separately from `list()` because the new-chat picker's
+   * recent projects must include folders whose chats are ALL archived, while the cold-start
    * roster deliberately excludes archived chats to stay small. This is
    * O(folders), so it stays small however many archived chats accumulate.
    *

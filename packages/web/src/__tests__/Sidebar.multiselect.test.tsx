@@ -95,7 +95,7 @@ describe('Sidebar — shift-click multi-select', () => {
     usePresenceStore.getState().setConnection('connected');
     useVoiceStore.setState({ activeDevices: {} });
     useUiStore.getState().setAttentionOnly(false);
-    useUiStore.setState({ forgottenFolders: [], errors: [] });
+    useUiStore.setState({ errors: [] });
     useUiStore.getState().setSearchQuery('');
     useUiStore.getState().resolveConfirm(false);
     useSelectionStore.setState({ order: [], anchor: null, selected: [] });
