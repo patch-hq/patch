@@ -535,7 +535,8 @@ describe('ChatSession', () => {
     expect(h.procs[0]!.closed).toBe(true);
     await vi.waitFor(() => expect(h.procs).toHaveLength(2));
     expect(h.calls.failed).toEqual(['limit']);
-    expect(h.calls.cutOff).toEqual([]);
+    // The exit asks the owner to end whatever turn is open; no message of the ledger's was cut.
+    expect(h.calls.cutOff).toEqual([[]]);
     expect(h.procs[1]!.sent.map((m) => m.localId)).toEqual(['b']);
   });
 
@@ -705,6 +706,19 @@ describe('resuming after a restart', () => {
     const h = harness();
     await h.session.resume(undefined);
     expect(h.procs).toHaveLength(0);
+  });
+
+  it('a runner that was live when looked at but is gone when taken over is carried on by a new process, not left busy', async () => {
+    const h = harness({
+      ledgerPath: leftByLastHost(),
+      spec: { ...baseSpec, resumeSessionId: 's' },
+    });
+    await h.session.takeOver(() =>
+      Promise.reject(new Error('durable claude session: nothing to reattach to for chat c')),
+    );
+    expect(h.procs).toHaveLength(1);
+    expect(h.procs[0]!.sent.map((m) => m.localId)).toEqual(['continue:a', 'b', 'c']);
+    expect(h.session.state).toBe('busy');
   });
 });
 

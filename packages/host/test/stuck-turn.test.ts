@@ -1,0 +1,137 @@
+// A chat stuck "running" for hours with an empty "Automated message" row (chat 01M9FX3Q…, 12 Dec 2026): the
+// agent spoke with nothing asked of it, which opened a turn of its own with an empty prompt; that turn belongs to
+// no ledger entry, so the agent's exit did not end it, and Stop waited on it for ever.
+
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { mkdtempSync, realpathSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import pino from 'pino';
+import type { WireEvent } from '@patch/wire';
+import { Daemon } from '../src/chatRunner.js';
+import { HIDDEN_IDLE_CLOSE_MS } from '../src/session/ChatSession.js';
+import { createMetaStore } from '../src/meta.js';
+import type { SdkBackend } from '../src/sdkBackend.js';
+import type { ProviderSession, SessionEvent, SessionMessage } from '../src/providers/session.js';
+import { fakeAccountService } from '../src/testingAccountService.js';
+
+/** An agent process the test speaks for: it says what it is told to, and answers a stop only when told to. */
+function agent(over: { stopHangs?: boolean } = {}) {
+  let handler: (event: SessionEvent) => unknown = () => undefined;
+  const sent: SessionMessage[] = [];
+  let closes = 0;
+  const session: ProviderSession = {
+    takes: { steer: true, afterTurn: true },
+    onEvent: (h) => {
+      handler = h;
+    },
+    send: (m) => {
+      sent.push(m);
+    },
+    cancel: () => Promise.resolve(false),
+    interrupt: () => Promise.resolve(),
+    stop: () => (over.stopHangs ? new Promise<void>(() => undefined) : Promise.resolve()),
+    settings: () => Promise.resolve(),
+    outputBytes: () => 0,
+    markSettled: () => undefined,
+    close: () => {
+      closes += 1;
+      queueMicrotask(() => void handler({ type: 'exited', code: null, signal: 'SIGKILL' }));
+    },
+  };
+  const say = (event: SessionEvent): unknown => handler(event);
+  const speak = (...envelopes: Array<{ type: string; content?: string }>) =>
+    say({ type: 'output', output: { envelopes } });
+  return { session, sent, say, speak, closed: () => closes };
+}
+
+async function setup(over: { stopHangs?: boolean; hidden?: boolean } = {}) {
+  const a = agent(over);
+  const backend = {
+    run: () => {
+      throw new Error('sessions only');
+    },
+    openChatSession: () => Promise.resolve(a.session),
+  } as unknown as SdkBackend;
+  const events: WireEvent[] = [];
+  const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-stuck-f-')));
+  const daemon = new Daemon({
+    hostId: 'd1',
+    metaStore: createMetaStore(mkdtempSync(join(tmpdir(), 'patch-stuck-'))),
+    sdkBackend: backend,
+    accountService: fakeAccountService(),
+    emit: (e) => events.push(e),
+    logger: pino({ level: 'silent' }),
+    generateChatId: () => 'chat-1',
+    sessionStopGraceMs: 100,
+  });
+  const chatId = await daemon.spawner.spawn({ folder, ...(over.hidden ? { hidden: true } : {}) });
+  // A first turn, answered and settled, so the agent is idle.
+  const first = daemon.pump.sendInput({ chatId, message: 'hello', localId: 'l1' });
+  await vi.waitFor(() => expect(a.sent).toHaveLength(1));
+  const uuid = a.sent[0]!.uuid;
+  await a.say({ type: 'started', uuid });
+  await a.speak({ type: 'assistant', content: 'hi', sessionId: 's1' }, { type: 'result' });
+  await a.say({ type: 'completed', uuid });
+  await a.say({ type: 'idle' });
+  await first;
+  await vi.waitFor(() => expect(daemon.chatState.get(chatId)?.activity).toBe('idle'));
+  return { ...a, daemon, events, chatId };
+}
+
+const userRows = (events: WireEvent[]) =>
+  events.filter((e) => e.type === 'chat.message' && e.role === 'user');
+
+afterEach(() => vi.restoreAllMocks());
+
+describe('the agent speaking with nothing asked of it', () => {
+  it('opens a turn without writing an empty message row', async () => {
+    const t = await setup();
+    await t.speak({ type: 'assistant', content: 'a background task finished' });
+    expect(t.daemon.chatState.get(t.chatId)?.activity).toBe('running');
+    expect(userRows(t.events).filter((e) => e.type === 'chat.message' && e.content === '')).toEqual(
+      [],
+    );
+    expect(userRows(t.events)).toHaveLength(1);
+    t.daemon.shutdown();
+  });
+
+  it('is ended when the agent exits, so the chat does not stay running', async () => {
+    const t = await setup();
+    await t.speak({ type: 'assistant', content: 'a background task finished' });
+    expect(t.daemon.chatState.get(t.chatId)?.activity).toBe('running');
+    t.session.close();
+    await vi.waitFor(() => expect(t.daemon.chatState.get(t.chatId)?.activity).not.toBe('running'));
+    t.daemon.shutdown();
+  });
+
+  it('is ended by Stop even when the agent never answers it', async () => {
+    const t = await setup({ stopHangs: true });
+    await t.speak({ type: 'assistant', content: 'a background task finished' });
+    const stopped = t.daemon.stopChat(t.chatId, 'user');
+    const outcome = await Promise.race([
+      stopped.then(() => 'stopped'),
+      new Promise((r) => setTimeout(() => r('hung'), 3000)),
+    ]);
+    expect(outcome).toBe('stopped');
+    expect(t.daemon.chatState.get(t.chatId)?.activity).not.toBe('running');
+    t.daemon.shutdown();
+  });
+});
+
+describe('an agent process nobody is waiting for', () => {
+  it('goes soon after a hidden chat finishes, and stays for an hour after one a person can see', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const hidden = await setup({ hidden: true });
+      const shown = await setup();
+      await vi.advanceTimersByTimeAsync(HIDDEN_IDLE_CLOSE_MS + 1000);
+      expect(hidden.closed()).toBe(1);
+      expect(shown.closed()).toBe(0);
+      hidden.daemon.shutdown();
+      shown.daemon.shutdown();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
