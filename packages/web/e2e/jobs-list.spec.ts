@@ -173,7 +173,7 @@ test.describe('desktop', () => {
   test('search narrows the rows and says when nothing matches', async ({ page }) => {
     await stub(page);
     await page.goto(ROUTE);
-    await page.getByTestId('jobs-search').fill('todoist');
+    await page.getByTestId('jobs-search').fill('webhook');
     await expect(page.getByTestId('job-gamma')).toBeVisible();
     await expect(page.getByTestId('job-alpha')).toHaveCount(0);
     await page.getByTestId('jobs-search').fill('zzzz');
