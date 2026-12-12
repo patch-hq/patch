@@ -2,6 +2,7 @@
 // The server computes it for each host and sends it on `host.host`; a surface only renders it.
 
 import { z } from 'zod';
+import { describeStuckUpdate, type HostReport } from './host-update-status.js';
 
 /**
  * The oldest host build this server can speak to. Raise it in the SAME change
@@ -47,12 +48,13 @@ export const CompatVerdict = z.discriminatedUnion('state', [
 export type CompatVerdict = z.infer<typeof CompatVerdict>;
 
 /**
- * A host older than the minimum, or on a version nobody can read, must update; a host
- * ahead of the server means the server must.
+ * A host older than the minimum must update; a host ahead of the server means the server
+ * must. A host version that cannot be compared (a source checkout) gets no verdict.
  */
-export function hostCompat(hostVersion: string, serverVersion: string): CompatVerdict {
+export function hostCompat(hostVersion: string, serverVersion: string): CompatVerdict | undefined {
   const behind = compareVersions(hostVersion, MIN_SUPPORTED_HOST_VERSION);
-  if (behind === null || behind < 0) {
+  if (behind === null) return undefined;
+  if (behind < 0) {
     return {
       state: 'too_old',
       current: hostVersion,
@@ -78,4 +80,21 @@ export function describeCompat(hostName: string, verdict: CompatVerdict): string
   return verdict.state === 'too_old'
     ? `The server has upgraded. ${hostName} is on ${current} and needs ${required} or newer.`
     : `${hostName} is ahead of the server. The server is on ${current} and needs ${required} or newer.`;
+}
+
+/**
+ * The one notice a host needs a global banner for: its message and the button that fixes it.
+ * A stuck update says why it is stuck and offers a retry; a host the server must wait for
+ * (`update_server`) is told that instead, since retrying the host cannot help.
+ */
+export function hostNotice(
+  report: HostReport,
+): { text: string; remedy: 'update_host' | 'update_server'; retry: boolean } | undefined {
+  const verdict = report.compat;
+  const needs = verdict && verdict.state !== 'compatible' ? verdict : undefined;
+  const stuck = needs?.remedy === 'update_server' ? undefined : describeStuckUpdate(report);
+  if (stuck) return { text: stuck, remedy: 'update_host', retry: true };
+  return needs
+    ? { text: describeCompat(report.hostName, needs)!, remedy: needs.remedy, retry: false }
+    : undefined;
 }

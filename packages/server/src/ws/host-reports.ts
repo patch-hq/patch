@@ -53,9 +53,9 @@ export class HostReports {
       ...event,
       ...(name !== undefined ? { hostName: name } : {}),
       runsManager: this.managerHostId() === event.hostId,
-      ...(this.deps.serverVersion
-        ? { compat: hostCompat(event.hostVersion, this.deps.serverVersion) }
-        : {}),
+      compat: this.deps.serverVersion
+        ? hostCompat(event.hostVersion, this.deps.serverVersion)
+        : undefined,
     };
   }
 

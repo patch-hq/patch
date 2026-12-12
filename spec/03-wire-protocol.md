@@ -726,11 +726,11 @@ legacy fields.
 
 The server judges every host's version once and stamps it on `host.host` as `compat` (`packages/wire/src/compat-verdict.ts`); a host never sends it, and the `auth.ok` replay and `GET /api/version` `hosts[]` carry the same value. It is `{state: 'compatible'}` or `{state: 'too_old' | 'too_new', current, required, remedy: 'update_host' | 'update_server'}`:
 
-- A host older than `MIN_SUPPORTED_HOST_VERSION`, or on a version that is not `major.minor.patch`, is `too_old` with `remedy: 'update_host'`: `current` is its version and `required` the minimum.
+- A host older than `MIN_SUPPORTED_HOST_VERSION` is `too_old` with `remedy: 'update_host'`: `current` is its version and `required` the minimum.
 - A host newer than the server is `too_new` with `remedy: 'update_server'`: `current` is the server's version and `required` the host's.
-- Anything else is `compatible`. A server that does not know its own version stamps nothing.
+- Anything else is `compatible`. A host whose version is not `major.minor.patch` (a source checkout), or a server that does not know its own version, gets no `compat`: the version report lists such layers as unknown.
 
-`describeCompat(hostName, verdict)` is the one message every surface shows: `The server has upgraded. <host> is on <current> and needs <required> or newer.` or `<host> is ahead of the server. The server is on <current> and needs <required> or newer.` Surfaces render it with an Update now button (`14-design-web.md` § Needs-update banner, `15-design-mobile.md`).
+`describeCompat(hostName, verdict)` is the one message every surface shows: `The server has upgraded. <host> is on <current> and needs <required> or newer.` or `<host> is ahead of the server. The server is on <current> and needs <required> or newer.` `hostNotice(report)` composes it with the host's stuck update (`02-host.md` § Updating) into the one notice a surface shows: a stuck update's reason with Try again, else the verdict's message with Update now; a `too_new` verdict is kept over a stuck update, since only the server can fix it (`14-design-web.md` § Needs-update banner, `15-design-mobile.md`).
 
 A host whose protocol is below `MIN_HOST_PROTOCOL` is closed at `hello` (4426) before it can report, so it never receives a verdict: it updates itself (`12-error-and-offline.md`), and the server shows the verdict from the version it last reported. The refusal is logged at info.
 

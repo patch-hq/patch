@@ -30,6 +30,10 @@ describe('host reports carry the server’s verdict', () => {
     expect(r.roster()[0]?.host?.compat?.state).toBe('too_old');
   });
 
+  it('gives a host on a version nobody can read no verdict', () => {
+    expect(reports('9.9.9').noteHost(report('dev')).compat).toBeUndefined();
+  });
+
   it('is compatible in range and absent when the server has no version', () => {
     expect(reports('9.9.9').noteHost(report('9.9.9')).compat).toEqual({ state: 'compatible' });
     expect(reports(undefined).noteHost(report('0.0.1')).compat).toBeUndefined();
