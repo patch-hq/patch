@@ -322,7 +322,9 @@ export class ChatSession {
     for (const entry of owed) {
       if (!(launched && handed === 0) && this.needsOther(entry, proc)) break;
       if (this.mustHold(entry, proc)) break;
-      proc.provider.send(entry);
+      const working = this.deps.ledger.in('handed', 'started').length > 0;
+      const said = working && entry.turn.whileWorking !== undefined ? entry.turn.whileWorking : '';
+      proc.provider.send(said === '' ? entry : { ...entry, content: said + entry.content });
       this.deps.ledger.advance(entry.uuid, 'handed');
       handed++;
     }

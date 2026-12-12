@@ -34,6 +34,8 @@ export interface TurnMeta {
   fork?: { throughNativeId: string | null; fromSessionId?: string };
   /** Runs before the messages accepted while it waited (a released park). */
   ahead?: boolean;
+  /** Said in front of the message when the agent is already working as it is handed over, so it can tell who sent it. */
+  whileWorking?: string;
 }
 
 export interface LedgerEntry extends SessionMessage {

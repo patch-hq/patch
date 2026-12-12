@@ -10,7 +10,7 @@ import type { DarkWake } from '../darkWake.js';
 import type { TurnEnd } from '../turnControl.js';
 import type { ChatPart } from './context.js';
 import { buildHookAdviceBlock } from './agentResponseHooks.js';
-import { buildPrompt, type PromptHost } from './prompt.js';
+import { buildPrompt, whileWorkingNote, type PromptHost } from './prompt.js';
 import { isPersonsMessage, type ForkRun, type TurnRequest } from './turnRequest.js';
 
 /** How often a turn held for a sleeping host asks whether it has woken. */
@@ -366,9 +366,7 @@ export class TurnPump {
       });
     }
     if (req.origin !== 'machine') this.host.turnOrigins.personSpoke(chatId);
-    return req.origin === 'machine'
-      ? `An automatic message arrived while you were working:\n\n${message}`
-      : `The user sent a message while you were working:\n\n${message}`;
+    return whileWorkingNote(req.origin) + message;
   }
 
   /**

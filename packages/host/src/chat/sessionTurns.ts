@@ -26,6 +26,7 @@ import { abandonPendingDecisions } from '../pendingDecisions.js';
 import { chatDirOf } from '../meta.js';
 import { extractNotes } from '../notes.js';
 import type { SendInputOptions } from '../sendOptions.js';
+import { whileWorkingNote } from './prompt.js';
 import { TurnStoppedError } from '../turnStopped.js';
 import {
   LimitRefused,
@@ -71,6 +72,7 @@ function turnMetaOf(req: SendInputOptions): TurnMeta {
     ...(req.deliverDrawn !== undefined ? { drawnSeq: req.deliverDrawn } : {}),
     ...(req.fork ? { fork: req.fork } : {}),
     ...(req.ahead ? { ahead: true } : {}),
+    whileWorking: whileWorkingNote(req.origin),
   };
 }
 

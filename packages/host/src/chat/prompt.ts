@@ -187,6 +187,13 @@ function reminders(host: PromptHost, state: ChatState, input: PromptInput): stri
   return out;
 }
 
+/** What a message says in front of itself when it reaches an agent that is already working, so the agent can tell a person from Patch. */
+export function whileWorkingNote(origin: 'user' | 'machine' | undefined): string {
+  return origin === 'machine'
+    ? 'An automatic message arrived while you were working:\n\n'
+    : 'The user sent a message while you were working:\n\n';
+}
+
 /** The prompt the agent reads: the typed text, the reminders folded in front of it, and the attachments after. */
 export function buildPrompt(host: PromptHost, state: ChatState, input: PromptInput): string {
   const parts = new PromptParts(input.message, input.voicePrefix ?? '', host.rewrite());
