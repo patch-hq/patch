@@ -30,11 +30,11 @@ import {
   Mic,
   PackageOpen,
   Pencil,
-  Pin,
   Target,
   Trash2,
 } from 'lucide-react-native';
 import { create } from 'zustand';
+import { PinIcon } from './PinIcon';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   isReservedSpecialThread,
@@ -338,7 +338,7 @@ export function ChatLongPressSheet(): React.ReactElement {
                 />
               )}
               <Item
-                icon={<Pin size={18} color={colors.ink2} />}
+                icon={<PinIcon pinned={row.pinned} size={18} />}
                 label={row.pinned ? 'Unpin chat' : 'Pin chat'}
                 onPress={() => {
                   close();
