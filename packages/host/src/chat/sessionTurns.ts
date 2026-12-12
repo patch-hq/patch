@@ -15,7 +15,13 @@ import type { WireEvent } from '@patch/wire';
 import type { SdkEnvelope } from '../sdkBackend.js';
 import type { ClaudeOutput } from '../providers/claude/ClaudeSession.js';
 import type { SendMode, SessionFailure, SessionMessage } from '../providers/session.js';
-import { ChatSession, type CloseReason, type SessionObserver } from '../session/ChatSession.js';
+import {
+  ChatSession,
+  HIDDEN_IDLE_CLOSE_MS,
+  IDLE_CLOSE_MS,
+  type CloseReason,
+  type SessionObserver,
+} from '../session/ChatSession.js';
 import {
   adoptUnstampedLedger,
   Ledger,
@@ -204,6 +210,8 @@ export class SessionTurns {
   async stop(chatId: string, branchId = this.activeBranch(chatId)): Promise<number> {
     const withdrawn = (await this.registry.get(chatId, branchId)?.stop()) ?? [];
     const turns = this.turnsOf(chatId, branchId);
+    // Stop always ends the turn: one the agent is no longer there to end (its process gone) is ended here.
+    await this.endOpenTurn(turns, undefined);
     for (const entry of withdrawn) this.dequeued(chatId, turns, entry.localId, 'cancelled');
     return withdrawn.length;
   }
@@ -578,8 +586,12 @@ export class SessionTurns {
         ),
       inLog: (localId) => host.chatLog.localIds(chatId).has(localId),
       now: () => host.now(),
-      ...(host.opts.sessionIdleCloseMs !== undefined
-        ? { idleCloseMs: host.opts.sessionIdleCloseMs }
+      idleCloseMs: () =>
+        host.chatState.get(chatId)?.hidden === true
+          ? Math.min(HIDDEN_IDLE_CLOSE_MS, host.opts.sessionIdleCloseMs ?? HIDDEN_IDLE_CLOSE_MS)
+          : (host.opts.sessionIdleCloseMs ?? IDLE_CLOSE_MS),
+      ...(host.opts.sessionStopGraceMs !== undefined
+        ? { stopGraceMs: host.opts.sessionStopGraceMs }
         : {}),
       observer: this.observerFor(chatId, turns),
     });
@@ -627,9 +639,17 @@ export class SessionTurns {
       started: (entry) => this.started(chatId, turns, entry),
       output: (output) => this.output(chatId, turns, (output as ClaudeOutput).envelopes),
       settle: () => this.settle(chatId, turns),
-      cutOff: async () => {
-        await this.endOpenTurn(turns, new TurnContinuedError());
+      cutOff: async (entries) => {
+        // What the agent had begun is carried on by a new process. A turn it opened itself had no message to
+        // carry on: with its process gone it has said all it will, so it ends, and the chat is at rest.
+        if (entries.length > 0) await this.endOpenTurn(turns, new TurnContinuedError());
+        else if (turns.loop !== undefined) await this.settle(chatId, turns);
       },
+      survivorLost: (error) =>
+        this.host.opts.logger.error(
+          { chatId, branchId: turns.branchId, err: error },
+          'the runner a previous host left could not be reached: carrying its work on in a new process',
+        ),
       failed: (failure) => this.failed(chatId, turns, failure),
       gaveUp: (_entries, exit) => {
         this.host.preflight.failOn(
