@@ -37,9 +37,9 @@ test.describe('sidebar background-job badge', () => {
     // A drawn glyph, not a dot.
     await expect(badge.locator('svg')).toHaveCount(1);
 
-    // The open chat's agents chip counts the same work, so the two readouts
+    // The open chat's chips name the same work, so the two readouts
     // cannot be telling the reader different things.
-    await expect(page.getByTestId('agents-chip')).toContainText('2 running');
+    await expect(page.getByTestId('running-chip')).toHaveCount(2);
 
     // A chat with nothing running is unaffected: still the tick's own slot,
     // still the badge it always drew.

@@ -100,7 +100,6 @@ export function ChatChips({
     ? planChips(
         measured.available,
         measured.gap,
-        measured.fixed,
         groups.map((g) => ({
           kind: g.kind,
           items: g.entries.map((e) => width(`item:${e.id}`)),

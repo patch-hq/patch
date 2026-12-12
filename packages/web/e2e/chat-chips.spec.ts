@@ -72,7 +72,7 @@ test('200 artifacts and 100 agents are still one bar: 5 chips, +N, paged popover
   await noOverlap(page);
 
   await page.getByTestId('agents-chip').click();
-  const agents = page.getByTestId('agents-popover');
+  const agents = page.getByTestId('running-popover');
   await expect(agents.getByTestId('running-item')).toHaveCount(50);
   await agents.getByTestId('popover-show-more').click();
   await expect(agents.getByTestId('running-item')).toHaveCount(100);
@@ -96,9 +96,9 @@ test('200 artifacts and 100 agents are still one bar: 5 chips, +N, paged popover
 test('a popover closes on a click elsewhere and on Escape', async ({ page }) => {
   await page.goto(URL);
   await page.getByTestId('agents-chip').click();
-  await expect(page.getByTestId('agents-popover')).toBeVisible();
+  await expect(page.getByTestId('running-popover')).toBeVisible();
   await page.getByTestId('chat-stream').click();
-  await expect(page.getByTestId('agents-popover')).toHaveCount(0);
+  await expect(page.getByTestId('running-popover')).toHaveCount(0);
   await page.getByTestId('goal-chip').click();
   await expect(page.getByTestId('goal-popover')).toBeVisible();
   await page.keyboard.press('Escape');

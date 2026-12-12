@@ -13,9 +13,9 @@ import { shownByGroup } from './support/layout';
 // the module.
 const BG = '/app/dev-harness.html?chat=chat_bgtask&ws=fake';
 
-/** The harness seeds two watches; open the agents popover so each has its own row. */
-async function openList(page: import('@playwright/test').Page): Promise<void> {
-  await page.getByTestId('agents-chip').click();
+/** The harness seeds two watches, each its own chip; press one to open its row. */
+async function openTask(page: import('@playwright/test').Page, label: string): Promise<void> {
+  await page.getByTestId('running-chip').filter({ hasText: label }).click();
 }
 
 /** Every frame the page has sent, in order. */
@@ -35,15 +35,14 @@ async function inputs(page: import('@playwright/test').Page): Promise<string[]> 
 test.describe('background task → terminal', () => {
   test('clicking a task opens the terminal tab and tails that task output', async ({ page }) => {
     await page.goto(BG);
-    await openList(page);
-    // Newest first: the diagnosis, then the build.
+    await openTask(page, 'Build web package to compile CSS');
     const rows = page.getByTestId('running-item');
-    await expect(rows).toHaveCount(2);
-    await expect(rows.nth(1)).toContainText('Build web package to compile CSS');
+    await expect(rows).toHaveCount(1);
+    await expect(rows.first()).toContainText('Build web package to compile CSS');
     // The transcript is what is on screen before the click.
     await expect(page.getByTestId('chat-stream')).toBeVisible();
 
-    await rows.nth(1).click();
+    await rows.first().click();
 
     // The terminal opens as a tab right after the chat's own.
     await expect(page.getByTestId('terminal-pane')).toBeVisible();
@@ -67,8 +66,8 @@ test.describe('background task → terminal', () => {
 
   test('the row is reachable and openable from the keyboard', async ({ page }) => {
     await page.goto(BG);
-    await openList(page);
-    const row = page.getByTestId('running-item').nth(1);
+    await openTask(page, 'Build web package to compile CSS');
+    const row = page.getByTestId('running-item');
     await expect(row).toHaveAttribute('aria-label', 'Show Build web package to compile CSS');
     await row.focus();
     await expect(row).toBeFocused();
@@ -79,8 +78,8 @@ test.describe('background task → terminal', () => {
 
   test('each task opens the terminal on its own output file', async ({ page }) => {
     await page.goto(BG);
-    await openList(page);
-    const row = page.getByTestId('running-item').nth(0);
+    await openTask(page, 'Diagnose 25045 test failures');
+    const row = page.getByTestId('running-item');
     await expect(row).toContainText('Diagnose 25045 test failures');
     await row.click();
 

@@ -11,8 +11,7 @@ const watches = (n: number, w = 100): FitGroup => ({
   items: Array.from({ length: n }, () => w),
   count: 70,
 });
-const plan = (available: number, groups: FitGroup[], fixed: number[] = []) =>
-  planChips(available, 0, fixed, groups, 30);
+const plan = (available: number, groups: FitGroup[]) => planChips(available, 0, groups, 30);
 const asPlan = (collapsed: string[], shown: number) => ({ collapsed: new Set(collapsed), shown });
 
 describe('planChips', () => {
@@ -32,13 +31,9 @@ describe('planChips', () => {
     expect(plan(450, [watches(2), agents(3)])).toEqual(asPlan(['agent'], 2));
   });
 
-  it('counts the chips that are always there', () => {
-    expect(plan(500, [agents(3), watches(2)], [100])).toEqual(asPlan(['agent'], 2));
-  });
-
   it('counts the gaps between chips', () => {
-    expect(planChips(102, 2, [], [agents(2, 50)], 30)).toEqual(asPlan([], 1));
-    expect(planChips(101, 2, [], [agents(2, 50)], 30)).toEqual(asPlan(['agent'], 1));
+    expect(planChips(102, 2, [agents(2, 50)], 30)).toEqual(asPlan([], 1));
+    expect(planChips(101, 2, [agents(2, 50)], 30)).toEqual(asPlan(['agent'], 1));
   });
 
   it('folds trailing counts into "+N" when even counts do not fit', () => {
