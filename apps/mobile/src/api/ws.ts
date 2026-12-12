@@ -34,6 +34,7 @@ import {
   type WireEvent,
   errorCopy,
   MIN_SERVER_PROTOCOL,
+  cannotRenewDetail,
   RENEWAL_PROTOCOL,
   SESSION_EXPIRED,
   verdictOfClose,
@@ -165,7 +166,7 @@ function sayCannotRenew(protocol: number): void {
     `[ws] credential expired; server speaks protocol ${protocol}, renewal needs ${RENEWAL_PROTOCOL}`,
   );
   useUiStore.getState().pushError(errorCopy.title('serverTooOld'), {
-    detail: `This phone's sign-in ran out and this server is too old to renew it (protocol ${protocol}, needs ${RENEWAL_PROTOCOL}). Update the Patch server; the phone stays linked and reconnects once it has.`,
+    detail: cannotRenewDetail('This phone', protocol),
     condition: SERVER_TOO_OLD,
   });
 }

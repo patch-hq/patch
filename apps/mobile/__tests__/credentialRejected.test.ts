@@ -182,7 +182,7 @@ describe('a 4401 that is not a revocation', () => {
     expect(said).toHaveLength(1);
     expect(said[0]![0]).toBe('Server out of date');
     expect(said[0]![1]).toMatch(
-      /too old to renew.*Update the Patch server; the phone stays linked/,
+      /too old to renew.*Update the Patch server; this phone stays signed in/,
     );
     // It dials again, slowly, so an updated server is picked up.
     await vi.advanceTimersByTimeAsync(60_000);
