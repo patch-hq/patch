@@ -5,15 +5,13 @@
 // because "snoozed" is derived from `snoozedUntil > now`.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { render, screen, fireEvent, cleanup } from '@testing-library/react';
+import { render, screen, cleanup } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { Sidebar } from '../components/Sidebar.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
-import { useLayoutStore } from '../stores/layoutStore.js';
-import { focusedRef } from '../model/select.js';
 import { api } from '../api/rest.js';
 
 const NOW = 1_700_000_000_000;
