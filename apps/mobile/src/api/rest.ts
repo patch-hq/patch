@@ -4,6 +4,7 @@
 import {
   assertVersionReport,
   CHAT_SEARCH_MAX_LIMIT,
+  isExpiredAnswer,
   type ManagerFinishedStatus,
   type MemoryDetail,
   type MemoryList,
@@ -108,6 +109,20 @@ function errorMessageFrom(parsed: unknown, status: number): string {
 }
 
 async function request<T>(path: string, init: RequestInit2 = {}): Promise<T> {
+  try {
+    return await requestOnce<T>(path, init);
+  } catch (e) {
+    // The credential ran out (spec/10 § Renewal). Wait for the one renewal the
+    // socket also uses and ask again with the fresh credential. A renewal that
+    // fails leaves the answer as it was; the socket says why.
+    if (!(e instanceof ApiError) || !isExpiredAnswer(e.status, e.message)) throw e;
+    const { renewCredential } = await import('../lib/renewCredential');
+    if ((await renewCredential()).kind !== 'renewed') throw e;
+    return requestOnce<T>(path, init);
+  }
+}
+
+async function requestOnce<T>(path: string, init: RequestInit2): Promise<T> {
   const headers = new Headers(init.headers as HeadersInit | undefined);
   const cred = loadCredential();
   if (cred) headers.set('authorization', `Bearer ${cred}`);
@@ -991,7 +1006,8 @@ export const api = {
   // A fresh credential for this phone's expired one (spec/10 § Renewal),
   // proved with the device key it paired with. 403 is final: pair again.
   renewCredential: (body: { credential: string; at: number; signature: string }) =>
-    request<{ credential: string }>('/api/auth/renew', { method: 'POST', body }),
+    // Not `request`: the renewal is what a 401 there would wait for.
+    requestOnce<{ credential: string }>('/api/auth/renew', { method: 'POST', body }),
   // Bind this phone's live credential to its device key, so it renews when it
   // runs out (spec/10 § Renewal). Authenticated with the credential itself.
   registerDeviceKey: (body: { publicKey: string; at: number; signature: string }) =>

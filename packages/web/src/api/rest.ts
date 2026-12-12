@@ -31,7 +31,12 @@ import type {
   GoalSetView,
 } from '@patch/wire';
 import type { MemoryDetail, MemoryList } from '@patch/wire';
-import { AUTH_CLOSE_REASONS, CHAT_SEARCH_MAX_LIMIT, SESSION_EXPIRED } from '@patch/wire';
+import {
+  AUTH_CLOSE_REASONS,
+  CHAT_SEARCH_MAX_LIMIT,
+  isExpiredAnswer,
+  SESSION_EXPIRED,
+} from '@patch/wire';
 
 /** A server-drafted linked chat (spec/04 § Provider switches): a new-chat draft naming the chat it continues. */
 export type LinkedChatDraft = import('@patch/wire').NewChatDraftBody & {
@@ -201,8 +206,7 @@ async function request<T>(path: string, init: RequestInit2 = {}): Promise<T> {
     // The credential ran out (spec/10 § Renewal). Wait for the one renewal the
     // socket also uses and ask again with the fresh credential; a renewal the
     // server refuses signs out like any refusal.
-    if (!(e instanceof ApiError) || e.status !== 401 || e.message !== AUTH_CLOSE_REASONS.expired)
-      throw e;
+    if (!(e instanceof ApiError) || !isExpiredAnswer(e.status, e.message)) throw e;
     const { renewSession } = await import('../lib/renewCredential.js');
     const outcome = await renewSession();
     if (outcome.kind === 'renewed') return requestOnce<T>(path, init);
