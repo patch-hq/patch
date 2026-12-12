@@ -36,7 +36,12 @@ export function shortCron(expression: string): string | null {
   return day === null ? null : `${day} ${pad(Number(hour))}:${pad(Number(min))}`;
 }
 
-export function shortSchedule(trigger: JobTrigger, viewerTimeZone?: string): string {
+export function shortSchedule(
+  trigger: JobTrigger,
+  viewerTimeZone?: string,
+  /** The sender of a webhook's address, when the caller knows it. */
+  sender?: string,
+): string {
   switch (trigger.type) {
     case 'cron': {
       const short = shortCron(trigger.expression);
@@ -45,7 +50,7 @@ export function shortSchedule(trigger: JobTrigger, viewerTimeZone?: string): str
       return zone === null ? short : `${short} ${zone}`;
     }
     case 'webhook':
-      return webhookPreset(trigger.preset)?.label ?? 'Webhook';
+      return sender ?? 'Webhook';
     case 'follows':
       return trigger.on === 'any' ? 'After a run' : 'After success';
     case 'recurrence':

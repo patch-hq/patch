@@ -182,12 +182,10 @@ export class RemoteJobsStore implements JobsStore {
 // the host's MCP-tool tests can exercise the UDS surface without spinning
 // up a server.
 
-/** This store has no addresses to create: a webhook trigger must name one. */
-function resolveTrigger(t: JobCreateBody['trigger']): Job['trigger'] {
-  if (t.type === 'webhook' && !('address' in t)) {
-    throw new JobsInvalidInputError('webhook trigger must name an existing address');
-  }
-  return t as Job['trigger'];
+/** A webhook sent with its own settings is on an address of its own (the in-memory store keeps no address settings). */
+function storedTrigger(jobId: string, t: JobCreateBody['trigger']): Job['trigger'] {
+  if (t.type !== 'webhook' || 'address' in t) return t as Job['trigger'];
+  return { type: 'webhook', address: jobId, ...(t.path !== undefined ? { path: t.path } : {}) };
 }
 
 export class MemoryJobsStore implements JobsStore {
@@ -210,13 +208,12 @@ export class MemoryJobsStore implements JobsStore {
   }
 
   create(body: JobCreateBody): Job {
-    const trigger = resolveTrigger(body.trigger);
     const id = this.idGen();
     const t = this.now();
     const job: Job = {
       id,
       name: body.name,
-      trigger,
+      trigger: storedTrigger(id, body.trigger),
       action: body.action,
       filter: body.filter ?? null,
       enabled: body.enabled ?? true,
@@ -235,7 +232,7 @@ export class MemoryJobsStore implements JobsStore {
     if (!cur) throw new JobNotFoundError(id);
     const next: Job = {
       ...cur,
-      ...(body.trigger !== undefined ? { trigger: resolveTrigger(body.trigger) } : {}),
+      ...(body.trigger !== undefined ? { trigger: storedTrigger(id, body.trigger) } : {}),
       ...(body.action !== undefined ? { action: body.action } : {}),
       ...(body.filter !== undefined ? { filter: body.filter } : {}),
       ...(body.name !== undefined ? { name: body.name } : {}),

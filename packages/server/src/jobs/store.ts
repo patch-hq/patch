@@ -433,9 +433,11 @@ export class JobStore implements JobsInterface {
       this.assertCheckedIfShared(address.id, address.check, jobId);
       return none({ type: 'webhook', address: address.id, ...path });
     }
-    // Settings for an address: the job's own, new, address, or the one it already
-    // has when no other job is on it (so its URL does not change under a sender).
-    const current = existing ? addressOf(existing) : undefined;
+    // Settings for an address. With a name it is a new address, which the job
+    // moves to (the one it leaves goes if nobody else is on it). An older client
+    // sends no name: the settings are the job's own, so they change the address
+    // the job is alone on, and its URL does not change under a sender.
+    const current = input.addressName === undefined && existing ? addressOf(existing) : undefined;
     if (current !== undefined && this.addresses.get(current)) {
       const others = this.jobsOnAddress(current).filter((j) => j.id !== jobId).length;
       if (others > 0) {

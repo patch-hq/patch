@@ -24,6 +24,8 @@ export function useSaveJob(tabId: string, draft: JobDraft, dirty: boolean) {
   const save = useMutation({
     mutationFn: async (): Promise<Job> => {
       const out = toBody(draft);
+      // An edited address is saved first, so the job saves against the new settings.
+      if (out.address) await api.patchAddress(out.address.id, out.address.body);
       return (
         out.kind === 'create' ? await api.createJob(out.body) : await api.patchJob(out.id, out.body)
       ) as Job;
@@ -35,7 +37,9 @@ export function useSaveJob(tabId: string, draft: JobDraft, dirty: boolean) {
       }));
       useJobDraftStore.getState().clear(jobId);
       void qc.invalidateQueries({ queryKey: ['jobs'] });
+      void qc.invalidateQueries({ queryKey: ['addresses'] });
       void qc.invalidateQueries({ queryKey: ['job', job.id] });
+      void qc.invalidateQueries({ queryKey: ['job-webhooks'] });
       if (jobId === 'new') promoteTab(tabId, { kind: 'job', jobId: job.id });
     },
     onError: (e) =>
@@ -60,6 +64,7 @@ export function useSaveJob(tabId: string, draft: JobDraft, dirty: boolean) {
     onSuccess: () => {
       useJobDraftStore.getState().clear(jobId);
       void qc.invalidateQueries({ queryKey: ['jobs'] });
+      void qc.invalidateQueries({ queryKey: ['addresses'] });
       void useLayoutStore
         .getState()
         .closeWhere(

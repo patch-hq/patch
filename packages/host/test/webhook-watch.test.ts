@@ -1,6 +1,7 @@
 // patch_watch_webhook* control routes (spec/08 § Chat watches): a watch is a
 // job owned by the calling chat.
 
+import { planWebhookWatch } from '../src/webhookWatch.js';
 import { describe, it, expect } from 'vitest';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -61,10 +62,12 @@ describe('webhook watches', () => {
       expect(job.ownerChatId).toBe('c1');
       expect(Math.abs(job.expiresAt! - (Date.now() + 2 * 3_600_000))).toBeLessThan(10_000);
       expect(job.filter).toBe("payload.from = 'anvesh'");
-      expect(job.trigger).toMatchObject({
+      // The server turns the check and secret into the watch's own address; the
+      // in-memory store used here names it after the job.
+      expect(job.trigger).toMatchObject({ type: 'webhook', address: body.id });
+      expect(planWebhookWatch({ chatId: 'c1' }).job.trigger).toMatchObject({
         type: 'webhook',
         check: { type: 'token', from: { in: 'header', name: 'authorization' }, prefix: 'Bearer ' },
-        secret: body.secret,
       });
       expect(job.action).toMatchObject({
         type: 'message',

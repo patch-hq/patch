@@ -13,6 +13,7 @@ export type FieldKey =
   | 'group'
   | 'schedule'
   | 'webhook'
+  | 'address'
   | 'follows'
   | 'dates'
   | 'filter'
@@ -47,7 +48,8 @@ const FIELD_BY_PATH: ReadonlyArray<readonly [prefix: string, key: FieldKey]> = [
   ['name', 'name'],
   ['group', 'group'],
   ['trigger.check', 'webhook'],
-  ['trigger.shared', 'webhook'],
+  ['trigger.addressName', 'address'],
+  ['trigger.address', 'address'],
   ['trigger.handshake', 'webhook'],
   ['trigger.secret', 'webhook'],
   ['trigger.path', 'webhook'],
@@ -114,13 +116,16 @@ function extraProblems(draft: JobDraft, jobs: ReadonlyArray<TriggerOf>): Problem
   if (draft.wakeHost && trigger.type !== 'cron') {
     out.wakeHost = 'Wake host needs a cron schedule';
   }
-  if (
-    trigger.type === 'webhook' &&
-    trigger.check.type !== 'none' &&
-    trigger.secret === undefined &&
-    trigger.handshake?.type !== 'saveSecret'
-  ) {
-    out.webhook = 'Add the secret';
+  if (trigger.type === 'webhook') {
+    const a = draft.address;
+    if (trigger.address === '' && !a) out.address = 'Name this address';
+    if (a) {
+      // A new address, or an existing one open for editing.
+      if (a.name.trim() === '') out.address = 'Name this address';
+      if (a.check.type !== 'none' && a.secret === undefined && a.handshake?.type !== 'saveSecret') {
+        out.webhook = 'Add the secret';
+      }
+    }
   }
   if (scheduleUnreadable(draft)) out.schedule = 'Not a schedule I can read';
   if (trigger.type === 'follows') {

@@ -75,15 +75,15 @@ describe('describeCron', () => {
 
 describe('describeTrigger', () => {
   it('describes a todoist-scheme webhook as a Todoist event', () => {
-    expect(describeTrigger({ type: 'webhook', check: { type: 'none' }, preset: 'todoist' })).toBe(
+    expect(describeTrigger({ type: 'webhook', address: 'todoist' }, undefined, 'Todoist')).toBe(
       'Todoist event',
     );
   });
   it('describes a webhook trigger by scheme', () => {
-    expect(describeTrigger({ type: 'webhook', check: { type: 'none' }, preset: 'github' })).toBe(
+    expect(describeTrigger({ type: 'webhook', address: 'a' }, undefined, 'GitHub')).toBe(
       'GitHub event',
     );
-    expect(describeTrigger({ type: 'webhook', check: { type: 'none' } })).toBe('Incoming request');
+    expect(describeTrigger({ type: 'webhook', address: 'a' })).toBe('Incoming request');
   });
 });
 
@@ -134,12 +134,9 @@ describe('describeTrigger — cron zone', () => {
   });
 
   it('leaves non-cron triggers untouched whatever the viewer zone', () => {
-    expect(
-      describeTrigger(
-        { type: 'webhook', check: { type: 'none' }, preset: 'github' },
-        'America/New_York',
-      ),
-    ).toBe('GitHub event');
+    expect(describeTrigger({ type: 'webhook', address: 'a' }, 'America/New_York', 'GitHub')).toBe(
+      'GitHub event',
+    );
   });
 
   it('defaults the viewer zone to this runtime when none is passed', () => {

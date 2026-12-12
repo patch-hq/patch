@@ -1,44 +1,177 @@
 import { useState, type JSX } from 'react';
-import { WEBHOOK_PRESETS, type WebhookTrigger } from '@patch/wire/jobs';
+import { WEBHOOK_PRESETS, webhookPreset } from '@patch/wire/jobs';
 import { ConditionRows } from './ConditionRows.js';
 import { Field, type SectionProps } from './Field.js';
 import { LastRequest } from './LastRequest.js';
 import { VerificationFields } from './VerificationFields.js';
 import {
-  presetOf,
+  blankAddress,
+  checkedWords,
+  editableAddress,
   randomSecret,
   senderOf,
   userChoosesSecret,
   withSecret,
   withSender,
+  type AddressDraft,
 } from './webhookCheck.js';
+import { useAddresses } from './useAddresses.js';
 import { useWebhookLast } from './useWebhookLast.js';
 
-/** The Webhook half of When: who sends it, the secret, where to send it, and which requests count. */
+/** The value of the Address drop-down's first option, which makes an address for this job. */
+const NEW_ADDRESS = '';
+
+const jobsWord = (n: number): string => `${n} ${n === 1 ? 'job' : 'jobs'}`;
+
+/**
+ * The Webhook half of When: which address the job listens on (a new one, named
+ * here, or one that exists), then which of its requests this job takes. An
+ * address holds who sends to it, the secret, how a request is checked and its
+ * URL; a change to it applies to every job on it.
+ */
 export function WebhookSection({
   draft,
   update,
   problems,
-  trigger,
-}: SectionProps & { trigger: WebhookTrigger }): JSX.Element {
-  const [copied, setCopied] = useState(false);
+  address,
+}: SectionProps & { address: string }): JSX.Element {
+  const { addresses, loaded } = useAddresses();
   const last = useWebhookLast(draft.base?.id);
-  const preset = presetOf(trigger);
-  const path = draft.base
-    ? trigger.shared
-      ? '/api/webhooks/shared'
-      : `/api/webhooks/${draft.base.id}`
-    : null;
-  const url = path ? `${window.location.origin}${path}` : null;
-  const setTrigger = (next: WebhookTrigger): void => update((d) => ({ ...d, trigger: next }));
+  const chosen = addresses.find((a) => a.id === address);
+  const editing = draft.address;
+  const setAddress = (next: AddressDraft | null): void => update((d) => ({ ...d, address: next }));
 
+  const choose = (id: string): void => {
+    update((d) => ({
+      ...d,
+      trigger: {
+        type: 'webhook',
+        address: id,
+        ...(d.trigger.type === 'webhook' && d.trigger.path !== undefined
+          ? { path: d.trigger.path }
+          : {}),
+      },
+      address: id === NEW_ADDRESS ? blankAddress() : null,
+    }));
+  };
+
+  return (
+    <>
+      <Field label="Address" error={address === NEW_ADDRESS ? undefined : problems.address}>
+        <select
+          value={address}
+          data-testid="job-webhook-address"
+          onChange={(e) => choose(e.target.value)}
+        >
+          <option value={NEW_ADDRESS}>New address</option>
+          {addresses.map((a) => (
+            <option key={a.id} value={a.id}>
+              {a.name} · {jobsWord(a.jobCount)}
+            </option>
+          ))}
+          {loaded && address !== NEW_ADDRESS && !chosen ? (
+            <option value={address}>Unknown address</option>
+          ) : null}
+        </select>
+      </Field>
+      {address === NEW_ADDRESS && editing ? (
+        <>
+          <Field label="Name this address" error={problems.address}>
+            <input
+              value={editing.name}
+              placeholder="e.g. Todoist, or GitHub · patch"
+              data-testid="job-address-name"
+              onChange={(e) => setAddress({ ...editing, name: e.target.value })}
+            />
+          </Field>
+          <AddressFields
+            address={editing}
+            setAddress={setAddress}
+            url={null}
+            problem={problems.webhook}
+          />
+        </>
+      ) : chosen && editing ? (
+        <>
+          <Field label="Name" error={problems.address}>
+            <input
+              value={editing.name}
+              data-testid="job-address-name"
+              onChange={(e) => setAddress({ ...editing, name: e.target.value })}
+            />
+          </Field>
+          <AddressFields
+            address={editing}
+            setAddress={setAddress}
+            url={`${window.location.origin}/api/webhooks/${chosen.id}`}
+            problem={problems.webhook}
+          />
+          <p className="je-hint">
+            Changes apply to {chosen.jobCount === 1 ? 'this job' : `all ${chosen.jobCount} jobs`} on
+            this address, when you save.
+            <button
+              type="button"
+              className="link-btn"
+              data-testid="job-address-done"
+              onClick={() => setAddress(null)}
+            >
+              Cancel
+            </button>
+          </p>
+        </>
+      ) : chosen ? (
+        <p className="je-hint" data-testid="job-address-summary">
+          <span>
+            Sent by {webhookPreset(chosen.preset)?.label ?? 'any service'} ·{' '}
+            {checkedWords(chosen.check)} ·
+          </span>
+          <button
+            type="button"
+            className="link-btn"
+            data-testid="job-address-edit"
+            onClick={() => setAddress(editableAddress(chosen))}
+          >
+            Edit address
+          </button>
+        </p>
+      ) : null}
+      <ConditionRows
+        filter={draft.filter}
+        error={problems.filter}
+        onChange={(filter) => update((d) => ({ ...d, filter }))}
+      />
+      {chosen ? (
+        <LastRequest
+          last={last}
+          check={chosen.check}
+          sender={webhookPreset(chosen.preset)?.label ?? 'the sender'}
+        />
+      ) : null}
+    </>
+  );
+}
+
+/** Sent by, the secret, the URL and Verification: an address's own settings. */
+function AddressFields({
+  address,
+  setAddress,
+  url,
+  problem,
+}: {
+  address: AddressDraft;
+  setAddress(next: AddressDraft): void;
+  /** Null for an address that does not exist yet. */
+  url: string | null;
+  problem: string | undefined;
+}): JSX.Element {
+  const [copied, setCopied] = useState(false);
   return (
     <>
       <Field label="Sent by">
         <select
-          value={senderOf(trigger)}
+          value={senderOf(address)}
           data-testid="job-webhook-source"
-          onChange={(e) => setTrigger(withSender(trigger, e.target.value))}
+          onChange={(e) => setAddress(withSender(address, e.target.value))}
         >
           <option value="">Any service</option>
           {WEBHOOK_PRESETS.map((p) => (
@@ -48,20 +181,20 @@ export function WebhookSection({
           ))}
         </select>
       </Field>
-      {trigger.check.type !== 'none' ? (
-        <Field label="Secret" error={problems.webhook}>
-          <div className={userChoosesSecret(trigger) ? 'je-with-action' : undefined}>
+      {address.check.type !== 'none' ? (
+        <Field label="Secret" error={problem}>
+          <div className={userChoosesSecret(address) ? 'je-with-action' : undefined}>
             <input
-              value={trigger.secret ?? ''}
+              value={address.secret ?? ''}
               data-testid="job-webhook-secret"
-              onChange={(e) => setTrigger(withSecret(trigger, e.target.value))}
+              onChange={(e) => setAddress(withSecret(address, e.target.value))}
             />
-            {userChoosesSecret(trigger) ? (
+            {userChoosesSecret(address) ? (
               <button
                 type="button"
                 className="btn btn-lg"
                 data-testid="job-webhook-generate"
-                onClick={() => setTrigger(withSecret(trigger, randomSecret()))}
+                onClick={() => setAddress(withSecret(address, randomSecret()))}
               >
                 Generate
               </button>
@@ -69,8 +202,8 @@ export function WebhookSection({
           </div>
         </Field>
       ) : null}
-      {url ? (
-        <Field label="Webhook URL">
+      <Field label="Webhook URL">
+        {url ? (
           <div className="je-with-action">
             <input readOnly value={url} data-testid="job-webhook-url" />
             <button
@@ -86,15 +219,16 @@ export function WebhookSection({
               {copied ? 'Copied' : 'Copy'}
             </button>
           </div>
-        </Field>
-      ) : null}
-      <ConditionRows
-        filter={draft.filter}
-        error={problems.filter}
-        onChange={(filter) => update((d) => ({ ...d, filter }))}
-      />
-      <VerificationFields trigger={trigger} setTrigger={setTrigger} />
-      <LastRequest last={last} check={trigger.check} sender={preset?.label ?? 'the sender'} />
+        ) : (
+          <input
+            readOnly
+            value="Made when you save"
+            data-testid="job-webhook-url"
+            aria-label="Webhook URL"
+          />
+        )}
+      </Field>
+      <VerificationFields trigger={address} setTrigger={setAddress} />
     </>
   );
 }

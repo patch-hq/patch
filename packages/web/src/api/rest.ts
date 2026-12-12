@@ -611,6 +611,14 @@ export const api = {
   createJob: (body: unknown) => request<unknown>('/api/jobs', { method: 'POST', body }),
   patchJob: (id: string, body: unknown) =>
     request<unknown>(`/api/jobs/${id}`, { method: 'PATCH', body }),
+  /** The addresses webhook jobs listen on, each with how many jobs use it. */
+  listAddresses: () =>
+    request<{ addresses: import('@patch/wire/jobs').WebhookAddressView[] }>('/api/addresses'),
+  patchAddress: (id: string, body: unknown) =>
+    request<import('@patch/wire/jobs').WebhookAddressView>(
+      `/api/addresses/${encodeURIComponent(id)}`,
+      { method: 'PATCH', body },
+    ),
   deleteJob: (id: string) => request<unknown>(`/api/jobs/${id}`, { method: 'DELETE' }),
   /** Settings → Computer use: is an agent driving each host's browser. */
   computerUse: () => request<{ hosts: ComputerUseHost[] }>('/api/browser-use'),

@@ -29,7 +29,7 @@ const JOBS = [
   }),
   job('gamma', {
     name: 'Gamma',
-    trigger: { type: 'webhook', check: { type: 'none' }, preset: 'todoist' },
+    trigger: { type: 'webhook', address: 'a_hook' },
     action: { type: 'script', hostId: 'd1', folder: '/work', command: 'true' },
     latestRun: null,
   }),

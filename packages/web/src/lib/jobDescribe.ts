@@ -49,7 +49,12 @@ export function describeRecurrenceRule(rrule: string): string {
  * from it — see `cronZoneLabel`. No suffix is the common case, so an ordinary
  * list stays as terse as it was.
  */
-export function describeTrigger(trigger: JobTrigger, viewerTimeZone?: string): string {
+export function describeTrigger(
+  trigger: JobTrigger,
+  viewerTimeZone?: string,
+  /** The sender of a webhook's address, a label from the presets, when the caller knows it. */
+  sender?: string,
+): string {
   switch (trigger.type) {
     case 'cron': {
       const zone = cronZoneLabel(trigger.timezone, viewerTimeZone ?? runtimeTimeZone());
@@ -57,8 +62,7 @@ export function describeTrigger(trigger: JobTrigger, viewerTimeZone?: string): s
       return zone === null ? label : `${label} · ${zone}`;
     }
     case 'webhook': {
-      const preset = webhookPreset(trigger.preset);
-      return preset ? `${preset.label} event` : 'Incoming request';
+      return sender ? `${sender} event` : 'Incoming request';
     }
     case 'follows':
       return trigger.on === 'any' ? 'After another job runs' : 'After another job succeeds';

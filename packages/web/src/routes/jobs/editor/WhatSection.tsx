@@ -1,3 +1,4 @@
+import { webhookPreset } from '@patch/wire/jobs';
 import type { JSX } from 'react';
 import { useChatStore } from '../../../stores/chatStore.js';
 import { ScriptCommandEditor } from './ScriptCommandEditor.js';
@@ -14,7 +15,7 @@ import { HostFolderPicker } from './HostFolderPicker.js';
 import { ModelField } from './ModelFields.js';
 import { FieldPicker } from './FieldPicker.js';
 import { useWebhookLast } from './useWebhookLast.js';
-import { presetOf } from './webhookCheck.js';
+import { useAddresses } from './useAddresses.js';
 
 type Kind = 'chat' | 'script';
 
@@ -36,7 +37,12 @@ export function WhatSection({
   const last = useWebhookLast(trigger.type === 'webhook' ? draft.base?.id : undefined);
   const hasPayload = trigger.type === 'webhook';
   const mode = chatModeOf(action);
-  const itemKey = trigger.type === 'webhook' ? presetOf(trigger)?.itemKey : undefined;
+  const { addresses } = useAddresses();
+  const senderId =
+    trigger.type !== 'webhook'
+      ? undefined
+      : (draft.address ?? addresses.find((a) => a.id === trigger.address))?.preset;
+  const itemKey = senderId !== undefined ? webhookPreset(senderId)?.itemKey : undefined;
   const kind: Kind = action.type === 'script' ? 'script' : 'chat';
   const place = (hostId: string, folder: string): void =>
     update((d) => withAction(d, { hostId, folder }));

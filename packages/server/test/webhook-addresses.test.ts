@@ -299,6 +299,19 @@ describe('addresses', () => {
       });
     });
 
+    it('a named new address is always new: the job moves to it and leaves the one it had', () => {
+      const store = open();
+      const a = store.create(body('a', { type: 'webhook', check: token, secret: 's' }));
+      const old = (a.trigger as { address: string }).address;
+      const moved = store.patch(a.id, {
+        trigger: { type: 'webhook', check: token, secret: 'n', addressName: 'Fresh' },
+      } as never);
+      const fresh = (moved.trigger as { address: string }).address;
+      expect(fresh).not.toBe(old);
+      expect(store.getAddress(fresh)).toMatchObject({ name: 'Fresh', secret: 'n', jobCount: 1 });
+      expect(store.getAddress(old)).toBeNull();
+    });
+
     it('settings sent for a job alone on its address change that address; shared, they are refused', () => {
       const store = open();
       const a = store.create(body('a', { type: 'webhook', check: token, secret: 's' }));

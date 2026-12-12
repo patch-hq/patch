@@ -1,16 +1,16 @@
 import type { JSX } from 'react';
-import type { WebhookCheck, WebhookTrigger } from '@patch/wire/jobs';
+import type { WebhookCheck } from '@patch/wire/jobs';
 import { Field, Segmented } from './Field.js';
 import { MoreCheckOptions } from './MoreCheckOptions.js';
-import { withCheck, withCheckType, type CheckType } from './webhookCheck.js';
+import { withCheck, withCheckType, type AddressSettings, type CheckType } from './webhookCheck.js';
 
 /** Verification: the kind of check, its essential fields stacked, then the rest under More options. */
-export function VerificationFields({
+export function VerificationFields<T extends AddressSettings>({
   trigger,
   setTrigger,
 }: {
-  trigger: WebhookTrigger;
-  setTrigger(next: WebhookTrigger): void;
+  trigger: T;
+  setTrigger(next: T): void;
 }): JSX.Element {
   const { check } = trigger;
   const setCheck = (next: WebhookCheck): void => setTrigger(withCheck(trigger, next));
@@ -84,7 +84,7 @@ export function VerificationFields({
             handshake={trigger.handshake}
             onHandshake={(h) => {
               const { handshake: _h, ...rest } = trigger;
-              setTrigger(h ? { ...rest, handshake: h } : rest);
+              setTrigger((h ? { ...rest, handshake: h } : rest) as T);
             }}
           />
         </>

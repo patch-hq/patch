@@ -13,10 +13,14 @@ export interface Writes {
   creates: Array<Record<string, unknown>>;
   /** Bodies of POST /api/jobs/:id/run. */
   runs: Array<Record<string, unknown>>;
+  /** Bodies of PATCH /api/addresses/:id, in order, with the id. */
+  addressPatches: Array<{ id: string; body: Record<string, unknown> }>;
 }
 
 interface Options {
   jobs?: Array<Record<string, unknown>>;
+  /** The account's webhook addresses, as GET /api/addresses lists them. */
+  addresses?: Array<Record<string, unknown>>;
   hosts?: Array<{ hostId: string; roots: string[]; recent: string[] }>;
   skills?: { skills: string[]; paths?: Record<string, string> };
   /** The last request the webhook endpoint reports, by job id. */
@@ -32,7 +36,7 @@ const json = (body: unknown, status = 200) => ({
 
 export async function stubEditor(page: Page, opts: Options = {}): Promise<Writes> {
   const jobs = opts.jobs ?? [];
-  const writes: Writes = { patches: [], creates: [], runs: [] };
+  const writes: Writes = { patches: [], creates: [], runs: [], addressPatches: [] };
   await page.route('**/api/folders**', (r) =>
     r.fulfill(json({ hosts: opts.hosts ?? [{ hostId: 'd1', roots: [FOLDER], recent: [] }] })),
   );
@@ -45,6 +49,18 @@ export async function stubEditor(page: Page, opts: Options = {}): Promise<Writes
   await page.route('**/api/models**', (r) => {
     const hostId = new URL(r.request().url()).searchParams.get('hostId') ?? '';
     return r.fulfill(json({ models: opts.models?.(hostId) ?? [] }));
+  });
+  const addresses = opts.addresses ?? [];
+  await page.route('**/api/addresses**', (route: Route) => {
+    const req = route.request();
+    if (req.method() === 'PATCH') {
+      const id = decodeURIComponent(req.url().split('/').pop() ?? '');
+      const body = JSON.parse(req.postData() ?? '{}') as Record<string, unknown>;
+      writes.addressPatches.push({ id, body });
+      const saved = addresses.find((a) => a['id'] === id);
+      return route.fulfill(json(saved ?? {}));
+    }
+    return route.fulfill(json({ addresses }));
   });
   // Playwright tries routes newest first, so the broad list route goes first.
   await page.route('**/api/jobs**', (r) => r.fulfill(json({ jobs })));

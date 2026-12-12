@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { webhookPreset, type WebhookTrigger } from '@patch/wire/jobs';
+import { webhookPreset } from '@patch/wire/jobs';
 import { keyText, candidates } from '../editor/FieldPicker.js';
 import { adviceText, outcomeText } from '../editor/lastRequestCopy.js';
 import {
+  checkedWords,
   presetOf,
+  type AddressSettings,
   senderOf,
   userChoosesSecret,
   withCheckType,
@@ -11,13 +13,13 @@ import {
   withSender,
 } from '../editor/webhookCheck.js';
 
-const none: WebhookTrigger = { type: 'webhook', check: { type: 'none' } };
+const none: AddressSettings = { name: 'A', check: { type: 'none' } };
 
 describe('choosing a sender', () => {
   it('sets the sender’s check and handshake and keeps the secret', () => {
     const t = withSender({ ...none, secret: 's' }, 'slack');
     expect(t).toEqual({
-      type: 'webhook',
+      name: 'A',
       check: webhookPreset('slack')!.check,
       handshake: webhookPreset('slack')!.handshake,
       preset: 'slack',
@@ -101,5 +103,14 @@ describe('last request words', () => {
     const ok = { ...base, handled: 'fired' as const };
     expect(outcomeText(ok, check)).toBe('Received. The job ran');
     expect(adviceText(ok, check, 'Stripe')).toBe('');
+  });
+});
+
+describe('the one-line summary of how an address is checked', () => {
+  it('says what is checked in words', () => {
+    expect(checkedWords({ type: 'none' })).toBe('not checked');
+    expect(checkedWords(webhookPreset('todoist')!.check)).toBe('signature checked');
+    expect(checkedWords(webhookPreset('github')!.check)).toBe('signature checked');
+    expect(checkedWords(webhookPreset('telegram')!.check)).toBe('token checked');
   });
 });

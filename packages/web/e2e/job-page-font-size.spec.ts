@@ -10,17 +10,7 @@ const JOB = {
   id: JOB_ID,
   name: 'Patch Updates',
   enabled: true,
-  trigger: {
-    type: 'webhook',
-    check: {
-      type: 'signature',
-      header: 'x-todoist-hmac-sha256',
-      hash: 'sha256',
-      encoding: 'base64',
-    },
-    preset: 'todoist',
-    secret: 's3cret',
-  },
+  trigger: { type: 'webhook', address: 'todoist' },
   filter: null,
   action: { type: 'continue', hostId: 'd1', folder: FOLDER, skill: 'app-update', key: 'k' },
   createdAt: 1,
@@ -40,6 +30,29 @@ async function stub(page: import('@playwright/test').Page): Promise<void> {
     r.fulfill(json({ skills: ['app-update'], paths: {} })),
   );
   await page.route('**/api/models**', (r) => r.fulfill(json({ models: [] })));
+  await page.route('**/api/addresses**', (r) =>
+    r.fulfill(
+      json({
+        addresses: [
+          {
+            id: 'todoist',
+            name: 'Todoist',
+            preset: 'todoist',
+            secret: 's3cret',
+            check: {
+              type: 'signature',
+              header: 'x-todoist-hmac-sha256',
+              hash: 'sha256',
+              encoding: 'base64',
+            },
+            createdAt: 1,
+            updatedAt: 1,
+            jobCount: 1,
+          },
+        ],
+      }),
+    ),
+  );
   await page.route('**/api/jobs**', (r) => r.fulfill(json({ jobs: [JOB] })));
   await page.route(`**/api/jobs/${JOB_ID}`, (r) => r.fulfill(json(JOB)));
   await page.route(`**/api/jobs/${JOB_ID}/runs**`, (r) => r.fulfill(json({ runs: [] })));

@@ -21,13 +21,10 @@ describe('shortCron', () => {
 
 describe('shortSchedule', () => {
   it('names a webhook by its source', () => {
-    expect(shortSchedule({ type: 'webhook', check: { type: 'none' }, preset: 'todoist' })).toBe(
-      'Todoist',
-    );
-    expect(shortSchedule({ type: 'webhook', check: { type: 'none' }, preset: 'github' })).toBe(
-      'GitHub',
-    );
-    expect(shortSchedule({ type: 'webhook', check: { type: 'none' } })).toBe('Webhook');
+    const hook = { type: 'webhook' as const, address: 'a' };
+    expect(shortSchedule(hook, undefined, 'Todoist')).toBe('Todoist');
+    expect(shortSchedule(hook, undefined, 'GitHub')).toBe('GitHub');
+    expect(shortSchedule(hook)).toBe('Webhook');
   });
   it('adds the zone only when it is not the viewer’s', () => {
     const t = { type: 'cron' as const, expression: '0 7 * * 1', timezone: 'Europe/London' };

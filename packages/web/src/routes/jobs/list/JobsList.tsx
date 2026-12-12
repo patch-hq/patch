@@ -3,6 +3,8 @@
 // The jobs query is the one source; the filter and sort live in uiStore so
 // they survive leaving the tab.
 
+import { webhookPreset } from '@patch/wire/jobs';
+import { useAddresses } from '../editor/useAddresses.js';
 import { useCallback, useDeferredValue, useMemo, useState, type JSX, type MouseEvent } from 'react';
 import { ContextMenu, useContextMenu } from '../../../components/ContextMenu.js';
 import { hasUnsetModelJob, jobModels } from '../../../lib/jobFilter.js';
@@ -31,9 +33,20 @@ export function JobsList(): JSX.Element {
   const set = useMemo(() => sequencesOf(jobs), [jobs]);
   // Typing stays responsive on a long list: the rows catch up when the input is idle.
   const needle = useDeferredValue(query);
+  const { addresses } = useAddresses();
+  const senders = useMemo(
+    () =>
+      new Map(
+        addresses.flatMap((a) => {
+          const label = webhookPreset(a.preset)?.label;
+          return label ? [[a.id, label] as const] : [];
+        }),
+      ),
+    [addresses],
+  );
   const view = useMemo(
-    () => buildView(jobs, set, needle, filter, sort),
-    [jobs, set, needle, filter, sort],
+    () => buildView(jobs, set, needle, filter, sort, senders),
+    [jobs, set, needle, filter, sort, senders],
   );
 
   const { openAt, close } = menu;

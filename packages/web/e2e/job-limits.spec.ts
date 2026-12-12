@@ -87,7 +87,7 @@ test.describe('lifecycle', () => {
 
   test('a stored wake host on a webhook is shown as the problem it is', async ({ page }) => {
     await stubEditor(page, {
-      jobs: [cronJob({ trigger: { type: 'webhook', check: { type: 'none' } }, wakeHost: true })],
+      jobs: [cronJob({ trigger: { type: 'webhook', address: 'a_hook' }, wakeHost: true })],
     });
     await page.goto(editJob('j_cron'));
     // The closed section opens itself to show it.
@@ -135,7 +135,7 @@ test.describe('limits', () => {
     const writes = await open(
       page,
       cronJob({
-        trigger: { type: 'webhook', check: { type: 'none' } },
+        trigger: { type: 'webhook', address: 'a_hook' },
         filter: 'payload.foo = "bar"',
       }),
     );
