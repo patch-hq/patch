@@ -11,7 +11,7 @@ function reports(serverVersion: string | undefined): HostReports {
       markHostReported: () => undefined,
     },
     hostLink: { onlineHostIds: () => [], isOnline: () => false },
-    connections: { sendToAll: () => undefined },
+    connections: { sendToAll: () => 0 },
     ...(serverVersion ? { serverVersion } : {}),
   });
 }
