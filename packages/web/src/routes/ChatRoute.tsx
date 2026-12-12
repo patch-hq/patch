@@ -5,7 +5,7 @@
 import type { JSX } from 'react';
 import { useCallback, useState } from 'react';
 import { RemoteCallBanner } from '../components/RemoteCallBanner.js';
-import { SPECIAL_THREAD_IDS, modelHasCapability, errorCopy } from '@patch/wire';
+import { SPECIAL_THREAD_IDS, modelHasCapability, errorCopy, stopWarning } from '@patch/wire';
 import { ContinuationDivider } from '../components/ContinuationDivider.js';
 import { ModelSwitchRule } from '../components/ModelSwitchRule.js';
 import { isHostAway } from '@patch/wire';
@@ -135,10 +135,17 @@ export function ChatRoute({
     }
   }
 
-  function handleStop(): void {
+  async function handleStop(): Promise<void> {
     // Interrupt the in-flight turn; queued turns then drain as normal.
     if (!ws) {
       pushError(errorCopy.title('notConnected'));
+      return;
+    }
+    const warning = stopWarning(row?.runningAgents);
+    if (
+      warning &&
+      !(await useUiStore.getState().confirm({ ...warning, confirmLabel: 'Stop', danger: true }))
+    ) {
       return;
     }
     try {
@@ -309,7 +316,9 @@ export function ChatRoute({
                 : isAskOutstanding(row)
                   ? { placeholder: 'Answer, or say what to change' }
                   : {})}
-              {...(modelHasCapability(row.model, 'interrupt') ? { onStop: handleStop } : {})}
+              {...(modelHasCapability(row.model, 'interrupt')
+                ? { onStop: () => void handleStop() }
+                : {})}
             />
           </>
         )}

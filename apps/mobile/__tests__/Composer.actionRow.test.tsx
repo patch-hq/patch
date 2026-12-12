@@ -69,6 +69,7 @@ import { useComposerDraftStore } from '../src/lib/composerDraft';
 import { CONFIRM_TIMEOUT_MS, SEND_CONFIRM_TIMEOUT_MS } from '@patch/wire/pending-confirm';
 import { useModelSwitchStore } from '../src/stores/modelSwitchStore';
 import { Composer } from '../src/components/Composer';
+import { __getLastAlert, __clearLastAlert } from './stubs/react-native';
 import { toastText } from './helpers/errorTitle';
 
 let submitSpy: ReturnType<typeof captureSends>;
@@ -102,7 +103,11 @@ afterEach(() => {
 });
 
 function seed(
-  overrides: { chatStatus?: { state: string; since: number }; model?: string | null } = {},
+  overrides: {
+    chatStatus?: { state: string; since: number };
+    model?: string | null;
+    runningAgents?: number;
+  } = {},
 ): void {
   useChatStore.getState().hydrate([
     {
@@ -117,6 +122,7 @@ function seed(
       lastUpdated: 1,
       permissionMode: 'default',
       model: overrides.model === undefined ? 'claude-opus-5-5' : overrides.model,
+      ...(overrides.runningAgents !== undefined ? { runningAgents: overrides.runningAgents } : {}),
     },
   ]);
 }
@@ -571,6 +577,20 @@ describe('Composer — Stop replaces Send while a turn runs', () => {
     seed({ chatStatus: { state: 'running', since: 0 } });
     const r = renderRN(<Composer chatId="c1" folder="/home/tom/work" />);
     findHost(r.root, byTestId('composer-stop')).props['onPress']();
+    expect(wsMock.send).toHaveBeenCalledWith({ type: 'chat.stop_request', chatId: 'c1' });
+  });
+
+  it('tapping Stop with sub-agents running asks first, and stops only once confirmed', () => {
+    __clearLastAlert();
+    seed({ chatStatus: { state: 'running', since: 0 }, runningAgents: 2 });
+    const r = renderRN(<Composer chatId="c1" folder="/home/tom/work" />);
+    findHost(r.root, byTestId('composer-stop')).props['onPress']();
+    expect(wsMock.send).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'chat.stop_request' }),
+    );
+    const alert = __getLastAlert()!;
+    expect(alert.message).toBe('Stopping also kills 2 running sub-agents.');
+    alert.buttons?.find((b) => b.text === 'Stop')?.onPress?.();
     expect(wsMock.send).toHaveBeenCalledWith({ type: 'chat.stop_request', chatId: 'c1' });
   });
 
