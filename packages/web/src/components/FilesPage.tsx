@@ -102,7 +102,7 @@ export function FilesPage({ chatId }: { chatId: string }): JSX.Element {
     return () => window.removeEventListener('keydown', onKey);
   }, [filePickerOpen, setFilePickerOpen]);
 
-  // To the side: the tree stays where it is and each file lands in the group beside it.
+  // Each file is a tab of its own beside the Files tab, in the same group.
   function openFile(path: string): void {
     openRef({ kind: 'file', chatId, path }, 'add');
     patchBrowse({ lastActiveDir: dirName(path) });
@@ -208,10 +208,8 @@ export function FilesPage({ chatId }: { chatId: string }): JSX.Element {
     await runFileOp({ op: kind === 'file' ? 'create' : 'create_dir', path: full }, (landed) => {
       pushOk('Created', landed);
       const expanded = dir !== '' && !expandedSet.has(dir) ? [...expandedDirs, dir] : expandedDirs;
+      // The tree stays on screen to take the name; committing the rename opens the file.
       patchBrowse({ expandedDirs: expanded, renamingPath: landed, renameValue: name });
-      if (kind === 'file') {
-        openFile(landed);
-      }
     });
   }
 

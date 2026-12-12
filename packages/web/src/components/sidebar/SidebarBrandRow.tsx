@@ -42,7 +42,7 @@ export function SidebarBrandRow({
           </button>
         ) : null}
         <NotificationBell />
-        <NavButtons />
+        {searching ? null : <NavButtons />}
         {standalone ? null : (
           <button
             type="button"

@@ -171,17 +171,19 @@ test.describe('group', () => {
 test.describe('opened from a chat', () => {
   const LINKED = cronJob({ id: 'job_bus_watch', name: 'Bus watch' });
 
-  test('opens beside the chat, and saving leaves the chat open', async ({ page }) => {
+  test('opens as a tab of the chat, and saving leaves the chat open', async ({ page }) => {
     const writes = await stubEditor(page, { jobs: [LINKED] });
     await page.goto('/app/dev-harness.html?chat=chat_job_open_link');
     await page.getByTestId('tool-call-job-link').click();
     await expect(page.getByTestId('job-name')).toHaveValue('Bus watch');
-    await expect(page.getByTestId('chat-head')).toHaveCount(1);
-    await expect(page.locator('.group-view')).toHaveCount(2);
+    await expect(page.locator('.group-view')).toHaveCount(1);
+    await expect(page.locator('.pane-tab')).toHaveCount(2);
 
     await page.getByTestId('job-name').fill('Bus watch (weekdays)');
     await page.getByTestId('job-save').click();
     await expect.poll(() => writes.patches.length).toBe(1);
+    await expect(page.locator('.pane-tab')).toHaveCount(2);
+    await page.locator('.pane-tab').first().click();
     await expect(page.getByTestId('chat-head')).toHaveCount(1);
   });
 });
