@@ -431,11 +431,20 @@ export function createServerLink(opts: ServerLinkOptions): ServerLink {
     stopHeartbeat();
     let missed = 0;
     let awaiting = false;
+    let lastTick = Date.now();
     socket.on('pong', () => {
       awaiting = false;
       missed = 0;
     });
     heartbeatTimer = setInterval(() => {
+      const now = Date.now();
+      const ranLate = now - lastTick > 2 * heartbeatIntervalMs;
+      lastTick = now;
+      if (ranLate) {
+        // This process stalled: a pong may be sitting unread, so the silence is ours.
+        awaiting = false;
+        missed = 0;
+      }
       if (awaiting) {
         missed += 1;
         if (missed >= heartbeatMissesAllowed) {

@@ -14,24 +14,24 @@ beforeEach(() => {
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
 describe('Codex logins', () => {
-  it('reads auth.json when Codex stores to a file, and writes one with mode 0600', () => {
+  it('reads auth.json when Codex stores to a file, and writes one with mode 0600', async () => {
     const home = join(dir, 'codex-a');
     writeCodexAuth(home, '{"tokens":{"access_token":"x"}}');
-    expect(readCodexAuth(home)).toBe('{"tokens":{"access_token":"x"}}');
+    expect(await readCodexAuth(home)).toBe('{"tokens":{"access_token":"x"}}');
     expect(statSync(join(home, 'auth.json')).mode & 0o777).toBe(0o600);
   });
 
-  it('falls back to the keyring entry Codex keeps for that home, and says none when there is none', () => {
+  it('falls back to the keyring entry Codex keeps for that home, and says none when there is none', async () => {
     const home = join(dir, 'codex-b');
     const calls: string[][] = [];
-    const found = readCodexAuth(home, (cmd, args) => {
+    const found = await readCodexAuth(home, async (cmd, args) => {
       calls.push([cmd, ...args]);
       return '{"tokens":{}}\n';
     });
     expect(found).toBe('{"tokens":{}}');
     expect(calls[0]).toContain(codexKeyringUser(home));
     expect(
-      readCodexAuth(home, () => {
+      await readCodexAuth(home, async () => {
         throw new Error('no such secret');
       }),
     ).toBeUndefined();

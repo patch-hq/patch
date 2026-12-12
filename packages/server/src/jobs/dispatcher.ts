@@ -215,17 +215,14 @@ export interface JobQueueView {
 /** Which trigger fired this dispatch — carried onto the run entry. */
 export type RunTrigger = RunLogEntry['trigger'];
 
-/** A buffered fire that has waited past `lateAfterMs` for its host. */
-export interface LateFireInfo {
-  jobId: string;
-  jobName: string;
-  fireId: string;
-  /** The host the fire is waiting for. */
+/** A host whose buffered fires have waited past `lateAfterMs`: one outage, however many fires pile up behind it. */
+export interface HostOutageInfo {
+  /** The host the fires are waiting for. */
   hostId: string | null;
-  /** When the fire was due (ms epoch). */
+  /** The jobs with a fire waiting, each named once. */
+  jobNames: string[];
+  /** When the oldest waiting fire was due (ms epoch). */
   dueAt: number;
-  /** The chat the fire will land in, once it runs. */
-  chatId: string;
   /** `dueAt` told in the account's zone, zone named ("03:00 GMT"). */
   due: string;
 }
@@ -236,11 +233,13 @@ const DEFAULT_LATE_AFTER_MS = 10 * 60_000;
 export interface DispatcherOptions {
   dataDir: string;
   /**
-   * Called once per buffered fire when it has waited more than `lateAfterMs`
-   * for its host (spec/12 § Cron fires while a host is down). Without it a fire
-   * for a sleeping host sits unseen until the host wakes.
+   * Called once per host outage, when the first fire waiting on that host is
+   * more than `lateAfterMs` late (spec/12 § Cron fires while a host is down).
+   * Without it a fire for a sleeping host sits unseen until the host wakes.
    */
-  onLate?: (info: LateFireInfo) => void;
+  onLate?: (info: HostOutageInfo) => void;
+  /** Called once when an outage `onLate` announced has no late fire left waiting. */
+  onHostBack?: (hostId: string | null) => void;
   lateAfterMs?: number;
   /** The account's time zone (`SharedSettings.timezone`), in which a late fire's due time is told. Throws while none is set. */
   timeZone: () => string;
@@ -483,7 +482,7 @@ interface GatingFire {
 interface PendingEntry {
   /** The job's name when the fire was buffered, for the late alert and label. */
   jobName?: string;
-  /** Set once `onLate` has been called for this fire, so a restart does not repeat it. */
+  /** Set once this fire's host outage was announced, so a restart does not announce it again. */
   lateNotified?: boolean;
   /** A passing gate's output, carried onto the run row this fire eventually writes. */
   gateOutput?: string;
@@ -746,7 +745,10 @@ export class JobDispatcher {
   private readonly jobLimits = new Map<string, number>();
   private readonly appendDir: string;
   private readonly execFiresDir: string;
-  private readonly onLate: ((info: LateFireInfo) => void) | undefined;
+  private readonly onLate: ((info: HostOutageInfo) => void) | undefined;
+  private readonly onHostBack: ((hostId: string | null) => void) | undefined;
+  /** Hosts whose outage has been announced and not yet closed; null until seeded from the pending files. */
+  private outageHosts: Set<string | null> | null = null;
   private readonly lateAfterMs: number;
   private readonly timeZone: () => string;
 
@@ -781,6 +783,7 @@ export class JobDispatcher {
     this.maxUnackedPerHost = opts.maxUnackedPerHost ?? DEFAULT_MAX_UNACKED_PER_HOST;
     this.nowMs = opts.nowMs ?? ((): number => Date.now());
     this.onLate = opts.onLate;
+    this.onHostBack = opts.onHostBack;
     this.lateAfterMs = opts.lateAfterMs ?? DEFAULT_LATE_AFTER_MS;
     this.timeZone = opts.timeZone;
     if (!existsSync(this.pendingDir)) mkdirSync(this.pendingDir, { recursive: true });
@@ -2750,26 +2753,43 @@ export class JobDispatcher {
   }
 
   /**
-   * Alert once for every buffered fire that has waited past `lateAfterMs`. Run
-   * on the dispatcher's minute tick. The mark is written back to the pending
-   * file so a restart does not alert twice.
+   * Announce each host outage once, and its end once. A host is in outage while
+   * any fire waiting on it is past `lateAfterMs`; further fires piling up behind
+   * it add nothing. Run on the dispatcher's minute tick. Announced fires are
+   * marked in the pending file so a restart does not announce the outage again.
    */
   checkLate(): void {
     if (!this.onLate) return;
     const now = this.nowMs();
-    for (const entry of this.listPending()) {
-      if (entry.lateNotified === true || now - entry.createdAt <= this.lateAfterMs) continue;
-      const marked = { ...entry, lateNotified: true };
-      writeFileSync(join(this.pendingDir, entry.filename), `${JSON.stringify(marked)}\n`, 'utf8');
+    const pending = this.listPending();
+    const outages = (this.outageHosts ??= new Set(
+      pending.filter((e) => e.lateNotified === true).map((e) => e.hostId),
+    ));
+    const lateByHost = new Map<string | null, PendingEntry[]>();
+    for (const entry of pending) {
+      if (now - entry.createdAt <= this.lateAfterMs) continue;
+      lateByHost.set(entry.hostId, [...(lateByHost.get(entry.hostId) ?? []), entry]);
+    }
+    for (const [hostId, late] of lateByHost) {
+      for (const entry of late) {
+        if (entry.lateNotified === true) continue;
+        const marked = { ...entry, lateNotified: true };
+        writeFileSync(join(this.pendingDir, entry.filename), `${JSON.stringify(marked)}\n`, 'utf8');
+      }
+      if (outages.has(hostId)) continue;
+      outages.add(hostId);
+      const dueAt = Math.min(...late.map((e) => e.createdAt));
       this.onLate({
-        jobId: entry.jobId,
-        jobName: entry.jobName ?? entry.jobId,
-        fireId: entry.fireId,
-        hostId: entry.hostId,
-        dueAt: entry.createdAt,
-        chatId: entry.chatId,
-        due: this.dueText(entry.createdAt),
+        hostId,
+        jobNames: [...new Set(late.map((e) => e.jobName ?? e.jobId))],
+        dueAt,
+        due: this.dueText(dueAt),
       });
+    }
+    for (const hostId of [...outages]) {
+      if (lateByHost.has(hostId)) continue;
+      outages.delete(hostId);
+      this.onHostBack?.(hostId);
     }
   }
 

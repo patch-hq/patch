@@ -2023,12 +2023,12 @@ describe('JobDispatcher', () => {
       link.setStatus('offline');
       const clock = { now: Date.UTC(2026, 9, 16, 3, 0, 0) };
       const late: Array<{
-        jobId: string;
         hostId: string | null;
         dueAt: number;
-        jobName: string;
+        jobNames: string[];
         due: string;
       }> = [];
+      const back: Array<string | null> = [];
       const disp = new TrackedJobDispatcher({
         dataDir: dir,
         logs: new JobLogs(dir),
@@ -2038,9 +2038,10 @@ describe('JobDispatcher', () => {
         ackTimeoutMs: 50,
         nowMs: () => clock.now,
         onLate: (info) => late.push(info),
+        onHostBack: (id) => back.push(id),
         timeZone: () => 'Europe/Paris',
       });
-      return { link, clock, late, disp };
+      return { link, clock, late, back, disp };
     }
     const cronJob = (): Job =>
       makeJob({
@@ -2048,7 +2049,7 @@ describe('JobDispatcher', () => {
         trigger: { type: 'cron', expression: '0 3 * * *', timezone: 'Europe/London' },
       });
 
-    it('reports a buffered fire once it is more than 10 minutes late, and only once', () => {
+    it('reports a host outage once a buffered fire is more than 10 minutes late, and only once', () => {
       const { clock, late, disp } = lateSetup();
       disp.dispatch(cronJob(), {}, 'cron');
       clock.now += 9 * MIN;
@@ -2059,11 +2060,30 @@ describe('JobDispatcher', () => {
       disp.checkLate();
       expect(late).toHaveLength(1);
       expect(late[0]).toMatchObject({
-        jobName: 'Daily reset',
+        jobNames: ['Daily reset'],
         hostId: 'd1',
         dueAt: Date.UTC(2026, 9, 16, 3, 0, 0),
         due: '05:00 CEST',
       });
+      disp.close();
+    });
+
+    it('reports one outage for many late fires, then one recovery when the host is back', () => {
+      const { link, clock, late, back, disp } = lateSetup();
+      disp.dispatch(cronJob(), {}, 'cron');
+      clock.now += 11 * MIN;
+      disp.checkLate();
+      disp.dispatch(cronJob(), {}, 'cron');
+      clock.now += 5 * MIN;
+      disp.checkLate();
+      disp.checkLate();
+      expect(late).toHaveLength(1);
+      expect(back).toHaveLength(0);
+      link.setStatus('online');
+      disp.checkLate();
+      disp.checkLate();
+      expect(late).toHaveLength(1);
+      expect(back).toEqual(['d1']);
       disp.close();
     });
 
