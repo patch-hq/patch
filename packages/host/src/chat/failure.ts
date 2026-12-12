@@ -75,6 +75,16 @@ export interface FailurePlan {
   tried?: ReadonlySet<string>;
 }
 
+const CONNECTION_CODES =
+  /\b(ENOTFOUND|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|EPIPE)\b|connection (refused|reset|error)|fetch failed|socket hang up|network (error|is unreachable)/i;
+const PROVIDER_TROUBLE =
+  /\bAPI Error:?\s*(5\d\d)\b|\b(500|502|503|504|529)\b.*(overloaded|unavailable|bad gateway|gateway time-?out|internal server error)|overloaded_error|\boverloaded\b|service unavailable|server_error/i;
+
+/** The words of a failure name a cause that passes by itself: no connection, or a provider overloaded or erroring. */
+export function passingCause(errMsg: string): boolean {
+  return CONNECTION_CODES.test(errMsg) || PROVIDER_TROUBLE.test(errMsg);
+}
+
 /** Classify a turn's failure. Every decision the provider's types and the host's facts allow is made here. */
 export function decideFailure(err: unknown, f: FailureFacts): FailurePlan {
   if (f.historyFailure) return { action: { kind: 'history', failure: f.historyFailure } };
@@ -250,20 +260,26 @@ export class FailureHandler {
       credentialRejected: this.credentialRejection(chatId, errMsg) !== undefined,
     });
     if (plan.tried) host.accounts.setTried(chatId, plan.tried);
-    if (await this.providerUnreachable(plan.action, traits.apiOrigin, turn)) {
+    if (await this.providerUnreachable(plan.action, errMsg, traits.apiOrigin, turn)) {
       return this.parkOnConnection(chatId, turn);
     }
     return this.apply(chatId, err, errMsg, limit, plan.action, turn);
   }
 
-  /** A plain failure of a turn that can wait, whose provider does not answer from here at all. */
+  /**
+   * A plain failure of a turn that can wait, with a cause that passes: the connection is down, the provider
+   * is overloaded or erroring, or it does not answer from here at all. Every harness reports these as
+   * a plain error, so the words carry the cause and the reachability check covers what they do not say.
+   */
   private async providerUnreachable(
     action: FailureAction,
+    errMsg: string,
     origin: string | undefined,
     turn: TurnRun,
   ): Promise<boolean> {
     if (action.kind !== 'fail' || action.sessionInvalid || action.blockedOnCredit) return false;
     if (!turn.policy.parks || origin === undefined) return false;
+    if (passingCause(errMsg)) return true;
     return !(await this.host.opts.providerReachable(origin));
   }
 
