@@ -18,6 +18,7 @@ import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend } from '../src/sdkBackend.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
+import { withoutLabel } from './support/automaticLabel.js';
 
 const silent = pino({ level: 'silent' });
 const tick = (ms = 40): Promise<void> => new Promise((r) => setTimeout(r, ms));
@@ -27,7 +28,7 @@ function textBackend(script: Record<string, string> = {}) {
   const prompts: string[] = [];
   const backend: SdkBackend = withSessions({
     async *run(opts) {
-      prompts.push(opts.prompt);
+      prompts.push(withoutLabel(opts.prompt));
       const reply = script[opts.prompt] ?? `reply:${opts.prompt}`;
       yield { type: 'assistant', content: reply, sessionId: 'sess' };
       yield { type: 'result', sessionId: 'sess' };

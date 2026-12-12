@@ -1,6 +1,5 @@
 // Messages between chats, the Manager's home and the host log, over a backend that holds a turn until released.
 
-import { whileWorkingNote } from '../src/chat/prompt.js';
 import { describe, it, expect, vi } from 'vitest';
 import { mkdtempSync, mkdirSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -171,7 +170,7 @@ describe('a message from one chat to another (submitInput)', () => {
         returned = true;
       });
     await tick(60);
-    expect(b.prompts).toEqual(['from another chat']); // its turn started
+    expect(b.prompts).toEqual(['An automatic message:\n\nfrom another chat']); // its turn started
     expect(returned).toBe(true); // and the sender is not waiting on it
     expect(daemon.chatState.get(chatId)?.activity).toBe('running');
 
@@ -200,9 +199,34 @@ describe('a message from one chat to another (submitInput)', () => {
     await vi.waitFor(() =>
       expect(b.prompts).toEqual([
         'work',
-        `${whileWorkingNote('machine')}a word from the other chat`,
+        'An automatic message arrived while you were working:\n\na word from the other chat',
       ]),
     );
+  });
+
+  it('labels a message from another chat for an idle agent with where it came from', async () => {
+    const b = boundaryBackend();
+    const { daemon, folder } = setup(b.backend);
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.admission.submitInput({
+      chatId,
+      message: '[from Release notes; chat 01SENDER] the notes are ready',
+      localId: 'S1',
+      origin: 'machine',
+    });
+    await vi.waitFor(() =>
+      expect(b.prompts).toEqual([
+        'An automatic message (From: Release notes):\n\n[from Release notes; chat 01SENDER] the notes are ready',
+      ]),
+    );
+  });
+
+  it("gives the person's own message no label when the agent is idle", async () => {
+    const b = boundaryBackend();
+    const { daemon, folder } = setup(b.backend);
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.admission.submitInput({ chatId, message: 'hello', localId: 'U1' });
+    await vi.waitFor(() => expect(b.prompts).toEqual(['hello']));
   });
 
   it('refuses an unknown chat, as the caller must hear', async () => {
@@ -235,7 +259,7 @@ describe('a message from one chat to another (submitInput)', () => {
     });
     b.releaseNext();
     await tick(60);
-    expect(b.prompts).toEqual(['once']);
+    expect(b.prompts).toEqual(['An automatic message:\n\nonce']);
   });
 
   it("does not make the sender fail when the target's turn fails after it was taken", async () => {

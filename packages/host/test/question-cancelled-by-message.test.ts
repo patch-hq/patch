@@ -128,7 +128,7 @@ describe('sending a message cancels the outstanding AskUserQuestion (spec/02)', 
 
     // ...and the typed message is not stuck behind it — it ran as its own turn,
     // and the chat is idle rather than parked.
-    expect(assistantText(events)).toContain(`[mock] echo: ${whileWorkingNote('user')}${TYPED}`);
+    expect(assistantText(events)).toContain(`[mock] echo: ${whileWorkingNote(null)}${TYPED}`);
     expect(daemon.chatState.get(chatId)?.activity).toBe('idle');
     expect(daemon.permissions.pendingFor(chatId)).toBeUndefined();
   });
@@ -148,7 +148,7 @@ describe('sending a message cancels the outstanding AskUserQuestion (spec/02)', 
     await tick(400);
 
     expect(toolResult(events, 'AskUserQuestion')).toBe(QUESTION_SUPERSEDED_MESSAGE);
-    expect(assistantText(events)).toContain(`[mock] echo: ${whileWorkingNote('user')}${TYPED}`);
+    expect(assistantText(events)).toContain(`[mock] echo: ${whileWorkingNote(null)}${TYPED}`);
     expect(daemon.chatState.get(chatId)?.activity).toBe('idle');
   });
 
@@ -247,7 +247,7 @@ describe('sending a message cancels the outstanding AskUserQuestion (spec/02)', 
 
     expect(permissionResponses(events)).toHaveLength(1);
     expect(
-      assistantText(events).filter((t) => t === `[mock] echo: ${whileWorkingNote('user')}${TYPED}`),
+      assistantText(events).filter((t) => t === `[mock] echo: ${whileWorkingNote(null)}${TYPED}`),
     ).toHaveLength(1);
   });
 });
@@ -270,13 +270,13 @@ describe('typing does NOT decide a tool approval (spec/02)', () => {
     expect(permissionResponses(events)).toHaveLength(0);
     expect(daemon.permissions.pendingFor(chatId)).toBe(req.requestId);
     expect(daemon.chatState.get(chatId)?.activity).toBe('awaiting-permission');
-    expect(assistantText(events)).not.toContain(`[mock] echo: ${whileWorkingNote('user')}${TYPED}`);
+    expect(assistantText(events)).not.toContain(`[mock] echo: ${whileWorkingNote(null)}${TYPED}`);
 
     // Answering it by hand still drains the queue, so the message was queued
     // rather than dropped.
     daemon.permissions.respond({ requestId: req.requestId, decision: 'approve' });
     await vi.waitFor(() =>
-      expect(assistantText(events)).toContain(`[mock] echo: ${whileWorkingNote('user')}${TYPED}`),
+      expect(assistantText(events)).toContain(`[mock] echo: ${whileWorkingNote(null)}${TYPED}`),
     );
   });
 });

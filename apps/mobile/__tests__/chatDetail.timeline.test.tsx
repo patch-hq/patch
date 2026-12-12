@@ -1673,24 +1673,63 @@ describe('messages exchanged with other agents', () => {
     expect(hasText(card, 'Not sent')).toBe(true);
   });
 
-  it('a reply another chat sent here is a "From" card that opens it', async () => {
+  it('a message another chat sent here is one collapsed "From" row that opens it', async () => {
     useChatStore.getState().applyEvent({
       type: 'chat.message',
       chatId: 'c1',
       seq: 1,
       role: 'user',
-      content: '[from Release notes; chat c-sender] Rebased, tests green.',
+      content: '[from Release notes; chat c-sender] Rebased, tests green.\n\nDetails below.',
     });
     const r = renderRN(<ChatDetailScreen />);
-    const card = findHost(r.root, byTestId('agent-msg-from'));
-    expect(hasText(card, 'From')).toBe(true);
-    expect(hasText(card, 'Release notes')).toBe(true);
-    expect(hasText(card, 'Rebased, tests green.')).toBe(true);
+    const row = findHost(r.root, byTestId('inbound-row'));
+    expect(hasText(findHost(row, byTestId('inbound-chip')), 'From')).toBe(true);
+    expect(hasText(row, 'Release notes')).toBe(true);
+    expect(hasText(row, 'Rebased, tests green.')).toBe(true);
     expect(hasText(r.root, '[from')).toBe(false);
+    expect(hasText(row, 'Details below.')).toBe(false);
     expect(findAllHost(r.root, byTestId('message-user'))).toHaveLength(0);
+    actSync(() => findHost(row, byTestId('inbound-toggle')).props.onPress());
+    const body = findHost(r.root, byTestId('inbound-body'));
+    expect(hasText(body, 'Details below.')).toBe(true);
     const { routerMock } = await import('./stubs/expo-router');
-    actSync(() => findHost(card, byTestId('agent-msg-link')).props.onPress());
+    actSync(() => findHost(body, byTestId('inbound-open-chat')).props.onPress());
     expect(routerMock.push).toHaveBeenCalledWith('/chats/c-sender');
+  });
+
+  it('a batch of finished chats is one "Automatic" row listing them', () => {
+    const { applyEvent } = useChatStore.getState();
+    applyEvent({
+      type: 'chat.note',
+      chatId: 'c1',
+      seq: 1,
+      label: 'Finished · Fix the build',
+      text: 'Last reply:\nGreen.',
+    });
+    applyEvent({
+      type: 'chat.note',
+      chatId: 'c1',
+      seq: 2,
+      label: 'Finished · Tidy the docs',
+      text: 'Last reply:\nTidied.',
+    });
+    applyEvent({
+      type: 'chat.message',
+      chatId: 'c1',
+      seq: 3,
+      role: 'user',
+      content: '2 chats finished in the last 30 min.',
+      origin: 'machine',
+    });
+    const r = renderRN(<ChatDetailScreen />);
+    expect(findAllHost(r.root, byTestId('inbound-row'))).toHaveLength(1);
+    expect(findAllHost(r.root, byTestId('line-note'))).toHaveLength(0);
+    const row = findHost(r.root, byTestId('inbound-row'));
+    expect(hasText(findHost(row, byTestId('inbound-chip')), 'Automatic')).toBe(true);
+    expect(hasText(row, 'Chats finished')).toBe(true);
+    expect(hasText(row, 'Fix the build and Tidy the docs')).toBe(true);
+    actSync(() => findHost(row, byTestId('inbound-toggle')).props.onPress());
+    expect(findAllHost(r.root, byTestId('inbound-item'))).toHaveLength(2);
   });
 
   it('a side thread\'s send-back is a "From" card', () => {

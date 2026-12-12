@@ -126,6 +126,7 @@ export const FolderInput = icon('FolderInput');
 export const ListTodo = icon('ListTodo');
 export const CircleX = icon('CircleX');
 export const CornerDownLeft = icon('CornerDownLeft');
+export const CornerDownRight = icon('CornerDownRight');
 export const Flag = icon('Flag');
 export const LayoutPanelTop = icon('LayoutPanelTop');
 export const Link2 = icon('Link2');

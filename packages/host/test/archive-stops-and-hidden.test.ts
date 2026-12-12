@@ -21,6 +21,7 @@ import type { SdkBackend } from '../src/sdkBackend.js';
 import { asServerSees } from './serverView.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
+import { withoutLabel } from './support/automaticLabel.js';
 
 const silent = pino({ level: 'silent' });
 const NOW = 1_700_000_000_000;
@@ -32,7 +33,7 @@ const NOW = 1_700_000_000_000;
 function backend(prompts: string[]): SdkBackend {
   return withSessions({
     run: async function* (opts) {
-      prompts.push(opts.prompt);
+      prompts.push(withoutLabel(opts.prompt));
       if (opts.prompt.includes('hang')) {
         await new Promise<void>((resolve) => {
           if (opts.abortController.signal.aborted) resolve();

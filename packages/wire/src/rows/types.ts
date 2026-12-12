@@ -33,6 +33,8 @@ export interface EntryRow<E extends Entry = Entry> extends RowBase {
   entry: E;
   /** Where the voice hand-off this message is stands. */
   handoff?: VoiceHandoffView;
+  /** A message not from the person: the notes that arrived with it, drawn inside its row rather than above it. */
+  notes?: readonly E[];
 }
 
 /** A run of consecutive transcript lines, drawn as one group. */

@@ -45,6 +45,7 @@ export {
 } from './flat.js';
 export {
   describeLine,
+  describeTrigger,
   type DescribableLine,
   type LineBody,
   type LineFormat,
@@ -53,3 +54,14 @@ export {
   type LineView,
 } from './describeLine.js';
 export { lineOf, jobSpawnLine, isQuietLine } from './lineOf.js';
+export {
+  inboundChip,
+  inboundItems,
+  inboundItemSummary,
+  inboundNames,
+  inboundOf,
+  inboundSource,
+  inboundSummary,
+  type Inbound,
+  type InboundItem,
+} from './inbound.js';

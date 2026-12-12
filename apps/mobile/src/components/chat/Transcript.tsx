@@ -106,6 +106,7 @@ export function Transcript({
           <>
             <TimelineItem
               entry={item.entry}
+              {...(item.notes ? { notes: item.notes } : {})}
               chatId={chatId}
               {...(item.handoff ? { handoff: item.handoff } : {})}
               {...(item.branchPoint ? { branchPoint: item.branchPoint } : {})}

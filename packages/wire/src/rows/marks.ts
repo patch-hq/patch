@@ -8,7 +8,12 @@ export function sameRow(a: Row<Entry>, b: Row<Entry>): boolean {
   switch (a.kind) {
     case 'entry': {
       const o = b as typeof a;
-      return a.entry === o.entry && a.handoff === o.handoff;
+      return (
+        a.entry === o.entry &&
+        a.handoff === o.handoff &&
+        (a.notes?.length ?? 0) === (o.notes?.length ?? 0) &&
+        (a.notes ?? []).every((n, i) => n === o.notes![i])
+      );
     }
     case 'lines': {
       const o = b as typeof a;

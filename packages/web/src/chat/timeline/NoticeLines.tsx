@@ -1,5 +1,5 @@
 import type { JSX } from 'react';
-import { type CallReply, type ChatSend } from '@patch/wire';
+import { type CallReply } from '@patch/wire';
 import { AgentMessageCard, useChatName } from '../../components/AgentMessageCard.js';
 import { Phone } from 'lucide-react';
 
@@ -73,12 +73,6 @@ function CallReplyCardBody({
       testid="call-reply"
     />
   );
-}
-
-// Another chat's `patch_send_to` that landed here, tagged with its sender.
-export function FromChatCard({ send }: { send: ChatSend }): JSX.Element {
-  const name = useChatName(send.chatId, send.title);
-  return <AgentMessageCard direction="from" name={name} chatId={send.chatId} text={send.message} />;
 }
 
 /** A voice turn's `[voice … • …] ` tag is plumbing, not part of what was said. */

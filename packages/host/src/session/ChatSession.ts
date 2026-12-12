@@ -8,6 +8,7 @@
 // one's `exited`, so two never overlap. It owns the one idle deadline: an hour
 // after going idle the session closes, and the next message starts it again.
 
+import { prefixKeepingCommandFirst } from '../leadCommand.js';
 import type {
   LiveSettings,
   ProviderSession,
@@ -343,8 +344,10 @@ export class ChatSession {
       if (!(launched && handed === 0) && this.needsOther(entry, proc)) break;
       if (this.mustHold(entry, proc)) break;
       const working = this.deps.ledger.in('handed', 'started').length > 0;
-      const said = working && entry.turn.whileWorking !== undefined ? entry.turn.whileWorking : '';
-      proc.provider.send(said === '' ? entry : { ...entry, content: said + entry.content });
+      const said = (working ? entry.turn.whileWorking : entry.turn.whenIdle) ?? '';
+      proc.provider.send(
+        said === '' ? entry : { ...entry, content: prefixKeepingCommandFirst(said, entry.content) },
+      );
       this.deps.ledger.advance(entry.uuid, 'handed');
       handed++;
     }

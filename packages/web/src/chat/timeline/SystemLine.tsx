@@ -34,7 +34,7 @@ import type { ChatEventEntry } from '../../stores/chatStore.js';
 import { CallReplyCard } from './NoticeLines.js';
 import { useLineActions, type LineAction } from './lineActions.js';
 
-const ICONS: Record<LineIcon, LucideIcon> = {
+export const ICONS: Record<LineIcon, LucideIcon> = {
   compact: Minimize2,
   shield: Shield,
   swap: ArrowLeftRight,

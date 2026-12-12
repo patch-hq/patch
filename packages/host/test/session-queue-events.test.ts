@@ -62,7 +62,7 @@ describe('a message waiting behind the agent’s work', () => {
 
     release();
     await tick(60);
-    expect(prompts).toEqual(['one', `${whileWorkingNote('user')}two`]);
+    expect(prompts).toEqual(['one', `${whileWorkingNote(null)}two`]);
     expect(of('chat.dequeued', 'L2')).toMatchObject([{ reason: 'running' }]);
     release();
   });

@@ -182,7 +182,7 @@ describe('message queueing (spec/04)', () => {
       void daemon.pump.sendInput({ chatId, message: 'three', localId: 'L3' });
       await waitFor(() => g.prompts.length >= 2);
       // Sent before the stop has finished, the agent is still working, so it is labelled.
-      expect(g.prompts[1]).toBe(awaitStop ? 'two' : `${whileWorkingNote('user')}two`);
+      expect(g.prompts[1]).toBe(awaitStop ? 'two' : `${whileWorkingNote(null)}two`);
       g.releaseNext(); // stale gate of the aborted turn
       g.releaseNext();
       await waitFor(() => g.prompts.length === 3);
@@ -377,8 +377,8 @@ describe('a busy host hands a message straight to the agent', () => {
     await waitFor(() => daemon.chatState.get(chatId)?.activity === 'idle');
     expect(g.prompts).toEqual([
       'one',
-      `${whileWorkingNote('user')}two`,
-      `${whileWorkingNote('user')}three`,
+      `${whileWorkingNote(null)}two`,
+      `${whileWorkingNote(null)}three`,
     ]);
   });
 
@@ -390,6 +390,6 @@ describe('a busy host hands a message straight to the agent', () => {
     await tick();
     void daemon.pump.sendInput({ chatId, message: 'two', localId: 'L2', sendNow: true });
     await waitFor(() => g.prompts.length === 2);
-    expect(g.prompts).toEqual(['one', `${whileWorkingNote('user')}two`]);
+    expect(g.prompts).toEqual(['one', `${whileWorkingNote(null)}two`]);
   });
 });

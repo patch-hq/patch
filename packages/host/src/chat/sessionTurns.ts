@@ -32,7 +32,7 @@ import { abandonPendingDecisions } from '../pendingDecisions.js';
 import { chatDirOf } from '../meta.js';
 import { extractNotes } from '../notes.js';
 import type { SendInputOptions } from '../sendOptions.js';
-import { whileWorkingNote } from './prompt.js';
+import { inboundOfTurn, whenIdleNote, whileWorkingNote } from './prompt.js';
 import { TurnStoppedError } from '../turnStopped.js';
 import { turnKey } from '../turnControl.js';
 import {
@@ -93,6 +93,8 @@ function askedOf(req: SendInputOptions): NonNullable<TurnMeta['asked']> {
 }
 
 function turnMetaOf(req: SendInputOptions): TurnMeta {
+  const inbound = inboundOfTurn(req);
+  const whenIdle = whenIdleNote(inbound);
   return {
     ...(req.origin === 'machine' ? { origin: 'machine' as const } : {}),
     ...(req.jobTrigger ? { jobTrigger: true } : {}),
@@ -103,7 +105,8 @@ function turnMetaOf(req: SendInputOptions): TurnMeta {
     ...(req.fork ? { fork: req.fork } : {}),
     ...(req.ahead ? { ahead: true } : {}),
     asked: askedOf(req),
-    whileWorking: whileWorkingNote(req.origin),
+    whileWorking: whileWorkingNote(inbound),
+    ...(whenIdle !== undefined ? { whenIdle } : {}),
   };
 }
 
