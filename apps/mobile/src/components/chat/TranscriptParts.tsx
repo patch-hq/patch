@@ -55,7 +55,15 @@ export function TurnEndDivider({
 export function EmptyTranscript({ replaying }: { replaying: boolean }): React.ReactElement {
   const colors = useTheme();
   return (
-    <View style={{ alignItems: 'center', paddingHorizontal: space.xl, paddingVertical: space.xxl }}>
+    // The transcript list is inverted and flips its empty slot with it: flip it back.
+    <View
+      style={{
+        transform: [{ scaleY: -1 }],
+        alignItems: 'center',
+        paddingHorizontal: space.xl,
+        paddingVertical: space.xxl,
+      }}
+    >
       <EmptyChatArt />
       <Text
         style={{
