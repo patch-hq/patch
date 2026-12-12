@@ -6,19 +6,22 @@ import { settingsUrl, stubSettingsApi, wsSent } from './settingsHarness';
 
 type Verdict = Record<string, unknown>;
 
-function verdict(page: Page, compat: Verdict): Promise<void> {
-  return page.evaluate((c) => {
-    const w = window as unknown as {
-      __presenceStore: {
-        getState(): {
-          hosts: Record<string, { host: Record<string, unknown> }>;
-          setHostReport(r: Record<string, unknown>): void;
+function verdict(page: Page, compat: Verdict, update?: Verdict): Promise<void> {
+  return page.evaluate(
+    ([c, u]) => {
+      const w = window as unknown as {
+        __presenceStore: {
+          getState(): {
+            hosts: Record<string, { host: Record<string, unknown> }>;
+            setHostReport(r: Record<string, unknown>): void;
+          };
         };
       };
-    };
-    const s = w.__presenceStore.getState();
-    s.setHostReport({ ...s.hosts['d1']!.host, compat: c });
-  }, compat);
+      const s = w.__presenceStore.getState();
+      s.setHostReport({ ...s.hosts['d1']!.host, compat: c, update: u });
+    },
+    [compat, update] as const,
+  );
 }
 
 const TOO_OLD = {
@@ -71,4 +74,24 @@ test('a host ahead of the server says the server must update, and Update now upd
   );
   await page.getByTestId('needs-update-d1-button').click();
   await expect.poll(() => updated).toBe(1);
+});
+
+test('a host stuck on a rejected build says why, and Try again updates that host', async ({
+  page,
+}) => {
+  await verdict(
+    page,
+    { state: 'compatible' },
+    {
+      wanted: '1.1.3500',
+      stuck: true,
+      since: 1,
+      outcome: { result: 'rolled-back', code: 'probation', message: 'exit 1', at: 1 },
+    },
+  );
+  await expect(page.getByTestId('needs-update-d1')).toHaveText(
+    /dev-host can’t update to 1\.1\.3500.*exit 1.*Try again/,
+  );
+  await page.getByTestId('needs-update-d1-button').click();
+  expect(await wsSent(page)).toContainEqual({ type: 'host.update', hostId: 'd1' });
 });

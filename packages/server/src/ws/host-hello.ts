@@ -196,7 +196,7 @@ export class HostHello {
       socket.send(encode({ type: 'host.stage', hostId, version: stage }));
     }
     const verdict = hostCompat(hostVersion, serverVersion);
-    if (verdict.state === 'compatible') return;
+    if (!verdict || verdict.state === 'compatible') return;
     const ctx = { hostId, hostVersion, serverVersion, publishedVersion, verdict };
     if (verdict.remedy === 'update_server') {
       log.info(ctx, 'host is ahead of the server; surfaces tell the user to update the server');

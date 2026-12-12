@@ -58,4 +58,24 @@ describe('NeedsUpdateBanner', () => {
     await actAsync(() => findHost(r.root, byTestId('needs-update-mac-button')).props.onPress());
     expect(api.updateAll).toHaveBeenCalledTimes(1);
   });
+
+  it('a host stuck on a rejected build says why, and Try again sends host.update', async () => {
+    reportHost('mac', {
+      hostName: 'Work Mac',
+      compat: { state: 'compatible' },
+      update: {
+        wanted: '1.1.3500',
+        stuck: true,
+        since: 1,
+        outcome: { result: 'rolled-back', code: 'probation', message: 'exit 1', at: 1 },
+      },
+    });
+    const r = renderRN(<NeedsUpdateBanner />);
+    const text = textOf(findHost(r.root, byTestId('needs-update-mac')));
+    expect(text).toContain('Work Mac can’t update to 1.1.3500');
+    expect(text).toContain('exit 1');
+    expect(text).toContain('Try again');
+    await actAsync(() => findHost(r.root, byTestId('needs-update-mac-button')).props.onPress());
+    expect(wsMock.send).toHaveBeenCalledWith({ type: 'host.update', hostId: 'mac' });
+  });
 });

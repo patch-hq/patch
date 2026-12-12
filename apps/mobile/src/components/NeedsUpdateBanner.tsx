@@ -1,29 +1,28 @@
-// A host the server cannot work with as it is (spec/15 § Needs-update banner): the server's
-// verdict as one message and one button, on the Chats tab. Nothing while every host is
-// compatible. Not dismissible: the verdict ends when the update does.
+// A host that needs an update it has not made (spec/15 § Needs-update banner): one message
+// and one button per host from `hostNotice`, on the Chats tab. Nothing while every host is
+// fine. Not dismissible: the notice ends when the update does.
 
 import React, { useState } from 'react';
 import { Alert, Pressable, Text, View } from 'react-native';
-import { describeCompat, type CompatVerdict } from '@patch/wire';
+import { hostNotice } from '@patch/wire';
 import { api } from '../api/rest';
-import { hostNameOf, usePresenceStore, type HostPresence } from '../stores/presenceStore';
+import { usePresenceStore, type HostPresence } from '../stores/presenceStore';
 import { sendToHost } from './settings/hostSend';
 import { radii, space, typography, useTheme } from '../lib/theme';
 
-type NeedsUpdate = Exclude<CompatVerdict, { state: 'compatible' }>;
+type Notice = NonNullable<ReturnType<typeof hostNotice>>;
 
 function NeedsUpdateRow({
   host,
-  verdict,
+  notice,
 }: {
   host: HostPresence;
-  verdict: NeedsUpdate;
+  notice: Notice;
 }): React.ReactElement {
   const colors = useTheme();
   const [busy, setBusy] = useState(false);
-  const text = describeCompat(hostNameOf(host, host.hostId), verdict);
   const press = (): void => {
-    if (verdict.remedy === 'update_host') {
+    if (notice.remedy === 'update_host') {
       setBusy(sendToHost(host.hostId, { type: 'host.update', hostId: host.hostId }, 'Update'));
       return;
     }
@@ -47,7 +46,7 @@ function NeedsUpdateRow({
         gap: space.sm,
       }}
     >
-      <Text style={{ color: colors.leafSoft, ...typography.meta }}>{text}</Text>
+      <Text style={{ color: colors.leafSoft, ...typography.meta }}>{notice.text}</Text>
       <Pressable
         testID={`needs-update-${host.hostId}-button`}
         accessibilityRole="button"
@@ -55,7 +54,7 @@ function NeedsUpdateRow({
         onPress={press}
       >
         <Text style={{ color: colors.leafSoft, ...typography.meta }}>
-          {busy ? 'Updating…' : 'Update now'}
+          {busy ? 'Updating…' : notice.retry ? 'Try again' : 'Update now'}
         </Text>
       </Pressable>
     </View>
@@ -65,14 +64,14 @@ function NeedsUpdateRow({
 export function NeedsUpdateBanner(): React.ReactElement | null {
   const hosts = usePresenceStore((s) => s.hosts);
   const rows = Object.values(hosts).flatMap((host) => {
-    const verdict = host.host?.compat;
-    return verdict && verdict.state !== 'compatible' ? [{ host, verdict }] : [];
+    const notice = host.host && hostNotice(host.host);
+    return notice ? [{ host, notice }] : [];
   });
   if (rows.length === 0) return null;
   return (
     <>
-      {rows.map(({ host, verdict }) => (
-        <NeedsUpdateRow key={host.hostId} host={host} verdict={verdict} />
+      {rows.map(({ host, notice }) => (
+        <NeedsUpdateRow key={host.hostId} host={host} notice={notice} />
       ))}
     </>
   );
