@@ -8,7 +8,7 @@ import React from 'react';
 import { Text, View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import type { PromptEntry, PromptOverrides } from '@patch/wire';
-import { fonts, space, typography, useTheme } from '../../lib/theme';
+import { space, typography, useTheme } from '../../lib/theme';
 import {
   hashText,
   isEdited,
@@ -351,7 +351,6 @@ function Diff({ from, to, id }: { from: string; to: string; id: string }): React
         backgroundColor: colors.bgSoft,
         padding: space.sm,
         borderRadius: 6,
-        fontFamily: fonts.mono,
       }}
     >
       {same
