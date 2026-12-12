@@ -37,7 +37,7 @@ function backend(prompts: string[], next: () => Error | undefined): SdkBackend {
   });
 }
 
-function setup(next: () => Error | undefined, net = { up: true }) {
+function setup(next: () => Error | undefined, net = { up: true }, link = { up: false }) {
   const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-retry-f-')));
   const events: WireEvent[] = [];
   const prompts: string[] = [];
@@ -50,8 +50,9 @@ function setup(next: () => Error | undefined, net = { up: true }) {
     logger: pino({ level: 'silent' }),
     generateChatId: () => 'chat-1',
     providerReachable: async () => net.up,
+    isLinkOnline: () => link.up,
   });
-  return { daemon, events, prompts, folder, net };
+  return { daemon, events, prompts, folder, net, link };
 }
 
 const tick = (ms = 50) => vi.advanceTimersByTimeAsync(ms);
@@ -97,6 +98,38 @@ describe('no network', () => {
     daemon.parks.lookForConnection();
     await tick();
     expect(prompts).toHaveLength(2);
+    expect(errorsOn(events)).toEqual([]);
+    daemon.shutdown();
+  });
+});
+
+describe('a provider that cannot be reached while the server link is up', () => {
+  it('backs off, re-checks each time, says so, and carries on when it answers', async () => {
+    let fail = true;
+    const { daemon, events, prompts, folder, net } = setup(
+      () => (fail ? new Error('API Error: getaddrinfo ENOTFOUND api.anthropic.com') : undefined),
+      { up: false },
+      { up: true },
+    );
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'go', localId: 'l1' });
+    await tick();
+    expect(lastFacts(events, chatId)).toMatchObject({
+      retrying: { cause: 'unreachable', provider: 'Claude', attempt: 1 },
+    });
+    expect(lastFacts(events, chatId)?.waitingForConnection).toBeUndefined();
+    await tick(5_100);
+    expect(prompts).toHaveLength(2);
+    expect(lastFacts(events, chatId)).toMatchObject({ retrying: { attempt: 2 } });
+    await tick(10_100);
+    expect(prompts).toHaveLength(3);
+    // The provider answers: the next look carries on, with no other turn and no Continue.
+    net.up = true;
+    fail = false;
+    prompts.length = 0;
+    await tick(20_100);
+    expect(prompts).toHaveLength(1);
+    expect(lastFacts(events, chatId)?.retrying).toBeNull();
     expect(errorsOn(events)).toEqual([]);
     daemon.shutdown();
   });

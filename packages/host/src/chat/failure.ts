@@ -54,6 +54,8 @@ export interface FailureFacts {
   brokenTries: number;
   /** Whether the provider answers from here at all; asked only when nothing else has named the cause. */
   reachable: () => Promise<boolean>;
+  /** The host's link to the server is up: a provider that cannot be reached then is an outage, not no network. */
+  linkUp: boolean;
 }
 
 export type FailureAction =
@@ -69,7 +71,7 @@ export type FailureAction =
     }
   | { kind: 'credentialRejected' }
   | { kind: 'modeDowngraded'; err: PermissionModeDowngradedError }
-  | { kind: 'wait'; cause: RetryClass }
+  | { kind: 'wait'; cause: RetryClass; unreachable?: true }
   | {
       kind: 'fail';
       sessionInvalid: boolean;
@@ -180,7 +182,12 @@ export async function decideFailure(err: unknown, f: FailureFacts): Promise<Fail
   const blockedOnCredit = stated !== undefined || hostOutOfCredit || limit?.resetsAt !== undefined;
   if (!sessionInvalid && !blockedOnCredit && f.canWait && !permanentCause(err)) {
     // Safe to go on from, so one of the retry policy's three classes (retryPolicy.ts).
-    if (!(await f.reachable())) return withTried({ kind: 'wait', cause: 'network' });
+    if (!(await f.reachable()))
+      return withTried(
+        f.linkUp
+          ? { kind: 'wait', cause: 'outage', unreachable: true }
+          : { kind: 'wait', cause: 'network' },
+      );
     if (passingCause(err)) return withTried({ kind: 'wait', cause: 'outage' });
     if (f.brokenTries + 1 < RETRY_POLICY.broken.tries)
       return withTried({ kind: 'wait', cause: 'broken' });
@@ -212,7 +219,7 @@ export type FailureHost = ChatPart<
   | 'sideTurns'
   | 'snooze'
   | 'reportHistoryFailure',
-  'hostId' | 'accountService' | 'durableTurns' | 'providerReachable'
+  'hostId' | 'accountService' | 'durableTurns' | 'providerReachable' | 'isLinkOnline'
 >;
 
 type LastError = ChatLastError;
@@ -303,12 +310,15 @@ export class FailureHandler {
         : [scopes?.session, scopes?.week, host.opts.accountService.limitInfo(failed)?.resetsAt],
       credentialRejected: this.credentialRejection(chatId, errMsg) !== undefined,
       canWait: side ? traits.apiOrigin !== undefined : turn.policy.parks,
-      // A side branch waits for its provider, and a failure nothing named fails there as before.
-      brokenTries: side ? RETRY_POLICY.broken.tries : host.parks.brokenTries(chatId),
+      brokenTries: side
+        ? host.parks.branchBrokenTries(chatId, turn.track!)
+        : host.parks.brokenTries(chatId),
+      linkUp: host.opts.isLinkOnline?.() === true,
       reachable: async () =>
         traits.apiOrigin === undefined || (await host.opts.providerReachable(traits.apiOrigin)),
     });
     if (plan.tried) host.accounts.setTried(chatId, plan.tried);
+    if (side && plan.action.kind !== 'wait') host.parks.forgetBranchTries(chatId, turn.track!);
     if (side) return this.applyOnTrack(chatId, err, errMsg, plan.action, turn);
     // A turn that is not waiting again has used up its tries: the next one starts afresh.
     if (plan.action.kind !== 'wait') host.parks.forgetTries(chatId);
@@ -316,7 +326,13 @@ export class FailureHandler {
   }
 
   /** The turn is safe to go on from: it waits as its class says (retryPolicy.ts), and says why on the chat's status. */
-  private park(chatId: string, cause: RetryClass, err: unknown, turn: TurnRun): FailureOutcome {
+  private park(
+    chatId: string,
+    cause: RetryClass,
+    unreachable: boolean,
+    err: unknown,
+    turn: TurnRun,
+  ): FailureOutcome {
     const { host } = this;
     host.parks.parkWait(
       chatId,
@@ -327,16 +343,19 @@ export class FailureHandler {
         taken: turn.acknowledged,
       },
       cause,
+      unreachable,
     );
     host.chatState.setActivity(chatId, 'idle');
     host.emitState(chatId);
     host.logger.warn(
       { chatId, cause, err },
       cause === 'network'
-        ? 'provider unreachable: the turn waits for the connection'
-        : cause === 'outage'
-          ? 'provider erroring: the turn waits, then tries again'
-          : 'turn failed with no named cause: it will be tried again',
+        ? 'no network: the turn waits for the connection'
+        : unreachable
+          ? 'provider unreachable while the server link is up: the turn waits, then tries again'
+          : cause === 'outage'
+            ? 'provider erroring: the turn waits, then tries again'
+            : 'turn failed with no named cause: it will be tried again',
     );
     return { turnError: undefined };
   }
@@ -370,12 +389,12 @@ export class FailureHandler {
         const branchId = turn.track!;
         // What the agent took is carried on with one visible Continue; what it never took is sent as it was.
         const message = turn.acknowledged ? CONTINUE_TEXT : turn.prompt;
-        host.parks.waitOnBranch(chatId, branchId, traits.apiOrigin!, () =>
+        host.parks.waitOnBranch(chatId, branchId, action.cause, action.unreachable === true, () =>
           host.sideTurns.send({ chatId, branchId, message, localId: randomUUID() }),
         );
         host.logger.warn(
-          { chatId, branchId },
-          'provider unreachable: the side branch waits for the connection',
+          { chatId, branchId, cause: action.cause, err },
+          'side branch turn waits, then tries again',
         );
         return { turnError: undefined };
       }
@@ -440,7 +459,7 @@ export class FailureHandler {
       case 'continued':
         return { turnError: undefined };
       case 'wait':
-        return this.park(chatId, action.cause, err, turn);
+        return this.park(chatId, action.cause, action.unreachable === true, err, turn);
       case 'failover': {
         host.logger.warn(
           { chatId, spentAccount: action.failed ?? null, runningOn: action.next },

@@ -1,7 +1,7 @@
 // A side branch's turn fails by the same decision as the chat's own (`decideFailure`): a passing cause waits and
 // carries on that branch's session, a permanent one fails with its name, and one nothing names is logged as unclassified.
 
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { mkdtempSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -18,7 +18,7 @@ import { withSessions } from './support/sessions.js';
 import { readBack } from './helpers/readBack.js';
 import { sideAt } from './forkPointFromLog.js';
 
-function setup(failure: Error, net = { up: false }) {
+function setup(failure: Error, net = { up: false }, opts: { link?: boolean; fails?: number } = {}) {
   const home = mkdtempSync(join(tmpdir(), 'patch-sidefail-'));
   const folder = mkdtempSync(join(tmpdir(), 'patch-sidefail-f-'));
   mkdirSync(folder, { recursive: true });
@@ -26,11 +26,11 @@ function setup(failure: Error, net = { up: false }) {
   const sdk = createMockSdkBackend({ claudeProjectsRoot: projectsRoot });
   const prompts: string[] = [];
   const run = sdk.run.bind(sdk);
-  let failed = false;
+  let failures = 0;
   sdk.run = (o) => {
     prompts.push(o.prompt);
-    if (o.prompt.includes('side question') && !failed) {
-      failed = true;
+    if (o.prompt.includes('side question') && failures < (opts.fails ?? 1)) {
+      failures += 1;
       return (async function* () {
         throw failure;
       })();
@@ -58,12 +58,9 @@ function setup(failure: Error, net = { up: false }) {
     logger,
     generateChatId: () => 'chat-1',
     providerReachable: async () => net.up,
+    isLinkOnline: () => opts.link === true,
+    retryDelayMs: () => 20,
   });
-  // The first look is seconds away; a test does not wait that long.
-  const wait = daemon.parks.waitOnBranch.bind(daemon.parks);
-  vi.spyOn(daemon.parks, 'waitOnBranch').mockImplementation((c, b, o, r, ms) =>
-    wait(c, b, o, r, ms ?? 20),
-  );
   return { daemon, events, folder, prompts, logs, net };
 }
 
@@ -100,7 +97,7 @@ const assistantTexts = (events: WireEvent[]): string[] =>
   events.flatMap((e) => (e.type === 'chat.message' && e.role === 'assistant' ? [e.content] : []));
 
 describe('a side branch turn that fails', () => {
-  it('waits on ENOTFOUND and then goes on, on its own branch', async () => {
+  it('with no network at all waits for an event, with no timer, and then goes on, on its own branch', async () => {
     const t = setup(new Error('API Error: getaddrinfo ENOTFOUND api.anthropic.com'));
     const { replay, errors, chatId } = await sideTurn(t);
     await settle();
@@ -110,6 +107,9 @@ describe('a side branch turn that fails', () => {
 
     t.net.up = true;
     await settle(300);
+    expect(t.prompts.filter((p) => p.includes('side question'))).toHaveLength(1);
+    t.daemon.parks.lookForConnection();
+    await settle(300);
     expect(t.prompts.filter((p) => p.includes('side question'))).toHaveLength(2);
     expect(assistantTexts(replay()).length).toBeGreaterThan(before);
     expect(errors()).toEqual([]);
@@ -117,10 +117,39 @@ describe('a side branch turn that fails', () => {
     t.daemon.shutdown();
   });
 
+  it('with the server link up, backs off and goes on by itself once the provider answers', async () => {
+    const t = setup(
+      new Error('API Error: getaddrinfo ENOTFOUND api.anthropic.com'),
+      { up: false },
+      { link: true, fails: 3 },
+    );
+    const { replay, errors } = await sideTurn(t);
+    await settle(60);
+    // Still unreachable: it looked again and kept waiting, never failing.
+    expect(errors()).toEqual([]);
+    expect(t.prompts.filter((p) => p.includes('side question')).length).toBeGreaterThan(1);
+    t.net.up = true;
+    await settle(300);
+    expect(assistantTexts(replay()).length).toBeGreaterThan(1);
+    expect(errors()).toEqual([]);
+    t.daemon.shutdown();
+  });
+
+  it('is tried three times in all when nothing names the cause, then fails naming it', async () => {
+    const t = setup(new Error('something nobody has seen'), { up: true }, { fails: 9 });
+    const { errors } = await sideTurn(t);
+    await settle(400);
+    expect(t.prompts.filter((p) => p.includes('side question'))).toHaveLength(3);
+    expect(errors()).toHaveLength(1);
+    expect(errors()[0]!.message).toContain('nobody has seen');
+    t.daemon.shutdown();
+  });
+
   it('fails with its name on a provider refusal (400), and does not wait', async () => {
-    const t = setup(new TurnFailedError('API Error: 400 invalid_request_error', undefined), {
-      up: true,
-    });
+    const t = setup(
+      new TurnFailedError('API Error: 400 invalid_request_error', undefined, false, true),
+      { up: true },
+    );
     const { errors } = await sideTurn(t);
     await settle(300);
     expect(errors().map((e) => e.code)).toEqual(['sdk_error']);
@@ -131,9 +160,9 @@ describe('a side branch turn that fails', () => {
   });
 
   it('is logged as unclassified when nothing names the cause, and still fails', async () => {
-    const t = setup(new Error('something nobody has seen'), { up: true });
+    const t = setup(new Error('something nobody has seen'), { up: true }, { fails: 9 });
     const { errors } = await sideTurn(t);
-    await settle();
+    await settle(400);
     expect(errors()).toHaveLength(1);
     const logged = t.logs.find((l) => l['unclassified'] === true);
     expect(logged).toMatchObject({ level: 50, provider: expect.any(String) });
