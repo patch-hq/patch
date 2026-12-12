@@ -136,7 +136,8 @@ describe('resuming parked turns', () => {
     expect(probe.order).toEqual(Array.from({ length: 8 }, (_, i) => `turn-${i}`));
     expect(probe.completed).toHaveLength(8);
     daemon.shutdown();
-  });
+    // The test's own budget has to cover the wait above (15s), or a slow machine times out first.
+  }, 30_000);
 
   it('six chats on one account all start within seconds while the first runs a long turn', async () => {
     const { daemon, probe, ids } = await parkChats(6);

@@ -95,11 +95,13 @@ async function interruptedChat(
   const first = host(home, firstBackend, cfg);
   const chatId = await first.daemon.spawner.spawn({ folder });
   void first.daemon.pump.sendInput({ chatId, message: 'first', localId: 'L0' });
-  await tick();
+  await vi.waitFor(() => expect(gates).toHaveLength(1), { timeout: 10_000 });
   gates.shift()?.();
-  await tick();
+  await vi.waitFor(() => expect(first.metaStore.read(chatId)?.pendingTurn).toBeUndefined(), {
+    timeout: 10_000,
+  });
   void first.daemon.pump.sendInput({ chatId, message: 'running', localId: 'L1' });
-  await tick();
+  await vi.waitFor(() => expect(gates).toHaveLength(1), { timeout: 10_000 });
   const dir = leaveTurn(cfg, chatId, 'L1', state, { offset: 42, envelopes: 2 });
 
   const seen: SdkRunOptions[] = [];
@@ -361,7 +363,8 @@ describe('resuming a turn that outlived the host', () => {
         }),
       );
     });
-    expect(seen.length).toBeGreaterThanOrEqual(1);
+    // The overdue wake is the second turn: wait for it rather than guess how long it takes.
+    await vi.waitFor(() => expect(seen).toHaveLength(2), { timeout: 10_000 });
     expect(seen[0]?.prompt).toBe('running');
     expect(seen[0]?.durableTurn).toMatchObject({
       chatId,
@@ -369,7 +372,6 @@ describe('resuming a turn that outlived the host', () => {
       attach: { consumed: { offset: 42, envelopes: 2 } },
     });
     expect(seen[0]?.durableTurn?.config).toBe(cfg);
-    expect(seen.length).toBe(2);
     expect(seen[1]?.prompt).toContain('check in');
   });
 

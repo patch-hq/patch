@@ -5,7 +5,7 @@
 // status reflects the chat as a whole; and a side branch can send its
 // conclusion back into its parent track.
 
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import { editPrompts, resetPrompts } from './helpers/promptEdits.js';
 
 afterEach(resetPrompts);
@@ -115,6 +115,10 @@ function lastState(events: WireEvent[]): ChatStateEvent {
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
+/** Waits for a fact instead of sleeping: a fixed sleep is too short on a loaded machine. */
+const until = (check: () => void): Promise<void> =>
+  vi.waitFor(check, { timeout: 10_000, interval: 1 });
+
 describe('spec/04 § Branching — parallel branches', () => {
   it('two side branches run genuinely concurrently, not serially', async () => {
     const { daemon, sdk, events, folder } = setup({ turnDelayMs: 120 });
@@ -173,7 +177,7 @@ describe('spec/04 § Branching — parallel branches', () => {
       localId: 's1',
     });
     // Let the side branch reach its permission request before asserting.
-    await sleep(20);
+    await until(() => expect(events.some((e) => e.type === 'chat.permission_request')).toBe(true));
 
     const graph = lastBranches(events);
     const sideBranchId = graph.branches[1]!.branchId;
@@ -211,7 +215,10 @@ describe('spec/04 § Branching — parallel branches', () => {
       message: 'a long side thread',
       localId: 's1',
     });
-    await sleep(20); // let the side branch's turn actually start
+    // let the side branch's turn actually start
+    await until(() =>
+      expect(lastBranches(events).branches.some((b) => b.running === true)).toBe(true),
+    );
 
     await daemon.lifecycle.setArchived(chatId, true);
     // The abort unblocks the side branch's own turn promptly rather than
@@ -238,8 +245,7 @@ describe('spec/04 § Branching — parallel branches', () => {
       message: 'side work',
       localId: 's1',
     });
-    await sleep(20);
-    expect(lastState(events).activity).toBe('running');
+    await until(() => expect(lastState(events).activity).toBe('running'));
 
     await sidePromise;
     expect(lastState(events).activity).toBe('idle');
@@ -259,12 +265,8 @@ describe('spec/04 § Branching — parallel branches', () => {
       message: 'name me please',
       localId: 's1',
     });
-    // Title generation is fire-and-forget; give the microtask queue a turn.
-    await sleep(10);
-
-    const graph = lastBranches(events);
-    const side = graph.branches[1]!;
-    expect(side.name).toBe('Re: name me please');
+    // Title generation is fire-and-forget: wait for the name to land.
+    await until(() => expect(lastBranches(events).branches[1]!.name).toBe('Re: name me please'));
   });
 
   it('a side branch has `running: true` on chat.branches while its turn is in flight, cleared once it settles', async () => {
@@ -279,11 +281,8 @@ describe('spec/04 § Branching — parallel branches', () => {
       message: 'side work',
       localId: 's1',
     });
-    await sleep(20);
+    await until(() => expect(lastBranches(events).branches[1]?.running).toBe(true));
     const sideBranchId = lastBranches(events).branches[1]!.branchId;
-    expect(lastBranches(events).branches.find((b) => b.branchId === sideBranchId)!.running).toBe(
-      true,
-    );
     // The active (root) branch is untouched by the side branch's own flag.
     expect(lastBranches(events).branches[0]!.running).toBeUndefined();
 
@@ -430,7 +429,7 @@ describe('spec/04 § Branching — parallel branches', () => {
     await daemon.pump.sendInput({ chatId, message: 'first question', localId: 'l1' });
     const firstTurn = replies(replay(daemon, chatId))[0]!;
     const sideRun = sideAt(daemon, { chatId, seq: firstTurn.seq, message: 'one', localId: 's1' });
-    await sleep(15);
+    await until(() => expect(lastBranches(events).branches[1]?.running).toBe(true));
     const sideBranchId = lastBranches(events).branches[1]!.branchId;
     await daemon.pump.sendInput({ chatId, branchId: sideBranchId, message: 'two', localId: 's2' });
     await sideRun;
