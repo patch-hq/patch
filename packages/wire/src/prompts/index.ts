@@ -7,6 +7,7 @@ import { GOAL_ENTRIES } from './goal.js';
 import { JOB_ENTRIES, MEETING_ENTRIES } from './meetings.js';
 import { NOTE_ENTRIES } from './notes.js';
 import { ONESHOT_ENTRIES } from './oneshots.js';
+import { TOOL_ENTRIES } from './tools.js';
 import { VOICE_ENTRIES } from './voice.js';
 import type { PromptEntry } from './types.js';
 
@@ -16,6 +17,13 @@ export * from './catalogue.js';
 export * from './legacy.js';
 export * from './context.js';
 export * from './sent.js';
+export { GENERATED_TOOL_PROMPTS } from './tools.generated.js';
+export {
+  patchToolPromptId,
+  voiceToolPromptId,
+  type GeneratedTool,
+  type GeneratedToolPrompts,
+} from './tools.js';
 
 /** Every Patch prompt, group by group in the order of the Prompts page. */
 export const PROMPT_ENTRIES: readonly PromptEntry[] = [
@@ -26,6 +34,7 @@ export const PROMPT_ENTRIES: readonly PromptEntry[] = [
   ...MEETING_ENTRIES,
   ...ONESHOT_ENTRIES,
   ...VOICE_ENTRIES,
+  ...TOOL_ENTRIES,
 ];
 
 export const PROMPT_CATALOGUE = createCatalogue(PROMPT_ENTRIES);

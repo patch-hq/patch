@@ -11,7 +11,7 @@
 // NO FALLBACK: any failure — no credential, SDK error, timeout, no verdict given — resolves to
 // null and the host reports it; the next stop tries again.
 
-import { DEFAULT_GOAL_MODEL, isEndpointModel } from '@patch/wire';
+import { DEFAULT_GOAL_MODEL, PromptRenderError, isEndpointModel } from '@patch/wire';
 import type { Logger } from 'pino';
 import type { OAuthCheckResult } from './hostOptions.js';
 import type { GoalEvalInput, GoalEvalResult } from './goalEvalTypes.js';
@@ -96,6 +96,8 @@ export function makeGoalEvaluator(
       }
       return given;
     } catch (err) {
+      // An edit that cannot be rendered is not "no answer": the goal runner puts its message on the chat.
+      if (err instanceof PromptRenderError) throw err;
       if (abortController.signal.aborted) {
         opts.logger?.warn(
           { chatId: input.chatId },

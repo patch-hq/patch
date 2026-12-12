@@ -1,4 +1,5 @@
 import type { Logger } from 'pino';
+import { prompts } from '../promptStore.js';
 import { buildControl } from '../control/app.js';
 import type { ControlDeps as ControlSocketDeps } from '../control/deps.js';
 import { listenOnSocket, localHostControls } from '../controlHost.js';
@@ -55,7 +56,7 @@ export async function assembleControl(d: ControlDeps) {
   const meetings = d.meetings;
   const link = d.serverLink;
   const app = await buildControl({
-    toolPromptOverrides: () => settings.toolPromptOverrides,
+    toolPromptOverrides: () => prompts.editsWithPrefix('tool.', 'tools.'),
     logger: true,
     daemon,
     localKey,

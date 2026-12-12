@@ -81,6 +81,8 @@ export async function buildSdkOptions(
   const { state, oauth, turnIds } = i;
   const mcpServer = host.mcpServerFor(chatId, state.model, run.track);
   const harness = host.harnessConfig;
+  // A tool edit that cannot be applied stops the turn here, naming the prompt, rather than in the tool server.
+  prompts.editsWithPrefix('tool.', 'tools.');
   const systemPrompt = prompts.text('agent.system-prompt');
   const appended = host.appendedPromptFor(chatId);
   return {

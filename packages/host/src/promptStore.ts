@@ -59,6 +59,33 @@ export class PromptStore {
     return edited;
   }
 
+  /** Whether the catalogue has a prompt called `id`. */
+  has(id: string): boolean {
+    return this.catalogue.has(id);
+  }
+
+  /**
+   * The user's edit of `id`, validated, or undefined when it is unedited. For text whose default
+   * lives in code (a tool's description): the code supplies the default, the store only the edit.
+   */
+  editedText(id: string): string | undefined {
+    return this.edited(id) ? this.text(id) : undefined;
+  }
+
+  /**
+   * Every edit of a prompt whose id starts with one of `prefixes`, by id. Each is validated, so a
+   * bad edit throws a `PromptRenderError` naming the prompt rather than reaching the model.
+   */
+  editsWithPrefix(...prefixes: string[]): Record<string, string> {
+    const out: Record<string, string> = {};
+    for (const entry of this.catalogue.all) {
+      if (!prefixes.some((p) => entry.id.startsWith(p))) continue;
+      const text = this.editedText(entry.id);
+      if (text !== undefined) out[entry.id] = text;
+    }
+    return out;
+  }
+
   /** Whether the user has edited `id` (in either store). */
   edited(id: string): boolean {
     return this.edit(this.catalogue.get(id)) !== undefined;

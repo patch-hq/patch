@@ -6,6 +6,7 @@
 //
 // A key is `<area>.<what>[.<branch>...]`, lower-case, dots only. It names the file `<key>.txt`.
 
+import { paramList } from '../helpers/toolParams.js';
 import {
   DEFAULT_GOAL_MODEL,
   DEFAULT_VOICE_GUEST_PROMPT,
@@ -176,31 +177,6 @@ const SPEAKER_PROFILES: Record<'owner' | 'household' | 'guest', VoiceProfile> = 
 // ---------------------------------------------------------------------------
 // Tools: description and every parameter description, read off the real MCP server
 
-type ZodLike = { _def: Record<string, unknown> };
-
-function paramDescriptions(schema: unknown, path: string, out: string[]): void {
-  let node = schema as ZodLike | undefined;
-  while (node && node._def) {
-    const def = node._def;
-    const description = def['description'];
-    if (typeof description === 'string') out.push(`${path}: ${description}`);
-    const inner = def['innerType'] ?? def['schema'];
-    if (inner) {
-      node = inner as ZodLike;
-      continue;
-    }
-    if (def['typeName'] === 'ZodArray') {
-      paramDescriptions(def['type'], `${path}[]`, out);
-    } else if (def['typeName'] === 'ZodObject') {
-      const shape = (def['shape'] as () => Record<string, unknown>)();
-      for (const [k, v] of Object.entries(shape)) {
-        paramDescriptions(v, path === '' ? k : `${path}.${k}`, out);
-      }
-    }
-    return;
-  }
-}
-
 function toolGoldens(): Goldens {
   const server = buildPatchToolsServer({
     hostSocketPath: '/dev/null',
@@ -219,8 +195,7 @@ function toolGoldens(): Goldens {
   };
   for (const name of Object.keys(registered).sort()) {
     const tool = registered[name]!;
-    const lines: string[] = [];
-    paramDescriptions(tool.inputSchema, '', lines);
+    const lines = paramList(tool.inputSchema).map((p) => `${p.path}: ${p.description}`);
     out[`tool.${name}`] = [tool.description ?? '', ...lines.map((l) => `\n[param] ${l}`)].join('');
   }
   return out;
