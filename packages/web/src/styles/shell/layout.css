@@ -187,6 +187,13 @@
   --nav-width: 59px;
   --nav-slot: calc(var(--row-start) + var(--nav-width));
 }
+/* At phone width the slot sits flush at the edge and the buttons run 2px past 59px,
+   into the first tab; this must come after the .pane-area rule above to win. */
+@media (width < 768px) {
+  .pane-area {
+    --nav-width: 61px;
+  }
+}
 /* With the sidebar collapsed or a rail, Back / Forward sit over the start of the first
    group's tab row, which leaves room for them. */
 .nav-fixed {
