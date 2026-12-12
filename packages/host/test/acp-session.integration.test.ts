@@ -356,18 +356,15 @@ describe('a chat session over a real runner and an ACP agent', () => {
     await s2.close('shutdown');
   }, 30_000);
 
-  it('reports a prompt cut off by the agent dying, and starts a new process for the next message', async () => {
+  it('carries on a prompt cut off by the agent dying, on a new process, without reporting a failure', async () => {
     const ledger = ledgerAt();
     const seen = newSeen();
     const session = chat(ledger, seen);
     await session.send({ localId: 'a', content: 'crash' });
-    await until(() => seen.cutOff.length === 1, 'the cut-off report');
-    expect(seen.cutOff).toEqual([['a']]);
-    await session.send({ localId: 'b', content: 'wait two' });
-    await until(() => prompts().length === 2, 'the next prompt on a new process');
-    release('two');
     await until(() => seen.settles >= 1, 'settle');
+    expect(seen.failed).toEqual([]);
     expect(requests().filter((r) => r.method === 'session/new')).toHaveLength(2);
+    expect(ledger.in('completed').map((e) => e.localId)).toContain('a');
     await session.close('shutdown');
   }, 30_000);
 

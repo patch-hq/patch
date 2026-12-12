@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { decideFailure, type FailureFacts } from '../src/chat/failure.js';
 import { harnessTraitsForModel } from '../src/harnesses.js';
-import { TurnStoppedError } from '../src/turnStopped.js';
+import { TurnContinuedError, TurnStoppedError } from '../src/turnStopped.js';
 
 const facts = (over: Partial<FailureFacts> = {}): FailureFacts => ({
   errMsg: '',
@@ -33,5 +33,13 @@ describe('a turn whose agent process ended with no result or error', () => {
     expect(decideFailure(new TurnStoppedError(), facts({ stopStated: true })).action).toEqual({
       kind: 'stopped',
     });
+  });
+});
+
+describe('a turn whose agent process went and is carried on', () => {
+  it('ends quietly: nothing is reported, parked or failed over', () => {
+    expect(
+      decideFailure(new TurnContinuedError(), facts({ accountOutOfCredit: true })).action,
+    ).toEqual({ kind: 'continued' });
   });
 });

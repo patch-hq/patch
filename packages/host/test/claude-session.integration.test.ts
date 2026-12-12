@@ -311,6 +311,28 @@ describe('a chat session over a real runner', () => {
     await s2.close('shutdown');
   }, 30000);
 
+  it('a process killed under a running host is replaced, and the turn it was in carries on instead of failing', async () => {
+    const ledger = new Ledger(join(root, 'session.json'), 'b0', () => Date.now());
+    const seen = newSeen();
+    const s1 = chat(ledger, seen);
+    await s1.send({ localId: 'a', content: 'alpha please' });
+    await until(() => ledger.in('started').length === 1, 'alpha started');
+    const info = JSON.parse(
+      readFileSync(join(config.turnsDir, 'chat1', 'runner.json'), 'utf8'),
+    ) as { pid: number; claudePid: number };
+    process.kill(-info.claudePid, 'SIGKILL');
+    // The session opens a new process and gives it the message again (no session was named), under the same uuid.
+    await until(
+      () => received().filter((m) => m.uuid === messageUuid('a')).length === 2,
+      'alpha again',
+    );
+    expect(seen.failed).toEqual([]);
+    release('alpha');
+    await until(() => seen.settles === 1, 'settle');
+    expect(ledger.in('completed').map((e) => e.localId)).toEqual(['a']);
+    await s1.close('shutdown');
+  }, 30000);
+
   it('send-now interrupts the running turn, runs first, and the interrupt is not reported as a failure', async () => {
     const ledger = new Ledger(join(root, 'session.json'), 'b0', () => Date.now());
     const seen = newSeen();

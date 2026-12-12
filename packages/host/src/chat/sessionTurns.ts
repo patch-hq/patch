@@ -33,7 +33,7 @@ import { chatDirOf } from '../meta.js';
 import { extractNotes } from '../notes.js';
 import type { SendInputOptions } from '../sendOptions.js';
 import { inboundOfTurn, whenIdleNote, whileWorkingNote } from './prompt.js';
-import { TurnStoppedError } from '../turnStopped.js';
+import { TurnContinuedError } from '../turnStopped.js';
 import { turnKey } from '../turnControl.js';
 import {
   LimitRefused,
@@ -628,7 +628,7 @@ export class SessionTurns {
       output: (output) => this.output(chatId, turns, (output as ClaudeOutput).envelopes),
       settle: () => this.settle(chatId, turns),
       cutOff: async () => {
-        await this.endOpenTurn(turns, new TurnStoppedError());
+        await this.endOpenTurn(turns, new TurnContinuedError());
       },
       failed: (failure) => this.failed(chatId, turns, failure),
       gaveUp: (_entries, exit) => {
