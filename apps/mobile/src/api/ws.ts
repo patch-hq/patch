@@ -614,6 +614,8 @@ export class PatchWs {
       // still be CONNECTING, and `send` throws INVALID_STATE_ERR (#1951).
       if (this.ws !== ws || this.serverTooOld) return;
       this.lastInboundAt = Date.now();
+      // A frame arriving is the network working again: requests it never carried run now.
+      signalLinkBack();
       const data = typeof msg.data === 'string' ? msg.data : '';
       const olderServer = olderServerProtocol(data);
       if (olderServer !== null) {

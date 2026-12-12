@@ -687,6 +687,8 @@ export class PatchWs {
       // Any inbound frame proves the socket is alive — feed the zombie watchdog
       // before we even decode (a malformed frame still means the link is up).
       this.lastInboundAt = Date.now();
+      // A frame arriving is the network working again: requests it never carried run now.
+      signalLinkBack();
       const data = typeof msg.data === 'string' ? msg.data : '';
       let result: ReturnType<typeof decodeCompat>;
       try {
