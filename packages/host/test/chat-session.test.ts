@@ -101,6 +101,7 @@ function harness(
   over: {
     expiresAt?: number;
     idleCloseMs?: number;
+    keepWarm?: boolean;
     ledgerPath?: string;
     live?: () => LiveSettings;
     startedLive?: LiveSettings;
@@ -169,6 +170,7 @@ function harness(
     observer,
     now: () => now,
     restartDelayMs: over.restartDelayMs ?? (() => 0),
+    keepWarm: () => over.keepWarm ?? true,
     ...(over.idleCloseMs !== undefined ? { idleCloseMs: over.idleCloseMs } : {}),
   });
   return {
