@@ -61,9 +61,21 @@ function mintToken(sessionId: string): string {
   return `${claims}.${sig}`;
 }
 
-/** Let real socket I/O run; the fake clock does not move. */
-async function io(until: () => boolean = () => false): Promise<void> {
-  for (let i = 0; i < 400 && !until(); i++) await new Promise((r) => setImmediate(r));
+/**
+ * Let real socket I/O run; the fake clock does not move. With a condition, waits for that fact
+ * (on the real clock, since `Date` is faked) and fails if it never holds: a fixed number of
+ * turns is too few on a loaded machine, and giving up quietly leaves a socket half open.
+ */
+async function io(until?: () => boolean): Promise<void> {
+  if (until === undefined) {
+    for (let i = 0; i < 400; i++) await new Promise((r) => setImmediate(r));
+    return;
+  }
+  const deadline = performance.now() + 10_000;
+  while (!until()) {
+    if (performance.now() > deadline) throw new Error('io: the awaited fact never held');
+    await new Promise((r) => setImmediate(r));
+  }
 }
 
 interface Device {
