@@ -88,7 +88,7 @@ let server: (AudioServerHandle & { port: number }) | undefined;
 let geminis: FakeGemini[] = [];
 let calls = makeCalls();
 let ended: string[] = [];
-let switched: string[] = [];
+let hostBack: string[] = [];
 
 beforeEach(() => {
   vi.useFakeTimers({
@@ -105,7 +105,7 @@ async function start(restored?: CallRecord[]): Promise<void> {
   geminis = [];
   calls = makeCalls(restored === undefined ? {} : { saved: restored });
   ended = [];
-  switched = [];
+  hostBack = [];
   const agent = fakeVoiceAgent();
   const handle = await startAudioServer({
     host: '127.0.0.1',
@@ -126,7 +126,7 @@ async function start(restored?: CallRecord[]): Promise<void> {
     } as unknown as new (url: string) => WsSocket,
     calls: calls.calls,
     onCallEnded: (info) => ended.push(info.init.sessionId),
-    onCallSwitched: (chatId) => switched.push(chatId),
+    onCallRestored: (chatId) => hostBack.push(chatId),
   });
   calls.attach(handle);
   server = Object.assign(handle, { port: handle.address().port });
@@ -270,10 +270,11 @@ describe('a dropped call is held and resumed', () => {
     calls.calls.restore();
     expect(calls.calls.get('call-1')).toMatchObject({ state: 'lost', rev: 8 });
     const device = await dial('s2', undefined, 'call-1');
-    await io(() => geminis.length > 0 && switched.length > 0);
+    await io(() => geminis.length > 0 && hostBack.length > 0);
     expect(geminis).toHaveLength(1);
     expect(server!.sessionById('s2')).toBeDefined();
-    expect(switched).toEqual(['c1']);
+    expect(hostBack).toEqual(['c1']);
+    expect(geminis[0]!.said('The host restarted during this call')).toBe(true);
     expect(calls.calls.get('call-1')).toMatchObject({ sessionId: 's2' });
     expect(device.closed).toBe(false);
   });

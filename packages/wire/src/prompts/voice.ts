@@ -244,6 +244,12 @@ Chat: {name}`,
     slots: [{ name: 'unspoken', meaning: 'the words the old device had not said', required: true }],
   }),
   voice({
+    id: 'voice.host-back',
+    title: 'Host back after a restart',
+    readBy: 'Given to the voice agent when the host restarted during the call and has come back',
+    default: `The host restarted during this call and is back online. Tell the user so in one short sentence, then carry on.`,
+  }),
+  voice({
     id: 'voice.cascade.reply-as-you',
     title: 'Call: how to answer the conversation so far',
     readBy:

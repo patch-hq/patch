@@ -1,0 +1,1 @@
+The host restarted during this call and is back online. Tell the user so in one short sentence, then carry on.

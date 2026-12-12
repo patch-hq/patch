@@ -76,7 +76,7 @@ import { FollowUpWindow } from './follow-up.js';
 import { CascadeSession, optionalTurnDetector } from './cascade.js';
 import { chatModel } from './cascade-model.js';
 import { claudeSubscriptionModel, type ClaudeSubscriptionModelOptions } from './cascade-claude.js';
-import { continuedMessage, type VoiceAgentLink } from './voiceAgent.js';
+import { continuedMessage, hostBackMessage, type VoiceAgentLink } from './voiceAgent.js';
 import { voiceAgentChoiceRefusal } from './voiceCatalog.js';
 import { isManagerCall } from './chatLookup.js';
 import type { ManagerVoiceTools } from './managerVoice.js';
@@ -386,7 +386,7 @@ export interface AudioServerOptions {
    * spec/07 § A dropped call comes back — the host restarted, and a redial put the
    * call on a new session. Fired once, after the new session is open, for the chat to say so.
    */
-  onCallSwitched?: (chatId: string) => void;
+  onCallRestored?: (chatId: string) => void;
   /**
    * spec/07 § Call cost — a call or hands-free session ended. Fired once per
    * session, after `onSessionClosed`, with what it used.
@@ -1055,7 +1055,7 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
         }
         // An app call is a record on the host (`CallRegistry`): it says whether this
         // dial is a new call, a redial of one whose line dropped, or one that is over.
-        let callSwitched = false;
+        let callRestored = false;
         let unspoken = '';
         const callSurface = deriveVoiceSurface({
           role: start.role,
@@ -1081,7 +1081,7 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
             return;
           }
           callId = dialled.record.callId;
-          callSwitched = dialled.afterRestart;
+          callRestored = dialled.afterRestart;
           unspoken = dialled.unspoken;
           dialledSession = dialled.resume ?? start.sessionId;
           // The session is still here, held (or its old connection not yet noticed
@@ -1903,7 +1903,10 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
           });
         }
         if (isAppCall) opts.onCallStarted?.(sessionInit, callId);
-        if (callSwitched) opts.onCallSwitched?.(start.chatId);
+        if (callRestored) {
+          opts.onCallRestored?.(start.chatId);
+          sessions.get(start.sessionId)!.session.pushMessage(hostBackMessage());
+        }
         if (unspoken !== '') {
           const carried = sessions
             .get(start.sessionId)!

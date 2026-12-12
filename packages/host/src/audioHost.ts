@@ -21,7 +21,7 @@ import type { HostSettings } from './hostSettings.js';
 import type { MetaStore } from './meta.js';
 import type { ProviderKeyStore } from './providerKeys.js';
 import type { Speech } from './speech/index.js';
-import { CALL_SWITCHED_LINE } from '@patch/wire/audio';
+import { CALL_HOST_BACK_LINE } from '@patch/wire/audio';
 
 /** What the audio server is given that the host builds elsewhere, unchanged. */
 type Passthrough = Required<
@@ -130,7 +130,7 @@ export async function startAudioHost(deps: AudioHostDeps): Promise<AudioServerHa
     onCallEnded: (info) => chatVoice.callEnded(info),
     providerLimits: deps.providerLimits,
     onCallRefused: (info) => chatVoice.callRefused(info),
-    onCallSwitched: (chatId) => daemon.voice.recordCallNote(chatId, CALL_SWITCHED_LINE),
+    onCallRestored: (chatId) => daemon.voice.recordCallNote(chatId, CALL_HOST_BACK_LINE),
   });
   deps.lifecycle.own('audio server', 'edges', () => server.close());
   return server;
