@@ -29,21 +29,31 @@ async function asDesktopWindow(page: import('@playwright/test').Page): Promise<v
 }
 
 test.describe('the sidebar brand row', () => {
-  test('the wordmark starts at the window controls, with nothing between them', async ({
+  test("the sidebar controls share the window controls' line; the wordmark starts the line below", async ({
     page,
   }) => {
     await asDesktopWindow(page);
     await page.goto(HARNESS);
     await expect(page.getByTestId('sidebar')).toBeVisible();
 
+    // As in a Mac title bar: search, bell, Back / Forward and collapse sit right
+    // of the lights, and the wordmark lines up with the sidebar's own content.
+    for (const id of [
+      'sb-search-open',
+      'notif-bell',
+      'nav-back',
+      'nav-forward',
+      'sidebar-collapse',
+    ]) {
+      expect((await page.getByTestId(id).boundingBox())!.x).toBeGreaterThanOrEqual(INSET);
+    }
     const mark = (await page.locator('.brand-mark').boundingBox())!;
-    // Flush to the strip: the nav controls used to sit here and pushed the
-    // wordmark 60px further in, where the brand row clipped it to "patc".
-    expect(Math.round(mark.x)).toBe(INSET);
-    expect(mark.x).toBeGreaterThanOrEqual(LIGHTS_RIGHT_EDGE);
+    const collapse = (await page.getByTestId('sidebar-collapse').boundingBox())!;
+    expect(Math.round(mark.x)).toBe(20);
+    expect(mark.y).toBeGreaterThanOrEqual(collapse.y + collapse.height);
   });
 
-  test('the wordmark sits on the centre-line the window controls are pinned to', async ({
+  test('the sidebar controls sit on the centre-line the window controls are pinned to', async ({
     page,
   }) => {
     await asDesktopWindow(page);
@@ -62,10 +72,10 @@ test.describe('the sidebar brand row', () => {
     );
     expect(declared).toBeGreaterThan(LIGHT_DIAMETER / 2);
 
-    const mark = (await page.locator('.brand-mark').boundingBox())!;
-    // Within a pixel — the row's height comes from the wordmark's own type, so
-    // a change to either has to move the declared centre-line with it.
-    expect(Math.abs(mark.y + mark.height / 2 - declared)).toBeLessThanOrEqual(1);
+    for (const id of ['sb-search-open', 'nav-back', 'sidebar-collapse']) {
+      const box = (await page.getByTestId(id).boundingBox())!;
+      expect(Math.abs(box.y + box.height / 2 - declared)).toBeLessThanOrEqual(1);
+    }
   });
 
   test('the whole wordmark is drawn — the brand row no longer clips it', async ({ page }) => {
