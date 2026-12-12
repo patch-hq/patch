@@ -145,10 +145,13 @@ export class SessionTurns {
     const req = { ...input, localId: input.localId ?? randomUUID() };
     const { chatId } = req;
     const state = host.chatState.require(chatId);
+    // A fork whose first turn is still running has no session noted yet, but it did run: its
+    // session is open here. Only a fork with no session anywhere was cut off before it ran.
     if (
       req.branchId === undefined &&
       req.fork === undefined &&
-      !host.admission.forkWaiting.has(chatId)
+      !host.admission.forkWaiting.has(chatId) &&
+      this.registry.get(chatId, this.activeBranch(chatId)) === undefined
     )
       host.preflight.reactivateUnrunTrack(chatId);
     const branchId = req.branchId ?? this.activeBranch(chatId);

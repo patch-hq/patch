@@ -28,7 +28,7 @@ function trackOf(daemon: Daemon, chatId: string, seq: number): string | undefine
   return undefined;
 }
 
-function setup() {
+function setup(gate?: { call: number; open: Promise<void> }) {
   const home = mkdtempSync(join(tmpdir(), 'patch-fork-retry-'));
   const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-fork-retry-folder-')));
   const events: WireEvent[] = [];
@@ -48,6 +48,7 @@ function setup() {
       });
       async function* gen(): AsyncGenerator<SdkEnvelope> {
         if (call === 2) throw new Error('provider fell over');
+        if (gate?.call === call) await gate.open;
         yield { type: 'result', sessionId: session, content: `reply to ${o.prompt}`, raw: {} };
       }
       return gen();
@@ -157,5 +158,60 @@ describe('a failed turn retried as a fork', () => {
     expect(events.slice(failedAt).filter((e) => e.type === 'chat.error')).toEqual([]);
     expect(after.status).toBe('active');
     expect(after.lastError).toBeUndefined();
+  });
+  it('writes messages that arrive while the fork is still on its first turn to the fork', async () => {
+    let release!: () => void;
+    const open = new Promise<void>((r) => (release = r));
+    const { daemon, events, folder, metaStore, runs } = setup({ call: 3, open });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'first', localId: 'l1' });
+    const rootSession = metaStore.read(chatId)!.sessionId!;
+    await daemon.pump
+      .sendInput({ chatId, message: 'broken', localId: 'l2' })
+      .catch(() => undefined);
+    await vi.waitFor(() => expect(runs).toHaveLength(2));
+    const forked = daemon.branches.fork({
+      chatId,
+      seq: 0,
+      message: 'broken',
+      localId: 'fork-l2',
+      forkPoint: { throughNativeId: 'native-1', fromSessionId: rootSession },
+    });
+    const rootId = `${chatId}-b0`;
+    const forkId = `${chatId}-b1`;
+    // The fork's first turn is running and has not finished when two more messages arrive.
+    await vi.waitFor(() => expect(runs).toHaveLength(3));
+    const sends = [
+      daemon.pump.sendInput({ chatId, message: 'mid-a', localId: 'm1' }),
+      daemon.pump.sendInput({ chatId, message: 'mid-b', localId: 'm2' }),
+    ];
+    // Both are taken while the fork's first turn is still held open.
+    await vi.waitFor(() =>
+      expect(
+        events
+          .filter((e) => e.type === 'chat.input_ack')
+          .map((e) => (e as { localId?: string }).localId),
+      ).toEqual(expect.arrayContaining(['m1', 'm2'])),
+    );
+    expect(runs).toHaveLength(3);
+    release();
+    await Promise.all([forked, ...sends]);
+    await vi.waitFor(() => expect(runs.map((r) => r.prompt).join(' ')).toContain('mid-b'));
+    await vi.waitFor(() => expect(metaStore.read(chatId)!.status).not.toBe('running'));
+
+    const userSeqs = events
+      .filter(
+        (e) =>
+          e.type === 'chat.message' &&
+          (e as { role?: string }).role === 'user' &&
+          ['mid-a', 'mid-b'].includes((e as { content?: string }).content ?? ''),
+      )
+      .map((e) => (e as { seq: number }).seq);
+    expect(userSeqs).toHaveLength(2);
+    for (const seq of userSeqs) expect(trackOf(daemon, chatId, seq)).toBe(forkId);
+    const rootText = JSON.stringify(readBack(daemon, chatId, { branchId: rootId }));
+    expect(rootText).not.toContain('mid-a');
+    expect(rootText).not.toContain('mid-b');
+    expect(metaStore.read(chatId)!.activeBranchId).toBe(forkId);
   });
 });
