@@ -6,21 +6,14 @@
 // no speech synthesis throws, and the caller surfaces it.
 
 import { create } from 'zustand';
+import { speakableText } from '@patch/wire/speakable';
 
 const READ_ALL_KEY = 'patch.readAll';
 
-/** Markdown source to something worth hearing: no fences, link urls or marks. */
+/** Markdown source to what is read aloud: the voice skip list dropped (spec/07 § What a call skips). Each line ends as a sentence. */
 export function plainSpeech(markdown: string): string {
-  return markdown
-    .replace(/```[\s\S]*?```/g, ' code block. ')
-    .replace(/`([^`]*)`/g, '$1')
-    .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
-    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
-    .replace(/^\s{0,3}#{1,6}\s+/gm, '')
-    .replace(/^\s*>\s?/gm, '')
-    .replace(/^\s*[-*+]\s+/gm, '')
-    .replace(/(\*\*|__|\*|_|~~)/g, '')
-    .replace(/\n{2,}/g, '. ')
+  return speakableText(markdown)
+    .replace(/([^.!?:;,])\n/g, '$1.\n')
     .replace(/\s+/g, ' ')
     .trim();
 }

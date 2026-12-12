@@ -10,6 +10,7 @@
 // assistant reply is spoken as it arrives. The speed is a per-device setting.
 // NO FALLBACK: a host that cannot speak reaches the error toast.
 
+import { speakableText } from '@patch/wire/speakable';
 import { createVideoPlayer, type VideoPlayer } from 'expo-video';
 import * as FileSystem from 'expo-file-system/legacy';
 import { create } from 'zustand';
@@ -29,18 +30,10 @@ function loadRate(): number {
   return saved !== undefined && (READ_RATES as readonly number[]).includes(saved) ? saved : 1;
 }
 
-/** Markdown source to something worth hearing: no fences, link urls or marks. */
+/** Markdown source to what is read aloud: the voice skip list dropped (spec/07 § What a call skips). Each line ends as a sentence. */
 export function plainSpeech(markdown: string): string {
-  return markdown
-    .replace(/```[\s\S]*?```/g, ' code block. ')
-    .replace(/`([^`]*)`/g, '$1')
-    .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
-    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
-    .replace(/^\s{0,3}#{1,6}\s+/gm, '')
-    .replace(/^\s*>\s?/gm, '')
-    .replace(/^\s*[-*+]\s+/gm, '')
-    .replace(/(\*\*|__|\*|_|~~)/g, '')
-    .replace(/\n{2,}/g, '. ')
+  return speakableText(markdown)
+    .replace(/([^.!?:;,])\n/g, '$1.\n')
     .replace(/\s+/g, ' ')
     .trim();
 }
