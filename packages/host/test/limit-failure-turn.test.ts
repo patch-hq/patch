@@ -206,14 +206,14 @@ describe('a limit failure nobody parked', () => {
 describe('a failure patch has no structured account of', () => {
   it('keeps its real message, in full', async () => {
     const { daemon, events, folder } = setup({
-      err: () => new Error('Error: socket hang up reading the SDK stream'),
+      err: () => new Error('Error: the SDK stream held a message it could not read'),
       accountBlocked: false,
     });
     const chatId = await daemon.spawner.spawn({ folder });
     await daemon.pump.sendInput({ chatId, message: 'go' });
     const errs = errorsIn(events);
     expect(errs).toHaveLength(1);
-    expect(errs[0]?.error.message).toContain('socket hang up');
+    expect(errs[0]?.error.message).toContain('could not read');
     expect(lastOwed(events)).toBeNull();
     daemon.shutdown();
   });

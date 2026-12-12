@@ -116,13 +116,15 @@ describe('a usage limit is recognised from its structured fields', () => {
 
 describe('a failed turn is failed, with the provider’s error', () => {
   it('runs once, settles errored with the provider’s text, and is not sent again', async () => {
-    const { backend, calls } = alwaysThrows('socket hang up');
+    const { backend, calls } = alwaysThrows('the SDK stream held a message it could not read');
     const { daemon, folder, events, metaStore } = makeHost(backend, 'failed');
     const chatId = await daemon.spawner.spawn({ folder, prompt: 'flaky' });
     await new Promise((r) => setTimeout(r, 200));
     expect(calls()).toBe(1);
     expect(daemon.chatState.get(chatId)?.activity).toBe('errored');
-    expect(metaStore.read(chatId)?.lastError?.message).toContain('socket hang up');
+    expect(metaStore.read(chatId)?.lastError?.message).toContain(
+      'the SDK stream held a message it could not read',
+    );
     expect(metaStore.read(chatId)?.pendingTurn).toBeUndefined();
     expect(lastOwed(events, chatId)).toBeNull();
     daemon.shutdown();
@@ -131,7 +133,7 @@ describe('a failed turn is failed, with the provider’s error', () => {
 
 describe('an "until complete" snooze ends on a failed turn', () => {
   it('ends with the error', async () => {
-    const { backend } = alwaysThrows('ECONNRESET');
+    const { backend } = alwaysThrows('the SDK refused the request: invalid options');
     const { daemon, folder } = makeHost(backend, 'snz-fail');
     const chatId = await daemon.spawner.spawn({ folder, prompt: 'never works' });
     await daemon.snooze.set(chatId, SNOOZE_UNTIL_COMPLETE);
