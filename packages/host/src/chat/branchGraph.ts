@@ -217,7 +217,6 @@ export class BranchGraph {
       },
       true,
     );
-    this.host.events.forgetBranch(chatId);
     this.emit(chatId);
     await this.host.pump.sendInput({
       chatId,
@@ -309,7 +308,6 @@ export class BranchGraph {
       sessionId: target.sessionId,
       updatedAt: this.host.now(),
     }));
-    this.host.events.forgetBranch(chatId);
     this.emit(chatId);
     this.host.emitState(chatId);
   }

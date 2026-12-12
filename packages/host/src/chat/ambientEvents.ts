@@ -48,7 +48,6 @@ export class AmbientEvents implements ChatEventsPort {
   allocErrorSeq = (chatId: string): number => this.events.allocErrorSeq(chatId);
   mirrorSeq = (chatId: string): void => this.events.mirrorSeq(chatId);
   flush = (): void => this.events.flush();
-  forgetBranch = (chatId: string): void => this.events.forgetBranch(chatId);
   historyFailure: ChatEvents['historyFailure'] = (chatId) => this.events.historyFailure(chatId);
   backgroundFailure: ChatEvents['backgroundFailure'] = (chatId, what, err) =>
     this.events.backgroundFailure(chatId, what, err);

@@ -260,11 +260,13 @@ export class Preflight {
     const { host } = this;
     const meta = host.metaStore.read(chatId);
     const activeBranch = meta?.activeBranchId;
-    const writingTo = host.events.branchIdFor(chatId);
     const sessionOf = (id: string) => meta?.branches?.find((b) => b.branchId === id);
+    // The track being resumed is the fork's parent: the fork has no session of its own yet.
+    const writingTo = meta?.branches?.find((b) => b.branchId === activeBranch)?.parentBranchId;
     if (
       activeBranch === undefined ||
-      activeBranch === writingTo ||
+      writingTo === undefined ||
+      writingTo === null ||
       !sessionOf(activeBranch) ||
       sessionOf(activeBranch)?.sessionId ||
       // The root's record may never have noted its session; the chat's own session is the one being resumed.
@@ -335,7 +337,7 @@ export class Preflight {
 
     // The user message goes out after every gate so live and persisted numbering agree. A turn whose runner survived a restart is still
     // the log's open turn and writes no second start.
-    const onBranch = run.track ?? host.events.branchIdFor(chatId);
+    const onBranch = run.branchId ?? host.events.branchIdFor(chatId);
     const carriedTurn =
       run.req.resumes === true
         ? host.chatLog
@@ -348,11 +350,7 @@ export class Preflight {
     run.startedAt = host.now();
     run.turnId = turnId;
     if (run.policy.settlesChat) {
-      host.events.forgetBranch(chatId);
-      // A turn opening a track is that track's own inaugural turn: `activeBranchId`, not `branchIdFor`'s fallback, which finds the parent's.
-      run.branchId = fork
-        ? (host.metaStore.read(chatId)?.activeBranchId ?? `${chatId}-b0`)
-        : host.events.branchIdFor(chatId);
+      run.branchId ??= host.events.branchIdFor(chatId);
       host.chatLog.beginTurn(chatId, turnId);
     } else {
       run.branchId = run.track;
