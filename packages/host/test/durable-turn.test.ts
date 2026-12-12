@@ -31,7 +31,6 @@ import {
   resetDurableTurnsForTest,
   retireTurn,
   tagLine,
-  turnDirFor,
   versionDirsInUse,
   type DurableTurnConfig,
 } from '../src/durableTurn.js';

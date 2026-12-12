@@ -1256,7 +1256,8 @@ describe('patch_delegate across a host restart', () => {
       }));
       await new Promise((r) => setTimeout(r, 50));
       // the middle agent has settled; now its own child starts and hangs
-      (daemon as unknown as { opts: { sdkBackend: withSessions(SdkBackend) } }).opts.sdkBackend = held;
+      (daemon as unknown as { opts: { sdkBackend: SdkBackend } }).opts.sdkBackend =
+        withSessions(held);
       ({ id: leafId } = await daemon.delegates.create({
         parentChatId: midId,
         prompt: 'leaf',
