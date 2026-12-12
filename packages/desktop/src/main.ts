@@ -2224,7 +2224,13 @@ async function resolveServer(): Promise<'ready' | 'stop'> {
       ui,
       installHost: (origin, code, name) =>
         installLocalHost({ serverUrl: origin, code, name, home: app.getPath('home') }),
-      hostInstalled: () => localHostStatus(app.getPath('home')).installed,
+      // A host that holds an identity is already paired. Where sudo works the
+      // installer runs it as a system job and leaves no LaunchAgent plist, so
+      // the plist alone would send setup to pair it a second time (a 409).
+      hostInstalled: () => {
+        const s = localHostStatus(app.getPath('home'));
+        return s.installed || s.hostId !== null;
+      },
     });
     activeLaunch = launched;
     console.log(`[patch] start: ${launched.mode} server at ${new URL(launched.appUrl).origin}`);
