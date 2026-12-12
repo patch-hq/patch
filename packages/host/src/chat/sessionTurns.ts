@@ -122,7 +122,9 @@ export class SessionTurns {
       host.admission.redelivered(chatId, req.localId);
       return;
     }
-    if (working) this.queued(chatId, { localId: req.localId, content: req.message, mode });
+    // A message already written into the chat (a voice hand-off) is in the log where it was made, not also a chip.
+    if (working && req.deliverDrawn === undefined)
+      this.queued(chatId, { localId: req.localId, content: req.message, mode });
     host.liveChats.add(chatId);
     host.pump.beginDrain(chatId);
     host.admission.accepted(req, state);

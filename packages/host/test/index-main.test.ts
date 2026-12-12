@@ -3337,14 +3337,11 @@ describe('src/index.ts main() — full host boot', () => {
       const mockSdk = boot.ready.sdkBackend as unknown as {
         enqueue(events: Array<Record<string, unknown>>): void;
       };
-      // spawning a chat's first message ALSO fires an async title-generation
-      // turn (src/chatRunner.ts maybeGenerateTitle) that calls the SAME mock
-      // backend's `run()` and consumes from the SAME FIFO queue. It wins the
-      // race (its path to `run()` is shorter than the real turn's), so a
-      // harmless script is queued first for it to consume, and the real
-      // rate-limit-carrying script is queued second for the actual chat turn.
-      mockSdk.enqueue([{ type: 'assistant', content: 'Title' }]);
-      mockSdk.enqueue([
+      // Spawning a chat's first message ALSO fires an async title-generation turn that
+      // consumes from the SAME mock backend queue, and which of the two reaches `run()` first
+      // is not fixed. Both get the rate-limit script: a title run names no account, so its
+      // reading is dropped, and the chat's own turn reports it whichever order they land in.
+      const script = [
         {
           type: 'system',
           rateLimit: {
@@ -3353,7 +3350,9 @@ describe('src/index.ts main() — full host boot', () => {
           },
         },
         { type: 'assistant', content: 'hi' },
-      ]);
+      ];
+      mockSdk.enqueue(script);
+      mockSdk.enqueue(script);
       const spawnRes = await boot.ready.app.inject({
         method: 'POST',
         url: '/spawn-chat',

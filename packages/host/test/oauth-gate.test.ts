@@ -81,7 +81,7 @@ describe('C1 OAuth gate', () => {
     ).toEqual(['user', 'assistant']);
   });
 
-  it('gate is re-checked on EVERY query — a credential expiring mid-life refuses the next turn', async () => {
+  it('gate is re-checked on EVERY process start — a credential expiring mid-life refuses the next process', async () => {
     let valid = true;
     const { daemon, sdk, events, folder } = setup(() =>
       valid
@@ -93,7 +93,8 @@ describe('C1 OAuth gate', () => {
     await new Promise((r) => setTimeout(r, 20));
     expect(events.filter((e) => e.type === 'chat.message')).toHaveLength(2);
 
-    // Credential expires before the next user turn.
+    // The process the first turn ran in is gone, and the credential expires before the next one starts.
+    await daemon.sessionTurns.close(chatId, 'idle');
     valid = false;
     events.length = 0;
     await daemon.pump.sendInput({ chatId, message: 'again', localId: 'L2' });

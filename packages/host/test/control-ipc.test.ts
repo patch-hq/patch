@@ -625,7 +625,7 @@ describe('C1 Control IPC: link + resume diagnostics (spec/12 ## Observability)',
     }
   });
 
-  it('GET /internal/diag/resume/:id surfaces the SDK resume arg of the last query', async () => {
+  it('GET /internal/diag/resume/:id surfaces the SDK resume arg of the last query started', async () => {
     const { daemon, sdk, jobs, folder } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
     const app = await buildControl(testControlDeps({ daemon, jobs, localKey: LOCAL_KEY }));
@@ -652,12 +652,26 @@ describe('C1 Control IPC: link + resume diagnostics (spec/12 ## Observability)',
       expect(fresh.statusCode).toBe(200);
       expect(fresh.json().resumeSessionId).toBeNull();
 
-      // Second turn resumes the captured session id — observable here.
+      // The chat's agent process stays up, so a second message is not a new query.
       sdk.enqueue([
         { type: 'assistant', content: 'second' },
         { type: 'result', sessionId: 'sess-resume-diag' },
       ]);
       await daemon.pump.sendInput({ chatId, message: 'two', localId: 'r-2' });
+      const same = await app.inject({
+        method: 'GET',
+        url: `/internal/diag/resume/${chatId}`,
+        headers: AUTH,
+      });
+      expect(same.json().resumeSessionId).toBeNull();
+
+      // A process started after the first one closed resumes the captured session id — observable here.
+      await daemon.sessionTurns.close(chatId, 'idle');
+      sdk.enqueue([
+        { type: 'assistant', content: 'third' },
+        { type: 'result', sessionId: 'sess-resume-diag' },
+      ]);
+      await daemon.pump.sendInput({ chatId, message: 'three', localId: 'r-3' });
       const resumed = await app.inject({
         method: 'GET',
         url: `/internal/diag/resume/${chatId}`,
