@@ -38,6 +38,8 @@ export type GoalRunnerHost = ChatPart<
 export class GoalRunner {
   /** The last record a judgement was started for, per chat, and whether it is still out. Stops a second judge for the same record. */
   private readonly attempt = new Map<string, { seq: number; running: boolean }>();
+  /** The high-water mark last found to hold only bookkeeping, so it is not read again. */
+  private readonly quiet = new Map<string, number>();
   private readonly checkIns = new KeyedTimers();
   private readonly log: GoalLog;
 
@@ -121,36 +123,41 @@ export class GoalRunner {
     if (state.activity === 'errored') return;
     if (this.host.turnControl.holdsGoal(chatId) || !this.host.pending.stopped(chatId)) return;
     const seq = this.host.chatLog.recordedHighWater(chatId);
-    if (seq <= set.judgedThroughSeq || this.attempt.get(chatId)?.seq === seq) return;
+    const attempt = this.attempt.get(chatId);
+    if (seq <= set.judgedThroughSeq || attempt?.seq === seq || this.quiet.get(chatId) === seq)
+      return;
+    // Only bookkeeping since the last judgement (a tool-run summary, the judge's own record):
+    // nothing new to rule on.
+    if (!this.movedSince(chatId, Math.max(set.judgedThroughSeq, attempt?.seq ?? -1))) {
+      this.quiet.set(chatId, seq);
+      return;
+    }
     this.judge(chatId, set, seq);
+  }
+
+  /** Whether anything but bookkeeping has landed in the chat's log after `seq`. */
+  private movedSince(chatId: string, seq: number): boolean {
+    return this.host.chatLog
+      .readEvents(chatId, seq + 1)
+      .some(({ event }) => !JUDGE_BOOKKEEPING.has(event.type));
   }
 
   private judge(chatId: string, set: StoredGoalSet, seq: number): void {
     const evaluate = this.host.opts.evaluateGoal!;
     this.attempt.set(chatId, { seq, running: true });
     const input = this.host.goalJudge.build(chatId, set, { checkIn: this.checkInDue(set) });
-    // The judge's own record of what it was asked lands in the chat's log; that entry is not
-    // the chat moving on, so the seq this ruling stands for moves past it.
-    let through = seq;
     const report = (asked: JudgeAsked): void => {
-      const own = this.host.contextCapture.judgeAsked(chatId, asked);
-      if (own !== null && own === through + 1) {
-        through = own;
-        this.attempt.set(chatId, { seq: own, running: true });
-      }
+      this.host.contextCapture.judgeAsked(chatId, asked);
     };
     void (async () => {
       try {
         const ruling = await evaluate(input, report);
-        if (
-          this.host.chatLog.recordedHighWater(chatId) !== through ||
-          this.host.turnControl.holdsGoal(chatId)
-        ) {
+        if (this.movedSince(chatId, seq) || this.host.turnControl.holdsGoal(chatId)) {
           this.host.logger.warn(
             { chatId },
             'goal ruling dropped: the chat moved on or was stopped while it was judged',
           );
-          this.attempt.set(chatId, { seq: through, running: false });
+          this.attempt.set(chatId, { seq, running: false });
           this.onState(chatId);
           return;
         }
@@ -161,7 +168,7 @@ export class GoalRunner {
         this.fail(chatId, err instanceof Error ? err.message : String(err));
       } finally {
         const a = this.attempt.get(chatId);
-        if (a?.seq === through) this.attempt.set(chatId, { seq: through, running: false });
+        if (a?.seq === seq) this.attempt.set(chatId, { seq, running: false });
       }
     })();
   }
@@ -318,6 +325,16 @@ export class GoalRunner {
       );
   }
 }
+
+/**
+ * Entries written after a chat stops that are not the chat moving on: a summary of the tools a
+ * turn ran, the judge's own record of what it was asked, and what the agent received.
+ */
+const JUDGE_BOOKKEEPING: ReadonlySet<string> = new Set([
+  'chat.tool_run_summary',
+  'chat.judge_ruling',
+  'chat.context',
+]);
 
 const headline = (lines: string[]): string =>
   lines.length === 1 ? lines[0]! : `${count(lines.length, 'thing')} need you`;
