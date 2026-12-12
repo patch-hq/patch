@@ -5,6 +5,7 @@
 
 import { create } from 'zustand';
 import { api, type NotificationEntry } from '../api/rest';
+import { whenReached } from '@patch/wire';
 
 interface NotificationsState {
   items: NotificationEntry[];
@@ -21,7 +22,7 @@ export const useNotificationsStore = create<NotificationsState>((set) => ({
   error: null,
   async load() {
     try {
-      const r = await api.getNotifications();
+      const r = await whenReached(() => api.getNotifications());
       set({ items: r.items, unread: r.unread, error: null });
     } catch (e) {
       set({ error: (e as Error).message });

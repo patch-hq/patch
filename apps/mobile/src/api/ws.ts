@@ -39,6 +39,7 @@ import {
   SESSION_EXPIRED,
   verdictOfClose,
   verdictOfFrame,
+  signalLinkBack,
   type CredentialVerdict,
 } from '@patch/wire';
 import { clearCredential, loadCredential, store as feedStore } from '../lib/credential';
@@ -935,6 +936,7 @@ export class PatchWs {
       this.positionSnapshotDue = true;
       this.backoff = INITIAL_BACKOFF_MS;
       this.restartingUntil = 0;
+      signalLinkBack();
       usePresenceStore.getState().setIdentity(event.accountId, event.surfaceId);
       // The greeting carries EVERY registered host with its presence and the
       // server's cached reports, so the phone's Hosts list is complete from the

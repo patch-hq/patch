@@ -17,6 +17,7 @@ import {
   ACCOUNT_PROVIDERS,
   modelAccountConnected,
   withDisplayLabels,
+  whenReached,
 } from '@patch/wire';
 import { setAutoUpdateHosts } from '../lib/autoUpdatePref.js';
 import { api, type AccountPreferences, type SharedState } from '../api/rest.js';
@@ -89,7 +90,7 @@ export const usePreferencesStore = create<PreferencesState>((set, get) => ({
     set({ preferences: settings, shared, loaded: true });
   },
   async load() {
-    const settings = await api.settings();
+    const settings = await whenReached(() => api.settings());
     // NO FALLBACK, and no half-loaded state either: a response without them is
     // a server that does not serve preferences, which is worth saying out loud
     // rather than storing `undefined` as though it were the account's answer.

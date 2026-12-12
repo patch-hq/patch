@@ -21,7 +21,7 @@ import { useVoiceStore } from '../stores/voiceStore';
 import { showIncomingCall, initCallKeep } from './callkeep';
 import { __resetPreferences, loadPreferences } from './preferences';
 import { useSettingsStore } from '../stores/settingsStore';
-import { errorCopy } from '@patch/wire';
+import { errorCopy, whenReached } from '@patch/wire';
 
 let _booted = false;
 /** Unsubscribes the incoming-call bridge, so a re-pair does not stack a second one. */
@@ -76,7 +76,7 @@ export async function bootstrap(): Promise<void> {
   // address word it gates utterances on (spec/07 § Session modes). Surfaced on
   // failure but never aborts bootstrap: a call opened before they load simply
   // carries no address word, which the host reports rather than guessing.
-  void loadPreferences().catch((e: Error) => {
+  void whenReached(loadPreferences).catch((e: Error) => {
     useUiStore.getState().pushError(errorCopy.title('loadSettingsFailed'), { detail: e });
   });
 
@@ -87,7 +87,7 @@ export async function bootstrap(): Promise<void> {
   // and rewrites the cache, which is how a chat deleted or renamed elsewhere
   // stops being shown.
   try {
-    const list = await api.listChats();
+    const list = await whenReached(() => api.listChats());
     useChatStore.getState().hydrate(list.chats.map(toChatListRow));
   } catch (e) {
     useUiStore.getState().pushError(errorCopy.title('loadChatsFailed'), { detail: e as Error });
@@ -104,7 +104,7 @@ export async function bootstrap(): Promise<void> {
   // abort bootstrap — the picker still works via the custom-path field and the
   // WS snapshot on connect.
   try {
-    const { hosts } = await api.folders();
+    const { hosts } = await whenReached(() => api.folders());
     useFolderStore.getState().setAllFolders(hosts);
   } catch (e) {
     useUiStore.getState().pushError(errorCopy.title('loadProjectsFailed'), { detail: e as Error });
