@@ -49,7 +49,7 @@ export function MessageBody({
     ? 0.85
     : waiting
       ? 0.62
-      : entry.deliveryPending || entry.upload
+      : entry.deliveryPending || entry.upload || entry.transcribing
         ? 0.72
         : 1;
   const editing = queuedDraft !== undefined && entry.localId !== undefined;

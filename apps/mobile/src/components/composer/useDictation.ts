@@ -19,6 +19,7 @@ import {
   type DictationHandle,
 } from '../../lib/dictation';
 import { joinQuotes, splitQuotes } from '../../lib/composerQuotes';
+import { clearTranscribing, sendLandedDraft, showTranscribing } from '../../lib/dictatedSend';
 import { ensureDictationReady } from '../../lib/voiceReadiness';
 import { useDictationSessionStore } from '../../stores/dictationSessionStore';
 import { useSettingsStore } from '../../stores/settingsStore';
@@ -72,6 +73,14 @@ export function useDictation({
   const livePartialRef = React.useRef('');
   livePartialRef.current = livePartial;
   const sendAfterDictationRef = React.useRef(false);
+  // The transcript row standing in for a turn sent mid-dictation, until its words land.
+  const transcribingRowRef = React.useRef<string | null>(null);
+  function clearSendAfter(): void {
+    sendAfterDictationRef.current = false;
+    const row = transcribingRowRef.current;
+    transcribingRowRef.current = null;
+    if (row !== null) clearTranscribing(chatId, row);
+  }
   const dictationRef = React.useRef<DictationHandle | null>(null);
   const [failedClip, setFailedClip] = React.useState<string | null>(null);
   // Set when Clear is pressed, so a partial or result already in flight is dropped.
@@ -298,7 +307,7 @@ export function useDictation({
         const heard = livePartialRef.current.trim();
         if (heard.length > 0) {
           landWords(heard, 'end');
-          sendAfterDictationRef.current = false;
+          clearSendAfter();
         }
         setMicState('idle');
         setLivePartial('');
@@ -413,7 +422,7 @@ export function useDictation({
           // does the pill if the composer has gone.
           setFailedClip(outcome.uri);
           keepFailedClip(outcome.uri, outcome.reason);
-          sendAfterDictationRef.current = false;
+          clearSendAfter();
           useUiStore.getState().pushError(errorCopy.failed('transcription'), {
             detail: `${outcome.reason} — recording kept`,
           });
@@ -422,7 +431,7 @@ export function useDictation({
           // The recogniser died at the end: keep what it heard, editable, and
           // never auto-send a possibly truncated message.
           landWords(outcome.text, 'end');
-          sendAfterDictationRef.current = false;
+          clearSendAfter();
           useUiStore
             .getState()
             .pushError(errorCopy.failed('dictation'), { detail: outcome.reason });
@@ -434,17 +443,18 @@ export function useDictation({
           break;
       }
       if (sendAfterDictationRef.current) {
-        sendAfterDictationRef.current = false;
+        clearSendAfter();
         // Whatever is in the box now — typed text plus anything just heard.
         // A no-text outcome has already said why above. A composer that has
-        // gone sends nothing: its words are in the draft, unsent.
+        // gone sends what landed in its draft.
         if (mountedRef.current) submitRef.current();
+        else void sendLandedDraft(chatId);
       }
     } catch (e) {
       // A dictation that was cleared (or replaced) failing late is no one's
       // business now — and must not reset the NEXT dictation's send-after flag.
       if (superseded()) return;
-      sendAfterDictationRef.current = false;
+      clearSendAfter();
       useUiStore.getState().pushError(errorCopy.failed('transcription'), { detail: e as Error });
     } finally {
       if (!superseded()) {
@@ -540,7 +550,7 @@ export function useDictation({
       adopted.controls.cancel();
       return;
     }
-    sendAfterDictationRef.current = false;
+    clearSendAfter();
     discardedRef.current = true;
     dictationEpochRef.current += 1;
     const handle = dictationRef.current;
@@ -590,6 +600,9 @@ export function useDictation({
         return;
       }
       sendAfterDictationRef.current = true;
+      if (!editing && !isNewChatDraft && transcribingRowRef.current === null) {
+        transcribingRowRef.current = showTranscribing(chatId);
+      }
       if (micState === 'recording') void commitDictation();
     },
   };

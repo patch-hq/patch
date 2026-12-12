@@ -105,7 +105,7 @@ function DeliveryState({
       </Pressable>
     );
   }
-  if (!entry.deliveryPending) return null;
+  if (!entry.deliveryPending && !entry.transcribing) return null;
   return (
     <View
       style={{
@@ -120,7 +120,7 @@ function DeliveryState({
         <Clock size={textMin} color={colors.ink3} />
       </View>
       <Text testID="delivery-pending" style={{ color: colors.ink3, fontSize: textMin }}>
-        {hostOnline ? 'Sending…' : WAITING_BUBBLE_TEXT}
+        {entry.transcribing ? 'Transcribing…' : hostOnline ? 'Sending…' : WAITING_BUBBLE_TEXT}
       </Text>
     </View>
   );

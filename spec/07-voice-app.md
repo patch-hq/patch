@@ -750,6 +750,8 @@ A dictation started on the new-chat screen is going into that unsent draft. If a
 
 On mobile the same holds for the chat composer and the new-chat draft: the dictation is the app's, not the composer's. Leaving the chat or opening another screen over it does not end it; the pill (`15-design-mobile.md` § Dictation pill) stands in for the input, and its ✕ discards the dictation. Coming back to the chat, the composer there takes the dictation over — the live words show in it and its mic ends the recording, landing the words after what has been typed since — even when it is a new composer because the chat was closed. Words that land while no composer is up go into the draft they started in, a failed read keeps the recording for Try again, and a message being edited in place is the one exception — its words have nowhere to go once the editor is gone, so closing it releases the microphone.
 
+Send pressed while dictating is a send. On mobile the chat shows the turn at once as a `Transcribing…` row and the composer is free to leave: when the words land they are sent from the chat's draft whether or not the composer is still on screen, and the row goes. A read that fails or finds no speech takes the row away and falls back to the failure handling below.
+
 Failures lose nothing either. A read that fails keeps what the user said: the words heard live land in the input (and the failure is shown), and where the engine has no live words the recording is kept and Try again reads it again. A read that finds no speech says so.
 
 On a Pad (`14-design-web.md` § Pads), the same holds for a note box's mic: the recording is the app's, the note waits for its words when ended mid-dictation, and words with no box to take them open as a note.
