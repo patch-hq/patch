@@ -19,7 +19,13 @@ import {
   mintSurfaceCredential,
   type ClaudeTokenValidation,
 } from '@patch/auth';
-import { DEFAULT_SHARED_SETTINGS, SettingsChangedEvent, type WireEvent } from '@patch/wire';
+import {
+  createCatalogue,
+  DEFAULT_SHARED_SETTINGS,
+  SettingsChangedEvent,
+  type PromptEntry,
+  type WireEvent,
+} from '@patch/wire';
 import { DEFAULT_JOB_AUTONOMY_PROMPT } from '@patch/wire/jobs';
 import { DEFAULT_VOICE_AGENT } from '@patch/wire/audio';
 import {
@@ -36,6 +42,29 @@ import { forgetKey, memoryKeyStore } from './helpers/key-store.js';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
+
+const promptEntry = (id: string, over: Partial<PromptEntry> = {}): PromptEntry => ({
+  id,
+  group: 'Chat agent',
+  title: id,
+  readBy: 'a test',
+  default: `default of ${id}`,
+  slots: [],
+  sentTo: { providers: ['claude'] },
+  owner: 'patch',
+  ...over,
+});
+/** A small catalogue: the real one fills in as the catalogue content lands. */
+const catalogue = createCatalogue([
+  promptEntry('goal.judge.core'),
+  promptEntry('goal.slotted', {
+    default: 'Rule on {goals}.',
+    slots: [{ name: 'goals', meaning: 'the goals', required: true }],
+  }),
+  promptEntry('note.goal-set'),
+  promptEntry('agent.manager-prompt', { default: DEFAULT_MANAGER_PROMPT }),
+  promptEntry('tool.patch_notify'),
+]);
 
 const TOKEN_A = 'sk-ant-oat01-fake-token-aaaaaaaaaaaa';
 const TOKEN_B = 'sk-ant-oat01-fake-token-bbbbbbbbbbbb';
@@ -157,6 +186,7 @@ describe('SharedSettingsService', () => {
   });
 
   it('prompt overrides: a write merges by id, so two surfaces editing different prompts keep both edits', () => {
+    service = make({ promptCatalogue: catalogue });
     const edit = (text: string) => ({ text, baseHash: 'h', editedAt: 1 });
     expect(service.current().promptOverrides).toEqual({});
     service.update({ promptOverrides: { 'goal.judge.core': edit('one') } });
@@ -167,8 +197,148 @@ describe('SharedSettingsService', () => {
     ]);
     // null removes that id and leaves the other; an unrelated write leaves both.
     service.update({ promptOverrides: { 'goal.judge.core': null } });
-    service.update({ goalGuidance: 'x' });
+    service.update({ sweepEnabled: true });
     expect(service.current().promptOverrides).toEqual({ 'note.goal-set': edit('two') });
+  });
+
+  it('a save that breaks a prompt’s rules is refused with the prompt named, and nothing is half-saved', () => {
+    service = make({ promptCatalogue: catalogue });
+    const edit = (text: string) => ({ text, baseHash: 'h', editedAt: 1 });
+    const before = service.currentVersion();
+    let refusal: unknown;
+    try {
+      service.update({
+        sweepEnabled: true,
+        promptOverrides: {
+          'note.goal-set': edit('fine'),
+          'goal.slotted': edit('no slot, and {typo}'),
+          'no.such.prompt': edit('x'),
+        },
+      });
+    } catch (e) {
+      refusal = e;
+    }
+    expect(refusal).toBeInstanceOf(SettingsError);
+    expect(refusal).toMatchObject({ status: 400, code: 'invalid_prompt' });
+    const message = (refusal as SettingsError).message;
+    expect(message).toContain('goal.slotted: it must keep {goals}');
+    expect(message).toContain('goal.slotted: {typo} is not a slot of this prompt');
+    expect(message).toContain('no.such.prompt: there is no prompt with that id');
+    expect(service.currentVersion()).toBe(before);
+    expect(service.current().promptOverrides).toEqual({});
+    expect(service.current().sweepEnabled).toBe(DEFAULT_SHARED_SETTINGS.sweepEnabled);
+  });
+
+  describe('the legacy prompt fields (expand, then contract)', () => {
+    const legacySettings = {
+      managerPrompt: 'my manager',
+      voiceGuestPrompt: 'my guest',
+      goalGuidance: 'my guidance',
+      harnessToolsPrompt: '',
+      toolPromptOverrides: { patch_notify: 'my notify' },
+    };
+
+    it('moves a settings file written before the catalogue into promptOverrides, once', () => {
+      writeFileSync(join(dir, 'settings.json'), JSON.stringify(legacySettings));
+      const migrated = make({ promptCatalogue: catalogue });
+      const overrides = migrated.current().promptOverrides;
+      expect(Object.keys(overrides).sort()).toEqual([
+        'agent.manager-prompt',
+        'agent.tools-guidance',
+        'goal.judge.guidance',
+        'tool.patch_notify',
+        'voice.guest',
+      ]);
+      expect(overrides['agent.tools-guidance']?.text).toBe('');
+      expect(overrides['tool.patch_notify']?.baseHash).toMatch(/^[0-9a-f]{64}$/);
+      // The file is rewritten with the state recording the migration, so it does not run again.
+      expect(JSON.parse(readFileSync(join(dir, 'settings-state.json'), 'utf8'))).toMatchObject({
+        promptMigration: 1,
+      });
+      // A restart changes nothing, and an edit made since is not replaced by the legacy file.
+      migrated.update({ promptOverrides: { 'voice.guest': null } });
+      const again = make({ promptCatalogue: catalogue });
+      expect(again.current().promptOverrides['voice.guest']).toBeUndefined();
+      expect(again.current().voiceGuestPrompt).toBe(DEFAULT_SHARED_SETTINGS.voiceGuestPrompt);
+      expect(again.currentVersion()).toBe(migrated.currentVersion());
+    });
+
+    it('a snapshot to an old host still carries the legacy fields, derived from the overrides', () => {
+      writeFileSync(join(dir, 'settings.json'), JSON.stringify(legacySettings));
+      const svc = make({ promptCatalogue: catalogue });
+      online = ['old-host'];
+      svc.hostOnline('old-host');
+      const settings = snapshots('old-host').at(-1)!.event.settings;
+      expect(settings).toMatchObject({
+        managerPrompt: 'my manager',
+        voiceGuestPrompt: 'my guest',
+        goalGuidance: 'my guidance',
+        harnessToolsPrompt: '',
+        toolPromptOverrides: { patch_notify: 'my notify' },
+        // A prompt nobody edited reads as its default.
+        voiceInstructions: DEFAULT_SHARED_SETTINGS.voiceInstructions,
+      });
+      expect(Object.keys(settings.promptOverrides)).toHaveLength(5);
+      // An edit made through the new field reaches the old one at the next snapshot.
+      svc.update({
+        promptOverrides: { 'agent.manager-prompt': { text: 'newer', baseHash: 'h', editedAt: 2 } },
+      });
+      expect(snapshots('old-host').at(-1)!.event.settings.managerPrompt).toBe('newer');
+    });
+
+    it('a legacy write from an older surface is written through, and is not a whole-record replace', () => {
+      const svc = make({ promptCatalogue: catalogue });
+      svc.update({ managerPrompt: 'phone edit', toolPromptOverrides: { patch_notify: 'phone' } });
+      expect(svc.current().promptOverrides['agent.manager-prompt']?.text).toBe('phone edit');
+      expect(svc.current().promptOverrides['tool.patch_notify']?.text).toBe('phone');
+      // The phone sends only what it changed; the web's edit of another prompt survives.
+      svc.update({
+        promptOverrides: { 'note.goal-set': { text: 'web edit', baseHash: 'h', editedAt: 3 } },
+      });
+      svc.update({ voiceGuestPrompt: 'phone again' });
+      expect(Object.keys(svc.current().promptOverrides).sort()).toEqual([
+        'agent.manager-prompt',
+        'note.goal-set',
+        'tool.patch_notify',
+        'voice.guest',
+      ]);
+      // Writing the default back through the old field clears the edit.
+      svc.update({ managerPrompt: DEFAULT_MANAGER_PROMPT });
+      expect(svc.current().promptOverrides['agent.manager-prompt']).toBeUndefined();
+      expect(svc.current().managerPrompt).toBe(DEFAULT_MANAGER_PROMPT);
+    });
+
+    it('two surfaces editing different prompts, one by each route, do not clobber each other', () => {
+      const svc = make({ promptCatalogue: catalogue });
+      const web = (id: string, text: string) =>
+        svc.update({ promptOverrides: { [id]: { text, baseHash: 'h', editedAt: 5 } } });
+      web('tool.patch_notify', 'web notify');
+      svc.update({ voiceInstructions: 'phone voice' });
+      web('note.goal-set', 'web note');
+      svc.update({ toolPromptOverrides: { patch_notify: 'web notify' } });
+      expect(
+        Object.fromEntries(
+          Object.entries(svc.current().promptOverrides).map(([id, o]) => [id, o.text]),
+        ),
+      ).toEqual({
+        'tool.patch_notify': 'web notify',
+        'voice.instructions': 'phone voice',
+        'note.goal-set': 'web note',
+      });
+    });
+
+    it('a legacy write that breaks a prompt the catalogue has is refused, not dropped', () => {
+      const svc = make({
+        promptCatalogue: createCatalogue([
+          promptEntry('agent.manager-prompt', {
+            default: 'Hello {who}',
+            slots: [{ name: 'who', meaning: 'who', required: true }],
+          }),
+        ]),
+      });
+      expect(() => svc.update({ managerPrompt: 'no slot' })).toThrow(/agent\.manager-prompt/);
+      expect(svc.current().managerPrompt).toBe(DEFAULT_MANAGER_PROMPT);
+    });
   });
 
   it('finished chats: off by default, and a mode write keeps the retired sweep pair in step', () => {

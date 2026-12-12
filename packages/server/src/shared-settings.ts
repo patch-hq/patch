@@ -1,4 +1,13 @@
 import { z } from 'zod';
+import {
+  deriveLegacyFields,
+  LEGACY_FIELD_NAMES,
+  mergePromptOverrides,
+  migrateLegacyFields,
+  PROMPT_MIGRATION_VERSION,
+  promptOverrideProblems,
+  writeThroughLegacy,
+} from './prompt-overrides.js';
 import { realMcpOAuthOps, type McpOAuthOps } from './mcp-oauth.js';
 import { hostSecrets, tokenExpiry, refreshOpenAI, refreshClaude } from './provider-refresh.js';
 // Shared settings (spec/01 § Settings).
@@ -35,6 +44,8 @@ import {
   EXPERIMENTAL_FEATURES,
   DEFAULT_AUTO_JOBS,
   EMPTY_SHARED_SECRETS,
+  PROMPT_CATALOGUE,
+  type PromptCatalogue,
   ANTHROPIC_WORKSPACE_ID,
   PROVIDER_KEY_MIN_LENGTH,
   MIGRATED_LOCAL_ENDPOINT_ID,
@@ -215,6 +226,8 @@ export interface SharedSettingsOptions {
   logger?: Pick<Logger, 'info' | 'warn' | 'error'>;
   /** The clock account states are derived against (tests). */
   now?: () => number;
+  /** The prompts a save is checked against (tests supply a small one). Defaults to Patch's own. */
+  promptCatalogue?: PromptCatalogue;
   /** How long a host has to answer an AWS profile check (tests shorten it). */
   profileCheckTimeoutMs?: number;
 }
@@ -300,14 +313,18 @@ export class SharedSettingsService {
     this.statePath = join(opts.dataDir, 'settings-state.json');
     this.secretsPath = join(opts.dataDir, 'secrets.json');
     this.settings = this.loadSettings();
+    let promptMigration = 0;
     if (existsSync(this.statePath)) {
       const state = JSON.parse(readFileSync(this.statePath, 'utf8')) as {
         version?: number;
         bedrockHosts?: string[];
+        promptMigration?: number;
       };
       this.version = state.version ?? 0;
       this.bedrockHosts = new Set(state.bedrockHosts ?? []);
+      promptMigration = state.promptMigration ?? 0;
     }
+    this.migratePrompts(promptMigration);
     this.accountStates = new AccountStateTracker({
       path: join(opts.dataDir, 'account-states.json'),
       logger: opts.logger,
@@ -559,6 +576,7 @@ export class SharedSettingsService {
         {
           version: this.version,
           bedrockHosts: [...this.bedrockHosts],
+          promptMigration: PROMPT_MIGRATION_VERSION,
         },
         null,
         2,
@@ -1390,6 +1408,41 @@ export class SharedSettingsService {
     );
   }
 
+  private get catalogue(): PromptCatalogue {
+    return this.opts.promptCatalogue ?? PROMPT_CATALOGUE;
+  }
+
+  private clock(): number {
+    return this.opts.now ? this.opts.now() : Date.now();
+  }
+
+  /**
+   * The move of the legacy prompt settings into `promptOverrides` (BUILD-PLAN § 1, "The
+   * migration"). The first start after the catalogue lands does the move and records
+   * `promptMigration` in settings-state.json. The file keeps the legacy fields, written from the
+   * overrides, so an older server can still read it; so on every later start a legacy field that
+   * differs from what the overrides say can only have been written by an older server, and is moved
+   * in the same way (an override already present always wins).
+   */
+  private migratePrompts(done: number): void {
+    const before = JSON.stringify(this.settings);
+    const promptOverrides = migrateLegacyFields(
+      this.settings,
+      this.settings.promptOverrides,
+      this.clock(),
+      this.catalogue,
+    );
+    this.settings = { ...this.settings, promptOverrides, ...deriveLegacyFields(promptOverrides) };
+    const changed = JSON.stringify(this.settings) !== before;
+    if (changed) this.version += 1;
+    // A fresh data folder has nothing to migrate and writes nothing until the first real save.
+    if (changed || (done < PROMPT_MIGRATION_VERSION && existsSync(this.settingsPath))) {
+      this.persist({ secrets: false });
+      if (changed)
+        this.opts.logger?.info('shared settings: prompt settings moved into promptOverrides');
+    }
+  }
+
   // ---- surface writes ----
 
   /** Takes the patch's input shape: it is parsed here, which fills in a field's default. */
@@ -1451,17 +1504,41 @@ export class SharedSettingsService {
       ? this.endpointKeysFor(parsed.data.modelEndpoints.map((e) => e.id))
       : undefined;
     if (keptKeys !== undefined) this.requireSecrets();
-    // A merge by prompt id (`null` removes one), so two surfaces editing different prompts cannot lose each other's edit.
-    const { promptOverrides: promptPatch, ...rest } = parsed.data;
-    const promptOverrides = { ...this.settings.promptOverrides };
-    for (const [id, override] of Object.entries(promptPatch ?? {})) {
-      if (override === null) delete promptOverrides[id];
-      else promptOverrides[id] = override;
-    }
+    // The prompts a legacy field holds are written through to `promptOverrides`; a prompt named in
+    // `promptOverrides` itself wins over the same prompt in a legacy field. Merged by id, so two
+    // surfaces editing different prompts cannot lose each other's edit.
+    const { promptOverrides: promptPatch, ...withLegacy } = parsed.data;
+    const rest = Object.fromEntries(
+      Object.entries(withLegacy).filter(([key]) => !LEGACY_FIELD_NAMES.has(key)),
+    ) as typeof withLegacy;
+    const written = writeThroughLegacy(
+      withLegacy,
+      this.settings.promptOverrides,
+      this.clock(),
+      this.catalogue,
+    );
+    const wholePatch = { ...written, ...promptPatch };
+    const problems = promptOverrideProblems(
+      wholePatch,
+      this.catalogue,
+      new Set(Object.keys(promptPatch ?? {})),
+    );
+    if (problems.length > 0)
+      throw new SettingsError(
+        400,
+        'invalid_prompt',
+        `A prompt was not saved: ${problems.join('; ')}`,
+      );
+    const promptOverrides = mergePromptOverrides(
+      this.settings.promptOverrides,
+      wholePatch,
+      this.catalogue,
+    );
     this.settings = {
       ...this.settings,
       ...managerWakeInStep(limitBehaviourInStep(rest), this.settings),
       promptOverrides,
+      ...deriveLegacyFields(promptOverrides),
     };
     if (keptKeys !== undefined) this.replaceEndpointKeys(keptKeys);
     this.commit({ secrets: keptKeys !== undefined });
