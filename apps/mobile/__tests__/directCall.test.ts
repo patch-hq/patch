@@ -264,6 +264,21 @@ describe('a direct call on the phone', () => {
 });
 
 describe('direct call refusals and pause', () => {
+  it('no microphone permission ends the call before the call service starts', async () => {
+    const pushError = vi.spyOn(useUiStore.getState(), 'pushError');
+    vi.mocked(startVoiceAudioService).mockClear();
+    const { mic } = fakeMic();
+    await start('c1', { mod: fakeModule().mod, mic, micPermission: async () => false });
+    // The service is a microphone foreground service: starting it without the
+    // permission makes Android kill the app.
+    expect(startVoiceAudioService).not.toHaveBeenCalled();
+    expect(mic.start).not.toHaveBeenCalled();
+    expect(directCallActive()).toBe(false);
+    expect(pushError).toHaveBeenCalledWith(expect.anything(), {
+      detail: 'Patch has no permission to use the microphone.',
+    });
+  });
+
   it('a phone with no engine and no keys has No speech engine', async () => {
     const pushError = vi.spyOn(useUiStore.getState(), 'pushError');
     const { mod } = fakeModule({ deviceEngines: async () => ({ stt: false, voices: [] }) });
