@@ -274,6 +274,7 @@ export function Pills<T extends string>({
   label,
   labels,
   titles,
+  badges,
 }: {
   options: readonly T[];
   /** Undefined: nothing chosen yet. */
@@ -286,6 +287,8 @@ export function Pills<T extends string>({
   labels?: Partial<Record<T, string>>;
   /** What each option does, shown on hover (spec/14 § Copy — Tooltips). */
   titles?: Partial<Record<T, string>>;
+  /** A small mark drawn after an option's label (e.g. a Live chip). */
+  badges?: Partial<Record<T, JSX.Element>>;
 }): JSX.Element {
   return (
     <div className="set-pills" role="group" aria-label={label} data-testid={testid}>
@@ -303,6 +306,7 @@ export function Pills<T extends string>({
           }}
         >
           {labels?.[o] ?? o}
+          {badges?.[o]}
         </button>
       ))}
     </div>

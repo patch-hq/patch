@@ -1326,6 +1326,19 @@ describe('Dictation page: one engine per device', () => {
     expect(queryHost(r.root, byTestId('dictation-device-mac-1-device'))).toBeNull();
   });
 
+  it('marks only the engines that transcribe live with a Live chip', () => {
+    seedSettings({ devices: DEVICES });
+    const r = renderRN(<DictationPage />);
+    const chip = (engine: string) =>
+      queryHost(
+        findHost(r.root, byTestId(`dictation-device-phone-1-${engine}`)),
+        byTestId('dictation-live-chip'),
+      );
+    for (const live of ['device', 'deepgram', 'elevenlabs', 'host'])
+      expect(chip(live)).toBeTruthy();
+    for (const notLive of ['groq', 'whisper']) expect(chip(notLive)).toBeNull();
+  });
+
   it('a change writes that device’s own engine', async () => {
     seedSettings({ devices: DEVICES });
     const r = renderRN(<DictationPage />);

@@ -13,6 +13,7 @@ import {
   PhoneDictationEngine,
   ComputerDictationEngine,
   tidyApplies,
+  dictationIsLive,
   dictationEngineFor,
   SpeechToTextEngine,
   dictationEnginesFor,
@@ -445,6 +446,14 @@ describe('Groq as a dictation engine', () => {
       dictationEngineFor(dictation, 'web', { surfaceId: 'w', deviceDictation: { w: 'groq' } }),
     ).toBe('groq');
     expect(tidyApplies('groq')).toBe(false);
+  });
+});
+
+describe('dictationIsLive — the engines Settings marks Live', () => {
+  test('only those that transcribe word by word as the user speaks', () => {
+    for (const e of ['device', 'deepgram', 'elevenlabs', 'host', 'local'] as const)
+      expect(dictationIsLive(e)).toBe(true);
+    for (const e of ['groq', 'whisper'] as const) expect(dictationIsLive(e)).toBe(false);
   });
 });
 

@@ -14,6 +14,7 @@ export const AlarmClock = icon('AlarmClock');
 export const AlarmClockOff = icon('AlarmClockOff');
 export const CalendarClock = icon('CalendarClock');
 export const Zap = icon('Zap');
+export const AudioLines = icon('AudioLines');
 export const Archive = icon('Archive');
 export const SlidersHorizontal = icon('SlidersHorizontal');
 export const Bot = icon('Bot');

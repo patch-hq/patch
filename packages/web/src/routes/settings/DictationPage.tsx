@@ -6,10 +6,12 @@
 import type { JSX } from 'react';
 import { SetupLine } from '../../components/SetupLine.js';
 import { useEffect, useState } from 'react';
+import { AudioLines } from 'lucide-react';
 import {
   SPEECH_TO_TEXT_LABEL,
   SpeechToTextEngine,
   backendSetupLine,
+  dictationIsLive,
   tidyApplies,
   type AudioSurfaceKind,
   type DictationConfig,
@@ -44,6 +46,19 @@ export function DictationPage(): JSX.Element {
 }
 
 const DICTATION_LABELS = pickerLabels<DictationEngine>(pickerProviders('dictation'));
+
+/** The Live chip on each engine that transcribes word by word as you speak. */
+const DICTATION_BADGES: Partial<Record<Open<DictationEngine>, JSX.Element>> = Object.fromEntries(
+  pickerIds<DictationEngine>(pickerProviders('dictation'))
+    .filter((id) => dictationIsLive(id))
+    .map((id) => [
+      id,
+      <span key="live" className="set-live" data-testid="dictation-live-chip">
+        <AudioLines aria-hidden="true" />
+        Live
+      </span>,
+    ]),
+);
 
 /** Devices that dictate: phones, desktop apps and browsers. */
 const DICTATING_KINDS = new Set(['mobile', 'desktop', 'web']);
@@ -105,6 +120,7 @@ function DictateWithGroup(): JSX.Element {
           label={`${d.label} dictation`}
           options={pickerIds<DictationEngine>(pickerProviders('dictation', { surfaceKind: kind }))}
           labels={DICTATION_LABELS}
+          badges={DICTATION_BADGES}
           value={engine}
           disabled={!loaded}
           testid={`dictation-device-${d.surfaceId}-engine`}

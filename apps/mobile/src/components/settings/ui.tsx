@@ -392,12 +392,15 @@ export function Chips<T extends string>({
   labelPrefix,
   labelOf = (o) => o,
   hintOf,
+  badgeOf,
   disabled = false,
 }: {
   /** What a chip reads as; the value itself when omitted. */
   labelOf?: (value: T) => string;
   /** What a chip does, said as its accessibility hint and under the row for the chosen one. */
   hintOf?: (value: T) => string;
+  /** A small mark drawn after a chip's label (e.g. a Live chip), or null. */
+  badgeOf?: (value: T) => React.ReactElement | null;
   options: readonly T[];
   /** Undefined: nothing chosen yet. */
   selected: T | undefined;
@@ -429,6 +432,9 @@ export function Chips<T extends string>({
               borderColor: on ? colors.leaf : colors.divider,
               backgroundColor: on ? colors.accentTint : 'transparent',
               opacity: disabled ? 0.5 : 1,
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 6,
             }}
           >
             <Text
@@ -440,6 +446,7 @@ export function Chips<T extends string>({
             >
               {labelOf(o)}
             </Text>
+            {badgeOf?.(o) ?? null}
           </Pressable>
         );
       })}
