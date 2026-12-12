@@ -8,7 +8,7 @@
 import React from 'react';
 import { FlatList, View } from 'react-native';
 import { CHAT_SEARCH_DEFAULT_EXCLUDE, type ChatSearchFilter } from '@patch/wire';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import { AppUpdateBanner } from '../../src/components/AppUpdateBanner';
 import { BatchView } from '../../src/components/BatchView';
 import { ListEntryView } from '../../src/components/chats/ListEntryView';
@@ -109,11 +109,23 @@ export default function ChatsScreen(): React.ReactElement {
     [structure, status, query, unread, stateFilter, grouping, managerOn, hasDrafts, hostNames],
   );
 
-  const closeSearch = (): void => {
+  const closeSearch = React.useCallback((): void => {
     setQuery('');
     setExclude(CHAT_SEARCH_DEFAULT_EXCLUDE);
     setSearching(false);
-  };
+  }, []);
+
+  // Pressing the Chats tab while on it returns to the plain list: search and the ⋯ menu close.
+  const navigation = useNavigation();
+  React.useEffect(
+    () =>
+      navigation.addListener('tabPress' as never, () => {
+        if (!navigation.isFocused()) return;
+        closeSearch();
+        setMenuOpen(false);
+      }),
+    [navigation, closeSearch],
+  );
   const renderItem = React.useCallback(
     ({ item }: { item: ListEntry }) => <ListEntryView entry={item} renderTask={tasks.render} />,
     [tasks.render],
