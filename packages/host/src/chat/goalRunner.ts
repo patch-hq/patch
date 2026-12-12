@@ -22,6 +22,7 @@ import {
   renderGoal,
   type StoredGoalSet,
 } from './goalSet.js';
+import type { JudgeAsked } from '../context/capture.js';
 import { KeyedTimers } from './keyedTimers.js';
 
 export type GoalRunnerHost = ChatPart<
@@ -128,18 +129,28 @@ export class GoalRunner {
     const evaluate = this.host.opts.evaluateGoal!;
     this.attempt.set(chatId, { seq, running: true });
     const input = this.host.goalJudge.build(chatId, set, { checkIn: this.checkInDue(set) });
+    // The judge's own record of what it was asked lands in the chat's log; that entry is not
+    // the chat moving on, so the seq this ruling stands for moves past it.
+    let through = seq;
+    const report = (asked: JudgeAsked): void => {
+      const own = this.host.contextCapture.judgeAsked(chatId, asked);
+      if (own !== null && own === through + 1) {
+        through = own;
+        this.attempt.set(chatId, { seq: own, running: true });
+      }
+    };
     void (async () => {
       try {
-        const ruling = await evaluate(input, this.host.contextCapture.judgeSink(chatId));
+        const ruling = await evaluate(input, report);
         if (
-          this.host.chatLog.recordedHighWater(chatId) !== seq ||
+          this.host.chatLog.recordedHighWater(chatId) !== through ||
           this.host.turnControl.holdsGoal(chatId)
         ) {
           this.host.logger.warn(
             { chatId },
             'goal ruling dropped: the chat moved on or was stopped while it was judged',
           );
-          this.attempt.set(chatId, { seq, running: false });
+          this.attempt.set(chatId, { seq: through, running: false });
           this.onState(chatId);
           return;
         }
@@ -150,7 +161,7 @@ export class GoalRunner {
         this.fail(chatId, err instanceof Error ? err.message : String(err));
       } finally {
         const a = this.attempt.get(chatId);
-        if (a?.seq === seq) this.attempt.set(chatId, { seq, running: false });
+        if (a?.seq === through) this.attempt.set(chatId, { seq: through, running: false });
       }
     })();
   }
