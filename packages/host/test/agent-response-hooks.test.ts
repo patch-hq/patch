@@ -28,8 +28,8 @@ function textBackend(script: Record<string, string> = {}) {
     async *run(opts) {
       prompts.push(opts.prompt);
       const reply = script[opts.prompt] ?? `reply:${opts.prompt}`;
-      yield { type: 'result', sessionId: 'sess' };
       yield { type: 'assistant', content: reply, sessionId: 'sess' };
+      yield { type: 'result', sessionId: 'sess' };
     },
   };
   return { backend, prompts };

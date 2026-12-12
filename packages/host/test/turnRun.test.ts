@@ -174,10 +174,10 @@ describe('a turn on a Daemon', () => {
       'forget',
       'settle',
       'history',
-      'owed',
       'line',
       'partial',
       'delegates',
+      'owed',
     ]);
     daemon.shutdown();
   });

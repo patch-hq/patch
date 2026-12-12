@@ -296,8 +296,8 @@ describe('Host lifecycle (group 7)', () => {
         if (throwSessionInvalid) {
           throw new Error('session not found: sess-stale');
         }
-        yield { type: 'result' as const, sessionId: 'sess-stale' };
         yield { type: 'assistant' as const, content: 'ok', sessionId: 'sess-stale' };
+        yield { type: 'result' as const, sessionId: 'sess-stale' };
       },
     };
     let id = 0;
@@ -350,8 +350,8 @@ describe('Host lifecycle (group 7)', () => {
             'Claude Code returned an error result: No conversation found with session ID: d78511b4-8260-4251-8b5e-8c26d28c3ec5',
           );
         }
-        yield { type: 'result' as const, sessionId: 'sess-lost' };
         yield { type: 'assistant' as const, content: 'ok', sessionId: 'sess-lost' };
+        yield { type: 'result' as const, sessionId: 'sess-lost' };
       },
     };
     let id = 0;

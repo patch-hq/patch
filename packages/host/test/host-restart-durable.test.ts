@@ -19,6 +19,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
+import { fakeClaudeSessions } from './support/sessionBackend.js';
 import { createMetaStore } from '../src/meta.js';
 import {
   agentPidFor,
@@ -50,62 +51,6 @@ async function until(pred: () => boolean, what: string): Promise<void> {
     await sleep(25);
   }
   throw new Error(`timed out waiting for ${what}`);
-}
-
-/** A backend that runs each turn the way the SDK does: through a real DurableTurn and runner. */
-function fakeClaudeBackend(prompts: string[], attached: boolean[]): SdkBackend {
-  return {
-    async *run(opts): AsyncGenerator<SdkEnvelope> {
-      prompts.push(opts.prompt);
-      attached.push(opts.durableTurn?.attach !== undefined);
-      if (!opts.durableTurn) throw new Error('test backend needs a durable turn');
-      const turn = new DurableTurn(opts.durableTurn);
-      const proc = turn.spawn({
-        command: process.execPath,
-        args: [resolve(here, 'fixtures/fake-claude.mjs')],
-        cwd: opts.cwd,
-        env: { ...process.env },
-        signal: new AbortController().signal,
-      });
-      const queue: Array<Record<string, unknown>> = [];
-      let buf = '';
-      let ended = false;
-      proc.stdout.setEncoding('utf8');
-      proc.stdout.on('data', (c: string) => {
-        buf += c;
-        let nl = buf.indexOf('\n');
-        while (nl !== -1) {
-          const msg = JSON.parse(buf.slice(0, nl)) as Record<string, unknown>;
-          turn.plan(msg);
-          queue.push(msg);
-          buf = buf.slice(nl + 1);
-          nl = buf.indexOf('\n');
-        }
-      });
-      proc.once('exit', () => (ended = true));
-      const send = (o: unknown): void => void proc.stdin.write(`${JSON.stringify(o)}\n`);
-      send({
-        type: 'control_request',
-        request_id: 'init',
-        request: { subtype: 'initialize', hooks: null },
-      });
-      send({ type: 'user', message: { role: 'user', content: opts.prompt } });
-      for (;;) {
-        const msg = queue.shift();
-        if (!msg) {
-          if (ended) break;
-          await sleep(10);
-          continue;
-        }
-        if (msg['type'] === 'assistant') {
-          yield { type: 'assistant', content: String(msg['text']), sessionId: 'sess' };
-        } else if (msg['type'] === 'result') {
-          yield { type: 'result', sessionId: 'sess' };
-        }
-      }
-      turn.release();
-    },
-  };
 }
 
 let home: string;
@@ -148,42 +93,37 @@ describe('a host restart is a blip', () => {
         args: ['--import', tsx, resolve(here, '../src/bin/turn-runner.ts')],
       },
     };
-    const prompts: string[] = [];
     const attached: boolean[] = [];
 
-    const first = host(fakeClaudeBackend(prompts, attached), cfg);
+    const first = host(fakeClaudeSessions(attached), cfg);
     const chatId = await first.spawner.spawn({ folder, prompt: 'long job' });
     await until(() => inspectTurn(cfg, chatId)?.state === 'live', 'the turn to be running');
     await until(() => agentPidFor(cfg, chatId) !== undefined, 'claude to start');
     const pid = agentPidFor(cfg, chatId);
-
-    // One identity: the id the turn was accepted under is on the owed-turn
-    // record and on the turn directory, and they are the same id.
-    const owedId = (): string | undefined =>
-      createMetaStore(home).read(chatId)?.pendingTurn?.localId;
-    const turnId = inspectTurn(cfg, chatId)?.localId;
-    expect(turnId).toBeDefined();
-    expect(owedId()).toBe(turnId);
+    const runner = inspectTurn(cfg, chatId)?.localId;
+    expect(runner).toBeDefined();
 
     for (const restartNo of [1, 2]) {
       restart();
-      const next = host(fakeClaudeBackend(prompts, attached), cfg);
+      const next = host(fakeClaudeSessions(attached), cfg);
       next.startup.hydrate();
       await until(() => attached.length === restartNo + 1, `host ${restartNo + 1} to reattach`);
       expect(attached.at(-1)).toBe(true);
       expect(agentPidFor(cfg, chatId)).toBe(pid);
       expect(inspectTurn(cfg, chatId)?.state).toBe('live');
-      expect(inspectTurn(cfg, chatId)?.localId).toBe(turnId);
-      expect(owedId()).toBe(turnId);
+      expect(inspectTurn(cfg, chatId)?.localId).toBe(runner);
     }
 
-    writeFileSync(join(folder, 'go'), '');
-    await until(() => !existsSync(join(cfg.turnsDir, chatId)), 'the turn to finish');
+    writeFileSync(join(folder, 'release-long'), '');
+    await until(
+      () => events.some((e) => e.type === 'chat.message' && e.role === 'assistant'),
+      'the turn to finish',
+    );
 
     const users = events.filter((e) => e.type === 'chat.message' && e.role === 'user');
     expect(users).toHaveLength(1);
     expect(events.filter((e) => e.type === 'chat.error')).toEqual([]);
-    expect(prompts.every((p) => p === 'long job')).toBe(true);
+    expect(readFileSync(join(folder, 'received.jsonl'), 'utf8').trim().split('\n')).toHaveLength(1);
   }, 60000);
 });
 
@@ -355,12 +295,12 @@ describe('other ways a host goes away', () => {
         args: ['--import', tsx, resolve(here, '../src/bin/turn-runner.ts')],
       },
     };
-    return { folder, cfg, prompts: [] as string[], attached: [] as boolean[] };
+    return { folder, cfg, attached: [] as boolean[] };
   };
 
   it('keeps a turn through a host killed outright, with nothing saved on the way out', async () => {
-    const { folder, cfg, prompts, attached } = setupLive();
-    const first = host(fakeClaudeBackend(prompts, attached), cfg);
+    const { folder, cfg, attached } = setupLive();
+    const first = host(fakeClaudeSessions(attached), cfg);
     const chatId = await first.spawner.spawn({ folder, prompt: 'long job' });
     await until(() => agentPidFor(cfg, chatId) !== undefined, 'claude to start');
     const pid = agentPidFor(cfg, chatId);
@@ -370,14 +310,17 @@ describe('other ways a host goes away', () => {
     rmSync(join(cfg.turnsDir, chatId, 'consumed.json'), { force: true });
     resetDurableTurnsForTest();
 
-    const next = host(fakeClaudeBackend(prompts, attached), cfg);
+    const next = host(fakeClaudeSessions(attached), cfg);
     next.startup.hydrate();
     await until(() => attached.length === 2, 'the next host to reattach');
     expect(attached[1]).toBe(true);
     expect(agentPidFor(cfg, chatId)).toBe(pid);
 
-    writeFileSync(join(folder, 'go'), '');
-    await until(() => !existsSync(join(cfg.turnsDir, chatId)), 'the turn to finish');
+    writeFileSync(join(folder, 'release-long'), '');
+    await until(
+      () => events.some((e) => e.type === 'chat.message' && e.role === 'assistant'),
+      'the turn to finish',
+    );
     const userMessages = events.filter((e) => e.type === 'chat.message' && e.role === 'user');
     expect(userMessages).toHaveLength(1);
     expect(events.filter((e) => e.type === 'chat.error')).toEqual([]);
@@ -385,14 +328,14 @@ describe('other ways a host goes away', () => {
   }, 60000);
 
   it('loads the live and the snoozed chat among idle, snoozed and live ones, and keeps the others as they were', async () => {
-    const { folder, cfg, prompts, attached } = setupLive();
+    const { folder, cfg, attached } = setupLive();
     let n = 0;
     const metaStore = createMetaStore(home);
     const make = (): Daemon =>
       new Daemon({
         hostId: 'd1',
         metaStore,
-        sdkBackend: fakeClaudeBackend(prompts, attached),
+        sdkBackend: fakeClaudeSessions(attached),
         accountService: fakeAccountService(),
         durableTurns: cfg,
         emit: (e) => void events.push(e),
@@ -420,8 +363,11 @@ describe('other ways a host goes away', () => {
     expect(agentPidFor(cfg, live)).toBe(pid);
     expect(metaStore.read(snoozed)?.snoozedUntil).toBeGreaterThan(Date.now());
     expect(second.chatState.get(snoozed)?.snoozedUntil).not.toBeNull();
-    writeFileSync(join(folder, 'go'), '');
-    await until(() => !existsSync(join(cfg.turnsDir, live)), 'the turn to finish');
+    writeFileSync(join(folder, 'release-long'), '');
+    await until(
+      () => events.some((e) => e.type === 'chat.message' && e.role === 'assistant'),
+      'the turn to finish',
+    );
   }, 60000);
 });
 

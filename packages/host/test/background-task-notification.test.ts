@@ -99,6 +99,7 @@ describe('background task completion notices', () => {
         content: 'Background command "Build web package to compile CSS" completed (exit code 0)',
       },
       { type: 'assistant', content: 'the build is green', sessionId: 'sess-A' },
+      { type: 'result', sessionId: 'sess-A' },
     ]);
     await daemon.spawner.spawn({ folder, prompt: 'build it in the background' });
     await new Promise((r) => setTimeout(r, 20));

@@ -20,8 +20,8 @@ function recordingBackend() {
   const backend: SdkBackend = {
     async *run(opts): AsyncIterable<{ type: string; [k: string]: unknown }> {
       prompts.push(opts.prompt);
-      yield { type: 'result', sessionId: 'sess' };
       yield { type: 'assistant', content: `reply:${opts.prompt}`, sessionId: 'sess' };
+      yield { type: 'result', sessionId: 'sess' };
     },
   };
   return { backend, prompts };
@@ -41,8 +41,8 @@ function gatedBackend() {
       // Block this turn until the test releases it.
       pending = new Promise<void>((resolve) => gates.push(resolve));
       await pending;
-      yield { type: 'result', sessionId: 'sess' };
       yield { type: 'assistant', content: `reply:${opts.prompt}`, sessionId: 'sess' };
+      yield { type: 'result', sessionId: 'sess' };
     },
   };
   const releaseNext = (): void => {
@@ -240,8 +240,8 @@ describe('self-wake on the host (spec/02 § Self-wake)', () => {
           rearmed = true;
           hostRef!.wakes.schedule(chatIdRef, { in: '0', message: 'nag again' });
         }
-        yield { type: 'result', sessionId: 'sess' };
         yield { type: 'assistant', content: `reply:${opts.prompt}`, sessionId: 'sess' };
+        yield { type: 'result', sessionId: 'sess' };
       },
     };
     const { daemon, folder } = setup(backend);

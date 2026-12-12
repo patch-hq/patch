@@ -1,7 +1,7 @@
 // "Snooze → Until complete" (spec/04 § Snooze): the chat leaves the list and
 // comes back on its own once its work is done — turn returned and no goal left.
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { mkdtempSync, mkdirSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -547,8 +547,8 @@ describe('Snooze until complete', () => {
     });
   });
 
-  describe('a message the server queue holds for the chat', () => {
-    it('two agents finishing while the parent is mid-turn do not end it; only the queue emptying does', async () => {
+  describe('a message handed to the running agent', () => {
+    it('two agents finishing while the parent is mid-turn do not end the snooze; the agent finishing them does', async () => {
       const { RawDaemon } = (await import('../src/chatRunner.js')) as unknown as {
         RawDaemon: typeof Daemon;
       };
@@ -584,22 +584,12 @@ describe('Snooze until complete', () => {
       void daemon.pump.sendInput(result('A1'));
       void daemon.pump.sendInput(result('A2'));
       await sleep(20);
-      expect(sent.filter((e) => e.type === 'host.queue_input')).toHaveLength(2);
+      expect(sent.filter((e) => e.type === 'host.queue_input')).toHaveLength(0);
+      expect(daemon.chatState.get(id)?.snoozedUntil).toBe(SNOOZE_UNTIL_COMPLETE);
 
-      // The parent's turn ends before the server has said anything about its queue.
       release();
       await turn;
-      await sleep(60);
-      expect(daemon.chatState.get(id)?.snoozedUntil).toBe(SNOOZE_UNTIL_COMPLETE);
-
-      daemon.pending.setQueueHeld([{ chatId: id, held: true }], false);
-      await daemon.pump.sendInput(result('A1'));
-      await daemon.pump.sendInput(result('A2'));
-      await sleep(60);
-      expect(daemon.chatState.get(id)?.snoozedUntil).toBe(SNOOZE_UNTIL_COMPLETE);
-
-      daemon.pending.setQueueHeld([{ chatId: id, held: false }], false);
-      expect(daemon.chatState.get(id)?.snoozedUntil).toBe(null);
+      await vi.waitFor(() => expect(daemon.chatState.get(id)?.snoozedUntil).toBe(null));
       daemon.shutdown();
     });
   });

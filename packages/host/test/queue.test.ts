@@ -12,7 +12,6 @@ import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { type HostOptions } from '../src/hostOptions.js';
-import { PERMISSION_STOPPED_MESSAGE } from '../src/chat/permissionPolicy.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { type SdkBackend } from '../src/sdkBackend.js';
@@ -33,8 +32,8 @@ function gatedBackend() {
     async *run(opts): AsyncIterable<{ type: string; [k: string]: unknown }> {
       prompts.push(opts.prompt);
       await new Promise<void>((resolve) => gates.push(resolve));
-      yield { type: 'result', sessionId: 'sess' };
       yield { type: 'assistant', content: `reply:${opts.prompt}`, sessionId: 'sess' };
+      yield { type: 'result', sessionId: 'sess' };
     },
   };
   // Release the OLDEST still-blocked turn.
@@ -65,8 +64,8 @@ function abortableGatedBackend() {
           reject(err);
         });
       });
-      yield { type: 'result', sessionId: 'sess' };
       yield { type: 'assistant', content: `reply:${opts.prompt}`, sessionId: 'sess' };
+      yield { type: 'result', sessionId: 'sess' };
     },
   };
   const releaseNext = (): void => {
@@ -245,132 +244,34 @@ describe('message queueing (spec/04)', () => {
       ),
     ).toBe(true);
   });
-
-  // Preserved behaviour: a turn refused at the OAuth gate is not a turn the
-  // queue can fix — the next queued turn will be refused too. It settles idle
-  // immediately so the composer reopens and the refusal is visible.
-  it('an OAuth-refused turn settles to idle even with turns still queued behind it', async () => {
-    const g = gatedBackend();
-    let calls = 0;
-    const { daemon, folder } = setup(g.backend, {
-      accountService: fakeAccountService({
-        resolveCredential: async () => {
-          calls += 1;
-          if (calls >= 2) return { ok: false as const, reason: 'no credential' };
-          return { ok: true as const, accessToken: 'fake-token' };
-        },
-      }),
-    });
-    const chatId = await daemon.spawner.spawn({ folder });
-
-    void daemon.pump.sendInput({ chatId, message: 'one', localId: 'L1' });
-    await tick();
-    void daemon.pump.sendInput({ chatId, message: 'two', localId: 'L2' }); // queued
-    void daemon.pump.sendInput({ chatId, message: 'three', localId: 'L3' }); // queued
-    await tick();
-
-    g.releaseNext(); // turn 1 settles holding `running`; turn 2 is refused
-    await tick();
-
-    expect(daemon.chatState.get(chatId)?.activity).toBe('idle');
-    expect(g.prompts).toEqual(['one']); // neither refused turn reached the SDK
-  });
 });
 
 // ===========================================================================
-// Todoist 6hRRvVhx8v6wVvwc: "stop should stop the ai response. not cancel
-// any pending messages. they go through".
-//
-// The drain has always behaved: `stopChat` aborts only the in-flight turn's
-// AbortController and never touches `turnQueues`. Nothing above pins THAT as
-// the contract though — the cases above pin idle-blinking and stop ORDERING,
-// and every one of them would still pass if a stop quietly emptied the queue
-// after the turns they assert on. These are the regression tests for the
-// promise itself, so a future "tidy up the queue on stop" cannot land quietly.
-//
-// NOTE on `abortableGatedBackend`: an aborted turn's gate is REJECTED but never
-// shifted off `gates`, so it stays at the head as a dead entry. Every stop
-// therefore costs one extra `releaseNext()` before the next live turn's gate is
-// reached — `releaseStale()` below names that, rather than leaving a bare
-// double-release for the next reader to mis-diagnose as a flake.
+// A stop stops everything the agent has been handed, begun or not: nothing runs
+// afterwards until a new message arrives.
 // ===========================================================================
-describe('a stop keeps the queue (spec/04 ## Message queueing)', () => {
-  it('a bare stop interrupts ONLY the running turn — every queued turn still runs, in order', async () => {
+describe('a stop drops what was handed to the agent (spec/04 ## Message queueing)', () => {
+  it('a bare stop ends the running turn and the ones behind it; a later message runs', async () => {
     const g = abortableGatedBackend();
-    const releaseStale = g.releaseNext;
-    const { daemon, events, folder } = setup(g.backend);
+    const { daemon, folder } = setup(g.backend);
     const chatId = await daemon.spawner.spawn({ folder });
-
-    void daemon.pump.sendInput({ chatId, message: 'one', localId: 'L1' }); // runs, blocks
-    await tick();
-    void daemon.pump.sendInput({ chatId, message: 'two', localId: 'L2' }); // queued
-    void daemon.pump.sendInput({ chatId, message: 'three', localId: 'L3' }); // queued
-    await waitFor(() => events.filter((e) => e.type === 'host.queue_input').length === 2);
-    expect(g.prompts).toEqual(['one']);
-
-    await daemon.stopChat(chatId, 'user');
-
-    // The stop did not take the queue with it: 'two' starts on its own.
-    await waitFor(() => g.prompts.length === 2);
-    releaseStale(); // the aborted 'one' gate
-    g.releaseNext(); // 'two' settles
-    await waitFor(() => g.prompts.length === 3);
-    g.releaseNext(); // 'three' settles
-    await waitFor(() => daemon.chatState.get(chatId)?.activity === 'idle');
-
-    expect(g.prompts).toEqual(['one', 'two', 'three']);
-    // One stop, for the one turn it interrupted.
-    expect(events.filter((e) => e.type === 'chat.stopped')).toHaveLength(1);
-  });
-
-  it('a stop does not poison the chat against LATER input either — a message sent after it still queues and runs', async () => {
-    const g = abortableGatedBackend();
-    const releaseStale = g.releaseNext;
-    const { daemon, events, folder } = setup(g.backend);
-    const chatId = await daemon.spawner.spawn({ folder });
-
-    void daemon.pump.sendInput({ chatId, message: 'one', localId: 'L1' });
-    await tick();
-    void daemon.pump.sendInput({ chatId, message: 'two', localId: 'L2' }); // queued
-    await waitFor(() => events.some((e) => e.type === 'host.queue_input'));
-
-    await daemon.stopChat(chatId, 'user');
-    // 'two' is now the running turn; queue a third behind it.
-    await waitFor(() => g.prompts.length === 2);
-    void daemon.pump.sendInput({ chatId, message: 'three', localId: 'L3' });
-    await waitFor(() => events.filter((e) => e.type === 'host.queue_input').length === 2);
-
-    releaseStale(); // the aborted 'one' gate
-    g.releaseNext(); // 'two' settles
-    await waitFor(() => g.prompts.length === 3);
-    g.releaseNext(); // 'three' settles
-    await waitFor(() => daemon.chatState.get(chatId)?.activity === 'idle');
-    expect(g.prompts).toEqual(['one', 'two', 'three']);
-  });
-
-  it('stopping a turn that is itself draining the queue leaves the REST of the queue intact', async () => {
-    // Stop pressed twice over one drain — each stop takes exactly one turn.
-    const g = abortableGatedBackend();
-    const { daemon, events, folder } = setup(g.backend);
-    const chatId = await daemon.spawner.spawn({ folder });
-
     void daemon.pump.sendInput({ chatId, message: 'one', localId: 'L1' });
     await tick();
     void daemon.pump.sendInput({ chatId, message: 'two', localId: 'L2' });
     void daemon.pump.sendInput({ chatId, message: 'three', localId: 'L3' });
-    await waitFor(() => events.filter((e) => e.type === 'host.queue_input').length === 2);
+    await tick();
 
-    await daemon.stopChat(chatId, 'user'); // kills 'one'
-    await waitFor(() => g.prompts.length === 2);
-    await daemon.stopChat(chatId, 'user'); // kills 'two' — mid-drain
-    await waitFor(() => g.prompts.length === 3); // 'three' still ran
-
-    g.releaseNext(); // aborted 'one' gate
-    g.releaseNext(); // aborted 'two' gate
-    g.releaseNext(); // 'three' settles
+    await daemon.stopChat(chatId, 'user');
     await waitFor(() => daemon.chatState.get(chatId)?.activity === 'idle');
-    expect(g.prompts).toEqual(['one', 'two', 'three']);
-    expect(events.filter((e) => e.type === 'chat.stopped')).toHaveLength(2);
+    await tick(50);
+    expect(g.prompts).toEqual(['one']);
+
+    void daemon.pump.sendInput({ chatId, message: 'four', localId: 'L4' });
+    await waitFor(() => g.prompts.length === 2);
+    expect(g.prompts).toEqual(['one', 'four']);
+    g.releaseNext();
+    g.releaseNext();
+    await waitFor(() => daemon.chatState.get(chatId)?.activity === 'idle');
   });
 });
 
@@ -408,22 +309,17 @@ describe('a stop ends a turn parked on a permission request (spec/04 ## Message 
       }>
     ).map((e) => e.content);
 
-  it('stops a turn parked on a QUESTION, and the queued message then goes through', async () => {
+  it('stops a turn parked on a QUESTION', async () => {
     const { daemon, events, folder } = setupMock();
     const chatId = await daemon.spawner.spawn({ folder, prompt: '[[ask-user-question]]' });
     await waitFor(() => events.some((e) => e.type === 'chat.permission_request'));
     expect(daemon.chatState.get(chatId)?.activity).toBe('awaiting-permission');
-
-    // Queued behind the parked turn, the way type-ahead always is.
-    void daemon.pump.sendInput({ chatId, message: 'carry on then', localId: 'L2' });
-    await waitFor(() => events.some((e) => e.type === 'host.queue_input'));
 
     // Must RESOLVE — it hung here, which is why Stop read as doing nothing.
     await daemon.stopChat(chatId, 'user');
 
     expect(events.filter((e) => e.type === 'chat.stopped')).toHaveLength(1);
     expect(responses(events).map((r) => r.decision)).toEqual(['deny']);
-    await waitFor(() => assistantText(events).includes('[mock] echo: carry on then'));
     await waitFor(() => daemon.chatState.get(chatId)?.activity === 'idle');
     expect(daemon.permissions.pendingFor(chatId)).toBeUndefined();
   });
@@ -436,27 +332,11 @@ describe('a stop ends a turn parked on a permission request (spec/04 ## Message 
     const chatId = await daemon.spawner.spawn({ folder, prompt: '[[bash-permission]]' });
     await waitFor(() => events.some((e) => e.type === 'chat.permission_request'));
 
-    void daemon.pump.sendInput({ chatId, message: 'never mind', localId: 'L2' });
-    await waitFor(() => events.some((e) => e.type === 'host.queue_input'));
-
     await daemon.stopChat(chatId, 'user');
 
     expect(responses(events).map((r) => r.decision)).toEqual(['deny']);
-    await waitFor(() => assistantText(events).includes('[mock] echo: never mind'));
     await waitFor(() => daemon.chatState.get(chatId)?.activity === 'idle');
     expect(daemon.permissions.pendingFor(chatId)).toBeUndefined();
-  });
-
-  it('tells the AGENT the turn was stopped, not that the call was refused', async () => {
-    const { daemon, events, folder } = setupMock();
-    const chatId = await daemon.spawner.spawn({ folder, prompt: '[[bash-permission]]' });
-    await waitFor(() => events.some((e) => e.type === 'chat.permission_request'));
-
-    await daemon.stopChat(chatId, 'user');
-    await waitFor(() => events.some((e) => e.type === 'chat.tool_result'));
-
-    const result = events.find((e) => e.type === 'chat.tool_result') as { result: unknown };
-    expect(String(result.result)).toBe(PERMISSION_STOPPED_MESSAGE);
   });
 
   it('a BARE stop on a parked turn still settles the chat and clears the card', async () => {
@@ -467,25 +347,6 @@ describe('a stop ends a turn parked on a permission request (spec/04 ## Message 
     await daemon.stopChat(chatId, 'user');
 
     expect(events.filter((e) => e.type === 'chat.stopped')).toHaveLength(1);
-    await waitFor(() => daemon.chatState.get(chatId)?.activity === 'idle');
-    expect(daemon.permissions.pendingFor(chatId)).toBeUndefined();
-  });
-
-  it('promoting a queued turn past a parked one works too — it is the same stop', async () => {
-    // The user-reachable version of the case above: the ↑ on a queued message
-    // (spec/04 § Promote) goes through `stopChat`, so a chat parked on a
-    // question swallowed the promote exactly as it swallowed a stop, and the
-    // queued turn the user was pushing sat there doing nothing.
-    const { daemon, events, folder } = setupMock();
-    const chatId = await daemon.spawner.spawn({ folder, prompt: '[[ask-user-question]]' });
-    await waitFor(() => events.some((e) => e.type === 'chat.permission_request'));
-
-    void daemon.pump.sendInput({ chatId, message: 'do this instead', localId: 'L2' });
-    await waitFor(() => events.some((e) => e.type === 'host.queue_input'));
-
-    await daemon.promoteInput(chatId, 'L2');
-
-    await waitFor(() => assistantText(events).includes('[mock] echo: do this instead'));
     await waitFor(() => daemon.chatState.get(chatId)?.activity === 'idle');
     expect(daemon.permissions.pendingFor(chatId)).toBeUndefined();
   });
@@ -501,28 +362,17 @@ describe('a stop ends a turn parked on a permission request (spec/04 ## Message 
   });
 });
 
-describe('a busy host hands a message back instead of queueing it', () => {
-  it('sends it to the server as host.queue_input and does not run it', async () => {
+describe('a busy host hands a message straight to the agent', () => {
+  it('takes it without queueing it on the server, and runs them in order', async () => {
     const g = gatedBackend();
     const { daemon, events, folder } = setup(g.backend, {});
     const chatId = await daemon.spawner.spawn({ folder });
     void daemon.pump.sendInput({ chatId, message: 'one', localId: 'L1' });
     await tick();
     void daemon.pump.sendInput({ chatId, message: 'two', localId: 'L2' });
-    await waitFor(() => events.some((e) => e.type === 'host.queue_input'));
-    expect(g.prompts).toEqual(['one']);
-    expect(events.some((e) => e.type === 'chat.queued')).toBe(false);
-  });
-
-  it('runs what the server hands over one at a time, in order', async () => {
-    const g = gatedBackend();
-    const { daemon, folder } = setup(g.backend, {});
-    const chatId = await daemon.spawner.spawn({ folder });
-    void daemon.pump.sendInput({ chatId, message: 'one', localId: 'L1' });
-    await tick();
-    void daemon.pump.sendInput({ chatId, message: 'two', localId: 'L2' });
     void daemon.pump.sendInput({ chatId, message: 'three', localId: 'L3' });
     await tick(50);
+    expect(events.some((e) => e.type === 'host.queue_input')).toBe(false);
     expect(g.prompts).toEqual(['one']);
     g.releaseNext();
     await waitFor(() => g.prompts.length === 2);
@@ -533,17 +383,14 @@ describe('a busy host hands a message back instead of queueing it', () => {
     expect(g.prompts).toEqual(['one', 'two', 'three']);
   });
 
-  it('promoteInput interrupts the running turn so the next one can run', async () => {
+  it('send-now interrupts the running turn so the message runs at once', async () => {
     const g = abortableGatedBackend();
-    const { daemon, events, folder } = setup(g.backend, {});
+    const { daemon, folder } = setup(g.backend, {});
     const chatId = await daemon.spawner.spawn({ folder });
     void daemon.pump.sendInput({ chatId, message: 'one', localId: 'L1' });
     await tick();
-    void daemon.pump.sendInput({ chatId, message: 'two', localId: 'L2' });
-    await waitFor(() => events.some((e) => e.type === 'host.queue_input'));
-    await daemon.promoteInput(chatId);
+    void daemon.pump.sendInput({ chatId, message: 'two', localId: 'L2', sendNow: true });
     await waitFor(() => g.prompts.length === 2);
     expect(g.prompts).toEqual(['one', 'two']);
-    expect(events.filter((e) => e.type === 'chat.stopped')).toHaveLength(1);
   });
 });

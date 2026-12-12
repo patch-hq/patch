@@ -151,25 +151,6 @@ describe('sending a message cancels the outstanding AskUserQuestion (spec/02)', 
     expect(daemon.chatState.get(chatId)?.activity).toBe('idle');
   });
 
-  it('does not queue the message behind an agent that keeps working after the question is cancelled', async () => {
-    // A real agent carries on after a refusal (it writes a reply), so the typed
-    // message used to sit QUEUED until that reply finished. A question is not a
-    // running turn: the message replaces it and runs at once.
-    const { daemon, events, folder } = setup();
-    const chatId = await daemon.spawner.spawn({
-      folder,
-      prompt: '[[ask-user-question]][[linger]]',
-    });
-    await tick();
-    permissionRequest(events);
-
-    await daemon.pump.sendInput({ chatId, message: TYPED, localId: 'local-1' });
-    await tick(100);
-
-    expect(assistantText(events)).toContain(`[mock] echo: ${TYPED}`);
-    expect(daemon.chatState.get(chatId)?.activity).toBe('idle');
-  });
-
   it('tells the AGENT the question was superseded, not refused, and points it at the message', async () => {
     // `deny` on the wire cannot say WHY, so the deny message is the agent's only
     // account of what happened (spec/02 § Questions are not approvals — the same

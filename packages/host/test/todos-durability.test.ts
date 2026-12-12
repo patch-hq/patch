@@ -40,8 +40,8 @@ function sequencedBackend(turns: Env[][]) {
   const backend: SdkBackend = {
     async *run(): AsyncIterable<Env> {
       for (const e of turns[n++] ?? []) yield e;
-      yield { type: 'result', sessionId: 'sess' };
       yield { type: 'assistant', content: 'ok', sessionId: 'sess' };
+      yield { type: 'result', sessionId: 'sess' };
     },
   };
   return backend;

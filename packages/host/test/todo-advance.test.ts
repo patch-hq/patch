@@ -55,8 +55,8 @@ function scriptedBackend(script: Record<string, Array<[string, TodoStatus]>>) {
       prompts.push(opts.prompt);
       const list = script[withoutReminder(opts.prompt)];
       if (list) yield todoWrite(list);
-      yield { type: 'result', sessionId: 'sess' };
       yield { type: 'assistant', content: `reply:${opts.prompt}`, sessionId: 'sess' };
+      yield { type: 'result', sessionId: 'sess' };
     },
   };
   return { backend, prompts };

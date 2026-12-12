@@ -109,8 +109,8 @@ describe('synthetic assistant messages', () => {
   it('still renders a real model reply', async () => {
     const { daemon, sdk, events, folder } = setup();
     sdk.enqueue([
-      { type: 'result', sessionId: 'sess' },
       { type: 'assistant', content: 'here you go', sessionId: 'sess', raw: REAL_RAW },
+      { type: 'result', sessionId: 'sess' },
     ]);
     await daemon.spawner.spawn({ folder, prompt: 'go' });
     await new Promise((r) => setTimeout(r, 20));
@@ -121,8 +121,8 @@ describe('synthetic assistant messages', () => {
   it('an envelope with no raw SDK message is not treated as synthetic', async () => {
     const { daemon, sdk, events, folder } = setup();
     sdk.enqueue([
-      { type: 'result', sessionId: 'sess' },
       { type: 'assistant', content: 'plain reply', sessionId: 'sess' },
+      { type: 'result', sessionId: 'sess' },
     ]);
     await daemon.spawner.spawn({ folder, prompt: 'go' });
     await new Promise((r) => setTimeout(r, 20));

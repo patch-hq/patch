@@ -43,8 +43,8 @@ function host(hostId: string) {
 
 async function chatWithOneTurn(h: ReturnType<typeof host>): Promise<string> {
   h.sdk.enqueue([
-    { type: 'result', sessionId: 'sess-1' },
     { type: 'assistant', content: 'the plan is ready', sessionId: 'sess-1' },
+    { type: 'result', sessionId: 'sess-1' },
   ]);
   const chatId = await h.daemon.spawner.spawn({ folder: h.folder, prompt: 'make a plan' });
   await settle();

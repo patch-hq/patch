@@ -48,8 +48,8 @@ describe('chat.state carries the running patch_watch count', () => {
   it('reports 0 for a freshly spawned chat that has watched nothing', async () => {
     const { daemon, sdk, events, folder } = setup();
     sdk.enqueue([
-      { type: 'result', sessionId: 'sess-A' },
       { type: 'assistant', content: 'hello', sessionId: 'sess-A' },
+      { type: 'result', sessionId: 'sess-A' },
     ]);
     await daemon.spawner.spawn({ folder, prompt: 'hi' });
     await new Promise((r) => setTimeout(r, 30));
@@ -60,8 +60,8 @@ describe('chat.state carries the running patch_watch count', () => {
   it('goes to 1 the moment startWatch is called, before the turn settles', async () => {
     const { daemon, sdk, events, folder } = setup();
     sdk.enqueue([
-      { type: 'result', sessionId: 'sess-A' },
       { type: 'assistant', content: 'kicked it off', sessionId: 'sess-A' },
+      { type: 'result', sessionId: 'sess-A' },
     ]);
     await daemon.spawner.spawn({ folder, prompt: 'build it in the background' });
     events.length = 0;
@@ -80,8 +80,8 @@ describe('chat.state carries the running patch_watch count', () => {
   it('drops back to 0 the moment stopWatch actually kills something, without waiting for the poll', async () => {
     const { daemon, sdk, events, folder } = setup();
     sdk.enqueue([
-      { type: 'result', sessionId: 'sess-A' },
       { type: 'assistant', content: 'kicked it off', sessionId: 'sess-A' },
+      { type: 'result', sessionId: 'sess-A' },
     ]);
     await daemon.spawner.spawn({ folder, prompt: 'build it in the background' });
     const rec = daemon.watches.start('chat-1', {
@@ -102,8 +102,8 @@ describe('chat.state carries the running patch_watch count', () => {
   it('stopping an already-ended task is a no-op and does not re-announce state', async () => {
     const { daemon, sdk, folder } = setup();
     sdk.enqueue([
-      { type: 'result', sessionId: 'sess-A' },
       { type: 'assistant', content: 'kicked it off', sessionId: 'sess-A' },
+      { type: 'result', sessionId: 'sess-A' },
     ]);
     await daemon.spawner.spawn({ folder, prompt: 'build it in the background' });
     const rec = daemon.watches.start('chat-1', {
@@ -118,13 +118,13 @@ describe('chat.state carries the running patch_watch count', () => {
   it('counts each chat independently', async () => {
     const { daemon, sdk, events, folder } = setup();
     sdk.enqueue([
-      { type: 'result', sessionId: 'sess-A' },
       { type: 'assistant', content: 'kicked it off', sessionId: 'sess-A' },
+      { type: 'result', sessionId: 'sess-A' },
     ]);
     await daemon.spawner.spawn({ folder, prompt: 'build A' });
     sdk.enqueue([
-      { type: 'result', sessionId: 'sess-B' },
       { type: 'assistant', content: 'kicked it off', sessionId: 'sess-B' },
+      { type: 'result', sessionId: 'sess-B' },
     ]);
     await daemon.spawner.spawn({ folder, prompt: 'build B' });
 
@@ -144,8 +144,8 @@ describe('chat.state carries the running patch_watch count', () => {
   it('publishes the watch whole in chat.running, and shows it stopped once stopped by item id', async () => {
     const { daemon, sdk, events, folder } = setup();
     sdk.enqueue([
-      { type: 'result', sessionId: 'sess-A' },
       { type: 'assistant', content: 'kicked it off', sessionId: 'sess-A' },
+      { type: 'result', sessionId: 'sess-A' },
     ]);
     await daemon.spawner.spawn({ folder, prompt: 'build it in the background' });
     const lastList = () =>

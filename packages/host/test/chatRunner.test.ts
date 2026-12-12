@@ -84,8 +84,8 @@ describe('Host ChatRunner', () => {
   it('spawnChat creates meta + emits chat.spawned + runs the prompt query', async () => {
     const { daemon, sdk, events, folder, metaStore } = setup();
     sdk.enqueue([
-      { type: 'result', sessionId: 'sess-A' },
       { type: 'assistant', content: 'hi there', sessionId: 'sess-A' },
+      { type: 'result', sessionId: 'sess-A' },
     ]);
     const chatId = await daemon.spawner.spawn({ folder, prompt: 'hello' });
     // Allow the in-flight SDK run to flush.
@@ -479,15 +479,8 @@ describe('Host ChatRunner', () => {
     const p2 = daemon.pump.sendInput({ chatId, message: 'b', localId: 'B' });
     await Promise.all([p1, p2]);
 
-    // B met a busy host, so it went back to the server's queue; it is handed over
-    // again once A is done, and only then acknowledged.
-    expect(
-      events.some(
-        (e) =>
-          e.type === 'host.queue_input' &&
-          (e as { event: { localId: string } }).event.localId === 'B',
-      ),
-    ).toBe(true);
+    // B met a busy host with a live session, so it went straight to the agent and is acknowledged.
+    expect(events.some((e) => e.type === 'host.queue_input')).toBe(false);
     await vi.waitFor(() =>
       expect(
         events.some(
@@ -699,8 +692,8 @@ describe('Host ChatRunner', () => {
   it('G2-d4: captures the first user message as a durable preview + emits it on chat.state', async () => {
     const { daemon, sdk, events, folder, metaStore } = setup();
     sdk.enqueue([
-      { type: 'result', sessionId: 'sess-P' },
       { type: 'assistant', content: 'sure', sessionId: 'sess-P' },
+      { type: 'result', sessionId: 'sess-P' },
     ]);
     const chatId = await daemon.spawner.spawn({
       folder,
@@ -1250,8 +1243,8 @@ describe('Host ChatRunner', () => {
   it('the record serves the whole chat under the mock SDK backend (no JSONL on disk)', async () => {
     const { daemon, sdk, folder } = setup();
     sdk.enqueue([
-      { type: 'result', sessionId: 'sess-replay' },
       { type: 'assistant', content: 'first', sessionId: 'sess-replay' },
+      { type: 'result', sessionId: 'sess-replay' },
     ]);
     const chatId = await daemon.spawner.spawn({ folder, prompt: 'hi' });
     await new Promise((r) => setTimeout(r, 20));
@@ -1270,8 +1263,8 @@ describe('Host ChatRunner', () => {
   it('reading after a seq leaves out already-seen events (reconnect resync)', async () => {
     const { daemon, sdk, folder } = setup();
     sdk.enqueue([
-      { type: 'result', sessionId: 'sess-resync' },
       { type: 'assistant', content: 'a', sessionId: 'sess-resync' },
+      { type: 'result', sessionId: 'sess-resync' },
     ]);
     const chatId = await daemon.spawner.spawn({ folder, prompt: 'go' });
     await new Promise((r) => setTimeout(r, 20));
@@ -1318,8 +1311,8 @@ describe('Host ChatRunner', () => {
         generateChatId: () => `dup-${++id}`,
       });
       sdk.enqueue([
-        { type: 'result', sessionId: 'sess-dup' },
         { type: 'assistant', content: 'first reply', sessionId: 'sess-dup' },
+        { type: 'result', sessionId: 'sess-dup' },
       ]);
       const chatId = await daemon.spawner.spawn({ folder, prompt: 'hello' });
       await new Promise((r) => setTimeout(r, 40));
@@ -2026,8 +2019,8 @@ describe('Host ChatRunner', () => {
       const runsBefore = sdk.calls?.length;
 
       sdk.enqueue([
-        { type: 'result', sessionId: 'sess-fresh' },
         { type: 'assistant', content: 'got it', sessionId: 'sess-fresh' },
+        { type: 'result', sessionId: 'sess-fresh' },
       ]);
       events.length = 0;
       await daemon.specialThread.rotate(chatId);
@@ -2094,8 +2087,8 @@ describe('Host ChatRunner', () => {
     it('EnterPlanMode stamps the chat onto plan and records it as automatic', async () => {
       const { daemon, sdk, events, folder } = setup();
       sdk.enqueue([
-        { type: 'result', sessionId: 's1' },
         { type: 'tool_use', tool: { name: 'EnterPlanMode', args: {}, callId: 'c1' } },
+        { type: 'result', sessionId: 's1' },
         { type: 'assistant', content: 'Let me plan this out.' },
       ]);
       const chatId = await daemon.spawner.spawn({ folder, prompt: 'do a big refactor' });
@@ -2119,8 +2112,8 @@ describe('Host ChatRunner', () => {
       await daemon.permissionMode.set(chatId, 'bypassPermissions');
 
       sdk.enqueue([
-        { type: 'result', sessionId: 's1' },
         { type: 'tool_use', tool: { name: 'EnterPlanMode', args: {}, callId: 'c1' } },
+        { type: 'result', sessionId: 's1' },
       ]);
       await daemon.pump.sendInput({ chatId, message: 'plan it', localId: 'l1' });
       await new Promise((r) => setTimeout(r, 20));
@@ -2141,8 +2134,8 @@ describe('Host ChatRunner', () => {
     it('ExitPlanMode denied (isError) does not restore — the SDK never actually left plan', async () => {
       const { daemon, sdk, folder } = setup();
       sdk.enqueue([
-        { type: 'result', sessionId: 's1' },
         { type: 'tool_use', tool: { name: 'EnterPlanMode', args: {}, callId: 'c1' } },
+        { type: 'result', sessionId: 's1' },
       ]);
       const chatId = await daemon.spawner.spawn({ folder, prompt: 'go' });
       await new Promise((r) => setTimeout(r, 20));
@@ -2622,43 +2615,6 @@ describe('Host ChatRunner', () => {
   // gap between one queued turn committing and the next starting) is covered
   // deterministically in test/queue.test.ts, which already owns the
   // gated-backend harness for exercising queue-drain timing precisely.
-
-  describe('bumpSeq: envelope processing for a chat deleted mid-stream', () => {
-    it('throws loudly rather than silently dropping the event', async () => {
-      const home = mkdtempSync(join(tmpdir(), 'patch-bumpseq-race-'));
-      const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-bumpseq-race-folder-')));
-      mkdirSync(folder, { recursive: true });
-      const metaStore = createMetaStore(home);
-      let releaseGate: (() => void) | undefined;
-      const backend: SdkBackend = {
-        async *run() {
-          yield { type: 'assistant', content: 'first' };
-          await new Promise<void>((r) => {
-            releaseGate = r;
-          });
-          yield { type: 'assistant', content: 'second-after-delete' };
-        },
-      };
-      const daemon = new Daemon({
-        hostId: 'd1',
-        metaStore,
-        sdkBackend: backend,
-        accountService: fakeAccountService(),
-        emit: () => undefined,
-        logger: silent,
-        now: () => 1_700_000_000_000,
-        generateChatId: () => 'bump-race-1',
-      });
-      const chatId = await daemon.spawner.spawn({ folder });
-      const p = daemon.pump.sendInput({ chatId, message: 'go', localId: 'L1' });
-      await new Promise((r) => setTimeout(r, 15));
-      daemon.chatState.delete(chatId);
-      // A deleted chat is gone from disk too; the memory alone would just reopen it.
-      rmSync(dirname(metaStore.pathFor(chatId)), { recursive: true, force: true });
-      releaseGate?.();
-      await expect(p).rejects.toThrow(/unknown chatId|bumpSeq/);
-    });
-  });
 
   describe('handleEnvelope: skip branches', () => {
     it('skips empty assistant content, missing tool_use.tool, missing tool_result.toolResult; tracks isError; error envelope with/without a message', async () => {
@@ -3973,51 +3929,6 @@ describe('Host ChatRunner', () => {
         ),
       ).toBe(false);
       expect(daemon.chatState.get(chatId)?.activity).toBe('idle');
-    });
-  });
-
-  describe('permission handling: mid-stream chat-state deletion', () => {
-    it('a permission envelope for a chat deleted mid-stream fails loudly (bumpSeq guards it before any folder resolution)', async () => {
-      const home = mkdtempSync(join(tmpdir(), 'patch-perm-race-'));
-      const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-perm-race-folder-')));
-      mkdirSync(folder, { recursive: true });
-      const metaStore = createMetaStore(home);
-      let releaseGate: (() => void) | undefined;
-      const backend: SdkBackend = {
-        async *run() {
-          yield { type: 'assistant', content: 'starting' };
-          await new Promise<void>((r) => {
-            releaseGate = r;
-          });
-          yield {
-            type: 'permission',
-            permission: {
-              requestId: 'p-race',
-              tool: 'Edit',
-              args: { file_path: 'a.ts', old_string: 'x', new_string: 'y' },
-              description: 'edit',
-            },
-          };
-        },
-      };
-      const daemon = new Daemon({
-        hostId: 'd1',
-        metaStore,
-        sdkBackend: backend,
-        accountService: fakeAccountService(),
-        emit: () => undefined,
-        logger: silent,
-        now: () => 1_700_000_000_000,
-        generateChatId: () => 'race-perm-1',
-      });
-      const chatId = await daemon.spawner.spawn({ folder });
-      const p = daemon.pump.sendInput({ chatId, message: 'go', localId: 'L1' });
-      await new Promise((r) => setTimeout(r, 15));
-      daemon.chatState.delete(chatId);
-      // A deleted chat is gone from disk too; the memory alone would just reopen it.
-      rmSync(dirname(metaStore.pathFor(chatId)), { recursive: true, force: true }); // simulate the chat vanishing mid-stream
-      releaseGate?.();
-      await expect(p).rejects.toThrow(/unknown chatId|bumpSeq/);
     });
   });
 

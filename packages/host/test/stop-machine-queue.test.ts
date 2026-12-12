@@ -19,14 +19,14 @@ function setup() {
   const backend: SdkBackend = {
     async *run(opts): AsyncIterable<{ type: string; [k: string]: unknown }> {
       prompts.push(opts.prompt);
-      yield { type: 'result', sessionId: 'sess' };
+      yield { type: 'assistant', content: 'working', sessionId: 'sess' };
       // Holds the turn open until it is aborted.
       await new Promise<void>((resolve) => {
         opts.abortController?.signal.addEventListener('abort', () => resolve());
         if (opts.abortController?.signal.aborted) resolve();
       });
       if (opts.abortController?.signal.aborted) throw new Error('aborted');
-      yield { type: 'assistant', content: 'done', sessionId: 'sess' };
+      yield { type: 'result', sessionId: 'sess' };
     },
   };
   const home = mkdtempSync(join(tmpdir(), 'patch-stopq-'));
@@ -46,26 +46,19 @@ function setup() {
   return { daemon, folder, events, prompts };
 }
 
-describe('user stop with turns queued behind it', () => {
-  it('keeps a message the user queued themselves', async () => {
-    const { daemon, folder, prompts, events } = setup();
+describe('user stop with messages behind the running turn', () => {
+  it('withdraws what the agent has not begun, so nothing runs after it', async () => {
+    const { daemon, folder, prompts } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
     const running = daemon.pump.sendInput({ chatId, message: 'first', localId: 'u1' });
-    await vi.waitFor(() => expect(prompts).toHaveLength(1), { timeout: 10_000 });
+    await vi.waitFor(() => expect(prompts).toEqual(['first']));
     void daemon.pump.sendInput({ chatId, message: 'second', localId: 'u2' });
-    // The busy host hands 'second' back to the server's queue; stop only once it is there.
-    await vi.waitFor(
-      () =>
-        expect(events.some((e) => e.type === 'host.queue_input' && e.event.localId === 'u2')).toBe(
-          true,
-        ),
-      { timeout: 10_000 },
-    );
-    await daemon.sideTurns.stopAll(chatId, 'user');
-    // The user's own queued turn went on to run after the first was stopped.
-    await vi.waitFor(() => expect(prompts).toHaveLength(2), { timeout: 10_000 });
-    await daemon.sideTurns.stopAll(chatId, 'user');
+    await tick();
+    await daemon.stopChat(chatId, 'user');
     await running;
+    await tick();
+    expect(prompts).toEqual(['first']);
+    expect(daemon.sessionTurns.owes(chatId)).toBe(false);
   });
 });
 
@@ -75,7 +68,7 @@ describe('who stopped the turn', () => {
     const chatId = await daemon.spawner.spawn({ folder });
     await tick();
     const running = daemon.pump.sendInput({ chatId, message: 'first', localId: 'u1' });
-    await tick();
+    await vi.waitFor(() => expect(daemon.chatState.get(chatId)?.activity).toBe('running'));
     await daemon.goals.setProse(chatId, 'finish the job');
     await daemon.stopChat(chatId, by);
     await running;

@@ -56,6 +56,8 @@ describe('stop while a resumed turn is getting ready', () => {
     const chatId = await daemon.spawner.spawn({ folder });
     await daemon.pump.sendInput({ chatId, message: 'first', localId: 'l1' });
     const runsBefore = runs;
+    // The next message needs a process started, which is where the credential is resolved.
+    await daemon.sessionTurns.close(chatId, 'settings');
 
     holdNext = true;
     const state = (

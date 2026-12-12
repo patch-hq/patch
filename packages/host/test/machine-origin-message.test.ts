@@ -27,8 +27,8 @@ function recordingBackend(): { backend: SdkBackend; prompts: string[] } {
   const backend: SdkBackend = {
     async *run(opts): AsyncIterable<Env> {
       prompts.push(opts.prompt);
-      yield { type: 'result', sessionId: 'sess' };
       yield { type: 'assistant', content: `reply:${opts.prompt}`, sessionId: 'sess' };
+      yield { type: 'result', sessionId: 'sess' };
     },
   };
   return { backend, prompts };
@@ -106,8 +106,8 @@ describe('machine-origin turn (spec/09 § Whose turn it was)', () => {
     const backend: SdkBackend = {
       async *run(opts): AsyncIterable<Env> {
         await new Promise<void>((resolve) => gates.push(resolve));
-        yield { type: 'result', sessionId: 'sess' };
         yield { type: 'assistant', content: `reply:${opts.prompt}`, sessionId: 'sess' };
+        yield { type: 'result', sessionId: 'sess' };
       },
     };
     const { daemon, folder, events } = setup(backend);

@@ -4,14 +4,18 @@ import { DEFAULT_SHARED_SETTINGS, relayFrom } from '@patch/wire';
 // agent gets to it behind work already running.
 
 import { describe, it, expect, vi } from 'vitest';
-import { mkdtempSync, mkdirSync, realpathSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
+import { createRequire } from 'node:module';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend } from '../src/sdkBackend.js';
+import { type DurableTurnConfig } from '../src/durableTurn.js';
+import { fakeClaudeSessions } from './support/sessionBackend.js';
 import { createVoiceReplyBridge } from '../src/audio/replyBridge.js';
 import { createChatVoice, type ChatVoice } from '../src/audio/chatVoice.js';
 import { createVoiceLedger } from '../src/audio/voiceLedger.js';
@@ -27,14 +31,14 @@ function gatedBackend() {
     async *run(opts): AsyncIterable<{ type: string; [k: string]: unknown }> {
       prompts.push(opts.prompt);
       await new Promise<void>((resolve) => gates.push(resolve));
-      yield { type: 'result', sessionId: 'sess' };
       yield { type: 'assistant', content: `reply:${opts.prompt.slice(-12)}`, sessionId: 'sess' };
+      yield { type: 'result', sessionId: 'sess' };
     },
   };
   return { backend, prompts, releaseNext: () => gates.shift()?.() };
 }
 
-function setup(backend: SdkBackend) {
+function setup(backend: SdkBackend, durableTurns?: DurableTurnConfig) {
   const home = mkdtempSync(join(tmpdir(), 'patch-vho-'));
   const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-vhof-')));
   mkdirSync(folder, { recursive: true });
@@ -46,6 +50,7 @@ function setup(backend: SdkBackend) {
     hostId: 'd1',
     metaStore: createMetaStore(home),
     sdkBackend: backend,
+    ...(durableTurns ? { durableTurns } : {}),
     accountService: fakeAccountService(),
     emit: (e) => {
       events.push(e);
@@ -136,33 +141,28 @@ describe('a voice hand-off behind a running turn', () => {
   });
 });
 
-/**
- * A turn mid-step: it stops inside a tool batch until released, then asks for
- * what arrived meanwhile at the tool boundary (as the SDK's PostToolBatch hook
- * does), says what it was given, and ends.
- */
-function midStepBackend() {
-  const gates: Array<() => void> = [];
-  const backend: SdkBackend = {
-    async *run(opts): AsyncIterable<{ type: string; [k: string]: unknown }> {
-      yield { type: 'assistant', content: 'Running the build.', sessionId: 'sess' };
-      await new Promise<void>((resolve) => gates.push(resolve));
-      const given = await opts.onToolBoundary?.();
-      yield { type: 'result', sessionId: 'sess' };
-      yield {
-        type: 'assistant',
-        content: given ? `Answered: ${given.slice(-15)}` : 'Done.',
-        sessionId: 'sess',
-      };
+/** The agent mid-step on a scripted claude that folds a message arriving meanwhile into the turn. */
+function midStep() {
+  const home = mkdtempSync(join('/tmp', 'vh-'));
+  const durableTurns: DurableTurnConfig = {
+    turnsDir: join(home, 'turns'),
+    runner: {
+      command: process.execPath,
+      args: [
+        '--import',
+        pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href,
+        resolve(dirname(fileURLToPath(import.meta.url)), '../src/bin/turn-runner.ts'),
+      ],
     },
   };
-  return { backend, release: () => gates.shift()?.() };
+  return { backend: fakeClaudeSessions(), durableTurns };
 }
 
 describe('a voice hand-off made while the agent is mid-step', () => {
   it('sits where it was made, and its answer is recorded on it rather than as a reply of its own', async () => {
-    const m = midStepBackend();
-    const { daemon, events, folder, withGlue } = setup(m.backend);
+    const m = midStep();
+    const { daemon, events, folder, withGlue } = setup(m.backend, m.durableTurns);
+    writeFileSync(join(folder, 'merge'), '');
     const glue = withGlue();
     const chatId = await daemon.spawner.spawn({ folder });
     void daemon.pump.sendInput({ chatId, message: 'build it', localId: 'L1' });
@@ -190,7 +190,7 @@ describe('a voice hand-off made while the agent is mid-step', () => {
     });
     await tick();
 
-    m.release(); // the step ends; the hand-off is handed over at the boundary
+    writeFileSync(join(folder, 'release-build'), ''); // the step ends with the hand-off taken in
     await vi.waitFor(() =>
       expect(events.some((e) => e.type === 'chat.voice_handoff' && e.state === 'answered')).toBe(
         true,
@@ -214,17 +214,10 @@ describe('a voice hand-off made while the agent is mid-step', () => {
     expect(states.map((h) => h.state)).toEqual(['waiting', 'working', 'answered']);
     expect(states.every((h) => h.rowSeq === rowSeq)).toBe(true);
     const answer = events.find(
-      (e) =>
-        e.type === 'chat.message' && (e as { content: string }).content.startsWith('Answered:'),
+      (e) => e.type === 'chat.message' && (e as { content: string }).content === 'done build',
     ) as { seq: number; content: string };
     expect(states[2]!.answerSeqs).toEqual([answer.seq]);
     expect(states[2]!.answer).toBe(answer.content);
-    // The progress line from before the hand-off was taken is not part of its answer.
-    const progress = events.find(
-      (e) =>
-        e.type === 'chat.message' && (e as { content: string }).content === 'Running the build.',
-    ) as { seq: number };
-    expect(states[2]!.answerSeqs).not.toContain(progress.seq);
   });
 });
 

@@ -1,12 +1,11 @@
-// spec/04 § Message delivery — a message sent while a turn is running reaches
-// the agent at the next tool boundary instead of waiting for the turn to end.
+// Messages between chats, the Manager's home and the host log, over a backend that holds a turn until released.
 
 import { describe, it, expect, vi } from 'vitest';
 import { mkdtempSync, mkdirSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
-import type { ChatInputEvent, WireEvent } from '@patch/wire';
+import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { type HostOptions } from '../src/hostOptions.js';
 import { createMetaStore } from '../src/meta.js';
@@ -23,19 +22,17 @@ const silent = pino({ level: 'silent' });
  */
 function boundaryBackend() {
   const prompts: string[] = [];
-  const boundaryText: Array<string | undefined> = [];
   const gates: Array<() => void> = [];
   const backend: SdkBackend = {
     async *run(opts): AsyncIterable<{ type: string; [k: string]: unknown }> {
       prompts.push(opts.prompt);
       await new Promise<void>((resolve) => gates.push(resolve));
-      boundaryText.push(await opts.onToolBoundary?.());
-      yield { type: 'result', sessionId: 'sess' };
       yield { type: 'assistant', content: `reply:${opts.prompt}`, sessionId: 'sess' };
+      yield { type: 'result', sessionId: 'sess' };
     },
   };
   const releaseNext = (): void => gates.shift()?.();
-  return { backend, prompts, boundaryText, releaseNext };
+  return { backend, prompts, releaseNext };
 }
 
 function setup(backend: SdkBackend, extra: Partial<HostOptions> = {}) {
@@ -60,261 +57,12 @@ function setup(backend: SdkBackend, extra: Partial<HostOptions> = {}) {
 
 const tick = (ms = 15): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
-describe('delivery at a tool boundary (spec/04)', () => {
-  it('hands waiting messages to the agent at the boundary and runs no extra turn', async () => {
-    const b = boundaryBackend();
-    const { daemon, events, folder } = setup(b.backend);
-    const chatId = await daemon.spawner.spawn({ folder });
-
-    void daemon.pump.sendInput({ chatId, message: 'one', localId: 'L1' });
-    await tick();
-    void daemon.pump.sendInput({ chatId, message: 'two', localId: 'L2' });
-    void daemon.pump.sendInput({ chatId, message: 'three', localId: 'L3' });
-    await tick();
-    // The host holds nothing: both went back to the server's queue.
-    expect(events.filter((e) => e.type === 'host.queue_input')).toHaveLength(2);
-
-    b.releaseNext(); // the tool batch finishes, the boundary fires
-    await tick();
-
-    expect(b.prompts).toEqual(['one']); // no turn of their own
-    expect(b.boundaryText[0]).toContain('two');
-    expect(b.boundaryText[0]).toContain('three');
-    expect(b.boundaryText[0]!.indexOf('two')).toBeLessThan(b.boundaryText[0]!.indexOf('three'));
-
-    const delivered = events.filter(
-      (e) => e.type === 'chat.dequeued' && (e as { delivered?: boolean }).delivered === true,
-    );
-    expect(delivered.map((e) => (e as { localId: string }).localId)).toEqual(['L2', 'L3']);
-    expect(
-      events.filter(
-        (e) =>
-          e.type === 'chat.dequeued' &&
-          (e as { reason: string; delivered?: boolean }).reason === 'running' &&
-          (e as { delivered?: boolean }).delivered !== true,
-      ),
-    ).toEqual([]);
-
-    // Each is in the transcript at the point the agent saw it, flagged as mid-turn.
-    const midTurn = events.filter(
-      (e) => e.type === 'chat.message' && (e as { midTurn?: boolean }).midTurn === true,
-    ) as Array<{ localId: string; content: string; role: string }>;
-    expect(midTurn.map((m) => [m.localId, m.content, m.role])).toEqual([
-      ['L2', 'two', 'user'],
-      ['L3', 'three', 'user'],
-    ]);
-    expect(daemon.chatState.get(chatId)?.activity).toBe('idle');
-  });
-
-  it('holds a "send, wait until agent finished" message for a turn of its own', async () => {
-    const b = boundaryBackend();
-    const { daemon, events, folder } = setup(b.backend);
-    const chatId = await daemon.spawner.spawn({ folder });
-
-    void daemon.pump.sendInput({ chatId, message: 'one', localId: 'L1' });
-    await tick();
-    void daemon.pump.sendInput({ chatId, message: 'later', localId: 'L2', afterTurn: true });
-    void daemon.pump.sendInput({ chatId, message: 'behind', localId: 'L3' });
-    await tick();
-
-    const sentBack = events.filter((e) => e.type === 'host.queue_input') as {
-      event: ChatInputEvent;
-    }[];
-    expect(sentBack.map((e) => [e.event.localId, e.event.afterTurn])).toEqual([
-      ['L2', true],
-      ['L3', undefined],
-    ]);
-
-    b.releaseNext(); // the first turn's boundary fires: nothing may be handed over
-    // The queue hands 'later' back once the chat is free: a round trip, not a step of the pump.
-    await vi.waitFor(() => expect(b.prompts).toHaveLength(2));
-    expect(b.boundaryText[0]).toBeUndefined();
-    expect(b.prompts).toEqual(['one', expect.stringContaining('later')]);
-  });
-
-  it('a mid-turn message with an image carries structured refs, not the [Attachments] text', async () => {
-    const b = boundaryBackend();
-    const { daemon, events, folder } = setup(b.backend);
-    const chatId = await daemon.spawner.spawn({ folder });
-    daemon.attachments.store({
-      chatId,
-      id: 'att1',
-      name: 'shot.png',
-      mimeType: 'image/png',
-      kind: 'image',
-      bytes: Buffer.from([1, 2, 3]),
-    });
-
-    void daemon.pump.sendInput({ chatId, message: 'one', localId: 'L1' });
-    await tick();
-    void daemon.pump.sendInput({
-      chatId,
-      message: 'also fix this',
-      localId: 'L2',
-      attachments: [{ id: 'att1', name: 'shot.png', mimeType: 'image/png', kind: 'image' }],
-    });
-    await tick();
-    b.releaseNext();
-    await tick();
-
-    const mid = events.find(
-      (e) => e.type === 'chat.message' && (e as { midTurn?: boolean }).midTurn === true,
-    ) as { content: string; attachments?: Array<{ id: string; kind: string }> };
-    expect(mid.content).toBe('also fix this');
-    expect(mid.content).not.toContain('[Attachments]');
-    expect(mid.attachments?.map((a) => [a.id, a.kind])).toEqual([['att1', 'image']]);
-    // The agent itself still gets the path block.
-    expect(b.boundaryText[0]).toContain('[Attachments]');
-  });
-
-  it('says nothing at the boundary when nothing is waiting', async () => {
-    const b = boundaryBackend();
-    const { daemon, folder } = setup(b.backend);
-    const chatId = await daemon.spawner.spawn({ folder });
-
-    void daemon.pump.sendInput({ chatId, message: 'one', localId: 'L1' });
-    await tick();
-    b.releaseNext();
-    await tick();
-
-    expect(b.boundaryText).toEqual([undefined]);
-  });
-
-  it('labels an automatic message as automatic, not as the user', async () => {
-    const b = boundaryBackend();
-    const { daemon, events, folder } = setup(b.backend);
-    const chatId = await daemon.spawner.spawn({ folder });
-
-    void daemon.pump.sendInput({ chatId, message: 'one', localId: 'L1' });
-    await tick();
-    void daemon.pump.sendInput({
-      chatId,
-      message: 'still there?',
-      localId: 'L2',
-      origin: 'machine',
-    });
-    await tick();
-    b.releaseNext();
-    await tick();
-
-    expect(b.boundaryText[0]).toContain('automatic message');
-    expect(b.boundaryText[0]).not.toContain('The user sent');
-    // Recorded as automatic too, so the transcript does not draw it as the user's bubble.
-    const recorded = events.find(
-      (e) => e.type === 'chat.message' && (e as { localId?: string }).localId === 'L2',
-    );
-    expect(recorded).toMatchObject({ midTurn: true, origin: 'machine' });
-  });
-});
-
-describe('boundaryHooks (SDK wiring)', () => {
-  it('adds no hooks when the run has no boundary callback', async () => {
-    const { boundaryHooks } = await import('../src/providers/claude/options.js');
-    expect(boundaryHooks({})).toEqual({});
-  });
-
-  it('returns the callback text as PostToolBatch context, and nothing when there is none', async () => {
-    const { boundaryHooks } = await import('../src/providers/claude/options.js');
-    let next: string | undefined = 'hello';
-    const hooks = boundaryHooks({ onToolBoundary: () => next }).hooks;
-    const run = hooks!.PostToolBatch[0]!.hooks[0]!;
-    const input = {} as never;
-    const opts = { signal: new AbortController().signal };
-    expect(await run(input, undefined, opts)).toEqual({
-      hookSpecificOutput: { hookEventName: 'PostToolBatch', additionalContext: 'hello' },
-    });
-    next = undefined;
-    expect(await run(input, undefined, opts)).toEqual({});
-  });
-});
-
-describe('delivery of what the server holds (spec/04 server-run queue)', () => {
-  it('asks the server at the tool boundary and hands the answer to the agent in order', async () => {
-    const b = boundaryBackend();
-    const asked: string[] = [];
-    const waiting: ChatInputEvent[] = [
-      { type: 'chat.input', chatId: 'chat-1', message: 'from server one', localId: 'S1' },
-      { type: 'chat.input', chatId: 'chat-1', message: 'from server two', localId: 'S2' },
-    ];
-    const { daemon, events, folder } = setup(b.backend, {
-      pullQueued: async (chatId) => {
-        asked.push(chatId);
-        return waiting.splice(0);
-      },
-    });
-    const chatId = await daemon.spawner.spawn({ folder });
-
-    void daemon.pump.sendInput({ chatId, message: 'one', localId: 'L1' });
-    await tick();
-    b.releaseNext();
-    await tick(60);
-
-    expect(asked).toEqual([chatId]);
-    expect(b.prompts).toEqual(['one']); // no turn of their own
-    expect(b.boundaryText[0]).toContain('from server one');
-    expect(b.boundaryText[0]!.indexOf('from server one')).toBeLessThan(
-      b.boundaryText[0]!.indexOf('from server two'),
-    );
-    const delivered = events.filter(
-      (e) => e.type === 'chat.dequeued' && (e as { delivered?: boolean }).delivered === true,
-    );
-    expect(delivered.map((e) => (e as { localId: string }).localId)).toEqual(['S1', 'S2']);
-  });
-
-  it('a message the host cannot take does not lose the ones behind it', async () => {
-    // The server has already let go of everything it answered with, so a
-    // message that fails here must be reported and the rest still delivered.
-    const b = boundaryBackend();
-    const { daemon, events, folder } = setup(b.backend, {
-      pullQueued: async () => [
-        {
-          type: 'chat.input',
-          chatId: 'chat-1',
-          message: 'has a file that is gone',
-          localId: 'S1',
-          attachments: [
-            { id: 'att-missing', name: 'gone.png', mimeType: 'image/png', kind: 'image' },
-          ],
-        },
-        { type: 'chat.input', chatId: 'chat-1', message: 'the one behind it', localId: 'S2' },
-      ],
-    });
-    const chatId = await daemon.spawner.spawn({ folder });
-
-    void daemon.pump.sendInput({ chatId, message: 'one', localId: 'L1' });
-    await tick();
-    b.releaseNext();
-    await tick(60);
-
-    expect(b.boundaryText[0]).toContain('the one behind it');
-    const refused = events.filter((e) => e.type === 'chat.error') as Array<{
-      rejectedLocalId?: string;
-      error: { message: string };
-    }>;
-    expect(refused.map((e) => e.rejectedLocalId)).toEqual(['S1']);
-    expect(refused[0]!.error.message).toMatch(/attachment not found/);
-    expect(daemon.chatState.get(chatId)?.activity).toBe('idle');
-  });
-
-  it('carries on with the turn when the server cannot be asked', async () => {
-    const b = boundaryBackend();
-    const { daemon, folder } = setup(b.backend, { pullQueued: async () => [] });
-    const chatId = await daemon.spawner.spawn({ folder });
-    void daemon.pump.sendInput({ chatId, message: 'one', localId: 'L1' });
-    await tick();
-    b.releaseNext();
-    await tick(60);
-    expect(b.boundaryText).toEqual([undefined]);
-    expect(daemon.chatState.get(chatId)?.activity).toBe('idle');
-  });
-});
-
 describe("changing the Manager's home (spec/06 § Changing home)", () => {
   const okBackend = (prompts: string[]): SdkBackend => ({
     async *run(opts): AsyncIterable<{ type: string; [k: string]: unknown }> {
       prompts.push(opts.prompt);
-      yield { type: 'result', sessionId: 'sess' };
       yield { type: 'assistant', content: 'ok', sessionId: 'sess' };
+      yield { type: 'result', sessionId: 'sess' };
     },
   });
 
@@ -388,8 +136,8 @@ describe("changing the Manager's home (spec/06 § Changing home)", () => {
 describe('the host log and the server (spec/01 § Message log)', () => {
   const echo: SdkBackend = {
     async *run(opts): AsyncIterable<{ type: string; [k: string]: unknown }> {
-      yield { type: 'result', sessionId: 's' };
       yield { type: 'assistant', content: `re:${opts.prompt}`, sessionId: 's' };
+      yield { type: 'result', sessionId: 's' };
     },
   };
 
@@ -431,7 +179,7 @@ describe('a message from one chat to another (submitInput)', () => {
     expect(daemon.chatState.get(chatId)?.activity).toBe('idle');
   });
 
-  it('returns at once for a busy target, and the message reaches the agent at its next tool boundary', async () => {
+  it('returns at once for a busy target, and the message reaches the agent next', async () => {
     const b = boundaryBackend();
     const { daemon, folder } = setup(b.backend);
     const chatId = await daemon.spawner.spawn({ folder });
@@ -444,12 +192,10 @@ describe('a message from one chat to another (submitInput)', () => {
       localId: 'S1',
       origin: 'machine',
     });
-    expect(b.prompts).toEqual(['work']); // not a turn of its own
+    expect(b.prompts).toEqual(['work']); // not run before the agent gets to it
 
     b.releaseNext();
-    await tick(60);
-    expect(b.boundaryText[0]).toContain('a word from the other chat');
-    expect(b.boundaryText[0]).toContain('automatic message');
+    await vi.waitFor(() => expect(b.prompts).toEqual(['work', 'a word from the other chat']));
   });
 
   it('refuses an unknown chat, as the caller must hear', async () => {

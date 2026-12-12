@@ -60,9 +60,7 @@ describe('a turn that throws while starting', () => {
     signIn(Date.now() - 1000);
     const chatId = await daemon.spawner.spawn({ folder });
 
-    await expect(
-      daemon.pump.sendInput({ chatId, message: 'first', localId: 'L1' }),
-    ).rejects.toThrow(/sign-in has expired/);
+    await daemon.pump.sendInput({ chatId, message: 'first', localId: 'L1' });
     await tick();
 
     // The failure is said in the chat, not only in the host's log, and the
