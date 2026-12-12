@@ -146,9 +146,31 @@ export type RenewalOutcome =
 
 /**
  * Renew the expired credential (`POST /api/auth/renew`): sign the proof with
- * the device key and keep the fresh credential.
+ * the device key and keep the fresh credential. The answer to `renew` must not
+ * itself wait for a renewal.
  */
-export async function renewCredentialWith(keeper: CredentialKeeper): Promise<RenewalOutcome> {
+export function renewCredentialWith(keeper: CredentialKeeper): Promise<RenewalOutcome> {
+  // One at a time: the socket and every REST call that met the expired
+  // credential wait for the same renewal.
+  inFlight ??= renewOnce(keeper).finally(() => {
+    inFlight = null;
+  });
+  return inFlight;
+}
+
+/** The renewal under way, if any. */
+let inFlight: Promise<RenewalOutcome> | null = null;
+
+/**
+ * Whether an HTTP answer is the server saying the credential ran out (401
+ * `credential expired`): wait for `renewCredentialWith` and ask again, rather
+ * than reading it as a refusal.
+ */
+export function isExpiredAnswer(status: number, error: string): boolean {
+  return status === 401 && error === AUTH_CLOSE_REASONS.expired;
+}
+
+async function renewOnce(keeper: CredentialKeeper): Promise<RenewalOutcome> {
   const credential = keeper.loadCredential();
   if (!credential) return { kind: 'refused', reason: 'no credential' };
   const at = Math.floor((keeper.now ?? Date.now)() / 1000);

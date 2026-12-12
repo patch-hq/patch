@@ -26,18 +26,12 @@ function keeper(now: () => number): CredentialKeeper {
   };
 }
 
-/** The renewal under way, which every caller that meets the expired credential waits for. */
-let inFlight: Promise<RenewalOutcome> | null = null;
-
 /**
  * Renew the expired credential with the device key it is bound to. One at a
  * time: the socket and every REST call that met the expired credential share it.
  */
 export function renewSession(now: () => number = Date.now): Promise<RenewalOutcome> {
-  inFlight ??= renewCredentialWith(keeper(now)).finally(() => {
-    inFlight = null;
-  });
-  return inFlight;
+  return renewCredentialWith(keeper(now));
 }
 
 /** Bind the live credential to this device's key, if the server can and it is not already. */
