@@ -13,7 +13,6 @@ import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/re
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { JSX } from 'react';
 import { FilesPage } from '../components/FilesPage.js';
-import { FileEditorTab } from '../components/FileEditorTab.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { findTab } from '../model/select.js';
