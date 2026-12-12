@@ -362,7 +362,7 @@ test('with the server down the app still opens; its calls fail as a network erro
 });
 
 test('the app keeps its port between launches so the page keeps its stored data', async () => {
-  const file = join(temp(), 'web-port.json');
+  const file = join(temp(), 'not', 'yet', 'web-port.json');
   const store = new BundleStore(temp(), webDir('1.1.3544', {}));
   const first = await startWebServerRemembered(file, {
     store,

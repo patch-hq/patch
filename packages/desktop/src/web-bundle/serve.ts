@@ -13,8 +13,15 @@ import { createServer, request as httpRequest, type IncomingMessage, type Server
 import { request as httpsRequest } from 'node:https';
 import { connect as netConnect, type Socket } from 'node:net';
 import { connect as tlsConnect } from 'node:tls';
-import { createReadStream, existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { extname, resolve, sep } from 'node:path';
+import {
+  createReadStream,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
+import { dirname, extname, resolve, sep } from 'node:path';
 import type { BundleStore } from './store';
 
 const TYPES: Record<string, string> = {
@@ -251,6 +258,9 @@ export async function startWebServerRemembered(
     server = await startWebServer({ ...opts, port: 0 });
   }
   const port = Number(new URL(server.origin).port);
-  if (port !== saved) writeFileSync(portFile, JSON.stringify({ port }));
+  if (port !== saved) {
+    mkdirSync(dirname(portFile), { recursive: true });
+    writeFileSync(portFile, JSON.stringify({ port }));
+  }
   return server;
 }
