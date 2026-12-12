@@ -61,20 +61,19 @@ function useHeldGroups(): {
   releaseOrder: () => void;
 } {
   const chats = useChatStore((s) => s.chats);
-  const folderRoster = useChatStore((s) => s.folderRoster);
   const chatSort = useUiStore((s) => s.chatSort);
   const groupSort = useUiStore((s) => s.groupSort);
   const manualOrder = useUiStore((s) => s.manualOrder);
   const folderOrder = useUiStore((s) => s.folderOrder);
   const fresh = useMemo(
     () =>
-      groupChats(Object.values(chats), folderRoster, {
+      groupChats(Object.values(chats), {
         chatSort,
         groupSort,
         manualOrder,
         folderOrder,
       }),
-    [chats, folderRoster, chatSort, groupSort, manualOrder, folderOrder],
+    [chats, chatSort, groupSort, manualOrder, folderOrder],
   );
   const [held, setHeld] = useState<FrozenOrder | null>(null);
   const freshRef = useRef(fresh);

@@ -12,7 +12,6 @@ import {
   captureOrder,
   applyFrozenOrder,
 } from '../lib/chatGroups.js';
-import { SPECIAL_THREAD_IDS } from '@patch/wire';
 import type { ChatRow } from '../stores/types.js';
 
 function row(overrides: Partial<ChatRow> = {}): ChatRow {
@@ -419,92 +418,6 @@ describe('chatsInProject', () => {
   });
 });
 
-// Recent projects must survive archiving the LAST chat in a folder and then
-// reloading (Todoist: "archiving the last chat in a project makes the project
-// disappear from the sidebar"). After a reload the store holds only the ACTIVE
-// roster — the archived chat is simply absent — so `groupChats` takes the
-// server's folder roster as a second source and seeds `folderRecency` from it.
-describe('groupChats — recentFolders seeded from the folder roster', () => {
-  it('keeps a folder whose only chat is archived and therefore absent from the store', () => {
-    // Exactly the post-reload state: /arch has NO row at all.
-    const chats = [row({ chatId: 'live', folder: '~/live', lastUpdated: 20 })];
-    const roster = [
-      { folder: '~/live', hostId: 'd1', lastUpdated: 20 },
-      { folder: '~/arch', hostId: 'd1', lastUpdated: 10 },
-    ];
-    expect(groupChats(chats).recentFolders).toEqual([]);
-    // ~/live is already drawn as an open Folders section, so only ~/arch is
-    // offered as a recent — the "don't list it twice" filter still applies.
-    expect(groupChats(chats, roster).recentFolders.map((f) => f.folder)).toEqual(['~/arch']);
-  });
-
-  it('orders roster and live folders together, most-recent-first', () => {
-    const chats = [
-      row({ chatId: 'p', folder: '~/pinned', lastUpdated: 50, pinned: true, pinnedAt: 1 }),
-    ];
-    const roster = [
-      { folder: '~/old', hostId: 'd1', lastUpdated: 1 },
-      { folder: '~/new', hostId: 'd1', lastUpdated: 99 },
-      { folder: '~/mid', hostId: 'd1', lastUpdated: 40 },
-    ];
-    const { recentFolders } = groupChats(chats, roster);
-    expect(recentFolders.map((f) => f.folder)).toEqual(['~/new', '~/mid', '~/old']);
-  });
-
-  it('a live row beats the roster when it is newer (the roster is a cold-start floor, not a ceiling)', () => {
-    // The roster was fetched at boot; this chat has since been archived live,
-    // bumping its lastUpdated past the roster's stale value.
-    const chats = [row({ chatId: 'a', folder: '~/proj', status: 'archived', lastUpdated: 900 })];
-    const roster = [
-      { folder: '~/proj', hostId: 'd1', lastUpdated: 10 },
-      { folder: '~/other', hostId: 'd1', lastUpdated: 500 },
-    ];
-    const { recentFolders } = groupChats(chats, roster);
-    expect(recentFolders.map((f) => f.folder)).toEqual(['~/proj', '~/other']);
-  });
-
-  it('a folder deleted since boot still drops out, roster or not', () => {
-    // Soft-delete is the one thing that DOES retire a folder. The roster row is
-    // stale (it predates the delete), but the live `deleted` row must win.
-    const chats = [row({ chatId: 'd', folder: '~/gone', status: 'deleted', lastUpdated: 5 })];
-    const roster = [{ folder: '~/gone', hostId: 'd1', lastUpdated: 5 }];
-    expect(groupChats(chats, roster).recentFolders).toEqual([]);
-  });
-
-  it('keeps the same path on two hosts as two recents, each carrying its host', () => {
-    const roster = [
-      { folder: '~/proj', hostId: 'd1', lastUpdated: 5 },
-      { folder: '~/proj', hostId: 'd2', lastUpdated: 9 },
-    ];
-    const { recentFolders } = groupChats([], roster);
-    expect(recentFolders.map((f) => [f.hostId, f.folder])).toEqual([
-      ['d2', '~/proj'],
-      ['d1', '~/proj'],
-    ]);
-    expect(new Set(recentFolders.map((f) => f.key)).size).toBe(2);
-  });
-
-  it('a project open on one host does not hide the same path on another host', () => {
-    const chats = [row({ chatId: 'a', folder: '~/proj', hostId: 'd1', lastUpdated: 9 })];
-    const roster = [{ folder: '~/proj', hostId: 'd2', lastUpdated: 5 }];
-    expect(groupChats(chats, roster).recentFolders.map((f) => [f.hostId, f.folder])).toEqual([
-      ['d2', '~/proj'],
-    ]);
-  });
-
-  it('never offers a special thread\u2019s folder', () => {
-    const chats: ChatRow[] = [];
-    const roster = [{ folder: '~/proj', hostId: 'd1', lastUpdated: 5 }];
-    expect(groupChats(chats, roster).recentFolders.map((f) => f.folder)).toEqual(['~/proj']);
-    // The Manager's folder is filtered server-side, but the
-    // store's own special rows must not sneak one in either.
-    const withSpecial = [
-      row({ chatId: SPECIAL_THREAD_IDS.manager, folder: '~/manager', lastUpdated: 99 }),
-    ];
-    expect(groupChats(withSpecial, roster).recentFolders.map((f) => f.folder)).toEqual(['~/proj']);
-  });
-});
-
 describe('groupChats — sidebar ordering (spec/14 § Sidebar ordering)', () => {
   it('sorts rows within a folder by the user’s own last activity, not lastUpdated', () => {
     // b was sent to more recently by the user, even though a's lastUpdated
@@ -611,7 +524,7 @@ describe('pinned chats follow the drag order', () => {
     row({ chatId: 'c', pinned: true, pinnedAt: 300 }),
   ];
   const ids = (manualOrder: string[], chatSort: 'recent' | 'manual' = 'recent'): string[] =>
-    groupChats(chats, [], { chatSort, groupSort: 'same-as-chats', manualOrder }).pinned.map(
+    groupChats(chats, { chatSort, groupSort: 'same-as-chats', manualOrder }).pinned.map(
       (r) => r.chatId,
     );
 
@@ -662,26 +575,25 @@ describe('groupChats ordering choice', () => {
     expect(g.folders[0]!.rows.map((r) => r.chatId)).toEqual(['a2', 'a1']);
   });
   it('Created orders newest-created first and ignores agent activity', () => {
-    const g = groupChats(rows, [], { chatSort: 'created', groupSort: 'created' });
+    const g = groupChats(rows, { chatSort: 'created', groupSort: 'created' });
     expect(g.folders.map((f) => f.folder)).toEqual(['~/alpha', '~/beta']);
     expect(g.folders[0]!.rows.map((r) => r.chatId)).toEqual(['a1', 'a2']);
     const bumped = rows.map((x) => ({ ...x, lastUpdated: x.lastUpdated + 1000 }));
-    const h = groupChats(bumped, [], { chatSort: 'created', groupSort: 'created' });
+    const h = groupChats(bumped, { chatSort: 'created', groupSort: 'created' });
     expect(h.folders[0]!.rows.map((r) => r.chatId)).toEqual(['a1', 'a2']);
   });
   it('projects follow the chat sort when Same as chats is selected', () => {
-    const g = groupChats(rows, [], { chatSort: 'created', groupSort: 'same-as-chats' });
+    const g = groupChats(rows, { chatSort: 'created', groupSort: 'same-as-chats' });
     expect(g.folders[0]!.rows.map((r) => r.chatId)).toEqual(['a1', 'a2']);
   });
   it('chat sort and project sort are independent; name is A-Z', () => {
-    const g = groupChats(rows, [], { chatSort: 'name', groupSort: 'recent' });
+    const g = groupChats(rows, { chatSort: 'name', groupSort: 'recent' });
     expect(g.folders.map((f) => f.folder)).toEqual(['~/alpha', '~/beta']);
     expect(g.folders[0]!.rows.map((r) => r.chatId)).toEqual(['a2', 'a1']);
-    const h = groupChats(rows, [], { chatSort: 'recent', groupSort: 'name' });
+    const h = groupChats(rows, { chatSort: 'recent', groupSort: 'name' });
     expect(h.folders.map((f) => f.folder)).toEqual(['~/alpha', '~/beta']);
     const r = groupChats(
       rows.map((x) => ({ ...x, folder: x.folder === '~/alpha' ? '~/zzz' : x.folder })),
-      [],
       { chatSort: 'recent', groupSort: 'name' },
     );
     expect(r.folders.map((f) => f.folder)).toEqual(['~/beta', '~/zzz']);

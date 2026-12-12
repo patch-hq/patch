@@ -30,7 +30,7 @@ describe('Sidebar — drop a file on a chat row', () => {
   beforeEach(() => {
     useChatStore.getState()._reset();
     useChatStore.getState().hydrate([chat('c1'), chat('c2')]);
-    useUiStore.setState({ forgottenFolders: [], errors: [] });
+    useUiStore.setState({ errors: [] });
     attach.mockReset();
     vi.spyOn(useComposerAttachmentStore, 'getState').mockReturnValue({
       ...useComposerAttachmentStore.getState(),

@@ -3,7 +3,7 @@ import { chooseSidebarView } from './sidebarView';
 
 // Todoist: "sidebar rows have four different right edges". Every row and toggle
 // carried its own literal inset — `.sb-row`/`.batch-row`/the sidebar
-// `.empty-hint`s on 6px, the toggles and boxes on 8px, `.recent-folder-row` on 0 — and on top of that the
+// `.empty-hint`s on 6px, the toggles and boxes on 8px — and on top of that the
 // scrolling bands lost another 10px to a scrollbar the fixed bands never paid,
 // so the hover highlights ragged down the right side of the column.
 //
@@ -86,26 +86,6 @@ test.describe('sidebar row edges', () => {
     // And nothing moved: the gutter is reserved whether or not it is in use.
     expect(after[0].left).toBe(before[0].left);
     expect(after[0].right).toBe(before[0].right);
-  });
-
-  test('recent-folder rows take the same inset', async ({ page }) => {
-    await page.goto(HARNESS);
-    await page.locator('.sb-row').first().waitFor();
-    // The seed has no all-archived folder, so this row type never renders here.
-    // Its geometry is still pure CSS, so a probe in the same parent measures it.
-    const measured = await page.evaluate(() => {
-      const scroll = document.querySelector('.sb-scroll') as HTMLElement;
-      const row = document.querySelector('.sb-row') as HTMLElement;
-      const probe = document.createElement('div');
-      probe.className = 'recent-folder-row';
-      scroll.appendChild(probe);
-      const p = probe.getBoundingClientRect();
-      const r = row.getBoundingClientRect();
-      probe.remove();
-      return { probeLeft: p.left, probeRight: p.right, rowLeft: r.left, rowRight: r.right };
-    });
-    expect(measured.probeLeft).toBeCloseTo(measured.rowLeft, 0);
-    expect(measured.probeRight).toBeCloseTo(measured.rowRight, 0);
   });
 
   test('batch view rows share the column too', async ({ page }) => {

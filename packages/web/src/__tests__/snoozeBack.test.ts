@@ -94,7 +94,6 @@ describe('groupChats: snoozed chats stay in their project', () => {
     expect(work.rows.map((r) => r.chatId)).toEqual(['a']);
     expect(g.folders.some((f) => f.folder === '/p/home')).toBe(false);
     expect(g.snoozed.map((r) => r.chatId).sort()).toEqual(['b', 'c']);
-    expect(g.recentFolders.map((f) => f.folder)).toContain('/p/home');
   });
 
   it('draws a snoozed chat that needs the user in its project, not in Snoozed', () => {

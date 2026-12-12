@@ -95,7 +95,7 @@ describe('sidebar row context menu', () => {
     });
     useUiStore.getState().setAttentionOnly(false);
     useUiStore.getState().setSearchQuery('');
-    useUiStore.setState({ errors: [], forgottenFolders: [], toolsPanelChatId: null });
+    useUiStore.setState({ errors: [], toolsPanelChatId: null });
     useUiStore.getState().resolveConfirm(false);
   });
 
@@ -530,7 +530,7 @@ describe('sidebar row context menu over a multi-selection', () => {
     });
     useUiStore.getState().setAttentionOnly(false);
     useUiStore.getState().setSearchQuery('');
-    useUiStore.setState({ errors: [], forgottenFolders: [], toolsPanelChatId: null });
+    useUiStore.setState({ errors: [], toolsPanelChatId: null });
     useUiStore.getState().resolveConfirm(false);
     useChatStore
       .getState()

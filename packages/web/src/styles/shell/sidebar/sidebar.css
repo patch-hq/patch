@@ -124,7 +124,7 @@
   /* ONE horizontal inset for every row and toggle in the sidebar, so their
      hover highlights all start and end on the same two vertical lines. Rows
      used to carry their own literal (6px on `.sb-row`/`.batch-row`/the
-     `.empty-hint`s, 8px on the toggles, 0 on `.recent-folder-row`) and the right edge visibly
+     `.empty-hint`s, 8px on the toggles) and the right edge visibly
      ragged down the column.
 
      A row that sits inside a box which already carries the inset takes NO inset of its own and expresses its hierarchy
@@ -154,7 +154,7 @@
 
      So separation between the fixed rows lives on the TOP margin of the row
      below, and their bottom margins are 0 — the idiom the rest of the sidebar
-     already uses (`.sb-folder`, `.sb-recent-folders`, `.sb-pinned` and
+     already uses (`.sb-folder`, `.sb-pinned` and
      `.sb-lifecycle` all separate themselves from what precedes them). The one
      bottom margin left in the stack. */
   display: flex;
@@ -486,7 +486,7 @@
 }
 
 /* The sidebar's scrolling middle band (spec/14 § Sidebar → Scroll regions):
-   pinned chats, Drafts, Folders, Recent folders, Channels. It absorbs the free
+   pinned chats, Drafts, Folders, Channels. It absorbs the free
    vertical space (so the lifecycle group + nav stay pinned to the bottom when
    the list is short) and takes the overflow itself (so they stay put when the
    list is long). `min-height: 0` is what lets it actually shrink inside the

@@ -66,31 +66,6 @@ export const SIDEBAR_MINI_BELOW = 140;
 export const SIDEBAR_MINI_WIDTH = 52;
 const DEFAULT_BROWSE_TREE_W = 280;
 
-// Recent folders the user has explicitly "forgotten" from the sidebar's Recent
-// folders list (spec/14 § Sidebar → Recent folders, E6). Persisted so a forget
-// survives reloads. NO FALLBACK that hides a corrupt value — a bad parse just
-// resets to the empty set, a legitimate first-run state.
-const FORGOTTEN_FOLDERS_KEY = 'patch.sidebar.forgottenFolders';
-
-function loadForgottenFolders(): string[] {
-  /* v8 ignore next -- jsdom always defines localStorage; this SSR guard can't be hit under vitest+jsdom. */
-  if (typeof localStorage === 'undefined') return [];
-  const raw = localStorage.getItem(FORGOTTEN_FOLDERS_KEY);
-  if (raw === null) return [];
-  try {
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.filter((f): f is string => typeof f === 'string') : [];
-  } catch {
-    return [];
-  }
-}
-
-function persistForgottenFolders(folders: string[]): void {
-  /* v8 ignore next -- jsdom always defines localStorage; this SSR guard can't be hit under vitest+jsdom. */
-  if (typeof localStorage === 'undefined') return;
-  localStorage.setItem(FORGOTTEN_FOLDERS_KEY, JSON.stringify(folders));
-}
-
 // Projects the user has collapsed in the sidebar's Folders list (spec/14
 // § Sidebar §4). Keyed on the folder's FULL PATH — two projects can share a
 // basename, and collapsing one must not fold the other. Same shape and same
@@ -934,8 +909,6 @@ interface UiState {
    */
   confirmDialog: ConfirmDialog | null;
   promptDialog: PromptDialog | null;
-  /** Folders the user has forgotten from the Recent folders list (E6). */
-  forgottenFolders: string[];
   /** Projects collapsed in the sidebar's Folders list, by full path (§4). */
   collapsedFolders: string[];
   setExpiredJobsOpen(v: boolean): void;
@@ -952,8 +925,6 @@ interface UiState {
   moveFolderManual(siblings: string[], dragKey: string, beforeKey: string): void;
   setGrouping(v: SidebarGrouping): void;
   setGroupSort(v: GroupSort): void;
-  /** Forget a recent folder — removes it from the Recent folders list. */
-  forgetFolder(folder: string): void;
   /** Fold a project's rows away in the sidebar, or unfold them again. */
   toggleFolderCollapsed(folder: string): void;
   setSidebarCollapsed(v: boolean): void;
@@ -1071,7 +1042,6 @@ export const useUiStore = create<UiState>((set, get) => ({
   folderOrder: loadManualOrder(FOLDER_ORDER_KEY),
   groupSort: loadGroupSort(),
   grouping: loadGrouping(),
-  forgottenFolders: loadForgottenFolders(),
   collapsedFolders: loadCollapsedFolders(),
   sidebarCollapsed: loadSidebarHiddenParam(),
   zenMode: false,
@@ -1162,13 +1132,6 @@ export const useUiStore = create<UiState>((set, get) => ({
   setStateFilter(v) {
     persistStateFilter(v);
     set({ stateFilter: v });
-  },
-  forgetFolder(folder) {
-    const cur = get().forgottenFolders;
-    if (cur.includes(folder)) return;
-    const next = [...cur, folder];
-    persistForgottenFolders(next);
-    set({ forgottenFolders: next });
   },
   toggleFolderCollapsed(folder) {
     const cur = get().collapsedFolders;

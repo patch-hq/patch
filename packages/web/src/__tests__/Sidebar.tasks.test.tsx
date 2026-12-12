@@ -72,7 +72,7 @@ describe('Sidebar — Tasks grouping', () => {
     useLayoutStore.getState()._reset();
     useTasksStore.getState()._reset();
     usePresenceStore.getState().setConnection('connected');
-    useUiStore.setState({ forgottenFolders: [], collapsedFolders: [], errors: [] });
+    useUiStore.setState({ collapsedFolders: [], errors: [] });
     useUiStore.getState().setSearchQuery('');
     useSelectionStore.setState({ order: [], anchor: null, selected: [] });
     setActiveWs({ send: (e: WireEvent) => sent.push(e) } as unknown as PatchWs);

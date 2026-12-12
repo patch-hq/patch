@@ -91,7 +91,7 @@ describe('sidebar render cost while a reply streams', () => {
     usePresenceStore.getState().setConnection('connected');
     useVoiceStore.setState({ activeDevices: {} });
     useUiStore.getState().setAttentionOnly(false);
-    useUiStore.setState({ forgottenFolders: [], errors: [] });
+    useUiStore.setState({ errors: [] });
     useUiStore.getState().setSearchQuery('');
     counter.rows = 0;
   });
