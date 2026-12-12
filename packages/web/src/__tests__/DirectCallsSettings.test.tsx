@@ -10,7 +10,7 @@ import { reportHost } from './presenceHelpers.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
-import { chat, group, layout, split } from './layoutFixtures.js';
+import { chat, group, layout, split, ws } from './layoutFixtures.js';
 import {
   makeFetch,
   preferencesServer,
@@ -193,7 +193,14 @@ describe('Direct calls', () => {
     useChatStore.setState({ chats: { c1: { model: 'claude-opus-5-5' } as never } });
     useLayoutStore
       .getState()
-      .load(layout(split('s', 'row', group('g1', [chat('c1')]), group('g2', [])), 'g2'));
+      .load(
+        layout(
+          split('s', 'row', group('g1'), group('g2')),
+          'g2',
+          ws('g1', [chat('c1')]),
+          ws('g2', [{ kind: 'newChat', draft: 'd' }]),
+        ),
+      );
     renderSettings('/settings/voice');
     expect(await screen.findByTestId('direct-agent')).toHaveTextContent(
       "The chat's own agent · Opus 5.5",
@@ -267,6 +274,7 @@ describe('Direct calls', () => {
       'Finished-speaking threshold',
       'No-speech confidence',
       'Speech needed to interrupt',
+      'Pause before checking',
       'Wait before replying',
     ]);
   });
@@ -294,6 +302,9 @@ describe('Direct calls', () => {
     expect(screen.getByTestId('direct-turn-end-3000')).toHaveAttribute('aria-pressed', 'true');
     fireEvent.click(screen.getByTestId('direct-turn-end-5000'));
     await waitFor(() => expect(server.writes).toContainEqual({ directCallTurnEndQuietMs: 5000 }));
+    expect(screen.getByTestId('direct-pause-200')).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByTestId('direct-pause-500'));
+    await waitFor(() => expect(server.writes).toContainEqual({ directCallPauseMs: 500 }));
   });
 
   it('finished-speaking threshold: Smart Turn’s 0.5 shows until set, and any value in range is written', async () => {

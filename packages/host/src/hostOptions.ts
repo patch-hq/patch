@@ -188,6 +188,8 @@ export interface HostOptions {
   now?: () => number;
   /** How long the resume line waits for a released turn's first model output before the next chat starts anyway. 30 s by default. */
   resumeAdmitTimeoutMs?: number;
+  /** Whether a provider's API answers from here (`providerReach.ts`). A mock backend's provider always answers. */
+  providerReachable?: (origin: string) => Promise<boolean>;
   /** Test hook: id generator. */
   generateChatId?: () => string;
   /**

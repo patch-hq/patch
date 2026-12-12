@@ -517,6 +517,10 @@ export class GroqWhisperBackend implements WhisperBackend {
         'groq whisper: segment dropped, the model says it is not speech',
       );
     }
+    // A final's scores, kept or dropped, so a word nobody said can be told by its numbers.
+    if (priority === 'final') {
+      this.opts.logger.info({ segments: read.scored }, 'groq whisper: speech to text scored');
+    }
     return read.text;
   }
 

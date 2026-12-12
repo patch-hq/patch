@@ -8,7 +8,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { Job } from '@patch/wire/jobs';
 import { ConfirmModal } from '../../../components/ConfirmModal.js';
-import { findByRef, focusedRef } from '../../../model/select.js';
+import { findTab, focusedRef } from '../../../model/select.js';
 import { useChatStore } from '../../../stores/chatStore.js';
 import { useJobDraftStore } from '../../../stores/jobDraftStore.js';
 import { useLayoutStore } from '../../../stores/layoutStore.js';
@@ -243,7 +243,7 @@ describe('a saved job', () => {
     fireEvent.click(await screen.findByTestId('confirm-ok'));
     await waitFor(() => expect(sent(calls, 'DELETE')?.url).toContain('/api/jobs/j1'));
     await waitFor(() =>
-      expect(findByRef(useLayoutStore.getState(), { kind: 'job', jobId: 'j1' })).toBeUndefined(),
+      expect(findTab(useLayoutStore.getState(), { kind: 'job', jobId: 'j1' })).toBeUndefined(),
     );
   });
 });

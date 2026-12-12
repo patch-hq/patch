@@ -138,6 +138,19 @@ describe('InboundHostLink', () => {
     expect(statuses).toEqual(['online']);
   });
 
+  it('a stall in the server itself never counts as the host being silent', async () => {
+    link = newLink({ keepalive: { pingIntervalMs: 20, pongTimeoutMs: 100 } });
+    const { server, client } = await makePair(wss, url);
+    sockets.push(client);
+    link.attach(server, 'd1', EPOCH);
+    const until = Date.now() + 400;
+    while (Date.now() < until) {
+      // the whole loop is busy: no tick runs and no pong is read
+    }
+    await new Promise((r) => setTimeout(r, 150));
+    expect(link.isOnline('d1')).toBe(true);
+  });
+
   it('keeps a responsive host online across many ping intervals', async () => {
     link = newLink({ keepalive: { pingIntervalMs: 30, pongTimeoutMs: 100 } });
     const { server, client } = await makePair(wss, url);

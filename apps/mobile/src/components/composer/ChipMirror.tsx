@@ -1,9 +1,9 @@
 import React from 'react';
-import { Text, View } from 'react-native';
+import { ScrollView, Text } from 'react-native';
 import { COMPOSER_MAX_HEIGHT, COMPOSER_MIN_HEIGHT } from '../../lib/composerHeight';
 import type { ChipToken } from '../../lib/skillAutocomplete';
 import { space, useTheme } from '../../lib/theme';
-import { FIELD_FONT_SIZE } from './metrics';
+import { FIELD_TEXT } from './metrics';
 
 /**
  * The draft drawn back over a text-transparent input with each completed
@@ -50,9 +50,15 @@ export function ChipMirror({
     cursor = chip.end;
   });
   if (cursor < body.length) nodes.push(<Text key="tail">{body.slice(cursor)}</Text>);
+  // A ScrollView, not a capped View: inside a View with a maxHeight the text is
+  // laid out no taller than the cap, so once the input scrolls, the lines past
+  // the cap are missing from the mirror. A ScrollView's content takes its full
+  // height; the mirror follows the input's scroll and never scrolls itself.
   return (
-    <View
+    <ScrollView
       pointerEvents="box-none"
+      scrollEnabled={false}
+      showsVerticalScrollIndicator={false}
       style={{
         position: 'absolute',
         left: 0,
@@ -60,7 +66,6 @@ export function ChipMirror({
         top: 0,
         minHeight: COMPOSER_MIN_HEIGHT,
         maxHeight: COMPOSER_MAX_HEIGHT,
-        overflow: 'hidden',
       }}
     >
       <Text
@@ -69,13 +74,13 @@ export function ChipMirror({
           paddingLeft: padLeft + 1,
           paddingRight: padRight + 1,
           paddingVertical: space.sm + 1,
-          fontSize: FIELD_FONT_SIZE,
+          ...FIELD_TEXT,
           color: colors.ink,
           transform: [{ translateY: -scrollY }],
         }}
       >
         {nodes}
       </Text>
-    </View>
+    </ScrollView>
   );
 }

@@ -37,7 +37,7 @@ import { useChatStore } from '../stores/chatStore.js';
 import { useUiStore, EMPTY_BROWSE_STATE } from '../stores/uiStore.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { openRef } from '../lib/open.js';
-import { findByRef } from '../model/select.js';
+import { findTab } from '../model/select.js';
 import type { Ref } from '../model/types.js';
 import { api, ApiError, isHostOffline } from '../api/rest.js';
 
@@ -102,9 +102,9 @@ export function FilesPage({ chatId }: { chatId: string }): JSX.Element {
     return () => window.removeEventListener('keydown', onKey);
   }, [filePickerOpen, setFilePickerOpen]);
 
-  // To the side: the tree stays where it is and each file lands in the group beside it.
+  // Each file is a tab of its own beside the Files tab, in the same group.
   function openFile(path: string): void {
-    openRef({ kind: 'file', chatId, path }, 'side');
+    openRef({ kind: 'file', chatId, path }, 'add');
     patchBrowse({ lastActiveDir: dirName(path) });
   }
 
@@ -150,7 +150,7 @@ export function FilesPage({ chatId }: { chatId: string }): JSX.Element {
       draft: null,
       version: null,
     });
-    openRef({ kind: 'hostFiles' }, 'here');
+    openRef({ kind: 'hostFiles' }, 'open');
   }
 
   const menu = useContextMenu();
@@ -172,8 +172,8 @@ export function FilesPage({ chatId }: { chatId: string }): JSX.Element {
   /** Point an open tab on a moved file at its new path, and drop every other mention of the old one. */
   function followMove(from: string, to: string): boolean {
     const layout = useLayoutStore.getState();
-    const open = findByRef(layout, { kind: 'file', chatId, path: from });
-    if (open) layout.navigate(open.tab.id, { kind: 'file', chatId, path: to }, { replace: true });
+    const open = findTab(layout, { kind: 'file', chatId, path: from });
+    if (open) layout.promote(open.id, { kind: 'file', chatId, path: to });
     layout.closeWhere(isUnder(from));
     return open !== undefined;
   }
@@ -208,10 +208,8 @@ export function FilesPage({ chatId }: { chatId: string }): JSX.Element {
     await runFileOp({ op: kind === 'file' ? 'create' : 'create_dir', path: full }, (landed) => {
       pushOk('Created', landed);
       const expanded = dir !== '' && !expandedSet.has(dir) ? [...expandedDirs, dir] : expandedDirs;
+      // The tree stays on screen to take the name; committing the rename opens the file.
       patchBrowse({ expandedDirs: expanded, renamingPath: landed, renameValue: name });
-      if (kind === 'file') {
-        openFile(landed);
-      }
     });
   }
 

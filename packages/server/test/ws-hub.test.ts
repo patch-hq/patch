@@ -8,7 +8,13 @@ import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { generateUserKeypair, mintSurfaceCredential, mintDaemonKey } from '@patch/auth';
 import { WireTestClient } from '@patch/wire/test-client';
-import { CLOSE_SERVER_RESTARTING, restartingVersion, WIRE_PROTOCOL_VERSION } from '@patch/wire';
+import {
+  AUTH_CLOSE_REASONS,
+  CLOSE_SERVER_RESTARTING,
+  RENEWAL_PROTOCOL,
+  restartingVersion,
+  WIRE_PROTOCOL_VERSION,
+} from '@patch/wire';
 import { turnStarted } from './support/turn-facts.js';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
@@ -137,19 +143,24 @@ describe('WS hub auth gate', () => {
           auth: jwt,
         }),
       );
-      const code = await new Promise<number>((resolve, reject) => {
+      const [code, reason] = await new Promise<[number, string]>((resolve, reject) => {
         const t = setTimeout(() => reject(new Error('no close in time')), 3000);
-        ws.on('close', (c: number) => {
+        ws.on('close', (c: number, r: Buffer) => {
           clearTimeout(t);
-          resolve(c);
+          resolve([c, r.toString('utf8')]);
         });
         ws.on('error', () => {});
       });
       expect(code).toBe(4401);
+      // The reason a phone reads to keep its pairing and renew (wire AUTH_CLOSE_REASONS).
+      expect(reason).toBe(AUTH_CLOSE_REASONS.expired);
       expect(frames.some((f) => f.includes('"auth.revoked"'))).toBe(false);
       const expired = frames.find((f) => f.includes('"auth.expired"'));
       expect(expired).toBeDefined();
       expect(JSON.parse(expired as string).reason).toMatch(/expired/);
+      // It says it renews: a surface reads a server below RENEWAL_PROTOCOL as too old to.
+      expect(JSON.parse(expired as string).protocol).toBe(WIRE_PROTOCOL_VERSION);
+      expect(WIRE_PROTOCOL_VERSION).toBeGreaterThanOrEqual(RENEWAL_PROTOCOL);
     } finally {
       await h.close();
     }

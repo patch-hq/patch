@@ -615,24 +615,24 @@ describe('message dispatch', () => {
     expect(list).toHaveBeenCalledTimes(1);
   });
 
-  it('auth.revoked signs the surface out and says so — it is not a toast to dismiss', () => {
+  it('auth.revoked signs the surface out and says so once, on the pairing screen — not a toast', () => {
     // A revoked credential cannot be retried into working, so this is terminal:
-    // the message names the fix (link the device again) and the app leaves for
-    // pairing. See credentialRejected.test.ts for the whole path.
+    // the app leaves for pairing, which names the reason and the fix (link the
+    // device again). See credentialRejected.test.ts for the whole path.
     const sock = open();
     sock.emitMessage(JSON.stringify({ type: 'auth.revoked', reason: 'device removed' }));
     expect(useUiStore.getState().errors.some((e) => toastText(e).includes('Signed out'))).toBe(
-      true,
+      false,
     );
+    expect(usePresenceStore.getState().authRejected).toBe('device removed');
     expect(usePresenceStore.getState().connection).toBe('unauthenticated');
   });
 
-  it('auth.expired surfaces a non-destructive UI error', () => {
+  it('auth.expired is not a sign-out and says nothing: the close that follows renews it', () => {
     const sock = open();
-    sock.emitMessage(JSON.stringify({ type: 'auth.expired', reason: 'ttl' }));
-    expect(useUiStore.getState().errors.some((e) => toastText(e).includes('Session expired'))).toBe(
-      true,
-    );
+    sock.emitMessage(JSON.stringify({ type: 'auth.expired', reason: 'credential expired' }));
+    expect(useUiStore.getState().errors).toEqual([]);
+    expect(usePresenceStore.getState().connection).not.toBe('unauthenticated');
   });
 
   it('host.online sets host presence + redelivers pending', () => {

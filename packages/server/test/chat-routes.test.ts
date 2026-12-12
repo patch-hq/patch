@@ -1693,6 +1693,42 @@ describe('chat REST routes', () => {
     }
   });
 
+  it('POST /api/chats/:id/archive refuses a chat with pending work unless forced', async () => {
+    const { registry, jwt } = await bootstrap();
+    const hostLink = new InProcessHostLink();
+    const built = await makeApp({ registry, hostLink });
+    try {
+      hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/x' });
+      hostLink.emit({
+        type: 'chat.state',
+        permissionMode: 'bypassPermissions',
+        chatId: 'c1',
+        lastUpdated: 100,
+        pinned: false,
+        status: 'active',
+        name: null,
+        folder: '/x',
+        pendingWake: { message: 'check the build', fireAt: Date.now() + 60_000 },
+      });
+      const archive = (payload: object) =>
+        built.app.inject({
+          method: 'POST',
+          url: '/api/chats/c1/archive',
+          headers: { authorization: `Bearer ${jwt}` },
+          payload,
+        });
+      const refused = await archive({ archived: true });
+      expect(refused.statusCode).toBe(409);
+      expect(refused.json()).toMatchObject({ error: 'pending_work' });
+      expect(hostLink.sent.some((s) => s.event.type === 'chat.archive_request')).toBe(false);
+
+      expect((await archive({ archived: true, force: true })).statusCode).toBe(200);
+      expect(hostLink.sent.some((s) => s.event.type === 'chat.archive_request')).toBe(true);
+    } finally {
+      await built.app.close();
+    }
+  });
+
   it('POST /api/chats/:id/archive returns 404 on unknown chat (H1-d0-4)', async () => {
     const { registry, jwt } = await bootstrap();
     const hostLink = new InProcessHostLink();

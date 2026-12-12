@@ -219,7 +219,7 @@ describe('ws desktop notify → native toast', () => {
     });
 
     it('shows it when the chat is visible in a pane the user is not working in', async () => {
-      openRef({ kind: 'chat', chatId: 'c2' }, 'side');
+      openRef({ kind: 'chat', chatId: 'c2' }, 'group');
       installBridge();
       const { fake, close } = await connect();
       await receive(fake, notifyFrame());

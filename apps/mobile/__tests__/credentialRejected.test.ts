@@ -14,9 +14,36 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { PatchWs, resetWs } from '../src/api/ws';
 import { saveCredential, loadCredential, clearCredential } from '../src/lib/credential';
 import { usePresenceStore } from '../src/stores/presenceStore';
+import { useUiStore } from '../src/stores/uiStore';
+import { RENEWAL_PROTOCOL } from '@patch/wire';
 import { installFakeWebSocket, restoreWebSocket, FakeWebSocket } from './testUtils/fakeWebSocket';
 
+// Renewal is its own module (renewCredential.test.ts); here only its outcome matters.
+const renewal = vi.hoisted(() => ({
+  next: { kind: 'renewed' } as
+    | { kind: 'renewed' }
+    | { kind: 'refused'; reason: string }
+    | { kind: 'failed'; reason: string },
+  calls: 0,
+  keyFor: [] as (number | undefined)[],
+}));
+vi.mock('../src/lib/renewCredential', () => ({
+  ensureDeviceKey: async (protocol: number | undefined) => {
+    renewal.keyFor.push(protocol);
+    return false;
+  },
+  renewCredential: async () => {
+    renewal.calls++;
+    if (renewal.next.kind === 'renewed') saveCredential('renewed.b.c');
+    return renewal.next;
+  },
+}));
+
 beforeEach(() => {
+  renewal.next = { kind: 'renewed' };
+  renewal.calls = 0;
+  renewal.keyFor = [];
+  useUiStore.setState({ errors: [] });
   installFakeWebSocket();
   vi.useFakeTimers();
   saveCredential('a.b.c');
@@ -88,11 +115,126 @@ describe('a credential the server rejects', () => {
     // a re-pair.
     connect();
     FakeWebSocket.last().emitMessage(
-      JSON.stringify({ type: 'auth.expired', reason: 'token aged out' }),
+      JSON.stringify({ type: 'auth.expired', reason: 'credential expired' }),
     );
     expect(usePresenceStore.getState().connection).not.toBe('unauthenticated');
     expect(loadCredential()).not.toBeNull();
   });
+});
+
+// The 4401s that are not refusals (wire AUTH_CLOSE_REASONS). The server closes
+// 4401 'credential expired' after `auth.expired`, and 4401 'auth error' when it
+// failed checking the hello. Both read as refusals once, and wiped the pairing.
+describe('a 4401 that is not a revocation', () => {
+  it('renews an expired credential, keeps the pairing and dials again with the new one', async () => {
+    connect();
+    const before = FakeWebSocket.instances.length;
+    FakeWebSocket.last().emitMessage(
+      JSON.stringify({
+        type: 'auth.expired',
+        reason: 'credential expired',
+        protocol: RENEWAL_PROTOCOL,
+      }),
+    );
+    FakeWebSocket.last().emitClose(4401, 'credential expired');
+    expect(usePresenceStore.getState().connection).toBe('reconnecting');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(renewal.calls).toBe(1);
+    expect(loadCredential()).toBe('renewed.b.c');
+    expect(FakeWebSocket.instances.length).toBe(before + 1);
+    expect(usePresenceStore.getState().authRejected).toBeNull();
+  });
+
+  it('reads the close reason alone when no auth.expired frame came first', async () => {
+    connect();
+    FakeWebSocket.last().emitClose(4401, 'credential expired');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(renewal.calls).toBe(1);
+    expect(usePresenceStore.getState().connection).not.toBe('unauthenticated');
+  });
+
+  it('signs out, saying the session ran out, when the server will not renew it', async () => {
+    renewal.next = { kind: 'refused', reason: 'not renewable' };
+    connect();
+    FakeWebSocket.last().emitClose(4401, 'credential expired');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(usePresenceStore.getState().connection).toBe('unauthenticated');
+    expect(usePresenceStore.getState().authRejected).toBe('session expired');
+    expect(loadCredential()).toBeNull();
+    // Said once, on the pairing screen it lands on, not again in a toast.
+    expect(useUiStore.getState().errors.map((e) => e.message)).not.toContain('Signed out');
+  });
+
+  // A phone that updates before its server. Renewal used to 404 and sign it out.
+  it('keeps the pairing and says the server needs updating when it is too old to renew', async () => {
+    connect();
+    const before = FakeWebSocket.instances.length;
+    FakeWebSocket.last().emitMessage(
+      JSON.stringify({ type: 'auth.expired', reason: 'credential expired' }),
+    );
+    FakeWebSocket.last().emitClose(4401, 'credential expired');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(renewal.calls).toBe(0);
+    expect(loadCredential()).toBe('a.b.c');
+    expect(usePresenceStore.getState().authRejected).toBeNull();
+    expect(usePresenceStore.getState().connection).toBe('offline');
+    const said = useUiStore.getState().errors.map((e) => [e.message, e.detail]);
+    expect(said).toHaveLength(1);
+    expect(said[0]![0]).toBe('Server out of date');
+    expect(said[0]![1]).toMatch(
+      /too old to renew.*Update the Patch server; this phone stays signed in/,
+    );
+    // It dials again, slowly, so an updated server is picked up.
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(FakeWebSocket.instances.length).toBe(before + 1);
+  });
+
+  it("asks to bind its device key on every greeting, with the server's protocol", () => {
+    connect();
+    FakeWebSocket.last().emitMessage(
+      JSON.stringify({
+        type: 'auth.ok',
+        accountId: 'a',
+        surfaceId: 's',
+        hosts: [],
+        protocol: RENEWAL_PROTOCOL,
+      }),
+    );
+    expect(renewal.keyFor).toEqual([RENEWAL_PROTOCOL]);
+  });
+
+  it('keeps the pairing and tries again when the renewal gets no answer', async () => {
+    renewal.next = { kind: 'failed', reason: 'Network request failed' };
+    connect();
+    const before = FakeWebSocket.instances.length;
+    FakeWebSocket.last().emitClose(4401, 'credential expired');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(loadCredential()).toBe('a.b.c');
+    expect(usePresenceStore.getState().connection).toBe('reconnecting');
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(FakeWebSocket.instances.length).toBeGreaterThan(before);
+  });
+
+  it('keeps the pairing and dials again after a server error checking the hello', () => {
+    connect();
+    const before = FakeWebSocket.instances.length;
+    FakeWebSocket.last().emitClose(4401, 'auth error');
+    expect(usePresenceStore.getState().connection).toBe('reconnecting');
+    expect(loadCredential()).toBe('a.b.c');
+    expect(renewal.calls).toBe(0);
+    vi.advanceTimersByTime(5_000);
+    expect(FakeWebSocket.instances.length).toBeGreaterThan(before);
+  });
+
+  it.each(['revoked', 'surface revoked', 'invalid credential', 'no account', 'missing auth', ''])(
+    'still signs out on 4401 %j',
+    (reason) => {
+      connect();
+      FakeWebSocket.last().emitClose(4401, reason);
+      expect(usePresenceStore.getState().connection).toBe('unauthenticated');
+      expect(loadCredential()).toBeNull();
+    },
+  );
 });
 
 // The OTHER way a surface ends up unauthenticated, and the one that leaves no

@@ -3,7 +3,7 @@
 
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { renderRN, findHost, queryHost, byTestId, hasText } from './testUtils/render';
+import { renderRN, findHost, queryHost, byTestId, hasText, textOf } from './testUtils/render';
 import { useChatStore } from '../src/stores/chatStore';
 import { usePresenceStore } from '../src/stores/presenceStore';
 import { __setLocalSearchParams } from './stubs/expo-router';
@@ -92,5 +92,40 @@ describe('cancel one running command', () => {
     bashCall('Read');
     const r = renderRN(<ChatDetailScreen />);
     expect(queryHost(r.root, byTestId('tool-cancel'))).toBeNull();
+  });
+});
+
+// Parity with web: one stopwatch for the whole turn in place of the clock time, no step clock.
+describe('running call clock', () => {
+  it('shows only the whole turn as a stopwatch', () => {
+    const now = Date.now();
+    useChatStore.getState().applyEvent({
+      type: 'chat.message',
+      chatId: 'c1',
+      seq: 0,
+      role: 'user',
+      content: 'go',
+      createdAt: now - 101_000,
+    } as never);
+    useChatStore.getState().applyEvent({
+      type: 'chat.tool_call',
+      chatId: 'c1',
+      seq: 1,
+      tool: 'Bash',
+      args: { command: 'sleep 100' },
+      callId: 'call-1',
+      startedAt: now - 20_000,
+    });
+    const r = renderRN(<ChatDetailScreen />);
+    expect(textOf(findHost(r.root, byTestId('tool-running-turn')))).toMatch(/^1:4\d$/);
+    expect(hasText(r.root, 'this step')).toBe(false);
+    expect(hasText(r.root, 'whole turn')).toBe(false);
+    expect(queryHost(r.root, byTestId('tool-time'))).toBeNull();
+  });
+
+  it('shows no clock when the turn start is unknown', () => {
+    bashCall();
+    const r = renderRN(<ChatDetailScreen />);
+    expect(queryHost(r.root, byTestId('tool-running-turn'))).toBeNull();
   });
 });

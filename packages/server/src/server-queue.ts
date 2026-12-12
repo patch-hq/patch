@@ -342,7 +342,11 @@ export class ServerQueue {
   private hostHolds(chatId: string): boolean {
     const facts = this.deps.chats.factsOf(chatId)?.host;
     return (
-      facts !== undefined && (facts.turns.length > 0 || facts.pending > 0 || facts.owed !== null)
+      facts !== undefined &&
+      (facts.turns.length > 0 ||
+        facts.pending > 0 ||
+        facts.owed !== null ||
+        facts.waitingForConnection === true)
     );
   }
 

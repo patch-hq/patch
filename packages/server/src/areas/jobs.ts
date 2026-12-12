@@ -13,7 +13,7 @@ import { ChatWatchReaper } from '../jobs/chat-watch-reaper.js';
 import { CronScheduler } from '../jobs/cron.js';
 import { JobDispatcher } from '../jobs/dispatcher.js';
 import { HostWaker } from '../jobs/host-wake.js';
-import { lateFireHandler } from '../jobs/late-fire.js';
+import { hostOutageNotices } from '../jobs/late-fire.js';
 import { JobLogs } from '../jobs/logs.js';
 import { nextOccurrence, RecurrenceScheduler } from '../jobs/recurrence.js';
 import { registerJobRoutes } from '../jobs/routes.js';
@@ -105,13 +105,15 @@ export function buildJobsArea(
       }
     },
   });
+  const outageNotices = hostOutageNotices(notificationLog);
   const jobDispatcher = new JobDispatcher({
     dataDir: accountDir,
     hostLink,
     logger: log.child({ component: 'job-dispatcher' }),
     logs: jobLogs,
-    // A fire waiting on a host that is down or asleep is announced once it is 10 minutes late.
-    onLate: lateFireHandler(notificationLog),
+    // A host that is down or asleep is announced once a fire waiting on it is 10 minutes late, and again when it is back.
+    onLate: outageNotices.onLate,
+    onHostBack: outageNotices.onHostBack,
     timeZone: () => accountZone(settings.current()),
     // `ensure` actions spawn or message by whether their persistent chat is in the mirror.
     chatExists: (chatId) => chatRegistry.get(chatId) !== undefined,

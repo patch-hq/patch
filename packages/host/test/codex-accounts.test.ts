@@ -155,10 +155,10 @@ describe('CodexAccounts — the list is the server’s (spec/01 § Settings)', (
   it('hands up a login Codex refreshed on this host, once', async () => {
     const { accounts, root } = boot();
     await accounts.applyShared([{ id: 'a', label: 'A', kind: 'chatgpt', authJson: login('old') }]);
-    expect(accounts.refreshedLogins()).toEqual([]);
+    expect(await accounts.refreshedLogins()).toEqual([]);
     writeFileSync(join(root, 'a', 'auth.json'), login('new'));
-    expect(accounts.refreshedLogins()).toEqual([{ accountId: 'a', authJson: login('new') }]);
-    expect(accounts.refreshedLogins()).toEqual([]);
+    expect(await accounts.refreshedLogins()).toEqual([{ accountId: 'a', authJson: login('new') }]);
+    expect(await accounts.refreshedLogins()).toEqual([]);
     await accounts.close();
   });
 });

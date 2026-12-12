@@ -92,7 +92,7 @@ function JobCard({ entry, result, args }: ToolCardProps): JSX.Element | null {
           <OpenableLink
             className="tool-call-job-link"
             opens={{ kind: 'job', jobId: jobRow.jobId }}
-            intent="side"
+            intent="add"
             data-testid="tool-call-job-link"
           >
             <CalendarClock size={13} aria-hidden />

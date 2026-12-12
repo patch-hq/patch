@@ -8,7 +8,7 @@ import {
   stopCallSoundLoop,
   warmCallSounds,
 } from '../lib/callSound.js';
-import { CALL_SOUNDS, CALL_SOUND_NAMES } from '../lib/callSoundSynth.js';
+import { CALL_SOUNDS, CALL_SOUND_NAMES, RECONNECTING_EVERY_S } from '../lib/callSoundSynth.js';
 
 vi.unmock('../lib/callSound.js');
 
@@ -188,9 +188,10 @@ describe('call sounds', () => {
     startCallSoundLoop('reconnecting');
     expect(a.sources).toHaveLength(1);
     expect(a.sources[0]?.loop).toBe(true);
-    // One cycle of the reconnecting tone is 2.7 s.
+    // One cycle is one tone and its quiet: it repeats every 5 s, a reminder, not a constant sound.
+    expect(RECONNECTING_EVERY_S).toBe(5);
     expect((a.sources[0] as unknown as { buffer: { length: number } }).buffer.length).toBe(
-      Math.ceil(2.7 * 22050),
+      Math.ceil(RECONNECTING_EVERY_S * 22050),
     );
     expect(playingCallSoundLoops()).toEqual(['reconnecting']);
     stopCallSoundLoop('reconnecting');

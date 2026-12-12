@@ -1,21 +1,15 @@
 // Pure operations on the layout tree. Invariants held by every function here:
 // a split has at least two children, no split has a child split on its own axis,
 // and a split's sizes sum to 1.
-import type { Edge, Group, Layout, Node, Split, Tab } from './types.js';
+import type { Edge, Group, Node, Split } from './types.js';
 
 export const MIN_PANE_FRACTION = 0.12;
 
-export const emptyGroup = (): Group => ({
+export const newGroup = (workspaceId: string): Group => ({
   type: 'group',
   id: crypto.randomUUID(),
-  tabs: [],
-  activeId: null,
+  workspaceId,
 });
-
-export function emptyLayout(): Layout {
-  const root = emptyGroup();
-  return { root, focusedGroupId: root.id };
-}
 
 export function groupsOf(node: Node): Group[] {
   return node.type === 'group' ? [node] : node.children.flatMap((c) => groupsOf(c.node));
@@ -28,6 +22,16 @@ export function findGroup(node: Node, id: string): Group | undefined {
     if (found) return found;
   }
   return undefined;
+}
+
+/** The group to the right of `id` within its row split, if any. */
+export function rightNeighbour(node: Node, id: string): Group | undefined {
+  if (node.type === 'group') return undefined;
+  const i = node.children.findIndex((c) => findGroup(c.node, id));
+  if (i < 0) return undefined;
+  const inside = rightNeighbour(node.children[i]!.node, id);
+  const sibling = node.dir === 'row' ? node.children[i + 1] : undefined;
+  return inside ?? (sibling ? groupsOf(sibling.node)[0] : undefined);
 }
 
 /** A split of `children`, restored to the invariants: same-axis child splits are
@@ -107,6 +111,16 @@ export function splitGroup(node: Node, targetId: string, edge: Edge, group: Grou
   });
   const visit = (n: Node): Node => {
     if (n.type === 'group') return n.id === targetId ? wrap(n) : n;
+    const at = n.dir === dir ? n.children.findIndex((c) => c.node.id === targetId) : -1;
+    if (at >= 0 && n.children[at]!.node.type === 'group') {
+      const target = n.children[at]!;
+      const half = target.size / 2;
+      const added = { node: group, size: half };
+      const kept = { ...target, size: half };
+      const children = [...n.children];
+      children.splice(at, 1, ...(before ? [added, kept] : [kept, added]));
+      return build(n.id, n.dir, children)!;
+    }
     const children = n.children.map((c) => ({ ...c, node: visit(c.node) }));
     return build(n.id, n.dir, children)!;
   };
@@ -139,41 +153,3 @@ export function resize(node: Node, splitId: string, index: number, delta: number
   );
   return { ...node, children };
 }
-
-/** The group directly right of `id`: the leftmost group of the next sibling in the nearest row split. */
-export function rightNeighbour(root: Node, id: string): Group | null {
-  const visit = (n: Node): { found: boolean; next: Group | null } => {
-    if (n.type === 'group') return { found: n.id === id, next: null };
-    for (let i = 0; i < n.children.length; i++) {
-      const r = visit(n.children[i]!.node);
-      if (!r.found) continue;
-      if (r.next) return r;
-      const sibling = n.dir === 'row' ? n.children[i + 1] : undefined;
-      return { found: true, next: sibling ? groupsOf(sibling.node)[0]! : null };
-    }
-    return { found: false, next: null };
-  };
-  return visit(root).next;
-}
-
-/** Insert at `index` (clamped) and make the tab active. */
-export function insertTab(group: Group, tab: Tab, index: number): Group {
-  const tabs = [...group.tabs];
-  tabs.splice(Math.max(0, Math.min(index, tabs.length)), 0, tab);
-  return { ...group, tabs, activeId: tab.id };
-}
-
-/** Remove a tab; if it was active the tab that takes its slot (else the previous one) is. */
-export function removeTab(group: Group, tabId: string): Group {
-  const i = group.tabs.findIndex((t) => t.id === tabId);
-  if (i === -1) return group;
-  const tabs = group.tabs.filter((t) => t.id !== tabId);
-  const activeId =
-    group.activeId === tabId ? ((tabs[i] ?? tabs[i - 1])?.id ?? null) : group.activeId;
-  return { ...group, tabs, activeId };
-}
-
-export const mapTab = (group: Group, tabId: string, fn: (t: Tab) => Tab): Group => ({
-  ...group,
-  tabs: group.tabs.map((t) => (t.id === tabId ? fn(t) : t)),
-});

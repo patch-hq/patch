@@ -9,8 +9,7 @@
 import './screen.css';
 // The chat store first: it and the chat grouping import each other, and only this order initialises them.
 import '../stores/chatStore.js';
-import { place } from '../model/place.js';
-import { emptyLayout } from '../model/tree.js';
+import { emptyLayout } from '../model/workspace.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { DeviceControlOutbound } from '@patch/wire/device-control';
 import type { DeviceControlInbound } from '@patch/wire/device-control';
@@ -203,7 +202,7 @@ function snooze(t: ScreenTimer): void {
 function showChat(chatId: string | null): void {
   const layout = useLayoutStore.getState();
   if (chatId === null) layout.load(emptyLayout());
-  else layout.place(place(layout, { kind: 'chat', chatId }, 'here'));
+  else layout.place({ kind: 'chat', chatId }, 'open');
 }
 
 function go(nav: Nav): void {

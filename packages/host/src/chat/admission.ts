@@ -54,7 +54,7 @@ export class Admission {
       : 0;
     const busy =
       host.pump.pumping.has(chatId) ||
-      host.recovery.parkedOnCredit(chatId) ||
+      host.recovery.parked(chatId) !== undefined ||
       host.startup.awaitingRecovery.has(chatId);
     if (!busy || this.seen(chatId).has(req.localId)) return false;
     if (req.fork) this.forkWaiting.add(chatId);

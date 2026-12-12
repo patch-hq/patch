@@ -637,6 +637,23 @@ export class RealStack {
     return { status: r.status, body: (text ? JSON.parse(text) : undefined) as T };
   }
 
+  /** An HTTP request as one of the registered surfaces (a phone or page asking for itself). */
+  async apiAs<T = unknown>(
+    surfaceId: string,
+    method: string,
+    path: string,
+    body?: unknown,
+  ): Promise<{ status: number; body: T }> {
+    const jwt = await this.mintJwt(surfaceId);
+    const r = await fetch(`${this.serverHttp}${path}`, {
+      method,
+      headers: { authorization: `Bearer ${jwt}`, 'content-type': 'application/json' },
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+    });
+    const text = await r.text();
+    return { status: r.status, body: (text ? JSON.parse(text) : undefined) as T };
+  }
+
   async spawnChat(): Promise<string> {
     const r = await this.api<{ chatId: string }>('POST', '/api/chats', {
       hostId: this.hostId,

@@ -26,7 +26,7 @@ export function JobBar({
   at: number;
 }): JSX.Element | null {
   const [hidden, setHidden] = useState(dismissed.has(chatId));
-  const open = useOpenable({ kind: 'job', jobId }, 'side');
+  const open = useOpenable({ kind: 'job', jobId }, 'add');
   const { data, error } = useQuery({
     queryKey: ['job', jobId],
     queryFn: () => api.getJob(jobId) as Promise<Job>,

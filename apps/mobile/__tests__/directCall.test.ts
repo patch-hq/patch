@@ -188,6 +188,7 @@ describe('a direct call on the phone', () => {
       '/api/voice/direct/end',
       {
         chatId: 'c1',
+        callId: expect.any(String),
         startedAt: expect.any(Number),
         usage: {
           stt: { engine: 'android', model: expect.any(String), utteranceSeconds: [] },

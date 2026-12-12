@@ -49,7 +49,7 @@ export function registerGoals(ctx: ToolCtx): void {
       description:
         "Read THIS chat's goals: each goal's checklist with the judge's marks and notes (open, done, " +
         'needs_you), which goal is current, and the phase (working, needs_you, waiting, paused, met, ' +
-        'impossible). `null` if no goal has ever been set on this chat.',
+        'impossible). `null` if no goal is set on this chat (none was ever set, or it was cleared).',
       inputSchema: {},
     },
     async () => run(contract.goalGet, { query: { chatId: caller.chatId } }),

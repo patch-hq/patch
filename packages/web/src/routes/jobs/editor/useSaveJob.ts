@@ -6,7 +6,6 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { Job } from '@patch/wire/jobs';
 import { errorCopy } from '@patch/wire';
 import { api } from '../../../api/rest.js';
-import { promoteTab } from '../../../lib/open.js';
 import { useJobDraftStore } from '../../../stores/jobDraftStore.js';
 import { useLayoutStore } from '../../../stores/layoutStore.js';
 import { useUiStore } from '../../../stores/uiStore.js';
@@ -40,7 +39,7 @@ export function useSaveJob(tabId: string, draft: JobDraft, dirty: boolean) {
       void qc.invalidateQueries({ queryKey: ['addresses'] });
       void qc.invalidateQueries({ queryKey: ['job', job.id] });
       void qc.invalidateQueries({ queryKey: ['job-webhooks'] });
-      if (jobId === 'new') promoteTab(tabId, { kind: 'job', jobId: job.id });
+      if (jobId === 'new') useLayoutStore.getState().promote(tabId, { kind: 'job', jobId: job.id });
     },
     onError: (e) =>
       pushError(errorCopy.failed(jobId === 'new' ? 'create' : 'update'), {

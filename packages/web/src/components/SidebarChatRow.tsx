@@ -139,7 +139,7 @@ export const ChatRowView = memo(function ChatRowView({
       ? serverLabel
       : null;
   const ref: Ref = { kind: 'chat', chatId: row.chatId };
-  const clicks = openClicks(ref, 'here');
+  const clicks = openClicks(ref, 'open');
   // Lit while the focused tab belongs to this chat. A boolean, so a switch re-renders two rows, not all.
   const active = useLayoutStore((s) => focusedChatId(s) === row.chatId);
   // Stable and context-free: a row must not re-render just because the location changed.

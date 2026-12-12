@@ -16,7 +16,7 @@ const HARNESS = '/app/dev-harness.html?chat=thread_manager';
 // Three 12px traffic lights on a 20px pitch from x=18 (packages/desktop/src/
 // window-chrome.ts) end at x=70. Nothing the app draws may start left of that.
 const LIGHTS_RIGHT_EDGE = 70;
-const INSET = 84;
+const INSET = 96;
 // TRAFFIC_LIGHT_POSITION.y (31) + TRAFFIC_LIGHT_DIAMETER (12): the lights'
 // bottom edge. A banner shorter than this cuts them at the seam with
 // whatever renders next (App Updates: "window controls are overlapped

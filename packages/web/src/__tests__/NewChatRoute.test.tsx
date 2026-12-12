@@ -48,7 +48,7 @@ import { useComposerAttachmentStore } from '../stores/composerAttachmentStore.js
 import { useUiStore } from '../stores/uiStore.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { openRef } from '../lib/open.js';
-import { findByRef, focusedTab } from '../model/select.js';
+import { findTab, focusedTab, focusedWorkspace } from '../model/select.js';
 import { groupsOf } from '../model/tree.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { useMeetingStore } from '../stores/meetingStore.js';
@@ -259,9 +259,7 @@ describe('/chats/new', () => {
     fireEvent.click(screen.getByTestId('new-chat-action-editor'));
     await waitFor(() => expect(fetchMock).toHaveBeenCalled()); // chat was created before acting
     await waitFor(() =>
-      expect(
-        findByRef(useLayoutStore.getState(), { kind: 'files', chatId: 'c-act' }),
-      ).toBeDefined(),
+      expect(findTab(useLayoutStore.getState(), { kind: 'files', chatId: 'c-act' })).toBeDefined(),
     );
   });
 
@@ -402,13 +400,12 @@ describe('/chats/new', () => {
     await waitFor(() => {
       expect(screen.getByTestId('navigated')).toBeInTheDocument();
     });
-    // The new-chat tab itself became the chat: one tab, no history entry to go back to.
+    // The new-chat tab itself became the chat: one group, its workspace's subject, no history entry to go back to.
     const layout = useLayoutStore.getState();
     expect(groupsOf(layout.root)).toHaveLength(1);
-    expect(focusedTab(layout)).toMatchObject({
-      entries: [{ kind: 'chat', chatId: 'c-new' }],
-      at: 0,
-    });
+    expect(focusedTab(layout).ref).toEqual({ kind: 'chat', chatId: 'c-new' });
+    expect(focusedWorkspace(layout).subject).toEqual({ kind: 'chat', chatId: 'c-new' });
+    expect(layout.history.entries.filter((e) => e.ref.kind === 'chat')).toHaveLength(1);
     // Chat was created via REST, then the first turn was delivered over WS.
     expect(fetchMock).toHaveBeenCalled();
     await waitFor(() =>

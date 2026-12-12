@@ -101,12 +101,23 @@ export class RecoveryOwner {
   }
 
   parkedOnCredit(chatId: string): boolean {
-    return this.states.get(chatId)?.kind === 'parked';
+    const s = this.states.get(chatId);
+    return s?.kind === 'parked' && s.turn.waitingFor !== 'connection';
+  }
+
+  parkedOnConnection(chatId: string): boolean {
+    const s = this.states.get(chatId);
+    return s?.kind === 'parked' && s.turn.waitingFor === 'connection';
   }
 
   /** Every chat parked on credit. */
   creditParks(): string[] {
-    return [...this.states].flatMap(([id, s]) => (s.kind === 'parked' ? [id] : []));
+    return [...this.states.keys()].filter((id) => this.parkedOnCredit(id));
+  }
+
+  /** Every chat waiting for its provider to be reachable. */
+  connectionParks(): string[] {
+    return [...this.states.keys()].filter((id) => this.parkedOnConnection(id));
   }
 
   /** The park's release time, and whether credit has since come back. */

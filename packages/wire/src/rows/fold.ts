@@ -228,7 +228,8 @@ function onMessage(w: Work, e: Of<'chat.message'>): void {
 function onDelta(w: Work, e: Of<'chat.message_delta'>): void {
   const held = w.held.streaming === null ? undefined : get(w, w.held.streaming);
   if (held) {
-    replace(w, held, { ...held, content: (held.content ?? '') + e.delta, seq: e.messageSeq });
+    const kept = (held.content ?? '').slice(0, e.offset);
+    replace(w, held, { ...held, content: kept + e.delta, seq: e.messageSeq });
     return;
   }
   // A delta that trails its own final message (reordered or replayed frames) is

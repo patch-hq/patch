@@ -210,6 +210,7 @@ async function openLine(spec: DirectCallSpec): Promise<void> {
         minSpeechMs: speech.minSpeechMs,
         interruptMinSpeechMs: speech.interruptMinSpeechMs,
         turnEndQuietMs: speech.turnEndQuietMs,
+        pauseMs: speech.pauseMs,
       },
       // The agent-working sound follows this status (voiceController's call-sound loops).
       (status) => useVoiceStore.getState().setDirectStatus(status),
@@ -323,6 +324,7 @@ export function hangUpDirect(): void {
   reportDirectCallEnd({
     post: deps.post ?? api.voiceDirect,
     chatId: ended.chatId,
+    callId: ended.callId,
     startedAt: ended.startedAt,
     call: ended.resolved,
     meter: ended.meter,

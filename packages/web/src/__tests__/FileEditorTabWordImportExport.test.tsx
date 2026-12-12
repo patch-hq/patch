@@ -12,7 +12,7 @@ import { FilesPage } from '../components/FilesPage.js';
 import { FileEditorTab } from '../components/FileEditorTab.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { useChatStore } from '../stores/chatStore.js';
-import { findByRef } from '../model/select.js';
+import { findTab } from '../model/select.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { useComposerDraftStore } from '../stores/composerDraftStore.js';
 import { api } from '../api/rest.js';
@@ -92,11 +92,11 @@ describe('FilesPage — Word import (opening a .docx)', () => {
     await waitFor(() => expect(convertDocx).toHaveBeenCalledWith('c1', 'report.docx'));
     await waitFor(() =>
       expect(
-        findByRef(useLayoutStore.getState(), { kind: 'file', chatId: 'c1', path: 'report.md' }),
+        findTab(useLayoutStore.getState(), { kind: 'file', chatId: 'c1', path: 'report.md' }),
       ).toBeDefined(),
     );
     expect(
-      findByRef(useLayoutStore.getState(), { kind: 'file', chatId: 'c1', path: 'report.docx' }),
+      findTab(useLayoutStore.getState(), { kind: 'file', chatId: 'c1', path: 'report.docx' }),
     ).toBeUndefined();
   });
 
@@ -116,7 +116,7 @@ describe('FilesPage — Word import (opening a .docx)', () => {
       ).toBe(true),
     );
     expect(
-      findByRef(useLayoutStore.getState(), { kind: 'file', chatId: 'c1', path: 'report.docx' }),
+      findTab(useLayoutStore.getState(), { kind: 'file', chatId: 'c1', path: 'report.docx' }),
     ).toBeUndefined();
   });
 
@@ -143,7 +143,7 @@ describe('FilesPage — Word import (opening a .docx)', () => {
     fireEvent.click(await screen.findByTestId('tree-row-report.docx'));
     await waitFor(() =>
       expect(
-        findByRef(useLayoutStore.getState(), { kind: 'file', chatId: 'c1', path: 'report.md' }),
+        findTab(useLayoutStore.getState(), { kind: 'file', chatId: 'c1', path: 'report.md' }),
       ).toBeDefined(),
     );
     cleanup();

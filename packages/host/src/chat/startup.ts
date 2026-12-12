@@ -120,7 +120,7 @@ export class Startup {
     // reporting the chat idle until its resume runs would read as finished.
     for (const m of metas) {
       const head = m.pendingTurn;
-      if (head?.waitingFor === 'credit' && this.host.chatState.loaded(m.chatId)) {
+      if (head?.waitingFor !== undefined && this.host.chatState.loaded(m.chatId)) {
         this.host.recovery.restoreParked(m.chatId, head);
       }
     }
@@ -397,7 +397,7 @@ export class Startup {
       metaStore: this.host.metaStore,
       now: () => this.host.now(),
       emit: (e) => this.host.events.emit(e),
-      restoreCreditPark: (chatId, turn) => this.host.recovery.restoreParked(chatId, turn),
+      restorePark: (chatId, turn) => this.host.recovery.restoreParked(chatId, turn),
       reattachOwedTurn: (chatId, turn, localId) =>
         this.refuseVisibly(
           chatId,

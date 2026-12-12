@@ -2,7 +2,11 @@
 // of it stores.
 
 import { describe, it, expect } from 'vitest';
-import { getPatchToolsPrompt, toolsPromptOverride } from '../src/toolsPrompt.js';
+import {
+  getPatchToolsPrompt,
+  toolsPromptForCodex,
+  toolsPromptOverride,
+} from '../src/toolsPrompt.js';
 
 describe('getPatchToolsPrompt', () => {
   it("says what patch's tools are for, and nothing about any particular host", () => {
@@ -44,5 +48,27 @@ describe('subagent guidance', () => {
     expect(p).toContain('`patch_agent`');
     expect(p).not.toContain('use the `Agent`');
     expect(p).not.toContain('patch_delegate');
+  });
+});
+
+describe('toolsPromptForCodex', () => {
+  it('keeps the Claude Code text as it is, with ToolSearch and `Read` in it', () => {
+    const claude = getPatchToolsPrompt();
+    expect(claude).toContain('ToolSearch');
+    expect(claude).toContain('never `Read`');
+  });
+
+  it('leaves out the Claude Code-only sentences and keeps the rest', () => {
+    const codex = toolsPromptForCodex(getPatchToolsPrompt());
+    expect(codex).not.toContain('ToolSearch');
+    expect(codex).not.toContain('deferred');
+    expect(codex).not.toContain('`Read`');
+    expect(codex).toContain('use `view_file`.');
+    expect(codex).toContain('`view_file` puts it on their screen');
+    expect(codex).toContain('`patch_artifact`');
+  });
+
+  it("passes a user's own text through unchanged", () => {
+    expect(toolsPromptForCodex('# Mine')).toBe('# Mine');
   });
 });

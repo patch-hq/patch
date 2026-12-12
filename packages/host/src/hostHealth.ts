@@ -27,13 +27,18 @@ export function startHostHealth(d: HostHealthDeps) {
   // Claude Code or Codex themselves is caught as well as patch's own.
   const credentials = setInterval(() => {
     d.claudeAccounts.reportRefreshedCredentials();
-    for (const refreshed of d.codexAccounts.refreshedLogins()) {
-      d.send({
-        type: 'settings.secret_update',
-        hostId: d.hostId,
-        update: { backendId: 'codex', ...refreshed },
-      });
-    }
+    d.codexAccounts.refreshedLogins().then(
+      (logins) => {
+        for (const refreshed of logins) {
+          d.send({
+            type: 'settings.secret_update',
+            hostId: d.hostId,
+            update: { backendId: 'codex', ...refreshed },
+          });
+        }
+      },
+      (err) => logger.error({ err }, 'host health: could not read Codex logins'),
+    );
   }, 60_000);
   credentials.unref();
   d.lifecycle.own('credential report timer', 'work', () => clearInterval(credentials));

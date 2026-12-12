@@ -123,10 +123,9 @@ export class RunnerLink {
   async awaitPreviousRunnerGone(timeoutMs = 10000): Promise<void> {
     if (this.req.attach) return;
     const deadline = Date.now() + timeoutMs;
-    const staleLive = (): boolean => {
-      const disk = inspectTurnDir(this.dir);
-      return disk?.state === 'live' && disk.localId !== this.req.localId;
-    };
+    // Any live runner, whatever turn it ran: a retry of a turn (a parked one
+    // resuming) reuses its localId while the first attempt's runner shuts down.
+    const staleLive = (): boolean => inspectTurnDir(this.dir)?.state === 'live';
     while (staleLive() && Date.now() < deadline) {
       await new Promise((r) => setTimeout(r, 50));
     }

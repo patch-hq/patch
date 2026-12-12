@@ -13,8 +13,8 @@ describe('plainSpeech', () => {
       'Title. Some bold and a link code.',
     );
   });
-  it('replaces fenced code', () => {
-    expect(plainSpeech('a\n```js\nlet x=1\n```\nb')).toBe('a code block. b');
+  it('skips fenced code silently', () => {
+    expect(plainSpeech('a\n```js\nlet x=1\n```\nb')).toBe('a. b');
   });
 });
 
@@ -50,8 +50,12 @@ describe('useReadAloud', () => {
   });
 
   it('throws on empty text rather than staying silent', () => {
-    expect(() => useReadAloud.getState().speak('c:1', '``` ```')).not.toThrow();
+    expect(() => useReadAloud.getState().speak('c:1', 'Hi')).not.toThrow();
     expect(() => useReadAloud.getState().speak('c:2', '   ')).toThrow();
+    // Code is on the skip list, so a message of only code has nothing to read.
+    expect(() => useReadAloud.getState().speak('c:3', '```\nx = 1\n```')).toThrow(
+      'Nothing to read in that message',
+    );
   });
 
   it('read-all persists and turning it off stops speech', () => {

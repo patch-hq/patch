@@ -17,10 +17,10 @@
 // credential the phone holds waits for its outcome (holdRefusalWhileCheckingLink).
 
 import * as Linking from 'expo-linking';
-import { errorCopy } from '@patch/wire';
+import { errorCopy, verdictOfClose, verdictOfFrame, type CredentialVerdict } from '@patch/wire';
 import { getRoute, setRoute, wsUrlOf } from '../config';
 import { saveCredential } from './credential';
-import { helloFrame, verdictOfClose, verdictOfFrame, type CredentialVerdict } from './hello';
+import { helloFrame } from './hello';
 import { pointUpdatesAtServer } from './updateSource';
 import { useUiStore } from '../stores/uiStore';
 
@@ -155,11 +155,20 @@ export async function openCredentialLink(url: string, adopted: () => void): Prom
   }
   const held = heldRefusal;
   heldRefusal = null;
-  if (verdict instanceof Error || verdict.kind === 'refused') {
+  if (verdict instanceof Error || verdict.kind !== 'accepted') {
     if (verdict instanceof Error) {
       useUiStore
         .getState()
         .pushError(errorCopy.title('pairingLinkUnchecked'), { detail: verdict.message });
+    } else if (verdict.kind === 'retry') {
+      useUiStore
+        .getState()
+        .pushError(errorCopy.title('pairingLinkUnchecked'), { detail: 'Try the link again.' });
+    } else if (verdict.kind === 'expired' || verdict.kind === 'server too old') {
+      // A link carries no device key, so its credential cannot be renewed.
+      useUiStore.getState().pushError(errorCopy.title('pairingLinkExpired'), {
+        detail: 'Make a new one on your computer.',
+      });
     } else {
       sayRefused(verdict.reason);
     }

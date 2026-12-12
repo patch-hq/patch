@@ -166,6 +166,11 @@
       "types": "./dist/call-line.d.ts",
       "import": "./dist/call-line.js",
       "default": "./dist/call-line.js"
+    },
+    "./speakable": {
+      "types": "./dist/speakable.d.ts",
+      "import": "./dist/speakable.js",
+      "default": "./dist/speakable.js"
     }
   },
   "scripts": {

@@ -5,7 +5,7 @@ import {
   CancelledChip,
   DeepLinkRow,
   ToolCodeText,
-  ToolElapsed,
+  ToolTurnClock,
   cancelRequested,
 } from './toolParts';
 import { type ChatEventEntry, useChatStore } from '../../../stores/chatStore';
@@ -90,9 +90,8 @@ export function ToolCallItem({
     return id === undefined ? undefined : s.toolRunSummaries[chatId]?.[id];
   });
   const turnOpen = useChatStore((s) => isTurnOpen(s.chats[chatId]));
-  // In progress = no result yet while the turn is open; the start stamp only feeds the elapsed timer.
+  // In progress = no result yet while the turn is open.
   const inFlight = !result && turnOpen;
-  const runningSince = inFlight ? entry.startedAt : undefined;
   const phrase =
     labelForRun(ownLabel, [entry.callId])?.summary ??
     toolCallSummary(entry.tool, entry.toolArgs, undefined, !inFlight);
@@ -118,9 +117,7 @@ export function ToolCallItem({
       right={
         inFlight ? (
           <>
-            {runningSince !== undefined ? (
-              <ToolElapsed since={runningSince} turnSince={turnSince} />
-            ) : null}
+            {turnSince !== undefined ? <ToolTurnClock turnSince={turnSince} /> : null}
             {entry.tool === 'Bash' && entry.callId ? (
               <CancelCommandButton chatId={chatId} callId={entry.callId} />
             ) : null}

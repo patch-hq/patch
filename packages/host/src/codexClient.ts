@@ -56,7 +56,7 @@ export class CodexClient {
       executable?: string;
       credentialStore?: 'keyring' | 'ephemeral' | 'existing' | 'file';
       timeoutMs?: number;
-      externalAuth?: () => { accessToken: string; chatgptAccountId: string };
+      externalAuth?: () => Promise<{ accessToken: string; chatgptAccountId: string }>;
       /** Added to app-server's environment: a model endpoint's key (`modelEndpoints.ts`). */
       env?: Record<string, string>;
       /** Each stderr line, ANSI-stripped and with token-shaped strings redacted. */
@@ -164,7 +164,7 @@ export class CodexClient {
     if (this.options.externalAuth) {
       await this.request('account/login/start', {
         type: 'chatgptAuthTokens',
-        ...this.options.externalAuth(),
+        ...(await this.options.externalAuth()),
       });
     }
   }
@@ -188,11 +188,10 @@ export class CodexClient {
     }
     if (typeof msg.method === 'string') {
       if (msg.method === 'account/chatgptAuthTokens/refresh' && this.options.externalAuth) {
-        try {
-          this.respond(msg.id, this.options.externalAuth());
-        } catch (error) {
-          this.respond(msg.id, undefined, (error as Error).message);
-        }
+        this.options.externalAuth().then(
+          (tokens) => this.respond(msg.id, tokens),
+          (error: Error) => this.respond(msg.id, undefined, error.message),
+        );
         return;
       }
       // JSON-RPC makes `params` optional, so a notification can arrive

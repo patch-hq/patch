@@ -23,6 +23,7 @@
 // The provider modules turn these into their own tool shapes and answer them
 // through a {@link VoiceAgentLink}, which the host implements (chatVoice.ts).
 
+import { speakableText } from '@patch/wire/speakable';
 import { unknownArgs, unknownArgsMessage } from '../toolArgs.js';
 import type { VoiceRelayInstructions } from '@patch/wire';
 import type { VoiceHandoff } from '@patch/wire/audio';
@@ -116,10 +117,11 @@ export const END_CALL_DESCRIPTION =
 /**
  * What a push into a call says: the user's instruction for how to relay this
  * kind of content, the few facts the voice needs to place it, then the content
- * as it is. Nothing else is hard-coded (spec/07 § Pushes).
+ * with the skip list dropped (spec/07 § What a call skips), so the voice is never
+ * handed a link or a table to read. Nothing else is hard-coded (spec/07 § Pushes).
  */
 export function relayPush(instruction: string, facts: string[], content: string): string {
-  return [instruction.trim(), ...facts, content].join('\n\n');
+  return [instruction.trim(), ...facts, speakableText(content)].join('\n\n');
 }
 
 /** A JSON Schema object describing a tool's arguments, as the tool's own server gave it or as built here. */
@@ -416,10 +418,11 @@ export function switchedMessage(name: string, context: string): string {
 
 /**
  * spec/07 § A call can move between devices — what the voice agent is told when
- * the call moves to its device mid-reply: the words the old device had not said.
+ * the call moves to its device mid-reply: the rest of the reply, from the start
+ * of the sentence the old device was saying.
  */
 export function continuedMessage(unspoken: string): string {
-  return `The user moved this call to another device while you were speaking. Carry straight on from where you were cut off, in the same voice and with no greeting or mention of the move, saying exactly these remaining words and nothing before them:\n${unspoken}`;
+  return `The user moved this call to another device while you were speaking. Carry on from the start of the sentence you were in, in the same voice and with no greeting or mention of the move, saying exactly these words and nothing before them:\n${unspoken}`;
 }
 
 /** How long ago, in words the voice can say. */

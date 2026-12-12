@@ -8,6 +8,7 @@ import type { ChatErrorCode, WireEvent } from '@patch/wire';
 import type { ChatLogStore, TrackAsk } from './chat-log-store.js';
 import type { ChatRegistry } from './chat-registry.js';
 import { pendingRequests } from './pending-requests.js';
+import { pendingWork } from './pending-work.js';
 
 export const PEEK_DEFAULT_LIMIT = 50;
 export const READ_HARD_CAP = 200;
@@ -138,6 +139,7 @@ export function peekChat(
     statusSummary: row.statusSummary,
     statusItems: row.statusItems,
     goalSet: row.goalSet,
+    inFlight: pendingWork(row),
     todos: row.todos,
     pinned: row.pinned,
     pinnedAt: row.pinnedAt,

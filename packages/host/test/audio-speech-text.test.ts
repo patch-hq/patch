@@ -74,6 +74,15 @@ describe('extractSentences', () => {
     expect(sentences).toEqual(['Peas', 'Broad beans']);
     expect(rest).toBe('runner');
   });
+
+  test('a code block is one unit, so the skip list drops it whole as it streams', () => {
+    const open = extractSentences('Here.\n```ts\nconst a = 1;\n');
+    expect(open.sentences).toEqual(['Here.']);
+    expect(open.rest).toBe('```ts\nconst a = 1;\n');
+    const closed = extractSentences(`${open.rest}const b = 2;\n\`\`\`\nAfter.\n`);
+    expect(closed.sentences).toEqual(['```ts\nconst a = 1;\nconst b = 2;\n```', 'After.']);
+    expect(closed.sentences.map(stripMarkdownForSpeech)).toEqual(['', 'After.']);
+  });
 });
 
 describe('withoutSymbols', () => {

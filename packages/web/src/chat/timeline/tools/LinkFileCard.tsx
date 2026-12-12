@@ -119,7 +119,7 @@ export function LinkFileCard({
       });
       ui.addRecentHostFile({ hostId: chatHostId, path: link.absPath, name: link.name });
     }
-    openRef({ kind: 'hostFiles' }, 'tab');
+    openRef({ kind: 'hostFiles' }, 'add');
   };
   const Icon = link.isDirectory ? FolderOpen : FileText;
   return (

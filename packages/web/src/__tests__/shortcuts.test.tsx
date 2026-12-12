@@ -47,6 +47,8 @@ function makeHandlers(): ShortcutHandlers {
     onPrevTab: vi.fn(),
     onNextTab: vi.fn(),
     onSplitPane: vi.fn(),
+    onBack: vi.fn(),
+    onForward: vi.fn(),
   };
 }
 
@@ -324,6 +326,14 @@ describe('useShortcuts — chat-view scope', () => {
     { name: 'onNextTab', init: { key: 'ArrowRight', metaKey: true, altKey: true } },
     { name: 'onSplitPane', init: { key: '\\', metaKey: true } },
   ];
+
+  it('⌘← and ⌘→ are Back and Forward', () => {
+    renderWithScope(false);
+    fire({ key: 'ArrowLeft', metaKey: true });
+    fire({ key: 'ArrowRight', metaKey: true });
+    expect(handlers.onBack).toHaveBeenCalledTimes(1);
+    expect(handlers.onForward).toHaveBeenCalledTimes(1);
+  });
 
   for (const chord of PANE_CHORDS_IGNORE_TEXT_FIELDS) {
     it(`${chord.name} fires on a tab that is not a chat (Jobs, Settings, Pads)`, () => {

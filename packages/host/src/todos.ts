@@ -200,8 +200,8 @@ export function markTodoStarted(todos: TodoItem[], ref: TodoRef): TodoItem[] | n
 export function buildGoalNote(goal: string | null): string {
   const body =
     goal === null
-      ? "This chat's goal has been cleared: there is no longer a condition to meet, and nothing is evaluating your turns against one."
-      : `A goal has been set on this chat: ${goal}\nKeep working until this condition is met. After each turn the host checks it and will send you back if it is not yet satisfied. If it can never be met, say so plainly.`;
+      ? "This chat's goal has been cleared: there is no longer a condition to meet, and nothing is evaluating your work against one."
+      : `A goal has been set on this chat: ${goal}\nKeep working until this condition is met. When this chat stops, the host checks it and will send you back if it is not yet satisfied. If it can never be met, say so plainly.`;
   return noteBlock(goal === null ? 'Goal cleared' : 'Goal set', body);
 }
 

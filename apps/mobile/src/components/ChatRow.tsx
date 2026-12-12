@@ -17,18 +17,11 @@
 import React from 'react';
 import { Animated, PanResponder, Pressable, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import {
-  AlarmClock,
-  AlarmClockOff,
-  Archive,
-  Check,
-  Eye,
-  PackageOpen,
-  Pin,
-} from 'lucide-react-native';
+import { AlarmClock, AlarmClockOff, Archive, Check, Eye, PackageOpen } from 'lucide-react-native';
 import type { ChatRow as ChatRowT } from '../stores/types';
 import { isHidden, isSnoozed } from '../stores/types';
 import { StatusBadge } from './StatusBadge';
+import { PinIcon } from './PinIcon';
 import { previewLine } from '../lib/badge';
 import { deriveChatTitle } from '../lib/labels';
 import { useAmbiguousHostLabel } from '../lib/hostLabel';
@@ -152,7 +145,7 @@ const RowTrays = React.memo(function RowTrays({
         />
       ) : (
         <TrayButton
-          icon={<Pin size={20} color={colors.ink2} />}
+          icon={<PinIcon pinned={pinned} size={20} />}
           label={pinned ? 'Unpin chat' : 'Pin chat'}
           onPress={() => {
             closeTray();
@@ -403,7 +396,7 @@ function ChatRowView({
             <View style={{ flexDirection: 'row', alignItems: 'center' }}>
               {row.pinned ? (
                 <View style={{ marginRight: space.xs }}>
-                  <Pin size={12} color={colors.ink3} />
+                  <PinIcon pinned size={12} />
                 </View>
               ) : null}
               <Text

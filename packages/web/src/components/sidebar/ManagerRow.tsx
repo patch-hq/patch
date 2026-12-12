@@ -31,7 +31,7 @@ export function ManagerRow(): JSX.Element | null {
     );
   }
   const ref = { kind: 'chat', chatId: row.chatId } as const;
-  const clicks = openClicks(ref, 'here');
+  const clicks = openClicks(ref, 'open');
   return (
     <div className={`sb-manager${active ? ' active' : ''}`} data-testid={`chat-row-${row.chatId}`}>
       <a

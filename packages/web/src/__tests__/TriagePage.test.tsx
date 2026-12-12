@@ -7,8 +7,7 @@ import type { ChatEventEntry } from '../stores/chatStore.js';
 import type { ChatRow } from '../stores/types.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { openRef } from '../lib/open.js';
-import { current } from '../model/tab.js';
-import { groupsOf } from '../model/tree.js';
+import { groupRefs } from './layoutFixtures.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { resetOutbox } from '../lib/outbox.js';
@@ -201,22 +200,11 @@ describe('TriagePage', () => {
     expect(screen.queryByTestId('triage-count')).toBeNull();
   });
 
-  it('opens the chat beside the Triage page when there is room', () => {
+  it('opens the chat in place of the Triage page', () => {
     openRef({ kind: 'triage' });
-    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1600 });
     mount();
     fireEvent.click(within(cards()[0]!).getByTestId('triage-open'));
-    const groups = groupsOf(useLayoutStore.getState().root);
-    expect(groups.map((g) => g.tabs.map((t) => current(t).kind))).toEqual([['triage'], ['chat']]);
-  });
-
-  it('takes over the Triage tab when there is no room for two groups', () => {
-    openRef({ kind: 'triage' });
-    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 700 });
-    mount();
-    fireEvent.click(within(cards()[0]!).getByTestId('triage-open'));
-    const groups = groupsOf(useLayoutStore.getState().root);
-    expect(groups.map((g) => g.tabs.map((t) => current(t).kind))).toEqual([['chat']]);
+    expect(groupRefs().map((refs) => refs.map((r) => r.kind))).toEqual([['chat']]);
   });
 
   it('keeps the card when a slash command runs locally and nothing is sent', async () => {

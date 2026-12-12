@@ -227,6 +227,7 @@ function stateOf(
     return { state: 'failed', reason: 'held_message_expired', message: facts.heldExpired };
   }
   if (owed || host.pending > 0) return { state: 'running' };
+  if (host.waitingForConnection) return { state: 'paused', reason: 'no_connection' };
   if (host.owed) {
     const accountId = host.owed.accountId ?? host.accountId ?? undefined;
     const limit = { ...host.owed, ...(accountId !== undefined ? { accountId } : {}) };

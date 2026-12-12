@@ -91,7 +91,7 @@ import {
   MeetingWriteup,
 } from './meeting.js';
 import { SnoozeRecord } from './snooze.js';
-import { GoalSetInput, GoalSetView, GoalTriggerKind, ReminderEvery } from './goals.js';
+import { GoalPhase, GoalSetInput, GoalSetView, GoalTriggerKind, ReminderEvery } from './goals.js';
 import {
   CLOUD_STT_ENGINES,
   CLOUD_TTS_ENGINES,
@@ -137,6 +137,38 @@ import {
  */
 export const CLOSE_MALFORMED_FRAME = 4400;
 export const CLOSE_AUTH_FAILED = 4401;
+/**
+ * The CLOSE_AUTH_FAILED reasons that do not mean the credential is dead. Every
+ * other reason does (`revoked`, `invalid credential`, a revocation's own
+ * reason). A surface reads these by exact match: `expired` is a credential that
+ * aged out and can be renewed (`POST /api/auth/renew`, keeping the pairing);
+ * `error` is the server failing while it checked the hello, so the surface
+ * dials again. Older phones treat both as refusals.
+ */
+export const AUTH_CLOSE_REASONS = {
+  expired: 'credential expired',
+  error: 'auth error',
+} as const;
+
+/**
+ * What a surface signs with the device key it paired with to renew its
+ * credential (`POST /api/auth/renew`, spec/10 § Renewal): the credential it
+ * holds, and the time in unix seconds, which the server allows a few minutes
+ * either way of its own.
+ */
+export function renewalProofMessage(credential: string, at: number): string {
+  return `patch-renew\n${credential}\n${at}`;
+}
+
+/**
+ * What a surface signs with its device key to bind its credential to that key
+ * (`POST /api/auth/device-key`, spec/10 § Renewal): the credential it holds,
+ * the key, and the time in unix seconds. Proves the surface holds the private
+ * half of the key it names.
+ */
+export function deviceKeyProofMessage(credential: string, publicKey: string, at: number): string {
+  return `patch-device-key\n${credential}\n${publicKey}\n${at}`;
+}
 /**
  * The hello this surface sent does not meet the current protocol: it is too old
  * (a bundle or app that predates a required field). Every hello schema refusal
@@ -340,6 +372,22 @@ export const PendingWake = z
   })
   .strict();
 export type PendingWake = z.infer<typeof PendingWake>;
+
+/**
+ * What a chat still has pending, as a listing or a peek shows it: a chat with any
+ * of these is waiting, not finished. `watches` and `agents` are `null` when the
+ * host does not report them, which is not zero.
+ */
+export const ChatInFlight = z
+  .object({
+    wake: PendingWake.nullable(),
+    /** The open goal set: the goal being worked on and the phase the set is in. */
+    goal: z.object({ title: z.string(), phase: GoalPhase }).strict().nullable(),
+    watches: z.number().int().nonnegative().nullable(),
+    agents: z.number().int().nonnegative().nullable(),
+  })
+  .strict();
+export type ChatInFlight = z.infer<typeof ChatInFlight>;
 
 /**
  * Sentinel `seq` for an out-of-band `chat.error` — one emitted by the host
@@ -1183,10 +1231,10 @@ export type ChatInputAckEvent = z.infer<typeof ChatInputAckEvent>;
  * SDK is driven with `includePartialMessages`, so chat text arrives as a
  * stream of token/chunk deltas before the turn's final `chat.message`).
  *
- * Mirrors the audio partial pattern (`audio.transcript_partial`): it is a
- * TRANSIENT live event and is NOT persisted / NOT replayed. The durable
- * record of the turn is the final `chat.message` (same `seq` as `messageSeq`
- * here), which is what history reads and `patch_history` return. A surface
+ * Not persisted: the durable record of the turn is the final `chat.message`
+ * (same `seq` as `messageSeq` here), which is what history reads and
+ * `patch_history` return. The server holds the reply so far until then and
+ * sends it to a surface that starts watching the chat mid-reply. A surface
  * accumulates `delta`s keyed by `messageSeq` to render the reply progressively,
  * then the matching `chat.message` arrives carrying the complete text and
  * supersedes the accumulator. Carries no own `seq` (not a replayable stream
@@ -1200,6 +1248,12 @@ export const ChatMessageDeltaEvent = z
     messageSeq: z.number().int().nonnegative(),
     /** Incremental text chunk to append to the accumulator for `messageSeq`. */
     delta: z.string(),
+    /**
+     * Where `delta` starts in the reply, in UTF-16 code units: the accumulator keeps its first
+     * `offset` units and `delta` replaces the rest. The server sends a page that starts watching
+     * mid-reply the whole reply so far at offset 0. Absent from hosts that predate it: append.
+     */
+    offset: z.number().int().nonnegative().optional(),
     ...forSurfaceIdField,
   })
   .strict();
@@ -1738,6 +1792,8 @@ export const HostChatFacts = z
     pending: z.number().int().nonnegative(),
     /** The limit a turn owed on it met; null when no turn is owed. */
     owed: OwedLimit.nullable(),
+    /** A turn owed on it waits for its provider to be reachable again. Absent from hosts that predate it. */
+    waitingForConnection: z.boolean().optional(),
     /** Retired: no host schedules a retry. Still stated, always null, until the minimum protocol next rises. */
     retrying: z.object({ retryAt: z.number().int().optional() }).strict().nullable(),
     /** The agent declared it is blocked on the user. */
@@ -2751,6 +2807,9 @@ export const STT_NO_SPEECH_THRESHOLD_MIN = 0.1;
 export const STT_NO_SPEECH_THRESHOLD_MAX = 0.9;
 export const DIRECT_CALL_MIN_SPEECH_MS_MIN = 50;
 export const DIRECT_CALL_MIN_SPEECH_MS_MAX = 1000;
+/** Direct calls: the quiet after speech before Smart Turn is first asked whether the speaker has finished. */
+export const DIRECT_CALL_PAUSE_MS_MIN = 100;
+export const DIRECT_CALL_PAUSE_MS_MAX = 3000;
 export const DIRECT_CALL_TURN_END_QUIET_MS_MIN = 500;
 export const DIRECT_CALL_TURN_END_QUIET_MS_MAX = 30_000;
 export const DICTATION_PAUSE_SECONDS_MIN = 1;
@@ -3069,6 +3128,16 @@ export const SharedSettings = z
       .int()
       .min(DIRECT_CALL_MIN_SPEECH_MS_MIN)
       .max(DIRECT_CALL_MIN_SPEECH_MS_MAX)
+      .optional(),
+    /**
+     * Direct calls: this much quiet after speech before Smart Turn is asked whether
+     * the speaker has finished. Absent is Pipecat's `stop_secs` with Smart Turn, 200.
+     */
+    directCallPauseMs: z
+      .number()
+      .int()
+      .min(DIRECT_CALL_PAUSE_MS_MIN)
+      .max(DIRECT_CALL_PAUSE_MS_MAX)
       .optional(),
     /** Direct calls: this much quiet ends the turn whatever Smart Turn says. Absent is Pipecat Smart Turn's `stop_secs`, 3000. */
     directCallTurnEndQuietMs: z
@@ -7532,6 +7601,8 @@ export const PatchListChatsResponseEvent = z
           pinnedAt: z.number().nullable().optional(),
           lastUpdated: z.number().optional(),
           statusSummary: z.string().nullable().optional(),
+          /** What the chat still has pending: a listing never calls a chat finished that is waiting. */
+          inFlight: ChatInFlight.optional(),
         })
         .strict(),
     ),
@@ -10017,6 +10088,9 @@ export type ChatSearchSection = z.infer<typeof ChatSearchSection>;
 export const ChatSearchFilter = z.enum(['active', 'snoozed', 'archived', 'hidden']);
 export type ChatSearchFilter = z.infer<typeof ChatSearchFilter>;
 
+/** What a fresh search leaves out: hidden chats, mostly automation runs, would crowd the rest. */
+export const CHAT_SEARCH_DEFAULT_EXCLUDE: readonly ChatSearchFilter[] = ['hidden'];
+
 export function searchFilterOf(section: ChatSearchSection): ChatSearchFilter | null {
   switch (section) {
     case 'manager':
@@ -11552,6 +11626,12 @@ export const AuthExpiredEvent = z
   .object({
     type: z.literal('auth.expired'),
     reason: z.string(),
+    /**
+     * The protocol the server speaks. A server at `RENEWAL_PROTOCOL` or above
+     * renews the credential; one below it (or that sends none) cannot, and the
+     * surface keeps its pairing and says the server needs updating.
+     */
+    protocol: z.number().int().positive().optional(),
   })
   .strict();
 export type AuthExpiredEvent = z.infer<typeof AuthExpiredEvent>;

@@ -4,7 +4,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { useUiStore } from '../stores/uiStore.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
-import { findByRef } from '../model/select.js';
+import { findTab } from '../model/select.js';
 import { testTitle } from './helpers/errorTitle.js';
 
 describe('uiStore toasts', () => {
@@ -266,10 +266,10 @@ describe('uiStore pending diffs + file diffs', () => {
     const fd = useUiStore.getState().fileDiff;
     expect(fd?.activeIndex).toBe(1);
     expect(
-      findByRef(useLayoutStore.getState(), { kind: 'file', chatId: 'chat-a', path: 'a.ts' }),
+      findTab(useLayoutStore.getState(), { kind: 'file', chatId: 'chat-a', path: 'a.ts' }),
     ).toBeDefined();
     expect(
-      findByRef(useLayoutStore.getState(), { kind: 'file', chatId: 'chat-a', path: 'b.ts' }),
+      findTab(useLayoutStore.getState(), { kind: 'file', chatId: 'chat-a', path: 'b.ts' }),
     ).toBeDefined();
   });
 

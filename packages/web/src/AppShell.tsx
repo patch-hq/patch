@@ -70,9 +70,10 @@ import { runSearchChord } from './lib/searchTarget.js';
 import { useShortcuts } from './lib/shortcuts.js';
 import { PaneTree } from './components/PaneTree.js';
 import { isBarePath } from './layout/boot.js';
-import { openRef, toggleRef } from './lib/open.js';
+import { newChatPath } from './lib/newChat.js';
+import { openPath, openRef, toggleRef } from './lib/open.js';
 import { toggleArchive } from './components/chatActions.js';
-import { focusedChatId, focusedRef, focusedTab } from './model/select.js';
+import { focusedChatId, focusedRef, focusedWorkspace } from './model/select.js';
 import { useLayoutStore } from './stores/layoutStore.js';
 import { captureScreenForAgents } from './lib/captureScreen.js';
 import { useShiftClickGuard } from './lib/shiftClickGuard.js';
@@ -384,7 +385,7 @@ export function AppShell(): JSX.Element {
           // happens to be open.
           if (useMeetingStore.getState().capturingChatId) return;
           useMeetingStore.getState().requestNewChatMeeting(true);
-          openRef({ kind: 'newChat' });
+          openPath(newChatPath());
         }),
       );
     }
@@ -469,11 +470,11 @@ export function AppShell(): JSX.Element {
   useShortcuts(
     {
       onSearch: (chord) => runSearchChord(chord, useUiStore.getState().openSearch),
-      onNewChat: () => openRef({ kind: 'newChat' }),
+      onNewChat: () => openPath(newChatPath()),
       onNewChatPicker: () => {
         // ⌘⇧N — same new-chat panel, but focus the editable folder pill so the
         // user picks the folder first (spec/14: "New chat with folder picker").
-        openRef({ kind: 'newChat' });
+        openPath(newChatPath());
         // The page mounts async; focus the folder input once it is in the DOM.
         requestAnimationFrame(() => {
           const el = document.querySelector<HTMLInputElement>(
@@ -546,7 +547,7 @@ export function AppShell(): JSX.Element {
                   chatId: focusedChat,
                   path: relativeToChatFolder(folder, diff.filePath),
                 },
-                'tab',
+                'add',
               );
               return;
             }
@@ -649,20 +650,23 @@ export function AppShell(): JSX.Element {
         else openRef({ kind: 'hostFiles' });
       },
       onCloseTab: () => {
-        const tab = focusedTab(useLayoutStore.getState());
+        const layout = useLayoutStore.getState();
+        const workspace = focusedWorkspace(layout);
         // Nothing left to close: the chord is already claimed from the OS, so
         // close the window ourselves (the desktop shell hides it).
-        if (tab) useLayoutStore.getState().closeTab(tab.id);
-        else window.close();
+        if (
+          workspace.subject.kind === 'newChat' &&
+          workspace.tabs.length === 1 &&
+          layout.root.type === 'group'
+        )
+          window.close();
+        else void layout.closeTab(workspace.activeId);
       },
       onPrevTab: () => useLayoutStore.getState().cycleTab(-1),
       onNextTab: () => useLayoutStore.getState().cycleTab(1),
-      onSplitPane: () => {
-        // Split the focused tab to the right: the same page in a group of its own.
-        const layout = useLayoutStore.getState();
-        const ref = focusedRef(layout);
-        if (ref) layout.place({ op: 'split', groupId: layout.focusedGroupId, edge: 'right', ref });
-      },
+      onSplitPane: () => useLayoutStore.getState().split(),
+      onBack: () => useLayoutStore.getState().go(-1),
+      onForward: () => useLayoutStore.getState().go(1),
     },
     { isChatView },
   );
@@ -726,7 +730,7 @@ export function AppShell(): JSX.Element {
             testId="sidebar-divider"
           />
         )}
-        <PaneTree ws={wsRef.current} />
+        <PaneTree ws={wsRef.current} navSlot={sidebarCollapsed || sidebarMini} />
         {/* AFTER the tab tree, not beside the sidebar: on an overlay title bar
             the chevron is a `no-drag` hole inside the first tab row's drag region,
             and Electron folds app regions in DOCUMENT order — a hole that

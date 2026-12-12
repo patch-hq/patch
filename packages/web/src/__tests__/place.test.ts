@@ -1,330 +1,210 @@
 import { describe, expect, it } from 'vitest';
-import { applyPlan, place, type Intent, type Plan } from '../model/place.js';
-import { current } from '../model/tab.js';
-import { findByRef, focusedGroup, focusedRef, visibleRefs } from '../model/select.js';
-import { findGroup, groupsOf } from '../model/tree.js';
+import { commit } from '../model/commit.js';
+import { place, type Intent } from '../model/place.js';
+import {
+  focusedGroup,
+  focusedRef,
+  focusedSubject,
+  focusedWorkspace,
+  groupShowing,
+} from '../model/select.js';
+import { groupsOf } from '../model/tree.js';
 import type { Layout, Ref } from '../model/types.js';
-import { chat, dirty, file, group, layout, split } from './layoutFixtures.js';
+import { chat, file, group, jobs, layout, split, ws } from './layoutFixtures.js';
 
-const terminal = (chatId: string): Ref => ({ kind: 'terminal', chatId });
-const settings: Ref = { kind: 'settings' };
+const run = (l: Layout, ref: Ref, intent: Intent, seq?: number): Layout =>
+  commit(place(l, ref, intent, seq), true);
+const shownBy = (l: Layout, groupId: string) =>
+  l.workspaces[groupsOf(l.root).find((g) => g.id === groupId)!.workspaceId]!;
 
-/** g1 [a*, b] | g2 [c*] — focused g1 */
-const two = (focused = 'g1'): Layout =>
-  layout(split('s', 'row', group('g1', [chat('a'), chat('b')]), group('g2', [chat('c')])), focused);
-const one = (g = group('g1', [chat('a'), chat('b')])): Layout => layout(g, 'g1');
-
-interface Row {
-  intent: string;
-  layout: Layout;
-  ref: Ref;
-  open: Intent;
-  plan: Plan;
+/** g1 shows chat a (+ file) | g2 shows chat c; a parked workspace for chat p. Focus g1. */
+function two(): Layout {
+  return layout(
+    split('s', 'row', group('g1', 'wa'), group('g2', 'wc')),
+    'g1',
+    ws('wa', [chat('a'), file('a', '/x')]),
+    ws('wc', [chat('c')]),
+    ws('wp', [chat('p'), file('p', '/y')], 1),
+  );
 }
 
-const rows: Row[] = [
-  {
-    intent: 'here: ref open in another group focuses it',
-    layout: two(),
-    ref: chat('c'),
-    open: 'here',
-    plan: { op: 'focus', groupId: 'g2', tabId: 'g2-t0' },
-  },
-  {
-    intent: 'here: ref open in the focused group focuses it',
-    layout: one(),
-    ref: chat('b'),
-    open: 'here',
-    plan: { op: 'focus', groupId: 'g1', tabId: 'g1-t1' },
-  },
-  {
-    intent: 'here: new ref navigates the active tab',
-    layout: one(),
-    ref: chat('n'),
-    open: 'here',
-    plan: { op: 'navigate', groupId: 'g1', tabId: 'g1-t0', ref: chat('n') },
-  },
-  {
-    intent: 'here: dirty active tab is kept, a new tab goes after it',
-    layout: one(dirty(group('g1', [file('a', '/x'), chat('b')]), 0)),
-    ref: chat('n'),
-    open: 'here',
-    plan: { op: 'insert', groupId: 'g1', index: 1, ref: chat('n') },
-  },
-  {
-    intent: 'here: empty group takes a new tab',
-    layout: one(group('g1', [])),
-    ref: chat('n'),
-    open: 'here',
-    plan: { op: 'insert', groupId: 'g1', index: 0, ref: chat('n') },
-  },
-  {
-    intent: 'tab: new tab right after the active one',
-    layout: one(group('g1', [chat('a'), chat('b')], 0)),
-    ref: chat('n'),
-    open: 'tab',
-    plan: { op: 'insert', groupId: 'g1', index: 1, ref: chat('n') },
-  },
-  {
-    intent: 'tab: opens even when the ref exists elsewhere',
-    layout: two(),
-    ref: chat('c'),
-    open: 'tab',
-    plan: { op: 'insert', groupId: 'g1', index: 1, ref: chat('c') },
-  },
-  {
-    intent: 'tab: empty group',
-    layout: one(group('g1', [])),
-    ref: chat('n'),
-    open: 'tab',
-    plan: { op: 'insert', groupId: 'g1', index: 0, ref: chat('n') },
-  },
-  {
-    intent: 'side: no neighbour splits to the right',
-    layout: one(),
-    ref: chat('n'),
-    open: 'side',
-    plan: { op: 'split', groupId: 'g1', edge: 'right', ref: chat('n') },
-  },
-  {
-    intent: 'side: last group of a row has no right neighbour',
-    layout: two('g2'),
-    ref: chat('n'),
-    open: 'side',
-    plan: { op: 'split', groupId: 'g2', edge: 'right', ref: chat('n') },
-  },
-  {
-    intent: 'side: a ref already open in the last group is focused, not opened again',
-    layout: two('g2'),
-    ref: chat('c'),
-    open: 'side',
-    plan: { op: 'focus', groupId: 'g2', tabId: 'g2-t0' },
-  },
-  {
-    intent: 'side: neighbour on the right is reused, navigating its active tab',
-    layout: two(),
-    ref: chat('n'),
-    open: 'side',
-    plan: { op: 'navigate', groupId: 'g2', tabId: 'g2-t0', ref: chat('n') },
-  },
-  {
-    intent: 'side: neighbour with a dirty active tab gets a new tab',
-    layout: layout(
-      split('s', 'row', group('g1', [chat('a')]), dirty(group('g2', [file('c', '/x')]), 0)),
-      'g1',
-    ),
-    ref: chat('n'),
-    open: 'side',
-    plan: { op: 'insert', groupId: 'g2', index: 1, ref: chat('n') },
-  },
-  {
-    intent: 'side: empty neighbour takes the tab',
-    layout: layout(split('s', 'row', group('g1', [chat('a')]), group('g2', [])), 'g1'),
-    ref: chat('n'),
-    open: 'side',
-    plan: { op: 'insert', groupId: 'g2', index: 0, ref: chat('n') },
-  },
-  {
-    intent: 'side: ref already open is focused, not duplicated',
-    layout: two(),
-    ref: chat('b'),
-    open: 'side',
-    plan: { op: 'focus', groupId: 'g1', tabId: 'g1-t1' },
-  },
-  {
-    intent: 'side: a column neighbour is not a right neighbour',
-    layout: layout(split('s', 'column', group('g1', [chat('a')]), group('g2', [chat('c')])), 'g1'),
-    ref: chat('n'),
-    open: 'side',
-    plan: { op: 'split', groupId: 'g1', edge: 'right', ref: chat('n') },
-  },
-  {
-    intent: 'window: no layout change',
-    layout: one(),
-    ref: chat('n'),
-    open: 'window',
-    plan: { op: 'window', ref: chat('n') },
-  },
-  {
-    intent: 'tool: open ref is focused',
-    layout: layout(
-      split('s', 'row', group('g1', [chat('a')]), group('g2', [chat('c'), file('c', '/x')])),
-      'g1',
-    ),
-    ref: file('c', '/x'),
-    open: 'tool',
-    plan: { op: 'focus', groupId: 'g2', tabId: 'g2-t1' },
-  },
-  {
-    intent: "tool: lands right after the owning chat's tab, in that chat's group",
-    layout: two(),
-    ref: file('c', '/x'),
-    open: 'tool',
-    plan: { op: 'insert', groupId: 'g2', index: 1, ref: file('c', '/x') },
-  },
-  {
-    intent: 'tool: owning chat is not first in its group',
-    layout: two(),
-    ref: file('b', '/x'),
-    open: 'tool',
-    plan: { op: 'insert', groupId: 'g1', index: 2, ref: file('b', '/x') },
-  },
-  {
-    intent: "tool: chat not open goes after the focused group's active tab",
-    layout: two(),
-    ref: file('zz', '/x'),
-    open: 'tool',
-    plan: { op: 'insert', groupId: 'g1', index: 1, ref: file('zz', '/x') },
-  },
-  {
-    intent: 'drop-tab: at the marker index in that group',
-    layout: two(),
-    ref: chat('n'),
-    open: { type: 'drop-tab', groupId: 'g2', index: 0 },
-    plan: { op: 'insert', groupId: 'g2', index: 0, ref: chat('n') },
-  },
-  {
-    intent: 'drop-edge: splits that group on that side',
-    layout: two(),
-    ref: chat('n'),
-    open: { type: 'drop-edge', groupId: 'g2', edge: 'bottom' },
-    plan: { op: 'split', groupId: 'g2', edge: 'bottom', ref: chat('n') },
-  },
-];
-
-describe('place: one row per intent', () => {
-  it.each(rows)('$intent', ({ layout: l, ref, open, plan }) => {
-    expect(place(l, ref, open)).toEqual(plan);
-  });
-
-  it('an open ref with different data is navigated to the new data, wherever it is', () => {
-    const l = layout(
-      split(
-        's',
-        'row',
-        group('g1', [chat('a')]),
-        group('g2', [{ kind: 'settings', page: 'usage' }]),
-      ),
-      'g1',
-    );
-    const voice: Ref = { kind: 'settings', page: 'voice' };
-    expect(place(l, voice, 'here')).toEqual({
-      op: 'navigate',
-      groupId: 'g2',
-      tabId: 'g2-t0',
-      ref: voice,
-    });
-    const out = applyPlan(l, place(l, voice, 'here'));
+describe('open a subject', () => {
+  it('focuses the group already showing it', () => {
+    const out = run(two(), chat('c'), 'open');
     expect(out.focusedGroupId).toBe('g2');
-    expect(focusedRef(out)).toEqual(voice);
+    expect(groupsOf(out.root).map((g) => g.workspaceId)).toEqual(['wa', 'wc']);
   });
 
-  it('carries seq on the plan', () => {
-    expect(place(one(), chat('n'), 'here', 9)).toMatchObject({ op: 'navigate', seq: 9 });
-    expect(place(two(), chat('c'), 'here', 9)).toMatchObject({ op: 'focus', seq: 9 });
+  it('swaps the focused group to it, parking what it showed', () => {
+    const out = run(two(), chat('z'), 'open');
+    expect(focusedSubject(out)).toEqual(chat('z'));
+    expect(out.workspaces['wa']).toBeDefined();
+  });
+
+  it('brings back a parked workspace as it was left', () => {
+    const out = run(two(), chat('p'), 'open');
+    expect(focusedWorkspace(out).id).toBe('wp');
+    expect(focusedRef(out)).toEqual(file('p', '/y'));
+  });
+
+  it('leaves the active tab alone when nothing changes', () => {
+    const l = two();
+    expect(run(l, chat('a'), 'open').workspaces['wa']).toBe(l.workspaces['wa']);
+  });
+
+  it('a jump lands on the subject tab and shows it', () => {
+    const out = run(two(), chat('a'), 'open', 7);
+    expect(focusedWorkspace(out)).toMatchObject({ activeId: 'wa-t0' });
+    expect(focusedWorkspace(out).tabs[0]).toMatchObject({ pendingSeq: 7 });
   });
 });
 
-describe('place: a singleton open anywhere is focused, except by an explicit window', () => {
-  const l = layout(
-    split('s', 'row', group('g1', [chat('a')]), group('g2', [settings, terminal('a')])),
-    'g1',
-  );
-  const intents: Intent[] = [
-    'here',
-    'tab',
-    'side',
-    'tool',
-    { type: 'drop-tab', groupId: 'g1', index: 0 },
-    { type: 'drop-edge', groupId: 'g1', edge: 'left' },
-  ];
-
-  it.each(intents)('%j', (intent) => {
-    expect(place(l, settings, intent)).toEqual({
-      op: 'focus',
-      groupId: 'g2',
-      tabId: 'g2-t0',
-    });
-    expect(place(l, terminal('a'), intent)).toEqual({ op: 'focus', groupId: 'g2', tabId: 'g2-t1' });
+describe('beside', () => {
+  it('swaps the group to the right, leaving focus and the left group alone', () => {
+    const out = run(two(), chat('z'), 'beside');
+    expect(out.focusedGroupId).toBe('g1');
+    expect(shownBy(out, 'g2').subject).toEqual(chat('z'));
+    expect(shownBy(out, 'g1').id).toBe('wa');
   });
 
-  it('an explicit window opens a window even for an open singleton', () => {
-    expect(place(l, settings, 'window')).toEqual({ op: 'window', ref: settings });
+  it('splits a group to the right when there is none, without taking focus', () => {
+    const out = run(layout(group('g1', 'wa'), 'g1', ws('wa', [chat('a')])), chat('z'), 'beside');
+    expect(groupsOf(out.root)).toHaveLength(2);
+    expect(out.focusedGroupId).toBe('g1');
+    expect(focusedSubject(out)).toEqual(chat('a'));
+    expect(shownBy(out, groupsOf(out.root)[1]!.id).subject).toEqual(chat('z'));
   });
 
-  it('a singleton not open follows its intent', () => {
-    expect(place(one(), settings, 'tab')).toMatchObject({ op: 'insert' });
+  it('does not move a chat that is already showing', () => {
+    const l = two();
+    expect(run(l, chat('a'), 'beside').root).toEqual(l.root);
+  });
+
+  it('is not a Back entry', () => {
+    const l = run(two(), chat('p'), 'open');
+    expect(run(l, chat('z'), 'beside').history).toEqual(l.history);
   });
 });
 
-describe('applyPlan', () => {
-  it('focus activates the tab and focuses its group', () => {
-    const out = applyPlan(two(), place(two(), chat('c'), 'here'));
+describe('open something that is not a subject', () => {
+  it('goes to its home and navigates the active tab', () => {
+    const out = run(two(), file('c', '/z'), 'open');
     expect(out.focusedGroupId).toBe('g2');
-    expect(focusedRef(out)).toEqual(chat('c'));
+    expect(focusedRef(out)).toEqual(file('c', '/z'));
+    expect(focusedWorkspace(out).tabs).toHaveLength(1);
   });
 
-  it('navigate pushes onto the tab history', () => {
-    const out = applyPlan(one(), place(one(), chat('n'), 'here'));
-    const tab = focusedGroup(out).tabs[0]!;
-    expect(tab.entries).toEqual([chat('a'), chat('n')]);
-    expect(current(tab)).toEqual(chat('n'));
-    expect(focusedGroup(out).tabs).toHaveLength(2);
+  it('swaps to the home when it is not shown', () => {
+    const out = run(two(), file('q', '/z'), 'open');
+    expect(focusedSubject(out)).toEqual(chat('q'));
+    expect(focusedRef(out)).toEqual(file('q', '/z'));
   });
 
-  it('insert adds an active tab at the index and focuses the group', () => {
-    const out = applyPlan(
-      two(),
-      place(two(), chat('n'), { type: 'drop-tab', groupId: 'g2', index: 0 }),
+  it('activates the tab already showing it', () => {
+    const out = run(two(), file('a', '/x'), 'open');
+    expect(focusedWorkspace(out).activeId).toBe('wa-t1');
+  });
+
+  it('adds after the active tab when that tab has unsaved changes', () => {
+    const l = two();
+    const dirty = {
+      ...l.workspaces['wa']!,
+      tabs: l.workspaces['wa']!.tabs.map((t) => (t.id === 'wa-t1' ? { ...t, dirty: true } : t)),
+      activeId: 'wa-t1',
+    };
+    const out = run(
+      { ...l, workspaces: { ...l.workspaces, wa: dirty } },
+      file('a', '/other'),
+      'open',
     );
-    const g2 = findGroup(out.root, 'g2')!;
-    expect(g2.tabs.map((t) => current(t))).toEqual([chat('n'), chat('c')]);
-    expect(out.focusedGroupId).toBe('g2');
-    expect(g2.activeId).toBe(g2.tabs[0]!.id);
+    expect(focusedWorkspace(out).tabs.map((t) => t.ref)).toEqual([
+      chat('a'),
+      file('a', '/x'),
+      file('a', '/other'),
+    ]);
   });
 
-  it('split adds a group holding the tab and focuses it', () => {
-    const out = applyPlan(one(), place(one(), chat('n'), 'side'));
-    const [left, right] = groupsOf(out.root);
-    expect(left!.id).toBe('g1');
-    expect(right!.tabs.map((t) => current(t))).toEqual([chat('n')]);
-    expect(out.focusedGroupId).toBe(right!.id);
+  it('Jobs → a job navigates inside Jobs, and opening Jobs again returns', () => {
+    const base = layout(group('g1', 'wj'), 'g1', ws('wj', [jobs]));
+    const inside = run(base, { kind: 'job', jobId: 'j' }, 'open');
+    expect(focusedSubject(inside)).toEqual(jobs);
+    expect(focusedRef(inside)).toEqual({ kind: 'job', jobId: 'j' });
+    expect(focusedRef(run(inside, jobs, 'open'))).toEqual(jobs);
+  });
+});
+
+describe('add', () => {
+  it('inserts after the active tab of the focused workspace and activates it', () => {
+    const out = run(two(), file('a', '/n'), 'add');
+    expect(focusedWorkspace(out).tabs.map((t) => t.ref)).toEqual([
+      chat('a'),
+      file('a', '/n'),
+      file('a', '/x'),
+    ]);
+    expect(focusedRef(out)).toEqual(file('a', '/n'));
+  });
+
+  it('activates a tab already there instead of duplicating', () => {
+    const out = run(two(), file('a', '/x'), 'add');
+    expect(focusedWorkspace(out).tabs).toHaveLength(2);
+    expect(focusedWorkspace(out).activeId).toBe('wa-t1');
+  });
+
+  it('lets another chat in as a plain tab', () => {
+    const out = run(two(), chat('c'), 'add');
+    expect(focusedSubject(out)).toEqual(chat('a'));
+    expect(focusedWorkspace(out).tabs).toHaveLength(3);
+  });
+});
+
+describe('group', () => {
+  it('opens a new group right of the focused one whose subject is the ref', () => {
+    const out = run(two(), file('a', '/x'), 'group');
+    expect(groupsOf(out.root)).toHaveLength(3);
+    expect(focusedSubject(out)).toEqual(file('a', '/x'));
+    expect(groupsOf(out.root)[1]!.id).toBe(out.focusedGroupId);
+  });
+
+  it('focuses the group when the ref is already a shown subject', () => {
+    const out = run(two(), chat('c'), 'group');
+    expect(groupsOf(out.root)).toHaveLength(2);
+    expect(out.focusedGroupId).toBe('g2');
+  });
+
+  it('shows a parked subject’s workspace', () => {
+    const out = run(two(), chat('p'), 'group');
+    expect(focusedWorkspace(out).id).toBe('wp');
+  });
+
+  it('a draft each time: two new groups are two workspaces', () => {
+    const draft = (n: string): Ref => ({ kind: 'newChat', draft: n });
+    const out = run(run(two(), draft('1'), 'group'), draft('2'), 'group');
+    expect(groupsOf(out.root)).toHaveLength(4);
+  });
+});
+
+describe('drops', () => {
+  it('drop-tab inserts at the index of that group’s workspace', () => {
+    const out = run(two(), file('c', '/n'), { type: 'drop-tab', groupId: 'g2', index: 1 });
+    expect(shownBy(out, 'g2').tabs.map((t) => t.ref)).toEqual([chat('c'), file('c', '/n')]);
+    expect(out.focusedGroupId).toBe('g2');
+  });
+
+  it('never drops in front of the subject tab', () => {
+    const out = run(two(), file('a', '/n'), { type: 'drop-tab', groupId: 'g1', index: 0 });
+    expect(shownBy(out, 'g1').tabs[0]!.ref).toEqual(chat('a'));
+  });
+
+  it('drop-edge splits at that edge', () => {
+    const out = run(two(), chat('z'), { type: 'drop-edge', groupId: 'g2', edge: 'bottom' });
+    const g = focusedGroup(out);
+    expect(focusedSubject(out)).toEqual(chat('z'));
+    expect(groupShowing(out, focusedWorkspace(out).id)).toBe(g);
+    expect(groupsOf(out.root)).toHaveLength(3);
   });
 
   it('window changes nothing', () => {
-    const l = one();
-    expect(applyPlan(l, place(l, chat('n'), 'window'))).toBe(l);
-  });
-
-  it('seq lands on the tab showing the ref, and a later navigation clears it', () => {
-    const opened = applyPlan(two(), place(two(), chat('c'), 'here', 7));
-    expect(findGroup(opened.root, 'g2')!.tabs[0]!.pendingSeq).toBe(7);
-    const moved = applyPlan(opened, place(opened, chat('n'), 'here'));
-    expect(focusedGroup(moved).tabs[0]!.pendingSeq).toBeUndefined();
-    const kept = applyPlan(opened, place(opened, chat('c'), 'here'));
-    expect(findGroup(kept.root, 'g2')!.tabs[0]!.pendingSeq).toBe(7);
-  });
-});
-
-describe('selectors', () => {
-  it('visibleRefs lists each group’s active tab', () => {
-    expect(visibleRefs(two())).toEqual([chat('a'), chat('c')]);
-  });
-
-  it('findByRef prefers the focused group when several tabs show the ref', () => {
-    const l = layout(split('s', 'row', group('g1', [chat('a')]), group('g2', [chat('a')])), 'g2');
-    expect(findByRef(l, chat('a'))!.group.id).toBe('g2');
-    expect(findByRef({ ...l, focusedGroupId: 'g1' }, chat('a'))!.group.id).toBe('g1');
-    expect(findByRef(l, chat('missing'))).toBeUndefined();
-  });
-
-  it('findByRef follows a tab that has navigated', () => {
-    const l = applyPlan(one(), place(one(), chat('n'), 'here'));
-    expect(findByRef(l, chat('n'))).toBeDefined();
-    expect(findByRef(l, chat('a'))).toBeUndefined();
-  });
-
-  it('focusedGroup throws on a dangling focus', () => {
-    expect(() => focusedGroup(layout(group('g1', []), 'gone'))).toThrow(/not in the layout/);
+    const l = two();
+    expect(place(l, chat('z'), 'window')).toBe(l);
   });
 });

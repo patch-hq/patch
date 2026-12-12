@@ -1,10 +1,8 @@
-// The phone's hello, and what the server's answer to it says about the
-// credential it carried. The one owner of that reading: the live connection
-// (src/api/ws.ts) and the check a pairing link gets before it is adopted
-// (src/lib/credentialLink.ts) both ask here, so "refused" means the same thing
-// to each of them.
+// The phone's hello. What the server's answer to it says about the credential
+// is read by `verdictOfFrame` / `verdictOfClose` in @patch/wire, shared with
+// web and desktop.
 
-import { CLOSE_AUTH_FAILED, WIRE_PROTOCOL_VERSION, type WireEvent } from '@patch/wire';
+import { WIRE_PROTOCOL_VERSION, type WireEvent } from '@patch/wire';
 import { mobileBuildInfo } from './buildInfo';
 import { deviceIdentity } from './deviceIdentity';
 
@@ -24,28 +22,4 @@ export function helloFrame(credential: string): WireEvent {
     auth: credential,
     ...deviceIdentity(),
   };
-}
-
-/** What the server said about a credential: took it, or refused it for good. */
-export type CredentialVerdict = { kind: 'accepted' } | { kind: 'refused'; reason: string };
-
-/**
- * The verdict a frame carries, or null when it carries none. `auth.revoked`
- * comes ahead of the 4401 close and names the reason (`surface revoked`,
- * `invalid credential`, …).
- */
-export function verdictOfFrame(event: { type: string; reason?: string }): CredentialVerdict | null {
-  if (event.type === 'auth.ok') return { kind: 'accepted' };
-  if (event.type === 'auth.revoked') return { kind: 'refused', reason: event.reason ?? '' };
-  return null;
-}
-
-/**
- * The verdict a close carries, or null for a link that merely dropped. 4401 is
- * the hub refusing the credential (ws-hub CLOSE_AUTH_FAILED): no retry can fix
- * it.
- */
-export function verdictOfClose(code?: number, reason?: string): CredentialVerdict | null {
-  if (code !== CLOSE_AUTH_FAILED) return null;
-  return { kind: 'refused', reason: reason && reason.length > 0 ? reason : 'invalid credential' };
 }

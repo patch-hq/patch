@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { splitRight } from './support/layout';
 
 // The chat bar's chips: goal, agents and artifacts in one scrolling row beside the
 // chat's tools. jsdom proves the logic; this proves the layout with the real CSS.
@@ -104,11 +105,12 @@ test('a popover closes on a click elsewhere and on Escape', async ({ page }) => 
   await expect(page.getByTestId('goal-popover')).toHaveCount(0);
 });
 
-test('an artifact opens beside the chat and its chip is highlighted', async ({ page }) => {
+test('an artifact opens as a tab of the chat and its chip is highlighted', async ({ page }) => {
   await page.setViewportSize({ width: 1400, height: 900 });
   await page.goto(URL);
   const chip = page.getByTestId('artifact-chip').first();
   await chip.click();
+  await page.locator('.pane-tab').first().click();
   await expect(chip).toHaveClass(/open/);
   await expect(page.getByTestId('chat-bar-where')).toHaveCount(0);
   await noOverlap(page);
@@ -120,6 +122,7 @@ test('in a narrow pane the goal chip drops its text and the chips never cover th
   await page.setViewportSize({ width: 900, height: 800 });
   await page.goto(URL);
   await page.getByTestId('artifact-chip').first().click();
+  await splitRight(page);
   const goal = page.getByTestId('goal-chip');
   await expect(goal).toBeVisible();
   await expect(goal.locator('.chip-text')).toBeHidden();

@@ -31,7 +31,7 @@ export interface HostFramesDeps extends FanOutDeps {
   calls: Pick<CallRelay, 'fromHost'>;
   reports: Pick<HostReports, 'noteHost' | 'noteFolders' | 'noteAccount'>;
   terminals: Pick<TerminalRoutes, 'closeSession' | 'takeSearch'>;
-  history: Pick<ChatHistory, 'noteRunning'>;
+  history: Pick<ChatHistory, 'noteRunning' | 'noteDelta' | 'noteRecorded'>;
 }
 
 /** Every frame a host sends, in the order it is dealt with: intake, the record, shaping, delivery. */
@@ -112,6 +112,18 @@ export class HostFrames {
       },
       'chat.running': (event) => {
         history.noteRunning(event);
+        return event;
+      },
+      'chat.message_delta': (event) => {
+        history.noteDelta(event);
+        return event;
+      },
+      'chat.message': (event) => {
+        history.noteRecorded(event.chatId, event.seq);
+        return event;
+      },
+      'chat.error': (event) => {
+        history.noteRecorded(event.chatId, event.seq);
         return event;
       },
       // The mirror observes the host link before this runs, so it already holds the link a job made.

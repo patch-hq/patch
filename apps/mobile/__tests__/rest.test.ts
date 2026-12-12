@@ -42,6 +42,40 @@ function lastCall(): [string, RequestInit] {
 }
 
 describe('request() — shared helper branches', () => {
+  // A call made with a credential that ran out (a cold start after 90 days)
+  // waits for the one renewal the socket also uses, and asks again with the
+  // fresh credential, rather than failing with a toast (spec/10 § Renewal).
+  it('renews on a 401 "credential expired" and asks again with the fresh credential', async () => {
+    const { getOrCreateDeviceKeypair } = await import('../src/lib/deviceKey');
+    getOrCreateDeviceKeypair();
+    saveCredential('old.jwt.sig');
+    fetchMock.mockImplementation(async (url: string, init: RequestInit) => {
+      const auth = (init.headers as Headers).get('authorization');
+      if (url.endsWith('/api/auth/renew')) return jsonResponse({ credential: 'new.jwt.sig' });
+      if (auth === 'Bearer new.jwt.sig') return jsonResponse({ chats: [] });
+      return jsonResponse({ error: 'credential expired' }, 401);
+    });
+    await expect(api.listChats()).resolves.toEqual({ chats: [] });
+    expect(
+      fetchMock.mock.calls.map(([u]) => String(u).replace(SERVER_URL, '').split('?')[0]),
+    ).toEqual(['/api/chats', '/api/auth/renew', '/api/chats']);
+  });
+
+  it('leaves the 401 as it was when the renewal does not work', async () => {
+    const { getOrCreateDeviceKeypair } = await import('../src/lib/deviceKey');
+    getOrCreateDeviceKeypair();
+    saveCredential('old.jwt.sig');
+    fetchMock.mockImplementation(async (url: string) =>
+      url.endsWith('/api/auth/renew')
+        ? jsonResponse({ error: 'not renewable' }, 403)
+        : jsonResponse({ error: 'credential expired' }, 401),
+    );
+    await expect(api.listChats()).rejects.toMatchObject({
+      status: 401,
+      message: 'credential expired',
+    });
+  });
+
   it('omits the authorization header with no saved credential', async () => {
     fetchMock.mockResolvedValue(jsonResponse({ chats: [] }));
     await api.listChats();
@@ -224,7 +258,7 @@ describe('api.* — every method call shape', () => {
     await api.archiveChat('c1', true);
     const [url, init] = lastCall();
     expect(url).toBe(`${SERVER_URL}/api/chats/c1/archive`);
-    expect(JSON.parse(init.body as string)).toEqual({ archived: true });
+    expect(JSON.parse(init.body as string)).toEqual({ archived: true, force: true });
   });
   it('pinChat()', async () => {
     await api.pinChat('c1', false);

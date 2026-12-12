@@ -423,6 +423,9 @@ export class Delegates {
       this.changed(chatId);
     } else if (this.host.turnControl.endedBy(chatId) !== undefined) {
       this.finish(chatId, 'stopped');
+    } else if (recovery.parkedOnConnection(chatId)) {
+      // Waiting for its provider is not an end: the turn goes on when the connection is back.
+      this.changed(chatId);
     } else if (state.activity === 'idle') {
       // A turn that ends with its own watch or wake pending is a progress note,
       // not the result; settling would hand the parent the note as the report.

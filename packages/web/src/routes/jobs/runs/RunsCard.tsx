@@ -38,7 +38,7 @@ export function RunsCard({
     if (!next?.chatId) return;
     e.preventDefault();
     e.currentTarget.querySelector<HTMLElement>(`[data-run-key="${CSS.escape(next.key)}"]`)?.focus();
-    openRef({ kind: 'chat', chatId: next.chatId }, 'side');
+    openRef({ kind: 'chat', chatId: next.chatId }, 'beside');
   };
 
   return (

@@ -1,22 +1,23 @@
 // Putting a chat away (archive, hide, snooze, delete) takes it off the screen
-// (spec/04 § Lifecycle). The tab you are on moves to the next chat in the
-// sidebar's order, or to the new-chat screen when none is left; every other tab
+// (spec/04 § Lifecycle). The group you are on moves to the next chat in the
+// sidebar's order, or to a new chat when none is left; every other group or tab
 // showing the chat closes.
 
 import { useEffect } from 'react';
-import { chatIdOf, focusedRef } from '../model/select.js';
+import { chatIdOf, focusedSubject } from '../model/select.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import type { Ref } from '../model/types.js';
 import { nextChatAfterArchive } from './chatGroups.js';
+import { newDraft } from '../model/workspace.js';
 import { openRef } from './open.js';
 
 /**
  * Call BEFORE the rows flip: the next chat is a position in the list as it
  * still stands. The move is an ordinary open, so a next chat already on screen
- * is focused rather than doubled; closing then prunes the chat from every tab's
- * history, so Back never returns to it.
+ * is focused rather than doubled; closing then discards the chat's workspace and
+ * forgets it in the history, so Back never returns to it.
  */
 export function leaveChats(chatIds: readonly string[]): void {
   const gone = new Set(chatIds);
@@ -24,8 +25,8 @@ export function leaveChats(chatIds: readonly string[]): void {
     const id = chatIdOf(ref);
     return id !== null && gone.has(id);
   };
-  const shown = focusedRef(useLayoutStore.getState());
-  if (shown && isGone(shown)) {
+  const shown = focusedSubject(useLayoutStore.getState());
+  if (isGone(shown)) {
     const { attentionOnly, chatSort, groupSort } = useUiStore.getState();
     const next = nextChatAfterArchive(
       Object.values(useChatStore.getState().chats),
@@ -34,7 +35,7 @@ export function leaveChats(chatIds: readonly string[]): void {
       attentionOnly,
       { chatSort, groupSort },
     );
-    openRef(next === null ? { kind: 'newChat' } : { kind: 'chat', chatId: next });
+    openRef(next === null ? newDraft() : { kind: 'chat', chatId: next });
   }
   useLayoutStore.getState().closeWhere(isGone);
 }

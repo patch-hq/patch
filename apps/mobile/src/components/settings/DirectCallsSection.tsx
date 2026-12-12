@@ -41,6 +41,7 @@ import {
   NO_SPEECH_CHOICES,
   speechTuningIsCustom,
   sttNoSpeechThreshold,
+  PAUSE_MS_CHOICES,
   TURN_END_QUIET_MS_CHOICES,
 } from '@patch/wire/silero-vad';
 import { directCallTurnComplete, TURN_COMPLETE } from '@patch/wire/smart-turn';
@@ -347,7 +348,7 @@ export function DirectCallSpeechRows({
 }: {
   preferences: AccountPreferences;
 }): React.ReactElement {
-  const { interruptMinSpeechMs, turnEndQuietMs } = directCallVadSettings(preferences);
+  const { interruptMinSpeechMs, turnEndQuietMs, pauseMs } = directCallVadSettings(preferences);
   return (
     <>
       <Row title="Speech needed to interrupt" testID="direct-interrupt-row" stack>
@@ -363,6 +364,18 @@ export function DirectCallSpeechRows({
             void patchShared('Speech to interrupt', {
               directCallInterruptMinSpeechMs: Number(c),
             })
+          }
+        />
+      </Row>
+      <Row title="Pause before checking" testID="direct-pause-row" stack>
+        <Chips
+          options={PAUSE_MS_CHOICES}
+          selected={String(pauseMs) as (typeof PAUSE_MS_CHOICES)[number]}
+          testIDPrefix="direct-pause"
+          labelPrefix="Pause before checking"
+          labelOf={(c) => `${c} ms`}
+          onSelect={(c) =>
+            void patchShared('Pause before checking', { directCallPauseMs: Number(c) })
           }
         />
       </Row>

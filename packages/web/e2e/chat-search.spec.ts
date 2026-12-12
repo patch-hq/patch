@@ -265,13 +265,13 @@ test.describe('sidebar chat search', () => {
 
     await (await searchField(page)).fill('lorem');
     await expect(page.getByTestId('chat-search-hit')).toHaveCount(2);
-    expect(excluded).toEqual([null]);
+    expect(excluded).toEqual(['hidden']);
 
     await page.getByTestId('chat-search-chip-archived').click();
     await expect(page.getByTestId('chat-search-chip-archived')).toHaveAttribute(
       'aria-pressed',
       'false',
     );
-    await expect.poll(() => excluded).toEqual([null, 'archived']);
+    await expect.poll(() => excluded).toEqual(['hidden', 'hidden,archived']);
   });
 });

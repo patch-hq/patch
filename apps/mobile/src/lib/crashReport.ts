@@ -137,8 +137,14 @@ interface NativeCrash {
   occurredAt: number;
 }
 
+/** A previous run Android says was ended on purpose (force stop, install): not a crash. */
+interface NativeStop {
+  stoppedBy: string;
+  occurredAt: number;
+}
+
 interface PatchCrashModule {
-  takeLastCrash: () => Promise<NativeCrash | null>;
+  takeLastExit: () => Promise<NativeCrash | NativeStop | null>;
 }
 
 /**
@@ -146,7 +152,7 @@ interface PatchCrashModule {
  * PatchCrash module wrote it to disk as the process died; reading it hands it
  * over and clears it. Android only — there is nothing native to read elsewhere.
  */
-async function takeNativeCrash(): Promise<NativeCrash | null> {
+async function takeNativeExit(): Promise<NativeCrash | NativeStop | null> {
   if (Platform.OS !== 'android') return null;
   const mod = (NativeModules as Record<string, unknown>)['PatchCrash'] as
     | PatchCrashModule
@@ -156,7 +162,7 @@ async function takeNativeCrash(): Promise<NativeCrash | null> {
       'PatchCrash native module missing — is PatchCrashPackage registered and the prebuild current?',
     );
   }
-  return mod.takeLastCrash();
+  return mod.takeLastExit();
 }
 
 async function reportNativeCrash(crash: NativeCrash): Promise<void> {
@@ -171,8 +177,9 @@ async function reportNativeCrash(crash: NativeCrash): Promise<void> {
 
 /** Report the previous run's native crash, if any. Resolves true when there was one. */
 export async function collectNativeCrash(): Promise<boolean> {
-  const crash = await takeNativeCrash();
-  if (!crash) return false;
+  const exit = await takeNativeExit();
+  if (!exit || 'stoppedBy' in exit) return false;
+  const crash = exit;
   await reportNativeCrash(crash);
   return true;
 }
@@ -193,13 +200,15 @@ export function startCrashCapture(): void {
   void (async () => {
     // The native crash must be read BEFORE the session check: otherwise a run
     // that died natively is also filed as "stopped while open, no crash recorded".
-    let crash: NativeCrash | null = null;
+    let exit: NativeCrash | NativeStop | null = null;
     try {
-      crash = await takeNativeCrash();
+      exit = await takeNativeExit();
     } catch (err) {
       console.error('native crash check:', String(err));
     }
-    const launch = beginSession(Date.now(), crash !== null);
+    const crash = exit && 'message' in exit ? exit : null;
+    const stoppedBy = exit && 'stoppedBy' in exit ? exit.stoppedBy : null;
+    const launch = beginSession(Date.now(), crash !== null, undefined, stoppedBy);
     trackSession();
     startStallWatchdog(reportStall);
     if (crash) await reportNativeCrash(crash);

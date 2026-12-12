@@ -1,8 +1,8 @@
 import { test, expect, type Page } from '@playwright/test';
-import { groups, openInNewTab, openRowMenu, tabNamed, tabs } from './support/layout';
+import { groups, openInNewTab, openRowMenu, shownByGroup, tabNamed, tabs } from './support/layout';
 
-// spec/14 § Panes and tabs — the drop zones shown while dragging a tab, and the
-// right-click and + menus, in a real browser (native drag-and-drop,
+// spec/14 § Panes and tabs — the drop zones shown while dragging a tab (a tab makes a
+// group of its own at an edge, joins a row between tabs), and the right-click and + menus, in a real browser (native drag-and-drop,
 // hit testing, focus).
 
 const HARNESS = '/app/dev-harness.html?chat=chat_bus';
@@ -27,7 +27,9 @@ async function startDrag(page: Page, locator: ReturnType<Page['locator']>): Prom
 }
 
 test.describe('dragging a tab', () => {
-  test('shows the edge zone under the pointer and splits on release', async ({ page }) => {
+  test('shows the edge zone under the pointer and makes a group of the tab on release', async ({
+    page,
+  }) => {
     await page.goto(HARNESS);
     await openInNewTab(page, 'nav-jobs');
     await expect(page.locator('[data-testid^="drop-zones-"]')).toHaveCount(0);
@@ -44,6 +46,7 @@ test.describe('dragging a tab', () => {
 
     await expect(groups(page)).toHaveCount(2);
     await expect(page.locator('[data-testid^="drop-zones-"]')).toHaveCount(0);
+    expect(await shownByGroup(page)).toEqual(['chat:chat_bus', 'jobs']);
   });
 
   test('shows an insertion marker in the tab row', async ({ page }) => {
@@ -60,7 +63,7 @@ test.describe('dragging a tab', () => {
 });
 
 test.describe('menus', () => {
-  test('a sidebar row menu offers Open, Open in new tab, Open to the side and Open in new window', async ({
+  test('a sidebar row menu offers Open, Add to this group, Open in new group and Open in new window', async ({
     page,
   }) => {
     await page.goto(HARNESS);
@@ -68,8 +71,8 @@ test.describe('menus', () => {
     const items = await page.getByRole('menu').getByRole('menuitem').allTextContents();
     expect(items.slice(0, 4)).toEqual([
       'Open',
-      'Open in new tab',
-      'Open to the side',
+      'Add to this group',
+      'Open in new group',
       'Open in new window',
     ]);
     await page.getByRole('menuitem', { name: 'Open', exact: true }).click();
@@ -81,11 +84,12 @@ test.describe('menus', () => {
   test('a tab’s menu renames a chat, opens it in a window and closes others', async ({ page }) => {
     await page.goto(HARNESS);
     await openInNewTab(page, 'nav-jobs');
+    await openInNewTab(page, 'nav-pads');
     await tabs(page).first().click({ button: 'right' });
     expect(await page.getByRole('menu').getByRole('menuitem').allTextContents()).toEqual([
       'Rename',
       'Open in new window',
-      'Close tab',
+      'Close group',
       'Close other tabs',
     ]);
     await page.keyboard.press('Escape');
@@ -97,27 +101,27 @@ test.describe('menus', () => {
       'Close other tabs',
     ]);
     await page.getByRole('menuitem', { name: 'Close other tabs' }).click();
-    await expect(tabs(page)).toHaveCount(1);
+    // The subject tab is permanent: it stays beside the tab the menu was opened on.
+    await expect(tabs(page)).toHaveCount(2);
+    await expect(tabNamed(page, 'Pads')).toHaveCount(1);
   });
 
-  test('the + menu is searchable and groups this chat’s things, other chats and pages', async ({
-    page,
-  }) => {
+  test('the + menu is searchable and groups this chat’s things and pages', async ({ page }) => {
     await page.goto(HARNESS);
     await page.locator('[data-testid^="tab-new-"]').first().click();
     const menu = page.getByRole('menu');
     await expect(menu.getByRole('searchbox')).toBeFocused();
     await expect(menu.locator('.context-menu-section').last()).toHaveText('Pages');
-    await expect(menu.getByText('Chats', { exact: true })).toBeVisible();
+    await expect(menu.locator('.context-menu-section')).toHaveCount(2);
     for (const label of ['Browser', 'Pads', 'Jobs', 'Settings'])
       await expect(menu.getByRole('menuitem', { name: label, exact: true })).toBeVisible();
 
-    await page.keyboard.type('seas');
+    await page.keyboard.type('brow');
     const names = await menu.getByRole('menuitem').allTextContents();
     expect(names.length).toBeGreaterThan(0);
-    expect(names.every((n) => /seas/i.test(n))).toBe(true);
+    expect(names.every((n) => /brow/i.test(n))).toBe(true);
 
     await menu.getByRole('menuitem').first().click();
-    await expect(tabNamed(page, 'July Seasonal Food')).toHaveCount(1);
+    await expect(tabs(page)).toHaveCount(2);
   });
 });

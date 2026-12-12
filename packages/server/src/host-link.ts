@@ -321,7 +321,16 @@ export class InboundHostLink implements HostLink {
       pongTimeoutMs: HOST_SILENCE_TIMEOUT_MS,
     };
     let lastAlive = Date.now();
+    let lastTick = lastAlive;
     const keepalive = setInterval(() => {
+      const now = Date.now();
+      const ranLate = now - lastTick > 2 * pingIntervalMs;
+      lastTick = now;
+      if (ranLate) {
+        // This process stalled: what the host sent meanwhile is still unread, so
+        // the silence is ours, not the host's.
+        lastAlive = now;
+      }
       if (Date.now() - lastAlive > pongTimeoutMs) {
         this.opts.logger.warn(
           { hostId, silentMs: Date.now() - lastAlive },

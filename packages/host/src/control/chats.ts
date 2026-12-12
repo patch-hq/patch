@@ -154,24 +154,21 @@ export function registerChats(app: FastifyInstance, kit: RouteKit, deps: ChatsDe
     onChat(async () => ({ ok: true, continued: await chats.continueTurn(params.id) })),
   );
 
+  // The server owns the refusal of a chat with pending wakes, watches or an open goal, so every
+  // archive goes through it. A prefix is expanded against this host's chats.
   kit.cliRoute(app, chatArchive, ({ params: { id }, req, reply }) =>
     onChat(async () => {
-      const archived = (req.body as { archived?: boolean } | undefined)?.archived ?? true;
-      if (chats.find(id) === undefined) {
-        // Not on this machine: the server knows the owner and forwards. A full id only.
-        try {
-          const ans = await deps.serverApi({
-            method: 'POST',
-            path: `/api/chats/${encodeURIComponent(id)}/archive`,
-            body: { archived },
-          });
-          return reply.code(ans.status).send(ans.body ?? '');
-        } catch (err) {
-          throw linkFailure(err, 500);
-        }
+      const body = req.body as { archived?: boolean; force?: boolean } | undefined;
+      try {
+        const ans = await deps.serverApi({
+          method: 'POST',
+          path: `/api/chats/${encodeURIComponent(chats.find(id) ?? id)}/archive`,
+          body: { archived: body?.archived ?? true, ...(body?.force ? { force: true } : {}) },
+        });
+        return reply.code(ans.status).send(ans.body ?? '');
+      } catch (err) {
+        throw linkFailure(err, 500);
       }
-      await chats.archive(id, archived);
-      return { ok: true };
     }),
   );
 

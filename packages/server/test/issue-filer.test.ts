@@ -231,6 +231,24 @@ describe('hostTurnFailureReport', () => {
     ).toBeNull();
     expect(
       hostTurnFailureReport(
+        err(
+          'sdk_error',
+          'Claude Code returned an error result: API Error: Connection refused — a firewall or proxy may be blocking it (ECONNREFUSED)',
+        ),
+        'host-1',
+      ),
+    ).toBeNull();
+    expect(
+      hostTurnFailureReport(
+        err(
+          'sdk_error',
+          'Claude Code returned an error result: [session_crash] error_name=AbortError api_error_status=none cause_name=none',
+        ),
+        'host-1',
+      ),
+    ).toBeNull();
+    expect(
+      hostTurnFailureReport(
         err('sdk_error', 'Claude Code process terminated by signal SIGSEGV'),
         'host-1',
       ),

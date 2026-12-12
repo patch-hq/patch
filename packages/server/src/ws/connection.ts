@@ -1,5 +1,6 @@
 import {
   CLIENT_TOO_OLD_REASON,
+  AUTH_CLOSE_REASONS,
   CLOSE_AUTH_FAILED,
   CLOSE_CLIENT_TOO_OLD,
   CLOSE_MALFORMED_FRAME,
@@ -220,7 +221,7 @@ export function onConnect(deps: ConnectionDeps, socket: WebSocket, reqId: string
             pending.length = 0;
             // Not auth.revoked, for the same reason as the timeout: the close code says auth failed.
             try {
-              serverClose(socket, CLOSE_AUTH_FAILED, 'auth error');
+              serverClose(socket, CLOSE_AUTH_FAILED, AUTH_CLOSE_REASONS.error);
             } catch {
               // ignore
             }

@@ -27,6 +27,7 @@ import type { ActivityReader } from './activity.js';
 import type { ChatLogStore } from './chat-log-store.js';
 import { searchChats } from './chat-search.js';
 import { chatHistory, peekChat } from './agent-reads.js';
+import { pendingWork } from './pending-work.js';
 import { registerChatActionRelay, BRIDGE_SURFACE_ID } from './chat-actions-relay.js';
 import { replyFromRecord } from './reply-from-record.js';
 import type { TimerService } from './timers.js';
@@ -168,6 +169,7 @@ export function registerCrossHostBridge(deps: CrossHostBridgeDeps): () => void {
         pinnedAt: c.pinnedAt,
         lastUpdated: c.lastUpdated,
         statusSummary: c.statusSummary,
+        inFlight: pendingWork(c),
       }));
       hostLink.sendTo(fromHostId, BRIDGE_SURFACE_ID, {
         type: 'patch.list_chats.response',

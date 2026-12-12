@@ -6,8 +6,9 @@
 // and the account feed, spec/03); a host is never asked. NO FALLBACK on auth —
 // bad/missing JWT throws at hello-time.
 
-import { helloFrame, verdictOfClose, verdictOfFrame } from '../lib/hello';
+import { helloFrame } from '../lib/hello';
 import { holdRefusalWhileCheckingLink } from '../lib/credentialLink';
+import { ensureDeviceKey, renewCredential } from '../lib/renewCredential';
 import { handlePhoneControl } from '../lib/phoneControl';
 import { createSpeechEngineReporter, type SpeechEngineReporter } from '@patch/wire/direct-call';
 import { currentSpeechEngines } from '../lib/directCall';
@@ -33,6 +34,12 @@ import {
   type WireEvent,
   errorCopy,
   MIN_SERVER_PROTOCOL,
+  cannotRenewDetail,
+  RENEWAL_PROTOCOL,
+  SESSION_EXPIRED,
+  verdictOfClose,
+  verdictOfFrame,
+  type CredentialVerdict,
 } from '@patch/wire';
 import { clearCredential, loadCredential, store as feedStore } from '../lib/credential';
 import { lastCommitTiming, useChatStore } from '../stores/chatStore';
@@ -149,6 +156,21 @@ function sayServerTooOld(protocol: number): void {
   });
 }
 
+/**
+ * The credential ran out and the server is below RENEWAL_PROTOCOL, so it cannot
+ * renew it. Nothing on the phone is wrong: it keeps its pairing, says so once
+ * (the same condition as an older server) and dials slowly until it is updated.
+ */
+function sayCannotRenew(protocol: number): void {
+  console.error(
+    `[ws] credential expired; server speaks protocol ${protocol}, renewal needs ${RENEWAL_PROTOCOL}`,
+  );
+  useUiStore.getState().pushError(errorCopy.title('serverTooOld'), {
+    detail: cannotRenewDetail('This phone', protocol),
+    condition: SERVER_TOO_OLD,
+  });
+}
+
 const INITIAL_BACKOFF_MS = 1000;
 const MAX_BACKOFF_MS = 30_000;
 export const HEARTBEAT_INTERVAL_MS = 10_000;
@@ -216,6 +238,10 @@ export class PatchWs {
   /** Running while a visible outage heads for `SERVER_LOST_MS`. */
   private lostTimer: TimerHandle | null = null;
   private closed = false;
+  /** What `auth.expired` said on this socket: its close is read by it, whatever reason the close carries. */
+  private frameVerdict: CredentialVerdict | null = null;
+  /** A renewal is in flight; another expiry waits for it. */
+  private renewing = false;
   private url: string;
   private appStateSub: NativeEventSubscription | null = null;
   private currentAppState: string | null | undefined = AppState.currentState;
@@ -657,10 +683,23 @@ export class PatchWs {
       // A refusal (4401) is not a link that dropped. Retrying cannot fix it —
       // it just reports "reconnecting" for ever while the server has already
       // said no, leaving the user to diagnose it. End the session instead.
-      const verdict = verdictOfClose(ev?.code, ev?.reason);
+      // Only a refusal signs the phone out. An expired credential is renewed
+      // and the pairing kept; a server that failed checking the hello is
+      // dialled again like any dropped link (src/lib/hello.ts reads which).
+      const verdict = this.frameVerdict ?? verdictOfClose(ev?.code, ev?.reason);
+      this.frameVerdict = null;
       if (verdict?.kind === 'refused') {
         this.endUnauthenticated(verdict.reason);
         return;
+      }
+      if (verdict?.kind === 'expired') {
+        this.renewAndRedial();
+        return;
+      }
+      if (verdict?.kind === 'server too old') {
+        // The pairing stays: the server is what needs updating.
+        sayCannotRenew(verdict.protocol);
+        this.serverTooOld = true;
       }
       // The server is too old for this app: nothing here can fix that, so say
       // it once (sayServerTooOld) and dial slowly until it has been updated.
@@ -774,6 +813,38 @@ export class PatchWs {
     this.sayUnauthenticated(reason, opts);
   }
 
+  /**
+   * The server said this credential has expired. Renew it with the device key
+   * (src/lib/renewCredential.ts) and dial again with the new one: the pairing
+   * stays. A server that will not renew it signs the phone out; one that cannot
+   * be reached is asked again on the usual backoff.
+   */
+  private renewAndRedial(): void {
+    usePresenceStore.getState().setConnection('reconnecting');
+    usePresenceStore.getState().setHost('unknown');
+    this.armOutage();
+    if (this.renewing) return;
+    this.renewing = true;
+    void renewCredential()
+      .then((outcome) => {
+        if (this.closed) return;
+        if (outcome.kind === 'renewed') {
+          this.reconnectNow();
+          return;
+        }
+        if (outcome.kind === 'refused') {
+          console.warn('[ws] credential renewal refused:', outcome.reason);
+          this.endUnauthenticated(SESSION_EXPIRED);
+          return;
+        }
+        console.warn('[ws] credential renewal failed, trying again:', outcome.reason);
+        this.scheduleReconnect();
+      })
+      .finally(() => {
+        this.renewing = false;
+      });
+  }
+
   /** Drop the refused credential and say so; the app goes back to pairing. */
   private sayUnauthenticated(reason: string, opts: { clear?: boolean }): void {
     // A REFUSED credential is dropped — keeping it would send the app straight
@@ -784,11 +855,9 @@ export class PatchWs {
     usePresenceStore.getState().setAuthRejected(reason);
     usePresenceStore.getState().setConnection('unauthenticated');
     usePresenceStore.getState().setHost('unknown');
-    useUiStore
-      .getState()
-      .pushError(clear ? errorCopy.title('signedOut') : errorCopy.title('notConnected'), {
-        detail: reason,
-      });
+    // A sign-out is said once, on the pairing screen it lands on (app/pair.tsx).
+    if (!clear)
+      useUiStore.getState().pushError(errorCopy.title('notConnected'), { detail: reason });
   }
 
   /**
@@ -880,6 +949,11 @@ export class PatchWs {
       // first greeting is covered by bootstrap's cold-start fetch.
       if (this.greeted) void refreshRoster();
       this.greeted = true;
+      // A credential not bound to this phone's key (its account's first device,
+      // a credential link) binds it now, so it renews when it runs out.
+      ensureDeviceKey(event.protocol).catch((err: unknown) =>
+        console.error('[ws] could not register this phone’s device key:', (err as Error).message),
+      );
       this.resumeFeed();
       // spec/12 § "Survives a server restart" — the server's surface→host
       // buffer is gone across a restart, so redeliver every still-pending input
@@ -908,10 +982,10 @@ export class PatchWs {
       this.endUnauthenticated(verdict.reason);
       return;
     }
-    if (event.type === 'auth.expired') {
-      // Transient — the credential simply aged out. Surface a non-destructive
-      // notice; do NOT wipe the credential or force re-pairing.
-      useUiStore.getState().pushError(errorCopy.title('sessionExpired'), { detail: event.reason });
+    if (verdict?.kind === 'expired' || verdict?.kind === 'server too old') {
+      // The credential aged out. The close that follows renews it, or says the
+      // server is too old to; nothing to say yet.
+      this.frameVerdict = verdict;
       return;
     }
     if (event.type === 'host.online') {

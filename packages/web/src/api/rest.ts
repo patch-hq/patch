@@ -32,7 +32,12 @@ import type {
 } from '@patch/wire';
 import type { WebhookLast } from '@patch/wire/jobs';
 import type { MemoryDetail, MemoryList } from '@patch/wire';
-import { CHAT_SEARCH_MAX_LIMIT } from '@patch/wire';
+import {
+  AUTH_CLOSE_REASONS,
+  CHAT_SEARCH_MAX_LIMIT,
+  isExpiredAnswer,
+  SESSION_EXPIRED,
+} from '@patch/wire';
 
 /** A server-drafted linked chat (spec/04 § Provider switches): a new-chat draft naming the chat it continues. */
 export type LinkedChatDraft = import('@patch/wire').NewChatDraftBody & {
@@ -196,6 +201,26 @@ export interface HostJoinStatus {
 }
 
 async function request<T>(path: string, init: RequestInit2 = {}): Promise<T> {
+  try {
+    return await requestOnce<T>(path, init);
+  } catch (e) {
+    // The credential ran out (spec/10 § Renewal). Wait for the one renewal the
+    // socket also uses and ask again with the fresh credential; a renewal the
+    // server refuses signs out like any refusal.
+    if (!(e instanceof ApiError) || !isExpiredAnswer(e.status, e.message)) throw e;
+    const { renewSession } = await import('../lib/renewCredential.js');
+    const outcome = await renewSession();
+    if (outcome.kind === 'renewed') return requestOnce<T>(path, init);
+    if (outcome.kind === 'refused') {
+      window.dispatchEvent(
+        new CustomEvent('patch:credential-rejected', { detail: SESSION_EXPIRED }),
+      );
+    }
+    throw e;
+  }
+}
+
+async function requestOnce<T>(path: string, init: RequestInit2): Promise<T> {
   const headers = new Headers(init.headers);
   const cred = loadCredential();
   if (cred) headers.set('authorization', `Bearer ${cred}`);
@@ -225,7 +250,9 @@ async function request<T>(path: string, init: RequestInit2 = {}): Promise<T> {
     // PRESENT, so a rejected one still renders the full shell, every request
     // fails, and the error bar blinks forever with no route back to sign-in.
     // Announce it once so the shell can drop it and show the sign-in screen.
-    if (res.status === 401) {
+    // An expired credential is not a refusal: it is renewed (`request`), so it
+    // is not announced and the session stays.
+    if (res.status === 401 && errMsg !== AUTH_CLOSE_REASONS.expired) {
       window.dispatchEvent(new CustomEvent('patch:credential-rejected', { detail: errMsg }));
     }
     throw new ApiError(res.status, errMsg, parsed);
@@ -1346,6 +1373,13 @@ export const api = {
     request<{ state: 'pending' | 'approved' | 'denied' | 'expired' }>(
       `/api/auth/signin/${encodeURIComponent(id)}/state?secret=${encodeURIComponent(secret)}`,
     ),
+  /** A fresh credential for an expired one, proved with the device key it is bound to (spec/10 § Renewal). */
+  renewCredential: (body: { credential: string; at: number; signature: string }) =>
+    // Not `request`: the renewal is what a 401 there would wait for.
+    requestOnce<{ credential: string }>('/api/auth/renew', { method: 'POST', body }),
+  /** Bind the live credential to this device's key, so it renews when it runs out. */
+  registerDeviceKey: (body: { publicKey: string; at: number; signature: string }) =>
+    request<{ credential: string }>('/api/auth/device-key', { method: 'POST', body }),
   signInRedeem: (id: string, secret: string, code: string) =>
     request<{ credential: string }>(`/api/auth/signin/${encodeURIComponent(id)}/redeem`, {
       method: 'POST',
