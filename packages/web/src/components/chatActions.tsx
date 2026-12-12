@@ -1,7 +1,13 @@
 // What can be done to a chat from its bar or its tab: the ⋯ menu's items and the
 // dialogs some of them open. One owner, so the bar and the tab menu cannot drift.
 import { useState, type JSX } from 'react';
-import { SPECIAL_THREAD_IDS, chatMenuItems, errorCopy, type ChatMenuItemId } from '@patch/wire';
+import {
+  SPECIAL_THREAD_IDS,
+  archiveCancelledNote,
+  chatMenuItems,
+  errorCopy,
+  type ChatMenuItemId,
+} from '@patch/wire';
 import {
   ArrowRightLeft,
   Clock,
@@ -219,6 +225,10 @@ export async function toggleArchive(row: ChatRow): Promise<void> {
     archive ? 'archive' : 'unarchive',
     { status: archive ? 'archived' : 'active' },
     { status: archive ? 'active' : 'archived' },
-    () => api.archiveChat(row.chatId, archive),
+    async () => {
+      const res = await api.archiveChat(row.chatId, archive);
+      const note = archive ? archiveCancelledNote(res.cancelled) : null;
+      if (note) useUiStore.getState().pushOk('Archived', note);
+    },
   );
 }

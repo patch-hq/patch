@@ -108,7 +108,7 @@ describe('putting the open chat away moves on', () => {
     useUiStore.getState().setSearchQuery('');
     useSelectionStore.setState({ order: [], anchor: null, selected: [] });
     vi.spyOn(api, 'snoozeChat').mockResolvedValue(undefined as never);
-    vi.spyOn(api, 'archiveChat').mockResolvedValue(undefined as never);
+    vi.spyOn(api, 'archiveChat').mockResolvedValue({ ok: true });
     seedThree();
   });
 

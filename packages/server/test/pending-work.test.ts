@@ -1,12 +1,13 @@
 import { describe, it, expect } from 'vitest';
 import type { GoalPhase, GoalSetView } from '@patch/wire';
-import { describePending, pendingWork } from '../src/pending-work.js';
+import { archiveCancelled, pendingWork } from '../src/pending-work.js';
 
 const idle = {
   pendingWake: null,
   goalSet: null,
   backgroundTasks: 0,
   runningAgents: 0,
+  chatStatus: undefined,
 };
 
 const goalSetWith = (phase: GoalPhase): GoalSetView => ({
@@ -24,7 +25,6 @@ describe('pendingWork', () => {
   it('reports nothing for a chat with nothing in flight', () => {
     const p = pendingWork(idle);
     expect(p).toEqual({ wake: null, goal: null, watches: 0, agents: 0 });
-    expect(describePending(p)).toEqual([]);
   });
 
   it('separates watches from sub-agents', () => {
@@ -43,17 +43,24 @@ describe('pendingWork', () => {
     const goalSet = goalSetWith('waiting');
     const p = pendingWork({ ...idle, goalSet });
     expect(p.goal).toEqual({ title: 'ship it', phase: 'waiting' });
-    expect(describePending(p)).toEqual(['an open goal (waiting): ship it']);
   });
 
   it('ignores a finished goal set', () => {
     expect(pendingWork({ ...idle, goalSet: goalSetWith('met') }).goal).toBeNull();
   });
 
-  it('describes a wake and a loop', () => {
-    const once = pendingWork({ ...idle, pendingWake: { message: 'm', fireAt: 0 } });
-    expect(describePending(once)[0]).toMatch(/^a wake due at /);
-    const loop = pendingWork({ ...idle, pendingWake: { message: 'm', fireAt: 0, every: 60000 } });
-    expect(describePending(loop)).toEqual(['a recurring wake (every 60s)']);
+  it('reports a wake, a loop and a running turn as cancelled by archive', () => {
+    const once = archiveCancelled({ ...idle, pendingWake: { message: 'm', fireAt: 5 } });
+    expect(once).toMatchObject({ turn: false, wake: { fireAt: 5 } });
+    const loop = archiveCancelled({
+      ...idle,
+      pendingWake: { message: 'm', fireAt: 0, every: 60000 },
+    });
+    expect(loop.wake).toEqual({ fireAt: 0, every: 60000 });
+    const running = archiveCancelled({
+      ...idle,
+      chatStatus: { state: 'running' } as never,
+    });
+    expect(running.turn).toBe(true);
   });
 });

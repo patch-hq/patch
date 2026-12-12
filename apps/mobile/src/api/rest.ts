@@ -682,10 +682,13 @@ export const api = {
       body: { hostId, folder },
     }),
   archiveChat: (chatId: string, archived: boolean) =>
-    request<unknown>(`/api/chats/${chatId}/archive`, {
-      method: 'POST',
-      body: { archived, force: true },
-    }),
+    request<{ ok: true; cancelled?: import('@patch/wire').ArchiveCancelled }>(
+      `/api/chats/${chatId}/archive`,
+      {
+        method: 'POST',
+        body: { archived },
+      },
+    ),
   markChatsRead: (ids: string[]) =>
     request<unknown>('/api/chats/read', { method: 'POST', body: { target: { ids } } }),
   pinChat: (chatId: string, pinned: boolean) =>

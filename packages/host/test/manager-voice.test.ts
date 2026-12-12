@@ -74,7 +74,7 @@ function makeHost(overrides: Partial<ManagerVoiceHostDeps> = {}) {
       listChats: async () => CHATS,
       peekChat: async () => ({}),
     }),
-    archiveChat: vi.fn(async () => undefined),
+    archiveChat: vi.fn(async () => null),
     timers: vi.fn(async () => 'ok'),
     screens: vi.fn(async () => 'ok'),
     recordNote: (line) => notes.push(line),
