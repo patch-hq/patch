@@ -50,7 +50,7 @@ test.describe('overlay title bar', () => {
     await page.goto(HARNESS);
     await expect(page.getByTestId('sidebar')).toBeVisible();
 
-    await expect(page.locator('.sb-brand')).toHaveCSS('padding-left', `${INSET}px`);
+    expect(Math.round((await page.locator('.brand-mark').boundingBox())!.x)).toBe(INSET);
 
     // The measurement that actually matters: nothing in the top row is left of
     // where the lights are drawn. The lights are native and paint OVER the web
@@ -136,9 +136,7 @@ test.describe('overlay title bar', () => {
     expect(region).toBe('no-drag');
   });
 
-  test('the first tab row drags the window without swallowing Back, the tabs or +', async ({
-    page,
-  }) => {
+  test('the first tab row drags the window without swallowing the tabs or +', async ({ page }) => {
     await asDesktopWindow(page);
     await page.goto(HARNESS);
     const region = (loc: ReturnType<typeof page.locator>): Promise<string> =>
@@ -146,11 +144,28 @@ test.describe('overlay title bar', () => {
 
     await expect(page.locator('.tab-row-origin')).toBeVisible();
     expect(await region(page.locator('.tab-row-origin'))).toBe('drag');
-    // Back and Forward sit in the fixed `.nav-fixed` zone, punched out as a whole: the region
-    // does not inherit, so the buttons inside it compute `none` and take the zone's.
-    for (const sel of ['.pane-tab', '.tab-plus', '.nav-fixed']) {
+    for (const sel of ['.pane-tab', '.tab-plus']) {
       expect(await region(page.locator(sel).first())).toBe('no-drag');
     }
+    // Back and Forward live in the sidebar's drag-region brand row while it is
+    // up, so each button punches itself out there.
+    for (const testId of ['nav-back', 'nav-forward']) {
+      expect(await region(page.getByTestId(testId))).toBe('no-drag');
+    }
+  });
+
+  test('with the sidebar collapsed Back and Forward sit in the fixed slot, punched out of the drag row', async ({
+    page,
+  }) => {
+    await asDesktopWindow(page);
+    await page.goto(`${HARNESS}&sidebar=hidden`);
+    const region = (loc: ReturnType<typeof page.locator>): Promise<string> =>
+      loc.evaluate((el) => getComputedStyle(el).getPropertyValue('-webkit-app-region').trim());
+
+    await expect(page.locator('.nav-fixed')).toBeVisible();
+    // The region does not inherit, so the zone is punched out as a whole.
+    expect(await region(page.locator('.nav-fixed'))).toBe('no-drag');
+    expect(await region(page.locator('.tab-row-origin'))).toBe('drag');
   });
 
   test('the sidebar in its own window clears the lights too', async ({ page }) => {
@@ -159,7 +174,7 @@ test.describe('overlay title bar', () => {
     await asDesktopWindow(page);
     await page.goto('/app/dev-harness.html?route=/sidebar-window');
     await expect(page.getByTestId('sidebar')).toBeVisible();
-    await expect(page.locator('.sb-brand')).toHaveCSS('padding-left', `${INSET}px`);
+    expect(Math.round((await page.locator('.brand-mark').boundingBox())!.x)).toBe(INSET);
     const mark = await page.locator('.brand-mark').boundingBox();
     expect(mark!.x).toBeGreaterThanOrEqual(LIGHTS_RIGHT_EDGE);
   });
@@ -309,8 +324,7 @@ for (const banner of BANNERS) {
     const topRow = async () => {
       const brand = (await page.locator('.sb-brand').boundingBox())!;
       const mark = (await page.locator('.brand-mark').boundingBox())!;
-      const collapse = (await page.getByTestId('sidebar-collapse').boundingBox())!;
-      return { brand, mark, collapse };
+      return { brand, mark };
     };
 
     // Baseline: the staged-update banner is present from boot, so for that
@@ -323,11 +337,9 @@ for (const banner of BANNERS) {
     // The row is flush to the window's top, clears the lights horizontally,
     // and is exactly where it is with no banner (y=0, inset intact).
     expect(withBanner.brand.y).toBe(0);
-    await expect(page.locator('.sb-brand')).toHaveCSS('padding-left', `${INSET}px`);
+    expect(Math.round((await page.locator('.brand-mark').boundingBox())!.x)).toBe(INSET);
     expect(withBanner.mark.x).toBeGreaterThanOrEqual(LIGHTS_RIGHT_EDGE);
-    expect(withBanner.collapse.y + withBanner.collapse.height / 2).toBeLessThan(
-      LIGHTS_BOTTOM_EDGE + 3,
-    );
+    expect(withBanner.mark.y + withBanner.mark.height / 2).toBeLessThan(LIGHTS_BOTTOM_EDGE + 3);
 
     // The banner is below the top row, not over it, and the app still fills
     // the window (nothing pushed off the bottom).

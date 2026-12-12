@@ -1,9 +1,11 @@
 /* Sidebar up (docked, or alone in a detached sidebar window): its brand row is
-   the window's top-left, so the wordmark and the nav controls move right of
-   the lights. */
+   the window's top-left, so the wordmark moves right of the lights. Only the
+   first line shares their row; controls that wrap below it use the full width. */
 .overlay-titlebar .sb-brand {
-  padding-left: var(--overlay-titlebar-inset);
   -webkit-app-region: drag;
+}
+.overlay-titlebar .sb-brand > :first-child {
+  margin-left: calc(var(--overlay-titlebar-inset) - 20px);
 }
 .overlay-titlebar .sb-brand button,
 .overlay-titlebar .sb-brand input,
@@ -160,6 +162,11 @@
      collapse chevron is the last thing before the sidebar's edge. */
   padding: 18px var(--sb-inset) 14px 20px;
   gap: 8px;
+  /* When the wordmark and the controls cannot share a line (the 200px floor, or
+     the desktop shell's lights taking the left of the row) the controls drop to
+     a second line rather than clipping either. */
+  flex-wrap: wrap;
+  row-gap: 4px;
   border-bottom: 1px solid var(--line-soft);
 }
 
@@ -202,6 +209,7 @@
      collapse chevron becomes invisible and unclickable rather than merely
      cramped. `.brand-row` shrinks instead (see below). */
   flex-shrink: 0;
+  margin-left: auto;
 }
 
 .conn-dot {
@@ -579,13 +587,12 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  /* A flex item defaults to `min-width: auto`, i.e. it refuses to shrink below
-     its own content. That default is what pushed `.sb-brand-right` out of the
-     sidebar: this row simply took the width it wanted. It is the flexible side
-     of the brand header, so it gets an explicit floor of 0 and clips its own
-     content rather than displacing the controls. */
-  min-width: 0;
-  flex-shrink: 1;
+  /* The flexible side of the brand header: it takes the line's spare width and
+     clips its own content (the dev badge) rather than displacing the controls,
+     but never below the wordmark and its dot (24px display type, ~60px), so the
+     wordmark is never clipped: what does not fit wraps to the next line. */
+  flex: 1 1 0;
+  min-width: 64px;
   overflow: hidden;
 }
 @keyframes browse-skeleton-fade {

@@ -132,6 +132,17 @@
   border-radius: 12px;
   overflow: hidden;
 }
+/* Below 768px the sidebar is a drawer and there is one group: it fills the window
+   edge to edge (spec/14 § Groups). */
+@media (width < 768px) {
+  .pane-area {
+    padding: 0;
+  }
+  .group-view {
+    border: 0;
+    border-radius: 0;
+  }
+}
 .group-content {
   position: relative;
   display: flex;
@@ -326,6 +337,10 @@
 }
 .overlay-titlebar .three-col.sidebar-collapsed .pane-area {
   --row-start: calc(var(--overlay-titlebar-inset) + 36px);
+}
+/* The row sits in a card 9px below the window's top edge: 10px shorter puts the tabs on the lights' centre-line. */
+.overlay-titlebar .three-col.sidebar-collapsed .tab-row-origin {
+  flex-basis: 46px;
 }
 
 /* Drop zones drawn over a group while a tab is dragged: the outer quarter of a side

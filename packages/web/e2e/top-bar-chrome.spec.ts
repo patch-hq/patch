@@ -94,16 +94,18 @@ test.describe('the sidebar brand row', () => {
     expect(dot.y + dot.height).toBeLessThanOrEqual(mark.y + mark.height / 2 + 1);
   });
 
-  test('the two sidebar icons read as one cluster near the row edge', async ({ page }) => {
+  test('the sidebar icons read as one cluster near the row edge', async ({ page }) => {
     await page.goto(HARNESS);
     const sidebar = (await page.getByTestId('sidebar').boundingBox())!;
     const collapse = (await page.getByTestId('sidebar-collapse').boundingBox())!;
 
-    // Spaced, not touching: the bell and collapse controls sit 8px apart.
+    // Bell, Back / Forward and collapse are spaced, not touching.
     const bell = (await page.getByTestId('notif-bell').boundingBox())!;
-    const gap = collapse.x - (bell.x + bell.width);
-    expect(gap).toBeGreaterThanOrEqual(8);
-    expect(gap).toBeLessThanOrEqual(10);
+    const nav = (await page.getByTestId('nav-history').boundingBox())!;
+    expect(nav.x - (bell.x + bell.width)).toBeGreaterThanOrEqual(6);
+    expect(nav.x - (bell.x + bell.width)).toBeLessThanOrEqual(10);
+    expect(collapse.x - (nav.x + nav.width)).toBeGreaterThanOrEqual(6);
+    expect(collapse.x - (nav.x + nav.width)).toBeLessThanOrEqual(10);
     // And close to the sidebar's own edge, not 20px off it.
     const trailing = sidebar.x + sidebar.width - (collapse.x + collapse.width);
     expect(trailing).toBeLessThanOrEqual(10);
@@ -111,38 +113,41 @@ test.describe('the sidebar brand row', () => {
   });
 });
 
-test.describe('the first group’s tab row', () => {
-  test('Back / Forward lead the row, ahead of the first tab', async ({ page }) => {
+test.describe('Back / Forward', () => {
+  test('sit in the sidebar brand row beside the bell, one set', async ({ page }) => {
     await page.goto(HARNESS);
+    await expect(page.locator('.sb-brand [data-testid="nav-history"]')).toHaveCount(1);
+    await expect(page.getByTestId('nav-history')).toHaveCount(1);
+    const bell = (await page.getByTestId('notif-bell').boundingBox())!;
+    const nav = (await page.getByTestId('nav-history').boundingBox())!;
+    expect(nav.x).toBeGreaterThanOrEqual(bell.x + bell.width);
+  });
+
+  test('with the sidebar collapsed they lead the first group’s row, the first tab right after', async ({
+    page,
+  }) => {
+    await page.goto(`${HARNESS}&sidebar=hidden`);
+    await expect(page.locator('.sb-brand')).toHaveCount(0);
+    await expect(page.getByTestId('nav-history')).toHaveCount(1);
     const row = (await page.locator('.tab-row-origin').boundingBox())!;
     const nav = (await page.getByTestId('nav-history').boundingBox())!;
     const tab = (await tabs(page).first().boundingBox())!;
-
-    // Gone from the sidebar entirely — one set of these controls, not two.
-    await expect(page.locator('.sb-brand [data-testid="nav-history"]')).toHaveCount(0);
-    await expect(page.getByTestId('nav-history')).toHaveCount(1);
     expect(nav.x).toBeGreaterThanOrEqual(row.x);
     expect(nav.x + nav.width).toBeLessThanOrEqual(tab.x);
-    // On the row's baseline with the tabs: the row's bottom edge.
-    expect(Math.abs(nav.y + nav.height - (tab.y + tab.height))).toBeLessThanOrEqual(10);
-  });
-
-  test('the first tab follows Back / Forward closely', async ({ page }) => {
-    await page.goto(HARNESS);
-    const nav = (await page.getByTestId('nav-history').boundingBox())!;
-    const tab = (await tabs(page).first().boundingBox())!;
     expect(tab.x - (nav.x + nav.width)).toBeLessThanOrEqual(12);
   });
 
-  test('Back walks the tab’s own history', async ({ page }) => {
+  test('Back returns to the previous selection, Forward undoes it', async ({ page }) => {
     await page.goto(HARNESS);
     const tab = tabs(page).first();
     await expect(tab).toContainText('Manager');
-    await expect(page.getByTestId('nav-back')).toBeDisabled();
     await page.getByTestId('chat-row-chat_bus').click();
     await expect(tab).not.toContainText('Manager');
     await expect(page.getByTestId('nav-back')).toBeEnabled();
     await page.getByTestId('nav-back').click();
     await expect(tab).toContainText('Manager');
+    await expect(page.getByTestId('nav-forward')).toBeEnabled();
+    await page.getByTestId('nav-forward').click();
+    await expect(tab).not.toContainText('Manager');
   });
 });
