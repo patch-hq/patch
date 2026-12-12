@@ -85,7 +85,6 @@ import {
   parseScriptChatId,
   SCRIPT_ACTION_DEFAULT_TIMEOUT_MS,
   scriptVerdictLine,
-  DEFAULT_JOB_AUTONOMY_PROMPT,
 } from '@patch/wire/jobs';
 import type { JobGate, JobTrigger } from '@patch/wire/jobs';
 import type { HostLink } from '../host-link.js';
@@ -93,6 +92,7 @@ import { digestPayload, type JobLogs, type RunLogEntry } from './logs.js';
 import { evaluateFilter, filterContext } from './filter.js';
 import { jobFires, type Job, type JobAction, type JobsInterface } from './types.js';
 import { turnPhase, type TurnPhase } from '../chat-status.js';
+import { defaultPromptText, type PromptText } from '../prompt-text.js';
 
 // Escaping is off for every render here, passed PER RENDER: nothing rendered is
 // HTML (a prompt is a user turn in a chat, a key is a chat-key slug). Assigning
@@ -307,10 +307,11 @@ export interface DispatcherOptions {
    * The account-wide autonomy prompt (spec/08 § Autonomy prompt) — what a
    * fire is prefaced with unless its job carries its own override. Read per
    * fire, so an edit in Settings reaches the next fire. Absent (a test with
-   * no settings store) uses `DEFAULT_JOB_AUTONOMY_PROMPT`, the setting's own
-   * default value.
+   * no settings store) uses the catalogue's `job.autonomy` default.
    */
   autonomyPrompt?: () => string;
+  /** The catalogue text the dispatcher writes itself (the "ran late" lines), edits applied. */
+  promptText?: PromptText;
   /** Ack window override (tests). */
   ackTimeoutMs?: number;
   /** Resends of an unanswered fire before it is a dispatch-error (default 2). */
@@ -700,6 +701,7 @@ export class JobDispatcher {
   private readonly chatPhase: (chatId: string) => TurnPhase | null;
   private readonly defaultModel: () => string | undefined;
   private readonly autonomyPrompt: () => string;
+  private readonly promptText: PromptText;
 
   /**
    * The `model` field for a fire's spawn frame: the action's own choice, else
@@ -774,7 +776,8 @@ export class JobDispatcher {
     this.hostTakesPayload = opts.hostTakesPayload ?? ((): boolean => false);
     this.chatPhase = opts.chatPhase ?? ((): TurnPhase | null => null);
     this.defaultModel = opts.defaultModel ?? ((): string | undefined => undefined);
-    this.autonomyPrompt = opts.autonomyPrompt ?? ((): string => DEFAULT_JOB_AUTONOMY_PROMPT);
+    this.promptText = opts.promptText ?? defaultPromptText;
+    this.autonomyPrompt = opts.autonomyPrompt ?? ((): string => this.promptText('job.autonomy'));
     this.chatLinks = opts.chatLinks;
     this.jobs = opts.jobs;
     this.ackTimeoutMs = opts.ackTimeoutMs ?? DEFAULT_ACK_TIMEOUT_MS;
@@ -2816,14 +2819,17 @@ export class JobDispatcher {
     const ev = entry.event;
     if (ev.type === 'chat.spawn_request') {
       const base = ev.name ?? entry.jobName ?? entry.jobId;
-      return { ...entry, event: { ...ev, name: `${base} — ran late (due ${due})` } };
+      return {
+        ...entry,
+        event: { ...ev, name: this.promptText('job.ran-late-name', { name: base, due }) },
+      };
     }
     if (ev.type === 'chat.input') {
       return {
         ...entry,
         event: {
           ...ev,
-          message: `[Ran late (due ${due}): its host was offline.]\n\n${ev.message}`,
+          message: `${this.promptText('job.ran-late-note', { due })}\n\n${ev.message}`,
         },
       };
     }

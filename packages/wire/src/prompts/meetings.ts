@@ -87,4 +87,28 @@ export const JOB_ENTRIES: readonly PromptEntry[] = [
     sentTo: sentToAll(),
     owner: 'patch',
   },
+  {
+    id: 'job.ran-late-name',
+    group: 'Background jobs',
+    title: 'Jobs: name of a chat that ran late',
+    readBy: 'Names the chat a scheduled job starts when its host was offline past the due time',
+    default: '{name} \u2014 ran late (due {due})',
+    slots: [
+      { name: 'name', meaning: "the job's name", required: true },
+      { name: 'due', meaning: 'when it was due, in the account time zone', required: true },
+    ],
+    sentTo: sentToAll(),
+    owner: 'patch',
+  },
+  {
+    id: 'job.ran-late-note',
+    group: 'Background jobs',
+    title: 'Jobs: note on a message that ran late',
+    readBy:
+      'Opens a message a scheduled job sends into a chat when its host was offline past the due time',
+    default: '[Ran late (due {due}): its host was offline.]',
+    slots: [{ name: 'due', meaning: 'when it was due, in the account time zone', required: true }],
+    sentTo: sentToAll(),
+    owner: 'patch',
+  },
 ];
