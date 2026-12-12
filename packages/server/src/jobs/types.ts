@@ -10,6 +10,7 @@ export {
   RecurrenceTrigger,
   FollowsTrigger,
   JobTrigger,
+  JobTriggerInput,
   SpawnAction,
   MessageAction,
   JobAction,

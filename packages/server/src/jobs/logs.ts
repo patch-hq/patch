@@ -23,6 +23,7 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
+import { assertValidAddressId } from './webhook/addresses.js';
 import { WebhookLastRequest, type JobRunStatus, type WebhookLast } from '@patch/wire/jobs';
 
 /**
@@ -171,15 +172,20 @@ export class JobLogs {
   }
 
   /** Overwrite the one most recent request of this kind: small, bounded, never swept. */
-  writeLast(jobId: string, kind: 'received' | 'rejected', entry: WebhookLastRequest): void {
-    assertValidJobId(jobId);
-    writeFileSync(join(this.webhooksDir, `${jobId}.${kind}.json`), JSON.stringify(entry), 'utf8');
+  writeLast(addressId: string, kind: 'received' | 'rejected', entry: WebhookLastRequest): void {
+    assertValidAddressId(addressId);
+    writeFileSync(
+      join(this.webhooksDir, `${addressId}.${kind}.json`),
+      JSON.stringify(entry),
+      'utf8',
+    );
   }
 
-  readLast(jobId: string): WebhookLast {
-    assertValidJobId(jobId);
+  /** The latest request an address received and the latest it turned away. */
+  readLast(addressId: string): WebhookLast {
+    assertValidAddressId(addressId);
     const read = (kind: string): WebhookLastRequest | undefined => {
-      const path = join(this.webhooksDir, `${jobId}.${kind}.json`);
+      const path = join(this.webhooksDir, `${addressId}.${kind}.json`);
       return existsSync(path)
         ? WebhookLastRequest.parse(JSON.parse(readFileSync(path, 'utf8')))
         : undefined;

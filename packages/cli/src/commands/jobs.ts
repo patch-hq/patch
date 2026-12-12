@@ -37,12 +37,15 @@ trigger (one of):
   {type:"recurrence", rrule:"FREQ=MONTHLY;BYDAY=SU;BYSETPOS=3;BYHOUR=9;BYMINUTE=0", timezone:"<IANA zone>"}
       For nth-weekday / date-range patterns cron cannot express. Bare RRULE
       value (no RRULE: label, no DTSTART); timezone is required.
-  {type:"webhook", check, secret?, shared?, handshake?, preset?, path?}
-      Fires on an inbound request to the job's own URL (or the shared one, when
-      shared). check: {type:"none"} | {type:"token", from:{in,name}, prefix?} |
+  {type:"webhook", address}
+      Listens on an address (its URL is /api/webhooks/<address>); several jobs can
+      share one, each narrowing what it takes with its own filter.
+  {type:"webhook", addressName?, check, secret?, handshake?, preset?}
+      Creates a new address for the job. check: {type:"none"} |
+      {type:"token", from:{in,name}, prefix?} |
       {type:"signature", header, hash, encoding, prefix?, content?, timestamp?, ...};
       secret is required for every check but none. 'patch jobs create --webhook
-      --preset <id>' fills the check in for a known sender; narrow with filter.
+      --preset <id>' fills the check in for a known sender.
   {type:"follows", jobId, on?:"success"|"any"}   after another job's run settles.
 
 action (one of; all but script need a prompt, a skill, or both):
@@ -161,6 +164,11 @@ export function registerJobsCommands(program: Command): void {
       `Webhook sender: ${WEBHOOK_PRESETS.map((p) => p.id).join(', ')} (default: no check)`,
     )
     .option('--secret <secret>', 'Webhook shared secret (required for any --preset)')
+    .option(
+      '--address <id>',
+      'Webhook: listen on this existing address (see `patch hooks list`) instead of making a new one',
+    )
+    .option('--address-name <name>', 'Webhook: name for the new address (default: the job name)')
     .option('--json', 'JSON output')
     .action(
       async (
@@ -183,6 +191,8 @@ export function registerJobsCommands(program: Command): void {
           webhook?: boolean;
           preset?: string;
           secret?: string;
+          address?: string;
+          addressName?: string;
         },
         cmd: Command,
       ) => {
@@ -289,28 +299,38 @@ export function registerJobsCommands(program: Command): void {
 
             let trigger: Record<string, unknown>;
             if (opts.webhook) {
-              // Webhook trigger. No preset means no check; a preset needs a --secret.
-              const preset = opts.preset === undefined ? undefined : webhookPreset(opts.preset);
-              if (opts.preset !== undefined && !preset) {
-                throw new Error(
-                  `invalid --preset '${opts.preset}' (expected one of: ${WEBHOOK_PRESETS.map((p) => p.id).join(', ')})`,
-                );
-              }
-              if (
-                preset &&
-                preset.secret !== 'handshake' &&
-                (opts.secret === undefined || opts.secret.length === 0)
-              ) {
-                throw new Error(`--secret is required with --preset ${preset.id}`);
-              }
-              trigger = {
-                type: 'webhook',
-                check: preset?.check ?? { type: 'none' },
-                ...(preset ? { preset: preset.id } : {}),
-                ...(preset?.handshake ? { handshake: preset.handshake } : {}),
-              };
-              if (opts.secret !== undefined && opts.secret.length > 0) {
-                trigger['secret'] = opts.secret;
+              if (opts.address !== undefined) {
+                if (opts.preset !== undefined || opts.secret !== undefined || opts.addressName) {
+                  throw new Error(
+                    '--address joins an existing address: its sender, secret and name are not set here',
+                  );
+                }
+                trigger = { type: 'webhook', address: opts.address };
+              } else {
+                // A new address. No preset means no check; a preset needs a --secret.
+                const preset = opts.preset === undefined ? undefined : webhookPreset(opts.preset);
+                if (opts.preset !== undefined && !preset) {
+                  throw new Error(
+                    `invalid --preset '${opts.preset}' (expected one of: ${WEBHOOK_PRESETS.map((p) => p.id).join(', ')})`,
+                  );
+                }
+                if (
+                  preset &&
+                  preset.secret !== 'handshake' &&
+                  (opts.secret === undefined || opts.secret.length === 0)
+                ) {
+                  throw new Error(`--secret is required with --preset ${preset.id}`);
+                }
+                trigger = {
+                  type: 'webhook',
+                  check: preset?.check ?? { type: 'none' },
+                  ...(opts.addressName ? { addressName: opts.addressName } : {}),
+                  ...(preset ? { preset: preset.id } : {}),
+                  ...(preset?.handshake ? { handshake: preset.handshake } : {}),
+                };
+                if (opts.secret !== undefined && opts.secret.length > 0) {
+                  trigger['secret'] = opts.secret;
+                }
               }
             } else {
               // Cron trigger. NO FALLBACK (H1-d5): validate the cron expression

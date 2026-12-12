@@ -89,8 +89,12 @@ function rewriteGithubUses(job: Obj): Obj {
   };
 }
 
-/** A job or body whose webhook trigger names a `scheme`, rewritten to the check it meant. */
-export function upgradeLegacyBody<T>(body: T): T {
+/**
+ * A job or body whose webhook trigger names a `scheme`, rewritten to the check it meant.
+ * A job read from disk keeps `shared`, which says which address it joins (migrate-addresses.ts);
+ * a body from a client does not: it asks for a new address like any other.
+ */
+export function upgradeLegacyBody<T>(body: T, keepShared = false): T {
   if (!isObj(body) || !isObj(body['trigger'])) return body;
   const trigger = body['trigger'];
   if (trigger['type'] !== 'webhook' || !('scheme' in trigger)) return body;
@@ -103,7 +107,7 @@ export function upgradeLegacyBody<T>(body: T): T {
     trigger: {
       ...rest,
       check: entry.check,
-      ...(entry.shared ? { shared: true } : {}),
+      ...(entry.shared && keepShared ? { shared: true } : {}),
       ...(entry.preset ? { preset: entry.preset } : {}),
     },
   };
@@ -120,5 +124,5 @@ export function upgradeStoredJob(raw: unknown): unknown {
       trigger: { type: 'webhook', check: { type: 'none' } },
     };
   }
-  return upgradeLegacyBody(raw);
+  return upgradeLegacyBody(raw, true);
 }

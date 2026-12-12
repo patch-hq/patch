@@ -59,6 +59,7 @@ describe('legacy schemes', () => {
     ],
   ])('%s becomes a check, and the result is a valid job body', (scheme, check) => {
     const t = triggerOf(scheme) as { check: unknown; secret: string; scheme?: string };
+    expect(t).not.toHaveProperty('address');
     expect(t.check).toMatchObject(check);
     expect(t.scheme).toBeUndefined();
     expect(t.secret).toBe('s');
@@ -73,9 +74,13 @@ describe('legacy schemes', () => {
     }
   });
 
-  it('puts a former todoist job on the shared URL', () => {
-    expect(triggerOf('todoist')).toMatchObject({ shared: true });
-    expect(triggerOf('github')).not.toHaveProperty('shared');
+  it('marks a stored todoist job shared (it joins the sender address) but not a client body', () => {
+    const job = { name: 'n', trigger: trigger('todoist'), action: ACTION };
+    expect(upgradeStoredJob(job)).toMatchObject({ trigger: { shared: true } });
+    expect(triggerOf('todoist')).not.toHaveProperty('shared');
+    expect(upgradeStoredJob({ ...job, trigger: trigger('github') })).not.toMatchObject({
+      trigger: { shared: true },
+    });
   });
 
   it('rewrites github.event and github.delivery in the filter, prompt and keys of a former github job', () => {
@@ -186,9 +191,10 @@ describe('the tap trigger', () => {
         }),
       ),
     );
-    const job = open().get('j_01M9K8BGXY9G2PPKYZ9QGDX1ZX')!;
-    expect(job.trigger).toMatchObject({
-      type: 'webhook',
+    const store = open();
+    const job = store.get('j_01M9K8BGXY9G2PPKYZ9QGDX1ZX')!;
+    expect(job.trigger).toEqual({ type: 'webhook', address: 'j_01M9K8BGXY9G2PPKYZ9QGDX1ZX' });
+    expect(store.getAddress('j_01M9K8BGXY9G2PPKYZ9QGDX1ZX')).toMatchObject({
       preset: 'github',
       check: { type: 'signature' },
     });
@@ -196,7 +202,7 @@ describe('the tap trigger', () => {
   });
 
   it('upgradeStoredJob leaves a current job as it is', () => {
-    const job = stored('j_new', { type: 'webhook', check: { type: 'none' } });
+    const job = stored('j_new', { type: 'webhook', address: 'j_new' });
     expect(upgradeStoredJob(job)).toBe(job);
   });
 });

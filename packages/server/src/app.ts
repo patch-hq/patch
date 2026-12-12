@@ -42,6 +42,7 @@ import type { TaskStore } from './tasks.js';
 import type { DraftAttachmentStore } from './draft-attachments.js';
 import type { FolderRegistry } from './folder-registry.js';
 import type { JobsInterface } from './jobs/types.js';
+import type { AddressBook } from './jobs/webhook/addresses.js';
 import type { JobDispatcher } from './jobs/dispatcher.js';
 import type { HooksInterface } from './hooks/types.js';
 import type { HookRunner } from './hooks/runner.js';
@@ -106,7 +107,7 @@ export interface BuildOptions {
   /** How long a direct call's cloud speech waits for the chat's host. Tests shorten it. */
   directSpeechTimeoutMs?: number;
   /** Inject a jobs store (tests); otherwise constructed from dataDir. */
-  jobsStore?: JobsInterface;
+  jobsStore?: JobsInterface & AddressBook;
   /** Inject a composer-draft store (tests); otherwise constructed from dataDir. */
   composerDrafts?: ComposerDraftStore;
   viewPosition?: ViewPositionStore;

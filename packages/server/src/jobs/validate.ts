@@ -18,7 +18,7 @@ import jsonata from 'jsonata';
 import rrulePkg from 'rrule';
 import { assertValidCron, isValidTimeZone } from '@patch/wire';
 import { nextOccurrence } from './recurrence.js';
-import type { JobCreateBody, JobPatchBody, JobTrigger, Queueing } from './types.js';
+import type { JobCreateBody, JobPatchBody, JobTriggerInput, Queueing } from './types.js';
 
 const { RRule } = rrulePkg;
 
@@ -78,7 +78,7 @@ export function assertValidQueueing(job: {
  * the trigger CHANGES, so a stored rule that has since run out can still be
  * loaded, renamed or disabled.
  */
-export function assertRecurrenceCanFire(trigger: JobTrigger | undefined, now: Date): void {
+export function assertRecurrenceCanFire(trigger: JobTriggerInput | undefined, now: Date): void {
   if (!trigger || trigger.type !== 'recurrence') return;
   if (nextOccurrence(trigger.rrule, trigger.timezone, now) === null) {
     throw new JobValidationError(
@@ -212,17 +212,6 @@ export function assertValidJobBody(body: JobCreateBody | JobPatchBody): void {
         }
       }
     }
-  }
-  if (
-    trigger &&
-    trigger.type === 'webhook' &&
-    trigger.shared === true &&
-    trigger.check.type === 'none'
-  ) {
-    throw new JobValidationError(
-      'a webhook on the shared URL needs a check, or every request would fire it',
-      'trigger.check',
-    );
   }
   if (typeof body.filter === 'string' && body.filter.length > 0) {
     try {

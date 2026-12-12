@@ -989,7 +989,7 @@ test('patch list (text): prints the full chatId', async () => {
 });
 
 // H1-d6: `patch hooks list` must emit the ingress URL for each webhook job.
-test('hooks list --json: emits the /api/webhooks/<jobId> URL', async () => {
+test('hooks list --json: emits the job address URL', async () => {
   await withSetup(
     (req) => {
       if (req.url === '/api/jobs')
@@ -997,7 +997,7 @@ test('hooks list --json: emits the /api/webhooks/<jobId> URL', async () => {
           status: 200,
           body: {
             jobs: [
-              { id: 'j_abc', name: 'wh', trigger: { type: 'webhook', check: { type: 'none' } } },
+              { id: 'j_abc', name: 'wh', trigger: { type: 'webhook', address: 'a_one' } },
               { id: 'j_cron', name: 'c', trigger: { type: 'cron', expression: '0 9 * * *' } },
             ],
           },
@@ -1011,14 +1011,13 @@ test('hooks list --json: emits the /api/webhooks/<jobId> URL', async () => {
       // Cron job excluded; webhook job carries a non-empty URL.
       assert.equal(parsed.hooks.length, 1);
       assert.equal(parsed.hooks[0]?.id, 'j_abc');
-      assert.equal(parsed.hooks[0]?.hookUrl, `${url}/api/webhooks/j_abc`);
+      assert.equal(parsed.hooks[0]?.hookUrl, `${url}/api/webhooks/a_one`);
     },
   );
 });
 
-// A sender with room for one callback URL drives every shared job through the
-// same endpoint (spec/08 § Shared ingress); a per-job URL here would be the wrong one.
-test('hooks list --json: shared jobs all report the ONE shared URL', async () => {
+// Several jobs on one address are driven through the same URL (spec/08 § Addresses).
+test('hooks list --json: jobs on one address all report its URL', async () => {
   await withSetup(
     (req) => {
       if (req.url === '/api/jobs')
@@ -1026,14 +1025,14 @@ test('hooks list --json: shared jobs all report the ONE shared URL', async () =>
           status: 200,
           body: {
             jobs: [
-              { id: 'j_td1', name: 'td one', trigger: { type: 'webhook', shared: true } },
-              { id: 'j_td2', name: 'td two', trigger: { type: 'webhook', shared: true } },
+              { id: 'j_td1', name: 'td one', trigger: { type: 'webhook', address: 'todoist' } },
+              { id: 'j_td2', name: 'td two', trigger: { type: 'webhook', address: 'todoist' } },
               {
                 id: 'j_td3',
                 name: 'td three',
-                trigger: { type: 'webhook', shared: true },
+                trigger: { type: 'webhook', address: 'todoist' },
               },
-              { id: 'j_abc', name: 'wh', trigger: { type: 'webhook', check: { type: 'none' } } },
+              { id: 'j_abc', name: 'wh', trigger: { type: 'webhook', address: 'j_abc' } },
             ],
           },
         };
@@ -1044,11 +1043,11 @@ test('hooks list --json: shared jobs all report the ONE shared URL', async () =>
       assert.equal(r.code, 0, `stderr=${r.stderr}`);
       const parsed = JSON.parse(r.stdout) as { hooks: Array<{ id: string; hookUrl: string }> };
       const byId = new Map(parsed.hooks.map((h) => [h.id, h.hookUrl]));
-      assert.equal(byId.get('j_td1'), `${url}/api/webhooks/shared`);
+      assert.equal(byId.get('j_td1'), `${url}/api/webhooks/todoist`);
       // Same URL for the second shared job — that is the whole point.
-      assert.equal(byId.get('j_td2'), `${url}/api/webhooks/shared`);
-      assert.equal(byId.get('j_td3'), `${url}/api/webhooks/shared`);
-      // Unshared ingress is unchanged.
+      assert.equal(byId.get('j_td2'), `${url}/api/webhooks/todoist`);
+      assert.equal(byId.get('j_td3'), `${url}/api/webhooks/todoist`);
+      // An address of its own is its own URL.
       assert.equal(byId.get('j_abc'), `${url}/api/webhooks/j_abc`);
     },
   );
@@ -1060,7 +1059,7 @@ test('hooks list (text): each row carries a non-empty URL', async () => {
       if (req.url === '/api/jobs')
         return {
           status: 200,
-          body: { jobs: [{ id: 'j_abc', trigger: { type: 'webhook', check: { type: 'none' } } }] },
+          body: { jobs: [{ id: 'j_abc', trigger: { type: 'webhook', address: 'j_abc' } }] },
         };
       return { status: 404, body: { error: 'not found' } };
     },

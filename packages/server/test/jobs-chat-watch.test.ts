@@ -15,8 +15,6 @@ const HOOK = {
   check: { type: 'token', from: { in: 'header', name: 'x-test' } },
   secret: 's',
 } as const;
-const CRON = { type: 'cron', expression: '* * * * *' } as const;
-const ACTION = { type: 'spawn', hostId: 'd1', folder: '/work', prompt: 'go' } as const;
 const MSG = { type: 'message', chatId: 'c1', prompt: 'fired', includePayload: true } as const;
 
 describe('chat watches', () => {

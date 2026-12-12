@@ -55,23 +55,42 @@ export const CronTrigger = z
   .strict();
 export type CronTrigger = z.infer<typeof CronTrigger>;
 
+/**
+ * A webhook job listens on an address (spec/08 § Addresses). The address holds
+ * the name, sender, secret, check and URL; the job holds only which one.
+ */
 export const WebhookTrigger = z
   .object({
     type: z.literal('webhook'),
-    /** How a request proves it is genuine. */
-    check: WebhookCheck,
-    /** The secret the check uses. Required by every check but `none`. */
-    secret: z.string().min(1).optional(),
-    /** Served on the one shared URL, so several jobs can listen to one sender. */
-    shared: z.boolean().optional(),
-    handshake: WebhookHandshake.optional(),
-    /** The sender picked in the editor; a label only, the check carries the behaviour. */
-    preset: z.string().min(1).optional(),
-    /** Cosmetic label only — URL secrecy comes from the unguessable jobId. */
+    /** The address the job listens on: `/api/webhooks/<address>`. */
+    address: z.string().min(1),
+    /** Cosmetic label only. */
     path: z.string().optional(),
   })
   .strict();
 export type WebhookTrigger = z.infer<typeof WebhookTrigger>;
+
+/**
+ * What a client sends for a webhook trigger: an existing address, or the
+ * settings of a new one, which the server creates for the job. The second form
+ * is also what older clients send.
+ */
+export const WebhookTriggerInput = z.union([
+  WebhookTrigger,
+  z
+    .object({
+      type: z.literal('webhook'),
+      /** Names the new address; the job's name when omitted. */
+      addressName: z.string().min(1).optional(),
+      check: WebhookCheck,
+      secret: z.string().min(1).optional(),
+      handshake: WebhookHandshake.optional(),
+      preset: z.string().min(1).optional(),
+      path: z.string().optional(),
+    })
+    .strict(),
+]);
+export type WebhookTriggerInput = z.infer<typeof WebhookTriggerInput>;
 
 /**
  * A general recurring schedule expressed as an RFC 5545 RRULE (spec/08 §
@@ -131,6 +150,15 @@ export const JobTrigger = z.discriminatedUnion('type', [
   FollowsTrigger,
 ]);
 export type JobTrigger = z.infer<typeof JobTrigger>;
+
+/** A trigger as a create or patch body states it. */
+export const JobTriggerInput = z.union([
+  CronTrigger,
+  WebhookTriggerInput,
+  RecurrenceTrigger,
+  FollowsTrigger,
+]);
+export type JobTriggerInput = z.infer<typeof JobTriggerInput>;
 
 /**
  * The model the action's chat runs on (spec/08 § Action), from the catalogue of
@@ -1003,7 +1031,7 @@ export const JobCreateBody = z
   .object({
     name: z.string().min(1),
     enabled: z.boolean().optional(),
-    trigger: JobTrigger,
+    trigger: JobTriggerInput,
     filter: z.string().nullable().optional(),
     gate: JobGate.nullable().optional(),
     action: JobAction,
@@ -1038,7 +1066,7 @@ export const JobPatchBody = z
   .object({
     name: z.string().min(1).optional(),
     enabled: z.boolean().optional(),
-    trigger: JobTrigger.optional(),
+    trigger: JobTriggerInput.optional(),
     filter: z.string().nullable().optional(),
     /** `null` removes the gate; omitted leaves it as it is. */
     gate: JobGate.nullable().optional(),

@@ -213,15 +213,6 @@ describe('archived jobs', () => {
       return { built, link };
     }
 
-    function webhookLines(jobId: string): Array<Record<string, unknown>> {
-      const p = join(dir, 'webhooks', `${jobId}.jsonl`);
-      if (!existsSync(p)) return [];
-      return readFileSync(p, 'utf8')
-        .split('\n')
-        .filter((l) => l.length > 0)
-        .map((l) => JSON.parse(l) as Record<string, unknown>);
-    }
-
     it('a webhook push to an archived job is refused 503, named as archived', async () => {
       const { built, link } = await setup();
       try {
@@ -234,7 +225,7 @@ describe('archived jobs', () => {
 
         const res = await built.app.inject({
           method: 'POST',
-          url: `/api/webhooks/${job.id}`,
+          url: `/api/webhooks/${(job.trigger as { address: string }).address}`,
           headers: { 'content-type': 'application/json' },
           payload: '{}',
         });
@@ -242,8 +233,6 @@ describe('archived jobs', () => {
         expect(res.statusCode).toBe(503);
         expect(res.json()).toEqual({ error: 'job archived' });
         expect(link.sent.some((s) => s.event.type === 'chat.spawn_request')).toBe(false);
-        // The refusal is in the firehose, saying which kind of inert it was.
-        expect(webhookLines(job.id).at(-1)?.['error']).toBe('job archived');
       } finally {
         await built.app.close();
       }
@@ -261,7 +250,7 @@ describe('archived jobs', () => {
 
         const res = await built.app.inject({
           method: 'POST',
-          url: `/api/webhooks/${job.id}`,
+          url: `/api/webhooks/${(job.trigger as { address: string }).address}`,
           headers: { 'content-type': 'application/json' },
           payload: '{}',
         });
@@ -272,7 +261,7 @@ describe('archived jobs', () => {
       }
     });
 
-    it('the shared fan-out skips an archived job and still fires a live one', async () => {
+    it('fan-out on an address skips an archived job and still fires a live one', async () => {
       const { built } = await setup();
       try {
         const live = built.jobs.create({
@@ -281,18 +270,12 @@ describe('archived jobs', () => {
             type: 'webhook',
             check: { type: 'token', from: { in: 'header', name: 'x-test' } },
             secret: 's3cret',
-            shared: true,
           },
           action: ACTION,
         });
         const away = built.jobs.create({
           name: 'away',
-          trigger: {
-            type: 'webhook',
-            check: { type: 'token', from: { in: 'header', name: 'x-test' } },
-            secret: 's3cret',
-            shared: true,
-          },
+          trigger: { type: 'webhook', address: (live.trigger as { address: string }).address },
           action: ACTION,
         });
         built.jobs.patch(away.id, { archived: true });
@@ -300,7 +283,7 @@ describe('archived jobs', () => {
         const raw = JSON.stringify({ event_name: 'item:added', event_data: { content: 'x' } });
         const res = await built.app.inject({
           method: 'POST',
-          url: '/api/webhooks/shared',
+          url: `/api/webhooks/${(live.trigger as { address: string }).address}`,
           headers: { 'content-type': 'application/json', 'x-test': 's3cret' },
           payload: raw,
         });

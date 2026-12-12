@@ -260,3 +260,40 @@ export const WebhookLast = z
   })
   .strict();
 export type WebhookLast = z.infer<typeof WebhookLast>;
+
+/**
+ * An address: where a sender posts, and how the request is shown to be genuine.
+ * Owned by the account; any number of jobs listen on one. Its URL is
+ * `/api/webhooks/<id>`.
+ */
+export const WebhookAddress = z
+  .object({
+    id: z.string().min(1),
+    name: z.string().min(1),
+    /** The sender picked in the editor; it only pre-fills the check. */
+    preset: z.string().min(1).optional(),
+    /** The secret the check uses. Required by every check but `none`. */
+    secret: z.string().min(1).optional(),
+    check: WebhookCheck,
+    handshake: WebhookHandshake.optional(),
+    createdAt: z.number().int(),
+    updatedAt: z.number().int(),
+  })
+  .strict();
+export type WebhookAddress = z.infer<typeof WebhookAddress>;
+
+/** An address as listed: with how many jobs listen on it. */
+export const WebhookAddressView = WebhookAddress.extend({ jobCount: z.number().int() }).strict();
+export type WebhookAddressView = z.infer<typeof WebhookAddressView>;
+
+/** Changes to an address; they apply to every job on it. `null` clears. */
+export const WebhookAddressPatch = z
+  .object({
+    name: z.string().min(1).optional(),
+    preset: z.string().min(1).nullable().optional(),
+    secret: z.string().min(1).nullable().optional(),
+    check: WebhookCheck.optional(),
+    handshake: WebhookHandshake.nullable().optional(),
+  })
+  .strict();
+export type WebhookAddressPatch = z.infer<typeof WebhookAddressPatch>;
