@@ -245,7 +245,10 @@ describe('TabRow', () => {
     two();
     mount();
     expect(screen.getAllByTestId('new-group')).toHaveLength(1);
-    expect(within(screen.getByTestId('tab-row-g2')).getByText('New group')).toBeTruthy();
+    expect(
+      within(screen.getByTestId('tab-row-g2')).getByRole('button', { name: 'New group' }),
+    ).toBeTruthy();
+    expect(screen.getByTestId('new-group').getAttribute('title')).toBe('New group');
     fireEvent.click(screen.getByTestId('new-group'));
     expect(groupsOf(store().root)).toHaveLength(3);
     expect(focusedRef(store())).toMatchObject({ kind: 'newChat' });

@@ -1,7 +1,7 @@
 // A group's row of tabs (scrolling sideways rather than squeezing), a + as a small
 // tab at the end, and, on the top-right group's row, the New group button.
 import { Fragment, useCallback, useState, type JSX, type MouseEvent } from 'react';
-import { Plus } from 'lucide-react';
+import { Columns2, Plus } from 'lucide-react';
 import type { Group, Tab, Workspace } from '../model/types.js';
 import { groupsOf } from '../model/tree.js';
 import { topRightGroup } from '../model/workspace.js';
@@ -96,10 +96,11 @@ export function TabRow({
           type="button"
           className="new-group-btn"
           data-testid="new-group"
+          aria-label="New group"
+          title="New group"
           onClick={() => useLayoutStore.getState().newGroup()}
         >
-          <Plus size={14} aria-hidden />
-          New group
+          <Columns2 size={16} aria-hidden />
         </button>
       ) : null}
     </div>

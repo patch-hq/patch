@@ -109,15 +109,16 @@ test.describe('the sidebar brand row', () => {
     const sidebar = (await page.getByTestId('sidebar').boundingBox())!;
     const collapse = (await page.getByTestId('sidebar-collapse').boundingBox())!;
 
-    // Bell, Back / Forward and collapse are spaced, not touching.
+    // Bell, collapse, then Back / Forward: spaced, not touching. Collapse sits
+    // before Back / Forward as the expand chevron does when the sidebar is closed.
     const bell = (await page.getByTestId('notif-bell').boundingBox())!;
     const nav = (await page.getByTestId('nav-history').boundingBox())!;
-    expect(nav.x - (bell.x + bell.width)).toBeGreaterThanOrEqual(6);
-    expect(nav.x - (bell.x + bell.width)).toBeLessThanOrEqual(10);
-    expect(collapse.x - (nav.x + nav.width)).toBeGreaterThanOrEqual(6);
-    expect(collapse.x - (nav.x + nav.width)).toBeLessThanOrEqual(10);
+    expect(collapse.x - (bell.x + bell.width)).toBeGreaterThanOrEqual(6);
+    expect(collapse.x - (bell.x + bell.width)).toBeLessThanOrEqual(10);
+    expect(nav.x - (collapse.x + collapse.width)).toBeGreaterThanOrEqual(6);
+    expect(nav.x - (collapse.x + collapse.width)).toBeLessThanOrEqual(10);
     // And close to the sidebar's own edge, not 20px off it.
-    const trailing = sidebar.x + sidebar.width - (collapse.x + collapse.width);
+    const trailing = sidebar.x + sidebar.width - (nav.x + nav.width);
     expect(trailing).toBeLessThanOrEqual(10);
     expect(trailing).toBeGreaterThan(0);
   });
