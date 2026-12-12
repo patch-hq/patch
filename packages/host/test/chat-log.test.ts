@@ -736,7 +736,7 @@ describe('Host → history log', () => {
     daemon.shutdown();
   });
 
-  it('remembers accepted localIds across a restart; Continue after a cut-off turn runs under a new id', async () => {
+  it('remembers accepted localIds across a restart; the continuation of a cut-off turn runs under a new id', async () => {
     const home = tmp('chatlog-ids-');
     const folder = tmp('chatlog-ids-folder-');
     {
@@ -788,11 +788,8 @@ describe('Host → history log', () => {
       sdk.enqueue([{ type: 'assistant', content: 'two again', sessionId: 'S' }]);
       daemon.startup.hydrate();
       await new Promise((r) => setTimeout(r, 30));
-      // The cut-off turn is not re-sent (spec/12 § Continue); Continue is an
-      // ordinary visible message under a new id.
-      expect(sdk.lastOptions()).toBeUndefined();
-      await daemon.continueChat('ids');
-      await new Promise((r) => setTimeout(r, 30));
+      // The cut-off turn is not re-sent; its continuation is an ordinary visible
+      // message under a new id.
       expect(sdk.lastOptions()?.prompt).toBe(CONTINUE_TEXT);
       daemon.shutdown();
     }

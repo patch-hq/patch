@@ -30,7 +30,7 @@ import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { TurnFailedError } from '../src/providers/claude/limits.js';
 import { type SdkBackend } from '../src/sdkBackend.js';
 import { readBack } from './helpers/readBack.js';
-import { asServerSees, lastFacts } from './serverView.js';
+import { asServerSees } from './serverView.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
 

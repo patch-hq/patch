@@ -275,7 +275,7 @@ describe('a chat session over a real runner', () => {
     expect(ledger2.in('completed').map((e) => e.localId)).toEqual(['a']);
   }, 30000);
 
-  it('after the process is killed, re-sends what it had not started under the same uuid and reports the one it had', async () => {
+  it('after the process is killed, sends again under the same uuid what the provider holds no session for, and what it had not started', async () => {
     const ledger = new Ledger(join(root, 'session.json'), 'b0', () => Date.now());
     const first = newSeen();
     const s1 = chat(ledger, first);
@@ -299,13 +299,15 @@ describe('a chat session over a real runner', () => {
     const ledger2 = new Ledger(join(root, 'session.json'), 'b0', () => Date.now());
     const s2 = chat(ledger2, second);
     await s2.resume(undefined);
-    expect(second.cutOff).toEqual([['a']]);
-    await until(() => received().length === 1, 'beta at the new claude');
-    expect(received()[0]?.uuid).toBe(messageUuid('b'));
+    // The spec names no session, so the provider holds nothing of alpha: both go again, in order.
+    expect(second.cutOff).toEqual([]);
+    await until(() => received().length === 2, 'both at the new claude');
+    expect(received().map((m) => m.uuid)).toEqual([messageUuid('a'), messageUuid('b')]);
     expect(runnerPid()).not.toBe(info.claudePid);
+    release('alpha');
     release('beta');
     await until(() => second.settles === 1, 'settle');
-    expect(ledger2.in('completed').map((e) => e.localId)).toEqual(['b']);
+    expect(ledger2.in('completed').map((e) => e.localId)).toEqual(['a', 'b']);
     await s2.close('shutdown');
   }, 30000);
 
