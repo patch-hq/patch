@@ -1674,6 +1674,7 @@
     "host.chat_facts:chats[].turns[]": {"kind":"object"},
     "host.chat_facts:chats[].turns[].branchId": {"kind":"string"},
     "host.chat_facts:chats[].turns[].turnId": {"kind":"string"},
+    "host.chat_facts:chats[].waitingForConnection": {"kind":"boolean","optional":true},
     "host.chat_facts:complete": {"kind":"boolean","optional":true},
     "host.chat_facts:hostId": {"kind":"string"},
     "host.component_install:": {"kind":"event"},

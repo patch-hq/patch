@@ -1776,6 +1776,8 @@ export const HostChatFacts = z
     pending: z.number().int().nonnegative(),
     /** The limit a turn owed on it met; null when no turn is owed. */
     owed: OwedLimit.nullable(),
+    /** A turn owed on it waits for its provider to be reachable again. Absent from hosts that predate it. */
+    waitingForConnection: z.boolean().optional(),
     /** Retired: no host schedules a retry. Still stated, always null, until the minimum protocol next rises. */
     retrying: z.object({ retryAt: z.number().int().optional() }).strict().nullable(),
     /** The agent declared it is blocked on the user. */

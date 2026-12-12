@@ -72,9 +72,10 @@ const OwedTurn = z
      * Why this turn is still owed after its last attempt ended. Absent
      * means it was genuinely running/queued when the process died.
      * A credit wait is released only by the account-credit machinery,
-     * never merely because the host restarted.
+     * never merely because the host restarted. A connection wait is
+     * released when the provider can be reached again.
      */
-    waitingFor: z.literal('credit').optional(),
+    waitingFor: z.enum(['credit', 'connection']).optional(),
     /**
      * The provider's own records showed it took this turn's message before the turn
      * stopped (`providerAck.ts`). Kept with a wait so that when it ends, the turn is

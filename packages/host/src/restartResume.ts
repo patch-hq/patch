@@ -32,8 +32,8 @@ export interface RestartResumeHost {
   readonly hostId: string;
   now(): number;
   emit(event: WireEvent): void;
-  /** A turn parked on credit stays parked, as before the restart. */
-  restoreCreditPark(chatId: string, turn: PendingTurn): void;
+  /** A turn parked on credit or a connection stays parked, as before the restart. */
+  restorePark(chatId: string, turn: PendingTurn): void;
   /** The turn's runner survived: send it on verbatim; the turn reattaches by its id. */
   reattachOwedTurn(chatId: string, turn: PendingTurn, localId: string): void;
   /** The turn is owed and was not reattached (its runner is gone, or it never had one). */
@@ -191,11 +191,11 @@ function resumeChat(
     );
     return;
   }
-  if (turn.waitingFor === 'credit') {
-    host.restoreCreditPark(m.chatId, turn);
+  if (turn.waitingFor !== undefined) {
+    host.restorePark(m.chatId, turn);
     host.logger.info(
       { chatId: m.chatId },
-      'resume: credit-blocked turn remains parked; restart did not interrupt it',
+      'resume: parked turn remains parked; restart did not interrupt it',
     );
     return;
   }

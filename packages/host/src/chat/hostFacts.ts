@@ -14,6 +14,7 @@ function isAtRest(f: HostChatFacts): boolean {
     f.requests.length === 0 &&
     f.pending === 0 &&
     f.owed === null &&
+    f.waitingForConnection !== true &&
     !f.declaredQuestion &&
     f.failed === null
   );
@@ -92,6 +93,7 @@ export class HostFacts {
           }
         : null,
       retrying: null,
+      ...(recovery.parkedOnConnection(chatId) ? { waitingForConnection: true } : {}),
       declaredQuestion: s.statusKind === 'question' && s.declaredStatus !== null,
       toolSince: this.oldestToolInFlight(chatId),
       failed:

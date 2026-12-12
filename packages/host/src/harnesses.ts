@@ -88,6 +88,12 @@ export interface HarnessTraits {
   readonly buildsAccountReport: boolean;
   /** What a turn refused for want of a sign-in says. `reason` is the credential check's own. */
   readonly signedOutMessage: (hostId: string, reason: string) => string;
+  /**
+   * Where the provider's API answers. A failed turn whose provider cannot be reached there waits
+   * for the connection instead of failing. Absent where the host cannot know (an agent's own
+   * service, a configured endpoint): such a turn fails as it is.
+   */
+  readonly apiOrigin?: string;
 }
 
 export const HARNESS_TRAITS: Record<HarnessId, HarnessTraits> = {
@@ -115,6 +121,7 @@ export const HARNESS_TRAITS: Record<HarnessId, HarnessTraits> = {
     buildsAccountReport: true,
     signedOutMessage: (hostId) =>
       `${hostId} isn't signed in to Claude, so this turn can't run. Sign in from Settings → Hosts.`,
+    apiOrigin: 'https://api.anthropic.com',
   },
   codex: {
     backendId: CODEX_BACKEND_ID,
@@ -160,8 +167,10 @@ export const HARNESS_TRAITS: Record<HarnessId, HarnessTraits> = {
  * Claude account, so nothing account-shaped applies to it, and its status line
  * is not generated on a Claude small-job model the user did not choose.
  */
+const { apiOrigin: _anthropic, ...claudeTraits } = HARNESS_TRAITS.claude;
+void _anthropic;
 const CLAUDE_ON_ENDPOINT: HarnessTraits = {
-  ...HARNESS_TRAITS.claude,
+  ...claudeTraits,
   rateLimitSweeps: false,
   turnRetrySafe: () => false,
   sessionBoundToAccount: false,

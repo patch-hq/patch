@@ -1,4 +1,5 @@
 import { harnessOfSessionId, HARNESS_TRAITS, harnessTraitsForModel } from './harnesses.js';
+import { providerReachable } from './providerReach.js';
 import { survivingTurn } from './durableTurn.js';
 import { SharedMcpPool } from './sharedMcp.js';
 import { mcpHttpHeaders } from './mcpClient.js';
@@ -231,6 +232,9 @@ export class Daemon implements ChatContext {
       now: options.now ?? (() => Date.now()),
       generateChatId: options.generateChatId ?? (() => ulid()),
       discoverMcpServers: options.discoverMcpServers ?? (() => []),
+      providerReachable:
+        options.providerReachable ??
+        (options.sdkBackendKind === 'real' ? providerReachable : async () => true),
       sharedMcp:
         options.sharedMcp ?? (options.sdkBackendKind === 'real' ? new SharedMcpPool() : undefined),
     };

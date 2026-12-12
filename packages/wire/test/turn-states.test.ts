@@ -66,6 +66,9 @@ describe('creditPause', () => {
       'out',
     );
     expect(creditPause({ chatStatus: { state: 'running' } })).toBeNull();
+    const offline = creditPause({ chatStatus: { state: 'paused', reason: 'no_connection' } });
+    expect(offline).toEqual({ kind: 'connection', resetsAt: null });
+    expect(creditPauseText(offline!)).toBe('no connection');
     expect(creditPause(undefined)).toBeNull();
   });
   it('never promises a reset that has passed, nor one a person must act on', () => {

@@ -142,7 +142,7 @@ export type FailureHost = ChatPart<
   | 'specialThread'
   | 'snooze'
   | 'reportHistoryFailure',
-  'hostId' | 'accountService' | 'durableTurns'
+  'hostId' | 'accountService' | 'durableTurns' | 'providerReachable'
 >;
 
 type LastError = ChatLastError;
@@ -208,7 +208,7 @@ export class FailureHandler {
     return { turnError: { code: 'sdk_error', message } };
   }
 
-  handle(chatId: string, err: unknown, turn: TurnRun): FailureOutcome {
+  async handle(chatId: string, err: unknown, turn: TurnRun): Promise<FailureOutcome> {
     const { host } = this;
     if (!turn.policy.settlesChat) return this.failOnTrack(chatId, err, turn);
     const errMsg = (err as Error).message ?? String(err);
@@ -256,7 +256,36 @@ export class FailureHandler {
       credentialRejected: this.credentialRejection(chatId, errMsg) !== undefined,
     });
     if (plan.tried) host.accounts.setTried(chatId, plan.tried);
+    if (await this.providerUnreachable(plan.action, traits.apiOrigin, turn)) {
+      return this.parkOnConnection(chatId, turn);
+    }
     return this.apply(chatId, err, errMsg, limit, plan.action, turn);
+  }
+
+  /** A plain failure of a turn that can wait, whose provider does not answer from here at all. */
+  private async providerUnreachable(
+    action: FailureAction,
+    origin: string | undefined,
+    turn: TurnRun,
+  ): Promise<boolean> {
+    if (action.kind !== 'fail' || action.sessionInvalid || action.blockedOnCredit) return false;
+    if (!turn.policy.parks || origin === undefined) return false;
+    return !(await this.host.opts.providerReachable(origin));
+  }
+
+  /** Nothing failed but the network: the turn waits for its provider and then goes on (spec/12 § Continue). */
+  private parkOnConnection(chatId: string, turn: TurnRun): FailureOutcome {
+    const { host } = this;
+    host.parks.parkOnConnection(chatId, {
+      message: turn.prompt,
+      localId: turn.localId,
+      retryOfSeq: turn.anchorSeq,
+      taken: this.taken(chatId, turn),
+    });
+    host.chatState.setActivity(chatId, 'idle');
+    host.emitState(chatId);
+    host.logger.warn({ chatId }, 'provider unreachable: the turn waits for the connection');
+    return { turnError: undefined };
   }
 
   private apply(
