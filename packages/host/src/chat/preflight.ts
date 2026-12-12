@@ -267,7 +267,8 @@ export class Preflight {
       activeBranch === writingTo ||
       !sessionOf(activeBranch) ||
       sessionOf(activeBranch)?.sessionId ||
-      !sessionOf(writingTo)?.sessionId
+      // The root's record may never have noted its session; the chat's own session is the one being resumed.
+      !(sessionOf(writingTo)?.sessionId ?? host.chatState.get(chatId)?.sessionId)
     )
       return false;
     host.logger.warn(
