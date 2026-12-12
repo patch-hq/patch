@@ -1,4 +1,5 @@
 import { makePreviewSnippet } from './prompt.js';
+import { StartRefused } from './sessionProcess.js';
 import { listTurnDirs, retireTurn, turnDirFor } from '../durableTurn.js';
 import { existsSync } from 'node:fs';
 import { chatDirOf, ChatMeta } from '../meta.js';
@@ -380,6 +381,8 @@ export class Startup {
       host.sessionTurns.resume(chatId).then(
         (carried) => this.closeOpenSessionTurns(chatId, carried),
         (err: unknown) => {
+          // A gate that refused the start has already said why in the chat.
+          if (err instanceof StartRefused) return;
           const reason = err instanceof Error ? err.message : String(err);
           host.logger.error({ chatId, err }, 'resume: the chat session could not be picked up');
           host.refusals.fail(chatId, 'sdk_error', `The turn could not be restarted: ${reason}`);
@@ -443,6 +446,8 @@ export class Startup {
   /** An owed turn's send that fails to start is said in the chat, not only the log: an idle chat with no word reads as finished. */
   refuseVisibly(chatId: string, sending: Promise<void> | undefined): void {
     void sending?.catch((err: unknown) => {
+      // A gate that refused the start has already said why in the chat.
+      if (err instanceof StartRefused) return;
       const reason = err instanceof Error ? err.message : String(err);
       this.host.logger.error({ chatId, err }, 'owed turn: could not be sent');
       this.host.refusals.fail(chatId, 'sdk_error', `The turn could not be restarted: ${reason}`);
