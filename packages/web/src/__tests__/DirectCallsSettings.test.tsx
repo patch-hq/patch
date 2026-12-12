@@ -137,7 +137,7 @@ describe('Direct calls', () => {
       'Speech to text',
       'Agent',
       'Text to speech',
-      'How the agent answers on a call Default',
+      'How the agent answers on a call',
       'Pause when quiet for',
     ]);
     expect(screen.getByTestId('direct-tts-device')).toHaveAttribute('aria-pressed', 'false');
