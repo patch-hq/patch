@@ -261,6 +261,7 @@ describe('C1 Control IPC: POST /chats/:id/archive (over UDS)', () => {
       });
       expect(arch.statusCode).toBe(200);
 
+      // An older CLI still sends `force`; the host drops it, since the server no longer refuses.
       const forced = await app.inject({
         method: 'POST',
         url: `/chats/${chatId}/archive`,
@@ -270,7 +271,7 @@ describe('C1 Control IPC: POST /chats/:id/archive (over UDS)', () => {
       expect(forced.statusCode).toBe(200);
       expect(asked).toEqual([
         { path: `/api/chats/${chatId}/archive`, body: { archived: true } },
-        { path: `/api/chats/${chatId}/archive`, body: { archived: true, force: true } },
+        { path: `/api/chats/${chatId}/archive`, body: { archived: true } },
       ]);
     } finally {
       await app.close();
