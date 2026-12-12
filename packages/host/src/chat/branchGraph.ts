@@ -25,6 +25,17 @@ interface SendBack {
   at: number;
 }
 
+/** The note that carries a side branch's conclusion to its parent; `when` is already spoken ("2 min ago"). */
+export function sendBackNote(
+  sb: { fromBranchName: string | null; summary: string },
+  when: string,
+): string {
+  return noteBlock(
+    `From ${(sb.fromBranchName ?? 'a side branch').replace(/[\]\r\n]+/g, ' ')}`,
+    `From ${sb.fromBranchName ?? 'a side branch'} (${when}): ${sb.summary}`,
+  );
+}
+
 export type BranchGraphHost = ChatPart<
   'chatLog' | 'turnControl' | 'sideTurns' | 'autoJobs' | 'refusals' | 'pump',
   'generateTitle' | 'summarizeBranchSendBack'
@@ -316,14 +327,7 @@ export class BranchGraph {
     const owed = this.owed.get(chatId)?.get(branchId) ?? [];
     this.owed.get(chatId)?.delete(branchId);
     const now = this.host.now();
-    return owed
-      .map((sb) =>
-        noteBlock(
-          `From ${(sb.fromBranchName ?? 'a side branch').replace(/[\]\r\n]+/g, ' ')}`,
-          `From ${sb.fromBranchName ?? 'a side branch'} (${spokenTime(sb.at, now, accountTimeZone())}): ${sb.summary}`,
-        ),
-      )
-      .join('');
+    return owed.map((sb) => sendBackNote(sb, spokenTime(sb.at, now, accountTimeZone()))).join('');
   }
 
   /**

@@ -263,12 +263,7 @@ export class VoiceBridge {
       .filter((m) => m.text.trim() !== '')
       .map((m) => `${m.role === 'user' ? 'User' : 'Voice'}: ${m.text}`);
     if (lines.length === 0) return '';
-    return noteBlock(
-      'Voice conversation',
-      'The user talked to this chat by voice since your last turn. A fast voice model answered ' +
-        'them without you. The conversation, in order:\n' +
-        lines.join('\n'),
-    );
+    return voiceConversationNote(lines);
   }
 
   private requireChat(chatId: string): void {
@@ -309,4 +304,14 @@ export class VoiceBridge {
       read: (fromSeq = -1) => readTrack(this.host.chatLog, chatId, meta, branchId, fromSeq),
     };
   }
+}
+
+/** The note that gives an agent the voice exchanges it has not seen, one line each. */
+export function voiceConversationNote(lines: readonly string[]): string {
+  return noteBlock(
+    'Voice conversation',
+    'The user talked to this chat by voice since your last turn. A fast voice model answered ' +
+      'them without you. The conversation, in order:\n' +
+      lines.join('\n'),
+  );
 }

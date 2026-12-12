@@ -22,6 +22,9 @@ import type { ChatContext, ChatPart } from './context.js';
 import { makePreviewSnippet } from './prompt.js';
 import type { TurnRun } from './turnRun.js';
 
+/** The note a fresh Manager session starts with: every chat that is open. */
+export const openChatsNote = (roster: string): string => noteBlock('Open chats', roster);
+
 export type PreflightHost = ChatPart<
   | 'accounts'
   | 'admission'
@@ -222,7 +225,7 @@ export class Preflight {
     run.prompt = host.specialThread.beforeTurn(run.chatId) + run.prompt;
     // A fresh Manager session knows every open chat; a roster that cannot be read fails the turn.
     if (!state.sessionId && host.opts.openChatsRoster) {
-      run.prompt = noteBlock('Open chats', await host.opts.openChatsRoster()) + run.prompt;
+      run.prompt = openChatsNote(await host.opts.openChatsRoster()) + run.prompt;
     }
   }
 

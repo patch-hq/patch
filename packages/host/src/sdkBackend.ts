@@ -1775,13 +1775,16 @@ function denyForDocMode(
     return null;
   }
   if (mode === 'change') return null;
+  return { behavior: 'deny', message: docModeDenyMessage(toolName, mode) };
+}
+
+/** What the agent is told when it edits a document that is open in suggest or comment mode. */
+export function docModeDenyMessage(toolName: string, mode: string): string {
   const tool = toolName === 'Edit' ? 'patch_doc_suggest' : 'patch_doc_suggest or patch_doc_comment';
-  return {
-    behavior: 'deny',
-    message:
-      `This document is open in ${mode} mode — direct ${toolName} is refused. ` +
-      `Use ${tool} instead, or ask the user to switch the document back to Change mode.`,
-  };
+  return (
+    `This document is open in ${mode} mode — direct ${toolName} is refused. ` +
+    `Use ${tool} instead, or ask the user to switch the document back to Change mode.`
+  );
 }
 
 /**

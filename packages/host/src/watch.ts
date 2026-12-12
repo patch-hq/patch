@@ -136,6 +136,58 @@ export interface WatchSchedulerDeps {
 const WATCH_DIR = 'watch';
 /** Metadata tag on the delivered turn — data not directive, like wake.ts's `[wake]`. */
 export const WATCH_PREFIX = '[watch]';
+
+type WatchText = Pick<WatchRecord, 'description' | 'command' | 'taskId'>;
+
+/** The turn text for a watch that was killed (host restart or reboot) and was not re-run. */
+export function watchKilledMessage(rec: WatchText, cause: string, tail: string): string {
+  return (
+    `${WATCH_PREFIX} "${rec.description}" was killed because ${cause}, and has NOT been re-run. ` +
+    `Command: ${rec.command}. Last output:\n${tail === '' ? '(none)' : tail}\n` +
+    `Call patch_watch_output("${rec.taskId}") for the full output. Decide whether to run it again.`
+  );
+}
+
+/** The turn text for a watch a reboot killed whose automatic re-run failed. */
+export function watchRerunFailedMessage(rec: WatchText, error: string): string {
+  return `${WATCH_PREFIX} "${rec.description}" was killed by a reboot and the automatic re-run failed: ${error}. Command: ${rec.command}.`;
+}
+
+/** The turn text for a watch restarted after a reboot. */
+export function watchRestartedMessage(rec: WatchText, remaining: string): string {
+  return `${WATCH_PREFIX} "${rec.description}" was restarted after a reboot (same command, ${remaining} of its timeout left). No action needed. Task ${rec.taskId}.`;
+}
+
+/** The turn text for a watch that hit its timeout. */
+export function watchTimedOutMessage(rec: WatchText, after: string): string {
+  return (
+    `${WATCH_PREFIX} "${rec.description}" timed out after ${after} and was killed. ` +
+    `Command: ${rec.command}. Call patch_watch_output("${rec.taskId}") to read its output.`
+  );
+}
+
+/** The turn text for lines a running watch printed that matched its wake pattern. */
+export function watchMatchMessage(
+  rec: WatchText & Pick<WatchRecord, 'wakeOnMatch'>,
+  count: number,
+  shown: string,
+  more: string,
+): string {
+  return `${WATCH_PREFIX} "${rec.description}" printed ${count === 1 ? 'a line' : `${count} lines`} matching /${rec.wakeOnMatch}/ and is still running (task ${rec.taskId}):\n${shown}${more}`;
+}
+
+/** The turn text for a watch that has finished: `summary` says how. */
+export function watchFinishedMessage(rec: WatchText, summary: string): string {
+  return (
+    `${WATCH_PREFIX} "${rec.description}" ${summary}. Command: ${rec.command}. ` +
+    `Call patch_watch_output("${rec.taskId}") to read its output.`
+  );
+}
+
+/** The turn text for a periodic check-in on a running watch: the user's prompt with its {names} filled. */
+export function watchCheckInMessage(prompt: string, vars: Record<string, string>): string {
+  return `${WATCH_PREFIX} ` + prompt.replace(/\{(\w+)\}/g, (m, k: string) => vars[k] ?? m);
+}
 const DEFAULT_POLL_MS = 3_000;
 export const DEFAULT_CHECK_IN_MS = 60 * 60 * 1000;
 export const DEFAULT_CHECK_IN_PROMPT = DEFAULT_WATCH_CHECK_IN_PROMPT;
@@ -633,12 +685,7 @@ export class WatchScheduler {
       endedAt: this.deps.now(),
     });
     const tail = this.output(rec.chatId, rec.taskId, 10);
-    await this.send(
-      rec,
-      `${WATCH_PREFIX} "${rec.description}" was killed because ${cause}, and has NOT been re-run. ` +
-        `Command: ${rec.command}. Last output:\n${tail === '' ? '(none)' : tail}\n` +
-        `Call patch_watch_output("${rec.taskId}") for the full output. Decide whether to run it again.`,
-    );
+    await this.send(rec, watchKilledMessage(rec, cause, tail));
   }
 
   /**
@@ -674,7 +721,7 @@ export class WatchScheduler {
       });
       await this.send(
         rec,
-        `${WATCH_PREFIX} "${rec.description}" was killed by a reboot and the automatic re-run failed: ${err instanceof Error ? err.message : String(err)}. Command: ${rec.command}.`,
+        watchRerunFailedMessage(rec, err instanceof Error ? err.message : String(err)),
       );
       return;
     }
@@ -690,10 +737,7 @@ export class WatchScheduler {
     });
     this.liveHandles.set(rec.taskId, child);
     const remaining = Math.max(0, (rec.timeoutSec ?? 0) * 1000 - (this.deps.now() - rec.startedAt));
-    await this.send(
-      rec,
-      `${WATCH_PREFIX} "${rec.description}" was restarted after a reboot (same command, ${formatDuration(remaining)} of its timeout left). No action needed. Task ${rec.taskId}.`,
-    );
+    await this.send(rec, watchRestartedMessage(rec, formatDuration(remaining)));
   }
 
   private async timeOut(rec: WatchRecord): Promise<void> {
@@ -706,11 +750,7 @@ export class WatchScheduler {
       signal: 'SIGKILL',
       endedAt: this.deps.now(),
     });
-    await this.send(
-      rec,
-      `${WATCH_PREFIX} "${rec.description}" timed out after ${formatDuration((rec.timeoutSec ?? 0) * 1000)} and was killed. ` +
-        `Command: ${rec.command}. Call patch_watch_output("${rec.taskId}") to read its output.`,
-    );
+    await this.send(rec, watchTimedOutMessage(rec, formatDuration((rec.timeoutSec ?? 0) * 1000)));
   }
 
   private checkInConfig(): { intervalMs: number; prompt: string } {
@@ -784,10 +824,7 @@ export class WatchScheduler {
       matched.length > MAX_MATCH_LINES_PER_WAKE
         ? `\n(+${matched.length - MAX_MATCH_LINES_PER_WAKE} more matching lines)`
         : '';
-    await this.send(
-      updated,
-      `${WATCH_PREFIX} "${rec.description}" printed ${matched.length === 1 ? 'a line' : `${matched.length} lines`} matching /${rec.wakeOnMatch}/ and is still running (task ${rec.taskId}):\n${shown}${more}`,
-    );
+    await this.send(updated, watchMatchMessage(rec, matched.length, shown, more));
   }
 
   /** Whenever a task's check-in is due while it is still running, ask the owning agent whether it is healthy. */
@@ -802,10 +839,7 @@ export class WatchScheduler {
       lastOutput: this.progressOf(rec).lastLine ?? 'none yet',
       taskId: rec.taskId,
     };
-    await this.send(
-      rec,
-      `${WATCH_PREFIX} ` + cfg.prompt.replace(/\{(\w+)\}/g, (m, k: string) => vars[k] ?? m),
-    );
+    await this.send(rec, watchCheckInMessage(cfg.prompt, vars));
   }
 
   private async send(rec: WatchRecord, message: string): Promise<void> {
@@ -848,11 +882,7 @@ export class WatchScheduler {
               ? `finished (killed by ${signal})`
               : 'finished (exit status unknown — the host restarted while it was running)';
     try {
-      await this.deps.deliver(
-        rec.chatId,
-        `${WATCH_PREFIX} "${rec.description}" ${summary}. Command: ${rec.command}. ` +
-          `Call patch_watch_output("${rec.taskId}") to read its output.`,
-      );
+      await this.deps.deliver(rec.chatId, watchFinishedMessage(rec, summary));
     } catch (err) {
       this.deps.logger.error(
         { chatId: rec.chatId, taskId: rec.taskId, err },

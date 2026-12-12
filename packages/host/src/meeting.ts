@@ -172,6 +172,47 @@ export interface CorrectInput {
  * A clip that could not be transcribed for a reason the panel states as-is
  * (e.g. the speech model is still being set up), not as a failure.
  */
+/** The note that gives a chat's agent the meeting panel as it stands, plus transcript it has not seen. */
+export function meetingContextNote(
+  s: MeetingState,
+  fresh: MeetingState['transcript'],
+  now: number,
+): string {
+  const lines: string[] = [
+    `A meeting is ${s.status} in this chat (running ${formatMeetingClock(meetingElapsedMs(s, now))}). Answer questions about it from what follows; look things up and use your tools when asked. Do not take actions on other people\'s behalf unless the user asks. When the user asks you to add to or change the notes (a point, research on a point, the summary), do it with the patch_meeting_notes tool and say what you changed; never state a figure without a source.`,
+  ];
+  if (s.summary)
+    lines.push(`Summary: ${s.summary.headline}`, ...s.summary.bullets.map((b) => `- ${b}`));
+  else if (s.now) lines.push(`Right now: ${s.now.headline}`, ...s.now.bullets.map((b) => `- ${b}`));
+  if (s.topics.length)
+    lines.push(
+      'Discussed:',
+      ...s.topics.map(
+        (t) =>
+          `- [${t.id}] ${formatMeetingClock(t.at)} ${t.title}${t.decided ? ' (decided)' : ''}: ${t.points.join('; ')}`,
+      ),
+    );
+  if (s.cards?.length)
+    lines.push(
+      "Research cards already on the user's panel:",
+      ...s.cards.map(
+        (c) =>
+          `- ${c.kind} "${c.title}"${c.verdict ? ` (${c.verdict})` : ''}: ${c.bullets.join('; ')}${c.source ? ` [${c.source.name} ${c.source.url}]` : ''}`,
+      ),
+    );
+  const pending = s.actions.filter((a) => a.status === 'pending' && a.kind === 'mine');
+  if (pending.length)
+    lines.push("Pending actions on the user's panel:", ...pending.map((a) => `- ${a.title}`));
+  if (fresh.length) {
+    let tx = fresh
+      .map((l) => `[${formatMeetingClock(l.at)} ${meetingSpeakerLabel(l, s.voices)}] ${l.text}`)
+      .join('\n');
+    if (tx.length > MAX_PROMPT_TRANSCRIPT_CHARS) tx = `…${tx.slice(-MAX_PROMPT_TRANSCRIPT_CHARS)}`;
+    lines.push('New transcript since your last turn:', tx);
+  }
+  return noteBlock('Meeting context', lines.join('\n'));
+}
+
 export class MeetingNotice extends Error {
   override readonly name = 'MeetingNotice';
 }
@@ -1042,42 +1083,7 @@ export class MeetingManager {
     const fresh = rt.state.transcript.slice(rt.deliveredUpTo);
     if (fresh.length === 0 && rt.state.status === 'ended') return undefined;
     rt.deliveredUpTo = rt.state.transcript.length;
-    const s = rt.state;
-    const lines: string[] = [
-      `A meeting is ${s.status} in this chat (running ${formatMeetingClock(meetingElapsedMs(s, this.now()))}). Answer questions about it from what follows; look things up and use your tools when asked. Do not take actions on other people\'s behalf unless the user asks. When the user asks you to add to or change the notes (a point, research on a point, the summary), do it with the patch_meeting_notes tool and say what you changed; never state a figure without a source.`,
-    ];
-    if (s.summary)
-      lines.push(`Summary: ${s.summary.headline}`, ...s.summary.bullets.map((b) => `- ${b}`));
-    else if (s.now)
-      lines.push(`Right now: ${s.now.headline}`, ...s.now.bullets.map((b) => `- ${b}`));
-    if (s.topics.length)
-      lines.push(
-        'Discussed:',
-        ...s.topics.map(
-          (t) =>
-            `- [${t.id}] ${formatMeetingClock(t.at)} ${t.title}${t.decided ? ' (decided)' : ''}: ${t.points.join('; ')}`,
-        ),
-      );
-    if (s.cards?.length)
-      lines.push(
-        "Research cards already on the user's panel:",
-        ...s.cards.map(
-          (c) =>
-            `- ${c.kind} "${c.title}"${c.verdict ? ` (${c.verdict})` : ''}: ${c.bullets.join('; ')}${c.source ? ` [${c.source.name} ${c.source.url}]` : ''}`,
-        ),
-      );
-    const pending = s.actions.filter((a) => a.status === 'pending' && a.kind === 'mine');
-    if (pending.length)
-      lines.push("Pending actions on the user's panel:", ...pending.map((a) => `- ${a.title}`));
-    if (fresh.length) {
-      let tx = fresh
-        .map((l) => `[${formatMeetingClock(l.at)} ${meetingSpeakerLabel(l, s.voices)}] ${l.text}`)
-        .join('\n');
-      if (tx.length > MAX_PROMPT_TRANSCRIPT_CHARS)
-        tx = `…${tx.slice(-MAX_PROMPT_TRANSCRIPT_CHARS)}`;
-      lines.push('New transcript since your last turn:', tx);
-    }
-    return noteBlock('Meeting context', lines.join('\n'));
+    return meetingContextNote(rt.state, fresh, this.now());
   }
 
   /** Stop timers (host shutdown). Meetings stay on disk. */

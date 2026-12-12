@@ -118,9 +118,14 @@ function skillRerunNote(state: ChatState, message: string): string | undefined {
   }
   const skill = discoverSkills(state.folder).find((s) => s.name === name);
   if (skill === undefined) return undefined;
+  return skillRerunBlock(name, readFileSync(skill.file, 'utf8'));
+}
+
+/** The note that carries a skill's current text when it is run a second time in a chat. */
+export function skillRerunBlock(name: string, content: string): string {
   return noteBlock(
     `Skill /${name} re-run`,
-    `You were already given /${name} earlier in this chat. This is its current content on disk; follow it in place of the earlier version.\n\n${readFileSync(skill.file, 'utf8')}`,
+    `You were already given /${name} earlier in this chat. This is its current content on disk; follow it in place of the earlier version.\n\n${content}`,
   );
 }
 
