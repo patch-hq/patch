@@ -174,6 +174,7 @@ describe('a tool description', () => {
 
   it('stops the turn with an error naming the prompt when the edit is empty', async () => {
     editPrompts({ 'tool.patch_peek': '' });
+    const events: Array<{ type: string }> = [];
     let ran = 0;
     const backend: SdkBackend = {
       run: async function* () {
@@ -188,15 +189,17 @@ describe('a tool description', () => {
       metaStore: createMetaStore(mkdtempSync(join(tmpdir(), 'patch-override-meta-'))),
       sdkBackend: backend,
       accountService: fakeAccountService(),
-      emit: () => undefined,
+      emit: (e) => void events.push(e),
       logger: pino({ level: 'silent' }),
       now: () => 1_700_000_000_000,
       generateChatId: () => 'chat-1',
     });
     const chatId = await daemon.spawner.spawn({ folder });
-    await expect(
-      daemon.pump.sendInput({ chatId, message: 'go', localId: 'L1', origin: 'machine' }),
-    ).rejects.toThrow(/prompt tool\.patch_peek/);
+    await daemon.pump.sendInput({ chatId, message: 'go', localId: 'L1', origin: 'machine' });
+    const refused = events.find((e) => e.type === 'chat.error') as
+      | { error: { message: string } }
+      | undefined;
+    expect(refused?.error.message).toMatch(/prompt tool\.patch_peek/);
     expect(ran).toBe(0);
   });
 });

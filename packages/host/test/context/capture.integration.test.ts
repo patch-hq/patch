@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { Daemon } from '../../src/chatRunner.js';
 import { joinAppended } from '../../src/chat/appendedPrompt.js';
 import { createMetaStore } from '../../src/meta.js';
-import { createMockSdkBackend } from '../../src/sdkBackend.js';
+import { createMockSdkBackend } from '../../src/providers/claude/mock.js';
 import { fakeAccountService } from '../../src/testingAccountService.js';
 import { editPrompts, resetPrompts } from '../helpers/promptEdits.js';
 import { INIT_MESSAGE } from './fixtures.js';

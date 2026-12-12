@@ -24,7 +24,7 @@ function setup(over: Partial<Record<string, unknown>> = {}) {
     logger: { info: vi.fn(), warn: vi.fn() },
     now: () => 1,
     emitState: vi.fn(),
-    recovery: { parkedOnCredit: () => false, accept: vi.fn() },
+    recovery: { parkedOnCredit: () => false, parked: () => undefined, accept: vi.fn() },
     parks: { newTry: vi.fn() },
     delegates: { isDelegate: () => false },
     lifecycle: { userTurnAccepted: vi.fn() },
@@ -42,41 +42,32 @@ const req = (o: Partial<SendInputOptions> = {}): SendInputOptions =>
   ({ chatId: 'c1', message: 'hi', localId: 'L1', ...o }) as SendInputOptions;
 
 describe('admission', () => {
-  it('accepts a new message: facts first, then the ack', () => {
+  it('takes a message into the chat: facts first, then the ack', () => {
     const { admission, emitted, state } = setup();
-    expect(admission.admit(req(), state)).toBe(true);
+    admission.accepted(req(), state);
     expect(emitted).toEqual(['facts', { type: 'chat.input_ack', chatId: 'c1', localId: 'L1' }]);
     expect(state.turnSummary).toBeNull();
   });
 
   it('re-acks a repeat of a held id without running it', () => {
-    const { admission, emitted, state } = setup();
-    expect(admission.admit(req({ localId: 'L-old' }), state)).toBe(false);
+    const { admission, emitted } = setup();
+    admission.redelivered('c1', 'L-old');
     expect(emitted).toEqual([{ type: 'chat.input_ack', chatId: 'c1', localId: 'L-old' }]);
   });
 
-  it('forgets what it has seen when a chat leaves', () => {
-    const { admission, state } = setup();
-    admission.admit(req(), state);
-    expect(admission.admit(req(), state)).toBe(false);
-    admission.forget('c1');
-    expect(admission.admit(req(), state)).toBe(true);
-  });
-
-  it('does not run an owed turn that is already running', () => {
-    const { admission, state } = setup({
-      pump: { pumping: new Set(), runningTurn: new Map([['c1', { localId: 'L1', message: 'x' }]]) },
-    });
-    expect(admission.admit(req({ own: true }), state)).toBe(false);
-  });
-
-  it('sends a message back to the queue while the chat is busy, once', () => {
-    const { admission, host, wire } = setup({ pump: { pumping: new Set(['c1']) } });
-    expect(admission.sendBack(req(), false, 0)).toBe('sent');
+  it('sends a message back to the queue while a recovery is waiting, once', () => {
+    const { admission, host, wire } = setup({ startup: { awaitingRecovery: new Set(['c1']) } });
+    expect(admission.sendBack(req(), 0)).toBe('sent');
     expect(wire).toHaveLength(1);
     expect(admission.sentBack.has('c1')).toBe(true);
     expect(host.pending.holdQueue).toHaveBeenCalledWith('c1');
-    expect(admission.sendBack(req({ localId: 'L-old' }), false, 0)).toBe(false);
+    expect(admission.sendBack(req({ localId: 'L-old' }), 0)).toBe(false);
+  });
+
+  it('takes a message straight in while the chat is working: only a park or a recovery holds one back', () => {
+    const { admission, wire } = setup({ pump: { pumping: new Set(['c1']) } });
+    expect(admission.sendBack(req(), 0)).toBe(false);
+    expect(wire).toHaveLength(0);
   });
 
   it('submitInput resolves once the message is accepted, not when its turn ends', async () => {
@@ -84,7 +75,7 @@ describe('admission', () => {
     let finish!: () => void;
     const turn = new Promise<void>((r) => (finish = r));
     (host.pump as { sendInput: unknown }).sendInput = async (r: SendInputOptions) => {
-      admission.admit(r, state);
+      admission.accepted(r, state);
       await turn;
     };
     await admission.submitInput(req());

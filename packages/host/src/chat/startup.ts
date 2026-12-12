@@ -404,7 +404,7 @@ export class Startup {
         retireTurn(turnDirFor(config, chatId));
       } catch (err) {
         host.logger.error(
-          { chatId, err },
+          { chatId, dir: turnDirFor(config, chatId), err },
           'resume: could not retire a leftover turn directory; it is left on disk',
         );
       }

@@ -221,7 +221,7 @@ function chat(
   });
 }
 
-const ledgerAt = (): Ledger => new Ledger(join(root, 'session.json'), () => Date.now());
+const ledgerAt = (): Ledger => new Ledger(join(root, 'session.json'), 'b0', () => Date.now());
 
 describe('a Codex chat session over a real runner', () => {
   it('runs three messages sent milliseconds apart in one turn of one process and settles once', async () => {

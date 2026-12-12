@@ -179,7 +179,7 @@ function chat(ledger: Ledger, seen: ReturnType<typeof newSeen>, attach?: { consu
   });
 }
 
-const ledgerAt = (): Ledger => new Ledger(join(root, 'session.json'), () => Date.now());
+const ledgerAt = (): Ledger => new Ledger(join(root, 'session.json'), 'b0', () => Date.now());
 
 describe('a chat session over a real runner and an ACP agent', () => {
   it('holds a burst of three and sends them one prompt after another, in one process, settling once', async () => {

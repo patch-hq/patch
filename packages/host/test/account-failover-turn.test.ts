@@ -10,7 +10,7 @@
 // which arrives on the credential itself — nothing is stamped on the chat.
 
 import { describe, expect, it, vi } from 'vitest';
-import { mkdirSync, mkdtempSync, realpathSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
@@ -109,6 +109,60 @@ describe('a spent account moves the chat on and the turn runs again', () => {
     // used again with nothing having to remember to move anything back.
     expect(metaStore.read(chatId)).not.toHaveProperty('accountId');
     expect(daemon.chatState.get(chatId)).not.toHaveProperty('accountId');
+  });
+
+  it('sends again the message the agent had started, once: the cut-off attempt is cancelled and the new one completes', async () => {
+    const prompts: string[] = [];
+    const home = mkdtempSync(join(tmpdir(), 'patch-failover-ledger-'));
+    const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-failover-ledger-folder-')));
+    const events: WireEvent[] = [];
+    let runN = 0;
+    let id = 0;
+    const daemon = new Daemon({
+      hostId: 'd1',
+      metaStore: createMetaStore(home),
+      sdkBackend: {
+        run: (opts: SdkRunOptions): AsyncGenerator<SdkEnvelope> => {
+          prompts.push(opts.prompt);
+          runN += 1;
+          const first = runN === 1;
+          async function* gen(): AsyncGenerator<SdkEnvelope> {
+            // The agent has begun the message when the account runs dry.
+            yield { type: 'assistant', content: 'working', raw: {} };
+            if (first) throw limitError(SPEND_LIMIT);
+            yield { type: 'result', sessionId: 'sess-1', content: 'done', raw: {} };
+          }
+          return gen();
+        },
+      },
+      accountService: fakeAccountService({
+        resolveCredential: async () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
+        nextAfterExhausted: () => 'a2',
+      }),
+      emit: (e) => events.push(e),
+      logger: silent,
+      now: () => 1_700_000_000_000,
+      generateChatId: () => `chat-${++id}`,
+    });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'go', localId: 'L1' });
+    await vi.waitFor(() => expect(prompts.length).toBeGreaterThanOrEqual(2), { timeout: 10_000 });
+    await vi.waitFor(() => expect(daemon.chatState.get(chatId)?.activity).toBe('idle'), {
+      timeout: 10_000,
+    });
+
+    // The message was begun on the first account and is sent again once, on the next.
+    expect(prompts).toEqual(['go', 'go']);
+    const ledger = JSON.parse(
+      readFileSync(join(home, 'chats', chatId, 'session.json'), 'utf8'),
+    ) as { entries: Array<{ localId: string; content: string; state: string }> };
+    const forGo = ledger.entries.filter((e) => e.content === 'go');
+    expect(forGo.map((e) => e.state)).toEqual(['cancelled', 'completed']);
+    // The person sees one message, not a repeat of it.
+    const userBubbles = events.filter(
+      (e) => e.type === 'chat.message' && (e as { role?: string }).role === 'user',
+    );
+    expect(userBubbles).toHaveLength(1);
   });
 
   it('does NOT mark the chat errored — the turn is being retried, not lost', async () => {
