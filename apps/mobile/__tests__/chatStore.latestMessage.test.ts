@@ -101,4 +101,29 @@ describe('latest message without a subscription', () => {
     expect(s.useChatStore.getState().chats['c1']!.preview).toBeNull();
     expect(s.useChatStore.getState().chats['c1']!.lastSeq).toBe(0);
   });
+  // The Manager card and every row show the agent's last reply (the host's
+  // `lastMessagePreview` rule), never what the person just said.
+  it("the person's own message, sent or echoed back, never replaces the agent's reply", async () => {
+    const s = await freshStore();
+    s.useChatStore
+      .getState()
+      .hydrate([
+        s.toChatListRow({ ...ENTRY, lastMessagePreview: 'the agent replied', lastSeq: 3 }),
+      ]);
+    s.useChatStore.getState().appendLocalUserMessage('c1', 'my question', 'L1');
+    expect(s.useChatStore.getState().chats['c1']!.preview).toBe('the agent replied');
+    s.useChatStore.getState().applyEvent({
+      type: 'chat.message',
+      chatId: 'c1',
+      seq: 4,
+      role: 'user',
+      content: 'my question',
+    });
+    expect(s.useChatStore.getState().chats['c1']!.preview).toBe('the agent replied');
+    s.useChatStore.getState().noteTranscriptHead('c1', [
+      { type: 'chat.message', chatId: 'c1', seq: 5, role: 'assistant', content: 'newer reply' },
+      { type: 'chat.message', chatId: 'c1', seq: 6, role: 'user', content: 'and another' },
+    ] as never);
+    expect(s.useChatStore.getState().chats['c1']!.preview).toBe('newer reply');
+  });
 });

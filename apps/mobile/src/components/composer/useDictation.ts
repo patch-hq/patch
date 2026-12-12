@@ -93,16 +93,36 @@ export function useDictation({
   // dictation — it carries on and its words land in the draft it started in
   // (spec/07 § Dictation into the composer — When the input is off screen).
   const sessionTokenRef = React.useRef<number | null>(null);
+  // A dictation into this chat started by an earlier composer that has since
+  // gone (the chat was left mid-dictation and opened again). This composer
+  // takes it over: the live words show in this input, the pill goes, and this
+  // input's controls finish or discard that recording, whose words then land
+  // here (spec/15 § Composer).
+  const adopted = useDictationSessionStore((st) =>
+    !editing &&
+    st.session !== null &&
+    st.session.target.key === chatId &&
+    st.session.target.draft === isNewChatDraft &&
+    st.session.token !== sessionTokenRef.current
+      ? st.session
+      : null,
+  );
+  const sendAfterAdoptedRef = React.useRef(false);
   const mountedRef = React.useRef(true);
   const screenFocusedRef = React.useRef(true);
   const inWindowRef = React.useRef(true);
   const rootRef = React.useRef<ViewInstance>(null);
   function publishVisibility(): void {
+    const visible = mountedRef.current && screenFocusedRef.current && inWindowRef.current;
     const token = sessionTokenRef.current;
-    if (token === null) return;
-    useDictationSessionStore
-      .getState()
-      .setVisible(token, mountedRef.current && screenFocusedRef.current && inWindowRef.current);
+    if (token !== null) {
+      useDictationSessionStore.getState().setVisible(token, visible);
+      return;
+    }
+    // A dictation into this chat that an earlier composer started (the chat was
+    // left and opened again): this input is where its words are going, so it
+    // stands in for the pill while it shows.
+    if (!editing) useDictationSessionStore.getState().setTargetVisible(chatId, visible);
   }
   // Whether the composer is inside the window (not scrolled out of sight).
   function checkInWindow(): void {
@@ -169,8 +189,9 @@ export function useDictation({
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
-      if (sessionTokenRef.current !== null && !editing) {
-        // The dictation outlives this composer: the pill takes over.
+      if (!editing) {
+        // The dictation outlives this composer — its own, or one it took over:
+        // the pill takes over.
         publishVisibility();
         return;
       }
@@ -185,7 +206,13 @@ export function useDictation({
   // of the user, after whatever they have typed since.
   React.useEffect(() => {
     if (editing) return;
-    return registerWordSink(chatId, (words) => d.updateDraft((cur) => appendAtEnd(cur, words)));
+    return registerWordSink(chatId, (words) => {
+      d.updateDraft((cur) => appendAtEnd(cur, words));
+      if (sendAfterAdoptedRef.current) {
+        sendAfterAdoptedRef.current = false;
+        submitRef.current();
+      }
+    });
   }, [chatId, editing]);
   // The screen this composer is on can be covered by another (a stack screen
   // stays mounted underneath): the pill stands in for it. Tapping the pill
@@ -331,6 +358,10 @@ export function useDictation({
   }
 
   async function commitDictation(): Promise<void> {
+    if (adopted !== null && adopted.phase === 'listening') {
+      adopted.controls.stop();
+      return;
+    }
     const handle = dictationRef.current;
     dictationRef.current = null;
     if (!handle) {
@@ -504,6 +535,11 @@ export function useDictation({
   React.useEffect(() => stopDictationMode, [chatId]);
   /** Discard the in-flight dictation (Clear button) — never lands any text. */
   function cancelDictation(): void {
+    if (adopted !== null) {
+      sendAfterAdoptedRef.current = false;
+      adopted.controls.cancel();
+      return;
+    }
     sendAfterDictationRef.current = false;
     discardedRef.current = true;
     dictationEpochRef.current += 1;
@@ -515,11 +551,25 @@ export function useDictation({
     publishEnd();
     if (handle) void handle.finish(false);
   }
+  // A taken-over dictation reads as this composer's own while it runs.
+  const adoptedMic: MicState | null =
+    adopted === null
+      ? null
+      : adopted.phase === 'listening'
+        ? 'recording'
+        : adopted.phase === 'transcribing'
+          ? 'transcribing'
+          : null;
+  const shownMic = adoptedMic ?? micState;
+  const shownPartial = adoptedMic !== null ? adopted!.partial : livePartial;
+  const shownSince = adoptedMic !== null ? adopted!.startedAt : undefined;
   return {
-    micState,
-    livePartial,
+    micState: shownMic,
+    livePartial: shownPartial,
     /** The mic is recording, or dictation mode is hearing words: the input is painted over by the mirror. */
-    livePreviewOn: micState !== 'idle' || livePartial !== '',
+    livePreviewOn: shownMic !== 'idle' || shownPartial !== '',
+    /** When a taken-over dictation began; undefined for this composer's own. */
+    since: shownSince,
     dictModeOn,
     dictPending,
     failedClip,
@@ -534,6 +584,11 @@ export function useDictation({
     retryFailedClip,
     /** Send pressed mid-dictation: end it and send once the words have landed. */
     requestSend(): void {
+      if (adoptedMic !== null) {
+        sendAfterAdoptedRef.current = true;
+        if (adoptedMic === 'recording') adopted!.controls.stop();
+        return;
+      }
       sendAfterDictationRef.current = true;
       if (micState === 'recording') void commitDictation();
     },

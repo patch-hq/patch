@@ -849,9 +849,12 @@ export const useChatStore = create<ChatState>((set, get) => ({
         }
         case 'chat.message': {
           const row = ensureRow(event.chatId);
-          // What was said is the chat's preview; a line (a failure, a divider, a notice the host
-          // wrote itself) is not what anyone said.
+          // The agent's last reply is the chat's preview, the same rule the host's
+          // `lastMessagePreview` follows: the person's own words are not news to them,
+          // and a line (a failure, a divider, a notice the host wrote itself) is not
+          // what anyone said.
           const quiet =
+            event.role !== 'assistant' ||
             event.error === true ||
             event.synthetic === true ||
             isRecoveryNotice(event) ||
@@ -1134,9 +1137,10 @@ export const useChatStore = create<ChatState>((set, get) => ({
       };
       if (typeof e.seq !== 'number') continue;
       if (e.seq > lastSeq) lastSeq = e.seq;
+      // The agent's reply, as in `chat.message`: never the person's own words.
       const spoken =
         e.type === 'chat.message' &&
-        (e.role === 'user' || e.role === 'assistant') &&
+        e.role === 'assistant' &&
         typeof e.content === 'string' &&
         !e.error &&
         !e.synthetic &&
@@ -1326,7 +1330,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         ...state.chats,
         [chatId]: {
           ...row,
-          preview: headCodePoints(content, 140),
+          // The preview stays the agent's last reply (chat.message above).
           // spec/14 § Sidebar ordering — optimistic, so the row moves to the
           // top of its folder the instant the user sends, not once the
           // host's `chat.state` round-trips back.

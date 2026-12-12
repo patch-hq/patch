@@ -45,7 +45,7 @@ describe('DictationPill', () => {
     expect(queryHost(r.root, byTestId('dictation-pill'))).toBeNull();
   });
 
-  it('shows the live words, then Transcribing, then the failure, with no buttons', () => {
+  it('shows the live words, then Transcribing, then the failure, with only a cancel button', () => {
     const r = renderRN(<DictationPill />);
     const token = st().begin({ key: 'c1', draft: false, label: 'Chat' }, controls);
     actSync(() => {
@@ -61,7 +61,17 @@ describe('DictationPill', () => {
     actSync(() => st().setPhase(token, 'error', 'timeout'));
     expect(textOf(findHost(r.root, byTestId('dictation-pill-text')))).toBe('timeout');
     expect(queryHost(r.root, byTestId('dictation-pill-retry'))).toBeNull();
+    expect(queryHost(r.root, byTestId('dictation-pill-cancel'))).not.toBeNull();
     expect(calls).toEqual([]);
+  });
+
+  it('its ✕ discards the dictation, without opening the chat', () => {
+    const r = renderRN(<DictationPill />);
+    const token = st().begin({ key: 'c1', draft: false, label: 'Chat' }, controls);
+    actSync(() => st().setVisible(token, false));
+    findHost(r.root, byTestId('dictation-pill-cancel')).props['onPress']();
+    expect(calls).toEqual(['cancel']);
+    expect(routerMock.push).not.toHaveBeenCalled();
   });
 
   it('can be dragged out of the way, and a tap is not a drag', () => {

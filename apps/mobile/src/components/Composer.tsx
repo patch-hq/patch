@@ -200,6 +200,7 @@ export function Composer({
                 : dictation.cancelDictation
           }
           clearLabel={dictModeOn ? 'Stop dictation mode' : 'Clear dictation'}
+          since={dictation.since}
         />
       ) : null}
       <ComposerField

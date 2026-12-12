@@ -37,7 +37,13 @@ describe('chat.message with error: true', () => {
   it('is not what anyone said, so it leaves the chat preview alone', () => {
     const s = useChatStore.getState();
     s.applyEvent({ type: 'chat.spawned', hostId: 'd1', chatId: 'cp', folder: '~/p' });
-    s.applyEvent({ type: 'chat.message', chatId: 'cp', role: 'user', content: 'hello', seq: 1 });
+    s.applyEvent({
+      type: 'chat.message',
+      chatId: 'cp',
+      role: 'assistant',
+      content: 'hello',
+      seq: 1,
+    });
     s.applyEvent({
       type: 'chat.message',
       chatId: 'cp',

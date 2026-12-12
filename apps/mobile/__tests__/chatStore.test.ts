@@ -1134,7 +1134,8 @@ describe('mobile chatStore', () => {
       const e = useChatStore.getState().timelines['c1']![0]!;
       expect(e.content).toBe('turn the lights on');
       expect(e.voice).toBe(true);
-      expect(useChatStore.getState().chats['c1']!.preview).toBe('turn the lights on');
+      // The person's own words are never the row's preview: that is the agent's last reply.
+      expect(useChatStore.getState().chats['c1']!.preview).toBeNull();
     });
 
     it("the voice agent's spoken reply shows without its [voice • …] tag, marked spoken", () => {
