@@ -22,10 +22,9 @@ import {
   TerminalSquare,
   type LucideIcon,
 } from 'lucide-react';
-import { SPECIAL_THREAD_IDS } from '@patch/wire';
+import { SPECIAL_THREAD_IDS, stripMarkdown } from '@patch/wire';
 import type { PatchWs } from '../api/ws.js';
 import { deriveChatTitle } from '../lib/chatTitle.js';
-import { stripMarkdown } from '../lib/stripMarkdown.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { SETTINGS_PAGES, SETTINGS_PAGE_ALIASES } from '../routes/settings/pages.js';
 import type { Kind, Ref, RefOf, Tab } from '../model/types.js';

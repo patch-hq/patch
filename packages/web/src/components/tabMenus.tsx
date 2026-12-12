@@ -2,7 +2,7 @@
 // right-click menu.
 import { useMemo, type JSX } from 'react';
 import { ExternalLink, Pencil, PanelTopClose } from 'lucide-react';
-import { SPECIAL_THREAD_IDS } from '@patch/wire';
+import { SPECIAL_THREAD_IDS, stripMarkdown } from '@patch/wire';
 import { TAB_KINDS } from '../layout/tabKinds.js';
 import { openRef } from '../lib/open.js';
 import { chatIdOf, activeTab } from '../model/select.js';
@@ -12,7 +12,6 @@ import { useLayoutStore } from '../stores/layoutStore.js';
 import { usePadsStore } from '../stores/padsStore.js';
 import { useExperimental } from '../stores/preferencesStore.js';
 import { deriveChatTitle } from '../lib/chatTitle.js';
-import { stripMarkdown } from '../lib/stripMarkdown.js';
 import { renameChat } from './chatActions.js';
 import type { ContextMenuItem } from './ContextMenu.js';
 import { CloseIcon } from './icons.js';

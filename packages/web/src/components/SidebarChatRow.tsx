@@ -41,6 +41,7 @@ import {
   archiveCancelledNote,
   isUnread,
   type DisplayBadge,
+  stripMarkdown,
 } from '@patch/wire';
 import { setChatsRead } from '../lib/chatReadMarks.js';
 import { StatusBadge } from './StatusBadge.js';
@@ -60,7 +61,6 @@ import { moveToTaskItem, tasksOn as tasksOnNow } from './taskMenu.js';
 import { chatName, snooze, snoozeUntilDone } from '../lib/snoozeApply.js';
 import { chosenNow, currentChoices } from '../lib/snoozePresets.js';
 import { useAmbiguousHostLabel } from '../lib/hostLabel.js';
-import { stripMarkdown } from '../lib/stripMarkdown.js';
 import { VoiceNoteButton } from './sidebar/VoiceNoteButton.js';
 import { ContextMenu, useContextMenu, type ContextMenuItem } from './ContextMenu.js';
 

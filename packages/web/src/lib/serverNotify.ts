@@ -1,4 +1,4 @@
-import { errorCopy, shouldShowNotification, type NotifyEvent } from '@patch/wire';
+import { errorCopy, shouldShowNotification, stripMarkdown, type NotifyEvent } from '@patch/wire';
 import { focusedChatId } from '../model/select.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { useUiStore } from '../stores/uiStore.js';
@@ -6,7 +6,6 @@ import { showBrowserNotification } from './browserNotifications.js';
 import { getDesktopBridge } from './desktopBridge.js';
 import { browserNotificationsOff } from './notificationsMaster.js';
 import { hasRecentInput } from './inputPresence.js';
-import { stripMarkdown } from './stripMarkdown.js';
 
 /**
  * Whether the user is in `chatId` on this computer: the window is visible and

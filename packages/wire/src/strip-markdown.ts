@@ -1,5 +1,5 @@
 // Flatten markdown to plain text for surfaces that render a single line
-// verbatim — sidebar titles/previews, native OS toasts — where `**x**`,
+// verbatim — sidebar and chat-list titles and previews, push and native OS toasts — where `**x**`,
 // `| a | b |`, `# h`, `[t](url)` etc. must not show as literal syntax.
 export function stripMarkdown(s: string): string {
   return (

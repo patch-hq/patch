@@ -18,8 +18,7 @@
 //   1. the server `name` (the AI title / user override), if set;
 //   2. "New chat" until it lands.
 
-import { SPECIAL_THREAD_IDS } from '@patch/wire';
-import { stripMarkdown } from './stripMarkdown.js';
+import { SPECIAL_THREAD_IDS, stripMarkdown } from '@patch/wire';
 
 /**
  * Best human-readable title for a chat. `name` is the server-authoritative
