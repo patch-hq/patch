@@ -52,6 +52,7 @@ export function __resetRouterMock(): void {
   _rootNavReady = true;
   _route = undefined;
   _navListeners = new Map();
+  _tabPressListeners = new Set();
 }
 
 /**
@@ -121,6 +122,25 @@ const navigationContainerRef = {
 };
 export function useNavigationContainerRef(): typeof navigationContainerRef {
   return navigationContainerRef;
+}
+
+let _tabPressListeners = new Set<() => void>();
+const navigationMock = {
+  isFocused: (): boolean => true,
+  addListener: (type: string, cb: () => void): (() => void) => {
+    if (type !== 'tabPress') return () => undefined;
+    _tabPressListeners.add(cb);
+    return () => {
+      _tabPressListeners.delete(cb);
+    };
+  },
+};
+/** Test helper: press the tab bar button of the screen under test. */
+export function __emitTabPress(): void {
+  for (const cb of [..._tabPressListeners]) cb();
+}
+export function useNavigation(): typeof navigationMock {
+  return navigationMock;
 }
 
 export function useSegments(): string[] {

@@ -31,7 +31,7 @@ import ChatsScreen from '../app/(tabs)/chats';
 import { useChatStore } from '../src/stores/chatStore';
 import { usePresenceStore } from '../src/stores/presenceStore';
 import { useUiStore } from '../src/stores/uiStore';
-import { __resetRouterMock, routerMock } from './stubs/expo-router';
+import { __emitTabPress, __resetRouterMock, routerMock } from './stubs/expo-router';
 import { __clearAllMmkv } from './stubs/mmkv';
 
 vi.mock('../src/lib/voiceNote', () => ({
@@ -495,6 +495,19 @@ describe('search — clearing and closing', () => {
     expect(hasText(r.root, 'Folder other')).toBe(true);
     await settle();
     expect(searchSpy).not.toHaveBeenCalled();
+    openSearch(r);
+    expect(findHost(r.root, byLabel('chats-search')).props.value).toBe('');
+  });
+});
+
+describe('search — Chats tab press', () => {
+  it('pressing the Chats tab closes search and drops the query', () => {
+    hydrateEverySection();
+    const r = renderRN(<ChatsScreen />);
+    openSearch(r);
+    type(r, 'pancakes');
+    actSync(() => __emitTabPress());
+    expect(queryHost(r.root, byLabel('chats-search'))).toBeNull();
     openSearch(r);
     expect(findHost(r.root, byLabel('chats-search')).props.value).toBe('');
   });
