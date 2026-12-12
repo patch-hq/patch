@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import * as contract from '@patch/wire/control';
+import { WebhookCheck, WebhookHandshake } from '@patch/wire/jobs';
 import { definedOnly, type ToolCtx } from './ctx.js';
 import { WEBHOOK_TOOL_TEXT as T } from './webhookToolText.js';
 
@@ -27,9 +28,15 @@ export function registerWebhooks(ctx: ToolCtx): void {
     'patch_webhook_get',
     {
       description: T.patch_webhook_get.description,
-      inputSchema: { webhook: str('patch_webhook_get', 'webhook') },
+      inputSchema: {
+        webhook: str('patch_webhook_get', 'webhook'),
+        show_secret: z.boolean().describe(words('patch_webhook_get', 'show_secret')).optional(),
+      },
     },
-    async (a) => run(contract.webhookGet, { body: { chatId, ...a } }),
+    async ({ webhook, show_secret }) =>
+      run(contract.webhookGet, {
+        body: definedOnly({ chatId, webhook, showSecret: show_secret }),
+      }),
   );
   server.registerTool(
     'patch_webhook_create',
@@ -38,6 +45,9 @@ export function registerWebhooks(ctx: ToolCtx): void {
       inputSchema: {
         name: str('patch_webhook_create', 'name'),
         sender: str('patch_webhook_create', 'sender'),
+        secret: str('patch_webhook_create', 'secret').optional(),
+        check: WebhookCheck.describe(words('patch_webhook_create', 'check')).optional(),
+        handshake: WebhookHandshake.describe(words('patch_webhook_create', 'handshake')).optional(),
         groups: strs('patch_webhook_create', 'groups').optional(),
       },
     },
@@ -51,6 +61,11 @@ export function registerWebhooks(ctx: ToolCtx): void {
         webhook: str('patch_webhook_update', 'webhook'),
         name: str('patch_webhook_update', 'name').optional(),
         sender: str('patch_webhook_update', 'sender').optional(),
+        secret: str('patch_webhook_update', 'secret').optional(),
+        check: WebhookCheck.describe(words('patch_webhook_update', 'check')).optional(),
+        handshake: WebhookHandshake.nullable()
+          .describe(words('patch_webhook_update', 'handshake'))
+          .optional(),
       },
     },
     async (a) => run(contract.webhookUpdate, { body: definedOnly({ chatId, ...a }) }),
@@ -71,6 +86,14 @@ export function registerWebhooks(ctx: ToolCtx): void {
       run(contract.webhookRotate, {
         body: definedOnly({ chatId, webhook, keepOldFor: keep_old_for }),
       }),
+  );
+  server.registerTool(
+    'patch_webhook_end_previous_secret',
+    {
+      description: T.patch_webhook_end_previous_secret.description,
+      inputSchema: { webhook: str('patch_webhook_end_previous_secret', 'webhook') },
+    },
+    async (a) => run(contract.webhookEndPrevious, { body: { chatId, ...a } }),
   );
   server.registerTool(
     'patch_webhook_delete',

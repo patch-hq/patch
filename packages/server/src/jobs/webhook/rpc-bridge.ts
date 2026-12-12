@@ -8,8 +8,11 @@ import type { Logger } from 'pino';
 import type { WireEvent } from '@patch/wire';
 import {
   KeepOldFor,
+  WebhookCheck as WebhookCheckSchema,
+  WebhookHandshake as WebhookHandshakeSchema,
   webhookPreset,
   WebhookRequestQuery,
+  type WebhookAddressPatch,
   type WebhookAddressView,
   type WebhookCheck,
 } from '@patch/wire/jobs';
@@ -28,10 +31,29 @@ const name = z.string().min(1);
 const names = z.array(name);
 const Bodies = {
   list: z.object({ group: name.optional() }).strict(),
-  get: z.object({ webhook: name }).strict(),
-  create: z.object({ name, sender: name, groups: names.optional() }).strict(),
-  update: z.object({ webhook: name, name: name.optional(), sender: name.optional() }).strict(),
+  get: z.object({ webhook: name, showSecret: z.boolean().optional() }).strict(),
+  create: z
+    .object({
+      name,
+      sender: name,
+      secret: name.optional(),
+      check: WebhookCheckSchema.optional(),
+      handshake: WebhookHandshakeSchema.optional(),
+      groups: names.optional(),
+    })
+    .strict(),
+  update: z
+    .object({
+      webhook: name,
+      name: name.optional(),
+      sender: name.optional(),
+      secret: name.optional(),
+      check: WebhookCheckSchema.optional(),
+      handshake: WebhookHandshakeSchema.nullable().optional(),
+    })
+    .strict(),
   rotate: z.object({ webhook: name, keepOldFor: KeepOldFor.optional() }).strict(),
+  end_previous_secret: z.object({ webhook: name }).strict(),
   delete: z.object({ webhook: name }).strict(),
   groups: z.object({}).strict(),
   group_create: z.object({ name, webhooks: names.optional() }).strict(),
@@ -98,23 +120,29 @@ export function attachWebhooksRpcBridge(opts: WebhooksBridgeOptions): () => void
       }
       case 'get': {
         const a = service.resolveAddress(body['webhook']);
-        return info(a, service.allows(chatId));
+        // Secrets are only given to a chat that asks for them and has access.
+        if (body['showSecret'] === true) service.requireAccess(chatId);
+        return info(a, body['showSecret'] === true);
       }
       case 'create': {
         service.requireAccess(chatId);
         const groups = (body['groups'] ?? []).map((g: string) => service.resolveGroup(g).id);
         const made = service.createAddress({
           name: body['name'],
-          ...service.senderToCheck(body['sender']),
+          ...service.senderToCheck(body['sender'], body['check']),
+          ...(body['secret'] !== undefined ? { secret: body['secret'] } : {}),
+          ...(body['handshake'] !== undefined ? { handshake: body['handshake'] } : {}),
           ...(groups.length > 0 ? { groups } : {}),
         });
         return {
           webhook: info(made.address, true),
           path: `/api/webhooks/${made.address.id}`,
           ...(made.secret !== undefined ? { secret: made.secret } : {}),
-          ...(made.address.preset && webhookNeedsOwnSecret(made.address)
+          ...(made.address.preset &&
+          body['secret'] === undefined &&
+          webhookNeedsOwnSecret(made.address)
             ? {
-                note: 'This sender gives you its own signing secret: set it on this webhook in Jobs → Webhooks.',
+                note: 'This sender makes its own signing secret: give it to this webhook with patch_webhook_update (secret).',
               }
             : {}),
         };
@@ -122,13 +150,7 @@ export function attachWebhooksRpcBridge(opts: WebhooksBridgeOptions): () => void
       case 'update': {
         service.requireAccess(chatId);
         const a = service.resolveAddress(body['webhook']);
-        const sender =
-          body['sender'] !== undefined ? service.senderToCheck(body['sender']) : undefined;
-        const patch = {
-          ...(body['name'] !== undefined ? { name: body['name'] } : {}),
-          ...(sender ? senderPatch(sender) : {}),
-        };
-        return info(jobs.patchAddress(a.id, patch), true);
+        return info(jobs.patchAddress(a.id, updatePatch(service, a, body)), true);
       }
       case 'rotate': {
         service.requireAccess(chatId);
@@ -140,6 +162,10 @@ export function attachWebhooksRpcBridge(opts: WebhooksBridgeOptions): () => void
             ? { oldSecretValidUntil: new Date(r.address.previousSecret.until).toISOString() }
             : {}),
         };
+      }
+      case 'end_previous_secret': {
+        service.requireAccess(chatId);
+        return info(service.endPreviousSecret(body['webhook']), true);
       }
       case 'delete': {
         service.requireAccess(chatId);
@@ -265,6 +291,44 @@ export function attachWebhooksRpcBridge(opts: WebhooksBridgeOptions): () => void
 }
 
 type Op = keyof typeof Bodies;
+
+/**
+ * What `patch_webhook_update` writes. A sender change replaces the check and handshake with the
+ * new sender's; without one, `check` and `handshake` change only a webhook that is already
+ * "other". `secret` is refused where nothing is checked.
+ */
+function updatePatch(
+  service: WebhookService,
+  current: WebhookAddressView,
+  body: Record<string, any>,
+): WebhookAddressPatch {
+  const sender: string = body['sender'] ?? service.senderLabel(current);
+  const isOther = sender.trim().toLowerCase() === 'other';
+  const keepsOther =
+    isOther && body['check'] === undefined && service.senderLabel(current) === 'other';
+  const patch: WebhookAddressPatch = {};
+  if (body['name'] !== undefined) patch.name = body['name'];
+  if (body['handshake'] !== undefined && !isOther) {
+    throw new WebhookServiceError('invalid_input', '`handshake` goes only with sender "other"');
+  }
+  if (body['sender'] !== undefined && !keepsOther) {
+    Object.assign(patch, senderPatch(service.senderToCheck(sender, body['check'])));
+  } else if (body['check'] !== undefined) {
+    if (!isOther) {
+      throw new WebhookServiceError('invalid_input', '`check` goes only with sender "other"');
+    }
+    patch.check = body['check'];
+  }
+  if (body['handshake'] !== undefined) patch.handshake = body['handshake'];
+  if (body['secret'] !== undefined) {
+    const check = patch.check ?? current.check;
+    if (check.type === 'none') {
+      throw new WebhookServiceError('invalid_input', 'a webhook with no check has no secret');
+    }
+    patch.secret = body['secret'];
+  }
+  return patch;
+}
 
 /** What a sender change writes: the check, and the preset it came from (or none). */
 function senderPatch(s: { preset?: string; bearer?: true; check?: WebhookCheck }): {

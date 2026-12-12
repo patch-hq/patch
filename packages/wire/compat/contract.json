@@ -3839,7 +3839,7 @@
     "patch.webhooks.request:": {"kind":"event"},
     "patch.webhooks.request:body": {"kind":"unknown","optional":true},
     "patch.webhooks.request:chatId": {"kind":"string"},
-    "patch.webhooks.request:op": {"kind":"enum","values":["list","get","create","update","rotate","delete","groups","group_create","group_rename","group_delete","group_add","group_remove","requests","request","subscribe","subscription_update","subscriptions","unsubscribe"]},
+    "patch.webhooks.request:op": {"kind":"enum","values":["list","get","create","update","rotate","end_previous_secret","delete","groups","group_create","group_rename","group_delete","group_add","group_remove","requests","request","subscribe","subscription_update","subscriptions","unsubscribe"]},
     "patch.webhooks.request:requestId": {"kind":"string"},
     "patch.webhooks.response:": {"kind":"event"},
     "patch.webhooks.response:error": {"kind":"object","optional":true},

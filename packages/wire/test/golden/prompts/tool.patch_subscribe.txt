@@ -1,4 +1,4 @@
-Wake this chat when a webhook or group receives a request that matches the filter. Asks the user to allow it unless this chat is on the access list. Lasts until you unsubscribe.
+Wake this chat with each matching request. Asks the user to allow it unless this chat has access. Lasts until you unsubscribe.
 [param] webhook: Webhook name.
 [param] webhook: Webhook name.
 [param] group: Group name.

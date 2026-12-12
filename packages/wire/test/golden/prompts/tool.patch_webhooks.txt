@@ -1,3 +1,3 @@
-List every webhook, with its groups and how many requests it took today. Anyone can call this.
+List every webhook, with its groups and how many requests it took today.
 [param] group: Only webhooks in this group.
 [param] group: Only webhooks in this group.

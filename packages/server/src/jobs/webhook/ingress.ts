@@ -15,7 +15,7 @@ import type { JobDispatcher } from '../dispatcher.js';
 import { jobFires } from '../types.js';
 import type { WebhookAddress, WebhookReached, WebhookRejection } from '@patch/wire/jobs';
 import type { Job, JobsInterface } from '../types.js';
-import { verifyCheck, type Verdict } from './check.js';
+import { verifyCheck, type SignatureDetail, type Verdict } from './check.js';
 import { echoReply, offeredSecret, type HandshakeReply } from './handshake.js';
 import { lastRequest, visibleHeaders } from './last.js';
 import { MASK, type RequestLog } from './requests.js';
@@ -226,7 +226,11 @@ export function registerWebhookRoutes(app: FastifyInstance, deps: WebhookIngress
         /** Write the request to the log; a log that cannot be written is said so, never skipped. */
         const log = (
           outcome: 'accepted' | 'rejected' | 'handshake',
-          extra: { rejected?: WebhookRejection; reached?: WebhookReached[] } = {},
+          extra: {
+            rejected?: WebhookRejection;
+            signature?: SignatureDetail;
+            reached?: WebhookReached[];
+          } = {},
         ): void => {
           const hidden = new Set(proofHeaders(address.check));
           try {
@@ -235,6 +239,7 @@ export function registerWebhookRoutes(app: FastifyInstance, deps: WebhookIngress
               at,
               outcome,
               ...(extra.rejected ? { rejected: extra.rejected } : {}),
+              ...(extra.signature ? { signature: extra.signature } : {}),
               method: wreq.method,
               headers: Object.fromEntries(
                 Object.entries(wreq.headers).map(([k, v]) => [k, hidden.has(k) ? MASK : v]),
@@ -266,7 +271,10 @@ export function registerWebhookRoutes(app: FastifyInstance, deps: WebhookIngress
         }
         if (!verdict.ok) {
           keepRejection(address, wreq, verdict);
-          log('rejected', { rejected: verdict.rejection });
+          log('rejected', {
+            rejected: verdict.rejection,
+            ...(verdict.signature ? { signature: verdict.signature } : {}),
+          });
           deps.logger.warn({ addressId, verdict }, 'webhook: rejected');
           return reply.code(401).send({ error: 'rejected' });
         }

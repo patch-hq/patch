@@ -51,6 +51,7 @@ export interface NewRequest {
   at: number;
   outcome: WebhookRequest['outcome'];
   rejected?: WebhookRequest['rejected'];
+  signature?: WebhookRequest['signature'];
   method: string;
   /** Lower-cased names; proof headers already shown as `••••`. */
   headers: Record<string, string>;
@@ -114,6 +115,7 @@ export class RequestLog {
       at: input.at,
       outcome: input.outcome,
       ...(input.rejected ? { rejected: input.rejected } : {}),
+      ...(input.signature ? { signature: input.signature } : {}),
       method: input.method,
       headers: input.headers,
       body: text.slice(0, REQUEST_BODY_KEEP),
