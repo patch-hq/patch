@@ -17,6 +17,7 @@ import { QuestionCard } from '../../components/QuestionCard.js';
 import { ArtifactCard } from './MessageAttachments.js';
 import { MessageEntry } from './MessageEntry.js';
 import { InboundRow } from './InboundRow.js';
+import { JobFire } from './JobFire.js';
 import { stripVoiceTag } from './NoticeLines.js';
 import { PermissionCard } from './PermissionCard.js';
 import { SystemLines } from './SystemLine.js';
@@ -114,6 +115,10 @@ export const TimelineEntry = memo(function TimelineEntry({
       ? jobSpawnLine(entry.content ?? '')
       : undefined);
   // Not from the person: another chat's `patch_send_to`, or a turn Patch started itself.
+  // A job's fire may be a subscription's delivery, which only the chat's own subscriptions can tell.
+  if (line?.type === 'trigger' && line.source === 'job') {
+    return <JobFire entry={{ ...entry, line }} chatId={chatId} notes={notes ?? []} />;
+  }
   const inbound = inboundOf(line ? { ...entry, line } : entry);
   if (inbound) return <InboundRow inbound={inbound} notes={notes} at={entry.messageAt} />;
   if (line) return <SystemLines entries={[{ ...entry, line }]} chatId={chatId} />;

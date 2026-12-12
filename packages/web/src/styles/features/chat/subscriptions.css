@@ -1,0 +1,111 @@
+/* A chat's webhook subscriptions: the Subscribed rows under its header, the card that asks to
+   allow one, and the opened payload of a request it delivered. */
+
+.sub-rows {
+  display: flex;
+  flex-direction: column;
+  border-bottom: 1px solid var(--line-soft);
+}
+.sub-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 24px;
+  font-size: var(--text-sm);
+}
+.sub-lab {
+  flex: none;
+  width: 84px;
+  color: var(--ink-3);
+}
+.sub-txt {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.sub-src {
+  flex: none;
+  font-weight: 500;
+  color: var(--ink-2);
+}
+.sub-pending {
+  flex: none;
+  color: var(--ink-3);
+  font-size: var(--text-min);
+}
+.sub-ic {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--ink-3);
+  cursor: pointer;
+}
+.sub-ic:hover,
+.sub-ic.on {
+  border-color: var(--line);
+  background: var(--bg-elevated);
+  color: var(--ink);
+}
+.sub-open {
+  padding: 0 24px 12px 120px;
+}
+.sub-json,
+.inbound-payload {
+  margin: 0;
+  padding: 10px 14px;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+  font: 14px/1.6 var(--font-mono);
+  color: var(--ink);
+  white-space: pre;
+  overflow-x: auto;
+}
+.inbound-payload {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.sub-ask {
+  margin: 8px 0;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--bg-elevated);
+  font-size: var(--text-sm);
+}
+.sub-ask-b {
+  line-height: 1.5;
+}
+.sub-ask-a {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 10px;
+}
+@container (max-width: 600px) {
+  .sub-row {
+    padding: 8px 14px;
+  }
+  .sub-txt {
+    flex-direction: column;
+    gap: 0;
+    white-space: normal;
+  }
+  .sub-lab {
+    width: auto;
+  }
+  .sub-open {
+    padding-left: 14px;
+  }
+}

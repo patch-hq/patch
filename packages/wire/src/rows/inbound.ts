@@ -34,25 +34,89 @@ export type Inbound =
       body: string;
       /** The generic machine turn, with nothing more specific to say. */
       generic: boolean;
+      /** A chat's subscription delivering a webhook request (spec/08 § Subscriptions). */
+      webhook?: true;
     };
 
+/** A chat's own subscription, as the row needs it to tell a delivery from any other job fire. */
+export interface WebhookSubscriptionRef {
+  /** The one line the chat gave for what it waits for; the delivered message carries it. */
+  name: string;
+  /** The webhook or group it listens on, named for the row when the request does not say which sender it was. */
+  sender?: string;
+}
+
+const EVENT_MARK = '\n\nTrigger event:\n```json\n';
+
+/** The request a subscription delivered: the JSON after "Trigger event:", and the sender it names. */
+function deliveredEvent(body: string, at: number): { json: string; sender?: string } {
+  const start = at + EVENT_MARK.length;
+  const end = body.lastIndexOf('\n```');
+  const text = end > start ? body.slice(start, end) : body.slice(start);
+  try {
+    const event: unknown = JSON.parse(text);
+    if (typeof event !== 'object' || event === null) return { json: text };
+    const { payload, webhook } = event as { payload?: unknown; webhook?: { name?: unknown } };
+    const sender = typeof webhook?.name === 'string' ? webhook.name : undefined;
+    return {
+      json: JSON.stringify(payload === undefined ? event : payload, null, 2),
+      ...(sender !== undefined ? { sender } : {}),
+    };
+  } catch {
+    // A body cut at the prompt's cap is not whole JSON: show it as it came.
+    return { json: text };
+  }
+}
+
+/** The subscription whose line this job fire carried, with the request it delivered; null for any other fire. */
+function deliveryOf(
+  body: string,
+  subscriptions: readonly WebhookSubscriptionRef[],
+): { sub: WebhookSubscriptionRef; json: string; sender?: string } | null {
+  for (const sub of subscriptions) {
+    const at = body.indexOf(`${sub.name}${EVENT_MARK}`);
+    if (at < 0) continue;
+    return { sub, ...deliveredEvent(body, at + sub.name.length) };
+  }
+  return null;
+}
+
 /** What a message is when it did not come from the person, or null when it did. */
-export function inboundOf(e: {
-  kind?: string;
-  role?: string;
-  content?: string;
-  line?: SystemLine;
-}): Inbound | null {
+export function inboundOf(
+  e: {
+    kind?: string;
+    role?: string;
+    content?: string;
+    line?: SystemLine;
+  },
+  subscriptions: readonly WebhookSubscriptionRef[] = [],
+): Inbound | null {
   const { line } = e;
-  if (line !== undefined) return line.type === 'trigger' ? automaticOf(line) : null;
+  if (line !== undefined) return line.type === 'trigger' ? automaticOf(line, subscriptions) : null;
   if (e.kind !== undefined && e.kind !== 'message') return null;
   if (e.role !== 'user') return null;
   const send = parseChatSend(e.content ?? '');
   return send ? { kind: 'from', ...send } : null;
 }
 
-function automaticOf(line: SystemLineOf<'trigger'>): Inbound | null {
+function automaticOf(
+  line: SystemLineOf<'trigger'>,
+  subscriptions: readonly WebhookSubscriptionRef[],
+): Inbound | null {
   if (PERSON_STARTED.has(line.source)) return null;
+  const delivery = line.source === 'job' ? deliveryOf(line.body, subscriptions) : null;
+  if (delivery) {
+    const sender = delivery.sender ?? delivery.sub.sender;
+    return {
+      kind: 'automatic',
+      what: sender === undefined ? 'Webhook' : `${sender} webhook`,
+      icon: 'eye',
+      detail: delivery.sub.name,
+      body: delivery.json,
+      generic: false,
+      webhook: true,
+    };
+  }
   const view = describeTrigger(line);
   return {
     kind: 'automatic',

@@ -2,6 +2,7 @@ import type { JSX } from 'react';
 import { Plus } from 'lucide-react';
 import { OpenableLink } from '../../../components/OpenableLink.js';
 import { shortcutTitle } from '../../../lib/shortcuts.js';
+import { JobsSeg } from '../../webhooks/JobsSeg.js';
 import { FilterMenu } from './FilterMenu.js';
 
 type FilterProps = Parameters<typeof FilterMenu>[0];
@@ -13,6 +14,7 @@ export function JobsToolbar({
 }: { query: string; setQuery(q: string): void } & FilterProps): JSX.Element {
   return (
     <header className="jl-toolbar">
+      <JobsSeg />
       <input
         type="search"
         className="jl-search"
