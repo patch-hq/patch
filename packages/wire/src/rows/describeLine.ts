@@ -257,6 +257,13 @@ export function describeLine(line: DescribableLine, fmt: LineFormat): LineView {
       return withBody({ icon: 'note', label: line.label, tone: 'neutral' }, line.text);
     case 'notice':
       return { icon: 'info', label: line.text, tone: 'neutral' };
+    case 'webhook_subscription':
+      return {
+        icon: 'eye',
+        label: `Allow this chat to subscribe to ${line.target}?`,
+        detail: clip(line.name),
+        tone: 'warn',
+      };
     default:
       return unknownLine(line);
   }

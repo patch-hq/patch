@@ -1,0 +1,3 @@
+Put webhooks in a group.
+[param] group: Group name.
+[param] webhooks: Webhook names.

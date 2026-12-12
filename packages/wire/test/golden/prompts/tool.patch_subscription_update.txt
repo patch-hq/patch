@@ -1,0 +1,6 @@
+Change a subscription's filter or description.
+[param] subscription: Subscription id.
+[param] filter: New filter.
+[param] filter: New filter.
+[param] description: New description.
+[param] description: New description.

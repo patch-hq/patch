@@ -1,0 +1,7 @@
+Wake this chat when a webhook or group receives a request that matches the filter. Asks the user to allow it unless this chat is on the access list. Lasts until you unsubscribe.
+[param] webhook: Webhook name.
+[param] webhook: Webhook name.
+[param] group: Group name.
+[param] group: Group name.
+[param] filter: JSONata over {payload, headers, now}. True means wake.
+[param] description: One line saying what you are waiting for. Shown on the chat and on each wake.

@@ -1,0 +1,2 @@
+End a subscription. Call it when you no longer need to be woken.
+[param] subscription: Subscription id.

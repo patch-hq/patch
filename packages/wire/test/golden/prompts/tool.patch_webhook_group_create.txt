@@ -1,0 +1,4 @@
+Make a group. A webhook can be in any number of groups.
+[param] name: Group name, e.g. "Personal messages".
+[param] webhooks: Webhooks to put in it.
+[param] webhooks: Webhooks to put in it.

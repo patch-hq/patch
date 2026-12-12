@@ -1,0 +1,3 @@
+Take webhooks out of a group.
+[param] group: Group name.
+[param] webhooks: Webhook names.

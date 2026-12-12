@@ -903,6 +903,53 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
       ],
     },
     {
+      name: 'patch_subscribe',
+      description:
+        'Wake this chat when a webhook or group receives a request that matches the filter. Asks the user to allow it unless this chat is on the access list. Lasts until you unsubscribe.',
+      params: [
+        {
+          path: 'webhook',
+          description: 'Webhook name.',
+        },
+        {
+          path: 'group',
+          description: 'Group name.',
+        },
+        {
+          path: 'filter',
+          description: 'JSONata over {payload, headers, now}. True means wake.',
+        },
+        {
+          path: 'description',
+          description:
+            'One line saying what you are waiting for. Shown on the chat and on each wake.',
+        },
+      ],
+    },
+    {
+      name: 'patch_subscription_update',
+      description: "Change a subscription's filter or description.",
+      params: [
+        {
+          path: 'subscription',
+          description: 'Subscription id.',
+        },
+        {
+          path: 'filter',
+          description: 'New filter.',
+        },
+        {
+          path: 'description',
+          description: 'New description.',
+        },
+      ],
+    },
+    {
+      name: 'patch_subscriptions',
+      description: "List this chat's subscriptions.",
+      params: [],
+    },
+    {
       name: 'patch_surface',
       description:
         "Bring this chat back into the user's view and tell them, when nothing is blocked and nothing is asked. It takes the chat out of Hidden/Archived, puts one line on its row in the sidebar, and sends a notification — you do NOT need patch_notify as well. Hold a high bar: the user may have twenty jobs finish overnight and wants the one or two that actually matter. A job that did what it always does and found nothing unusual should say NOTHING and stay hidden. Write the summary as the finding itself ('the backup has been failing silently since Tuesday'), not as a description of the run ('backup check complete').",
@@ -1002,6 +1049,16 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
           path: 'tv',
           description:
             'Which TV: its name or id (from patch_list_screens). Empty when there is only one.',
+        },
+      ],
+    },
+    {
+      name: 'patch_unsubscribe',
+      description: 'End a subscription. Call it when you no longer need to be woken.',
+      params: [
+        {
+          path: 'subscription',
+          description: 'Subscription id.',
         },
       ],
     },
@@ -1162,6 +1219,209 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
       description:
         "List this chat's webhook watches: id, the hook it listens on, filter and expiry.",
       params: [],
+    },
+    {
+      name: 'patch_webhook_create',
+      description:
+        'Make a new webhook. Returns the URL and secret to give to whatever sends to it.',
+      params: [
+        {
+          path: 'name',
+          description: 'What sends to it, e.g. "Phone".',
+        },
+        {
+          path: 'sender',
+          description:
+            'A preset (GitHub, Stripe, Telegram…), "bearer" or "other". Sets how requests are checked.',
+        },
+        {
+          path: 'groups',
+          description: 'Groups to put it in.',
+        },
+      ],
+    },
+    {
+      name: 'patch_webhook_delete',
+      description:
+        'Delete a webhook. Its URL stops working and everything listening to it is told.',
+      params: [
+        {
+          path: 'webhook',
+          description: 'Webhook name.',
+        },
+      ],
+    },
+    {
+      name: 'patch_webhook_get',
+      description:
+        'One webhook in full: sender, URL, groups, and the jobs and chats listening to it. The secret is included only for chats on the access list.',
+      params: [
+        {
+          path: 'webhook',
+          description: 'Webhook name.',
+        },
+      ],
+    },
+    {
+      name: 'patch_webhook_group_add',
+      description: 'Put webhooks in a group.',
+      params: [
+        {
+          path: 'group',
+          description: 'Group name.',
+        },
+        {
+          path: 'webhooks',
+          description: 'Webhook names.',
+        },
+      ],
+    },
+    {
+      name: 'patch_webhook_group_create',
+      description: 'Make a group. A webhook can be in any number of groups.',
+      params: [
+        {
+          path: 'name',
+          description: 'Group name, e.g. "Personal messages".',
+        },
+        {
+          path: 'webhooks',
+          description: 'Webhooks to put in it.',
+        },
+      ],
+    },
+    {
+      name: 'patch_webhook_group_delete',
+      description: 'Delete a group. Its webhooks stay; subscriptions to the group end.',
+      params: [
+        {
+          path: 'group',
+          description: 'Group name.',
+        },
+      ],
+    },
+    {
+      name: 'patch_webhook_group_remove',
+      description: 'Take webhooks out of a group.',
+      params: [
+        {
+          path: 'group',
+          description: 'Group name.',
+        },
+        {
+          path: 'webhooks',
+          description: 'Webhook names.',
+        },
+      ],
+    },
+    {
+      name: 'patch_webhook_group_rename',
+      description: 'Rename a group.',
+      params: [
+        {
+          path: 'group',
+          description: 'Group name.',
+        },
+        {
+          path: 'name',
+          description: 'New name.',
+        },
+      ],
+    },
+    {
+      name: 'patch_webhook_groups',
+      description: 'List the groups and the webhooks in each.',
+      params: [],
+    },
+    {
+      name: 'patch_webhook_request',
+      description:
+        'One request in full: headers, body, when it arrived, and whether it was accepted.',
+      params: [
+        {
+          path: 'id',
+          description: 'Request id.',
+        },
+      ],
+    },
+    {
+      name: 'patch_webhook_requests',
+      description:
+        'Read the requests a webhook or group has received, newest first. Bodies are cut short; use patch_webhook_request for one in full. Returns the total that match and a cursor for the next page.',
+      params: [
+        {
+          path: 'webhook',
+          description: 'Webhook name.',
+        },
+        {
+          path: 'group',
+          description: 'Group name: requests from all its webhooks.',
+        },
+        {
+          path: 'filter',
+          description: 'JSONata over {payload, headers, now}. Only matching requests.',
+        },
+        {
+          path: 'since',
+          description: 'ISO time. Only requests after it.',
+        },
+        {
+          path: 'last',
+          description: 'Just the most recent N. Replaces limit and cursor.',
+        },
+        {
+          path: 'limit',
+          description: 'Page size. Default 20, most 100.',
+        },
+        {
+          path: 'cursor',
+          description: 'From the previous page.',
+        },
+      ],
+    },
+    {
+      name: 'patch_webhook_rotate_secret',
+      description:
+        "Replace a webhook's secret. The old one can keep working for a while so the sender can be updated without losing requests.",
+      params: [
+        {
+          path: 'webhook',
+          description: 'Webhook name.',
+        },
+        {
+          path: 'keep_old_for',
+          description: '"none", "1h", "24h" or "7d". Default "none".',
+        },
+      ],
+    },
+    {
+      name: 'patch_webhook_update',
+      description: 'Rename a webhook or change its sender.',
+      params: [
+        {
+          path: 'webhook',
+          description: 'Webhook name.',
+        },
+        {
+          path: 'name',
+          description: 'New name.',
+        },
+        {
+          path: 'sender',
+          description: 'New sender.',
+        },
+      ],
+    },
+    {
+      name: 'patch_webhooks',
+      description:
+        'List every webhook, with its groups and how many requests it took today. Anyone can call this.',
+      params: [
+        {
+          path: 'group',
+          description: 'Only webhooks in this group.',
+        },
+      ],
     },
     {
       name: 'view_file',

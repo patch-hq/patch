@@ -1,0 +1,2 @@
+Delete a group. Its webhooks stay; subscriptions to the group end.
+[param] group: Group name.

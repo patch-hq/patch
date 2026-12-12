@@ -1,0 +1,15 @@
+Read the requests a webhook or group has received, newest first. Bodies are cut short; use patch_webhook_request for one in full. Returns the total that match and a cursor for the next page.
+[param] webhook: Webhook name.
+[param] webhook: Webhook name.
+[param] group: Group name: requests from all its webhooks.
+[param] group: Group name: requests from all its webhooks.
+[param] filter: JSONata over {payload, headers, now}. Only matching requests.
+[param] filter: JSONata over {payload, headers, now}. Only matching requests.
+[param] since: ISO time. Only requests after it.
+[param] since: ISO time. Only requests after it.
+[param] last: Just the most recent N. Replaces limit and cursor.
+[param] last: Just the most recent N. Replaces limit and cursor.
+[param] limit: Page size. Default 20, most 100.
+[param] limit: Page size. Default 20, most 100.
+[param] cursor: From the previous page.
+[param] cursor: From the previous page.

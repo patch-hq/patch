@@ -1,0 +1,2 @@
+One request in full: headers, body, when it arrived, and whether it was accepted.
+[param] id: Request id.
