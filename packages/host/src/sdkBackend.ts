@@ -146,6 +146,8 @@ export interface AnswerTool {
   description: string;
   /** JSON Schema of the arguments (an object schema). */
   inputSchema: Record<string, unknown>;
+  /** What the tool answers a call with; without it, every call is acknowledged. */
+  reply?: (args: unknown) => { text: string; isError: boolean };
 }
 
 export interface SdkRunOptions {
@@ -2342,9 +2344,16 @@ export async function answerToolOptions(tool: AnswerTool | undefined): Promise<P
       },
     ],
   }));
-  server.server.setRequestHandler(CallToolRequestSchema, () => ({
-    content: [{ type: 'text' as const, text: prompts.text('goal.verdict.ack') }],
-  }));
+  server.server.setRequestHandler(CallToolRequestSchema, (req) => {
+    const answer = tool.reply?.(req.params.arguments) ?? {
+      text: prompts.text('goal.verdict.ack'),
+      isError: false,
+    };
+    return {
+      content: [{ type: 'text' as const, text: answer.text }],
+      ...(answer.isError ? { isError: true } : {}),
+    };
+  });
   return {
     allowedTools: [`mcp__${tool.server}__${tool.name}`],
     mcpServers: { [tool.server]: { type: 'sdk', name: tool.server, instance: server } },

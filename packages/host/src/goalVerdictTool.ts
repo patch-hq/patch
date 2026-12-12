@@ -83,6 +83,17 @@ export function verdictTool(
     name: 'give_verdict',
     description: store.text('goal.verdict.tool'),
     inputSchema: { properties, required, additionalProperties: false },
+    // A call that cannot be read is refused with what was wrong, so the judge can call again
+    // in the same run instead of the goal going unchecked.
+    reply: (args) => {
+      const parsed = checkRuling(args);
+      return 'ok' in parsed
+        ? { text: store.text('goal.verdict.ack'), isError: false }
+        : {
+            text: store.render('goal.verdict.refused', { problem: parsed.problem }),
+            isError: true,
+          };
+    },
   };
 }
 
@@ -92,54 +103,79 @@ const text = (v: unknown): string | null => {
   return flat.length > MAX_TEXT_LEN ? `${cutAt(flat, MAX_TEXT_LEN - 1).trimEnd()}…` : flat;
 };
 
-function parseItem(raw: unknown): RulingItem | null {
-  if (typeof raw !== 'object' || raw === null) return null;
+type Parsed<T> = { ok: T } | { problem: string };
+
+function parseItem(raw: unknown, at: number): Parsed<RulingItem> {
+  if (typeof raw !== 'object' || raw === null) return { problem: `items[${at}] is not an object` };
   const o = raw as Record<string, unknown>;
   const mark = o['mark'];
   const note = text(o['note']);
   const id = text(o['id']);
   const label = text(o['text']);
-  if (!MARKS.includes(mark as GoalMark) || note === null || (id === null && label === null)) {
-    return null;
+  if (!MARKS.includes(mark as GoalMark)) {
+    return { problem: `items[${at}].mark must be one of ${MARKS.join(', ')}` };
   }
+  if (note === null) return { problem: `items[${at}].note is empty` };
+  if (id === null && label === null) return { problem: `items[${at}] has neither id nor text` };
   return {
-    mark: mark as GoalMark,
-    note,
-    ...(id !== null ? { id } : {}),
-    ...(label !== null ? { text: label } : {}),
+    ok: {
+      mark: mark as GoalMark,
+      note,
+      ...(id !== null ? { id } : {}),
+      ...(label !== null ? { text: label } : {}),
+    },
+  };
+}
+
+/** Coerce the arguments of a `give_verdict` call into a ruling, or say what makes it unusable. */
+export function checkRuling(args: unknown): Parsed<Ruling> {
+  if (typeof args !== 'object' || args === null)
+    return { problem: 'the arguments are not an object' };
+  const o = args as Record<string, unknown>;
+  const reason = text(o['reason']);
+  if (reason === null) return { problem: 'reason is empty' };
+  if (!Array.isArray(o['items'])) return { problem: 'items is not an array' };
+  if (o['items'].length === 0) return { problem: 'items is empty' };
+  const items: RulingItem[] = [];
+  for (const [at, raw] of o['items'].entries()) {
+    const item = parseItem(raw, at);
+    if ('problem' in item) return item;
+    items.push(item.ok);
+  }
+  const rawNeeds: unknown[] = Array.isArray(o['needsYou']) ? o['needsYou'] : [];
+  const needsYou: string[] = [];
+  for (const [at, raw] of rawNeeds.entries()) {
+    const need = text(raw);
+    if (need === null) return { problem: `needsYou[${at}] is empty` };
+    needsYou.push(need);
+  }
+  const onTrack = o['onTrack'];
+  const onTrackReason = text(o['onTrackReason']);
+  const checkedIn = onTrack !== undefined;
+  if (checkedIn && onTrack !== 'on_track' && onTrack !== 'off_track') {
+    return { problem: 'onTrack must be on_track or off_track' };
+  }
+  if (checkedIn && onTrackReason === null) return { problem: 'onTrackReason is empty' };
+  const title = text(o['title']);
+  const impossible = text(o['impossible']);
+  const ask = text(o['ask']);
+  return {
+    ok: {
+      items,
+      reason,
+      needsYou,
+      ...(title !== null ? { title } : {}),
+      ...(impossible !== null ? { impossible } : {}),
+      ...(ask !== null ? { ask } : {}),
+      ...(checkedIn
+        ? { onTrack: onTrack as 'on_track' | 'off_track', onTrackReason: onTrackReason! }
+        : {}),
+    },
   };
 }
 
 /** Coerce the arguments of a `give_verdict` call into a ruling, or null when nothing usable remains. */
 export function parseRuling(args: unknown): Ruling | null {
-  if (typeof args !== 'object' || args === null) return null;
-  const o = args as Record<string, unknown>;
-  const reason = text(o['reason']);
-  if (reason === null || !Array.isArray(o['items']) || o['items'].length === 0) return null;
-  const items = o['items'].map(parseItem);
-  const needsYou = Array.isArray(o['needsYou']) ? o['needsYou'].map(text) : [];
-  if (items.includes(null) || needsYou.includes(null)) return null;
-  const onTrack = o['onTrack'];
-  const onTrackReason = text(o['onTrackReason']);
-  const checkedIn = onTrack !== undefined;
-  if (
-    checkedIn &&
-    ((onTrack !== 'on_track' && onTrack !== 'off_track') || onTrackReason === null)
-  ) {
-    return null;
-  }
-  const title = text(o['title']);
-  const impossible = text(o['impossible']);
-  const ask = text(o['ask']);
-  return {
-    items: items as RulingItem[],
-    reason,
-    needsYou: needsYou as string[],
-    ...(title !== null ? { title } : {}),
-    ...(impossible !== null ? { impossible } : {}),
-    ...(ask !== null ? { ask } : {}),
-    ...(checkedIn
-      ? { onTrack: onTrack as 'on_track' | 'off_track', onTrackReason: onTrackReason! }
-      : {}),
-  };
+  const parsed = checkRuling(args);
+  return 'ok' in parsed ? parsed.ok : null;
 }
