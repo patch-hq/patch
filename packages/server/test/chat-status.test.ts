@@ -108,6 +108,17 @@ describe('deriveStatus: every status from its facts', () => {
     });
   });
 
+  test('a turn waiting to be tried again is paused for the retry, with the reason in words', () => {
+    const status = deriveStatus(
+      facts({ retrying: { cause: 'broken', attempt: 1, of: 3, retryAt: Date.now() + 2000 } }),
+    );
+    expect(status).toMatchObject({ state: 'paused', reason: 'retrying' });
+    expect(status.message).toMatch(/^Error, trying again \(attempt 2 of 3\)/);
+    expect(deriveStatus(facts({ retrying: { cause: 'outage', attempt: 1 } })).message).toBe(
+      'Provider erroring',
+    );
+  });
+
   test('work the server owes keeps a chat running between turns', () => {
     expect(deriveStatus(facts(), true).state).toBe('running');
   });

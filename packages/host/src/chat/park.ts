@@ -3,16 +3,14 @@ import type { LimitNext, TurnLimit } from '@patch/wire';
 import { harnessTraitsForModel } from '../harnesses.js';
 import type { ChatPart } from './context.js';
 import { KeyedTimers } from './keyedTimers.js';
+import { backoffMs, RETRY_POLICY, type RetryClass } from '../retryPolicy.js';
 
 const RESUME_ADMIT_TIMEOUT_MS = 30_000;
-/** The first look for a provider that could not be reached; each look after waits twice as long, up to the cap. */
-const CONNECTION_LOOK_MS = 5_000;
-const CONNECTION_LOOK_MAX_MS = 60_000;
-const CONNECTION_LOOK = '\0connection';
+const WAIT_TIMER = '\0wait:';
 
 export type ParkHost = ChatPart<
   'recovery' | 'accounts' | 'runs' | 'refusals' | 'startup',
-  'resumeAdmitTimeoutMs' | 'providerReachable'
+  'resumeAdmitTimeoutMs' | 'providerReachable' | 'retryDelayMs'
 >;
 
 export interface ParkRequest {
@@ -25,6 +23,13 @@ export interface ParkRequest {
   limitNext?: LimitNext;
   limit?: TurnLimit;
   resumeAt?: number;
+}
+
+/** What a turn waits for before it goes again, and when a timed wait ends. */
+export interface Wait {
+  cause: RetryClass;
+  attempt: number;
+  retryAt?: number;
 }
 
 /**
@@ -41,7 +46,10 @@ export class ParkRegistry {
   private readonly line: Array<{ chatId: string; start: () => Promise<void> | undefined }> = [];
   private draining = false;
   private readonly admits = new Map<string, () => void>();
-  private connectionLookMs = CONNECTION_LOOK_MS;
+  /** Why each chat's turn waits to go again, from the retry policy (retryPolicy.ts). Memory only: a restart waits for the first event. */
+  private readonly waits = new Map<string, Wait>();
+  /** Times in a row each chat's turn has waited on a timer for the class, forgotten when a turn settles. */
+  private readonly tries = new Map<string, { outage: number; broken: number }>();
 
   constructor(private readonly host: ParkHost) {}
 
@@ -82,10 +90,24 @@ export class ParkRegistry {
     );
   }
 
-  /** The turn's provider could not be reached: it waits for the connection, then goes through the resume line. */
-  parkOnConnection(chatId: string, req: ParkRequest): void {
+  /**
+   * A turn safe to go on from waits as its class says (retryPolicy.ts): `network` for an event, `outage` and
+   * `broken` for a timer that doubles. It goes through the resume line when the wait ends.
+   */
+  parkWait(chatId: string, req: ParkRequest, cause: RetryClass): void {
     this.park(chatId, req, 'connection');
-    this.awaitConnection();
+    if (cause === 'network') {
+      this.waits.set(chatId, { cause, attempt: 1 });
+      return;
+    }
+    const counts = this.tries.get(chatId) ?? { outage: 0, broken: 0 };
+    counts[cause] += 1;
+    this.tries.set(chatId, counts);
+    const delay = (this.host.opts.retryDelayMs ?? backoffMs)(cause, counts[cause]);
+    this.waits.set(chatId, { cause, attempt: counts[cause], retryAt: this.host.now() + delay });
+    this.timers.set(WAIT_TIMER + chatId, delay, () =>
+      this.enqueue(chatId, () => this.release(chatId)),
+    );
   }
 
   /**
@@ -97,7 +119,7 @@ export class ParkRegistry {
     branchId: string,
     origin: string,
     resume: () => Promise<void>,
-    ms = CONNECTION_LOOK_MS,
+    ms: number = RETRY_POLICY.outage.firstMs,
   ): void {
     const key = `\0side\0${chatId}\0${branchId}`;
     this.timers.set(key, ms, () => {
@@ -108,7 +130,7 @@ export class ParkRegistry {
             branchId,
             origin,
             resume,
-            Math.min(ms * 2, CONNECTION_LOOK_MAX_MS),
+            Math.min(ms * 2, RETRY_POLICY.outage.capMs),
           );
           return;
         }
@@ -131,42 +153,47 @@ export class ParkRegistry {
     this.timers.clear(`\0side\0${chatId}\0${branchId}`);
   }
 
-  /** Something says the network may be back (the host's own link returned): look now. */
+  /** Why this chat's turn is waiting, when it waits to go again. */
+  waitOf(chatId: string): Wait | undefined {
+    return this.host.recovery.parkedOnConnection(chatId)
+      ? (this.waits.get(chatId) ?? { cause: 'network', attempt: 1 })
+      : undefined;
+  }
+
+  /** Times in a row this chat's turn has been tried again for a failure nothing named. */
+  brokenTries(chatId: string): number {
+    return this.tries.get(chatId)?.broken ?? 0;
+  }
+
+  forgetTries(chatId: string): void {
+    this.tries.delete(chatId);
+  }
+
+  /**
+   * An event says the network may be back (the host's server link returned, another turn got an answer): every
+   * turn waiting on the connection or on an erroring provider looks now. A `broken` wait keeps its own timer.
+   */
   lookForConnection(): void {
-    if (this.host.recovery.connectionParks().length === 0) return;
-    this.connectionLookMs = CONNECTION_LOOK_MS;
-    this.timers.clear(CONNECTION_LOOK);
     void this.look();
   }
 
-  private awaitConnection(): void {
-    if (this.timers.has(CONNECTION_LOOK) || this.host.recovery.connectionParks().length === 0)
-      return;
-    this.timers.set(CONNECTION_LOOK, this.connectionLookMs, () => void this.look());
-  }
-
-  /** Release every waiting chat whose provider answers; the rest wait for the next, later look. */
+  /** Release every waiting chat whose provider answers; the rest wait for the next event. */
   private async look(): Promise<void> {
-    const waiting = this.host.recovery.connectionParks();
     const byOrigin = new Map<string, string[]>();
-    for (const chatId of waiting) {
-      const origin = harnessTraitsForModel(this.host.chatState.get(chatId)?.model).apiOrigin!;
+    for (const chatId of this.host.recovery.connectionParks()) {
+      if (this.waits.get(chatId)?.cause === 'broken') continue;
+      const origin = harnessTraitsForModel(this.host.chatState.get(chatId)?.model).apiOrigin;
+      if (origin === undefined) continue;
       byOrigin.set(origin, [...(byOrigin.get(origin) ?? []), chatId]);
     }
-    let stillWaiting = false;
     for (const [origin, chatIds] of byOrigin) {
-      if (await this.host.opts.providerReachable(origin)) {
-        this.host.logger.info(
-          { origin, chats: chatIds.length },
-          'provider reachable again: resuming the turns that waited for it',
-        );
-        for (const chatId of chatIds) this.enqueue(chatId, () => this.release(chatId));
-      } else stillWaiting = true;
+      if (!(await this.host.opts.providerReachable(origin))) continue;
+      this.host.logger.info(
+        { origin, chats: chatIds.length },
+        'provider reachable again: resuming the turns that waited for it',
+      );
+      for (const chatId of chatIds) this.enqueue(chatId, () => this.release(chatId));
     }
-    // A chat released into a provider that is only overloaded parks again, so the wait lengthens either way;
-    // a turn that settles, or the link returning, starts it afresh.
-    this.connectionLookMs = Math.min(this.connectionLookMs * 2, CONNECTION_LOOK_MAX_MS);
-    if (stillWaiting) this.awaitConnection();
   }
 
   /** Release a credit park through the resume line when its reset arrives. */
@@ -180,25 +207,32 @@ export class ParkRegistry {
   /** Drop the timer; the owed record stays. */
   disarm(chatId: string): void {
     this.timers.clear(chatId);
+    this.timers.clear(WAIT_TIMER + chatId);
+    this.waits.delete(chatId);
     this.armed.delete(chatId);
   }
 
   /** A turn settled: the next failure starts from the first account. */
   settled(chatId: string): void {
-    this.connectionLookMs = CONNECTION_LOOK_MS;
+    this.tries.delete(chatId);
     this.host.accounts.endAttempts(chatId);
     this.host.recovery.unpark(chatId);
+    // A turn got an answer, so the network is up: whatever waits on it looks now.
+    if (this.host.recovery.connectionParks().length > 0) this.lookForConnection();
   }
 
   /** A turn parked on a limit is still owed, and its timer would re-send it, un-archiving the chat. */
   clear(chatId: string): void {
     this.disarm(chatId);
+    this.tries.delete(chatId);
     this.host.accounts.endAttempts(chatId);
   }
 
   dispose(): void {
     this.timers.dispose();
     this.armed.clear();
+    this.waits.clear();
+    this.tries.clear();
     this.scopeResets.clear();
   }
 
@@ -226,6 +260,7 @@ export class ParkRegistry {
       return false;
     }
     this.disarm(chatId);
+    this.tries.delete(chatId);
     this.host.refusals.forget(chatId);
     this.host.recovery.unpark(chatId);
     // The user is asserting the situation changed: the spent account is eligible again.
@@ -303,7 +338,8 @@ export class ParkRegistry {
         this.host.emitState(chatId);
       }
     }
-    this.awaitConnection();
+    // The waits for a connection did not survive the restart: look once now.
+    if (this.host.recovery.connectionParks().length > 0) this.lookForConnection();
     if (released.length + armed.length > 0) {
       this.host.logger.info(
         { released, armed },

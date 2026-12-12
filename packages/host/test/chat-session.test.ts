@@ -168,7 +168,7 @@ function harness(
     inLog: () => false,
     observer,
     now: () => now,
-    restartDelayMs: () => 0,
+    restartDelayMs: over.restartDelayMs ?? (() => 0),
     ...(over.idleCloseMs !== undefined ? { idleCloseMs: over.idleCloseMs } : {}),
   });
   return {

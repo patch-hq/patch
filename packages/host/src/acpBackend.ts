@@ -47,6 +47,9 @@ export class AcpSignedOutError extends TurnFailedError {
         ? `${label} refused its API key: ${rejectedKey}. Replace the key under Settings → Providers.`
         : `${label} is not signed in on this host. Add an API key for it under Settings → Providers, or sign in to it on this host from there.`,
       undefined,
+      false,
+      // Only a person adding a key changes this: it is never tried again.
+      true,
     );
   }
 }
@@ -94,7 +97,12 @@ export class AcpBackend implements Pick<SdkBackend, 'openChatSession'> {
       );
     const command = this.registry.command(agent);
     if (!command)
-      throw new TurnFailedError(`${agent.label} is not installed on this host.`, undefined);
+      throw new TurnFailedError(
+        `${agent.label} is not installed on this host.`,
+        undefined,
+        false,
+        true,
+      );
     if (opts.fork) throw new Error(`${agent.label} cannot branch a chat`);
     const prior = decodeAcpSessionId(opts.resumeSessionId);
     if (opts.resumeSessionId && !prior)

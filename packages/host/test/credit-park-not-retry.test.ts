@@ -20,6 +20,7 @@
 //
 // So: four behaviours, each of which on its own would have ended the loop.
 
+import { refused } from './support/refused.js';
 import { describe, expect, it } from 'vitest';
 import { mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -58,7 +59,7 @@ function alwaysFailing(message: string, runs: { n: number }, resetsAt?: number):
       runs.n += 1;
       async function* gen(): AsyncGenerator<SdkEnvelope> {
         throw message === PROCESS_KILLED
-          ? new Error(message)
+          ? refused(message)
           : limitError(message, resetsAt !== undefined ? { resetsAt } : {});
         yield { type: 'result', raw: {} };
       }

@@ -20,6 +20,7 @@ const facts = (over: Partial<FailureFacts> = {}): FailureFacts => ({
   knownResets: [],
   credentialRejected: false,
   canWait: true,
+  brokenTries: 0,
   reachable: async () => true,
   ...over,
 });
@@ -63,6 +64,18 @@ const table: Array<[string, unknown, Partial<FailureFacts>, string]> = [
     'modeDowngraded',
   ],
   ['the provider refuses (HTTP 400)', claude(result(400)), {}, 'fail'],
+  ['the provider refuses (HTTP 403)', claude(result(403)), {}, 'fail'],
+  [
+    'a request that is no longer wanted: an unknown model',
+    claude(typed('invalid_request')),
+    {},
+    'fail',
+  ],
+  // just broken: nothing named it, so it is tried again, three times in all
+  ['nothing named, the first failure', err(), {}, 'wait:broken'],
+  ['nothing named, the second failure', err(), { brokenTries: 1 }, 'wait:broken'],
+  ['nothing named, the third failure', err(), { brokenTries: 2 }, 'fail'],
+  ['nothing named, on a turn that cannot wait', err(), { canWait: false }, 'fail'],
   ['the provider has lost the session', err({}, 'session not found'), {}, 'fail'],
   [
     'a passing cause on a turn that cannot wait',
@@ -90,35 +103,36 @@ const table: Array<[string, unknown, Partial<FailureFacts>, string]> = [
     { limit: rejected },
     'limitPark',
   ],
-  ['Claude: HTTP 529', claude(result(529)), {}, 'connection'],
-  ['Claude: typed server_error', claude(typed('server_error')), {}, 'connection'],
-  ['Codex: server overloaded', codexKind('serverOverloaded'), {}, 'connection'],
-  ['Codex: stream disconnected', codexKind({ responseStreamDisconnected: {} }), {}, 'connection'],
-  ['errno on the error', err({ code: 'ECONNRESET' }), {}, 'connection'],
+  ['Claude: HTTP 529', claude(result(529)), {}, 'wait:outage'],
+  ['Claude: typed server_error', claude(typed('server_error')), {}, 'wait:outage'],
+  ['Codex: server overloaded', codexKind('serverOverloaded'), {}, 'wait:outage'],
+  ['Codex: stream disconnected', codexKind({ responseStreamDisconnected: {} }), {}, 'wait:outage'],
+  ['errno on the error', err({ code: 'ECONNRESET' }), {}, 'wait:outage'],
   [
     'errno on the cause (fetch)',
     new Error('fetch failed', { cause: { code: 'ENOTFOUND' } }),
     {},
-    'connection',
+    'wait:outage',
   ],
   [
     'Claude states a dead connection in words only',
     new TurnFailedError('API Error: Connection refused (ECONNREFUSED)', undefined),
     {},
-    'connection',
+    'wait:outage',
   ],
-  ['the session aborted and nobody asked', err({ name: 'AbortError' }), {}, 'connection'],
+  ['the session aborted and nobody asked', err({ name: 'AbortError' }), {}, 'wait:outage'],
   [
     'nothing named, the provider does not answer',
     err(),
     { reachable: async () => false },
-    'connection',
+    'wait:network',
   ],
 ];
 
 describe('the decision a failed turn gets', () => {
   it.each(table)('%s → %s', async (_name, error, over, kind) => {
-    expect((await decideFailure(error, facts(over))).action.kind).toBe(kind);
+    const { action } = await decideFailure(error, facts(over));
+    expect(action.kind === 'wait' ? `wait:${action.cause}` : action.kind).toBe(kind);
   });
 
   it('keeps the details of a verdict: the reset it waits for, and a lost session', async () => {
@@ -131,7 +145,7 @@ describe('the decision a failed turn gets', () => {
     expect(lost.action).toMatchObject({ sessionInvalid: true });
   });
 
-  it('asks whether the provider answers only when nothing else named the cause', async () => {
+  it('asks whether the provider answers only for a failure that could pass', async () => {
     let asked = 0;
     const reachable = async (): Promise<boolean> => ++asked > 0;
     await decideFailure(err({ code: 'ECONNRESET' }), facts({ reachable }));

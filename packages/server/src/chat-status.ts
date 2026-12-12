@@ -10,7 +10,13 @@
 // waiting for sign-in or out of credit is read from the account it ran on.
 // Status = derive(host facts + server facts + account state).
 
-import type { AccountState, ChatStatusInfo, ChatStatusState, HostChatFacts } from '@patch/wire';
+import {
+  formatResumeTime,
+  type AccountState,
+  type ChatStatusInfo,
+  type ChatStatusState,
+  type HostChatFacts,
+} from '@patch/wire';
 
 /** A host that is away, as the status names it: how, since when, and what to call it. */
 export interface AwayHost {
@@ -228,6 +234,15 @@ function stateOf(
   }
   if (owed || host.pending > 0) return { state: 'running' };
   if (host.waitingForConnection) return { state: 'paused', reason: 'no_connection' };
+  if (host.retrying) {
+    const { cause, attempt, of, retryAt } = host.retrying;
+    const at = retryAt !== undefined ? ` · trying again ${formatResumeTime(retryAt)}` : '';
+    const message =
+      cause === 'outage'
+        ? `Provider erroring${at}`
+        : `Error, trying again (attempt ${(attempt ?? 1) + 1}${of !== undefined ? ` of ${of}` : ''})${at}`;
+    return { state: 'paused', reason: 'retrying', message };
+  }
   if (host.owed) {
     const accountId = host.owed.accountId ?? host.accountId ?? undefined;
     const limit = { ...host.owed, ...(accountId !== undefined ? { accountId } : {}) };

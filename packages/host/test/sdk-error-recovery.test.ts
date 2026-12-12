@@ -20,6 +20,7 @@ import { type SdkBackend, type SdkEnvelope } from '../src/sdkBackend.js';
 import { lastOwed } from './serverView.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
+import { refused } from './support/refused.js';
 
 const silent = pino({ level: 'silent' });
 const NOW = 1_700_000_000_000;
@@ -34,7 +35,7 @@ function throwingOnce(
   return withSessions({
     async *run() {
       calls++;
-      if (calls === 1) throw limit ? new TurnFailedError(errMsg, limit) : new Error(errMsg);
+      if (calls === 1) throw limit ? new TurnFailedError(errMsg, limit) : refused(errMsg);
       for (const ev of after) yield ev;
     },
   });
@@ -47,7 +48,7 @@ function alwaysThrows(errMsg: string): { backend: SdkBackend; calls: () => numbe
     backend: withSessions({
       async *run() {
         calls++;
-        throw new Error(errMsg);
+        throw refused(errMsg);
       },
     }),
     calls: () => calls,
