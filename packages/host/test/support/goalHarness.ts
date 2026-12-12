@@ -39,8 +39,11 @@ export function goalHarness(
     logger: pino({ level: 'silent' }),
     now: opts.now ?? (() => Date.now()),
     generateChatId: () => `chat-${++id}`,
-    evaluateGoal: async (input) => {
+    // Like the real evaluator, report what the judge is asked before asking: that record lands
+    // in the chat's log while the judge works.
+    evaluateGoal: async (input, onAsked) => {
       judged.push(input);
+      onAsked?.({ model: 'judge-model', strictness: 'review', prompt: 'judge prompt', tools: [] });
       return judge(input);
     },
   });
