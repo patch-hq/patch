@@ -709,6 +709,8 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
   const EndBody = z
     .object({
       chatId: z.string().min(1),
+      /** The call's record: every part of one call is one line (spec/07 § Call lines). */
+      callId: z.string().min(1).optional(),
       startedAt: z.number().int().nonnegative(),
       usage: DirectCallUsage,
     })
@@ -718,7 +720,7 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
     authed(deps.registry, async (req, reply, auth) => {
       const body = EndBody.safeParse(req.body);
       if (!body.success) return reply.code(400).send({ error: body.error.issues[0]?.message });
-      const { chatId, startedAt, usage } = body.data;
+      const { chatId, callId, startedAt, usage } = body.data;
       if (!deps.chatRegistry.get(chatId)) {
         return reply.code(404).send({ error: `chat not found: ${chatId}` });
       }
@@ -733,7 +735,7 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
       deps.hostLink.send(auth.surfaceId, {
         type: 'patch.voice.direct_call_end',
         chatId,
-        callId: deps.idGenerator(),
+        callId: callId ?? deps.idGenerator(),
         surfaceKind: kind,
         startedAt,
         endedAt,

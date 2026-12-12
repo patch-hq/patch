@@ -74,7 +74,10 @@ export function createVoiceFrames(d: VoiceFramesDeps) {
         // A direct call opened on its device; a device telling again of a line the host marked lost is no new call.
         if (event.callId !== undefined && !d.calls.directLive(event.callId)) return;
         directCallChats.set(event.chatId, (directCallChats.get(event.chatId) ?? 0) + 1);
-        chatVoice.directCallStarted({ chatId: event.chatId });
+        chatVoice.directCallStarted({
+          chatId: event.chatId,
+          ...(event.callId !== undefined ? { callId: event.callId } : {}),
+        });
       },
       'patch.voice.direct_call_timing': (event) => {
         for (const { at, line } of event.lines) {
@@ -98,6 +101,7 @@ export function createVoiceFrames(d: VoiceFramesDeps) {
             endedAt: event.endedAt,
             usage: event.usage,
           }),
+          event.callId,
         );
       },
       'patch.voice.turn_check_request': (event, sender) =>

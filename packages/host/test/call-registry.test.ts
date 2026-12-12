@@ -22,6 +22,7 @@ afterEach(() => {
 
 function build(opts: { held?: string[]; unspoken?: Record<string, string> } = {}) {
   const emitted: CallRecord[] = [];
+  const changes: Array<[CallRecord | undefined, CallRecord]> = [];
   const closed: Array<[string, string]> = [];
   const held = new Set(opts.held ?? []);
   const lines: CallLines = {
@@ -40,8 +41,9 @@ function build(opts: { held?: string[]; unspoken?: Record<string, string> } = {}
     emit: (e) => {
       if (e.type === 'call.record') emitted.push(e.record);
     },
+    changed: (prev, next) => void changes.push([prev, next]),
   });
-  return { calls, emitted, closed, held, store };
+  return { calls, emitted, closed, held, store, changes };
 }
 
 const cmd = (c: Partial<CallCommandEvent> & Pick<CallCommandEvent, 'op'>): CallCommandEvent => ({
@@ -53,6 +55,17 @@ const cmd = (c: Partial<CallCommandEvent> & Pick<CallCommandEvent, 'op'>): CallC
 });
 
 describe('commands', () => {
+  test('a move is reported with the holder before and after, so the chat can say where the call went', () => {
+    const { calls, changes } = build();
+    calls.command(cmd({ op: 'start', chatId: 'c1' }));
+    calls.command(cmd({ op: 'move', callId: 'call-1', surfaceId: 'phone', surfaceKind: 'mobile' }));
+    calls.command(cmd({ op: 'end', callId: 'call-1' }));
+    expect(changes.map(([p, n]) => [p?.surfaceId, n.surfaceId, n.state])).toEqual([
+      ['web', 'phone', 'connecting'],
+      ['phone', 'phone', 'ended'],
+    ]);
+  });
+
   test('start opens a connecting call held by the sender', () => {
     const { calls, emitted } = build();
     calls.command(cmd({ op: 'start', chatId: 'c1', kind: 'agent' }));

@@ -660,12 +660,15 @@ export async function reportDirectCallStart(args: {
 export async function reportDirectCallEnd(args: {
   post: DirectCallPost;
   chatId: string;
+  /** The call's record, so every device's part of one call is one line. */
+  callId: string;
   startedAt: number;
   call: Pick<ResolvedDirectCall, 'stt' | 'tts'>;
   meter: DirectCallMeter;
 }): Promise<void> {
   await args.post('/api/voice/direct/end', {
     chatId: args.chatId,
+    callId: args.callId,
     startedAt: args.startedAt,
     usage: {
       stt: {

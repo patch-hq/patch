@@ -491,6 +491,28 @@ describe('direct call routes', () => {
     }
   });
 
+  it('end carries the call record it ended, so every device’s part of one call is one line', async () => {
+    const { built, hostLink, auth } = await makeApp();
+    try {
+      const usage = {
+        stt: { engine: 'groq', model: 'whisper-large-v3-turbo', utteranceSeconds: [3] },
+        tts: { engine: 'android', model: 'android-tts', requests: 0, characters: 0 },
+      };
+      const res = await built.app.inject({
+        method: 'POST',
+        url: '/api/voice/direct/end',
+        headers: auth,
+        payload: { chatId: 'c1', callId: 'call-7', startedAt: 1, usage },
+      });
+      expect(res.statusCode).toBe(200);
+      expect(hostLink.sent.find((e) => e.type === 'patch.voice.direct_call_end')).toMatchObject({
+        callId: 'call-7',
+      });
+    } finally {
+      await built.app.close();
+    }
+  });
+
   it('end refuses a usage the wire does not describe', async () => {
     const { built, hostLink, auth } = await makeApp();
     try {

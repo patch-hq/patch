@@ -596,6 +596,7 @@ export function hangUpDirect(): void {
   reportDirectCallEnd({
     post: deps.post ?? api.voiceDirect,
     chatId: ended.chatId,
+    callId: ended.callId,
     startedAt: ended.startedAt,
     call: ended.resolved,
     meter: ended.meter,
