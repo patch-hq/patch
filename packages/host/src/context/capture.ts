@@ -19,7 +19,7 @@ import { patchHomeOf } from '../meta.js';
 import { mcpServerInstructions } from '../mcpClient.js';
 import { discoverSkills, skillCatalogueText } from '../projectSkills.js';
 import { DISALLOWED_NATIVE_TOOLS, type ExtraMcpServer, type SdkRunOptions } from '../sdkBackend.js';
-import { toolsPromptForCodex } from '../toolsPrompt.js';
+import { harnessTraitsForModel } from '../harnesses.js';
 import { readUserFiles, realClaudeConfigDir } from './files.js';
 import {
   buildManifest,
@@ -107,9 +107,8 @@ export class ContextCapture {
   }
 
   /**
-   * The turn has assembled its options. Codex and ACP have nothing more to wait for, so their
-   * manifest is written now; Claude's waits for the `init` that says what Claude Code loaded, unless
-   * the process already gave one.
+   * The turn has assembled its options. A provider with no start-up report to wait for has its
+   * manifest written now; one that reports waits for that, unless the process already gave it.
    */
   turnStarted(run: TurnRun, input: TurnCapture): void {
     if (!run.policy.settlesChat) return;
@@ -118,68 +117,62 @@ export class ContextCapture {
     try {
       const base = this.gather(provider, input);
       const prior = this.chats.get(chatId);
-      const init = provider === 'claude' ? prior?.init : undefined;
+      const init = base.traits.reportsInit ? prior?.init : undefined;
       this.chats.set(chatId, { base, init });
-      if (provider !== 'claude' || init !== undefined) this.publish(run, base, init);
+      // A provider that reports its start-up is waited for; the rest have nothing more to add.
+      if (!base.traits.reportsInit || init !== undefined) this.publish(run, base, init);
     } catch (err) {
       this.failed(run, provider, err);
     }
   }
 
-  /** A message from the provider's stream: Claude Code's `init` completes the manifest. */
+  /** A message from the provider's stream: a start-up report (Claude Code's `init`) completes the manifest. */
   noteMessage(run: TurnRun, raw: unknown): void {
     if (!run.policy.settlesChat) return;
     if (typeof raw !== 'object' || raw === null) return;
     const m = raw as Record<string, unknown>;
     if (m['type'] !== 'system' || m['subtype'] !== 'init') return;
     const entry = this.chats.get(run.chatId);
-    if (!entry) return;
-    // Claude Code's own start-up report, or why it cannot be read.
+    if (!entry?.base.traits.reportsInit) return;
+    // The provider's own start-up report, or why it cannot be read.
     entry.init = parseInit(raw);
     try {
       this.publish(run, entry.base, entry.init);
     } catch (err) {
-      this.failed(run, 'claude', err);
+      this.failed(run, entry.base.provider, err);
     }
   }
 
   /** What the manifest needs from this turn, read now. Throws only for what cannot be a section. */
   private gather(provider: ProviderId, input: TurnCapture): CaptureInputs {
     const { options, pieces } = input;
-    // The text each provider is actually sent: Codex has the Claude Code-only sentences removed.
-    const sent =
-      provider === 'codex'
-        ? pieces.map((p) => ({ id: p.id, text: toolsPromptForCodex(p.text) }))
-        : [...pieces];
-    const expected =
-      options.toolsPrompt === undefined
-        ? ''
-        : provider === 'codex'
-          ? toolsPromptForCodex(options.toolsPrompt)
-          : options.toolsPrompt;
+    const { context: traits } = harnessTraitsForModel(options.model);
+    // The text each provider is actually sent: some change it on the way (Codex drops sentences that are Claude Code's).
+    const sent = pieces.map((p) => ({ id: p.id, text: traits.sentText(p.text) }));
+    const expected = options.toolsPrompt === undefined ? '' : traits.sentText(options.toolsPrompt);
     // The manifest is built from the pieces, so they must add up to what the provider is sent.
     if (joinAppended(sent) !== expected) {
       throw new Error('the appended prompt pieces do not add up to the text the provider is sent');
     }
-    const reads =
-      provider === 'claude'
-        ? readUserFiles({
-            configDir: realClaudeConfigDir(),
-            cwd: options.cwd,
-            memoryOff: options.memoryEnabled === false,
-          })
-        : { files: [], failures: [] };
-    let codexSkillCatalogue: string | undefined;
+    const reads = traits.loadsUserFiles
+      ? readUserFiles({
+          configDir: realClaudeConfigDir(),
+          cwd: options.cwd,
+          memoryOff: options.memoryEnabled === false,
+        })
+      : { files: [], failures: [] };
+    let skillCatalogue: string | undefined;
     const failures = [...reads.failures];
-    if (provider === 'codex') {
+    if (traits.skillCatalogueAsText) {
       try {
-        codexSkillCatalogue = skillCatalogueText(discoverSkills(options.cwd));
+        skillCatalogue = skillCatalogueText(discoverSkills(options.cwd));
       } catch (err) {
         failures.push({ section: 'Skill catalogue', error: (err as Error).message });
       }
     }
     return {
       provider,
+      traits,
       cwd: options.cwd,
       pieces: sent,
       systemPrompt: options.systemPrompt,
@@ -187,7 +180,7 @@ export class ContextCapture {
       nativeRemovals: [...DISALLOWED_NATIVE_TOOLS, ...(options.disabledTools ?? [])],
       mcpServers: listing(options),
       patchMcpOff: options.patchMcpOff === true || options.mcpServer === undefined,
-      codexSkillCatalogue,
+      skillCatalogue,
       files: reads.files,
       failures,
       mcpInstructions: mcpServerInstructions(),

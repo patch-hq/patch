@@ -83,8 +83,8 @@ describe('a turn on the mock Claude process', () => {
     expect(manifest.error).toBeUndefined();
     const grade = (id: string) => manifest.items.find((i) => i.id === id)?.grade;
     expect(grade('prompt.agent.tools-guidance')).toBe('exact');
-    expect(grade('claude.tools')).toBe('listed');
-    expect(grade('claude.preset')).toBe('not_visible');
+    expect(grade('provider.tools')).toBe('listed');
+    expect(grade('provider.preset')).toBe('not_visible');
     expect(grade('mcp.docs')).toBe('listed'); // Claude Code loaded it; the mock host passed no servers
   });
 
@@ -159,7 +159,9 @@ describe('a turn on the mock Claude process', () => {
     ]);
     await t.daemon.pump.sendInput({ chatId: chat, message: 'hi', localId: 'L0' });
     await tick();
-    const item = t.contexts()[0]!.manifest.items.find((i) => i.id === 'unavailable.Claude Code');
+    const item = t
+      .contexts()[0]!
+      .manifest.items.find((i) => i.id === 'unavailable.Start-up report');
     expect(item?.error).toContain('init carried no tool list');
   });
 

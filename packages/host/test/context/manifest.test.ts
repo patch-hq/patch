@@ -74,15 +74,15 @@ describe('buildManifest', () => {
 
   it('lists what Claude Code loaded, graded listed or not visible, never exact', () => {
     const { manifest } = buildManifest(inputs(), memorySink().sink, 1);
-    expect(byId(manifest.items, 'claude.preset')).toMatchObject({ grade: 'not_visible' });
-    expect(byId(manifest.items, 'claude.preset')!.label).toContain('2.1.346');
-    expect(byId(manifest.items, 'claude.tools')).toMatchObject({ grade: 'listed' });
+    expect(byId(manifest.items, 'provider.preset')).toMatchObject({ grade: 'not_visible' });
+    expect(byId(manifest.items, 'provider.preset')!.label).toContain('2.1.346');
+    expect(byId(manifest.items, 'provider.tools')).toMatchObject({ grade: 'listed' });
     expect(byId(manifest.items, 'skill.plugin-skill')).toMatchObject({
       grade: 'listed',
       owner: 'third_party',
     });
     expect(byId(manifest.items, 'plugin.reviewer')).toMatchObject({ grade: 'listed' });
-    expect(byId(manifest.items, 'claude.output-style')).toMatchObject({ grade: 'listed' });
+    expect(byId(manifest.items, 'provider.output-style')).toMatchObject({ grade: 'listed' });
   });
 
   it('marks the MCP servers Patch passed as exact and the one Claude Code found itself as listed', () => {
@@ -141,7 +141,7 @@ describe('buildManifest', () => {
       tokens: 321,
     });
     expect(byId(manifest.items, 'mcp.docs')!.tokens).toBe(200);
-    expect(byId(manifest.items, 'claude.section.Tone and style')).toMatchObject({
+    expect(byId(manifest.items, 'provider.section.Tone and style')).toMatchObject({
       grade: 'listed',
       tokens: 410,
     });
@@ -188,7 +188,7 @@ describe('buildManifest', () => {
       error: 'disk full',
     });
     expect(byId(manifest.items, 'prompt.agent.tools-guidance')).toBeUndefined();
-    expect(byId(manifest.items, 'claude.preset')).toBeDefined();
+    expect(byId(manifest.items, 'provider.preset')).toBeDefined();
   });
 
   it('a start-up message that cannot be read is an unavailable item, not an empty Claude section', () => {
@@ -197,14 +197,14 @@ describe('buildManifest', () => {
       memorySink().sink,
       1,
     );
-    expect(byId(manifest.items, 'unavailable.Claude Code')!.error).toContain(
+    expect(byId(manifest.items, 'unavailable.Start-up report')!.error).toContain(
       'init carried no tool list',
     );
   });
 
   it('before Claude Code has reported, says so rather than leaving it out', () => {
     const { manifest } = buildManifest(inputs({ init: undefined }), memorySink().sink, 1);
-    expect(byId(manifest.items, 'claude.init')).toMatchObject({ grade: 'not_visible' });
+    expect(byId(manifest.items, 'provider.init')).toMatchObject({ grade: 'not_visible' });
   });
 
   it('an edited Patch tool is exact with its text kept; the unedited tools keep nothing', () => {
@@ -250,9 +250,12 @@ describe('per provider', () => {
       'no system prompt',
     );
     expect(byId(manifest.items, 'tools.native-removals')).toMatchObject({ kind: 'not_sent' });
-    expect(byId(manifest.items, 'acp.cwd')).toMatchObject({ grade: 'exact', source: '/work/app' });
+    expect(byId(manifest.items, 'provider.cwd')).toMatchObject({
+      grade: 'exact',
+      source: '/work/app',
+    });
     expect(byId(manifest.items, 'acp.own')).toMatchObject({ grade: 'not_visible' });
-    expect(byId(manifest.items, 'claude.preset')).toBeUndefined();
+    expect(byId(manifest.items, 'provider.preset')).toBeUndefined();
   });
 
   it('Codex: the pieces and the skill catalogue are exact; its own instructions are not visible', () => {
@@ -262,7 +265,7 @@ describe('per provider', () => {
         provider: 'codex',
         init: undefined,
         pieces: [{ id: 'agent.tools-guidance', text: guidance }],
-        codexSkillCatalogue: 'Project skills:\n- deploy: ships (/s/deploy/SKILL.md)',
+        skillCatalogue: 'Project skills:\n- deploy: ships (/s/deploy/SKILL.md)',
       }),
       sink,
       1,
@@ -271,7 +274,7 @@ describe('per provider', () => {
       kind: 'patch_prompt',
       grade: 'exact',
     });
-    const cat = byId(manifest.items, 'codex.skill-catalogue')!;
+    const cat = byId(manifest.items, 'skill-catalogue')!;
     expect(cat.grade).toBe('exact');
     expect(texts.get(cat.hash!)).toContain('deploy');
     expect(byId(manifest.items, 'codex.own')).toMatchObject({ grade: 'not_visible' });

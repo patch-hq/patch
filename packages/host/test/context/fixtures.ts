@@ -4,6 +4,7 @@
 import { createHash } from 'node:crypto';
 import type { CaptureInputs, ContextUsage, Sink } from '../../src/context/manifest.js';
 import { parseInit } from '../../src/context/manifest.js';
+import { HARNESS_TRAITS } from '../../src/harnesses.js';
 
 export const INIT_MESSAGE = {
   type: 'system',
@@ -52,8 +53,10 @@ export function memorySink(): { sink: Sink; texts: Map<string, string> } {
 
 export function inputs(over: Partial<CaptureInputs> = {}): CaptureInputs {
   const init = parseInit(INIT_MESSAGE);
+  const provider = over.provider ?? 'claude';
   return {
-    provider: 'claude',
+    provider,
+    traits: HARNESS_TRAITS[provider].context,
     cwd: '/work/app',
     pieces: [],
     systemPrompt: undefined,
@@ -64,7 +67,7 @@ export function inputs(over: Partial<CaptureInputs> = {}): CaptureInputs {
       { name: 'docs', owner: 'third_party', transport: 'http', where: 'https://docs.example/mcp' },
     ],
     patchMcpOff: false,
-    codexSkillCatalogue: undefined,
+    skillCatalogue: undefined,
     files: [],
     failures: [],
     mcpInstructions: {},

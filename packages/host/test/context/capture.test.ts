@@ -129,7 +129,7 @@ describe('Claude waits for what Claude Code loaded', () => {
     expect(t.events).toHaveLength(0);
     t.capture.noteMessage(run, INIT_MESSAGE);
     expect(t.events).toHaveLength(1);
-    expect(t.events[0]!.manifest.items.some((i) => i.id === 'claude.tools')).toBe(true);
+    expect(t.events[0]!.manifest.items.some((i) => i.id === 'provider.tools')).toBe(true);
     t.capture.noteMessage(run, INIT_MESSAGE);
     t.capture.turnStarted(t.run(), turn());
     expect(t.events).toHaveLength(1);
@@ -148,7 +148,7 @@ describe('Claude waits for what Claude Code loaded', () => {
     const run = t.run();
     t.capture.turnStarted(run, turn());
     t.capture.noteMessage(run, { type: 'system', subtype: 'init', tools: 'nope' });
-    const item = t.events[0]!.manifest.items.find((i) => i.id === 'unavailable.Claude Code');
+    const item = t.events[0]!.manifest.items.find((i) => i.id === 'unavailable.Start-up report');
     expect(item?.error).toContain('init carried no tool list');
   });
 

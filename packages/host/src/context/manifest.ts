@@ -24,6 +24,7 @@ import {
   type ProviderId,
 } from '@patch/wire';
 import type { AppendedPiece } from '../chat/appendedPrompt.js';
+import type { ContextTraits } from '../harnesses.js';
 
 /** Keeps text under its hash; the host's `ContextStore.put`, or an in-memory one in tests. */
 export type Sink = (text: string) => { hash: string; bytes: number };
@@ -124,6 +125,8 @@ export interface McpServerListing {
 
 export interface CaptureInputs {
   provider: ProviderId;
+  /** How this provider's chat is recorded; read in place of the provider's name. */
+  traits: ContextTraits;
   cwd: string;
   /** Exactly what the turn appended: the join of these is what the provider was sent. */
   pieces: readonly AppendedPiece[];
@@ -137,8 +140,8 @@ export interface CaptureInputs {
   mcpServers: readonly McpServerListing[];
   /** Patch's own tools server is switched off on this host. */
   patchMcpOff: boolean;
-  /** Codex's skill catalogue text, as sent. */
-  codexSkillCatalogue: string | undefined;
+  /** The skill catalogue handed over as text each turn, for a provider that takes one. */
+  skillCatalogue: string | undefined;
   files: readonly FileRead[];
   failures: readonly SectionFailure[];
   /**
@@ -146,7 +149,7 @@ export interface CaptureInputs {
    * Absent: Patch has not connected to it.
    */
   mcpInstructions: Readonly<Record<string, string | null>>;
-  /** Claude only: its `init`, or why it could not be read. Absent: no `init` has been seen yet. */
+  /** For a provider that reports its start-up (`traits.reportsInit`): that report, or why it could not be read. Absent: none seen yet. */
   init: ParsedInit | undefined;
   usage: ContextUsage | undefined;
 }
@@ -223,8 +226,7 @@ const edited = (text: string, id: string): boolean =>
 export function buildManifest(inputs: CaptureInputs, sink: Sink, now: number): Built {
   const items = new Items(sink);
   try {
-    const caps = providerDescriptor(inputs.provider).capabilities;
-    const label = providerDescriptor(inputs.provider).label;
+    const { capabilities: caps, label } = providerDescriptor(inputs.provider);
 
     items.section('Patch prompts', 'patch_prompt', 'patch', () => {
       for (const piece of inputs.pieces) {
@@ -379,30 +381,9 @@ export function buildManifest(inputs: CaptureInputs, sink: Sink, now: number): B
       }
     });
 
-    if (inputs.provider === 'claude') {
-      claudeSections(items, inputs);
-    } else if (inputs.provider === 'codex') {
-      codexSections(items, inputs);
-    } else if (inputs.provider === 'acp') {
-      items.section('ACP', 'provider', 'provider', () => {
-        items.add({
-          id: 'acp.cwd',
-          kind: 'provider',
-          owner: 'patch',
-          grade: 'exact',
-          label: 'Working folder',
-          source: inputs.cwd,
-        });
-        items.add({
-          id: 'acp.own',
-          kind: 'provider',
-          owner: 'provider',
-          grade: 'not_visible',
-          label: "The agent's own prompt and rules files",
-          source: 'The agent reads these itself; Patch is not given them',
-        });
-      });
-    }
+    if (inputs.traits.reportsInit) initSections(items, inputs, label);
+    skillCatalogueSection(items, inputs);
+    ownSections(items, inputs);
 
     items.section('Files', 'file', 'user', () => {
       const tokens = new Map((inputs.usage?.memoryFiles ?? []).map((f) => [f.path, f.tokens]));
@@ -495,50 +476,49 @@ function mcpInstructionsItem(
   }
 }
 
-function claudeSections(items: Items, inputs: CaptureInputs): void {
-  items.section('Claude Code', 'provider', 'provider', () => {
+function initSections(items: Items, inputs: CaptureInputs, label: string): void {
+  items.section('Start-up report', 'provider', 'provider', () => {
     const init = inputs.init;
     if (init === undefined) {
       items.add({
-        id: 'claude.init',
+        id: 'provider.init',
         kind: 'provider',
         owner: 'provider',
         grade: 'not_visible',
-        label: 'What Claude Code reported at start-up',
-        source: 'Claude Code has not reported its start-up details for this chat yet',
+        label: 'What the provider reported at start-up',
+        source: `${label} has not reported its start-up details for this chat yet`,
       });
       return;
     }
-    if (!init.ok)
-      throw new Error(`Claude Code's start-up message could not be read: ${init.error}`);
+    if (!init.ok) throw new Error(`${label}'s start-up message could not be read: ${init.error}`);
     const { init: i } = init;
     items.add({
-      id: 'claude.preset',
+      id: 'provider.preset',
       kind: 'provider',
       owner: 'provider',
       grade: 'not_visible',
-      label: `Claude Code${i.version ? ` ${i.version}` : ''} system prompt`,
-      source: 'Text not available to Patch; it changes with the Claude Code version',
+      label: `${label} system prompt${i.version ? ` (version ${i.version})` : ''}`,
+      source: 'Text not available to Patch; it changes with the provider version',
     });
     for (const s of inputs.usage?.systemPromptSections ?? []) {
       items.add({
-        id: `claude.section.${s.name}`,
+        id: `provider.section.${s.name}`,
         kind: 'provider',
         owner: 'provider',
         grade: 'listed',
         label: `System prompt section: ${s.name}`,
-        source: 'Size reported by Claude Code; text not available to Patch',
+        source: `Size reported by ${label}; text not available to Patch`,
         tokens: s.tokens,
       });
     }
     const builtin = i.tools.filter((t) => !t.startsWith('mcp__')).sort();
     items.add({
-      id: 'claude.tools',
+      id: 'provider.tools',
       kind: 'tool',
       owner: 'provider',
       grade: 'listed',
-      label: `Claude Code's own tools (${builtin.length})`,
-      source: 'Names as reported by Claude Code; descriptions not available to Patch',
+      label: `${label}'s own tools (${builtin.length})`,
+      source: `Names as reported by ${label}; descriptions not available to Patch`,
       ...items.keep(builtin.join('\n')),
     });
     const bySource = new Map(
@@ -555,7 +535,7 @@ function claudeSections(items: Items, inputs: CaptureInputs): void {
         owner: 'third_party',
         grade: 'listed',
         label: name,
-        source: usage ? `Claude Code: ${usage.source}` : 'Name as reported by Claude Code',
+        source: usage ? `${label}: ${usage.source}` : `Name as reported by ${label}`,
         ...(usage ? { tokens: usage.tokens } : {}),
       });
     }
@@ -571,38 +551,58 @@ function claudeSections(items: Items, inputs: CaptureInputs): void {
     }
     if (i.outputStyle !== undefined) {
       items.add({
-        id: 'claude.output-style',
+        id: 'provider.output-style',
         kind: 'provider',
         owner: 'provider',
         grade: 'listed',
         label: `Output style: ${i.outputStyle}`,
-        source: 'Name as reported by Claude Code; text not available to Patch',
+        source: `Name as reported by ${label}; text not available to Patch`,
       });
     }
   });
 }
 
-function codexSections(items: Items, inputs: CaptureInputs): void {
-  items.section('Codex', 'provider', 'provider', () => {
-    if (inputs.codexSkillCatalogue !== undefined) {
+function skillCatalogueSection(items: Items, inputs: CaptureInputs): void {
+  if (!inputs.traits.skillCatalogueAsText || inputs.skillCatalogue === undefined) return;
+  const catalogue = inputs.skillCatalogue;
+  items.section('Skill catalogue', 'skill', 'patch', () => {
+    items.add({
+      id: 'skill-catalogue',
+      kind: 'skill',
+      owner: 'patch',
+      grade: 'exact',
+      label: 'Skill catalogue sent on every turn',
+      source: 'Built from .claude/skills each turn',
+      promptId: 'agent.codex-skill-catalogue',
+      ...items.keep(catalogue),
+    });
+  });
+}
+
+/** What the provider reads itself and Patch is not given, and what little Patch does hand it. */
+function ownSections(items: Items, inputs: CaptureInputs): void {
+  const { ownInstructions, listsWorkingFolder } = inputs.traits;
+  if (!ownInstructions && !listsWorkingFolder) return;
+  items.section('Provider context', 'provider', 'provider', () => {
+    if (listsWorkingFolder) {
       items.add({
-        id: 'codex.skill-catalogue',
-        kind: 'skill',
+        id: 'provider.cwd',
+        kind: 'provider',
         owner: 'patch',
         grade: 'exact',
-        label: 'Skill catalogue sent on every turn',
-        source: 'Built from .claude/skills each turn',
-        promptId: 'agent.codex-skill-catalogue',
-        ...items.keep(inputs.codexSkillCatalogue),
+        label: 'Working folder',
+        source: inputs.cwd,
       });
     }
-    items.add({
-      id: 'codex.own',
-      kind: 'provider',
-      owner: 'provider',
-      grade: 'not_visible',
-      label: "Codex's own instructions and AGENTS.md",
-      source: 'Codex reads these itself; Patch is not given them',
-    });
+    if (ownInstructions) {
+      items.add({
+        id: ownInstructions.id,
+        kind: 'provider',
+        owner: 'provider',
+        grade: 'not_visible',
+        label: ownInstructions.label,
+        source: ownInstructions.source,
+      });
+    }
   });
 }

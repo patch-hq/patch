@@ -17,6 +17,7 @@ function setup() {
     permissionMode: { of: () => 'default', automatic: (_c: string, m: string) => modes.push(m) },
     harnessOf: () => 'claude',
     stopRepeatingChat: vi.fn(),
+    contextCapture: { noteMessage: vi.fn() },
   } as unknown as EnvelopeHost;
   const run = {
     chatId: 'c1',
