@@ -1,9 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import {
-  heldMessageExpiredText,
-  OUT_OF_BAND_SEQ,
-  SESSION_HOST_PROTOCOL,
-} from '@patch/wire';
+import { heldMessageExpiredText, OUT_OF_BAND_SEQ, SESSION_HOST_PROTOCOL } from '@patch/wire';
 import type { BuildOptions } from '../app.js';
 import { attachApiRpcBridge } from '../api-rpc-bridge.js';
 import { registerCrossHostBridge } from '../cross-host.js';
@@ -17,6 +13,7 @@ import { VERSION } from '../version.js';
 import type { WsHub } from '../ws-hub.js';
 import { createWsHub } from '../ws/index.js';
 import type { ActivityArea } from './activity.js';
+import type { ArtifactsArea } from './artifacts.js';
 import type { CoreArea } from './core.js';
 import type { DevicesArea } from './devices.js';
 import type { DownloadsArea } from './downloads.js';
@@ -48,9 +45,10 @@ export function buildHubArea(
     notifications: NotificationsArea;
     downloads: DownloadsArea;
     web: WebArea;
+    artifacts: ArtifactsArea;
   },
 ): HubArea {
-  const { settings, drafts, devices, activity, notifications, downloads, web } = deps;
+  const { settings, drafts, devices, activity, notifications, downloads, web, artifacts } = deps;
   const {
     log,
     registry,
@@ -171,6 +169,7 @@ export function buildHubArea(
       chatLogStore,
       ingest: hostIngest,
       composerDrafts: drafts.composerDrafts,
+      onUserInput: artifacts.sendPendingPads,
       viewPosition: drafts.viewPosition,
       readMarks: core.readMarks,
       speechEngines: devices.speechEngines,
