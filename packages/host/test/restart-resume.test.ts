@@ -277,10 +277,10 @@ describe('resuming turns a host restart interrupted', () => {
     void daemon.pump.sendInput({ chatId, message: 'running', localId: 'L1' });
     await tick();
     g.releaseNext();
-    await tick();
     // The turn genuinely completed — nothing owed, same as the stale-head
-    // test above up to this point.
-    expect(pendingOf(metaStore, chatId)).toEqual([]);
+    // test above up to this point. Polled, not a fixed sleep: on a loaded CI
+    // runner the settle outlasts one 15ms tick.
+    await vi.waitFor(() => expect(pendingOf(metaStore, chatId)).toEqual([]));
 
     // Simulate the exact race: a turn was queued right behind 'running' and
     // `persistPendingTurns` had already re-written meta.json to reflect it
