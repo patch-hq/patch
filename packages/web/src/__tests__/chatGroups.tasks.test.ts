@@ -60,7 +60,6 @@ const folder = (rows: ChatRow[]): FolderGroup => ({
   hostId: 'd1',
   folder: '/x',
   rows,
-  snoozed: [],
 });
 
 describe('groupByTasks', () => {

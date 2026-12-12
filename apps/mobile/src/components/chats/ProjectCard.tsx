@@ -1,16 +1,13 @@
 // The two pieces of a project's card that are not chat rows (spec/15 ## Chats tab §
-// Projects): its header, and the "N snoozed" line at the foot of the card.
+// Projects): its header.
 
 import React from 'react';
 import { Pressable, Text, View } from 'react-native';
-import { useRouter, type Href } from 'expo-router';
 import { AlarmClock, Archive } from 'lucide-react-native';
 import type { Project } from '../../stores/rosterIndex';
 import { archiveAllInProject } from '../../lib/bulkChats';
-import type { CardPos } from '../../lib/chatList';
 import { space, typography, useTheme } from '../../lib/theme';
 import { showSnoozeSheet } from '../SnoozeSheet';
-import { CardRow } from './Card';
 
 /** A group's header. A project's also holds the actions that act on the whole project, at its right. */
 export function ProjectHeader({
@@ -65,31 +62,5 @@ export function ProjectHeader({
         </Pressable>
       )}
     </View>
-  );
-}
-
-/** A project's snoozed chats as one line closing its card: "2 snoozed · back Thu 11:00". It opens Snoozed, where they are. */
-export function SnoozedLine({
-  project,
-  count,
-  back,
-  pos,
-}: {
-  project: Project;
-  count: string;
-  back: string;
-  pos: CardPos;
-}): React.ReactElement {
-  const colors = useTheme();
-  const router = useRouter();
-  return (
-    <CardRow
-      pos={pos}
-      testID={`folder-snoozed-${project.folder}`}
-      onPress={() => router.push('/lifecycle/snoozed' as Href)}
-    >
-      <AlarmClock size={16} color={colors.ink3} />
-      <Text style={{ ...typography.secondary, color: colors.ink3 }}>{`${count} · ${back}`}</Text>
-    </CardRow>
   );
 }

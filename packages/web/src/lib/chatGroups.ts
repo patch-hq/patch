@@ -19,14 +19,12 @@ export interface FolderGroup {
   hostId: string;
   folder: string;
   rows: ChatRow[];
-  /** The project's chats in the Snoozed section, for its "N snoozed" row. */
-  snoozed: ChatRow[];
 }
 
 export interface Grouped {
   manager: ChatRow | null;
   pinned: ChatRow[];
-  /** Each project's active rows; its snoozed chats are one row under the project, and the Snoozed tab. */
+  /** Each project's active rows; snoozed chats are reached through the Snoozed tab. */
   folders: FolderGroup[];
   archived: ChatRow[];
   /** Soft-deleted chats (spec/04 § Lifecycle → E5). */
@@ -236,7 +234,7 @@ export function groupChats(
   const folderGroup = (hostId: string, folder: string): FolderGroup => {
     const key = folderGroupKey(hostId, folder);
     let group = byFolder.get(key);
-    if (!group) byFolder.set(key, (group = { key, hostId, folder, rows: [], snoozed: [] }));
+    if (!group) byFolder.set(key, (group = { key, hostId, folder, rows: [] }));
     return group;
   };
   // Folder → most-recent lastUpdated across its non-deleted chats, for the
@@ -308,7 +306,6 @@ export function groupChats(
     }
     if (inSnoozedSection(c, now)) {
       snoozed.push(c);
-      if (c.folder) folderGroup(c.hostId, c.folder).snoozed.push(c);
       continue;
     }
     if (c.pinned) {

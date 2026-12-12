@@ -107,27 +107,6 @@ export function snoozeStateLine(until: number, now: number = Date.now()): string
   return `snoozed until ${formatWakeAt(until, now)}`;
 }
 
-/** A project's row for its snoozed chats: "2 snoozed", "back Thu 11:00" — `null` when it has none. */
-export function projectSnoozeLine(
-  rows: ReadonlyArray<{ snoozedUntil: number | null; snoozeShown?: boolean | undefined }>,
-  now: number = Date.now(),
-): { count: string; back: string } | null {
-  let n = 0;
-  let earliest = SNOOZE_UNTIL_COMPLETE;
-  for (const r of rows) {
-    if (!inSnoozedSection(r, now)) continue;
-    n++;
-    earliest = Math.min(earliest, r.snoozedUntil!);
-  }
-  if (n === 0) return null;
-  return {
-    count: `${n} snoozed`,
-    back: isSnoozeUntilComplete(earliest)
-      ? 'back when done'
-      : `back ${formatWakeAt(earliest, now)}`,
-  };
-}
-
 /**
  * The permanent divider in the transcript where a snooze began:
  * "Snoozed 19:42 – 08:00 · finished 03:52". A weekday goes before any time
