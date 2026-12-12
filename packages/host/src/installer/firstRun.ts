@@ -15,7 +15,12 @@ import { stageArtifact, type BuildInfo } from './artifact.js';
 import type { Args } from './args.js';
 import { USAGE } from './args.js';
 import { EXIT } from './exitCodes.js';
-import { passThroughEnv, writeMachineSettings, type MachineSettings } from './machineSettings.js';
+import {
+  passThroughEnv,
+  storedSecretFor,
+  writeMachineSettings,
+  type MachineSettings,
+} from './machineSettings.js';
 import { redeemPairingCode } from './pairing.js';
 import { runPostTasks } from './post/index.js';
 import { provisionSandbox, SandboxProvisionError } from './sandbox.js';
@@ -86,7 +91,7 @@ export async function runFirstRun(
 ): Promise<InstallResult> {
   const { io } = ctx;
   const { args, build, home, patchHome, user, host, serverUrl, stored, ops } = input;
-  let internalToken = args.internalToken ?? stored.internalToken;
+  let internalToken = storedSecretFor(args, stored, serverUrl);
   // Known up front only on a re-install or when named. Otherwise the server hands it over at
   // pairing (spec/10 § Host registration), which happens before the service is registered,
   // since the service cannot run without it.

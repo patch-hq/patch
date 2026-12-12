@@ -1,10 +1,11 @@
 import { cutAt } from '../textClean.js';
 import { currentGoal, goalOpen, renderGoal } from './goalSet.js';
-import type { AttachmentRef } from '@patch/wire';
+import type { AttachmentRef, ChatMessageEvent } from '@patch/wire';
+import { inboundOf, inboundSource, lineOf, type Inbound } from '@patch/wire/rows';
 import { ATTACHMENT_BLOCK_HEADER, attachmentLine } from '../chatAttachments.js';
 import type { ChatState } from '../chatState.js';
 import { prefixKeepingCommandFirst } from '../leadCommand.js';
-import { noteBlock, noteFor } from '../notes.js';
+import { noteBlock, noteFor, splitLeadingNotes } from '../notes.js';
 import { discoverSkills } from '../projectSkills.js';
 import { readFileSync } from 'node:fs';
 import {
@@ -199,11 +200,57 @@ function reminders(host: PromptHost, state: ChatState, input: PromptInput): stri
   return out;
 }
 
+/**
+ * What a turn is when the person did not write it (spec/04 § Messages not from the person): another
+ * chat's send, or a turn Patch started. Null for the person's own message, and for a turn they
+ * started with a control of their own (a Pad's Send, Done, Reject). Read the same way the
+ * transcript draws it, so the agent is told what the person sees.
+ */
+export function inboundOfTurn(req: {
+  chatId: string;
+  message: string;
+  origin?: 'user' | 'machine' | undefined;
+  jobTrigger?: boolean | undefined;
+  hookTrigger?: ChatMessageEvent['hookTrigger'];
+  goalTrigger?: ChatMessageEvent['goalTrigger'];
+}): Inbound | null {
+  const machine =
+    req.origin === 'machine' ||
+    req.jobTrigger === true ||
+    req.hookTrigger !== undefined ||
+    req.goalTrigger !== undefined;
+  if (!machine) return null;
+  const content = splitLeadingNotes(req.message).rest;
+  const line = lineOf({
+    type: 'chat.message',
+    chatId: req.chatId,
+    role: 'user',
+    content,
+    seq: 0,
+    origin: 'machine',
+    ...(req.jobTrigger === true ? { jobTrigger: true as const } : {}),
+    ...(req.hookTrigger !== undefined ? { hookTrigger: req.hookTrigger } : {}),
+    ...(req.goalTrigger !== undefined ? { goalTrigger: req.goalTrigger } : {}),
+  });
+  return inboundOf({ kind: 'message', role: 'user', content, ...(line ? { line } : {}) });
+}
+
+/** The label in front of a message the person did not write: where it came from, chip and name. */
+function automaticLabel(inbound: Inbound): string {
+  const source = inboundSource(inbound);
+  return source === null ? 'An automatic message' : `An automatic message (${source})`;
+}
+
 /** What a message says in front of itself when it reaches an agent that is already working, so the agent can tell a person from Patch. */
-export function whileWorkingNote(origin: 'user' | 'machine' | undefined): string {
-  return origin === 'machine'
-    ? 'An automatic message arrived while you were working:\n\n'
+export function whileWorkingNote(inbound: Inbound | null): string {
+  return inbound !== null
+    ? `${automaticLabel(inbound)} arrived while you were working:\n\n`
     : 'The user sent a message while you were working:\n\n';
+}
+
+/** What a message the person did not write says in front of itself when the agent is idle; none for the person's own. */
+export function whenIdleNote(inbound: Inbound | null): string | undefined {
+  return inbound !== null ? `${automaticLabel(inbound)}:\n\n` : undefined;
 }
 
 /** The prompt the agent reads: the typed text, the reminders folded in front of it, and the attachments after. */

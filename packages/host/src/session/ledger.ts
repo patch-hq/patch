@@ -39,6 +39,8 @@ export interface TurnMeta {
   asked?: { message: string; attachments?: AttachmentRef[]; voicePrefix?: string };
   /** Said in front of the message when the agent is already working as it is handed over, so it can tell who sent it. */
   whileWorking?: string;
+  /** Said in front of a message the person did not write when the agent is idle as it is handed over: where it came from. */
+  whenIdle?: string;
 }
 
 export interface LedgerEntry extends SessionMessage {

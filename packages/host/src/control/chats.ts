@@ -154,16 +154,16 @@ export function registerChats(app: FastifyInstance, kit: RouteKit, deps: ChatsDe
     onChat(async () => ({ ok: true, continued: await chats.continueTurn(params.id) })),
   );
 
-  // The server owns the refusal of a chat with pending wakes, watches or an open goal, so every
+  // The server says what an archive cancelled (a wake, watches, a running turn), so every
   // archive goes through it. A prefix is expanded against this host's chats.
   kit.cliRoute(app, chatArchive, ({ params: { id }, req, reply }) =>
     onChat(async () => {
-      const body = req.body as { archived?: boolean; force?: boolean } | undefined;
+      const body = req.body as { archived?: boolean } | undefined;
       try {
         const ans = await deps.serverApi({
           method: 'POST',
           path: `/api/chats/${encodeURIComponent(chats.find(id) ?? id)}/archive`,
-          body: { archived: body?.archived ?? true, ...(body?.force ? { force: true } : {}) },
+          body: { archived: body?.archived ?? true },
         });
         return reply.code(ans.status).send(ans.body ?? '');
       } catch (err) {

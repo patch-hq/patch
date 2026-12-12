@@ -38,6 +38,7 @@ import {
   rowBack,
   snoozeStateLine,
   deriveBadge,
+  archiveCancelledNote,
   isUnread,
   type DisplayBadge,
 } from '@patch/wire';
@@ -195,17 +196,23 @@ export const ChatRowView = memo(function ChatRowView({
     if (next && archiveLosesGoal([row]) && !(await confirmArchive([row]))) return;
     if (next) leaveChats([row.chatId]);
     useChatStore.getState().patchRow(row.chatId, { status: next ? 'archived' : 'active' });
-    void api.archiveChat(row.chatId, next).catch((err) => {
-      // A 404 means the server holds no such chat: the row is a ghost drawn
-      // from a stray event (e.g. a chat.error for an id that never existed).
-      // Reverting would leave it stuck in the sidebar forever; drop it.
-      if (err instanceof ApiError && err.status === 404) {
-        useChatStore.getState().retractChat(row.chatId);
-        return;
-      }
-      useChatStore.getState().patchRow(row.chatId, { status: next ? 'active' : 'archived' });
-      useUiStore.getState().pushError(errorCopy.failed('archive'), { detail: err as Error });
-    });
+    void api
+      .archiveChat(row.chatId, next)
+      .then((res) => {
+        const note = next ? archiveCancelledNote(res.cancelled) : null;
+        if (note) useUiStore.getState().pushOk('Archived', note);
+      })
+      .catch((err) => {
+        // A 404 means the server holds no such chat: the row is a ghost drawn
+        // from a stray event (e.g. a chat.error for an id that never existed).
+        // Reverting would leave it stuck in the sidebar forever; drop it.
+        if (err instanceof ApiError && err.status === 404) {
+          useChatStore.getState().retractChat(row.chatId);
+          return;
+        }
+        useChatStore.getState().patchRow(row.chatId, { status: next ? 'active' : 'archived' });
+        useUiStore.getState().pushError(errorCopy.failed('archive'), { detail: err as Error });
+      });
   }
 
   function handleArchive(e: ReactMouseEvent): void {

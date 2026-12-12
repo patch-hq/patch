@@ -522,7 +522,7 @@
   border: 0;
   border-radius: 7px;
   color: var(--ink-3);
-  font-size: var(--text-md);
+  font-size: var(--text-min);
   white-space: nowrap;
   cursor: pointer;
 }

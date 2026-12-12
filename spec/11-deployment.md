@@ -372,6 +372,11 @@ The rules that must hold, wherever it runs:
   which references the current content-hashed bundles. The hashed build assets
   (`/app/assets/*`) are served `Cache-Control: public, max-age=31536000,
 immutable` — safe to cache forever because a rebuild changes their filename.
+  Because the names are content hashes they never collide between releases, so
+  the server answers an `/app/assets/*` request from the current release first
+  and then from any other release the install still keeps (`versions/*/web`);
+  a page opened before a deploy never meets a chunk that has gone missing. An
+  asset no kept release holds is a plain 404.
   This is what lets a surface pick up a deploy on an ordinary reload, with no
   force-reload. See `14-design-web.md` § Live updates for the in-app watcher
   that makes the reload automatic.

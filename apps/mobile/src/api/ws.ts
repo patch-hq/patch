@@ -39,6 +39,7 @@ import {
   SESSION_EXPIRED,
   verdictOfClose,
   verdictOfFrame,
+  signalLinkBack,
   type CredentialVerdict,
 } from '@patch/wire';
 import { clearCredential, loadCredential, store as feedStore } from '../lib/credential';
@@ -613,6 +614,8 @@ export class PatchWs {
       // still be CONNECTING, and `send` throws INVALID_STATE_ERR (#1951).
       if (this.ws !== ws || this.serverTooOld) return;
       this.lastInboundAt = Date.now();
+      // A frame arriving is the network working again: requests it never carried run now.
+      signalLinkBack();
       const data = typeof msg.data === 'string' ? msg.data : '';
       const olderServer = olderServerProtocol(data);
       if (olderServer !== null) {
@@ -935,6 +938,7 @@ export class PatchWs {
       this.positionSnapshotDue = true;
       this.backoff = INITIAL_BACKOFF_MS;
       this.restartingUntil = 0;
+      signalLinkBack();
       usePresenceStore.getState().setIdentity(event.accountId, event.surfaceId);
       // The greeting carries EVERY registered host with its presence and the
       // server's cached reports, so the phone's Hosts list is complete from the

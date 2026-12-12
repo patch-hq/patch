@@ -4,7 +4,7 @@ import type { JSX } from 'react';
 import { useEffect } from 'react';
 import { Pin, Archive, Clock, EyeOff, MailOpen } from 'lucide-react';
 import { CloseIcon, DeleteIcon } from './icons.js';
-import { errorCopy, count, plural, type ChatQuery } from '@patch/wire';
+import { archiveCancelledNote, errorCopy, count, plural, type ChatQuery } from '@patch/wire';
 import { useChatStore } from '../stores/chatStore.js';
 import { clearComposerDraft } from '../stores/composerDraftStore.js';
 import { useUiStore } from '../stores/uiStore.js';
@@ -163,10 +163,16 @@ function archiveChats(chatIds: readonly string[]): void {
   const ui = useUiStore.getState();
   const store = useChatStore.getState();
   for (const chatId of chatIds) {
-    void api.archiveChat(chatId, true).catch((err) => {
-      store.patchRow(chatId, { status: 'active' });
-      ui.pushError(errorCopy.failed('archive'), { detail: err as Error });
-    });
+    void api
+      .archiveChat(chatId, true)
+      .then((res) => {
+        const note = archiveCancelledNote(res.cancelled);
+        if (note) ui.pushOk('Archived', note);
+      })
+      .catch((err) => {
+        store.patchRow(chatId, { status: 'active' });
+        ui.pushError(errorCopy.failed('archive'), { detail: err as Error });
+      });
   }
 }
 

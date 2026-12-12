@@ -139,7 +139,7 @@ const PATCH_TOOLS: ToolCatalogEntry[] = [
     label: 'patch_send_to',
     category: 'patch',
     description:
-      'Delivers a message into another existing chat as if the human sent it (agent-to-agent).',
+      'Delivers a message into another existing chat, labelled as from this chat (agent-to-agent).',
     params:
       'chatId: string, message: string, voicePrefix?: string, localId?: string, goal?: string, confirmArchived?: boolean',
   },

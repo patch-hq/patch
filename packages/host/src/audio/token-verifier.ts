@@ -112,7 +112,12 @@ export function verifyVoiceToken(args: {
     throw new VoiceTokenError('malformed', 'voice token: bad signature encoding');
   }
   if (providedSig.length !== expectedSig.length || !timingSafeEqual(providedSig, expectedSig)) {
-    throw new VoiceTokenError('bad_signature', 'voice token: signature mismatch');
+    // Tokens come from this host's own server, so a mismatch almost always means the host
+    // holds another server's secret (it was paired to one server and later moved).
+    throw new VoiceTokenError(
+      'bad_signature',
+      "voice token: signature mismatch — this host's voice secret is not its server's; pair the host with the server again",
+    );
   }
   let parsed: unknown;
   try {

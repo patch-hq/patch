@@ -13,6 +13,7 @@ import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend } from '../src/sdkBackend.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
+import { withoutLabel } from './support/automaticLabel.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -20,7 +21,7 @@ function recordingBackend() {
   const prompts: string[] = [];
   const backend: SdkBackend = {
     async *run(opts): AsyncIterable<{ type: string; [k: string]: unknown }> {
-      prompts.push(opts.prompt);
+      prompts.push(withoutLabel(opts.prompt));
       yield { type: 'assistant', content: `reply:${opts.prompt}`, sessionId: 'sess' };
       yield { type: 'result', sessionId: 'sess' };
     },
@@ -38,7 +39,7 @@ function gatedBackend() {
   let pending: Promise<void> | null = null;
   const backend: SdkBackend = {
     async *run(opts): AsyncIterable<{ type: string; [k: string]: unknown }> {
-      prompts.push(opts.prompt);
+      prompts.push(withoutLabel(opts.prompt));
       // Block this turn until the test releases it.
       pending = new Promise<void>((resolve) => gates.push(resolve));
       await pending;
@@ -235,9 +236,9 @@ describe('self-wake on the host (spec/02 § Self-wake)', () => {
     let rearmed = false;
     const backend: SdkBackend = {
       async *run(opts): AsyncIterable<{ type: string; [k: string]: unknown }> {
-        prompts.push(opts.prompt);
+        prompts.push(withoutLabel(opts.prompt));
         // On the FIRST wake delivery, the "agent" re-arms the next wake once.
-        if (opts.prompt.startsWith('[wake]') && !rearmed) {
+        if (withoutLabel(opts.prompt).startsWith('[wake]') && !rearmed) {
           rearmed = true;
           hostRef!.wakes.schedule(chatIdRef, { in: '0', message: 'nag again' });
         }

@@ -44,7 +44,7 @@ export const chatContinueTurn = route({
   result: z.object({ ok: z.boolean(), continued: z.boolean() }),
 });
 
-/** Body `{archived?: boolean, force?: boolean}`, default archive; the host does not validate it. Every archive is answered as the server answers, which refuses a chat with pending work unless forced. */
+/** Body `{archived?: boolean}`, default archive; the host does not validate it. Every archive is answered as the server answers: `{ok, cancelled?}`, naming the pending work the archive stopped. */
 export const chatArchive = route({
   method: 'POST',
   path: '/chats/:id/archive',

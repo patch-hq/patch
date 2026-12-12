@@ -1,6 +1,6 @@
 import React from 'react';
 import { AgentMessageCard } from '../../AgentMessageCard';
-import { FromChatCard } from './AgentCards';
+import { InboundRow } from './InboundRow';
 import { ArtifactCard } from './ArtifactCard';
 import type { ChatEventEntry, VoiceHandoffView } from '../../../stores/chatStore';
 import { MessageBubble } from './MessageBubble';
@@ -10,11 +10,12 @@ import { SystemLines } from './SystemLine';
 import { ToolCallItem } from './ToolCallItem';
 import { ToolResultItem } from './ToolResultBody';
 import { VoiceHandoffRow } from '../../VoiceHandoffRow';
-import { parseChatSend } from '@patch/wire';
+import { inboundOf } from '@patch/wire/rows';
 
 // Memoised: entries are immutable, so a row re-renders only when its own entry object is replaced.
 export const TimelineItem = React.memo(function TimelineItem({
   entry,
+  notes,
   chatId,
   result,
   sendTargets,
@@ -26,6 +27,8 @@ export const TimelineItem = React.memo(function TimelineItem({
   branchPoint,
 }: {
   entry: ChatEventEntry;
+  /** A message not from the person: the notes that arrived with it, drawn inside its row. */
+  notes?: readonly ChatEventEntry[] | undefined;
   chatId: string;
   /** spec/04 § Forking — whether an edit or a side thread here would fork. */
   branchPoint?: { edit: boolean; side: boolean };
@@ -43,12 +46,10 @@ export const TimelineItem = React.memo(function TimelineItem({
   onEditQueued?(entry: ChatEventEntry, text: string): void;
 }): React.ReactElement | null {
   // What Patch or the agent layer said, and the turns Patch started itself: one quiet line.
+  // Not from the person: another chat's `patch_send_to`, or a turn Patch started itself.
+  const inbound = inboundOf(entry);
+  if (inbound) return <InboundRow inbound={inbound} notes={notes} at={entry.messageAt} />;
   if (entry.line) return <SystemLines entries={[entry]} chatId={chatId} />;
-  // Another chat's `patch_send_to` landing here: "From <chat>", opening it.
-  if (entry.kind === 'message' && (entry.role ?? 'assistant') === 'user') {
-    const send = parseChatSend(entry.content ?? '');
-    if (send) return <FromChatCard send={send} />;
-  }
   // spec/15 § Chat detail — hand-off rows: what the call's voice agent asked the
   // chat's agent, with its answer inside.
   if (entry.kind === 'message' && entry.voiceHandoff) {

@@ -216,7 +216,7 @@ test.describe('snooze sheet', () => {
     await expect(page.getByTestId('goal-editor')).toHaveCount(0);
   });
 
-  test('Until done on a chat with no goal, running or idle, drafts one, sets it, then snoozes', async ({
+  test('Until done on an idle chat with no goal drafts one, sets it, then snoozes', async ({
     page,
   }) => {
     const order: string[] = [];
@@ -232,7 +232,7 @@ test.describe('snooze sheet', () => {
       order.push('snooze');
       await route.fulfill({ json: { ok: true } });
     });
-    await seed(page, THREE());
+    await seed(page, THREE({ chatStatus: { state: 'idle', since: 0 } }));
     await openSheet(page);
     await page.getByTestId('snooze-sheet-preset-until-done').click();
     await expect(page.getByTestId('snooze-sheet-title')).toHaveText('Set goal to snooze');

@@ -270,3 +270,161 @@
 .sysline.bad .sl-label {
   color: var(--danger);
 }
+
+/* A message not from the person (spec/14 § Messages not from you): another chat's
+   send, or a turn Patch started itself. One collapsed row, left-aligned and grey
+   so it never reads as the person's own bubble; the chip says where it came from. */
+.inbound {
+  margin: 6px 0;
+  border: 1px solid var(--line-soft);
+  background: var(--bg-soft);
+  border-radius: var(--radius);
+  font-size: var(--text-sm);
+  color: var(--ink-3);
+}
+.inbound + .inbound {
+  margin-top: 4px;
+}
+.inbound-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  padding: 7px 12px;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.inbound-row svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.inbound-chip {
+  flex: none;
+  font-size: var(--text-min);
+  line-height: 18px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: var(--bg-elevated);
+  color: var(--ink-3);
+}
+.inbound-name {
+  flex: none;
+  max-width: 50%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--ink-2);
+  font-weight: 600;
+}
+.inbound-sum {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.inbound-time {
+  flex: none;
+  font-size: var(--text-min);
+  color: var(--ink-faint);
+}
+.inbound-chev {
+  opacity: 0.6;
+  transition: transform 0.12s;
+}
+.inbound.open .inbound-chev {
+  transform: rotate(90deg);
+}
+.inbound-body {
+  padding: 2px 14px 12px 35px;
+  color: var(--ink-2);
+  font-size: var(--text-sm);
+  line-height: 1.55;
+}
+.inbound-items {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.inbound-item-row {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.inbound-item-label {
+  flex: none;
+  color: var(--ink);
+  font-weight: 600;
+}
+.inbound-item-sum {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--ink-3);
+}
+.inbound-item-text {
+  margin: 4px 0 8px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: var(--text-min);
+}
+.inbound-open {
+  margin-top: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+@container (max-width: 600px) {
+  .inbound-row {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+  .inbound-name {
+    flex-shrink: 1;
+    max-width: calc(100% - 175px);
+  }
+  .inbound-sum {
+    flex-basis: 100%;
+    order: 10;
+    padding-left: 23px;
+  }
+  .inbound-time {
+    margin-left: auto;
+  }
+  .inbound-body {
+    padding-left: 14px;
+  }
+  .inbound-item-row {
+    flex-direction: column;
+    gap: 0;
+  }
+}

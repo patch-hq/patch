@@ -7,6 +7,7 @@ import type { LoopLagSummary } from './loop-lag.js';
 import type { CompatVerdict } from './compat-verdict.js';
 export type { LoopLagSummary } from './loop-lag.js';
 export { formatBytes } from './format-bytes.js';
+export * from './archive-cancelled.js';
 export { pickHost, type NamedHost } from './pick-host.js';
 
 /**
@@ -206,6 +207,7 @@ export interface VersionReport {
 export * from './agent-return.js';
 export * from './chat-send.js';
 export * from './delay.js';
+export * from './not-reached.js';
 export * from './events.js';
 export * from './credential-verdict.js';
 export * from './chat-search-view.js';

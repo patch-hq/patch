@@ -1,6 +1,6 @@
 // app/chats/[chatId].tsx — queued messages (spec/04 ## Message queueing,
-// spec/15 § Chat detail): chip with place in line, always-visible promote (↑)
-// and remove (×), tap-to-edit, and the queued block below the working indicator.
+// spec/15 § Chat detail): full-width dashed bubble with nothing beside it, Send now /
+// Edit / Remove on long-press, tap-to-edit, and the queued block below the working indicator.
 
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -81,51 +81,89 @@ beforeEach(async () => {
   __setLocalSearchParams({ chatId: 'c1' });
 });
 
+const QUEUED_HINT = '. Long-press to send now, edit or remove';
+const queuedBodies = (r: ReturnType<typeof renderRN>) =>
+  findAllHost(
+    r.root,
+    (i) =>
+      i.props.testID === 'message-body-user' &&
+      typeof i.props.accessibilityHint === 'string' &&
+      i.props.accessibilityHint.endsWith(QUEUED_HINT),
+  );
+const queuedLabels = (r: ReturnType<typeof renderRN>): string[] =>
+  queuedBodies(r).map((b) => (b.props.accessibilityHint as string).slice(0, -QUEUED_HINT.length));
+/** Long-press the nth queued message and return the labels its sheet leads with. */
+const longPressQueued = (r: ReturnType<typeof renderRN>, n: number): void =>
+  actSync(() => queuedBodies(r)[n]!.props.onLongPress());
+const sheetItem = (r: ReturnType<typeof renderRN>, id: string) =>
+  queryHost(r.root, byTestId(`message-action-${id}`));
+
 describe('queued messages on the chat screen', () => {
   it('names each queued turn Queued; the order is the position', () => {
     queue('A', 'first queued', { when: 'tool', since: 0 });
     queue('B', 'second queued', { when: 'turn', since: 0 });
     const r = renderRN(<ChatDetailScreen />);
-    const badges = findAllHost(r.root, byTestId('queued-tools')).map(
-      (b) => b.props.accessibilityLabel,
-    );
-    expect(badges).toEqual(['Queued', 'Queued']);
+    expect(queuedLabels(r)).toEqual(['Queued', 'Queued']);
   });
 
   it('reads Queued from a server that states no delivery', () => {
     queue('A', 'first queued');
     queue('B', 'second queued');
     const r = renderRN(<ChatDetailScreen />);
-    const badges = findAllHost(r.root, byTestId('queued-tools')).map(
-      (b) => b.props.accessibilityLabel,
-    );
-    expect(badges).toEqual(['Queued', 'Queued']);
+    expect(queuedLabels(r)).toEqual(['Queued', 'Queued']);
   });
 
   it('says what a held message waits on; a stuck one reads like any waiting one, with Send now, Edit and Remove', () => {
     queue('A', 'held', { when: 'held', reason: 'approval', since: 0 });
     queue('B', 'stuck', { when: 'stuck', since: Date.now() - 3 * 60_000 });
     const r = renderRN(<ChatDetailScreen />);
-    expect(
-      findAllHost(r.root, byTestId('queued-tools')).map((b) => b.props.accessibilityLabel),
-    ).toEqual(['Waiting for your approval', 'Queued']);
-    expect(
-      findAllHost(r.root, byTestId('queued-edit')).map((b) => b.props.accessibilityLabel),
-    ).toEqual(['Edit', 'Edit']);
-    expect(
-      findAllHost(r.root, byTestId('queued-promote')).map((b) => b.props.accessibilityLabel),
-    ).toEqual(['Send now', 'Send now']);
-    expect(
-      findAllHost(r.root, byTestId('queued-remove')).map((b) => b.props.accessibilityLabel),
-    ).toEqual(['Remove', 'Remove']);
+    expect(queuedLabels(r)).toEqual(['Waiting for your approval', 'Queued']);
+    for (const n of [0, 1]) {
+      longPressQueued(r, n);
+      expect(hasText(sheetItem(r, 'promote')!, 'Send now')).toBe(true);
+      expect(hasText(sheetItem(r, 'queued-edit')!, 'Edit')).toBe(true);
+      expect(hasText(sheetItem(r, 'remove')!, 'Remove')).toBe(true);
+      expect(sheetItem(r, 'copy')).not.toBeNull();
+      actSync(() =>
+        findHost(r.root, (i) => i.props.accessibilityLabel === 'Dismiss').props.onPress(),
+      );
+    }
+  });
+
+  it('puts nothing beside a queued bubble', () => {
+    queue('A', 'first queued');
+    const r = renderRN(<ChatDetailScreen />);
+    for (const id of ['queued-tools', 'queued-promote', 'queued-edit', 'queued-remove']) {
+      expect(queryHost(r.root, byTestId(id))).toBeNull();
+    }
+    expect(queuedBodies(r)[0]!.props.style).toMatchObject({ borderStyle: 'dashed' });
+  });
+
+  it('a sent message keeps the plain sheet with no queue actions', () => {
+    const r = renderRN(<ChatDetailScreen />);
+    actSync(() =>
+      findAllHost(r.root, byTestId('message-body-user'))
+        .find((n) => typeof n.props.onLongPress === 'function')!
+        .props.onLongPress(),
+    );
+    expect(sheetItem(r, 'copy')).not.toBeNull();
+    expect(sheetItem(r, 'promote')).toBeNull();
+    expect(sheetItem(r, 'remove')).toBeNull();
+  });
+
+  it('Edit from the sheet opens the inline editor', () => {
+    queue('A', 'first queued');
+    const r = renderRN(<ChatDetailScreen />);
+    longPressQueued(r, 0);
+    actSync(() => sheetItem(r, 'queued-edit')!.props.onPress());
+    expect(findHost(r.root, byTestId('queued-edit-input')).props.value).toBe('first queued');
+    expect(sheetItem(r, 'copy')).toBeNull();
   });
 
   it('reads as waiting for the host when the server holds the message for it', () => {
     queue('A', 'first queued', { when: 'held', reason: 'host_away', since: 1 });
     const r = renderRN(<ChatDetailScreen />);
-    expect(
-      findAllHost(r.root, byTestId('queued-tools')).map((b) => b.props.accessibilityLabel),
-    ).toEqual(['Waiting for the host to come back']);
+    expect(queuedLabels(r)).toEqual(['Waiting for the host to come back']);
   });
 
   it('reads "Paused · out of credit" on the chip only when the server says the account is out', () => {
@@ -138,22 +176,19 @@ describe('queued messages on the chat screen', () => {
     } as never);
     queue('A', 'first queued');
     const r = renderRN(<ChatDetailScreen />);
-    expect(
-      findAllHost(r.root, byTestId('queued-tools')).map((b) => b.props.accessibilityLabel),
-    ).toEqual(['Paused · out of credit']);
+    expect(queuedLabels(r)).toEqual(['Paused · out of credit']);
   });
 
   it('asks the server to remove, and renumbers only when it dequeues', () => {
     queue('A', 'first queued');
     queue('B', 'second queued');
     const r = renderRN(<ChatDetailScreen />);
-    actSync(() => findAllHost(r.root, byTestId('queued-remove'))[0]!.props.onPress());
+    longPressQueued(r, 0);
+    actSync(() => sheetItem(r, 'remove')!.props.onPress());
     // Nothing is removed locally.
-    expect(findAllHost(r.root, byTestId('queued-tools'))).toHaveLength(2);
+    expect(queuedBodies(r)).toHaveLength(2);
     apply({ type: 'chat.dequeued', chatId: 'c1', localId: 'A', reason: 'cancelled' });
-    expect(
-      findAllHost(r.root, byTestId('queued-tools')).map((b) => b.props.accessibilityLabel),
-    ).toEqual(['Queued']);
+    expect(queuedLabels(r)).toEqual(['Queued']);
     expect(sendMock).toHaveBeenCalledWith({
       type: 'chat.unqueue_request',
       chatId: 'c1',
@@ -161,24 +196,25 @@ describe('queued messages on the chat screen', () => {
     });
   });
 
-  it('↑ sends chat.promote_request without touching the queue', () => {
+  it('Send now sends chat.promote_request without touching the queue', () => {
     queue('A', 'first queued');
     queue('B', 'second queued');
     const r = renderRN(<ChatDetailScreen />);
-    actSync(() => findAllHost(r.root, byTestId('queued-promote'))[1]!.props.onPress());
+    longPressQueued(r, 1);
+    actSync(() => sheetItem(r, 'promote')!.props.onPress());
     expect(sendMock).toHaveBeenCalledWith({
       type: 'chat.promote_request',
       chatId: 'c1',
       localId: 'B',
     });
-    expect(findAllHost(r.root, byTestId('queued-tools'))).toHaveLength(2);
+    expect(queuedBodies(r)).toHaveLength(2);
   });
 
   it('keeps the live turn out of the queued block', () => {
     apply({ type: 'chat.message', chatId: 'c1', seq: 2, role: 'assistant', content: 'reply' });
     queue('A', 'queued');
     const r = renderRN(<ChatDetailScreen />);
-    expect(findAllHost(r.root, byTestId('queued-tools'))).toHaveLength(1);
+    expect(queuedBodies(r)).toHaveLength(1);
     expect(hasText(r.root, 'reply')).toBe(true);
     // the reply landed, so no working indicator despite the queued user turn after it
     expect(working(r)).toHaveLength(0);
@@ -190,16 +226,18 @@ describe('queued messages on the chat screen', () => {
     const order = findAllHost(
       r.root,
       (i) =>
-        i.props['accessibilityLabel'] === 'Claude is working' || i.props.testID === 'queued-tools',
-    ).map((n) => n.props.testID ?? n.props.accessibilityLabel);
-    expect(order).toEqual(['Claude is working', 'queued-tools']);
+        i.props['accessibilityLabel'] === 'Claude is working' ||
+        (i.props.testID === 'message-body-user' &&
+          String(i.props.accessibilityHint).endsWith(QUEUED_HINT)),
+    ).map((n) => n.props.accessibilityLabel ?? 'queued');
+    expect(order).toEqual(['Claude is working', 'queued']);
   });
 
   it('a queued turn dequeued as running loses its chip', () => {
     queue('A', 'queued');
     const r = renderRN(<ChatDetailScreen />);
     apply({ type: 'chat.dequeued', chatId: 'c1', localId: 'A', reason: 'running' });
-    expect(queryHost(r.root, byTestId('queued-tools'))).toBeNull();
+    expect(queuedBodies(r)).toHaveLength(0);
   });
 });
 
@@ -256,9 +294,9 @@ describe('editing a queued message', () => {
       localId: 'A',
     });
     // It leaves when the server dequeues it.
-    expect(queryHost(r.root, byTestId('queued-tools'))).not.toBeNull();
+    expect(queuedBodies(r)).toHaveLength(1);
     apply({ type: 'chat.dequeued', chatId: 'c1', localId: 'A', reason: 'cancelled' });
-    expect(queryHost(r.root, byTestId('queued-tools'))).toBeNull();
+    expect(queuedBodies(r)).toHaveLength(0);
   });
 
   it('a refused remove says why and the message stays', () => {
@@ -272,7 +310,7 @@ describe('editing a queued message', () => {
       reason: 'delivered',
     });
     expect(toastText(useUiStore.getState().errors[0]!)).toMatch(/can't be removed/);
-    expect(queryHost(r.root, byTestId('queued-tools'))).not.toBeNull();
+    expect(queuedBodies(r)).toHaveLength(1);
   });
 
   it('a refused edit says why and puts the edited text in the composer', () => {

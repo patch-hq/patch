@@ -79,9 +79,9 @@ function holdsWork(row: SnoozeRow): boolean {
   );
 }
 
-/** "Until done" means the task, not the current reply: a chat with no goal is offered one first, running or not. */
+/** "Until done" needs something to wait on: a goal is drafted only for a chat with no goal and no running work. */
 export function needsGoal(row: SnoozeRow): boolean {
-  return !row.goalSet;
+  return !row.goalSet && !holdsWork(row);
 }
 
 export interface SnoozeDeps {

@@ -1,6 +1,7 @@
 import { sendToCall } from '../chat-send.js';
 import { isGroupableToolCall, toolOwnsRow } from '../tool-runs.js';
 import type { Entry } from './entry.js';
+import { inboundOf } from './inbound.js';
 import { isQuietLine } from './lineOf.js';
 import type { EntryRow, LinesRow, Row, RowKey, ToolCall, VoiceHandoffView } from './types.js';
 
@@ -31,16 +32,26 @@ export function sameBlock(a: Entry, b: Entry): boolean {
   return block !== null && block === blockOf(b) && a.attempt === b.attempt;
 }
 
-/** The entries `[from, to]` widened to whole blocks, and to the blocks beside them. */
+/** A note and a message not from the person right after it: the message's row holds the note (`takeNotes`). */
+function heldBy(a: Entry, b: Entry): boolean {
+  return isNote(a) && b.kind === 'message' && a.attempt === b.attempt && inboundOf(b) !== null;
+}
+
+/**
+ * The entries `[from, to]` widened to whole blocks, and to the blocks beside them. A message not
+ * from the person and the lines before it are drawn again together, since its row holds the notes
+ * among them.
+ */
 export function blockBounds(
   live: readonly Entry[],
   from: number,
   to: number,
 ): { from: number; to: number } {
+  const joined = (x: Entry, y: Entry): boolean => sameBlock(x, y) || heldBy(x, y);
   let a = Math.max(0, from - 1);
   let b = Math.min(live.length - 1, to + 1);
-  while (a > 0 && sameBlock(live[a - 1]!, live[a]!)) a--;
-  while (b < live.length - 1 && sameBlock(live[b]!, live[b + 1]!)) b++;
+  while (a > 0 && joined(live[a - 1]!, live[a]!)) a--;
+  while (b < live.length - 1 && joined(live[b]!, live[b + 1]!)) b++;
   return { from: a, to: b };
 }
 
@@ -52,16 +63,46 @@ function inherited(previous: readonly Row[], rank: number, lastRank: number): Ro
   return previous.find((r) => r.rank >= rank && r.rank <= lastRank)?.key;
 }
 
-function entryRow<E extends Entry>(e: E, env: LayoutEnv<E>): EntryRow<E> {
+function entryRow<E extends Entry>(e: E, env: LayoutEnv<E>, notes: readonly E[] = []): EntryRow<E> {
   const handoff = e.voiceHandoff ? env.handoffs.get(e.seq) : undefined;
   return {
     kind: 'entry',
     key: e.key,
-    rank: e.rank,
+    rank: notes[0]?.rank ?? e.rank,
     entry: e,
     ...withAttempt(e),
     ...(handoff ? { handoff } : {}),
+    ...(notes.length > 0 ? { notes } : {}),
   };
+}
+
+function isNote(e: Entry): boolean {
+  return e.kind === 'line' && e.line?.type === 'note';
+}
+
+/**
+ * A message not from the person takes the notes that arrived with it (the run of note lines right
+ * before it) out of the lines row above, so its own row holds them: a batch of finished chats is
+ * one row, not a line per chat and then the message.
+ */
+function takeNotes<E extends Entry>(
+  rows: Row<E>[],
+  before: E | undefined,
+  e: E,
+  previous: readonly Row<E>[],
+): E[] {
+  if (inboundOf(e) === null) return [];
+  const prev = rows[rows.length - 1];
+  if (prev?.kind !== 'lines' || before === undefined) return [];
+  const members = prev.entries;
+  if (members[members.length - 1] !== before || before.attempt !== e.attempt) return [];
+  let k = members.length;
+  while (k > 0 && isNote(members[k - 1]!)) k--;
+  const notes = members.slice(k);
+  if (notes.length === 0) return [];
+  rows.pop();
+  if (k > 0) rows.push(linesRow(members.slice(0, k), previous));
+  return notes;
 }
 
 function linesRow<E extends Entry>(
@@ -197,7 +238,7 @@ export function layout<E extends Entry>(
     } else if (e.line !== undefined && isQuietLine(e.line)) {
       // A goal turn: the `goal` line beside it is the row.
     } else if (!(e.role === 'assistant' && env.answers.has(e.seq))) {
-      rows.push(entryRow(e, env));
+      rows.push(entryRow(e, env, takeNotes(rows, live[i - 1], e, previous)));
     }
     i = end;
   }

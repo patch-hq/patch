@@ -76,7 +76,7 @@ function trayButton(r: ReturnType<typeof renderRN>, name: string, label: string)
 beforeEach(() => {
   __clearAllMmkv();
   queryChatsSpy.mockReset().mockResolvedValue({ chats: [], total: 0, nextCursor: null });
-  archiveChatSpy.mockReset().mockResolvedValue(undefined);
+  archiveChatSpy.mockReset().mockResolvedValue({ ok: true });
   useChatStore.getState()._reset();
   useUiStore.setState({ errors: [] });
   usePresenceStore.setState({
@@ -107,6 +107,24 @@ describe('archiving from the Chats tab', () => {
     expect(archiveChatSpy).toHaveBeenCalledWith('c1', true);
     expect(useChatStore.getState().chats['c1']!.status).toBe('archived');
     expect(hasText(r.root, 'Plan the trip')).toBe(false);
+  });
+
+  it('says what the archive cancelled instead of failing', async () => {
+    archiveChatSpy.mockResolvedValue({
+      ok: true,
+      cancelled: { turn: false, wake: null, goal: null, watches: 2, agents: 0 },
+    });
+    useChatStore.getState().hydrate([row({ chatId: 'c1', name: 'Plan the trip' })]);
+    const r = renderRN(<ChatsScreen />);
+    await actAsync(async () => {});
+    touchRows(r.root);
+    actSync(() => trayButton(r, 'Plan the trip', 'Archive chat').props.onPress());
+    await actAsync(async () => {});
+    const toasts = useUiStore.getState().errors;
+    expect(toasts).toHaveLength(1);
+    expect(toasts[0]).toMatchObject({ level: 'ok', message: 'Archived' });
+    expect(toasts[0]!.detail).toBe('Cancelled 2 running watches.');
+    expect(useChatStore.getState().chats['c1']!.status).toBe('archived');
   });
 
   it('archiving one chat leaves its neighbours in the list', async () => {

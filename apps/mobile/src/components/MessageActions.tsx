@@ -8,6 +8,9 @@
 //   Select text — a full-screen view of that row as ONE selectable text block,
 //                 for copying part of it with the OS selection handles.
 //
+// A queued message's sheet leads with its own actions — Send now, Edit,
+// Remove — so the bubble keeps its full width with no buttons beside it.
+//
 // A message row (`messageAt` supplied) ALSO toasts the real time the host
 // persisted the turn the instant the long-press fires — alongside the sheet,
 // not behind a button inside it — mirroring web's hover meta strip (spec/14
@@ -42,6 +45,7 @@ import * as Clipboard from 'expo-clipboard';
 import { standardBase64 } from '../lib/servedFile';
 import { useRouter } from 'expo-router';
 import {
+  ArrowUp,
   Copy,
   GitFork,
   Pencil,
@@ -56,7 +60,7 @@ import { useUiStore } from '../stores/uiStore';
 import { openSideThreadDraft } from '../lib/sideThreadActions';
 import { speakOrToast, useReadAloud } from '../lib/readAloud';
 import { fonts, radii, space, typography, useTheme } from '../lib/theme';
-import { errorCopy } from '@patch/wire';
+import { QUEUE_EDIT_LABEL, QUEUE_PROMOTE_LABEL, QUEUE_REMOVE_LABEL, errorCopy } from '@patch/wire';
 
 /** How long the "Copied" confirmation stays up. */
 export const COPIED_TOAST_MS = 1500;
@@ -71,6 +75,15 @@ interface SideThreadOrigin {
   seq: number;
 }
 
+/** A queued message's own actions, at the top of its sheet (spec/15 § Queued messages). */
+export interface QueuedActions {
+  /** Send this and every message above it now; absent when the model can't interrupt. */
+  promote: (() => void) | undefined;
+  /** Open the message's in-place editor; absent while it is already open. */
+  edit: (() => void) | undefined;
+  remove: () => void;
+}
+
 interface MessageActionState {
   /** The row's text while the sheet or the select view is open. */
   text: string | null;
@@ -83,6 +96,7 @@ interface MessageActionState {
   edit: ((text: string) => void) | undefined;
   /** Present on a settled assistant row: the sheet offers Read aloud under this key. */
   readKey: string | undefined;
+  queued: QueuedActions | undefined;
   view: 'sheet' | 'select' | 'edit';
   /** The brief confirmation line, or null. */
   toast: string | null;
@@ -95,6 +109,7 @@ interface MessageActionState {
     retry?: () => void,
     edit?: (text: string) => void,
     readKey?: string,
+    queued?: QueuedActions,
   ): void;
   select(): void;
   startEdit(): void;
@@ -109,14 +124,25 @@ const useMessageActionStore = create<MessageActionState>((set) => ({
   retry: undefined,
   edit: undefined,
   readKey: undefined,
+  queued: undefined,
   view: 'sheet',
   toast: null,
   toastId: 0,
-  show(text, messageAt, sideThread, retry, edit, readKey) {
+  show(text, messageAt, sideThread, retry, edit, readKey, queued) {
     // Clear any toast still lingering from a previous row's long-press —
     // this one hasn't earned a toast yet (MessageLongPress sets it right
     // after, for a row with a messageAt).
-    set({ text, messageAt, sideThread, retry, edit, readKey, view: 'sheet', toast: null });
+    set({
+      text,
+      messageAt,
+      sideThread,
+      retry,
+      edit,
+      readKey,
+      queued,
+      view: 'sheet',
+      toast: null,
+    });
   },
   select() {
     set({ view: 'select' });
@@ -132,6 +158,7 @@ const useMessageActionStore = create<MessageActionState>((set) => ({
       retry: undefined,
       edit: undefined,
       readKey: undefined,
+      queued: undefined,
       view: 'sheet',
     });
   },
@@ -149,8 +176,9 @@ export function showMessageActions(
   retry?: () => void,
   edit?: (text: string) => void,
   readKey?: string,
+  queued?: QueuedActions,
 ): void {
-  useMessageActionStore.getState().show(text, messageAt, sideThread, retry, edit, readKey);
+  useMessageActionStore.getState().show(text, messageAt, sideThread, retry, edit, readKey, queued);
 }
 
 /** Test seam: back to closed, no toast. */
@@ -161,6 +189,7 @@ export function __resetMessageActions(): void {
     sideThread: undefined,
     retry: undefined,
     edit: undefined,
+    queued: undefined,
     view: 'sheet',
     toast: null,
   });
@@ -219,6 +248,8 @@ export function MessageLongPress({
   retry,
   edit,
   readKey,
+  queued,
+  hint,
   onPress,
   style,
   testID,
@@ -237,6 +268,10 @@ export function MessageLongPress({
   edit?: (text: string) => void;
   /** A settled assistant row: the sheet offers Read aloud / Stop reading. */
   readKey?: string;
+  /** A queued row: the sheet leads with Send now, Edit and Remove. */
+  queued?: QueuedActions;
+  /** What a screen reader says the row is, ahead of the long-press hint (a queued row's chip). */
+  hint?: string;
   style?: StyleProp<ViewStyle>;
   testID?: string;
   children: React.ReactNode;
@@ -254,7 +289,7 @@ export function MessageLongPress({
       style={style}
       onPress={onPress}
       onLongPress={() => {
-        showMessageActions(text, messageAt, sideThread, retry, edit, readKey);
+        showMessageActions(text, messageAt, sideThread, retry, edit, readKey, queued);
         // The time toasts the instant the long-press fires, not after a
         // further tap inside the sheet it just opened (that was the whole
         // complaint: a message row's time cost a long-press AND a button).
@@ -263,7 +298,11 @@ export function MessageLongPress({
         }
       }}
       delayLongPress={350}
-      accessibilityHint="Long-press to copy or select the text"
+      accessibilityHint={
+        queued !== undefined
+          ? `${hint !== undefined ? `${hint}. ` : ''}Long-press to send now, edit or remove`
+          : 'Long-press to copy or select the text'
+      }
     >
       {children}
     </Pressable>
@@ -320,6 +359,7 @@ export function MessageActionsHost(): React.ReactElement {
   const toastId = useMessageActionStore((s) => s.toastId);
   const close = useMessageActionStore((s) => s.close);
   const readKey = useMessageActionStore((s) => s.readKey);
+  const queued = useMessageActionStore((s) => s.queued);
   const reading = useReadAloud((s) => readKey !== undefined && s.speaking === readKey);
 
   React.useEffect(() => {
@@ -354,6 +394,51 @@ export function MessageActionsHost(): React.ReactElement {
               paddingBottom: insets.bottom + space.md,
             }}
           >
+            {queued !== undefined ? (
+              <>
+                {queued.promote !== undefined ? (
+                  <SheetItem
+                    testID="message-action-promote"
+                    icon={<ArrowUp size={18} color={colors.ink2} />}
+                    label={QUEUE_PROMOTE_LABEL}
+                    onPress={() => {
+                      const run = queued.promote;
+                      close();
+                      run?.();
+                    }}
+                  />
+                ) : null}
+                {queued.edit !== undefined ? (
+                  <SheetItem
+                    testID="message-action-queued-edit"
+                    icon={<Pencil size={18} color={colors.ink2} />}
+                    label={QUEUE_EDIT_LABEL}
+                    onPress={() => {
+                      const run = queued.edit;
+                      close();
+                      run?.();
+                    }}
+                  />
+                ) : null}
+                <SheetItem
+                  testID="message-action-remove"
+                  icon={<X size={18} color={colors.ink2} />}
+                  label={QUEUE_REMOVE_LABEL}
+                  onPress={() => {
+                    const run = queued.remove;
+                    close();
+                    run();
+                  }}
+                />
+                <View
+                  style={{
+                    height: 1,
+                    backgroundColor: colors.divider,
+                    marginVertical: space.xs,
+                  }}
+                />
+              </>
+            ) : null}
             <SheetItem
               testID="message-action-copy"
               icon={<Copy size={18} color={colors.ink2} />}

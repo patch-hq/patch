@@ -1,6 +1,7 @@
 // A chat row as the server serves it, made into the row the surface draws.
 // One mapping for every list: the cold-start roster, a lifecycle view's pages
 // and the snoozed chats the sidebar folds into their project.
+import { whenReached } from '@patch/wire';
 import type { ChatSummaryRow } from '../api/rest.js';
 import { api } from '../api/rest.js';
 import type { RowInput } from '../stores/chat/rows.js';
@@ -49,11 +50,13 @@ export function drawnRow(c: ChatSummaryRow): ChatRow {
 export async function loadSnoozedChats(): Promise<void> {
   let cursor: string | undefined;
   do {
-    const page = await api.queryChats({
-      query: { section: 'snoozed' },
-      limit: 200,
-      ...(cursor !== undefined ? { cursor } : {}),
-    });
+    const page = await whenReached(() =>
+      api.queryChats({
+        query: { section: 'snoozed' },
+        limit: 200,
+        ...(cursor !== undefined ? { cursor } : {}),
+      }),
+    );
     useChatStore.getState().mergeChats(page.chats.map(rowFromServer));
     cursor = page.nextCursor ?? undefined;
   } while (cursor !== undefined);

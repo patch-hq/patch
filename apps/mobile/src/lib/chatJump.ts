@@ -33,7 +33,7 @@ export function rowIndexForSeq(rows: readonly TimelineRow[], seq: number): numbe
   return rows.findIndex((r) => {
     switch (r.kind) {
       case 'entry':
-        return holdsSeq(r.entry, seq);
+        return holdsSeq(r.entry, seq) || (r.notes ?? []).some((n) => holdsSeq(n, seq));
       case 'lines':
         return r.entries.some((e) => holdsSeq(e, seq));
       case 'tool':

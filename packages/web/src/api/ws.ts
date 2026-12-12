@@ -31,6 +31,7 @@ import {
   SESSION_EXPIRED,
   verdictOfClose,
   verdictOfFrame,
+  signalLinkBack,
   type CredentialVerdict,
 } from '@patch/wire';
 import { ensureDeviceKey, renewSession } from '../lib/renewCredential.js';
@@ -686,6 +687,8 @@ export class PatchWs {
       // Any inbound frame proves the socket is alive — feed the zombie watchdog
       // before we even decode (a malformed frame still means the link is up).
       this.lastInboundAt = Date.now();
+      // A frame arriving is the network working again: requests it never carried run now.
+      signalLinkBack();
       const data = typeof msg.data === 'string' ? msg.data : '';
       let result: ReturnType<typeof decodeCompat>;
       try {
@@ -952,6 +955,7 @@ export class PatchWs {
     }
     // Auth identity from hello.
     if (event.type === 'auth.ok') {
+      signalLinkBack();
       useUiStore.getState().endCondition('serverTooOld');
       // A credential not bound to this device's key (sign-in by approval, a
       // desktop join, a local credential) binds it now, so it renews when it

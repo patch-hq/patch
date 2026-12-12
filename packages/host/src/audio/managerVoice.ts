@@ -311,7 +311,8 @@ export interface ManagerVoiceHostDeps {
   /** Screens are kept by the server; resolves with what to tell the user, rejects on a refusal. */
   screens(req: ScreenRequest): Promise<string>;
   /** Archive a chat on this host or any other; rejects when it could not be archived. */
-  archiveChat(chatId: string): Promise<void>;
+  /** Archives the chat; resolves to what it cancelled in plain words, or null when nothing was pending. */
+  archiveChat(chatId: string): Promise<string | null>;
   /** A quiet `[call]` line in the Manager chat. */
   recordNote(line: string): void;
   /** The account's Manager voice prompt, read at the start of each call. */
@@ -540,9 +541,9 @@ export function createManagerVoiceTools(deps: ManagerVoiceHostDeps): ManagerVoic
         const target = await deps.lookup.resolve(need('chat'), MANAGER_CHAT_ID);
         const label = displayName(target);
         if (target.status === 'archived') return `"${label}" is already archived.`;
-        await deps.archiveChat(target.chatId);
+        const cancelled = await deps.archiveChat(target.chatId);
         deps.recordNote(`chat archived: ${label}`);
-        return `Archived "${label}".`;
+        return `Archived "${label}".${cancelled ? ` ${cancelled}` : ''}`;
       }
       throw new Error(`There is no tool called ${name} on this call.`);
     },

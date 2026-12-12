@@ -1,5 +1,6 @@
-// What the agent reads tells it who sent a message: a message that reaches it while it works is
-// introduced as a person's or as automatic, and the tag an automatic source puts on its own text stays.
+// What the agent reads tells it who sent a message (spec/04 § Messages not from the person): a message
+// the person did not write is introduced as automatic, with where it came from, whether the agent is
+// working or idle; a person's is introduced only when it lands mid-work. The source's own tag stays.
 
 import { describe, expect, it, vi } from 'vitest';
 import { mkdtempSync, realpathSync } from 'node:fs';
@@ -79,13 +80,13 @@ describe('what the agent is told about a message that reaches it while it works'
     await vi.waitFor(() => expect(prompts).toHaveLength(4));
     expect(prompts).toEqual([
       'one',
-      `An automatic message arrived while you were working:\n\n${WAKE_PREFIX} check in`,
-      `An automatic message arrived while you were working:\n\n${WATCH_PREFIX} build finished`,
+      `An automatic message (Scheduled wake) arrived while you were working:\n\n${WAKE_PREFIX} check in`,
+      `An automatic message (Watch update) arrived while you were working:\n\n${WATCH_PREFIX} build finished`,
       'The user sent a message while you were working:\n\nand one more thing',
     ]);
   });
 
-  it('adds nothing to a message that finds the agent idle', async () => {
+  it('labels an automatic message that finds the agent idle, and adds nothing to a person\u2019s', async () => {
     const { daemon, folder, prompts, release } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
     void daemon.pump.sendInput({
@@ -96,6 +97,13 @@ describe('what the agent is told about a message that reaches it while it works'
     });
     await vi.waitFor(() => expect(prompts).toHaveLength(1));
     release();
-    expect(prompts).toEqual([`${WAKE_PREFIX} check in`]);
+    await tick();
+    void daemon.pump.sendInput({ chatId, message: 'thanks', localId: 'L2' });
+    await vi.waitFor(() => expect(prompts).toHaveLength(2));
+    release();
+    expect(prompts).toEqual([
+      `An automatic message (Scheduled wake):\n\n${WAKE_PREFIX} check in`,
+      'thanks',
+    ]);
   });
 });
