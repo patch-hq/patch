@@ -97,6 +97,29 @@ async function setup(opts: { publishFails?: boolean; noPublisher?: boolean } = {
 }
 
 describe('POST /internal/view_file (view_file)', () => {
+  it('gives a file rewritten at the same path a new URL, and the same content the same URL', async () => {
+    const { app, chatId, folder } = await setup();
+    try {
+      const show = async (): Promise<string> => {
+        const res = await app.inject({
+          method: 'POST',
+          url: '/internal/view_file',
+          headers: AUTH,
+          payload: { callerChatId: chatId, file_path: 'shot.png' },
+        });
+        expect(res.statusCode).toBe(200);
+        return (res.json() as { url: string }).url;
+      };
+      writeFileSync(join(folder, 'shot.png'), PNG_1X1);
+      const first = await show();
+      expect(await show()).toBe(first);
+      writeFileSync(join(folder, 'shot.png'), Buffer.concat([PNG_1X1, Buffer.from([0])]));
+      expect(await show()).not.toBe(first);
+    } finally {
+      await app.close();
+    }
+  });
+
   it('publishes an image raw, with its own content-type, and returns an ack WITHOUT the bytes', async () => {
     const { app, chatId, folder, events, published } = await setup();
     try {
