@@ -77,6 +77,7 @@ export const EXPERIMENTAL_SETTINGS_PAGES: Readonly<
 > = {
   manager: 'experimentalManager',
   voice: 'experimentalCalls',
+  hooks: 'experimentalHooks',
   computer: 'experimentalComputerUse',
 };
 

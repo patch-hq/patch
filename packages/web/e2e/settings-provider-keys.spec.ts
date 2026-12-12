@@ -33,6 +33,7 @@ test.describe('Settings — Providers', () => {
         experimentalManager: true,
         experimentalCalls: true,
         experimentalComputerUse: true,
+        experimentalHooks: true,
       },
       answer: (w, srv) => {
         if (w.method === 'PUT' && w.path === '/api/providers/keys/deepgram') {

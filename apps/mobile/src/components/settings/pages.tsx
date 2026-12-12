@@ -227,6 +227,7 @@ export function settingsPage(id: string): SettingsPageEntry | null {
 const EXPERIMENTAL_PAGE_KEYS: Readonly<Record<string, ExperimentalFeatureKey>> = {
   manager: 'experimentalManager',
   voice: 'experimentalCalls',
+  hooks: 'experimentalHooks',
   computer: 'experimentalComputerUse',
 };
 

@@ -2994,6 +2994,8 @@ export const SharedSettings = z
     experimentalPhoneControl: z.boolean().default(false),
     /** Whether the experimental Dictation feature is shown (see `EXPERIMENTAL_FEATURES`). Settings → Experimental features. */
     experimentalDictation: z.boolean().default(false),
+    /** Whether the experimental Hooks feature is shown (see `EXPERIMENTAL_FEATURES`). Settings → Experimental features. */
+    experimentalHooks: z.boolean().default(false),
     /** Whether the Inbox page is shown; Settings → Experimental features. */
     experimentalInbox: z.boolean(),
     /** Whether the Triage page is shown; Settings → Experimental features. */
@@ -3500,6 +3502,11 @@ export const EXPERIMENTAL_FEATURES = [
     label: 'Phone dictation',
     description: 'The microphone button in the phone composer.',
   },
+  {
+    key: 'experimentalHooks',
+    label: 'Hooks',
+    description: 'The Hooks settings page: scripts that run when things happen in a chat.',
+  },
   { key: 'experimentalInbox', label: 'Inbox', description: 'The Inbox page.' },
   { key: 'experimentalTriage', label: 'Triage', description: 'Every waiting chat on one page.' },
   { key: 'experimentalWaiting', label: 'Waiting', description: 'What agents are waiting on.' },
@@ -3528,6 +3535,7 @@ export const DEFAULT_SHARED_SETTINGS: SharedSettings = {
   experimentalComputerUse: false,
   experimentalPhoneControl: false,
   experimentalDictation: false,
+  experimentalHooks: false,
   experimentalInbox: false,
   experimentalTriage: false,
   experimentalWaiting: false,

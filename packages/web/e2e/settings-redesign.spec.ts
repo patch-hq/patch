@@ -137,6 +137,7 @@ test.describe('Settings — desktop', () => {
         experimentalManager: true,
         experimentalCalls: true,
         experimentalComputerUse: true,
+        experimentalHooks: true,
       },
     });
   });
@@ -234,6 +235,7 @@ test.describe('Settings — phone', () => {
         experimentalManager: true,
         experimentalCalls: true,
         experimentalComputerUse: true,
+        experimentalHooks: true,
       },
     });
   });

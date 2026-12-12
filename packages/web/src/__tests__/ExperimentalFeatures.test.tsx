@@ -30,6 +30,7 @@ describe('Experimental features — settings', () => {
     for (const [page, key] of [
       ['manager', 'experimentalManager'],
       ['voice', 'experimentalCalls'],
+      ['hooks', 'experimentalHooks'],
       ['computer', 'experimentalComputerUse'],
     ] as const) {
       expect(ids(none)).not.toContain(page);
