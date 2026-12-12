@@ -4348,7 +4348,7 @@ describe('Host ChatRunner', () => {
                 window: { status: 'rejected' as const, utilization: 1, resetsAt: RESETS_AT_FUTURE },
               },
             };
-            throw new Error('API Error: 529 (overloaded_error)');
+            throw new TurnFailedError('API Error: 529 (overloaded_error)', undefined, true);
           }
           yield { type: 'assistant' as const, content: 'ok' };
           yield { type: 'result' as const, sessionId: 'sess-3b' };
