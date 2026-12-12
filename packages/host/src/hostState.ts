@@ -127,11 +127,6 @@ const HostStateFile = z
     /** Whether this host installs a published build on its own (shared `autoUpdateHosts`). */
     autoUpdateHosts: z.boolean().optional(),
     /**
-     * Written only by a rollback, for older builds that skip a version they remember
-     * trying. Nothing here reads it; delete with those builds.
-     */
-    lastAutoUpdateAttempt: z.string().min(1).optional(),
-    /**
      * Whether an unanswered `AskUserQuestion` on this host expires
      * (`host.settings` → `questionExpiry`), and the window in seconds it is
      * given. Absent means the host's own default: on, at

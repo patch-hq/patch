@@ -2,7 +2,6 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
-  readFileSync,
   readdirSync,
   readlinkSync,
   rmSync,
@@ -13,8 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { flipCurrent } from '../../src/update/current.js';
-import { markAttemptedForOlderBuilds, recordAlive } from '../../src/update/legacyProbation.js';
-import { onProbation, readHealth, recordReady, recordStart } from '../../src/update/probation.js';
+import { readHealth, recordReady, recordStart } from '../../src/update/probation.js';
 import { emptyRecord, readRecord, updateRecord } from '../../src/update/record.js';
 import {
   PROBATION_BACKSTOP_MS,
@@ -138,14 +136,6 @@ describe('an unhealthy update', () => {
     expect(versions()).toContain('1.0.0');
   });
 
-  it('leaves the note an older build reads, so it does not retry the bad version', async () => {
-    writeHealth([10, 11, 12]);
-    await runWatchdog(deps(world(new Set())));
-    expect(JSON.parse(readFileSync(join(home, 'host.json'), 'utf8')).lastAutoUpdateAttempt).toBe(
-      '1.0.1',
-    );
-  });
-
   it('two dead starts are not a crash loop: only the backstop rolls back', async () => {
     writeHealth([10, 11]);
     const w = world(new Set());
@@ -230,32 +220,5 @@ describe('what the new host writes down', () => {
     await updateRecord(home, report, ({ attempt: _a, ...r }) => r);
     recordStart(home, '1.0.1', report);
     expect(existsSync(join(home, 'update-probation.health.json'))).toBe(false);
-  });
-});
-
-describe('for the previous build’s watchdog', () => {
-  it('on probation is the attempt, or what an older host left', async () => {
-    expect(onProbation(home, '1.0.1', report)).toBe(true);
-    expect(onProbation(home, '1.0.0', report)).toBe(false);
-    await updateRecord(home, report, ({ attempt: _a, ...r }) => r);
-    writeFileSync(
-      join(home, 'update-probation.json'),
-      JSON.stringify({ from: '1.0.0', to: '1.0.1' }),
-    );
-    expect(onProbation(home, '1.0.1', report)).toBe(true);
-  });
-
-  it('the heartbeat keeps its shape: an unbroken connection reads as one long stretch', () => {
-    recordAlive(home, '1.0.1', 100);
-    recordAlive(home, '1.0.1', 40_000);
-    const alive = JSON.parse(readFileSync(join(home, 'update-probation.alive.json'), 'utf8'));
-    expect(alive).toMatchObject({ since: 100, at: 40_000, version: '1.0.1', pid: process.pid });
-  });
-
-  it('leaves the retry note', () => {
-    markAttemptedForOlderBuilds(home, '1.0.1');
-    expect(JSON.parse(readFileSync(join(home, 'host.json'), 'utf8')).lastAutoUpdateAttempt).toBe(
-      '1.0.1',
-    );
   });
 });

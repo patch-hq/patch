@@ -16,7 +16,6 @@ import type { HostInfoEvent } from '@patch/wire';
 import type { Logger } from 'pino';
 import type { HostLifecycle } from '../hostLifecycle.js';
 import { programDir } from '../installPaths.js';
-import type { LinkPort } from '../linkPort.js';
 import { failureOf, runInstaller as defaultRunInstaller } from './apply.js';
 import { currentVersion, flipCurrent, versionDir } from './current.js';
 import { FetchError, fetchBuild, redactToken } from './fetch.js';
@@ -30,8 +29,6 @@ import {
   type UpdatePhase,
   type UpdateRecord,
 } from './record.js';
-import { recordAlive } from './legacyProbation.js';
-import { onProbation } from './probation.js';
 import { spawnWatchdog } from './watchdog.js';
 import { reconcile, updateWorkRoot } from './reconcile.js';
 import { pruneStaged, stageUpdate, stagedBuild } from './stage.js';
@@ -43,9 +40,7 @@ export interface ApplyResult {
   deferred?: boolean;
 }
 
-const PROBATION_BEAT_MS = 10_000;
-
-export interface UpdateServiceDeps extends Pick<LinkPort, 'send' | 'isLinkOnline'> {
+export interface UpdateServiceDeps {
   /** Where the server is now: it can move (spec/11 § Moving the server), so a function is read at each use. */
   serverUrl: string | (() => string);
   internalToken: string;
@@ -115,26 +110,7 @@ export class UpdateService {
     });
     pruneStaged(patchHome, version);
     this.deps.announce();
-    this.beatWhileOnProbation();
     this.checkNow();
-  }
-
-  /** Exists for the previous build's watchdog, which judges by a connected heartbeat; removed in the next release. */
-  private beatWhileOnProbation(): void {
-    const { patchHome, version, logger, lifecycle } = this.deps;
-    const report = (m: string): void => logger.error(m);
-    if (!onProbation(patchHome, version, report)) return;
-    const beat = setInterval(() => {
-      if (!onProbation(patchHome, version, report)) return clearInterval(beat);
-      if (!this.deps.isLinkOnline()) return;
-      try {
-        recordAlive(patchHome, version);
-      } catch (err) {
-        logger.error({ err }, 'self-update: could not record the probation heartbeat');
-      }
-    }, PROBATION_BEAT_MS);
-    beat.unref();
-    lifecycle.own('update probation heartbeat', 'work', () => clearInterval(beat));
   }
 
   /** Ask the server now and, on an unattended host, install what is found. */
