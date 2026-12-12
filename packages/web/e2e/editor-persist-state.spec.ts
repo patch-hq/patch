@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { groups } from './support/layout';
+import { groups, tabs } from './support/layout';
 
 // The file browser reopens where it was left (spec/14 § File browser,
 // § Panes and tabs). Todoist: "patch the file editor should maintin state
@@ -105,8 +105,9 @@ test.describe('the file browser reopens where it was left', () => {
     );
 
     // The reload restores the WHOLE layout (spec/14 § Panes and tabs): the Files tab is still in
-    // its group and the file in the group beside it, not just the page the address names.
+    // its group and the file in the tab beside it, not just the page the address names.
     await expect(page.getByTestId('browse-meta-name')).toHaveText('index.ts', MONACO_MOUNT);
-    await expect(groups(page)).toHaveCount(2);
+    await expect(groups(page)).toHaveCount(1);
+    await expect(tabs(page)).toHaveCount(2);
   });
 });

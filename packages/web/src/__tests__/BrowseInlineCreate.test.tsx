@@ -3,8 +3,8 @@
 //
 // "New file" / "New folder" used to open a MODAL asking for a name before
 // creating anything. Now they create immediately as "untitled" (or
-// "untitled-2", … the first name not already a sibling), open it straight
-// into an editable name field in the tree — no modal — and typing a real
+// "untitled-2", … the first name not already a sibling), leaving an editable
+// name field in the tree — no modal — and typing a real
 // name replaces "untitled". Escape or an unchanged/empty name on blur leaves
 // it as "untitled" (a real, valid filename — not deleted).
 
@@ -102,7 +102,7 @@ describe('FilesPage — inline "untitled" create', () => {
     cleanup();
   });
 
-  it('clicking "New file" creates "untitled" at the root immediately (no modal), opens it as its own tab, and focuses an editable name field', async () => {
+  it('clicking "New file" creates "untitled" at the root immediately (no modal), and focuses an editable name field', async () => {
     seedChat('c1');
     stubMutableTree([]);
     render(withQuery(<FilesPage chatId="c1" />));
@@ -114,17 +114,10 @@ describe('FilesPage — inline "untitled" create', () => {
     const input = await screen.findByTestId('tree-rename-input-untitled');
     expect(input).toHaveFocus();
     expect(api.fileOp).toHaveBeenCalledWith('c1', { op: 'create', path: 'untitled' });
-    // Opened straight away too — the point of creating a file is to type in
-    // it — as its own tab (spec/14 § Panes and tabs).
-    await waitFor(() =>
-      expect(
-        findTab(useLayoutStore.getState(), { kind: 'file', chatId: 'c1', path: 'untitled' }),
-      ).toBeDefined(),
-    );
-    cleanup();
-    render(withQuery(<FileEditorTab chatId="c1" path="untitled" tabId="t1" focused ws={null} />));
-    expect(await screen.findByTestId('mock-editor')).toBeInTheDocument();
-    expect(screen.getByTestId('browse-meta-name')).toHaveTextContent('untitled');
+    // The tree stays on screen to take the name; the file opens when the name is committed.
+    expect(
+      findTab(useLayoutStore.getState(), { kind: 'file', chatId: 'c1', path: 'untitled' }),
+    ).toBeUndefined();
   });
 
   it('typing a name and pressing Enter commits the rename', async () => {

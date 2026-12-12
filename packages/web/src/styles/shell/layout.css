@@ -107,7 +107,7 @@
   background: transparent;
   transition: background 0.12s ease;
 }
-.-divider-row::after {
+.pane-divider-row::after {
   inset: 0 -3px;
 }
 .pane-divider-column::after {
