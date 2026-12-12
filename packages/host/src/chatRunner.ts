@@ -37,6 +37,7 @@ import {
 import { ChatEvents, nativeDedupeKey, type ChatEventsPort } from './chat/events.js';
 import type { ChatContext, ChatOpts } from './chat/context.js';
 import type { AppendedPiece } from './chat/appendedPrompt.js';
+import { ContextCapture } from './context/capture.js';
 import { prompts } from './promptStore.js';
 import { ChatPermissions } from './chat/permissions.js';
 import { ChatLifecycle } from './chat/lifecycle.js';
@@ -359,6 +360,7 @@ export class Daemon implements ChatContext {
     this.admission = new Admission(this);
     this.preflight = new Preflight(this);
     this.envelopes = new EnvelopeHandler(this);
+    this.contextCapture = new ContextCapture(this);
   }
 
   /** The run is over: it is no longer in flight, and no longer owed. */
@@ -520,6 +522,8 @@ export class Daemon implements ChatContext {
   readonly admission: Admission;
   private readonly preflight: Preflight;
   readonly envelopes: EnvelopeHandler;
+  /** What each chat's agent was handed, recorded as manifests (BUILD-PLAN part 3B). */
+  readonly contextCapture: ContextCapture;
   readonly liveChats: LiveChats;
 
   /**
@@ -574,6 +578,17 @@ export class Daemon implements ChatContext {
   readChatBlob(chatId: string, sha: string): { bytes: Buffer; mime: string } | null {
     this.chatState.require(chatId);
     return this.chatLog.readBlobBytes(sha);
+  }
+
+  /**
+   * The text a chat's manifests (or judge rulings) name by hash, for serving `patch.blob.request`
+   * with `kind: 'context'`. Scoped to the chat like `readChatBlob`: a hash another chat holds is not
+   * served here. `null` means this host does not hold it, which is a 404.
+   */
+  readContextBlob(chatId: string, sha: string): { bytes: Buffer; mime: string } | null {
+    this.chatState.require(chatId);
+    const bytes = this.contextCapture.readText(chatId, sha);
+    return bytes === null ? null : { bytes, mime: 'text/plain; charset=utf-8' };
   }
 
   /**

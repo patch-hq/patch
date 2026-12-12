@@ -23,6 +23,7 @@ import type { AccountRoute } from './accountRoute.js';
 import type { AgentResponseHooks } from './agentResponseHooks.js';
 import type { Admission } from './admission.js';
 import type { BranchGraph } from './branchGraph.js';
+import type { ContextCapture } from '../context/capture.js';
 import type { Delegates } from './delegates.js';
 import type { EnvelopeHandler } from './envelopes.js';
 import type { ChatEvents, ChatEventsPort } from './events.js';
@@ -84,6 +85,7 @@ export interface ChatContext {
   readonly delegates: Delegates;
   readonly docs: DocEditor;
   readonly envelopes: EnvelopeHandler;
+  readonly contextCapture: ContextCapture;
   readonly failures: FailureHandler;
   readonly files: ChatFiles;
   readonly goalJudge: GoalJudgeInput;

@@ -22,6 +22,7 @@ export type SdkOptionsHost = ChatPart<
   | 'disabledTools'
   | 'durableTurnFor'
   | 'appendedPromptFor'
+  | 'contextCapture'
   | 'chatEvents'
   | 'pump',
   'pullQueued'
@@ -82,10 +83,10 @@ export async function buildSdkOptions(
   const mcpServer = host.mcpServerFor(chatId, state.model, run.track);
   const harness = host.harnessConfig;
   // A tool edit that cannot be applied stops the turn here, naming the prompt, rather than in the tool server.
-  prompts.editsWithPrefix('tool.', 'tools.');
+  const toolEdits = prompts.editsWithPrefix('tool.', 'tools.');
   const systemPrompt = prompts.text('agent.system-prompt');
   const appended = host.appendedPromptFor(chatId);
-  return {
+  const options: SdkRunOptions = {
     prompt: run.prompt,
     cwd: state.folder,
     chatId,
@@ -127,4 +128,7 @@ export async function buildSdkOptions(
     extraMcpServers: await host.extraMcpServers(state.folder),
     ...(harness.patchMcpEnabled === false ? { patchMcpOff: true } : {}),
   };
+  // What the agent is about to be handed, recorded from the same pieces the string above is joined from.
+  host.contextCapture.turnStarted(run, { options, pieces: appended, toolEdits });
+  return options;
 }

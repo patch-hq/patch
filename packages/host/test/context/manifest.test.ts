@@ -8,7 +8,8 @@ import { buildManifest, manifestHash, parseInit } from '../../src/context/manife
 import { CONTEXT_USAGE, INIT_MESSAGE, inputs, memorySink } from './fixtures.js';
 
 const guidance = PROMPT_CATALOGUE.get('agent.tools-guidance').default;
-const byId = (items: { id: string }[], id: string) => items.find((i) => i.id === id);
+const byId = <T extends { id: string }>(items: T[], id: string): T | undefined =>
+  items.find((i) => i.id === id);
 
 describe('parseInit', () => {
   it('reads the fields the manifest uses from Claude Code’s init message', () => {

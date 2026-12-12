@@ -1,0 +1,293 @@
+// Recording what a chat's agent was handed (BUILD-PLAN § 2, part 3B).
+//
+// A turn gathers what Patch itself built (the appended prompt's pieces, the tool edits, the MCP list)
+// at the moment it assembles the provider's options; Claude Code's `init` message adds what it loaded
+// itself. The result is one manifest, written as a `chat.context` event only when it differs from the
+// last one for the chat. Text goes into the content store once and is served by hash on request.
+//
+// NO FALLBACK: a part that cannot be captured is an item that says so with the error; a capture that
+// fails as a whole is a manifest whose `error` is set. Nothing here ever reports an empty success,
+// and nothing here throws into the turn that is being recorded.
+
+import { join } from 'node:path';
+import { providerForModel, type ProviderId, type ContextManifest } from '@patch/wire';
+import type { AppendedPiece } from '../chat/appendedPrompt.js';
+import { joinAppended } from '../chat/appendedPrompt.js';
+import type { ChatPart } from '../chat/context.js';
+import type { TurnRun } from '../chat/turnRun.js';
+import { patchHomeOf } from '../meta.js';
+import { mcpServerInstructions } from '../mcpClient.js';
+import { discoverSkills, skillCatalogueText } from '../projectSkills.js';
+import { DISALLOWED_NATIVE_TOOLS, type ExtraMcpServer, type SdkRunOptions } from '../sdkBackend.js';
+import { toolsPromptForCodex } from '../toolsPrompt.js';
+import { readUserFiles, realClaudeConfigDir } from './files.js';
+import {
+  buildManifest,
+  manifestHash,
+  parseInit,
+  type Built,
+  type CaptureInputs,
+  type ContextUsage,
+  type McpServerListing,
+  type ParsedInit,
+} from './manifest.js';
+import { ContextStore, sha256 } from './store.js';
+
+export type ContextCaptureHost = ChatPart<'chatLog'>;
+
+/** What a turn hands over when it has assembled the provider's options. */
+export interface TurnCapture {
+  options: SdkRunOptions;
+  /** The appended prompt as pieces: `joinAppended` of these is what `options.toolsPrompt` carries. */
+  pieces: readonly AppendedPiece[];
+  /** The user's edits of the Patch tools' text, as validated for this turn. */
+  toolEdits: Readonly<Record<string, string>>;
+}
+
+/** What the goal judge was asked, as the evaluator reports it just before it asks. */
+export interface JudgeAsked {
+  model: string;
+  strictness: string;
+  prompt: string;
+  tools: string[];
+}
+
+interface PerChat {
+  base: CaptureInputs;
+  /** Claude: the process's `init`, once seen. */
+  init: ParsedInit | undefined;
+}
+
+function listing(options: SdkRunOptions): McpServerListing[] {
+  const out: McpServerListing[] = [];
+  if (options.mcpServer && options.patchMcpOff !== true) {
+    out.push({
+      name: 'patch',
+      owner: 'patch',
+      transport: 'stdio',
+      where: [options.mcpServer.command, ...options.mcpServer.args].join(' '),
+    });
+  }
+  const extras: ExtraMcpServer[] = options.extraMcpServers ?? [];
+  for (const s of extras) {
+    // The address, never the credentials: headers and env are left out on purpose.
+    out.push(
+      'url' in s
+        ? { name: s.name, owner: 'third_party', transport: 'http', where: s.url }
+        : {
+            name: s.name,
+            owner: 'third_party',
+            transport: 'stdio',
+            where: [s.command, ...s.args].join(' '),
+          },
+    );
+  }
+  return out;
+}
+
+export class ContextCapture {
+  readonly store: ContextStore;
+  private readonly chats = new Map<string, PerChat>();
+
+  constructor(
+    private readonly host: ContextCaptureHost,
+    store?: ContextStore,
+  ) {
+    this.store =
+      store ?? new ContextStore(join(patchHomeOf(host.metaStore), 'context'), host.logger);
+    // Whatever a crash left unreferenced goes now, not at some later release.
+    try {
+      this.store.gc();
+    } catch (err) {
+      host.logger.error(
+        { err: (err as Error).message },
+        'context store: start-up collection failed',
+      );
+    }
+  }
+
+  /**
+   * The turn has assembled its options. Codex and ACP have nothing more to wait for, so their
+   * manifest is written now; Claude's waits for the `init` that says what Claude Code loaded, unless
+   * the process already gave one.
+   */
+  turnStarted(run: TurnRun, input: TurnCapture): void {
+    if (!run.policy.settlesChat) return;
+    const { chatId } = run;
+    const provider = providerForModel(input.options.model);
+    try {
+      const base = this.gather(provider, input);
+      const prior = this.chats.get(chatId);
+      const init = provider === 'claude' ? prior?.init : undefined;
+      this.chats.set(chatId, { base, init });
+      if (provider !== 'claude' || init !== undefined) this.publish(run, base, init);
+    } catch (err) {
+      this.failed(run, provider, err);
+    }
+  }
+
+  /** A message from the provider's stream: Claude Code's `init` completes the manifest. */
+  noteMessage(run: TurnRun, raw: unknown): void {
+    if (!run.policy.settlesChat) return;
+    if (typeof raw !== 'object' || raw === null) return;
+    const m = raw as Record<string, unknown>;
+    if (m['type'] !== 'system' || m['subtype'] !== 'init') return;
+    const entry = this.chats.get(run.chatId);
+    if (!entry) return;
+    // Claude Code's own start-up report, or why it cannot be read.
+    entry.init = parseInit(raw);
+    try {
+      this.publish(run, entry.base, entry.init);
+    } catch (err) {
+      this.failed(run, 'claude', err);
+    }
+  }
+
+  /** What the manifest needs from this turn, read now. Throws only for what cannot be a section. */
+  private gather(provider: ProviderId, input: TurnCapture): CaptureInputs {
+    const { options, pieces } = input;
+    // The text each provider is actually sent: Codex has the Claude Code-only sentences removed.
+    const sent =
+      provider === 'codex'
+        ? pieces.map((p) => ({ id: p.id, text: toolsPromptForCodex(p.text) }))
+        : [...pieces];
+    const expected =
+      options.toolsPrompt === undefined
+        ? ''
+        : provider === 'codex'
+          ? toolsPromptForCodex(options.toolsPrompt)
+          : options.toolsPrompt;
+    // The manifest is built from the pieces, so they must add up to what the provider is sent.
+    if (joinAppended(sent) !== expected) {
+      throw new Error('the appended prompt pieces do not add up to the text the provider is sent');
+    }
+    const reads =
+      provider === 'claude'
+        ? readUserFiles({
+            configDir: realClaudeConfigDir(),
+            cwd: options.cwd,
+            memoryOff: options.memoryEnabled === false,
+          })
+        : { files: [], failures: [] };
+    let codexSkillCatalogue: string | undefined;
+    const failures = [...reads.failures];
+    if (provider === 'codex') {
+      try {
+        codexSkillCatalogue = skillCatalogueText(discoverSkills(options.cwd));
+      } catch (err) {
+        failures.push({ section: 'Skill catalogue', error: (err as Error).message });
+      }
+    }
+    return {
+      provider,
+      cwd: options.cwd,
+      pieces: sent,
+      systemPrompt: options.systemPrompt,
+      toolEdits: input.toolEdits,
+      nativeRemovals: [...DISALLOWED_NATIVE_TOOLS, ...(options.disabledTools ?? [])],
+      mcpServers: listing(options),
+      patchMcpOff: options.patchMcpOff === true || options.mcpServer === undefined,
+      codexSkillCatalogue,
+      files: reads.files,
+      failures,
+      mcpInstructions: mcpServerInstructions(),
+      init: undefined,
+      usage: undefined as ContextUsage | undefined,
+    };
+  }
+
+  private publish(run: TurnRun, base: CaptureInputs, init: ParsedInit | undefined): void {
+    const built = buildManifest(
+      { ...base, init, mcpInstructions: mcpServerInstructions() },
+      (text) => this.store.put(text),
+      this.host.now(),
+    );
+    this.emitIfChanged(run, built);
+  }
+
+  /** The capture itself failed: say so in the record, once. */
+  private failed(run: TurnRun, provider: ProviderId, err: unknown): void {
+    const error = err instanceof Error ? err.message : String(err);
+    this.host.logger.error({ chatId: run.chatId, err: error }, 'context capture failed');
+    const manifest: ContextManifest = {
+      provider,
+      capturedAt: this.host.now(),
+      items: [],
+      error,
+    };
+    try {
+      this.emitIfChanged(run, { manifest, blobs: [] });
+    } catch (emitErr) {
+      this.host.logger.error(
+        { chatId: run.chatId, err: (emitErr as Error).message },
+        'context capture failure could not be recorded either',
+      );
+    }
+  }
+
+  private emitIfChanged(run: TurnRun, built: Built): boolean {
+    const { chatId } = run;
+    const hash = manifestHash(built.manifest);
+    if (this.store.lastManifest(chatId) === hash) return false;
+    run.events.emit({
+      type: 'chat.context',
+      chatId,
+      seq: run.events.nextSeq(),
+      hash,
+      manifest: built.manifest,
+      createdAt: this.host.now(),
+    });
+    this.store.recordManifest(chatId, hash, built.blobs);
+    return true;
+  }
+
+  // ---------- the goal judge ----------
+
+  /** A callback for the judge's evaluator to report what it asks; bound to the chat it judges. */
+  judgeSink(chatId: string): (asked: JudgeAsked) => void {
+    return (asked) => this.judgeAsked(chatId, asked);
+  }
+
+  judgeAsked(chatId: string, asked: JudgeAsked): void {
+    const at = this.host.now();
+    const throughSeq = this.host.chatLog.recordedHighWater(chatId);
+    const id = `${at}-${sha256(asked.prompt).slice(0, 8)}`;
+    const base = {
+      id,
+      at,
+      model: asked.model,
+      strictness: asked.strictness,
+      tools: asked.tools,
+      // The history file is not stored: it is rebuilt from the chat's record up to this point.
+      history: asked.tools.includes('Read') ? { chatId, throughSeq } : null,
+    };
+    try {
+      const { hash, bytes } = this.store.put(asked.prompt);
+      this.store.addJudge(chatId, { ...base, promptHash: hash, promptBytes: bytes });
+    } catch (err) {
+      const error = err instanceof Error ? err.message : String(err);
+      this.host.logger.error({ chatId, err: error }, 'judge capture failed');
+      try {
+        this.store.addJudge(chatId, { ...base, promptHash: null, promptBytes: 0, error });
+      } catch (storeErr) {
+        this.host.logger.error(
+          { chatId, err: (storeErr as Error).message },
+          'judge capture failure could not be recorded either',
+        );
+      }
+    }
+  }
+
+  // ---------- serving ----------
+
+  /** The text behind a hash the chat's manifests (or judge rulings) name, or null when this host does not hold it for the chat. */
+  readText(chatId: string, hash: string): Buffer | null {
+    return this.store.holds(chatId, hash) ? this.store.read(hash) : null;
+  }
+
+  /** The chat is gone. */
+  forget(chatId: string): void {
+    this.chats.delete(chatId);
+    this.store.release(chatId);
+  }
+}

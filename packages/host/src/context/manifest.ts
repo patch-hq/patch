@@ -17,7 +17,6 @@ import {
   GENERATED_TOOL_PROMPTS,
   PROMPT_CATALOGUE,
   providerDescriptor,
-  type ContextGrade,
   type ContextItem,
   type ContextKind,
   type ContextManifest,
@@ -381,7 +380,7 @@ export function buildManifest(inputs: CaptureInputs, sink: Sink, now: number): B
     });
 
     if (inputs.provider === 'claude') {
-      claudeSections(items, inputs, now);
+      claudeSections(items, inputs);
     } else if (inputs.provider === 'codex') {
       codexSections(items, inputs);
     } else if (inputs.provider === 'acp') {
@@ -496,7 +495,7 @@ function mcpInstructionsItem(
   }
 }
 
-function claudeSections(items: Items, inputs: CaptureInputs, _now: number): void {
+function claudeSections(items: Items, inputs: CaptureInputs): void {
   items.section('Claude Code', 'provider', 'provider', () => {
     const init = inputs.init;
     if (init === undefined) {

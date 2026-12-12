@@ -16,6 +16,8 @@ import { BLOB_FETCH_LIMIT_BYTES, type PatchBlobRequestEvent, type WireEvent } fr
 /** What the handler needs of the host — just the one read. */
 export interface BlobSource {
   readChatBlob(chatId: string, sha: string): { bytes: Buffer; mime: string } | null;
+  /** Text a chat's context manifests name by hash (`kind: 'context'`): a CLAUDE.md, a memory file, an edited prompt. */
+  readContextBlob(chatId: string, sha: string): { bytes: Buffer; mime: string } | null;
 }
 
 /**
@@ -31,7 +33,11 @@ export function handleBlobRequest(
 ): void {
   const base = { type: 'patch.blob.response' as const, requestId: event.requestId, hostId };
   try {
-    const found = source.readChatBlob(event.chatId, event.sha);
+    // The two kinds are held apart: a context hash is never looked up among the chat's tool results.
+    const found =
+      event.kind === 'context'
+        ? source.readContextBlob(event.chatId, event.sha)
+        : source.readChatBlob(event.chatId, event.sha);
     if (found === null) {
       sender({
         ...base,
