@@ -25,7 +25,7 @@ import {
 import { KeyedTimers } from './keyedTimers.js';
 
 export type GoalRunnerHost = ChatPart<
-  'pending' | 'goalJudge' | 'lifecycle' | 'turnControl' | 'pump' | 'chatLog',
+  'pending' | 'goalJudge' | 'contextCapture' | 'lifecycle' | 'turnControl' | 'pump' | 'chatLog',
   'evaluateGoal' | 'goalStrictness'
 >;
 
@@ -130,7 +130,7 @@ export class GoalRunner {
     const input = this.host.goalJudge.build(chatId, set, { checkIn: this.checkInDue(set) });
     void (async () => {
       try {
-        const ruling = await evaluate(input);
+        const ruling = await evaluate(input, this.host.contextCapture.judgeSink(chatId));
         if (
           this.host.chatLog.recordedHighWater(chatId) !== seq ||
           this.host.turnControl.holdsGoal(chatId)

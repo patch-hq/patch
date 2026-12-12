@@ -15,6 +15,7 @@ import { DEFAULT_GOAL_MODEL, PromptRenderError, isEndpointModel } from '@patch/w
 import type { Logger } from 'pino';
 import type { OAuthCheckResult } from './hostOptions.js';
 import type { GoalEvalInput, GoalEvalResult } from './goalEvalTypes.js';
+import type { JudgeAsked } from './context/capture.js';
 import { buildPrompt } from './goalPrompt.js';
 import { parseRuling, verdictTool } from './goalVerdictTool.js';
 import type { PromptStore } from './promptStore.js';
@@ -46,8 +47,11 @@ export interface MakeGoalEvaluatorOptions {
  */
 export function makeGoalEvaluator(
   opts: MakeGoalEvaluatorOptions,
-): (input: GoalEvalInput) => Promise<GoalEvalResult | null> {
-  return async function evaluateGoal(input: GoalEvalInput): Promise<GoalEvalResult | null> {
+): (input: GoalEvalInput, onAsked?: (asked: JudgeAsked) => void) => Promise<GoalEvalResult | null> {
+  return async function evaluateGoal(
+    input: GoalEvalInput,
+    onAsked?: (asked: JudgeAsked) => void,
+  ): Promise<GoalEvalResult | null> {
     const judge = opts.settings?.() ?? { model: DEFAULT_GOAL_MODEL };
     const model = isEndpointModel(input.chatModel) ? input.chatModel! : judge.model;
     const auth = await opts.resolveOAuth(model);
@@ -71,8 +75,16 @@ export function makeGoalEvaluator(
     try {
       let given: GoalEvalResult | null = null;
       let gaveOne = false;
+      const prompt = buildPrompt(input, opts.prompts);
+      // Reported as it is sent: the prompt, and the tools the judge has at this strictness.
+      onAsked?.({
+        model,
+        strictness: input.strictness,
+        prompt,
+        tools: [...(input.strictness === 'trust' ? [] : ['Read', 'Grep', 'Glob']), tool.name],
+      });
       for await (const env of opts.sdkBackend.run({
-        prompt: buildPrompt(input, opts.prompts),
+        prompt,
         inferenceProfile: input.strictness === 'trust' ? 'classifier' : 'investigator',
         answerTool: tool,
         cwd: input.folder,

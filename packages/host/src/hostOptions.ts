@@ -1,3 +1,4 @@
+import type { JudgeAsked } from './context/capture.js';
 import type { SendInputOptions } from './sendOptions.js';
 import { type DurableTurnConfig } from './durableTurn.js';
 import type { SleepGuard } from './sleepGuard.js';
@@ -263,7 +264,10 @@ export interface HostOptions {
    * next stop tries again. Optional so existing host tests never touch the SDK
    * for a goal.
    */
-  evaluateGoal?: (input: GoalEvalInput) => Promise<GoalEvalResult | null>;
+  evaluateGoal?: (
+    input: GoalEvalInput,
+    onAsked?: (asked: JudgeAsked) => void,
+  ) => Promise<GoalEvalResult | null>;
   /** The strictness a goal set made by the host (`/goal <text>`, a job, the agent) starts with: Settings → Goals, read per goal. */
   goalStrictness?: () => GoalStrictness;
   /**
