@@ -586,6 +586,7 @@ export class SessionTurns {
         ),
       inLog: (localId) => host.chatLog.localIds(chatId).has(localId),
       now: () => host.now(),
+      keepWarm: () => this.personsChat(chatId),
       idleCloseMs: () =>
         host.chatState.get(chatId)?.hidden === true
           ? Math.min(HIDDEN_IDLE_CLOSE_MS, host.opts.sessionIdleCloseMs ?? HIDDEN_IDLE_CLOSE_MS)
@@ -595,6 +596,22 @@ export class SessionTurns {
         : {}),
       observer: this.observerFor(chatId, turns),
     });
+  }
+
+  /**
+   * A person is in this chat: they have sent it a message (a job, wake or delegate's message does not
+   * count), or its running turn is theirs, or something waits on their answer. A chat nobody talks in
+   * (a job's, a patch_agent child's) has no next message worth keeping a process warm for.
+   */
+  private personsChat(chatId: string): boolean {
+    const { host } = this;
+    const state = host.chatState.get(chatId);
+    if (state === undefined) return true;
+    return (
+      state.lastUserActivity > state.createdAt ||
+      host.turnOrigins.isAttended(chatId) ||
+      host.permissions.hasPending(chatId)
+    );
   }
 
   /**

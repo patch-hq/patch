@@ -163,6 +163,7 @@ function chat(
     inLog: () => false,
     observer: observer(seen),
     now: () => Date.now(),
+    keepWarm: () => true,
   });
   return session;
 }
@@ -229,6 +230,7 @@ describe('a chat session over a real runner', () => {
       inLog: () => false,
       observer: observer(second),
       now: () => Date.now(),
+      keepWarm: () => true,
     });
     await s2.resume({
       provider: await ClaudeSession.start(runOptions({ consumed })),

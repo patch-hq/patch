@@ -37,6 +37,7 @@ export type CloseReason =
   | 'token'
   | 'account'
   | 'log'
+  | 'machine'
   | 'failed'
   | 'stop'
   | 'shutdown';
@@ -103,6 +104,8 @@ export interface ChatSessionDeps {
   restartDelayMs?(n: number): number;
   /** How long a stop waits for the agent to say it is idle before the process is ended instead. */
   stopGraceMs?: number;
+  /** Whether a person is in this chat, so the settled process is worth keeping for their next message; a machine-only chat closes as soon as it settles. */
+  keepWarm(): boolean;
   idleCloseMs?: number | (() => number);
 }
 
@@ -554,6 +557,7 @@ export class ChatSession {
     )
       return 'token';
     if (from.provider.outputBytes() > MAX_OUTPUT_BYTES) return 'log';
+    if (!this.deps.keepWarm()) return 'machine';
     return undefined;
   }
 
