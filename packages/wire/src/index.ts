@@ -206,6 +206,7 @@ export interface VersionReport {
 export * from './agent-return.js';
 export * from './chat-send.js';
 export * from './delay.js';
+export * from './not-reached.js';
 export * from './events.js';
 export * from './credential-verdict.js';
 export * from './chat-search-view.js';

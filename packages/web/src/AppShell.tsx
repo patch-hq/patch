@@ -15,6 +15,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   SPECIAL_THREAD_IDS,
   errorCopy,
+  whenReached,
   inSnoozedSection,
   type ExperimentalFeatureKey,
   deriveBadge,
@@ -243,7 +244,7 @@ export function AppShell(): JSX.Element {
   const { error: folderRosterError } = useQuery({
     queryKey: ['chat-folders'],
     queryFn: async () => {
-      const r = await api.listChatFolders();
+      const r = await whenReached(() => api.listChatFolders());
       // NO FALLBACK: a response without a `folders` array is a broken server,
       // not an empty roster. Throwing routes it to the toast below; coercing it
       // to `[]` would silently render the very bug this roster exists to fix.

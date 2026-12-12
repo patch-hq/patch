@@ -8,7 +8,7 @@
 // which `chats.moved` and a reconnect both cause) the same number of rows is
 // asked for again and swapped in whole, so a long list does not jump.
 import React from 'react';
-import { canonicalQuery, errorCopy, type ChatQuery } from '@patch/wire';
+import { canonicalQuery, errorCopy, whenReached, type ChatQuery } from '@patch/wire';
 import { api } from '../api/rest';
 import { mergeListRow, useChatStore } from '../stores/chatStore';
 import type { ChatRow } from '../stores/types';
@@ -80,7 +80,7 @@ export function useChatQuery(query: ChatQuery): ChatQueryState {
   const run = React.useCallback((work: () => Promise<Loaded>) => {
     const mine = ++epoch.current;
     busy.current = true;
-    work().then(
+    whenReached(work).then(
       (next) => {
         if (mine !== epoch.current) return;
         busy.current = false;

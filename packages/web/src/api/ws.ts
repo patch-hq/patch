@@ -31,6 +31,7 @@ import {
   SESSION_EXPIRED,
   verdictOfClose,
   verdictOfFrame,
+  signalLinkBack,
   type CredentialVerdict,
 } from '@patch/wire';
 import { ensureDeviceKey, renewSession } from '../lib/renewCredential.js';
@@ -952,6 +953,7 @@ export class PatchWs {
     }
     // Auth identity from hello.
     if (event.type === 'auth.ok') {
+      signalLinkBack();
       useUiStore.getState().endCondition('serverTooOld');
       // A credential not bound to this device's key (sign-in by approval, a
       // desktop join, a local credential) binds it now, so it renews when it
