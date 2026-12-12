@@ -2,7 +2,8 @@
 // turn the chat's facts into entries and items; this gathers the facts.
 
 import { LayoutTemplate } from 'lucide-react-native';
-import { overflowCount, type StatusEntry } from '@patch/wire';
+import { LIVE_ICON } from './liveIcons';
+import { isLiveKind, overflowCount, type StatusEntry } from '@patch/wire';
 import type { ChatRow } from '../../../stores/types';
 import { aboutEntries, aboutItems } from './aboutBuilders';
 import { useArtifacts, useOpenArtifact } from './useArtifacts';
@@ -30,7 +31,11 @@ export function useChatStatus(
     .filter((e) => e.chip)
     .map((e) => {
       const artifact = e.kind === 'artifact' ? byId.get(e.id) : undefined;
-      const icon = artifact ? LayoutTemplate : icons.get(e.id);
+      const icon = artifact
+        ? LayoutTemplate
+        : isLiveKind(e.kind)
+          ? LIVE_ICON[e.kind]
+          : icons.get(e.id);
       return {
         id: e.id,
         kind: e.kind,

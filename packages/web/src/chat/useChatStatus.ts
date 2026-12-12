@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   deriveArtifacts,
   describeChatStatus,
+  liveItemOf,
   mergeArtifacts,
   type ArtifactRef,
   type LiveItem,
@@ -40,9 +41,9 @@ export function useChatStatus(row: ChatRow): ChatStatus {
   const { browsing, jobs } = useOffListLive(chatId);
   const running = useMemo<LiveItem[]>(
     () => [
-      ...items,
-      ...(browsing ? [{ kind: 'browser' as const }] : []),
-      ...jobs.map(() => ({ kind: 'job' as const })),
+      ...items.map(liveItemOf),
+      ...(browsing ? [{ id: 'browser', kind: 'browser' as const, label: 'In-chat browser' }] : []),
+      ...jobs.map((j) => ({ id: j.jobId, kind: 'tick' as const, label: j.name })),
     ],
     [items, browsing, jobs],
   );

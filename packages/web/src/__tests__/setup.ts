@@ -43,6 +43,13 @@ vi.mock('@testing-library/react', async (importOriginal) => {
   };
 });
 
+// jsdom has no layout and no ResizeObserver; a row measured here reports every chip as fitting.
+globalThis.ResizeObserver = class {
+  observe(): void {}
+  unobserve(): void {}
+  disconnect(): void {}
+};
+
 // The call's sounds need browser audio that jsdom does not have. Tests of a call
 // run without them; callSound.test.ts unmocks this to test the player itself.
 vi.mock('../lib/callSound.js', () => ({

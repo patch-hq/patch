@@ -71,7 +71,11 @@ export function mergeArtifacts(
 
 /** Left to right: the one decision about which fact comes first. */
 export const STATUS_ORDER = [
-  'agents',
+  'agent',
+  'watch',
+  'process',
+  'browser',
+  'tick',
   'goal',
   'tasks',
   'artifact',
@@ -88,8 +92,26 @@ export type ChatStatusKind = (typeof STATUS_ORDER)[number];
 /** Artifact chips drawn before the rest are summed up as "+N". */
 export const ARTIFACT_CHIP_LIMIT = 5;
 
+/** The kinds of live thing, in the order they are listed. */
+export const LIVE_KINDS = ['agent', 'watch', 'process', 'browser', 'tick'] as const;
+export type LiveKind = (typeof LIVE_KINDS)[number];
+
+/** What a kind is called, counted: "3 agents", "2 watches". */
+const LIVE_NOUN: Record<LiveKind, [one: string, many: string]> = {
+  agent: ['agent', 'agents'],
+  watch: ['watch', 'watches'],
+  process: ['process', 'processes'],
+  browser: ['browser', 'browsers'],
+  tick: ['job tick', 'job ticks'],
+};
+
+export const liveKindCount = (kind: LiveKind, n: number): string => count(n, ...LIVE_NOUN[kind]);
+
+export const isLiveKind = (kind: string): kind is LiveKind =>
+  (LIVE_KINDS as readonly string[]).includes(kind);
+
 export interface StatusEntry {
-  /** Unique in the list: the kind, or the artifact's own id. */
+  /** Unique in the list: the kind, or the artifact's or live item's own id. */
   id: string;
   kind: ChatStatusKind;
   text: string;
@@ -97,6 +119,8 @@ export interface StatusEntry {
   count?: string;
   /** Needs the person's notice: held, paused or stopped. */
   warn?: boolean;
+  /** The live item an entry of a live kind stands for. */
+  itemId?: string;
   /** False for an artifact past the limit; it is only listed in the artifacts popover. */
   chip: boolean;
 }
@@ -107,8 +131,24 @@ export interface StatusEntry {
  * `endedAt` is set.
  */
 export interface LiveItem {
-  kind: RunningItem['kind'] | 'browser' | 'job';
+  id: string;
+  kind: LiveKind;
+  /** What the thing is, in its own words: an agent's title, a watch's description, a command. */
+  label: string;
+  /** Newest first within a kind; a thing with no start (the browser) sorts last. */
+  startedAt?: number | undefined;
   endedAt?: number | undefined;
+}
+
+/** The running list's item as the status model sees it; a process is named by its command. */
+export function liveItemOf(item: RunningItem): LiveItem {
+  return {
+    id: item.id,
+    kind: item.kind,
+    label: item.kind === 'process' ? item.command : item.label,
+    startedAt: item.startedAt,
+    endedAt: item.endedAt,
+  };
 }
 
 /** What a chat row must carry for its status; the web and phone rows both do. */
@@ -149,17 +189,20 @@ const one = (kind: ChatStatusKind, fields: Fields): StatusEntry[] => [
   { id: kind, kind, chip: true, ...fields },
 ];
 
+const liveEntries =
+  (kind: LiveKind) =>
+  (i: ChatStatusInput): StatusEntry[] =>
+    i.running
+      .filter((r) => r.kind === kind && r.endedAt === undefined)
+      .sort((a, b) => (b.startedAt ?? 0) - (a.startedAt ?? 0))
+      .map((r) => ({ id: `${kind}:${r.id}`, kind, itemId: r.id, text: r.label, chip: true }));
+
 const entriesOf: Record<ChatStatusKind, (i: ChatStatusInput, now: number) => StatusEntry[]> = {
-  agents: (i) => {
-    const live = i.running.filter((r) => r.endedAt === undefined);
-    const n = live.length;
-    if (n === 0) return [];
-    const allAgents = live.every((r) => r.kind === 'agent');
-    return one('agents', {
-      text: allAgents ? count(n, 'agent') : `${n} running`,
-      count: String(n),
-    });
-  },
+  agent: liveEntries('agent'),
+  watch: liveEntries('watch'),
+  process: liveEntries('process'),
+  browser: liveEntries('browser'),
+  tick: liveEntries('tick'),
   goal: (i) => {
     const set = i.goalSet;
     if (!set) return [];

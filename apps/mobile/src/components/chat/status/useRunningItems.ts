@@ -8,6 +8,7 @@ import {
   activeNote,
   formatRunElapsed,
   isLive,
+  liveItemOf,
   type LiveItem,
   watchTailCommand,
   type RunningItem,
@@ -217,9 +218,11 @@ export function useRunningItems(chatId: string): {
     running: all.filter((i) => i.tier === 'running'),
     aware: all.filter((i) => i.tier === 'aware'),
     live: [
-      ...items,
-      ...(browser ? [{ kind: 'browser' as const }] : []),
-      ...ticks.filter((i) => i.tier === 'running').map(() => ({ kind: 'job' as const })),
+      ...items.map(liveItemOf),
+      ...(browser ? [{ id: browser.id, kind: 'browser' as const, label: browser.summary }] : []),
+      ...ticks
+        .filter((i) => i.tier === 'running')
+        .map((i) => ({ id: i.id, kind: 'tick' as const, label: i.summary })),
     ],
   };
 }
