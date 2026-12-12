@@ -201,6 +201,14 @@ describe('hostTurnFailureReport', () => {
       ),
     ).toBeNull();
   });
+  it('ignores the host still reading the login shell PATH at startup', () => {
+    expect(
+      hostTurnFailureReport(
+        err('sdk_error', 'still reading your shell’s PATH; try again in a moment'),
+        'host-1',
+      ),
+    ).toBeNull();
+  });
   it('ignores server-generated, non-sdk and limit errors', () => {
     expect(hostTurnFailureReport(err('sdk_error', 'boom'), null)).toBeNull();
     expect(hostTurnFailureReport(err('daemon_unavailable', 'lost'), 'host-1')).toBeNull();
