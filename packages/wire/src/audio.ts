@@ -1352,6 +1352,9 @@ export const CALL_RESUME_WINDOW_MS = 120_000;
 /** The call line written when a call goes on in a new provider session (its limit, an idle close, a dropped transport). */
 export const CALL_SWITCHED_LINE = 'Switched to a new call';
 
+/** The call line written when the host restarted during a call and came back (spec/07 § Call lines). */
+export const CALL_HOST_BACK_LINE = 'Host back online';
+
 /**
  * What a call has cost so far, in US dollars (spec/07 § Call cost). `estimate`
  * is true when part of the price is not known until the call ends (ElevenLabs

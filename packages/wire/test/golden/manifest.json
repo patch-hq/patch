@@ -223,6 +223,7 @@
   "voice.continued": "6c51cf42abd074a297f23c207043bec85cd360a87e1118fe2b23fb3db79dad11",
   "voice.direct-call-reply": "9e111257ac124768762af56d22a6db3b85624bac68d2086142aab37567ed1422",
   "voice.guest": "4f8d61562f0915da68948405fa2b012081bdf0ba47bc07727f53ce443a7211fa",
+  "voice.host-back": "8d5bd82986a7d2005083964c97f7ab8ae3790b1c7e0419791919c8366b0153fe",
   "voice.instructions": "bc800f451ccf79ece3c118eaf7e6383dc361cecc74f7cbe1ec1356c652719613",
   "voice.manager.ack-rule": "2dd6784f60e6dac9b0dfc53e851a4e3f9f1e0c08eed75acc4ae7823a60eb3b72",
   "voice.manager.fragment-rule": "d7a6170bf87e6a55658503f8468598a50e7a5e4e31f54d9fc1b580ffab696361",

@@ -198,7 +198,7 @@ function world(voiceConfig?: Partial<VoiceConfig>) {
         throw new Error('a voice agent call does not submit turns itself');
       },
       onCallEnded: (info) => glue.callEnded(info),
-      onCallSwitched: (chatId) => daemon.voice.recordCallNote(chatId, 'Switched to a new call'),
+      onCallRestored: (chatId) => daemon.voice.recordCallNote(chatId, 'Host back online'),
     });
     server = Object.assign(handle, { port: handle.address().port });
   };

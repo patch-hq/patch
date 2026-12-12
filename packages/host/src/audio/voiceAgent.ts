@@ -440,6 +440,11 @@ export function continuedMessage(unspoken: string, store: PromptStore = prompts)
   return store.render('voice.continued', { unspoken });
 }
 
+/** What the voice is told when the host restarted during the call and has come back. */
+export function hostBackMessage(store: PromptStore = prompts): string {
+  return store.text('voice.host-back');
+}
+
 /** How long ago, in words the voice can say. */
 export function ageWords(ms: number): string {
   const s = Math.max(0, Math.round(ms / 1000));
