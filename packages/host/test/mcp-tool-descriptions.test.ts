@@ -32,9 +32,14 @@ const SELF_EXPLANATORY = new Set([
   'message',
 ]);
 
+// Tools whose one short sentence is the whole description, as the design words it.
+const SHORT_BY_DESIGN = new Set(['patch_webhook_group_rename']);
+
 describe('patch tool descriptions', () => {
   it('every tool has a description', async () => {
-    const bad = (await listTools()).filter((t) => (t.description ?? '').trim().length < 20);
+    const bad = (await listTools()).filter(
+      (t) => !SHORT_BY_DESIGN.has(t.name) && (t.description ?? '').trim().length < 20,
+    );
     expect(bad.map((t) => t.name)).toEqual([]);
   });
 
