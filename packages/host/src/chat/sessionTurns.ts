@@ -107,7 +107,7 @@ function turnMetaOf(req: SendInputOptions): TurnMeta {
   };
 }
 
-function requestOf(chatId: string, entry: LedgerEntry): TurnRequest {
+function requestOf(chatId: string, entry: LedgerEntry): Omit<TurnRequest, 'onBranch'> {
   const { turn } = entry;
   return {
     chatId,
@@ -150,7 +150,10 @@ export class SessionTurns {
       req.fork === undefined &&
       !host.admission.forkWaiting.has(chatId)
     )
-      host.preflight.reactivateUnrunTrack(chatId);
+      host.preflight.reactivateUnrunTrack(
+        chatId,
+        (b) => this.registry.get(chatId, b)?.owes() === true,
+      );
     const branchId = req.branchId ?? this.activeBranch(chatId);
     if (!this.known(chatId, branchId)) throw new Error(`chat ${chatId} has no branch ${branchId}`);
     const session = this.registry.open(chatId, branchId);
@@ -653,6 +656,7 @@ export class SessionTurns {
     const run = new TurnRun(
       {
         ...requestOf(chatId, entry),
+        onBranch: turns.branchId,
         policy: side ? SIDE_TRACK_POLICY : SESSION_TURN_POLICY,
         ...(side ? { track: { branchId: turns.branchId } } : {}),
         ...(resumes ? { resumes: true } : {}),

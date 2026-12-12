@@ -48,13 +48,19 @@ async function setup(mode: 'auto' | 'default') {
   setOrigin('machine');
   const unattended = {
     add: (id: string) =>
-      daemon.turnOrigins.begin(id, { chatId: id, message: '', jobTrigger: true }),
+      daemon.turnOrigins.begin(id, {
+        chatId: id,
+        message: '',
+        onBranch: `${id}-b0`,
+        jobTrigger: true,
+      }),
   };
   const goalTurns = {
     add: (id: string) =>
       daemon.turnOrigins.begin(id, {
         chatId: id,
         message: '',
+        onBranch: `${id}-b0`,
         origin: 'machine',
         goalTrigger: { kind: 'continue', reason: 'goal' },
       }),

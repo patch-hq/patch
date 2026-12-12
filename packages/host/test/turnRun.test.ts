@@ -65,7 +65,7 @@ describe('TurnControl holds the turn it was given', () => {
 });
 
 describe('TurnRun', () => {
-  const req = { chatId: 'c1', message: 'hi' };
+  const req = { chatId: 'c1', message: 'hi', onBranch: 'c1-b0' };
   const stub = { emit: vi.fn(), nextSeq: vi.fn(() => 7), record: vi.fn() } as unknown as ChatEvents;
 
   it('takes the session policy unless the request names another', () => {

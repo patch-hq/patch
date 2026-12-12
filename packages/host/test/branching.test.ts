@@ -465,6 +465,26 @@ describe('spec/04 § Branching — active track and written track never disagree
   });
 });
 
+describe('spec/04 § Branching — a message sent during an edited turn', () => {
+  it('lands on the edited track, and the next message runs there too', async () => {
+    const { daemon, events, folder, metaStore } = setup({ turnDelayMs: 60 });
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.pump.sendInput({ chatId, message: 'first question', localId: 'l1' });
+    const first = userMessages(replay(daemon, chatId))[0]!;
+
+    events.length = 0;
+    const edit = forkAt(daemon, { chatId, seq: first.seq, message: 'rephrased', localId: 'l2' });
+    await vi.waitFor(() => expect(metaStore.read(chatId)!.activeBranchId).toBe(`${chatId}-b1`));
+    await daemon.pump.sendInput({ chatId, message: 'while it answers', localId: 'l3' });
+    await edit;
+    await daemon.pump.sendInput({ chatId, message: 'after it answered', localId: 'l4' });
+
+    expect(events.filter((e) => e.type === 'chat.error')).toEqual([]);
+    const onTrack = userMessages(replay(daemon, chatId)).map((m) => m.content);
+    expect(onTrack).toEqual(['rephrased', 'while it answers', 'after it answered']);
+  });
+});
+
 describe('spec/04 § Branching — the fork point comes from the record', () => {
   /** The chat's log lines, as `chatLog.ts` wrote them. */
   function logOf(home: string, chatId: string): Array<Record<string, any>> {

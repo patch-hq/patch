@@ -48,6 +48,8 @@ export interface TurnRequest {
   goalTrigger?: GoalTriggerInfo;
   /** The track it runs on; absent is the chat's main track. */
   track?: { branchId?: string };
+  /** The track whose session runs it: everything the turn writes lands there, whichever track is active by then. */
+  onBranch: string;
   /** What it does to the chat around it; absent is the main track's. */
   policy?: TurnPolicy;
 }

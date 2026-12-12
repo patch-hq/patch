@@ -353,6 +353,8 @@ Editing and side threads are offered only for a provider whose adapter declares 
 - Branch (track): `{ branchId (ULID), parentBranchId, forkFromSeq, sessionId, label, createdAt }`. `sessionId` is the provider session backing that track.
 - Root branch: every chat has exactly one, created the moment the chat's first provider session id is known (`parentBranchId: null`, `forkFromSeq: null`, label `main`).
 - `activeBranchId`: which track the chat IS right now. The chat's `sessionId` is always the active branch's.
+- Where a write lands: a turn writes to the track whose session runs it, and that track learns the session id, even if another track has become active since. Anything written outside a turn lands on `activeBranchId`. Nothing else decides it.
+- A fork cut off before it ran leaves an active track with no session and nothing owed on it; the next message makes its parent active again rather than start that track with no history.
 - Persistence: `branches` + `activeBranchId` live in `meta.json`, so the graph survives a host restart exactly like the chat does.
 
 ### Forking

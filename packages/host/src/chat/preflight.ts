@@ -253,22 +253,24 @@ export class Preflight {
   }
 
   /**
-   * A fork cut off before it ran leaves an active track nothing can land on: the track being resumed is
-   * made the active one again, or every later message is refused. Says whether it did.
+   * A fork cut off before it ran leaves an active track with no session and nothing running on it: its
+   * parent is made the active one again, or the next message would start the track with no history.
+   * Says whether it did.
    */
-  reactivateUnrunTrack(chatId: string): boolean {
+  reactivateUnrunTrack(chatId: string, runningOn: (branchId: string) => boolean): boolean {
     const { host } = this;
     const meta = host.metaStore.read(chatId);
     const activeBranch = meta?.activeBranchId;
-    const writingTo = host.events.branchIdFor(chatId);
-    const sessionOf = (id: string) => meta?.branches?.find((b) => b.branchId === id);
+    const active = meta?.branches?.find((b) => b.branchId === activeBranch);
+    const writingTo = active?.parentBranchId;
     if (
       activeBranch === undefined ||
-      activeBranch === writingTo ||
-      !sessionOf(activeBranch) ||
-      sessionOf(activeBranch)?.sessionId ||
-      // The root's record may never have noted its session; the chat's own session is the one being resumed.
-      !(sessionOf(writingTo)?.sessionId ?? host.chatState.get(chatId)?.sessionId)
+      active === undefined ||
+      active.sessionId !== undefined ||
+      active.sideThread === true ||
+      writingTo === null ||
+      writingTo === undefined ||
+      runningOn(activeBranch)
     )
       return false;
     host.logger.warn(
@@ -335,7 +337,7 @@ export class Preflight {
 
     // The user message goes out after every gate so live and persisted numbering agree. A turn whose runner survived a restart is still
     // the log's open turn and writes no second start.
-    const onBranch = run.track ?? host.events.branchIdFor(chatId);
+    const { onBranch } = req;
     const carriedTurn =
       run.req.resumes === true
         ? host.chatLog
@@ -347,16 +349,8 @@ export class Preflight {
     const session = host.branches.sessionOf(chatId, run.track);
     run.startedAt = host.now();
     run.turnId = turnId;
-    if (run.policy.settlesChat) {
-      host.events.forgetBranch(chatId);
-      // A turn opening a track is that track's own inaugural turn: `activeBranchId`, not `branchIdFor`'s fallback, which finds the parent's.
-      run.branchId = fork
-        ? (host.metaStore.read(chatId)?.activeBranchId ?? `${chatId}-b0`)
-        : host.events.branchIdFor(chatId);
-      host.chatLog.beginTurn(chatId, turnId);
-    } else {
-      run.branchId = run.track;
-    }
+    run.branchId = onBranch;
+    if (run.policy.settlesChat) host.chatLog.beginTurn(chatId, turnId);
     host.turnControl.bindTurn(chatId, turnId, run.track);
     try {
       if (carriedTurn === undefined)

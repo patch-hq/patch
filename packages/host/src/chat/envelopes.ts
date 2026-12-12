@@ -168,11 +168,11 @@ export class EnvelopeHandler {
         sessionFromSeq,
         sessionStartedAt: host.now(),
         ...(cur.sessionAccountId !== undefined ? { sessionAccountId: cur.sessionAccountId } : {}),
-        // `sessionId` mirrors the active branch's, so a fork learns its own.
-        ...(m.branches && m.activeBranchId
+        // The track this turn runs on learns its session, whichever track is active by now.
+        ...(m.branches
           ? {
               branches: m.branches.map((b) =>
-                b.branchId === m.activeBranchId ? { ...b, sessionId: sessionId } : b,
+                b.branchId === run.branchId ? { ...b, sessionId: sessionId } : b,
               ),
             }
           : {}),
