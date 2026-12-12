@@ -10,9 +10,6 @@ import {
   DEFAULT_GOAL_MODEL,
   DEFAULT_LINK_SUMMARY_PROMPT,
   DEFAULT_MANAGER_VOICE_PROMPT,
-  DEFAULT_MEETING_ACTIONS_PROMPT,
-  DEFAULT_MEETING_NOTES_PROMPT,
-  DEFAULT_MEETING_NOW_PROMPT,
   DEFAULT_VOICE_DIRECT_CALL_REPLY,
   DEFAULT_VOICE_GUEST_PROMPT,
   DEFAULT_VOICE_INSTRUCTIONS,
@@ -20,11 +17,6 @@ import {
   DEFAULT_VOICE_RELAY_FAILURE,
   DEFAULT_VOICE_RELAY_HANDOFF_ANSWER,
   DEFAULT_VOICE_RELAY_UNPROMPTED,
-  MEETING_CLEANUP_INSTRUCTIONS,
-  MEETING_NOTES_FRAME,
-  MEETING_RESEARCH_INSTRUCTIONS,
-  MEETING_RESEARCH_RULES,
-  MEETING_WRITEUP_INSTRUCTIONS,
   CONTINUE_TEXT,
   formatAgentReturn,
   formatChatSend,
@@ -33,7 +25,6 @@ import {
   type HookCheckRequestEvent,
   type VoiceProfile,
 } from '@patch/wire';
-import { DEFAULT_JOB_AUTONOMY_PROMPT } from '@patch/wire/jobs';
 import { attachmentLine, ATTACHMENT_BLOCK_HEADER } from '../../src/chatAttachments.js';
 import {
   ACKNOWLEDGEMENT_RULE,
@@ -409,18 +400,18 @@ export function buildPromptGoldens(): Goldens {
 
   // --- Meetings -------------------------------------------------------------------------------
   const prompts = {
-    now: DEFAULT_MEETING_NOW_PROMPT,
-    notes: DEFAULT_MEETING_NOTES_PROMPT,
-    actions: DEFAULT_MEETING_ACTIONS_PROMPT,
+    now: promptStore.text('meeting.now'),
+    notes: promptStore.text('meeting.notes'),
+    actions: promptStore.text('meeting.actions'),
   };
-  g['meeting.now'] = DEFAULT_MEETING_NOW_PROMPT;
-  g['meeting.notes'] = DEFAULT_MEETING_NOTES_PROMPT;
-  g['meeting.actions'] = DEFAULT_MEETING_ACTIONS_PROMPT;
-  g['meeting.frame'] = MEETING_NOTES_FRAME.join('\n');
-  g['meeting.cleanup-instructions'] = MEETING_CLEANUP_INSTRUCTIONS.join('\n');
-  g['meeting.research-instructions'] = MEETING_RESEARCH_INSTRUCTIONS.join('\n');
-  g['meeting.research-rules'] = MEETING_RESEARCH_RULES.join('\n');
-  g['meeting.writeup-instructions'] = MEETING_WRITEUP_INSTRUCTIONS.join('\n');
+  g['meeting.now'] = promptStore.text('meeting.now');
+  g['meeting.notes'] = promptStore.text('meeting.notes');
+  g['meeting.actions'] = promptStore.text('meeting.actions');
+  g['meeting.frame'] = promptStore.text('meeting.frame');
+  g['meeting.cleanup-instructions'] = promptStore.text('meeting.cleanup-instructions');
+  g['meeting.research-instructions'] = promptStore.text('meeting.research-instructions');
+  g['meeting.research-rules'] = promptStore.text('meeting.research-rules');
+  g['meeting.writeup-instructions'] = promptStore.text('meeting.writeup-instructions');
   const lines = [
     { clock: '00:01', speaker: 'Alex', text: 'Shall we move to the new platform?' },
     { clock: '00:02', speaker: 'Sam', text: 'I would wait a quarter.' },
@@ -476,7 +467,7 @@ export function buildPromptGoldens(): Goldens {
   });
 
   // --- Settings-backed defaults ---------------------------------------------------------------
-  g['job.autonomy'] = DEFAULT_JOB_AUTONOMY_PROMPT;
+  g['job.autonomy'] = promptStore.text('job.autonomy');
   g['agent.question-expired'] = promptStore.text('agent.question-expired');
   g['agent.question-expired.rendered'] = questionExpiredMessage(120);
   g['agent.watch-check-in'] = promptStore.text('agent.watch-check-in');
