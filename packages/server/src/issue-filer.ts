@@ -127,6 +127,9 @@ export function hostTurnFailureReport(event: WireEvent, from: string | null): Is
   // setSnoozed refuses on purpose (empty chat, no goal drafted, nothing running):
   // the chat is unchanged and the caller is told why, so it is not a defect.
   if (/^setSnoozed: /.test(message)) return null;
+  // A turn sent in the seconds after a host starts, while it reads the login shell's PATH
+  // (HostEnv.refusal): the turn is refused on purpose and a retry works, so it is not a defect.
+  if (/^still reading your shell’s PATH/.test(message)) return null;
   return { kind: 'server-error', message, surface: 'host' };
 }
 
