@@ -13,6 +13,7 @@ import { ModelCatalog } from '../modelCatalog.js';
 import { ModelEndpointRegistry } from '../modelEndpoints.js';
 import { adapterForModel, type ProviderAdapters } from '../providerAdapters.js';
 import type { ProviderKeyStore } from '../providerKeys.js';
+import { sessionOverRun } from '../providers/claude/runSession.js';
 import type { SdkBackend } from '../sdkBackend.js';
 import type { ClaudeAccounts, HostSettings, Lifecycle, Port } from './types.js';
 
@@ -86,6 +87,9 @@ export function assembleAccounts(d: AccountsDeps) {
       route: acp.route,
     }),
   };
+  const routed: Pick<SdkBackend, 'run'> = {
+    run: (opts) => adapterForModel(providerAdapters, opts.model).run(opts),
+  };
   const oneShots = createClaudeOneShots(d.claudeAccounts, () => settings.backgroundAccount, logger);
   return {
     codexAccounts,
@@ -94,7 +98,10 @@ export function assembleAccounts(d: AccountsDeps) {
     acp,
     providerAdapters,
     routedBackend: {
-      run: (opts) => adapterForModel(providerAdapters, opts.model).run(opts),
+      ...routed,
+      openChatSession: (opts) =>
+        adapterForModel(providerAdapters, opts.model).openSession?.(opts) ??
+        Promise.resolve(sessionOverRun(routed, opts)),
     } satisfies SdkBackend,
     accountService: createAccountService({
       adapters: providerAdapters,

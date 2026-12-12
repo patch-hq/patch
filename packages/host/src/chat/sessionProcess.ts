@@ -1,7 +1,7 @@
 // Starting a chat's agent process: the gates it must clear, what it is started with, and what a message needs of it.
 
 import { randomUUID } from 'node:crypto';
-import { modelHasCapability, type HarnessId } from '@patch/wire';
+import { modelHasCapability, parseAcpModel, SPECIAL_THREAD_IDS, type HarnessId } from '@patch/wire';
 import type { ChatState } from '../chatState.js';
 import { harnessOfSessionId, HARNESS_TRAITS } from '../harnesses.js';
 import { chatDirOf } from '../meta.js';
@@ -58,6 +58,7 @@ export function wantedSpec(
     fork,
     settingSources: undefined,
     effort: state.effort,
+    agent: parseAcpModel(state.model)?.agentId,
   };
 }
 
@@ -78,6 +79,8 @@ export async function startProcess(
   if (refusedAtLimit !== undefined) throw new LimitRefused(limitFailure(refusedAtLimit));
   const harness: HarnessId = host.chatState.harnessOf(chatId);
   const { fork } = first;
+  if (chatId === SPECIAL_THREAD_IDS.manager && !modelHasCapability(state.model, 'systemPrompt'))
+    host.specialThread.noteNotApplied(chatId, state.model);
   retireForeignSession(host, chatId, state, harness, fork !== undefined);
   const resumeId =
     fork?.throughNativeId === null
@@ -113,16 +116,19 @@ export async function startProcess(
     resumeId ? 'starting agent process (resume)' : 'starting agent process (fresh session)',
   );
   host.lastQuery.set(chatId, { resumeSessionId: state.sessionId, at: host.now() });
+  const provider = await openSessionOn(host.opts.sdkBackend, opts);
+  // A provider that names its sessions itself says which one it opened.
+  const minted = newSessionId === undefined ? undefined : (provider.sessionId ?? newSessionId);
   return {
-    provider: await openSessionOn(host.opts.sdkBackend, opts),
+    provider,
     // A process continues the session it started or minted, so a message that follows it needs no new one.
     spec: {
       ...wantedSpec(host, chatId, undefined, undefined),
-      resumeSessionId: newSessionId ?? resumeId,
+      resumeSessionId: minted ?? resumeId,
     },
     live: { ...(state.model !== undefined ? { model: state.model } : {}), permissionMode },
     ...(oauth.expiresAt !== undefined ? { credentialExpiresAt: oauth.expiresAt } : {}),
-    newSessionId,
+    newSessionId: minted,
     accessToken: oauth.accessToken,
   };
 }

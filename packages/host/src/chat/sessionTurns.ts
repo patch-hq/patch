@@ -7,6 +7,7 @@
 
 import { randomUUID } from 'node:crypto';
 import type { WireEvent } from '@patch/wire';
+import { HARNESS_TRAITS } from '../harnesses.js';
 import type { SdkEnvelope } from '../sdkBackend.js';
 import type { ClaudeOutput } from '../providers/claude/ClaudeSession.js';
 import type { SendMode, SessionFailure, SessionMessage } from '../providers/session.js';
@@ -102,7 +103,7 @@ export class SessionTurns {
 
   /** Whether the chat's turns run over a session. */
   handles(chatId: string): boolean {
-    return this.host.chatState.harnessOf(chatId) === 'claude';
+    return HARNESS_TRAITS[this.host.chatState.harnessOf(chatId)].chatSession;
   }
 
   /**

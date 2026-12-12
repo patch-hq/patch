@@ -12,6 +12,8 @@ export interface SessionSpec {
   fork: { throughNativeId: string | null } | undefined;
   settingSources: readonly string[] | undefined;
   effort: string | undefined;
+  /** The agent a provider that hosts several runs the chat on. */
+  agent?: string | undefined;
 }
 
 /** The same spec always hashes the same; a change to any field changes it. */
@@ -25,6 +27,7 @@ export function specHash(spec: SessionSpec): string {
     spec.fork ?? null,
     spec.settingSources === undefined ? null : [...spec.settingSources].sort(),
     spec.effort ?? null,
+    spec.agent ?? null,
   ]);
   return createHash('sha256').update(canonical).digest('hex');
 }

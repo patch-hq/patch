@@ -45,6 +45,8 @@ export interface Takes {
 
 export interface ProviderSession {
   readonly takes: Takes;
+  /** The chat's id for the session, when the provider names it itself as the process opens it. */
+  readonly sessionId?: string | undefined;
   /** Subscribe once, before the first `send`. */
   onEvent(handler: (event: SessionEvent) => void): void;
   send(message: SessionMessage): void;

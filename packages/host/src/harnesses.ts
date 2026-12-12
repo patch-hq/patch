@@ -80,6 +80,8 @@ export interface HarnessTraits {
   readonly sessionBoundToAccount: boolean;
   /** Does a turn run in a detached runner process the host reattaches to (spec/02 § Host restarts)? */
   readonly detachedTurnRunner: boolean;
+  /** Does the chat run on one long-lived agent process, its session (spec/02 § Chat sessions)? */
+  readonly chatSession: boolean;
   /** Does the host-wide out-of-credit aggregate describe this provider's accounts? */
   readonly hostCreditAggregate: boolean;
   /** Can a chat's session move to another host with the chat? */
@@ -116,6 +118,7 @@ export const HARNESS_TRAITS: Record<HarnessId, HarnessTraits> = {
     },
     sessionBoundToAccount: true,
     detachedTurnRunner: true,
+    chatSession: true,
     hostCreditAggregate: true,
     sessionMovable: true,
     buildsAccountReport: true,
@@ -135,6 +138,7 @@ export const HARNESS_TRAITS: Record<HarnessId, HarnessTraits> = {
     sessionLostCode: 'claude_session_invalid',
     sessionBoundToAccount: false,
     detachedTurnRunner: true,
+    chatSession: false,
     hostCreditAggregate: false,
     sessionMovable: false,
     buildsAccountReport: false,
@@ -155,6 +159,7 @@ export const HARNESS_TRAITS: Record<HarnessId, HarnessTraits> = {
     sessionLostCode: 'claude_session_invalid',
     sessionBoundToAccount: false,
     detachedTurnRunner: true,
+    chatSession: true,
     hostCreditAggregate: false,
     sessionMovable: false,
     buildsAccountReport: false,
