@@ -9,6 +9,7 @@ import type { ChatPart } from './context.js';
 import { KeyedTimers } from './keyedTimers.js';
 import { metaHasLiveWork } from '../liveChats.js';
 import { recordEntries } from '../recordEntries.js';
+import { ChatNotFoundError } from './errors.js';
 
 /** How many records at the end of a chat's log are re-offered to the server at start. */
 const LOG_TAIL_RESENT = 6;
@@ -451,6 +452,14 @@ export class Startup {
     void sending?.catch((err: unknown) => {
       // A gate that refused the start has already said why in the chat.
       if (err instanceof StartRefused) return;
+      // A chat that left this host (moved, deleted) while its turn was owed has no chat to say it in.
+      if (err instanceof ChatNotFoundError) {
+        this.host.logger.warn(
+          { chatId },
+          'owed turn: the chat is gone from this host; not restarted',
+        );
+        return;
+      }
       const reason = err instanceof Error ? err.message : String(err);
       this.host.logger.error({ chatId, err }, 'owed turn: could not be sent');
       this.host.refusals.fail(chatId, 'sdk_error', `The turn could not be restarted: ${reason}`);
