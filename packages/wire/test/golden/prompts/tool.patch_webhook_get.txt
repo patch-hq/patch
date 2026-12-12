@@ -1,0 +1,2 @@
+One webhook in full: sender, URL, groups, and the jobs and chats listening to it. The secret is included only for chats on the access list.
+[param] webhook: Webhook name.

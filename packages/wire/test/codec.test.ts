@@ -1139,6 +1139,17 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     requestId: 'r1',
     ok: true,
   },
+  'patch.webhooks.request': {
+    type: 'patch.webhooks.request',
+    requestId: 'r1',
+    chatId: 'c1',
+    op: 'list',
+  },
+  'patch.webhooks.response': {
+    type: 'patch.webhooks.response',
+    requestId: 'r1',
+    ok: true,
+  },
   'patch.background_task_stats.request': {
     type: 'patch.background_task_stats.request',
     requestId: 'bts1',

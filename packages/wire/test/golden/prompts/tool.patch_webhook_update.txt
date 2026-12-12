@@ -1,0 +1,6 @@
+Rename a webhook or change its sender.
+[param] webhook: Webhook name.
+[param] name: New name.
+[param] name: New name.
+[param] sender: New sender.
+[param] sender: New sender.

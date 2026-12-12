@@ -8037,6 +8037,64 @@ export const PatchJobsResponseEvent = z
 export type PatchJobsResponseEvent = z.infer<typeof PatchJobsResponseEvent>;
 
 // ---------------------------------------------------------------------------
+// Webhooks RPC bridge (spec/08 § Webhook tools).
+//
+// A chat's webhook tools reach the host, and the host asks the server, which
+// owns addresses, groups, the request log and the access list. `chatId` is the
+// calling chat: the server checks it against the access list. `body` is the
+// tool's arguments with webhooks and groups named as the chat named them.
+
+export const PatchWebhooksOp = z.enum([
+  'list',
+  'get',
+  'create',
+  'update',
+  'rotate',
+  'delete',
+  'groups',
+  'group_create',
+  'group_rename',
+  'group_delete',
+  'group_add',
+  'group_remove',
+  'requests',
+  'request',
+  'subscribe',
+  'subscription_update',
+  'subscriptions',
+  'unsubscribe',
+]);
+export type PatchWebhooksOp = z.infer<typeof PatchWebhooksOp>;
+
+export const PatchWebhooksRequestEvent = z
+  .object({
+    type: z.literal('patch.webhooks.request'),
+    requestId: z.string().min(1),
+    chatId: z.string().min(1),
+    op: PatchWebhooksOp,
+    body: z.unknown().optional(),
+  })
+  .strict();
+export type PatchWebhooksRequestEvent = z.infer<typeof PatchWebhooksRequestEvent>;
+
+export const PatchWebhooksResponseEvent = z
+  .object({
+    type: z.literal('patch.webhooks.response'),
+    requestId: z.string().min(1),
+    ok: z.boolean(),
+    result: z.unknown().optional(),
+    error: z
+      .object({
+        code: z.enum(['not_found', 'invalid_input', 'forbidden', 'conflict', 'internal']),
+        message: z.string(),
+      })
+      .strict()
+      .optional(),
+  })
+  .strict();
+export type PatchWebhooksResponseEvent = z.infer<typeof PatchWebhooksResponseEvent>;
+
+// ---------------------------------------------------------------------------
 // Files RPC bridge (group 19): server → host → on-disk listing.
 //
 // `patch.files.request` is server-originated: it asks the host for a
@@ -12104,6 +12162,8 @@ export const WireEvent = z.discriminatedUnion('type', [
   PatchJobToggleEvent,
   PatchJobsRequestEvent,
   PatchJobsResponseEvent,
+  PatchWebhooksRequestEvent,
+  PatchWebhooksResponseEvent,
   PatchFilesRequestEvent,
   PatchFilesResponseEvent,
   PatchFileOpRequestEvent,
@@ -12470,6 +12530,8 @@ export const EVENT_SCHEMAS = {
   'patch.job_toggle': PatchJobToggleEvent,
   'patch.jobs.request': PatchJobsRequestEvent,
   'patch.jobs.response': PatchJobsResponseEvent,
+  'patch.webhooks.request': PatchWebhooksRequestEvent,
+  'patch.webhooks.response': PatchWebhooksResponseEvent,
   'patch.files.request': PatchFilesRequestEvent,
   'patch.files.response': PatchFilesResponseEvent,
   'patch.file_op.request': PatchFileOpRequestEvent,

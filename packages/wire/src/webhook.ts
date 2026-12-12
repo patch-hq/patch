@@ -261,6 +261,12 @@ export const WebhookLast = z
   .strict();
 export type WebhookLast = z.infer<typeof WebhookLast>;
 
+/** The old secret kept valid after a rotation, so the sender can be changed without losing requests. */
+export const PreviousSecret = z
+  .object({ secret: z.string().min(1), until: z.number().int() })
+  .strict();
+export type PreviousSecret = z.infer<typeof PreviousSecret>;
+
 /**
  * An address: where a sender posts, and how the request is shown to be genuine.
  * Owned by the account; any number of jobs listen on one. Its URL is
@@ -276,6 +282,12 @@ export const WebhookAddress = z
     secret: z.string().min(1).optional(),
     check: WebhookCheck,
     handshake: WebhookHandshake.optional(),
+    /** Made on its own (Jobs → Webhooks, `patch_webhook_create`): it stays until deleted, whatever jobs come and go. */
+    standalone: z.boolean().optional(),
+    /** The groups it is in (`WebhookGroup.id`). Absent: none. */
+    groups: z.array(z.string().min(1)).optional(),
+    /** The secret before the last rotation, still accepted until `until` (epoch ms). */
+    previousSecret: PreviousSecret.optional(),
     createdAt: z.number().int(),
     updatedAt: z.number().int(),
   })
@@ -297,3 +309,149 @@ export const WebhookAddressPatch = z
   })
   .strict();
 export type WebhookAddressPatch = z.infer<typeof WebhookAddressPatch>;
+
+/** How long a rotated-out secret keeps working. */
+export const KEEP_OLD_FOR = ['none', '1h', '24h', '7d'] as const;
+export const KeepOldFor = z.enum(KEEP_OLD_FOR);
+export type KeepOldFor = z.infer<typeof KeepOldFor>;
+export const KEEP_OLD_FOR_MS: Record<KeepOldFor, number> = {
+  none: 0,
+  '1h': 3_600_000,
+  '24h': 86_400_000,
+  '7d': 604_800_000,
+};
+
+/** A new address made on its own (`POST /api/addresses`): a sender preset, a bearer token, or any other check. */
+export const WebhookAddressCreate = z
+  .object({
+    name: z.string().min(1),
+    /** A preset id (`webhookPreset`); fills the check. Exactly one of `preset`, `bearer`, `check`. */
+    preset: z.string().min(1).optional(),
+    /** `Authorization: Bearer <secret>`. */
+    bearer: z.literal(true).optional(),
+    /** Any other check (`other`). */
+    check: WebhookCheck.optional(),
+    /** Group ids to put it in. */
+    groups: z.array(z.string().min(1)).optional(),
+  })
+  .strict();
+export type WebhookAddressCreate = z.infer<typeof WebhookAddressCreate>;
+
+export const WebhookRotate = z.object({ keepOldFor: KeepOldFor.optional() }).strict();
+export type WebhookRotate = z.infer<typeof WebhookRotate>;
+
+/** A named set of addresses (spec/08 § Webhook groups). */
+export const WebhookGroup = z
+  .object({ id: z.string().min(1), name: z.string().min(1), createdAt: z.number().int() })
+  .strict();
+export type WebhookGroup = z.infer<typeof WebhookGroup>;
+
+/** A group as listed: its addresses and how many jobs and subscriptions listen on it. */
+export const WebhookGroupView = WebhookGroup.extend({
+  addresses: z.array(z.string()),
+  jobCount: z.number().int(),
+}).strict();
+export type WebhookGroupView = z.infer<typeof WebhookGroupView>;
+
+export const WebhookGroupCreate = z
+  .object({ name: z.string().min(1), addresses: z.array(z.string().min(1)).optional() })
+  .strict();
+export type WebhookGroupCreate = z.infer<typeof WebhookGroupCreate>;
+export const WebhookGroupPatch = z.object({ name: z.string().min(1) }).strict();
+export type WebhookGroupPatch = z.infer<typeof WebhookGroupPatch>;
+/** Addresses to put in, or take out of, a group. */
+export const WebhookGroupMembers = z
+  .object({ addresses: z.array(z.string().min(1)).min(1) })
+  .strict();
+export type WebhookGroupMembers = z.infer<typeof WebhookGroupMembers>;
+
+/** What became of one logged request: it passed, was turned away, or was a sender's handshake. */
+export const WebhookRequestOutcome = z.enum(['accepted', 'rejected', 'handshake']);
+export type WebhookRequestOutcome = z.infer<typeof WebhookRequestOutcome>;
+
+/** A job or chat a request reached: its filter passed. */
+export const WebhookReached = z
+  .object({
+    jobId: z.string().min(1),
+    /** The job's name when it was logged; a subscription's is its description. */
+    name: z.string().optional(),
+    /** The chat a `message` action (or the subscription) delivers into. */
+    chatId: z.string().min(1).optional(),
+    subscription: z.boolean().optional(),
+    status: z.string(),
+  })
+  .strict();
+export type WebhookReached = z.infer<typeof WebhookReached>;
+
+/** One logged request (spec/08 § Request log). Proof headers are `••••`. */
+export const WebhookRequest = z
+  .object({
+    id: z.string().min(1),
+    addressId: z.string().min(1),
+    /** The address's name when it was read. */
+    addressName: z.string().optional(),
+    at: z.number().int(),
+    outcome: WebhookRequestOutcome,
+    rejected: WebhookRejection.optional(),
+    method: z.string(),
+    headers: z.record(z.string(), z.string()),
+    /** The body as received, to 256 KB; cut to 2 KB in a list. */
+    body: z.string(),
+    /** The body was cut: at 256 KB when logged, or at 2 KB in a list. */
+    bodyTruncated: z.boolean().optional(),
+    /** The full size of the body in bytes. */
+    bodyBytes: z.number().int().nonnegative(),
+    reached: z.array(WebhookReached),
+  })
+  .strict();
+export type WebhookRequest = z.infer<typeof WebhookRequest>;
+
+export const WEBHOOK_REQUEST_DEFAULT_LIMIT = 20;
+export const WEBHOOK_REQUEST_MAX_LIMIT = 100;
+
+/** Query string of `GET /api/addresses/:id/requests` and `GET /api/webhook-groups/:id/requests`. */
+export const WebhookRequestQuery = z
+  .object({
+    /** JSONata over `{ payload, headers, now }`. */
+    filter: z.string().min(1).optional(),
+    /** ISO time, or epoch ms: only requests after it. */
+    since: z.union([z.string().min(1), z.number()]).optional(),
+    /** Just the most recent N (at most 100); replaces `limit` and `cursor`. */
+    last: z.coerce.number().int().min(1).max(WEBHOOK_REQUEST_MAX_LIMIT).optional(),
+    limit: z.coerce.number().int().min(1).max(WEBHOOK_REQUEST_MAX_LIMIT).optional(),
+    cursor: z.string().min(1).optional(),
+  })
+  .strict();
+export type WebhookRequestQuery = z.infer<typeof WebhookRequestQuery>;
+
+/** A page of the log, newest first. `total` is every request that matches, not the page. */
+export const WebhookRequestPage = z
+  .object({
+    requests: z.array(WebhookRequest),
+    total: z.number().int().nonnegative(),
+    /** Pass as `cursor` for the next page; absent on the last. */
+    nextCursor: z.string().optional(),
+  })
+  .strict();
+export type WebhookRequestPage = z.infer<typeof WebhookRequestPage>;
+
+/** Which chats may read secrets and the log, subscribe, and change webhooks (spec/08 § Chat access). */
+export const WebhookAccess = z
+  .object({ mode: z.enum(['any', 'list']), chatIds: z.array(z.string().min(1)) })
+  .strict();
+export type WebhookAccess = z.infer<typeof WebhookAccess>;
+export const DEFAULT_WEBHOOK_ACCESS: WebhookAccess = { mode: 'list', chatIds: [] };
+
+/** A chat's subscription as the chat's tools show it. */
+export const WebhookSubscription = z
+  .object({
+    id: z.string().min(1),
+    description: z.string(),
+    filter: z.string().nullable(),
+    webhook: z.object({ id: z.string(), name: z.string() }).strict().optional(),
+    group: z.object({ id: z.string(), name: z.string() }).strict().optional(),
+    /** Waiting for the user to allow the chat; not delivering yet. */
+    pending: z.boolean(),
+  })
+  .strict();
+export type WebhookSubscription = z.infer<typeof WebhookSubscription>;

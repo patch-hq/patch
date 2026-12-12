@@ -56,19 +56,33 @@ export const CronTrigger = z
 export type CronTrigger = z.infer<typeof CronTrigger>;
 
 /**
- * A webhook job listens on an address (spec/08 § Addresses). The address holds
- * the name, sender, secret, check and URL; the job holds only which one.
+ * A webhook job listens on an address (spec/08 § Addresses) or on a group of
+ * them (§ Webhook groups). The address holds the name, sender, secret, check and
+ * URL; the job holds only which one. Exactly one of `address` and `group` is
+ * set; the server refuses a trigger with both or neither (`webhookTarget`).
  */
 export const WebhookTrigger = z
   .object({
     type: z.literal('webhook'),
     /** The address the job listens on: `/api/webhooks/<address>`. */
-    address: z.string().min(1),
+    address: z.string().min(1).optional(),
+    /** The group the job listens on: every request to an address in it. */
+    group: z.string().min(1).optional(),
     /** Cosmetic label only. */
     path: z.string().optional(),
   })
   .strict();
 export type WebhookTrigger = z.infer<typeof WebhookTrigger>;
+
+/** What a webhook trigger listens on, or null when it names neither or both. */
+export function webhookTarget(t: {
+  address?: string | undefined;
+  group?: string | undefined;
+}): { kind: 'address'; id: string } | { kind: 'group'; id: string } | null {
+  if (t.address !== undefined && t.group === undefined) return { kind: 'address', id: t.address };
+  if (t.group !== undefined && t.address === undefined) return { kind: 'group', id: t.group };
+  return null;
+}
 
 /**
  * What a client sends for a webhook trigger: an existing address, or the
@@ -76,7 +90,9 @@ export type WebhookTrigger = z.infer<typeof WebhookTrigger>;
  * is also what older clients send.
  */
 export const WebhookTriggerInput = z.union([
-  WebhookTrigger,
+  WebhookTrigger.refine((t) => webhookTarget(t) !== null, {
+    message: 'a webhook trigger names exactly one of `address` and `group`',
+  }),
   z
     .object({
       type: z.literal('webhook'),
@@ -923,6 +939,12 @@ export const Job = z
      * OPTIONAL: absent never expires.
      */
     expiresAt: z.number().int().optional(),
+    /**
+     * A chat's subscription to a webhook or group (spec/08 § Subscriptions): a
+     * chat watch with no end time that listens on something that already
+     * exists. Tells it apart from a `patch_watch_webhook` watch.
+     */
+    subscription: z.boolean().optional(),
     /** Why the server switched this job off, shown on the job. Cleared when its trigger is rewritten. */
     problem: z.string().min(1).optional(),
     createdAt: z.number().int(),
@@ -1058,6 +1080,8 @@ export const JobCreateBody = z
     ownerChatId: z.string().min(1).optional(),
     /** Epoch ms at which the server deletes the job (spec/08 § Chat watches). */
     expiresAt: z.number().int().optional(),
+    /** A chat's subscription (spec/08 § Subscriptions). */
+    subscription: z.boolean().optional(),
   })
   .strict();
 export type JobCreateBody = z.infer<typeof JobCreateBody>;

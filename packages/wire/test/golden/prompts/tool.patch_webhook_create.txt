@@ -1,0 +1,5 @@
+Make a new webhook. Returns the URL and secret to give to whatever sends to it.
+[param] name: What sends to it, e.g. "Phone".
+[param] sender: A preset (GitHub, Stripe, Telegram…), "bearer" or "other". Sets how requests are checked.
+[param] groups: Groups to put it in.
+[param] groups: Groups to put it in.

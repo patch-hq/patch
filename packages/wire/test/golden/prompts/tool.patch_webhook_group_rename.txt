@@ -1,0 +1,3 @@
+Rename a group.
+[param] group: Group name.
+[param] name: New name.
