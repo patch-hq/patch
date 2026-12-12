@@ -1,5 +1,4 @@
 import type { SdkEnvelope } from '../sdkBackend.js';
-import { TurnStoppedError } from '../turnStopped.js';
 import type { ChatPart } from '../chat/context.js';
 import type { TurnRun } from '../chat/turnRun.js';
 
@@ -31,8 +30,6 @@ export type SettleHost = ChatPart<
  * hands a failure to the failure handler, and however it ended gives the chat back.
  */
 export class TurnLoop {
-  private sawResult = false;
-
   constructor(
     private readonly host: SettleHost,
     readonly run: TurnRun,
@@ -41,7 +38,6 @@ export class TurnLoop {
   /** Handle one envelope. A turn already ended on purpose reads nothing more. */
   feed(env: SdkEnvelope): void {
     const { host, run } = this;
-    if (env.type === 'result' || env.type === 'error') this.sawResult = true;
     // An error is the provider refusing the message; anything else it said shows it took it (spec/12 § Continue).
     run.acknowledged ||= env.type !== 'error';
     host.envelopes.handle(run, env);
@@ -60,7 +56,6 @@ export class TurnLoop {
         ended.name = 'AbortError';
         throw ended;
       }
-      if (!this.sawResult) throw new TurnStoppedError();
       run.naturalEnd = 'completed';
       // The turn's closing words are on the state before any frame that reports the turn over.
       if (policy.settlesChat) host.stampTurnSummary(run);

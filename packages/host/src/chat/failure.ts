@@ -19,7 +19,7 @@ import { HistoryWriteError } from '../chatLog.js';
 import type { ChatLastError } from '../chatState.js';
 import type { ChatPart } from './context.js';
 import type { TurnRun } from './turnRun.js';
-import { TurnContinuedError, TurnStoppedError } from '../turnStopped.js';
+import { TurnContinuedError } from '../turnStopped.js';
 import { providerErrorOf, type TurnError } from '../providerError.js';
 
 /** A credit wait longer than this, or with no known end, is reported as an error row. */
@@ -46,12 +46,15 @@ export interface FailureFacts {
   /** The reset instants the host knows of for this chat: per scope, and the account's own window. */
   knownResets: Array<number | undefined>;
   credentialRejected: boolean;
+  /** A turn that may wait for its provider: the chat's own, with a provider whose address is known. */
+  canWait: boolean;
+  /** Whether the provider answers from here at all; asked only when nothing else has named the cause. */
+  reachable: () => Promise<boolean>;
 }
 
 export type FailureAction =
   | { kind: 'history'; failure: Error }
   | { kind: 'stopped' }
-  | { kind: 'turnStopped' }
   | { kind: 'continued' }
   | { kind: 'failover'; failed: string | undefined; next: string }
   | {
@@ -62,7 +65,7 @@ export type FailureAction =
     }
   | { kind: 'credentialRejected' }
   | { kind: 'modeDowngraded'; err: PermissionModeDowngradedError }
-  | { kind: 'sessionAbort' }
+  | { kind: 'connection' }
   | {
       kind: 'fail';
       sessionInvalid: boolean;
@@ -76,22 +79,50 @@ export interface FailurePlan {
   tried?: ReadonlySet<string>;
 }
 
-const CONNECTION_CODES =
+/** Network errors by errno, as Node and `fetch` (on `cause`) state them. */
+const TRANSIENT_ERRNO = new Set([
+  'ENOTFOUND',
+  'ECONNREFUSED',
+  'ECONNRESET',
+  'ETIMEDOUT',
+  'EAI_AGAIN',
+  'ENETUNREACH',
+  'EHOSTUNREACH',
+  'EPIPE',
+]);
+/**
+ * TEXT MATCH, kept because nothing structured exists: Claude Code reports a dead connection as an error result
+ * whose only fields are words ("API Error: Connection refused … (ECONNREFUSED)"; its `api_error_status` is null).
+ */
+const CONNECTION_WORDS =
   /\b(ENOTFOUND|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|EPIPE)\b|connection (refused|reset|error)|fetch failed|socket hang up|network (error|is unreachable)/i;
-const PROVIDER_TROUBLE =
-  /\bAPI Error:?\s*(5\d\d)\b|\b(500|502|503|504|529)\b.*(overloaded|unavailable|bad gateway|gateway time-?out|internal server error)|overloaded_error|\boverloaded\b|service unavailable|server_error/i;
 
-/** The words of a failure name a cause that passes by itself: no connection, or a provider overloaded or erroring. */
-export function passingCause(errMsg: string): boolean {
-  return CONNECTION_CODES.test(errMsg) || PROVIDER_TROUBLE.test(errMsg);
+/**
+ * Whether a failure names a cause that passes by itself, from the facts the error carries: the provider's own
+ * statement (a 5xx, `server_error`, Codex's overload kinds: `TurnFailedError.passing`), an errno on it or its
+ * `cause`, or an abort nobody asked for.
+ */
+export function passingCause(err: unknown): boolean {
+  if (err instanceof TurnFailedError && err.passing) return true;
+  if (!(err instanceof Error)) return false;
+  const code =
+    (err as { code?: unknown }).code ?? (err.cause as { code?: unknown } | undefined)?.code;
+  return (
+    err.name === 'AbortError' ||
+    (typeof code === 'string' && TRANSIENT_ERRNO.has(code)) ||
+    CONNECTION_WORDS.test(err.message)
+  );
 }
 
-/** Classify a turn's failure. Every decision the provider's types and the host's facts allow is made here. */
-export function decideFailure(err: unknown, f: FailureFacts): FailurePlan {
+/**
+ * THE decision: a turn ends failed for a permanent, named cause (`history`, `credentialRejected`, `modeDowngraded`,
+ * `fail`), or it waits for a named reason (`continued`, `failover`, `limitPark`, `connection`), or it was ended on
+ * purpose (`stopped`). Every provider and every path comes through here.
+ */
+export async function decideFailure(err: unknown, f: FailureFacts): Promise<FailurePlan> {
   if (f.historyFailure) return { action: { kind: 'history', failure: f.historyFailure } };
   if (f.stopStated) return { action: { kind: 'stopped' } };
   if (err instanceof TurnContinuedError) return { action: { kind: 'continued' } };
-  if (err instanceof TurnStoppedError) return { action: { kind: 'turnStopped' } };
   const { limit, errMsg, traits } = f;
   const retrySafe = traits.turnRetrySafe(err);
   let hostOutOfCredit = f.hostOutOfCredit;
@@ -111,7 +142,7 @@ export function decideFailure(err: unknown, f: FailureFacts): FailurePlan {
     // Nowhere left to go: this IS a host with no credit.
     hostOutOfCredit = true;
   }
-  const stated = statedLimitOf(limit, errMsg);
+  const stated = statedLimitOf(limit);
   if (retrySafe && stated !== undefined) {
     // The SOONEST window, so a 5-hour session limit is not deferred to the 7-day week's reset.
     const statedReset = limit?.resetsAt;
@@ -139,9 +170,16 @@ export function decideFailure(err: unknown, f: FailureFacts): FailurePlan {
   if (f.credentialRejected) return withTried({ kind: 'credentialRejected' });
   if (err instanceof PermissionModeDowngradedError)
     return withTried({ kind: 'modeDowngraded', err });
-  if (err instanceof Error && err.name === 'AbortError') return withTried({ kind: 'sessionAbort' });
   const sessionInvalid = traits.sessionLost(err);
   const blockedOnCredit = stated !== undefined || hostOutOfCredit || limit?.resetsAt !== undefined;
+  // Nothing permanent was named: a cause that passes, or a provider that does not answer, is waited out.
+  if (
+    !sessionInvalid &&
+    !blockedOnCredit &&
+    f.canWait &&
+    (passingCause(err) || !(await f.reachable()))
+  )
+    return withTried({ kind: 'connection' });
   return withTried({ kind: 'fail', sessionInvalid, blockedOnCredit, hostOutOfCredit });
 }
 
@@ -166,11 +204,6 @@ export interface FailureOutcome {
 /** Turns a turn's failure into what the chat shows, and what it owes. */
 export class FailureHandler {
   constructor(private readonly host: FailureHost) {}
-
-  /** Whether the provider took this turn's message, read from the records the turn produced. */
-  private taken(chatId: string, turn: TurnRun): boolean {
-    return turn.acknowledged;
-  }
 
   /** The provider's own way of refusing the credential, when `message` is it. */
   credentialRejection(chatId: string, message: string): CredentialRejection | undefined {
@@ -223,7 +256,7 @@ export class FailureHandler {
     const limit = err instanceof TurnFailedError ? err.limit : undefined;
     const failed = host.accounts.ranOn.get(chatId);
     const scopes = host.parks.scopeResetsOf(chatId);
-    const plan = decideFailure(err, {
+    const plan = await decideFailure(err, {
       errMsg,
       traits,
       historyFailure:
@@ -260,29 +293,11 @@ export class FailureHandler {
         host.opts.accountService.limitInfo(failed)?.resetsAt,
       ],
       credentialRejected: this.credentialRejection(chatId, errMsg) !== undefined,
+      canWait: turn.policy.parks && traits.apiOrigin !== undefined,
+      reachable: () => host.opts.providerReachable(traits.apiOrigin!),
     });
     if (plan.tried) host.accounts.setTried(chatId, plan.tried);
-    if (await this.providerUnreachable(plan.action, errMsg, traits.apiOrigin, turn)) {
-      return this.parkOnConnection(chatId, turn);
-    }
     return this.apply(chatId, err, errMsg, limit, plan.action, turn);
-  }
-
-  /**
-   * A plain failure of a turn that can wait, with a cause that passes: the connection is down, the provider
-   * is overloaded or erroring, or it does not answer from here at all. Every harness reports these as
-   * a plain error, so the words carry the cause and the reachability check covers what they do not say.
-   */
-  private async providerUnreachable(
-    action: FailureAction,
-    errMsg: string,
-    origin: string | undefined,
-    turn: TurnRun,
-  ): Promise<boolean> {
-    if (action.kind !== 'fail' || action.sessionInvalid || action.blockedOnCredit) return false;
-    if (!turn.policy.parks || origin === undefined) return false;
-    if (passingCause(errMsg)) return true;
-    return !(await this.host.opts.providerReachable(origin));
   }
 
   /** Nothing failed but the network: the turn waits for its provider and then goes on (spec/12 § Continue). */
@@ -292,7 +307,7 @@ export class FailureHandler {
       message: turn.prompt,
       localId: turn.localId,
       retryOfSeq: turn.anchorSeq,
-      taken: this.taken(chatId, turn),
+      taken: turn.acknowledged,
     });
     host.chatState.setActivity(chatId, 'idle');
     host.emitState(chatId);
@@ -322,8 +337,8 @@ export class FailureHandler {
         return { turnError: undefined };
       case 'continued':
         return { turnError: undefined };
-      case 'turnStopped':
-        return this.turnStopped(chatId, turn);
+      case 'connection':
+        return this.parkOnConnection(chatId, turn);
       case 'failover': {
         host.logger.warn(
           { chatId, spentAccount: action.failed ?? null, runningOn: action.next },
@@ -353,9 +368,6 @@ export class FailureHandler {
         return { turnError: { code: 'sdk_error', message: errMsg } };
       case 'modeDowngraded':
         return this.refuseModeDowngrade(chatId, action.err, errMsg, turn);
-      case 'sessionAbort':
-        host.logger.warn({ chatId, error: errMsg }, 'session aborted without a stop');
-        return this.turnStopped(chatId, turn);
       case 'fail':
         return this.fail(chatId, err, errMsg, limit, action, turn);
     }
@@ -451,14 +463,14 @@ export class FailureHandler {
       message: turn.prompt,
       localId: turn.localId,
       retryOfSeq: turn.anchorSeq,
-      taken: this.taken(chatId, turn),
+      taken: turn.acknowledged,
       limitNext: next,
       limit: hold,
       ...(resumeAt !== undefined ? { resumeAt } : {}),
     });
     // A usage limit is a failed turn that happens to be owed: `errored`, with patch's own words as
     // the last error. The transcript bubble carries the detail, so a short wait gets no error row.
-    const stated = statedLimitOf(limit, errMsg);
+    const stated = statedLimitOf(limit);
     const message =
       stated === undefined
         ? errMsg
@@ -496,18 +508,6 @@ export class FailureHandler {
       host.parks.armReset(chatId, resumeAt);
     }
     return { turnError: { code: 'sdk_error', message, provider } };
-  }
-
-  /** The agent's process ended with neither a result nor an error: said as the fact, with nothing retried. */
-  private turnStopped(chatId: string, turn: TurnRun): FailureOutcome {
-    const { host } = this;
-    const code = 'turn_stopped' as const;
-    this.recordError(chatId, { code, message: '', at: host.now() }, { status: 'errored' });
-    host.chatState.setActivity(chatId, 'errored');
-    host.emitState(chatId);
-    turn.events.emit(this.emitError(turn, code, ''));
-    host.logger.warn({ chatId }, 'the agent process ended without a result or an error');
-    return { turnError: { code, message: '' } };
   }
 
   /**
@@ -577,7 +577,7 @@ export class FailureHandler {
     // A failure that stated nothing, on a host with no credit anywhere, is still a turn blocked on
     // credit and is RECORDED as one: the stored `lastError` is the only evidence the credit-return
     // sweep has. Patch's account goes first; the real failure is preserved in full after it.
-    const stated = statedLimitOf(limit, errMsg);
+    const stated = statedLimitOf(limit);
     const block = blockedOnCredit ? this.limitMet(chatId, errMsg, limit, undefined) : undefined;
     const message =
       stated !== undefined
@@ -595,7 +595,7 @@ export class FailureHandler {
         message: turn.prompt,
         localId: turn.localId,
         retryOfSeq: turn.anchorSeq,
-        taken: this.taken(chatId, turn),
+        taken: turn.acknowledged,
         limitNext: 'ask',
         ...(block ? { limit: block } : {}),
       });

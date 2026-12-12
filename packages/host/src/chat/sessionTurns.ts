@@ -828,7 +828,7 @@ export class SessionTurns {
     return parked;
   }
 
-  /** A start that failed: the refusal is said already, or it is a limit the first message meets. */
+  /** A start that failed: the gate said why already, or the first message meets the failure like any turn's. */
   private async startFailed(
     chatId: string,
     turns: BranchTurns,
@@ -837,22 +837,17 @@ export class SessionTurns {
   ): Promise<void> {
     const { host } = this;
     const track = trackOf(turns);
-    if (error instanceof LimitRefused && entries[0] !== undefined) {
-      // The turn the limit refuses is still on the record, under a session the provider never made.
-      turns.newSessionId ??= randomUUID();
-      this.started(chatId, turns, entries[0]);
-      await this.endOpenTurn(turns, error.failure);
-    } else if (error instanceof StartRefused) {
+    if (error instanceof StartRefused) {
       // The gate said why while the message was still owed; the chat's state is stated again now it is not.
       if (track === undefined) host.emitState(chatId);
+    } else if (entries[0] !== undefined) {
+      // The turn the start refused is still on the record, under a session the provider never made, and
+      // its failure is decided like any other's.
+      turns.newSessionId ??= randomUUID();
+      this.started(chatId, turns, entries[0]);
+      await this.endOpenTurn(turns, error instanceof LimitRefused ? error.failure : error);
     } else {
-      host.opts.logger.error({ chatId, err: error }, 'a turn threw while starting');
-      host.preflight.failOn(
-        chatId,
-        track,
-        'sdk_error',
-        `The turn could not be started: ${error.message}`,
-      );
+      host.opts.logger.error({ chatId, err: error }, 'a start failed with no message to fail');
     }
     this.release(chatId, turns);
   }

@@ -11,7 +11,6 @@ import { type DurableTurnRequest } from './durableTurn.js';
 import { AGENT_SDK_PACKAGE } from './installPaths.js';
 import { McpSupervisor } from './mcpSupervisor.js';
 import { skillsReloader } from './projectSkills.js';
-import { TurnStoppedError } from './turnStopped.js';
 // Type-only import — erased at runtime, so it does NOT trigger the heavy lazy
 // SDK load (the package is still imported dynamically in the real backend).
 import type { Query, SettingSource } from '@anthropic-ai/claude-agent-sdk';
@@ -516,7 +515,7 @@ async function* oneShotRun(opts: SdkRunOptions): AsyncGenerator<SdkEnvelope> {
         yield { type: 'result', sessionId };
         return;
       }
-      throw new TurnStoppedError();
+      throw new Error('Claude Code ended without saying how the turn went');
     }
   } finally {
     sup?.stop();

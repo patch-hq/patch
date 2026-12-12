@@ -106,12 +106,31 @@ export function codexLimitOf(error: unknown): LimitFacts | undefined {
     ? { kind: 'usage_limit_exceeded', status: 'rejected' }
     : undefined;
 }
+
+/** Codex's typed error kinds that are trouble on its side or the line to it, which passes. */
+const CODEX_PASSING = new Set([
+  'serveroverloaded',
+  'internalservererror',
+  'httpconnectionfailed',
+  'responsestreamconnectionfailed',
+  'responsestreamdisconnected',
+  'responsetoomanyfailedattempts',
+]);
+
+/** Whether Codex's `codexErrorInfo` (a kind, or an object keyed by it) names trouble that passes. */
+export function codexPassing(error: unknown): boolean {
+  const info = (error as { codexErrorInfo?: unknown } | null | undefined)?.codexErrorInfo;
+  const kind = typeof info === 'object' && info !== null ? Object.keys(info)[0] : info;
+  return typeof kind === 'string' && CODEX_PASSING.has(kind.toLowerCase());
+}
+
 export class CodexTurnError extends TurnFailedError {
   constructor(
     message: string,
     readonly retrySafe: boolean,
     limit?: LimitFacts,
+    passing = false,
   ) {
-    super(message, limit);
+    super(message, limit, passing);
   }
 }

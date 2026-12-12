@@ -674,7 +674,7 @@ describe('patch_delegate', () => {
     await daemon.delegates.stop(parentChatId, id);
   });
 
-  it('a child whose process exits without a result reports turn_stopped to its parent at once', async () => {
+  it('a child whose reply ends without a result is not reported failed to its parent', async () => {
     const stopped: SdkBackend = withSessions({
       async *run() {
         yield { type: 'assistant', content: 'partial' } as never;
@@ -683,14 +683,9 @@ describe('patch_delegate', () => {
     const { daemon, events, folder } = setup({ sdkBackend: withSessions(stopped) });
     const parentChatId = await daemon.spawner.spawn({ folder });
     const { id } = await daemon.delegates.create({ parentChatId, prompt: 'work' });
-    await flushUntil(() =>
-      messagesOn(events, parentChatId).some((m) => m.content.includes(`agent ${id}] FAILED`)),
-    );
-    expect(daemon.chatState.get(id)?.lastError?.code).toBe('turn_stopped');
-    expect(
-      messagesOn(events, parentChatId).find((m) => m.content.includes('FAILED'))!.content,
-    ).toContain('the agent stopped before finishing');
-    expect(daemon.delegates.list(parentChatId)[0]).toMatchObject({ id, status: 'failed' });
+    await flushUntil(() => daemon.delegates.list(parentChatId)[0]?.status === 'done');
+    expect(daemon.chatState.get(id)?.lastError ?? undefined).toBeUndefined();
+    expect(messagesOn(events, parentChatId).some((m) => m.content.includes('FAILED'))).toBe(false);
   });
 
   it('indexes unsettled children, so the sweep and the start-up publish never walk every chat', async () => {
