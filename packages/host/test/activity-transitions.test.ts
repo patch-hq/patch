@@ -15,6 +15,7 @@ import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
+import { refused } from './support/refused.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -128,7 +129,7 @@ describe('C1 activity-transition matrix', () => {
     const sdk = {
       async *run() {
         yield { type: 'system' as const, content: 'starting' };
-        throw new Error('boom from sdk');
+        throw refused('boom from sdk');
       },
     };
     const { daemon, events, folder } = setup(sdk);

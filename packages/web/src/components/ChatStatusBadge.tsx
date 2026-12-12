@@ -28,6 +28,7 @@ export function badgeDetail(badge: DisplayBadge, row: ChatRow): string | null {
   const status = row.chatStatus;
   if (badge === 'errored') return status?.message ?? null;
   if (badge === 'paused' && status?.reason === 'no_connection') return 'Waiting for connection';
+  if (badge === 'paused' && status?.reason === 'retrying') return status.message ?? 'Trying again';
   if (badge === 'paused' && status?.resetsAt !== undefined) {
     return `Paused until ${formatWhen(status.resetsAt)}`;
   }

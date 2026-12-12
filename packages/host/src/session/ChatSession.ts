@@ -22,6 +22,7 @@ import type { Ledger, LedgerEntry, TurnMeta } from './ledger.js';
 import { messageUuid } from './ledger.js';
 import { specHash, type SessionSpec } from './spec.js';
 import { andThen, type MaybeAsync } from './maybeAsync.js';
+import { backoffMs, RETRY_POLICY } from '../retryPolicy.js';
 
 export type SessionState = 'closed' | 'starting' | 'busy' | 'idle';
 
@@ -46,7 +47,7 @@ export const TOKEN_EXPIRY_MARGIN_MS = 15 * 60 * 1000;
 /** Output kept on disk for one process; past this a settled session closes so the next starts a fresh log. */
 export const MAX_OUTPUT_BYTES = 50 * 1024 * 1024;
 /** Unexpected exits in a row with no message finished in between, before the owner is told instead: work that kills its process every time is not carried on for ever. */
-const MAX_FUTILE_RESTARTS = 2;
+const MAX_FUTILE_RESTARTS = RETRY_POLICY.broken.tries;
 
 export interface StartedProcess {
   provider: ProviderSession;
@@ -91,6 +92,8 @@ export interface ChatSessionDeps {
   inLog(localId: string): boolean;
   observer: SessionObserver;
   now(): number;
+  /** How long to wait before starting the process again after the `n`th unexpected exit in a row; the retry policy's own unless a test says. */
+  restartDelayMs?(n: number): number;
   idleCloseMs?: number;
 }
 
@@ -102,6 +105,7 @@ export class ChatSession {
   private closing: CloseReason | undefined;
   private pendingClose: CloseReason | undefined;
   private futileExits = 0;
+  private restartTimer: NodeJS.Timeout | undefined;
   private launching: Promise<void> | undefined;
   private parked = false;
   private pending: Promise<void> | undefined;
@@ -195,6 +199,7 @@ export class ChatSession {
 
   /** Stop everything: messages not yet started are withdrawn, and the running turn is interrupted. Returns the ones withdrawn. */
   async stop(): Promise<LedgerEntry[]> {
+    this.clearRestartTimer();
     this.launchAbort?.abort();
     const withdrawn: LedgerEntry[] = [];
     for (const entry of this.deps.ledger.in('accepted', 'handed')) {
@@ -206,6 +211,7 @@ export class ChatSession {
 
   async close(reason: CloseReason): Promise<void> {
     this.clearIdleTimer();
+    this.clearRestartTimer();
     if (this.launching !== undefined) await this.launching;
     if (this.current === undefined) return;
     this.closing = reason;
@@ -276,6 +282,7 @@ export class ChatSession {
 
   /** Give the agent every message written down for it that it does not yet have. */
   async deliverOwed(): Promise<void> {
+    this.clearRestartTimer();
     for (;;) {
       if (this.closing !== undefined) await this.untilExited();
       while (this.launching !== undefined) await this.launching;
@@ -490,8 +497,15 @@ export class ChatSession {
       const parked = this.parked;
       this.parked = false;
       if (owed.length === 0 || parked) return;
-      if (this.futileExits < MAX_FUTILE_RESTARTS) void this.deliverOwed();
-      else this.deps.observer.gaveUp(owed, exit);
+      if (this.futileExits >= MAX_FUTILE_RESTARTS) return this.deps.observer.gaveUp(owed, exit);
+      // The retry policy's short wait for a failure nothing named, so a process that dies at once is not spun up in a tight loop.
+      const wait =
+        this.deps.restartDelayMs?.(this.futileExits) ?? backoffMs('broken', this.futileExits);
+      this.restartTimer = setTimeout(() => {
+        this.restartTimer = undefined;
+        void this.deliverOwed();
+      }, wait);
+      this.restartTimer.unref();
     });
   }
 
@@ -531,6 +545,11 @@ export class ChatSession {
       this.deps.idleCloseMs ?? IDLE_CLOSE_MS,
     );
     this.idleTimer.unref();
+  }
+
+  private clearRestartTimer(): void {
+    if (this.restartTimer !== undefined) clearTimeout(this.restartTimer);
+    this.restartTimer = undefined;
   }
 
   private clearIdleTimer(): void {

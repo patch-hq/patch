@@ -356,7 +356,8 @@ export class ServerQueue {
       (facts.turns.length > 0 ||
         facts.pending > 0 ||
         facts.owed !== null ||
-        facts.waitingForConnection === true)
+        facts.waitingForConnection === true ||
+        facts.retrying != null)
     );
   }
 

@@ -106,6 +106,7 @@ function harness(
     startedLive?: LiveSettings;
     takes?: Takes;
     spec?: SessionSpec;
+    restartDelayMs?: () => number;
   } = {},
 ) {
   const ledger = new Ledger(
@@ -167,6 +168,7 @@ function harness(
     inLog: () => false,
     observer,
     now: () => now,
+    restartDelayMs: over.restartDelayMs ?? (() => 0),
     ...(over.idleCloseMs !== undefined ? { idleCloseMs: over.idleCloseMs } : {}),
   });
   return {
@@ -470,16 +472,28 @@ describe('ChatSession', () => {
     expect(h.procs[1]!.sent.map((m) => m.localId)).toEqual(['continue:a']);
   });
 
-  it('gives up restarting a process that keeps dying before it starts anything', async () => {
+  it('tries three times in all on a process that keeps dying before it starts anything, then gives up', async () => {
     const h = harness();
     await h.session.send({ localId: 'a', content: '1' });
     h.procs[0]!.crash();
     await vi.waitFor(() => expect(h.procs).toHaveLength(2));
     h.procs[1]!.crash();
-    await Promise.resolve();
-    expect(h.procs).toHaveLength(2);
+    await vi.waitFor(() => expect(h.procs).toHaveLength(3));
+    expect(h.calls.gaveUp).toEqual([]);
+    h.procs[2]!.crash();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(h.procs).toHaveLength(3);
     expect(h.ledger.in('accepted')).toHaveLength(1);
     expect(h.calls.gaveUp).toEqual([{ ids: ['a'], code: 1 }]);
+  });
+
+  it('waits the retry policy before starting the process again, not at once', async () => {
+    const h = harness({ restartDelayMs: () => 80 });
+    await h.session.send({ localId: 'a', content: '1' });
+    h.procs[0]!.crash();
+    await new Promise((r) => setTimeout(r, 30));
+    expect(h.procs).toHaveLength(1);
+    await vi.waitFor(() => expect(h.procs).toHaveLength(2));
   });
 
   it('gives up on a message that kills its process every time it is carried on, however far it gets', async () => {
@@ -490,8 +504,11 @@ describe('ChatSession', () => {
     await vi.waitFor(() => expect(h.procs).toHaveLength(2));
     h.procs[1]!.emit({ type: 'started', uuid: uuidOf('continue:a') });
     h.procs[1]!.crash();
-    await Promise.resolve();
-    expect(h.procs).toHaveLength(2);
+    await vi.waitFor(() => expect(h.procs).toHaveLength(3));
+    h.procs[2]!.emit({ type: 'started', uuid: uuidOf('continue:a') });
+    h.procs[2]!.crash();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(h.procs).toHaveLength(3);
     expect(h.calls.gaveUp).toHaveLength(1);
   });
 
@@ -567,6 +584,7 @@ describe('ChatSession', () => {
           h.calls.startFailed.push({ ids: es.map((e) => e.localId), error: err.message }),
       },
       now: () => now,
+      restartDelayMs: () => 0,
     });
     await failing.send({ localId: 'a', content: '1' });
     await failing.send({ localId: 'b', content: '2' });

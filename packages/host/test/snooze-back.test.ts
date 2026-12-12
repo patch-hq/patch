@@ -14,6 +14,7 @@ import type { SdkBackend } from '../src/sdkBackend.js';
 import { asServerSees } from './serverView.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
+import { refused } from './support/refused.js';
 
 const T0 = 1_700_000_000_000;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -27,7 +28,7 @@ const finishing: SdkBackend = withSessions({
 
 const failing: SdkBackend = withSessions({
   run: async function* () {
-    throw new Error('API Error: 400 invalid_request_error');
+    throw refused('API Error: 400 invalid_request_error');
   },
 });
 

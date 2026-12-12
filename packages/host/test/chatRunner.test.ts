@@ -25,6 +25,7 @@ import { readBack } from './helpers/readBack.js';
 import { asServerSees, lastOwed } from './serverView.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
+import { refused } from './support/refused.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -3003,11 +3004,18 @@ describe('Host ChatRunner', () => {
           accountService: fakeAccountService(),
           emit: (e) => events.push(e),
           logger: silent,
-          now: () => 1_700_000_000_000,
+          // Each try of a turn is a new resume id, named by the clock.
+          now: (
+            (t) => () =>
+              (t += 1000)
+          )(1_700_000_000_000),
           generateChatId: () => `invalid-sess-${Math.random().toString(36).slice(2)}`,
+          retryDelayMs: () => 25,
         });
         const chatId = await daemon.spawner.spawn({ folder });
         await daemon.pump.sendInput({ chatId, message: 'go', localId: 'L1' });
+        // A failure nothing names is tried again before it fails (retryPolicy.ts).
+        await vi.waitFor(() => expect(events.some((e) => e.type === 'chat.error')).toBe(true));
         const errEv = events.find((e) => e.type === 'chat.error') as
           | { error: { code: string }; causeSeq?: number }
           | undefined;
@@ -3018,6 +3026,10 @@ describe('Host ChatRunner', () => {
         // surface can attach it to the message that failed instead of a
         // standalone row (spec/12). "go" is the chat's first and only turn, so
         // its persisted chat.message took seq 0.
+        // The turn was tried again before it failed, on the same bubble.
+        expect(events.filter((e) => e.type === 'chat.message' && e.role === 'user')).toHaveLength(
+          1,
+        );
         expect(errEv?.causeSeq).toBe(0);
       });
     }
@@ -3560,7 +3572,7 @@ describe('Host ChatRunner', () => {
       const committed: string[] = [];
       const failing: SdkBackend = withSessions({
         async *run() {
-          throw new Error('second turn blew up');
+          throw refused('second turn blew up');
         },
       });
       // A backend whose FIRST turn succeeds instantly and whose SECOND turn
