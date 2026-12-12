@@ -292,7 +292,10 @@ export function queueFrames(deps: Pick<ChatFrameDeps, 'serverQueue'>): FrameTabl
       }
     },
     'chat.edit_queued_request': (event, conn) => {
-      if (!queue.edit(event.chatId, event.localId, event.message)) {
+      if (
+        !queue.edit(event.chatId, event.localId, event.message) &&
+        !queue.passToHost(event, conn.surfaceId)
+      ) {
         queue.refuse('edit', event.chatId, event.localId, conn.surfaceId);
       }
     },

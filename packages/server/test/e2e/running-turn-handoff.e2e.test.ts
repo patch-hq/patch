@@ -404,7 +404,7 @@ describe('e2e: the queued messages behind a running turn', () => {
         (e as { reason?: string }).reason === 'running',
     );
 
-  it('send now on the 2nd of 3 queued messages sends the 1st and 2nd and leaves the 3rd queued', async () => {
+  it('send now on the 2nd of 3 queued messages sends the 1st and 2nd now, and the 3rd still goes in after them', async () => {
     const c = await setup({ noHandoff: true });
     for (const [i, id] of ['L2', 'L3', 'L4'].entries()) {
       c.client.sendInput({ chatId: c.chatId, message: `queued ${i + 1}`, localId: id });
@@ -417,7 +417,15 @@ describe('e2e: the queued messages behind a running turn', () => {
     c.client.send({ type: 'chat.promote_request', chatId: c.chatId, localId: 'L3' } as WireEvent);
     await until(() => dequeuedRunning(c, 'L2'), SETTLE, 'the 1st queued message to go in');
     await until(() => dequeuedRunning(c, 'L3'), SETTLE, 'the 2nd queued message to go in');
-    expect(dequeuedRunning(c, 'L4'), 'the 3rd stays queued').toBe(false);
+    await until(() => dequeuedRunning(c, 'L4'), SETTLE, 'the 3rd queued message to go in');
+    const wentIn = c.events
+      .filter((e) => e.type === 'chat.dequeued' && (e as { reason?: string }).reason === 'running')
+      .map((e) => (e as { localId: string }).localId);
+    expect(wentIn, 'the agent holds every waiting message, so they go in in their order').toEqual([
+      'L2',
+      'L3',
+      'L4',
+    ]);
   });
 
   it('a queued message can be edited in place, and the edit is what runs', async () => {

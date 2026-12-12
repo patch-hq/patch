@@ -40,6 +40,7 @@ import { createMetaStore } from '../../../host/src/meta.js';
 import type { BrowserManager } from '../../../host/src/browser.js';
 import type { HostOptions } from '../../../host/src/hostOptions.js';
 import { chatInputToSendOptions } from '../../../host/src/sendOptions.js';
+import { chatFrames, createChatCommands } from '../../../host/src/link/chatCommands.js';
 import {
   createMockSdkBackend,
   type MockSdkBackend,
@@ -625,8 +626,13 @@ async function handleServerEvent(
         await daemon.stopChat(event.chatId, 'user');
         return;
       case 'chat.promote_request':
-        // As the real host does (host/src/index.ts): interrupt so the server's queue hands over now.
-        await daemon.promoteInput(event.chatId);
+        await chatFrames[event.type](createChatCommands(daemon, silent), event);
+        return;
+      case 'chat.unqueue_request':
+        await chatFrames[event.type](createChatCommands(daemon, silent), event);
+        return;
+      case 'chat.edit_queued_request':
+        await chatFrames[event.type](createChatCommands(daemon, silent), event);
         return;
       case 'chat.resume_request':
         await daemon.resumeChat(event.chatId);

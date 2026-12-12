@@ -9,7 +9,7 @@ import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
-import type { SdkBackend } from '../src/sdkBackend.js';
+import type { SdkBackend, SdkEnvelope } from '../src/sdkBackend.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
 
 const tick = (ms = 15): Promise<void> => new Promise((r) => setTimeout(r, ms));
@@ -18,7 +18,7 @@ function setup() {
   const gates: Array<() => void> = [];
   const prompts: string[] = [];
   const backend: SdkBackend = {
-    async *run(opts): AsyncIterable<{ type: string; [k: string]: unknown }> {
+    async *run(opts): AsyncIterable<SdkEnvelope> {
       prompts.push(opts.prompt);
       await new Promise<void>((resolve, reject) => {
         gates.push(resolve);

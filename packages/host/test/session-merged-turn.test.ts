@@ -80,7 +80,7 @@ describe('a message the agent takes into the turn running', () => {
     expect(events.filter((e) => e.type === 'chat.turn_ended')).toHaveLength(1);
     const from = events.findIndex((e) => e.type === 'chat.turn_started');
     const settles = asServerSees(events, from).filter(
-      (e) => e.type === 'chat.state' && (e as { activity: string }).activity === 'idle',
+      (e) => e.type === 'chat.state' && (e as unknown as { activity: string }).activity === 'idle',
     );
     expect(settles).toHaveLength(1);
     const answers = events.filter(

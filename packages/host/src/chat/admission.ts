@@ -57,11 +57,13 @@ export class Admission {
    * A turn reaching a host that cannot start it now goes back to the server's queue (spec/04 § Message queueing) before anything of it is
    * taken. Says whether it went back, and whether it also answered a question that must now be stopped.
    */
-  sendBack(req: SendInputOptions, viaSession: boolean): false | 'sent' | 'and-stop' {
+  sendBack(
+    req: SendInputOptions,
+    viaSession: boolean,
+    cancelled: number | undefined,
+  ): false | 'sent' | 'and-stop' {
     const { host } = this;
-    if (req.deliver !== undefined) return false;
-    const cancelled = this.answerQuestions(req);
-    if (cancelled === undefined) return false;
+    if (req.deliver !== undefined || cancelled === undefined) return false;
     const { chatId } = req;
     // A chat on a session takes a message straight in; it is held by the server only while a credit park or a recovery waits.
     const busy =

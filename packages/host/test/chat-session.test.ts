@@ -123,15 +123,20 @@ function harness(
       calls.settle++;
       order.push('settle');
     },
-    cutOff: (es) => calls.cutOff.push(es.map((e) => e.localId)),
+    cutOff: (es) => {
+      calls.cutOff.push(es.map((e) => e.localId));
+    },
     failed: (f) => {
       calls.failed.push(f.error.message);
       return false;
     },
-    gaveUp: (es, exit) => calls.gaveUp.push({ ids: es.map((e) => e.localId), code: exit.code }),
+    gaveUp: (es, exit) => {
+      calls.gaveUp.push({ ids: es.map((e) => e.localId), code: exit.code });
+    },
     requiresAction: () => undefined,
-    startFailed: (es, err) =>
-      calls.startFailed.push({ ids: es.map((e) => e.localId), error: err.message }),
+    startFailed: (es, err) => {
+      calls.startFailed.push({ ids: es.map((e) => e.localId), error: err.message });
+    },
   };
   let wanted: SessionSpec = baseSpec;
   const session = new ChatSession({
@@ -221,7 +226,13 @@ describe('ledger', () => {
   it('migrates what an older host recorded, once', () => {
     const path = join(dir, 'session.json');
     const migrate = vi.fn(() => [
-      { localId: 'old', uuid: uuidOf('old'), mode: 'normal' as const, content: 'owed' },
+      {
+        localId: 'old',
+        uuid: uuidOf('old'),
+        mode: 'normal' as const,
+        content: 'owed',
+        turn: {},
+      },
     ]);
     expect(new Ledger(path, () => now, migrate).in('accepted').map((e) => e.localId)).toEqual([
       'old',
@@ -523,7 +534,7 @@ describe('resuming after a restart', () => {
     const h = harness();
     h.ledger.accept({ localId: 'a', uuid: uuidOf('a'), mode: 'normal', content: '1' });
     const survivor = new FakeProvider();
-    await h.session.resume({ provider: survivor, spec: baseSpec });
+    await h.session.resume({ provider: survivor, spec: baseSpec, live: {} });
     expect(survivor.sent.map((m) => m.uuid)).toEqual([uuidOf('a')]);
     expect(h.session.state).toBe('busy');
   });

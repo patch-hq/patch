@@ -52,9 +52,13 @@ interface ChatTurns {
   accessToken: string;
   /** Callers waiting for the chat to settle. */
   waiting: Array<() => void>;
-  /** The messages shown to surfaces as waiting behind the agent's work, by queue position. */
-  shownQueued: Map<string, number>;
+  /** The messages shown to surfaces as waiting behind the agent's work: their queue position, and what was asked. */
+  shownQueued: Map<string, { queueSeq: number; req: SendInputOptions }>;
   queueSeq: number;
+}
+
+function modeOf(req: SendInputOptions): SendMode {
+  return req.sendNow ? 'now' : req.afterTurn ? 'afterTurn' : 'normal';
 }
 
 function turnMetaOf(req: SendInputOptions): TurnMeta {
@@ -116,15 +120,14 @@ export class SessionTurns {
       host.preflight.reactivateUnrunTrack(chatId);
     const session = this.registry.open(chatId);
     const working = session.state === 'busy' || session.state === 'starting';
-    const mode: SendMode = req.sendNow ? 'now' : req.afterTurn ? 'afterTurn' : 'normal';
+    const mode = modeOf(req);
     const taken = session.accept({ localId: req.localId, content: message }, mode, turnMetaOf(req));
     if (taken === 'duplicate') {
       host.admission.redelivered(chatId, req.localId);
       return;
     }
     // A message already written into the chat (a voice hand-off) is in the log where it was made, not also a chip.
-    if (working && req.deliverDrawn === undefined)
-      this.queued(chatId, { localId: req.localId, content: req.message, mode });
+    if (working && req.deliverDrawn === undefined) this.queued(chatId, req, mode);
     host.liveChats.add(chatId);
     host.pump.beginDrain(chatId);
     host.admission.accepted(req, state);
@@ -149,36 +152,90 @@ export class SessionTurns {
 
   /** A person cancels a message the agent has not begun; one it has is refused, as the surface that asked is told. */
   async unqueue(chatId: string, localId: string, forSurfaceId: string | undefined): Promise<void> {
-    if (await this.registry.get(chatId)?.cancel(localId)) {
+    const session = this.registry.get(chatId);
+    const standing = session?.standing(localId);
+    if (standing === 'waiting' && (await session?.cancel(localId))) {
       this.dequeued(chatId, localId, 'cancelled');
       return;
     }
+    this.refuse(chatId, localId, 'unqueue', standing, forSurfaceId);
+  }
+
+  /** Whether a person may send a waiting message now; if not, the surface that asked is told why. */
+  promotable(chatId: string, localId: string, forSurfaceId: string | undefined): boolean {
+    const session = this.registry.get(chatId);
+    const standing = session?.standing(localId);
+    if (standing === 'waiting') return true;
+    this.refuse(chatId, localId, 'promote', standing, forSurfaceId);
+    return false;
+  }
+
+  private refuse(
+    chatId: string,
+    localId: string,
+    action: 'unqueue' | 'promote' | 'edit',
+    standing: 'waiting' | 'delivered' | 'unknown' | undefined,
+    forSurfaceId: string | undefined,
+  ): void {
     this.host.opts.emit({
       type: 'chat.queue_refused',
       chatId,
       localId,
-      action: 'unqueue',
-      reason: 'delivered',
+      action,
+      reason: standing === 'delivered' ? 'delivered' : 'unknown',
       ...(forSurfaceId !== undefined ? { forSurfaceId } : {}),
     });
   }
 
   /** A message waiting behind the agent's work is shown as waiting until it begins or is withdrawn. */
-  private queued(
-    chatId: string,
-    entry: { localId: string; content: string; mode: SendMode },
-  ): void {
+  private queued(chatId: string, req: SendInputOptions, mode: SendMode): void {
     const turns = this.turnsOf(chatId);
     const queueSeq = ++turns.queueSeq;
-    turns.shownQueued.set(entry.localId, queueSeq);
+    turns.shownQueued.set(req.localId, { queueSeq, req });
+    this.announceQueued(chatId, req, mode, queueSeq);
+  }
+
+  private announceQueued(
+    chatId: string,
+    req: SendInputOptions,
+    mode: SendMode,
+    queueSeq: number,
+  ): void {
     this.host.opts.emit({
       type: 'chat.queued',
       chatId,
-      localId: entry.localId,
-      message: entry.content,
+      localId: req.localId,
+      message: req.message,
       queueSeq,
-      delivery: { when: entry.mode === 'afterTurn' ? 'turn' : 'tool', since: this.host.now() },
+      delivery: { when: mode === 'afterTurn' ? 'turn' : 'tool', since: this.host.now() },
     });
+  }
+
+  /** A person changes the text of a message the agent has not begun; it keeps its place. */
+  async edit(
+    chatId: string,
+    localId: string,
+    message: string,
+    forSurfaceId: string | undefined,
+  ): Promise<void> {
+    const session = this.registry.get(chatId);
+    const shown = this.turnsOf(chatId).shownQueued.get(localId);
+    if (shown === undefined || session?.standing(localId) !== 'waiting') {
+      this.refuse(chatId, localId, 'edit', session?.standing(localId), forSurfaceId);
+      return;
+    }
+    if (message.trim() === '' && (shown.req.attachments?.length ?? 0) === 0) {
+      await this.unqueue(chatId, localId, forSurfaceId);
+      return;
+    }
+    const req = { ...shown.req, message };
+    const built = await this.host.pump.sessionMessage(req);
+    if (!(await session.edit(localId, built))) {
+      this.refuse(chatId, localId, 'edit', 'delivered', forSurfaceId);
+      return;
+    }
+    shown.req = req;
+    this.announceQueued(chatId, req, modeOf(req), shown.queueSeq);
   }
 
   private dequeued(

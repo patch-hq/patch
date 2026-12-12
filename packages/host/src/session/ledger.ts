@@ -118,6 +118,14 @@ export class Ledger {
     return entry;
   }
 
+  /** Change what a message not yet begun says. */
+  rewrite(uuid: string, content: string): void {
+    const entry = this.entries.find((e) => e.uuid === uuid);
+    if (entry === undefined || RANK[entry.state] >= RANK.started) return;
+    entry.content = content;
+    this.save();
+  }
+
   /** The agent is gone: what it had been handed but not started goes back to be written to the next one. */
   requeueHanded(handed: LedgerEntry[] = this.in('handed')): void {
     for (const e of handed) e.state = 'accepted';

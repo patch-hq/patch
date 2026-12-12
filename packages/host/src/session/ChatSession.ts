@@ -140,6 +140,13 @@ export class ChatSession {
     return result;
   }
 
+  /** Where a message stands: not begun by the agent, begun or over, or never held. */
+  standing(localId: string): 'waiting' | 'delivered' | 'unknown' {
+    const { ledger } = this.deps;
+    if (ledger.in('accepted', 'handed').some((e) => e.localId === localId)) return 'waiting';
+    return ledger.has(localId) || this.deps.inLog(localId) ? 'delivered' : 'unknown';
+  }
+
   /** Withdraw a message the agent has not started. */
   async cancel(localId: string): Promise<boolean> {
     const entry = this.deps.ledger.in('accepted', 'handed').find((e) => e.localId === localId);
@@ -150,6 +157,29 @@ export class ChatSession {
     }
     this.deps.ledger.advance(entry.uuid, 'cancelled');
     return true;
+  }
+
+  /**
+   * Change what a waiting message says, keeping its place: it and what is waiting behind it are taken back from the
+   * agent and handed again in order. False when the agent has begun it.
+   */
+  async edit(localId: string, content: string): Promise<boolean> {
+    const { ledger } = this.deps;
+    const waiting = ledger.in('accepted', 'handed');
+    const behind = waiting.slice(waiting.findIndex((e) => e.localId === localId));
+    const target = behind[0];
+    if (target === undefined || target.localId !== localId) return false;
+    const handed = behind.filter((e) => e.state === 'handed');
+    const taken: LedgerEntry[] = [];
+    for (const entry of handed) {
+      if (this.current === undefined || !(await this.current.provider.cancel(entry.uuid))) break;
+      taken.push(entry);
+    }
+    ledger.requeueHanded(taken);
+    const edited = taken.length === handed.length;
+    if (edited) ledger.rewrite(target.uuid, content);
+    await this.deliverOwed();
+    return edited;
   }
 
   /** End the turn running now; what was handed behind it runs next. */

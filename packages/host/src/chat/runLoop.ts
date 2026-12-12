@@ -67,6 +67,8 @@ export class TurnLoop {
       }
       if (!this.sawResult) throw new TurnStoppedError();
       run.naturalEnd = 'completed';
+      // The turn's closing words are on the state before any frame that reports the turn over.
+      if (policy.settlesChat) host.stampTurnSummary(run);
       if (policy.settlesChat && this.settlesAtEnd) return settleChat(host, run);
       return true;
     } catch (caught) {
@@ -152,8 +154,6 @@ export function settleChat(host: RunLoopHost, run: TurnRun): boolean {
   // The drain is over, so this frame reports the whole drain ending (spec/09 § Whose turn it was).
   host.turnOrigins.settle(chatId);
   host.lifecycle.clearAnsweredQuestion(chatId);
-  // The turn's closing words go on the state before the settling frame, which the server's doorbell fires on.
-  host.stampTurnSummary(run);
   host.chatState.setActivity(chatId, 'idle');
   if (policy.broadcast) host.emitState(chatId);
   // A first title that failed every attempt cleared its guard; the settled turn is the next chance.

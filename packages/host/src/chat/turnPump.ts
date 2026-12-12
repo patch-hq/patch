@@ -64,6 +64,14 @@ export class TurnPump {
 
   constructor(private readonly host: TurnPumpHost) {}
 
+  /** What the agent is given for a message sent to a chat that runs over a session. */
+  async sessionMessage(req: SendInputOptions): Promise<string> {
+    const state = this.host.chatState.require(req.chatId);
+    const prompt = buildPrompt(this.promptHost(req), state, req);
+    const manager = req.chatId === SPECIAL_THREAD_IDS.manager && !req.fork;
+    return manager ? (await this.host.preflight.managerPrefix(req.chatId, state)) + prompt : prompt;
+  }
+
   async sendInput(req: SendInputOptions): Promise<void> {
     const state = this.host.chatState.require(req.chatId);
     if (this.host.lifecycle.movingOut.has(req.chatId)) {
@@ -90,7 +98,9 @@ export class TurnPump {
       this.host.recovery.noteDrawn(req.chatId, req.localId, req.deliverDrawn);
     }
     const viaSession = this.host.sessionTurns.handles(req.chatId);
-    const sentBack = this.host.admission.sendBack(req, viaSession);
+    const released =
+      req.deliver === undefined ? this.host.admission.answerQuestions(req) : undefined;
+    const sentBack = this.host.admission.sendBack(req, viaSession, released);
     if (sentBack !== false) {
       // A turn parked on a question was not working: the message that replaced the
       // question must not wait for the agent to finish its reply to the refusal.
@@ -156,12 +166,9 @@ export class TurnPump {
     }
 
     if (viaSession) {
-      const prompt = buildPrompt(this.promptHost(req), state, req);
-      const manager = req.chatId === SPECIAL_THREAD_IDS.manager && !req.fork;
-      const message = manager
-        ? (await this.host.preflight.managerPrefix(req.chatId, state)) + prompt
-        : prompt;
-      await this.host.sessionTurns.send(req, message);
+      await this.host.sessionTurns.send(req, await this.sessionMessage(req));
+      // What the turn was parked on is answered by this message: it runs at once, not after the agent's reply to the refusal.
+      if (released !== undefined && released > 0) await this.host.stopChat(req.chatId, 'message');
       return;
     }
     if (!this.host.admission.admit(req, state)) return;

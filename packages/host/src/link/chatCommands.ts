@@ -64,7 +64,14 @@ export function createChatCommands(
     /** True when the chat had a failed turn to continue. */
     continueTurn: (id: string): Promise<boolean> => daemon.continueChat(target(id)),
     resume: (id: string) => daemon.resumeChat(target(id)),
-    promote: (id: string) => daemon.promoteInput(target(id)),
+    async promote(id: string, localId: string, forSurfaceId: string | undefined): Promise<void> {
+      const chatId = target(id);
+      if (daemon.sessionTurns.promotable(chatId, localId, forSurfaceId)) {
+        await daemon.promoteInput(chatId);
+      }
+    },
+    edit: (id: string, localId: string, message: string, forSurfaceId: string | undefined) =>
+      daemon.sessionTurns.edit(target(id), localId, message, forSurfaceId),
     unqueue: (id: string, localId: string, forSurfaceId: string | undefined) =>
       daemon.sessionTurns.unqueue(target(id), localId, forSurfaceId),
 
@@ -121,7 +128,8 @@ export const chatFrames = {
   'chat.running_stop': (c, e) => c.stopRunning(e.chatId, e.itemId),
   'chat.continue_request': (c, e) => c.continueTurn(e.chatId),
   'chat.resume_now_request': (c, e) => c.resumeNow(e.chatId),
-  'chat.promote_request': (c, e) => c.promote(e.chatId),
+  'chat.edit_queued_request': (c, e) => c.edit(e.chatId, e.localId, e.message, e.forSurfaceId),
+  'chat.promote_request': (c, e) => c.promote(e.chatId, e.localId, e.forSurfaceId),
   'chat.unqueue_request': (c, e) => c.unqueue(e.chatId, e.localId, e.forSurfaceId),
   'chat.resume_request': (c, e) => c.resume(e.chatId),
   'chat.pin_request': (c, e) => c.pin(e.chatId, e.pinned),

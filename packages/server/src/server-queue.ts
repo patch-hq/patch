@@ -29,6 +29,7 @@ import {
   type ChatPromoteRequestEvent,
   type ChatSideRequestEvent,
   type ChatUnqueueRequestEvent,
+  type ChatEditQueuedRequestEvent,
   type WireEvent,
 } from '@patch/wire';
 import type { ChatRegistry } from './chat-registry.js';
@@ -659,14 +660,13 @@ export class ServerQueue {
    * A control for a message this queue no longer holds goes to the host that has it, which answers
    * (`chat.dequeued`, or `chat.queue_refused`). False when the host holds no messages of its own.
    */
-  passToHost(event: ChatUnqueueRequestEvent | ChatPromoteRequestEvent, surfaceId: string): boolean {
+  passToHost(
+    event: ChatUnqueueRequestEvent | ChatPromoteRequestEvent | ChatEditQueuedRequestEvent,
+    surfaceId: string,
+  ): boolean {
     const hostId = this.deps.chats.get(event.chatId)?.hostId;
     if (hostId === undefined || !this.straightIn(event.chatId)) return false;
-    this.deps.sendTo(
-      hostId,
-      surfaceId,
-      event.type === 'chat.unqueue_request' ? { ...event, forSurfaceId: surfaceId } : event,
-    );
+    this.deps.sendTo(hostId, surfaceId, { ...event, forSurfaceId: surfaceId });
     return true;
   }
 

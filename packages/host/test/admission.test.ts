@@ -72,11 +72,11 @@ describe('admission', () => {
 
   it('sends a message back to the queue while the chat is busy, once', () => {
     const { admission, host, wire } = setup({ pump: { pumping: new Set(['c1']) } });
-    expect(admission.sendBack(req())).toBe('sent');
+    expect(admission.sendBack(req(), false, 0)).toBe('sent');
     expect(wire).toHaveLength(1);
     expect(admission.sentBack.has('c1')).toBe(true);
     expect(host.pending.holdQueue).toHaveBeenCalledWith('c1');
-    expect(admission.sendBack(req({ localId: 'L-old' }))).toBe(false);
+    expect(admission.sendBack(req({ localId: 'L-old' }), false, 0)).toBe(false);
   });
 
   it('submitInput resolves once the message is accepted, not when its turn ends', async () => {

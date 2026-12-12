@@ -2,7 +2,7 @@
 // that turn instead of re-sending it as "cut off" (spec/02 § Turns outlive the
 // host). A turn with no runner left is cut off as before.
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   existsSync,
   mkdirSync,

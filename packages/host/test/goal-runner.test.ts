@@ -343,7 +343,7 @@ describe('after a failed turn and an off-track check-in', () => {
     let nudged = false;
     const { daemon, folder, prompts } = goalHarness((input) => {
       const offTrack = input.checkIn && !nudged;
-      nudged ||= offTrack;
+      nudged ||= offTrack === true;
       return offTrack
         ? ruling([item('open')], {
             reason: 'not there yet',

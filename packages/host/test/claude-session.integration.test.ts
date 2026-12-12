@@ -127,9 +127,16 @@ function observer(into: {
       for (const e of (o as { envelopes: { type: string; content?: string }[] }).envelopes)
         if (e.type === 'assistant' && e.content !== undefined) into.texts.push(e.content);
     },
-    settle: () => into.settles++,
-    cutOff: (es) => into.cutOff.push(es.map((e) => e.localId)),
-    failed: (f) => into.failed.push(f),
+    settle: () => {
+      into.settles++;
+    },
+    cutOff: (es) => {
+      into.cutOff.push(es.map((e) => e.localId));
+    },
+    failed: (f) => {
+      into.failed.push(f);
+      return false;
+    },
     gaveUp: () => undefined,
     requiresAction: () => undefined,
     startFailed: (_es, err) => {
