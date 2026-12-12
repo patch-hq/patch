@@ -27,7 +27,6 @@ const LONG_CREDIT_WAIT_MS = 24 * 60 * 60 * 1000;
 
 /** The facts about a turn's failure that decide what happens next; nothing here changes state. */
 export interface FailureFacts {
-  errMsg: string;
   traits: HarnessTraits;
   historyFailure: Error | undefined;
   /** The host ended the turn on purpose (a stop, a promote). */
@@ -123,7 +122,7 @@ export async function decideFailure(err: unknown, f: FailureFacts): Promise<Fail
   if (f.historyFailure) return { action: { kind: 'history', failure: f.historyFailure } };
   if (f.stopStated) return { action: { kind: 'stopped' } };
   if (err instanceof TurnContinuedError) return { action: { kind: 'continued' } };
-  const { limit, errMsg, traits } = f;
+  const { limit, traits } = f;
   const retrySafe = traits.turnRetrySafe(err);
   let hostOutOfCredit = f.hostOutOfCredit;
   let tried: Set<string> | undefined;
@@ -257,7 +256,6 @@ export class FailureHandler {
     const failed = host.accounts.ranOn.get(chatId);
     const scopes = host.parks.scopeResetsOf(chatId);
     const plan = await decideFailure(err, {
-      errMsg,
       traits,
       historyFailure:
         host.events.historyFailure(chatId) ?? (err instanceof HistoryWriteError ? err : undefined),

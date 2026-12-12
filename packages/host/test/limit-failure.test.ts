@@ -36,11 +36,6 @@ const SPEND_LIMIT_MESSAGE = {
   apiErrorStatus: 429,
 };
 
-const PROVIDER_SENTENCE =
-  "Claude Code returned an error result: You've hit your monthly spend limit · " +
-  'raise it at claude.ai/settings/usage?from=cc_cli_limit_message · your weekly ' +
-  'limit resets Sep 15, 4am (UTC)';
-
 describe('statedLimitOf — the structured fields decide, not the sentence', () => {
   it('reads the provider’s own fields as a stated limit', () => {
     const stated = statedLimitOf(limitFactsOf(SPEND_LIMIT_MESSAGE));

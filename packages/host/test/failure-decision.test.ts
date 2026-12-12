@@ -8,7 +8,6 @@ import { PermissionModeDowngradedError } from '../src/providers/claude/permissio
 import { TurnContinuedError } from '../src/turnStopped.js';
 
 const facts = (over: Partial<FailureFacts> = {}): FailureFacts => ({
-  errMsg: '',
   traits: harnessTraitsForModel(undefined),
   historyFailure: undefined,
   stopStated: false,
