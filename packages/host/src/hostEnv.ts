@@ -93,14 +93,16 @@ export class HostEnv {
     return this.current;
   }
 
-  /** Why a turn must not start, or undefined when it may. */
+  /** Why a turn can never start, or undefined when it may: the shell could not be read. A PATH still being read is waited for with `untilRead`. */
   refusal(): string | undefined {
-    if (this.current.state === 'unresolved') {
-      return `couldn’t read your shell’s PATH: ${this.current.reason}`;
-    }
-    return this.current.state === 'resolving'
-      ? 'still reading your shell’s PATH; try again in a moment'
+    return this.current.state === 'unresolved'
+      ? `couldn’t read your shell’s PATH: ${this.current.reason}`
       : undefined;
+  }
+
+  /** Resolves once the shell's PATH has been read or has failed to be. */
+  async untilRead(): Promise<void> {
+    while (this.current.state === 'resolving') await (this.refreshing ?? this.refresh());
   }
 
   /** Apply the last resolved PATH at once, then refresh it in the background. */

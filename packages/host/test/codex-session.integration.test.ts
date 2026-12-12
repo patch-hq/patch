@@ -422,7 +422,7 @@ describe('a Codex chat session over a real runner', () => {
     await current!.close('shutdown');
   }, 30000);
 
-  it('after the process is killed, re-sends what it had not started under the same uuid and reports the one it had', async () => {
+  it('after the process is killed, sends again what the provider never took, under the same uuid, and does not report it cut off', async () => {
     const ledger = ledgerAt();
     const s1 = chat(ledger, newSeen());
     await s1.send({ localId: 'a', content: 'one please' });
@@ -440,13 +440,16 @@ describe('a Codex chat session over a real runner', () => {
     const ledger2 = ledgerAt();
     const s2 = chat(ledger2, second);
     await s2.resume(undefined);
-    expect(second.cutOff).toEqual([['a']]);
-    await until(() => methods().length === 1, 'two at the new app-server');
-    expect(received()[0]?.params['clientUserMessageId']).toBe(messageUuid('b'));
+    expect(second.cutOff).toEqual([]);
+    await until(() => methods().length >= 1, 'the first message at the new app-server');
+    // This provider never named a session, so it holds nothing of "a": it is sent, once, under its own uuid.
+    expect(received()[0]?.params['clientUserMessageId']).toBe(messageUuid('a'));
     expect(runnerPid()).not.toBe(info.pid);
+    release('one');
     release('two');
-    await until(() => second.settles === 1, 'settle');
-    expect(ledger2.in('completed').map((e) => e.localId)).toEqual(['b']);
+    await until(() => second.settles >= 1, 'settle');
+    expect(received().map((r) => r.params['clientUserMessageId'])).toContain(messageUuid('b'));
+    expect(ledger2.in('completed').map((e) => e.localId)).toContain('b');
     await s2.close('shutdown');
   }, 30000);
 

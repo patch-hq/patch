@@ -115,11 +115,8 @@ afterEach(() => {
   resetDurableTurnsForTest();
 });
 
-const userMessages = (): string[] =>
-  events.flatMap((e) => (e.type === 'chat.message' && e.role === 'user' ? [e.content] : []));
-
 describe('a turn whose runner died with its machine', () => {
-  it('is Interrupted with nothing sent, and Continue sends one visible message', async () => {
+  it('is sent again when the provider named no session, with no stop reported', async () => {
     home = mkdtempSync(join('/tmp', 'tc-'));
     events = [];
     const folder = realpathSync(mkdtempSync(join('/tmp', 'tcf-')));
@@ -155,15 +152,9 @@ describe('a turn whose runner died with its machine', () => {
     second.startup.hydrate();
     await sleep(300);
 
-    expect(prompts).toEqual([PROMPT]);
-
-    expect(await second.continueChat(chatId)).toBe(true);
-    await until(() => prompts.length === 2, 'the Continue to reach the provider');
-    expect(prompts).toEqual([PROMPT, 'Continue']);
-    expect(userMessages()).toEqual([PROMPT, 'Continue']);
-    // A second Continue (another surface) does nothing.
-    expect(await second.continueChat(chatId)).toBe(false);
-    await sleep(100);
-    expect(prompts).toEqual([PROMPT, 'Continue']);
+    // The provider never named a session, so it holds nothing of the message: it is sent.
+    await until(() => prompts.length === 2, 'the message to reach the provider again');
+    expect(prompts).toEqual([PROMPT, PROMPT]);
+    expect(events.filter((e) => e.type === 'chat.error')).toEqual([]);
   }, 60000);
 });

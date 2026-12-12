@@ -198,9 +198,14 @@ guard reads the ids in the chat's log and the ledger, so any repeat of an id it 
 however it arrives (a surface's retry, the server's re-send after a restart), is
 acknowledged and never run again.
 
-A process that cannot be reattached (its runner is gone) is not carried on: what the
-ledger shows it had not started goes to a new process, and what it had started is
-reported cut off as `turn_stopped`; nothing is sent to the provider for it.
+A process that cannot be reattached (its runner is gone, or it is a per-turn runner of
+a host from before sessions, which is ended) does not fail its turn. What the ledger
+shows it had not started goes to a new process; what it had started is already in the
+provider's session, so that session is reopened and the agent is asked to carry on with
+one visible `Continue`, ahead of whatever waits, and the original message is never sent
+again. A provider that never named a session holds nothing of the message, so it is sent.
+A runner on disk is live work however idle it is: its chat is loaded at start and its
+session takes the runner back; only the directory of a chat that no longer exists is ended.
 
 Each runner states the protocol it speaks in `runner.json` (`protocol`; absent means
 1). The host speaks protocols 1 to 3 and reattaches to any of them; a runner now lives
@@ -209,12 +214,12 @@ next process the chat starts and the old runner is left to end its own. A host a
 to reattach to a runner whose protocol it does not speak fails that session loudly
 rather than guessing.
 
-A turn whose process did not survive (the machine went down) is not re-sent. Its
-chat settles errored with `turn_stopped`, which carries Retry and Continue, and
-Continue goes through the provider's own resume where the adapter declares one,
-otherwise it sends a visible message (`12-error-and-offline.md`). Nothing is
-added to the turn without the user seeing it. A turn that was only queued never
-began, and is sent as it was.
+A turn whose process did not survive (the machine went down) is continued, not
+failed, as above. Nothing is added to the turn without the user seeing it. A turn that
+was only queued never began, and is sent as it was.
+
+A start the host is not ready for (the shell's PATH is still being read) waits for that
+fact and goes on by itself; only a PATH that cannot be read refuses it.
 
 ### Stopping the host
 
@@ -1358,7 +1363,6 @@ A chat that runs on Claude, Codex or an ACP agent has one session per branch, an
 
 **Messages.** A message is written to its branch's ledger (`<chatDir>/session.json` for the root branch, `session.<branchId>.json` for any other) before it is acknowledged, then written to the process as it arrives. The agent decides what to do with it: a message sent mid-turn joins the turn at the next tool boundary, one sent while the agent is idle starts a turn. An ACP agent cannot add to a prompt that is running, so every message that arrives while it works, after-turn or not, is held in the ledger and sent as the next `session/prompt` when the running one returns; send-now is `session/cancel` followed by the prompt, and stop is `session/cancel` with every held message withdrawn. The ledger is the only record of work the chat owes the agent: each entry is `accepted` (written down), `handed` (given to the process), `started`, `completed` or `cancelled`, only ever moving forward, and an entry carries what its turn needs (origin, trigger, the bubble it retries, a fork). A restart reads the ledger and nothing else; an entry seen twice is a no-op the second time.
 
-
 **Turns and settling.** A turn is the span of the transcript from the agent starting a message to its `result`. Two messages merged into one turn are two messages in one turn with one `result`. The chat settles, once, when the agent reports idle with nothing still handed to it: closing words, title, todos, hooks, goal checks and loops all run then, never between back-to-back turns.
 
 **Stop and cancel.** Stop ends everything: the running turn is interrupted and every message the agent has not started, handed or not, is withdrawn, so nothing runs afterwards until a new message arrives. A message can be cancelled until the agent picks it up. Send-now interrupts the turn and queues the message to run next; after-turn queues it behind everything. A message answering a question or approval is the answer, as before.
@@ -1367,7 +1371,7 @@ A chat that runs on Claude, Codex or an ACP agent has one session per branch, an
 
 **When a session closes.** After an hour idle (each branch's session on its own deadline); when the chat is archived, snoozed or deleted; when a restart-only setting changed; when the host is short of memory (the quietest idle session first, from the host's health sampler); when the credential the process holds is within fifteen minutes of expiring (a credential without an expiry never closes it); and when its output log passes its size limit. A close happens at settle unless the cause cannot wait. The next message starts a new process that resumes the provider session.
 
-**Restarts.** A host that comes back finds each branch's runner. Where the process survived, the session takes it over and hands it anything the ledger holds that it never received. Where it did not, what the agent had not started goes to a new process and what it had started is reported cut off. Nothing is run twice: the ledger and the chat's log both name each message.
+**Restarts.** A host that comes back finds each branch's runner. Where the process survived, the session takes it over and hands it anything the ledger holds that it never received. Where it did not, what the agent had not started goes to a new process and what it had started is continued on the provider's session. Nothing is run twice: the ledger and the chat's log both name each message.
 
 **Codex.** A Codex session is one `codex app-server` with the chat's thread started or resumed once per process. A message sent while a turn runs is `turn/steer` into it; one sent with none running is `turn/start`; a steer refused because the turn had just completed starts a turn of its own. App-server has no queue behind a running turn, so an after-turn message is held in the ledger until `turn/completed`. Send-now is `turn/interrupt`, then `turn/start` once the turn has completed. Stop is `turn/interrupt` and withdraws everything not started. A message can be cancelled only while the session has not yet given it to app-server; a steered message is taken at once. The model and permission mode are sent with the next `turn/start`; the folder, account, MCP servers and instructions belong to the thread and are in the spec hash. A turn that fails on an account out of credit marks the account and closes the session; the messages it had started are sent again on the next account.
 

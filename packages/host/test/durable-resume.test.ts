@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawn, type ChildProcess } from 'node:child_process';
 import pino from 'pino';
+import { CONTINUE_TEXT } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore, type MetaStore } from '../src/meta.js';
 import type { DurableTurnConfig } from '../src/durableTurn.js';
@@ -199,16 +200,54 @@ describe('resuming a turn that outlived the host', () => {
     }
   });
 
-  it.each(['live', 'exited'] as const)(
-    'adds no user message to the chat when it reattaches to a %s turn',
-    async (state) => {
-      const { secondEvents } = await interruptedChat(state);
-      const userMessages = (secondEvents as Array<{ type: string; role?: string }>).filter(
-        (e) => e.type === 'chat.message' && e.role === 'user',
-      );
-      expect(userMessages).toEqual([]);
-    },
-  );
+  // A per-turn runner from before sessions cannot be adopted by a session: it is ended, and the turn it
+  // was running is continued on the provider's session, with no stop reported and nothing sent twice.
+  it('a per-turn runner left by the previous version is ended and its turn continued, not stopped', async () => {
+    const stand = (): ChildProcess =>
+      spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], {
+        detached: true,
+        stdio: 'ignore',
+      });
+    const runner = stand();
+    const claude = stand();
+    try {
+      const { seen, dir, secondEvents } = await interruptedChat('live', (cfg, chatId) => {
+        writeFileSync(
+          join(cfg.turnsDir, chatId, 'runner.json'),
+          JSON.stringify({ pid: runner.pid, claudePid: claude.pid, protocol: 2 }),
+        );
+      });
+      expect(seen.map((o) => [o.prompt, o.resumeSessionId])).toEqual([[CONTINUE_TEXT, 'sess']]);
+      expect(existsSync(dir)).toBe(false);
+      const events = secondEvents as Array<{
+        type: string;
+        role?: string;
+        content?: string;
+        error?: { code: string };
+      }>;
+      expect(
+        events.filter((e) => e.type === 'chat.message' && e.role === 'user').map((e) => e.content),
+      ).toEqual([CONTINUE_TEXT]);
+      expect(events.filter((e) => e.type === 'chat.error')).toEqual([]);
+      for (const child of [runner, claude]) {
+        for (let i = 0; i < 100 && child.exitCode === null && child.signalCode === null; i++) {
+          await tick(20);
+        }
+        expect(child.exitCode !== null || child.signalCode !== null).toBe(true);
+      }
+    } finally {
+      runner.kill('SIGKILL');
+      claude.kill('SIGKILL');
+    }
+  });
+
+  it('a runner that had exited by then is continued the same way', async () => {
+    const { seen, secondEvents } = await interruptedChat('exited');
+    expect(seen.map((o) => o.prompt)).toEqual([CONTINUE_TEXT]);
+    expect(
+      (secondEvents as Array<{ type: string }>).filter((e) => e.type === 'chat.error'),
+    ).toEqual([]);
+  });
 
   it('ends a turn directory that belongs to no owed turn', async () => {
     const home = mkdtempSync(join(tmpdir(), 'patch-dres-'));
