@@ -32,6 +32,7 @@ const stubs: Omit<ControlDeps, 'logger' | 'rateLimiter'> = {
   getHostLog: fn('getHostLog'),
   serverApi: fn('serverApi'),
   jobs: obj('jobs'),
+  webhooks: obj('webhooks'),
   timers: fn('timers'),
   publishArtifact: fn('publishArtifact'),
   padRequest: fn('padRequest'),

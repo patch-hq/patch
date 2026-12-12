@@ -3,6 +3,7 @@ import { ACP_BACKEND_ID } from '../acpRegistry.js';
 import { ArtifactAutoRepublisher, ArtifactPublisher } from '../artifacts.js';
 import { UnconfiguredWhisperBackend } from '../audio/whisper.js';
 import { RemoteJobsStore } from '../jobs-interface.js';
+import { RemoteWebhooks } from '../webhooksRemote.js';
 import { chatSettingsFrames } from '../link/chatSettingsFrames.js';
 import { daemonFrames } from '../link/daemonFrames.js';
 import { createHostAdmin } from '../link/hostAdmin.js';
@@ -100,6 +101,8 @@ export function assembleLink(d: LinkDeps) {
   const { accounts: acpAccounts, registry: acpRegistry } = acp;
   // Job data lives on the server; the host's job tools relay through this store.
   const jobs = new RemoteJobsStore(port);
+  // Webhooks, groups and the request log live there too.
+  const webhooks = new RemoteWebhooks(port);
 
   // Published pages: the host owns the file, the server the public origin.
   const artifactPublisher = new ArtifactPublisher(port);
@@ -203,6 +206,7 @@ export function assembleLink(d: LinkDeps) {
       ...requestFrames.open,
       ...voiceFrames.frames.open,
       'patch.jobs.response': (event) => jobs.handleResponse(event),
+      'patch.webhooks.response': (event) => webhooks.handleResponse(event),
       'patch.artifact.publish_response': (event) => artifactPublisher.handleResponse(event),
       'host.record_import_ack': (event) => {
         greeting.recordImportAck(event.chatId);
@@ -292,6 +296,7 @@ export function assembleLink(d: LinkDeps) {
   return {
     voiceFrames,
     jobs,
+    webhooks,
     artifactPublisher,
     artifactAutoRepublisher,
     padClient,
