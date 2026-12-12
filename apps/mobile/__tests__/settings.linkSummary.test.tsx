@@ -1,12 +1,12 @@
 // Settings → Agent → Link summary (spec/14 § Message links): the prompt the
-// Summarise button runs with, edited in the same full-screen editor as the other
-// prompts. Account-wide shared setting.
+// Summarise button runs with, a link row into Settings → Prompts. Account-wide
+// shared setting.
 
 import React from 'react';
 import { act } from 'react-test-renderer';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { DEFAULT_LINK_SUMMARY_PROMPT } from '@patch/wire';
-import { AgentPage, LayerEditor } from '../src/components/settings/AgentBehaviorSection';
+import { PROMPT_CATALOGUE } from '@patch/wire';
+import { AgentPage } from '../src/components/settings/AgentBehaviorSection';
 import { renderRN, findHost, byTestId, textOf, actAsync, flush } from './testUtils/render';
 import { api } from '../src/api/rest';
 import { routerMock, __resetRouterMock } from './stubs/expo-router';
@@ -64,15 +64,20 @@ afterEach(() => {
   }
 });
 
+const ID = 'oneshot.link-summary.instruction';
+
 describe('Settings → Agent → Link summary', () => {
-  it('says whether the prompt is the built-in one, and opens its editor', async () => {
+  it('says whether the prompt is edited, and opens it in Prompts', async () => {
     const r = mount(<AgentPage />);
     await flush();
-    expect(textOf(get(r, 'link-summary-summary'))).toBe('Built-in default');
-    await actAsync(() => get(r, 'link-summary-edit').props.onPress());
+    expect(textOf(get(r, `prompt-${ID}-state`))).toBe('Default');
+    expect(textOf(get(r, `prompt-${ID}-shown`))).toBe(
+      PROMPT_CATALOGUE.get(ID).default.split('\n')[0],
+    );
+    await actAsync(() => get(r, `prompt-${ID}-open`).props.onPress());
     expect(routerMock.push).toHaveBeenCalledWith({
-      pathname: '/settings/layer',
-      params: { layer: 'link-summary' },
+      pathname: '/settings/[page]',
+      params: { page: 'prompts', prompt: ID },
     });
   });
 
@@ -80,43 +85,12 @@ describe('Settings → Agent → Link summary', () => {
     seedSettings({
       preferences: {
         ...settingsFixture().preferences,
-        linkSummaryPrompt: 'One line only.\nAlways.',
+        promptOverrides: { [ID]: { text: 'One line only.\nAlways.', baseHash: 'x', editedAt: 1 } },
       },
     });
     const r = mount(<AgentPage />);
     await flush();
-    expect(textOf(get(r, 'link-summary-summary'))).toBe('One line only.');
-  });
-});
-
-describe('the link summary prompt editor', () => {
-  it('starts from the saved prompt, saves an edit and returns', async () => {
-    const r = mount(<LayerEditor layer="link-summary" />);
-    expect(get(r, 'layer-editor-text').props.value).toBe(DEFAULT_LINK_SUMMARY_PROMPT);
-    expect(get(r, 'layer-editor-save').props.disabled).toBe(true);
-    await actAsync(() => get(r, 'layer-editor-text').props.onChangeText('One line only.'));
-    await actAsync(async () => {
-      get(r, 'layer-editor-save').props.onPress();
-      await flush();
-    });
-    expect(api.setPreferences).toHaveBeenCalledWith({ linkSummaryPrompt: 'One line only.' });
-    expect(routerMock.back).toHaveBeenCalled();
-  });
-
-  it('Reset is disabled on the default, and with an edited prompt writes the default back', async () => {
-    const r1 = mount(<LayerEditor layer="link-summary" />);
-    expect(get(r1, 'layer-editor-reset').props.disabled).toBe(true);
-
-    seedSettings({
-      preferences: { ...settingsFixture().preferences, linkSummaryPrompt: 'Mine.' },
-    });
-    const r2 = mount(<LayerEditor layer="link-summary" />);
-    await actAsync(async () => {
-      get(r2, 'layer-editor-reset').props.onPress();
-      await flush();
-    });
-    expect(api.setPreferences).toHaveBeenCalledWith({
-      linkSummaryPrompt: DEFAULT_LINK_SUMMARY_PROMPT,
-    });
+    expect(textOf(get(r, `prompt-${ID}-state`))).toBe('Edited');
+    expect(textOf(get(r, `prompt-${ID}-shown`))).toBe('One line only.');
   });
 });

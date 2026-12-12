@@ -1,13 +1,10 @@
-// The prompt rows every Settings page uses, and the check-in and meeting
-// controls that sit beside their prompts. Every prompt lives on the page for
-// the feature it drives (spec/14 § `/settings` details).
+// The check-in and meeting controls that sit beside their prompts. The prompts
+// themselves are PromptLink rows into Settings → Prompts.
 
 import React from 'react';
-import { useRouter } from 'expo-router';
-import { LAYER_TITLE, promptSummary, TEXT_PROMPTS, type Layer } from './AgentBehaviorSection';
 import { ModelChoice } from './ModelChoice';
 import { writePreferences } from './PreferenceSections';
-import { Field, Muted, SettingsButton } from './ui';
+import { Field, Muted } from './ui';
 import { Row } from '../ui/Row';
 import type { AccountPreferences } from '../../api/rest';
 
@@ -48,37 +45,6 @@ export function CheckInInterval({
       }
     />
   );
-}
-
-/** One prompt: its title, a one-line preview of the text in force, and Edit (full screen). */
-function PromptLink({ layer, text }: { layer: Layer; text: string }): React.ReactElement {
-  const router = useRouter();
-  return (
-    <Row
-      title={LAYER_TITLE[layer]}
-      subtitle={promptSummary(text)}
-      subtitleTestID={`prompt-${layer}-shown`}
-      right={
-        <SettingsButton
-          testID={`prompt-${layer}-edit`}
-          label="Edit"
-          variant="quiet"
-          onPress={() => router.push({ pathname: '/settings/layer', params: { layer } })}
-        />
-      }
-    />
-  );
-}
-
-/** A plain-text prompt's row. */
-export function TextPromptLink({
-  layer,
-  preferences,
-}: {
-  layer: keyof typeof TEXT_PROMPTS;
-  preferences: AccountPreferences;
-}): React.ReactElement {
-  return <PromptLink layer={layer} text={preferences[TEXT_PROMPTS[layer].key]} />;
 }
 
 /** The meeting models and how often the notes are refreshed, saved on blur like the other fields. */

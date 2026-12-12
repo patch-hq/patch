@@ -3,22 +3,13 @@
 // knobs, the prompts Patch adds to Claude Code, and Claude Code's settings.json.
 
 import React from 'react';
-import { useRouter } from 'expo-router';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { SettingsSection } from '../SettingsSection';
-import {
-  LAYER_TITLE,
-  promptSummary,
-  toolsPromptSummary,
-  useToolsDefault,
-  type Layer,
-} from './AgentBehaviorSection';
 import { ClaudeSettingsRow } from './ClaudeSettingsSection';
 import { NoticeRow } from './hostText';
+import { PromptLink } from './PromptLink';
 import { ProviderOwnSettings } from './ProviderOwnSettings';
 import { SettingsPage } from './SettingsPage';
-import { SettingsButton } from './ui';
-import { Row } from '../ui/Row';
 
 export function ProviderSettingsPage(): React.ReactElement {
   const loaded = useSettingsStore((s) => s.data !== null);
@@ -39,34 +30,20 @@ export function ProviderSettingsPage(): React.ReactElement {
   );
 }
 
-/** The layers Patch adds on top of Claude Code, each with Edit. */
-function Layers(): React.ReactElement | null {
-  const preferences = useSettingsStore((s) => s.data?.preferences ?? null);
-  const router = useRouter();
-  const toolsDefault = useToolsDefault();
-  if (preferences === null) return null;
-  const edit = (layer: Layer): void =>
-    router.push({ pathname: '/settings/layer', params: { layer } });
-  const row = (layer: Layer, subtitle: string): React.ReactElement => (
-    <Row
-      key={layer}
-      title={LAYER_TITLE[layer]}
-      subtitle={subtitle}
-      subtitleTestID={`${layer}-summary`}
-      right={
-        <SettingsButton
-          testID={`${layer}-edit`}
-          label="Edit"
-          variant="quiet"
-          onPress={() => edit(layer)}
-        />
-      }
-    />
-  );
+/** The layers Patch adds on top of Claude Code, each a link into Settings → Prompts. */
+function Layers(): React.ReactElement {
   return (
     <SettingsSection title="Added to Claude Code" testID="harness-config">
-      {row('tools', toolsPromptSummary(preferences.harnessToolsPrompt, toolsDefault))}
-      {row('system', promptSummary(preferences.harnessSystemPrompt))}
+      <PromptLink
+        id="agent.tools-guidance"
+        title="Patch tools guidance"
+        emptyLabel="Off: agents get no guidance on Patch's tools."
+      />
+      <PromptLink
+        id="agent.system-prompt"
+        title="System prompt"
+        emptyLabel="Claude Code's own system prompt."
+      />
     </SettingsSection>
   );
 }

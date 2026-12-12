@@ -1,16 +1,11 @@
-// Every prompt Patch sends lives once, on the page for the feature it drives,
-// each Default or Custom, opening the shared full-screen editor.
+// Every prompt Patch sends is edited once, in Settings → Prompts; the page for the feature it
+// drives carries a link row to it, Default or Edited, with a one-line preview.
 
 import React from 'react';
 import { act } from 'react-test-renderer';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { DEFAULT_WATCH_CHECK_IN_PROMPT } from '@patch/wire';
-import {
-  AgentPage,
-  LayerEditor,
-  promptSummary,
-  TEXT_PROMPTS,
-} from '../src/components/settings/AgentBehaviorSection';
+import { PROMPT_CATALOGUE } from '@patch/wire';
+import { AgentPage } from '../src/components/settings/AgentBehaviorSection';
 import { VoicePersonEditor } from '../src/components/settings/VoiceProfilesSection';
 import { GoalsPage } from '../src/components/settings/GoalsSection';
 import {
@@ -18,7 +13,6 @@ import {
   MeetingsPage,
   VoicePage,
 } from '../src/components/settings/PreferenceSections';
-import { SETTINGS_PAGES } from '../src/components/settings/pages';
 import {
   renderRN,
   findHost,
@@ -92,51 +86,48 @@ afterEach(() => {
 });
 
 describe('Settings prompts', () => {
-  it('has no Prompts page of its own any more', () => {
-    expect(SETTINGS_PAGES.find((p) => p.id === 'prompts')).toBeUndefined();
-  });
-
-  it('every prompt sits on its own page previewed on one line, and opens its editor', async () => {
+  it('every prompt sits on its own page previewed on one line, and opens Prompts at it', async () => {
     const pages: Array<[React.ReactElement, string[]]> = [
-      [<AgentPage key="a" />, ['question-expired', 'watch-check-in', 'job-autonomy']],
-      [<ManagerPage key="m" />, ['manager', 'manager-voice']],
+      [<AgentPage key="a" />, ['agent.question-expired', 'agent.watch-check-in', 'job.autonomy']],
+      [<ManagerPage key="m" />, ['agent.manager-prompt', 'voice.manager.prompt']],
       [
         <VoicePage key="v" />,
         [
-          'voice-instructions',
-          'voice-relay-handoff-answer',
-          'voice-relay-chat-reply',
-          'voice-relay-unprompted',
-          'voice-relay-failure',
-          'voice-guest',
+          'voice.instructions',
+          'voice.relay.handoff-answer',
+          'voice.relay.chat-reply',
+          'voice.relay.unprompted',
+          'voice.relay.failure',
+          'voice.guest',
         ],
       ],
-      [<MeetingsPage key="me" />, ['meeting-now', 'meeting-notes', 'meeting-actions']],
+      [<MeetingsPage key="me" />, ['meeting.now', 'meeting.notes', 'meeting.actions']],
     ];
-    for (const [el, layers] of pages) {
+    for (const [el, ids] of pages) {
       const r = mount(el);
       await flush();
       // Voice calls folds its instructions away until the row is opened.
       if (queryTestId(r, 'voice-instructions-section') !== null) {
         await actAsync(() => get(r, 'voice-instructions-section').props.onPress());
       }
-      for (const layer of layers) {
-        expect(textOf(get(r, `prompt-${layer}-shown`))).toBe(
-          promptSummary(TEXT_PROMPTS[layer as keyof typeof TEXT_PROMPTS].fallback),
+      for (const id of ids) {
+        expect(textOf(get(r, `prompt-${id}-shown`))).toBe(
+          PROMPT_CATALOGUE.get(id).default.split('\n')[0],
         );
+        expect(textOf(get(r, `prompt-${id}-state`))).toBe('Default');
       }
     }
     const r = mount(<AgentPage />);
     await flush();
-    await actAsync(() => get(r, 'prompt-watch-check-in-edit').props.onPress());
+    await actAsync(() => get(r, 'prompt-agent.watch-check-in-open').props.onPress());
     expect(routerMock.push).toHaveBeenCalledWith({
-      pathname: '/settings/layer',
-      params: { layer: 'watch-check-in' },
+      pathname: '/settings/[page]',
+      params: { page: 'prompts', prompt: 'agent.watch-check-in' },
     });
-    // The goal judge keeps its own row on Goals.
+    // The goal judge's instructions link from Goals.
     const g = mount(<GoalsPage />);
     await flush();
-    expect(get(g, 'goal-judge-edit')).toBeTruthy();
+    expect(get(g, 'prompt-goal.judge.core-open')).toBeTruthy();
   });
 
   it('writes the check-in interval, and ignores a value that is not a positive whole number', async () => {
@@ -156,11 +147,17 @@ describe('Settings prompts', () => {
 
   it('previews an edited prompt', async () => {
     seedSettings({
-      preferences: { ...settingsFixture().preferences, watchCheckInPrompt: 'Mine.' },
+      preferences: {
+        ...settingsFixture().preferences,
+        promptOverrides: {
+          'agent.watch-check-in': { text: 'Mine.', baseHash: 'x', editedAt: 1 },
+        },
+      },
     });
     const r = mount(<AgentPage />);
     await flush();
-    expect(textOf(get(r, 'prompt-watch-check-in-shown'))).toBe('Mine.');
+    expect(textOf(get(r, 'prompt-agent.watch-check-in-shown'))).toBe('Mine.');
+    expect(textOf(get(r, 'prompt-agent.watch-check-in-state'))).toBe('Edited');
   });
 });
 
@@ -200,32 +197,6 @@ describe('Settings → Meetings models and timing', () => {
       await flush();
     });
     expect(api.setPreferences).toHaveBeenCalledWith({ meetingResearchSeconds: 120 });
-  });
-});
-
-describe('the check-in prompt editor', () => {
-  it('starts from the default, saves an edit, and Reset writes the default back', async () => {
-    const r = mount(<LayerEditor layer="watch-check-in" />);
-    expect(get(r, 'layer-editor-text').props.value).toBe(DEFAULT_WATCH_CHECK_IN_PROMPT);
-    expect(get(r, 'layer-editor-reset').props.disabled).toBe(true);
-    await actAsync(() => get(r, 'layer-editor-text').props.onChangeText('Still alive?'));
-    await actAsync(async () => {
-      get(r, 'layer-editor-save').props.onPress();
-      await flush();
-    });
-    expect(api.setPreferences).toHaveBeenCalledWith({ watchCheckInPrompt: 'Still alive?' });
-
-    seedSettings({
-      preferences: { ...settingsFixture().preferences, watchCheckInPrompt: 'Mine.' },
-    });
-    const r2 = mount(<LayerEditor layer="watch-check-in" />);
-    await actAsync(async () => {
-      get(r2, 'layer-editor-reset').props.onPress();
-      await flush();
-    });
-    expect(api.setPreferences).toHaveBeenCalledWith({
-      watchCheckInPrompt: DEFAULT_WATCH_CHECK_IN_PROMPT,
-    });
   });
 });
 
