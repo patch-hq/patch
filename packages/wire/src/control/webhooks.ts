@@ -4,6 +4,7 @@
 // chat against the access list and does the work.
 
 import { z } from 'zod';
+import { WebhookCheck, WebhookHandshake } from '../webhook.js';
 import { route } from './route.js';
 
 const chat = { chatId: z.string().min(1) };
@@ -22,16 +23,35 @@ const post = <B extends z.ZodTypeAny>(op: string, b: B) =>
   });
 
 export const webhookList = post('list', body({ group: name.optional() }));
-export const webhookGet = post('get', body({ webhook: name }));
-export const webhookCreate = post('create', body({ name, sender: name, groups: names.optional() }));
+export const webhookGet = post('get', body({ webhook: name, showSecret: z.boolean().optional() }));
+export const webhookCreate = post(
+  'create',
+  body({
+    name,
+    sender: name,
+    secret: name.optional(),
+    check: WebhookCheck.optional(),
+    handshake: WebhookHandshake.optional(),
+    groups: names.optional(),
+  }),
+);
 export const webhookUpdate = post(
   'update',
-  body({ webhook: name, name: name.optional(), sender: name.optional() }),
+  body({
+    webhook: name,
+    name: name.optional(),
+    sender: name.optional(),
+    secret: name.optional(),
+    check: WebhookCheck.optional(),
+    /** `null` removes the handshake. */
+    handshake: WebhookHandshake.nullable().optional(),
+  }),
 );
 export const webhookRotate = post(
   'rotate',
   body({ webhook: name, keepOldFor: keepOldFor.optional() }),
 );
+export const webhookEndPrevious = post('end_previous_secret', body({ webhook: name }));
 export const webhookDelete = post('delete', body({ webhook: name }));
 
 export const webhookGroups = post('groups', body({}));
@@ -81,6 +101,7 @@ export const WEBHOOK_ROUTES = {
   create: webhookCreate,
   update: webhookUpdate,
   rotate: webhookRotate,
+  end_previous_secret: webhookEndPrevious,
   delete: webhookDelete,
   groups: webhookGroups,
   group_create: webhookGroupCreate,

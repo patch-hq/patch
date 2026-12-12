@@ -254,6 +254,22 @@ export function buildJobsArea(
     jobs,
     requests: requestLog,
     access: new AccessStore(accountDir),
+    last: (addressId) => jobLogs.readLast(addressId),
+    // The chat hears it as it hears a subscription's own message: an input to its host, held while the host is away.
+    notifyChat: (chatId, text) => {
+      const hostId = chatRegistry.get(chatId)?.hostId ?? null;
+      if (hostId === null) {
+        log.error({ chatId, text }, 'webhooks: could not tell a chat, its host is not known');
+        return;
+      }
+      hostLink.sendTo(hostId, 'webhooks-notice', {
+        type: 'chat.input',
+        chatId,
+        message: text,
+        localId: `webhook-note-${idGenerator()}`,
+        origin: 'machine',
+      });
+    },
   });
   registerWebhookRoutes(app, {
     jobs,

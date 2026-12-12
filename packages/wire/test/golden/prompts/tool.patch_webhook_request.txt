@@ -1,2 +1,2 @@
-One request in full: headers, body, when it arrived, and whether it was accepted.
+One request in full: headers, body, when it arrived, whether it was accepted, and if not, why (missing, mismatch, stale, malformed, no secret) with the signature it got and the one it expected.
 [param] id: Request id.

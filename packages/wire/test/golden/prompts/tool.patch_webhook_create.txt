@@ -1,5 +1,11 @@
-Make a new webhook. Returns the URL and secret to give to whatever sends to it.
+Make a new webhook. Returns the URL and secret.
 [param] name: What sends to it, e.g. "Phone".
-[param] sender: A preset (GitHub, Stripe, Telegram…), "bearer" or "other". Sets how requests are checked.
+[param] sender: A preset (GitHub, GitLab, Home Assistant, Linear, Notion, Slack, Standard Webhooks, Stripe, Svix, Telegram, Todoist), "bearer", "none" or "other". Sets how requests are checked.
+[param] secret: The sender's own secret, for senders that make it themselves (Stripe's whsec_…, Linear). Omitted: Patch makes one.
+[param] secret: The sender's own secret, for senders that make it themselves (Stripe's whsec_…, Linear). Omitted: Patch makes one.
+[param] check: Only with sender "other": how a request proves it is genuine. A token in a header, query or body field, or an HMAC signature (header, hash, encoding, signed text, timestamp tolerance).
+[param] check: Only with sender "other": how a request proves it is genuine. A token in a header, query or body field, or an HMAC signature (header, hash, encoding, signed text, timestamp tolerance).
+[param] handshake: Only with sender "other": for senders that verify the receiver first (an echo reply, or saving the secret they offer).
+[param] handshake: Only with sender "other": for senders that verify the receiver first (an echo reply, or saving the secret they offer).
 [param] groups: Groups to put it in.
 [param] groups: Groups to put it in.

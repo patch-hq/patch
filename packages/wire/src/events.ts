@@ -8050,6 +8050,7 @@ export const PatchWebhooksOp = z.enum([
   'create',
   'update',
   'rotate',
+  'end_previous_secret',
   'delete',
   'groups',
   'group_create',

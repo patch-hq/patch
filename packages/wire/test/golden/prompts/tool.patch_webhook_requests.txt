@@ -1,4 +1,4 @@
-Read the requests a webhook or group has received, newest first. Bodies are cut short; use patch_webhook_request for one in full. Returns the total that match and a cursor for the next page.
+Read requests newest first, with the total that match and a cursor for the next page. Bodies are cut short; use patch_webhook_request for one in full.
 [param] webhook: Webhook name.
 [param] webhook: Webhook name.
 [param] group: Group name: requests from all its webhooks.

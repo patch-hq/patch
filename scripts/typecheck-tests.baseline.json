@@ -302,7 +302,6 @@
     "test/is-main.test.ts TS7016 Could not find a declaration file for module '../../../scripts/lib/is-main.mjs'. '/scripts/lib/is-main.mjs' implicitly has an 'any' type.": 1,
     "test/jobs-archive.test.ts TS2345 Argument of type '_' is not assignable to parameter of type 'DispatcherOptions'.": 1,
     "test/jobs-autonomy-prompt.test.ts TS2345 Argument of type '_' is not assignable to parameter of type 'DispatcherOptions'.": 2,
-    "test/jobs-chat-ticks.test.ts TS2322 Type '_' is not assignable to type '_'.": 1,
     "test/jobs-concurrency.test.ts TS2322 Type '_' is not assignable to type '_'.": 1,
     "test/jobs-concurrency.test.ts TS2345 Argument of type '_' is not assignable to parameter of type 'DispatcherOptions'.": 26,
     "test/jobs-concurrency.test.ts TS2345 Argument of type '_' is not assignable to parameter of type '_'.": 1,

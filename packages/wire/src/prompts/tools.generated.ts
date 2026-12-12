@@ -905,7 +905,7 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
     {
       name: 'patch_subscribe',
       description:
-        'Wake this chat when a webhook or group receives a request that matches the filter. Asks the user to allow it unless this chat is on the access list. Lasts until you unsubscribe.',
+        'Wake this chat with each matching request. Asks the user to allow it unless this chat has access. Lasts until you unsubscribe.',
       params: [
         {
           path: 'webhook',
@@ -928,7 +928,7 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
     },
     {
       name: 'patch_subscription_update',
-      description: "Change a subscription's filter or description.",
+      description: 'Change a subscription.',
       params: [
         {
           path: 'subscription',
@@ -1222,8 +1222,7 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
     },
     {
       name: 'patch_webhook_create',
-      description:
-        'Make a new webhook. Returns the URL and secret to give to whatever sends to it.',
+      description: 'Make a new webhook. Returns the URL and secret.',
       params: [
         {
           path: 'name',
@@ -1232,7 +1231,22 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
         {
           path: 'sender',
           description:
-            'A preset (GitHub, Stripe, Telegram…), "bearer" or "other". Sets how requests are checked.',
+            'A preset (GitHub, GitLab, Home Assistant, Linear, Notion, Slack, Standard Webhooks, Stripe, Svix, Telegram, Todoist), "bearer", "none" or "other". Sets how requests are checked.',
+        },
+        {
+          path: 'secret',
+          description:
+            "The sender's own secret, for senders that make it themselves (Stripe's whsec_…, Linear). Omitted: Patch makes one.",
+        },
+        {
+          path: 'check',
+          description:
+            'Only with sender "other": how a request proves it is genuine. A token in a header, query or body field, or an HMAC signature (header, hash, encoding, signed text, timestamp tolerance).',
+        },
+        {
+          path: 'handshake',
+          description:
+            'Only with sender "other": for senders that verify the receiver first (an echo reply, or saving the secret they offer).',
         },
         {
           path: 'groups',
@@ -1252,13 +1266,28 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
       ],
     },
     {
-      name: 'patch_webhook_get',
-      description:
-        'One webhook in full: sender, URL, groups, and the jobs and chats listening to it. The secret is included only for chats on the access list.',
+      name: 'patch_webhook_end_previous_secret',
+      description: 'Stop accepting the old secret now, before its overlap runs out.',
       params: [
         {
           path: 'webhook',
           description: 'Webhook name.',
+        },
+      ],
+    },
+    {
+      name: 'patch_webhook_get',
+      description:
+        'One webhook in full: sender, URL, how requests are checked, groups, the last request it turned away and why, and the jobs and chats listening to it.',
+      params: [
+        {
+          path: 'webhook',
+          description: 'Webhook name.',
+        },
+        {
+          path: 'show_secret',
+          description:
+            'Include the secret, and the previous one while it is still accepted. Needs chat access.',
         },
       ],
     },
@@ -1316,7 +1345,7 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
     },
     {
       name: 'patch_webhook_group_rename',
-      description: 'Rename a group.',
+      description: 'Rename a group. Its webhooks and subscriptions stay.',
       params: [
         {
           path: 'group',
@@ -1336,7 +1365,7 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
     {
       name: 'patch_webhook_request',
       description:
-        'One request in full: headers, body, when it arrived, and whether it was accepted.',
+        'One request in full: headers, body, when it arrived, whether it was accepted, and if not, why (missing, mismatch, stale, malformed, no secret) with the signature it got and the one it expected.',
       params: [
         {
           path: 'id',
@@ -1347,7 +1376,7 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
     {
       name: 'patch_webhook_requests',
       description:
-        'Read the requests a webhook or group has received, newest first. Bodies are cut short; use patch_webhook_request for one in full. Returns the total that match and a cursor for the next page.',
+        'Read requests newest first, with the total that match and a cursor for the next page. Bodies are cut short; use patch_webhook_request for one in full.',
       params: [
         {
           path: 'webhook',
@@ -1381,8 +1410,7 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
     },
     {
       name: 'patch_webhook_rotate_secret',
-      description:
-        "Replace a webhook's secret. The old one can keep working for a while so the sender can be updated without losing requests.",
+      description: "Replace a webhook's secret with a new one and return it.",
       params: [
         {
           path: 'webhook',
@@ -1390,13 +1418,14 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
         },
         {
           path: 'keep_old_for',
-          description: '"none", "1h", "24h" or "7d". Default "none".',
+          description:
+            'How long the old secret still works, so the sender can be updated without losing requests: "none", "1h", "24h" or "7d". Default "none".',
         },
       ],
     },
     {
       name: 'patch_webhook_update',
-      description: 'Rename a webhook or change its sender.',
+      description: 'Change a webhook. A new check applies from the next request.',
       params: [
         {
           path: 'webhook',
@@ -1410,12 +1439,24 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
           path: 'sender',
           description: 'New sender.',
         },
+        {
+          path: 'secret',
+          description:
+            "Replace the secret with the sender's own. To make a new one, use patch_webhook_rotate_secret.",
+        },
+        {
+          path: 'check',
+          description: 'Only with sender "other": the new check.',
+        },
+        {
+          path: 'handshake',
+          description: 'Only with sender "other": the new handshake, or null to remove it.',
+        },
       ],
     },
     {
       name: 'patch_webhooks',
-      description:
-        'List every webhook, with its groups and how many requests it took today. Anyone can call this.',
+      description: 'List every webhook, with its groups and how many requests it took today.',
       params: [
         {
           path: 'group',

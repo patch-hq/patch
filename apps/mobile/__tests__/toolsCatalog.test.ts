@@ -45,6 +45,7 @@ const EXPECTED_PATCH_TOOLS = [
   'patch_webhook_create',
   'patch_webhook_update',
   'patch_webhook_rotate_secret',
+  'patch_webhook_end_previous_secret',
   'patch_webhook_delete',
   'patch_webhook_groups',
   'patch_webhook_group_create',

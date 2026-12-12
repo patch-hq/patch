@@ -395,22 +395,24 @@ const PATCH_TOOLS: ToolCatalogEntry[] = [
     name: patchToolId('patch_webhook_get'),
     label: 'patch_webhook_get',
     category: 'patch',
-    description: 'Shows one webhook in full; the secret only for allowed chats.',
-    params: 'webhook: string',
+    description: 'Shows one webhook in full, with its check and the last request it turned away.',
+    params: 'webhook: string, show_secret?: boolean',
   },
   {
     name: patchToolId('patch_webhook_create'),
     label: 'patch_webhook_create',
     category: 'patch',
     description: 'Makes a new webhook and returns its URL and secret.',
-    params: 'name: string, sender: string, groups?: string[]',
+    params:
+      'name: string, sender: string, secret?: string, check?: object, handshake?: object, groups?: string[]',
   },
   {
     name: patchToolId('patch_webhook_update'),
     label: 'patch_webhook_update',
     category: 'patch',
-    description: 'Renames a webhook or changes its sender.',
-    params: 'webhook: string, name?: string, sender?: string',
+    description: 'Changes a webhook: its name, sender, secret, check or handshake.',
+    params:
+      'webhook: string, name?: string, sender?: string, secret?: string, check?: object, handshake?: object | null',
   },
   {
     name: patchToolId('patch_webhook_rotate_secret'),
@@ -418,6 +420,13 @@ const PATCH_TOOLS: ToolCatalogEntry[] = [
     category: 'patch',
     description: "Replaces a webhook's secret, optionally keeping the old one for a while.",
     params: 'webhook: string, keep_old_for?: string',
+  },
+  {
+    name: patchToolId('patch_webhook_end_previous_secret'),
+    label: 'patch_webhook_end_previous_secret',
+    category: 'patch',
+    description: 'Stops accepting the old secret now.',
+    params: 'webhook: string',
   },
   {
     name: patchToolId('patch_webhook_delete'),
@@ -480,7 +489,7 @@ const PATCH_TOOLS: ToolCatalogEntry[] = [
     name: patchToolId('patch_webhook_request'),
     label: 'patch_webhook_request',
     category: 'patch',
-    description: 'Reads one request in full.',
+    description: 'Reads one request in full, with why it was turned away if it was.',
     params: 'id: string',
   },
   {

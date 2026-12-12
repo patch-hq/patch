@@ -15,6 +15,8 @@ import {
   type WebhookAddressView,
   type WebhookCheck,
   type WebhookGroupView,
+  type WebhookHandshake,
+  type WebhookLast,
   type WebhookRequest,
   type WebhookRequestPage,
   type WebhookRequestQuery,
@@ -41,16 +43,13 @@ export class WebhookServiceError extends Error {
 export const ACCESS_REFUSAL =
   'This chat is not allowed to do that. The user must allow it in Jobs → Webhooks → Chat access.';
 
-/** The check a tool's "bearer" and "other" senders mean. */
+/** The check a tool's "bearer" sender means; "none" is `NONE_CHECK`, and "other" brings its own. */
 export const BEARER_CHECK: WebhookCheck = {
   type: 'token',
   from: { in: 'header', name: 'authorization' },
   prefix: 'Bearer ',
 };
-export const OTHER_CHECK: WebhookCheck = {
-  type: 'token',
-  from: { in: 'header', name: 'x-webhook-secret' },
-};
+export const NONE_CHECK: WebhookCheck = { type: 'none' };
 
 export type Target = { kind: 'webhook'; id: string } | { kind: 'group'; id: string };
 
@@ -58,6 +57,13 @@ export interface WebhookServiceDeps {
   jobs: JobsInterface & AddressBook;
   requests: RequestLog;
   access: AccessStore;
+  /** The latest request an address received and the latest it turned away. */
+  last: (addressId: string) => WebhookLast;
+  /**
+   * Says something to a chat, by the path a subscription's own message takes.
+   * A chat that cannot be reached is the notifier's to log; it must not undo what was done.
+   */
+  notifyChat: (chatId: string, text: string) => void;
   nowMs?: () => number;
   /** Test hook. */
   secret?: () => string;
@@ -68,14 +74,25 @@ export interface WebhookServiceDeps {
 export interface WebhookInfo {
   id: string;
   name: string;
-  /** The preset's label, `bearer`, or `other`. */
+  /** The preset's label, `bearer`, `none` or `other`. */
   sender: string;
   /** `/api/webhooks/<id>`: the server's address goes in front. */
   path: string;
   groups: { id: string; name: string }[];
   requestsToday: number;
-  /** Present only for a chat with access. */
+  /** How a request proves it is genuine. */
+  check: WebhookCheck;
+  handshake?: WebhookHandshake;
+  /** The latest request turned away, and why. The signatures compared come only with the secrets. */
+  lastRejection?: {
+    at: number;
+    code: string;
+    field?: string;
+    signature?: { received: string; expected: string; signedText: string };
+  };
+  /** Only when secrets are asked for: the secret, and the one before it while it is still accepted. */
   secret?: string;
+  previousSecret?: { secret: string; until: string };
   listeners?: { jobs: { id: string; name: string }[]; chats: string[] };
 }
 
@@ -134,8 +151,9 @@ export class WebhookService {
     throw new WebhookServiceError('not_found', `no group "${ref}"`);
   }
 
-  private senderLabel(a: WebhookAddressView): string {
+  senderLabel(a: WebhookAddressView): string {
     if (a.preset) return webhookPreset(a.preset)?.label ?? a.preset;
+    if (a.check.type === 'none') return 'none';
     if (a.check.type === 'token' && a.check.from.name === 'authorization') return 'bearer';
     return 'other';
   }
@@ -146,6 +164,7 @@ export class WebhookService {
       const g = this.deps.jobs.getGroup(id);
       return g ? [{ id, name: g.name }] : [];
     });
+    const rejected = this.deps.last(a.id).rejected;
     const jobs = [
       ...this.deps.jobs.jobsOnAddress(a.id),
       ...(a.groups ?? []).flatMap((g) => this.deps.jobs.jobsOnGroup(g)),
@@ -157,7 +176,27 @@ export class WebhookService {
       path: `/api/webhooks/${a.id}`,
       groups,
       requestsToday: this.deps.requests.countSince(a.id, startOfDay(this.nowMs())),
+      check: a.check,
+      ...(a.handshake ? { handshake: a.handshake } : {}),
+      ...(rejected?.rejected
+        ? {
+            lastRejection: {
+              at: rejected.at,
+              code: rejected.rejected.code,
+              ...(rejected.rejected.field !== undefined ? { field: rejected.rejected.field } : {}),
+              ...(withSecrets && rejected.signature ? { signature: rejected.signature } : {}),
+            },
+          }
+        : {}),
       ...(withSecrets && a.secret !== undefined ? { secret: a.secret } : {}),
+      ...(withSecrets && a.previousSecret && a.previousSecret.until > this.nowMs()
+        ? {
+            previousSecret: {
+              secret: a.previousSecret.secret,
+              until: new Date(a.previousSecret.until).toISOString(),
+            },
+          }
+        : {}),
       listeners: {
         jobs: jobs.map((j) => ({ id: j.id, name: j.name })),
         chats: [...new Set(jobs.flatMap((j) => (j.ownerChatId ? [j.ownerChatId] : [])))],
@@ -192,9 +231,17 @@ export class WebhookService {
 
   /** A new webhook on its own, with a generated secret where a check needs one. */
   createAddress(body: WebhookAddressCreate): { address: WebhookAddressView; secret?: string } {
-    const { check, preset, handshake } = this.checkFor(body);
+    const { check, preset, handshake: presetHandshake } = this.checkFor(body);
+    const handshake = body.handshake ?? presetHandshake;
+    if (body.handshake !== undefined && body.check === undefined) {
+      throw new WebhookServiceError('invalid_input', '`handshake` goes with `check`');
+    }
+    if (body.secret !== undefined && check.type === 'none') {
+      throw new WebhookServiceError('invalid_input', 'a webhook with no check has no secret');
+    }
     const secret =
-      check.type === 'none' || handshake?.type === 'saveSecret' ? undefined : this.makeSecret();
+      body.secret ??
+      (check.type === 'none' || handshake?.type === 'saveSecret' ? undefined : this.makeSecret());
     try {
       const address = this.deps.jobs.createStandaloneAddress({
         id: `a_${(this.deps.idGenerator ?? ulid)()}`,
@@ -211,20 +258,38 @@ export class WebhookService {
     }
   }
 
-  /** Sender in a tool's words: a preset id or label, `bearer`, or `other`. */
-  senderToCheck(sender: string): {
+  /**
+   * Sender in a tool's words: a preset id or label, `bearer`, `none`, or `other`
+   * (which is whatever `check` says, and so needs one).
+   */
+  senderToCheck(
+    sender: string,
+    check?: WebhookCheck,
+  ): {
     preset?: string;
     bearer?: true;
     check?: WebhookCheck;
   } {
     const s = sender.trim().toLowerCase();
+    if (s === 'other') {
+      if (!check) {
+        throw new WebhookServiceError(
+          'invalid_input',
+          'sender "other" needs `check`: how a request proves it is genuine',
+        );
+      }
+      return { check };
+    }
+    if (check !== undefined) {
+      throw new WebhookServiceError('invalid_input', '`check` goes only with sender "other"');
+    }
     if (s === 'bearer') return { bearer: true };
-    if (s === 'other') return { check: OTHER_CHECK };
+    if (s === 'none') return { check: NONE_CHECK };
     const preset = webhookPreset(s.replace(/[\s_-]/g, ''));
     if (!preset) {
       throw new WebhookServiceError(
         'invalid_input',
-        `unknown sender "${sender}": use a preset such as GitHub or Stripe, "bearer" or "other"`,
+        `unknown sender "${sender}": use a preset such as GitHub or Stripe, "bearer", "none" or "other"`,
       );
     }
     return { preset: preset.id };
@@ -278,15 +343,28 @@ export class WebhookService {
 
   deleteAddress(id: string): { endedSubscriptions: { id: string; chatId: string }[] } {
     const current = this.resolveAddress(id);
-    const ended = this.deps.jobs
-      .jobsOnAddress(current.id)
-      .flatMap((j) => (j.ownerChatId ? [{ id: j.id, chatId: j.ownerChatId }] : []));
+    const listeners = this.deps.jobs.jobsOnAddress(current.id);
     try {
       this.deps.jobs.deleteAddress(current.id);
     } catch (err) {
       throw asServiceError(err);
     }
     this.deps.requests.removeAddress(current.id);
+    return this.tellEnded(listeners, `the webhook "${current.name}" was deleted`);
+  }
+
+  /** Tells each chat that lost a subscription or watch which one, and why; returns who was told. */
+  private tellEnded(
+    listeners: Job[],
+    why: string,
+  ): { endedSubscriptions: { id: string; chatId: string }[] } {
+    const ended: { id: string; chatId: string }[] = [];
+    for (const j of listeners) {
+      if (!j.ownerChatId) continue;
+      ended.push({ id: j.id, chatId: j.ownerChatId });
+      const kind = j.subscription === true ? 'subscription' : 'watch';
+      this.deps.notifyChat(j.ownerChatId, `Your ${kind} "${j.name}" has ended: ${why}.`);
+    }
     return { endedSubscriptions: ended };
   }
 
@@ -294,15 +372,13 @@ export class WebhookService {
 
   deleteGroup(ref: string): { endedSubscriptions: { id: string; chatId: string }[] } {
     const g = this.resolveGroup(ref);
-    const ended = this.deps.jobs
-      .jobsOnGroup(g.id)
-      .flatMap((j) => (j.ownerChatId ? [{ id: j.id, chatId: j.ownerChatId }] : []));
+    const listeners = this.deps.jobs.jobsOnGroup(g.id);
     try {
       this.deps.jobs.deleteGroup(g.id);
     } catch (err) {
       throw asServiceError(err);
     }
-    return { endedSubscriptions: ended };
+    return this.tellEnded(listeners, `the group "${g.name}" was deleted`);
   }
 
   // ---- the request log ----------------------------------------------------
@@ -461,6 +537,10 @@ export class WebhookService {
     for (const j of this.deps.jobs.list()) {
       if (j.subscription === true && j.ownerChatId === job.ownerChatId && !j.enabled) {
         this.deps.jobs.enable(j.id);
+        this.deps.notifyChat(
+          job.ownerChatId,
+          `Your subscription "${j.name}" to ${this.targetOf(j)} is now on: the user allowed this chat to use webhooks.`,
+        );
       }
     }
     return { chatId: job.ownerChatId, access };
@@ -471,7 +551,24 @@ export class WebhookService {
     if (!job || job.subscription !== true) {
       throw new WebhookServiceError('not_found', `no subscription ${jobId}`);
     }
+    const target = this.targetOf(job);
     this.deps.jobs.delete(jobId);
+    if (job.ownerChatId !== undefined) {
+      this.deps.notifyChat(
+        job.ownerChatId,
+        `Your subscription "${job.name}" to ${target} was removed: the user did not allow this chat to subscribe.`,
+      );
+    }
+  }
+
+  /** What a subscription listens to, in words: `the webhook "Phone"` or `the group "Personal"`. */
+  private targetOf(job: Job): string {
+    const t = job.trigger;
+    if (t.type !== 'webhook') return 'a webhook';
+    const group = t.group ? this.deps.jobs.getGroup(t.group) : null;
+    if (group) return `the group "${group.name}"`;
+    const address = t.address ? this.deps.jobs.getAddress(t.address) : null;
+    return address ? `the webhook "${address.name}"` : 'a webhook';
   }
 }
 

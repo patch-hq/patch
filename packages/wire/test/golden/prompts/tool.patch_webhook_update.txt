@@ -1,6 +1,12 @@
-Rename a webhook or change its sender.
+Change a webhook. A new check applies from the next request.
 [param] webhook: Webhook name.
 [param] name: New name.
 [param] name: New name.
 [param] sender: New sender.
 [param] sender: New sender.
+[param] secret: Replace the secret with the sender's own. To make a new one, use patch_webhook_rotate_secret.
+[param] secret: Replace the secret with the sender's own. To make a new one, use patch_webhook_rotate_secret.
+[param] check: Only with sender "other": the new check.
+[param] check: Only with sender "other": the new check.
+[param] handshake: Only with sender "other": the new handshake, or null to remove it.
+[param] handshake: Only with sender "other": the new handshake, or null to remove it.

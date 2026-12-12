@@ -97,7 +97,7 @@ describe('webhook tools', () => {
       );
       expect(described, name).toEqual(text.params);
     }
-    expect(Object.keys(WEBHOOK_TOOL_TEXT)).toHaveLength(18);
+    expect(Object.keys(WEBHOOK_TOOL_TEXT)).toHaveLength(19);
   });
 
   it('the required arguments are the ones the design marks required', async () => {
@@ -110,6 +110,7 @@ describe('webhook tools', () => {
     expect(required('patch_webhooks')).toEqual([]);
     expect(required('patch_webhook_create')).toEqual(['name', 'sender']);
     expect(required('patch_webhook_rotate_secret')).toEqual(['webhook']);
+    expect(required('patch_webhook_end_previous_secret')).toEqual(['webhook']);
     expect(required('patch_webhook_requests')).toEqual([]);
     expect(required('patch_subscribe')).toEqual(['description', 'filter']);
     expect(required('patch_subscription_update')).toEqual(['subscription']);
@@ -122,16 +123,52 @@ describe('webhook tools', () => {
       ['patch_webhooks', {}, 'list', {}],
       ['patch_webhook_get', { webhook: 'Phone' }, 'get', { webhook: 'Phone' }],
       [
+        'patch_webhook_get',
+        { webhook: 'Phone', show_secret: true },
+        'get',
+        { webhook: 'Phone', showSecret: true },
+      ],
+      [
         'patch_webhook_create',
         { name: 'Phone', sender: 'bearer', groups: ['A'] },
         'create',
         { name: 'Phone', sender: 'bearer', groups: ['A'] },
       ],
       [
+        'patch_webhook_create',
+        {
+          name: 'Mine',
+          sender: 'other',
+          secret: 's3',
+          check: { type: 'token', from: { in: 'header', name: 'x-key' } },
+          handshake: { type: 'saveSecret', field: 'secret' },
+        },
+        'create',
+        {
+          name: 'Mine',
+          sender: 'other',
+          secret: 's3',
+          check: { type: 'token', from: { in: 'header', name: 'x-key' } },
+          handshake: { type: 'saveSecret', field: 'secret' },
+        },
+      ],
+      [
         'patch_webhook_update',
         { webhook: 'Phone', name: 'Mobile' },
         'update',
         { webhook: 'Phone', name: 'Mobile' },
+      ],
+      [
+        'patch_webhook_update',
+        { webhook: 'Phone', secret: 'whsec_x', handshake: null },
+        'update',
+        { webhook: 'Phone', secret: 'whsec_x', handshake: null },
+      ],
+      [
+        'patch_webhook_end_previous_secret',
+        { webhook: 'Phone' },
+        'end_previous_secret',
+        { webhook: 'Phone' },
       ],
       [
         'patch_webhook_rotate_secret',

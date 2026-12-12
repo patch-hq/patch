@@ -231,6 +231,12 @@ export const WebhookRejection = z
   .strict();
 export type WebhookRejection = z.infer<typeof WebhookRejection>;
 
+/** The signature a request carried, the one it should have carried, and the text that was signed. */
+export const WebhookSignatureDetail = z
+  .object({ received: z.string(), expected: z.string(), signedText: z.string() })
+  .strict();
+export type WebhookSignatureDetail = z.infer<typeof WebhookSignatureDetail>;
+
 /** The most recent request that passed, or was turned away, as the job saw it. */
 export const WebhookLastRequest = z
   .object({
@@ -245,10 +251,7 @@ export const WebhookLastRequest = z
     body: z.string(),
     bodyTruncated: z.boolean().optional(),
     /** Present on a rejection that compared signatures. */
-    signature: z
-      .object({ received: z.string(), expected: z.string(), signedText: z.string() })
-      .strict()
-      .optional(),
+    signature: WebhookSignatureDetail.optional(),
   })
   .strict();
 export type WebhookLastRequest = z.infer<typeof WebhookLastRequest>;
@@ -331,6 +334,10 @@ export const WebhookAddressCreate = z
     bearer: z.literal(true).optional(),
     /** Any other check (`other`). */
     check: WebhookCheck.optional(),
+    /** The sender's own secret, for a sender that makes it itself. Omitted: one is generated. */
+    secret: z.string().min(1).optional(),
+    /** With `check`: for a sender that verifies the receiver first. */
+    handshake: WebhookHandshake.optional(),
     /** Group ids to put it in. */
     groups: z.array(z.string().min(1)).optional(),
   })
@@ -393,6 +400,8 @@ export const WebhookRequest = z
     at: z.number().int(),
     outcome: WebhookRequestOutcome,
     rejected: WebhookRejection.optional(),
+    /** What a signature check compared, on a rejection that compared one. */
+    signature: WebhookSignatureDetail.optional(),
     method: z.string(),
     headers: z.record(z.string(), z.string()),
     /** The body as received, to 256 KB; cut to 2 KB in a list. */
