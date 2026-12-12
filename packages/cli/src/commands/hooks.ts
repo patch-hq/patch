@@ -13,17 +13,22 @@ import { loadConfig } from '../config.js';
 interface JobShape {
   id: string;
   name?: string;
-  trigger?: { type: string; address?: string };
+  trigger?: { type: string; address?: string; group?: string };
 }
 
 /**
  * The live URL a webhook job's sender posts to: its address's. Several jobs on
  * one address share the URL, and each job's own conditions decide what it takes
- * (spec/08 § Addresses). Null for a job with no webhook trigger.
+ * (spec/08 § Addresses). A job on a group has no URL of its own: every address
+ * in the group posts to it, so it is shown as `group <id>`. Null for a job with
+ * no webhook trigger.
  */
 function ingressUrl(serverUrl: string, job: JobShape): string | null {
-  if (job.trigger?.type !== 'webhook' || job.trigger.address === undefined) return null;
-  return `${serverUrl.replace(/\/$/, '')}/api/webhooks/${job.trigger.address}`;
+  if (job.trigger?.type !== 'webhook') return null;
+  if (job.trigger.address !== undefined) {
+    return `${serverUrl.replace(/\/$/, '')}/api/webhooks/${job.trigger.address}`;
+  }
+  return job.trigger.group !== undefined ? `group ${job.trigger.group}` : null;
 }
 
 export function registerHooksCommands(program: Command): void {

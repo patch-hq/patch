@@ -78,8 +78,10 @@ export function WhenSection(props: SectionProps & { jobs: readonly Job[] }): JSX
       />
       {trigger.type === 'cron' || trigger.type === 'recurrence' ? (
         <ScheduleBox {...props} trigger={trigger} />
+      ) : trigger.group !== undefined ? (
+        <p>Listens on a group of webhooks.</p>
       ) : (
-        <WebhookSection {...props} address={trigger.address} />
+        <WebhookSection {...props} address={trigger.address ?? ''} />
       )}
     </section>
   );
