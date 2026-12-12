@@ -1851,12 +1851,15 @@ export const HostChatFacts = z
     waitingForConnection: z.boolean().optional(),
     /**
      * A turn owed on it is waiting to be tried again after a failure that passes: the provider erroring
-     * (`outage`) or a failure nothing named (`broken`, `attempt` of `of`), and when it goes again. Null when none is.
+     * (`outage`), the provider not answering while the host's server link is up (an `outage` marked `unreachable`, naming `provider`) or a
+     * failure nothing named (`broken`, `attempt` of `of`), and when it goes again. Null when none is.
      */
     retrying: z
       .object({
         retryAt: z.number().int().optional(),
         cause: z.enum(['outage', 'broken']).optional(),
+        unreachable: z.boolean().optional(),
+        provider: z.string().min(1).optional(),
         attempt: z.number().int().positive().optional(),
         of: z.number().int().positive().optional(),
       })

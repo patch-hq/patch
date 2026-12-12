@@ -5,6 +5,7 @@
 // status reflects the chat as a whole; and a side branch can send its
 // conclusion back into its parent track.
 
+import { TurnFailedError } from '../src/providers/claude/limits.js';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { editPrompts, resetPrompts } from './helpers/promptEdits.js';
 
@@ -404,7 +405,7 @@ describe('spec/04 § Branching — parallel branches', () => {
       attempts += 1;
       return (async function* () {
         yield* [];
-        throw new Error('API Error: 400 invalid_request_error');
+        throw new TurnFailedError('API Error: 400 invalid_request_error', undefined, false, true);
       })();
     }) as typeof sdk.run;
     await sideAt(daemon, { chatId, seq: firstTurn.seq, message: 'side boom', localId: 's1' });

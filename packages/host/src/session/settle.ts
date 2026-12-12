@@ -57,6 +57,7 @@ export class TurnLoop {
         throw ended;
       }
       run.naturalEnd = 'completed';
+      if (!policy.settlesChat && run.track) host.parks.forgetBranchTries(chatId, run.track);
       // The turn's closing words are on the state before any frame that reports the turn over.
       if (policy.settlesChat) host.stampTurnSummary(run);
       return true;

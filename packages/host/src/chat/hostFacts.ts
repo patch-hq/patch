@@ -1,4 +1,4 @@
-import type { HostChatFacts, HostChatFactsEvent } from '@patch/wire';
+import { providerLabelForModel, type HostChatFacts, type HostChatFactsEvent } from '@patch/wire';
 import type { ChatPart } from './context.js';
 import type { ChatState } from '../chatState.js';
 import { RETRY_POLICY } from '../retryPolicy.js';
@@ -23,10 +23,11 @@ function isAtRest(f: HostChatFacts): boolean {
   );
 }
 
-function retryingOf(wait: Wait | undefined): HostChatFacts['retrying'] {
+function retryingOf(wait: Wait | undefined, model: string | undefined): HostChatFacts['retrying'] {
   if (wait === undefined || wait.cause === 'network') return null;
   return {
     cause: wait.cause,
+    ...(wait.unreachable ? { unreachable: true, provider: providerLabelForModel(model) } : {}),
     attempt: wait.attempt,
     ...(wait.cause === 'broken' ? { of: RETRY_POLICY.broken.tries } : {}),
     ...(wait.retryAt !== undefined ? { retryAt: wait.retryAt } : {}),
@@ -105,7 +106,7 @@ export class HostFacts {
             ...recovery.parkState(chatId),
           }
         : null,
-      retrying: retryingOf(this.host.parks.waitOf(chatId)),
+      retrying: retryingOf(this.host.parks.waitOf(chatId), s.model),
       ...(this.host.parks.waitOf(chatId)?.cause === 'network'
         ? { waitingForConnection: true }
         : {}),

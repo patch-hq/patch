@@ -3,7 +3,7 @@ import type { LimitNext, TurnLimit } from '@patch/wire';
 import { harnessTraitsForModel } from '../harnesses.js';
 import type { ChatPart } from './context.js';
 import { KeyedTimers } from './keyedTimers.js';
-import { backoffMs, RETRY_POLICY, type RetryClass } from '../retryPolicy.js';
+import { backoffMs, type RetryClass } from '../retryPolicy.js';
 
 const RESUME_ADMIT_TIMEOUT_MS = 30_000;
 const WAIT_TIMER = '\0wait:';
@@ -30,7 +30,19 @@ export interface Wait {
   cause: RetryClass;
   attempt: number;
   retryAt?: number;
+  /** The provider cannot be reached although the host's server link is up (`outage` class, said as such). */
+  unreachable?: true;
 }
+
+/** A side branch's turn waiting to go again, by the same policy as the chat's own. Memory only. */
+interface BranchWait {
+  chatId: string;
+  branchId: string;
+  wait: Wait;
+  resume: () => Promise<void>;
+}
+
+const branchKey = (chatId: string, branchId: string): string => `${chatId}\0${branchId}`;
 
 /**
  * Turns waiting out a usage limit or for their provider to be reachable again: the timers and
@@ -50,6 +62,8 @@ export class ParkRegistry {
   private readonly waits = new Map<string, Wait>();
   /** Times in a row each chat's turn has waited on a timer for the class, forgotten when a turn settles. */
   private readonly tries = new Map<string, { outage: number; broken: number }>();
+  /** Side branches' turns waiting the same way, by `branchKey`; their tries live in `tries` under the same key. */
+  private readonly branchWaits = new Map<string, BranchWait>();
 
   constructor(private readonly host: ParkHost) {}
 
@@ -94,63 +108,85 @@ export class ParkRegistry {
    * A turn safe to go on from waits as its class says (retryPolicy.ts): `network` for an event, `outage` and
    * `broken` for a timer that doubles. It goes through the resume line when the wait ends.
    */
-  parkWait(chatId: string, req: ParkRequest, cause: RetryClass): void {
+  parkWait(chatId: string, req: ParkRequest, cause: RetryClass, unreachable = false): void {
     this.park(chatId, req, 'connection');
-    if (cause === 'network') {
-      this.waits.set(chatId, { cause, attempt: 1 });
-      return;
-    }
-    const counts = this.tries.get(chatId) ?? { outage: 0, broken: 0 };
-    counts[cause] += 1;
-    this.tries.set(chatId, counts);
-    const delay = (this.host.opts.retryDelayMs ?? backoffMs)(cause, counts[cause]);
-    this.waits.set(chatId, { cause, attempt: counts[cause], retryAt: this.host.now() + delay });
-    this.timers.set(WAIT_TIMER + chatId, delay, () =>
-      this.enqueue(chatId, () => this.release(chatId)),
+    this.waits.set(
+      chatId,
+      this.schedule(chatId, WAIT_TIMER + chatId, cause, unreachable, () =>
+        this.enqueue(chatId, () => this.release(chatId)),
+      ),
     );
   }
 
   /**
-   * A side branch's turn could not reach its provider: it waits on its own, looking at the same slowing pace,
-   * and `resume` sends it on that branch. Nothing is owed on the chat (spec/12 § Continue): the chat's own track is untouched.
+   * A side branch's turn waits by the same policy, and `resume` sends it on that branch when the wait ends.
+   * Nothing is owed on the chat (spec/12 § Continue): the chat's own track is untouched.
    */
   waitOnBranch(
     chatId: string,
     branchId: string,
-    origin: string,
+    cause: RetryClass,
+    unreachable: boolean,
     resume: () => Promise<void>,
-    ms: number = RETRY_POLICY.outage.firstMs,
   ): void {
-    const key = `\0side\0${chatId}\0${branchId}`;
-    this.timers.set(key, ms, () => {
-      void (async () => {
-        if (!(await this.host.opts.providerReachable(origin))) {
-          this.waitOnBranch(
-            chatId,
-            branchId,
-            origin,
-            resume,
-            Math.min(ms * 2, RETRY_POLICY.outage.capMs),
-          );
-          return;
-        }
-        this.host.logger.info(
-          { chatId, branchId, origin },
-          'provider reachable again: resuming the side branch',
-        );
-        await resume();
-      })().catch((err: unknown) => {
-        this.host.logger.error(
-          { chatId, branchId, err },
-          'side branch could not be resumed after its wait',
-        );
-      });
+    const key = branchKey(chatId, branchId);
+    const wait = this.schedule(key, WAIT_TIMER + key, cause, unreachable, () =>
+      this.releaseBranch(key),
+    );
+    this.branchWaits.set(key, { chatId, branchId, wait, resume });
+  }
+
+  /** Count the try and, for a class that waits on a timer, arm it; `network` waits for an event alone. */
+  private schedule(
+    key: string,
+    timer: string,
+    cause: RetryClass,
+    unreachable: boolean,
+    release: () => void,
+  ): Wait {
+    if (cause === 'network') return { cause, attempt: 1 };
+    const counts = this.tries.get(key) ?? { outage: 0, broken: 0 };
+    counts[cause] += 1;
+    this.tries.set(key, counts);
+    const delay = (this.host.opts.retryDelayMs ?? backoffMs)(cause, counts[cause]);
+    this.timers.set(timer, delay, release);
+    return {
+      cause,
+      attempt: counts[cause],
+      retryAt: this.host.now() + delay,
+      ...(unreachable ? { unreachable: true as const } : {}),
+    };
+  }
+
+  private releaseBranch(key: string): void {
+    const entry = this.branchWaits.get(key);
+    if (!entry) return;
+    this.timers.clear(WAIT_TIMER + key);
+    this.branchWaits.delete(key);
+    entry.resume().catch((err: unknown) => {
+      this.host.logger.error(
+        { chatId: entry.chatId, branchId: entry.branchId, err },
+        'side branch could not be resumed after its wait',
+      );
     });
   }
 
   /** The branch's turn was ended on purpose: it no longer waits. */
   cancelBranchWait(chatId: string, branchId: string): void {
-    this.timers.clear(`\0side\0${chatId}\0${branchId}`);
+    const key = branchKey(chatId, branchId);
+    this.timers.clear(WAIT_TIMER + key);
+    this.branchWaits.delete(key);
+    this.tries.delete(key);
+  }
+
+  /** Times in a row this branch's turn has been tried again for a failure nothing named. */
+  branchBrokenTries(chatId: string, branchId: string): number {
+    return this.tries.get(branchKey(chatId, branchId))?.broken ?? 0;
+  }
+
+  /** The branch's turn is no longer waiting on a policy: the next failure starts afresh. */
+  forgetBranchTries(chatId: string, branchId: string): void {
+    this.tries.delete(branchKey(chatId, branchId));
   }
 
   /** Why this chat's turn is waiting, when it waits to go again. */
@@ -177,22 +213,30 @@ export class ParkRegistry {
     void this.look();
   }
 
-  /** Release every waiting chat whose provider answers; the rest wait for the next event. */
+  /** Release every waiting turn whose provider answers; the rest wait for the next event. */
   private async look(): Promise<void> {
-    const byOrigin = new Map<string, string[]>();
+    const byOrigin = new Map<string, Array<() => void>>();
+    const add = (model: string | undefined, release: () => void): void => {
+      const origin = harnessTraitsForModel(model).apiOrigin;
+      if (origin !== undefined) byOrigin.set(origin, [...(byOrigin.get(origin) ?? []), release]);
+    };
     for (const chatId of this.host.recovery.connectionParks()) {
       if (this.waits.get(chatId)?.cause === 'broken') continue;
-      const origin = harnessTraitsForModel(this.host.chatState.get(chatId)?.model).apiOrigin;
-      if (origin === undefined) continue;
-      byOrigin.set(origin, [...(byOrigin.get(origin) ?? []), chatId]);
+      add(this.host.chatState.get(chatId)?.model, () =>
+        this.enqueue(chatId, () => this.release(chatId)),
+      );
     }
-    for (const [origin, chatIds] of byOrigin) {
+    for (const [key, b] of this.branchWaits) {
+      if (b.wait.cause === 'broken') continue;
+      add(this.host.chatState.get(b.chatId)?.model, () => this.releaseBranch(key));
+    }
+    for (const [origin, releases] of byOrigin) {
       if (!(await this.host.opts.providerReachable(origin))) continue;
       this.host.logger.info(
-        { origin, chats: chatIds.length },
+        { origin, turns: releases.length },
         'provider reachable again: resuming the turns that waited for it',
       );
-      for (const chatId of chatIds) this.enqueue(chatId, () => this.release(chatId));
+      for (const release of releases) release();
     }
   }
 
@@ -233,6 +277,7 @@ export class ParkRegistry {
     this.armed.clear();
     this.waits.clear();
     this.tries.clear();
+    this.branchWaits.clear();
     this.scopeResets.clear();
   }
 
