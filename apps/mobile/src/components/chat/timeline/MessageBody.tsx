@@ -6,7 +6,7 @@ import { editSource, editTurn, retrySource, retryTurn } from '../../../lib/turnF
 import { fonts, radii, space, useTheme } from '../../../lib/theme';
 import { ChatMarkdown } from '../../ChatMarkdown';
 import { Composer } from '../../Composer';
-import { MessageLongPress } from '../../MessageActions';
+import { MessageLongPress, type QueuedActions } from '../../MessageActions';
 import { MessageAttachments } from './MessageAttachments';
 
 /** The words of one message: the user's in a tinted bubble, the assistant's as plain text at full width. */
@@ -20,6 +20,8 @@ export function MessageBody({
   queuedDraft,
   onQueuedDraft,
   onEditQueued,
+  queued,
+  queueLabel,
 }: {
   chatId: string;
   entry: ChatEventEntry;
@@ -32,6 +34,10 @@ export function MessageBody({
   queuedDraft: string | undefined;
   onQueuedDraft: ((localId: string, text: string | null) => void) | undefined;
   onEditQueued: ((entry: ChatEventEntry, text: string) => void) | undefined;
+  /** A queued message's Send now / Edit / Remove, offered on long-press. */
+  queued?: QueuedActions | undefined;
+  /** When a queued message goes in, e.g. "Queued" (its chip text), for a screen reader. */
+  queueLabel?: string | undefined;
 }): React.ReactElement {
   const colors = useTheme();
   const hasText = (entry.content ?? '').length > 0;
@@ -68,12 +74,18 @@ export function MessageBody({
         ? { onPress: () => onQueuedDraft(entry.localId!, entry.content ?? '') }
         : {})}
       {...(!isUser && settled && hasText ? { readKey: `${chatId}:${entry.seq}` } : {})}
+      {...(queued !== undefined ? { queued } : {})}
+      {...(queueLabel !== undefined ? { hint: queueLabel } : {})}
       testID={isUser ? 'message-body-user' : 'message-body-assistant'}
       style={{
         backgroundColor: isUser ? colors.accentTint : undefined,
         paddingHorizontal: isUser ? space.lg : 0,
         paddingVertical: isUser ? space.md : space.xs,
         borderRadius: isUser ? radii.lg : 0,
+        // A queued message is drawn with a dashed edge: still waiting, not yet in the transcript.
+        ...(entry.queued
+          ? { borderWidth: 1, borderStyle: 'dashed' as const, borderColor: colors.accentSoft }
+          : {}),
         flexShrink: 1,
         flexGrow: isUser ? 0 : 1,
         opacity,
