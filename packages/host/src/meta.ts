@@ -384,6 +384,12 @@ export const ChatMeta = z
      */
     strayTurns: z.array(OwedTurn).optional(),
     /**
+     * Side branches' turns waiting to go again (spec/12 § Continue), by branch id, in the owed turn's own
+     * shape: `message` is what is sent on that branch when the wait ends, `waitingFor` is `connection`.
+     * Kept so a restart finds the wait and carries on; removed when the wait ends or the branch is stopped.
+     */
+    branchWaits: z.record(z.string().min(1), OwedTurn).optional(),
+    /**
      * A status the AGENT declared for itself (spec/04 § Current status): the
      * chat is blocked on the user (`question` — `patch_ask_human`), or it has
      * something the user should see though nothing is blocked (`report`).

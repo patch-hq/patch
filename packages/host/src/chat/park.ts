@@ -1,14 +1,17 @@
+import { randomUUID } from 'node:crypto';
 import type { TurnLimit } from '@patch/wire';
 import { harnessTraitsForModel } from '../harnesses.js';
 import type { ChatPart } from './context.js';
 import { KeyedTimers } from './keyedTimers.js';
+import type { ChatMeta } from '../meta.js';
 import { backoffMs, type RetryClass } from '../retryPolicy.js';
+import type { PendingTurn } from './recovery.js';
 
 const RESUME_ADMIT_TIMEOUT_MS = 30_000;
 const WAIT_TIMER = '\0wait:';
 
 export type ParkHost = ChatPart<
-  'recovery' | 'accounts' | 'runs' | 'refusals' | 'startup',
+  'recovery' | 'accounts' | 'runs' | 'refusals' | 'startup' | 'metaStore' | 'sideTurns',
   'resumeAdmitTimeoutMs' | 'providerReachable' | 'retryDelayMs' | 'accountService'
 >;
 
@@ -32,12 +35,12 @@ export interface Wait {
   unreachable?: true;
 }
 
-/** A side branch's turn waiting to go again, by the same policy as the chat's own. Memory only. */
+/** A side branch's turn waiting to go again, by the same policy as the chat's own. `message` is what goes on the branch when the wait ends. */
 interface BranchWait {
   chatId: string;
   branchId: string;
   wait: Wait;
-  resume: () => Promise<void>;
+  message: string;
 }
 
 const branchKey = (chatId: string, branchId: string): string => `${chatId}\0${branchId}`;
@@ -107,21 +110,47 @@ export class ParkRegistry {
   }
 
   /**
-   * A side branch's turn waits by the same policy, and `resume` sends it on that branch when the wait ends.
-   * Nothing is owed on the chat (spec/12 § Continue): the chat's own track is untouched.
+   * A side branch's turn waits by the same policy, and `message` is sent on that branch when the wait ends.
+   * The chat's own track is untouched; the wait is kept on the chat's meta under the branch (`branchWaits`)
+   * so a restart finds it.
    */
   waitOnBranch(
     chatId: string,
     branchId: string,
     cause: RetryClass,
     unreachable: boolean,
-    resume: () => Promise<void>,
+    message: string,
   ): void {
     const key = branchKey(chatId, branchId);
     const wait = this.schedule(key, WAIT_TIMER + key, cause, unreachable, () =>
       this.releaseBranch(key),
     );
-    this.branchWaits.set(key, { chatId, branchId, wait, resume });
+    this.branchWaits.set(key, { chatId, branchId, wait, message });
+    this.keepBranchWait(chatId, branchId, { message, waitingFor: 'connection' });
+  }
+
+  /** After a restart: the branches' waits on disk wait again, for the connection, and look at once (`releaseRestored`). */
+  restoreBranchWaits(chatId: string, waits: NonNullable<ChatMeta['branchWaits']>): void {
+    for (const [branchId, turn] of Object.entries(waits)) {
+      this.branchWaits.set(branchKey(chatId, branchId), {
+        chatId,
+        branchId,
+        wait: { cause: 'network', attempt: 1 },
+        message: turn.message,
+      });
+    }
+  }
+
+  /** Write (or, with undefined, remove) one branch's wait on the chat's meta. */
+  private keepBranchWait(chatId: string, branchId: string, turn: PendingTurn | undefined): void {
+    const meta = this.host.metaStore.read(chatId);
+    if (!meta || (turn === undefined && meta.branchWaits?.[branchId] === undefined)) return;
+    this.host.metaStore.update(chatId, (m) => {
+      const { [branchId]: _gone, ...rest } = m.branchWaits ?? {};
+      const branchWaits = turn ? { ...rest, [branchId]: turn } : rest;
+      const { branchWaits: _prev, ...others } = m;
+      return Object.keys(branchWaits).length > 0 ? { ...others, branchWaits } : others;
+    });
   }
 
   /** Count the try and, for a class that waits on a timer, arm it; `network` waits for an event alone. */
@@ -151,12 +180,20 @@ export class ParkRegistry {
     if (!entry) return;
     this.timers.clear(WAIT_TIMER + key);
     this.branchWaits.delete(key);
-    entry.resume().catch((err: unknown) => {
-      this.host.logger.error(
-        { chatId: entry.chatId, branchId: entry.branchId, err },
-        'side branch could not be resumed after its wait',
-      );
-    });
+    this.keepBranchWait(entry.chatId, entry.branchId, undefined);
+    this.host.sideTurns
+      .send({
+        chatId: entry.chatId,
+        branchId: entry.branchId,
+        message: entry.message,
+        localId: randomUUID(),
+      })
+      .catch((err: unknown) => {
+        this.host.logger.error(
+          { chatId: entry.chatId, branchId: entry.branchId, err },
+          'side branch could not be resumed after its wait',
+        );
+      });
   }
 
   /** The branch's turn was ended on purpose: it no longer waits. */
@@ -165,6 +202,7 @@ export class ParkRegistry {
     this.timers.clear(WAIT_TIMER + key);
     this.branchWaits.delete(key);
     this.tries.delete(key);
+    this.keepBranchWait(chatId, branchId, undefined);
   }
 
   /** Times in a row this branch's turn has been tried again for a failure nothing named. */
@@ -368,7 +406,8 @@ export class ParkRegistry {
       }
     }
     // The waits for a connection did not survive the restart: look once now. So did no credit wait for a reading.
-    if (this.host.recovery.connectionParks().length > 0) this.lookForConnection();
+    if (this.host.recovery.connectionParks().length > 0 || this.branchWaits.size > 0)
+      this.lookForConnection();
     this.creditSeen();
     if (released.length + armed.length > 0) {
       this.host.logger.info(

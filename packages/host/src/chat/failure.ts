@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import { CONTINUE_TEXT, PromptRenderError } from '@patch/wire';
 import type { ChatErrorCode, ChatErrorEvent, ProviderError, TurnLimit } from '@patch/wire';
 import { isAccountExhausted } from '../accountFailover.js';
@@ -362,8 +361,12 @@ export class FailureHandler {
         const branchId = turn.track!;
         // What the agent took is carried on with one visible Continue; what it never took is sent as it was.
         const message = turn.acknowledged ? CONTINUE_TEXT : turn.prompt;
-        host.parks.waitOnBranch(chatId, branchId, action.cause, action.unreachable === true, () =>
-          host.sideTurns.send({ chatId, branchId, message, localId: randomUUID() }),
+        host.parks.waitOnBranch(
+          chatId,
+          branchId,
+          action.cause,
+          action.unreachable === true,
+          message,
         );
         host.logger.warn(
           { chatId, branchId, cause: action.cause, err },
