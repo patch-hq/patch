@@ -406,6 +406,7 @@ export async function startDirectCall(chatId: string, d: DirectCallDeps = {}): P
   const store = useVoiceStore.getState();
   deps = d;
   store.setCallMode('call');
+  store.setCallPlacing(true);
   store.setCallCost({ usd: 0, estimate: false });
   store.setCallDirect({
     engines: directCallEngines(resolved),

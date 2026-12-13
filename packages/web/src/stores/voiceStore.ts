@@ -380,7 +380,13 @@ export const useVoiceStore = create<VoiceState>((set) => ({
     set({ intent });
   },
   applyCallRecord(record, surfaceId) {
-    set((s) => viewOf(s, applyCallRecord(s.calls, record), surfaceId));
+    set((s) => {
+      const view = viewOf(s, applyCallRecord(s.calls, record), surfaceId);
+      // A start this surface asked for that the host ended before it began is not pending any more.
+      const refused =
+        record.state === 'ended' && record.surfaceId === surfaceId && view.call === null;
+      return refused ? { ...view, intent: null } : view;
+    });
   },
   setCallSet(records, surfaceId) {
     set((s) => viewOf(s, replaceCallSet(s.calls, records), surfaceId));
