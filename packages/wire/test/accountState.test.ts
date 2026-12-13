@@ -44,7 +44,7 @@ describe('deriveAccountState (spec/10 § Account states)', () => {
     });
   });
 
-  it('is limited until the stated reset; a pool at 98% of a future reset counts', () => {
+  it('is limited until the stated reset; a pool at 98% is near its limit, not limited', () => {
     expect(
       deriveAccountState(
         { hasCredential: true, usage: { session: win({ status: 'rejected', resetsAt: NOW + 5 }) } },
@@ -56,7 +56,7 @@ describe('deriveAccountState (spec/10 § Account states)', () => {
         { hasCredential: true, usage: { week: win({ utilization: 0.98, resetsAt: NOW + 9 }) } },
         NOW,
       ),
-    ).toEqual({ state: 'limited', until: NOW + 9 });
+    ).toEqual({ state: 'near_limit' });
   });
 
   it('a limit with no stated reset holds until a later reading shows credit', () => {
