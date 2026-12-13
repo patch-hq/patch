@@ -1,12 +1,9 @@
 // SignInContextPanel — what the server saw of the device asking to sign in, so
-// the person approving can judge whether it is really them: when, where (a map
-// of where the address is), which network and whether the device is known.
+// the person approving can judge whether it is really them: when, where (the place
+// the address is in), which network and whether the device is known.
 
 import type { JSX } from 'react';
-import { signInFacts, signInMapGrid, signInPlaceName, type SignInContext } from '@patch/wire';
-
-const MAP_WIDTH = 296;
-const MAP_HEIGHT = 132;
+import { signInFacts, signInPlaceName, type SignInContext } from '@patch/wire';
 
 export function SignInContextPanel({
   context,
@@ -23,39 +20,10 @@ export function SignInContextPanel({
     );
   }
   const place = context.place;
-  const grid = place === null ? null : signInMapGrid(place.latitude, place.longitude);
   return (
     <div className="signin-ctx" data-testid="signin-context">
-      {place !== null && grid !== null ? (
+      {place !== null ? (
         <>
-          <div
-            className="signin-map"
-            data-testid="signin-map"
-            style={{ width: MAP_WIDTH, height: MAP_HEIGHT }}
-          >
-            <div
-              className="signin-map-grid"
-              style={{
-                width: grid.size,
-                height: grid.size,
-                left: MAP_WIDTH / 2 - grid.pointX,
-                top: MAP_HEIGHT / 2 - grid.pointY,
-              }}
-            >
-              {grid.tiles.map((t) => (
-                <img
-                  key={t.url}
-                  src={t.url}
-                  alt=""
-                  width={256}
-                  height={256}
-                  style={{ left: t.left, top: t.top }}
-                />
-              ))}
-            </div>
-            <span className="signin-map-pin" aria-hidden="true" />
-            <span className="signin-map-credit">© OpenStreetMap contributors</span>
-          </div>
           <div className="signin-place" data-testid="signin-place">
             {signInPlaceName(place)}
           </div>

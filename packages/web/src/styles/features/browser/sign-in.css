@@ -25,43 +25,6 @@
   color: var(--ink-3);
   font-size: var(--text-min);
 }
-.signin-map {
-  position: relative;
-  overflow: hidden;
-  border-radius: var(--radius);
-  border: 1px solid var(--line);
-  margin: 0 auto 8px;
-  max-width: 100%;
-  background: var(--line-soft);
-}
-.signin-map-grid {
-  position: absolute;
-}
-.signin-map-grid img {
-  position: absolute;
-  display: block;
-}
-.signin-map-pin {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 14px;
-  height: 14px;
-  margin: -7px 0 0 -7px;
-  border-radius: 50%;
-  background: var(--accent);
-  border: 2px solid var(--white);
-  box-shadow: 0 0 0 6px color-mix(in srgb, var(--accent) 25%, transparent);
-}
-.signin-map-credit {
-  position: absolute;
-  right: 4px;
-  bottom: 2px;
-  font-size: var(--text-min);
-  color: var(--ink-on-white);
-  background: color-mix(in srgb, var(--white) 70%, transparent);
-  padding: 0 3px;
-}
 .signin-place {
   font-weight: 600;
   text-align: center;
