@@ -10,7 +10,14 @@
 // stubbed via the audio-opener seam.
 
 import { callCommands } from '../lib/callCommands.js';
-import { clearCalls, fakeHost, reviseCall } from './helpers/calls.js';
+import {
+  callRecord,
+  clearCalls,
+  fakeHost,
+  reviseCall,
+  SELF,
+  signInAsSelf,
+} from './helpers/calls.js';
 import { describe, it, expect, beforeEach, afterEach, vi, type MockInstance } from 'vitest';
 import { playCallSound, syncCallSoundLoop } from '../lib/callSound.js';
 
@@ -659,6 +666,18 @@ describe('voiceController', () => {
     expect(looping('connecting')).toBe(false);
     expect(sound.mock.calls).toEqual([['connected']]);
     endVoiceCall();
+  });
+
+  it('rings from the press while the host has not yet answered, and stops if the host ends the call unstarted', () => {
+    signInAsSelf();
+    vi.mocked(syncCallSoundLoop).mockClear();
+    useVoiceStore.getState().setIntent({ mode: 'call' });
+    expect(useVoiceStore.getState().call).toBeNull();
+    expect(looping('connecting')).toBe(true);
+    const refused = callRecord('c1', { state: 'ended' });
+    useVoiceStore.getState().applyCallRecord(refused, SELF);
+    expect(useVoiceStore.getState().intent).toBeNull();
+    expect(looping('connecting')).toBe(false);
   });
 
   it('an incoming agent call rings until it is answered or dismissed', () => {

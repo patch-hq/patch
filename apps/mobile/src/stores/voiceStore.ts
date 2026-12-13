@@ -136,6 +136,8 @@ interface VoiceState {
   /** When the current pause began, and how long earlier pauses lasted: the strip's timer stops while paused. */
   callPausedAt: number | null;
   callPausedMs: number;
+  /** A call this phone has asked for that the host has not yet told it of: the connecting sound plays from the press. */
+  callPlacing: boolean;
   /** Set on a direct call: no voice agent and no session; speech runs on this phone. */
   callDirect: DirectCallBarState | null;
   /** What the call has cost so far, as the host last said; null until it has (spec/07 § Call cost). */
@@ -176,6 +178,7 @@ interface VoiceState {
   setCallAddressWord(w: string | null): void;
   setCallEngine(e: string | null): void;
   setCallDirect(d: DirectCallBarState | null): void;
+  setCallPlacing(placing: boolean): void;
   setDirectStatus(status: DirectCallStatus): void;
 }
 
@@ -207,7 +210,14 @@ function viewOf(st: VoiceState, calls: CallSet, surfaceId: string | null): Parti
   if (held === undefined) {
     return prev === null
       ? { calls }
-      : { calls, activeSession: null, ...PER_CALL, callDirect: null, callCost: null };
+      : {
+          calls,
+          activeSession: null,
+          ...PER_CALL,
+          callDirect: null,
+          callCost: null,
+          callPlacing: false,
+        };
   }
   const fresh = prev?.callId !== held.callId;
   const base = fresh ? { ...st, ...PER_CALL } : st;
@@ -215,6 +225,7 @@ function viewOf(st: VoiceState, calls: CallSet, surfaceId: string | null): Parti
   const { paused } = facts;
   return {
     calls,
+    callPlacing: false,
     activeSession: {
       callId: held.callId,
       sessionId: fresh ? '' : prev.sessionId,
@@ -266,6 +277,7 @@ export const useVoiceStore = create<VoiceState>((set) => ({
   callPausedAt: null,
   callPausedMs: 0,
   callDirect: null,
+  callPlacing: false,
   callCost: null,
   callVideo: null,
   callCostWarning: null,
@@ -273,7 +285,13 @@ export const useVoiceStore = create<VoiceState>((set) => ({
     set({ incomingCall: call });
   },
   applyCallRecord(record, surfaceId) {
-    set((st) => viewOf(st, applyCallRecord(st.calls, record), surfaceId));
+    set((st) => {
+      const view = viewOf(st, applyCallRecord(st.calls, record), surfaceId);
+      // A start this phone asked for that the host ended before it began is not pending any more.
+      const refused =
+        record.state === 'ended' && record.surfaceId === surfaceId && st.activeSession === null;
+      return refused ? { ...view, callPlacing: false } : view;
+    });
   },
   setCallSet(records, surfaceId) {
     set((st) => viewOf(st, replaceCallSet(st.calls, records), surfaceId));
@@ -379,6 +397,9 @@ export const useVoiceStore = create<VoiceState>((set) => ({
   },
   setCallDirect(d) {
     set({ callDirect: d });
+  },
+  setCallPlacing(placing) {
+    set({ callPlacing: placing });
   },
   setDirectStatus(status) {
     set((st) => (st.callDirect ? { callDirect: { ...st.callDirect, status } } : {}));

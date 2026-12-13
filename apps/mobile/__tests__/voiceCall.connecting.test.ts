@@ -81,7 +81,7 @@ import {
 } from '../src/lib/voiceCall';
 import { onVoiceServiceAction, startVoiceAudioService } from '../src/lib/voiceAudioService';
 import { toastText } from './helpers/errorTitle';
-import { clearCalls, fakeHost } from './testUtils/calls';
+import { callRecord, clearCalls, fakeHost, SELF } from './testUtils/calls';
 
 const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
 
@@ -197,6 +197,16 @@ describe('connecting → failed after the timeout', () => {
     const meAt = vi.mocked(api.me).mock.invocationCallOrder.at(-1);
     expect(meAt).toBeDefined();
     expect(loopAt).toBeLessThan(meAt!);
+  });
+
+  it('rings from the tap while the host has not yet told the phone of the call, and stops if it ends it unstarted', () => {
+    vi.mocked(callCommands.request).mockImplementation(() => undefined);
+    startVoiceCall('c1');
+    expect(useVoiceStore.getState().activeSession).toBeNull();
+    expect(looping('connecting')).toBe(true);
+    useVoiceStore.getState().applyCallRecord(callRecord('c1', { state: 'ended' }), SELF);
+    expect(useVoiceStore.getState().callPlacing).toBe(false);
+    expect(looping('connecting')).toBe(false);
   });
 
   it('rings while connecting and stops when the line goes live', async () => {

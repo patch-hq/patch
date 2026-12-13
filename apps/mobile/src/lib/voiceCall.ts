@@ -65,6 +65,7 @@ export function startVoiceCall(
   }
   const store = useVoiceStore.getState();
   store.setCallMode(mode);
+  store.setCallPlacing(true);
   store.setCallAddressWord(addressWordOrNull());
   store.setCallEngine(callEngineLabel(voiceAgentOrNull()));
   setLaunch(opts);

@@ -38,7 +38,12 @@ useVoiceStore.subscribe((s) => {
   // past `connecting` from the host, which holds it there until the provider has
   // set up (ElevenLabs takes seconds after the socket opens), or a direct call's
   // microphone opening (it has no session to the host at all).
-  syncCallSoundLoop('connecting', live && !call.reconnecting && call.phase === 'connecting');
+  // The ring starts on the press: a call asked for and not yet told of by the host (its intent) is connecting.
+  const placing = call === null && s.intent !== null;
+  syncCallSoundLoop(
+    'connecting',
+    placing || (live && !call.reconnecting && call.phase === 'connecting'),
+  );
   syncCallSoundLoop('reconnecting', live && call.reconnecting);
   syncCallSoundLoop('agent-calling', s.incomingCall !== null && !live);
   // It stops the moment the agent starts speaking, even while its work goes on.

@@ -44,6 +44,7 @@ export function setTransientFocus(on: boolean): void {
 // connecting while a call is first placed, reconnecting while a dropped line
 // redials (from the bundled file, so it plays with no signal), and the agent
 // ringing while an incoming call waits. Each stops the moment its state ends.
+// It starts on the press, before the host has told this phone of the call.
 // Connecting also runs until Android has said where the call's audio is, so the
 // line is not ready (and the cue not played) before the route it will use.
 useVoiceStore.subscribe((s) => {
@@ -51,7 +52,8 @@ useVoiceStore.subscribe((s) => {
   const reconnecting = placing && s.callReconnectingSince !== null;
   syncCallSoundLoop(
     'connecting',
-    placing && !reconnecting && (s.callPhase === 'connecting' || s.callRoute === null),
+    (s.callPlacing && s.activeSession === null) ||
+      (placing && !reconnecting && (s.callPhase === 'connecting' || s.callRoute === null)),
   );
   syncCallSoundLoop('reconnecting', reconnecting);
   // A direct call's agent at work (spec/07 § Direct calls).
