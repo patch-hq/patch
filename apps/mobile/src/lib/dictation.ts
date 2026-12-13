@@ -59,6 +59,7 @@ import * as FileSystem from 'expo-file-system/legacy';
 import { decodeAudio, type AudioEvent } from '@patch/wire/audio';
 import { answerHeartbeat } from './audioHeartbeat';
 import { CLOSE_SERVER_RESTARTING } from '@patch/wire';
+import { untilAnswered } from './untilAnswered';
 import { api } from '../api/rest';
 import { audioWsUrl } from '../config';
 import { startMicCapture, stopMicCapture } from './voiceMic';
@@ -105,11 +106,10 @@ export type DictationOutcome =
 export const MIN_UTTERANCE_MS = 300;
 
 /**
- * How long the composer may sit on "Transcribing…" before it is told the step
- * failed. Without a bound a stalled upload or a native mic that never confirms
- * its stop leaves the composer stuck there forever, with nothing said.
+ * A native mic that never confirms its stop would leave the composer stuck;
+ * this bounds that local step only. The upload has no clock: it waits for the
+ * link (untilAnswered).
  */
-export const TRANSCRIBE_TIMEOUT_MS = 45_000;
 export const STOP_MIC_TIMEOUT_MS = 5_000;
 
 function withTimeout<T>(work: Promise<T>, ms: number, what: string): Promise<T> {
@@ -452,13 +452,9 @@ function startWhisperDictation(
   };
 }
 
-/** Upload a recorded clip for transcription, bounded by TRANSCRIBE_TIMEOUT_MS. */
+/** Upload a recorded clip for transcription; waits for the link, see untilAnswered. */
 export async function transcribeClip(uri: string): Promise<string> {
-  const { transcript } = await withTimeout(
-    api.voiceTranscribe(uri),
-    TRANSCRIBE_TIMEOUT_MS,
-    'transcription',
-  );
+  const { transcript } = await untilAnswered(() => api.voiceTranscribe(uri));
   return transcript.trim();
 }
 
@@ -907,12 +903,7 @@ function startPhoneDictation(
         segments.push({ raw: current.trim() });
         current = '';
       }
-      if (tidying.size > 0) {
-        await Promise.race([
-          Promise.allSettled([...tidying]),
-          new Promise((r) => setTimeout(r, TRANSCRIBE_TIMEOUT_MS)),
-        ]);
-      }
+      if (tidying.size > 0) await Promise.allSettled([...tidying]);
       closed = true;
       return outcomeOf(text(), pcmAll);
     },
