@@ -1,3 +1,4 @@
+import { accountKey } from './accountRoute.js';
 import { existsSync, statSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import {
@@ -78,7 +79,7 @@ export class Preflight {
     chatId: string,
     state: ChatState,
     localId: string | undefined,
-    settlesChat: boolean,
+    track: string | undefined,
   ): Promise<{ oauth: OAuthCheckResult; refusedAtLimit: ProcessCleared['refusedAtLimit'] }> {
     const { host } = this;
     const credential = await host.opts.accountService.resolveCredential(state.model, {
@@ -98,7 +99,10 @@ export class Preflight {
       refusedAtLimit !== undefined
         ? { ok: true, accessToken: '', accountId: refusedAtLimit.accountId }
         : credential;
-    if (oauth.ok && settlesChat) {
+    // A side branch's turn is on an account like any other, kept under its branch for the failure decision.
+    if (oauth.ok && track !== undefined)
+      host.accounts.setRanOn(accountKey(chatId, track), oauth.accountId);
+    if (oauth.ok && track === undefined) {
       const previous = host.accounts.ranOn.get(chatId);
       const carriedOn =
         localId !== undefined && host.opts.durableTurns
@@ -163,12 +167,7 @@ export class Preflight {
       await host.pump.holdUntilFullyAwake(chatId, darkWake, signal);
     }
     if (signal.aborted) return this.idleStart(chatId, track);
-    const { oauth, refusedAtLimit } = await this.resolveAccount(
-      chatId,
-      state,
-      survivorId,
-      track === undefined,
-    );
+    const { oauth, refusedAtLimit } = await this.resolveAccount(chatId, state, survivorId, track);
     if (signal.aborted) return this.idleStart(chatId, track);
     if (!oauth.ok && oauth.code !== undefined) {
       const { code, reason } = oauth;

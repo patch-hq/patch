@@ -3,6 +3,10 @@
  * already been bounced between. A chat has no account of its own (spec/10 §
  * Backend credentials): only a turn does, so none of this is persisted.
  */
+/** The key an account is kept under: the chat's own turn under the chat, a side branch's turn under its branch. */
+export const accountKey = (chatId: string, track: string | undefined): string =>
+  track === undefined ? chatId : `${chatId}\0${track}`;
+
 export class AccountRoute {
   private readonly ranOnMap = new Map<string, string>();
   private readonly tried = new Map<string, Set<string>>();

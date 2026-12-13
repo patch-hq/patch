@@ -5,6 +5,7 @@ import type { ChatPart } from './context.js';
 import { KeyedTimers } from './keyedTimers.js';
 import type { ChatMeta } from '../meta.js';
 import { backoffMs, type RetryClass } from '../retryPolicy.js';
+import { accountKey } from './accountRoute.js';
 import type { PendingTurn } from './recovery.js';
 
 const RESUME_ADMIT_TIMEOUT_MS = 30_000;
@@ -39,11 +40,12 @@ export interface Wait {
 interface BranchWait {
   chatId: string;
   branchId: string;
-  wait: Wait;
+  /** What it waits for: the connection by the retry classes, or credit (an event, or the stated reset). */
+  wait: Wait | 'credit';
   message: string;
+  /** The reset a credit wait ends at, when one was stated. */
+  resumeAt?: number;
 }
-
-const branchKey = (chatId: string, branchId: string): string => `${chatId}\0${branchId}`;
 
 /**
  * Turns waiting out a usage limit or for their provider to be reachable again: the timers and
@@ -121,7 +123,7 @@ export class ParkRegistry {
     unreachable: boolean,
     message: string,
   ): void {
-    const key = branchKey(chatId, branchId);
+    const key = accountKey(chatId, branchId);
     const wait = this.schedule(key, WAIT_TIMER + key, cause, unreachable, () =>
       this.releaseBranch(key),
     );
@@ -129,14 +131,36 @@ export class ParkRegistry {
     this.keepBranchWait(chatId, branchId, { message, waitingFor: 'connection' });
   }
 
-  /** After a restart: the branches' waits on disk wait again, for the connection, and look at once (`releaseRestored`). */
+  /** A side branch's turn waits for credit, as the chat's own does: released by `creditSeen`, or at the stated reset. */
+  waitOnBranchCredit(
+    chatId: string,
+    branchId: string,
+    message: string,
+    limit: TurnLimit,
+    resumeAt: number | undefined,
+  ): void {
+    const key = accountKey(chatId, branchId);
+    this.branchWaits.set(key, {
+      chatId,
+      branchId,
+      wait: 'credit',
+      message,
+      ...(resumeAt !== undefined ? { resumeAt } : {}),
+    });
+    this.keepBranchWait(chatId, branchId, { message, waitingFor: 'credit', limit });
+    if (resumeAt !== undefined)
+      this.timers.set(WAIT_TIMER + key, resumeAt - this.host.now(), () => this.releaseBranch(key));
+  }
+
+  /** After a restart: the branches' waits on disk wait again, for what they waited for, and look at once (`releaseRestored`). */
   restoreBranchWaits(chatId: string, waits: NonNullable<ChatMeta['branchWaits']>): void {
     for (const [branchId, turn] of Object.entries(waits)) {
-      this.branchWaits.set(branchKey(chatId, branchId), {
+      this.branchWaits.set(accountKey(chatId, branchId), {
         chatId,
         branchId,
-        wait: { cause: 'network', attempt: 1 },
+        wait: turn.waitingFor === 'credit' ? 'credit' : { cause: 'network', attempt: 1 },
         message: turn.message,
+        ...(turn.limit?.resetsAt !== undefined ? { resumeAt: turn.limit.resetsAt } : {}),
       });
     }
   }
@@ -181,6 +205,7 @@ export class ParkRegistry {
     this.timers.clear(WAIT_TIMER + key);
     this.branchWaits.delete(key);
     this.keepBranchWait(entry.chatId, entry.branchId, undefined);
+    this.host.accounts.endAttempts(key);
     this.host.sideTurns
       .send({
         chatId: entry.chatId,
@@ -198,21 +223,22 @@ export class ParkRegistry {
 
   /** The branch's turn was ended on purpose: it no longer waits. */
   cancelBranchWait(chatId: string, branchId: string): void {
-    const key = branchKey(chatId, branchId);
+    const key = accountKey(chatId, branchId);
     this.timers.clear(WAIT_TIMER + key);
     this.branchWaits.delete(key);
     this.tries.delete(key);
+    this.host.accounts.endAttempts(accountKey(chatId, branchId));
     this.keepBranchWait(chatId, branchId, undefined);
   }
 
   /** Times in a row this branch's turn has been tried again for a failure nothing named. */
   branchBrokenTries(chatId: string, branchId: string): number {
-    return this.tries.get(branchKey(chatId, branchId))?.broken ?? 0;
+    return this.tries.get(accountKey(chatId, branchId))?.broken ?? 0;
   }
 
   /** The branch's turn is no longer waiting on a policy: the next failure starts afresh. */
   forgetBranchTries(chatId: string, branchId: string): void {
-    this.tries.delete(branchKey(chatId, branchId));
+    this.tries.delete(accountKey(chatId, branchId));
   }
 
   /** Why this chat's turn is waiting, when it waits to go again. */
@@ -253,7 +279,7 @@ export class ParkRegistry {
       );
     }
     for (const [key, b] of this.branchWaits) {
-      if (b.wait.cause === 'broken') continue;
+      if (b.wait === 'credit' || b.wait.cause === 'broken') continue;
       add(this.host.chatState.get(b.chatId)?.model, () => this.releaseBranch(key));
     }
     for (const [origin, releases] of byOrigin) {
@@ -371,15 +397,28 @@ export class ParkRegistry {
    * chat's is the whole order, so one account's return releases only the chats that may use it. Returns how many.
    */
   creditSeen(): number {
-    return this.host.recovery.creditParks().filter((chatId) => this.releaseIfCredit(chatId)).length;
+    const chats = this.host.recovery.creditParks().filter((chatId) => this.releaseIfCredit(chatId));
+    let branches = 0;
+    for (const [key, b] of this.branchWaits) {
+      if (b.wait !== 'credit' || !this.routeHasCredit(b.chatId)) continue;
+      this.releaseBranch(key);
+      branches += 1;
+    }
+    return chats.length + branches;
+  }
+
+  /** Can this chat's own route run a turn: the provider sweeps for credit and the account service says some is left. */
+  private routeHasCredit(chatId: string): boolean {
+    return (
+      harnessTraitsForModel(this.host.chatState.get(chatId)?.model).rateLimitSweeps &&
+      this.host.opts.accountService.hostOutOfCredit(chatId) !== true
+    );
   }
 
   /** Release a chat waiting for credit when its own route has an account with some; true when it did. */
   releaseIfCredit(chatId: string): boolean {
     if (!this.host.recovery.parkedOnCredit(chatId)) return false;
-    if (!harnessTraitsForModel(this.host.chatState.get(chatId)?.model).rateLimitSweeps)
-      return false;
-    if (this.host.opts.accountService.hostOutOfCredit(chatId) === true) return false;
+    if (!this.routeHasCredit(chatId)) return false;
     this.enqueue(chatId, () => this.release(chatId));
     return true;
   }
@@ -404,6 +443,12 @@ export class ParkRegistry {
         this.armReset(chatId, resetsAt);
         this.host.emitState(chatId);
       }
+    }
+    // A side branch's credit wait is the same: its stated reset passed releases it, one ahead is timed again.
+    for (const [key, b] of this.branchWaits) {
+      if (b.wait !== 'credit' || b.resumeAt === undefined) continue;
+      if (b.resumeAt <= now) this.releaseBranch(key);
+      else this.timers.set(WAIT_TIMER + key, b.resumeAt - now, () => this.releaseBranch(key));
     }
     // The waits for a connection did not survive the restart: look once now. So did no credit wait for a reading.
     if (this.host.recovery.connectionParks().length > 0 || this.branchWaits.size > 0)
