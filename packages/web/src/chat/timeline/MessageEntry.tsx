@@ -1,5 +1,6 @@
 import type { JSX } from 'react';
 import { useMemo, useState } from 'react';
+import { useLinkWait } from '../../lib/useLinkWait.js';
 import { sendToNewChat, selectionWithin } from '../../lib/sendToNewChat.js';
 import { quoteSelectionIntoComposer } from '../../lib/quoteSelection.js';
 import { WAITING_BUBBLE_TEXT, type TrackNav } from '@patch/wire';
@@ -106,6 +107,7 @@ export function MessageEntry({
   attemptAt?: number;
   onAttemptAt?(seq: number, idx: number, lastSeq: number): void;
 }): JSX.Element {
+  const waiting = useLinkWait();
   // A queued entry on a chat paused for credit says so.
   const pauseKey = useChatStore((s) => {
     const p = entry.queued ? creditPause(s.chats[chatId] ?? {}) : null;
@@ -234,7 +236,9 @@ export function MessageEntry({
       {entry.transcribing ? (
         <div className="content transcribing" data-testid="msg-transcribing" aria-live="polite">
           <Mic size={14} aria-hidden="true" />
-          <span className="transcribing-label">Transcribing…</span>
+          <span className="transcribing-label">
+            {waiting ? 'Waiting for connection' : 'Transcribing…'}
+          </span>
         </div>
       ) : null}
       {/* No text bubble when there is no text. */}

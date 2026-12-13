@@ -6,6 +6,7 @@ import { isSubmitChord } from '../../lib/submitChord.js';
 import { shortcutTitle } from '../../lib/shortcuts.js';
 import { chipEndingAt } from '../../lib/skillToken.js';
 import { cancelVoiceNote, sendVoiceNote } from '../../lib/voiceController.js';
+import { useLinkWait } from '../../lib/useLinkWait.js';
 import { usePresenceStore } from '../../stores/presenceStore.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { CloseIcon } from '../icons.js';
@@ -40,6 +41,7 @@ export function ComposerInput({
   onEscape,
   addButton,
 }: Props): JSX.Element {
+  const waiting = useLinkWait();
   const {
     inputRef,
     draftText,
@@ -243,7 +245,9 @@ export function ComposerInput({
                 : micState === 'starting' || dictation.noteStarting || dictation.modeStarting
                   ? 'Starting the microphone…'
                   : micState === 'transcribing'
-                    ? 'Transcribing…'
+                    ? waiting
+                      ? 'Waiting for connection'
+                      : 'Transcribing…'
                     : shortcutTitle('Dictate', chordGlyphs(dictateChord))
           }
           // Only the primary button dictates: a right-click opens the mic

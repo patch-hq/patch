@@ -15,6 +15,7 @@ import { Mic, X } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFollowEnd } from '../lib/followEnd';
 import { useDictationSessionStore } from '../stores/dictationSessionStore';
+import { useLinkWait } from '../lib/useLinkWait';
 import { openDictationTarget } from '../lib/dictationTarget';
 import { fixed, fonts, radii, space, textMin } from '../lib/theme';
 
@@ -30,6 +31,7 @@ export function splitLiveWords(text: string): { settled: string; fresh: string }
 
 export function DictationPill(): React.ReactElement | null {
   const session = useDictationSessionStore((s) => s.session);
+  const waiting = useLinkWait();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   // Dragged anywhere on screen; it stays where it was put for the app's life.
@@ -115,7 +117,11 @@ export function DictationPill(): React.ReactElement | null {
                 (session.error ?? '')
               ) : session.partial === '' ? (
                 <Text style={{ color: fixed.onShade2 }}>
-                  {session.phase === 'transcribing' ? 'Transcribing…' : 'Listening…'}
+                  {session.phase === 'transcribing'
+                    ? waiting
+                      ? 'Waiting for connection'
+                      : 'Transcribing…'
+                    : 'Listening…'}
                 </Text>
               ) : (
                 <>

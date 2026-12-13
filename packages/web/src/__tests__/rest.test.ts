@@ -6,6 +6,7 @@
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { api, ApiError } from '../api/rest.js';
+import { linkWait, signalLinkBack } from '@patch/wire';
 import { saveCredential, clearCredential } from '../lib/credential.js';
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -374,12 +375,12 @@ describe('api.uploadAttachment', () => {
   });
 
   it('throws ApiError with a generic message when the error body has no `error` field', async () => {
-    fetchMock.mockResolvedValueOnce(new Response('', { status: 500 }));
+    fetchMock.mockResolvedValueOnce(new Response('', { status: 400 }));
     const file = new File(['bytes'], 'x.png', { type: 'image/png' });
     await expect(api.uploadAttachment('c1', file)).rejects.toMatchObject({
       name: 'ApiError',
-      status: 500,
-      message: 'HTTP 500',
+      status: 400,
+      message: 'HTTP 400',
     });
   });
 
@@ -428,11 +429,11 @@ describe('api.voiceNote (voice-note upload)', () => {
   });
 
   it('throws ApiError with a generic message when the error body has no `error` field', async () => {
-    fetchMock.mockResolvedValueOnce(new Response('', { status: 502 }));
+    fetchMock.mockResolvedValueOnce(new Response('', { status: 400 }));
     await expect(api.voiceNote('c1', wavBlob(), '')).rejects.toMatchObject({
       name: 'ApiError',
-      status: 502,
-      message: 'HTTP 502',
+      status: 400,
+      message: 'HTTP 400',
     });
   });
 
@@ -469,20 +470,20 @@ describe('api.voiceTranscribe (composer dictation)', () => {
   });
 
   it('throws ApiError on a non-2xx with the server error message', async () => {
-    fetchMock.mockResolvedValueOnce(jsonResponse({ error: 'daemon_timeout' }, 504));
+    fetchMock.mockResolvedValueOnce(jsonResponse({ error: 'daemon_timeout' }, 400));
     await expect(api.voiceTranscribe(wavBlob())).rejects.toMatchObject({
       name: 'ApiError',
-      status: 504,
+      status: 400,
       message: 'daemon_timeout',
     });
   });
 
   it('throws ApiError with a generic message when the error body has no `error` field', async () => {
-    fetchMock.mockResolvedValueOnce(new Response('', { status: 500 }));
+    fetchMock.mockResolvedValueOnce(new Response('', { status: 400 }));
     await expect(api.voiceTranscribe(wavBlob())).rejects.toMatchObject({
       name: 'ApiError',
-      status: 500,
-      message: 'HTTP 500',
+      status: 400,
+      message: 'HTTP 400',
     });
   });
 
@@ -610,5 +611,47 @@ describe('moveChat / continueChat — draft a linked chat (spec/04 § Provider s
     expect(calls()).toEqual([
       [expect.stringContaining('/api/chats/c1/continue'), { model: 'openai/gpt-5' }],
     ]);
+  });
+});
+
+describe('voice uploads wait for the connection', () => {
+  const clip = new Blob(['x'], { type: 'audio/wav' });
+
+  it('an unreachable server waits (no failure on the clock) and sends again on link back', async () => {
+    vi.useFakeTimers();
+    try {
+      fetchMock.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+      fetchMock.mockResolvedValueOnce(jsonResponse({ ok: true, transcript: 'hi' }));
+      const done = api.voiceTranscribe(clip);
+      await vi.advanceTimersByTimeAsync(10 * 60_000);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(linkWait.get()).toBe(true);
+      signalLinkBack();
+      await expect(done).resolves.toMatchObject({ transcript: 'hi' });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(linkWait.get()).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('an unexplained 5xx is tried 3 times, then fails', async () => {
+    vi.useFakeTimers();
+    try {
+      fetchMock.mockImplementation(async () => jsonResponse({ error: 'boom' }, 500));
+      const done = api.voiceNote('c1', clip, '');
+      const settled = expect(done).rejects.toMatchObject({ status: 500 });
+      await vi.advanceTimersByTimeAsync(60_000);
+      await settled;
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a 4xx fails at once', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ error: 'bad audio' }, 400));
+    await expect(api.voiceTranscribe(clip)).rejects.toMatchObject({ status: 400 });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
