@@ -10,6 +10,7 @@ import { registerWebhooks } from './webhooks.js';
 import { registerGoals } from './goals.js';
 import { registerBackground } from './background.js';
 import { registerBrowser } from './browser.js';
+import { registerScreen } from './screen.js';
 import { registerChatReads } from './chatReads.js';
 import { registerReach } from './reach.js';
 import { registerArtifacts } from './artifacts.js';
@@ -77,7 +78,8 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
         'To show a design or UI for the user to react to, use a Pad (patch_pad_create) instead of describing it.',
     },
   );
-  const enableBrowserTools = wrapRegisterTool(server, opts);
+  const enableToolset = wrapRegisterTool(server, opts);
+  const enableBrowserTools = (): void => enableToolset('browser');
   const call: ToolCtx['call'] = (entry, input) => {
     const localKey = typeof opts.localKey === 'function' ? opts.localKey() : opts.localKey;
     return withRetry(() => routeRequest(opts.hostSocketPath, localKey, entry, input));
@@ -88,6 +90,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
     call,
     run: async (entry, input) => toolResult(await call(entry, input)),
     enableBrowserTools,
+    enableScreenTools: () => enableToolset('screen'),
   };
   // The order is the order of `tools/list`.
   for (const register of [
@@ -101,6 +104,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
     registerGoals,
     registerBackground,
     registerBrowser,
+    registerScreen,
     registerChatReads,
     registerReach,
     registerArtifacts,

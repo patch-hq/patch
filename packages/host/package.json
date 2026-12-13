@@ -16,7 +16,8 @@
     "start": "node dist/index.js",
     "lint": "eslint src test",
     "test": "node scripts/run-tests.mjs",
-    "meeting:e2e": "bash scripts/nightly-meeting-e2e.sh"
+    "meeting:e2e": "bash scripts/nightly-meeting-e2e.sh",
+    "build:native": "mkdir -p build/native && swiftc -O -o build/native/patch-screen native/patch-screen/main.swift"
   },
   "dependencies": {
     "@agentclientprotocol/sdk": "2.8.0",
@@ -24,6 +25,7 @@
     "@patch/auth": "workspace:*",
     "@patch/relay": "workspace:*",
     "@patch/wire": "workspace:*",
+    "dbus-next": "^0.10.2",
     "docx": "^9.8.1",
     "fastify": "^5.1.0",
     "image-size": "^2.0.4",

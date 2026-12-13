@@ -1,12 +1,17 @@
 // Settings → Computer use: GET /api/browser-use reads each online host's
-// status; POST /api/browser-use/:hostId/stop tells one to stop.
+// status; POST /api/browser-use/:hostId/stop tells one to stop; the screen-mode
+// and open-permission routes change Screen control on a host that has it.
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
-import type { PatchBrowserUseRequestEvent, WireEvent } from '@patch/wire';
+import type {
+  PatchBrowserUseRequestEvent,
+  PatchScreenControlRequestEvent,
+  WireEvent,
+} from '@patch/wire';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
@@ -57,8 +62,32 @@ async function setup() {
       } as WireEvent);
     }
   };
-  return { built, headers, requests, answer };
+  const screenRequests = () =>
+    hostLink.sent.filter(
+      (s): s is { surfaceId: string; hostId?: string; event: PatchScreenControlRequestEvent } =>
+        s.event.type === 'patch.screen_control.request',
+    );
+  /** Answers every request of either kind not yet answered, as a host would, once `n` have been sent. */
+  const answered = new Set<string>();
+  const answerAll = async (n: number, body: Record<string, unknown>) => {
+    const all = () => [...requests(), ...screenRequests()];
+    for (let i = 0; i < 100 && all().length < n; i++) {
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    for (const r of all()) {
+      if (answered.has(r.event.requestId)) continue;
+      answered.add(r.event.requestId);
+      hostLink.injectHostEvent({
+        type: 'patch.browser_use.response',
+        requestId: r.event.requestId,
+        ...body,
+      } as WireEvent);
+    }
+  };
+  return { built, headers, requests, answer, screenRequests, answerAll };
 }
+
+const SCREEN = { platform: 'darwin', mode: 'ask', reach: 'full', active: false };
 
 describe('Computer use API', () => {
   it('requires auth', async () => {
@@ -113,6 +142,90 @@ describe('Computer use API', () => {
         headers,
       });
       expect(res.statusCode).toBe(409);
+    } finally {
+      await built.app.close();
+    }
+  });
+
+  it('screen-mode asks a host with Screen control to change its mode and returns its answer', async () => {
+    const { built, headers, answerAll, screenRequests } = await setup();
+    try {
+      const pending = built.app.inject({
+        method: 'PUT',
+        url: '/api/browser-use/host-a/screen-mode',
+        headers,
+        payload: { mode: 'enabled' },
+      });
+      // The server does not yet know whether host-a has Screen control, so it asks first.
+      await answerAll(1, { active: false, tabs: 0, screen: SCREEN });
+      await answerAll(2, { active: false, tabs: 0, screen: { ...SCREEN, mode: 'enabled' } });
+      const res = await pending;
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toMatchObject({ hostId: 'host-a', screen: { mode: 'enabled' } });
+      expect(screenRequests().map((r) => r.event)).toMatchObject([
+        { action: 'set-mode', mode: 'enabled' },
+      ]);
+    } finally {
+      await built.app.close();
+    }
+  });
+
+  it('open-permission asks the host to open the system pane', async () => {
+    const { built, headers, answerAll, screenRequests } = await setup();
+    try {
+      const pending = built.app.inject({
+        method: 'POST',
+        url: '/api/browser-use/host-a/open-permission',
+        headers,
+      });
+      await answerAll(1, { active: false, tabs: 0, screen: SCREEN });
+      await answerAll(2, { active: false, tabs: 0, screen: SCREEN });
+      const res = await pending;
+      expect(res.statusCode).toBe(200);
+      expect(screenRequests().map((r) => r.event.action)).toEqual(['open-permission']);
+    } finally {
+      await built.app.close();
+    }
+  });
+
+  it('never sends a screen request to a host that has not reported Screen control', async () => {
+    const { built, headers, answerAll, screenRequests } = await setup();
+    try {
+      const pending = built.app.inject({
+        method: 'PUT',
+        url: '/api/browser-use/host-a/screen-mode',
+        headers,
+        payload: { mode: 'enabled' },
+      });
+      await answerAll(1, { active: false, tabs: 0 });
+      const res = await pending;
+      expect(res.statusCode).toBe(409);
+      expect(res.json()).toMatchObject({ error: 'no_screen_control' });
+      expect(screenRequests()).toEqual([]);
+    } finally {
+      await built.app.close();
+    }
+  });
+
+  it('refuses a mode that does not exist, and an offline host', async () => {
+    const { built, headers, screenRequests } = await setup();
+    try {
+      const bad = await built.app.inject({
+        method: 'PUT',
+        url: '/api/browser-use/host-a/screen-mode',
+        headers,
+        payload: { mode: 'sometimes' },
+      });
+      expect(bad.statusCode).toBe(400);
+      const offline = await built.app.inject({
+        method: 'PUT',
+        url: '/api/browser-use/nope/screen-mode',
+        headers,
+        payload: { mode: 'enabled' },
+      });
+      expect(offline.statusCode).toBe(409);
+      expect(offline.json()).toMatchObject({ error: 'host_offline' });
+      expect(screenRequests()).toEqual([]);
     } finally {
       await built.app.close();
     }

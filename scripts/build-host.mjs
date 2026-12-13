@@ -95,14 +95,46 @@ function hostAppInfoPlist() {
 `;
 }
 
+/**
+ * Screen control's macOS helper (spec/02 § Screen control), compiled from
+ * packages/host/native/patch-screen. It sits beside patch-host inside the app, so
+ * the app's own Accessibility and Screen Recording grants cover it, and it is
+ * signed first so the app's seal includes it (which also means a changed helper
+ * changes patch-host's code hash, and the installer replaces the app).
+ */
+export function buildScreenHelper(outFile) {
+  mkdirSync(dirname(outFile), { recursive: true });
+  sh('swiftc', [
+    '-O',
+    '-target',
+    'arm64-apple-macos14.0',
+    '-o',
+    outFile,
+    join(DAEMON, 'native', 'patch-screen', 'main.swift'),
+  ]);
+}
+
 function signHostApp(outDir, identity) {
   const app = join(outDir, HOST_APP_NAME);
   const exe = join(app, 'Contents', 'MacOS', 'patch-host');
+  const helper = join(app, 'Contents', 'MacOS', 'patch-screen');
   rmSync(app, { recursive: true, force: true });
   mkdirSync(dirname(exe), { recursive: true });
   writeFileSync(join(app, 'Contents', 'Info.plist'), hostAppInfoPlist());
   copyFileSync(join(outDir, 'node'), exe);
   chmodSync(exe, 0o755);
+  buildScreenHelper(helper);
+  sh('codesign', [
+    '--force',
+    timestampFlag(identity),
+    '--identifier',
+    `${HOST_APP_BUNDLE_ID}.screen`,
+    '--options',
+    'runtime',
+    '--sign',
+    identity,
+    helper,
+  ]);
   sh('codesign', [
     '--force',
     timestampFlag(identity),
@@ -336,6 +368,10 @@ export async function bundle(esb, entry, outfile) {
       'playwright-core',
       'playwright-core/*',
       'sherpa-onnx-node',
+      // dbus-next (Linux Screen control) requires these only for X11 autolaunch bus addresses
+      // and abstract sockets; the host always passes an explicit session bus address.
+      'x11',
+      'usocket',
     ],
     banner: {
       // The bundle is ESM but some dependencies reach for CJS globals.

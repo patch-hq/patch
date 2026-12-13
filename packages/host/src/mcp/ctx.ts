@@ -16,6 +16,8 @@ export interface ToolCtx {
   run<D extends RouteDef>(entry: D, input: RouteInput<D>): Promise<TextResult>;
   /** Lists the gated browser tools, once `patch_browser_open` has succeeded. */
   enableBrowserTools(): void;
+  /** Lists the gated screen tools, once `patch_screen_status` has answered. */
+  enableScreenTools(): void;
 }
 
 export function toolResult(payload: unknown): TextResult {

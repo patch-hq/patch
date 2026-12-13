@@ -75,6 +75,7 @@ export const STATUS_ORDER = [
   'watch',
   'process',
   'browser',
+  'screen',
   'tick',
   'goal',
   'tasks',
@@ -93,7 +94,7 @@ export type ChatStatusKind = (typeof STATUS_ORDER)[number];
 export const ARTIFACT_CHIP_LIMIT = 5;
 
 /** The kinds of live thing, in the order they are listed. */
-export const LIVE_KINDS = ['agent', 'watch', 'process', 'browser', 'tick'] as const;
+export const LIVE_KINDS = ['agent', 'watch', 'process', 'browser', 'screen', 'tick'] as const;
 export type LiveKind = (typeof LIVE_KINDS)[number];
 
 /** What a kind is called, counted: "3 agents", "2 watches". */
@@ -102,6 +103,7 @@ const LIVE_NOUN: Record<LiveKind, [one: string, many: string]> = {
   watch: ['watch', 'watches'],
   process: ['process', 'processes'],
   browser: ['browser', 'browsers'],
+  screen: ['screen', 'screens'],
   tick: ['job tick', 'job ticks'],
 };
 
@@ -202,6 +204,7 @@ const entriesOf: Record<ChatStatusKind, (i: ChatStatusInput, now: number) => Sta
   watch: liveEntries('watch'),
   process: liveEntries('process'),
   browser: liveEntries('browser'),
+  screen: liveEntries('screen'),
   tick: liveEntries('tick'),
   goal: (i) => {
     const set = i.goalSet;

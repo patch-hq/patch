@@ -8,6 +8,7 @@
 // inputs (`chat.input`) carry `localId` for server-side dedup on (chatId, localId).
 
 import { AccountRefusal, AccountState } from './accountState.js';
+import { ScreenMode, ScreenUseStatus } from './screen-control.js';
 import {
   CallAckEvent,
   CallCommandEvent,
@@ -7904,6 +7905,23 @@ export const PatchBrowserUseRequestEvent = z
   .strict();
 export type PatchBrowserUseRequestEvent = z.infer<typeof PatchBrowserUseRequestEvent>;
 
+/**
+ * Changes Screen control on a host (spec/02 § Screen control): `set-mode` sets its mode,
+ * `open-permission` opens the system pane for the permission it is missing. Answered with
+ * `patch.browser_use.response`. Sent only to a host whose last status carried `screen`, so an
+ * older host never sees it.
+ */
+export const PatchScreenControlRequestEvent = z
+  .object({
+    type: z.literal('patch.screen_control.request'),
+    requestId: z.string().min(1),
+    action: z.enum(['set-mode', 'open-permission']),
+    /** With `set-mode`. */
+    mode: ScreenMode.optional(),
+  })
+  .strict();
+export type PatchScreenControlRequestEvent = z.infer<typeof PatchScreenControlRequestEvent>;
+
 export const PatchBrowserUseResponseEvent = z
   .object({
     type: z.literal('patch.browser_use.response'),
@@ -7920,6 +7938,10 @@ export const PatchBrowserUseResponseEvent = z
     lastStoppedAt: z.number().int().nonnegative().optional(),
     /** Present on a `stop` answer: how many windows it closed. */
     closed: z.number().int().nonnegative().optional(),
+    /** Screen control on this host; absent from a host that predates it. */
+    screen: ScreenUseStatus.optional(),
+    /** What the host could not do: a screen status it could not check, or a `patch.screen_control.request` it could not carry out. */
+    error: z.string().min(1).optional(),
   })
   .strict();
 export type PatchBrowserUseResponseEvent = z.infer<typeof PatchBrowserUseResponseEvent>;
@@ -12170,6 +12192,7 @@ export const WireEvent = z.discriminatedUnion('type', [
   PatchActivityResponseEvent,
   PatchBrowserUseRequestEvent,
   PatchBrowserUseResponseEvent,
+  PatchScreenControlRequestEvent,
   PatchStopEvent,
   PatchStopResponseEvent,
   PatchJobCreateEvent,
@@ -12538,6 +12561,7 @@ export const EVENT_SCHEMAS = {
   'patch.activity.response': PatchActivityResponseEvent,
   'patch.browser_use.request': PatchBrowserUseRequestEvent,
   'patch.browser_use.response': PatchBrowserUseResponseEvent,
+  'patch.screen_control.request': PatchScreenControlRequestEvent,
   'patch.stop': PatchStopEvent,
   'patch.stop.response': PatchStopResponseEvent,
   'patch.job_create': PatchJobCreateEvent,

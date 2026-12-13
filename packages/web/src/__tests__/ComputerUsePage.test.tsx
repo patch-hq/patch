@@ -1,5 +1,5 @@
 // Settings → Computer use: the "Patch is using your computer" state with its
-// hands-off copy and Stop, and the idle states.
+// hands-off copy and Stop, the idle states, and each host's Screen control.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { screen, fireEvent, waitFor } from '@testing-library/react';
@@ -45,11 +45,13 @@ describe('Settings → Computer use', () => {
     expect(await screen.findByTestId('computer-use-active')).toHaveTextContent(
       'Patch is using Mac right now',
     );
-    expect(screen.getByText(/Hands off for a moment/)).toBeInTheDocument();
+    expect(
+      screen.getByText('Clicking. Touching the mouse or keyboard pauses it.'),
+    ).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('computer-use-stop'));
     await waitFor(() => expect(stops).toHaveLength(1));
     await waitFor(() => expect(screen.queryByTestId('computer-use-active')).toBeNull());
-    expect(await screen.findByText('Patch isn’t using this computer.')).toBeInTheDocument();
+    expect(await screen.findByText('Patch isn’t using this computer')).toBeInTheDocument();
   });
 
   it('idle with windows left open offers to close them', async () => {
@@ -77,6 +79,131 @@ describe('Settings → Computer use', () => {
       ),
     );
     renderSettings('/settings/computer');
-    expect(await screen.findByText(/Couldn’t check: did not answer/)).toBeInTheDocument();
+    expect(await screen.findByText('Couldn’t check')).toBeInTheDocument();
+    expect(screen.getByText('did not answer')).toBeInTheDocument();
+    expect(screen.queryByText('Patch isn’t using this computer')).toBeNull();
+  });
+
+  const SCREEN = { platform: 'darwin', mode: 'ask', reach: 'full', active: false };
+
+  it('labels the host with its OS and sets its Screen control mode', async () => {
+    const puts: Array<{ url: string; body: unknown }> = [];
+    let mode = 'ask';
+    vi.stubGlobal(
+      'fetch',
+      makeFetch({}, (u, init) => {
+        if (u.endsWith('/api/browser-use/d1/screen-mode') && init?.method === 'PUT') {
+          puts.push({ url: u, body: JSON.parse(String(init.body)) });
+          mode = 'enabled';
+          return json({
+            hostId: 'd1',
+            name: 'Mac',
+            active: false,
+            tabs: 0,
+            screen: { ...SCREEN, mode },
+          });
+        }
+        if (u.endsWith('/api/browser-use')) {
+          return json({
+            hosts: [
+              { hostId: 'd1', name: 'Mac', active: false, tabs: 0, screen: { ...SCREEN, mode } },
+            ],
+          });
+        }
+        return null;
+      }),
+    );
+    renderSettings('/settings/computer');
+    const select = (await screen.findByTestId('screen-control-mode')) as HTMLSelectElement;
+    expect(screen.getByText('Mac · macOS')).toBeInTheDocument();
+    expect(select.value).toBe('ask');
+    expect([...select.options].map((o) => o.text)).toEqual([
+      'Fully enabled',
+      'Ask when in use',
+      'Always ask',
+      'Disabled',
+    ]);
+    fireEvent.change(select, { target: { value: 'enabled' } });
+    await waitFor(() =>
+      expect(puts).toEqual([
+        { url: expect.stringContaining('/d1/screen-mode'), body: { mode: 'enabled' } },
+      ]),
+    );
+    await waitFor(() =>
+      expect((screen.getByTestId('screen-control-mode') as HTMLSelectElement).value).toBe(
+        'enabled',
+      ),
+    );
+  });
+
+  it('names a missing permission and opens System Settings for it', async () => {
+    const opens: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      makeFetch({}, (u, init) => {
+        if (u.endsWith('/api/browser-use/d1/open-permission') && init?.method === 'POST') {
+          opens.push(u);
+          return json({ hostId: 'd1', name: 'Mac', active: false, tabs: 0, screen: SCREEN });
+        }
+        if (u.endsWith('/api/browser-use')) {
+          return json({
+            hosts: [
+              {
+                hostId: 'd1',
+                name: 'Mac',
+                active: false,
+                tabs: 0,
+                screen: {
+                  ...SCREEN,
+                  reach: 'none',
+                  blocked: {
+                    permission: 'accessibility',
+                    label: 'Accessibility',
+                    canOpenSettings: true,
+                  },
+                },
+              },
+            ],
+          });
+        }
+        return null;
+      }),
+    );
+    renderSettings('/settings/computer');
+    const blocked = await screen.findByTestId('screen-control-blocked');
+    expect(blocked).toHaveTextContent('Accessibility');
+    expect(blocked).toHaveTextContent('Needs enabling');
+    fireEvent.click(screen.getByTestId('screen-control-open-settings'));
+    await waitFor(() => expect(opens).toHaveLength(1));
+  });
+
+  it('a host with no desktop says so and offers no mode; an older host has no Screen control row', async () => {
+    vi.stubGlobal(
+      'fetch',
+      makeFetch({}, (u) =>
+        u.endsWith('/api/browser-use')
+          ? json({
+              hosts: [
+                {
+                  hostId: 'd1',
+                  name: 'Box',
+                  active: false,
+                  tabs: 0,
+                  screen: { ...SCREEN, platform: 'linux', reach: 'none' },
+                },
+                { hostId: 'd2', name: 'Old', active: false, tabs: 0 },
+              ],
+            })
+          : null,
+      ),
+    );
+    renderSettings('/settings/computer');
+    const box = await screen.findByTestId('computer-use-d1');
+    expect(box).toHaveTextContent('Box · Linux');
+    expect(box).toHaveTextContent('No screen available');
+    expect(box.querySelector('[data-testid="screen-control-mode"]')).toBeNull();
+    const old = screen.getByTestId('computer-use-d2');
+    expect(old.querySelector('[data-testid="screen-control-row"]')).toBeNull();
+    expect(old).toHaveTextContent('Patch isn’t using this computer');
   });
 });

@@ -33,6 +33,8 @@ interface ToolRenderer {
   cancellable?: boolean;
   /** "Always allow" is stored for the host rather than the session. */
   allowStoredForHost?: boolean;
+  /** The stored grant is worded "Always allow on <host>" (Screen control). */
+  allowNamesHost?: boolean;
 }
 
 function NotifyCard({ entry, args }: ToolCardProps): JSX.Element {
@@ -227,6 +229,8 @@ const RENDERERS: Record<string, ToolRenderer> = {
       `${settled ? 'Stopped' : 'Stopping'} task ${String(args['task_id'] ?? args['taskId'] ?? '')}`,
   },
   'Computer use': { allowStoredForHost: true },
+  // spec/02 § Screen control: Always allow sets the host's mode to Fully enabled.
+  'Screen control': { allowStoredForHost: true, allowNamesHost: true },
 };
 
 export function rendererFor(tool: string | undefined): ToolRenderer | undefined {

@@ -1,0 +1,201 @@
+// Linux Screen control driver (spec/02 § Screen control): AT-SPI for the accessibility tools,
+// and either X11 (xdotool + ImageMagick) or Wayland (xdg-desktop-portal) for pixels and input.
+
+import type { Logger } from 'pino';
+import {
+  ScreenBlockedError,
+  ScreenUnavailableError,
+  type InputGuard,
+  type PointerRequest,
+  type ScreenAction,
+  type ScreenBlocked,
+  type ScreenDriver,
+  type ScreenElement,
+  type ScreenLook,
+  type ScreenProbe,
+  type ScreenShot,
+} from '../driver.js';
+import { AtspiClient } from './atspi.js';
+import { createBusFactory } from './dbus.js';
+import { openTarget } from './desktop-apps.js';
+import { PortalBackend } from './portal.js';
+import { createRun } from './run.js';
+import type { LinuxDeps } from './types.js';
+import { IMAGEMAGICK_BLOCK, X11Backend, XTEST_BLOCK } from './x11.js';
+
+export interface LinuxScreenDriverOptions {
+  logger: Logger;
+  env?: NodeJS.ProcessEnv;
+  /** Where the driver keeps its own small files (the Wayland portal's restore token). */
+  stateDir: string;
+  /** False while the host's Screen control mode is Disabled: no portal prompt is raised then. */
+  enabled?: () => boolean;
+  /** Replace the outside world (child processes, D-Bus, clock); for tests. */
+  deps?: Partial<LinuxDeps>;
+}
+
+export type LinuxSession = { kind: 'x11' } | { kind: 'wayland' } | { kind: 'none'; reason: string };
+
+/** Which desktop session this process can reach, from its environment. */
+export function detectSession(env: NodeJS.ProcessEnv): LinuxSession {
+  const type = (env.XDG_SESSION_TYPE ?? '').toLowerCase();
+  if (env.WAYLAND_DISPLAY || type === 'wayland') return { kind: 'wayland' };
+  if (env.DISPLAY) return { kind: 'x11' };
+  return {
+    kind: 'none',
+    reason:
+      'No desktop session: neither DISPLAY nor WAYLAND_DISPLAY is set for Patch. On a computer with a desktop, start Patch from inside that session (or give its service those variables)',
+  };
+}
+
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+function defaultDeps(env: NodeJS.ProcessEnv, over: Partial<LinuxDeps> | undefined): LinuxDeps {
+  return {
+    run: over?.run ?? createRun(env),
+    buses: over?.buses ?? createBusFactory(env),
+    now: over?.now ?? Date.now,
+    sleep: over?.sleep ?? sleep,
+    humanDelay: over?.humanDelay ?? (() => sleep(15 + Math.floor(Math.random() * 26))),
+  };
+}
+
+export function createLinuxScreenDriver(opts: LinuxScreenDriverOptions): ScreenDriver {
+  const env = opts.env ?? process.env;
+  const deps = defaultDeps(env, opts.deps);
+  const session = detectSession(env);
+  const atspi = new AtspiClient(deps.buses, opts.logger);
+  const x11 = new X11Backend(deps, opts.logger, env);
+  const portal =
+    session.kind === 'wayland'
+      ? new PortalBackend({
+          deps,
+          logger: opts.logger,
+          stateDir: opts.stateDir,
+          ...(opts.enabled ? { enabled: opts.enabled } : {}),
+        })
+      : undefined;
+
+  const none = (reason: string, blocked?: ScreenBlocked): ScreenProbe => ({
+    reach: 'none',
+    reason,
+    ...(blocked ? { blocked } : {}),
+    apps: [],
+  });
+
+  /** The session this call can use; throws the plain reason when there is no desktop. */
+  function requireSession(): 'x11' | 'wayland' {
+    if (session.kind === 'none') throw new ScreenUnavailableError(session.reason);
+    return session.kind;
+  }
+
+  const input = (): X11Backend | PortalBackend => {
+    const kind = requireSession();
+    return kind === 'x11' ? x11 : (portal as PortalBackend);
+  };
+
+  const driver: ScreenDriver = {
+    async probe(): Promise<ScreenProbe> {
+      if (session.kind === 'none') return none(session.reason);
+
+      let atspiError: string | undefined;
+      try {
+        await atspi.ensure();
+      } catch (err) {
+        atspiError = err instanceof Error ? err.message : String(err);
+        opts.logger.warn({ err: atspiError }, 'accessibility bus (AT-SPI) is not reachable');
+      }
+      const atspiBlock: ScreenBlocked = {
+        permission: 'atspi',
+        label: 'Accessibility (AT-SPI)',
+        canOpenSettings: false,
+      };
+      const apps = atspiError === undefined ? await atspi.apps() : [];
+
+      if (session.kind === 'x11') {
+        const missing = await x11.missingPackage();
+        if (missing)
+          return none(`${missing.label.replace(' (package)', '')} is not installed`, missing);
+        try {
+          await x11.displaySize();
+        } catch (err) {
+          if (err instanceof ScreenBlockedError) return none(err.message, err.blocked);
+          return none(
+            `The X display cannot be reached: ${err instanceof Error ? err.message : String(err)}`,
+          );
+        }
+        if ((await x11.xtestPresent()) === false) {
+          return none('The X server has no XTEST extension, so input cannot be sent', XTEST_BLOCK);
+        }
+        if (atspiError !== undefined) {
+          return none(`The accessibility bus is not reachable: ${atspiError}`, atspiBlock);
+        }
+        if (!(await x11.hasImageMagick())) {
+          return {
+            reach: 'controls',
+            reason: 'ImageMagick is not installed, so the screen cannot be captured',
+            blocked: IMAGEMAGICK_BLOCK,
+            apps,
+          };
+        }
+        return { reach: 'full', apps };
+      }
+
+      // Wayland
+      if (atspiError !== undefined) {
+        return none(`The accessibility bus is not reachable: ${atspiError}`, atspiBlock);
+      }
+      const p = (portal as PortalBackend).status();
+      if (!p.ready) return { reach: 'none', reason: p.reason, blocked: p.block, apps };
+      return { reach: 'full', apps };
+    },
+
+    async open(target): Promise<void> {
+      requireSession();
+      await openTarget(deps.run, env, target);
+    },
+
+    async look(o: { app?: string; maxChars: number }): Promise<ScreenLook> {
+      requireSession();
+      return atspi.look(o);
+    },
+
+    async act(ref: string, action: ScreenAction, value?: string): Promise<ScreenElement> {
+      requireSession();
+      return atspi.act(ref, action, value);
+    },
+
+    async screenshot(maxSide: number): Promise<ScreenShot> {
+      return input().screenshot(maxSide);
+    },
+
+    async pointer(req: PointerRequest, guard: InputGuard): Promise<void> {
+      return input().pointer(req, guard);
+    },
+
+    async keys(keys: string[], guard: InputGuard): Promise<void> {
+      return input().keys(keys, guard);
+    },
+
+    async type(text: string, guard: InputGuard): Promise<void> {
+      return input().type(text, guard);
+    },
+
+    async lastInputAt(): Promise<number | undefined> {
+      if (session.kind === 'none') return undefined;
+      return input().lastInputAt();
+    },
+
+    async openPermissionSettings(): Promise<void> {
+      throw new Error(
+        'Linux has no settings pane for this: allow it at the prompt, or install the missing package',
+      );
+    },
+
+    close(): void {
+      atspi.close();
+      portal?.close();
+    },
+  };
+  return driver;
+}

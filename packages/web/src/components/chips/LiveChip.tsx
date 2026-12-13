@@ -1,5 +1,13 @@
 import type { JSX } from 'react';
-import { Bot, CalendarClock, Eye, Globe, SquareTerminal, type LucideIcon } from 'lucide-react';
+import {
+  Bot,
+  CalendarClock,
+  Eye,
+  Globe,
+  Monitor,
+  SquareTerminal,
+  type LucideIcon,
+} from 'lucide-react';
 import type { LiveKind } from '@patch/wire';
 import { MEASURE_KEY } from '../../lib/useRowWidths.js';
 
@@ -8,6 +16,7 @@ export const LIVE_ICON: Record<LiveKind, LucideIcon> = {
   watch: Eye,
   process: SquareTerminal,
   browser: Globe,
+  screen: Monitor,
   tick: CalendarClock,
 };
 

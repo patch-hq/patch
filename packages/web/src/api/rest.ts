@@ -39,7 +39,7 @@ import type {
   PromptOverridesPatch,
 } from '@patch/wire';
 import type { WebhookLast } from '@patch/wire/jobs';
-import type { ArchiveCancelled } from '@patch/wire';
+import type { ArchiveCancelled, ScreenMode, ScreenUseStatus } from '@patch/wire';
 import { CHAT_SEARCH_MAX_LIMIT, isExpiredAnswer, sendRenewing, SESSION_EXPIRED } from '@patch/wire';
 
 /** A server-drafted linked chat (spec/04 § Provider switches): a new-chat draft naming the chat it continues. */
@@ -446,7 +446,9 @@ export type ComputerUseHost = {
   tabs?: number;
   lastStoppedAt?: number;
   closed?: number;
-  /** Present when the host did not answer. */
+  /** Screen control (spec/02 § Screen control); absent from a host too old to have it. */
+  screen?: ScreenUseStatus;
+  /** Present when the host did not answer, or could not do or check something. */
   error?: string;
 };
 
@@ -738,6 +740,15 @@ export const api = {
   computerUse: () => request<{ hosts: ComputerUseHost[] }>('/api/browser-use'),
   stopComputerUse: (hostId: string) =>
     request<ComputerUseHost>(`/api/browser-use/${encodeURIComponent(hostId)}/stop`, {
+      method: 'POST',
+    }),
+  setScreenMode: (hostId: string, mode: ScreenMode) =>
+    request<ComputerUseHost>(`/api/browser-use/${encodeURIComponent(hostId)}/screen-mode`, {
+      method: 'PUT',
+      body: { mode },
+    }),
+  openScreenPermission: (hostId: string) =>
+    request<ComputerUseHost>(`/api/browser-use/${encodeURIComponent(hostId)}/open-permission`, {
       method: 'POST',
     }),
   /** Settings → Providers: the `limit` chats that used the most tokens this calendar month. */

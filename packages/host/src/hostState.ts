@@ -27,6 +27,7 @@ import {
   McpServerList,
   PromptOverrides,
   PermissionMode,
+  ScreenMode,
   ToolGroup,
   TtsBackendId,
 } from '@patch/wire';
@@ -214,6 +215,8 @@ const HostStateFile = z
      * granted.
      */
     computerUseAlwaysAllowed: z.boolean().optional(),
+    /** Screen control's mode on this host (spec/02 § Screen control). Absent means Always ask. */
+    screenControl: ScreenMode.optional(),
   })
   // NOT `.strict()`, deliberately. An unknown key is a file written by a
   // DIFFERENT VERSION of this host — a rollback, or a field that has since

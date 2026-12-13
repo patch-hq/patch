@@ -759,6 +759,64 @@ const PATCH_TOOLS: ToolCatalogEntry[] = [
     description: 'Closes a browser tab.',
     params: 'tabId: string',
   },
+  {
+    name: patchToolId('patch_screen_status'),
+    label: 'patch_screen_status',
+    category: 'patch',
+    description:
+      'Says what screen control can do on this computer right now and which apps are running.',
+    params: '(no params)',
+  },
+  {
+    name: patchToolId('patch_screen_open'),
+    label: 'patch_screen_open',
+    category: 'patch',
+    description: 'Opens an app, file or address on this computer.',
+    params: 'app?: string, path?: string, url?: string',
+  },
+  {
+    name: patchToolId('patch_screen_look'),
+    label: 'patch_screen_look',
+    category: 'patch',
+    description: "Reads an app's accessibility tree: its windows and controls, each with a ref.",
+    params: 'app?: string, maxChars?: number',
+  },
+  {
+    name: patchToolId('patch_screen_act'),
+    label: 'patch_screen_act',
+    category: 'patch',
+    description: 'Presses, focuses, fills or raises a control by its ref.',
+    params: 'ref: string, action: string, value?: string',
+  },
+  {
+    name: patchToolId('patch_screen_screenshot'),
+    label: 'patch_screen_screenshot',
+    category: 'patch',
+    description: "Takes a picture of this computer's screen.",
+    params: '(no params)',
+  },
+  {
+    name: patchToolId('patch_screen_mouse'),
+    label: 'patch_screen_mouse',
+    category: 'patch',
+    description: 'Clicks, drags or scrolls at a point on the screen and returns a screenshot.',
+    params:
+      'action: string, x: number, y: number, toX?: number, toY?: number, scrollX?: number, scrollY?: number',
+  },
+  {
+    name: patchToolId('patch_screen_keys'),
+    label: 'patch_screen_keys',
+    category: 'patch',
+    description: 'Presses keys or chords into whatever has focus on this computer.',
+    params: 'keys: string[]',
+  },
+  {
+    name: patchToolId('patch_screen_type'),
+    label: 'patch_screen_type',
+    category: 'patch',
+    description: 'Types text into whatever has focus on this computer.',
+    params: 'text: string',
+  },
 ];
 
 /** The full toggleable inventory shown in the Tools sheet, native first. */

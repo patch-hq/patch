@@ -1,3 +1,4 @@
+import type { ScreenMode, ScreenUseStatus } from '@patch/wire';
 // REST client. Mirrors packages/web/src/api/rest.ts surface so screens
 // share the same call shape. NO FALLBACK — any non-2xx is thrown.
 
@@ -419,7 +420,9 @@ export type ComputerUseHost = {
   tabs?: number;
   lastStoppedAt?: number;
   closed?: number;
-  /** Present when the host did not answer. */
+  /** Screen control (spec/02 § Screen control); absent from a host too old to have it. */
+  screen?: ScreenUseStatus;
+  /** Present when the host did not answer, or could not do or check something. */
   error?: string;
 };
 
@@ -520,6 +523,15 @@ export const api = {
   computerUse: () => request<{ hosts: ComputerUseHost[] }>('/api/browser-use'),
   stopComputerUse: (hostId: string) =>
     request<ComputerUseHost>(`/api/browser-use/${encodeURIComponent(hostId)}/stop`, {
+      method: 'POST',
+    }),
+  setScreenMode: (hostId: string, mode: ScreenMode) =>
+    request<ComputerUseHost>(`/api/browser-use/${encodeURIComponent(hostId)}/screen-mode`, {
+      method: 'PUT',
+      body: { mode },
+    }),
+  openScreenPermission: (hostId: string) =>
+    request<ComputerUseHost>(`/api/browser-use/${encodeURIComponent(hostId)}/open-permission`, {
       method: 'POST',
     }),
   // spec/20-hooks.md — hook CRUD (the pre-send check is lib/hookCheck.ts).

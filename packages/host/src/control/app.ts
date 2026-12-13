@@ -13,6 +13,7 @@ import { GIT_SHA, VERSION } from '../version.js';
 import { registerAccount } from './account.js';
 import { registerArtifacts } from './artifacts.js';
 import { registerBackground } from './background.js';
+import { registerScreen } from './screen.js';
 import { registerBrowser } from './browser.js';
 import { registerChats } from './chats.js';
 import { registerCrossChat } from './crossChat.js';
@@ -84,6 +85,7 @@ export async function buildControl(deps: ControlDeps): Promise<FastifyInstance> 
   registerBackground(app, kit, deps);
   registerGoals(app, kit, deps);
   registerBrowser(app, kit, deps);
+  registerScreen(app, kit, deps);
   registerDocs(app, kit, deps);
   registerArtifacts(app, kit, deps);
   registerHostSettings(app, kit, deps);

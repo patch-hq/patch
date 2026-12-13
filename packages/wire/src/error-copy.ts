@@ -105,6 +105,8 @@ const FAILED_VERBS = [
   'set up',
   'convert',
   'sign out',
+  'change screen control',
+  'open System Settings',
 ] as const;
 
 export type FailedVerb = (typeof FAILED_VERBS)[number];

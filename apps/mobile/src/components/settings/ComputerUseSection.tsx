@@ -1,23 +1,42 @@
-// Settings → Computer use: whether an agent is driving a host's browser
-// right now, and a Stop that closes its windows and cancels the action. Same
-// REST calls as web's Computer use page.
+// Settings → Computer use: what agents may do with each host's apps, screen, mouse and keyboard
+// (spec/02 § Screen control), whether an agent is acting right now, and a Stop that cancels it
+// and closes the agent browser's windows. Same REST calls as web's Computer use page.
 
 import React from 'react';
 import { Text, View } from 'react-native';
+import type { ScreenMode, ScreenUseStatus } from '@patch/wire';
 import { api, type ComputerUseHost } from '../../api/rest';
 import { useUiStore } from '../../stores/uiStore';
-import { space, typography, useTheme } from '../../lib/theme';
+import { radii, space, typography, useTheme } from '../../lib/theme';
 import { SettingsSection } from '../SettingsSection';
 import { SettingsPage } from './SettingsPage';
-import { ErrorLine, Muted, SettingsButton } from './ui';
+import { Chips, ErrorLine, Muted, SettingsButton } from './ui';
 import { Row } from '../ui/Row';
 import { errorCopy } from '@patch/wire';
 
 /** Fast while something is moving, so the banner and Stop are never stale. */
 const POLL_MS = 2_000;
 
+const MODES: readonly ScreenMode[] = ['enabled', 'ask-when-in-use', 'ask', 'disabled'];
+const MODE_LABEL: Record<ScreenMode, string> = {
+  enabled: 'Fully enabled',
+  'ask-when-in-use': 'Ask when in use',
+  ask: 'Always ask',
+  disabled: 'Disabled',
+};
+const PLATFORM_LABEL: Record<string, string> = { darwin: 'macOS', linux: 'Linux' };
+
 function windows(n: number): string {
   return n === 1 ? '1 browser window' : `${n} browser windows`;
+}
+
+/** Only what limits the host is said. */
+function reachLine(screen: ScreenUseStatus): string | undefined {
+  if (screen.reach === 'none') return 'No screen available';
+  if (screen.reach === 'controls' && screen.blocked?.permission !== 'screen-recording') {
+    return 'App controls only. Screenshots need a display.';
+  }
+  return undefined;
 }
 
 export function ComputerUsePage(): React.ReactElement {
@@ -31,7 +50,7 @@ export function ComputerUsePage(): React.ReactElement {
 function ComputerUseList(): React.ReactElement {
   const [hosts, setHosts] = React.useState<ComputerUseHost[] | null>(null);
   const [loadError, setLoadError] = React.useState<string | null>(null);
-  const [stopping, setStopping] = React.useState<string | null>(null);
+  const [busy, setBusy] = React.useState<string | null>(null);
 
   const load = React.useCallback(async (): Promise<void> => {
     try {
@@ -48,15 +67,21 @@ function ComputerUseList(): React.ReactElement {
     return () => clearInterval(t);
   }, [load]);
 
-  const stop = async (hostId: string): Promise<void> => {
-    setStopping(hostId);
+  const run = async (
+    hostId: string,
+    verb: Parameters<typeof errorCopy.failed>[0],
+    call: () => Promise<ComputerUseHost>,
+  ): Promise<void> => {
+    setBusy(hostId);
     try {
-      await api.stopComputerUse(hostId);
+      const r = await call();
+      if (r.error)
+        useUiStore.getState().pushError(errorCopy.failed(verb), { detail: new Error(r.error) });
       await load();
     } catch (e) {
-      useUiStore.getState().pushError(errorCopy.failed('stop'), { detail: e as Error });
+      useUiStore.getState().pushError(errorCopy.failed(verb), { detail: e as Error });
     } finally {
-      setStopping(null);
+      setBusy(null);
     }
   };
 
@@ -72,88 +97,139 @@ function ComputerUseList(): React.ReactElement {
   if (hosts === null) return <Muted>Checking…</Muted>;
   if (hosts.length === 0) return <Muted>No hosts are online.</Muted>;
   return (
-    <SettingsSection title="Hosts">
+    <>
       {hosts.map((h) => (
-        <HostRow
+        <HostSection
           key={h.hostId}
           host={h}
-          stopping={stopping === h.hostId}
-          onStop={() => void stop(h.hostId)}
+          busy={busy === h.hostId}
+          onStop={() => void run(h.hostId, 'stop', () => api.stopComputerUse(h.hostId))}
+          onMode={(m) =>
+            void run(h.hostId, 'change screen control', () => api.setScreenMode(h.hostId, m))
+          }
+          onOpenPermission={() =>
+            void run(h.hostId, 'open System Settings', () => api.openScreenPermission(h.hostId))
+          }
         />
       ))}
-    </SettingsSection>
+    </>
   );
 }
 
-function HostRow({
+function HostSection({
   host,
-  stopping,
+  busy,
   onStop,
+  onMode,
+  onOpenPermission,
 }: {
   host: ComputerUseHost;
-  stopping: boolean;
+  busy: boolean;
   onStop: () => void;
+  onMode: (mode: ScreenMode) => void;
+  onOpenPermission: () => void;
 }): React.ReactElement {
   const colors = useTheme();
   const name = host.name ?? host.hostId;
+  const screen = host.screen;
+  const title = screen ? `${name} · ${PLATFORM_LABEL[screen.platform] ?? screen.platform}` : name;
   const tabs = host.tabs ?? 0;
-  if (host.error !== undefined) {
+  if (host.error !== undefined && host.tabs === undefined) {
     return (
-      <Row
-        testID={`computer-use-${host.hostId}`}
-        title={name}
-        subtitle={`Couldn’t check: ${host.error}`}
-      />
+      <SettingsSection title={title}>
+        <Row testID={`computer-use-${host.hostId}`} title="Couldn’t check" subtitle={host.error} />
+      </SettingsSection>
     );
   }
-  if (host.active) {
-    return (
-      <View
-        testID={`computer-use-${host.hostId}`}
-        accessibilityRole="alert"
-        style={{
-          padding: space.md,
-          gap: space.xs,
-          borderLeftWidth: 4,
-          borderLeftColor: colors.leaf,
-        }}
-      >
-        <Text testID="computer-use-active" style={{ ...typography.label, color: colors.ink }}>
-          Patch is using {name} right now
-        </Text>
-        <Muted>
-          Hands off for a moment. {host.actionLabel ?? 'Working'} — moving the mouse or typing while
-          it works can knock it off course. It usually takes a few seconds.
-        </Muted>
-        <SettingsButton
-          testID="computer-use-stop"
-          label={stopping ? 'Stopping…' : 'Stop now'}
-          disabled={stopping}
-          onPress={onStop}
-        />
-      </View>
-    );
-  }
+  const screenActive = screen?.active === true;
+  const active = host.active === true || screenActive;
+  const action = (screenActive ? screen?.actionLabel : host.actionLabel) ?? 'Working';
+  const blocked = screen?.blocked;
+  const reach = screen ? reachLine(screen) : undefined;
   return (
-    <Row
-      testID={`computer-use-${host.hostId}`}
-      title={name}
-      subtitle={
-        tabs > 0
-          ? `Not moving anything right now. ${windows(tabs)} left open.`
-          : 'Patch isn’t using this computer.'
-      }
-      right={
-        tabs > 0 ? (
+    <SettingsSection title={title}>
+      {active ? (
+        <View
+          testID="computer-use-active"
+          accessibilityRole="alert"
+          style={{
+            padding: space.md,
+            gap: space.xs,
+            backgroundColor: colors.accentTint,
+            borderRadius: radii.md,
+          }}
+        >
+          <Text style={{ ...typography.label, color: colors.ink }}>
+            Patch is using {name} right now
+          </Text>
+          <Muted>{action}. Touching the mouse or keyboard pauses it.</Muted>
           <SettingsButton
             testID="computer-use-stop"
-            variant="danger"
-            label={stopping ? 'Closing…' : 'Close windows'}
-            disabled={stopping}
+            label={busy ? 'Stopping…' : 'Stop now'}
+            disabled={busy}
             onPress={onStop}
           />
-        ) : undefined
-      }
-    />
+        </View>
+      ) : null}
+      {screen ? (
+        <View testID="screen-control-row" style={{ paddingVertical: space.sm, gap: space.xs }}>
+          <Text style={{ ...typography.body, color: colors.ink }}>Screen control</Text>
+          {reach ? <Muted>{reach}</Muted> : null}
+          {screen.reach === 'none' && !blocked ? null : (
+            <Chips
+              options={MODES}
+              selected={screen.mode}
+              onSelect={onMode}
+              labelOf={(m) => MODE_LABEL[m]}
+              testIDPrefix="screen-control-mode"
+              labelPrefix="Screen control"
+              disabled={busy}
+            />
+          )}
+        </View>
+      ) : null}
+      {blocked ? (
+        <Row
+          testID="screen-control-blocked"
+          title={blocked.label}
+          subtitle={
+            blocked.permission === 'portal'
+              ? 'Waiting for permission on the screen'
+              : blocked.permission === 'package'
+                ? 'Not installed'
+                : 'Needs enabling'
+          }
+          right={
+            blocked.canOpenSettings ? (
+              <SettingsButton
+                testID="screen-control-open-settings"
+                label="Open System Settings"
+                disabled={busy}
+                onPress={onOpenPermission}
+              />
+            ) : undefined
+          }
+        />
+      ) : null}
+      {host.error !== undefined ? <Row title="Couldn’t check" subtitle={host.error} /> : null}
+      {!active && tabs > 0 ? (
+        <Row
+          title="Agent browser"
+          subtitle={`${windows(tabs)} left open`}
+          right={
+            <SettingsButton
+              testID="computer-use-stop"
+              variant="danger"
+              label={busy ? 'Closing…' : 'Close windows'}
+              disabled={busy}
+              onPress={onStop}
+            />
+          }
+        />
+      ) : null}
+      {!screen && !active && tabs === 0 && host.error === undefined ? (
+        <Row testID={`computer-use-${host.hostId}`} title="Patch isn’t using this computer" />
+      ) : null}
+    </SettingsSection>
   );
 }

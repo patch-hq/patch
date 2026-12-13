@@ -1,3 +1,4 @@
+import { createScreenDriver } from './screen/index.js';
 import type { Logger } from 'pino';
 import { prompts } from './promptStore.js';
 import type { HostConfig } from './config.js';
@@ -176,6 +177,17 @@ export function createDaemon(d: DaemonHostDeps): Daemon {
     computerUse: {
       alwaysAllowed: () => hostState.get().computerUseAlwaysAllowed === true,
       setAlwaysAllowed: () => hostState.update({ computerUseAlwaysAllowed: true }),
+    },
+    screen: {
+      driver: createScreenDriver({
+        platform: process.platform,
+        logger,
+        stateDir: join(config.patchHome, 'screen'),
+        enabled: () => (hostState.get().screenControl ?? 'ask') !== 'disabled',
+      }),
+      mode: () => hostState.get().screenControl ?? 'ask',
+      setMode: (mode) => hostState.update({ screenControl: mode }),
+      experimental: () => settings.experimentalComputerUse,
     },
     appBrowser: appBrowserLink({
       home: homedir(),

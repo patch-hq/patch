@@ -1,11 +1,18 @@
 import type { FastifyInstance } from 'fastify';
 import { ActivityLog } from '../activity-log.js';
 import { type ActivityReader, createActivityReader } from '../activity.js';
-import { createBrowserUseReader, HostOfflineError } from '../browser-use.js';
+import { ScreenMode } from '@patch/wire';
+import { createBrowserUseReader, HostOfflineError, NoScreenControlError } from '../browser-use.js';
 import { authedOrHost } from '../http/authed.js';
 import type { CoreArea } from './core.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+class InvalidScreenMode extends Error {
+  constructor() {
+    super('mode must be one of enabled, ask-when-in-use, ask, disabled');
+  }
+}
 
 export interface ActivityArea {
   /** Dwell sessions every surface reports; the hub records them. */
@@ -52,6 +59,38 @@ export function buildActivityArea(app: FastifyInstance, core: CoreArea): Activit
         return reply.code(502).send(unavailable('browser_use_unavailable', err));
       }
     }),
+  );
+
+  // Screen control (spec/06 § Screen tools): set a host's mode, or open its permission pane.
+  const screenAction = (run: (hostId: string, body: unknown) => Promise<unknown>) =>
+    authedOrHost(registry, async (req, reply) => {
+      const { hostId } = req.params as { hostId: string };
+      try {
+        return await run(hostId, req.body);
+      } catch (err) {
+        if (err instanceof HostOfflineError) {
+          return reply.code(409).send({ error: 'host_offline', message: err.message });
+        }
+        if (err instanceof NoScreenControlError) {
+          return reply.code(409).send({ error: 'no_screen_control', message: err.message });
+        }
+        if (err instanceof InvalidScreenMode) {
+          return reply.code(400).send({ error: 'invalid_input', message: err.message });
+        }
+        return reply.code(502).send(unavailable('browser_use_unavailable', err));
+      }
+    });
+  app.put(
+    '/api/browser-use/:hostId/screen-mode',
+    screenAction(async (hostId, body) => {
+      const parsed = ScreenMode.safeParse((body as { mode?: unknown } | undefined)?.mode);
+      if (!parsed.success) throw new InvalidScreenMode();
+      return browserUse.setScreenMode(hostId, parsed.data);
+    }),
+  );
+  app.post(
+    '/api/browser-use/:hostId/open-permission',
+    screenAction((hostId) => browserUse.openPermission(hostId)),
   );
 
   // The REST counterpart of `patch_activity`: a host asks the same way for the

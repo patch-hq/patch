@@ -212,7 +212,7 @@ Errors, by name: `screen_disabled`, `screen_denied`, `screen_unavailable` (reach
 
 Before anything irreversible — a payment, a sent message, a deletion — the tools' own guidance is to ask the user first, as with the browser tools.
 
-**Computer use (Settings → Computer use) for the screen.** The same `GET /api/browser-use` read-through carries, for a host that supports it, a `screen` object: `{ mode, reach, blocked?, active, actionLabel?, since?, chatId? }`. A host too old to report it shows no Screen control row. `PUT /api/browser-use/:hostId/screen-mode` (`{ mode }`) sets the mode (`patch.browser_use.request` `set-screen-mode`), and `POST /api/browser-use/:hostId/open-permission` asks the host to open the system pane for the blocking permission (macOS only). `Stop` stops screen actions as well as the browser.
+**Computer use (Settings → Computer use) for the screen.** The same `GET /api/browser-use` read-through carries, for a host that supports it, a `screen` object: `{ mode, reach, blocked?, active, actionLabel?, since?, chatId? }`. A host too old to report it shows no Screen control row. `PUT /api/browser-use/:hostId/screen-mode` (`{ mode }`) sets the mode (`patch.screen_control.request` `set-mode`), and `POST /api/browser-use/:hostId/open-permission` (`open-permission`) asks the host to open the system pane for the blocking permission (macOS only). Both are answered with the host's whole `patch.browser_use.response`, and are sent only to a host whose last status carried `screen`; any other host is a 409 `no_screen_control`. `Stop` stops screen actions as well as the browser.
 
 ### Disambiguation: when to use `patch_wake_me` vs `patch_job_*`
 

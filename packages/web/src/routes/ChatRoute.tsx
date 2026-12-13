@@ -43,6 +43,7 @@ import type { PatchWs } from '../api/ws.js';
 import { MeetingLayout } from '../components/MeetingPanel.js';
 import { isMeetingShown, useMeetingStore } from '../stores/meetingStore.js';
 import { BrowserHandoffPanel } from '../components/BrowserHandoffPanel.js';
+import { ScreenControlBar } from '../components/ScreenControlBar.js';
 import { SignInCard } from '../components/SignInCard.js';
 import { NeedsYouBar } from '../components/NeedsYouBar.js';
 import { isAskOutstanding } from '../lib/askDone.js';
@@ -208,6 +209,7 @@ export function ChatRoute({
       <ProviderContextPanel row={row} />
       <WakeBar row={row} />
       <BrowserHandoffPanel chatId={chatId} />
+      <ScreenControlBar chatId={chatId} />
       <RetiredModelBanner row={row} />
       <ArchivedBanner row={row} />
       <HiddenBanner row={row} />
