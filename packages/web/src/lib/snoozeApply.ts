@@ -1,13 +1,7 @@
 // Applying a snooze on the web (spec/04 § Snooze): the rules live in `@patch/wire`;
 // this supplies the store, the request, the toast and the move off the open chat.
 
-import {
-  runSnooze,
-  snoozeUntilDone as snoozeUntilDoneWith,
-  type SnoozeGoalDeps,
-  type SnoozeRequest,
-  stripMarkdown,
-} from '@patch/wire';
+import { runSnooze, type SnoozeGoalDeps, type SnoozeRequest, stripMarkdown } from '@patch/wire';
 import { api } from '../api/rest.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { useUiStore } from '../stores/uiStore.js';
@@ -32,11 +26,4 @@ export function chatName(row: ChatRow): string {
 
 export function snooze(req: SnoozeRequest): void {
   void runSnooze(snoozeDeps(), req);
-}
-
-/** "Snooze until done" from a menu: at once, or on the sheet's goal step for a chat with nothing to wait on. */
-export function snoozeUntilDone(row: ChatRow): void {
-  snoozeUntilDoneWith(snoozeDeps(), row, chatName(row), () =>
-    useUiStore.getState().openSnoozeSheet({ kind: 'chat', chatId: row.chatId, step: 'goal' }),
-  );
 }

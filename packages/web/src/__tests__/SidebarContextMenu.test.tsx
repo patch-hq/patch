@@ -26,7 +26,7 @@ import { groupsOf } from '../model/tree.js';
 import { chat, groupRefs } from './layoutFixtures.js';
 import { useSelectionStore } from '../stores/selectionStore.js';
 import { api } from '../api/rest.js';
-import { SPECIAL_THREAD_IDS, SNOOZE_UNTIL_COMPLETE } from '@patch/wire';
+import { SPECIAL_THREAD_IDS } from '@patch/wire';
 import type { ChatRow } from '../stores/types.js';
 import { EXPERIMENTAL_ON } from './experimentalOn.js';
 
@@ -232,59 +232,17 @@ describe('sidebar row context menu', () => {
     expect(snooze).not.toHaveBeenCalled();
   });
 
-  it('Snooze until done snoozes a chat that has a goal until complete at once', async () => {
+  it('Snooze until done opens the snooze sheet and snoozes nothing', async () => {
     useChatStore.getState().hydrate([rowFixture({ goalSet: goalSetOf('ship it') })]);
     const snooze = vi.spyOn(api, 'snoozeChat').mockResolvedValue(undefined as never);
     renderSidebar();
 
     rightClick(screen.getByTestId('chat-row-c1'));
-    await act(async () => {
-      fireEvent.click(screen.getByTestId(`${MENU}-snooze-until-done`));
-    });
+    fireEvent.click(screen.getByTestId(`${MENU}-snooze-until-done`));
     expect(screen.queryByTestId(MENU)).toBeNull();
-    expect(screen.queryByTestId('snooze-sheet')).toBeNull();
-    expect(snooze).toHaveBeenCalledWith('c1', SNOOZE_UNTIL_COMPLETE, expect.any(String), false);
-    expect(useChatStore.getState().chats['c1']?.snoozedUntil).toBe(SNOOZE_UNTIL_COMPLETE);
-  });
-
-  it('Snooze until done on an idle chat with no goal opens the sheet on its goal step', async () => {
-    useChatStore.getState().hydrate([rowFixture()]);
-    const snooze = vi.spyOn(api, 'snoozeChat').mockResolvedValue(undefined as never);
-    renderSidebar();
-    rightClick(screen.getByTestId('chat-row-c1'));
-    await act(async () => {
-      fireEvent.click(screen.getByTestId(`${MENU}-snooze-until-done`));
-    });
-    expect(useUiStore.getState().snoozeSheet).toEqual({ kind: 'chat', chatId: 'c1', step: 'goal' });
+    expect(useUiStore.getState().snoozeSheet).toEqual({ kind: 'chat', chatId: 'c1' });
+    expect(screen.getByTestId('snooze-sheet')).toBeTruthy();
     expect(snooze).not.toHaveBeenCalled();
-  });
-
-  it('Snooze until done on a chat with agents running and no goal snoozes at once', async () => {
-    useUiStore.setState({ snoozeSheet: null });
-    useChatStore.getState().hydrate([rowFixture({ runningAgents: 2, backgroundTasks: 2 })]);
-    const snooze = vi.spyOn(api, 'snoozeChat').mockResolvedValue(undefined as never);
-    renderSidebar();
-    rightClick(screen.getByTestId('chat-row-c1'));
-    await act(async () => {
-      fireEvent.click(screen.getByTestId(`${MENU}-snooze-until-done`));
-    });
-    expect(useUiStore.getState().snoozeSheet).toBeNull();
-    expect(snooze).toHaveBeenCalledTimes(1);
-  });
-
-  it('Snooze until done on a chat with a turn running and no goal snoozes at once', async () => {
-    useUiStore.setState({ snoozeSheet: null });
-    useChatStore
-      .getState()
-      .hydrate([rowFixture({ chatStatus: { state: 'running', since: 0 } as never })]);
-    const snooze = vi.spyOn(api, 'snoozeChat').mockResolvedValue(undefined as never);
-    renderSidebar();
-    rightClick(screen.getByTestId('chat-row-c1'));
-    await act(async () => {
-      fireEvent.click(screen.getByTestId(`${MENU}-snooze-until-done`));
-    });
-    expect(useUiStore.getState().snoozeSheet).toBeNull();
-    expect(snooze).toHaveBeenCalledTimes(1);
   });
 
   it('Mark as unread is offered on a read chat and asks the server', async () => {

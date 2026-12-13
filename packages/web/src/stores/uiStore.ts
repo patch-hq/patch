@@ -712,7 +712,7 @@ export const TOAST_STACK_MAX = 3;
 
 /** What the Snooze sheet is open for (spec/14 § Snooze sheet). */
 export type SnoozeSheetTarget =
-  | { kind: 'chat'; chatId: string; step?: 'goal' }
+  | { kind: 'chat'; chatId: string }
   | { kind: 'project'; folder: string; hostId: string; name: string }
   | { kind: 'chats'; chatIds: string[] };
 

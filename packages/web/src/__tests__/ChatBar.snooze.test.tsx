@@ -235,12 +235,15 @@ describe('ChatBar — snooze', () => {
     expect(screen.queryByTestId('snooze-sheet')).toBeNull();
   });
 
-  it('opens straight on the goal step from the header menu, and the back link returns to the list', async () => {
+  it('the header menu shortcut opens the sheet; Until done goes to the goal step and back returns to the list', async () => {
     vi.mocked(api.draftGoal).mockResolvedValue({ goal: 'g' } as never);
     seed(row());
     render(<ChatBar row={row()} />);
     fireEvent.click(screen.getByTestId('action-more'));
     fireEvent.click(screen.getByTestId('head-menu-snooze-until-done'));
+    expect(screen.getByTestId('snooze-sheet-title')).toHaveTextContent('Snooze');
+    expect(api.draftGoal).not.toHaveBeenCalled();
+    pick('until-done');
     expect(screen.getByTestId('snooze-sheet-title')).toHaveTextContent('Set goal to snooze');
     expect(api.snoozeChat).not.toHaveBeenCalled();
     fireEvent.click(screen.getByTestId('snooze-sheet-back'));
@@ -253,6 +256,7 @@ describe('ChatBar — snooze', () => {
     render(<ChatBar row={row()} />);
     fireEvent.click(screen.getByTestId('action-more'));
     fireEvent.click(screen.getByTestId('head-menu-snooze-until-done'));
+    pick('until-done');
     await waitFor(() => expect(screen.getByTestId('goal-text')).toHaveValue('g'));
     fireEvent.click(screen.getByTestId('goal-cancel'));
     expect(screen.queryByTestId('snooze-sheet')).toBeNull();
@@ -266,6 +270,7 @@ describe('ChatBar — snooze', () => {
     render(<ChatBar row={row()} />);
     fireEvent.click(screen.getByTestId('action-more'));
     fireEvent.click(screen.getByTestId('head-menu-snooze-until-done'));
+    pick('until-done');
     await waitFor(() => expect(screen.getByTestId('goal-text')).toHaveValue('g'));
     fireEvent.click(screen.getByTestId('goal-confirm'));
     await waitFor(() =>

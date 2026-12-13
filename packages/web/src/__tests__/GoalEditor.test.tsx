@@ -3,7 +3,9 @@
 // there; these check the editor puts them on screen and sends what was edited.
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, fireEvent, cleanup, within } from '@testing-library/react';
+import { render, screen, fireEvent, cleanup, within, waitFor } from '@testing-library/react';
+import { api } from '../api/rest.js';
+import { useUiStore } from '../stores/uiStore.js';
 import { GoalEditorForm } from '../components/goal/GoalEditorForm.js';
 import { goalSetOf } from './goalFixtures.js';
 
@@ -124,5 +126,29 @@ describe('GoalEditor', () => {
     fireEvent.click(screen.getByTestId('goal-cancel'));
     expect(onCancel).toHaveBeenCalled();
     expect(onConfirm).not.toHaveBeenCalled();
+  });
+
+  it('has no Draft from chat button without a chat to draft from', () => {
+    renderForm();
+    expect(screen.queryByTestId('goal-draft')).toBeNull();
+  });
+
+  it('Draft from chat fills the goal text and confirms nothing', async () => {
+    const draft = vi.spyOn(api, 'draftGoal').mockResolvedValue({ goal: 'Finish the refactor' });
+    const { onConfirm } = renderForm({ draftChatId: 'c1' });
+    fireEvent.click(screen.getByTestId('goal-draft'));
+    await waitFor(() => expect(screen.getByTestId('goal-text')).toHaveValue('Finish the refactor'));
+    expect(draft).toHaveBeenCalledWith('c1');
+    expect(onConfirm).not.toHaveBeenCalled();
+  });
+
+  it('a failed draft leaves the text alone and says so', async () => {
+    vi.spyOn(api, 'draftGoal').mockRejectedValue(new Error('nope'));
+    renderForm({ draftChatId: 'c1', text: 'Mine' });
+    fireEvent.click(screen.getByTestId('goal-draft'));
+    await waitFor(() =>
+      expect(useUiStore.getState().errors.filter((e) => e.level === 'error')).toHaveLength(1),
+    );
+    expect(screen.getByTestId('goal-text')).toHaveValue('Mine');
   });
 });
