@@ -171,6 +171,7 @@ test.describe('Settings — desktop', () => {
       'Hosts',
       'Linked devices',
       'Connected services',
+      'Tools (MCP)',
       'Notifications',
       'Agent',
       'Chats',
@@ -194,7 +195,7 @@ test.describe('Settings — desktop', () => {
   test('the nav reaches the pages below, each at its own address', async ({ page }) => {
     await page.goto(settingsUrl());
     for (const p of PAGES) {
-      if (p.id === 'mcp' || p.id === 'hooks' || p.id === 'provider-settings') {
+      if (p.id === 'hooks' || p.id === 'provider-settings') {
         const adv = page.getByTestId('settings-nav-advanced');
         if ((await adv.getAttribute('aria-expanded')) !== 'true') await adv.click();
       }
@@ -275,7 +276,7 @@ test.describe('Settings — phone', () => {
     await page.goto(settingsUrl());
     await seedEverything(page);
     for (const p of PAGES) {
-      if (p.id === 'mcp' || p.id === 'hooks' || p.id === 'provider-settings') {
+      if (p.id === 'hooks' || p.id === 'provider-settings') {
         const adv = page.getByTestId('settings-nav-advanced');
         if ((await adv.getAttribute('aria-expanded')) !== 'true') await adv.tap();
       }
@@ -318,7 +319,7 @@ test.describe('Settings — behaviour', () => {
     await page.goto(settingsUrl('memories'));
     await addSecondHost(page);
     for (const id of ['memories', 'mcp', 'agent', 'provider-settings']) {
-      if (id === 'mcp' || id === 'provider-settings') {
+      if (id === 'provider-settings') {
         const adv = page.getByTestId('settings-nav-advanced');
         if ((await adv.getAttribute('aria-expanded')) !== 'true') await adv.click();
       }
