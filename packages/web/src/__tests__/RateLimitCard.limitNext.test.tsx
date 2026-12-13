@@ -1,10 +1,8 @@
-// The limit card says what happens next (spec/12 § A usage or rate limit), and a
-// chat stopped for credit is offered Continue when credit is back — it is never
-// re-run on its own (decision 25).
+// The limit card says what happens next (spec/12 § A usage or rate limit): a chat waiting for credit carries on by
+// itself, so there is no Continue to press, and the only buttons are ones that can do something.
 import { describe, it, expect, afterEach } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
-import { render, screen, cleanup, fireEvent } from '@testing-library/react';
-import { limitNextText } from '@patch/wire';
+import { render, screen, cleanup } from '@testing-library/react';
 import { RateLimitCard } from '../components/RateLimitCard.js';
 import { setActiveWs } from '../api/ws.js';
 import type { OwedLimit } from '@patch/wire';
@@ -37,58 +35,24 @@ const limit = (over: Partial<OwedLimit>): Partial<ChatRow> => ({
   chatStatus: {
     state: 'paused',
     since: 0,
-    limit: { scope: 'unknown', message: '', next: 'ask', ...over },
+    limit: { scope: 'unknown', message: '', next: 'resume_at_reset', ...over },
   },
 });
 
-describe('the limit card under decision 25', () => {
+describe('the limit card', () => {
   afterEach(() => {
     cleanup();
     setActiveWs(null);
   });
 
-  it('a chat whose credit came back offers Continue, and Continue re-sends the turn', () => {
-    const sent: unknown[] = [];
-    setActiveWs({ send: (e: unknown) => sent.push(e) } as never);
+  it('with no reset stated draws no countdown, and no button at all with nothing to move to', () => {
     render(
       <MemoryRouter>
-        <RateLimitCard row={row(limit({ creditReturned: true, next: 'ask' }))} />
+        <RateLimitCard row={row(limit({ scope: 'unknown' }))} />
       </MemoryRouter>,
     );
-    expect(screen.getByTestId('rate-limit-headline').textContent).toMatch(/Credit available again/);
-    const send = screen.getByTestId('rate-limit-send');
-    expect(send.textContent).toBe('Continue');
-    expect(send.getAttribute('data-enabled')).toBe('true');
-    fireEvent.click(send);
-    expect(sent).toContainEqual({ type: 'chat.resume_now_request', chatId: 'c1' });
-  });
-
-  it('out of credit says nothing runs until the user continues', () => {
-    render(
-      <MemoryRouter>
-        <RateLimitCard row={row(limit({ scope: 'unknown', next: 'ask' }))} />
-      </MemoryRouter>,
-    );
-    expect(screen.getByTestId('rate-limit-next').textContent).toMatch(/until you continue/);
-    expect(screen.getByTestId('rate-limit-send').textContent).toBe('Continue');
-  });
-
-  it('with a single account never says it continues on the next account', () => {
-    render(
-      <MemoryRouter>
-        <RateLimitCard row={row(limit({ scope: 'week', next: 'other_account' }))} />
-      </MemoryRouter>,
-    );
-    const next = screen.getByTestId('rate-limit-next');
-    expect(next.textContent).not.toMatch(/next account/);
-    expect(next.textContent).toMatch(/only account/);
-    expect(screen.getByTestId('rate-limit-add-account').getAttribute('href')).toBe('/connect');
-  });
-
-  it('says what each behaviour will do', () => {
-    expect(limitNextText('resume_at_reset', false)).toMatch(/resets/);
-    expect(limitNextText('other_account', false)).toMatch(/next account/);
-    expect(limitNextText('switch_provider', false)).toMatch(/switch provider/);
-    expect(limitNextText(null, false)).toBeNull();
+    expect(screen.queryByTestId('rate-limit-countdown')).toBeNull();
+    expect(screen.getByTestId('rate-limit-next').textContent).toMatch(/by itself/);
+    expect(screen.queryByRole('button')).toBeNull();
   });
 });

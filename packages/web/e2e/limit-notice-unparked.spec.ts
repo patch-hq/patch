@@ -10,7 +10,9 @@ import { test, expect } from '@playwright/test';
 // sentence — a monthly spend limit nobody overspent, and a reset hour in a zone
 // the reader is not in.
 test.describe('the limit notice when nothing was parked', () => {
-  test('states the limit, and offers the controls that do something about it', async ({ page }) => {
+  test('states the limit, what happens next, and only the controls that do something about it', async ({
+    page,
+  }) => {
     await page.goto('/app/dev-harness.html?chat=chat_limit_blocked');
     const bar = page.locator('[data-testid="rate-limit-bar"]');
     await expect(bar).toBeVisible();
@@ -22,8 +24,9 @@ test.describe('the limit notice when nothing was parked', () => {
     await expect(page.locator('[data-testid="rate-limit-countdown"]')).toContainText(
       /Resets in .*h/,
     );
-    await expect(page.locator('[data-testid="rate-limit-send"]')).toBeVisible();
-    await expect(page.locator('[data-testid="rate-limit-behaviour"]')).toBeAttached();
+    await expect(page.locator('[data-testid="rate-limit-next"]')).toContainText(/by itself/);
+    // Nothing to press for the chat to carry on.
+    await expect(page.locator('[data-testid="rate-limit-send"]')).toHaveCount(0);
     await expect(page.locator('[data-testid="rate-limit-extra-usage"]')).toBeVisible();
     // In the transcript, under the turn it is about — not in the banner stack.
     await expect(page.locator('[data-testid="chat-stream"]')).toContainText(/Weekly limit/);

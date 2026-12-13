@@ -166,7 +166,7 @@ export function useChatSettings({
       getWs().send({ type: 'chat.effort_request', chatId, effort });
     },
     accountBackend,
-    accountSelected: setup ? setup.accountId : (row?.account?.id ?? null),
+    accountSelected: setup ? setup.accountId : (row?.preferredAccountId ?? null),
     accountLabel: setup
       ? setup.accountId === null
         ? 'by strategy'

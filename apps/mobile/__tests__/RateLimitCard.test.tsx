@@ -70,51 +70,49 @@ describe('RateLimitCard', () => {
     expect(queryHost(r.root, byTestId('rate-limit-card'))).toBeNull();
   });
 
-  it('names the limit and counts down to the stated reset; Send waits for it', () => {
+  it('names the limit and counts down to the stated reset; there is no Continue to press', () => {
     const r = renderRN(<RateLimitCard row={row({ resetsAt: Date.now() + 16 * 60_000 })} />);
     expect(hasText(findHost(r.root, byTestId('rate-limit-heading')), 'Session limit')).toBe(true);
     expect(hasText(findHost(r.root, byTestId('rate-limit-countdown')), 'Resets in')).toBe(true);
-    expect(findHost(r.root, byTestId('rate-limit-send')).props.disabled).toBe(true);
+    expect(queryHost(r.root, byTestId('rate-limit-send'))).toBeNull();
   });
 
-  it('says what happens next, and has no countdown when no reset was stated', () => {
+  it('says it carries on by itself, and has no countdown when no reset was stated', () => {
     const r = renderRN(<RateLimitCard row={row()} />);
-    expect(hasText(findHost(r.root, byTestId('rate-limit-next')), 'Resumes on its own')).toBe(true);
+    expect(hasText(findHost(r.root, byTestId('rate-limit-next')), 'by itself')).toBe(true);
     expect(queryHost(r.root, byTestId('rate-limit-countdown'))).toBeNull();
   });
 
-  it('Continue re-sends the owed turn where the user has to act', () => {
-    const r = renderRN(<RateLimitCard row={row({ next: 'ask' })} />);
-    const send = findHost(r.root, byTestId('rate-limit-send'));
-    expect(hasText(send, 'Continue')).toBe(true);
-    actSync(() => send.props.onPress());
-    expect(wsSend).toHaveBeenCalledWith({ type: 'chat.resume_now_request', chatId: 'c1' });
+  it('an Automatic chat offers no account move: it walks the accounts itself', () => {
+    accounts(['a', 'b']);
+    const r = renderRN(<RateLimitCard row={row({ accountId: 'a' })} />);
+    expect(queryHost(r.root, byTestId('rate-limit-account-b'))).toBeNull();
   });
 
-  it('another account with room is a row that moves the chat there, then re-sends', () => {
+  it('a pinned chat says it stays on its account, and moving it says so and sends no re-send', () => {
     accounts(['a', 'b']);
-    const r = renderRN(<RateLimitCard row={row({ accountId: 'a', next: 'other_account' })} />);
-    actSync(() => findHost(r.root, byTestId('rate-limit-account-b')).props.onPress());
-    expect(wsSend).toHaveBeenNthCalledWith(1, {
+    const pinned = {
+      ...row({ accountId: 'a', accountLabel: 'a' }),
+      preferredAccountId: 'a',
+    } as ChatRow;
+    const r = renderRN(<RateLimitCard row={pinned} />);
+    expect(hasText(findHost(r.root, byTestId('rate-limit-next')), 'stays on a')).toBe(true);
+    const move = findHost(r.root, byTestId('rate-limit-account-b'));
+    expect(hasText(move, 'Move this chat to b')).toBe(true);
+    actSync(() => move.props.onPress());
+    expect(wsSend).toHaveBeenCalledTimes(1);
+    expect(wsSend).toHaveBeenCalledWith({
       type: 'chat.account_request',
       chatId: 'c1',
       preferredAccountId: 'b',
     });
-    expect(wsSend).toHaveBeenNthCalledWith(2, { type: 'chat.resume_now_request', chatId: 'c1' });
-  });
-
-  it('with only one account it says so and offers to add one', () => {
-    const r = renderRN(<RateLimitCard row={row({ accountId: 'a', next: 'other_account' })} />);
-    expect(hasText(findHost(r.root, byTestId('rate-limit-next')), 'only account')).toBe(true);
-    actSync(() => findHost(r.root, byTestId('rate-limit-add-account')).props.onPress());
-    expect(routerMock.push).toHaveBeenCalledWith('/(tabs)/settings');
   });
 
   it('another provider with room is a row that drafts a linked chat on its model', async () => {
     accounts(['a'], ['o']);
     apiMocks.models.mockResolvedValue({ models: [{ id: 'openai/gpt-5-codex', label: 'GPT-5' }] });
     apiMocks.continueChat.mockResolvedValue({ draft: { id: 'draft1' } });
-    const r = renderRN(<RateLimitCard row={row({ accountId: 'a', next: 'switch_provider' })} />);
+    const r = renderRN(<RateLimitCard row={row({ accountId: 'a' })} />);
     actSync(() => findHost(r.root, byTestId('rate-limit-provider-codex')).props.onPress());
     await vi.waitFor(() =>
       expect(apiMocks.continueChat).toHaveBeenCalledWith('c1', { model: 'openai/gpt-5-codex' }),
@@ -125,7 +123,7 @@ describe('RateLimitCard', () => {
   it('a provider with no model to move to is said, not skipped', async () => {
     accounts(['a'], ['o']);
     apiMocks.models.mockResolvedValue({ models: [] });
-    const r = renderRN(<RateLimitCard row={row({ accountId: 'a', next: 'switch_provider' })} />);
+    const r = renderRN(<RateLimitCard row={row({ accountId: 'a' })} />);
     actSync(() => findHost(r.root, byTestId('rate-limit-provider-codex')).props.onPress());
     await vi.waitFor(() => expect(useUiStore.getState().errors).toHaveLength(1));
   });

@@ -86,6 +86,26 @@ describe('mobile chatStore', () => {
     expect(useChatStore.getState().chats['c1']!.readSeq).toBe(4);
   });
 
+  it('a chat.state carries the account a person chose, apart from the one the last turn ran on', () => {
+    const s = useChatStore.getState();
+    const at = (extra: Record<string, unknown>) =>
+      s.applyEvent({
+        type: 'chat.state',
+        chatId: 'c1',
+        folder: '~/x',
+        lastUpdated: 1000,
+        account: { id: 'work', label: 'work' },
+        ...extra,
+      } as never);
+    at({});
+    expect(useChatStore.getState().chats['c1']!.preferredAccountId ?? null).toBeNull();
+    at({ preferredAccountId: 'default' });
+    expect(useChatStore.getState().chats['c1']!.preferredAccountId).toBe('default');
+    expect(useChatStore.getState().chats['c1']!.account?.id).toBe('work');
+    at({ preferredAccountId: null });
+    expect(useChatStore.getState().chats['c1']!.preferredAccountId).toBeNull();
+  });
+
   it('a roster refresh takes the read mark as sent, even a lower one', () => {
     const listRow = (readSeq: number) => ({
       chatId: 'c1',

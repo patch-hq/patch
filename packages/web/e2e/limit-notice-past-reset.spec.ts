@@ -65,26 +65,18 @@ function parkedState(page: Page): Promise<void> {
 }
 
 test.describe('the limit notice once the limit has reset', () => {
-  test('says the turn has not run, rather than that the limit is back', async ({ page }) => {
+  test('says the chat is carrying on, rather than that the limit is back', async ({ page }) => {
     await page.goto(HARNESS);
     const bar = page.getByTestId('rate-limit-bar');
     await expect(bar).toBeVisible();
-    await expect(page.getByTestId('rate-limit-headline')).toContainText(/Session limit reset/);
-    // The exact figure is pinned against a frozen clock in the unit test; here
-    // the harness seeds "20 minutes ago" at load and the page renders a second
-    // or two later, and the elapsed time rounds UP to the minute.
-    await expect(page.getByTestId('rate-limit-countdown')).toContainText(/^2[01] min ago$/);
-    await expect(page.getByTestId('rate-limit-unsent')).toHaveText('Message not sent');
+    await expect(page.getByTestId('rate-limit-headline')).toContainText(/Session limit/);
+    // No elapsed-time text: the host carries on at the reset, so the card only says so.
+    await expect(page.getByTestId('rate-limit-countdown')).toHaveCount(0);
+    await expect(page.getByTestId('rate-limit-next')).toHaveText(
+      'Credit is back. Carrying on now.',
+    );
     // The sentence that reads as "nothing to do here" is gone.
     await expect(bar).not.toContainText(/should be back now/i);
-  });
-
-  test('makes Send the filled action once there is nothing left to wait for', async ({ page }) => {
-    await page.goto(HARNESS);
-    const send = page.getByTestId('rate-limit-send');
-    await expect(send).toBeVisible();
-    await expect(send).not.toHaveAttribute('aria-disabled', 'true');
-    await expect(send).toHaveCSS('font-weight', '600');
   });
 
   test('withdraws itself the moment the chat reports a turn in flight', async ({ page }) => {
@@ -113,7 +105,7 @@ test.describe('the limit notice once the limit has reset', () => {
     await parkedState(page);
     await page.waitForTimeout(1000);
     await expect(page.getByTestId('rate-limit-bar')).toBeVisible();
-    await expect(page.getByTestId('rate-limit-send')).toBeVisible();
+    await expect(page.getByTestId('rate-limit-next')).toBeVisible();
   });
 });
 

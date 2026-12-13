@@ -1,7 +1,5 @@
-// What the usage-limit card says and offers, and which of it can help (spec/12 § A usage
-// or rate limit). The same four controls are always drawn; one that cannot
-// help is disabled with the reason, never hidden — a missing button reads as
-// "this app can't do that", a greyed one says why not right now.
+// What the usage-limit card says and offers (spec/12 § A usage or rate limit). Web and phone draw the same
+// card from `limitCardView`: a control that cannot do anything now is not drawn.
 
 import {
   ACCOUNT_PROVIDERS,
@@ -10,7 +8,7 @@ import {
   type ProviderId,
 } from './providers.js';
 import { refusingRateLimitScope } from './usageWindows.js';
-import type { ClaudeBedrock, HostAccountEvent, LimitNext, OwedLimit } from './events.js';
+import type { ClaudeBedrock, HostAccountEvent, OwedLimit } from './events.js';
 
 /** An account of the shared settings, as far as the rows need. */
 export interface SharedAccount {
@@ -94,41 +92,25 @@ export interface LimitControl {
 }
 
 export interface LimitControls {
-  send: LimitControl;
   account: LimitControl & { options: { id: string; label: string }[] };
   provider: LimitControl & { options: { id: string; label: string }[] };
   extraUsage: LimitControl;
   /** True when no other account of this chat's provider is connected at all. */
   onlyAccount: boolean;
-  /** The filled button: the first enabled of account, provider, send. */
-  main: 'account' | 'provider' | 'send' | null;
 }
 
+/** What could be moved to now: the other accounts and providers with usage left, and whether extra usage would help. */
 export function limitControls(input: {
   now: number;
-  resetsAt: number | null;
   /** The account the blocked turn ran on. */
   currentAccountId: string | undefined;
   /** The provider the chat runs on, from its model. */
   currentProviderId: string;
   rows: readonly AccountUsageRow[];
-  /** How a reset instant reads on this surface. */
-  formatAt(at: number): string;
   overageBlocked: boolean;
-  /** What releases the pause (`chat.state.limitNext`). */
-  limitNext?: 'resume_at_reset' | 'other_account' | 'switch_provider' | 'ask' | null;
-  /** Credit is back for a chat that stopped for it. */
-  creditReturned?: boolean;
 }): LimitControls {
-  const { now, resetsAt, rows } = input;
+  const { now, rows } = input;
   const left = rows.filter((r) => refusingRateLimitScope(r.usage, now) === undefined);
-
-  // Credit seen again overrides a reset still ahead: the account that came back
-  // need not be the one whose window is counting down.
-  const send: LimitControl =
-    input.creditReturned !== true && resetsAt !== null && resetsAt > now
-      ? { enabled: false, reason: `Available at ${input.formatAt(resetsAt)}` }
-      : { enabled: true };
 
   const sameProvider = rows.filter((r) => r.providerId === input.currentProviderId);
   const onlyAccount = !sameProvider.some((r) => r.accountId !== input.currentAccountId);
@@ -166,22 +148,7 @@ export function limitControls(input: {
     ? { enabled: true }
     : { enabled: false, reason: 'Extra usage is already on' };
 
-  // The user's own choices lead: Continue once credit is back, the provider
-  // switch when that is the chosen behaviour (spec/10 § When an account hits a
-  // limit). Otherwise the first control that can help.
-  const main =
-    input.creditReturned === true
-      ? 'send'
-      : input.limitNext === 'switch_provider' && provider.enabled
-        ? 'provider'
-        : account.enabled
-          ? 'account'
-          : provider.enabled
-            ? 'provider'
-            : send.enabled
-              ? 'send'
-              : null;
-  return { send, account, provider, extraUsage, onlyAccount, main };
+  return { account, provider, extraUsage, onlyAccount };
 }
 
 /** `16 min`, `2 h 5 min`, `3 d 4 h` — the compact span the card's corner uses. */
@@ -194,19 +161,44 @@ export function formatSpanShort(ms: number): string {
   return hours % 24 === 0 ? `${days} d` : `${days} d ${hours % 24} h`;
 }
 
-/** The text the card draws for a limit: its heading, its countdown and what happens next. */
-export function limitCardView(
-  limit: OwedLimit,
-  now: number,
-  formatAt: (at: number) => string,
-): {
-  resetsAt: number | null;
-  pastReset: boolean;
+/** What each pool is called when a person is told they have run out of it. */
+export const LIMIT_NAME: Record<'session' | 'week' | 'unknown', string> = {
+  session: 'session limit',
+  week: 'weekly limit',
+  unknown: 'usage limit',
+};
+
+/**
+ * The one usage-limit card, the same words and the same buttons on web and phone: what ran out and on which
+ * account, when it is back, one line on what happens next, and only the buttons that can do something now.
+ * A chat has two modes (spec/10 § Choosing an account): Automatic walks the accounts by itself, and one pinned to an
+ * account waits for that account. Nothing here needs pressing for the chat to carry on.
+ */
+export interface LimitCardView {
   heading: string;
   countdown: string | null;
-  sendLabel: 'Send' | 'Continue';
-} {
-  const creditReturned = limit.creditReturned === true;
+  /** What happens next, in one line. */
+  next: string;
+  /** Pinned chats only: the accounts with usage left the chat can be moved to, each a plain statement of the change. */
+  moves: { id: string; label: string; text: string }[];
+  /** Other providers with usage left: a new chat linked to this one. */
+  providers: { id: string; label: string }[];
+  /** Extra usage is the way past the limit and a link to it helps. */
+  extraUsage: boolean;
+}
+
+export function limitCardView(input: {
+  limit: OwedLimit;
+  now: number;
+  /** How a reset instant reads on this surface. */
+  formatAt(at: number): string;
+  /** The chat's own account when a person chose one for it; null for Automatic. */
+  pinnedAccountId: string | null;
+  /** The provider the chat runs on, from its model. */
+  currentProviderId: string;
+  rows: readonly AccountUsageRow[];
+}): LimitCardView {
+  const { limit, now } = input;
   // Nothing said when nothing stated a reset: an invented one reads as a promise the limit has not made.
   // Epoch 0 is not a stated reset.
   const stated = limit.resetsAt ?? limit.resumeAt ?? null;
@@ -214,44 +206,37 @@ export function limitCardView(
   const pastReset = resetsAt !== null && resetsAt <= now;
   const name = LIMIT_NAME[limit.scope as keyof typeof LIMIT_NAME] ?? LIMIT_NAME.unknown;
   const account = limit.accountLabel ? ` · ${limit.accountLabel}` : '';
-  const heading = creditReturned
-    ? `Credit available again${account}`
-    : `${name.charAt(0).toUpperCase()}${name.slice(1)}${pastReset ? ' reset' : ''}${account}`;
-  const countdown =
-    resetsAt === null
-      ? null
-      : pastReset
-        ? `${formatSpanShort(Math.max(1, now - resetsAt))} ago`
-        : `Resets in ${formatSpanShort(resetsAt - now)} · ${formatAt(resetsAt)}`;
+  const controls = limitControls({
+    now,
+    currentAccountId: limit.accountId,
+    currentProviderId: input.currentProviderId,
+    rows: input.rows,
+    overageBlocked: limit.overageBlocked === true,
+  });
+  const pinned = input.pinnedAccountId !== null;
+  const pinnedName =
+    input.rows.find((r) => r.accountId === input.pinnedAccountId)?.label ?? limit.accountLabel;
+  const next = pastReset
+    ? 'Credit is back. Carrying on now.'
+    : pinned
+      ? `This chat stays on ${pinnedName ?? 'its account'} and carries on by itself when it has credit again.`
+      : 'Carries on by itself on the first account with credit.';
   return {
-    resetsAt,
-    pastReset,
-    heading,
-    countdown,
-    sendLabel: creditReturned || limit.next === 'ask' ? 'Continue' : 'Send',
+    heading: `${name.charAt(0).toUpperCase()}${name.slice(1)}${account}`,
+    countdown:
+      resetsAt === null
+        ? null
+        : pastReset
+          ? null
+          : `Resets in ${formatSpanShort(resetsAt - now)} · ${input.formatAt(resetsAt)}`,
+    next,
+    moves: pinned
+      ? controls.account.options.map((o) => ({
+          ...o,
+          text: `Move this chat to ${o.label}`,
+        }))
+      : [],
+    providers: controls.provider.options,
+    extraUsage: controls.extraUsage.enabled,
   };
 }
-
-/** What happens next, in one line, for a paused chat (spec/12 § A usage or rate limit). */
-export function limitNextText(next: LimitNext | null, creditReturned: boolean): string | null {
-  if (creditReturned) return 'Continue sends the message again.';
-  switch (next) {
-    case 'resume_at_reset':
-      return 'Resumes on its own when the limit resets.';
-    case 'other_account':
-      return 'Continues on the next account with usage left.';
-    case 'switch_provider':
-      return 'Waiting for you to switch provider or send again.';
-    case 'ask':
-      return 'Out of credit. Nothing runs until you continue.';
-    default:
-      return null;
-  }
-}
-
-/** What each pool is called when a person is told they have run out of it. */
-export const LIMIT_NAME: Record<'session' | 'week' | 'unknown', string> = {
-  session: 'session limit',
-  week: 'weekly limit',
-  unknown: 'usage limit',
-};

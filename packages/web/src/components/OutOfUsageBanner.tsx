@@ -70,12 +70,10 @@ export function OutOfUsageBanner({
   const hosts = usePresenceStore((s) => s.hosts);
   const providerControl = limitControls({
     now,
-    resetsAt: null,
     currentAccountId: undefined,
     currentProviderId: model === undefined ? '' : harnessForModel(model),
     rows: accountRows(hosts, shared),
     overageBlocked: false,
-    formatAt: (at) => formatReset(at, now),
   }).provider;
   const wantsCatalogue = outage !== null && providerControl.enabled && chatId !== undefined;
   useEffect(() => {

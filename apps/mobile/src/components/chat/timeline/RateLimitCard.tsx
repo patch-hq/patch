@@ -8,8 +8,6 @@ import {
   formatWakeAt,
   harnessForModel,
   limitCardView,
-  limitControls,
-  limitNextText,
   type OwedLimit,
 } from '@patch/wire';
 import { api } from '../../../api/rest';
@@ -36,34 +34,22 @@ function Card({ row, limit }: { row: ChatRow; limit: OwedLimit }): React.ReactEl
   const now = useNow(true, 10_000);
   const secrets = useSettingsStore((s) => s.data?.shared?.secrets);
   const hosts = usePresenceStore((s) => s.hosts);
-  const view = limitCardView(limit, now, (at) => formatWakeAt(at, now));
-  const controls = limitControls({
+  const view = limitCardView({
+    limit,
     now,
-    resetsAt: view.resetsAt,
-    currentAccountId: limit.accountId ?? row.account?.id,
+    formatAt: (at) => formatWakeAt(at, now),
+    pinnedAccountId: row.preferredAccountId ?? null,
     currentProviderId: harnessForModel(row.model),
     rows: accountRows(hosts, secrets ? { secrets } : null),
-    overageBlocked: limit.overageBlocked === true,
-    limitNext: limit.next,
-    creditReturned: limit.creditReturned === true,
-    formatAt: (at) => formatWakeAt(at, now),
   });
-  const noNextAccount = limit.next === 'other_account' && controls.onlyAccount;
-  const nextLine = noNextAccount
-    ? 'This is your only account. Add another to carry on now, or wait for the reset.'
-    : limitNextText(limit.next, limit.creditReturned === true);
 
-  const send = (): void => getWs().send({ type: 'chat.resume_now_request', chatId: row.chatId });
-  // Moving the chat is the way past the limit, so it re-sends the turn: Send itself waits for a reset
-  // the other account does not have.
-  const chooseAccount = (accountId: string): void => {
+  // The person is choosing another account for this chat: the host carries on at once if it has credit.
+  const moveTo = (accountId: string): void =>
     getWs().send({
       type: 'chat.account_request',
       chatId: row.chatId,
       preferredAccountId: accountId,
     });
-    send();
-  };
   // spec/04 § Provider switches: another provider is a new chat linked to this one.
   const chooseProvider = (providerId: string): void => {
     const fail = (detail: string, title: 'noModelAvailable' | 'linkedChatFailed'): void =>
@@ -86,54 +72,56 @@ function Card({ row, limit }: { row: ChatRow; limit: OwedLimit }): React.ReactEl
         titleTestID="rate-limit-heading"
         subtitle={view.countdown ?? undefined}
         subtitleTestID="rate-limit-countdown"
-        right={
-          <Pressable
-            testID="rate-limit-send"
-            accessibilityRole="button"
-            accessibilityState={{ disabled: !controls.send.enabled }}
-            disabled={!controls.send.enabled}
-            onPress={send}
-            hitSlop={8}
-          >
-            <Text
-              style={{
-                fontFamily: fonts.bodyMedium,
-                fontSize: 15,
-                color: controls.send.enabled ? colors.leaf : colors.ink3,
-              }}
-            >
-              {view.sendLabel}
-            </Text>
-          </Pressable>
-        }
       />
-      {nextLine === null ? null : <Row dense testID="rate-limit-next" title={nextLine} />}
-      {controls.account.options.map((o) => (
-        <Row
-          key={o.id}
-          dense
-          testID={`rate-limit-account-${o.id}`}
-          title={`Continue on ${o.label}`}
-          onPress={() => chooseAccount(o.id)}
+      <Row dense testID="rate-limit-next" title={view.next} />
+      {view.moves.map((m) => (
+        <ActionRow
+          key={m.id}
+          testID={`rate-limit-account-${m.id}`}
+          label={m.text}
+          onPress={() => moveTo(m.id)}
         />
       ))}
-      {controls.provider.options.map((o) => (
-        <Row
-          key={o.id}
-          dense
-          testID={`rate-limit-provider-${o.id}`}
-          title={`Switch to ${o.label}`}
-          onPress={() => chooseProvider(o.id)}
+      {view.providers.map((p) => (
+        <ActionRow
+          key={p.id}
+          testID={`rate-limit-provider-${p.id}`}
+          label={`Switch to ${p.label}`}
+          onPress={() => chooseProvider(p.id)}
         />
       ))}
-      {noNextAccount ? (
-        <Row
-          dense
-          testID="rate-limit-add-account"
-          title="Add an account"
-          onPress={() => router.push('/(tabs)/settings')}
-        />
-      ) : null}
     </Group>
+  );
+}
+
+/** A button drawn as one: filled with the accent, so it does not read as another line of text. */
+function ActionRow({
+  label,
+  testID,
+  onPress,
+}: {
+  label: string;
+  testID: string;
+  onPress: () => void;
+}): React.ReactElement {
+  const colors = useTheme();
+  return (
+    <Pressable
+      testID={testID}
+      accessibilityRole="button"
+      onPress={onPress}
+      style={{
+        marginHorizontal: space.md,
+        marginBottom: space.sm,
+        paddingVertical: space.sm,
+        borderRadius: 8,
+        alignItems: 'center',
+        backgroundColor: colors.leaf,
+      }}
+    >
+      <Text style={{ fontFamily: fonts.bodyMedium, fontSize: 15, color: colors.onAccent }}>
+        {label}
+      </Text>
+    </Pressable>
   );
 }
