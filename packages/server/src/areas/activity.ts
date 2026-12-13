@@ -3,7 +3,7 @@ import { ActivityLog } from '../activity-log.js';
 import { type ActivityReader, createActivityReader } from '../activity.js';
 import { ScreenMode } from '@patch/wire';
 import { createBrowserUseReader, HostOfflineError, NoScreenControlError } from '../browser-use.js';
-import { authedOrHost } from '../http/authed.js';
+import { authed, authedOrHost } from '../http/authed.js';
 import type { CoreArea } from './core.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -62,8 +62,10 @@ export function buildActivityArea(app: FastifyInstance, core: CoreArea): Activit
   );
 
   // Screen control (spec/06 § Screen tools): set a host's mode, or open its permission pane.
+  // A person's decision: a surface credential only. A host's own key (which an agent on that
+  // host can read) must not be able to turn off the approval gate on any host.
   const screenAction = (run: (hostId: string, body: unknown) => Promise<unknown>) =>
-    authedOrHost(registry, async (req, reply) => {
+    authed(registry, async (req, reply) => {
       const { hostId } = req.params as { hostId: string };
       try {
         return await run(hostId, req.body);

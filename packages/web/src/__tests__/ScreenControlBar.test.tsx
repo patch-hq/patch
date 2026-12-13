@@ -28,9 +28,9 @@ const result = (callId: string, toolResult: unknown) => ({
 });
 const shot = { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AAAA' } };
 
-function seed(timeline: unknown[]) {
+function seed(timeline: unknown[], state = 'running') {
   useChatStore.setState({
-    chats: { c1: { chatId: 'c1', hostId: 'd1' } } as never,
+    chats: { c1: { chatId: 'c1', hostId: 'd1', chatStatus: { state, since: 0 } } } as never,
     timelines: { c1: timeline } as never,
   });
   usePresenceStore.setState((s) => ({
@@ -56,6 +56,16 @@ describe('ScreenControlBar', () => {
     expect(screen.queryByTestId('screen-control-bar')).toBeNull();
     cleanup();
     seed([call('b', 'patch_screen_status')]);
+    renderBar();
+    expect(screen.queryByTestId('screen-control-bar')).toBeNull();
+  });
+
+  it('is absent once the turn is no longer running, even with the call left open', () => {
+    seed([call('a', 'patch_screen_type', { text: 'hi' })], 'idle');
+    renderBar();
+    expect(screen.queryByTestId('screen-control-bar')).toBeNull();
+    cleanup();
+    seed([call('a', 'patch_screen_type', { text: 'hi' })], 'waiting_for_user');
     renderBar();
     expect(screen.queryByTestId('screen-control-bar')).toBeNull();
   });

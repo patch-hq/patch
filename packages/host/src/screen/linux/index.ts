@@ -145,8 +145,9 @@ export function createLinuxScreenDriver(opts: LinuxScreenDriverOptions): ScreenD
       if (atspiError !== undefined) {
         return none(`The accessibility bus is not reachable: ${atspiError}`, atspiBlock);
       }
-      const p = (portal as PortalBackend).status();
-      if (!p.ready) return { reach: 'none', reason: p.reason, blocked: p.block, apps };
+      // The accessibility tree works without the portal; pixels and input need it.
+      const p = (portal as PortalBackend).status(false);
+      if (!p.ready) return { reach: 'controls', reason: p.reason, blocked: p.block, apps };
       return { reach: 'full', apps };
     },
 

@@ -164,9 +164,7 @@ export function ComputerUsePage(): JSX.Element {
   const stop = useMutation({
     mutationFn: (hostId: string) => api.stopComputerUse(hostId),
     onSuccess: (r) => {
-      useUiStore
-        .getState()
-        .pushOk('Stopped', r.closed ? `Closed ${windows(r.closed)}` : 'Nothing was left open');
+      useUiStore.getState().pushOk('Stopped', r.closed ? `Closed ${windows(r.closed)}` : undefined);
       void done();
     },
     onError: (e) => pushError(errorCopy.failed('stop'), { detail: e as Error }),

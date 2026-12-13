@@ -64,12 +64,18 @@ export interface PointerRequest {
 }
 
 /**
- * Given to every input method. `step()` is called between synthetic events: it records the
- * driver's own event (so it is not mistaken for a person's) and throws if the person has
- * touched the computer or Stop was pressed.
+ * Given to every input method; every synthetic event goes through it. A person's input is told
+ * from ours by when each of ours finished posting: input reported later than that is theirs. The
+ * platform reports only the latest input, but it is sampled before every post, so a person's
+ * input cannot be hidden behind a later event of ours.
  */
 export interface InputGuard {
+  /** Throws if Stop was pressed or a person has used the computer; for actions that post nothing. */
   step(): Promise<void>;
+  /** `step()`, then post one synthetic event and record when it finished. */
+  input<T>(post: () => Promise<T>): Promise<T>;
+  /** Post an event that must happen whatever stopped the action (a button or key release), and record it. */
+  release<T>(post: () => Promise<T>): Promise<T>;
 }
 
 export interface ScreenDriver {
@@ -82,8 +88,9 @@ export interface ScreenDriver {
   keys(keys: string[], guard: InputGuard): Promise<void>;
   type(text: string, guard: InputGuard): Promise<void>;
   /**
-   * When this computer's own mouse or keyboard last produced input, synthetic events included
-   * (ms epoch). Undefined when the platform cannot say.
+   * When this computer's mouse or keyboard last produced input, synthetic events included
+   * (ms epoch). Never later than the true time: a person's input must not be dated before it
+   * happened, or it could be mistaken for ours. Undefined when the platform cannot say.
    */
   lastInputAt(): Promise<number | undefined>;
   /** Open the system pane that grants `permission`. Throws where there is none. */

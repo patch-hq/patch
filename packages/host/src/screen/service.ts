@@ -21,8 +21,12 @@ export const SCREEN_CONTROL_TOOL = 'Screen control';
 
 /** Untouched this long, the computer counts as not in use (spec: 2 minutes, fixed). */
 export const IDLE_FOR_MS = 2 * 60_000;
-/** Input this soon after one of our own synthetic events is ours, not a person's. */
-const OWN_EVENT_WINDOW_MS = 500;
+/**
+ * Clock slack when telling our input from a person's: input reported more than this after one of
+ * our events finished posting is theirs. Drivers report input times that are never late, so this
+ * only covers rounding.
+ */
+const OWN_EVENT_SLACK_MS = 5;
 /** How long a probe answer is reused. */
 const PROBE_TTL_MS = 3_000;
 /** How often the person's input is sampled while it matters (Ask when in use). */
@@ -112,8 +116,11 @@ export class ScreenService {
   private readonly allowedChats = new Set<string>();
   private readonly lastShot = new Map<string, Shot>();
   private probeCache: { at: number; value: Promise<ScreenProbe> } | undefined;
-  private running: Running | undefined;
-  /** The last moment we posted a synthetic event. */
+  /** Every action in progress, across chats. */
+  private readonly running = new Set<Running>();
+  /** Bumped by Stop: an approval that was waiting when Stop was pressed does not go on to act. */
+  private stopEpoch = 0;
+  /** When our last synthetic event finished posting. */
   private lastSyntheticAt = 0;
   /** The last moment input that was not ours was seen; undefined until seen. */
   private lastHumanAt: number | undefined;
@@ -135,6 +142,8 @@ export class ScreenService {
     this.deps.setMode(mode);
     // A host turned down takes back what it gave: the next call asks again.
     if (mode !== 'enabled') this.allowedChats.clear();
+    // Disabled means now: whatever is running stops.
+    if (mode === 'disabled') this.stop();
     this.syncWatcher();
     this.deps.logger.info({ mode }, 'screen control mode changed');
   }
@@ -144,7 +153,13 @@ export class ScreenService {
     const want = this.deps.mode() === 'ask-when-in-use';
     if (want && !this.watcher) {
       this.watcher = setInterval(
-        () => void this.observeInput().catch(() => undefined),
+        () =>
+          void this.observeInput().catch((err: unknown) =>
+            this.deps.logger.warn(
+              { err: err instanceof Error ? err.message : String(err) },
+              'could not read when this computer was last used',
+            ),
+          ),
         WATCH_INPUT_MS,
       );
       this.watcher.unref();
@@ -162,7 +177,7 @@ export class ScreenService {
       return undefined;
     }
     this.inputKnown = true;
-    if (t > this.lastSyntheticAt + OWN_EVENT_WINDOW_MS) {
+    if (t > this.lastSyntheticAt + OWN_EVENT_SLACK_MS) {
       this.lastHumanAt = Math.max(this.lastHumanAt ?? 0, t);
       return t;
     }
@@ -189,23 +204,27 @@ export class ScreenService {
 
   async status(): Promise<ScreenUseStatus> {
     const p = await this.probe();
-    const r = this.running;
+    // The newest action is the one shown.
+    const r = [...this.running].at(-1);
     return {
       platform: process.platform,
       mode: this.mode(),
       reach: p.reach,
       ...(p.reason ? { reason: p.reason } : {}),
       ...(p.blocked ? { blocked: p.blocked } : {}),
-      active: r !== undefined,
+      active: this.running.size > 0,
       ...(r ? { actionLabel: r.label, since: r.since, chatId: r.chatId } : {}),
     };
   }
 
-  /** Settings → Computer use Stop: the running action fails with `screen_stopped`. */
+  /**
+   * Stop (Settings → Computer use, the chat bar, the phone): every running action fails with
+   * `screen_stopped`, and an approval still waiting on its card does not go on to act.
+   */
   stop(): boolean {
-    if (!this.running) return false;
-    this.running.stopped = true;
-    return true;
+    this.stopEpoch += 1;
+    for (const run of this.running) run.stopped = true;
+    return this.running.size > 0;
   }
 
   async openPermissionSettings(): Promise<void> {
@@ -221,6 +240,7 @@ export class ScreenService {
   /** The gate every acting tool passes (spec/02 § Screen control — Mode). */
   private async gate(chatId: string): Promise<void> {
     if (!this.deps.experimental()) throw new ScreenExperimentalOffError();
+    const epoch = this.stopEpoch;
     const mode = this.mode();
     if (mode === 'disabled') throw new ScreenDisabledError();
     if (mode === 'enabled' || this.allowedChats.has(chatId)) return;
@@ -233,6 +253,8 @@ export class ScreenService {
       `Use the apps, screen, mouse and keyboard on ${host}.${busy ? ' Someone is using it right now.' : ''}`,
     );
     if (!result.approve) throw new ScreenDeniedError(result.denyMessage);
+    if (this.stopEpoch !== epoch) throw new ScreenStoppedError();
+    if (this.mode() === 'disabled') throw new ScreenDisabledError();
     this.allowedChats.add(chatId);
     if (result.sessionAllow === true) this.setMode('enabled');
   }
@@ -240,6 +262,8 @@ export class ScreenService {
   /** What a tool needs of the computer; fails with the reason when it is not there. */
   private async need(level: 'controls' | 'full'): Promise<ScreenProbe> {
     const p = await this.probe();
+    // The Wayland portal asks the person when input or a screenshot first needs it: let it.
+    if (p.reach === 'controls' && p.blocked?.permission === 'portal') return p;
     if (p.reach === 'none' || (level === 'full' && p.reach !== 'full')) {
       if (p.blocked) throw new ScreenBlockedError(p.blocked);
       throw new ScreenUnavailableError(
@@ -262,21 +286,38 @@ export class ScreenService {
     await this.need(level);
     const since = this.now();
     const run: Running = { chatId, label, since, stopped: false };
-    this.running = run;
+    this.running.add(run);
+    const posted = async <T>(post: () => Promise<T>): Promise<T> => {
+      try {
+        return await post();
+      } finally {
+        // Recorded when the event has finished posting, so its own input time is never later.
+        this.lastSyntheticAt = this.now();
+      }
+    };
     const guard: InputGuard = {
       step: async () => {
         if (run.stopped) throw new ScreenStoppedError();
         const human = await this.observeInput();
         if (human !== undefined && human > since) throw new ScreenUserDrivingError();
-        this.lastSyntheticAt = this.now();
       },
+      input: async (post) => {
+        await guard.step();
+        return posted(post);
+      },
+      release: (post) => posted(post),
     };
     try {
       const out = await work(guard);
       if (run.stopped) throw new ScreenStoppedError();
       return out;
+    } catch (err) {
+      // A person took over: this chat's approval is spent, and the next call goes through the
+      // mode again (under Ask when in use, it now asks).
+      if (err instanceof ScreenUserDrivingError) this.allowedChats.delete(chatId);
+      throw err;
     } finally {
-      if (this.running === run) this.running = undefined;
+      this.running.delete(run);
       this.probeCache = undefined;
     }
   }
@@ -284,6 +325,9 @@ export class ScreenService {
   // ---- The tools (spec/06 § Screen tools) ---------------------------------------------------
 
   async statusFor(): Promise<Record<string, unknown>> {
+    if (!this.deps.experimental()) throw new ScreenExperimentalOffError();
+    // Disabled shares nothing about what is on the computer.
+    if (this.mode() === 'disabled') return { mode: 'disabled' };
     const [s, p] = await Promise.all([this.status(), this.probe()]);
     const front = p.apps.find((a) => a.front);
     return {

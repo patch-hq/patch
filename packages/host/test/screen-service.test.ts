@@ -40,20 +40,13 @@ function fakeDriver(over: Partial<ScreenDriver> & { probeValue?: ScreenProbe } =
       screenHeight: 1000,
     }),
     pointer: async (req, guard) => {
-      await guard.step();
-      calls.push(`pointer ${req.action} ${req.x},${req.y}`);
+      await guard.input(async () => void calls.push(`pointer ${req.action} ${req.x},${req.y}`));
     },
     keys: async (keys, guard) => {
-      for (const k of keys) {
-        await guard.step();
-        calls.push(`key ${k}`);
-      }
+      for (const k of keys) await guard.input(async () => void calls.push(`key ${k}`));
     },
     type: async (text, guard) => {
-      for (const ch of text) {
-        await guard.step();
-        calls.push(`char ${ch}`);
-      }
+      for (const ch of text) await guard.input(async () => void calls.push(`char ${ch}`));
     },
     lastInputAt: async () => lastInput,
     openPermissionSettings: async () => void calls.push('settings'),
@@ -222,38 +215,75 @@ describe('ScreenService actions', () => {
     );
   });
 
-  it('stops part-way when a person uses the computer', async () => {
-    let now = 1_000_000;
+  /**
+   * A driver at real typing cadence: each event takes `postMs` to post and is dated by the
+   * platform while it posts; `gapMs` passes between events. `person` is called after each event
+   * and may report a person's input in the gap.
+   */
+  function cadenceDriver(
+    clock: { now: number },
+    opts: { postMs: number; gapMs: number; person?: (i: number) => number | undefined },
+  ) {
     const d = fakeDriver();
     d.setLastInput(0);
     d.driver.type = async (text, guard) => {
+      let i = 0;
       for (const ch of text) {
-        await guard.step();
-        d.calls.push(`char ${ch}`);
-        now += 1000;
-        // The person presses a key well after our last event.
-        if (ch === 'b') d.setLastInput(now);
+        await guard.input(async () => {
+          clock.now += opts.postMs / 2;
+          d.setLastInput(clock.now); // the platform dates our event mid-post
+          clock.now += opts.postMs / 2;
+          d.calls.push(`char ${ch}`);
+        });
+        const at = opts.person?.(i);
+        clock.now += opts.gapMs;
+        if (at !== undefined) d.setLastInput(at);
+        i += 1;
       }
     };
-    const { svc } = service({ driver: d.driver, mode: 'enabled', now: () => now });
+    return d;
+  }
+
+  it('stops part-way when a person presses a key between two of ours, at typing speed', async () => {
+    const clock = { now: 1_000_000 };
+    // 20ms between characters; the person's key lands 8ms after our "b" finished posting.
+    const d = cadenceDriver(clock, {
+      postMs: 4,
+      gapMs: 20,
+      person: (i) => (i === 1 ? clock.now + 8 : undefined),
+    });
+    const { svc } = service({ driver: d.driver, mode: 'enabled', now: () => clock.now });
     await expect(svc.type('c1', 'abcdef')).rejects.toBeInstanceOf(ScreenUserDrivingError);
     expect(d.calls).toEqual(['char a', 'char b']);
   });
 
-  it('does not mistake its own events for a person', async () => {
-    let now = 1_000_000;
-    const d = fakeDriver();
-    d.driver.type = async (text, guard) => {
-      for (const ch of text) {
-        await guard.step();
-        d.setLastInput(now + 5); // the event we just posted
-        d.calls.push(`char ${ch}`);
-        now += 100;
-      }
-    };
-    const { svc } = service({ driver: d.driver, mode: 'enabled', now: () => now });
-    await svc.type('c1', 'hello');
-    expect(d.calls.filter((c) => c.startsWith('char'))).toHaveLength(5);
+  it('does not mistake its own events for a person, at typing speed', async () => {
+    const clock = { now: 1_000_000 };
+    const d = cadenceDriver(clock, { postMs: 4, gapMs: 20 });
+    const { svc } = service({ driver: d.driver, mode: 'enabled', now: () => clock.now });
+    await svc.type('c1', 'hello world');
+    expect(d.calls.filter((c) => c.startsWith('char'))).toHaveLength(11);
+  });
+
+  it("a takeover spends the chat's approval: under Ask when in use the next call asks", async () => {
+    const clock = { now: 1_000_000 };
+    const d = cadenceDriver(clock, {
+      postMs: 4,
+      gapMs: 20,
+      person: (i) => (i === 0 ? clock.now + 8 : undefined),
+    });
+    const s = service({
+      driver: d.driver,
+      mode: 'ask-when-in-use',
+      now: () => clock.now,
+      answer: { approve: true },
+    });
+    // Idle at first: the first call goes straight through, and the person takes over.
+    await expect(s.svc.type('c1', 'ab')).rejects.toBeInstanceOf(ScreenUserDrivingError);
+    expect(s.asked).toHaveLength(0);
+    // The computer is now in use, so the same chat is asked before acting again.
+    await expect(s.svc.keys('c1', ['Enter'])).resolves.toEqual({});
+    expect(s.asked).toHaveLength(1);
   });
 
   it('Stop fails the running action with screen_stopped and shows it as running until then', async () => {
@@ -303,5 +333,67 @@ describe('platform helpers', () => {
       'unix:socket=\u0000/tmp/dbus-x',
     );
     expect(plainSocketAddress('tcp:host=localhost,port=1')).toBe('tcp:host=localhost,port=1');
+  });
+});
+
+describe('Stop and Disabled reach everything', () => {
+  it('Stop fails every running action, in every chat', async () => {
+    const releases: Array<() => void> = [];
+    const d = fakeDriver();
+    d.driver.keys = async (_keys, guard) => {
+      await new Promise<void>((r) => releases.push(r));
+      await guard.step();
+    };
+    const { svc } = service({ driver: d.driver, mode: 'enabled' });
+    const one = svc.keys('c1', ['a']);
+    const two = svc.keys('c2', ['b']);
+    await vi.waitFor(() => expect(releases).toHaveLength(2));
+    expect(svc.stop()).toBe(true);
+    for (const r of releases) r();
+    await expect(one).rejects.toBeInstanceOf(ScreenStoppedError);
+    await expect(two).rejects.toBeInstanceOf(ScreenStoppedError);
+  });
+
+  it('Stop pressed while the approval card is up: approving afterwards does not act', async () => {
+    let approve!: (v: { approve: boolean }) => void;
+    const d = fakeDriver();
+    let mode: ScreenMode = 'ask';
+    const svc = new ScreenService({
+      driver: d.driver,
+      logger,
+      hostName: () => 'Studio Mac',
+      mode: () => mode,
+      setMode: (m) => (mode = m),
+      experimental: () => true,
+      askPermission: () => new Promise((r) => (approve = r)),
+    });
+    const pressing = svc.keys('c1', ['Enter']);
+    await vi.waitFor(() => expect(approve).toBeDefined());
+    svc.stop();
+    approve({ approve: true });
+    await expect(pressing).rejects.toBeInstanceOf(ScreenStoppedError);
+    expect(d.calls).toEqual([]);
+  });
+
+  it('switching to Disabled stops what is running', async () => {
+    let release!: () => void;
+    const d = fakeDriver();
+    d.driver.keys = async (_keys, guard) => {
+      await new Promise<void>((r) => (release = r));
+      await guard.step();
+    };
+    const { svc } = service({ driver: d.driver, mode: 'enabled' });
+    const pressing = svc.keys('c1', ['Enter']);
+    await vi.waitFor(() => expect(release).toBeDefined());
+    svc.setMode('disabled');
+    release();
+    await expect(pressing).rejects.toBeInstanceOf(ScreenStoppedError);
+  });
+
+  it('patch_screen_status shares nothing while the feature is off or Disabled', async () => {
+    const off = service({ driver: fakeDriver().driver, experimental: false });
+    await expect(off.svc.statusFor()).rejects.toBeInstanceOf(ScreenExperimentalOffError);
+    const disabled = service({ driver: fakeDriver().driver, mode: 'disabled' });
+    expect(await disabled.svc.statusFor()).toEqual({ mode: 'disabled' });
   });
 });

@@ -181,7 +181,10 @@ function useBrowserItem(chatId: string): StatusItem | null {
 function useScreenItem(chatId: string): StatusItem | null {
   const timeline = useChatStore((s) => s.timelines[chatId]);
   const hostId = useChatStore((s) => s.chats[chatId]?.hostId);
-  const call = timeline ? runningScreenCall(timeline) : undefined;
+  // Only while the turn runs: an interrupted turn's call has no result, and one waiting on its
+  // permission card is not acting yet.
+  const turnRunning = useChatStore((s) => s.chats[chatId]?.chatStatus?.state === 'running');
+  const call = timeline && turnRunning ? runningScreenCall(timeline) : undefined;
   if (!call || hostId === undefined) return null;
   const since = call.startedAt;
   const stop = async (): Promise<void> => {

@@ -15,6 +15,8 @@ import ScreenCaptureKit
 import UniformTypeIdentifiers
 
 setvbuf(stdout, nil, _IOLBF, 0)
+// One app that does not answer must not stall every request behind it (the default is 6s).
+AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 2.0)
 
 struct Failure: Error {
     let code: String
@@ -174,8 +176,10 @@ func probe() -> [String: Any] {
     for app in NSWorkspace.shared.runningApplications where app.activationPolicy == .regular {
         var windows = 0
         if trusted {
-            windows = children(AXUIElementCreateApplication(app.processIdentifier))
-                .filter { str($0, kAXRoleAttribute) == "AXWindow" }.count
+            // A window count is only a hint: a busy app gets a quarter of a second, not the probe.
+            let el = AXUIElementCreateApplication(app.processIdentifier)
+            AXUIElementSetMessagingTimeout(el, 0.25)
+            windows = children(el).filter { str($0, kAXRoleAttribute) == "AXWindow" }.count
         }
         var a: [String: Any] = ["name": app.localizedName ?? app.bundleIdentifier ?? "app",
                                 "pid": Int(app.processIdentifier), "windows": windows]
@@ -280,6 +284,13 @@ func post(_ e: CGEvent?) throws {
     e.post(tap: .cghidEventTap)
 }
 
+/** A wheel delta in pixels, held to a range a wheel event can carry (Int32 would trap past it). */
+func clampedWheel(_ v: Any?) -> Int32 {
+    let d = (v as? Double) ?? 0
+    guard d.isFinite else { return 0 }
+    return Int32(max(-100_000, min(100_000, d.rounded())))
+}
+
 func mouseEvent(_ req: [String: Any]) throws {
     guard let kind = req["kind"] as? String, let x = req["x"] as? Double, let y = req["y"] as? Double else {
         throw Failure(code: "screen_error", message: "mouse needs kind, x and y")
@@ -294,8 +305,8 @@ func mouseEvent(_ req: [String: Any]) throws {
     case "up": type = button == .right ? .rightMouseUp : .leftMouseUp
     case "drag": type = .leftMouseDragged
     case "scroll":
-        let dy = Int32((req["scrollY"] as? Double) ?? 0)
-        let dx = Int32((req["scrollX"] as? Double) ?? 0)
+        let dy = clampedWheel(req["scrollY"])
+        let dx = clampedWheel(req["scrollX"])
         try post(CGEvent(scrollWheelEvent2Source: source, units: .pixel, wheelCount: 2, wheel1: -dy, wheel2: -dx, wheel3: 0))
         return
     default: throw Failure(code: "screen_error", message: "unknown mouse event \(kind)")

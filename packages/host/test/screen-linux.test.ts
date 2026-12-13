@@ -6,6 +6,7 @@ import type { Logger } from 'pino';
 import { createLinuxScreenDriver } from '../src/screen/linux/index.js';
 import { parseChord, xdotoolChord } from '../src/screen/linux/keys.js';
 import { scaleToFit } from '../src/screen/linux/geometry.js';
+import { ScreenBlockedError } from '../src/screen/driver.js';
 import {
   BusError,
   RunError,
@@ -22,7 +23,11 @@ const logger = {
   error: vi.fn(),
   debug: vi.fn(),
 } as unknown as Logger;
-const guard = { step: vi.fn(async () => undefined) };
+const guard = {
+  step: vi.fn(async () => undefined),
+  input: vi.fn(<T>(post: () => Promise<T>) => post()),
+  release: vi.fn(<T>(post: () => Promise<T>) => post()),
+};
 
 function png(w: number, h: number): Buffer {
   const b = Buffer.alloc(32);
@@ -151,7 +156,7 @@ describe('X11', () => {
       ['xdotool', 'key', '--', 'super+c'],
       ['xdotool', 'key', '--', 'Return'],
     ]);
-    expect(guard.step).toHaveBeenCalled();
+    expect(guard.input).toHaveBeenCalled();
   });
 
   it('scales screenshots to maxSide', async () => {
@@ -183,7 +188,7 @@ describe('Wayland portal', () => {
     return bus;
   }
 
-  it('pending → blocked portal, one request outstanding', async () => {
+  it('a status check never asks; the first input asks once, and is blocked until accepted', async () => {
     const atspi = fakeBus((c) => {
       if (c.member === 'GetChildren') return [[]];
       return [{ signature: 'b', value: true }];
@@ -208,16 +213,52 @@ describe('Wayland portal', () => {
       stateDir: tmpdir(),
       deps: deps({ buses }),
     });
+    const creates = () => session.calls.filter((c) => c.member === 'CreateSession');
     const a = await d.probe();
-    const b = await d.probe();
+    await d.probe();
+    // The accessibility tree works without the portal; nothing has asked the person yet.
+    expect(a.reach).toBe('controls');
     expect(a.blocked).toMatchObject({
       permission: 'portal',
       label: 'Screen control permission',
       canOpenSettings: false,
     });
-    expect(b.blocked?.permission).toBe('portal');
-    const creates = session.calls.filter((c) => c.member === 'CreateSession');
-    expect(creates.length).toBeLessThanOrEqual(1);
+    expect(creates()).toHaveLength(0);
+    await expect(d.keys(['Enter'], guard)).rejects.toBeInstanceOf(ScreenBlockedError);
+    await expect(d.keys(['Enter'], guard)).rejects.toBeInstanceOf(ScreenBlockedError);
+    await vi.waitFor(() => expect(creates()).toHaveLength(1));
+    expect((await d.probe()).reason).toMatch(/Waiting for permission/);
+  });
+
+  it('a prompt nobody answers is closed after 10 minutes, and the next input asks again', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout'] });
+    try {
+      const atspi = fakeBus((c) =>
+        c.member === 'GetChildren' ? [[]] : [{ signature: 'b', value: true }],
+      );
+      const session = portalBus();
+      session.call = async (c) => {
+        session.calls.push(c);
+        if (c.destination === 'org.a11y.Bus')
+          return c.member === 'GetAddress' ? ['unix:path=/x'] : [{ signature: 'b', value: true }];
+        return []; // the portal never answers
+      };
+      const d = createLinuxScreenDriver({
+        logger,
+        env: { WAYLAND_DISPLAY: 'wayland-0' },
+        stateDir: tmpdir(),
+        deps: deps({ buses: { session: async () => session, address: async () => atspi } }),
+      });
+      const creates = () => session.calls.filter((c) => c.member === 'CreateSession');
+      await expect(d.keys(['Enter'], guard)).rejects.toBeInstanceOf(ScreenBlockedError);
+      await vi.waitFor(() => expect(creates()).toHaveLength(1));
+      await vi.advanceTimersByTimeAsync(10 * 60_000 + 1);
+      expect((await d.probe()).reason).not.toMatch(/Waiting for permission/);
+      await expect(d.keys(['Enter'], guard)).rejects.toBeInstanceOf(ScreenBlockedError);
+      await vi.waitFor(() => expect(creates()).toHaveLength(2));
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('persists the restore token with mode 600', async () => {
@@ -261,7 +302,8 @@ describe('Wayland portal', () => {
         stateDir: dir,
         deps: deps({ buses: { session: async () => session, address: async () => atspi } }),
       });
-      await d.probe();
+      expect((await d.probe()).reach).toBe('controls');
+      await expect(d.keys(['Enter'], guard)).rejects.toBeInstanceOf(ScreenBlockedError);
       await vi.waitFor(async () => {
         const p = await d.probe();
         expect(p.reach).toBe('full');

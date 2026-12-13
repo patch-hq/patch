@@ -6,7 +6,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
+import { generateUserKeypair, mintDaemonKey, mintSurfaceCredential } from '@patch/auth';
 import type {
   PatchBrowserUseRequestEvent,
   PatchScreenControlRequestEvent,
@@ -29,6 +29,16 @@ async function setup() {
   const registry = Registry.load(dir);
   registry.bootstrapAccount({ keypair: user });
   registry.upsertSurface({ surfaceId: 'srf-a', surfaceKind: 'web', label: 'web', issuedAt: 1 });
+  registry.setDaemonKey({
+    hostId: 'host-a',
+    publicKey: user.publicKey,
+    issuedAt: Math.floor(Date.now() / 1000),
+  });
+  const hostKey = await mintDaemonKey({
+    userPrivateKey: user.privateKey,
+    hostId: 'host-a',
+    label: 'host',
+  });
   const jwt = await mintSurfaceCredential({
     userPrivateKey: user.privateKey,
     surfaceId: 'srf-a',
@@ -84,7 +94,8 @@ async function setup() {
       } as WireEvent);
     }
   };
-  return { built, headers, requests, answer, screenRequests, answerAll };
+  const hostHeaders = { authorization: `Bearer ${hostKey}` };
+  return { built, headers, hostHeaders, requests, answer, screenRequests, answerAll };
 }
 
 const SCREEN = { platform: 'darwin', mode: 'ask', reach: 'full', active: false };
@@ -225,6 +236,40 @@ describe('Computer use API', () => {
       });
       expect(offline.statusCode).toBe(409);
       expect(offline.json()).toMatchObject({ error: 'host_offline' });
+      expect(screenRequests()).toEqual([]);
+    } finally {
+      await built.app.close();
+    }
+  });
+
+  it("a host's own key cannot change Screen control on any host", async () => {
+    const { built, hostHeaders, screenRequests } = await setup();
+    try {
+      // The key is a working host credential: Stop still accepts it.
+      const stop = await built.app.inject({
+        method: 'POST',
+        url: '/api/browser-use/nope/stop',
+        headers: hostHeaders,
+      });
+      expect(stop.statusCode).toBe(409);
+      for (const url of [
+        '/api/browser-use/host-a/screen-mode',
+        '/api/browser-use/d1/screen-mode',
+      ]) {
+        const res = await built.app.inject({
+          method: 'PUT',
+          url,
+          headers: hostHeaders,
+          payload: { mode: 'enabled' },
+        });
+        expect(res.statusCode).toBe(401);
+      }
+      const open = await built.app.inject({
+        method: 'POST',
+        url: '/api/browser-use/host-a/open-permission',
+        headers: hostHeaders,
+      });
+      expect(open.statusCode).toBe(401);
       expect(screenRequests()).toEqual([]);
     } finally {
       await built.app.close();

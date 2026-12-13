@@ -411,9 +411,12 @@ describe('the agent’s browser', () => {
 });
 
 describe('screen control', () => {
-  const setTimeline = (entries: unknown[]): void =>
+  const setTimeline = (entries: unknown[], state = 'running'): void =>
     act(() => {
-      useChatStore.setState((s) => ({ timelines: { ...s.timelines, c1: entries as never } }));
+      useChatStore.setState((s) => ({
+        timelines: { ...s.timelines, c1: entries as never },
+        chats: { ...s.chats, c1: { ...s.chats.c1!, chatStatus: { state, since: 0 } as never } },
+      }));
     });
 
   it('a running screen call is a row naming the action; Stop stops screen control on the host', async () => {
@@ -449,6 +452,24 @@ describe('screen control', () => {
       { kind: 'tool_call', tool: 'mcp__patch__patch_screen_type', callId: 't', seq: 1 },
       { kind: 'tool_result', callId: 't', seq: 2, toolResult: 'ok' },
     ]);
+    expect(queryHost(r.root, byTestId('status-strip'))).toBeNull();
+  });
+
+  it('an interrupted turn leaves no screen item behind', () => {
+    const r = renderRN(<Harness />);
+    setTimeline(
+      [{ kind: 'tool_call', tool: 'mcp__patch__patch_screen_type', callId: 't', seq: 1 }],
+      'idle',
+    );
+    expect(queryHost(r.root, byTestId('status-strip'))).toBeNull();
+  });
+
+  it('an interrupted turn leaves no screen item behind', () => {
+    const r = renderRN(<Harness />);
+    setTimeline(
+      [{ kind: 'tool_call', tool: 'mcp__patch__patch_screen_type', callId: 't', seq: 1 }],
+      'idle',
+    );
     expect(queryHost(r.root, byTestId('status-strip'))).toBeNull();
   });
 });

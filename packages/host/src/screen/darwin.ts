@@ -103,12 +103,27 @@ export function startHelper(path: string, logger: Logger): Helper {
     c.stderr.on('data', (d: Buffer) =>
       logger.warn({ stderr: d.toString().trim() }, 'patch-screen'),
     );
-    c.on('exit', (code, signal) => {
+    const failAll = (why: string): void => {
       for (const [id, w] of waiting) {
         clearTimeout(w.timer);
-        w.reject(new ScreenDriverError(`patch-screen exited (${signal ?? code}) before answering`));
+        w.reject(new ScreenDriverError(why));
         waiting.delete(id);
       }
+    };
+    c.on('exit', (code, signal) => {
+      if (child === c) child = undefined;
+      failAll(`patch-screen exited (${signal ?? code}) before answering`);
+    });
+    // A helper that cannot start, or a write to one that just died, fails the calls; it never
+    // takes the host down.
+    c.on('error', (err) => {
+      logger.error({ err: err.message }, 'patch-screen failed');
+      if (child === c) child = undefined;
+      failAll(`patch-screen failed: ${err.message}`);
+    });
+    c.stdin.on('error', (err) => {
+      logger.error({ err: err.message }, 'patch-screen stopped reading');
+      c.kill();
     });
     child = c;
     return c;
@@ -122,9 +137,13 @@ export function startHelper(path: string, logger: Logger): Helper {
           waiting.delete(id);
           reject(
             new ScreenDriverError(
-              `patch-screen did not answer "${cmd}" within ${REQUEST_TIMEOUT_MS / 1000}s`,
+              `patch-screen did not answer "${cmd}" within ${REQUEST_TIMEOUT_MS / 1000}s; restarting it`,
             ),
           );
+          // It answers in order, so one stuck request holds up every later one: start afresh.
+          logger.error({ cmd }, 'patch-screen stuck; restarting it');
+          if (child === c) child = undefined;
+          c.kill('SIGKILL');
         }, REQUEST_TIMEOUT_MS);
         waiting.set(id, { resolve, reject, timer });
         c.stdin.write(`${JSON.stringify({ id, cmd, ...args })}\n`);
@@ -182,71 +201,73 @@ export function createDarwinScreenDriver(opts: {
     },
     async pointer(req: PointerRequest, guard: InputGuard) {
       const { x, y } = req;
-      await guard.step();
-      await mouse('move', x, y);
+      await guard.input(() => mouse('move', x, y));
       switch (req.action) {
         case 'move':
           return;
         case 'click':
         case 'right_click': {
           const button = req.action === 'right_click' ? 'right' : 'left';
-          await guard.step();
-          await mouse('down', x, y, { button });
-          await pause(60);
-          await guard.step();
-          await mouse('up', x, y, { button });
+          await guard.input(() => mouse('down', x, y, { button }));
+          try {
+            await pause(60);
+          } finally {
+            await guard.release(() => mouse('up', x, y, { button }));
+          }
           return;
         }
         case 'double_click':
           for (const clicks of [1, 2]) {
-            await guard.step();
-            await mouse('down', x, y, { clicks });
-            await guard.step();
-            await mouse('up', x, y, { clicks });
+            await guard.input(() => mouse('down', x, y, { clicks }));
+            await guard.release(() => mouse('up', x, y, { clicks }));
             await pause(80);
           }
           return;
         case 'drag': {
           if (req.toX === undefined || req.toY === undefined)
             throw new ScreenDriverError('drag needs toX and toY');
-          await guard.step();
-          await mouse('down', x, y);
-          const steps = 12;
-          for (let i = 1; i <= steps; i++) {
-            await guard.step();
-            await mouse('drag', x + ((req.toX - x) * i) / steps, y + ((req.toY - y) * i) / steps);
-            await pause(16);
+          const toX = req.toX;
+          const toY = req.toY;
+          await guard.input(() => mouse('down', x, y));
+          let last = { x, y };
+          try {
+            const steps = 12;
+            for (let i = 1; i <= steps; i++) {
+              last = { x: x + ((toX - x) * i) / steps, y: y + ((toY - y) * i) / steps };
+              const at = last;
+              await guard.input(() => mouse('drag', at.x, at.y));
+              await pause(16);
+            }
+          } finally {
+            // The button is never left held, whatever stopped the drag.
+            await guard.release(() => mouse('up', last.x, last.y));
           }
-          await guard.step();
-          await mouse('up', req.toX, req.toY);
           return;
         }
         case 'scroll':
-          await guard.step();
-          await mouse('scroll', x, y, { scrollX: req.scrollX ?? 0, scrollY: req.scrollY ?? 0 });
+          await guard.input(() =>
+            mouse('scroll', x, y, { scrollX: req.scrollX ?? 0, scrollY: req.scrollY ?? 0 }),
+          );
           return;
       }
     },
     async keys(keys: string[], guard: InputGuard) {
       for (const chord of keys) {
         const { key, modifiers } = parseChord(chord);
-        await guard.step();
-        await h().call('key', { key, modifiers, down: true });
-        await guard.step();
-        await h().call('key', { key, modifiers, down: false });
+        await guard.input(() => h().call('key', { key, modifiers, down: true }));
+        await guard.release(() => h().call('key', { key, modifiers, down: false }));
         await human();
       }
     },
     async type(text: string, guard: InputGuard) {
       for (const ch of text) {
-        await guard.step();
-        await h().call('char', { text: ch });
+        await guard.input(() => h().call('char', { text: ch }));
         await human();
       }
     },
     async lastInputAt() {
       const r = (await h().call('last-input')) as { at: number };
-      return Math.round(r.at);
+      return Math.floor(r.at);
     },
     async openPermissionSettings(permission) {
       const pane = PANES[permission];

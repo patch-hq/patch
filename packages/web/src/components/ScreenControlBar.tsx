@@ -1,7 +1,7 @@
 // The chat's bar while its agent is using the host's screen (spec/14 § Main chat panel — Screen
 // control, design/desktop-computer-use): the host, the action, the elapsed time, Watch (the
 // agent's latest screenshot) and Stop. Derived from the chat's own running patch_screen_* call,
-// so it needs no event of its own.
+// so it needs no event of its own; shown only while the chat's turn is running.
 
 import { useState, type JSX } from 'react';
 import { Eye, Monitor, X } from 'lucide-react';
@@ -43,10 +43,13 @@ export function latestScreenImage(
 export function ScreenControlBar({ chatId }: { chatId: string }): JSX.Element | null {
   const timeline = useChatStore((s) => s.timelines[chatId] ?? EMPTY);
   const hostId = useChatStore((s) => s.chats[chatId]?.hostId ?? '');
+  // A call left without a result by an interrupted turn is not running; nor is one still
+  // waiting on its permission card.
+  const turnRunning = useChatStore((s) => s.chats[chatId]?.chatStatus?.state === 'running');
   const hostName = usePresenceStore((s) => hostNameOf(s.hosts[hostId], hostId).trim());
   const pushError = useUiStore((s) => s.pushError);
   const [watching, setWatching] = useState(false);
-  const call = runningScreenCall(timeline);
+  const call = turnRunning ? runningScreenCall(timeline) : undefined;
   const now = useNow(call !== undefined);
   const stop = useMutation({
     mutationFn: () => api.stopComputerUse(hostId),

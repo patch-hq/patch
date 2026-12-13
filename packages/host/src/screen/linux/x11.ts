@@ -31,7 +31,8 @@ export const XTEST_BLOCK = {
 /** Wheel clicks for a scroll of this many pixels (one click ≈ 40 px, at least one). */
 const PIXELS_PER_CLICK = 40;
 const MAX_CLICKS = 50;
-const TYPE_CHUNK = 8;
+/** One character per xdotool call, so a person's key between two of ours is sampled before the next. */
+const TYPE_CHUNK = 1;
 const DRAG_STEPS = 8;
 
 export function wheelClicks(pixels: number): number {
@@ -138,11 +139,13 @@ export class X11Backend {
 
   async lastInputAt(): Promise<number | undefined> {
     try {
+      // The clock is read before asking, so the answer is never later than the real input.
+      const asked = this.deps.now();
       const r = await this.run('xprintidle', [], { timeoutMs: 5_000 });
       const idle = Number(r.stdout.trim());
       if (!Number.isFinite(idle))
         throw new ScreenDriverError(`xprintidle gave "${r.stdout.trim()}"`);
-      return this.deps.now() - idle;
+      return asked - idle;
     } catch (err) {
       if (err instanceof RunError && err.missing) {
         if (!this.idleWarned) {
@@ -162,70 +165,70 @@ export class X11Backend {
     const at = (x: number, y: number) => [String(Math.round(x)), String(Math.round(y))];
     switch (req.action) {
       case 'move':
-        await guard.step();
-        await this.xdotool(['mousemove', ...at(req.x, req.y)]);
+        await guard.input(() => this.xdotool(['mousemove', ...at(req.x, req.y)]));
         return;
       case 'click':
       case 'double_click':
       case 'right_click': {
-        await guard.step();
-        await this.xdotool(['mousemove', ...at(req.x, req.y)]);
-        await guard.step();
+        await guard.input(() => this.xdotool(['mousemove', ...at(req.x, req.y)]));
         const button = req.action === 'right_click' ? '3' : '1';
-        await this.xdotool(
-          req.action === 'double_click'
-            ? ['click', '--repeat', '2', '--delay', '80', button]
-            : ['click', button],
+        await guard.input(() =>
+          this.xdotool(
+            req.action === 'double_click'
+              ? ['click', '--repeat', '2', '--delay', '80', button]
+              : ['click', button],
+          ),
         );
         return;
       }
       case 'drag': {
         if (req.toX === undefined || req.toY === undefined)
           throw new ScreenDriverError('drag needs toX and toY');
-        await guard.step();
-        await this.xdotool(['mousemove', ...at(req.x, req.y)]);
-        await guard.step();
-        await this.xdotool(['mousedown', '1']);
+        const { toX, toY } = req;
+        await guard.input(() => this.xdotool(['mousemove', ...at(req.x, req.y)]));
+        await guard.input(() => this.xdotool(['mousedown', '1']));
         try {
           for (let i = 1; i <= DRAG_STEPS; i++) {
-            await guard.step();
             const f = i / DRAG_STEPS;
-            await this.xdotool([
-              'mousemove',
-              ...at(req.x + (req.toX - req.x) * f, req.y + (req.toY - req.y) * f),
-            ]);
+            await guard.input(() =>
+              this.xdotool([
+                'mousemove',
+                ...at(req.x + (toX - req.x) * f, req.y + (toY - req.y) * f),
+              ]),
+            );
           }
         } finally {
-          await this.xdotool(['mouseup', '1']);
+          await guard.release(() => this.xdotool(['mouseup', '1']));
         }
         return;
       }
       case 'scroll': {
-        await guard.step();
-        await this.xdotool(['mousemove', ...at(req.x, req.y)]);
+        await guard.input(() => this.xdotool(['mousemove', ...at(req.x, req.y)]));
         const sy = req.scrollY ?? 0;
         const sx = req.scrollX ?? 0;
         if (sy !== 0) {
-          await guard.step();
-          await this.xdotool([
-            'click',
-            '--repeat',
-            String(wheelClicks(sy)),
-            '--delay',
-            '15',
-            sy > 0 ? '5' : '4',
-          ]);
+          await guard.input(() =>
+            this.xdotool([
+              'click',
+              '--repeat',
+              String(wheelClicks(sy)),
+              '--delay',
+              '15',
+              sy > 0 ? '5' : '4',
+            ]),
+          );
         }
         if (sx !== 0) {
-          await guard.step();
-          await this.xdotool([
-            'click',
-            '--repeat',
-            String(wheelClicks(sx)),
-            '--delay',
-            '15',
-            sx > 0 ? '7' : '6',
-          ]);
+          await guard.input(() =>
+            this.xdotool([
+              'click',
+              '--repeat',
+              String(wheelClicks(sx)),
+              '--delay',
+              '15',
+              sx > 0 ? '7' : '6',
+            ]),
+          );
         }
         return;
       }
@@ -236,8 +239,7 @@ export class X11Backend {
     const chords = keys.map((k) => xdotoolChord(parseChord(k))); // reject a bad name before pressing any
     for (let i = 0; i < chords.length; i++) {
       if (i > 0) await this.deps.humanDelay();
-      await guard.step();
-      await this.xdotool(['key', '--', chords[i] as string]);
+      await guard.input(() => this.xdotool(['key', '--', chords[i] as string]));
     }
   }
 
@@ -245,8 +247,9 @@ export class X11Backend {
     const chars = [...text];
     for (let i = 0; i < chars.length; i += TYPE_CHUNK) {
       if (i > 0) await this.deps.humanDelay();
-      await guard.step();
-      await this.xdotool(['type', '--delay', '25', '--', chars.slice(i, i + TYPE_CHUNK).join('')]);
+      await guard.input(() =>
+        this.xdotool(['type', '--', chars.slice(i, i + TYPE_CHUNK).join('')]),
+      );
     }
   }
 }

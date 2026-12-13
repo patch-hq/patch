@@ -3524,7 +3524,7 @@ export const EXPERIMENTAL_FEATURES = [
     key: 'experimentalComputerUse',
     label: 'Computer use',
     description:
-      'The Computer use settings page, with a button to stop an agent driving a browser.',
+      "Lets agents use each host's apps, screen, mouse and keyboard, set per host on the Computer use page.",
   },
   {
     key: 'experimentalPhoneControl',

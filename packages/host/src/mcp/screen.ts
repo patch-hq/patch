@@ -89,8 +89,8 @@ export function registerScreen(ctx: ToolCtx): void {
         y: z.number(),
         toX: z.number().optional(),
         toY: z.number().optional(),
-        scrollX: z.number().optional(),
-        scrollY: z.number().optional(),
+        scrollX: z.number().min(-10_000).max(10_000).optional(),
+        scrollY: z.number().min(-10_000).max(10_000).optional(),
       },
     },
     async (args) =>

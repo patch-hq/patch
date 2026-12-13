@@ -1,6 +1,8 @@
 // Wayland: input and capture go through xdg-desktop-portal. A RemoteDesktop session (with
-// ScreenCast sources) is the desktop asking the person at the computer to allow Patch; until
-// they accept, the driver reports `blocked: portal` and exactly one request is outstanding.
+// ScreenCast sources) is the desktop asking the person at the computer to allow Patch. Only an
+// agent's input or screenshot, which has passed the Screen control gate, starts that request;
+// a status check never does. Until they accept, the driver reports `blocked: portal` and
+// exactly one request is outstanding.
 // The portal's restore token is kept (mode 600) so a later session is not asked again.
 
 import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
@@ -9,6 +11,7 @@ import type { Logger } from 'pino';
 import {
   ScreenBlockedError,
   ScreenDriverError,
+  ScreenUnavailableError,
   type InputGuard,
   type PointerRequest,
   type ScreenBlocked,
@@ -96,7 +99,7 @@ export class PortalBackend {
   private outstanding = 0;
   private readonly tokenFile: string;
   private counter = 0;
-  private idleConn: BusConn | undefined;
+  private idleConn: Promise<BusConn> | undefined;
 
   constructor(private readonly opts: PortalOptions) {
     this.tokenFile = join(opts.stateDir, 'screen-portal-token');
@@ -142,49 +145,35 @@ export class PortalBackend {
   // ---- the session ----------------------------------------------------------------------
 
   /**
-   * Where the session stands, starting a request when none is in flight and none was refused
-   * recently. Never waits for the person.
+   * Where the session stands. With `start`, also asks the person (a request is started when none
+   * is in flight and none was refused recently); without it, never does. Never waits for them.
    */
-  status(): { ready: true } | { ready: false; block: ScreenBlocked; reason: string } {
+  status(start: boolean): { ready: true } | { ready: false; block: ScreenBlocked; reason: string } {
     const now = this.opts.deps.now();
     const s = this.state;
     switch (s.kind) {
       case 'ready':
         return { ready: true };
       case 'pending':
-        if (now - s.since > PENDING_MAX_MS) {
-          this.opts.logger.warn({}, 'the screen-control prompt went unanswered; dropping it');
-          this.state = { kind: 'idle' };
-          return this.startIfAllowed();
-        }
+        return { ready: false, block: PORTAL_BLOCK, reason: WAITING };
+      case 'declined':
+        if (start && now - s.at > DECLINED_COOLDOWN_MS) return this.startRequest();
         return {
           ready: false,
           block: PORTAL_BLOCK,
           reason:
-            'Waiting for permission on the screen: someone at this computer has to accept the prompt',
-        };
-      case 'declined':
-        if (now - s.at > DECLINED_COOLDOWN_MS) {
-          this.state = { kind: 'idle' };
-          return this.startIfAllowed();
-        }
-        return {
-          ready: false,
-          block: PORTAL_BLOCK,
-          reason: 'The screen-control prompt was declined; Patch will ask again in a few minutes',
+            'The screen-control prompt was declined; Patch asks again when an agent next uses the screen',
         };
       case 'failed':
-        if (now - s.at > FAILED_COOLDOWN_MS) {
-          this.state = { kind: 'idle' };
-          return this.startIfAllowed();
-        }
+        if (start && now - s.at > FAILED_COOLDOWN_MS) return this.startRequest();
         return { ready: false, block: s.block, reason: s.reason };
       case 'idle':
-        return this.startIfAllowed();
+        if (start) return this.startRequest();
+        return { ready: false, block: PORTAL_BLOCK, reason: NOT_ASKED };
     }
   }
 
-  private startIfAllowed(): { ready: false; block: ScreenBlocked; reason: string } {
+  private startRequest(): { ready: false; block: ScreenBlocked; reason: string } {
     if (this.opts.enabled && !this.opts.enabled()) {
       return { ready: false, block: PORTAL_BLOCK, reason: 'Screen control is off on this host' };
     }
@@ -197,12 +186,7 @@ export class PortalBackend {
           this.outstanding -= 1;
         });
     }
-    return {
-      ready: false,
-      block: PORTAL_BLOCK,
-      reason:
-        'Waiting for permission on the screen: someone at this computer has to accept the prompt',
-    };
+    return { ready: false, block: PORTAL_BLOCK, reason: WAITING };
   }
 
   private fail(err: unknown): void {
@@ -210,6 +194,12 @@ export class PortalBackend {
     if (err instanceof DeclinedError) {
       this.opts.logger.info({}, 'screen-control prompt declined');
       this.state = { kind: 'declined', at: now };
+      return;
+    }
+    if (err instanceof UnansweredError) {
+      // Nobody at the computer: the request is closed, and the next agent action asks again.
+      this.opts.logger.warn({}, err.message);
+      this.state = { kind: 'idle' };
       return;
     }
     const noPortal =
@@ -262,7 +252,14 @@ export class PortalBackend {
         signature,
         body: [...head, { ...options, handle_token: variant('s', handle) }],
       });
-      const { code, results } = await resp;
+      let timer: NodeJS.Timeout | undefined;
+      const unanswered = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new UnansweredError(member)), PENDING_MAX_MS);
+        timer.unref();
+      });
+      const { code, results } = await Promise.race([resp, unanswered]).finally(() =>
+        clearTimeout(timer),
+      );
       if (code === 1) throw new DeclinedError();
       if (code !== 0) throw new ScreenDriverError(`the portal ended ${member} with code ${code}`);
       return results;
@@ -317,7 +314,7 @@ export class PortalBackend {
   }
 
   private ready(): Extract<State, { kind: 'ready' }> {
-    const st = this.status();
+    const st = this.status(true);
     if (!st.ready) throw new ScreenBlockedError(st.block);
     return this.state as Extract<State, { kind: 'ready' }>;
   }
@@ -359,23 +356,23 @@ export class PortalBackend {
     this.ready();
     const click = async (code: number, times: number) => {
       for (let i = 0; i < times; i++) {
-        await guard.step();
-        await this.button(code, true);
-        await this.opts.deps.sleep(30);
-        await this.button(code, false);
+        await guard.input(() => this.button(code, true));
+        try {
+          await this.opts.deps.sleep(30);
+        } finally {
+          await guard.release(() => this.button(code, false));
+        }
         if (i + 1 < times) await this.opts.deps.sleep(80);
       }
     };
     switch (req.action) {
       case 'move':
-        await guard.step();
-        await this.move(req.x, req.y);
+        await guard.input(() => this.move(req.x, req.y));
         return;
       case 'click':
       case 'double_click':
       case 'right_click':
-        await guard.step();
-        await this.move(req.x, req.y);
+        await guard.input(() => this.move(req.x, req.y));
         await click(
           req.action === 'right_click' ? BTN_RIGHT : BTN_LEFT,
           req.action === 'double_click' ? 2 : 1,
@@ -384,43 +381,44 @@ export class PortalBackend {
       case 'drag': {
         if (req.toX === undefined || req.toY === undefined)
           throw new ScreenDriverError('drag needs toX and toY');
-        await guard.step();
-        await this.move(req.x, req.y);
-        await guard.step();
-        await this.button(BTN_LEFT, true);
+        const { toX, toY } = req;
+        await guard.input(() => this.move(req.x, req.y));
+        await guard.input(() => this.button(BTN_LEFT, true));
         try {
           for (let i = 1; i <= 8; i++) {
-            await guard.step();
             const f = i / 8;
-            await this.move(req.x + (req.toX - req.x) * f, req.y + (req.toY - req.y) * f);
+            await guard.input(() =>
+              this.move(req.x + (toX - req.x) * f, req.y + (toY - req.y) * f),
+            );
             await this.opts.deps.sleep(15);
           }
         } finally {
-          await this.button(BTN_LEFT, false);
+          await guard.release(() => this.button(BTN_LEFT, false));
         }
         return;
       }
       case 'scroll': {
-        await guard.step();
-        await this.move(req.x, req.y);
+        await guard.input(() => this.move(req.x, req.y));
         const sy = req.scrollY ?? 0;
         const sx = req.scrollX ?? 0;
         if (sy !== 0) {
-          await guard.step();
-          await this.notify(
-            'NotifyPointerAxisDiscrete',
-            'oa{sv}ui',
-            0,
-            Math.sign(sy) * wheelClicks(sy),
+          await guard.input(() =>
+            this.notify(
+              'NotifyPointerAxisDiscrete',
+              'oa{sv}ui',
+              0,
+              Math.sign(sy) * wheelClicks(sy),
+            ),
           );
         }
         if (sx !== 0) {
-          await guard.step();
-          await this.notify(
-            'NotifyPointerAxisDiscrete',
-            'oa{sv}ui',
-            1,
-            Math.sign(sx) * wheelClicks(sx),
+          await guard.input(() =>
+            this.notify(
+              'NotifyPointerAxisDiscrete',
+              'oa{sv}ui',
+              1,
+              Math.sign(sx) * wheelClicks(sx),
+            ),
           );
         }
         return;
@@ -436,16 +434,14 @@ export class PortalBackend {
     const down: number[] = [];
     try {
       for (const m of mods) {
-        await guard.step();
-        await this.keysym(modifierKeysym(m), true);
+        await guard.input(() => this.keysym(modifierKeysym(m), true));
         down.push(modifierKeysym(m));
       }
-      await guard.step();
       const sym = keysymNumber(key);
-      await this.keysym(sym, true);
-      await this.keysym(sym, false);
+      await guard.input(() => this.keysym(sym, true));
+      await guard.release(() => this.keysym(sym, false));
     } finally {
-      for (const m of down.reverse()) await this.keysym(m, false);
+      for (const m of down.reverse()) await guard.release(() => this.keysym(m, false));
     }
   }
 
@@ -489,6 +485,15 @@ export class PortalBackend {
     }
     const real = pngSize(raw);
     const screen = s.size ?? real;
+    // The Screenshot portal captures the whole desktop; input goes to the one monitor shared.
+    // When they differ (more than one monitor), a point in the picture is not a point for the
+    // pointer, so pixels are refused rather than clicked in the wrong place.
+    const ratio = (w: number, h: number) => w / h;
+    if (Math.abs(ratio(real.width, real.height) / ratio(screen.width, screen.height) - 1) > 0.01) {
+      throw new ScreenUnavailableError(
+        `This desktop's screenshot (${real.width}×${real.height}) covers more than the monitor shared for input (${screen.width}×${screen.height}), so screenshots and mouse actions are off here. Use patch_screen_look and patch_screen_act instead.`,
+      );
+    }
     const to = scaleToFit(screen.width, screen.height, maxSide);
     if (to.width === real.width && to.height === real.height) {
       return {
@@ -532,21 +537,27 @@ export class PortalBackend {
   // ---- idle -----------------------------------------------------------------------------
 
   async lastInputAt(): Promise<number | undefined> {
+    // One connection however many ask at once.
+    const pending = (this.idleConn ??= this.opts.deps.buses.session());
+    let conn: BusConn;
     try {
-      this.idleConn ??= await this.opts.deps.buses.session();
+      conn = await pending;
     } catch (err) {
+      if (this.idleConn === pending) this.idleConn = undefined;
       this.opts.logger.warn({ err: String(err) }, 'cannot reach the session bus to read idle time');
       return undefined;
     }
     try {
-      const r = await this.idleConn.call({
+      // The clock is read before asking, so the answer is never later than the real input.
+      const asked = this.opts.deps.now();
+      const r = await conn.call({
         destination: 'org.gnome.Mutter.IdleMonitor',
         path: '/org/gnome/Mutter/IdleMonitor/Core',
         iface: 'org.gnome.Mutter.IdleMonitor',
         member: 'GetIdletime',
       });
       const idle = Number(unwrap(r[0]));
-      return Number.isFinite(idle) ? this.opts.deps.now() - idle : undefined;
+      return Number.isFinite(idle) ? asked - idle : undefined;
     } catch (err) {
       if (
         err instanceof BusError &&
@@ -554,14 +565,17 @@ export class PortalBackend {
       ) {
         return undefined; // not GNOME: the platform cannot say
       }
-      this.idleConn.close();
-      this.idleConn = undefined;
+      conn.close();
+      if (this.idleConn === pending) this.idleConn = undefined;
       throw err;
     }
   }
 
   close(): void {
-    this.idleConn?.close();
+    void this.idleConn?.then(
+      (c) => c.close(),
+      () => undefined, // a connection that never opened has nothing to close
+    );
     this.idleConn = undefined;
     if (this.state.kind === 'ready') this.state.conn.close();
     this.state = { kind: 'idle' };
@@ -573,3 +587,16 @@ class DeclinedError extends Error {
     super('the screen-control prompt was declined');
   }
 }
+
+class UnansweredError extends Error {
+  constructor(member: string) {
+    super(
+      `the screen-control prompt (${member}) went unanswered for ${PENDING_MAX_MS / 60_000} minutes; closed it`,
+    );
+  }
+}
+
+const WAITING =
+  'Waiting for permission on the screen: someone at this computer has to accept the prompt';
+const NOT_ASKED =
+  'Screenshots, mouse and keyboard need permission at the screen; Patch asks there when an agent first uses them';
