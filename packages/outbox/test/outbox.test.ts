@@ -366,7 +366,7 @@ describe('outbox', () => {
       storage: {
         set: () => Promise.reject(new Error('disk full')),
         delete: () => undefined,
-        values: () => [],
+        entries: () => [],
       },
     });
     const box = w.make();
