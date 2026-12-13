@@ -1,0 +1,2 @@
+Stop one of YOUR child agents for good: its running turn ends and so do its wakes, watches and anything it is parked on (a spent account included), so it never resumes later. `stopped: false` means it was not yours or had already settled.
+[param] id: The id patch_agent returned.

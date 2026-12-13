@@ -99,6 +99,9 @@ describe('toolsCatalog', () => {
 // toolsCatalog.ts together when mcp.ts grows a new tool.
 const EXPECTED_PATCH_TOOLS = [
   'patch_agent',
+  'patch_agent_list',
+  'patch_agent_send',
+  'patch_agent_stop',
   'patch_peek',
   'patch_host_log',
   'patch_send_to',
