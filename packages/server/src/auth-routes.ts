@@ -805,7 +805,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
   // The new device asks, a signed-in one allows and shows a six-digit code, the
   // person types it in, and the new device collects its credential.
   const signInStore = new SignInRequestStore({
-    file: join(deps.registry.dataDir, 'signin-requests.json'),
+    file: deps.registry.dataDir ? join(deps.registry.dataDir, 'signin-requests.json') : undefined,
     logger: deps.logger,
     nowMs: deps.nowMs,
   });
