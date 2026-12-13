@@ -811,6 +811,10 @@ export const useChatStore = create<ChatState>((set, get) => ({
             // spec/10 § Backend credentials — the account the latest turn ran
             // on. Absent until this host has run one; keep what is known.
             account: event.account !== undefined ? event.account : (row.account ?? null),
+            preferredAccountId:
+              event.preferredAccountId !== undefined
+                ? event.preferredAccountId
+                : (row.preferredAccountId ?? null),
             // The status the Manager's Chats tab ranks by — same "omitted is
             // unchanged, explicit null clears" rule as web's chatStore.
             statusSummary:

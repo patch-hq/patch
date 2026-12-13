@@ -133,6 +133,11 @@ export interface ChatRow {
    */
   account?: { id: string; label: string } | null;
   /**
+   * The account a person chose for the chat (`chat.state`): it runs only there. Null or absent is Automatic,
+   * which follows the account order. Not the account the latest turn ran on (`account`).
+   */
+  preferredAccountId?: string | null;
+  /**
    * The job whose action created this chat (spec/08 § Action), or `null` for a
    * chat a person started. Server-populated, set once at spawn and never
    * changed. Keeps job chats out of the new-chat screen's recently used models

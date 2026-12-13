@@ -10,8 +10,6 @@ import {
   QUESTION_EXPIRY_SECONDS_MIN,
   CONTEXT_NOTES_LABELS,
   ContextNotesVerbosity,
-  LIMIT_BEHAVIOUR_LABELS,
-  LimitBehaviour,
   PROVIDERS,
   type PermissionMode,
   permissionModeOptionLabel,
@@ -259,21 +257,6 @@ function ChatsGroup(): JSX.Element {
     <Group label="Chats" testid="settings-transcript">
       {/* spec/10 § Limits — what a turn does after it pauses on a temporary
           limit. Out of credit and signed out always wait for the user. */}
-      <Row title="When a turn hits a usage limit" testid="limit-behaviour">
-        <select
-          aria-label="When a turn hits a usage limit"
-          value={preferences.limitBehaviour}
-          disabled={!loaded}
-          data-testid="limit-behaviour-select"
-          onChange={(e) => write({ limitBehaviour: LimitBehaviour.parse(e.target.value) })}
-        >
-          {LimitBehaviour.options.map((b) => (
-            <option key={b} value={b}>
-              {LIMIT_BEHAVIOUR_LABELS[b]}
-            </option>
-          ))}
-        </select>
-      </Row>
       {/* How open a chat's provider context notes start (spec/02-host.md §
           Provider-level context). Patch's own `<system-reminder>` disclosures
           stay collapsed regardless. */}

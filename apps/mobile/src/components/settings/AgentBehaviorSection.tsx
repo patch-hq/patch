@@ -15,8 +15,6 @@ import {
   QUESTION_EXPIRY_SECONDS_MIN,
   CONTEXT_NOTES_LABELS,
   ContextNotesVerbosity,
-  LIMIT_BEHAVIOUR_LABELS,
-  LimitBehaviour,
   permissionModeOptionLabel,
   permissionModeStartNote,
   PROVIDERS,
@@ -61,18 +59,6 @@ export function AgentPage(): React.ReactElement {
             </SettingsSection>
             <QuestionExpiry preferences={data.preferences} />
             <SettingsSection title="Chats" testID="settings-agent-chats">
-              {/* spec/10 § Limits — what a turn does after it pauses on a
-                  temporary limit. Out of credit and signed out always wait. */}
-              <Row testID="limit-behaviour" title="When a turn hits a usage limit" stack>
-                <Chips
-                  options={LimitBehaviour.options}
-                  selected={data.preferences.limitBehaviour}
-                  labelOf={(b) => LIMIT_BEHAVIOUR_LABELS[b]}
-                  testIDPrefix="limit-behaviour"
-                  labelPrefix="When a turn hits a usage limit"
-                  onSelect={(b) => writePreferences({ limitBehaviour: b })}
-                />
-              </Row>
               {/* How open a chat's provider context notes start (spec/02 §
                   Provider-level context). The per-turn <system-reminder> rows
                   stay collapsed regardless. */}

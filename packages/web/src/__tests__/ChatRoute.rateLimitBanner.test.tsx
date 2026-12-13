@@ -107,7 +107,7 @@ describe('ChatRoute — the limit bubble', () => {
   });
 
   it('tells you which limit and how long, in a sentence', () => {
-    seed(RESUME_AT);
+    seed(Date.now() + 3_600_000);
     renderChat();
     expect(screen.getByTestId('rate-limit-headline').textContent).toMatch(/usage limit/i);
     expect(screen.getByTestId('rate-limit-countdown').textContent?.trim()).not.toBe('');
@@ -122,18 +122,13 @@ describe('ChatRoute — the limit bubble', () => {
     expect(stream.contains(screen.getByTestId('rate-limit-bar'))).toBe(true);
   });
 
-  it('has no model picker and no Try now — a model change cannot escape the limit', () => {
+  it('has no model picker, no Continue and no Retry: the chat carries on by itself', () => {
     seed(RESUME_AT, { scope: 'session', resetsAt: Date.now() + 60_000 });
     renderChat();
     expect(screen.queryByTestId('rate-limit-change-model')).toBeNull();
-    expect(screen.queryByTestId('rate-limit-retry')).toBeNull();
-    // The card's own words — not the limit-behaviour choice, whose options name
-    // another account as one of the things the user can pick, nor the
-    // "Continue on another account" button.
-    const words = screen.getByTestId('rate-limit-bar').cloneNode(true) as HTMLElement;
-    words.querySelector('[data-testid="rate-limit-behaviour"]')?.remove();
-    words.querySelector('[data-testid="rate-limit-change-account"]')?.remove();
-    expect(words.textContent).not.toMatch(/other accounts?/i);
+    expect(screen.queryByTestId('rate-limit-send')).toBeNull();
+    expect(screen.queryByTestId('rate-limit-retry-icon')).toBeNull();
+    expect(screen.queryByTestId('rate-limit-behaviour')).toBeNull();
   });
 
   describe('the card', () => {
@@ -191,70 +186,66 @@ describe('ChatRoute — the limit bubble', () => {
       return sent;
     }
 
-    it('before the reset: heading, reset corner, Send disabled with the time', () => {
+    it('before the reset: heading, reset corner, and what happens next', () => {
       setup({ resetsAt: Date.now() + 16 * 60_000 + 5_000 });
       renderChat();
       expect(screen.getByTestId('rate-limit-headline')).toHaveTextContent('Session limit · Work');
       expect(screen.getByTestId('rate-limit-countdown').textContent).toMatch(
         /^Resets in 16 min · /,
       );
-      const send = screen.getByTestId('rate-limit-send');
-      expect(send).toHaveAttribute('aria-disabled', 'true');
-      expect(send.getAttribute('title')).toMatch(/^Available at /);
-      expect(screen.queryByTestId('rate-limit-unsent')).toBeNull();
+      expect(screen.getByTestId('rate-limit-next')).toHaveTextContent(
+        'This chat stays on Work and carries on by itself when it has credit again.',
+      );
     });
 
-    it('after the reset: says so, and that the message was not sent', () => {
+    it('after the reset: says it is carrying on, with no countdown', () => {
       setup({ resetsAt: Date.now() - 4 * 60_000 - 5_000, other: 'out' });
       renderChat();
-      expect(screen.getByTestId('rate-limit-headline')).toHaveTextContent(
-        'Session limit reset · Work',
+      expect(screen.queryByTestId('rate-limit-countdown')).toBeNull();
+      expect(screen.getByTestId('rate-limit-next')).toHaveTextContent(
+        'Credit is back. Carrying on now.',
       );
-      expect(screen.getByTestId('rate-limit-countdown')).toHaveTextContent('4 min ago');
-      expect(screen.getByTestId('rate-limit-unsent')).toHaveTextContent('Message not sent');
-      expect(screen.getByTestId('rate-limit-send')).not.toHaveAttribute('aria-disabled');
-      expect(screen.getByTestId('rate-limit-send').className).toMatch(/limit-btn-main/);
     });
 
-    it('Change account lists accounts with usage left, is the main button, and re-sends', () => {
+    it('an Automatic chat says it carries on by itself and offers no account move', () => {
+      setup({ resetsAt: Date.now() + 60_000 });
+      useChatStore.setState((st) => ({
+        chats: { ...st.chats, c1: { ...st.chats.c1!, preferredAccountId: null } },
+      }));
+      renderChat();
+      expect(screen.getByTestId('rate-limit-next')).toHaveTextContent(
+        'Carries on by itself on the first account with credit.',
+      );
+      expect(screen.queryByTestId('rate-limit-account-a2')).toBeNull();
+    });
+
+    it('a pinned chat offers to move it, in words that say it changes the chat, and does not re-send the turn', () => {
       const sent = setup({ resetsAt: Date.now() + 60_000 });
       renderChat();
-      const btn = screen.getByTestId('rate-limit-change-account');
-      expect(btn.className).toMatch(/limit-btn-main/);
+      const btn = screen.getByTestId('rate-limit-account-a2');
+      expect(btn).toHaveTextContent('Move this chat to Home');
       fireEvent.click(btn);
-      const options = screen.getAllByTestId('rate-limit-account-option');
-      expect(options.map((o) => o.textContent)).toEqual(['Home']);
-      fireEvent.click(options[0]!);
       expect(sent).toContainEqual({
         type: 'chat.account_request',
         chatId: 'c1',
         preferredAccountId: 'a2',
       });
-      expect(sent).toContainEqual({ type: 'chat.resume_now_request', chatId: 'c1' });
+      expect(sent.map((e) => e.type)).not.toContain('chat.resume_now_request');
     });
 
-    it('every other account out: Change account is greyed with the reason, not hidden', () => {
+    it('every other account out: no move is offered', () => {
       setup({ resetsAt: Date.now() + 60_000, other: 'out' });
       renderChat();
-      const btn = screen.getByTestId('rate-limit-change-account');
-      expect(btn).toHaveAttribute('aria-disabled', 'true');
-      expect(btn.getAttribute('title')).toBe('No other account has usage left');
-      fireEvent.click(btn);
-      expect(screen.queryByTestId('rate-limit-account-menu')).toBeNull();
+      expect(screen.queryByTestId('rate-limit-account-a2')).toBeNull();
     });
 
-    it('Change provider offers a connected provider with usage left', () => {
+    it('offers a connected provider with usage left, and says nothing of one that is out', () => {
       setup({ resetsAt: Date.now() + 60_000, other: 'out', codex: true });
       renderChat();
-      const btn = screen.getByTestId('rate-limit-change-provider');
-      expect(btn.className).toMatch(/limit-btn-main/);
-      fireEvent.click(btn);
-      expect(screen.getAllByTestId('rate-limit-provider-option').map((o) => o.textContent)).toEqual(
-        [expect.stringMatching(/./)],
-      );
+      expect(screen.getByTestId('rate-limit-provider-codex')).toBeInTheDocument();
     });
 
-    it('Change provider drafts a linked chat on the other provider, and sends nothing to the host', async () => {
+    it('Switch provider drafts a linked chat on the other provider, and sends nothing to the host', async () => {
       const sent = setup({ resetsAt: Date.now() + 60_000, other: 'out', codex: true });
       setModelCatalog({
         status: 'ready',
@@ -264,26 +255,23 @@ describe('ChatRoute — the limit bubble', () => {
         ],
       });
       renderChat();
-      fireEvent.click(screen.getByTestId('rate-limit-change-provider'));
-      fireEvent.click(screen.getByTestId('rate-limit-provider-option'));
+      fireEvent.click(screen.getByTestId('rate-limit-provider-codex'));
       await waitFor(() =>
         expect(vi.mocked(api.continueChat)).toHaveBeenCalledWith('c1', {
           model: 'openai/gpt-5-codex',
         }),
       );
-      expect(sent.find((e) => e.type === 'chat.model_request')).toBeUndefined();
-      expect(sent).not.toContainEqual({ type: 'chat.resume_now_request', chatId: 'c1' });
+      expect(sent.map((e) => e.type)).not.toContain('chat.account_request');
+      expect(sent.map((e) => e.type)).not.toContain('chat.resume_now_request');
     });
 
-    it('no other provider connected: Change provider is greyed with the reason', () => {
+    it('no other provider connected: nothing to switch to is drawn', () => {
       setup({ resetsAt: Date.now() + 60_000, other: 'out' });
       renderChat();
-      expect(screen.getByTestId('rate-limit-change-provider').getAttribute('title')).toBe(
-        'No other provider is connected. Connect one to continue now',
-      );
+      expect(screen.queryByTestId('rate-limit-provider-codex')).toBeNull();
     });
 
-    it('Extra usage links out while off, and is greyed once on', () => {
+    it('Extra usage links out while off, and is not drawn once on', () => {
       setup({ resetsAt: Date.now() + 60_000, overageBlocked: true });
       const { unmount } = renderChat();
       expect(screen.getByTestId('rate-limit-extra-usage').getAttribute('href')).toMatch(
@@ -292,34 +280,7 @@ describe('ChatRoute — the limit bubble', () => {
       unmount();
       setup({ resetsAt: Date.now() + 60_000 });
       renderChat();
-      const el = screen.getByTestId('rate-limit-extra-usage');
-      expect(el.getAttribute('href')).toBeNull();
-      expect(el).toHaveAttribute('aria-disabled', 'true');
-      expect(el.getAttribute('title')).toBe('Extra usage is already on');
-    });
-
-    it('past reset with nothing else to try, Send re-sends', () => {
-      const sent = setup({ resetsAt: Date.now() - 60_000, other: 'out' });
-      renderChat();
-      fireEvent.click(screen.getByTestId('rate-limit-send'));
-      expect(sent).toContainEqual({ type: 'chat.resume_now_request', chatId: 'c1' });
-    });
-
-    it('a small retry icon in the header re-sends even while the reset is still ahead', () => {
-      const sent = setup({ resetsAt: Date.now() + 60_000 });
-      renderChat();
-      const retry = screen.getByTestId('rate-limit-retry-icon');
-      expect(retry).not.toHaveAttribute('aria-disabled');
-      expect(retry.getAttribute('aria-label')).toBe('Retry now');
-      expect(sent).not.toContainEqual({ type: 'chat.resume_now_request', chatId: 'c1' });
-      fireEvent.click(retry);
-      expect(sent).toContainEqual({ type: 'chat.resume_now_request', chatId: 'c1' });
-    });
-
-    it('always shows the limit-behaviour choice', () => {
-      setup({ resetsAt: Date.now() + 60_000 });
-      renderChat();
-      expect(screen.getByTestId('rate-limit-behaviour')).toBeInTheDocument();
+      expect(screen.queryByTestId('rate-limit-extra-usage')).toBeNull();
     });
   });
 

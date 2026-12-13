@@ -163,7 +163,7 @@ export function Toolbar({
         model={settings.chatModel}
         hostId={hostId}
         selectedId={settings.accountSelected}
-        strategySelected={setup ? setup.accountId === null : false}
+        strategySelected={settings.accountSelected === null}
         onSelect={settings.onAccountSelect}
         onDismiss={() => setMenu(null)}
       />

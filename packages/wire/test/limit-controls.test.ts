@@ -2,7 +2,6 @@ import { describe, it, expect } from 'vitest';
 import {
   limitCardView,
   limitControls,
-  limitNextText,
   formatSpanShort,
   LIMIT_NAME,
   type AccountUsageRow,
@@ -21,31 +20,18 @@ const row = (providerId: 'claude' | 'codex', accountId: string, out: boolean): A
 });
 const base = {
   now: NOW,
-  resetsAt: NOW + 16 * 60_000,
   currentAccountId: 'work',
   currentProviderId: 'claude',
   overageBlocked: true,
-  formatAt: (at: number) => `at ${at}`,
 };
 
 describe('limitControls', () => {
-  it('Send waits for the reset and says when', () => {
-    const c = limitControls({ ...base, rows: [row('claude', 'work', true)] });
-    expect(c.send.enabled).toBe(false);
-    expect(c.send.reason).toMatch(/^Available at /);
-  });
-  it('Send is the main button after the reset when nothing else can help', () => {
-    const c = limitControls({ ...base, resetsAt: NOW - 1, rows: [row('claude', 'work', true)] });
-    expect(c.send.enabled).toBe(true);
-    expect(c.main).toBe('send');
-  });
-  it('another account with usage left enables Change account, which is the main button', () => {
+  it('another account with usage left can be moved to', () => {
     const c = limitControls({
       ...base,
       rows: [row('claude', 'work', true), row('claude', 'home', false)],
     });
     expect(c.account.options.map((o) => o.id)).toEqual(['home']);
-    expect(c.main).toBe('account');
   });
   it('no other account has usage left -> disabled with the reason', () => {
     const c = limitControls({
@@ -60,7 +46,6 @@ describe('limitControls', () => {
       rows: [row('claude', 'work', true), row('codex', 'gpt', false)],
     });
     expect(c.provider.options.map((o) => o.id)).toEqual(['codex']);
-    expect(c.main).toBe('provider');
   });
   it('providers all out -> disabled with the reason', () => {
     const c = limitControls({
@@ -83,26 +68,6 @@ describe('limitControls', () => {
     expect(formatSpanShort(16 * 60_000)).toBe('16 min');
     expect(formatSpanShort(125 * 60_000)).toBe('2 h 5 min');
     expect(formatSpanShort(50 * 3_600_000)).toBe('2 d 2 h');
-  });
-});
-
-describe('limitControls — the user’s limit behaviour leads (decision 25)', () => {
-  it('switch_provider makes Change provider the main button, ahead of another account', () => {
-    const c = limitControls({
-      ...base,
-      limitNext: 'switch_provider',
-      rows: [row('claude', 'work', true), row('claude', 'home', false), row('codex', 'me', false)],
-    });
-    expect(c.main).toBe('provider');
-  });
-  it('credit back makes Continue the main button, even with a reset still ahead', () => {
-    const c = limitControls({
-      ...base,
-      creditReturned: true,
-      rows: [row('claude', 'work', true), row('claude', 'home', false)],
-    });
-    expect(c.send.enabled).toBe(true);
-    expect(c.main).toBe('send');
   });
 });
 
@@ -136,45 +101,66 @@ describe('LIMIT_NAME', () => {
   });
 });
 
-describe('limitNextText', () => {
-  it('says what happens next', () => {
-    expect(limitNextText('resume_at_reset', false)).toMatch(/resets/);
-    expect(limitNextText('other_account', false)).toMatch(/next account/);
-    expect(limitNextText('switch_provider', false)).toMatch(/switch provider/);
-    expect(limitNextText('ask', true)).toMatch(/sends the message again/);
-    expect(limitNextText(null, false)).toBeNull();
-  });
-});
-
 describe('limitCardView', () => {
-  const at = (ms: number): string => `at ${ms}`;
+  const formatAt = (ms: number): string => `at ${ms}`;
   const limit = (over: Record<string, unknown> = {}) =>
-    ({ scope: 'session', next: 'resume_at_reset', message: '', ...over }) as never;
+    ({
+      scope: 'session',
+      next: 'resume_at_reset',
+      message: '',
+      accountId: 'work',
+      ...over,
+    }) as never;
+  const view = (
+    over: Record<string, unknown> = {},
+    o: { pinned?: string | null; rows?: AccountUsageRow[] } = {},
+  ) =>
+    limitCardView({
+      limit: limit(over),
+      now: NOW,
+      formatAt,
+      pinnedAccountId: o.pinned ?? null,
+      currentProviderId: 'claude',
+      rows: o.rows ?? [row('claude', 'work', true), row('claude', 'home', false)],
+    });
 
   it('counts down to a stated reset, naming the account', () => {
-    const v = limitCardView(limit({ resetsAt: NOW + 16 * 60_000, accountLabel: 'work' }), NOW, at);
+    const v = view({ resetsAt: NOW + 16 * 60_000, accountLabel: 'work' });
     expect(v.heading).toBe('Session limit · work');
     expect(v.countdown).toBe(`Resets in 16 min · at ${NOW + 16 * 60_000}`);
-    expect(v.sendLabel).toBe('Send');
-    expect(v.pastReset).toBe(false);
-  });
-  it('after the reset says how long ago, and that it reset', () => {
-    const v = limitCardView(limit({ resetsAt: NOW - 5 * 60_000 }), NOW, at);
-    expect(v.heading).toBe('Session limit reset');
-    expect(v.countdown).toBe('5 min ago');
-    expect(v.pastReset).toBe(true);
   });
   it('invents no reset when none was stated, and epoch 0 is none', () => {
-    expect(limitCardView(limit(), NOW, at).countdown).toBeNull();
-    expect(limitCardView(limit({ resetsAt: 0 }), NOW, at).resetsAt).toBeNull();
-  });
-  it('returned credit, or a wait for the user, says Continue', () => {
-    const credit = limitCardView(limit({ creditReturned: true }), NOW, at);
-    expect(credit.heading).toBe('Credit available again');
-    expect(credit.sendLabel).toBe('Continue');
-    expect(limitCardView(limit({ next: 'ask' }), NOW, at).sendLabel).toBe('Continue');
+    expect(view().countdown).toBeNull();
+    expect(view({ resetsAt: 0 }).countdown).toBeNull();
   });
   it('names an unknown scope a usage limit', () => {
-    expect(limitCardView(limit({ scope: 'unknown' }), NOW, at).heading).toBe('Usage limit');
+    expect(view({ scope: 'unknown' }).heading).toBe('Usage limit');
+  });
+
+  it('an Automatic chat says it carries on by itself and offers no move: it walks the accounts', () => {
+    const v = view({ resetsAt: NOW + 60_000 });
+    expect(v.next).toBe('Carries on by itself on the first account with credit.');
+    expect(v.moves).toEqual([]);
+  });
+  it('a pinned chat says it stays on its account, and a move says plainly that it changes the chat', () => {
+    const v = view({ resetsAt: NOW + 60_000, accountLabel: 'work' }, { pinned: 'work' });
+    expect(v.next).toBe(
+      'This chat stays on work and carries on by itself when it has credit again.',
+    );
+    expect(v.moves).toEqual([{ id: 'home', label: 'home', text: 'Move this chat to home' }]);
+  });
+  it('a pinned chat with no other account that has credit offers nothing to press', () => {
+    const v = view(
+      {},
+      { pinned: 'work', rows: [row('claude', 'work', true), row('claude', 'home', true)] },
+    );
+    expect(v.moves).toEqual([]);
+    expect(v.providers).toEqual([]);
+    expect(v.extraUsage).toBe(false);
+  });
+  it('once the reset has passed it says it is carrying on', () => {
+    const v = view({ resetsAt: NOW - 1000 });
+    expect(v.countdown).toBeNull();
+    expect(v.next).toBe('Credit is back. Carrying on now.');
   });
 });

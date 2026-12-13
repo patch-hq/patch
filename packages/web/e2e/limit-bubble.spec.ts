@@ -119,7 +119,7 @@ test.describe('the limit bubble', () => {
     await expect(countdown).toContainText('Resets in 1 min', { timeout: 40_000 });
   });
 
-  test('is full width, text is at least 14px, and the controls are always the same', async ({
+  test('is full width, text is at least 14px, and offers no Continue, Retry or behaviour choice', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 900, height: 700 });
@@ -143,52 +143,13 @@ test.describe('the limit bubble', () => {
     expect(small).toEqual([]);
     for (const id of [
       'rate-limit-send',
-      'rate-limit-change-account',
-      'rate-limit-change-provider',
-      'rate-limit-extra-usage',
+      'rate-limit-retry-icon',
       'rate-limit-behaviour',
+      'rate-limit-change-model',
     ]) {
-      await expect(page.getByTestId(id)).toBeVisible();
+      await expect(page.getByTestId(id)).toHaveCount(0);
     }
-    // Before the reset Send waits, and says when.
-    await expect(page.getByTestId('rate-limit-send')).toHaveAttribute('title', /^Available at /);
-    await expect(page.getByTestId('rate-limit-change-model')).toHaveCount(0);
     await page.screenshot({ path: process.env['LIMIT_SHOT'] ?? 'test-results/limit-card.png' });
-  });
-
-  // Todoist 6hr2VWg7J5v5wwhF: the Change account / Change provider menus opened
-  // downward and ran off the bottom of the window.
-  test('the change menus stay inside the window on a short viewport', async ({ page }) => {
-    await page.setViewportSize({ width: 900, height: 520 });
-    await page.goto(HARNESS);
-    await page.evaluate(() => {
-      const mk = (id: string, label: string) => ({ id, label, connected: true });
-      (
-        window as unknown as {
-          __preferencesStore: { setState: (s: unknown) => void };
-        }
-      ).__preferencesStore.setState({
-        shared: {
-          secrets: {
-            claude: [mk('a1', 'work'), mk('a2', 'home')],
-            codex: [mk('c1', 'codex')],
-            // The composer reads which provider keys the account holds.
-            providerKeys: [],
-          },
-        },
-      });
-    });
-    await park(page, { scope: 'session' });
-    const composer = (await page.getByTestId('composer').boundingBox())!;
-    for (const kind of ['account', 'provider']) {
-      await page.getByTestId(`rate-limit-change-${kind}`).click();
-      const menu = page.getByTestId(`rate-limit-${kind}-menu`);
-      await expect(menu).toBeVisible();
-      const box = (await menu.boundingBox())!;
-      expect(box.y).toBeGreaterThanOrEqual(0);
-      expect(box.y + box.height).toBeLessThanOrEqual(composer.y);
-      await page.getByTestId(`rate-limit-change-${kind}`).click();
-    }
   });
 
   test('is one state: the notices under the card are not drawn', async ({ page }) => {
@@ -228,13 +189,10 @@ test.describe('the limit bubble', () => {
     await expect(page.getByTestId('turn-failure')).toHaveCount(1);
   });
 
-  test('Extra usage links out while off and is greyed, not hidden, once on', async ({ page }) => {
+  test('Extra usage links out while off, and is not drawn once on', async ({ page }) => {
     await page.goto(HARNESS);
     await park(page, { scope: 'week' });
-    const extra = page.getByTestId('rate-limit-extra-usage');
-    await expect(extra).toBeVisible();
-    await expect(extra).toHaveAttribute('aria-disabled', 'true');
-    await expect(extra).toHaveAttribute('title', 'Extra usage is already on');
+    await expect(page.getByTestId('rate-limit-extra-usage')).toHaveCount(0);
 
     await park(page, {
       scope: 'session',
@@ -242,25 +200,6 @@ test.describe('the limit bubble', () => {
       overageReason: 'org_level_disabled_until',
     });
     // A link, not a switch: patch cannot flip an Anthropic account setting.
-    await expect(extra).toHaveAttribute('href', /claude\.ai/);
-  });
-
-  test('has a small retry icon in the header, subtle but always usable', async ({ page }) => {
-    await page.goto(HARNESS);
-    await park(page, { scope: 'session', accountLabel: 'Default' });
-
-    const retry = page.getByTestId('rate-limit-retry-icon');
-    await expect(retry).toBeVisible();
-    await expect(retry).toHaveAttribute('aria-label', 'Retry now');
-    const head = await page.locator('.limit-head').boundingBox();
-    const icon = await retry.boundingBox();
-    expect(icon!.width).toBeLessThanOrEqual(28);
-    expect(icon!.y).toBeLessThan(head!.y + head!.height);
-  });
-
-  test('carries the limit-behaviour choice', async ({ page }) => {
-    await page.goto(HARNESS);
-    await park(page, { scope: 'session' });
-    await expect(page.getByTestId('rate-limit-behaviour')).toHaveValue('other_account');
+    await expect(page.getByTestId('rate-limit-extra-usage')).toHaveAttribute('href', /claude\.ai/);
   });
 });
