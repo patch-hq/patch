@@ -114,7 +114,7 @@ export function registerGoals(app: FastifyInstance, kit: RouteKit, deps: GoalsDe
   // Every subagent the caller has created.
   kit.route(app, delegateList, async ({ query }) => {
     const input = parse(delegateList.query, query);
-    const delegates = daemon.delegates.list(input.chatId);
+    const delegates = daemon.delegates.listAll(input.chatId);
     return { delegates };
   });
 
