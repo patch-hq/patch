@@ -48,6 +48,7 @@ export type LinkedChatDraft = import('@patch/wire').NewChatDraftBody & {
 };
 import type { Hook, HookCreateBody, HookPatchBody, HookCheckResponse } from '@patch/wire/hooks';
 import { browserDeviceId } from '../lib/deviceId.js';
+import { serverUrl } from '../lib/serverOrigin.js';
 import {
   assertVersionReport,
   type RecentVoice,
@@ -228,7 +229,7 @@ async function requestOnce<T>(path: string, init: RequestInit2): Promise<T> {
   const cred = loadCredential();
   if (cred) headers.set('authorization', `Bearer ${cred}`);
   if (init.body !== undefined) headers.set('content-type', 'application/json');
-  const res = await fetch(path, {
+  const res = await fetch(serverUrl(path), {
     ...init,
     headers,
     body: init.body === undefined ? null : JSON.stringify(init.body),
@@ -278,7 +279,12 @@ async function uploadMultipart(
   let text: string;
   let res: Response;
   try {
-    res = await fetch(path, { method: 'POST', headers, body: form, signal: ctrl.signal });
+    res = await fetch(serverUrl(path), {
+      method: 'POST',
+      headers,
+      body: form,
+      signal: ctrl.signal,
+    });
     text = await res.text();
   } catch (e) {
     if (ctrl.signal.aborted) {
@@ -1068,7 +1074,7 @@ export const api = {
     form.append('surfaceKind', 'web');
     form.append('prefix', prefix);
     form.append('audio', clip, 'voice-note.wav');
-    const res = await fetch('/api/voice/note', { method: 'POST', headers, body: form });
+    const res = await fetch(serverUrl('/api/voice/note'), { method: 'POST', headers, body: form });
     const text = await res.text();
     let parsed: unknown = null;
     if (text.length > 0) {
@@ -1099,7 +1105,11 @@ export const api = {
     const form = new FormData();
     form.append('surfaceKind', 'web');
     form.append('audio', clip, 'voice.wav');
-    const res = await fetch('/api/voice/transcribe', { method: 'POST', headers, body: form });
+    const res = await fetch(serverUrl('/api/voice/transcribe'), {
+      method: 'POST',
+      headers,
+      body: form,
+    });
     const text = await res.text();
     let parsed: unknown = null;
     if (text.length > 0) {
@@ -1142,7 +1152,12 @@ export const api = {
     const headers = new Headers({ 'content-type': 'application/json' });
     const cred = loadCredential();
     if (cred) headers.set('authorization', `Bearer ${cred}`);
-    const res = await fetch(path, { method: 'POST', headers, body: JSON.stringify(body), signal });
+    const res = await fetch(serverUrl(path), {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(body),
+      signal,
+    });
     if (!res.ok) {
       const text = await res.text();
       let message = `HTTP ${res.status}`;
@@ -1166,7 +1181,11 @@ export const api = {
     if (cred) headers.set('authorization', `Bearer ${cred}`);
     const form = new FormData();
     form.append('audio', clip, 'turn.wav');
-    const res = await fetch('/api/voice/turn-check', { method: 'POST', headers, body: form });
+    const res = await fetch(serverUrl('/api/voice/turn-check'), {
+      method: 'POST',
+      headers,
+      body: form,
+    });
     const text = await res.text();
     let parsed: unknown = null;
     if (text.length > 0) {
@@ -1249,7 +1268,7 @@ export const api = {
     const headers = new Headers();
     if (cred) headers.set('authorization', `Bearer ${cred}`);
     const res = await fetch(
-      `/api/chats/${encodeURIComponent(chatId)}/context/blob/${encodeURIComponent(sha)}`,
+      serverUrl(`/api/chats/${encodeURIComponent(chatId)}/context/blob/${encodeURIComponent(sha)}`),
       { headers },
     );
     const text = await res.text();
@@ -1575,9 +1594,12 @@ export const api = {
     const cred = loadCredential();
     const headers = new Headers();
     if (cred) headers.set('authorization', `Bearer ${cred}`);
-    const res = await fetch(`/api/chats/${chatId}/files/raw?path=${encodeURIComponent(path)}`, {
-      headers,
-    });
+    const res = await fetch(
+      serverUrl(`/api/chats/${chatId}/files/raw?path=${encodeURIComponent(path)}`),
+      {
+        headers,
+      },
+    );
     if (!res.ok) {
       const text = await res.text();
       let parsed: unknown = null;
@@ -1626,7 +1648,7 @@ export const api = {
     const cred = loadCredential();
     const headers = new Headers({ 'content-type': 'application/json' });
     if (cred) headers.set('authorization', `Bearer ${cred}`);
-    const res = await fetch(`/api/chats/${chatId}/doc/export`, {
+    const res = await fetch(serverUrl(`/api/chats/${chatId}/doc/export`), {
       method: 'POST',
       headers,
       body: JSON.stringify({ path, format }),

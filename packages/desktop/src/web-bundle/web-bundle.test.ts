@@ -1,17 +1,16 @@
 // The desktop app carries its own screens (spec/05 § Desktop web bundle): loading
-// them from disk, applying a download only when it is whole, carrying API and
-// WebSocket traffic to the server, and staying usable when it is down.
+// them from disk under a fixed origin, applying a download only when it is whole,
+// and keeping the sign-in when the window moves to that origin.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { createServer, request as httpRequest, type Server } from 'node:http';
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync, existsSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { WebSocketServer, WebSocket } from 'ws';
 import { BundleStore, compareVersions, type BundleManifest } from './store';
-import { startWebServer, startWebServerRemembered } from './serve';
+import { answerAppRequest, APP_ORIGIN, APP_URL, originOf } from './app-scheme';
+import { CARRIED_KEYS, pickCarry, type Carried } from './origin-carry';
 import { WebBundleSync, shouldApplyWhileIdle } from './sync';
 
 const sha = (s: string): string => createHash('sha256').update(s).digest('hex');
@@ -48,21 +47,6 @@ const fetcher = (files: Record<string, string>) => async (path: string) =>
         })(),
     ),
   );
-
-const get = (origin: string, path: string, headers: Record<string, string> = {}) =>
-  new Promise<{ status: number; body: string; headers: Record<string, unknown> }>(
-    (resolve, reject) => {
-      const req = httpRequest(origin + path, { headers }, (res) => {
-        let body = '';
-        res.on('data', (c) => (body += c));
-        res.on('end', () => resolve({ status: res.statusCode ?? 0, body, headers: res.headers }));
-      });
-      req.on('error', reject);
-      req.end();
-    },
-  );
-
-// --- versions ---------------------------------------------------------------
 
 test('versions compare numerically, not as text', () => {
   assert.ok(compareVersions('1.1.3552', '1.1.3544') > 0);
@@ -178,26 +162,36 @@ test('older downloads are pruned, keeping the running one and two before', async
 
 // --- loading from disk ------------------------------------------------------
 
-async function serveWith(shipped: string, storeDir = temp(), upstream = 'http://127.0.0.1:9') {
-  const store = new BundleStore(storeDir, shipped);
-  const server = await startWebServer({ store, upstream, port: 0, log: () => undefined });
-  return { store, server };
-}
+const ask = (store: BundleStore, path: string) =>
+  answerAppRequest(store, `${APP_ORIGIN}${path}`, () => undefined);
 
 test('the window loads its screens from disk, with the server never asked', async () => {
-  const { server } = await serveWith(webDir('1.1.3544', { 'index-A.js': 'console.log(1)' }));
-  try {
-    const page = await get(server.origin, '/app/chats/abc');
-    assert.equal(page.status, 200);
-    assert.match(page.body, /1\.1\.3544/);
-    assert.equal(page.headers['cache-control'], 'no-store');
-    const asset = await get(server.origin, '/app/assets/index-A.js');
-    assert.equal(asset.status, 200);
-    assert.match(String(asset.headers['content-type']), /javascript/);
-    assert.match(String(asset.headers['cache-control']), /immutable/);
-  } finally {
-    await server.close();
-  }
+  const store = new BundleStore(temp(), webDir('1.1.3544', { 'index-A.js': 'console.log(1)' }));
+  const page = ask(store, '/app/chats/abc');
+  assert.equal(page.status, 200);
+  assert.match(await page.text(), /1\.1\.3544/);
+  assert.equal(page.headers.get('cache-control'), 'no-store');
+  const asset = ask(store, '/app/assets/index-A.js');
+  assert.equal(asset.status, 200);
+  assert.match(String(asset.headers.get('content-type')), /javascript/);
+  assert.match(String(asset.headers.get('cache-control')), /immutable/);
+  assert.equal(await asset.text(), 'console.log(1)');
+});
+
+test('the app has one fixed origin, whatever the scheme looks like to Node', () => {
+  assert.equal(originOf(APP_URL), 'patch://app');
+  assert.equal(originOf('patch://app/app/chats/x?y=1#z'), 'patch://app');
+  assert.equal(originOf('https://patch.example.com/app/'), 'https://patch.example.com');
+  assert.notEqual(originOf('patch://app/'), originOf('patch://other/'));
+});
+
+test('the bare address goes to the app, and anything else on the origin is not served', async () => {
+  const store = new BundleStore(temp(), webDir('1.1.3544', {}));
+  const root = ask(store, '/');
+  assert.equal(root.status, 302);
+  assert.equal(root.headers.get('location'), APP_URL);
+  assert.equal(ask(store, '/api/chats').status, 404);
+  assert.equal(answerAppRequest(store, 'patch://elsewhere/app/', () => undefined).status, 404);
 });
 
 test('a chunk of the version a window booted from is still served after a newer one is applied', async () => {
@@ -211,193 +205,62 @@ test('a chunk of the version a window booted from is still served after a newer 
   };
   await store.install(manifestOf('1.1.3552', files), fetcher(files));
   store.apply('1.1.3552');
-  const server = await startWebServer({
-    store,
-    upstream: 'http://127.0.0.1:9',
-    port: 0,
-    log: () => undefined,
-  });
-  try {
-    assert.equal(
-      (await get(server.origin, '/app/assets/SettingsRoute-OLD.js')).body,
-      'old settings',
-    );
-    assert.equal(
-      (await get(server.origin, '/app/assets/SettingsRoute-NEW.js')).body,
-      'new settings',
-    );
-    assert.match((await get(server.origin, '/app/')).body, /new/);
-  } finally {
-    await server.close();
-  }
+  assert.equal(await ask(store, '/app/assets/SettingsRoute-OLD.js').text(), 'old settings');
+  assert.equal(await ask(store, '/app/assets/SettingsRoute-NEW.js').text(), 'new settings');
+  assert.match(await ask(store, '/app/').text(), /new/);
 });
 
-test('an asset nobody holds is a plain 404, never the shell', async () => {
-  const { server } = await serveWith(webDir('1.1.3544', {}));
-  try {
-    const res = await get(server.origin, '/app/assets/nope-1.js');
-    assert.equal(res.status, 404);
-    assert.match(String(res.headers['content-type']), /text\/plain/);
-  } finally {
-    await server.close();
-  }
+test('an asset nobody holds is a plain 404, never the shell', () => {
+  const store = new BundleStore(temp(), webDir('1.1.3544', {}));
+  const res = ask(store, '/app/assets/nope-1.js');
+  assert.equal(res.status, 404);
+  assert.match(String(res.headers.get('content-type')), /text\/plain/);
 });
 
-test('a path climbing out of the bundle is not served', async () => {
-  const { server } = await serveWith(webDir('1.1.3544', {}));
-  try {
-    const res = await get(server.origin, '/app/assets/..%2f..%2f..%2fetc%2fpasswd');
-    assert.equal(res.status, 404);
-  } finally {
-    await server.close();
-  }
+test('a path climbing out of the bundle is not served', () => {
+  const store = new BundleStore(temp(), webDir('1.1.3544', {}));
+  assert.equal(ask(store, '/app/assets/..%2f..%2f..%2fetc%2fpasswd').status, 404);
 });
 
 test('a missing index.html is a real fault, stated', async () => {
   const shipped = webDir('1.1.3544', {});
-  const { server } = await serveWith(shipped);
+  const store = new BundleStore(temp(), shipped);
   rmSync(join(shipped, 'index.html'));
-  try {
-    const res = await get(server.origin, '/app/');
-    assert.equal(res.status, 500);
-    assert.match(res.body, /screens are missing/);
-  } finally {
-    await server.close();
-  }
+  const res = ask(store, '/app/');
+  assert.equal(res.status, 500);
+  assert.match(await res.text(), /screens are missing/);
 });
 
-// --- the server: API and WebSocket carried through ---------------------------
+// --- the sign-in moving to the fixed origin ----------------------------------
 
-async function fakeServer(): Promise<{
-  origin: string;
-  server: Server;
-  seen: string[];
-  close(): Promise<void>;
-}> {
-  const seen: string[] = [];
-  const server = createServer((req, res) => {
-    seen.push(
-      `${req.method} ${req.url} host=${req.headers.host} origin=${req.headers.origin ?? ''}`,
-    );
-    res.writeHead(200, { 'content-type': 'application/json' });
-    res.end(JSON.stringify({ ok: true, path: req.url }));
-  });
-  const wss = new WebSocketServer({ server });
-  wss.on('connection', (ws, req) => {
-    seen.push(`WS ${req.url} origin=${req.headers.origin ?? ''}`);
-    ws.on('message', (m) => ws.send(`echo:${m}`));
-    ws.on('close', () => undefined);
-    if (req.url?.includes('refuse')) ws.close(4426, 'too old');
-  });
-  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
-  const port = (server.address() as { port: number }).port;
-  return {
-    origin: `http://127.0.0.1:${port}`,
-    server,
-    seen,
-    close: () =>
-      new Promise<void>((r) => {
-        wss.close();
-        server.closeAllConnections();
-        server.close(() => r());
-      }),
-  };
-}
-
-test('API requests reach the server, addressed to it', async () => {
-  const upstream = await fakeServer();
-  const { server } = await serveWith(webDir('1.1.3544', {}), temp(), upstream.origin);
-  try {
-    const res = await get(server.origin, '/api/chats?x=1', { origin: server.origin });
-    assert.equal(res.status, 200);
-    assert.deepEqual(JSON.parse(res.body), { ok: true, path: '/api/chats?x=1' });
-    const host = new URL(upstream.origin).host;
-    assert.equal(upstream.seen[0], `GET /api/chats?x=1 host=${host} origin=${upstream.origin}`);
-  } finally {
-    await server.close();
-    await upstream.close();
-  }
+const jwt = (iat: number): string =>
+  `h.${Buffer.from(JSON.stringify({ surface_id: 's', iat })).toString('base64url')}.sig`;
+const signedIn = (iat: number, key = 'key'): Carried => ({
+  'patch.credential.v1': jwt(iat),
+  'patch.devicePrivateKey.v1': key,
+  'patch.deviceId': 'device',
 });
 
-test("a WebSocket is carried through, with the server's own close code intact", async () => {
-  const upstream = await fakeServer();
-  const { server } = await serveWith(webDir('1.1.3544', {}), temp(), upstream.origin);
-  try {
-    const ws = new WebSocket(`ws://${new URL(server.origin).host}/ws`, { origin: server.origin });
-    const echoed = await new Promise<string>((resolve, reject) => {
-      ws.on('open', () => ws.send('hello'));
-      ws.on('message', (m) => resolve(String(m)));
-      ws.on('error', reject);
-    });
-    assert.equal(echoed, 'echo:hello');
-    assert.match(upstream.seen.join('\n'), new RegExp(`WS /ws origin=${upstream.origin}`));
-    ws.close();
-    const refused = new WebSocket(`ws://${new URL(server.origin).host}/ws?refuse`);
-    const code = await new Promise<number>((resolve) => refused.on('close', (c) => resolve(c)));
-    assert.equal(code, 4426);
-  } finally {
-    await server.close();
-    await upstream.close();
-  }
+test('the sign-in carried is the newest one, with the key it is bound to', () => {
+  const pick = pickCarry([
+    { origin: 'https://server.example', values: signedIn(100, 'old-key') },
+    { origin: 'http://127.0.0.1:5', values: signedIn(200, 'new-key') },
+  ]);
+  assert.equal(pick?.origin, 'http://127.0.0.1:5');
+  assert.equal(pick?.values['patch.devicePrivateKey.v1'], 'new-key');
 });
 
-test('with the server down the app still opens; its calls fail as a network error would', async () => {
-  const down = await fakeServer();
-  const dead = down.origin;
-  await down.close();
-  const { server } = await serveWith(webDir('1.1.3544', {}), temp(), dead);
-  try {
-    const page = await get(server.origin, '/app/');
-    assert.equal(page.status, 200, 'the screens load with no server');
-    await assert.rejects(get(server.origin, '/api/chats'), /socket hang up|ECONNRESET|aborted/);
-    const ws = new WebSocket(`ws://${new URL(server.origin).host}/ws`);
-    const closed = await new Promise<string>((resolve) => {
-      ws.on('error', () => resolve('error'));
-      ws.on('close', () => resolve('close'));
-    });
-    assert.ok(closed === 'error' || closed === 'close');
-  } finally {
-    await server.close();
-  }
+test('an origin with no sign-in, or a credential without its key, carries nothing', () => {
+  assert.equal(pickCarry([{ origin: 'a', values: {} }]), null);
+  assert.equal(pickCarry([{ origin: 'a', values: { 'patch.credential.v1': jwt(5) } }]), null);
+  assert.equal(
+    pickCarry([{ origin: 'a', values: { ...signedIn(5), 'patch.credential.v1': 'x' } }]),
+    null,
+  );
 });
 
-test('the app keeps its port between launches so the page keeps its stored data', async () => {
-  const file = join(temp(), 'not', 'yet', 'web-port.json');
-  const store = new BundleStore(temp(), webDir('1.1.3544', {}));
-  const first = await startWebServerRemembered(file, {
-    store,
-    upstream: 'http://127.0.0.1:9',
-    log: () => undefined,
-  });
-  const port = new URL(first.origin).port;
-  await first.close();
-  const second = await startWebServerRemembered(file, {
-    store,
-    upstream: 'http://127.0.0.1:9',
-    log: () => undefined,
-  });
-  assert.equal(new URL(second.origin).port, port);
-  await second.close();
-});
-
-test('a remembered port someone else holds is said and replaced', async () => {
-  const file = join(temp(), 'web-port.json');
-  const blocker = createServer();
-  await new Promise<void>((r) => blocker.listen(0, '127.0.0.1', r));
-  const held = (blocker.address() as { port: number }).port;
-  writeFileSync(file, JSON.stringify({ port: held }));
-  const said: string[] = [];
-  const store = new BundleStore(temp(), webDir('1.1.3544', {}));
-  const server = await startWebServerRemembered(file, {
-    store,
-    upstream: 'http://127.0.0.1:9',
-    log: (m) => said.push(m),
-  });
-  assert.notEqual(new URL(server.origin).port, String(held));
-  assert.match(said.join(), /held by something else/);
-  assert.ok(existsSync(file));
-  await server.close();
-  blocker.close();
+test('what describes a list this device has seen is never carried', () => {
+  for (const key of CARRIED_KEYS) assert.doesNotMatch(key, /feedPos|chat|drafts/i);
 });
 
 // --- keeping current ---------------------------------------------------------

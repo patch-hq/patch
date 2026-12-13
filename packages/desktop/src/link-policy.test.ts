@@ -78,3 +78,13 @@ test('the two paths disagree on purpose: same URL, panel in place, browser on a 
   assert.equal(routeLink(url, APP).kind, 'panel');
   assert.equal(routeWindowOpen(url).kind, 'external');
 });
+
+test('on the fixed app origin a link inside it is the SPA, one outside it is not', () => {
+  const APP_PATCH = 'patch://app/app/';
+  assert.deepEqual(routeLink('patch://app/app/chats/x', APP_PATCH), { kind: 'spa' });
+  assert.deepEqual(routeLink('patch://other/app/', APP_PATCH), { kind: 'block' });
+  assert.deepEqual(routeLink('https://example.com/', APP_PATCH), {
+    kind: 'panel',
+    url: 'https://example.com/',
+  });
+});

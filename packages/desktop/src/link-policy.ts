@@ -21,6 +21,8 @@
 //
 // Kept electron-free so it is unit-testable under plain node.
 
+import { originOf } from './web-bundle/app-scheme';
+
 export type LinkAction =
   /** Same-origin: let the SPA route it. */
   | { kind: 'spa' }
@@ -46,8 +48,8 @@ export function routeLink(url: string, appOrigin: string): LinkAction {
   } catch {
     return { kind: 'block' };
   }
+  if (originOf(target.href) === originOf(appOrigin)) return { kind: 'spa' };
   if (target.protocol !== 'http:' && target.protocol !== 'https:') return { kind: 'block' };
-  if (target.origin === new URL(appOrigin).origin) return { kind: 'spa' };
   return { kind: 'panel', url };
 }
 

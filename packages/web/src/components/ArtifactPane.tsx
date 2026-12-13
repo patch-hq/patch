@@ -15,6 +15,7 @@ import { onArtifactRefresh } from '../lib/artifactRefresh.js';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../api/rest.js';
 import { openRefInNewWindow } from '../lib/newWindow.js';
+import { serverOrigin } from '../lib/serverOrigin.js';
 
 /** Last scroll position per artifact: the pane unmounts when its tab is left, and the page
  * would otherwise reload at the top. */
@@ -56,7 +57,7 @@ function ArtifactFrame({
     s.timelines[chatId]?.find((e) => e.kind === 'artifact' && e.artifactId === artifactId),
   );
   const frameRef = useRef<HTMLIFrameElement | null>(null);
-  const absolute = new URL(url, window.location.origin);
+  const absolute = new URL(url, serverOrigin());
 
   const href = absolute.toString();
   const pathname = absolute.pathname;

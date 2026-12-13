@@ -407,9 +407,12 @@ test('my own server: pairs by code, runs the welcome steps, and is remembered', 
     // The permission mode chosen was written to the server's shared settings.
     const shared = await welcome.evaluate(async () => {
       const cred = Object.entries(localStorage).find(([k]) => /credential/i.test(k))?.[1];
-      const r = await fetch('/api/settings/shared', {
-        headers: { authorization: `Bearer ${cred}` },
-      });
+      const r = await fetch(
+        `${(window as unknown as { patch: { serverOrigin: string } }).patch.serverOrigin}/api/settings/shared`,
+        {
+          headers: { authorization: `Bearer ${cred}` },
+        },
+      );
       return (await r.json()) as { settings: { permissionModeDefault: string } };
     });
     expect(shared.settings.permissionModeDefault).toBe('default');
@@ -478,10 +481,13 @@ async function thisComputer(computer: { home: string; userData: string }): Promi
   // Claude sign-in starts in the browser with no terminal: a claude.ai address.
   const signin = await welcome.evaluate(async () => {
     const cred = Object.entries(localStorage).find(([k]) => /credential/i.test(k))?.[1];
-    const r = await fetch('/api/accounts/claude-code/signin', {
-      method: 'POST',
-      headers: { authorization: `Bearer ${cred}` },
-    });
+    const r = await fetch(
+      `${(window as unknown as { patch: { serverOrigin: string } }).patch.serverOrigin}/api/accounts/claude-code/signin`,
+      {
+        method: 'POST',
+        headers: { authorization: `Bearer ${cred}` },
+      },
+    );
     return (await r.json()) as { url: string };
   });
   expect(new URL(signin.url).hostname).toBe('claude.com');
@@ -514,7 +520,7 @@ async function thisComputer(computer: { home: string; userData: string }): Promi
   // model it starts on rather than "Choose a model…".
   // Its sidebar row only shows with Settings → Experimental features on, so
   // open it by address.
-  await welcome.goto(`${new URL(welcome.url()).origin}/app/chats/thread_manager`);
+  await welcome.goto('patch://app/app/chats/thread_manager');
   await expect(welcome.getByTestId('empty-chat-line')).toHaveText(
     'Ask about any of your chats, or have it message them for you.',
   );
@@ -523,7 +529,12 @@ async function thisComputer(computer: { home: string; userData: string }): Promi
   await shot(welcome, 'manager-this-computer');
 
   // Closing every window leaves the server answering: the phone can still reach it.
-  const origin = new URL(welcome.url()).origin;
+  // The server the page talks to, which the window's own address no longer is.
+  const origin = await welcome.evaluate(
+    () => (window as unknown as { patch: { serverOrigin: string } }).patch.serverOrigin,
+  );
+  expect(origin).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
+  expect(welcome.url()).toMatch(/^patch:\/\/app\/app\//);
   for (const w of app.windows()) await w.close();
   await new Promise((r) => setTimeout(r, 2000));
   expect(app.process().exitCode).toBeNull();

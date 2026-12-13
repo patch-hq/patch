@@ -189,11 +189,11 @@ if (mode === 'move') {
   process.exit(0);
 }
 
-// login-item: Patch itself, served by this computer, then what macOS holds.
-const main = await until('Patch served by this computer', 120_000, async () =>
-  pages().find((p) => /^http:\/\/127\.0\.0\.1:\d+\//.test(p.url())),
+// login-item: Patch itself, loaded from the app under its own address, then what macOS holds.
+const main = await until('Patch loaded from the app', 120_000, async () =>
+  pages().find((p) => p.url().startsWith('patch://app/app/')),
 );
-log(`Patch is at ${new URL(main.url()).origin}`);
+log(`Patch is at patch://app`);
 // The app registers a login item only when the person turns on Account → This
 // device → Open Patch at login; the smoke is that person.
 const turnedOn = await main.evaluate(() => window.patch.openAtLogin.set(true));
@@ -231,8 +231,8 @@ if (oldArg) {
 }
 // Quit as a person does (⌘Q, or Quit in the Dock). The server is its own
 // launchd agent and the app only a window, so it must still be answering.
-// The window's own origin is the screens the app serves itself, which end with
-// the app; the server is the loopback one the app remembers.
+// The window's own origin is the app's (patch://app); the server is the loopback
+// one the app remembers.
 const origin = rememberedOrigin();
 if (!origin) fail('the app remembers no local server to check');
 await browser.close().catch(() => undefined);

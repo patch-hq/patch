@@ -5,6 +5,7 @@
 // read off the <img>) so the auth the app's own requests carry applies. NO FALLBACK: every failure rejects.
 
 import { getDesktopBridge } from './desktopBridge.js';
+import { serverUrl } from '../lib/serverOrigin.js';
 
 async function toPng(blob: Blob): Promise<Blob> {
   if (blob.type === 'image/png') return blob;
@@ -28,7 +29,7 @@ async function toPng(blob: Blob): Promise<Blob> {
 }
 
 export async function copyImageToClipboard(url: string): Promise<void> {
-  const res = await fetch(url);
+  const res = await fetch(serverUrl(url));
   if (!res.ok) throw new Error(`${url} returned HTTP ${res.status}`);
   const png = await toPng(await res.blob());
   const bridge = getDesktopBridge();

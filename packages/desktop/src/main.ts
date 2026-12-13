@@ -141,7 +141,9 @@ import {
   type NotifyActionsPayload,
 } from './notificationActions';
 import { BundleStore } from './web-bundle/store';
-import { startWebServerRemembered, type WebServer } from './web-bundle/serve';
+import { registerAppScheme, serveApp } from './web-bundle/app-protocol';
+import { APP_ORIGIN, APP_URL } from './web-bundle/app-scheme';
+import { carrySignIn } from './web-bundle/origin-carry-electron';
 import { WebBundleSync } from './web-bundle/sync';
 
 const machineName = (): string => loadFirstRun().machineName();
@@ -156,11 +158,9 @@ let SERVER_URL = process.env['PATCH_DESKTOP_SERVER_URL'] ?? (app.isPackaged ? ''
 /**
  * The server the app is connected to (its /app URL), when the window loads its screens from
  * this app's own copy rather than from that server (spec/05 § Desktop web bundle). Then
- * SERVER_URL is the loopback address those screens are served at.
+ * SERVER_URL is the app's own address, `patch://app/app/`.
  */
 let UPSTREAM_URL = '';
-/** The listener that serves the app's screens and carries API traffic to the server. */
-let webServer: WebServer | null = null;
 /** Downloads newer screens from the server; null when the app takes none (own server, dev run). */
 let webBundleSync: WebBundleSync | null = null;
 let webBundleStore: BundleStore | null = null;
@@ -2075,7 +2075,7 @@ function registerSystemIpc(): void {
   ipcMain.handle('patch:local-host:default-name', () => machineName());
   // The page states this computer's identity on every connect (spec/10 § Surface
   // linking). Synchronous: the preload needs it before the page's first frame.
-  // Which server the page talks to when its own address is this app's loopback listener; the
+  // Which server the page talks to when its own address is the app's own (patch://app); the
   // page shows it in pairing codes and install commands. Empty when the page is on the server itself.
   ipcMain.on('patch:server-origin', (e) => {
     e.returnValue = UPSTREAM_URL ? new URL(UPSTREAM_URL).origin : '';
@@ -2201,12 +2201,11 @@ function webBundleHooks(
     sync,
     applyAndReload: () => {
       if (!sync.apply()) return false;
-      const origin = webServer?.origin;
       for (const win of BrowserWindow.getAllWindows()) {
         if (win.isDestroyed()) continue;
         const url = win.webContents.getURL();
         // Only pages served from the app's own screens; the diagnostic page loads again by itself.
-        if (origin && url.startsWith(origin)) win.webContents.reloadIgnoringCache();
+        if (url.startsWith(APP_URL)) win.webContents.reloadIgnoringCache();
       }
       return true;
     },
@@ -2313,24 +2312,22 @@ async function resolveServer(): Promise<'ready' | 'stop'> {
     const shipped = join(process.resourcesPath, 'server', 'web');
     webBundleStore = new BundleStore(join(userData, 'web-bundle'), shipped);
     webBundleStore.active(); // missing screens are a fault: stop here, say so
-    webServer = await startWebServerRemembered(join(userData, 'web-bundle', 'port.json'), {
-      store: webBundleStore,
-      upstream: base.origin,
+    serveApp(webBundleStore);
+    await carrySignIn({
+      candidates: [base.origin],
+      portFile: join(userData, 'web-bundle', 'port.json'),
+      log: (m) => console.log(`[patch] ${m}`),
     });
-    const local = (url: string): string => {
+    // The page is the app's own; only the fragment's credential and the path come from the launch.
+    const own = (url: string): string => {
       const u = new URL(url);
-      const l = new URL(webServer!.origin);
-      u.protocol = l.protocol;
-      u.host = l.host;
-      return u.toString();
+      return `${APP_ORIGIN}${u.pathname}${u.search}${u.hash}`;
     };
-    initialUrl = local(firstPage);
-    SERVER_URL = local(base.toString());
+    initialUrl = own(firstPage);
+    SERVER_URL = own(base.toString());
     // A server this app runs is the release it carries: nothing newer to take from it.
     if (launched.mode !== 'local') webBundleSync = new WebBundleSync(webBundleStore, base.origin);
-    console.log(
-      `[patch] screens: ${webBundleStore.active().version} served at ${webServer.origin}`,
-    );
+    console.log(`[patch] screens: ${webBundleStore.active().version} loaded from ${APP_URL}`);
     void showServerVersionInAbout(base.origin);
   } catch (err) {
     // A remembered connection that cannot be brought up, or a damaged file: say
@@ -2436,6 +2433,8 @@ function showUpdatingWindow(version: string): () => void {
 }
 
 export function bootstrap(): void {
+  // Declared before the app is ready, or the window cannot load patch://app.
+  registerAppScheme();
   // The agent's tabs keep drawing while no window shows them, so the host's
   // live view and screenshots of a hidden tab work (agent-browser.ts).
   app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');

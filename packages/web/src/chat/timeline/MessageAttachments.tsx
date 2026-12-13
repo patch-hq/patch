@@ -12,6 +12,7 @@ import { parseMcpToolName } from '../../lib/mcpApps.js';
 import { ImageLightbox } from '../../components/ImageLightbox.js';
 import { thumbUrl } from '../../lib/thumbUrl.js';
 import { CopyImageButton } from './messageParts.js';
+import { serverUrl } from '../../lib/serverOrigin.js';
 
 // A page the agent published with `patch_artifact`.
 export function ArtifactCard({
@@ -72,7 +73,7 @@ export function MessageAttachments({
                 aria-label={`View ${att.name}`}
                 onClick={() => setLightbox({ url, alt: att.name })}
               >
-                <img className="msg-attachment-img" src={thumbUrl(url)} alt={att.name} />
+                <img className="msg-attachment-img" src={serverUrl(thumbUrl(url))} alt={att.name} />
               </button>
               <CopyImageButton url={url} className="img-copy-overlay" />
             </span>
@@ -82,7 +83,7 @@ export function MessageAttachments({
           <a
             key={itemKey}
             className="msg-attachment-file"
-            {...(served !== undefined ? { href: served } : { 'aria-disabled': true })}
+            {...(served !== undefined ? { href: serverUrl(served) } : { 'aria-disabled': true })}
             target="_blank"
             rel="noreferrer"
             data-testid="msg-attachment-file"

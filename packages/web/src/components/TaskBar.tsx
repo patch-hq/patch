@@ -22,6 +22,7 @@ import { api } from '../api/rest.js';
 import { InlineEditText } from './InlineEditText.js';
 import type { ChatRow } from '../stores/types.js';
 import { errorCopy } from '@patch/wire';
+import { serverUrl } from '../lib/serverOrigin.js';
 
 /** pending → in progress → done → pending, so one control covers the lifecycle. */
 const NEXT_STATUS: Record<TodoItem['status'], TodoItem['status']> = {
@@ -168,7 +169,9 @@ export function TaskBar({ row }: { row: ChatRow }): JSX.Element | null {
                     key={a.id}
                     className="task-attachment"
                     data-testid="task-attachment"
-                    href={`/api/chats/${encodeURIComponent(row.chatId)}/attachment/${encodeURIComponent(a.id)}`}
+                    href={serverUrl(
+                      `/api/chats/${encodeURIComponent(row.chatId)}/attachment/${encodeURIComponent(a.id)}`,
+                    )}
                     target="_blank"
                     rel="noreferrer"
                   >

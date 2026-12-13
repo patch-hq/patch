@@ -38,14 +38,14 @@ const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } },
 });
 
-import { forgetAccountOnDevice } from './lib/forgetAccountOnDevice.js';
+import { clearRejectedReason, endRejectedSession, rejectedReason } from './lib/rejectedSession.js';
 
 function Boot(): JSX.Element {
   const initial = acceptHandedCredential() ?? maybeAcceptDevCredential() ?? loadCredential();
   const [credential, setCredential] = useState<string | null>(initial);
   // Why the credential went away, so the sign-in screen can say so rather than
-  // appearing for no reason mid-session.
-  const [rejectedReason, setRejectedReason] = useState<string | null>(null);
+  // appearing for no reason mid-session. It survives the reload that ends the session.
+  const [reason, setReason] = useState<string | null>(rejectedReason);
 
   // A credential the server REJECTS is worse than no credential: the gate below
   // only asks whether one is present, so a stale one rendered the whole app and
@@ -53,11 +53,11 @@ function Boot(): JSX.Element {
   // sign-in. Drop it the moment the server says no.
   useEffect(() => {
     const onRejected = (e: Event): void => {
-      const reason = (e as CustomEvent<string>).detail ?? 'unauthenticated';
-      // The credential goes at once; the device's copies finish going in the background.
-      void forgetAccountOnDevice();
+      const why = (e as CustomEvent<string>).detail ?? 'unauthenticated';
+      // The app leaves the screen at once; the account's copies go, and the page reloads clean.
       setCredential(null);
-      setRejectedReason(reason);
+      setReason(why);
+      void endRejectedSession(why);
     };
     window.addEventListener('patch:credential-rejected', onRejected);
     return () => window.removeEventListener('patch:credential-rejected', onRejected);
@@ -66,9 +66,10 @@ function Boot(): JSX.Element {
   if (!credential) {
     return (
       <PairingScreen
-        {...(rejectedReason !== null ? { rejectedReason } : {})}
+        {...(reason !== null ? { rejectedReason: reason } : {})}
         onPaired={() => {
-          setRejectedReason(null);
+          clearRejectedReason();
+          setReason(null);
           setCredential(loadCredential());
         }}
       />

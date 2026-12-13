@@ -15,6 +15,7 @@ import { loadCredential, decodeSurfaceClaims } from './credential.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { BUILD_INFO } from './buildInfo.js';
 import { wireCompatStats } from '@patch/wire';
+import { serverOrigin, serverUrl } from './serverOrigin.js';
 
 export type CheckStatus = 'pass' | 'fail';
 export type CheckId = 'credential' | 'server' | 'agent' | 'websocket' | 'protocol';
@@ -63,7 +64,7 @@ function checkCredential(): DiagnosticCheck {
 async function checkServer(): Promise<DiagnosticCheck> {
   const base = { id: 'server' as const, label: 'Patch server' };
   try {
-    const res = await fetch('/api/healthz');
+    const res = await fetch(serverUrl('/api/healthz'));
     if (!res.ok) {
       return {
         ...base,
@@ -102,7 +103,7 @@ async function checkAgent(): Promise<DiagnosticCheck> {
     };
   }
   try {
-    const res = await fetch('/api/daemon/healthz', {
+    const res = await fetch(serverUrl('/api/daemon/healthz'), {
       headers: { authorization: `Bearer ${cred}` },
     });
     if (res.status === 200) {
@@ -267,7 +268,7 @@ export async function runDiagnostics(): Promise<DiagnosticsReport> {
   const { wsUrl } = usePresenceStore.getState();
   return {
     generatedAt: new Date().toISOString(),
-    origin: window.location.origin,
+    origin: serverOrigin(),
     wsUrl: wsUrl ?? '(none)',
     build: `${BUILD_INFO.version} · ${BUILD_INFO.gitSha} · built ${BUILD_INFO.builtAt}`,
     checks: [credential, server, agent, checkWebsocket(), checkProtocol()],

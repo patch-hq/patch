@@ -205,3 +205,9 @@ test('the registered check handler approves a clipboard write from the app origi
   );
   assert.equal(s.checkHandler!({}, 'clipboard-read', APP, { securityOrigin: APP }), false);
 });
+
+test('the app origin patch://app is granted, and no other opaque origin matches it', () => {
+  assert.equal(decidePermission('media', 'patch://app', 'patch://app/app/'), true);
+  assert.equal(decidePermission('media', 'patch://other', 'patch://app/app/'), false);
+  assert.equal(decidePermission('media', 'data:text/html,x', 'patch://app/app/'), false);
+});
