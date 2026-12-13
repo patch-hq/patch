@@ -120,6 +120,7 @@ function rowPatch(entry: OutboxEntry): Partial<ChatEventEntry> {
     default:
       return {
         upload: undefined,
+        localAttachments: undefined,
         attachments: refs,
         deliveryPending: true,
         deliveryFailed: false,
@@ -304,7 +305,7 @@ export async function resumeOutbox(): Promise<void> {
         ...(f.ref ? { ref: f.ref } : {}),
       });
     }
-    if (entry.files.some((f) => f.source)) {
+    if (entry.files.some((f) => f.source && !f.ref)) {
       useChatStore.getState().patchLocalMessage(entry.chatId, entry.localId, {
         localAttachments: localAttachments(entry),
       });

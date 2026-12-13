@@ -2794,6 +2794,7 @@ describe('/chats/new', () => {
     expect(entry()?.attachments).toEqual([
       { id: 'att-x', name: 'a.txt', mimeType: 'text/plain', kind: 'file' },
     ]);
+    expect(entry()?.localAttachments).toBeUndefined();
     const creates = fetchMock.mock.calls.filter(
       (c) => String(c[0]) === '/api/chats' && (c[1] as RequestInit | undefined)?.method === 'POST',
     );
