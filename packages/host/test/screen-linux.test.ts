@@ -6,7 +6,7 @@ import type { Logger } from 'pino';
 import { createLinuxScreenDriver } from '../src/screen/linux/index.js';
 import { parseChord, xdotoolChord } from '../src/screen/linux/keys.js';
 import { scaleToFit } from '../src/screen/linux/geometry.js';
-import { ScreenBlockedError } from '../src/screen/driver.js';
+import { ScreenBlockedError, type InputGuard } from '../src/screen/driver.js';
 import {
   BusError,
   RunError,
@@ -23,10 +23,11 @@ const logger = {
   error: vi.fn(),
   debug: vi.fn(),
 } as unknown as Logger;
-const guard = {
+const guardInput = vi.fn(async (post: () => Promise<unknown>) => post());
+const guard: InputGuard = {
   step: vi.fn(async () => undefined),
-  input: vi.fn(<T>(post: () => Promise<T>) => post()),
-  release: vi.fn(<T>(post: () => Promise<T>) => post()),
+  input: guardInput as InputGuard['input'],
+  release: (async (post: () => Promise<unknown>) => post()) as InputGuard['release'],
 };
 
 function png(w: number, h: number): Buffer {
@@ -156,7 +157,7 @@ describe('X11', () => {
       ['xdotool', 'key', '--', 'super+c'],
       ['xdotool', 'key', '--', 'Return'],
     ]);
-    expect(guard.input).toHaveBeenCalled();
+    expect(guardInput).toHaveBeenCalled();
   });
 
   it('scales screenshots to maxSide', async () => {
