@@ -1,40 +1,41 @@
-// A host that needs an update it has not made (spec/15 § Needs-update banner): one message
-// and one button per host from `hostNotice`, on the Chats tab. Nothing while every host is
-// fine. Not dismissible: the notice ends when the update does.
+// One notice for every update that has failed or got stuck (spec/15 § Update notice), on the
+// Chats tab. With auto-update on a version gap shows nothing; the notice names each host and
+// what failed. One button across all hosts. Not dismissible: it ends when the update does.
 
 import React, { useState } from 'react';
 import { Alert, Pressable, Text, View } from 'react-native';
-import { hostNotice } from '@patch/wire';
+import { updateNotice } from '@patch/wire';
 import { api } from '../api/rest';
-import { usePresenceStore, type HostPresence } from '../stores/presenceStore';
+import { usePresenceStore } from '../stores/presenceStore';
+import { useSettingsStore } from '../stores/settingsStore';
 import { sendToHost } from './settings/hostSend';
 import { radii, space, typography, useTheme } from '../lib/theme';
 
-type Notice = NonNullable<ReturnType<typeof hostNotice>>;
-
-function NeedsUpdateRow({
-  host,
-  notice,
-}: {
-  host: HostPresence;
-  notice: Notice;
-}): React.ReactElement {
+export function NeedsUpdateBanner(): React.ReactElement | null {
   const colors = useTheme();
+  const hosts = usePresenceStore((s) => s.hosts);
+  const autoUpdate = useSettingsStore((s) => s.data?.preferences.autoUpdateHosts !== false);
   const [busy, setBusy] = useState(false);
+  const notice = updateNotice(
+    Object.values(hosts).flatMap((h) => (h.host ? [{ hostId: h.hostId, report: h.host }] : [])),
+    autoUpdate,
+  );
+  if (!notice) return null;
   const press = (): void => {
-    if (notice.remedy === 'update_host') {
-      setBusy(sendToHost(host.hostId, { type: 'host.update', hostId: host.hostId }, 'Update'));
-      return;
+    for (const hostId of notice.hostIds) {
+      sendToHost(hostId, { type: 'host.update', hostId }, 'Update');
     }
-    setBusy(true);
-    api.updateAll().catch((e: Error) => {
-      setBusy(false);
-      Alert.alert('Update failed', e.message);
-    });
+    if (notice.updateServer) {
+      setBusy(true);
+      api.updateAll().catch((e: Error) => {
+        setBusy(false);
+        Alert.alert('Update failed', e.message);
+      });
+    }
   };
   return (
     <View
-      testID={`needs-update-${host.hostId}`}
+      testID="needs-update"
       accessibilityRole="alert"
       style={{
         backgroundColor: colors.accentTint,
@@ -46,33 +47,21 @@ function NeedsUpdateRow({
         gap: space.sm,
       }}
     >
-      <Text style={{ color: colors.leafSoft, ...typography.meta }}>{notice.text}</Text>
+      {notice.lines.map((line) => (
+        <Text key={line} style={{ color: colors.leafSoft, ...typography.meta }}>
+          {line}
+        </Text>
+      ))}
       <Pressable
-        testID={`needs-update-${host.hostId}-button`}
+        testID="needs-update-button"
         accessibilityRole="button"
         disabled={busy}
         onPress={press}
       >
         <Text style={{ color: colors.leafSoft, ...typography.meta }}>
-          {busy ? 'Updating…' : notice.retry ? 'Try again' : 'Update now'}
+          {busy ? 'Updating…' : 'Try again'}
         </Text>
       </Pressable>
     </View>
-  );
-}
-
-export function NeedsUpdateBanner(): React.ReactElement | null {
-  const hosts = usePresenceStore((s) => s.hosts);
-  const rows = Object.values(hosts).flatMap((host) => {
-    const notice = host.host && hostNotice(host.host);
-    return notice ? [{ host, notice }] : [];
-  });
-  if (rows.length === 0) return null;
-  return (
-    <>
-      {rows.map(({ host, notice }) => (
-        <NeedsUpdateRow key={host.hostId} host={host} notice={notice} />
-      ))}
-    </>
   );
 }

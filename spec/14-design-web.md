@@ -1358,7 +1358,7 @@ A host whose update is stuck (`02-host.md` § A stuck update is said out loud) c
 
 ##### Needs-update banner
 
-A strip under the top of every screen per host with a `hostNotice` (`03-wire-protocol.md` § Version verdict): its `compat` is not `compatible`, or its update is stuck, e.g. on a build it rejected. Not dismissible, with the notice's message and an Update now button, or Try again for a stuck update. `update_host` runs the host's Update (`host.update`) and follows it as Settings → Hosts does; `update_server` calls `POST /api/update-all`. The button reads Updating… until the verdict ends; a failed request is said in the strip. Nothing renders while every host is compatible and not stuck.
+One strip under the top of every screen from `updateNotice` (`03-wire-protocol.md` § Version verdict), never one per host: a line for each host whose update is stuck, e.g. on a build it rejected, saying what failed. With auto-update on a version gap shows nothing; with it off the gap is shown too. Not dismissible, with one Try again button that sends `host.update` to each listed host and, for a host ahead of the server, calls `POST /api/update-all`. A failed request is said in the strip. Nothing renders while no update is stuck.
 
 - Hosts — one row per host (`02-host.md` § Host identity). Each row
   shows the host name (editable inline), online/offline with last heartbeat,

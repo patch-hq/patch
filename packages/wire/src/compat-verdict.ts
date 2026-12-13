@@ -82,19 +82,39 @@ export function describeCompat(hostName: string, verdict: CompatVerdict): string
     : `${hostName} is ahead of the server. The server is on ${current} and needs ${required} or newer.`;
 }
 
+/** The one notice for every host: what is wrong, and which hosts a retry reaches. */
+export interface UpdateNotice {
+  /** One line per host. */
+  lines: string[];
+  /** Hosts whose update the button retries. */
+  hostIds: string[];
+  /** The server itself must update (only offered with auto-update off: a host ahead of it). */
+  updateServer: boolean;
+}
+
 /**
- * The one notice a host needs a global banner for: its message and the button that fixes it.
- * A stuck update says why it is stuck and offers a retry; a host the server must wait for
- * (`update_server`) is told that instead, since retrying the host cannot help.
+ * The single banner a surface shows for updates (spec/11 § What a person is told). With
+ * auto-update on, a version gap is the system's to close, so only an update that has really
+ * failed or stuck is shown, with what failed. With it off, a gap is the person's to close and
+ * is shown too. Either way it is one notice across all hosts, never one per host.
  */
-export function hostNotice(
-  report: HostReport,
-): { text: string; remedy: 'update_host' | 'update_server'; retry: boolean } | undefined {
-  const verdict = report.compat;
-  const needs = verdict && verdict.state !== 'compatible' ? verdict : undefined;
-  const stuck = needs?.remedy === 'update_server' ? undefined : describeStuckUpdate(report);
-  if (stuck) return { text: stuck, remedy: 'update_host', retry: true };
-  return needs
-    ? { text: describeCompat(report.hostName, needs)!, remedy: needs.remedy, retry: false }
-    : undefined;
+export function updateNotice(
+  hosts: ReadonlyArray<{ hostId: string; report: HostReport }>,
+  autoUpdate: boolean,
+): UpdateNotice | undefined {
+  const notice: UpdateNotice = { lines: [], hostIds: [], updateServer: false };
+  for (const { hostId, report } of hosts) {
+    const verdict = report.compat;
+    const gap = verdict && verdict.state !== 'compatible' ? verdict : undefined;
+    const stuck = gap?.remedy === 'update_server' ? undefined : describeStuckUpdate(report);
+    if (stuck) {
+      notice.lines.push(stuck);
+      notice.hostIds.push(hostId);
+    } else if (gap && !autoUpdate) {
+      notice.lines.push(describeCompat(report.hostName, gap)!);
+      if (gap.remedy === 'update_server') notice.updateServer = true;
+      else notice.hostIds.push(hostId);
+    }
+  }
+  return notice.lines.length > 0 ? notice : undefined;
 }

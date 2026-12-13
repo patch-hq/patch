@@ -399,7 +399,7 @@ Left out because they are desktop-only by nature: the desktop shell's own update
 
 ### Needs-update banner
 
-The Chats tab shows one banner per host with a `hostNotice` (`03-wire-protocol.md` § Version verdict): its `compat` is not `compatible`, or its update is stuck. It shows the notice's message and an Update now button, or Try again for a stuck update. It is not dismissible and goes when the host reports neither. `update_host` sends `host.update` to that host (an alert says so when it is offline); `update_server` calls `POST /api/update-all`. The button reads Updating… until then.
+The Chats tab shows one banner from `updateNotice` (`03-wire-protocol.md` § Version verdict), never one per host: a line for each host whose update is stuck, saying what failed. With auto-update on a version gap shows nothing; with it off the gap is shown too. One Try again button sends `host.update` to each listed host (an alert says so when one is offline) and, for a host ahead of the server, calls `POST /api/update-all`. It is not dismissible and goes when no update is stuck.
 
 ### Jobs screen
 

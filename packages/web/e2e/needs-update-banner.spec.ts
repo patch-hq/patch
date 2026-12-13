@@ -1,8 +1,8 @@
 import { test, expect, type Page } from '@playwright/test';
 import { settingsUrl, stubSettingsApi, wsSent } from './settingsHarness';
 
-// spec/14 § Needs-update banner: a host the server cannot work with says so on every screen,
-// in one message with one button, and nothing is shown while every host is compatible.
+// spec/14 § Update notice: a failed or stuck update is said once on every screen with one
+// button; a version gap shows nothing while auto-update is on.
 
 type Verdict = Record<string, unknown>;
 
@@ -49,36 +49,14 @@ test('a compatible host shows nothing', async ({ page }) => {
   await expect(page.getByTestId('needs-update-banner')).toHaveCount(0);
 });
 
-test('a host that is too old says so, and Update now updates that host', async ({ page }) => {
+test('with auto-update on, a version gap shows nothing', async ({ page }) => {
   await verdict(page, TOO_OLD);
-  await expect(page.getByTestId('needs-update-d1')).toHaveText(
-    /The server has upgraded\. dev-host is on 1\.1\.3200 and needs 1\.1\.3350 or newer\./,
-  );
-  await page.getByTestId('needs-update-d1-button').click();
-  expect(await wsSent(page)).toContainEqual({ type: 'host.update', hostId: 'd1' });
-  await verdict(page, { state: 'compatible' });
+  await expect(page.getByTestId('needs-update-banner')).toHaveCount(0);
+  await verdict(page, TOO_NEW);
   await expect(page.getByTestId('needs-update-banner')).toHaveCount(0);
 });
 
-test('a host ahead of the server says the server must update, and Update now updates it', async ({
-  page,
-}) => {
-  let updated = 0;
-  await page.route('**/api/update-all', (r) => {
-    updated += 1;
-    return r.fulfill({ json: { ok: true } });
-  });
-  await verdict(page, TOO_NEW);
-  await expect(page.getByTestId('needs-update-d1')).toHaveText(
-    /dev-host is ahead of the server\. The server is on 1\.1\.3200 and needs 1\.1\.3350 or newer\./,
-  );
-  await page.getByTestId('needs-update-d1-button').click();
-  await expect.poll(() => updated).toBe(1);
-});
-
-test('a host stuck on a rejected build says why, and Try again updates that host', async ({
-  page,
-}) => {
+test('a stuck update says what failed, and Try again updates the host', async ({ page }) => {
   await verdict(
     page,
     { state: 'compatible' },
@@ -89,9 +67,9 @@ test('a host stuck on a rejected build says why, and Try again updates that host
       outcome: { result: 'rolled-back', code: 'probation', message: 'exit 1', at: 1 },
     },
   );
-  await expect(page.getByTestId('needs-update-d1')).toHaveText(
+  await expect(page.getByTestId('needs-update')).toHaveText(
     /dev-host can’t update to 1\.1\.3500.*exit 1.*Try again/,
   );
-  await page.getByTestId('needs-update-d1-button').click();
+  await page.getByTestId('needs-update-button').click();
   expect(await wsSent(page)).toContainEqual({ type: 'host.update', hostId: 'd1' });
 });

@@ -12,7 +12,7 @@
 import { randomUUID } from 'node:crypto';
 import { closeSync, existsSync, mkdirSync, openSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import type { HostInfoEvent } from '@patch/wire';
+import { compareVersions, type HostInfoEvent } from '@patch/wire';
 import type { Logger } from 'pino';
 import type { HostLifecycle } from '../hostLifecycle.js';
 import { programDir } from '../installPaths.js';
@@ -64,6 +64,8 @@ export interface UpdateServiceDeps {
 export class UpdateService {
   private rec: UpdateRecord = emptyRecord();
   private lastCheckAt = 0;
+  /** The version the server runs, from its greeting; unknown until this host has authenticated. */
+  private serverVersion: string | undefined;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private flight: Promise<ApplyResult> | null = null;
   private staging: Promise<void> | null = null;
@@ -72,6 +74,15 @@ export class UpdateService {
   constructor(private readonly deps: UpdateServiceDeps) {
     this.now = deps.now ?? Date.now;
     deps.lifecycle.own('update timer', 'work', () => clearTimeout(this.timer));
+  }
+
+  /**
+   * The server greeted with the version it runs. An unattended update never goes past it: a
+   * newer build waits for the server to restart into it (`swapToStaged`), or for the next check
+   * once the server runs it. A greeting carries no version from an older server: nothing is known.
+   */
+  serverRunning(version: string | undefined): void {
+    this.serverVersion = version;
   }
 
   /** An update is being installed: the restart that comes next is its own. */
@@ -165,6 +176,12 @@ export class UpdateService {
     return typeof serverUrl === 'function' ? serverUrl() : serverUrl;
   }
 
+  /** An unattended update goes only as far as the server runs; with the server's version unknown, it waits. */
+  private serverHasIt(wanted: string): boolean {
+    if (this.serverVersion === undefined) return false;
+    return (compareVersions(wanted, this.serverVersion) ?? 0) <= 0;
+  }
+
   private async once(manual: boolean): Promise<ApplyResult> {
     const { version, target, logger } = this.deps;
     const check = await checkForUpdate({
@@ -182,6 +199,13 @@ export class UpdateService {
       check.available || check.awaitingArtifact ? (check.version ?? undefined) : undefined;
     await this.change((r) => withWanted(r, wanted));
     if (wanted === undefined) return { applied: false, message: check.reason };
+    if (!manual && !this.serverHasIt(wanted)) {
+      return {
+        applied: false,
+        deferred: true,
+        message: `${wanted} waits for the server to run it`,
+      };
+    }
     const id = randomUUID();
     const now = this.now();
     if (check.awaitingArtifact) {
