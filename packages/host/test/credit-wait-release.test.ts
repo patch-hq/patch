@@ -57,8 +57,8 @@ describe('credit seen while chats wait for it', () => {
     const { daemon, folder, ran, spent } = setup();
     const auto = await daemon.spawner.spawn({ folder });
     const pinned = await daemon.spawner.spawn({ folder, preferredAccountId: 'work' });
-    await daemon.pump.sendInput({ chatId: auto, message: 'go' });
-    await daemon.pump.sendInput({ chatId: pinned, message: 'go' });
+    await daemon.pump.sendInput({ chatId: auto, message: 'go', localId: 'L1' });
+    await daemon.pump.sendInput({ chatId: pinned, message: 'go', localId: 'L2' });
     expect(daemon.parks.waitingOnCredit(auto)).toBe(true);
     expect(daemon.parks.waitingOnCredit(pinned)).toBe(true);
 
@@ -86,7 +86,7 @@ describe('a snoozed chat that parks for credit', () => {
     const { daemon, folder } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
     await daemon.snooze.set(chatId, NOW + 3_600_000);
-    await daemon.pump.sendInput({ chatId, message: 'go' });
+    await daemon.pump.sendInput({ chatId, message: 'go', localId: 'L3' });
     expect(daemon.parks.waitingOnCredit(chatId)).toBe(true);
     expect(daemon.chatState.get(chatId)?.snoozedUntil).toBeNull();
     expect(JSON.stringify(daemon.chatLog.read(chatId))).toContain(
