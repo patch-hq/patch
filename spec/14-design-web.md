@@ -1356,7 +1356,7 @@ Settings → Server answers where the chats live. Four rows from `GET /api/serve
 
 A host whose update is stuck (`02-host.md` § A stuck update is said out loud) carries the problem in its accordion row with a Try again button. It goes by itself the moment the host reports it is no longer stuck. Settings → Hosts reads `?host=<id>` and opens that host.
 
-##### Needs-update banner
+##### Update notice
 
 One strip under the top of every screen from `updateNotice` (`03-wire-protocol.md` § Version verdict), never one per host: a line for each host whose update is stuck, e.g. on a build it rejected, saying what failed. With auto-update on a version gap shows nothing; with it off the gap is shown too. Not dismissible, with one Try again button that sends `host.update` to each listed host and, for a host ahead of the server, calls `POST /api/update-all`. A failed request is said in the strip. Nothing renders while no update is stuck.
 
