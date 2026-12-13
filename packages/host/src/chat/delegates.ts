@@ -78,6 +78,7 @@ export type DelegatesHost = ChatPart<
   | 'turnControl'
   | 'spawner'
   | 'lifecycle'
+  | 'stopChat'
   | 'pump'
   | 'running',
   'generateChatId' | 'agentDefaultModel' | 'accountService'
