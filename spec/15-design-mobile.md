@@ -397,9 +397,9 @@ Several sections read the one `GET /api/settings` payload web's page reads (Link
 
 Left out because they are desktop-only by nature: the desktop shell's own updater rows in Version & updates, and Run a host on this Mac. There is no Jobs section — Jobs is a bottom tab of its own (§ Navigation shell, § Jobs screen), not a row here — and no separate Host block with its own unlink: the hosts are listed under Hosts, and leaving the account is Deactivate surface.
 
-### Needs-update banner
+### Update notice
 
-The Chats tab shows one banner per host with a `hostNotice` (`03-wire-protocol.md` § Version verdict): its `compat` is not `compatible`, or its update is stuck. It shows the notice's message and an Update now button, or Try again for a stuck update. It is not dismissible and goes when the host reports neither. `update_host` sends `host.update` to that host (an alert says so when it is offline); `update_server` calls `POST /api/update-all`. The button reads Updating… until then.
+The Chats tab shows one banner from `updateNotice` (`03-wire-protocol.md` § Version verdict), never one per host: a line for each host whose update is stuck, saying what failed. With auto-update on a version gap shows nothing; with it off the gap is shown too. One Try again button sends `host.update` to each listed host (an alert says so when one is offline) and, for a host ahead of the server, calls `POST /api/update-all`. It is not dismissible and goes when no update is stuck.
 
 ### Jobs screen
 

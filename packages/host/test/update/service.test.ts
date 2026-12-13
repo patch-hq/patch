@@ -1,7 +1,7 @@
 // The update service end to end against a real record on disk and a faked installer: what it
 // writes at each step, what it reports, and when it declines to act.
 
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { UPDATE_STUCK_AFTER_MS } from '@patch/wire';
@@ -32,10 +32,14 @@ const exited = (code: number, output = ''): InstallerExit => ({
 const rec = () => readRecord(home, () => undefined);
 
 function service(
-  over: Partial<UpdateServiceDeps> & { installer?: InstallerExit; build?: string | null } = {},
+  over: Partial<UpdateServiceDeps> & {
+    installer?: InstallerExit;
+    build?: string | null;
+    server?: string | null;
+  } = {},
 ) {
   const ran = vi.fn();
-  const { installer = exited(0), build = '1.0.1', ...rest } = over;
+  const { installer = exited(0), build = '1.0.1', server = '9.9.9', ...rest } = over;
   const svc = new UpdateService({
     serverUrl: 'http://s',
     internalToken: 'tok-123',
@@ -57,6 +61,7 @@ function service(
     },
     ...rest,
   });
+  if (server) svc.serverRunning(server);
   return { svc, ran };
 }
 
@@ -181,6 +186,48 @@ describe('when it does not act', () => {
     const { svc } = service({ build: '1.0.0' });
     await svc.update();
     expect(rec().wanted).toBeUndefined();
+  });
+});
+
+describe('an unattended update and the server', () => {
+  const scheduledCheck = (svc: UpdateService) =>
+    (svc as unknown as { run(manual: boolean): Promise<unknown> }).run(false);
+
+  it('does not install a build newer than the server runs', async () => {
+    const { svc, ran } = service({ server: '1.0.0' });
+    expect(await scheduledCheck(svc)).toMatchObject({ applied: false, deferred: true });
+    expect(ran).not.toHaveBeenCalled();
+  });
+
+  it('waits while the server version is not known yet', async () => {
+    const { svc, ran } = service({ server: null });
+    await scheduledCheck(svc);
+    expect(ran).not.toHaveBeenCalled();
+  });
+
+  it('installs once the server runs that build', async () => {
+    const { svc, ran } = service({ server: '1.0.0' });
+    await scheduledCheck(svc);
+    svc.serverRunning('1.0.1');
+    await scheduledCheck(svc);
+    expect(ran).toHaveBeenCalledOnce();
+  });
+
+  it('a manual update goes straight through', async () => {
+    const { svc, ran } = service({ server: '1.0.0' });
+    await svc.update();
+    expect(ran).toHaveBeenCalledOnce();
+  });
+
+  it('the server restarting into a staged build installs it', async () => {
+    const { svc, ran } = service({ server: '1.0.0' });
+    await scheduledCheck(svc);
+    const dir = join(home, 'staged', '1.0.1');
+    mkdirSync(join(dir, 'build'), { recursive: true });
+    writeFileSync(join(dir, '.staged-ready'), '');
+    writeFileSync(join(dir, 'build', 'install'), '');
+    svc.swapToStaged('1.0.1');
+    await vi.waitFor(() => expect(ran).toHaveBeenCalledOnce());
   });
 });
 

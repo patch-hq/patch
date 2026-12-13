@@ -247,7 +247,7 @@ interface FakeServer {
    */
   waitForHello(): Promise<void>;
   /** Reply auth.ok + daemon.online to the most recent hello. */
-  authNow(): void;
+  authNow(serverVersion?: string): void;
   /** Resolves once a client has said hello and been auth'd (waitForHello + authNow, auto). */
   waitForAuthed(): Promise<void>;
   /** Resolves when `pred` first matches an already-received or future frame. */
@@ -363,7 +363,7 @@ async function startFakeServer(): Promise<FakeServer> {
     send: (event) => current?.send(encode(event)),
     waitForHello: () =>
       sawHello ? Promise.resolve() : new Promise<void>((resolve) => helloResolvers.push(resolve)),
-    authNow: () => {
+    authNow: (serverVersion?: string) => {
       current?.send(
         JSON.stringify({
           type: 'auth.ok',
@@ -371,6 +371,7 @@ async function startFakeServer(): Promise<FakeServer> {
           accountId: 'acct-1',
           surfaceId: 'daemon-1',
           protocol: WIRE_PROTOCOL_VERSION,
+          ...(serverVersion ? { serverVersion } : {}),
         }),
       );
       current?.send(JSON.stringify({ type: 'host.online', hostId: 'd1' }));
@@ -3774,7 +3775,7 @@ describe('src/index.ts main() — scheduled self-update actually applies', () =>
     );
     try {
       await boot.fakeServer.waitForHello();
-      boot.fakeServer.authNow();
+      boot.fakeServer.authNow('9.9.9');
       // Nothing in this test asks for an update — no `host.update` frame, no
       // `/internal/.../update` call, no unreadable greeting. Only the
       // boot-time scheduled check is in play.

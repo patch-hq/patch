@@ -1,61 +1,60 @@
-// NeedsUpdateBanner: a host that needs an update it has not made (spec/14 § Needs-update banner).
-// One message with one button per host, from `hostNotice`; nothing while every host is fine.
-// Not dismissible: the notice ends when the update does.
+// NeedsUpdateBanner: one notice for every update that has failed or got stuck (spec/14 § Update
+// notice). With auto-update on a version gap shows nothing; the notice names each host and what
+// failed. One button across all hosts. Not dismissible: it ends when the update does.
 
 import { useState, type JSX } from 'react';
-import { hostNotice } from '@patch/wire';
+import { updateNotice } from '@patch/wire';
 import { api } from '../api/rest.js';
-import { useHostUpdate } from '../routes/settings/hostWrite.js';
-import { usePresenceStore, type HostPresence } from '../stores/presenceStore.js';
-
-type Notice = NonNullable<ReturnType<typeof hostNotice>>;
-
-function NeedsUpdateRow({ host, notice }: { host: HostPresence; notice: Notice }): JSX.Element {
-  const hostUpdate = useHostUpdate(host);
-  const [serverUpdating, setServerUpdating] = useState(false);
-  const [failure, setFailure] = useState<string | null>(null);
-  const updateServer = (): void => {
-    setServerUpdating(true);
-    setFailure(null);
-    api.updateAll().catch((err: unknown) => {
-      setServerUpdating(false);
-      setFailure(err instanceof Error ? err.message : String(err));
-    });
-  };
-  const toHost = notice.remedy === 'update_host';
-  const busy = toHost ? hostUpdate.updating : serverUpdating;
-  return (
-    <div className="needs-update-banner" data-testid={`needs-update-${host.hostId}`}>
-      <span className="dot" aria-hidden />
-      <span>
-        {notice.text}
-        {failure ? ` ${failure}` : ''}
-      </span>
-      <button
-        type="button"
-        className="needs-update-button"
-        data-testid={`needs-update-${host.hostId}-button`}
-        disabled={busy}
-        onClick={toHost ? hostUpdate.apply : updateServer}
-      >
-        {busy ? 'Updating…' : notice.retry ? 'Try again' : 'Update now'}
-      </button>
-    </div>
-  );
-}
+import { sendToHost } from '../routes/settings/hostWrite.js';
+import { usePreferencesStore } from '../stores/preferencesStore.js';
+import { usePresenceStore } from '../stores/presenceStore.js';
 
 export function NeedsUpdateBanner(): JSX.Element | null {
   const hosts = usePresenceStore((s) => s.hosts);
-  const rows = Object.values(hosts).flatMap((host) => {
-    const notice = host.host && hostNotice(host.host);
-    return notice ? [{ host, notice }] : [];
-  });
-  if (rows.length === 0) return null;
+  const autoUpdate = usePreferencesStore((s) => s.preferences.autoUpdateHosts);
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+  const notice = updateNotice(
+    Object.values(hosts).flatMap((h) => (h.host ? [{ hostId: h.hostId, report: h.host }] : [])),
+    autoUpdate,
+  );
+  if (!notice) return null;
+  const apply = (): void => {
+    setFailure(null);
+    for (const id of notice.hostIds) {
+      const host = hosts[id];
+      if (host) sendToHost(host, { type: 'host.update', hostId: id });
+    }
+    if (notice.updateServer) {
+      setBusy(true);
+      api.updateAll().catch((err: unknown) => {
+        setBusy(false);
+        setFailure(err instanceof Error ? err.message : String(err));
+      });
+    }
+  };
   return (
     <div className="needs-update-banners" data-testid="needs-update-banner" role="alert">
-      {rows.map(({ host, notice }) => (
-        <NeedsUpdateRow key={host.hostId} host={host} notice={notice} />
-      ))}
+      <div className="needs-update-banner" data-testid="needs-update">
+        <span className="dot" aria-hidden />
+        <span>
+          {notice.lines.map((line) => (
+            <span key={line} style={{ display: 'block' }}>
+              {line}
+            </span>
+          ))}
+          {failure}
+        </span>
+        <button
+          type="button"
+          className="needs-update-button"
+          data-testid="needs-update-button"
+          disabled={busy}
+          onClick={apply}
+        >
+          {busy ? 'Updating…' : 'Try again'}
+        </button>
+      </div>
     </div>
   );
 }

@@ -3,7 +3,7 @@ import {
   compareVersions,
   describeCompat,
   hostCompat,
-  hostNotice,
+  updateNotice,
   MIN_SUPPORTED_HOST_VERSION,
   parseVersion,
   type HostReport,
@@ -85,30 +85,47 @@ describe('versions', () => {
   });
 });
 
-describe('hostNotice', () => {
-  it('says nothing for a compatible host that is not stuck', () => {
-    expect(hostNotice(report({ compat: { state: 'compatible' } }))).toBeUndefined();
-    expect(hostNotice(report({}))).toBeUndefined();
+describe('updateNotice', () => {
+  const entry = (hostId: string, name: string, over: Partial<HostReport>) => ({
+    hostId,
+    report: report({ hostName: name, ...over }),
+  });
+  const TOO_NEW = hostCompat('9.9.10', SERVER)!;
+  const TOO_OLD = hostCompat('0.0.1', SERVER)!;
+
+  it('with auto-update on, a version gap shows nothing', () => {
+    const hosts = [entry('a', 'A', { compat: TOO_NEW }), entry('b', 'B', { compat: TOO_OLD })];
+    expect(updateNotice(hosts, true)).toBeUndefined();
   });
 
-  it('says why a stuck update is stuck and offers a retry', () => {
-    const n = hostNotice(report({ compat: { state: 'compatible' }, update: STUCK }));
-    expect(n).toMatchObject({ remedy: 'update_host', retry: true });
-    expect(n?.text).toContain('Work Mac can’t update to 1.1.3500');
-    expect(n?.text).toContain('exit 1');
+  it('with auto-update off, a gap is shown, in one notice', () => {
+    const n = updateNotice(
+      [entry('a', 'A', { compat: TOO_NEW }), entry('b', 'B', { compat: TOO_OLD })],
+      false,
+    );
+    expect(n?.lines).toHaveLength(2);
+    expect(n).toMatchObject({ hostIds: ['b'], updateServer: true });
   });
 
-  it('prefers the stuck reason to a too_old verdict, one message either way', () => {
-    const compat = hostCompat('0.0.1', SERVER)!;
-    expect(hostNotice(report({ compat, update: STUCK }))?.retry).toBe(true);
-    expect(hostNotice(report({ compat }))).toMatchObject({ retry: false, remedy: 'update_host' });
+  it('a stuck update on two hosts is one notice naming both and what failed', () => {
+    const n = updateNotice(
+      [
+        entry('a', 'Work Mac', { update: STUCK }),
+        entry('b', 'Home PC', { update: STUCK }),
+        entry('c', 'Fine', {}),
+      ],
+      true,
+    );
+    expect(n?.hostIds).toEqual(['a', 'b']);
+    expect(n?.lines).toHaveLength(2);
+    expect(n?.lines.join('\n')).toMatch(/Work Mac.*exit 1[\s\S]*Home PC.*exit 1/);
   });
 
-  it('keeps a too_new verdict over a stuck update, since only the server can fix it', () => {
-    const compat = hostCompat('9.9.10', SERVER)!;
-    expect(hostNotice(report({ compat, update: STUCK }))).toMatchObject({
-      remedy: 'update_server',
-      retry: false,
-    });
+  it('a host ahead of the server is not called stuck: only the server can fix it', () => {
+    const n = updateNotice([entry('a', 'A', { compat: TOO_NEW, update: STUCK })], false);
+    expect(n).toMatchObject({ hostIds: [], updateServer: true });
+    expect(
+      updateNotice([entry('a', 'A', { compat: TOO_NEW, update: STUCK })], true),
+    ).toBeUndefined();
   });
 });
