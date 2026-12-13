@@ -47,11 +47,15 @@ export const outbox = new Outbox({
   storage: {
     set: (key, value) => window.localStorage.setItem(key, value),
     delete: (key) => window.localStorage.removeItem(key),
-    values: (prefix) =>
+    entries: (prefix) =>
       Object.keys(window.localStorage)
         .filter((k) => k.startsWith(prefix))
-        .map((k) => window.localStorage.getItem(k)!),
+        .map((k) => [k, window.localStorage.getItem(k)!]),
   },
+  corrupt: (key, error) =>
+    useUiStore
+      .getState()
+      .pushError(errorCopy.failed('send'), { detail: `${key} is unreadable: ${error.message}` }),
   // Attach-time uploads still running when Send raced them land on the draft
   // first, so the move to the chat carries every file that has one.
   promote: async (entry) => {
