@@ -26,7 +26,6 @@ import {
 import { api } from '../api/rest.js';
 import { leaveChats } from '../lib/leaveChats.js';
 import { useReadAloud } from '../lib/readAloud.js';
-import { snoozeUntilDone } from '../lib/snoozeApply.js';
 import { deriveChatTitle } from '../lib/chatTitle.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { clearComposerDraft } from '../stores/composerDraftStore.js';
@@ -161,7 +160,7 @@ export function useChatMenu(row: ChatRow): {
     },
     'snooze-until-done': {
       icon: <Clock size={ICON} aria-hidden />,
-      run: () => snoozeUntilDone(row),
+      run: () => ui.openSnoozeSheet({ kind: 'chat', chatId }),
     },
     hide: {
       icon: <EyeOff size={ICON} aria-hidden />,

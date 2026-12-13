@@ -6,6 +6,7 @@ import {
   type GoalSetInput,
   type GoalSetView,
 } from '@patch/wire';
+import { DraftFromChat } from './DraftFromChat.js';
 import { GoalEditor } from './GoalEditor.js';
 import { useGoalEditor } from './useGoalEditor.js';
 
@@ -14,6 +15,7 @@ export function GoalEditorForm({
   source,
   text,
   heading,
+  draftChatId,
   confirmLabel,
   onConfirm,
   onCancel,
@@ -21,6 +23,8 @@ export function GoalEditorForm({
   source: GoalSetInput | GoalSetView | null;
   text?: string;
   heading?: boolean;
+  /** When given, offers "Draft from chat" for this chat. */
+  draftChatId?: string;
   confirmLabel: string;
   onConfirm: (goals: GoalSetInput) => void;
   onCancel: () => void;
@@ -32,6 +36,12 @@ export function GoalEditorForm({
       {heading && <h2 className="modal-title">{goalEditorIsAdvanced(state) ? 'Goals' : 'Goal'}</h2>}
       <GoalEditor state={state} dispatch={dispatch} />
       <div className="modal-actions">
+        {draftChatId !== undefined && (
+          <DraftFromChat
+            chatId={draftChatId}
+            onDraft={(text) => dispatch({ type: 'setText', goalId: state.goals[0]!.id, text })}
+          />
+        )}
         <button type="button" className="btn btn-lg" data-testid="goal-cancel" onClick={onCancel}>
           Cancel
         </button>

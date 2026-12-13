@@ -58,7 +58,7 @@ import { Link } from 'react-router-dom';
 import { isAskOutstanding, pressAskDone, pressAskReject } from '../lib/askDone.js';
 import { deriveChatTitle } from '../lib/chatTitle.js';
 import { moveToTaskItem, tasksOn as tasksOnNow } from './taskMenu.js';
-import { chatName, snooze, snoozeUntilDone } from '../lib/snoozeApply.js';
+import { chatName, snooze } from '../lib/snoozeApply.js';
 import { chosenNow, currentChoices } from '../lib/snoozePresets.js';
 import { useAmbiguousHostLabel } from '../lib/hostLabel.js';
 import { VoiceNoteButton } from './sidebar/VoiceNoteButton.js';
@@ -422,7 +422,8 @@ export const ChatRowView = memo(function ChatRowView({
               id: 'snooze-until-done',
               label: 'Snooze until done',
               icon: <Clock size={14} aria-hidden />,
-              run: () => snoozeUntilDone(row),
+              run: () =>
+                useUiStore.getState().openSnoozeSheet({ kind: 'chat', chatId: row.chatId }),
             },
           ]),
       ...(hidden

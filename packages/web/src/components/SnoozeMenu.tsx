@@ -13,7 +13,6 @@ import { useUiStore } from '../stores/uiStore.js';
 import { api } from '../api/rest.js';
 import { isSnoozed } from '../stores/types.js';
 import type { ChatRow } from '../stores/types.js';
-import { snoozeUntilDone } from '../lib/snoozeApply.js';
 import { errorCopy, formatWakeAt } from '@patch/wire';
 
 // With `label`, the trigger is a whole-row menu item (icon + text, the same
@@ -65,7 +64,7 @@ export function SnoozeMenu({
           className="head-menu-item"
           role="menuitem"
           data-testid="action-snooze-until-done"
-          onClick={() => snoozeUntilDone(row)}
+          onClick={() => openSnoozeSheet({ kind: 'chat', chatId: row.chatId })}
         >
           <CircleCheck size={iconSize} aria-hidden />
           Snooze until done

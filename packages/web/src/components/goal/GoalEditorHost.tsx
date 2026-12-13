@@ -39,6 +39,7 @@ export function GoalEditorHost(): JSX.Element | null {
           source={target.text !== undefined ? null : goalSet}
           {...(target.text !== undefined ? { text: target.text } : {})}
           heading
+          draftChatId={target.chatId}
           confirmLabel={target.onConfirmed ? 'Confirm' : editing ? 'Save' : 'Set goal'}
           onCancel={close}
           onConfirm={(goals) => {

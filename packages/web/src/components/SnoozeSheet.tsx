@@ -55,7 +55,7 @@ function SheetBody({ target }: { target: SnoozeSheetTarget }): JSX.Element {
   const close = useUiStore((s) => s.closeSnoozeSheet);
   const chats = useChatStore((s) => s.chats);
   const rootRef = useRef<HTMLDivElement | null>(null);
-  const [step, setStep] = useState<Step>(target.kind === 'chat' ? (target.step ?? 'list') : 'list');
+  const [step, setStep] = useState<Step>('list');
   const toList = useCallback(() => setStep('list'), []);
   const { targets, subtitle, name } = resolveTarget(target, chats);
   const single = target.kind === 'chat' ? (targets[0] ?? null) : null;
