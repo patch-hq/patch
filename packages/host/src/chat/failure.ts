@@ -501,9 +501,7 @@ export class FailureHandler {
   private accountOutOfCredit(chatId: string, limit: LimitFacts | undefined): boolean {
     const info = this.host.opts.accountService.limitInfo(this.host.accounts.ranOn.get(chatId));
     const probeBlocked =
-      info?.scope !== undefined &&
-      info.estimated !== true &&
-      (info.resetsAt === undefined || info.resetsAt > this.host.now());
+      info?.scope !== undefined && (info.resetsAt === undefined || info.resetsAt > this.host.now());
     return isAccountExhausted(limit, { probeBlocked });
   }
 

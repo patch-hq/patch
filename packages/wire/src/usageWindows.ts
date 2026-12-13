@@ -17,9 +17,8 @@
 import type { RateLimitWindow } from './events.js';
 
 /**
- * Utilization at or above which a pool counts as empty, whatever its status
- * says. The reading rounds: it showed 99% while Claude was already refusing, so
- * waiting for `rejected` means finding out by being refused.
+ * Utilization at which a pool is forecast to run out. A forecast only: an
+ * account is out when the provider refuses it, never because of a figure.
  */
 export const EMPTY_UTILIZATION = 0.98;
 
@@ -48,27 +47,6 @@ export function refusingRateLimitScope(
   );
 }
 
-/**
- * The spendable pool the provider has actually REFUSED, if one has — a
- * `rejected` status whose reset is still ahead.
- *
- * Narrower than `refusingRateLimitScope`, which also counts a pool at 98% as
- * empty. That is a forecast, right for routing a turn away from an account, and
- * wrong as evidence that some other failure was about credit: a crash on an
- * account at 99% was read as the account running out, which sidelined it and
- * told every chat the whole host was out of credit while it was still answering.
- */
-export function rejectedRateLimitScope(
-  windows: RateLimitWindows | undefined,
-  now: number = Date.now(),
-): SpendableRateLimitScope | undefined {
-  if (!windows) return undefined;
-  return SPENDABLE_RATE_LIMIT_SCOPES.find((scope) => {
-    const w = windows[scope];
-    return w?.status === 'rejected' && (w.resetsAt === undefined || w.resetsAt > now);
-  });
-}
-
 /** True when a spendable pool is refusing work right now. */
 export function rateLimitWindowsBlocked(
   windows: RateLimitWindows | undefined,
@@ -94,14 +72,9 @@ export function rateLimitWindowBlocks(
   now: number = Date.now(),
 ): boolean {
   if (!window || scope === 'overage') return false;
-  if (window.status === 'rejected') return window.resetsAt === undefined || window.resetsAt > now;
-  // Nearly spent counts as spent, but only against a stated reset still ahead:
-  // a figure with no reset to lift it would block an account for ever.
-  return (
-    (window.utilization ?? 0) >= EMPTY_UTILIZATION &&
-    window.resetsAt !== undefined &&
-    window.resetsAt > now
-  );
+  // Only the provider's own refusal: an account nearly spent still answers, and is
+  // used until it says no. A figure is never a refusal.
+  return window.status === 'rejected' && (window.resetsAt === undefined || window.resetsAt > now);
 }
 
 /** Fraction of a pool used at which it is drawn as a warning. */

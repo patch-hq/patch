@@ -12,7 +12,6 @@ import {
   bedrockCapResetsAt,
   bedrockSpentThisMonth,
   refusingRateLimitScope,
-  rejectedRateLimitScope,
   type HostAccountEvent,
   type SettingsSnapshotEvent,
   type SharedSecrets,
@@ -267,13 +266,11 @@ export class ClaudeAccounts {
     const windows = this.usage.get(accountId)?.reading.windows;
     const refusing = refusingRateLimitScope(windows);
     const window = refusing ? windows?.[refusing] : undefined;
-    const estimated = refusing !== undefined && rejectedRateLimitScope(windows) === undefined;
     const overage = windows?.overage;
     const label = this.label(accountId);
     return {
       ...(label !== undefined ? { label } : {}),
       ...(refusing !== undefined ? { scope: refusing } : {}),
-      ...(estimated ? { estimated: true as const } : {}),
       ...(window?.utilization !== undefined ? { utilization: window.utilization } : {}),
       ...(window?.resetsAt !== undefined ? { resetsAt: window.resetsAt } : {}),
       ...(overage?.status === 'rejected' ? { overageBlocked: true } : {}),
@@ -462,7 +459,7 @@ export class ClaudeAccounts {
         this.#claudeRoute(this.#store() ?? { accounts: [], activeAccountId: null }, preferred),
       resolveOAuth: (accountId) => this.resolveOAuth(accountId),
       probeBlocked: (accountId) =>
-        rejectedRateLimitScope(this.usage.get(accountId)?.reading.windows) !== undefined,
+        refusingRateLimitScope(this.usage.get(accountId)?.reading.windows) !== undefined,
       onMarked: () => this.#publish(),
       logger: this.#o.logger,
     };

@@ -6,7 +6,6 @@ import {
   rateLimitWindowState,
   rateLimitWindowsBlocked,
   refusingRateLimitScope,
-  rejectedRateLimitScope,
 } from '../src/usageWindows.js';
 
 describe('rateLimitWindowState', () => {
@@ -64,54 +63,21 @@ describe('a rejected window whose reset has passed', () => {
   });
 });
 
-describe('a pool at 98% or more is empty', () => {
+describe('a nearly spent pool is not out', () => {
   const NOW = 1_800_000_000_000;
   const ahead = NOW + 3_600_000;
 
-  it('blocks at 98% while the reset is still ahead, though the status says allowed', () => {
-    const win = { status: 'allowed' as const, utilization: 0.98, resetsAt: ahead };
-    expect(rateLimitWindowsBlocked({ session: win }, NOW)).toBe(true);
-    expect(rateLimitWindowState('session', win, NOW)).toBe('blocked');
-  });
-
-  it('does not block at 97%', () => {
-    const win = { status: 'allowed' as const, utilization: 0.97, resetsAt: ahead };
-    expect(rateLimitWindowsBlocked({ session: win }, NOW)).toBe(false);
-  });
-
-  it('does not block with no stated reset or after it has passed', () => {
-    expect(rateLimitWindowsBlocked({ week: { status: 'allowed', utilization: 0.99 } }, NOW)).toBe(
-      false,
-    );
-    const past = { status: 'allowed' as const, utilization: 0.99, resetsAt: NOW - 1 };
-    expect(rateLimitWindowsBlocked({ week: past }, NOW)).toBe(false);
+  // 13 Dec 2026: Default read 98% used and was taken out of every chat's rotation for
+  // three days, though Anthropic had not refused it. Only the provider's refusal says out.
+  it('does not block at 98% or more while the provider allows it', () => {
+    const win = { status: 'allowed' as const, utilization: 0.99, resetsAt: ahead };
+    expect(rateLimitWindowsBlocked({ week: win }, NOW)).toBe(false);
+    expect(refusingRateLimitScope({ week: win }, NOW)).toBeUndefined();
+    expect(rateLimitWindowState('week', win, NOW)).toBe('warn');
   });
 
   it('never blocks on overage', () => {
-    const win = { status: 'allowed' as const, utilization: 1, resetsAt: ahead };
+    const win = { status: 'rejected' as const, utilization: 1, resetsAt: ahead };
     expect(rateLimitWindowsBlocked({ overage: win }, NOW)).toBe(false);
-  });
-});
-
-describe('rejectedRateLimitScope — what the provider actually refused', () => {
-  const NOW = 1_800_000_000_000;
-
-  it('names a rejected spendable pool whose reset is still ahead', () => {
-    const windows = { week: { status: 'rejected' as const, resetsAt: NOW + 1 } };
-    expect(rejectedRateLimitScope(windows, NOW)).toBe('week');
-  });
-
-  it('does not name a pool that is merely nearly spent', () => {
-    // 99% used is a forecast, good for routing around the account. It is not a
-    // refusal, so it is no evidence that an unrelated failure was about credit.
-    const windows = { week: { status: 'allowed' as const, utilization: 0.99, resetsAt: NOW + 1 } };
-    expect(refusingRateLimitScope(windows, NOW)).toBe('week');
-    expect(rejectedRateLimitScope(windows, NOW)).toBeUndefined();
-  });
-
-  it('does not name a rejected overage on its own', () => {
-    expect(
-      rejectedRateLimitScope({ overage: { status: 'rejected' as const } }, NOW),
-    ).toBeUndefined();
   });
 });
