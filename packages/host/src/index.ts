@@ -225,6 +225,14 @@ async function startHost(
     settings,
     daemon: () => daemon,
     announce: () => emit(describeHost()),
+    onMcpRejected: (message) =>
+      emit({
+        type: 'notify',
+        chatId: 'thread_manager',
+        message,
+        priority: 'urgent',
+        needsYou: true,
+      }),
   });
   lifecycle.own('voice MCP clients', 'edges', () => harness.close());
   if (persistedHostState.harnessClaudeMdEnabled === false) harness.ignoreClaudeMdOff('host.json');

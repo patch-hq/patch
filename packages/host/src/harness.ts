@@ -6,6 +6,7 @@ import type { Logger } from 'pino';
 import { VoiceToolbox } from './audio/voiceTools.js';
 import type { Daemon } from './chatRunner.js';
 import type { HostSettings } from './hostSettings.js';
+import { setMcpRejectionListener } from './mcpClient.js';
 import { enabledMcpServers } from './mcpServers.js';
 
 export interface HarnessDeps {
@@ -14,12 +15,16 @@ export interface HarnessDeps {
   daemon: () => Pick<Daemon, 'setHarnessConfig'>;
   /** The host's description changed. */
   announce: () => void;
+  /** A server refused its credentials: told once, until a new credential is refused again. */
+  onMcpRejected: (message: string) => void;
 }
 
 export function createHarness(deps: HarnessDeps) {
   const { logger, settings } = deps;
   let mcpTools: Record<string, McpServerTools> = {};
   let claudeMdOffLogged = false;
+
+  setMcpRejectionListener((_spec, message) => deps.onMcpRejected(message));
 
   const toolbox = new VoiceToolbox({
     logger,
@@ -63,7 +68,10 @@ export function createHarness(deps: HarnessDeps) {
         'harnessClaudeMdEnabled: false ignored — the shipped special-thread CLAUDE.md always loads now',
       );
     },
-    close: (): Promise<void> => toolbox.close(),
+    close(): Promise<void> {
+      setMcpRejectionListener(undefined);
+      return toolbox.close();
+    },
   };
 }
 export type Harness = ReturnType<typeof createHarness>;

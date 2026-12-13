@@ -10,11 +10,21 @@
 // sign-in, renews it and shares it as `mcpOAuth`, keyed by URL. The host only
 // reads them. An expired sign-in is an error here, never a connection without
 // credentials.
+//
+// A server that answers 401 or 403 has refused the credential it was sent. The
+// refusal is remembered against that credential and the server is not asked
+// again until the token or sign-in changes: a server that bans clients which
+// keep presenting a bad token (Home Assistant's `ip_ban`) must not be given the
+// chance to.
 
 import { TurnFailedError } from './providers/claude/limits.js';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import {
+  StreamableHTTPClientTransport,
+  StreamableHTTPError,
+} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { UnauthorizedError } from '@modelcontextprotocol/sdk/client/auth.js';
 import { ToolListChangedNotificationSchema } from '@modelcontextprotocol/sdk/types.js';
 import type { McpOAuthCredential, McpServerConfig } from '@patch/wire';
 
@@ -81,11 +91,50 @@ export function mcpConnectionKey(spec: McpServerConfig): string {
     : JSON.stringify([spec.name, spec.command, spec.args, spec.env]);
 }
 
+/** Why the server is not being asked: it refused this credential. Only a new token or sign-in lifts it. */
+interface Rejection {
+  connectionKey: string;
+  error: TurnFailedError;
+}
+
+const rejections = new Map<string, Rejection>();
+let onRejected: ((spec: McpServerConfig, message: string) => void) | undefined;
+
+/** Told once each time a server first refuses its credential (not on the refusals that follow). */
+export function setMcpRejectionListener(
+  listener: ((spec: McpServerConfig, message: string) => void) | undefined,
+): void {
+  onRejected = listener;
+}
+
+/** Forget every remembered refusal (tests). */
+export function forgetMcpRejections(): void {
+  rejections.clear();
+}
+
+const isRefusedCredential = (err: unknown): boolean =>
+  err instanceof UnauthorizedError ||
+  (err instanceof StreamableHTTPError && (err.code === 401 || err.code === 403));
+
+function rejectionOf(spec: Extract<McpServerConfig, { url: string }>): TurnFailedError {
+  const remedy = tokens[spec.url] !== undefined ? 'give it a new token' : 'sign in to it again';
+  return new TurnFailedError(
+    `MCP server "${spec.name}" refused its credentials and is not being retried; ${remedy} (Settings → MCP)`,
+    undefined,
+    false,
+    true,
+  );
+}
+
 /** A connected client; `onToolsChanged` fires when the server says its tool list changed. */
 export async function connectMcpClient(
   spec: McpServerConfig,
   opts: { timeoutMs: number; onToolsChanged?: () => void },
 ): Promise<Client> {
+  const key = mcpConnectionKey(spec);
+  const rejectionKey = JSON.stringify([spec.name, 'url' in spec ? spec.url : null]);
+  const refused = rejections.get(rejectionKey);
+  if (refused?.connectionKey === key) throw refused.error;
   const transport =
     'url' in spec
       ? new StreamableHTTPClientTransport(new URL(spec.url), {
@@ -102,7 +151,15 @@ export async function connectMcpClient(
   if (onToolsChanged) {
     client.setNotificationHandler(ToolListChangedNotificationSchema, () => onToolsChanged());
   }
-  await client.connect(transport, { timeout: opts.timeoutMs });
+  try {
+    await client.connect(transport, { timeout: opts.timeoutMs });
+  } catch (err) {
+    if (!('url' in spec) || !isRefusedCredential(err)) throw err;
+    const error = rejectionOf(spec);
+    rejections.set(rejectionKey, { connectionKey: key, error });
+    onRejected?.(spec, error.message);
+    throw error;
+  }
   // The field the server sends at connect and Claude Code puts in the agent's prompt. Kept so the
   // context view can show it, labelled as what Patch's own connection was told.
   serverInstructions.set(spec.name, client.getInstructions() ?? null);
