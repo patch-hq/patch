@@ -53,7 +53,7 @@ function failingBackend(runs: { n: number }): SdkBackend {
   });
 }
 
-function setup(opts: { autoResume?: boolean } = {}) {
+function setup() {
   const home = mkdtempSync(join(tmpdir(), 'patch-rlpause-'));
   const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-rlpause-f-')));
   const metaStore = createMetaStore(home);

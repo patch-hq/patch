@@ -33,75 +33,70 @@ async function flushUntil(check: () => boolean, timeoutMs = 2000): Promise<void>
   }
 }
 
-describe.each([true, false])(
-  'a subagent that hits a usage limit (auto-resume %s)',
-  (autoResume) => {
-    it('reports OUT OF CREDIT with the local reset time, not FAILED, and stays running', async () => {
-      const home = mkdtempSync(join(tmpdir(), 'patch-delegate-limit-'));
-      const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-delegate-limit-f-')));
-      const events: WireEvent[] = [];
-      const backend: SdkBackend = withSessions({
-        // Only the subagent's turn hits the limit; the parent's own turn is fine.
-        async *run(o): AsyncGenerator<SdkEnvelope> {
-          if (String(o.prompt) === 'work') throw statedLimit();
-          yield { type: 'assistant', content: 'ok', raw: {} };
-          yield { type: 'result', sessionId: 'sess-p', content: 'ok', raw: {} };
-        },
-      });
-      let n = 0;
-      const daemon = new Daemon({
-        hostId: 'd1',
-        metaStore: createMetaStore(home),
-        sdkBackend: withSessions(backend),
-        accountService: fakeAccountService({
-          resolveCredential: async () => ({
-            ok: true as const,
-            accessToken: 'tok',
-            accountId: 'a1',
-          }),
-          limitInfo: () => ({ label: 'Work', scope: 'week' as const, resetsAt: RESETS_AT }),
-        }),
-        emit: (e) => events.push(e),
-        logger: pino({ level: 'silent' }),
-        now: () => NOW,
-        generateChatId: () => `chat-${++n}`,
-
-        discoverMcpServers: () => [],
-      });
-      const parentChatId = await daemon.spawner.spawn({ folder });
-      const { id } = await daemon.delegates.create({ parentChatId, prompt: 'work' });
-
-      const fromAgent = () =>
-        events.filter(
-          (e): e is Extract<WireEvent, { type: 'chat.message' }> =>
-            e.type === 'chat.message' &&
-            e.chatId === parentChatId &&
-            e.content.includes('; agent '),
-        );
-      await flushUntil(() => fromAgent().length > 0);
-      const msg = fromAgent()[0]!.content;
-      expect(msg).toContain('OUT OF CREDIT');
-      expect(msg).not.toContain('FAILED');
-      expect(msg).toContain('Work');
-      // Told in the account's zone (London in this suite), zone named.
-      expect(msg).toMatch(/resumes automatically at .*\d\d:\d\d (GMT|BST)/);
-      expect(daemon.delegates.list(parentChatId)).toEqual([
-        expect.objectContaining({ id, status: 'running' }),
-      ]);
-      expect(fromAgent()).toHaveLength(1);
-      // The header pill is told too: still running, out of credit until the reset.
-      const shown = events
-        .filter(
-          (e): e is Extract<WireEvent, { type: 'chat.running' }> =>
-            e.type === 'chat.running' && e.chatId === parentChatId,
-        )
-        .at(-1)?.items;
-      expect(shown?.[0]).toMatchObject({
-        id,
-        status: 'running',
-        outOfCredit: { resetsAt: RESETS_AT },
-      });
-      daemon.shutdown();
+describe('a subagent that hits a usage limit', () => {
+  it('reports OUT OF CREDIT with the local reset time, not FAILED, and stays running', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'patch-delegate-limit-'));
+    const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-delegate-limit-f-')));
+    const events: WireEvent[] = [];
+    const backend: SdkBackend = withSessions({
+      // Only the subagent's turn hits the limit; the parent's own turn is fine.
+      async *run(o): AsyncGenerator<SdkEnvelope> {
+        if (String(o.prompt) === 'work') throw statedLimit();
+        yield { type: 'assistant', content: 'ok', raw: {} };
+        yield { type: 'result', sessionId: 'sess-p', content: 'ok', raw: {} };
+      },
     });
-  },
-);
+    let n = 0;
+    const daemon = new Daemon({
+      hostId: 'd1',
+      metaStore: createMetaStore(home),
+      sdkBackend: withSessions(backend),
+      accountService: fakeAccountService({
+        resolveCredential: async () => ({
+          ok: true as const,
+          accessToken: 'tok',
+          accountId: 'a1',
+        }),
+        limitInfo: () => ({ label: 'Work', scope: 'week' as const, resetsAt: RESETS_AT }),
+      }),
+      emit: (e) => events.push(e),
+      logger: pino({ level: 'silent' }),
+      now: () => NOW,
+      generateChatId: () => `chat-${++n}`,
+
+      discoverMcpServers: () => [],
+    });
+    const parentChatId = await daemon.spawner.spawn({ folder });
+    const { id } = await daemon.delegates.create({ parentChatId, prompt: 'work' });
+
+    const fromAgent = () =>
+      events.filter(
+        (e): e is Extract<WireEvent, { type: 'chat.message' }> =>
+          e.type === 'chat.message' && e.chatId === parentChatId && e.content.includes('; agent '),
+      );
+    await flushUntil(() => fromAgent().length > 0);
+    const msg = fromAgent()[0]!.content;
+    expect(msg).toContain('OUT OF CREDIT');
+    expect(msg).not.toContain('FAILED');
+    expect(msg).toContain('Work');
+    // Told in the account's zone (London in this suite), zone named.
+    expect(msg).toMatch(/resumes automatically at .*\d\d:\d\d (GMT|BST)/);
+    expect(daemon.delegates.list(parentChatId)).toEqual([
+      expect.objectContaining({ id, status: 'running' }),
+    ]);
+    expect(fromAgent()).toHaveLength(1);
+    // The header pill is told too: still running, out of credit until the reset.
+    const shown = events
+      .filter(
+        (e): e is Extract<WireEvent, { type: 'chat.running' }> =>
+          e.type === 'chat.running' && e.chatId === parentChatId,
+      )
+      .at(-1)?.items;
+    expect(shown?.[0]).toMatchObject({
+      id,
+      status: 'running',
+      outOfCredit: { resetsAt: RESETS_AT },
+    });
+    daemon.shutdown();
+  });
+});
