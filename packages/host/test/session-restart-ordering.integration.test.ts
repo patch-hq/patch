@@ -33,12 +33,13 @@ const tsx = pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href;
 const silent = pino({ level: 'silent' });
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
-async function until(pred: () => boolean, what: string): Promise<void> {
+async function until(pred: () => boolean, what: string, state?: () => unknown): Promise<void> {
   for (let i = 0; i < 400; i++) {
     if (pred()) return;
     await sleep(25);
   }
-  throw new Error(`timed out waiting for ${what}`);
+  const seen = state === undefined ? '' : `; state: ${JSON.stringify(state())}`;
+  throw new Error(`timed out waiting for ${what}${seen}`);
 }
 
 interface Rig {
@@ -206,9 +207,17 @@ describe('a host restart while the agent is working', () => {
     expect(r.attached[1]).toBe(true);
     expect(processesStarted(r)).toBe(1);
     release(r, 'running');
+    // Flaky in CI only (12 and 13 Dec): what the chat and its agent were doing is in the error.
     await until(
       () => next.chatState.get(chatId)?.activity === 'idle',
       'the carried message to settle',
+      () => ({
+        activity: next.chatState.get(chatId)?.activity,
+        received: received(r),
+        processes: processesStarted(r),
+        attached: r.attached,
+        events: r.events.slice(-12).map((e) => e.type),
+      }),
     );
     expect(received(r).filter((m) => m === 'running job')).toHaveLength(1);
   }, 60_000);
