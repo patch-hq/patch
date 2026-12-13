@@ -499,7 +499,7 @@ describe('an account switch resumes the same session (spec/10 § Limits)', () =>
 });
 
 describe('a failure that is not about credit does not spend an account', () => {
-  it('an account the usage probe only FORECASTS as nearly spent is not marked spent by an unrelated crash', async () => {
+  it('an account nearly spent but not refused is not marked spent by an unrelated crash', async () => {
     // The lived failure (1 Nov 2026): the host restarted mid-turn, the turn died
     // with "Cannot write to terminated process" — no limit stated — and the
     // account it ran on was at 99% of its week. The 98% forecast was read as
@@ -525,12 +525,8 @@ describe('a failure that is not about credit does not spend an account', () => {
       }),
       accountService: fakeAccountService({
         resolveCredential: async () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
-        limitInfo: () => ({
-          scope: 'week' as const,
-          utilization: 0.99,
-          resetsAt: NOW + 3_600_000,
-          estimated: true,
-        }),
+        // 99% of the week used, not refused: no pool is named as out.
+        limitInfo: () => ({ utilization: 0.99, resetsAt: NOW + 3_600_000 }),
         nextAfterExhausted: (_chatId, spent) => {
           asked.push(spent ?? '?');
           return undefined;

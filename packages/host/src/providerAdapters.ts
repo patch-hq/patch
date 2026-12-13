@@ -79,8 +79,6 @@ export interface AccountLimitInfo {
   label?: string;
   /** The pool that RAN OUT, never the overflow pool that covers for these two. */
   scope?: 'session' | 'week';
-  /** `scope` is a forecast (a pool at 98%+), not a refusal. */
-  estimated?: boolean;
   utilization?: number;
   resetsAt?: number;
   /** Extra usage could not cover it: why this is a stop, not a spill. */
