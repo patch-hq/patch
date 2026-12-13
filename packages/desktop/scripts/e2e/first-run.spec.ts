@@ -407,9 +407,12 @@ test('my own server: pairs by code, runs the welcome steps, and is remembered', 
     // The permission mode chosen was written to the server's shared settings.
     const shared = await welcome.evaluate(async () => {
       const cred = Object.entries(localStorage).find(([k]) => /credential/i.test(k))?.[1];
-      const r = await fetch('/api/settings/shared', {
-        headers: { authorization: `Bearer ${cred}` },
-      });
+      const r = await fetch(
+        `${(window as unknown as { patch: { serverOrigin: string } }).patch.serverOrigin}/api/settings/shared`,
+        {
+          headers: { authorization: `Bearer ${cred}` },
+        },
+      );
       return (await r.json()) as { settings: { permissionModeDefault: string } };
     });
     expect(shared.settings.permissionModeDefault).toBe('default');
@@ -478,10 +481,13 @@ async function thisComputer(computer: { home: string; userData: string }): Promi
   // Claude sign-in starts in the browser with no terminal: a claude.ai address.
   const signin = await welcome.evaluate(async () => {
     const cred = Object.entries(localStorage).find(([k]) => /credential/i.test(k))?.[1];
-    const r = await fetch('/api/accounts/claude-code/signin', {
-      method: 'POST',
-      headers: { authorization: `Bearer ${cred}` },
-    });
+    const r = await fetch(
+      `${(window as unknown as { patch: { serverOrigin: string } }).patch.serverOrigin}/api/accounts/claude-code/signin`,
+      {
+        method: 'POST',
+        headers: { authorization: `Bearer ${cred}` },
+      },
+    );
     return (await r.json()) as { url: string };
   });
   expect(new URL(signin.url).hostname).toBe('claude.com');
