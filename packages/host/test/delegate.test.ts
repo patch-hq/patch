@@ -614,21 +614,35 @@ describe('patch_delegate', () => {
     expect(wake.peek(id)).toBeNull();
   });
 
-  it('lists a subagent whose chat errored without settling as failed, not running', async () => {
+  it('lists a subagent nothing carries any more as failed even when its chat is not errored', async () => {
     const { daemon, folder } = setupHanging();
     const parentChatId = await daemon.spawner.spawn({ folder });
     const { id } = await daemon.delegates.create({ parentChatId, prompt: 'a slow task' });
     await new Promise((r) => setTimeout(r, 20));
-    expect(daemon.delegates.list(parentChatId)[0]?.status).toBe('running');
 
-    // Simulate the stranded case: the run is gone and the chat is errored.
     const d = daemon as unknown as {
       turnControl: { abandon(id: string): void };
+      pump: { pumping: Set<string> };
       chatState: { setActivity(id: string, a: string): void };
     };
     d.turnControl.abandon(id);
-    d.chatState.setActivity(id, 'errored');
+    d.pump.pumping.delete(id);
+    d.chatState.setActivity(id, 'idle');
     expect(daemon.delegates.list(parentChatId)[0]).toMatchObject({ id, status: 'failed' });
+  });
+
+  it('lists a settled subagent that is not loaded, read from its meta', async () => {
+    const { daemon, folder } = setupHanging();
+    const parentChatId = await daemon.spawner.spawn({ folder });
+    const { id } = await daemon.delegates.create({ parentChatId, prompt: 'a slow task' });
+    await new Promise((r) => setTimeout(r, 20));
+    await daemon.delegates.stop(parentChatId, id);
+
+    (daemon as unknown as { chatState: { delete(id: string): boolean } }).chatState.delete(id);
+
+    expect(daemon.delegates.listAll(parentChatId)).toEqual([
+      expect.objectContaining({ id, status: 'stopped' }),
+    ]);
   });
 
   it('a user pause interrupts the turn without settling or reporting it, and stop still works', async () => {

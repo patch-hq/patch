@@ -4,7 +4,7 @@ import { PROMPT_CATALOGUE, formatAgentReturn, spokenTime } from '@patch/wire';
 import { prompts } from '../promptStore.js';
 import { accountTimeZone } from '../accountTime.js';
 import type { ChatState, ChatSubagentInfo } from '../chatState.js';
-import { lastAssistantMessage } from '../chatState.js';
+import { chatStateFromMeta, lastAssistantMessage } from '../chatState.js';
 import type { ChatPart } from './context.js';
 import { makePreviewSnippet } from './prompt.js';
 import { MAX_ENDED_ITEMS } from './running.js';
@@ -143,25 +143,52 @@ export class Delegates {
     return this.host.chatState.parentsOfUnsettled();
   }
 
+  /** Whether anything is still carrying the subagent's work: a turn, a queued or owed one, a pause, or work it armed. */
+  private isCarried(s: ChatState): boolean {
+    const { recovery, turnControl, pump, pending } = this.host;
+    return (
+      turnControl.isRunning(s.chatId) ||
+      pump.pumping.has(s.chatId) ||
+      recovery.isOwed(s.chatId) ||
+      recovery.isSending(s.chatId) ||
+      s.subagent!.userPaused === true ||
+      pending.hasScheduledWork(s.chatId)
+    );
+  }
+
   /** What a subagent is doing, or how it ended. */
   private statusOf(s: ChatState): DelegateStatus {
-    const { recovery } = this.host;
     const sub = s.subagent!;
     if (sub.outcome !== undefined) return sub.outcome;
-    // Ended without ever settling (its folder vanished, so the turn never
-    // started): an errored chat that is not parked is over.
-    const stranded =
-      !this.host.turnControl.isRunning(s.chatId) &&
-      !recovery.parkedOnCredit(s.chatId) &&
-      s.activity === 'errored';
-    if (stranded) return 'failed';
+    // Nothing carries it and it never settled (its turn failed or its folder
+    // vanished): it is over, whatever its last recorded activity says.
+    if (!this.isCarried(s)) return 'failed';
     return s.activity === 'awaiting-permission' ? 'awaiting-permission' : 'running';
   }
 
-  /** Every subagent the parent has created, newest first. */
+  /** Every subagent the parent has loaded, newest first: cheap enough for every chat's state. */
   list(parentChatId: string): DelegateSummary[] {
-    return this.host.chatState
-      .childrenOf(parentChatId)
+    return this.summarise(this.host.chatState.childrenOf(parentChatId));
+  }
+
+  /**
+   * Every subagent the parent has created, loaded or not, newest first. A settled one that is not
+   * loaded is read from its meta for this call and not kept, which scans every chat: for the
+   * parent asking by name, never per chat or per event.
+   */
+  listAll(parentChatId: string): DelegateSummary[] {
+    const out = new Map<string, ChatState>();
+    for (const s of this.host.chatState.childrenOf(parentChatId)) out.set(s.chatId, s);
+    for (const m of this.host.metaStore.list()) {
+      if (m.subagent?.parentChatId === parentChatId && !out.has(m.chatId)) {
+        out.set(m.chatId, chatStateFromMeta(m));
+      }
+    }
+    return this.summarise([...out.values()]);
+  }
+
+  private summarise(children: ChatState[]): DelegateSummary[] {
+    return children
       .map((s): DelegateSummary => {
         const sub = s.subagent!;
         return {
