@@ -373,7 +373,11 @@ describe('Composer account menu', () => {
     connect();
     useChatStore.setState({
       chats: {
-        c1: { ...useChatStore.getState().chats['c1']!, account: { id: 'c1', label: 'Home' } },
+        c1: {
+          ...useChatStore.getState().chats['c1']!,
+          account: { id: 'c1', label: 'Home' },
+          preferredAccountId: 'c1',
+        },
       },
     });
     const r = renderRN(<Composer chatId="c1" folder="/home/tom/work" />);
