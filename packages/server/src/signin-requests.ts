@@ -7,10 +7,15 @@
 // server on an authenticated approve, so being able to name the request is not
 // enough — you must also be looking at the approving device.
 //
-// In memory, like pairing nonces: a request lives five minutes.
+// A request lives five minutes and is kept in a 0600 file in the data folder, so
+// a restart (every release) does not lose one a person is part-way through
+// approving. The file is derived state: unreadable, it is logged and ignored.
 
 import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
+import type { Logger } from 'pino';
 import type { SignInContext } from '@patch/wire';
+import { writeAtomic } from './shared-settings.js';
 
 export const SIGNIN_REQUEST_TTL_MS = 5 * 60 * 1000;
 /** Wrong codes allowed before the request is burned. */
@@ -54,6 +59,27 @@ function safeEqual(a: string, b: string): boolean {
 export class SignInRequestStore {
   private readonly entries = new Map<string, SignInRequest>();
 
+  /** `file` absent keeps requests in memory only (tests). */
+  constructor(
+    private readonly opts: { file?: string; logger?: Logger; nowMs?: () => number } = {},
+  ) {
+    const { file, logger } = opts;
+    if (!file || !existsSync(file)) return;
+    try {
+      const rows = JSON.parse(readFileSync(file, 'utf8')) as SignInRequest[];
+      const now = (opts.nowMs ?? Date.now)();
+      for (const r of rows) {
+        if (r.expiresAt + KEEP_AFTER_EXPIRY_MS > now) this.entries.set(r.id, r);
+      }
+    } catch (err) {
+      this.entries.clear();
+      logger?.error(
+        { err: (err as Error).message, file },
+        'sign-in requests file unreadable; starting with none waiting',
+      );
+    }
+  }
+
   /**
    * Open a request. A device has one request at a time: asking again cancels
    * the device's earlier pending ones (their ids are returned so every screen
@@ -74,6 +100,7 @@ export class SignInRequestStore {
       }
     }
     if (this.pending(nowMs).length >= SIGNIN_MAX_PENDING) {
+      this.persist();
       throw new TooManySignInRequestsError();
     }
     const req: SignInRequest = {
@@ -89,6 +116,7 @@ export class SignInRequestStore {
       context,
     };
     this.entries.set(req.id, req);
+    this.persist();
     return { request: req, superseded };
   }
 
@@ -118,6 +146,7 @@ export class SignInRequestStore {
     const r = this.get(id, nowMs);
     if (!r || r.expiresAt <= nowMs || r.state !== 'pending') return undefined;
     r.state = 'approved';
+    this.persist();
     return r;
   }
 
@@ -125,6 +154,7 @@ export class SignInRequestStore {
     const r = this.get(id, nowMs);
     if (!r || r.expiresAt <= nowMs || r.state !== 'pending') return undefined;
     r.state = 'denied';
+    this.persist();
     return r;
   }
 
@@ -141,19 +171,32 @@ export class SignInRequestStore {
     if (r.attempts >= SIGNIN_MAX_CODE_ATTEMPTS) return { ok: false, reason: 'locked' };
     if (!safeEqual(r.code, code.trim())) {
       r.attempts += 1;
-      if (r.attempts >= SIGNIN_MAX_CODE_ATTEMPTS) {
-        r.state = 'denied';
+      if (r.attempts >= SIGNIN_MAX_CODE_ATTEMPTS) r.state = 'denied';
+      this.persist();
+      if (r.state === 'denied') {
         return { ok: false, reason: 'locked' };
       }
       return { ok: false, reason: 'wrong_code' };
     }
     this.entries.delete(id);
+    this.persist();
     return { ok: true };
   }
 
   private sweep(nowMs: number): void {
     for (const [id, r] of this.entries) {
       if (r.expiresAt + KEEP_AFTER_EXPIRY_MS <= nowMs) this.entries.delete(id);
+    }
+  }
+
+  /** Write failures are logged, not thrown: the live request still works until a restart. */
+  private persist(): void {
+    const { file, logger } = this.opts;
+    if (!file) return;
+    try {
+      writeAtomic(file, JSON.stringify([...this.entries.values()]), 0o600);
+    } catch (err) {
+      logger?.error({ err: (err as Error).message, file }, 'could not save sign-in requests');
     }
   }
 }

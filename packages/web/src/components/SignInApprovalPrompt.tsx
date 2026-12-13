@@ -5,7 +5,7 @@
 import type { JSX } from 'react';
 import { useEffect, useState } from 'react';
 import { signInQuestion } from '@patch/wire';
-import { api } from '../api/rest.js';
+import { api, ApiError } from '../api/rest.js';
 import { SignInContextPanel } from './SignInContextPanel.js';
 import { useSignInStore } from '../stores/signInStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
@@ -90,7 +90,21 @@ export function SignInApprovalPrompt(): JSX.Element | null {
       }
       useSignInStore.getState().remove(id);
     } catch (e) {
-      setError((e as Error).message);
+      if (e instanceof ApiError && e.status === 404) {
+        // Gone for good (expired, or superseded by the device's newer request): drop it
+        // and show whatever the server still has waiting.
+        useSignInStore.getState().remove(id);
+        api
+          .signInPending()
+          .then((r) => {
+            for (const req of r.requests) useSignInStore.getState().add(req);
+          })
+          .catch((err: unknown) =>
+            console.error(`Could not check for sign-in requests: ${(err as Error).message}`),
+          );
+      } else {
+        setError((e as Error).message);
+      }
     } finally {
       setBusy(false);
     }

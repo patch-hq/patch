@@ -5,7 +5,7 @@
 import React, { useEffect, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { signInQuestion } from '@patch/wire';
-import { api } from '../api/rest';
+import { api, ApiError } from '../api/rest';
 import { SignInContextPanel } from './SignInContextPanel';
 import { useSignInStore } from '../stores/signInStore';
 import { usePresenceStore } from '../stores/presenceStore';
@@ -93,7 +93,19 @@ export function SignInApprovalSheet(): React.ReactElement | null {
       }
       useSignInStore.getState().remove(id);
     } catch (e) {
-      setError((e as Error).message);
+      if (e instanceof ApiError && e.status === 404) {
+        // Gone for good (expired, or superseded by the device's newer request): drop it
+        // and show whatever the server still has waiting.
+        useSignInStore.getState().remove(id);
+        api
+          .signInPending()
+          .then((r) => useSignInStore.getState().replace(r.requests))
+          .catch((err: unknown) =>
+            console.error(`Could not check for sign-in requests: ${(err as Error).message}`),
+          );
+      } else {
+        setError((e as Error).message);
+      }
     } finally {
       setBusy(false);
     }

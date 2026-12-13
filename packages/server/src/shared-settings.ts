@@ -174,7 +174,7 @@ const StoredSecrets = SharedSecrets.extend({
 }).strict();
 type StoredSecrets = z.infer<typeof StoredSecrets>;
 
-function writeAtomic(path: string, text: string, mode?: number): void {
+export function writeAtomic(path: string, text: string, mode?: number): void {
   mkdirSync(dirname(path), { recursive: true });
   const tmp = `${path}.tmp.${process.pid}.${Date.now()}`;
   writeFileSync(tmp, text, mode !== undefined ? { encoding: 'utf8', mode } : 'utf8');
