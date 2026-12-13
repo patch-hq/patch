@@ -1,13 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { CONTINUE_TEXT, PromptRenderError } from '@patch/wire';
-import type {
-  ChatErrorCode,
-  ChatErrorEvent,
-  LimitBehaviour,
-  LimitNext,
-  ProviderError,
-  TurnLimit,
-} from '@patch/wire';
+import type { ChatErrorCode, ChatErrorEvent, ProviderError, TurnLimit } from '@patch/wire';
 import { isAccountExhausted } from '../accountFailover.js';
 import {
   harnessTraitsForModel,
@@ -25,9 +18,6 @@ import { TurnContinuedError } from '../turnStopped.js';
 import { RETRY_POLICY, type RetryClass } from '../retryPolicy.js';
 import { providerErrorOf, type TurnError } from '../providerError.js';
 
-/** A credit wait longer than this, or with no known end, is reported as an error row. */
-const LONG_CREDIT_WAIT_MS = 24 * 60 * 60 * 1000;
-
 /** The facts about a turn's failure that decide what happens next; nothing here changes state. */
 export interface FailureFacts {
   traits: HarnessTraits;
@@ -36,7 +26,6 @@ export interface FailureFacts {
   stopStated: boolean;
   limit: LimitFacts | undefined;
   now: number;
-  limitBehaviour: LimitBehaviour;
   /** No account this host holds has credit; asked before any failover walk can change the answer. */
   hostOutOfCredit: boolean;
   accountOutOfCredit: boolean;
@@ -63,12 +52,8 @@ export type FailureAction =
   | { kind: 'stopped' }
   | { kind: 'continued' }
   | { kind: 'failover'; failed: string | undefined; next: string }
-  | {
-      kind: 'limitPark';
-      next: LimitNext;
-      resumeAt: number | undefined;
-      statedResetsAt: number | undefined;
-    }
+  /** No account the chat may use has credit: it waits for credit (retryPolicy.ts `credit`), at the stated reset or sooner. */
+  | { kind: 'credit'; resumeAt: number | undefined }
   | { kind: 'credentialRejected' }
   | { kind: 'modeDowngraded'; err: PermissionModeDowngradedError }
   | { kind: 'wait'; cause: RetryClass; unreachable?: true }
@@ -124,7 +109,7 @@ export function passingCause(err: unknown): boolean {
 
 /**
  * THE decision: a turn ends failed for a permanent, named cause (`history`, `credentialRejected`, `modeDowngraded`,
- * `fail`), or it waits for a named reason (`continued`, `failover`, `limitPark`, `wait`), or it was ended on
+ * `fail`), or it waits for a named reason (`continued`, `failover`, `credit`, `wait`), or it was ended on
  * purpose (`stopped`). Every provider and every path comes through here.
  */
 export async function decideFailure(err: unknown, f: FailureFacts): Promise<FailurePlan> {
@@ -151,25 +136,15 @@ export async function decideFailure(err: unknown, f: FailureFacts): Promise<Fail
     hostOutOfCredit = true;
   }
   const stated = statedLimitOf(limit);
-  if (retrySafe && stated !== undefined) {
-    // The SOONEST window, so a 5-hour session limit is not deferred to the 7-day week's reset.
-    const statedReset = limit?.resetsAt;
-    const candidates = [...f.knownResets, statedReset].filter(
+  const blockedOnCredit = stated !== undefined || hostOutOfCredit || limit?.resetsAt !== undefined;
+  if (blockedOnCredit && f.canWait) {
+    // The SOONEST window, so a 5-hour session limit is not deferred to the 7-day week's reset. No stated
+    // reset is no timer: the wait ends when an account the chat may use shows credit.
+    const candidates = [...f.knownResets, limit?.resetsAt].filter(
       (t): t is number => t !== undefined && t > f.now,
     );
-    const soonest = candidates.length > 0 ? Math.min(...candidates) : undefined;
-    // No stated reset: the account is out, not limited until a time. Out of credit stops and asks
-    // (decision 25), with no timer and no guessed minute (spec/10 § Limits).
-    const [next, resumeAt]: [LimitNext, number | undefined] =
-      soonest === undefined
-        ? ['ask', undefined]
-        : f.limitBehaviour === 'switch_provider'
-          ? ['switch_provider', undefined]
-          : [f.limitBehaviour, soonest];
-    return {
-      action: { kind: 'limitPark', next, resumeAt, statedResetsAt: soonest },
-      ...(tried ? { tried } : {}),
-    };
+    const resumeAt = candidates.length > 0 ? Math.min(...candidates) : undefined;
+    return { action: { kind: 'credit', resumeAt }, ...(tried ? { tried } : {}) };
   }
   const withTried = (action: FailureAction): FailurePlan => ({
     action,
@@ -179,7 +154,6 @@ export async function decideFailure(err: unknown, f: FailureFacts): Promise<Fail
   if (err instanceof PermissionModeDowngradedError)
     return withTried({ kind: 'modeDowngraded', err });
   const sessionInvalid = traits.sessionLost(err);
-  const blockedOnCredit = stated !== undefined || hostOutOfCredit || limit?.resetsAt !== undefined;
   if (!sessionInvalid && !blockedOnCredit && f.canWait && !permanentCause(err)) {
     // Safe to go on from, so one of the retry policy's three classes (retryPolicy.ts).
     if (!(await f.reachable()))
@@ -280,7 +254,6 @@ export class FailureHandler {
       stopStated: host.turnControl.stated(chatId, turn.track) !== undefined,
       limit,
       now: host.now(),
-      limitBehaviour: host.parks.limitBehaviour,
       hostOutOfCredit:
         !side &&
         traits.hostCreditAggregate &&
@@ -415,7 +388,7 @@ export class FailureHandler {
         });
       }
       case 'failover':
-      case 'limitPark':
+      case 'credit':
         throw new Error(
           `a side branch's turn was given a ${action.kind}, which it has no facts for`,
         );
@@ -481,8 +454,8 @@ export class FailureHandler {
         idle();
         return { turnError: { code: 'sdk_error', message: errMsg } };
       }
-      case 'limitPark':
-        return this.parkOnLimit(chatId, errMsg, limit, action, turn);
+      case 'credit':
+        return this.waitForCredit(chatId, errMsg, limit, action.resumeAt, turn, err);
       case 'credentialRejected':
         this.reportCredentialRejection(chatId, errMsg, turn.userMessageSeq);
         idle();
@@ -569,66 +542,44 @@ export class FailureHandler {
     };
   }
 
-  private parkOnLimit(
+  /**
+   * No account this chat may use has credit: the turn waits (retryPolicy.ts `credit`). It is owed, not failed: no error
+   * row, no message, no `errored` status. It is released at the stated reset, or by the first reading that shows credit.
+   */
+  private waitForCredit(
     chatId: string,
     errMsg: string,
     limit: LimitFacts | undefined,
-    action: Extract<FailureAction, { kind: 'limitPark' }>,
+    resumeAt: number | undefined,
     turn: TurnRun,
+    err: unknown,
   ): FailureOutcome {
     const { host } = this;
-    const { next, resumeAt, statedResetsAt } = action;
     const now = host.now();
-    const hold = this.limitMet(chatId, errMsg, limit, statedResetsAt);
+    const hold = this.limitMet(chatId, errMsg, limit, resumeAt);
     host.parks.park(chatId, {
       message: turn.prompt,
       localId: turn.localId,
       retryOfSeq: turn.anchorSeq,
       taken: turn.acknowledged,
-      limitNext: next,
       limit: hold,
       ...(resumeAt !== undefined ? { resumeAt } : {}),
     });
-    // A usage limit is a failed turn that happens to be owed: `errored`, with patch's own words as
-    // the last error. The transcript bubble carries the detail, so a short wait gets no error row.
-    const stated = statedLimitOf(limit);
-    const message =
-      stated === undefined
-        ? errMsg
-        : limitFailureMessage(stated, {
-            ...(hold.accountLabel !== undefined ? { accountLabel: hold.accountLabel } : {}),
-            ...(hold.resetsAt !== undefined ? { resetsAt: hold.resetsAt } : {}),
-          });
-    // On disk too: chat state is memory, and the boot re-arm reads the reason for the park back.
-    // `status` stays `active`: a parked turn is a chat with work owed, not a dead one.
-    const detail: LastError = { code: 'sdk_error', message, at: now, outOfCredit: true };
-    host.chatState.setLastError(chatId, detail);
-    host.chatState.setActivity(chatId, 'errored');
-    const provider = providerErrorOf(
-      harnessTraitsForModel(host.chatState.get(chatId)?.model).backendId,
-      errMsg,
-    );
-    if (resumeAt === undefined || resumeAt - now > LONG_CREDIT_WAIT_MS) {
-      turn.events.emit(this.emitError(turn, 'sdk_error', message, provider));
-    }
-    this.persistError(chatId, detail);
+    host.chatState.setActivity(chatId, 'idle');
     host.emitState(chatId);
-    if (resumeAt === undefined) {
-      host.parks.disarm(chatId);
-      host.logger.warn(
-        { chatId, next, errMsg },
-        next === 'switch_provider'
-          ? 'limit hit — turn paused until the reset; the chat offers a provider switch and nothing runs until the user chooses'
-          : 'out of credit or no stated reset — turn parked until the user continues it',
-      );
-    } else {
-      host.logger.warn(
-        { chatId, resumeAt, delayMs: resumeAt - now },
-        'rate limit hit — scheduling auto-resume',
-      );
-      host.parks.armReset(chatId, resumeAt);
-    }
-    return { turnError: { code: 'sdk_error', message, provider } };
+    host.logger.warn(
+      {
+        chatId,
+        resumeAt: resumeAt ?? null,
+        delayMs: resumeAt !== undefined ? resumeAt - now : null,
+        err,
+      },
+      resumeAt !== undefined
+        ? 'out of credit: the turn waits for the reset or for credit on an account it may use'
+        : 'out of credit, no reset stated: the turn waits for credit on an account it may use',
+    );
+    if (resumeAt !== undefined) host.parks.armReset(chatId, resumeAt);
+    return { turnError: undefined };
   }
 
   /**
@@ -709,24 +660,7 @@ export class FailureHandler {
         : action.hostOutOfCredit
           ? `Usage limit reached — every account on this host is out of credit. The turn also failed with: ${errMsg}`
           : errMsg;
-    // THE PARK COMES BEFORE THE RECORD OF THE FAILURE: a restart reads a failed turn nothing owes as
-    // settled, so a host that dies between the two must find the turn owed.
-    if (turn.policy.parks && blockedOnCredit) {
-      host.parks.park(chatId, {
-        message: turn.prompt,
-        localId: turn.localId,
-        retryOfSeq: turn.anchorSeq,
-        taken: turn.acknowledged,
-        limitNext: 'ask',
-        ...(block ? { limit: block } : {}),
-      });
-    }
-    const detail = {
-      code,
-      message,
-      at: host.now(),
-      ...(blockedOnCredit ? { outOfCredit: true as const } : {}),
-    };
+    const detail = { code, message, at: host.now() };
     const provider = providerErrorOf(traits.backendId, errMsg);
     const errorEvent = this.emitError(turn, code, message, provider);
     if (sessionInvalid) host.chatState.setLastError(chatId, detail);

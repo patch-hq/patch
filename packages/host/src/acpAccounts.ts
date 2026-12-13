@@ -26,8 +26,6 @@ export interface AcpRoute {
   strategy: AccountStrategy;
   /** The account the chat is locked to; it is the only candidate. */
   preferred?: string | undefined;
-  /** The limit behaviour is `other_account`: a locked chat runs elsewhere while its account is spent. */
-  resumeOnAnyAccount?: boolean;
 }
 
 export interface AcpAccountsOptions {
@@ -217,9 +215,6 @@ export class AcpAccounts {
     return {
       strategy: route.strategy,
       ...(route.preferred !== undefined ? { preferred: route.preferred } : {}),
-      ...(route.resumeOnAnyAccount !== undefined
-        ? { resumeOnAnyAccount: route.resumeOnAnyAccount }
-        : {}),
     };
   }
 

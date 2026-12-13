@@ -48,10 +48,8 @@ describe('routing never hands out a known-limited account', () => {
     r.markExhausted('b', 'weekly limit', NOW + 13 * HOUR);
     expect(r.startTurn(accounts)).toBeUndefined();
     expect(r.spentInRoute(accounts).map((s) => s.accountId)).toEqual(['a', 'b']);
-    // A chat locked to the Bedrock account that may continue elsewhere: still
-    // nowhere, because the elsewhere is spent.
-    const locked = { preferred: 'bed', resumeOnAnyAccount: true };
-    expect(r.startTurn(accounts, locked)).toBeUndefined();
+    // A chat locked to the Bedrock account: nowhere either.
+    expect(r.startTurn(accounts, { preferred: 'bed' })).toBeUndefined();
   });
 
   it('failover skips a spent account and lands on the one with credit', () => {
@@ -71,9 +69,7 @@ describe('routing never hands out a known-limited account', () => {
     ];
     expect(r.startTurn(accounts)).toBe('b');
     expect(r.usableAccounts(accounts)).toEqual(['b']);
-    // Locked to it with other_account: moves off it.
-    expect(r.startTurn(accounts, { preferred: 'a', resumeOnAnyAccount: true })).toBe('b');
-    // Locked to it, and may not move: waits on it, with its reset.
+    // Locked to it: waits on it, with its reset.
     expect(r.startTurn(accounts, { preferred: 'a' })).toBeUndefined();
     expect(r.spentInRoute(accounts, { preferred: 'a' })).toEqual([
       { accountId: 'a', capped: false, kind: 'limit', resetsAt: NOW + 3 * HOUR },

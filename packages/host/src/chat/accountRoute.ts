@@ -6,7 +6,6 @@
 export class AccountRoute {
   private readonly ranOnMap = new Map<string, string>();
   private readonly tried = new Map<string, Set<string>>();
-  private readonly anyAccount = new Set<string>();
 
   /** The account the chat's latest turn resolved onto; stands after the turn so late usage readings still attribute. */
   readonly ranOn: ReadonlyMap<string, string> = this.ranOnMap;
@@ -29,15 +28,6 @@ export class AccountRoute {
     this.tried.set(chatId, new Set(accounts));
   }
 
-  /** Run past the chat's account lock for this turn (resumed by hand). */
-  allowAnyAccount(chatId: string): void {
-    this.anyAccount.add(chatId);
-  }
-
-  runsOnAnyAccount(chatId: string): boolean {
-    return this.anyAccount.has(chatId);
-  }
-
   /** Every account is eligible again: the situation the tried set recorded is over. */
   forgetTried(chatId: string): void {
     this.tried.delete(chatId);
@@ -46,6 +36,5 @@ export class AccountRoute {
   /** A turn settled or was stopped: it owes nothing to the accounts it was bounced between. */
   endAttempts(chatId: string): void {
     this.tried.delete(chatId);
-    this.anyAccount.delete(chatId);
   }
 }

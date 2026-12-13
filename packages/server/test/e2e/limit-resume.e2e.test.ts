@@ -50,7 +50,6 @@ describe('e2e: released turns after a limit', () => {
         },
       }),
     });
-    h.daemon.parks.setLimitBehaviour('other_account');
     const jwt = await h.mintSurface('srf-limit-resume');
     const ids: string[] = [];
     for (let i = 0; i < 3; i++) {

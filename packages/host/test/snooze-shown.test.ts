@@ -1,5 +1,5 @@
-// A snoozed chat that needs the user is shown by its state frame and stays snoozed (spec/04 § Snooze):
-// Hidden and Snoozed read the same "needs you", and the chat drops back when that settles.
+// A snoozed chat that gets stuck on a person leaves its snooze and says why; one that only reports is shown by its
+// state frame and stays snoozed (spec/04 § Snooze). Hidden reads the same "needs you", and drops back when it settles.
 
 import { describe, it, expect } from 'vitest';
 import { mkdtempSync, realpathSync } from 'node:fs';
@@ -42,11 +42,15 @@ describe('needs the user', () => {
     daemon.shutdown();
   });
 
-  it('shows it for a turn that failed', async () => {
+  it('a turn that failed ends the snooze, and says why in the chat', async () => {
     const { daemon, id } = await chat();
     await daemon.snooze.set(id, T0 + 60_000);
     daemon.chatState.setActivity(id, 'errored');
-    expect(daemon.stateEvent.build(id)?.snoozeShown).toBe(true);
+    daemon.emitState(id);
+    expect(daemon.chatState.get(id)?.snoozedUntil).toBeNull();
+    expect(JSON.stringify(daemon.chatLog.read(id))).toContain(
+      'Snooze ended: its last turn failed.',
+    );
     daemon.shutdown();
   });
 

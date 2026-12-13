@@ -63,7 +63,6 @@ function setup() {
     now: () => Date.now(),
     generateChatId: () => 'chat-q',
   });
-  daemon.parks.setLimitBehaviour('other_account');
   return { daemon, events, folder, metaStore, state };
 }
 

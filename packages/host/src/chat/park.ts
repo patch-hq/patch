@@ -1,5 +1,4 @@
-import { DEFAULT_LIMIT_BEHAVIOUR, type LimitBehaviour } from '@patch/wire';
-import type { LimitNext, TurnLimit } from '@patch/wire';
+import type { TurnLimit } from '@patch/wire';
 import { harnessTraitsForModel } from '../harnesses.js';
 import type { ChatPart } from './context.js';
 import { KeyedTimers } from './keyedTimers.js';
@@ -10,7 +9,7 @@ const WAIT_TIMER = '\0wait:';
 
 export type ParkHost = ChatPart<
   'recovery' | 'accounts' | 'runs' | 'refusals' | 'startup',
-  'resumeAdmitTimeoutMs' | 'providerReachable' | 'retryDelayMs'
+  'resumeAdmitTimeoutMs' | 'providerReachable' | 'retryDelayMs' | 'accountService'
 >;
 
 export interface ParkRequest {
@@ -20,7 +19,6 @@ export interface ParkRequest {
   retryOfSeq: number | undefined;
   /** The provider took the turn's message before it stopped. */
   taken?: boolean;
-  limitNext?: LimitNext;
   limit?: TurnLimit;
   resumeAt?: number;
 }
@@ -52,7 +50,6 @@ const branchKey = (chatId: string, branchId: string): string => `${chatId}\0${br
 export class ParkRegistry {
   private readonly timers = new KeyedTimers();
   private readonly armed = new Set<string>();
-  private behaviour: LimitBehaviour = DEFAULT_LIMIT_BEHAVIOUR;
   private readonly scopeResets = new Map<string, { session?: number; week?: number }>();
 
   private readonly line: Array<{ chatId: string; start: () => Promise<void> | undefined }> = [];
@@ -66,14 +63,6 @@ export class ParkRegistry {
   private readonly branchWaits = new Map<string, BranchWait>();
 
   constructor(private readonly host: ParkHost) {}
-
-  get limitBehaviour(): LimitBehaviour {
-    return this.behaviour;
-  }
-
-  setLimitBehaviour(behaviour: LimitBehaviour): void {
-    this.behaviour = behaviour;
-  }
 
   // -- what is waiting -------------------------------------------------------
 
@@ -97,7 +86,6 @@ export class ParkRegistry {
         ...(req.retryOfSeq !== undefined ? { retryOfSeq: req.retryOfSeq } : {}),
         ...(req.taken ? { taken: true as const } : {}),
         waitingFor,
-        ...(req.limitNext !== undefined ? { limitNext: req.limitNext } : {}),
         ...(req.limit !== undefined ? { limit: req.limit } : {}),
       },
       req.resumeAt,
@@ -310,7 +298,6 @@ export class ParkRegistry {
     this.host.recovery.unpark(chatId);
     // The user is asserting the situation changed: the spent account is eligible again.
     this.host.accounts.forgetTried(chatId);
-    this.host.accounts.allowAnyAccount(chatId);
     // Before the re-send: a send that re-acks a duplicate localId emits no state.
     if (pending) this.host.recovery.markSending(chatId);
     this.host.emitState(chatId);
@@ -340,29 +327,28 @@ export class ParkRegistry {
     return `${kind}-resume-${chatId}-${this.host.now()}`;
   }
 
-  /** What a parked chat waits for: its own recorded behaviour, else the current setting. */
-  private limitNextOf(chatId: string): LimitNext {
-    return this.host.recovery.parked(chatId)?.limitNext ?? this.behaviour;
-  }
-
   /**
-   * Credit is seen somewhere (spec/10 § Limits): every chat stopped for credit is told and
-   * shows Continue. Nothing is started. Returns how many chats were newly told.
+   * Credit is seen somewhere (a reading, a sign-in, a cap lifted): every chat waiting for credit whose own route now
+   * has an account with some goes through the resume line. A pinned chat's route is its account alone, an Automatic
+   * chat's is the whole order, so one account's return releases only the chats that may use it. Returns how many.
    */
-  offerCredit(): number {
-    let offered = 0;
-    for (const chatId of this.host.recovery.creditParks()) {
-      if (!harnessTraitsForModel(this.host.chatState.get(chatId)?.model).rateLimitSweeps) continue;
-      if (!this.host.recovery.offerCredit(chatId)) continue;
-      this.host.emitState(chatId);
-      offered += 1;
-    }
-    return offered;
+  creditSeen(): number {
+    return this.host.recovery.creditParks().filter((chatId) => this.releaseIfCredit(chatId)).length;
+  }
+
+  /** Release a chat waiting for credit when its own route has an account with some; true when it did. */
+  releaseIfCredit(chatId: string): boolean {
+    if (!this.host.recovery.parkedOnCredit(chatId)) return false;
+    if (!harnessTraitsForModel(this.host.chatState.get(chatId)?.model).rateLimitSweeps)
+      return false;
+    if (this.host.opts.accountService.hostOutOfCredit(chatId) === true) return false;
+    this.enqueue(chatId, () => this.release(chatId));
+    return true;
   }
 
   /**
-   * After a restart: a park whose stated reset has passed is released, and one whose reset is
-   * still ahead has its reset re-armed. A park with no stated reset waits for the user.
+   * After a restart: a park whose stated reset has passed is released, and one whose reset is still ahead has its
+   * reset re-armed. A park with no stated reset waits for the first reading that shows credit.
    */
   releaseRestored(): { released: string[]; armed: string[] } {
     const released: string[] = [];
@@ -370,8 +356,6 @@ export class ParkRegistry {
     const now = this.host.now();
     for (const chatId of this.host.recovery.creditParks()) {
       if (this.armed.has(chatId) || this.host.runs.has(chatId)) continue;
-      const next = this.limitNextOf(chatId);
-      if (next === 'ask' || next === 'switch_provider') continue;
       const resetsAt = this.host.recovery.parked(chatId)?.limit?.resetsAt;
       if (resetsAt === undefined) continue;
       if (resetsAt <= now) {
@@ -383,8 +367,9 @@ export class ParkRegistry {
         this.host.emitState(chatId);
       }
     }
-    // The waits for a connection did not survive the restart: look once now.
+    // The waits for a connection did not survive the restart: look once now. So did no credit wait for a reading.
     if (this.host.recovery.connectionParks().length > 0) this.lookForConnection();
+    this.creditSeen();
     if (released.length + armed.length > 0) {
       this.host.logger.info(
         { released, armed },

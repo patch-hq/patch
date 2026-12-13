@@ -20,8 +20,6 @@ export type OwedState =
       turn: PendingTurn;
       /** ms-epoch a timer will release it; absent while it waits for the user or for credit. */
       resumeAt?: number;
-      /** Credit has been seen since the turn stopped for credit: Continue is offered. */
-      creditReturned?: boolean;
     };
 
 export interface OwedTurnInput {
@@ -114,15 +112,10 @@ export class RecoveryOwner {
     return [...this.states.keys()].filter((id) => this.parkedOnConnection(id));
   }
 
-  /** The park's release time, and whether credit has since come back. */
-  parkState(chatId: string): { resumeAt?: number; creditReturned?: boolean } {
+  /** The park's release time. */
+  parkState(chatId: string): { resumeAt?: number } {
     const s = this.states.get(chatId);
-    return s?.kind === 'parked'
-      ? {
-          ...(s.resumeAt !== undefined ? { resumeAt: s.resumeAt } : {}),
-          ...(s.creditReturned ? { creditReturned: true } : {}),
-        }
-      : {};
+    return s?.kind === 'parked' && s.resumeAt !== undefined ? { resumeAt: s.resumeAt } : {};
   }
 
   /** Arm (or clear, with undefined) when the parked turn is released. */
@@ -131,14 +124,6 @@ export class RecoveryOwner {
     if (s?.kind !== 'parked') return;
     if (at === undefined) delete s.resumeAt;
     else s.resumeAt = at;
-  }
-
-  /** Credit is back for a chat parked on credit; false when it was told already or is not parked. */
-  offerCredit(chatId: string): boolean {
-    const s = this.states.get(chatId);
-    if (s?.kind !== 'parked' || s.creditReturned) return false;
-    s.creditReturned = true;
-    return true;
   }
 
   /** The owed head to keep on disk while its turn has not started running. */

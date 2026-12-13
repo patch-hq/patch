@@ -72,7 +72,6 @@ function setup(opts: { err: () => Error; autoResume?: boolean; accountBlocked?: 
     now: () => NOW,
     generateChatId: () => 'chat-1',
   });
-  daemon.parks.setLimitBehaviour(opts.autoResume === true ? 'other_account' : 'switch_provider');
   return { daemon, events, logs, folder, metaStore, runs };
 }
 
@@ -87,18 +86,12 @@ const statedLimit = (): TurnFailedError =>
 const errorsIn = (events: WireEvent[]): ChatErrorEvent[] =>
   events.filter((e): e is ChatErrorEvent => e.type === 'chat.error');
 
-describe('a limit failure nobody parked', () => {
-  it('reports it in patch’s words, not the provider’s', async () => {
+describe('a limit failure', () => {
+  it('is a wait, so it says nothing as an error, in patch’s words or the provider’s', async () => {
     const { daemon, events, folder } = setup({ err: statedLimit });
     const chatId = await daemon.spawner.spawn({ folder });
     await daemon.pump.sendInput({ chatId, message: 'go' });
-    const errs = errorsIn(events);
-    expect(errs).toHaveLength(1);
-    expect(errs[0]?.error.code).toBe('sdk_error');
-    expect(errs[0]?.error.message).not.toMatch(/spend limit/i);
-    expect(errs[0]?.error.message).not.toMatch(/claude\.ai/i);
-    expect(errs[0]?.error.message).toMatch(/usage limit reached/i);
-    expect(errs[0]?.error.message).toMatch(/weekly window/i);
+    expect(errorsIn(events)).toHaveLength(0);
     daemon.shutdown();
   });
 
@@ -110,7 +103,7 @@ describe('a limit failure nobody parked', () => {
     const chatId = await daemon.spawner.spawn({ folder });
     await daemon.pump.sendInput({ chatId, message: 'go' });
     const last = lastOwed(events);
-    expect(last?.resumeAt).toBeUndefined();
+    expect(last?.resumeAt).toBe(RESETS_AT);
     expect(last?.scope).toBe('week');
     expect(last?.accountLabel).toBe('Default');
     expect(last?.resetsAt).toBe(RESETS_AT);
@@ -119,15 +112,12 @@ describe('a limit failure nobody parked', () => {
     daemon.shutdown();
   });
 
-  it('keeps the provider’s sentence out of what a restart reads back', async () => {
+  it('records no error for a restart to read back, and keeps the provider’s sentence in the log', async () => {
     const { daemon, folder, metaStore, logs } = setup({ err: statedLimit });
     const chatId = await daemon.spawner.spawn({ folder });
     await daemon.pump.sendInput({ chatId, message: 'go' });
-    const stored = metaStore.read(chatId)?.lastError;
-    expect(stored?.message).not.toMatch(/spend limit/i);
-    expect(stored?.message).toMatch(/usage limit reached/i);
-    expect(daemon.chatState.get(chatId)?.lastError?.message).toBe(stored?.message);
-    // …while the log — the one place a diagnosis is done — still has it in full.
+    expect(metaStore.read(chatId)?.lastError).toBeUndefined();
+    // The log — the one place a diagnosis is done — has it in full.
     expect(logs.join('\n')).toContain('cc_cli_limit_message');
     daemon.shutdown();
   });
@@ -222,7 +212,7 @@ describe('a failure patch has no structured account of', () => {
 
 describe('a limit failure that IS parked', () => {
   it('still emits no error at all — the pause is the report', async () => {
-    const { daemon, events, folder } = setup({ err: statedLimit, autoResume: true });
+    const { daemon, events, folder } = setup({ err: statedLimit });
     const chatId = await daemon.spawner.spawn({ folder });
     await daemon.pump.sendInput({ chatId, message: 'go' });
     expect(errorsIn(events)).toHaveLength(0);
@@ -233,21 +223,13 @@ describe('a limit failure that IS parked', () => {
   });
 });
 
-describe('a limit failure that WAS parked for auto-resume', () => {
-  it('shows as errored, not idle, so the badge is a triangle and the notification a failure', async () => {
-    const { daemon, events, folder } = setup({ err: statedLimit, autoResume: true });
+describe('a limit failure that waits for credit', () => {
+  it('leaves the chat idle, not errored: it is waiting, nothing failed', async () => {
+    const { daemon, events, folder } = setup({ err: statedLimit });
     const chatId = await daemon.spawner.spawn({ folder });
     await daemon.pump.sendInput({ chatId, message: 'go' });
     expect(lastOwed(events)?.resumeAt).toBe(RESETS_AT);
-    // The host states the turn's end and the provider's words; the server
-    // decides what that makes the chat (spec/12 § Limits and sign-in).
-    const end = events.findLast(
-      (e): e is Extract<WireEvent, { type: 'chat.turn_ended' }> => e.type === 'chat.turn_ended',
-    );
-    expect(end?.outcome).toBe('failed');
-    expect(end?.error?.message).toMatch(/usage limit reached/i);
-    expect(end?.error?.message).not.toMatch(/spend limit/i);
-    // The bubble already says it; a second chat.error row would be the same news twice.
+    expect(daemon.chatState.get(chatId)?.activity).toBe('idle');
     expect(errorsIn(events)).toHaveLength(0);
     daemon.shutdown();
   });

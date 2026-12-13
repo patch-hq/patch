@@ -548,7 +548,6 @@ async function startHost(
   // Apply persisted auto-resume setting before hydrate so any in-flight chats
   // restored from disk get the right setting immediately.
   daemon.setAutoJobs(settings.autoJobs);
-  daemon.parks.setLimitBehaviour(settings.limitBehaviour);
   daemon.permissions.setQuestionExpiry({
     enabled: settings.questionExpiry,
     seconds: settings.questionExpirySeconds,

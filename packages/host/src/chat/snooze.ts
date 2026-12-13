@@ -5,16 +5,17 @@ import { assertOrdinaryThread } from './errors.js';
 import { SnoozeClock } from './snoozeClock.js';
 import { SnoozeRecords } from './snoozeRecords.js';
 
-export type SnoozeHost = ChatPart<'chatLog' | 'pending' | 'sessionTurns' | 'stateEvent'>;
+export type SnoozeHost = ChatPart<'chatLog' | 'pending' | 'sessionTurns' | 'stateEvent' | 'events'>;
 
-/** Why a snooze ended: the person, an agent (a message into the chat, an urgent notification), its time, or its work being done. */
-export type SnoozeEnd = 'user' | 'time' | 'done';
+/** Why a snooze ended: the person, an agent (a message into the chat, an urgent notification), its time, its work being done, or the chat stopping and needing a person. */
+export type SnoozeEnd = 'user' | 'time' | 'done' | 'attention';
 
 /**
  * Snooze (spec/04 § Snooze): `snoozedUntil` is an absolute epoch ms, or SNOOZE_UNTIL_COMPLETE, which
  * ends when `PendingWork.holds` says the chat has nothing left to wait for. Orthogonal to status:
- * the chat keeps running, only where it is listed changes. A chat that needs the user is shown by
- * its state frame (`snoozeShown`) and stays snoozed; nothing here reacts to it.
+ * the chat keeps running, only where it is listed changes. A chat that gets stuck (a failed turn, a wait for
+ * credit) leaves its snooze at once and says why in the chat. One that asks or reports is shown by its state frame
+ * (`snoozeShown`) and stays snoozed.
  */
 export class ChatSnooze {
   readonly records: SnoozeRecords;
@@ -92,6 +93,13 @@ export class ChatSnooze {
   evaluate(chatId: string): void {
     this.records.follow(chatId);
     const state = this.host.chatState.get(chatId);
+    const why = state?.snoozedUntil != null ? this.host.stateEvent.attention(chatId) : null;
+    if (why !== null) {
+      this.end(chatId, 'attention');
+      const text = `Snooze ended: ${why}.`;
+      this.host.events.notice(chatId, text, { type: 'notice', text });
+      return;
+    }
     if (state?.snoozedUntil !== SNOOZE_UNTIL_COMPLETE || this.host.pending.holds(chatId)) return;
     const members = this.members(state);
     for (const id of members) if (this.host.pending.holds(id)) return;

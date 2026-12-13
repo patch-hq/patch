@@ -66,17 +66,6 @@ describe('a capped Bedrock account', () => {
     expect(r.effectiveAccount(accounts)).toBeUndefined();
   });
 
-  it('a locked chat that may continue on another account moves off a capped lock', () => {
-    const r = new AccountRotation(() => NOW);
-    const accounts: FailoverAccount[] = [
-      { id: 'bed', connected: true, auto: false, capped: true },
-      { id: 'oauth', connected: true },
-    ];
-    expect(r.effectiveAccount(accounts, { preferred: 'bed', resumeOnAnyAccount: true })).toBe(
-      'oauth',
-    );
-  });
-
   it('says it is the monthly cap, names the account, and when it lifts', () => {
     expect(bedrockCapRefusal('Work AWS', NOW)).toBe(
       'Work AWS: Monthly spending cap reached. It is limited until 2026-12-01T00:00:00Z.',

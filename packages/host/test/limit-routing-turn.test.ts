@@ -41,7 +41,7 @@ function failingBackend(runs: { n: number }, err: () => Error): SdkBackend {
   });
 }
 
-function setup(opts: { err: () => Error; autoResume?: boolean; accountBlocked?: boolean }) {
+function setup(opts: { err: () => Error; accountBlocked?: boolean }) {
   const home = mkdtempSync(join(tmpdir(), 'patch-limitprose-'));
   const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-limitprose-f-')));
   const metaStore = createMetaStore(home);
@@ -72,7 +72,6 @@ function setup(opts: { err: () => Error; autoResume?: boolean; accountBlocked?: 
     now: () => NOW,
     generateChatId: () => 'chat-1',
   });
-  daemon.parks.setLimitBehaviour(opts.autoResume === true ? 'other_account' : 'switch_provider');
   return { daemon, events, logs, folder, metaStore, runs };
 }
 
@@ -80,7 +79,6 @@ describe('a failure that states its reset in wording patch does not list', () =>
   it('parks on a structured resetsAt alone, off the retry ladder', async () => {
     const { daemon, events, folder, logs, runs } = setup({
       err: () => new TurnFailedError('Something unrecognised went wrong', { resetsAt: RESETS_AT }),
-      autoResume: true,
     });
     const chatId = await daemon.spawner.spawn({ folder });
     await daemon.pump.sendInput({ chatId, message: 'go' });
@@ -94,7 +92,7 @@ describe('a failure that states its reset in wording patch does not list', () =>
     const iso = new Date(RESETS_AT).toISOString().replace(/\.\d{3}Z$/, 'Z');
     const { daemon, events, folder } = setup({
       err: () => new Error(`Claude Code process exited. It resets at ${iso}.`),
-      autoResume: true,
+      accountBlocked: false,
     });
     const chatId = await daemon.spawner.spawn({ folder });
     await daemon.pump.sendInput({ chatId, message: 'go' });
@@ -118,7 +116,6 @@ describe('the block says how the host routes', () => {
   it('carries the strategy and how many accounts are out', async () => {
     const { daemon, events, folder } = setup({
       err: () => new TurnFailedError('limit', { status: 'rejected', resetsAt: RESETS_AT }),
-      autoResume: true,
     });
     const chatId = await daemon.spawner.spawn({ folder });
     await daemon.pump.sendInput({ chatId, message: 'go' });

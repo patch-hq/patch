@@ -120,30 +120,17 @@ export class ChatSettings {
    */
   setPreferredAccount(chatId: string, accountId: string | null): void {
     const { host } = this;
-    let previous: string | undefined;
     host.lifecycle.changeChat(
       chatId,
       (s) => {
-        previous = s.preferredAccountId;
         if (accountId === null) delete s.preferredAccountId;
         else s.preferredAccountId = accountId;
         return { preferredAccountId: accountId ?? undefined };
       },
       { touch: false },
     );
-    // Subagents inherit the parent's lock, so they follow it when it moves.
-    // Only those still on the old lock: one given its own account stays there.
-    if (previous !== undefined && previous !== accountId) {
-      for (const child of host.chatState.list()) {
-        if (child.subagent?.parentChatId === chatId && child.preferredAccountId === previous) {
-          this.setPreferredAccount(child.chatId, accountId);
-        }
-      }
-    }
-    // A chat waiting out its old account's limit has a new account to try.
-    if (host.parks.waitingOnCredit(chatId)) {
-      host.parks.resumeNow(chatId);
-    }
+    // A chat waiting out its old account's limit goes on at once when its new route has credit.
+    host.parks.releaseIfCredit(chatId);
   }
 
   /**

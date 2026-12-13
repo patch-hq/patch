@@ -73,7 +73,6 @@ function setup(opts: { autoResume?: boolean } = {}) {
     now: () => NOW,
     generateChatId: () => 'chat-1',
   });
-  daemon.parks.setLimitBehaviour(opts.autoResume === true ? 'other_account' : 'switch_provider');
   return { daemon, events, logs, folder, metaStore, runs };
 }
 

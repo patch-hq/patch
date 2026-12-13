@@ -169,13 +169,22 @@ export class StateEventBuilder {
   needsUser(chatId: string): boolean {
     const state = this.host.chatState.get(chatId);
     if (!state) return false;
-    const activity = this.aggregateActivity(chatId);
     return (
       state.declaredStatus !== null ||
       this.host.permissions.hasPending(chatId) ||
-      activity === 'awaiting-permission' ||
-      activity === 'errored'
+      this.aggregateActivity(chatId) === 'awaiting-permission' ||
+      this.attention(chatId) !== null
     );
+  }
+
+  /**
+   * Why the chat is stuck, in words; null when it is not: its last turn failed, or it waits for credit. A snoozed
+   * chat that is stuck leaves its snooze; one that asks or reports is shown and stays snoozed.
+   */
+  attention(chatId: string): string | null {
+    if (this.aggregateActivity(chatId) === 'errored') return 'its last turn failed';
+    if (this.host.recovery.parkedOnCredit(chatId)) return 'it is waiting for credit';
+    return null;
   }
 
   private goals(s: ChatState) {

@@ -197,7 +197,7 @@ export interface RouteOptions {
   strategy?: AccountStrategy;
   /**
    * The key the chat is locked to. It is the ONLY candidate: when it is spent
-   * the chat waits or shows the limit card, it does not move to another key.
+   * the chat waits for that key's return, it does not move to another key.
    * Only the absence of a lock (Automatic) follows the strategy. An id the store
    * no longer holds is ignored here: the chat runs on the host's keys rather
    * than on nothing.
@@ -211,13 +211,6 @@ export interface RouteOptions {
    * settings is the other case: ignored, and the chat follows the strategy.)
    */
   preferredHeldElsewhere?: boolean;
-  /**
-   * Auto-resume is on, so a lock does not hold a turn back while its key is
-   * spent: the chat runs on whichever other key has credit now, rather than
-   * waiting for its own key's reset. The lock itself is untouched — the order is
-   * recomputed every turn, so the chat is back on its key the moment it resets.
-   */
-  resumeOnAnyAccount?: boolean;
   /**
    * The key the chat's live provider session was created on. A session cache
    * belongs to its key, so moving a chat to another key discards the session
@@ -552,11 +545,6 @@ export class AccountRotation {
     }
     const locked = ordered.find((a) => a.id === route.preferred);
     if (!locked) return ordered;
-    if (route.resumeOnAnyAccount === true && locked.connected && !this.spendable(locked)) {
-      // Locked key first, so a host with nothing spendable names the locked
-      // key's limit first; the usable lookups skip it while it is spent.
-      return [locked, ...ordered.filter((a) => a.id !== locked.id)];
-    }
     return [locked];
   }
 

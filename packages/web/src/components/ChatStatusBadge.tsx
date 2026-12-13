@@ -29,8 +29,10 @@ export function badgeDetail(badge: DisplayBadge, row: ChatRow): string | null {
   if (badge === 'errored') return status?.message ?? null;
   if (badge === 'paused' && status?.reason === 'no_connection') return 'Waiting for connection';
   if (badge === 'paused' && status?.reason === 'retrying') return status.message ?? 'Trying again';
-  if (badge === 'paused' && status?.resetsAt !== undefined) {
-    return `Paused until ${formatWhen(status.resetsAt)}`;
+  if (badge === 'paused') {
+    return status?.resetsAt !== undefined
+      ? `Waiting for credit until ${formatWhen(status.resetsAt)}`
+      : 'Waiting for credit';
   }
   if (badge === 'away') {
     if (status?.state === 'queued_offline') return 'Message waiting for the host';

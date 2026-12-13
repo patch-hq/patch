@@ -49,7 +49,7 @@ describe('queueChip', () => {
     ).toBe('Waiting for your approval');
     expect(
       queueChip({ position: 1, delivery: { when: 'tool', since }, pause, now: NOW }).text,
-    ).toBe('Paused · session limit');
+    ).toBe('Paused · waiting for credit');
   });
 
   it('reads Queued whatever the place, from a server that states no delivery', () => {
@@ -73,13 +73,9 @@ describe('creditPause', () => {
   });
   it('never promises a reset that has passed, nor one a person must act on', () => {
     expect(creditPauseText({ kind: 'limit', scope: 'week', resetsAt: NOW - 1 }, NOW)).toBe(
-      'weekly limit · resuming…',
+      'waiting for credit · resuming…',
     );
-    expect(
-      creditPause({
-        chatStatus: { state: 'paused', resetsAt: NOW + 1000, limit: { next: 'ask' } as never },
-      })?.resetsAt,
-    ).toBeNull();
+    expect(creditPauseText({ kind: 'limit', resetsAt: null }, NOW)).toBe('waiting for credit');
   });
   it('formats a reset as the time today, else with the date', () => {
     expect(formatResumeTime(NOW + 3_600_000, NOW)).toMatch(/^\d{2}:\d{2}$/);

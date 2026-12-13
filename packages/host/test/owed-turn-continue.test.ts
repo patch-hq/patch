@@ -76,7 +76,6 @@ function setup(scripts: Script[]) {
     now: () => NOW + clock++,
     generateChatId: () => 'chat-1',
   });
-  daemon.parks.setLimitBehaviour('other_account');
   return { daemon, runs, events, folder, home };
 }
 

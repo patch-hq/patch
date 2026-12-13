@@ -103,7 +103,6 @@ async function parkChats(n: number, opts: { admitTimeoutMs?: number } = {}) {
 
     ...(opts.admitTimeoutMs !== undefined ? { resumeAdmitTimeoutMs: opts.admitTimeoutMs } : {}),
   });
-  daemon.parks.setLimitBehaviour('other_account');
   const ids: string[] = [];
   for (let i = 0; i < n; i += 1) {
     const chatId = await daemon.spawner.spawn({ folder });
@@ -245,7 +244,6 @@ describe('a turn resumed onto a session with no transcript', () => {
       })(),
       generateChatId: () => 'chat-dead',
     });
-    daemon.parks.setLimitBehaviour('other_account');
     return { daemon, folder, seen, mode };
   };
 
@@ -317,7 +315,6 @@ describe('a chat that never answered anything', () => {
       })(),
       generateChatId: () => 'chat-husk',
     });
-    daemon.parks.setLimitBehaviour('other_account');
     const chatId = await daemon.spawner.spawn({ folder });
     // Its first and only turn dies on the limit: a user prompt in the log, no answer.
     await daemon.pump.sendInput({ chatId, message: 'the prompt', localId: 'l1' });

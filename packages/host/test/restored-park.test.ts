@@ -52,7 +52,6 @@ function host(
   opts: {
     outOfCredit?: () => boolean;
     resetsAt?: () => number | undefined;
-    behaviour?: 'other_account' | 'switch_provider';
   } = {},
 ) {
   const events: WireEvent[] = [];
@@ -74,7 +73,6 @@ function host(
     logger: silent,
     generateChatId: () => 'chat-parked',
   });
-  daemon.parks.setLimitBehaviour(opts.behaviour ?? 'other_account');
   const lastState = () =>
     events
       .filter((e): e is Extract<WireEvent, { type: 'chat.state' }> => e.type === 'chat.state')
@@ -91,15 +89,12 @@ const until = async (done: () => boolean, ms = 3000): Promise<void> => {
  * time; a function is given the moment of parking, so a reset meant to be "a little ahead" is
  * measured from the park and not from before the (load-dependent) work of getting there.
  */
-async function parkThenRestart(
-  reset: number | ((parkedAt: number) => number),
-  behaviour: 'other_account' | 'switch_provider' = 'other_account',
-) {
+async function parkThenRestart(reset: number | ((parkedAt: number) => number)) {
   let resetsAt = typeof reset === 'number' ? reset : 0;
   const home = mkdtempSync(join(tmpdir(), 'patch-restored-park-'));
   const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-restored-park-f-')));
   const p: Provider = { limited: true, ran: [] };
-  const first = host(home, p, { resetsAt: () => resetsAt, behaviour });
+  const first = host(home, p, { resetsAt: () => resetsAt });
   if (typeof reset === 'function') resetsAt = reset(Date.now());
   const chatId = await first.daemon.spawner.spawn({ folder });
   await first.daemon.pump.sendInput({ chatId, message: 'the owed turn', localId: 'l1' });
@@ -125,7 +120,7 @@ describe('a park carried across a restart', () => {
       accountId: 'work',
       scope: 'session',
       resetsAt,
-      next: 'other_account',
+      next: 'resume_at_reset',
     });
     second.daemon.shutdown();
   });
@@ -157,13 +152,22 @@ describe('a park carried across a restart', () => {
     second.daemon.shutdown();
   });
 
-  it('a park waiting for the user is left for the user', async () => {
-    const { home, p } = await parkThenRestart(Date.now() + 3_600_000, 'switch_provider');
-    const second = host(home, p, { outOfCredit: () => false, behaviour: 'other_account' });
+  it('a park whose route has credit once the accounts are known is released at once, reset ahead or not', async () => {
+    const { home, chatId, p } = await parkThenRestart(Date.now() + 3_600_000);
+    p.limited = false;
+    const second = host(home, p, { outOfCredit: () => false });
     second.daemon.startup.hydrate();
-    // Recorded as waiting for a provider switch when it parked: a restart and a
-    // changed setting do not make it run on its own.
-    expect(second.daemon.parks.releaseRestored()).toEqual({ released: [], armed: [] });
+    expect(second.daemon.parks.releaseRestored().armed).toEqual([chatId]);
+    await until(() => p.ran.length > 0);
+    expect(p.ran).toEqual(['the owed turn']);
+    second.daemon.shutdown();
+  });
+
+  it('a park whose route still has no credit stays parked until its reset', async () => {
+    const { home, p } = await parkThenRestart(Date.now() + 3_600_000);
+    const second = host(home, p, { outOfCredit: () => true });
+    second.daemon.startup.hydrate();
+    second.daemon.parks.releaseRestored();
     await new Promise((r) => setTimeout(r, 100));
     expect(p.ran).toEqual([]);
     second.daemon.shutdown();

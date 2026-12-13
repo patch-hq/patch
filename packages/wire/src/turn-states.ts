@@ -5,13 +5,7 @@
 // these pure helpers and guess nothing.
 
 import { errorCopy, type ErrorTitle } from './error-copy.js';
-import type {
-  ChatStatusInfo,
-  LimitNext,
-  QueueDelivery,
-  StoppedBy,
-  TurnEndCause,
-} from './events.js';
+import type { ChatStatusInfo, QueueDelivery, StoppedBy, TurnEndCause } from './events.js';
 
 type StatusLike = Pick<
   ChatStatusInfo,
@@ -50,7 +44,6 @@ export function creditPause(
               reason?: string;
               message?: string;
               resetsAt?: number;
-              limit?: { next: LimitNext };
             }
           | undefined;
       }
@@ -58,9 +51,7 @@ export function creditPause(
 ): CreditPause | null {
   const st = row?.chatStatus;
   if (!st) return null;
-  // A pause that waits for the user does not resume at any time (spec/10 § Limits).
-  const waitsForUser = st.limit?.next === 'switch_provider' || st.limit?.next === 'ask';
-  const at = !waitsForUser && st.resetsAt !== undefined && st.resetsAt > 0 ? st.resetsAt : null;
+  const at = st.resetsAt !== undefined && st.resetsAt > 0 ? st.resetsAt : null;
   if (st.state === 'paused' && st.reason === 'no_connection') {
     return { kind: 'connection', resetsAt: null };
   }
@@ -79,23 +70,16 @@ export function creditPause(
   return null;
 }
 
-function limitName(scope: string | undefined): string {
-  if (scope === 'session') return 'session limit';
-  if (scope === 'week') return 'weekly limit';
-  return 'usage limit';
-}
-
-/** What a pause is, in a few words: "session limit · resumes 20:30". */
+/** What a pause is, in a few words: "waiting for credit · resumes 20:30". */
 export function creditPauseText(pause: CreditPause, now: number = Date.now()): string {
   if (pause.kind === 'out') return 'out of credit';
   if (pause.kind === 'signed_out') return 'signed out';
   if (pause.kind === 'connection') return 'no connection';
   if (pause.kind === 'retrying') return pause.detail ?? 'trying again';
-  const name = limitName(pause.scope);
-  if (pause.resetsAt === null) return name;
+  if (pause.resetsAt === null) return 'waiting for credit';
   return pause.resetsAt > now
-    ? `${name} · resumes ${formatResumeTime(pause.resetsAt, now)}`
-    : `${name} · resuming…`;
+    ? `waiting for credit · resumes ${formatResumeTime(pause.resetsAt, now)}`
+    : 'waiting for credit · resuming…';
 }
 
 export interface QueueChip {
@@ -145,8 +129,8 @@ export function queueChip(args: {
               : pause.kind === 'retrying'
                 ? 'The turn is waiting to be tried again; this runs once it goes through'
                 : pause.resetsAt !== null && pause.resetsAt <= now
-                  ? `The ${limitName(pause.scope)} has reset; this runs once the paused turn resumes`
-                  : `The ${limitName(pause.scope)} was reached; this runs once it resets`,
+                  ? 'Credit is back; this runs once the paused turn resumes'
+                  : 'The chat is waiting for credit; this runs once it is back',
       tone: 'held',
     };
   }

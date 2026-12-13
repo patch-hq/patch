@@ -295,7 +295,6 @@ export class ClaudeAccounts {
     store: Store,
     preferredAccountId?: string,
     sessionAccountId?: string,
-    anyAccount?: boolean,
   ): { accounts: FailoverAccount[]; route: RouteOptions } {
     const usage = this.usage;
     return {
@@ -318,9 +317,6 @@ export class ClaudeAccounts {
           ? { preferredHeldElsewhere: true }
           : {}),
         ...(sessionAccountId !== undefined ? { sessionAccount: sessionAccountId } : {}),
-        // A lock is absolute: only the user's own "continue on another account"
-        // for this turn (`anyAccount`) sets it aside.
-        resumeOnAnyAccount: anyAccount === true,
         weekResetsAt: (id) => usage.get(id)?.reading.windows.week?.resetsAt,
         utilization: (id) => {
           const w = usage.get(id)?.reading.windows;
@@ -343,7 +339,6 @@ export class ClaudeAccounts {
       store,
       chatId === undefined ? undefined : daemon.chatState.get(chatId)?.preferredAccountId,
       undefined,
-      chatId === undefined ? undefined : daemon.accounts.runsOnAnyAccount(chatId),
     );
   }
 
@@ -420,7 +415,6 @@ export class ClaudeAccounts {
       store,
       turn?.preferredAccountId,
       turn?.sessionAccountId,
-      turn?.anyAccount,
     );
     // Read before `startTurn`, which moves a round-robin on.
     const first = this.#rotation.order(accounts, route)[0]?.id;
@@ -488,7 +482,7 @@ export class ClaudeAccounts {
   /** Credit is seen: the account's spent mark is cleared and chats stopped for credit are offered Continue. */
   #creditSeen(accountId?: string): void {
     if (accountId !== undefined) this.#rotation.clear(accountId);
-    this.#attached().daemon.parks.offerCredit();
+    this.#attached().daemon.parks.creditSeen();
     this.#publish();
   }
 

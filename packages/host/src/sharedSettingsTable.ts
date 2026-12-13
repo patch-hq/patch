@@ -177,11 +177,7 @@ function table(d: SharedSettingsDeps): Entry[] {
     { take: ['chatNameInterval'] },
     { take: ['autoJobs'], apply: () => daemon.setAutoJobs(s.autoJobs) },
     { take: ['autoResumeRateLimit'] },
-    {
-      take: ['limitBehaviour'],
-      apply: () => daemon.parks.setLimitBehaviour(s.limitBehaviour),
-      log: ['limit behaviour changed', 'limitBehaviour'],
-    },
+    { take: ['limitBehaviour'] },
     { take: ['autoUpdateHosts'] },
     {
       take: ['questionExpiry', 'questionExpirySeconds', 'questionExpiredPrompt'],

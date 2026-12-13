@@ -14,7 +14,7 @@ import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import pino from 'pino';
-import type { HostAccountEvent, LimitBehaviour, SharedAcpAccount, WireEvent } from '@patch/wire';
+import type { HostAccountEvent, SharedAcpAccount, WireEvent } from '@patch/wire';
 import { AcpBackend, AcpLimitError, AcpSignedOutError } from '../src/acpBackend.js';
 import { AcpAccounts, type AcpRoute } from '../src/acpAccounts.js';
 import { AcpRegistry } from '../src/acpRegistry.js';
@@ -70,17 +70,13 @@ describe('AcpAccounts', () => {
     expect(accounts.resolve('fake', { ...priority, preferred: 'a1' })?.id).toBe('a1');
   });
 
-  it('a locked chat runs only on its account, and elsewhere while it is refused only under other_account', () => {
+  it('a locked chat runs only on its account, even while it is refused', () => {
     const accounts = new AcpAccounts();
     accounts.apply([account('a1', 'k1'), account('a2', 'k2')]);
     expect(accounts.resolve('fake', { ...priority, preferred: 'a2' })?.id).toBe('a2');
-    // Refused, locked, no other_account: nowhere else to go.
+    // Refused, locked: nowhere else to go.
     expect(accounts.markLimited('a2', 'quota', { ...priority, preferred: 'a2' })).toBeUndefined();
     expect(accounts.resolve('fake', { ...priority, preferred: 'a2' })?.id).toBe('a2');
-    // Continue on another account: this turn runs on a1; the lock is untouched.
-    const anywhere = { ...priority, preferred: 'a2', resumeOnAnyAccount: true };
-    expect(accounts.markLimited('a2', 'quota', anywhere)).toBe('a1');
-    expect(accounts.resolve('fake', anywhere)?.id).toBe('a1');
     // A lock to an account the agent does not have is ignored.
     expect(accounts.resolve('fake', { ...priority, preferred: 'gone' })?.id).toBe('a1');
   });
@@ -154,10 +150,7 @@ describe('AcpAccounts', () => {
 });
 
 /** A chat on the fake agent, through the chat core and the real ACP adapter, wired as the host wires it. */
-function setup(
-  accountList: SharedAcpAccount[],
-  opts: { limitBehaviour?: LimitBehaviour; preferred?: string } = {},
-) {
+function setup(accountList: SharedAcpAccount[], opts: { preferred?: string } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'acp-failover-'));
   const cwd = join(root, 'cwd');
   const state = join(root, 'agent-state');
@@ -169,11 +162,9 @@ function setup(
     onChange: () => reports.push(accounts.report('d1', 'acp')),
   });
   accounts.apply(accountList);
-  const behaviour = opts.limitBehaviour ?? 'resume_at_reset';
   const route = (preferred?: string): AcpRoute => ({
     strategy: 'priority',
     ...(preferred !== undefined ? { preferred } : {}),
-    resumeOnAnyAccount: behaviour === 'other_account',
   });
   const registry = new AcpRegistry({
     providerKey: () => undefined,
@@ -244,7 +235,6 @@ function setup(
     now: () => 1_700_000_000_000,
     generateChatId: () => 'chat-1',
   });
-  daemon.parks.setLimitBehaviour(behaviour);
   const spawn = async (): Promise<string> => {
     const chatId = await daemon.spawner.spawn({
       folder: cwd,
@@ -302,7 +292,6 @@ describe('a chat on an ACP agent with two accounts', () => {
   it('a chat locked to an account runs on it, and waits on it when it is refused', async () => {
     const t = setup([account('first', GOOD), account('second', SPENT)], {
       preferred: 'second',
-      limitBehaviour: 'switch_provider',
     });
     const chatId = await t.spawn();
     await t.daemon.pump.sendInput({ chatId, message: 'echo', localId: 'l1' });
@@ -315,19 +304,6 @@ describe('a chat on an ACP agent with two accounts', () => {
     const owed = lastOwed(t.events, chatId);
     expect(owed).toMatchObject({ accountId: 'second' });
     expect(owed?.resetsAt).toBeUndefined();
-    await t.end();
-  }, 60_000);
-
-  it('a locked chat continues on another account while its own is refused, under other_account', async () => {
-    const t = setup([account('first', GOOD), account('second', SPENT)], {
-      preferred: 'second',
-      limitBehaviour: 'other_account',
-    });
-    const chatId = await t.spawn();
-    await t.daemon.pump.sendInput({ chatId, message: 'echo', localId: 'l1' });
-    await t.settle(() => t.replies(chatId).length > 0);
-    expect(t.ranOn).toEqual(['second', 'first']);
-    expect(t.replies(chatId)).toEqual(['heard:']);
     await t.end();
   }, 60_000);
 
