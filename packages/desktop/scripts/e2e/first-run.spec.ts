@@ -514,7 +514,7 @@ async function thisComputer(computer: { home: string; userData: string }): Promi
   // model it starts on rather than "Choose a model…".
   // Its sidebar row only shows with Settings → Experimental features on, so
   // open it by address.
-  await welcome.goto(`${new URL(welcome.url()).origin}/app/chats/thread_manager`);
+  await welcome.goto('patch://app/app/chats/thread_manager');
   await expect(welcome.getByTestId('empty-chat-line')).toHaveText(
     'Ask about any of your chats, or have it message them for you.',
   );
@@ -523,7 +523,12 @@ async function thisComputer(computer: { home: string; userData: string }): Promi
   await shot(welcome, 'manager-this-computer');
 
   // Closing every window leaves the server answering: the phone can still reach it.
-  const origin = new URL(welcome.url()).origin;
+  // The server the page talks to, which the window's own address no longer is.
+  const origin = await welcome.evaluate(
+    () => (window as unknown as { patch: { serverOrigin: string } }).patch.serverOrigin,
+  );
+  expect(origin).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
+  expect(welcome.url()).toMatch(/^patch:\/\/app\/app\//);
   for (const w of app.windows()) await w.close();
   await new Promise((r) => setTimeout(r, 2000));
   expect(app.process().exitCode).toBeNull();
