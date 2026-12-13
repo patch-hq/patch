@@ -26,6 +26,7 @@ const { endVoiceNoteSpy } = vi.hoisted(() => ({
 vi.mock('../src/lib/voiceNote', () => ({ endVoiceNote: endVoiceNoteSpy }));
 
 import { VoiceNoteOverlay, noteReadingMs } from '../src/components/VoiceNoteOverlay';
+import { linkWait } from '@patch/wire';
 
 // Every overlay mounted in a test is unmounted after it: a still-mounted one
 // stays subscribed to the store and would arm its own auto-close timer when
@@ -129,6 +130,17 @@ describe('VoiceNoteOverlay — transcribing', () => {
     expect(hasText(r.root, 'Recording…')).toBe(false);
     expect(findHost(r.root, byLabel('Send voice note')).props['disabled']).toBe(true);
     expect(findHost(r.root, byLabel('Cancel voice note')).props['disabled']).toBe(true);
+  });
+});
+
+describe('VoiceNoteOverlay — waiting for the connection', () => {
+  it('reads "Waiting for connection" while the upload waits for the link', () => {
+    recording({ voiceNoteState: 'sending' });
+    linkWait.set(true);
+    const r = renderRN(<VoiceNoteOverlay />);
+    expect(hasText(r.root, 'Waiting for connection')).toBe(true);
+    expect(hasText(r.root, 'Transcribing…')).toBe(false);
+    linkWait.set(false);
   });
 });
 

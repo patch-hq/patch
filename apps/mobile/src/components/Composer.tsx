@@ -29,6 +29,7 @@ import { useHostLink } from './composer/useHostLink';
 import { useSendPipeline, type SendFlags } from './composer/useSendPipeline';
 import { useSlashMenu } from './composer/useSlashMenu';
 import { startDictation } from '../lib/dictation';
+import { useLinkWait } from '../lib/useLinkWait';
 import { startDictationMode } from '../lib/dictationMode';
 import { joinQuotes } from '../lib/composerQuotes';
 import { deriveChatTitle } from '../lib/labels';
@@ -144,6 +145,7 @@ export function Composer({
   submitRef.current = send.sendDraft;
 
   const { micState, dictModeOn } = dictation;
+  const waiting = useLinkWait();
   return (
     <View
       ref={dictation.rootRef}
@@ -191,7 +193,7 @@ export function Composer({
         <DictationWave
           busy={micState === 'transcribing' || (dictModeOn && dictation.dictPending > 0)}
           listening={micState === 'recording' || dictModeOn}
-          busyLabel={dictModeOn ? 'Sending' : 'Transcribing'}
+          busyLabel={dictModeOn ? 'Sending' : waiting ? 'Waiting for connection' : 'Transcribing'}
           onClear={
             editing && !dictModeOn
               ? undefined

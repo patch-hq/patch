@@ -4,6 +4,7 @@ import { Mic } from 'lucide-react-native';
 import { useRouter, type Href } from 'expo-router';
 import { COMPOSER_MIN_HEIGHT } from '../../lib/composerHeight';
 import { warmDictation } from '../../lib/dictation';
+import { useLinkWait } from '../../lib/useLinkWait';
 import { useTheme } from '../../lib/theme';
 import { AnchoredMenu } from '../AnchoredMenu';
 import { ListeningRing } from './ListeningRing';
@@ -37,6 +38,7 @@ export function MicButton({
   disabledReason: string | null;
 }): React.ReactElement {
   const colors = useTheme();
+  const waiting = useLinkWait();
   const router = useRouter();
   const [menuOpen, setMenuOpen] = React.useState(false);
   const { micState, dictModeOn } = dictation;
@@ -82,7 +84,9 @@ export function MicButton({
             disabled
               ? `Dictate unavailable — ${disabledReason ?? 'disconnected'}`
               : micState === 'transcribing'
-                ? 'Transcribing…'
+                ? waiting
+                  ? 'Waiting for connection'
+                  : 'Transcribing…'
                 : 'Dictate into message'
           }
         >

@@ -2,7 +2,8 @@
 // three plainly-named states (spec/15 § Voice states):
 //
 //   recording — pulsing mic, `Recording… 0:05`, cancel + Send
-//   sending   — `Transcribing…` while the clip uploads and is transcribed
+//   sending   — `Transcribing…` while the clip uploads and is transcribed, or
+//               `Waiting for connection` while it cannot be reached
 //   done      — the full transcript of what was heard, scrollable (never
 //               clipped to a line or two), with a close control; it clears
 //               itself after a pause long enough to read it, unless the user
@@ -19,6 +20,7 @@ import { Animated, Easing, Pressable, ScrollView, Text, View } from 'react-nativ
 import { Mic } from 'lucide-react-native';
 import { useVoiceStore } from '../stores/voiceStore';
 import { endVoiceNote } from '../lib/voiceNote';
+import { useLinkWait } from '../lib/useLinkWait';
 import { formatElapsed } from '../lib/callStatus';
 import { fixed, fonts, radii, space, useTheme } from '../lib/theme';
 import { useNow } from './CallParts';
@@ -38,6 +40,7 @@ export function VoiceNoteOverlay(): React.ReactElement | null {
   const chatId = useVoiceStore((s) => s.voiceNoteChatId);
   const transcript = useVoiceStore((s) => s.voiceNoteTranscript);
   const state = useVoiceStore((s) => s.voiceNoteState);
+  const waiting = useLinkWait();
   const partial = useVoiceStore((s) => s.voiceNotePartial);
   const startedAt = useVoiceStore((s) => s.voiceNoteStartedAt);
   const recording = chatId !== null && state === 'recording';
@@ -81,7 +84,9 @@ export function VoiceNoteOverlay(): React.ReactElement | null {
   const done = state === 'done';
   const title =
     state === 'sending'
-      ? 'Transcribing…'
+      ? waiting
+        ? 'Waiting for connection'
+        : 'Transcribing…'
       : done
         ? 'Sent'
         : `Recording… ${formatElapsed(startedAt === null ? 0 : now - startedAt)}`;

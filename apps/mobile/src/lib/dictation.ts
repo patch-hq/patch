@@ -59,7 +59,7 @@ import * as FileSystem from 'expo-file-system/legacy';
 import { decodeAudio, type AudioEvent } from '@patch/wire/audio';
 import { answerHeartbeat } from './audioHeartbeat';
 import { CLOSE_SERVER_RESTARTING } from '@patch/wire';
-import { untilAnswered } from './untilAnswered';
+import { untilAnswered } from '@patch/wire';
 import { api } from '../api/rest';
 import { audioWsUrl } from '../config';
 import { startMicCapture, stopMicCapture } from './voiceMic';

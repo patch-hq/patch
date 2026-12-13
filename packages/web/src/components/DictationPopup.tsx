@@ -13,6 +13,7 @@ import type { JSX, PointerEvent as ReactPointerEvent } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { AudioLines, Check, RotateCcw, X } from 'lucide-react';
 import { useDictationSessionStore } from '../stores/dictationSessionStore.js';
+import { useLinkWait } from '../lib/useLinkWait.js';
 import { openDictationTarget } from '../lib/dictationTarget.js';
 
 const STORAGE_KEY = 'patch.dictationPopup.position';
@@ -58,6 +59,7 @@ function pxFor(anchor: Anchor | null, vw: number, vh: number): { x: number; y: n
 
 export function DictationPopup(): JSX.Element | null {
   const session = useDictationSessionStore((s) => s.session);
+  const waiting = useLinkWait();
   const [anchor, setAnchor] = useState<Anchor | null>(() => loadAnchor());
   const [size, setSize] = useState({ w: window.innerWidth, h: window.innerHeight });
   const textRef = useRef<HTMLDivElement>(null);
@@ -143,7 +145,7 @@ export function DictationPopup(): JSX.Element | null {
           ) : session.phase === 'starting' ? (
             <span className="dp-quiet">Starting…</span>
           ) : session.phase === 'transcribing' && partial === '' ? (
-            <span className="dp-quiet">Transcribing…</span>
+            <span className="dp-quiet">{waiting ? 'Waiting for connection' : 'Transcribing…'}</span>
           ) : partial === '' ? (
             <span className="dp-quiet">Listening…</span>
           ) : (

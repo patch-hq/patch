@@ -36,7 +36,7 @@ import { ensureDictationReady } from './voiceReadiness';
 import { startMicCapture, stopMicCapture } from './voiceMic';
 import { startDictationPreview, type DictationPreview } from './dictationPreview';
 import { errorCopy } from '@patch/wire';
-import { untilAnswered } from './untilAnswered';
+import { untilAnswered } from '@patch/wire';
 
 let _recording: AudioRecorder | null = null;
 // Live-words leg (spec/07 § Live transcript): an audio session opened alongside

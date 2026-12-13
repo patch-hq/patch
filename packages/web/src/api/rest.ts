@@ -30,6 +30,7 @@ import type {
   GoalSetInput,
   GoalSetView,
 } from '@patch/wire';
+import { untilAnswered } from '@patch/wire';
 import type {
   ChatJudgeRulingEvent,
   ContextManifest,
@@ -1065,69 +1066,75 @@ export const api = {
     chatId: string,
     clip: Blob,
     prefix: string,
-  ): Promise<{ ok: true; transcript: string; text: string }> => {
-    const cred = loadCredential();
-    const headers = new Headers();
-    if (cred) headers.set('authorization', `Bearer ${cred}`);
-    const form = new FormData();
-    form.append('chatId', chatId);
-    form.append('surfaceKind', 'web');
-    form.append('prefix', prefix);
-    form.append('audio', clip, 'voice-note.wav');
-    const res = await fetch(serverUrl('/api/voice/note'), { method: 'POST', headers, body: form });
-    const text = await res.text();
-    let parsed: unknown = null;
-    if (text.length > 0) {
-      try {
-        parsed = JSON.parse(text);
-      } catch {
-        parsed = text;
+  ): Promise<{ ok: true; transcript: string; text: string }> =>
+    untilAnswered(async () => {
+      const cred = loadCredential();
+      const headers = new Headers();
+      if (cred) headers.set('authorization', `Bearer ${cred}`);
+      const form = new FormData();
+      form.append('chatId', chatId);
+      form.append('surfaceKind', 'web');
+      form.append('prefix', prefix);
+      form.append('audio', clip, 'voice-note.wav');
+      const res = await fetch(serverUrl('/api/voice/note'), {
+        method: 'POST',
+        headers,
+        body: form,
+      });
+      const text = await res.text();
+      let parsed: unknown = null;
+      if (text.length > 0) {
+        try {
+          parsed = JSON.parse(text);
+        } catch {
+          parsed = text;
+        }
       }
-    }
-    if (!res.ok) {
-      const errMsg =
-        parsed && typeof parsed === 'object' && 'error' in parsed
-          ? String((parsed as { error: unknown }).error)
-          : `HTTP ${res.status}`;
-      throw new ApiError(res.status, errMsg, parsed);
-    }
-    return parsed as { ok: true; transcript: string; text: string };
-  },
+      if (!res.ok) {
+        const errMsg =
+          parsed && typeof parsed === 'object' && 'error' in parsed
+            ? String((parsed as { error: unknown }).error)
+            : `HTTP ${res.status}`;
+        throw new ApiError(res.status, errMsg, parsed);
+      }
+      return parsed as { ok: true; transcript: string; text: string };
+    }),
   // POST /api/voice/transcribe — transcribe a recorded clip WITHOUT injecting it
   // as a chat turn. Used by the composer mic (live-transcribe-into-the-input):
   // the recognised text lands in the composer for the user to edit before they
   // send it themselves, so the turn must NOT be submitted server-side. Any
   // non-2xx throws.
-  voiceTranscribe: async (clip: Blob): Promise<{ ok: true; transcript: string }> => {
-    const cred = loadCredential();
-    const headers = new Headers();
-    if (cred) headers.set('authorization', `Bearer ${cred}`);
-    const form = new FormData();
-    form.append('surfaceKind', 'web');
-    form.append('audio', clip, 'voice.wav');
-    const res = await fetch(serverUrl('/api/voice/transcribe'), {
-      method: 'POST',
-      headers,
-      body: form,
-    });
-    const text = await res.text();
-    let parsed: unknown = null;
-    if (text.length > 0) {
-      try {
-        parsed = JSON.parse(text);
-      } catch {
-        parsed = text;
+  voiceTranscribe: (clip: Blob): Promise<{ ok: true; transcript: string }> =>
+    untilAnswered(async () => {
+      const cred = loadCredential();
+      const headers = new Headers();
+      if (cred) headers.set('authorization', `Bearer ${cred}`);
+      const form = new FormData();
+      form.append('surfaceKind', 'web');
+      form.append('audio', clip, 'voice.wav');
+      const res = await fetch(serverUrl('/api/voice/transcribe'), {
+        method: 'POST',
+        headers,
+        body: form,
+      });
+      const text = await res.text();
+      let parsed: unknown = null;
+      if (text.length > 0) {
+        try {
+          parsed = JSON.parse(text);
+        } catch {
+          parsed = text;
+        }
       }
-    }
-    if (!res.ok) {
-      const errMsg =
-        parsed && typeof parsed === 'object' && 'error' in parsed
-          ? String((parsed as { error: unknown }).error)
-          : `HTTP ${res.status}`;
-      throw new ApiError(res.status, errMsg, parsed);
-    }
-    return parsed as { ok: true; transcript: string };
-  },
+      if (!res.ok) {
+        const errMsg =
+          parsed && typeof parsed === 'object' && 'error' in parsed
+            ? String((parsed as { error: unknown }).error)
+            : `HTTP ${res.status}`;
+        throw new ApiError(res.status, errMsg, parsed);
+      }
+      return parsed as { ok: true; transcript: string };
+    }),
   // POST /api/voice/direct/* — a direct call's cloud speech and its turns
   // (spec/07 § Direct calls). Rejects with the server's own sentence, which
   // the call bar shows after the engine's name.
