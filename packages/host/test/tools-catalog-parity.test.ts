@@ -13,8 +13,8 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { buildPatchToolsServer } from '../src/mcp.js';
 import { TOOL_CATALOG, PATCH_MCP_PREFIX } from '../../web/src/lib/toolsCatalog.js';
 
-// The browser tools are listed only once a browser has been opened, so open
-// one against a stub host to see the whole catalogue.
+// The browser and screen tools are listed only once their entry tool has been
+// called, so call both against a stub host to see the whole catalogue.
 async function liveTools() {
   const socketPath = join(mkdtempSync(join(tmpdir(), 'patch-parity-')), 'h.sock');
   const stub = createServer((_req, res) => {
@@ -35,6 +35,7 @@ async function liveTools() {
       name: 'patch_browser_open',
       arguments: { url: 'https://example.com' },
     });
+    await client.callTool({ name: 'patch_screen_status', arguments: {} });
     return (await client.listTools()).tools;
   } finally {
     await new Promise<void>((r) => stub.close(() => r()));

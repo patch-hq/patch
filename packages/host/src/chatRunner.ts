@@ -82,6 +82,9 @@ import { AmbientEvents } from './chat/ambientEvents.js';
 import { TurnRefusals } from './chat/refusals.js';
 import { TurnOrigins } from './chat/turnRequest.js';
 import { BrowserService } from './browserService.js';
+import { ScreenService } from './screen/service.js';
+import { createUnsupportedScreenDriver } from './screen/none.js';
+import { hostname } from 'node:os';
 import { ChatAttachments } from './chatAttachments.js';
 import { ChatFiles } from './chatFiles.js';
 import { DocEditor } from './docEditor.js';
@@ -310,6 +313,16 @@ export class Daemon implements ChatContext {
       ...(options.appBrowser ? { appBrowser: options.appBrowser } : {}),
       ...(options.computerUse ? { computerUse: options.computerUse } : {}),
     });
+    this.screen = new ScreenService({
+      driver: options.screen?.driver ?? createUnsupportedScreenDriver('this host'),
+      mode: options.screen?.mode ?? (() => 'ask'),
+      setMode: options.screen?.setMode ?? (() => undefined),
+      experimental: options.screen?.experimental ?? (() => false),
+      logger: this.opts.logger.child({ component: 'screen' }),
+      hostName: options.hostName ?? (() => hostname()),
+      askPermission: (chatId, tool, description) =>
+        this.permissions.request(chatId, tool, {}, description),
+    });
     this.sideTurns = new SideTurns(this);
     this.attachments = new ChatAttachments(this);
     this.files = new ChatFiles(this);
@@ -375,6 +388,8 @@ export class Daemon implements ChatContext {
   readonly agentHooks: AgentResponseHooks;
   readonly goalJudge: GoalJudgeInput;
   readonly browser: BrowserService;
+  /** Screen control on the computer this host runs on (spec/02 § Screen control). */
+  readonly screen: ScreenService;
   readonly attachments: ChatAttachments;
   readonly files: ChatFiles;
   readonly docs: DocEditor;
@@ -451,6 +466,7 @@ export class Daemon implements ChatContext {
 
   shutdown(): void {
     this.beginShutdown();
+    this.screen.close();
     void this.opts.sharedMcp?.close().catch((err: unknown) => {
       this.opts.logger.error({ err }, 'shutdown: shared MCP pool close failed');
     });

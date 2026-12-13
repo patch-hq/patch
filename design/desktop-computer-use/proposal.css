@@ -1,0 +1,6 @@
+/* New for desktop computer use. Everything else is real.css. */
+.desk-tile { display: inline-flex; align-items: center; justify-content: center; background: var(--ink-2); color: var(--bg-elevated); }
+
+@media (max-width: 760px) {
+  .sb, .sidebar-backdrop, .set-nav { display: none !important; }
+}

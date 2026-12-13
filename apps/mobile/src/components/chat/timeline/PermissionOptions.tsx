@@ -3,10 +3,14 @@ import { TextInput, View } from 'react-native';
 import { type ChatEventEntry, useChatStore } from '../../../stores/chatStore';
 import { permissionDeliveryTracker } from '../../../lib/permissionDeliveryTracker';
 import { radii, space, typography, useTheme } from '../../../lib/theme';
+import { hostNameOf, usePresenceStore } from '../../../stores/presenceStore';
 import { Group } from '../../ui/Group';
 import { Row } from '../../ui/Row';
 
 type Decision = 'approve' | 'approve_with_session_allow' | 'deny';
+
+/** Tools whose session-allow is stored for the host: the browser's Computer use and Screen control. */
+const HOST_STORED_TOOLS = new Set(['Computer use', 'Screen control']);
 
 /** Answer the card locally rather than wait for the host's echo, or the options stay tappable over the round trip. */
 function respond(chatId: string, requestId: string, decision: Decision, reason?: string): void {
@@ -36,6 +40,10 @@ export function PermissionOptions({
   const requestId = entry.requestId;
   // Under bypass every call is already allowed; a session rule would promise too much.
   const bypass = useChatStore((s) => s.chats[chatId]?.permissionMode === 'bypassPermissions');
+  // The host's computer-use gates store their third answer for the whole host, not the session.
+  const hostId = useChatStore((s) => s.chats[chatId]?.hostId ?? '');
+  const hostName = usePresenceStore((s) => hostNameOf(s.hosts[hostId], hostId).trim());
+  const storedForHost = entry.tool !== undefined && HOST_STORED_TOOLS.has(entry.tool);
   if (denying) {
     return (
       <View style={{ gap: space.sm, padding: space.md }}>
@@ -71,7 +79,11 @@ export function PermissionOptions({
     { key: 'approve', label: 'Yes', decision: 'approve' },
     {
       key: 'approve_session',
-      label: `Yes, allow all ${entry.tool ?? 'tools'} during this session`,
+      label: storedForHost
+        ? entry.tool === 'Screen control' && hostName
+          ? `Always allow on ${hostName}`
+          : 'Always allow'
+        : `Yes, allow all ${entry.tool ?? 'tools'} during this session`,
       decision: 'approve_with_session_allow',
     },
     { key: 'deny', label: 'No, tell Claude what to do differently', decision: 'deny' },
@@ -79,7 +91,7 @@ export function PermissionOptions({
   return (
     <>
       {options
-        .filter((opt) => opt.key !== 'approve_session' || !bypass)
+        .filter((opt) => opt.key !== 'approve_session' || !bypass || storedForHost)
         .map((opt, i) => (
           <Row
             key={opt.key}

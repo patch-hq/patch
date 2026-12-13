@@ -1,5 +1,5 @@
 // The Running tier (spec/15 § Chat detail → Status): the host's running list (watches, processes), job
-// ticks and the agent's browser, each reported as a running item, counted on a chip of its kind.
+// ticks, the agent's browser and its use of the host's screen, each reported as a running item, counted on a chip of its kind.
 // (Delegate agents are covered in chatDetail.delegate.test.tsx.)
 
 import React from 'react';
@@ -28,6 +28,7 @@ const apiMocks = vi.hoisted(() => ({
   watchOutput: vi.fn(async () => ({ output: '' })),
   chatJobTicks: vi.fn(async () => ({ jobs: [] as unknown[] })),
   getChatArtifacts: vi.fn(async () => ({ artifacts: [] })),
+  stopComputerUse: vi.fn(async () => ({ hostId: 'd1', active: false, tabs: 0 })),
 }));
 vi.mock('../src/api/rest', () => ({ api: apiMocks }));
 
@@ -405,6 +406,70 @@ describe('the agent’s browser', () => {
     });
     const r = renderRN(<Harness />);
     expect(queryHost(r.root, byTestId('browser-status'))).toBeNull();
+    expect(queryHost(r.root, byTestId('status-strip'))).toBeNull();
+  });
+});
+
+describe('screen control', () => {
+  const setTimeline = (entries: unknown[], state = 'running'): void =>
+    act(() => {
+      useChatStore.setState((s) => ({
+        timelines: { ...s.timelines, c1: entries as never },
+        chats: { ...s.chats, c1: { ...s.chats.c1!, chatStatus: { state, since: 0 } as never } },
+      }));
+    });
+
+  it('a running screen call is a row naming the action; Stop stops screen control on the host', async () => {
+    const r = renderRN(<Harness />);
+    setTimeline([
+      {
+        kind: 'tool_call',
+        tool: 'mcp__patch__patch_screen_keys',
+        toolArgs: { keys: ['cmd+s'] },
+        callId: 'k',
+        seq: 1,
+        startedAt: Date.now() - 5_000,
+      },
+    ]);
+    expect(hasText(findHost(r.root, byTestId('status-chip-screen')), '1 screen')).toBe(true);
+    openSheet(r);
+    const row = findHost(r.root, byTestId('status-screen'));
+    expect(hasText(row, 'Pressing cmd+s')).toBe(true);
+    expect(hasText(row, 'screen')).toBe(true);
+    await act(async () => {
+      await findHost(r.root, byTestId('status-screen-stop')).props.onPress();
+    });
+    expect(apiMocks.stopComputerUse).toHaveBeenCalledWith('d1');
+  });
+
+  it('is gone once the call has its result, and a status check never shows', () => {
+    const r = renderRN(<Harness />);
+    setTimeline([
+      { kind: 'tool_call', tool: 'mcp__patch__patch_screen_status', callId: 's', seq: 1 },
+    ]);
+    expect(queryHost(r.root, byTestId('status-strip'))).toBeNull();
+    setTimeline([
+      { kind: 'tool_call', tool: 'mcp__patch__patch_screen_type', callId: 't', seq: 1 },
+      { kind: 'tool_result', callId: 't', seq: 2, toolResult: 'ok' },
+    ]);
+    expect(queryHost(r.root, byTestId('status-strip'))).toBeNull();
+  });
+
+  it('an interrupted turn leaves no screen item behind', () => {
+    const r = renderRN(<Harness />);
+    setTimeline(
+      [{ kind: 'tool_call', tool: 'mcp__patch__patch_screen_type', callId: 't', seq: 1 }],
+      'idle',
+    );
+    expect(queryHost(r.root, byTestId('status-strip'))).toBeNull();
+  });
+
+  it('an interrupted turn leaves no screen item behind', () => {
+    const r = renderRN(<Harness />);
+    setTimeline(
+      [{ kind: 'tool_call', tool: 'mcp__patch__patch_screen_type', callId: 't', seq: 1 }],
+      'idle',
+    );
     expect(queryHost(r.root, byTestId('status-strip'))).toBeNull();
   });
 });

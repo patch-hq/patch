@@ -213,6 +213,14 @@ const EXPECTED_PATCH_TOOLS = [
   'patch_browser_console',
   'patch_browser_network',
   'patch_browser_viewport',
+  'patch_screen_status',
+  'patch_screen_open',
+  'patch_screen_look',
+  'patch_screen_act',
+  'patch_screen_screenshot',
+  'patch_screen_mouse',
+  'patch_screen_keys',
+  'patch_screen_type',
 ];
 
 describe('toolsCatalog — completeness (patch/todo.md "nothing invisible or unexplained")', () => {

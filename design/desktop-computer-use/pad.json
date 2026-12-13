@@ -1,0 +1,5 @@
+{ "screens": [
+  { "id": "settings", "name": "Settings › Computer use", "path": "index.html" },
+  { "id": "live", "name": "Settings while working", "path": "settings-live.html" },
+  { "id": "ask", "name": "Chat asks for the screen", "path": "ask.html" },
+  { "id": "working", "name": "Chat using the screen", "path": "working.html" } ] }

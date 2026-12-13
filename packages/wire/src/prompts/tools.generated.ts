@@ -787,6 +787,64 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
       ],
     },
     {
+      name: 'patch_screen_act',
+      description:
+        'Act on a control by its `ref` from patch_screen_look: "press" (a button, checkbox, menu item), "focus", "set_value" (`value` into a field), "show_menu", or "raise" (bring its window to the front). Returns the control afterwards. Ask the user first before anything irreversible: a payment, a sent message, a deletion. Goes through this computer\'s Screen control mode: it may ask the user first, or refuse if they have turned it off — do not try to get round a refusal. If a person touches the mouse or keyboard while you act, the call fails with user_was_driving: look again before carrying on.',
+      params: [
+        {
+          path: 'action',
+          description: 'press, focus, set_value, show_menu or raise',
+        },
+      ],
+    },
+    {
+      name: 'patch_screen_keys',
+      description:
+        'Press keys into whatever has focus, in order: names ("Enter", "Tab", "Escape", "ArrowDown", "a") or chords ("Meta+c", "Shift+Tab", "Control+l"). Meta is Command on macOS and Super on Linux. Ask the user first before anything irreversible: a payment, a sent message, a deletion. Goes through this computer\'s Screen control mode: it may ask the user first, or refuse if they have turned it off — do not try to get round a refusal. If a person touches the mouse or keyboard while you act, the call fails with user_was_driving: look again before carrying on.',
+      params: [],
+    },
+    {
+      name: 'patch_screen_look',
+      description:
+        "Read an app's accessibility tree: every window and control with a `ref`, role, name, value, and whether it is enabled or focused; `depth` shows nesting. `app` defaults to the app in front. Refs stay stable while the control exists. Works without a display. Password fields read [redacted]. Output past `maxChars` (default 50000) is cut and flagged `truncated`. Use the computer the way that disturbs least: commands and files first, then patch_screen_look and patch_screen_act (the accessibility tree — named controls, no pixels), and pixels (patch_screen_screenshot / patch_screen_mouse) only for what the tree does not show. Goes through this computer's Screen control mode: it may ask the user first, or refuse if they have turned it off — do not try to get round a refusal. If a person touches the mouse or keyboard while you act, the call fails with user_was_driving: look again before carrying on.",
+      params: [],
+    },
+    {
+      name: 'patch_screen_mouse',
+      description:
+        "Act at coordinates in the last patch_screen_screenshot (x right, y down from its top-left): click, double_click, right_click, move, drag (to toX,toY), scroll (by scrollX/scrollY pixels, positive = down/right). Outside the picture fails. Returns a fresh screenshot. Prefer patch_screen_act when the control has a ref. Ask the user first before anything irreversible: a payment, a sent message, a deletion. Goes through this computer's Screen control mode: it may ask the user first, or refuse if they have turned it off — do not try to get round a refusal. If a person touches the mouse or keyboard while you act, the call fails with user_was_driving: look again before carrying on.",
+      params: [
+        {
+          path: 'action',
+          description: 'click, double_click, right_click, move, drag or scroll',
+        },
+      ],
+    },
+    {
+      name: 'patch_screen_open',
+      description:
+        'Open an app by name ("Google Chrome", "Calculator"), a file or folder by absolute `path`, or a `url`, through the system\'s own opener — exactly one of the three. Returns the app in front afterwards. Goes through this computer\'s Screen control mode: it may ask the user first, or refuse if they have turned it off — do not try to get round a refusal. If a person touches the mouse or keyboard while you act, the call fails with user_was_driving: look again before carrying on.',
+      params: [],
+    },
+    {
+      name: 'patch_screen_screenshot',
+      description:
+        "A picture of the main display, scaled so its longer side is at most 1600 px. Coordinates for patch_screen_mouse are in this picture. Needs a display; use patch_screen_look where you can. Goes through this computer's Screen control mode: it may ask the user first, or refuse if they have turned it off — do not try to get round a refusal. If a person touches the mouse or keyboard while you act, the call fails with user_was_driving: look again before carrying on.",
+      params: [],
+    },
+    {
+      name: 'patch_screen_status',
+      description:
+        'What screen control can do on this computer right now, without asking anyone: `reach` is "full" (apps, screen, mouse and keyboard), "controls" (apps and keyboard through the accessibility tree, but no display to capture — e.g. a laptop with its lid shut) or "none" (no desktop session). `blocked` names a permission the operating system still needs; `mode` is the user\'s setting; `apps` lists running apps and which is in front. This is the entry point to screen control: the rest of the patch_screen_* tools are switched on for the session by the first call here. Use the computer the way that disturbs least: commands and files first, then patch_screen_look and patch_screen_act (the accessibility tree — named controls, no pixels), and pixels (patch_screen_screenshot / patch_screen_mouse) only for what the tree does not show.',
+      params: [],
+    },
+    {
+      name: 'patch_screen_type',
+      description:
+        'Type `text` into whatever has focus as real keystrokes. Focus the field first (patch_screen_act "focus", or a click). Goes through this computer\'s Screen control mode: it may ask the user first, or refuse if they have turned it off — do not try to get round a refusal. If a person touches the mouse or keyboard while you act, the call fails with user_was_driving: look again before carrying on.',
+      params: [],
+    },
+    {
       name: 'patch_search_chats',
       description:
         'Search every chat on the account through the Patch server. Case-insensitive match on chat name, chat id and message text (message text from 3 characters). Returns { results, truncated, chatsWithoutLog, indexing }: results are best first (name matches outrank body matches, then most recent), each with chatId, name, folder, status, matchedIn and up to three message excerpts (seq, role, text). Every chat that is not deleted is searched, hidden, snoozed and archived included; each result says status, hidden and snoozed. chatsWithoutLog counts chats the server holds no message log for — those were matched on metadata only, so a miss is not proof a chat never said it. indexing is present while the server is still building its search index, when message matches are partial. Follow up with patch_history for the full chat. Read-only. Every time in the answer (ts, createdAt, lastUpdated, at) also comes as a <name>Spoken field with the clock time and how long ago, in the host time zone: quote those, never work a time out from the epoch number.',

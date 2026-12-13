@@ -1,21 +1,26 @@
 // Everything running in this chat, one item each: the host's list (agents, watches, processes),
-// the agent's browser and scheduled job ticks, all counted under one spinner.
+// the agent's browser, its use of the host's screen and scheduled job ticks, all counted under one spinner.
 
 import React from 'react';
 import { useRouter } from 'expo-router';
-import { Bot, CalendarClock, Globe, Terminal } from 'lucide-react-native';
+import { Bot, CalendarClock, Globe, Monitor, Terminal } from 'lucide-react-native';
 import {
   activeNote,
+  errorCopy,
   formatRunElapsed,
+  runningScreenCall,
+  screenActionLabel,
   isLive,
   liveItemOf,
   type LiveItem,
   watchTailCommand,
   type RunningItem,
 } from '@patch/wire';
+import { api } from '../../../api/rest';
 import { getWs } from '../../../api/ws';
 import { useBrowserHandoffStore } from '../../../stores/browserHandoffStore';
 import { useChatStore } from '../../../stores/chatStore';
+import { useUiStore } from '../../../stores/uiStore';
 import type { ChatRow } from '../../../stores/types';
 import { useRunning, type AgentItem } from '../../../stores/running';
 import {
@@ -168,6 +173,40 @@ function useBrowserItem(chatId: string): StatusItem | null {
   };
 }
 
+/**
+ * The agent using the host's screen (spec/15 § Screen control): the action of its running
+ * patch_screen_* call and how long it has run, with Stop. Derived from the chat's own timeline,
+ * as the web's bar is.
+ */
+function useScreenItem(chatId: string): StatusItem | null {
+  const timeline = useChatStore((s) => s.timelines[chatId]);
+  const hostId = useChatStore((s) => s.chats[chatId]?.hostId);
+  // Only while the turn runs: an interrupted turn's call has no result, and one waiting on its
+  // permission card is not acting yet.
+  const turnRunning = useChatStore((s) => s.chats[chatId]?.chatStatus?.state === 'running');
+  const call = timeline && turnRunning ? runningScreenCall(timeline) : undefined;
+  if (!call || hostId === undefined) return null;
+  const since = call.startedAt;
+  const stop = async (): Promise<void> => {
+    try {
+      await api.stopComputerUse(hostId);
+    } catch (e) {
+      useUiStore.getState().pushError(errorCopy.failed('stop'), { detail: e as Error });
+    }
+  };
+  return {
+    id: 'screen',
+    tier: 'running',
+    icon: Monitor,
+    kind: 'screen',
+    summary: screenActionLabel(call.tool ?? '', call.toolArgs),
+    clock: since === undefined ? undefined : (now) => formatRunElapsed(since, now),
+    stop,
+    actions: [{ id: 'stop', label: 'Stop', danger: true, onPress: () => void stop() }],
+    testID: 'status-screen',
+  };
+}
+
 /** Jobs that re-prompt this chat on a schedule: next fire time, not a run in progress. */
 function useJobTickItems(chatId: string): StatusItem[] {
   const { jobs, error } = useChatJobTicks(chatId);
@@ -202,6 +241,7 @@ export function useRunningItems(chatId: string): {
   const row = useChatStore((s) => s.chats[chatId]);
   const { items, problems } = useRunning(chatId);
   const browser = useBrowserItem(chatId);
+  const screen = useScreenItem(chatId);
   const ticks = useJobTickItems(chatId);
   const all = [
     ...problems.map((p, i) =>
@@ -212,6 +252,7 @@ export function useRunningItems(chatId: string): {
     ),
     ...items.map((item) => runningToStatusItem(chatId, item, row, router)),
     ...(browser ? [browser] : []),
+    ...(screen ? [screen] : []),
     ...ticks,
   ];
   return {
@@ -220,6 +261,7 @@ export function useRunningItems(chatId: string): {
     live: [
       ...items.map(liveItemOf),
       ...(browser ? [{ id: browser.id, kind: 'browser' as const, label: browser.summary }] : []),
+      ...(screen ? [{ id: screen.id, kind: 'screen' as const, label: screen.summary }] : []),
       ...ticks
         .filter((i) => i.tier === 'running')
         .map((i) => ({ id: i.id, kind: 'tick' as const, label: i.summary })),

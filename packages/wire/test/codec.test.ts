@@ -1106,6 +1106,19 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     actionLabel: 'Clicking',
     since: 1_000,
     tabs: 1,
+    screen: {
+      platform: 'darwin',
+      mode: 'ask-when-in-use',
+      reach: 'controls',
+      reason: 'No display is attached.',
+      active: false,
+    },
+  },
+  'patch.screen_control.request': {
+    type: 'patch.screen_control.request',
+    requestId: 'r1',
+    action: 'set-mode',
+    mode: 'enabled',
   },
   'patch.stop': { type: 'patch.stop', sourceChatId: 'c1', targetChatId: 'c2', requestId: 'req-1' },
   'patch.stop.response': {

@@ -502,3 +502,12 @@
     display: none;
   }
 }
+
+/* Screen control's bar reuses the browser bar; a monitor stands in for the site's letter. */
+.screen-tile {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--ink-2);
+  color: var(--bg-elevated);
+}

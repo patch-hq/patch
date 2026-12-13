@@ -42,7 +42,7 @@ import {
 } from './files.js';
 
 import type { Logger } from 'pino';
-import type { HostInfoEvent } from '@patch/wire';
+import type { HostInfoEvent, PatchBrowserUseResponseEvent } from '@patch/wire';
 import type { FrameTables } from './router.js';
 
 // The requests a surface makes of this host that it answers from its own state: files and
@@ -73,6 +73,33 @@ export function createRequestFrames(d: RequestFramesDeps): FrameTables {
   const { acpRegistry, claudeAccounts, accountService, aiJobs, folderRegistry, mcpApps } = d;
   const { routedBackend, describeHost, patchHome } = d;
   const selfHostId = d.hostId;
+  /** What Settings → Computer use shows for this host: the browser, Screen control and anything that failed. */
+  const computerUseStatus = async (
+    requestId: string,
+    closed: number | undefined,
+    failed?: string,
+  ): Promise<PatchBrowserUseResponseEvent> => {
+    let error = failed;
+    const st = daemon.browser.manager.status();
+    // A screen that cannot be checked is reported as an error by the server, never as idle.
+    const screen = await daemon.screen.status().catch((err: unknown) => {
+      logger.error({ err }, 'screen control status failed');
+      error ??= `Screen control could not be checked: ${err instanceof Error ? err.message : String(err)}`;
+      return undefined;
+    });
+    return {
+      type: 'patch.browser_use.response',
+      requestId,
+      active: st.active,
+      ...(st.action ? { actionLabel: st.action } : {}),
+      ...(st.since !== undefined ? { since: st.since } : {}),
+      tabs: st.tabs,
+      ...(st.lastStoppedAt !== undefined ? { lastStoppedAt: st.lastStoppedAt } : {}),
+      ...(closed !== undefined ? { closed } : {}),
+      ...(screen ? { screen } : {}),
+      ...(error !== undefined ? { error } : {}),
+    };
+  };
   return {
     open: {
       'patch.files.request': (event, sender) =>
@@ -171,24 +198,33 @@ export function createRequestFrames(d: RequestFramesDeps): FrameTables {
         handleAttachmentStore(event, daemon, sender, logger),
       'patch.attachment.delete_request': (event, sender) =>
         handleAttachmentDelete(event, daemon, sender, logger),
-      'patch.browser_use.request': async (event, sender) => {
-        // Reports whether the agent browser is driving this host, or on 'stop' closes it.
+      'patch.browser_use.request': (event, sender) => {
+        // Reports whether the agent browser or Screen control is driving this host; 'stop' stops both.
         const { requestId, action } = event;
         void (async () => {
+          if (action === 'stop') daemon.screen.stop();
           const closed = action === 'stop' ? await daemon.browser.manager.stop() : undefined;
-          const st = daemon.browser.manager.status();
-          sender({
-            type: 'patch.browser_use.response',
-            requestId,
-            active: st.active,
-            ...(st.action ? { actionLabel: st.action } : {}),
-            ...(st.since !== undefined ? { since: st.since } : {}),
-            tabs: st.tabs,
-            ...(st.lastStoppedAt !== undefined ? { lastStoppedAt: st.lastStoppedAt } : {}),
-            ...(closed !== undefined ? { closed } : {}),
-          });
+          sender(await computerUseStatus(requestId, closed));
         })().catch((err: unknown) => {
           logger.error({ err, requestId }, 'browser_use request failed');
+        });
+      },
+      'patch.screen_control.request': (event, sender) => {
+        // Changes Screen control (spec/02 § Screen control); answered with the whole status.
+        const { requestId, action } = event;
+        void (async () => {
+          let error: string | undefined;
+          if (action === 'set-mode') {
+            if (event.mode === undefined) error = 'set-mode needs a mode';
+            else daemon.screen.setMode(event.mode);
+          } else {
+            await daemon.screen.openPermissionSettings().catch((err: unknown) => {
+              error = err instanceof Error ? err.message : String(err);
+            });
+          }
+          sender(await computerUseStatus(requestId, undefined, error));
+        })().catch((err: unknown) => {
+          logger.error({ err, requestId }, 'screen_control request failed');
         });
       },
     },

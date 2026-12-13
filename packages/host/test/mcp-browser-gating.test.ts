@@ -55,6 +55,24 @@ it('keeps them off when the open fails', async () => {
   ]);
 });
 
+it('lists only patch_screen_status until it has been called', async () => {
+  const { client, names } = await setup(200);
+  const before = (await names()).filter((n) => n.startsWith('patch_screen_'));
+  expect(before).toEqual(['patch_screen_status']);
+  await client.callTool({ name: 'patch_screen_status', arguments: {} });
+  const after = (await names()).filter((n) => n.startsWith('patch_screen_'));
+  expect(after.sort()).toEqual([
+    'patch_screen_act',
+    'patch_screen_keys',
+    'patch_screen_look',
+    'patch_screen_mouse',
+    'patch_screen_open',
+    'patch_screen_screenshot',
+    'patch_screen_status',
+    'patch_screen_type',
+  ]);
+});
+
 it('patch_spawn forwards account, and patch_list_accounts asks the host', async () => {
   const seen: Array<{ url: string; body: string }> = [];
   const socketPath = join(mkdtempSync(join(tmpdir(), 'patch-gate-')), 'h.sock');

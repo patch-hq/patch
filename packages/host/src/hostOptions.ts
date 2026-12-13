@@ -1,3 +1,5 @@
+import type { ScreenMode } from '@patch/wire';
+import type { ScreenDriver } from './screen/driver.js';
 import type { JudgeAsked } from './context/capture.js';
 import type { SendInputOptions } from './sendOptions.js';
 import { type DurableTurnConfig } from './durableTurn.js';
@@ -406,5 +408,16 @@ export interface HostOptions {
   computerUse?: {
     alwaysAllowed: () => boolean;
     setAlwaysAllowed: () => void;
+  };
+  /**
+   * Screen control (spec/02 § Screen control): this computer's driver, its mode in host.json,
+   * and the experimental switch. Omitted (tests), the host has an unsupported driver and the
+   * tools refuse as experimental.
+   */
+  screen?: {
+    driver: ScreenDriver;
+    mode: () => ScreenMode;
+    setMode: (mode: ScreenMode) => void;
+    experimental: () => boolean;
   };
 }

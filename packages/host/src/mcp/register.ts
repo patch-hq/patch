@@ -62,6 +62,16 @@ function describeParams(
 
 /** The one browser tool that is always listed; calling it enables the others. */
 const BROWSER_ENTRY_TOOL = 'patch_browser_open';
+/** The one screen tool that is always listed; calling it enables the others. */
+const SCREEN_ENTRY_TOOL = 'patch_screen_status';
+
+/** The toolsets listed only once their entry tool has been called. */
+export type GatedToolset = 'browser' | 'screen';
+
+const GATES: ReadonlyArray<{ set: GatedToolset; prefix: string; entry: string }> = [
+  { set: 'browser', prefix: 'patch_browser_', entry: BROWSER_ENTRY_TOOL },
+  { set: 'screen', prefix: 'patch_screen_', entry: SCREEN_ENTRY_TOOL },
+];
 
 /**
  * Wraps `server.registerTool` so every tool gets the user's description edit,
@@ -70,13 +80,14 @@ const BROWSER_ENTRY_TOOL = 'patch_browser_open';
  * The browser toolset is ~25 tools most sessions never touch, so only
  * `patch_browser_open` is listed up front. Calling it switches the rest on
  * (the server tells the client the tool list changed); until then they do
- * not exist for the session. Returns the switch.
+ * not exist for the session. The screen toolset works the same way from
+ * `patch_screen_status`. Returns the switch for a toolset.
  */
 export function wrapRegisterTool(
   server: McpServer,
   opts: Pick<PatchToolsServerOptions, 'toolPromptOverrides' | 'omitTools'>,
-): () => void {
-  const gatedBrowserTools: Array<{ enable: () => void }> = [];
+): (set: GatedToolset) => void {
+  const gated: Record<GatedToolset, Array<{ enable: () => void }>> = { browser: [], screen: [] };
   const registerTool = server.registerTool.bind(server) as typeof server.registerTool;
   server.registerTool = ((name: string, ...rest: unknown[]) => {
     const config = rest[0] as { description?: string; inputSchema?: unknown };
@@ -101,16 +112,17 @@ export function wrapRegisterTool(
       (tool as unknown as { remove: () => void }).remove();
       return tool;
     }
-    if (name.startsWith('patch_browser_') && name !== BROWSER_ENTRY_TOOL) {
+    const gate = GATES.find((g) => name.startsWith(g.prefix) && name !== g.entry);
+    if (gate !== undefined) {
       tool.disable();
-      gatedBrowserTools.push(tool);
+      gated[gate.set].push(tool);
     }
     return tool;
   }) as typeof server.registerTool;
-  let enabled = false;
-  return () => {
-    if (enabled) return;
-    enabled = true;
-    for (const t of gatedBrowserTools) t.enable();
+  const enabled = new Set<GatedToolset>();
+  return (set) => {
+    if (enabled.has(set)) return;
+    enabled.add(set);
+    for (const t of gated[set]) t.enable();
   };
 }

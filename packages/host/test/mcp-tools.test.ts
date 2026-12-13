@@ -167,6 +167,7 @@ describe('patch-tools MCP server — full client round-trip', () => {
         'patch_artifact_list',
         'patch_ask_human',
         'patch_browser_open',
+        'patch_screen_status',
         'patch_call',
         'patch_capture_screen',
         'patch_cancel_timer',

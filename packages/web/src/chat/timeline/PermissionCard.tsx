@@ -1,6 +1,7 @@
 import type { JSX } from 'react';
 import { useContext, useEffect, useRef, useState } from 'react';
 import { useChatStore } from '../../stores/chatStore.js';
+import { hostNameOf, usePresenceStore } from '../../stores/presenceStore.js';
 import { getActiveWs } from '../../api/ws.js';
 import type { ChatEventEntry } from '../../stores/chatStore.js';
 import { rendererFor } from './tools/toolRenderers.js';
@@ -61,6 +62,9 @@ export function PermissionCard({
   const showBypassEscape = permissionMode === 'plan';
   // Under bypass every tool call is already allowed, so a card is only raised for a safety check.
   const storedForHost = rendererFor(entry.tool)?.allowStoredForHost === true;
+  const namesHost = rendererFor(entry.tool)?.allowNamesHost === true;
+  const hostId = useChatStore((st) => st.chats[chatId]?.hostId ?? '');
+  const hostName = usePresenceStore((st) => hostNameOf(st.hosts[hostId], hostId).trim());
   const offerSessionAllow = storedForHost || permissionMode !== 'bypassPermissions';
   function approveAndResumeBypass(requestId: string): void {
     onPermission(requestId, true);
@@ -180,9 +184,11 @@ export function PermissionCard({
                 entry.requestId && onPermission(entry.requestId, true, undefined, true)
               }
             >
-              {/* 'Computer use' is COMPUTER_USE_TOOL in the daemon's chatRunner.ts: its third option is stored for the host, not the session. */}
+              {/* 'Computer use' and 'Screen control' (the host's COMPUTER_USE_TOOL and SCREEN_CONTROL_TOOL): the third option is stored for the host, not the session. */}
               {storedForHost
-                ? 'Always allow'
+                ? namesHost && hostName
+                  ? `Always allow on ${hostName}`
+                  : 'Always allow'
                 : `Yes, allow all ${entry.tool ?? 'tools'} during this session`}{' '}
               <KeyChip k={PERMISSION_KEYS.session} />
             </button>
