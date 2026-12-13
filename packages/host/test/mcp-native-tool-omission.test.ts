@@ -23,9 +23,14 @@ async function toolNames(omitTools: readonly string[]): Promise<string[]> {
 
 it('Codex keeps its native subagents, so patch_agent goes; wakes, loops and goals stay', async () => {
   const omitted = patchToolsOmittedFor('openai/gpt-5');
-  expect(omitted).toEqual(['patch_agent']);
+  expect(omitted).toEqual([
+    'patch_agent',
+    'patch_agent_list',
+    'patch_agent_send',
+    'patch_agent_stop',
+  ]);
   const names = await toolNames(omitted);
-  expect(names).not.toContain('patch_agent');
+  for (const n of omitted) expect(names).not.toContain(n);
   for (const n of ['patch_wake_me', 'patch_loop', 'patch_goal_set', 'patch_goal_get']) {
     expect(names).toContain(n);
   }

@@ -8,6 +8,7 @@
 // delegate-specific code paths worth re-testing here (see the "restart"
 // describe block below for what that leaves to verify directly).
 
+import type { WakeScheduler } from '../src/wake.js';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { editPrompts, resetPrompts } from './helpers/promptEdits.js';
 
@@ -596,6 +597,21 @@ describe('patch_delegate', () => {
 
     // A second stop is a no-op, not an error (mirrors patch_watch_stop).
     expect(await daemon.delegates.stop(parentChatId, id)).toBe(false);
+  });
+
+  it('stopping a subagent also ends the wake it armed, so it never resumes later', async () => {
+    const { daemon, folder } = setupHanging();
+    const parentChatId = await daemon.spawner.spawn({ folder });
+    const { id } = await daemon.delegates.create({ parentChatId, prompt: 'a slow task' });
+    await new Promise((r) => setTimeout(r, 20));
+    const wake = (daemon as unknown as { wake: WakeScheduler }).wake;
+    const now = Date.now();
+    wake.schedule({ chatId: id, message: 'resume', fireAt: now + 3_600_000, createdAt: now });
+    expect(wake.peek(id)).not.toBeNull();
+
+    expect(await daemon.delegates.stop(parentChatId, id)).toBe(true);
+
+    expect(wake.peek(id)).toBeNull();
   });
 
   it('lists a subagent whose chat errored without settling as failed, not running', async () => {

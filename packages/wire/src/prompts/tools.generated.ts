@@ -46,6 +46,34 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
       ],
     },
     {
+      name: 'patch_agent_list',
+      description:
+        'List the child agents THIS chat started with patch_agent: each with its id, label, status (running, done, failed, stopped, paused) and what it is waiting on. Only your own children are listed.',
+      params: [],
+    },
+    {
+      name: 'patch_agent_send',
+      description:
+        'Send a message to one of YOUR child agents (the id patch_agent returned), mid-run or after it settled. It is processed as the next turn in that child; with wait: true the call returns its reply, otherwise the reply comes back into this chat when it settles. Refused for an id that is not your own child.',
+      params: [
+        {
+          path: 'id',
+          description: 'The id patch_agent returned.',
+        },
+      ],
+    },
+    {
+      name: 'patch_agent_stop',
+      description:
+        'Stop one of YOUR child agents for good: its running turn ends and so do its wakes, watches and anything it is parked on (a spent account included), so it never resumes later. `stopped: false` means it was not yours or had already settled.',
+      params: [
+        {
+          path: 'id',
+          description: 'The id patch_agent returned.',
+        },
+      ],
+    },
+    {
       name: 'patch_artifact',
       description:
         "Publish an HTML file from this chat's folder as a page the user can open — Patch's own Artifact tool. Use it whenever the answer is better as a page than as chat text (a report, a dashboard, a table, a rendered result): write the .html file, then publish it. Returns { artifactId, url, title }; the page appears as a card in the chat and opens in Patch's side panel. Republishing the SAME path replaces that page at the same URL, so iterate on one file instead of making new ones. path is relative to the chat folder; HTML only; 2 MB max.",

@@ -177,4 +177,46 @@ export function registerBackground(ctx: ToolCtx): void {
       });
     },
   );
+
+  server.registerTool(
+    'patch_agent_list',
+    {
+      description:
+        'List the child agents THIS chat started with patch_agent: each with its id, label, status ' +
+        '(running, done, failed, stopped, paused) and what it is waiting on. Only your own children are listed.',
+      inputSchema: {},
+    },
+    async () => run(contract.delegateList, { query: { chatId: caller.chatId } }),
+  );
+
+  server.registerTool(
+    'patch_agent_send',
+    {
+      description:
+        'Send a message to one of YOUR child agents (the id patch_agent returned), mid-run or after it ' +
+        'settled. It is processed as the next turn in that child; with wait: true the call returns its reply, ' +
+        'otherwise the reply comes back into this chat when it settles. Refused for an id that is not your own child.',
+      inputSchema: {
+        id: z.string().min(1).describe('The id patch_agent returned.'),
+        message: z.string().min(1),
+        wait: z.boolean().optional(),
+      },
+    },
+    async ({ id, message, wait }) =>
+      run(contract.delegateSend, {
+        body: definedOnly({ chatId: caller.chatId, id, message, wait }),
+      }),
+  );
+
+  server.registerTool(
+    'patch_agent_stop',
+    {
+      description:
+        'Stop one of YOUR child agents for good: its running turn ends and so do its wakes, watches and ' +
+        'anything it is parked on (a spent account included), so it never resumes later. `stopped: false` ' +
+        'means it was not yours or had already settled.',
+      inputSchema: { id: z.string().min(1).describe('The id patch_agent returned.') },
+    },
+    async ({ id }) => run(contract.delegateStop, { body: { chatId: caller.chatId, id } }),
+  );
 }

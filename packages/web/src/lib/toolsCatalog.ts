@@ -127,6 +127,29 @@ const PATCH_TOOLS: ToolCatalogEntry[] = [
       'prompt: string, title?: string, model?: string, account?: string, folder?: string, disallowedTools?: string[], background?: boolean',
   },
   {
+    name: patchToolId('patch_agent_list'),
+    label: 'patch_agent_list',
+    category: 'patch',
+    description: 'Lists the child agents this chat started, with their status.',
+    params: '(no params)',
+  },
+  {
+    name: patchToolId('patch_agent_send'),
+    label: 'patch_agent_send',
+    category: 'patch',
+    description:
+      'Sends a message to one of this chat’s own child agents, mid-run or after it settled.',
+    params: 'id: string, message: string, wait?: boolean',
+  },
+  {
+    name: patchToolId('patch_agent_stop'),
+    label: 'patch_agent_stop',
+    category: 'patch',
+    description:
+      'Stops one of this chat’s own child agents for good, including anything it is parked on.',
+    params: 'id: string',
+  },
+  {
     name: patchToolId('patch_spawn'),
     label: 'patch_spawn',
     category: 'patch',
