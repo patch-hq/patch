@@ -1,5 +1,6 @@
 import { CONTINUE_TEXT, PromptRenderError } from '@patch/wire';
 import type { ChatErrorCode, ChatErrorEvent, ProviderError, TurnLimit } from '@patch/wire';
+import { accountKey } from './accountRoute.js';
 import { isAccountExhausted } from '../accountFailover.js';
 import {
   harnessTraitsForModel,
@@ -36,7 +37,7 @@ export interface FailureFacts {
   /** The reset instants the host knows of for this chat: per scope, and the account's own window. */
   knownResets: Array<number | undefined>;
   credentialRejected: boolean;
-  /** A turn that may wait and go again: the chat's own, not a side track's. */
+  /** A turn that may wait and go again. */
   canWait: boolean;
   /** Times in a row this chat's turn has already been tried again for a failure nothing named (`broken`). */
   brokenTries: number;
@@ -237,13 +238,14 @@ export class FailureHandler {
 
   async handle(chatId: string, err: unknown, turn: TurnRun): Promise<FailureOutcome> {
     const { host } = this;
-    // A side branch's turn is decided the same way; it owes nothing on the chat, so credit facts are not its own.
+    // A side branch's turn is decided the same way, on the account it ran on; only where its verdict lands differs.
     const side = !turn.policy.settlesChat;
+    const acct = accountKey(chatId, turn.track);
     const errMsg = (err as Error).message ?? String(err);
     const model = host.chatState.get(chatId)?.model;
     const traits = harnessTraitsForModel(model);
-    const limit = !side && err instanceof TurnFailedError ? err.limit : undefined;
-    const failed = host.accounts.ranOn.get(chatId);
+    const limit = err instanceof TurnFailedError ? err.limit : undefined;
+    const failed = host.accounts.ranOn.get(acct);
     const scopes = host.parks.scopeResetsOf(chatId);
     const plan = await decideFailure(err, {
       traits,
@@ -254,13 +256,11 @@ export class FailureHandler {
       limit,
       now: host.now(),
       hostOutOfCredit:
-        !side &&
-        traits.hostCreditAggregate &&
-        host.opts.accountService.hostOutOfCredit(chatId) === true,
-      accountOutOfCredit: !side && this.accountOutOfCredit(chatId, limit),
+        traits.hostCreditAggregate && host.opts.accountService.hostOutOfCredit(chatId) === true,
+      accountOutOfCredit: this.accountOutOfCredit(failed, limit),
       failover: {
         failed,
-        tried: host.accounts.triedOf(chatId),
+        tried: host.accounts.triedOf(acct),
         next: (spent: string | undefined) => {
           const chat = host.chatState.get(chatId);
           return host.opts.accountService.nextAfterExhausted(
@@ -277,9 +277,11 @@ export class FailureHandler {
           );
         },
       },
-      knownResets: side
-        ? []
-        : [scopes?.session, scopes?.week, host.opts.accountService.limitInfo(failed)?.resetsAt],
+      knownResets: [
+        scopes?.session,
+        scopes?.week,
+        host.opts.accountService.limitInfo(failed)?.resetsAt,
+      ],
       credentialRejected: this.credentialRejection(chatId, errMsg) !== undefined,
       canWait: side ? traits.apiOrigin !== undefined : turn.policy.parks,
       brokenTries: side
@@ -289,9 +291,9 @@ export class FailureHandler {
       reachable: async () =>
         traits.apiOrigin === undefined || (await host.opts.providerReachable(traits.apiOrigin)),
     });
-    if (plan.tried) host.accounts.setTried(chatId, plan.tried);
+    if (plan.tried) host.accounts.setTried(acct, plan.tried);
     if (side && plan.action.kind !== 'wait') host.parks.forgetBranchTries(chatId, turn.track!);
-    if (side) return this.applyOnTrack(chatId, err, errMsg, plan.action, turn);
+    if (side) return this.applyOnTrack(chatId, err, errMsg, limit, plan.action, turn);
     // A turn that is not waiting again has used up its tries: the next one starts afresh.
     if (plan.action.kind !== 'wait') host.parks.forgetTries(chatId);
     return this.apply(chatId, err, errMsg, limit, plan.action, turn);
@@ -337,11 +339,15 @@ export class FailureHandler {
     chatId: string,
     err: unknown,
     errMsg: string,
+    limit: LimitFacts | undefined,
     action: FailureAction,
     turn: TurnRun,
   ): FailureOutcome {
     const { host } = this;
     const traits = harnessTraitsForModel(host.chatState.get(chatId)?.model);
+    const branchId = turn.track!;
+    // What the agent took is carried on with one visible Continue; what it never took is sent as it was.
+    const message = turn.acknowledged ? CONTINUE_TEXT : turn.prompt;
     const said = (
       code: ChatErrorCode,
       message: string,
@@ -358,9 +364,6 @@ export class FailureHandler {
       case 'history':
         return { turnError: { code: 'history_write_failed', message: action.failure.message } };
       case 'wait': {
-        const branchId = turn.track!;
-        // What the agent took is carried on with one visible Continue; what it never took is sent as it was.
-        const message = turn.acknowledged ? CONTINUE_TEXT : turn.prompt;
         host.parks.waitOnBranch(
           chatId,
           branchId,
@@ -391,10 +394,31 @@ export class FailureHandler {
         });
       }
       case 'failover':
-      case 'credit':
-        throw new Error(
-          `a side branch's turn was given a ${action.kind}, which it has no facts for`,
+        host.logger.warn(
+          { chatId, branchId, spentAccount: action.failed ?? null, runningOn: action.next },
+          'account out of credit — re-running this side branch turn on an account that has some',
         );
+        // Only a refusal the harness calls safe to send again fails over, so nothing was taken.
+        host.sideTurns
+          .send({ chatId, branchId, message, localId: `acct-failover-${branchId}-${host.now()}` })
+          .catch((e: unknown) => {
+            host.logger.error({ chatId, branchId, err: e }, 'side branch failover re-run failed');
+          });
+        return { turnError: undefined };
+      case 'credit': {
+        host.parks.waitOnBranchCredit(
+          chatId,
+          branchId,
+          message,
+          this.limitMet(chatId, turn.track, errMsg, limit, action.resumeAt),
+          action.resumeAt,
+        );
+        host.logger.warn(
+          { chatId, branchId, resumeAt: action.resumeAt ?? null, err },
+          'out of credit: the side branch turn waits for credit on an account it may use',
+        );
+        return { turnError: undefined };
+      }
     }
   }
 
@@ -473,13 +497,14 @@ export class FailureHandler {
   /** The limit this turn met, in figures: what surfaces render instead of the provider's sentence (spec/12). */
   private limitMet(
     chatId: string,
+    track: string | undefined,
     errMsg: string,
     limit: LimitFacts | undefined,
     /** A reset the failure or the account's windows state; never the instant an auto-resume was armed for. */
     statedResetsAt: number | undefined,
   ): TurnLimit {
     const { host } = this;
-    const ranOn = host.accounts.ranOn.get(chatId);
+    const ranOn = host.accounts.ranOn.get(accountKey(chatId, track));
     const info = host.opts.accountService.limitInfo(ranOn);
     // The probe's reset is the window's own figure. A non-positive value is no reset at all.
     const positive = (v: number | undefined): number | undefined =>
@@ -501,8 +526,8 @@ export class FailureHandler {
   }
 
   /** Is the account this turn ran on out of credit? The backend's structured limit first, then the host's usage probe. */
-  private accountOutOfCredit(chatId: string, limit: LimitFacts | undefined): boolean {
-    const info = this.host.opts.accountService.limitInfo(this.host.accounts.ranOn.get(chatId));
+  private accountOutOfCredit(ranOn: string | undefined, limit: LimitFacts | undefined): boolean {
+    const info = this.host.opts.accountService.limitInfo(ranOn);
     const probeBlocked =
       info?.scope !== undefined && (info.resetsAt === undefined || info.resetsAt > this.host.now());
     return isAccountExhausted(limit, { probeBlocked });
@@ -557,7 +582,7 @@ export class FailureHandler {
   ): FailureOutcome {
     const { host } = this;
     const now = host.now();
-    const hold = this.limitMet(chatId, errMsg, limit, resumeAt);
+    const hold = this.limitMet(chatId, undefined, errMsg, limit, resumeAt);
     host.parks.park(chatId, {
       message: turn.prompt,
       localId: turn.localId,
@@ -651,7 +676,9 @@ export class FailureHandler {
     // credit and is RECORDED as one: the stored `lastError` is the only evidence the credit-return
     // sweep has. Patch's account goes first; the real failure is preserved in full after it.
     const stated = statedLimitOf(limit);
-    const block = blockedOnCredit ? this.limitMet(chatId, errMsg, limit, undefined) : undefined;
+    const block = blockedOnCredit
+      ? this.limitMet(chatId, undefined, errMsg, limit, undefined)
+      : undefined;
     const message =
       stated !== undefined
         ? limitFailureMessage(stated, {
