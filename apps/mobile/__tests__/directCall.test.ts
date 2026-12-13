@@ -273,7 +273,8 @@ describe('direct call refusals and pause', () => {
     // permission makes Android kill the app.
     expect(startVoiceAudioService).not.toHaveBeenCalled();
     expect(mic.start).not.toHaveBeenCalled();
-    expect(useVoiceStore.getState().activeSession).toBeNull();
+    // Ending goes through the host's record, which lands a few ticks later.
+    await vi.waitFor(() => expect(useVoiceStore.getState().activeSession).toBeNull());
     expect(pushError).toHaveBeenCalledWith(expect.anything(), {
       detail: 'Patch has no permission to use the microphone.',
     });
