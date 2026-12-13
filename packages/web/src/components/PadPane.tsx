@@ -32,7 +32,7 @@ import { openRef } from '../lib/open.js';
 import { usePadsStore } from '../stores/padsStore.js';
 import { errorCopy } from '@patch/wire';
 import { registerPadMic } from '../lib/padMic.js';
-import { serverOrigin } from '../lib/serverOrigin.js';
+import { serverOrigin, serverUrl } from '../lib/serverOrigin.js';
 
 export function PadPane({ padId }: { padId: string }): JSX.Element {
   const qc = useQueryClient();
@@ -328,7 +328,7 @@ export function PadPane({ padId }: { padId: string }): JSX.Element {
           className="pad-frame"
           data-testid="pad-frame"
           aria-label={pad.name}
-          src={pad.frameUrl}
+          src={serverUrl(pad.frameUrl)}
         />
       )}
     </main>

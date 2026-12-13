@@ -461,19 +461,33 @@ unreachable the app still opens.
   app's data folder (`web-bundle/versions/<version>`). The app runs the newest of
   the carried build and the downloaded one it last applied, so installing a newer
   app is never undone by an older download.
-- Served locally. The app starts a listener on a loopback port, chosen once and
-  kept so the page keeps one origin and its stored data. `/app/*` is read from the
-  running bundle (content-hashed `assets/*` from any version held, so a window on
-  an older version never meets a chunk that has gone; an asset none holds is a
-  plain 404). Everything else (`/api`, `/ws`, `/device`, `/audio`) is carried to
-  the connected server, WebSockets byte for byte so close codes arrive as sent,
-  through the relay bridge when the server is reached by relay. The page reads and
-  writes its own origin and cannot tell. A server that cannot be reached drops the
-  connection, which the page reports as the server being unreachable, over the
-  data it already holds. Pairing codes, install commands and share links name the
-  server, not the loopback address: the shell hands the page the server's origin
-  (`window.patch.serverOrigin`). A web build missing from disk is a fault, said as
-  one (the load diagnostic: "Patch's own screens are missing from this app").
+- Loaded from the app. The window loads `patch://app/app/`, a scheme the app
+  itself serves from disk. Nothing listens on a port, so the page's origin is one
+  fixed string that no build, port or network can change, and the browser storage
+  held for an origin (the sign-in, the device key) stays with the app for good.
+  `/app/*` is read from the running bundle (content-hashed `assets/*` from any
+  version held, so a window on an older version never meets a chunk that has
+  gone; an asset none holds is a plain 404). The page talks to the connected
+  server itself, over https/wss to its address, through the relay bridge when the
+  server is reached by relay: every request, socket and server-served picture or
+  frame is addressed to `window.patch.serverOrigin`, never to the app's own
+  origin. The server answers the app's origin, `patch://app`, and no other, with
+  cross-origin headers and its preflight; calls carry a bearer credential and no
+  cookie, so nothing is sent with credentials. A server that cannot be reached
+  fails the request as a network error, which the page reports as the server
+  being unreachable, over the data it already holds. A web build missing from disk
+  is a fault, said as one (the load diagnostic: "Patch's own screens are missing
+  from this app").
+- One-time move to the fixed origin. Before `patch://app` the window's origin was
+  a loopback port, or the server's own address, and storage belongs to an origin.
+  On the first launch on `patch://app` (the app origin holding no device key yet)
+  the shell reads the sign-in (credential, device key, device id) from whichever
+  of those origins holds the newest credential, writes it into the app origin, and
+  deletes the old port record. It reads them through a hidden window that loads a
+  blank page as that origin, so no port need be free and the server need not be
+  reachable. The chat-list device copy and the feed position are not carried: the
+  list starts empty and fills from the server. With nothing to carry the sign-in
+  screen shows as usual.
 - Published by the server. `GET /api/web-bundle` (unauthenticated, like the
   update feed) describes the web build the server serves: version, the wire
   protocol and the oldest surface protocol it still serves, the account's Update

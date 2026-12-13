@@ -4,6 +4,7 @@ import multipartPlugin from '@fastify/multipart';
 import rateLimitPlugin from '@fastify/rate-limit';
 import { CLOSE_SERVER_RESTARTING, restartingReason } from '@patch/wire';
 import { createLogging, type Logging } from '../logging.js';
+import { registerDesktopAppCors } from './app-cors.js';
 import { registerErrorEnvelope } from './error-handler.js';
 
 /** How long a socket has to answer the going-away notice before a stop cuts it. */
@@ -29,6 +30,7 @@ export async function createServer(
     trustProxy: 'loopback',
     forceCloseConnections: true,
   });
+  registerDesktopAppCors(app);
   registerErrorEnvelope(app);
   // JSON bodies for every route but the webhooks (which keep the raw bytes, see
   // jobs/webhook/ingress.ts): an empty body is `{}`, and a body that does not

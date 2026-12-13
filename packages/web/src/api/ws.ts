@@ -186,6 +186,7 @@ import {
   startIdleDetection,
 } from '../lib/inputPresence.js';
 import { statusOf } from '../stores/types.js';
+import { serverWsUrl } from '../lib/serverOrigin.js';
 
 const INITIAL_BACKOFF_MS = 1000;
 const MAX_BACKOFF_MS = 30_000;
@@ -1610,8 +1611,7 @@ function playChime(): void {
 }
 
 export function defaultWsUrl(): string {
-  const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-  return `${proto}//${window.location.host}/ws`;
+  return serverWsUrl('/ws');
 }
 
 // Module-level active connection. AppShell registers its PatchWs here on mount

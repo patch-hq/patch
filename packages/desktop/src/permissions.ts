@@ -42,6 +42,8 @@
  *  Electron/Chromium paths use the finer-grained `audioCapture`. A clipboard
  *  WRITE surfaces as `clipboard-sanitized-write` (the write is sanitised by
  *  Chromium before it lands); the read permissions are deliberately absent. */
+import { originOf as appOriginOf } from './web-bundle/app-scheme';
+
 export const ALLOWED_PERMISSIONS: readonly string[] = [
   'media',
   'audioCapture',
@@ -73,7 +75,7 @@ function sameOrigin(url: string, allowedOrigin: string): boolean {
 
 function originOf(url: string): string {
   try {
-    return new URL(url).origin;
+    return appOriginOf(url);
   } catch {
     return '';
   }

@@ -36,6 +36,7 @@ import { MIC_SAMPLE_RATE } from './pcmDownsample.js';
 import { holdAudio } from './audioHold.js';
 import { micTrack, subscribeMic } from './micCapture.js';
 import { openDirectOpenAI, type DirectOpenAI } from './openaiDirect.js';
+import { serverWsUrl } from './serverOrigin.js';
 
 export { MIC_SAMPLE_RATE };
 /** Host TTS sample rate (Kokoro streams 24 kHz mono — spec/07, E1 build-context). */
@@ -128,7 +129,7 @@ export interface OpenAudioSessionOpts {
 export interface AudioSessionDeps {
   WebSocketImpl?: typeof WebSocket;
   AudioContextImpl?: typeof AudioContext;
-  /** Resolve `/audio/<id>` to an absolute ws(s) URL. Defaults to same-origin. */
+  /** Resolve `/audio/<id>` to an absolute ws(s) URL. Defaults to the server's address. */
   resolveAudioUrl?: (path: string) => string;
   /** Test seams for a call the surface runs with the provider itself (openaiDirect.ts). */
   RTCPeerConnectionImpl?: typeof RTCPeerConnection;
@@ -171,12 +172,9 @@ export interface AudioSession {
 }
 
 function defaultResolveAudioUrl(path: string): string {
-  // `path` is the server-returned `/audio/<sessionId>`. In production the
-  // host audio plane is reached same-origin through Caddy; in dev the Vite
-  // `/audio` proxy forwards to the host's audio port. Either way we mount it
-  // on the current origin's ws(s):// scheme.
-  const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-  return `${proto}//${window.location.host}${path}`;
+  // `path` is the server-returned `/audio/<sessionId>`: the host audio plane is
+  // reached through the server's own address, as a ws(s):// URL.
+  return serverWsUrl(path);
 }
 
 /**

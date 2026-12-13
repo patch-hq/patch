@@ -6,6 +6,7 @@ import { copyImageToClipboard } from '../lib/copyImage.js';
 import { ContextMenu, useContextMenu, type ContextMenuItem } from './ContextMenu.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { errorCopy } from '@patch/wire';
+import { serverUrl } from '../lib/serverOrigin.js';
 
 // Full-screen, zoomable image viewer rendered INSIDE the app (spec/14 §
 // Composer — "in-app zoomable viewer, never navigate away"). Click/scroll to
@@ -98,7 +99,7 @@ export function ImageLightbox({
       icon: <DownloadGlyph size={14} aria-hidden />,
       run: () => {
         const a = document.createElement('a');
-        a.href = url;
+        a.href = serverUrl(url);
         a.download = downloadName ?? imageDownloadName(url);
         a.click();
       },
@@ -154,7 +155,7 @@ export function ImageLightbox({
         className="lightbox-close lightbox-download"
         data-testid="lightbox-download"
         aria-label="Download original image"
-        href={url}
+        href={serverUrl(url)}
         download={downloadName ?? imageDownloadName(url)}
         onClick={(e) => e.stopPropagation()}
       >
@@ -162,7 +163,7 @@ export function ImageLightbox({
       </a>
       <img
         className="lightbox-img"
-        src={url}
+        src={serverUrl(url)}
         alt={alt}
         draggable={false}
         style={{

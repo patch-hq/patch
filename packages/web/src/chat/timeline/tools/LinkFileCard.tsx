@@ -6,6 +6,7 @@ import { useUiStore } from '../../../stores/uiStore.js';
 import { getDesktopBridge } from '../../../lib/desktopBridge.js';
 import { ExternalLink, FileText, FolderOpen, SquarePen } from 'lucide-react';
 import { formatBytes } from './blobs.js';
+import { serverUrl } from '../../../lib/serverOrigin.js';
 
 /** What `link_file` hands back: a place on the host's disk, nothing uploaded. */
 interface LinkFileView {
@@ -191,7 +192,7 @@ export function LinkFileCard({
           <iframe
             className={`view-file-frame view-file-preview${expanded ? ' expanded' : ''}`}
             data-testid="link-file-preview"
-            src={link.previewUrl}
+            src={serverUrl(link.previewUrl)}
             title={`Preview of ${link.name}`}
             sandbox="allow-popups allow-popups-to-escape-sandbox"
             loading="lazy"

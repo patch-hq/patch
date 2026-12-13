@@ -105,9 +105,9 @@ if (firstRun) {
   await setup.getByTestId('computer-name').waitFor({ state: 'visible', timeout: 15_000 });
   await shot(setup, '1b-name');
   await setup.getByTestId('start').click();
-  // The shell replaces the setup window with Patch itself, served by the
-  // server it just started on loopback.
-  const main = await until('Patch served by this computer', 240_000, async () => {
+  // The shell replaces the setup window with Patch itself: the screens this app
+  // carries, loaded from disk under its own fixed address.
+  const main = await until('Patch loaded from the app', 240_000, async () => {
     const statusText = setup.isClosed()
       ? null
       : await setup
@@ -130,15 +130,19 @@ if (firstRun) {
     ) {
       fail(`the first run said: ${err}`);
     }
-    return pages().find((p) => /^http:\/\/127\.0\.0\.1:\d+\//.test(p.url()));
+    return pages().find((p) => p.url().startsWith('patch://app/app/'));
   });
-  console.log(`[smoke-first-run] Patch is at ${new URL(main.url()).origin}`);
   await main.waitForLoadState('domcontentloaded');
+  const pageOrigin = await main.evaluate(() => window.location.origin);
+  if (pageOrigin !== 'patch://app') fail(`the window's origin is ${pageOrigin}, not patch://app`);
+  console.log(`[smoke-first-run] Patch is at ${pageOrigin}`);
   await shot(main, '2-patch');
 
   // The host this computer just installed has paired with that server and is
   // online. Asked as the app asks: with the credential the first run saved.
-  const origin = new URL(main.url()).origin;
+  // The server the page talks to, as the page itself is told.
+  const origin = await main.evaluate(() => window.patch.serverOrigin);
+  if (!origin) fail('the page was not told which server it talks to');
   // Electron's userData for this app: ~/.config/@patch/desktop on Linux,
   // ~/Library/Application Support/@patch/desktop on a Mac.
   const configHome =
@@ -148,6 +152,10 @@ if (firstRun) {
   const { credential } = JSON.parse(
     readFileSync(join(configHome, '@patch', 'desktop', 'connection.json'), 'utf8'),
   );
+  // Signed in on the fixed origin: the page holds the credential the first run saved.
+  const held = await main.evaluate(() => window.localStorage.getItem('patch.credential.v1'));
+  if (held !== credential)
+    fail('the page under patch://app is not signed in with the saved credential');
   const hosts = await until('this computer online as a host', 180_000, async () => {
     const r = await fetch(`${origin}/api/hosts`, {
       headers: { authorization: `Bearer ${credential}` },
@@ -175,7 +183,7 @@ if (firstRun) {
 
   // A new chat on this computer: the composer is ready and offers this host.
   const host = hosts.find((h) => h.online);
-  await main.goto(`${origin}/app/chats/new`);
+  await main.goto('patch://app/app/chats/new');
   await main.getByTestId('composer-input').waitFor({ state: 'visible', timeout: 60_000 });
   const offered = await main.getByTestId(`host-option-${host.hostId}`).count();
   console.log(

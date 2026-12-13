@@ -2,6 +2,7 @@ import type { JSX } from 'react';
 import { createContext, useState } from 'react';
 import { ImageLightbox, imageDownloadName } from '../../../components/ImageLightbox.js';
 import { thumbUrl } from '../../../lib/thumbUrl.js';
+import { serverUrl } from '../../../lib/serverOrigin.js';
 
 // Which chat's transcript is being drawn, for building blob URLs.
 export const BlobChatIdContext = createContext<string | null>(null);
@@ -78,7 +79,7 @@ export function ToolImage({ src, width, height, mediaType }: ToolImageSource): J
       >
         <img
           className="tool-field-img"
-          src={thumbUrl(src)}
+          src={serverUrl(thumbUrl(src))}
           alt=""
           loading="lazy"
           decoding="async"

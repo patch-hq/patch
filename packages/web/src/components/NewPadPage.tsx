@@ -18,6 +18,7 @@ import { chatIdOf, focusedWorkspace } from '../model/select.js';
 import { PATCH_SCREENS, PHONE_SIZE, DESKTOP_SIZE, captureRoute } from '../lib/padCapture.js';
 import { SPECIAL_THREAD_IDS, errorCopy } from '@patch/wire';
 import { usePadsStore } from '../stores/padsStore.js';
+import { serverUrl } from '../lib/serverOrigin.js';
 
 const BLANK = '';
 const PATCH = 'Patch';
@@ -209,7 +210,7 @@ export function NewPadPage({
                     onClick={() => toggle(lib, setLib, key)}
                   >
                     <span className="pads-shot-img">
-                      {s.thumbUrl ? <img src={s.thumbUrl} alt="" /> : null}
+                      {s.thumbUrl ? <img src={serverUrl(s.thumbUrl)} alt="" /> : null}
                     </span>
                     <span className="pads-shot-name">{s.name}</span>
                   </button>

@@ -15,6 +15,7 @@ import { relativeTime } from '../lib/relativeTime.js';
 import { openRef } from '../lib/open.js';
 import { OpenableButton } from './OpenableLink.js';
 import { count } from '@patch/wire';
+import { serverUrl } from '../lib/serverOrigin.js';
 
 export function PadBadge({ pad }: { pad: PadView }): JSX.Element | null {
   if (pad.working) {
@@ -39,7 +40,7 @@ export function PadThumb({ pad }: { pad: PadView }): JSX.Element {
   return (
     <div className={`pads-thumb${pad.device === 'phone' ? ' is-phone' : ''}`}>
       {pad.thumbUrl ? (
-        <img src={pad.thumbUrl} alt="" />
+        <img src={serverUrl(pad.thumbUrl)} alt="" />
       ) : pad.thumbError ? (
         <span className="pads-thumb-err" title={pad.thumbError}>
           No picture: {pad.thumbError}

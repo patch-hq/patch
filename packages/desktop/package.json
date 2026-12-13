@@ -19,6 +19,7 @@
     "smoke:iab": "tsc -b && electron scripts/smoke-in-app-browser.cjs",
     "smoke:links": "tsc -b && electron scripts/smoke-link-choice.cjs",
     "smoke:g4": "electron scripts/smoke-g4.cjs",
+    "smoke:carry": "tsc -b && electron scripts/smoke-origin-carry.cjs",
     "smoke:drag-regions": "xvfb-run -a electron --no-sandbox scripts/smoke-drag-regions.cjs",
     "// dist": "NO postdist. Replacing /Applications/Patch.app quits the running shell and never relaunches it, so every deploy left the desktop dead until it was started by hand. A published build now reaches this Mac the way it reaches any other — over the update feed, which relaunches on install (main.ts, patch:updater:check-and-install). `install:app` remains for a deliberate local install.",
     "dist": "node scripts/dist.cjs",

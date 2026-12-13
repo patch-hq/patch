@@ -1,4 +1,5 @@
 // padCapture — photograph a screen of the running app as one self-contained
+import { serverUrl } from './serverOrigin.js';
 // HTML file, so a Pad starts from what the app ACTUALLY looks like (spec/14 §
 // Pads — Capturing a screen), never a from-scratch mockup.
 //
@@ -26,7 +27,7 @@ export class CaptureError extends Error {
 async function toDataUri(url: string, cache: Map<string, string>): Promise<string> {
   const hit = cache.get(url);
   if (hit) return hit;
-  const res = await fetch(url, { credentials: 'same-origin' });
+  const res = await fetch(serverUrl(url));
   if (!res.ok) throw new CaptureError(`could not inline ${url}: HTTP ${res.status}`);
   const blob = await res.blob();
   const uri = await new Promise<string>((resolve, reject) => {

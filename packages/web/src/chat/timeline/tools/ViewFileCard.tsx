@@ -9,6 +9,7 @@ import { thumbUrl } from '../../../lib/thumbUrl.js';
 import { CopyImageButton } from '../messageParts.js';
 import { ChatVideo } from './ChatVideo.js';
 import { formatBytes } from './blobs.js';
+import { serverUrl } from '../../../lib/serverOrigin.js';
 
 /** What `view_file` hands back: where the rendered page lives, and what it is. */
 interface ViewFileView {
@@ -198,7 +199,7 @@ export function ViewFileCard({
           ) : null}
           <a
             className="view-file-download"
-            href={view.url}
+            href={serverUrl(view.url)}
             download={view.name}
             data-testid="view-file-download"
             aria-label={`Download ${view.name}`}
@@ -217,7 +218,7 @@ export function ViewFileCard({
           <iframe
             className={`view-file-frame view-file-preview${expanded ? ' expanded' : ''}`}
             data-testid="view-file-preview"
-            src={view.previewUrl}
+            src={serverUrl(view.previewUrl)}
             title={`Preview of ${view.name}`}
             sandbox="allow-popups allow-popups-to-escape-sandbox"
             loading="lazy"
@@ -245,7 +246,7 @@ export function ViewFileCard({
           {revealButton}
           <a
             className="view-file-download"
-            href={view.url}
+            href={serverUrl(view.url)}
             download={view.name}
             data-testid="view-file-download"
             aria-label={`Download ${view.name}`}
@@ -258,7 +259,7 @@ export function ViewFileCard({
         <audio
           className="view-file-audio-player"
           data-testid="view-file-audio"
-          src={view.url}
+          src={serverUrl(view.url)}
           controls
           preload="metadata"
         />
@@ -293,7 +294,7 @@ export function ViewFileCard({
         {revealButton}
         <a
           className="view-file-open"
-          href={view.url}
+          href={serverUrl(view.url)}
           target="_blank"
           rel="noreferrer"
           data-testid="view-file-open"
@@ -312,7 +313,7 @@ export function ViewFileCard({
         >
           <img
             className="view-file-img"
-            src={thumbUrl(view.url)}
+            src={serverUrl(thumbUrl(view.url))}
             alt={view.name}
             loading="lazy"
             decoding="async"
@@ -321,12 +322,12 @@ export function ViewFileCard({
           />
         </button>
       ) : view.kind === 'video' ? (
-        <ChatVideo url={view.url} />
+        <ChatVideo url={serverUrl(view.url)} />
       ) : (
         <iframe
           className="view-file-frame"
           data-testid="view-file-frame"
-          src={view.url}
+          src={serverUrl(view.url)}
           title={view.name}
           // A PDF is raw application/pdf, not agent-authored markup, and the browser's PDF viewer will not start inside a sandboxed frame.
           {...(view.kind === 'pdf'

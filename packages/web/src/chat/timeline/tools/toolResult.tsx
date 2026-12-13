@@ -14,6 +14,7 @@ import {
   imageDataUri,
   type ToolBlobRef,
 } from './blobs.js';
+import { serverUrl } from '../../../lib/serverOrigin.js';
 
 // Generic key/value formatting for a tool call's args or a tool result's payload.
 export function ToolFields({ value }: { value: unknown }): JSX.Element {
@@ -92,7 +93,7 @@ function ToolBlobBody({ blob }: { blob: ToolBlobRef }): JSX.Element {
   const load = useCallback((): void => {
     if (chatId === null) return;
     setState({ phase: 'loading' });
-    fetch(blobUrl(chatId, blob.$blob))
+    fetch(serverUrl(blobUrl(chatId, blob.$blob)))
       .then(async (r) => {
         if (!r.ok) throw new Error(`${r.status} ${await r.text()}`);
         return r.json() as Promise<unknown>;
