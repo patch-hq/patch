@@ -71,12 +71,14 @@ export function phaseOf(entry: OutboxEntry): OutboxPhase {
 export interface OutboxStorage {
   set(key: string, value: string): void | Promise<void>;
   delete(key: string): void | Promise<void>;
-  /** Every stored value whose key starts with `prefix`. */
-  values(prefix: string): string[] | Promise<string[]>;
+  /** Every stored [key, value] whose key starts with `prefix`. */
+  entries(prefix: string): [string, string][] | Promise<[string, string][]>;
 }
 
 export interface OutboxPorts {
   storage: OutboxStorage;
+  /** A stored value could not be read on `resume()`. It stays in storage, untouched; tell the user. */
+  corrupt(key: string, error: Error): void;
   /** Move the files of `entry.draftId` onto the chat; the refs of those already uploaded, by key. */
   promote(entry: OutboxEntry): Promise<Record<string, AttachmentRef>>;
   upload(entry: OutboxEntry, file: OutboxFile): Promise<AttachmentRef>;
@@ -168,11 +170,17 @@ export class Outbox {
     return localId;
   }
 
-  /** Reload every stored entry and restart its lane. The only restart path. A failed turn gets another go; a blocked one waits for the user. */
+  /** Reload every stored entry and restart its lane. The only restart path. A failed turn gets another go; a blocked one waits for the user. An unreadable value is reported and left in storage; the rest resume. */
   async resume(): Promise<void> {
-    const stored = (await this.ports.storage.values(PREFIX)).map(
-      (v) => JSON.parse(v) as OutboxEntry,
-    );
+    const stored: OutboxEntry[] = [];
+    for (const [key, value] of await this.ports.storage.entries(PREFIX)) {
+      try {
+        stored.push(JSON.parse(value) as OutboxEntry);
+      } catch (err) {
+        console.error(`outbox: stored turn ${key} is unreadable and was not resumed`, err);
+        this.ports.corrupt(key, err as Error);
+      }
+    }
     stored.sort((a, b) => a.at - b.at);
     for (const entry of stored) {
       entry.attempts = 0;

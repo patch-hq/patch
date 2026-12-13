@@ -37,14 +37,16 @@ function world(overrides: Partial<OutboxPorts> = {}) {
   const store = new Map<string, string>();
   const sent: ChatInputEvent[] = [];
   const uploads: string[] = [];
+  const corrupted: string[] = [];
   const state = { linkUp: true, upload: (f: OutboxFile) => Promise.resolve(ref(f.key)) };
   const make = (): Outbox =>
     new Outbox({
       storage: {
         set: (k, v) => void store.set(k, v),
         delete: (k) => void store.delete(k),
-        values: (prefix) => [...store].filter(([k]) => k.startsWith(prefix)).map(([, v]) => v),
+        entries: (prefix) => [...store].filter(([k]) => k.startsWith(prefix)),
       },
+      corrupt: (key) => void corrupted.push(key),
       promote: () => Promise.resolve({}),
       upload: (_e, f) => {
         uploads.push(f.key);
@@ -56,7 +58,7 @@ function world(overrides: Partial<OutboxPorts> = {}) {
       },
       ...overrides,
     });
-  return { make, store, sent, uploads, state };
+  return { make, store, sent, uploads, corrupted, state };
 }
 
 afterEach(() => vi.useRealTimers());
@@ -282,6 +284,22 @@ describe('outbox', () => {
     expect(w.sent.map((e) => e.message)).toEqual(['blocked']);
   });
 
+  it('a stored value that cannot be read is reported by key and does not stop the others resuming', async () => {
+    const w = world();
+    const killed = w.make();
+    w.state.linkUp = false;
+    await killed.enqueue(turn('c1', 'good'));
+    await settle();
+    w.store.set('outbox/c1/m-garbage', '{"chatId":"c1","text":');
+    w.state.linkUp = true;
+    const box = w.make();
+    await box.resume();
+    await settle();
+    expect(w.corrupted).toEqual(['outbox/c1/m-garbage']);
+    expect(w.sent.map((e) => e.message)).toEqual(['good']);
+    expect(w.store.has('outbox/c1/m-garbage')).toBe(true);
+  });
+
   it('a failed turn gets another go after a restart', async () => {
     const w = world();
     w.state.upload = () => Promise.reject(new Error('disk full'));
@@ -348,7 +366,7 @@ describe('outbox', () => {
       storage: {
         set: () => Promise.reject(new Error('disk full')),
         delete: () => undefined,
-        values: () => [],
+        entries: () => [],
       },
     });
     const box = w.make();
