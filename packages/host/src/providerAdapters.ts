@@ -41,8 +41,6 @@ export interface TurnAccountHint {
   sessionAccountId?: string;
   /** Only asking where this chat would run (a spawn's check): no round-robin moves on. */
   check?: boolean;
-  /** The user asked this chat to run now: its lock does not hold it to a spent account. */
-  anyAccount?: boolean;
 }
 
 export interface ProviderAdapter {

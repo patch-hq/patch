@@ -40,15 +40,6 @@ describe('a turn parked on a limit', () => {
     expect(owed.parkState('c1')).toEqual({});
   });
 
-  it('is told once that credit came back, and only while parked', () => {
-    const { owed } = make();
-    expect(owed.offerCredit('c1')).toBe(false);
-    owed.park('c1', turn('credit'));
-    expect(owed.offerCredit('c1')).toBe(true);
-    expect(owed.parkState('c1')).toEqual({ creditReturned: true });
-    expect(owed.offerCredit('c1')).toBe(false);
-  });
-
   it('is no longer owed once unparked, and a second unpark is a no-op', () => {
     const { owed } = make();
     owed.park('c1', turn('credit'), 5_000);

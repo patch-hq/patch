@@ -214,7 +214,7 @@ export class Delegates {
     title?: string;
     model?: string;
     folder?: string;
-    /** A stored account id to lock the subagent to. Absent: it follows the parent's lock, or automatic routing. */
+    /** A stored account id to lock the subagent to. Absent: automatic routing. */
     preferredAccountId?: string;
     /** Tools withheld from this subagent (SDK tool names or `mcp__…` ids). */
     disallowedTools?: string[];
@@ -229,7 +229,8 @@ export class Delegates {
     const chatId = this.host.opts.generateChatId();
     const result = opts.wait ? this.wait(chatId) : undefined;
     const model = opts.model ?? this.host.opts.agentDefaultModel?.() ?? parent.model;
-    const preferredAccountId = opts.preferredAccountId ?? parent.preferredAccountId;
+    // A lock is only ever a person's choice for that chat: an agent does not inherit its parent's.
+    const { preferredAccountId } = opts;
     try {
       await this.host.spawner.spawn({
         chatId,
@@ -428,15 +429,16 @@ export class Delegates {
     } else if (recovery.parkedOnConnection(chatId)) {
       // Waiting for its provider is not an end: the turn goes on when the connection is back.
       this.changed(chatId);
+    } else if (recovery.parkedOnCredit(chatId)) {
+      // Out of credit is a wait, not an end: the chat settles when the turn has run.
+      this.announceOutOfCredit(chatId, sub);
     } else if (state.activity === 'idle') {
       // A turn that ends with its own watch or wake pending is a progress note,
       // not the result; settling would hand the parent the note as the report.
       if (this.host.pending.hasScheduledWork(chatId)) this.changed(chatId);
       else this.finish(chatId, 'done');
     } else if (state.activity === 'errored') {
-      // Out of credit is a state, not an error: the chat settles later.
-      if (recovery.parkedOnCredit(chatId)) this.announceOutOfCredit(chatId, sub);
-      else this.finish(chatId, 'failed');
+      this.finish(chatId, 'failed');
     }
   }
 

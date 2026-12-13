@@ -62,7 +62,6 @@ function setup(opts: { err: () => Error; accountResetsAt?: number }) {
     now: () => NOW,
     generateChatId: () => 'chat-1',
   });
-  daemon.parks.setLimitBehaviour('other_account');
   return { daemon, events, folder };
 }
 
@@ -76,10 +75,9 @@ describe('the reset a limit notice is allowed to state', () => {
     await daemon.pump.sendInput({ chatId, message: 'go' });
     const s = lastOwed(events);
     // The pause is real, but nothing is armed: with no stated reset the account
-    // is out, and out of credit waits for the user (spec/10 § Limits) — the
-    // invented minute this used to arm for is gone.
+    // is out and the turn waits for credit to be seen on an account it may use
+    // (spec/10 § Limits) — the invented minute this used to arm for is gone.
     expect(s?.resumeAt).toBeUndefined();
-    expect(s?.next).toBe('ask');
     expect(s?.scope).toBe('session');
     // …but the limit itself made no promise, so the notice makes none either.
     // With no reset the surface draws no countdown at all, which is the point:

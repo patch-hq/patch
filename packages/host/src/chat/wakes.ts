@@ -1,11 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import type { ChatLastError } from '../chatState.js';
 import { planWake, type WakeRecord, type WakeRequest } from '../wake.js';
 import type { ChatPart } from './context.js';
 import { ChatNotFoundError } from './errors.js';
-
-/** A failure older than this is never resumed, so holding wakes for it would hold them for ever. */
-const STALE_RETRY_CUTOFF_MS = 6 * 60 * 60 * 1000;
 
 export type ChatWakesHost = ChatPart<'parks' | 'pump' | 'runs' | 'startup' | 'wake'>;
 
@@ -48,20 +44,9 @@ export class ChatWakes {
     return had;
   }
 
-  /**
-   * Is this chat stalled on credit, so a self-wake delivered now would only stack behind the turn that
-   * failed? Blocked by a limit, parked with a turn owed, or ERRORED on a spent account (no park or
-   * timer): without the third, a loop's wakes kept landing in such a chat, one per tick, and were all
-   * replayed at once when credit returned.
-   */
+  /** Is this chat parked on credit, so a self-wake delivered now would only stack behind the turn that is owed? */
   isWaitingOnCredit(chatId: string): boolean {
-    const { host } = this;
-    if (host.parks.waitingOnCredit(chatId)) return true;
-    if (host.runs.has(chatId)) return false;
-    const last =
-      (host.metaStore.read(chatId)?.lastError as ChatLastError | undefined) ??
-      host.chatState.get(chatId)?.lastError;
-    return last?.outOfCredit === true && host.now() - last.at <= STALE_RETRY_CUTOFF_MS;
+    return this.host.parks.waitingOnCredit(chatId);
   }
 
   /**

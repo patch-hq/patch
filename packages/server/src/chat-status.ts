@@ -66,14 +66,9 @@ export type AccountStateLookup = (accountId: string) => AccountState | undefined
 const noAccounts: AccountStateLookup = () => undefined;
 
 /**
- * The status of a chat whose turn is owed on a limit, from the state of the
- * account it ran on (spec/12 § Limits and sign-in). Signed out asks for sign-in
- * and out of credit stops; neither is retried. A limit the account confirms, or
- * one the server cannot check, is a pause until the reset. Where no reset is
- * known at all there is nothing to wait for: it stops as a limit with the
- * provider's words (`limit_no_reset`) and the user continues it; it is not out of
- * credit, which only the account's own `out` state says. An account with credit
- * again leaves the owed turn paused until it runs or the user continues it.
+ * The status of a chat whose turn is owed on a limit (spec/12 § Limits and sign-in). Running out of credit is a
+ * wait, never a failure: the chat is paused, with the reset when one is known, and the host carries on by itself
+ * when an account the chat may use has credit. Only an account that needs a person (signed out, broken) says so.
  */
 function limitStatus(
   limit: NonNullable<HostFacts['owed']>,
@@ -91,24 +86,12 @@ function limitStatus(
   switch (account?.state) {
     case 'signed_out':
       return { state: 'waiting_for_sign_in', reason: 'signed_out', ...about };
-    case 'out':
-      return { state: 'failed', reason: 'out_of_credit', message: account.message, ...about };
     case 'broken':
       return { state: 'failed', reason: 'account_broken', message: account.message, ...about };
-    case 'ready':
-    case 'near_limit':
-      return paused(limit.resetsAt);
     case 'limited':
-    case undefined: {
-      const resetsAt = (account?.state === 'limited' ? account.until : undefined) ?? limit.resetsAt;
-      if (resetsAt !== undefined) return paused(resetsAt);
-      return {
-        state: 'failed',
-        reason: 'limit_no_reset',
-        ...(limit.message !== undefined ? { message: limit.message } : {}),
-        ...about,
-      };
-    }
+      return paused(account.until ?? limit.resetsAt);
+    default:
+      return paused(limit.resetsAt);
   }
 }
 
@@ -232,7 +215,8 @@ function stateOf(
   if (facts.heldExpired !== null) {
     return { state: 'failed', reason: 'held_message_expired', message: facts.heldExpired };
   }
-  if (owed || host.pending > 0) return { state: 'running' };
+  // A chat the host holds for credit is waiting, whatever its session still counts as owed.
+  if (owed || (host.pending > 0 && host.owed === null)) return { state: 'running' };
   if (host.waitingForConnection) return { state: 'paused', reason: 'no_connection' };
   if (host.retrying) {
     const { cause, attempt, of, retryAt, provider, unreachable } = host.retrying;

@@ -4207,34 +4207,6 @@ describe('Host ChatRunner', () => {
       });
     }
 
-    it('under switch_provider: a rate-limit throw leaves the chat errored, with nothing armed', async () => {
-      const { home, folder, metaStore, events } = setup();
-      const backend = makeThrowingBackend('API Error: 429 (too many requests)', []);
-      let id = 0;
-      const daemon = new Daemon({
-        hostId: 'd-rl',
-        metaStore,
-        sdkBackend: withSessions(backend),
-        accountService: fakeAccountService(),
-        emit: (e) => events.push(e),
-        logger: silent,
-        now: () => 1_700_000_000_000,
-        generateChatId: () => `chat-rl-${++id}`,
-      });
-      daemon.parks.setLimitBehaviour('switch_provider');
-      void home;
-      const chatId = await daemon.spawner.spawn({ folder, prompt: 'hello' });
-      await new Promise((r) => setTimeout(r, 40));
-      daemon.shutdown();
-
-      // Chat should be in the errored activity state when nothing will resume it.
-      // (status='active' since setActivity('errored') sets activity, not status)
-      const state = daemon.chatState.get(chatId);
-      expect(state?.activity).toBe('errored');
-      // No resume time in the owed limit (auto-resume was never armed).
-      expect(lastOwed(events, chatId)?.resumeAt).toBeUndefined();
-    });
-
     it('a rate-limit throw that states no reset pauses visibly and arms no guessed retry', async () => {
       const home = mkdtempSync(join(tmpdir(), 'patch-rl-'));
       const folder2 = realpathSync(mkdtempSync(join(tmpdir(), 'patch-rl-f-')));
@@ -4260,7 +4232,6 @@ describe('Host ChatRunner', () => {
         now: () => NOW,
         generateChatId: () => `chat-rl2-${++id2}`,
       });
-      host2.parks.setLimitBehaviour('other_account');
 
       const chatId2 = await host2.spawner.spawn({ folder: folder2, prompt: 'try me' });
       // Let the initial failing turn run.
@@ -4268,13 +4239,12 @@ describe('Host ChatRunner', () => {
 
       // spec/10 § Limits: never retried on a timer before its reset. With no
       // stated reset there is none, so nothing is armed (the old 60s guess is
-      // gone) and the chat waits for the user.
+      // gone) and the chat waits for credit to be seen.
       expect(lastOwed(events2, chatId2)?.resumeAt).toBeUndefined();
-      expect(lastOwed(events2, chatId2)?.next).toBe('ask');
 
-      // Parked, but a usage limit is a failed turn: errored (triangle), not idle (green tick).
+      // Parked, and waiting is not failing: idle, never errored.
       const state2 = host2.chatState.get(chatId2);
-      expect(state2?.activity).toBe('errored');
+      expect(state2?.activity).toBe('idle');
       expect(state2?.status).not.toBe('errored');
 
       host2.shutdown();
@@ -4326,7 +4296,6 @@ describe('Host ChatRunner', () => {
         generateChatId: () => `chat-rl3-${++id3}`,
         onRateLimit: () => {},
       });
-      host3.parks.setLimitBehaviour('other_account');
 
       const chatId3 = await host3.spawner.spawn({ folder: folder3, prompt: 'test' });
       await new Promise((r) => setTimeout(r, 40));
@@ -4379,7 +4348,6 @@ describe('Host ChatRunner', () => {
         generateChatId: () => `chat-rl3b-${++id3b}`,
         onRateLimit: () => {},
       });
-      host3b.parks.setLimitBehaviour('other_account');
 
       await host3b.spawner.spawn({ folder: folder3b, prompt: 'test' });
       await new Promise((r) => setTimeout(r, 40));
@@ -4449,7 +4417,6 @@ describe('Host ChatRunner', () => {
         generateChatId: () => `chat-rl3c-${++id3c}`,
         onRateLimit: () => {},
       });
-      host3c.parks.setLimitBehaviour('other_account');
 
       await host3c.spawner.spawn({ folder: folder3c, prompt: 'test' });
       await new Promise((r) => setTimeout(r, 40));
@@ -4458,42 +4425,6 @@ describe('Host ChatRunner', () => {
       expect(lastOwed(events3c)?.resumeAt).toBe(SESSION_RESETS_AT);
 
       host3c.shutdown();
-    });
-
-    it('setLimitBehaviour: the shared choice reaches the runner, other_account by default', async () => {
-      const home4 = mkdtempSync(join(tmpdir(), 'patch-rl4-'));
-      const metaStore4 = createMetaStore(home4);
-      const events4: WireEvent[] = [];
-      const folder4 = realpathSync(mkdtempSync(join(tmpdir(), 'patch-rl4-f-')));
-      mkdirSync(folder4, { recursive: true });
-
-      const backend4 = makeThrowingBackend('usage_limit_exceeded', []);
-      let id4 = 0;
-      const host4 = new Daemon({
-        hostId: 'd-rl4',
-        metaStore: metaStore4,
-        sdkBackend: withSessions(backend4),
-        accountService: fakeAccountService(),
-        emit: (e) => events4.push(e),
-        logger: silent,
-        now: () => 1_700_000_000_000,
-        generateChatId: () => `chat-rl4-${++id4}`,
-      });
-      // Today's behaviour by default: move to another account, else wait for a reset.
-      expect(host4.parks.limitBehaviour).toBe('other_account');
-      host4.parks.setLimitBehaviour('resume_at_reset');
-      expect(host4.parks.limitBehaviour).toBe('resume_at_reset');
-      host4.parks.setLimitBehaviour('other_account');
-
-      const chatId4 = await host4.spawner.spawn({ folder: folder4, prompt: 'go' });
-      await new Promise((r) => setTimeout(r, 40));
-
-      // Timer armed, and shown as errored (a usage limit is a failure, not a finish).
-      const state4 = host4.chatState.get(chatId4);
-      expect(state4?.activity).toBe('errored');
-      expect(state4?.status).not.toBe('errored');
-
-      host4.shutdown();
     });
 
     it('shutdown clears pending rate-limit timers (no dangling callbacks)', async () => {
@@ -4527,7 +4458,6 @@ describe('Host ChatRunner', () => {
         now: () => 1_700_000_000_000,
         generateChatId: () => `chat-rl5-${++id5}`,
       });
-      host5.parks.setLimitBehaviour('other_account');
 
       await host5.spawner.spawn({ folder: folder5, prompt: 'go' });
       await new Promise((r) => setTimeout(r, 40));

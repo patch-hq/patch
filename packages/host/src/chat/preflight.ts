@@ -89,7 +89,6 @@ export class Preflight {
       ...(state.sessionId !== undefined && state.sessionAccountId !== undefined
         ? { sessionAccountId: state.sessionAccountId }
         : {}),
-      ...(host.accounts.runsOnAnyAccount(chatId) ? { anyAccount: true } : {}),
     });
     const refusedAtLimit =
       !credential.ok && credential.limit !== undefined

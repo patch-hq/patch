@@ -34,7 +34,6 @@ describe('e2e: a parked chat across a host restart', () => {
         },
       }),
     });
-    h.daemon.parks.setLimitBehaviour('other_account');
     const jwt = await h.mintSurface('srf-restored-park');
     const client = await h.connectSurface('srf-restored-park-ws');
     const res = await h.built.app.inject({
@@ -70,7 +69,6 @@ describe('e2e: a parked chat across a host restart', () => {
 
     // The host self-updates: a new host on the same ~/.patch.
     await h.restartHost();
-    h.daemon.parks.setLimitBehaviour('other_account');
     // The new host announces the chat with the same hold.
     await new Promise((r) => setTimeout(r, 500));
     expect(status()).toBe('paused');

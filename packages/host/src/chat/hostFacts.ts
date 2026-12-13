@@ -102,7 +102,7 @@ export class HostFacts {
       owed: park
         ? {
             ...(park.limit ?? { scope: 'unknown', message: '' }),
-            next: park.limitNext ?? this.host.parks.limitBehaviour,
+            next: 'resume_at_reset' as const,
             ...recovery.parkState(chatId),
           }
         : null,

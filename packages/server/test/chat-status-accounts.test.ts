@@ -49,15 +49,10 @@ describe('deriveStatus with account states', () => {
     });
   });
 
-  test('an account out of credit stops with that reason and the provider words', () => {
+  test('an account out of credit is a wait, never a failure', () => {
     expect(
       deriveStatus(limited, false, lookup({ a: { state: 'out', message: 'no credit' } })),
-    ).toMatchObject({
-      state: 'failed',
-      reason: 'out_of_credit',
-      message: 'no credit',
-      accountId: 'a',
-    });
+    ).toMatchObject({ state: 'paused', accountId: 'a' });
   });
 
   test('a broken account fails with its message', () => {
@@ -73,18 +68,15 @@ describe('deriveStatus with account states', () => {
     });
   });
 
-  test('a limit no one states a reset for stops as a limit, never as out of credit', () => {
+  test('a limit no one states a reset for is a wait with no reset, never a failure', () => {
     const noReset = facts({
       owed: { scope: 'unknown', accountId: 'a', message: 'Quota exceeded' },
     });
-    expect(deriveStatus(noReset, false, lookup({ a: { state: 'limited' } }))).toMatchObject({
-      state: 'failed',
-      reason: 'limit_no_reset',
-      message: 'Quota exceeded',
-      accountId: 'a',
-    });
+    const waiting = deriveStatus(noReset, false, lookup({ a: { state: 'limited' } }));
+    expect(waiting).toMatchObject({ state: 'paused', message: 'Quota exceeded', accountId: 'a' });
+    expect(waiting).not.toHaveProperty('resetsAt');
     // An account the server does not hold: the fact alone.
-    expect(deriveStatus(noReset)).toMatchObject({ state: 'failed', reason: 'limit_no_reset' });
+    expect(deriveStatus(noReset)).toMatchObject({ state: 'paused' });
     expect(deriveStatus(limited)).toMatchObject({ state: 'paused', resetsAt: 500 });
   });
 
@@ -200,26 +192,18 @@ describe('ChatRegistry: a turn owed on a limit', () => {
     expect(seen).toEqual(['paused', 'waiting_for_sign_in', 'paused']);
   });
 
-  test('out of credit stops and asks: failed with the reason, never running on its own', () => {
+  test('out of credit is a wait: paused, never failed', () => {
     const { reg, states } = make();
     states['a'] = { state: 'out', message: 'Your credit balance is too low' };
     reg.observe(snapshot({ owed: { ...hold, scope: 'unknown', message: 'credit' } }));
-    expect(reg.get('c1')?.chatStatus).toMatchObject({
-      state: 'failed',
-      reason: 'out_of_credit',
-      message: 'Your credit balance is too low',
-    });
+    expect(reg.get('c1')?.chatStatus?.state).toBe('paused');
   });
 
-  test('a limit with no reset stops as a limit with the provider words, not as out of credit', () => {
+  test('a limit with no reset is a wait with the provider words, not a failure', () => {
     const { reg, states } = make();
     states['a'] = { state: 'limited' };
     reg.observe(snapshot({ owed: { accountId: 'a', scope: 'unknown', message: 'Quota hit' } }));
-    expect(reg.get('c1')?.chatStatus).toMatchObject({
-      state: 'failed',
-      reason: 'limit_no_reset',
-      message: 'Quota hit',
-    });
+    expect(reg.get('c1')?.chatStatus).toMatchObject({ state: 'paused', message: 'Quota hit' });
   });
 
   test('a host that holds an owed turn is never read as idle, even with nothing said of the limit', () => {

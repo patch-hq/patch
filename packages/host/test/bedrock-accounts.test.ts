@@ -264,17 +264,6 @@ describe('AccountRotation.order and auto', () => {
     const rotation = new AccountRotation(() => 0);
     expect(rotation.usableAccount(accounts, { preferred: 'off' })).toBe('off');
   });
-
-  it('a spent lock set aside moves only to accounts in the order', () => {
-    const rotation = new AccountRotation(() => 0);
-    rotation.markExhausted('a', 'spent');
-    expect(
-      rotation.order(accounts, { preferred: 'a', resumeOnAnyAccount: true }).map((x) => x.id),
-    ).toEqual(['a', 'b']);
-    // Nothing else in the order: no failover onto it.
-    rotation.markExhausted('b', 'spent');
-    expect(rotation.usableAccount(accounts, {})).toBeUndefined();
-  });
 });
 
 describe('Bedrock cap', () => {
@@ -372,7 +361,6 @@ describe('one-shot calls and backgroundAccount', () => {
       route: {
         strategy: 'priority',
         ...(preferred !== undefined ? { preferred } : {}),
-        resumeOnAnyAccount: true,
       },
     }),
     resolveOAuth: async (id) => {

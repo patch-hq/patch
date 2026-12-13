@@ -130,8 +130,8 @@ export function registerBackground(ctx: ToolCtx): void {
         'immediately with { id, label }; Patch keeps the child durable and delivers its final result ' +
         'back into this parent when it settles. Multiple calls may run in parallel. Use patch_spawn ' +
         'for an independent user-visible chat and patch_send_to for an existing independent chat. ' +
-        "The child follows this chat's account lock, else the shared account order (failing over " +
-        'when an account is spent); `account` locks it to one account instead (see ' +
+        'The child follows the shared account order (failing over when an account is spent), ' +
+        'whatever account this chat is on; `account` locks it to one account instead (see ' +
         'patch_list_accounts). A waited result names the account the child ran on. ' +
         'Agents will deliver a final report when complete.',
       inputSchema: {

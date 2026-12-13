@@ -57,7 +57,6 @@ function setup() {
     now: () => NOW,
     generateChatId: () => 'chat-card',
   });
-  daemon.parks.setLimitBehaviour('other_account');
   return { daemon, events, folder };
 }
 

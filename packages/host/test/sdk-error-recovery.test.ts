@@ -95,19 +95,17 @@ describe('a usage limit is recognised from its structured fields', () => {
       ),
       'structured',
     );
-    daemon.parks.setLimitBehaviour('other_account');
     const chatId = await daemon.spawner.spawn({ folder, prompt: 'do the task' });
     await new Promise((r) => setTimeout(r, 40));
 
     expect(resumingAt(events, chatId)).toBeGreaterThan(NOW);
-    // Parked, not dead — but shown as errored, never as a finished turn.
-    expect(daemon.chatState.get(chatId)?.activity).toBe('errored');
+    // Parked, not dead and not failed: waiting for credit.
+    expect(daemon.chatState.get(chatId)?.activity).toBe('idle');
     daemon.shutdown();
   });
 
   it('is not recognised from wording alone: the same sentence with no fields is a plain failure', async () => {
     const { daemon, folder, events } = makeHost(throwingOnce(REAL_LIMIT), 'prose');
-    daemon.parks.setLimitBehaviour('other_account');
     const chatId = await daemon.spawner.spawn({ folder, prompt: 'go' });
     await new Promise((r) => setTimeout(r, 40));
     expect(resumingAt(events, chatId) ?? null).toBeNull();
@@ -172,7 +170,6 @@ describe('a restart mid-wait does not lose the turn', () => {
       }),
       'park',
     );
-    daemon.parks.setLimitBehaviour('other_account');
     const chatId = await daemon.spawner.spawn({ folder, prompt: 'owed work' });
     await new Promise((r) => setTimeout(r, 40));
 

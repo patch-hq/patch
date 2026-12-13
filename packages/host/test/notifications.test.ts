@@ -153,7 +153,7 @@ describe('UDS /internal/notify', () => {
     }
   });
 
-  it('an urgent notify shows a snoozed chat as needing the user and keeps the snooze', async () => {
+  it('an urgent notify reports into a snoozed chat and keeps the snooze', async () => {
     const { daemon, jobs, folder, upstream } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
     await daemon.snooze.set(chatId, Date.now() + 3_600_000);

@@ -108,7 +108,7 @@ describe('wake', () => {
     const r = renderRN(<Harness />);
     openSheet(r);
     expect(textOf(findHost(r.root, byTestId('status-wake')))).toMatch(
-      /in 9m · paused · session limit · resumes /,
+      /in 9m · paused · waiting for credit · resumes /,
     );
   });
 

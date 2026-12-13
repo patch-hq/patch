@@ -95,10 +95,7 @@ export async function runClaudeOneShot<T>(
   }
   const { accounts, route } = deps.route(only);
   // A named account is that account alone, spent or not.
-  const order = deps.rotation.usableAccounts(
-    accounts,
-    only !== undefined ? { ...route, resumeOnAnyAccount: false } : route,
-  );
+  const order = deps.rotation.usableAccounts(accounts, route);
   if (order.length === 0) {
     deps.logger.warn(
       { label, sidelined: deps.rotation.snapshot() },

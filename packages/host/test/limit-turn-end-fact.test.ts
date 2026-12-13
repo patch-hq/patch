@@ -55,7 +55,6 @@ function setup(resetsAt: number | undefined) {
     now: () => NOW,
     generateChatId: () => 'chat-fact',
   });
-  daemon.parks.setLimitBehaviour('resume_at_reset');
   return { daemon, events, folder };
 }
 
@@ -81,7 +80,6 @@ describe('a turn that meets a limit is held owed, and the host’s facts say so'
     const limit = lastFacts(events, chatId)?.owed;
     expect(limit).toMatchObject({ accountId: 'a1', message: LIMIT });
     expect(limit?.resetsAt).toBeUndefined();
-    expect(lastOwed(events)?.next).toBe('ask');
     daemon.shutdown();
   });
 });

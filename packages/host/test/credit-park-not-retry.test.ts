@@ -101,7 +101,6 @@ function setup(opts: {
   // "scheduling auto-resume" line comes from. The runner defaults it off, so a
   // test that left it off would exercise the no-park path instead and prove
   // nothing about the loop.
-  daemon.parks.setLimitBehaviour((opts.autoResume ?? true) ? 'other_account' : 'switch_provider');
   return { daemon, events, folder, metaStore, runs };
 }
 
@@ -122,31 +121,28 @@ describe('out of credit with NO stated reset: park, do not guess a minute', () =
     daemon.shutdown();
   });
 
-  it('still OWES the turn — parked, and credit returning offers Continue (decision 25)', async () => {
-    const { daemon, folder, metaStore } = setup({ failWith: NO_RESET_SPEND_LIMIT });
+  it('still OWES the turn — parked, and released by the first sight of credit', async () => {
+    const { daemon, folder, metaStore, runs } = setup({ failWith: NO_RESET_SPEND_LIMIT });
     const chatId = await daemon.spawner.spawn({ folder });
     await daemon.pump.sendInput({ chatId, message: 'go' });
 
     // Not retrying must not mean dropping it. The turn is on disk...
     expect(metaStore.read(chatId)?.pendingTurn?.message).toBe('go');
-    // ...and credit returning offers Continue rather than re-running it.
-    expect(daemon.parks.offerCredit()).toBe(1);
-    expect(daemon.parks.resumeNow(chatId)).toBe(true);
+    expect(daemon.parks.waitingOnCredit(chatId)).toBe(true);
+    // ...and credit being seen sends it on by itself: nothing is pressed.
+    expect(daemon.parks.creditSeen()).toBe(1);
+    await new Promise((r) => setTimeout(r, 100));
+    expect(runs.n).toBe(2);
     daemon.shutdown();
   });
 
-  it('records the block where a RESTART can still find it', async () => {
+  it('is a wait, not a failure: nothing recorded as an error, the chat is not errored', async () => {
     const { daemon, folder, metaStore } = setup({ failWith: NO_RESET_SPEND_LIMIT });
     const chatId = await daemon.spawner.spawn({ folder });
     await daemon.pump.sendInput({ chatId, message: 'go' });
 
-    // A restart re-derives everything from the PERSISTED failure.
-    const meta = metaStore.read(chatId);
-    expect(meta?.lastError?.outOfCredit).toBe(true);
-    // The chat is errored to LOOK at and `active` to LIVE: the lifecycle status
-    // is what archiving and the sidebar read, and a turn still owed is not a
-    // dead chat. (Asserted here because the resume path must not need it.)
-    expect(daemon.chatState.get(chatId)?.activity).toBe('errored');
+    expect(metaStore.read(chatId)?.lastError).toBeUndefined();
+    expect(daemon.chatState.get(chatId)?.activity).toBe('idle');
     expect(daemon.chatState.get(chatId)?.status).not.toBe('errored');
     daemon.shutdown();
   });
@@ -182,7 +178,7 @@ describe('a failure that says nothing, on a host with no credit, is still a cred
     daemon.shutdown();
   });
 
-  it('keeps the real error AND says what patch knows, so the resume can find it', async () => {
+  it('is a wait too: no error recorded, and the turn is parked for the resume to find', async () => {
     const { daemon, events, folder, metaStore } = setup({
       failWith: PROCESS_KILLED,
       hostOutOfCredit: true,
@@ -190,42 +186,9 @@ describe('a failure that says nothing, on a host with no credit, is still a cred
     const chatId = await daemon.spawner.spawn({ folder });
     await daemon.pump.sendInput({ chatId, message: 'go' });
 
-    const message = String(metaStore.read(chatId)?.lastError?.message);
-    // Recognisable to the credit-return sweep, which classifies by text. THIS
-    // is what was missing: the chat was left reading "Claude Code process
-    // exited with code 143", so when the limit reset nothing could tell the
-    // turn had ever been blocked on credit.
-    expect(metaStore.read(chatId)?.lastError?.outOfCredit).toBe(true);
-    // And the real failure is preserved in full — patch does not get to replace
-    // a message it has no account of, only to say what else it knows.
-    expect(message).toContain(PROCESS_KILLED);
-    // Parked, so there is a turn for the resume to run.
+    expect(metaStore.read(chatId)?.lastError).toBeUndefined();
+    expect(events.filter((e) => e.type === 'chat.error')).toHaveLength(0);
     expect(metaStore.read(chatId)?.pendingTurn?.message).toBe('go');
-    // This failure says nothing about a limit, but the turn is parked on credit
-    // like any other, so credit returning offers it Continue.
-    expect(daemon.parks.offerCredit()).toBe(1);
-    expect(lastOwed(events, chatId)?.creditReturned).toBe(true);
-    daemon.shutdown();
-  });
-
-  it('parks and records it the same way under switch_provider', async () => {
-    // A failure that states no limit goes straight to the tail that decides
-    // park-or-fail, whatever the limit behaviour. A credit block has to be
-    // recoverable there too.
-    const { daemon, events, folder, metaStore, runs } = setup({
-      failWith: PROCESS_KILLED,
-      hostOutOfCredit: true,
-      autoResume: false,
-    });
-    const chatId = await daemon.spawner.spawn({ folder });
-    await daemon.pump.sendInput({ chatId, message: 'go' });
-
-    expect(runs.n).toBe(1);
-    const meta = metaStore.read(chatId);
-    expect(meta?.lastError?.outOfCredit).toBe(true);
-    expect(meta?.pendingTurn?.message).toBe('go');
-    expect(daemon.parks.offerCredit()).toBe(1);
-    expect(lastOwed(events, chatId)?.creditReturned).toBe(true);
     daemon.shutdown();
   });
 });
@@ -246,21 +209,17 @@ describe('credit stays with the provider that owns it', () => {
   });
 });
 
-describe('out of credit with no way back soon: an error row, not just a banner', () => {
-  it('posts a chat.error when no reset is stated', async () => {
+describe('out of credit is a wait, never an error row', () => {
+  it('posts no chat.error when no reset is stated', async () => {
     const { daemon, events, folder } = setup({ failWith: NO_RESET_SPEND_LIMIT });
     const chatId = await daemon.spawner.spawn({ folder });
     await daemon.pump.sendInput({ chatId, message: 'go' });
 
-    const errors = events.filter((e) => e.type === 'chat.error');
-    expect(errors).toHaveLength(1);
-    expect((errors[0] as Extract<WireEvent, { type: 'chat.error' }>).error.message).toMatch(
-      /limit|credit|usage/i,
-    );
+    expect(events.filter((e) => e.type === 'chat.error')).toHaveLength(0);
     daemon.shutdown();
   });
 
-  it('stays quiet when the reset is hours away', async () => {
+  it('posts none when the reset is hours away either', async () => {
     const { daemon, events, folder } = setup({
       failWith: STATED_SPEND_LIMIT,
       resetsAt: STATED_RESET,

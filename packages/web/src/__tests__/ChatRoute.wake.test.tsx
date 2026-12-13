@@ -253,7 +253,7 @@ describe('ChatRoute — pending self-wake bar', () => {
     expect(screen.getByTestId('wake-bar')).toHaveAttribute('data-paused', 'true');
     expect(screen.getByTestId('wake-bar')).toHaveClass('wake-bar-warn');
     expect(screen.getByTestId('wake-bar-countdown')).toHaveTextContent(
-      /Wakes in 9m · paused · session limit · resumes /,
+      /Wakes in 9m · paused · waiting for credit · resumes /,
     );
   });
 

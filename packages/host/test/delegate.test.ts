@@ -80,7 +80,7 @@ function shownRunning(events: WireEvent[], chatId: string) {
 }
 
 describe('patch_delegate', () => {
-  it("runs a child on the parent's pinned account, and leaves an unpinned parent's child automatic", async () => {
+  it("leaves a child automatic whatever its parent is pinned to: a pin is only ever a person's choice for that chat", async () => {
     const { daemon, sdk, folder } = setup();
     const spawned: Array<{ preferredAccountId?: string; subagent?: unknown }> = [];
     const realSpawn = daemon.spawner.spawn.bind(daemon.spawner);
@@ -95,7 +95,7 @@ describe('patch_delegate', () => {
     sdk.enqueue([{ type: 'assistant', content: 'ok' }, { type: 'result' }]);
     await daemon.delegates.create({ parentChatId: free, prompt: 'b' });
     const children = spawned.filter((r) => r.subagent !== undefined);
-    expect(children[0]?.preferredAccountId).toBe('acc-2');
+    expect(children[0]?.preferredAccountId).toBeUndefined();
     expect(children[1]?.preferredAccountId).toBeUndefined();
   });
 
@@ -123,27 +123,6 @@ describe('patch_delegate', () => {
     await run('explicit-model');
     const children = spawned.filter((r) => r.subagent !== undefined).map((r) => r.model);
     expect(children).toEqual(['parent-model', 'agent-model', 'explicit-model']);
-  });
-
-  it("moves a child with its parent when the parent's account changes, but not one with its own", async () => {
-    const { daemon, sdk, folder } = setup();
-    const parent = await daemon.spawner.spawn({ folder, preferredAccountId: 'acc-1' });
-    sdk.enqueue([{ type: 'assistant', content: 'ok' }, { type: 'result' }]);
-    const inherited = (await daemon.delegates.create({ parentChatId: parent, prompt: 'a' })).id;
-    sdk.enqueue([{ type: 'assistant', content: 'ok' }, { type: 'result' }]);
-    const own = (
-      await daemon.delegates.create({
-        parentChatId: parent,
-        prompt: 'b',
-        preferredAccountId: 'acc-3',
-      })
-    ).id;
-    daemon.settings.setPreferredAccount(parent, 'acc-2');
-    expect(daemon.chatState.get(inherited)?.preferredAccountId).toBe('acc-2');
-    expect(daemon.chatState.get(own)?.preferredAccountId).toBe('acc-3');
-    daemon.settings.setPreferredAccount(parent, null);
-    expect(daemon.chatState.get(inherited)?.preferredAccountId).toBeUndefined();
-    expect(daemon.chatState.get(own)?.preferredAccountId).toBe('acc-3');
   });
 
   it("locks a child to an explicitly named account, over the parent's own", async () => {
