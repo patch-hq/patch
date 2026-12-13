@@ -84,6 +84,7 @@ describe('Settings shell — one pane tab, pages as internal state', () => {
       'Hosts',
       'Linked devices',
       'Connected services',
+      'Tools (MCP)',
       'Notifications',
       'Agent',
       'Chats',
@@ -119,13 +120,7 @@ describe('Settings shell — one pane tab, pages as internal state', () => {
       .filter((b) => b.getAttribute('data-testid')?.startsWith('settings-nav-'))
       .filter((b) => b.getAttribute('data-testid') !== 'settings-nav-advanced');
     expect(open.map((a) => a.textContent)).toEqual(
-      expect.arrayContaining([
-        'Tools (MCP)',
-        'Hooks',
-        'Computer use',
-        'Agent identity',
-        'Provider settings',
-      ]),
+      expect.arrayContaining(['Hooks', 'Computer use', 'Agent identity', 'Provider settings']),
     );
   });
 
