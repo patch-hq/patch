@@ -1092,6 +1092,101 @@ Each independently installed server therefore has its own identity and public
 directory; its hosts and surfaces depend only on that server, never on another
 Patch installation or the maintainer's devices.
 
+## Screen control
+
+A host can let its chats use the computer it runs on the way a person does:
+the apps, their windows and controls, the screen, the mouse and the keyboard.
+It is a separate capability from the agent browser (§ Browser), which keeps its
+own `patch_browser_mouse` / `patch_browser_key` gate unchanged. It works on
+macOS and on Linux (X11 and Wayland), the two systems a host runs on.
+
+Three ways in, best first. An agent should reach for them in this order, and
+the tools' own descriptions say so:
+
+1. Commands and files, which every chat already has, and `patch_screen_open`
+   to open an app, a file or an address through the system's own opener.
+2. The accessibility layer — the named tree of windows, buttons, fields and
+   menus that each app publishes for screen readers (macOS Accessibility,
+   AT-SPI on Linux). `patch_screen_look` reads it and `patch_screen_act` presses,
+   focuses or sets a control by `ref`. It does not need pixels, so it works on a
+   computer whose display is off or absent as long as a desktop session is
+   running.
+3. Pixels: `patch_screen_screenshot`, then `patch_screen_mouse`,
+   `patch_screen_keys` and `patch_screen_type`, for whatever does not describe
+   itself (a canvas, a game, an unlabelled custom control).
+
+Reach. Each host reports what is actually available, never more:
+
+- `full` — a desktop session with a display, and every permission granted.
+- `controls` — a desktop session, but no display to capture (a laptop with its
+  lid shut and nothing plugged in) or screen capture not permitted. The
+  accessibility tools, `patch_screen_open`, `patch_screen_keys` and
+  `patch_screen_type` work; `patch_screen_screenshot` and
+  `patch_screen_mouse` fail saying a display is needed. Nothing is faked to
+  get round this — no virtual display.
+- `none` — no desktop session at all (a headless server). Every
+  `patch_screen_*` tool fails with that reason.
+
+Permissions. What the operating system requires, and Patch cannot grant
+itself, is reported as `blocked` with the permission's name and is never
+worked round:
+
+- macOS: Accessibility (needed for any reach) and Screen Recording (needed for
+  `full`), both granted to the host's own app bundle (§ Installation), so one
+  grant survives updates. The host can open the right System Settings pane.
+- Linux X11: the XTEST extension and a reachable AT-SPI bus.
+- Linux Wayland: input and capture go through the desktop's own portal
+  (`org.freedesktop.portal.RemoteDesktop` with `ScreenCast`), which shows the
+  person at the computer a prompt to accept. Until someone accepts, the host
+  reports `blocked: portal` ("Waiting for permission on the screen") and the
+  tools fail saying so. Where the portal offers a restore token the host keeps
+  it, so the prompt is not repeated every session.
+
+Prompts that synthetic input cannot operate (a password or Touch ID sheet, a
+system authentication dialog) are the agent's to handle like anything else it
+cannot do itself.
+
+Mode. One setting per host, `screenControl` in `host.json`, changed from
+Settings → Computer use:
+
+- `enabled` — Fully enabled: the tools act without asking.
+- `ask-when-in-use` — Ask when in use: the tools act without asking while
+  nobody has touched this computer's own mouse or keyboard for 2 minutes;
+  otherwise the chat asks, as Always ask.
+- `ask` — Always ask (the default): the first `patch_screen_*` call in each
+  chat raises a permission card. Approve covers the rest of that chat;
+  `Always allow on <host>` also sets the host to `enabled`; Deny fails the call
+  with no fallback.
+- `disabled` — Disabled: every `patch_screen_*` tool fails saying screen control
+  is off on this host and where to turn it on.
+
+The card reads `Screen control — Use the apps, screen, mouse and keyboard on
+<host>.`, adding `Someone is using it right now.` when it was raised because the
+computer is in use. The mode is checked on every call, not once per chat, so
+turning a host to Disabled stops the next call.
+
+The person comes first. The host watches for real input from the computer's own
+mouse and keyboard (not its own synthetic events). Input during an agent action
+stops that action, and the call fails with `user_was_driving`; the next call
+goes through the mode again, so under Ask when in use it now asks. Stop
+(below) fails the in-flight call with `screen_stopped`, whose message tells the
+agent not to retry unless the user asks.
+
+Watching and stopping. The Computer use status (`06-threads-manager-speakers.md`
+§ Screen tools) carries, per host: whether an action is running, its plain-language label
+("Pressing Load unpacked"), since when, and the chat it belongs to. The chat
+shows a bar while it is using the screen — the host's name, the action, the
+elapsed time, Watch (the agent's latest screenshot, or the latest accessibility
+summary at `controls` reach) and Stop. Settings → Computer use shows the same
+`Patch is using <host> right now` banner with `Stop now`.
+
+Platform helpers. On macOS a small signed native helper, `patch-screen`, ships
+inside the host's app bundle (so it shares the bundle's privacy grants) and
+does the accessibility, capture and input work. On Linux the host talks to
+AT-SPI and the portal over D-Bus itself, and on X11 uses XTEST through
+`xdotool` and captures with the X server directly; a missing system package
+fails the tool naming the package to install, with no fallback.
+
 ## Claude Code settings
 
 The host runs Claude Code against the user's own configuration (§ Runtime and
