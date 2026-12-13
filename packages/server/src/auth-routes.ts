@@ -35,6 +35,7 @@ import {
   type PairingRelay,
   type WireEvent,
 } from '@patch/wire';
+import { join } from 'node:path';
 import { SignInRequestStore, TooManySignInRequestsError } from './signin-requests.js';
 import { clientIp } from './client-ip.js';
 import { lookupIp, type GeoResult } from './ip-geo.js';
@@ -803,7 +804,11 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
   // ---- Sign-in by approval from another device (spec/10 § Surface linking) ----
   // The new device asks, a signed-in one allows and shows a six-digit code, the
   // person types it in, and the new device collects its credential.
-  const signInStore = new SignInRequestStore();
+  const signInStore = new SignInRequestStore({
+    file: join(deps.registry.dataDir, 'signin-requests.json'),
+    logger: deps.logger,
+    nowMs: deps.nowMs,
+  });
   /** The name of the live surface this device already signed in as, if any. */
   const knownDeviceName = (deviceId: string): string | null => {
     const surfaceId = deps.registry.surfaceIdForDevice(deviceId);

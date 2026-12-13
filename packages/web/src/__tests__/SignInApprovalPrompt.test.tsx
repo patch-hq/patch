@@ -2,7 +2,7 @@ import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, cleanup, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import type { SignInContext } from '@patch/wire';
 import { SignInApprovalPrompt } from '../components/SignInApprovalPrompt.js';
-import { api } from '../api/rest.js';
+import { api, ApiError } from '../api/rest.js';
 import { useSignInStore } from '../stores/signInStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 
@@ -88,6 +88,18 @@ describe('SignInApprovalPrompt', () => {
     act(() => useSignInStore.getState().add({ id: 'r4', label: 'x', expiresAt: soon() }));
     fireEvent.click(await screen.findByTestId('signin-allow'));
     expect((await screen.findByTestId('signin-error')).textContent).toMatch(/no such pending/);
+  });
+
+  it('a request that no longer exists closes the sheet without an error', async () => {
+    vi.spyOn(api, 'signInApprove').mockRejectedValue(
+      new ApiError(404, 'no such pending sign-in request', null),
+    );
+    vi.spyOn(api, 'signInPending').mockResolvedValue({ requests: [] });
+    render(<SignInApprovalPrompt />);
+    act(() => useSignInStore.getState().add({ id: 'r5', label: 'x', expiresAt: soon() }));
+    fireEvent.click(await screen.findByTestId('signin-allow'));
+    await waitFor(() => expect(screen.queryByTestId('signin-prompt')).toBeNull());
+    expect(screen.queryByTestId('signin-error')).toBeNull();
   });
 
   it('a failed pending check logs and shows no popup, then recovers on a later good check', async () => {

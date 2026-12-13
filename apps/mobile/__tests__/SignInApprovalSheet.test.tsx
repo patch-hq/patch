@@ -8,9 +8,18 @@ import { renderRN, findHost, byLabel, hasText, actAsync, actSync } from './testU
 import { SignInApprovalSheet } from '../src/components/SignInApprovalSheet';
 import { useSignInStore } from '../src/stores/signInStore';
 import { usePresenceStore } from '../src/stores/presenceStore';
-import { api } from '../src/api/rest';
+import { api, ApiError } from '../src/api/rest';
 
 vi.mock('../src/api/rest', () => ({
+  ApiError: class ApiError extends Error {
+    constructor(
+      readonly status: number,
+      message: string,
+      _body: unknown,
+    ) {
+      super(message);
+    }
+  },
   api: { signInPending: vi.fn(), signInApprove: vi.fn(), signInDeny: vi.fn() },
 }));
 
@@ -79,6 +88,20 @@ describe('SignInApprovalSheet', () => {
       findHost(r.root, byLabel('Allow')).props.onPress();
     });
     expect(hasText(r.root, 'no such pending sign-in request')).toBe(true);
+  });
+
+  it('a request that no longer exists closes the sheet without an error', async () => {
+    vi.mocked(api.signInApprove).mockRejectedValue(
+      new ApiError(404, 'no such pending sign-in request', null),
+    );
+    const r = renderRN(<SignInApprovalSheet />);
+    await actAsync(async () => {});
+    actSync(() => useSignInStore.getState().add({ id: 'r6', label: 'x', expiresAt: soon() }));
+    await actAsync(async () => {
+      findHost(r.root, byLabel('Allow')).props.onPress();
+    });
+    expect(hasText(r.root, 'no such pending sign-in request')).toBe(false);
+    expect(r.toJSON()).toBeNull();
   });
 
   it('a failed pending check logs and shows no sheet', async () => {

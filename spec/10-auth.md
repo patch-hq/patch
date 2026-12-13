@@ -168,7 +168,7 @@ A new browser signs in by asking a device that is already signed in, as on an Ap
 3. Allow (`POST /api/auth/signin/:id/approve`, authenticated) returns a six-digit code, shown only on the approving surface. Deny turns the request away. Either answer sends `signin.resolved`, which clears the prompt everywhere.
 4. The person types the code on the new surface, which redeems it with its `secret` for a credential. The server mints a web credential and records the surface.
 
-A request lasts five minutes and at most five wait at once. The code works once; three wrong codes burn the request. The code is revealed only to an authenticated approve, so naming a request is not enough to sign in. The first sign-in of an account has no device to ask and still uses a credential token (`patch auth bootstrap`).
+A request lasts five minutes and at most five wait at once. Requests are kept in an owner-only file in the data folder, so a server restart (every release) does not lose one a person is part-way through approving; an unreadable file is logged and starts empty. A surface whose answer finds the request gone (404: expired, or superseded by the device's newer one) closes that sheet quietly and shows the current pending one. The code works once; three wrong codes burn the request. The code is revealed only to an authenticated approve, so naming a request is not enough to sign in. The first sign-in of an account has no device to ask and still uses a credential token (`patch auth bootstrap`).
 
 ## Local credentials
 
