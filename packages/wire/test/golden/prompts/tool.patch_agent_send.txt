@@ -1,0 +1,2 @@
+Send a message to one of YOUR child agents (the id patch_agent returned), mid-run or after it settled. It is processed as the next turn in that child; with wait: true the call returns its reply, otherwise the reply comes back into this chat when it settles. Refused for an id that is not your own child.
+[param] id: The id patch_agent returned.

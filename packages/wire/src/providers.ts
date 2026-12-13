@@ -217,6 +217,9 @@ export const PROVIDERS = [
     ownSettingsReportedByHost: true,
     nativeDuplicates: [
       'patch_agent',
+      'patch_agent_list',
+      'patch_agent_send',
+      'patch_agent_stop',
       'patch_wake_me',
       'patch_loop',
       'patch_wake_status',
@@ -296,7 +299,7 @@ export const PROVIDERS = [
     ],
     ownConfigFormat: 'toml',
     ownSettingsReportedByHost: false,
-    nativeDuplicates: ['patch_agent'],
+    nativeDuplicates: ['patch_agent', 'patch_agent_list', 'patch_agent_send', 'patch_agent_stop'],
   },
   // Any Agent Client Protocol agent (spec/02 § Provider adapters): Gemini CLI
   // and every agent added as a config entry. Models are

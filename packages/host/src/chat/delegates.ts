@@ -54,6 +54,9 @@ const DISALLOWED_PATCH_TOOLS = [
   'mcp__patch__patch_pad_collect',
   // Only a chat the user is in starts agents: nesting is invisible to them.
   'mcp__patch__patch_agent',
+  'mcp__patch__patch_agent_list',
+  'mcp__patch__patch_agent_send',
+  'mcp__patch__patch_agent_stop',
   'mcp__patch__patch_spawn',
   // A subagent's final reply IS its report: the host hands it to the parent.
   // Offering a way to "send it to the parent" (refused: there is no side
@@ -74,6 +77,7 @@ export type DelegatesHost = ChatPart<
   | 'startup'
   | 'turnControl'
   | 'spawner'
+  | 'lifecycle'
   | 'stopChat'
   | 'pump'
   | 'running',
@@ -289,7 +293,7 @@ export class Delegates {
   async stop(parentChatId: string, id: string): Promise<boolean> {
     const sub = this.own(parentChatId, id);
     if (!sub || sub.outcome !== undefined) return false;
-    await this.host.stopChat(id, 'other');
+    await this.host.lifecycle.stopAllWork(id);
     this.finish(id, 'stopped');
     return true;
   }
@@ -301,7 +305,7 @@ export class Delegates {
       .filter((c) => c.subagent!.outcome === undefined);
     await Promise.all(
       children.map(async (child) => {
-        await this.host.stopChat(child.chatId, 'other');
+        await this.host.lifecycle.stopAllWork(child.chatId);
         this.finish(child.chatId, 'stopped');
       }),
     );

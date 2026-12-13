@@ -1,0 +1,1 @@
+List the child agents THIS chat started with patch_agent: each with its id, label, status (running, done, failed, stopped, paused) and what it is waiting on. Only your own children are listed.
