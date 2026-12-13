@@ -44,63 +44,6 @@ export function signInPlaceName(place: SignInPlace): string {
   return parts.join(', ');
 }
 
-export const MAP_TILE_SIZE = 256;
-export const MAP_TILE_ZOOM = 9;
-
-export interface MapTile {
-  url: string;
-  /** Position of the tile's top-left in the grid, in pixels. */
-  left: number;
-  top: number;
-}
-
-export interface MapGrid {
-  tiles: MapTile[];
-  /** Where the point sits in the grid, in pixels. */
-  pointX: number;
-  pointY: number;
-  /** Grid width and height in pixels. */
-  size: number;
-}
-
-/**
- * A 3×3 block of OpenStreetMap tiles centred on the point, so a surface can
- * show a map with no map library and no key. Show "© OpenStreetMap
- * contributors" beside it (the tile servers' usage policy).
- */
-export function signInMapGrid(
-  latitude: number,
-  longitude: number,
-  zoom: number = MAP_TILE_ZOOM,
-): MapGrid {
-  const n = 2 ** zoom;
-  const lat = Math.max(-85.0511, Math.min(85.0511, latitude));
-  const rad = (lat * Math.PI) / 180;
-  const fx = ((longitude + 180) / 360) * n;
-  const fy = ((1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2) * n;
-  const tx = Math.floor(fx);
-  const ty = Math.floor(fy);
-  const tiles: MapTile[] = [];
-  for (let dy = -1; dy <= 1; dy++) {
-    for (let dx = -1; dx <= 1; dx++) {
-      const x = (((tx + dx) % n) + n) % n;
-      const y = ty + dy;
-      if (y < 0 || y >= n) continue;
-      tiles.push({
-        url: `https://tile.openstreetmap.org/${zoom}/${x}/${y}.png`,
-        left: (dx + 1) * MAP_TILE_SIZE,
-        top: (dy + 1) * MAP_TILE_SIZE,
-      });
-    }
-  }
-  return {
-    tiles,
-    pointX: (fx - tx + 1) * MAP_TILE_SIZE,
-    pointY: (fy - ty + 1) * MAP_TILE_SIZE,
-    size: MAP_TILE_SIZE * 3,
-  };
-}
-
 export interface SignInFact {
   label: string;
   value: string;

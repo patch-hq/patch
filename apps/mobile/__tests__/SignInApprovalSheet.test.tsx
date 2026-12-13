@@ -93,7 +93,7 @@ describe('SignInApprovalSheet', () => {
     logged.mockRestore();
   });
 
-  it('shows where the request came from, with a map, and fetches it when the live event lacks it', async () => {
+  it('shows where the request came from, and fetches it when the live event lacks it', async () => {
     const context = {
       requestedAt: Date.now(),
       ip: '203.0.113.7',

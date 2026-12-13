@@ -1,23 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { signInFacts, signInMapGrid, signInPlaceName } from '../src/signin-context.js';
-
-describe('signInMapGrid', () => {
-  it('centres a 3x3 block on the point (Bristol)', () => {
-    const g = signInMapGrid(51.4545, -2.5879, 9);
-    expect(g.tiles).toHaveLength(9);
-    expect(g.tiles[4]?.url).toMatch(/^https:\/\/tile\.openstreetmap\.org\/9\/\d+\/\d+\.png$/);
-    expect(g.tiles[4]?.left).toBe(256);
-    expect(g.pointX).toBeGreaterThan(256);
-    expect(g.pointX).toBeLessThan(512);
-    expect(g.pointY).toBeGreaterThan(256);
-    expect(g.pointY).toBeLessThan(512);
-  });
-
-  it('wraps across the date line', () => {
-    const g = signInMapGrid(0, 179.9, 3);
-    expect(g.tiles.some((t) => t.url.includes('/3/0/'))).toBe(true);
-  });
-});
+import { signInFacts, signInPlaceName } from '../src/signin-context.js';
 
 describe('signInPlaceName', () => {
   it('joins the known parts once', () => {

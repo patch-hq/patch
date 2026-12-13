@@ -112,7 +112,7 @@ describe('SignInApprovalPrompt', () => {
     }
   });
 
-  it('shows where the request came from, on a map, with the network and address', async () => {
+  it('shows where the request came from, with the network and address', async () => {
     render(<SignInApprovalPrompt />);
     act(() =>
       useSignInStore
@@ -122,7 +122,7 @@ describe('SignInApprovalPrompt', () => {
     expect((await screen.findByTestId('signin-place')).textContent).toBe(
       'Bristol, England, United Kingdom',
     );
-    expect(screen.getByTestId('signin-map').querySelectorAll('img')).toHaveLength(9);
+    expect(screen.queryByTestId('signin-map')).toBeNull();
     const text = screen.getByTestId('signin-context').textContent ?? '';
     expect(text).toContain('Example ISP');
     expect(text).toContain('203.0.113.7');
