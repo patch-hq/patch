@@ -110,15 +110,14 @@ describe('snooze records and outcome', () => {
     daemon.shutdown();
   });
 
-  it('a turn that fails during the snooze comes back errored', async () => {
+  it('a turn that fails during the snooze ends it at once, errored', async () => {
     const { daemon, folder, clock } = setup(failing);
     const id = await daemon.spawner.spawn({ folder });
     await daemon.snooze.set(id, T0 + 600);
     clock.t = T0 + 100;
     await daemon.pump.sendInput({ chatId: id, message: 'go', localId: 'L1', origin: 'user' });
     await sleep(100);
-    expect(daemon.chatState.get(id)?.snoozedUntil).toBe(T0 + 600);
-    await pastWake(clock, T0 + 600);
+    expect(daemon.chatState.get(id)?.snoozedUntil).toBeNull();
     expect(last(daemon, id).outcome).toMatchObject({ kind: 'errored', at: T0 + 100 });
     daemon.shutdown();
   });
