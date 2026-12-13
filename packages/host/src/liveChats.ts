@@ -22,6 +22,7 @@ import type { ChatMeta } from './meta.js';
 /** What a chat's own meta says about owed work. Wakes and watches live in their own files. */
 export function metaHasLiveWork(m: ChatMeta): boolean {
   if (m.pendingTurn !== undefined) return true;
+  if (m.branchWaits !== undefined && Object.keys(m.branchWaits).length > 0) return true;
   if (m.status === 'deleted') return false;
   if (m.snoozedUntil !== undefined && m.snoozedUntil !== null) return true;
   // A snooze that came back stays one set until its first interaction clears

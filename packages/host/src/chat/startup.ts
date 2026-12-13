@@ -19,6 +19,7 @@ export type StartupHost = ChatPart<
   | 'liveChats'
   | 'running'
   | 'recovery'
+  | 'parks'
   | 'pending'
   | 'turnControl'
   | 'runs'
@@ -126,6 +127,11 @@ export class Startup {
         this.host.recovery.restoreParked(m.chatId, head);
       }
     }
+    for (const m of metas) {
+      if (m.branchWaits !== undefined && this.host.chatState.loaded(m.chatId)) {
+        this.host.parks.restoreBranchWaits(m.chatId, m.branchWaits);
+      }
+    }
     this.resendLogTails(metas);
     this.host.running.start();
     this.startLiveListTrim();
@@ -140,6 +146,7 @@ export class Startup {
         if (
           dirs.some((dir) => onDisk.has(dir)) ||
           m.pendingTurn !== undefined ||
+          m.branchWaits !== undefined ||
           this.host.chatLog.openTurns(m.chatId).length > 0
         ) {
           this.awaitingRecovery.add(m.chatId);
