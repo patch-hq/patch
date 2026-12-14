@@ -103,12 +103,14 @@ def pane(strip_html: str, content: str, focused: bool, extra: str = '') -> str:
             f'<div class="tl-content">{content}</div></section>')
 
 
-def page(title: str, body: str, zen: bool = False) -> str:
+def page(title: str, body: str, zen: bool = False, boxed: bool = False, row: str | None = None) -> str:
     sidebar = '' if zen else SIDEBAR + DIVIDER
+    if row:
+        sidebar = sidebar.replace(f'class="sb-row" data-testid="chat-row-{row}"', f'class="sb-row active" data-testid="chat-row-{row}"')
     return f'''<!doctype html><html><head><meta charset="utf-8"><title>{title}</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="real.css"><link rel="stylesheet" href="proposal.css"></head>
-<body><div id="root"><div class="three-col{' tl-zen' if zen else ''}">{sidebar}<div class="tl-main">{body}</div></div></div></body></html>'''
+<body><div id="root"><div class="three-col{' tl-zen' if zen else ''}">{sidebar}<div class="tl-main{' tl-boxed' if boxed else ''}">{body}</div></div></div></body></html>'''
 
 
 CHAT_TABS = [
@@ -136,6 +138,15 @@ screens = {
         browser_tab(), True)),
     'zen.html': page('Zen', pane('', CHAT, True), zen=True),
 }
+KETTLE = [tab('kettle spares', 'read', active=True), tab('Files · kettle spares', 'files'), tab('Jobs', 'jobs'), tab('Garden plan', 'job')]
+OVERNIGHT = [tab('overnight refactor', 'working', active=True), tab('Terminal · overnight refactor', 'terminal')]
+screens['switch-before.html'] = page('Working in kettle spares', '<div class="tl-row">' + pane(strip(KETTLE, nav=True), chat_tab(), True) + '</div>', boxed=True, row='chat_perm_mode')
+screens['switch-after.html'] = page('Clicked overnight refactor', '<div class="tl-row">' + pane(strip(OVERNIGHT, nav=True), chat_tab(), True) + '</div>', boxed=True, row='chat_perm_mode_auto')
+screens['boxed-split.html'] = page('Two groups, boxed', '<div class="tl-row">'
+    + pane(strip([tab('kettle spares', 'read', active=True), tab('Files · kettle spares', 'files')], nav=True, focused=False), chat_tab(), False)
+    + pane(strip([tab('overnight refactor', 'working', active=True), tab('Jobs', 'jobs')], nav=False), chat_tab(), True)
+    + '</div>', boxed=True, row='chat_perm_mode_auto')
+
 for name, html in screens.items():
     (HERE / name).write_text(html)
 print('built', ', '.join(screens))

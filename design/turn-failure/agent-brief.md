@@ -16,3 +16,5 @@ Rules:
 - Work in your own git worktree off origin/main, on your own branch. Never touch the main checkout at projects/patch (another chat uses it).
 - Run the relevant unit tests plus `pnpm verify` (or the repo's equivalent) before you report.
 - Open a normal (non-draft) PR but do NOT merge it. The parent reviews and merges.
+
+- Resource rule: run every heavy command (builds, full or large test suites, Playwright/e2e, whole-repo typecheck, pnpm verify, packaging) through `~/.local/bin/heavy <command>`. It queues for a free slot, so waiting is normal. Stop dev servers and watchers when you are done.

@@ -1,0 +1,44 @@
+{
+ "screens": [
+  {
+   "id": "index",
+   "name": "1 \u00b7 Phone \u00b7 On your own network: the usual case",
+   "path": "index.html"
+  },
+  {
+   "id": "desktop-home",
+   "name": "1 \u00b7 Desktop \u00b7 On your own network: the usual case",
+   "path": "desktop-home.html"
+  },
+  {
+   "id": "phone-away",
+   "name": "2 \u00b7 Phone \u00b7 A different network, in a country you are in",
+   "path": "phone-away.html"
+  },
+  {
+   "id": "desktop-away",
+   "name": "2 \u00b7 Desktop \u00b7 A different network, in a country you are in",
+   "path": "desktop-away.html"
+  },
+  {
+   "id": "phone-foreign",
+   "name": "3 \u00b7 Phone \u00b7 A country none of your devices are in",
+   "path": "phone-foreign.html"
+  },
+  {
+   "id": "desktop-foreign",
+   "name": "3 \u00b7 Desktop \u00b7 A country none of your devices are in",
+   "path": "desktop-foreign.html"
+  },
+  {
+   "id": "phone-code",
+   "name": "4 \u00b7 Phone \u00b7 After Allow: the code to type on the new device",
+   "path": "phone-code.html"
+  },
+  {
+   "id": "desktop-code",
+   "name": "4 \u00b7 Desktop \u00b7 After Allow: the code to type on the new device",
+   "path": "desktop-code.html"
+  }
+ ]
+}

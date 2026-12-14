@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>One agent per chat</title>
+<style>
+  :root { --bg:#fafaf8; --ink:#1d1d1b; --mute:#6b6b66; --line:#d9d8d2; --card:#fff; --bad:#b4442e; --good:#2f6b3a; --accent:#3b5b8a; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+  main { max-width: 980px; margin: 0 auto; padding: 32px 20px 64px; }
+  h1 { font-size: 26px; margin: 0 0 6px; }
+  h2 { font-size: 18px; margin: 44px 0 6px; }
+  p { margin: 6px 0; max-width: 720px; }
+  .mute { color: var(--mute); }
+  .cols { display:grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-top: 14px; }
+  @media (max-width: 760px) { .cols { grid-template-columns: 1fr; } }
+  .panel { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px; }
+  .panel h3 { margin: 0 0 12px; font-size: 15px; }
+  .chip { display:inline-block; font-size:12px; padding:2px 8px; border-radius:999px; border:1px solid var(--line); color:var(--mute); }
+  .chip.bad { color:var(--bad); border-color:#e7c3ba; }
+  .chip.good { color:var(--good); border-color:#bfd6c3; }
+
+  /* flow diagrams */
+  .flow { display:flex; flex-direction:column; align-items:stretch; gap:0; }
+  .node { border:1px solid var(--line); border-radius:10px; padding:10px 12px; background:#fff; }
+  .node b { display:block; font-size:14px; }
+  .node span { font-size:13px; color:var(--mute); }
+  .arrow { text-align:center; color:var(--mute); font-size:16px; line-height:22px; }
+  .fan { display:grid; grid-template-columns: 1fr 1fr; gap:8px; }
+  .fan .node { padding:8px 10px; }
+  .node .num { display:inline-flex; width:18px; height:18px; border-radius:50%; background:var(--bad); color:#fff; font-size:11px; align-items:center; justify-content:center; margin-right:6px; vertical-align:1px; }
+  .proc { display:flex; gap:6px; flex-wrap:wrap; }
+  .proc .p { flex:1; min-width:70px; text-align:center; font-size:12px; border:1px dashed var(--mute); border-radius:8px; padding:6px 4px; color:var(--mute); }
+  .proc .p.x { border-color:var(--bad); color:var(--bad); border-style:solid; }
+  .one { border:2px solid var(--good); border-radius:12px; padding:12px; text-align:center; }
+  .one b { color: var(--good); }
+
+  /* timelines */
+  .tl { position:relative; margin-top:6px; }
+  .row { display:grid; grid-template-columns: 64px 1fr; gap:10px; align-items:start; padding:7px 0; border-top:1px solid #efeee9; font-size:14px; }
+  .row:first-child { border-top:0; }
+  .t { color:var(--mute); font-variant-numeric: tabular-nums; font-size:13px; padding-top:1px; }
+  .row.bad .d { color: var(--bad); }
+  .row.good .d { color: var(--good); }
+
+  table { border-collapse: collapse; width:100%; margin-top:10px; font-size:14px; }
+  td { padding:8px 6px; border-top:1px solid var(--line); vertical-align:top; }
+  td:last-child { text-align:right; color:var(--mute); white-space:nowrap; font-variant-numeric: tabular-nums; }
+
+  .q { margin-top:14px; }
+  .opt { display:grid; grid-template-columns: 1fr 1fr; gap:14px; margin-top:10px; }
+  @media (max-width: 760px) { .opt { grid-template-columns: 1fr; } }
+  .opt .panel h3 { display:flex; gap:8px; align-items:center; }
+</style>
+</head>
+<body>
+<main>
+
+<h1>One agent per chat</h1>
+<p class="mute">Patch redesign: how messages reach the agent.</p>
+
+<h2>What went wrong at 13:02</h2>
+<p>Three CAB approval emails arrived at once. Patch started a fresh agent for each one, one after another. The third started while the second agent was still shutting down, and Patch refused to run it.</p>
+<div class="panel" style="margin-top:12px">
+  <div class="tl">
+    <div class="row"><div class="t">13:01:16</div><div class="d">Emails 1, 2 and 3 arrive within 6 ms</div></div>
+    <div class="row"><div class="t">13:01:16</div><div class="d">Agent A starts on email 1. Emails 2 and 3 wait in a queue</div></div>
+    <div class="row"><div class="t">13:01:59</div><div class="d">Agent A replies and starts shutting down</div></div>
+    <div class="row"><div class="t">13:02:00</div><div class="d">Agent B starts on email 2: "already covered"</div></div>
+    <div class="row"><div class="t">13:02:06</div><div class="d">Agent B replies and starts shutting down</div></div>
+    <div class="row bad"><div class="t">13:02:06</div><div class="d">Agent C tries to start 40 ms later, finds B still there, and fails</div></div>
+  </div>
+</div>
+
+<h2>Today vs the redesign</h2>
+<p>Today five separate parts of Patch each decide when a message is allowed into the agent, and every message gets a brand-new agent that has to hand over to the next one. In the redesign each chat has one agent that keeps running, and every message is passed straight to it.</p>
+
+<div class="cols">
+  <div class="panel">
+    <h3>Today <span class="chip bad">5 deciders, new agent per message</span></h3>
+    <div class="flow">
+      <div class="node"><b>Message arrives</b><span>email, Teams, job, wake, you</span></div>
+      <div class="arrow">↓</div>
+      <div class="fan">
+        <div class="node"><b><span class="num">1</span>Server queue</b><span>holds it if the chat is busy</span></div>
+        <div class="node"><b><span class="num">2</span>Host send-back</b><span>bounces it back to the server</span></div>
+        <div class="node"><b><span class="num">3</span>Tool-break pull</b><span>sneaks some in between tool calls, never job messages</span></div>
+        <div class="node"><b><span class="num">4</span>Wake timer</b><span>waits for the turn to end</span></div>
+        <div class="node" style="grid-column: span 2"><b><span class="num">5</span>Retry list</b><span>turns the host owes after a failure</span></div>
+      </div>
+      <div class="arrow">↓</div>
+      <div class="node"><b>New agent started for this message</b><span>then shut down and cleaned up when it replies</span></div>
+      <div class="arrow">↓</div>
+      <div class="proc"><div class="p">agent A</div><div class="p">agent B</div><div class="p x">agent C ✕</div></div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h3>Redesign <span class="chip good">1 owner, agent stays running</span></h3>
+    <div class="flow">
+      <div class="node"><b>Message arrives</b><span>email, Teams, job, wake, you</span></div>
+      <div class="arrow">↓</div>
+      <div class="node"><b>Server</b><span>passes it straight on. Holds it only if the computer is offline or short of memory</span></div>
+      <div class="arrow">↓</div>
+      <div class="node"><b>The chat's owner</b><span>one per chat. Starts the agent if it isn't running and writes the message in</span></div>
+      <div class="arrow">↓</div>
+      <div class="one"><b>The chat's agent</b><br><span class="mute" style="font-size:13px">sees each message as soon as it arrives and decides what to do: fold it into what it's doing, or deal with it next</span></div>
+    </div>
+  </div>
+</div>
+
+<h2>The same three emails, before and after</h2>
+<div class="cols">
+  <div class="panel">
+    <h3>Today</h3>
+    <div class="tl">
+      <div class="row"><div class="t">0 s</div><div class="d">Agent A starts on email 1. Emails 2 and 3 can't reach it</div></div>
+      <div class="row"><div class="t">43 s</div><div class="d">A finishes email 1 without knowing about 2 or 3</div></div>
+      <div class="row"><div class="t">44 s</div><div class="d">Agent B starts on email 2, rereads everything</div></div>
+      <div class="row bad"><div class="t">50 s</div><div class="d">Agent C collides with B. Email 3 never handled</div></div>
+    </div>
+    <p class="mute" style="margin-top:10px">If email 2 had said "ignore the last one", agent A would already have acted on email 1.</p>
+  </div>
+  <div class="panel">
+    <h3>Redesign</h3>
+    <div class="tl">
+      <div class="row"><div class="t">0 s</div><div class="d">All three emails go into the chat's one agent</div></div>
+      <div class="row good"><div class="t">0 s</div><div class="d">The agent sees all three before it finishes its first step</div></div>
+      <div class="row good"><div class="t">~45 s</div><div class="d">Handles all three together. Nothing to start, stop or clean up</div></div>
+    </div>
+    <p class="mute" style="margin-top:10px">If email 2 cancels email 1, the agent knows before it acts.</p>
+  </div>
+</div>
+<p class="mute" style="margin-top:10px">Checked live with Claude Code today: a second message sent mid-task is picked up at the next step of the same task. One sent while it's writing its reply is handled straight after, by the same agent, with no gap.</p>
+
+<h2>What gets deleted</h2>
+<table>
+  <tr><td>Starting a new agent per message, the 10-second wait, cleanup and leftover clearing between agents</td><td>~800–1,000 lines</td></tr>
+  <tr><td>Host side of the five deciders: send-back, tool-break pull, wake waiting, retry list</td><td>~450 lines</td></tr>
+  <tr><td>Server queue rules: "at a tool break" vs "next turn", release when idle, send-now ordering</td><td>~300 lines</td></tr>
+  <tr><td>New: the chat's owner, and keeping one agent running per chat</td><td>+400–500 lines</td></tr>
+  <tr><td><b>Net</b></td><td><b>about 1,000–1,500 fewer</b></td></tr>
+</table>
+<p class="mute" style="margin-top:8px">Covers Claude, Codex and ACP chats.</p>
+
+<h2>Question: what should Stop do?</h2>
+<p class="q">You press Stop while the agent is replying to email 1. Email 2 has already been handed to it, but it hasn't started on it yet.</p>
+<div class="opt">
+  <div class="panel">
+    <h3>A. Stop everything</h3>
+    <p>The agent drops email 1 and email 2 and goes quiet. Email 2 is never dealt with unless you send it again.</p>
+  </div>
+  <div class="panel">
+    <h3>B. Stop this task only <span class="chip good">recommended</span></h3>
+    <p>The agent drops email 1, then moves on to email 2. Same as how Stop works today. Nothing that arrived gets silently lost.</p>
+  </div>
+</div>
+
+<h2>Question: should idle agents be shut down?</h2>
+<p>Claude Code on its own keeps an idle session open until you close it, and Patch can do the same. Nothing breaks if an agent sits idle for days.</p>
+<p>The only cost is memory. An idle agent uses about 190 MB. You had 21 chats active in the last hour and 40 today, so that's about 4–8 GB with every agent left running.</p>
+<p>Shutting one down loses nothing. The conversation is saved on disk, and the next message reopens it in a couple of seconds, which is exactly what every message costs today.</p>
+<div class="opt">
+  <div class="panel">
+    <h3>A. 30-minute idle timer</h3>
+    <p>Simple, but an arbitrary timer: it would shut down agents even when there's plenty of memory.</p>
+  </div>
+  <div class="panel">
+    <h3>B. Keep them running <span class="chip good">recommended</span></h3>
+    <p>Close a chat's agent when you archive or snooze the chat. If the computer runs short of memory, which Patch already detects, close the agents that have been quiet longest. No timer.</p>
+  </div>
+</div>
+
+</main>
+</body>
+</html>

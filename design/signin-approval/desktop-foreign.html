@@ -1,0 +1,24 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="phone.css"><style>@font-face{font-family:'JetBrains Mono';font-weight:100 900;src:url(fonts/jetbrains-mono-latin-wght-normal.woff2) format('woff2')}
+html,body{height:100%}
+.app{position:fixed;inset:0;background:url(reference/desktop.png) top left/cover no-repeat var(--paper)}
+.dim{position:fixed;inset:0;background:rgba(0,0,0,.45)}
+.dlg{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);width:420px;max-width:calc(100vw - 32px);
+  background:var(--bg-elevated);border:1px solid var(--divider);border-radius:16px;padding:24px 24px 20px;
+  box-shadow:0 14px 32px rgba(0,0,0,.25)}
+h2{margin:0 0 16px;font:500 21px/1.25 Fraunces,Georgia,serif}
+.ctx{display:flex;gap:12px;align-items:flex-start;padding:12px 0;border-top:1px solid var(--line-soft);border-bottom:1px solid var(--line-soft);margin-bottom:20px}
+.ctx .ic{color:var(--ink3);margin-top:1px}
+.ctx .l{font-size:15px;color:var(--ink)}
+.ctx .s{font-size:13px;color:var(--ink3);margin-top:2px}
+.btns{display:flex;gap:10px;justify-content:flex-end}
+.btns button{height:38px;padding:0 18px;border-radius:10px;font-size:15px;font-weight:600;cursor:pointer}
+.b-out{border:1px solid var(--divider) !important;color:var(--ink)}
+.b-fill{background:var(--leaf) !important;color:var(--on-accent) !important}
+.b-red{background:var(--red) !important;color:#fff !important}
+.warn h2{color:var(--red)}
+.warn .ctx .ic{color:var(--red)}
+.code-p{font-size:15px;color:var(--ink2);margin:0 0 14px}
+.code{font:600 36px/1 'JetBrains Mono',ui-monospace,monospace;letter-spacing:.18em;text-align:center;
+  padding:20px 0;background:var(--bg-soft);border-radius:12px;margin-bottom:10px}
+.code-s{font-size:13px;color:var(--ink3);text-align:center;margin-bottom:18px}
+</style><title>A country none of your devices are in</title></head><body><div class="app"></div><div class="dim"></div><div class="dlg warn"><h2>Someone is trying to sign in from China</h2><div class="ctx"><span class="ic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 2 20h20L12 3z"/><path d="M12 10v4M12 17.5v.01"/></svg></span><div><div class="l">None of your devices are in China. If this isn't you, deny it.</div><div class="s">Chrome on Windows · China Telecom · just now</div></div></div><div class="btns"><button class="b-red">Deny</button><button class="b-out">Allow anyway</button></div></div></body></html>

@@ -50,3 +50,9 @@ html, body, #root { height: 100%; margin: 0; }
 .tl-jobs ul { list-style: none; margin: 0; padding: 8px 0; }
 .tl-jobs li { display: grid; grid-template-columns: 1.4fr 1fr 0.8fr; gap: 12px; align-items: center; height: 44px; padding: 0 20px; border-bottom: 1px solid var(--line-soft); font-size: 15px; color: var(--ink-3); }
 .tl-jobs .tl-job-name { color: var(--ink); }
+
+.tl-boxed { background: var(--bg-soft); }
+.tl-boxed .tl-row { gap: 8px; padding: 8px; }
+.tl-boxed .tl-pane { background: var(--bg-elevated); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.tl-boxed .tl-pane.pane-focused { border-color: var(--accent-soft); box-shadow: 0 0 0 2px var(--accent-tint); }
+.tl-boxed .tl-strip { background: var(--bg-soft); }

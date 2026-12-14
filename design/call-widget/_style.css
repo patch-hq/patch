@@ -1,0 +1,25 @@
+@import url("https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@1,9..144,500&family=Inter:wght@400;500;600&display=swap");
+html,body{margin:0;height:100%;background:#000;display:flex;justify-content:center}
+.phone{position:relative;height:100vh;aspect-ratio:1080/2340;container-type:inline-size;font-family:Inter,system-ui,sans-serif}
+.phone>img{width:100%;display:block}
+.cover{position:absolute;left:0;right:0;top:51%;height:36%;background:#000}
+.w{position:absolute;left:3.5cqw;right:3.5cqw;top:52%;background:#f2efe6;border-radius:6cqw;padding:4cqw 4cqw 2cqw;box-sizing:border-box;color:#1c1814}
+.head{display:flex;align-items:baseline;gap:2cqw;padding:0 1cqw 3cqw}
+.mark{font-family:Fraunces,Georgia,serif;font-style:italic;font-weight:500;font-size:6cqw;color:#3a5e2c;line-height:1}
+.mark i{display:inline-block;width:1.4cqw;height:1.4cqw;border-radius:50%;background:#4f7a3e;vertical-align:top;margin-left:.4cqw}
+.count{margin-left:auto;font-size:3.6cqw;font-weight:600;color:#3a5e2c}
+.rows{background:#fff;border-radius:4.5cqw;overflow:hidden}
+.row{display:grid;grid-template-columns:5cqw 1fr auto;gap:3cqw;align-items:center;padding:3cqw 3.5cqw}
+.row+.row{border-top:1px solid #ece7da}
+.ring{width:4.2cqw;height:4.2cqw;border-radius:50%;border:.7cqw solid var(--c);box-sizing:border-box;display:flex;align-items:center;justify-content:center}
+.ring:after{content:"";width:1.6cqw;height:1.6cqw;border-radius:50%;background:var(--c)}
+.ready{--c:#4f7a3e}.waiting{--c:#c46a12}.failed{--c:#a64a3a}
+.t{font-size:4cqw;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.p{font-size:3.3cqw;color:#857d72;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:.4cqw}
+.when{font-size:3.2cqw;color:#857d72;align-self:start;padding-top:.6cqw}
+.empty{padding:9cqw 0 8cqw;text-align:center;font-size:4cqw;color:#857d72}
+.call{position:absolute;left:3.5cqw;width:44cqw;top:54%;height:17cqw;border-radius:8.5cqw;background:#3a5e2c;display:flex;align-items:center;gap:3cqw;padding:0 3cqw;box-sizing:border-box;color:#fff}
+.call .logo{width:11cqw;height:11cqw;border-radius:50%;background:#fdfaf2;display:flex;align-items:center;justify-content:center;font-family:Fraunces,Georgia,serif;font-style:italic;font-weight:500;font-size:7.5cqw;color:#3a5e2c;line-height:1;padding-bottom:1cqw;box-sizing:border-box}
+.call .txt{font-size:4cqw;font-weight:600;line-height:1.2}
+.call .txt small{display:block;font-weight:400;font-size:3.3cqw;opacity:.8}
+.call svg{width:6cqw;height:6cqw;margin-left:auto;margin-right:1cqw}

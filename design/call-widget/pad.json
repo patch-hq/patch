@@ -1,0 +1,1 @@
+{"screens":[{"id":"unread","name":"Unread widget","path":"index.html"},{"id":"empty","name":"Unread widget, nothing waiting","path":"empty.html"},{"id":"call","name":"Call Manager widget","path":"call.html"}]}

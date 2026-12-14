@@ -1,6 +1,21 @@
 {
  "screens": [
   {
+   "id": "switch-before",
+   "name": "Working in a chat with 4 tabs",
+   "path": "switch-before.html"
+  },
+  {
+   "id": "switch-after",
+   "name": "Click another chat: the group switches, your tabs stay with the first chat",
+   "path": "switch-after.html"
+  },
+  {
+   "id": "boxed-split",
+   "name": "Groups as boxes again",
+   "path": "boxed-split.html"
+  },
+  {
    "id": "tabs",
    "name": "Tabs at the top",
    "path": "index.html"
