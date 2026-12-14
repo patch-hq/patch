@@ -15,7 +15,6 @@ import type { BuildOptions } from './control.js';
 import type { FolderRegistry } from './folders.js';
 import type { HostInfoEvent } from '@patch/wire';
 import { collectModels, LOCAL_FOLDER_POLICY, type HostOps } from './link/hostOps.js';
-import { isNamedPipe, linkLegacySocket } from './legacySocket.js';
 import type { ModelCatalog } from './modelCatalog.js';
 import type { ModelEndpointRegistry } from './modelEndpoints.js';
 import type { UpdateService } from './update/service.js';
@@ -79,6 +78,11 @@ export function localHostControls(d: LocalHostControlsDeps): NonNullable<BuildOp
   };
 }
 
+/** A Windows named pipe path (`\\.\pipe\name`), which lives in no directory. */
+function isNamedPipe(socketPath: string): boolean {
+  return socketPath.startsWith('\\\\.\\pipe\\');
+}
+
 /** Listen on the control socket, replacing a stale one; a path that is not a socket is never removed. */
 export async function listenOnSocket(
   app: FastifyInstance,
@@ -101,5 +105,4 @@ export async function listenOnSocket(
   // Fastify's listen({path}) doesn't expose a mode.
   if (isFile) chmodSync(socketPath, 0o600);
   logger.info({ socket: socketPath }, 'patch-daemon control listening on UDS');
-  linkLegacySocket(socketPath);
 }

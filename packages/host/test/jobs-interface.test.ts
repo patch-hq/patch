@@ -91,20 +91,6 @@ describe('MemoryJobsStore', () => {
     expect(store.get(job.id)).toEqual(job);
     expect(store.get('nope')).toBeNull();
   });
-
-  it('update is a back-compat shim for patch', () => {
-    const store = new MemoryJobsStore();
-    const job = store.create(baseBody());
-    const updated = store.update(job.id, { name: 'via-update' });
-    expect(updated.name).toBe('via-update');
-  });
-
-  it('setEnabled is a back-compat shim for patch({ enabled })', () => {
-    const store = new MemoryJobsStore();
-    const job = store.create(baseBody());
-    expect(store.setEnabled(job.id, false).enabled).toBe(false);
-    expect(store.setEnabled(job.id, true).enabled).toBe(true);
-  });
 });
 
 describe('JobsInvalidInputError', () => {

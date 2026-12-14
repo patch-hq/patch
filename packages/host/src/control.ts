@@ -57,8 +57,8 @@ import { ChatStateMap } from './chatState.js';
 import { createChatCommands } from './link/chatCommands.js';
 import {
   JobNotFoundError,
-  JobCreate as JobCreateSchema,
-  JobUpdate as JobUpdateSchema,
+  JobCreateBodySchema as JobCreateSchema,
+  JobPatchBodySchema as JobUpdateSchema,
   JobsLinkOfflineError,
   type AsyncJobsInterface,
   type JobCreateBody,

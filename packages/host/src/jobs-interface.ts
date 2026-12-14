@@ -15,8 +15,6 @@
 // and jobs-interface.test.ts use it). It is NOT used in production paths.
 
 import {
-  JobCreateBody as JobCreateBodySchema,
-  JobPatchBody as JobPatchBodySchema,
   type AsyncJobsInterface,
   type Job,
   type JobCreateBody,
@@ -46,12 +44,6 @@ export type {
   JobsInterface,
   AsyncJobsInterface,
 } from '@patch/wire/jobs';
-
-// Back-compat aliases — earlier code imported these names.
-export const JobCreate = JobCreateBodySchema;
-export const JobUpdate = JobPatchBodySchema;
-export type JobCreate = JobCreateBody;
-export type JobUpdate = JobPatchBody;
 
 export class JobNotFoundError extends Error {
   constructor(jobId: string) {
@@ -246,13 +238,5 @@ export class MemoryJobsStore implements AsyncJobsInterface {
 
   disable(id: string): Job {
     return this.patch(id, { enabled: false });
-  }
-
-  // Back-compat shims for any caller still using the old names.
-  update(id: string, body: JobPatchBody): Job {
-    return this.patch(id, body);
-  }
-  setEnabled(id: string, enabled: boolean): Job {
-    return this.patch(id, { enabled });
   }
 }

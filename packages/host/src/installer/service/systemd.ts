@@ -3,7 +3,6 @@
 
 import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { hasLegacySystemdUnit, swapLegacySystemdUnit } from '../../migrations/legacy.js';
 import {
   systemdSecretsFile,
   systemdSecretsPath,
@@ -83,8 +82,7 @@ export const systemdOps: ServiceOps = {
     };
   },
 
-  async start(target) {
-    if (hasLegacySystemdUnit(target.home)) return swapLegacySystemdUnit(target.home);
+  async start() {
     try {
       await must('systemctl', ['--user', 'restart', SYSTEMD_UNIT]);
     } catch (err) {

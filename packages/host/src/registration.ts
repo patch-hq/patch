@@ -7,7 +7,7 @@
 // come back via the surface QR flow. Once received, the credential is
 // written atomically to ~/.patch/daemon.key with mode 0600.
 
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { homedir, hostname } from 'node:os';
 import { dirname, join } from 'node:path';
 import qrcode from 'qrcode-terminal';
@@ -41,24 +41,11 @@ export interface RegistrationPaths {
   patchHome: string;
 }
 
-export function daemonKeyPath(patchHome: string): string {
-  return join(patchHome, 'daemon.key');
-}
-
 export function hostKeyPath(patchHome: string): string {
   return join(patchHome, 'host.key');
 }
 
-/** Rename phase 1: move a pre-rename daemon.key to host.key; reading accepts either. */
-function migrateKeyFile(patchHome: string): void {
-  const old = daemonKeyPath(patchHome);
-  if (existsSync(old) && !existsSync(hostKeyPath(patchHome))) {
-    renameSync(old, hostKeyPath(patchHome));
-  }
-}
-
 export function readDaemonKey(patchHome: string): string | undefined {
-  migrateKeyFile(patchHome);
   try {
     const raw = readFileSync(hostKeyPath(patchHome), 'utf8');
     return raw.trim().length > 0 ? raw.trim() : undefined;
@@ -73,7 +60,6 @@ export function readDaemonKey(patchHome: string): string | undefined {
  * the rename or the chmod, surface the error.
  */
 export function writeDaemonKey(patchHome: string, credential: string): void {
-  migrateKeyFile(patchHome);
   const path = hostKeyPath(patchHome);
   mkdirSync(dirname(path), { recursive: true });
   const tmp = `${path}.tmp.${process.pid}.${Date.now()}`;
