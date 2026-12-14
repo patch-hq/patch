@@ -64,6 +64,7 @@ import { useReadAloud } from './readAloud';
 import { startMicCapture, stopMicCapture } from './voiceMic';
 import { ensurePermission } from './permissionGate';
 import { errorCopy } from '@patch/wire';
+import { createDirectCallTrace } from '@patch/wire/direct-call-trace';
 
 export interface PatchDirectCallModule {
   deviceEngines(): Promise<{ stt: boolean; voices: string[] }>;
@@ -449,36 +450,12 @@ function speechSettings(prefs: Parameters<typeof directCallVadSettings>[0]) {
   return { vadThreshold: threshold, ...rest };
 }
 
-// The stages of each turn (sent, reply text, first audio, first sound), batched
-// to the chat's host log so a slow call can be read afterwards.
-const TIMING_FLUSH_MS = 5_000;
-let timings: { chatId: string; callId: string; lines: { at: number; line: string }[] } | null =
-  null;
-let timingTimer: ReturnType<typeof setTimeout> | null = null;
-
-function flushTimings(): void {
-  if (timingTimer !== null) clearTimeout(timingTimer);
-  timingTimer = null;
-  const batch = timings;
-  if (batch === null || batch.lines.length === 0) return;
-  timings = { ...batch, lines: [] };
-  const post = deps.post ?? api.voiceDirect;
-  post('/api/voice/direct/timing', {
-    chatId: batch.chatId,
-    callId: batch.callId,
-    lines: batch.lines,
-  }).catch((e: Error) => console.error('call timing:', e.message));
-}
+// What the line heard, dropped and timed, batched to the chat's host log so a call can be read afterwards.
+const trace = createDirectCallTrace(() => deps.post ?? api.voiceDirect);
 
 function recordTiming(chatId: string, callId: string, line: string): void {
   console.log(`[patch-voice] timing: ${line}`);
-  if (timings === null || timings.callId !== callId) {
-    flushTimings();
-    timings = { chatId, callId, lines: [] };
-  }
-  timings.lines.push({ at: Date.now(), line: line.slice(0, 500) });
-  if (timings.lines.length >= 200) flushTimings();
-  else timingTimer ??= setTimeout(flushTimings, TIMING_FLUSH_MS);
+  trace.record(chatId, callId, line);
 }
 
 async function openLine(spec: Spec, holdAudio: HoldAudio): Promise<void> {
@@ -557,7 +534,7 @@ async function closeLine(): Promise<void> {
   active = null;
   l.unsubscribe();
   l.runtime.end();
-  flushTimings();
+  trace.flush();
   await (deps.mic?.stop ?? stopMicCapture)().catch(() => undefined);
 }
 

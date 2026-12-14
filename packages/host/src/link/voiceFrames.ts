@@ -36,7 +36,13 @@ export interface VoiceFramesDeps {
   audioServer: () => AudioServerHandle | undefined;
   calls: Pick<
     CallRegistry,
-    'command' | 'surfaceGone' | 'directLive' | 'directReading' | 'snapshot' | 'ring'
+    | 'command'
+    | 'surfaceGone'
+    | 'directLive'
+    | 'directReading'
+    | 'directCallOn'
+    | 'snapshot'
+    | 'ring'
   >;
 }
 
@@ -64,6 +70,7 @@ export function createVoiceFrames(d: VoiceFramesDeps) {
             ttsBackend: (engine: HostTtsEngine) => voice.ready().tts.backends[engine],
             noSpeechThreshold: () => settings.sttNoSpeechThreshold,
             logprobThreshold: () => settings.sttLogprobThreshold,
+            callOn: (chatId: string) => d.calls.directCallOn(chatId),
             logger,
           };
           if (event.type === 'patch.voice.direct_transcribe_request') {
@@ -78,6 +85,7 @@ export function createVoiceFrames(d: VoiceFramesDeps) {
         // A direct call opened on its device; a device telling again of a line the host marked lost is no new call.
         if (event.callId !== undefined && !d.calls.directLive(event.callId)) return;
         directCallChats.set(event.chatId, (directCallChats.get(event.chatId) ?? 0) + 1);
+        logger.info({ callId: event.callId, chatId: event.chatId }, 'direct call: started');
         chatVoice.directCallStarted({
           chatId: event.chatId,
           ...(event.callId !== undefined ? { callId: event.callId } : {}),
@@ -98,6 +106,15 @@ export function createVoiceFrames(d: VoiceFramesDeps) {
         }),
       'patch.voice.direct_call_end': (event) => {
         // Prices what the call's cloud engines were sent and leaves its line in the chat.
+        logger.info(
+          {
+            callId: event.callId,
+            chatId: event.chatId,
+            surfaceKind: event.surfaceKind,
+            seconds: Math.round((event.endedAt - event.startedAt) / 1000),
+          },
+          'direct call: ended',
+        );
         const open = (directCallChats.get(event.chatId) ?? 0) - 1;
         if (open > 0) directCallChats.set(event.chatId, open);
         else directCallChats.delete(event.chatId);

@@ -37,6 +37,8 @@ function setup(
     callOpen?: (callId: string) => boolean;
     directCallOn?: (chatId: string) => string | undefined;
     switchDirectCall?: (callId: string, chatId: string) => void;
+    endDirectCall?: (callId: string) => void;
+    endOpenCall?: (chatId: string, goodbye?: string) => Promise<boolean>;
   } = {},
 ) {
   const home = mkdtempSync(join(tmpdir(), 'patch-chatvoice-'));
@@ -630,6 +632,21 @@ describe('chat voice glue', () => {
     expect(retargeted).toEqual([['sess-1', chatB]]);
     expect(pushed).toHaveLength(1);
     expect(pushed[0]!.text).toContain('The call is now on the chat "Garden"');
+  });
+
+  it('end call: an app call ends through the audio server, a direct call by its record', async () => {
+    const ended: string[] = [];
+    const direct = new Map<string, string>();
+    const { glue } = setup({
+      directCallOn: (chatId: string) => direct.get(chatId),
+      endDirectCall: (callId: string) => ended.push(callId),
+      endOpenCall: async () => false,
+    });
+    expect(await glue.endCall('chat-a', 'bye')).toBe(false);
+    expect(ended).toEqual([]);
+    direct.set('chat-a', 'call-1');
+    expect(await glue.endCall('chat-a', 'bye')).toBe(true);
+    expect(ended).toEqual(['call-1']);
   });
 
   it('move call: a direct call, which has no session here, moves by its record', async () => {

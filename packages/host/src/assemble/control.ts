@@ -95,8 +95,7 @@ export async function assembleControl(d: ControlDeps) {
     stopViaServer,
     // An open app call takes the message as speech instead of a ring; read lazily, the audio server starts later.
     interruptOpenCall: (text: string) => audioServer()?.interruptOpenCall(text) ?? false,
-    endOpenCall: async (chatId: string, goodbye?: string) =>
-      (await audioServer()?.endOpenCall(chatId, goodbye)) ?? false,
+    endOpenCall: (chatId: string, goodbye?: string) => d.chatVoice.endCall(chatId, goodbye),
     switchOpenCall: (fromChatId: string, chat: string) => d.chatVoice.moveCall(fromChatId, chat),
     agentsCanCall: () => settings.agentsCanCall,
     emitWire: emit,

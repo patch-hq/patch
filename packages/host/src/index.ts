@@ -437,15 +437,8 @@ async function startHost(
     audioServer: () => audioServer,
     isDirectCall: (chatId) => linked!.voiceFrames.onDirectCall(chatId),
     callOpen: (callId) => calls.get(callId) !== undefined,
-    directCallOn: (chatId) =>
-      calls
-        .snapshot()
-        .find(
-          (r) =>
-            r.kind === 'direct' &&
-            r.chatId === chatId &&
-            (r.state === 'connecting' || r.state === 'live' || r.state === 'lost'),
-        )?.callId,
+    directCallOn: (chatId) => calls.directCallOn(chatId),
+    endDirectCall: (callId) => calls.end(callId, 'ended_by_agent'),
     switchDirectCall: (callId, chatId) => calls.chatSwitched(callId, chatId),
     voiceLedger,
     providerKeys,

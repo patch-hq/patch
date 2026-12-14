@@ -343,14 +343,41 @@ describe('direct call runtime', () => {
     call.agentText(1, 'It is three o’clock in the afternoon right now. More', false);
     for (let i = 0; i < 5; i++) await flush();
     expect(lines).toEqual([
+      'speech started (vad 0.90)',
       expect.stringMatching(/^turn check 0\.90 \(finished at 0\.5\) after \d+\.\ds: sent$/),
-      expect.stringMatching(/^transcribe 400ms for \d\.\ds of audio$/),
+      expect.stringMatching(/^transcribe 400ms for \d\.\ds of audio, peak -\d+dBFS$/),
       'send 100ms; 500ms from the end of speech',
       'reply text 3000ms after the turn was sent',
       "first sentence 500ms after the reply's first text",
       'speak 900ms to first audio for 47 characters',
       'first sound 4400ms after the turn was sent',
     ]);
+  });
+
+  it('traces speech too short to count as dropped, and a clip that read as no words', async () => {
+    const lines: string[] = [];
+    const h = harness(
+      { stt: { label: 'Groq Whisper', transcribe: async () => '' } },
+      { onTiming: (l) => lines.push(l) },
+    );
+    h.engines.vad = fakeVad();
+    const call = startDirectCall(
+      h.engines,
+      { sendTurn: async () => {}, onTiming: (l) => lines.push(l) },
+      () => {},
+    );
+    frames(60, true).forEach((f) => call.pushPcm(f));
+    frames(1000, false).forEach((f) => call.pushPcm(f));
+    for (let i = 0; i < 5; i++) await flush();
+    expect(lines).toContain('speech started (vad 0.90)');
+    expect(lines).toContainEqual(
+      expect.stringMatching(/^speech dropped: \d+ms of speech is under the \d+ms minimum$/),
+    );
+    lines.length = 0;
+    frames(1000, true).forEach((f) => call.pushPcm(f));
+    frames(1200, false).forEach((f) => call.pushPcm(f));
+    for (let i = 0; i < 5; i++) await flush();
+    expect(lines).toContainEqual(expect.stringMatching(/of audio, peak -\d+dBFS, no words$/));
   });
 
   it('logs each change of what the line is doing, with how long the last one lasted', async () => {
