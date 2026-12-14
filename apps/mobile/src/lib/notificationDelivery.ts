@@ -11,10 +11,8 @@
 // discover and the two call shapes diverge enough that sharing would mean a
 // parameter neither caller needs.
 
-import { WIRE_PROTOCOL_VERSION } from '@patch/wire';
-import { deviceIdentity } from './deviceIdentity';
+import { helloFrame } from './hello';
 import { loadCredential } from './credential';
-import { mobileBuildInfo } from './buildInfo';
 import { wsUrl } from '../config';
 
 /** How long to wait for the host's ack before giving up. */
@@ -26,20 +24,6 @@ interface NotificationDeliveryOptions {
 }
 
 export type NotificationDeliveryResult = 'sent' | 'failed';
-
-function buildHelloFrame(auth: string): Record<string, unknown> {
-  const build = mobileBuildInfo();
-  return {
-    type: 'hello',
-    clientType: 'surface-mobile',
-    protocol: WIRE_PROTOCOL_VERSION,
-    clientVersion: build.version,
-    ...(build.gitSha ? { clientGitSha: build.gitSha } : {}),
-    ...(build.builtAt ? { clientBuiltAt: build.builtAt } : {}),
-    auth,
-    ...deviceIdentity(),
-  };
-}
 
 /**
  * Opens one short-lived socket, sends `hello` then `frame`, waits for
@@ -82,7 +66,7 @@ function sendAndAwaitAck(
     }
 
     ws.onopen = (): void => {
-      ws.send(JSON.stringify(buildHelloFrame(cred)));
+      ws.send(JSON.stringify(helloFrame(cred)));
       ws.send(JSON.stringify(frame));
     };
     ws.onmessage = (evt: { data: unknown }): void => {

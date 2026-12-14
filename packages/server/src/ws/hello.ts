@@ -160,6 +160,7 @@ export async function authenticate(
     version: hello.clientVersion,
     ...(hello.clientGitSha ? { gitSha: hello.clientGitSha } : {}),
     ...(hello.clientBuiltAt ? { builtAt: hello.clientBuiltAt } : {}),
+    ...(hello.clientNativeVersion ? { nativeVersion: hello.clientNativeVersion } : {}),
   });
 
   log.info(

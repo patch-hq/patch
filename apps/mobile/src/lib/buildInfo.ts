@@ -19,6 +19,8 @@
 // was published. Whether an update is waiting is a separate question, and
 // `useUpdates()` answers it properly (see the Settings → Version panel).
 
+import * as Application from 'expo-application';
+
 /** Provenance of the running mobile client. */
 export interface MobileBuildInfo {
   /** Version of the JS bundle running, e.g. `0.1.705`. */
@@ -27,7 +29,11 @@ export interface MobileBuildInfo {
   gitSha?: string;
   /** ISO instant that same bundle was built. */
   builtAt?: string;
+  /** Version of the installed APK, which an OTA update never changes; absent outside a release install. */
+  nativeVersion?: string;
 }
+
+const INSTALLED_APK_VERSION = Application.nativeApplicationVersion;
 
 // Injected at bundle time. `EXPO_PUBLIC_*` vars are inlined by Metro, so these are
 // literals in the shipped bundle — set by scripts/local/deliver.mjs from
@@ -49,5 +55,6 @@ export function mobileBuildInfo(): MobileBuildInfo {
     version: NATIVE_VERSION ?? 'dev',
     ...(NATIVE_GIT_SHA ? { gitSha: NATIVE_GIT_SHA } : {}),
     ...(NATIVE_BUILT_AT ? { builtAt: NATIVE_BUILT_AT } : {}),
+    ...(INSTALLED_APK_VERSION ? { nativeVersion: INSTALLED_APK_VERSION } : {}),
   };
 }

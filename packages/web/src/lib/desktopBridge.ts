@@ -40,6 +40,8 @@ export interface PatchDesktopBridge {
    * Absent in a browser and on shells that load the page from the server.
    */
   updateWebBundle?(): Promise<'applied' | 'current'>;
+  /** The installed desktop app's own version, which a web bundle update does not change. */
+  shellVersion?: string;
   /** This computer's fixed id and name, or why the shell could not give them. */
   deviceIdentity?: { deviceId: string; deviceName: string } | { error: string };
   /**

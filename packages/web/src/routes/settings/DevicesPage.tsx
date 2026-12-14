@@ -4,7 +4,9 @@ import type { JSX } from 'react';
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../api/rest.js';
-import { useExperimental } from '../../stores/preferencesStore.js';
+import { useExperimental, usePreferencesStore } from '../../stores/preferencesStore.js';
+import { Toggle } from '../../components/Toggle.js';
+import { patchShared } from './sharedWrite.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { AddDevice } from '../../components/AddDevice.js';
 import { LinkDeviceQr } from '../../components/LinkDeviceQr.js';
@@ -181,6 +183,7 @@ export function DevicesPage(): JSX.Element {
           </>
         )}
       </Group>
+      <AppVersionsGroup />
       {screensOn ? (
         <>
           <ScreensGroup />
@@ -188,6 +191,24 @@ export function DevicesPage(): JSX.Element {
         </>
       ) : null}
     </SettingsPage>
+  );
+}
+
+/** Whether chats may read the app version installed on each device (`patch surfaces list`). */
+function AppVersionsGroup(): JSX.Element {
+  const share = usePreferencesStore((s) => s.preferences.shareAppVersions);
+  const loaded = usePreferencesStore((s) => s.loaded);
+  return (
+    <Group label="Chats" testid="settings-app-versions">
+      <Row title="Let chats see each device's app version" testid="share-app-versions">
+        <Toggle
+          checked={share}
+          disabled={!loaded}
+          onChange={(next) => void patchShared('app versions', { shareAppVersions: next })}
+          testid="share-app-versions-toggle"
+        />
+      </Row>
+    </Group>
   );
 }
 

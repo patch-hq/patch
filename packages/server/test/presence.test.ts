@@ -5,6 +5,7 @@ import {
   AWAY_THRESHOLD_MS,
   PAGE_SCOPE_THRESHOLD_MS,
   INPUT_REPORT_STALE_MS,
+  presenceForReaders,
 } from '../src/presence.js';
 
 describe('PresenceTracker', () => {
@@ -318,5 +319,30 @@ describe('PresenceTracker', () => {
       const p = realAccount();
       expect(p.speakTarget('someone-else', NOW)).toBeNull();
     });
+  });
+});
+
+describe('presenceForReaders', () => {
+  const rows = () => {
+    const p = new PresenceTracker();
+    p.online('acc', 'phone', 'mobile', 1000, { version: '1.1.3634', nativeVersion: '1.1.3500' });
+    p.online('acc', 'browser', 'web', 1000, { version: '1.1.3634' });
+    p.online('acc', 'bare', 'cli', 1000);
+    return p.snapshot();
+  };
+  const byId = (r: ReturnType<typeof rows>, id: string) => r.find((x) => x.surfaceId === id);
+
+  it('keeps the installed app version when chats are allowed to read it', () => {
+    expect(byId(presenceForReaders(rows(), true), 'phone')?.build).toEqual({
+      version: '1.1.3634',
+      nativeVersion: '1.1.3500',
+    });
+  });
+
+  it('drops only the installed app version when they are not', () => {
+    const out = presenceForReaders(rows(), false);
+    expect(byId(out, 'phone')?.build).toEqual({ version: '1.1.3634' });
+    expect(byId(out, 'browser')?.build).toEqual({ version: '1.1.3634' });
+    expect(byId(out, 'bare')?.build).toBeUndefined();
   });
 });

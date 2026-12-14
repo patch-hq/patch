@@ -22,7 +22,17 @@ import { SettingsSection } from '../SettingsSection';
 import { agoLabel } from './hostSend';
 import { NoticeRow } from './hostText';
 import { SettingsPage } from './SettingsPage';
-import { Disclosure, Dot, ErrorLine, Field, Muted, SettingsButton, WithSettings } from './ui';
+import { patchShared } from './sharedWrite';
+import {
+  Disclosure,
+  Dot,
+  ErrorLine,
+  Field,
+  Muted,
+  SettingsButton,
+  ToggleRow,
+  WithSettings,
+} from './ui';
 import { Row } from '../ui/Row';
 import { StateChip } from '../ui/StateChip';
 import { useRouter } from 'expo-router';
@@ -50,6 +60,7 @@ export function DevicesPage(): React.ReactElement {
     >
       {linking ? <LinkDeviceQr onClose={() => setLinking(false)} /> : null}
       <LinkedDevicesSection />
+      <AppVersionsSection />
       {screensOn ? (
         <>
           <ScreensSection />
@@ -86,6 +97,24 @@ function DeviceRow({ d }: { d: LinkedDevice }): React.ReactElement {
         )
       }
     />
+  );
+}
+
+/** Whether chats may read the app version installed on each device (`patch surfaces list`). */
+function AppVersionsSection(): React.ReactElement {
+  return (
+    <SettingsSection title="Chats" testID="settings-app-versions">
+      <WithSettings testID="app-versions">
+        {(data) => (
+          <ToggleRow
+            label="Let chats see each device's app version"
+            testID="share-app-versions"
+            value={data.preferences.shareAppVersions}
+            onChange={(next) => void patchShared('App versions', { shareAppVersions: next })}
+          />
+        )}
+      </WithSettings>
+    </SettingsSection>
   );
 }
 

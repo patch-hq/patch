@@ -1004,6 +1004,37 @@ describe('auth REST routes', () => {
     }
   });
 
+  it('GET /api/presence hides the installed app version until the user allows it', async () => {
+    const user = generateUserKeypair(() => new Uint8Array(32).fill(116));
+    const registry = Registry.load(dir);
+    bootstrap(registry, user);
+    registry.upsertSurface({
+      surfaceId: 'srf-phone',
+      surfaceKind: 'mobile',
+      label: 'phone',
+      issuedAt: 1,
+    });
+    const { app, presence } = await makeApp(registry);
+    try {
+      presence.online(user.publicKey, 'srf-phone', 'mobile', Date.now(), {
+        version: '1.1.3634',
+        nativeVersion: '1.1.3500',
+      });
+      const jwt = await surfaceBearer(user, 'srf-phone');
+      const res = await app.inject({
+        method: 'GET',
+        url: '/api/presence',
+        headers: { authorization: `Bearer ${jwt}` },
+      });
+      const body = res.json() as { presence: Array<{ surfaceId: string; build?: object }> };
+      expect(body.presence.find((p) => p.surfaceId === 'srf-phone')?.build).toEqual({
+        version: '1.1.3634',
+      });
+    } finally {
+      await app.close();
+    }
+  });
+
   it('GET /api/presence requires auth and returns the presence snapshot', async () => {
     const user = generateUserKeypair(() => new Uint8Array(32).fill(115));
     const registry = Registry.load(dir);

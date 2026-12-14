@@ -619,7 +619,14 @@ Rules.
   only way to answer "what is my phone actually running?" — a published APK says
   nothing about whether a device installed it. For an OTA launch the mobile client
   reports the OTA bundle's creation time, not the APK's, so JS-only drift is
-  visible too.
+  visible too. The hello also carries `clientNativeVersion`, the installed app's
+  own version (the APK's, the desktop shell's), which an OTA or web bundle update
+  never changes, so a native-only fix can be told apart from a JS one. A browser
+  and the voice device (which has no hello) report none.
+- Chats read it only when allowed. `GET /api/presence`, behind `patch surfaces
+list`, includes `build.nativeVersion` only while the account setting
+  `shareAppVersions` (Settings → Devices → Chats, off by default,
+  `patch settings set share-app-versions`) is on.
 - `GET /api/version` (authed) reports every layer, each linked device, and any
   drift between them, with a remedy per item. It re-reads the mounted web-dist
   and downloads dir per request, so a check reflects the box as it is now.

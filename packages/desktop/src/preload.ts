@@ -73,8 +73,11 @@ const deviceIdentity = ipcRenderer.sendSync('patch:device-identity') as
 // screens (spec/05 § Desktop web bundle): empty when the page is on the server's own address.
 const serverOrigin = ipcRenderer.sendSync('patch:server-origin') as string;
 
+const shellVersion = ipcRenderer.sendSync('patch:shell-version') as string;
+
 contextBridge.exposeInMainWorld('patch', {
   deviceIdentity,
+  shellVersion,
   ...(serverOrigin ? { serverOrigin } : {}),
   // The server refused this page's screens as too old: fetch the server's, run them and reload.
   // Resolves 'applied' (the window is reloading) or 'current' (there is nothing newer to run).

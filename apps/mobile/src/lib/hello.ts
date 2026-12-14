@@ -19,6 +19,7 @@ export function helloFrame(credential: string): WireEvent {
     protocol: WIRE_PROTOCOL_VERSION,
     ...(build.gitSha ? { clientGitSha: build.gitSha } : {}),
     ...(build.builtAt ? { clientBuiltAt: build.builtAt } : {}),
+    ...(build.nativeVersion ? { clientNativeVersion: build.nativeVersion } : {}),
     auth: credential,
     ...deviceIdentity(),
   };

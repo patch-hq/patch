@@ -3188,6 +3188,8 @@ export const SharedSettings = z
       .max(DICTATION_PAUSE_SECONDS_MAX),
     /** Dictation mode asks Smart Turn at each short pause whether the speaker has finished. */
     dictationTurnDetection: z.boolean(),
+    /** Chats may read each device's installed app version (`patch surfaces list`); off until the user allows it. */
+    shareAppVersions: z.boolean(),
     /**
      * Direct calls: Silero's speech probability at or above which the microphone
      * is speech (spec/07 § Direct calls). Absent is Pipecat's default, 0.7; absent
@@ -3653,6 +3655,7 @@ export const DEFAULT_SHARED_SETTINGS: SharedSettings = {
   voiceMatchThreshold: VOICE_MATCH_THRESHOLD,
   dictationPauseSeconds: 10,
   dictationTurnDetection: true,
+  shareAppVersions: false,
   permissionModeDefault: 'auto',
   providerSettings: {},
   chatNameInterval: 0,
@@ -11659,6 +11662,12 @@ export const HelloEvent = z
      */
     clientGitSha: z.string().min(1).optional(),
     clientBuiltAt: z.string().min(1).optional(),
+    /**
+     * The installed app's own version (the APK's, the desktop shell's), which an
+     * over-the-air update of `clientVersion` never changes. Absent on a client
+     * with no native shell (a browser) or one built before it was reported.
+     */
+    clientNativeVersion: z.string().min(1).optional(),
     // EdDSA-JWT bearer (or, during pairing, omitted — see auth events below).
     // Pairing handshakes use a separate `pairing.nonce` flow before having a JWT.
     auth: z.string().min(1).optional(),

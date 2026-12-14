@@ -116,7 +116,7 @@ describe('connect() / openOnce()', () => {
     });
   });
 
-  it('the hello carries clientGitSha + clientBuiltAt when the build is stamped', () => {
+  it('the hello carries clientGitSha, clientBuiltAt and the installed app version when the build is stamped', () => {
     // A release build reports its provenance so the server/update panel can spot
     // a phone left behind (spec/11 § Version reporting). The default 'dev' build
     // omits both; a stamped build includes them.
@@ -124,6 +124,7 @@ describe('connect() / openOnce()', () => {
       version: '0.1.343',
       gitSha: 'a059a40',
       builtAt: '2026-07-31T13:07:00.000Z',
+      nativeVersion: '0.1.300',
     });
     const ws = getWs();
     ws.connect();
@@ -133,6 +134,7 @@ describe('connect() / openOnce()', () => {
       clientVersion: '0.1.343',
       clientGitSha: 'a059a40',
       clientBuiltAt: '2026-07-31T13:07:00.000Z',
+      clientNativeVersion: '0.1.300',
     });
   });
 
