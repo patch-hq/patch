@@ -33,21 +33,19 @@ import {
   DIRECT_CALL_TURN_COMPLETE_MIN,
   DIRECT_CALL_VAD_THRESHOLD_MAX,
   DIRECT_CALL_VAD_THRESHOLD_MIN,
+  STT_LOGPROB_THRESHOLD_MAX,
+  STT_NO_SPEECH_THRESHOLD_MAX,
+  STT_NO_SPEECH_THRESHOLD_MIN,
   compactModelLabel,
 } from '@patch/wire';
 import {
   DEFAULT_END_BAND,
   DEFAULT_VAD_THRESHOLD,
+  DEFAULT_TURN_END_QUIET_MS,
   directCallVadSettings,
-  INTERRUPT_MIN_SPEECH_MS_CHOICES,
-  MIN_SPEECH_MS_CHOICES,
-  LOGPROB_CHOICES,
-  NO_SPEECH_CHOICES,
   speechTuningIsCustom,
   sttLogprobThreshold,
   sttNoSpeechThreshold,
-  PAUSE_MS_CHOICES,
-  TURN_END_QUIET_MS_CHOICES,
 } from '@patch/wire/silero-vad';
 import { directCallTurnComplete, TURN_COMPLETE } from '@patch/wire/smart-turn';
 import type { AccountPreferences, LinkedDevice } from '../../api/rest';
@@ -55,10 +53,11 @@ import { space, typography, useTheme } from '../../lib/theme';
 import { OptionPicker } from '../OptionPicker';
 import { useChatStore } from '../../stores/chatStore';
 import { patchShared } from './sharedWrite';
-import { Chips, Disclosure, Muted, PickerLine, SettingsButton } from './ui';
+import { Chips, Disclosure, Muted, PickerLine, SettingsButton, ToggleRow } from './ui';
 import { Row } from '../ui/Row';
 import {
   catalogText,
+  NumberField,
   refreshVoiceCatalog,
   SoundControls,
   SoundSlider,
@@ -363,26 +362,28 @@ export function DirectCallSpeechRows({
 }: {
   preferences: AccountPreferences;
 }): React.ReactElement {
-  const { interruptMinSpeechMs, turnEndQuietMs, pauseMs, endBand } =
-    directCallVadSettings(preferences);
+  const { interruptMinSpeechMs, pauseMs, endBand } = directCallVadSettings(preferences);
+  const turnEndQuietMs = preferences.directCallTurnEndQuietMs ?? DEFAULT_TURN_END_QUIET_MS;
+  const turnEndQuietEnabled = preferences.directCallTurnEndQuietEnabled !== false;
   return (
     <>
-      <Row title="Speech needed to interrupt" testID="direct-interrupt-row" stack>
-        <Chips
-          options={INTERRUPT_MIN_SPEECH_MS_CHOICES}
-          selected={
-            String(interruptMinSpeechMs) as (typeof INTERRUPT_MIN_SPEECH_MS_CHOICES)[number]
-          }
-          testIDPrefix="direct-interrupt"
-          labelPrefix="Speech to interrupt"
-          labelOf={(c) => `${c} ms`}
-          onSelect={(c) =>
-            void patchShared('Speech to interrupt', {
-              directCallInterruptMinSpeechMs: Number(c),
-            })
-          }
-        />
-      </Row>
+      <Row
+        title="Speech needed to interrupt"
+        testID="direct-interrupt-row"
+        right={
+          <NumberField
+            value={interruptMinSpeechMs}
+            integer
+            min={0}
+            unit="ms"
+            testID="direct-interrupt"
+            label="Speech needed to interrupt"
+            onCommit={(next) =>
+              void patchShared('Speech to interrupt', { directCallInterruptMinSpeechMs: next })
+            }
+          />
+        }
+      />
       <Row title="Speech ends below the threshold by" testID="direct-end-band-row" stack>
         <SoundSlider
           control={END_BAND_SLIDER}
@@ -392,30 +393,51 @@ export function DirectCallSpeechRows({
           onCommit={(n) => void patchShared('Speech end band', { directCallEndBand: n })}
         />
       </Row>
-      <Row title="Pause before checking" testID="direct-pause-row" stack>
-        <Chips
-          options={PAUSE_MS_CHOICES}
-          selected={String(pauseMs) as (typeof PAUSE_MS_CHOICES)[number]}
-          testIDPrefix="direct-pause"
-          labelPrefix="Pause before checking"
-          labelOf={(c) => `${c} ms`}
-          onSelect={(c) =>
-            void patchShared('Pause before checking', { directCallPauseMs: Number(c) })
+      <Row
+        title="Pause before checking"
+        testID="direct-pause-row"
+        right={
+          <NumberField
+            value={pauseMs}
+            integer
+            min={0}
+            unit="ms"
+            testID="direct-pause"
+            label="Pause before checking"
+            onCommit={(next) =>
+              void patchShared('Pause before checking', { directCallPauseMs: next })
+            }
+          />
+        }
+      />
+      <ToggleRow
+        label="Wait before replying"
+        subtitle="Quiet after which what you said is sent even if you may not be finished. Off, only Smart Turn decides."
+        value={turnEndQuietEnabled}
+        testID="direct-turn-end-enabled"
+        onChange={(on) =>
+          void patchShared('Wait before replying', { directCallTurnEndQuietEnabled: on })
+        }
+      />
+      {turnEndQuietEnabled ? (
+        <Row
+          title="Wait before replying for"
+          testID="direct-turn-end-row"
+          right={
+            <NumberField
+              value={turnEndQuietMs}
+              integer
+              min={0}
+              unit="ms"
+              testID="direct-turn-end"
+              label="Wait before replying"
+              onCommit={(next) =>
+                void patchShared('Wait before replying', { directCallTurnEndQuietMs: next })
+              }
+            />
           }
         />
-      </Row>
-      <Row title="Wait before replying" testID="direct-turn-end-row" stack>
-        <Chips
-          options={TURN_END_QUIET_MS_CHOICES}
-          selected={String(turnEndQuietMs) as (typeof TURN_END_QUIET_MS_CHOICES)[number]}
-          testIDPrefix="direct-turn-end"
-          labelPrefix="Wait before replying"
-          labelOf={(c) => `${Number(c) / 1000} s`}
-          onSelect={(c) =>
-            void patchShared('Wait before replying', { directCallTurnEndQuietMs: Number(c) })
-          }
-        />
-      </Row>
+      ) : null}
     </>
   );
 }
@@ -445,18 +467,23 @@ export function SpeechDetectionRows({
           onCommit={(n) => void patchShared('Speech threshold', { directCallVadThreshold: n })}
         />
       </Row>
-      <Row title="Shortest speech that counts" testID="direct-vad-min-speech-row" stack>
-        <Chips
-          options={MIN_SPEECH_MS_CHOICES}
-          selected={String(minSpeechMs) as (typeof MIN_SPEECH_MS_CHOICES)[number]}
-          testIDPrefix="direct-vad-min-speech"
-          labelPrefix="Shortest speech"
-          labelOf={(c) => `${c} ms`}
-          onSelect={(c) =>
-            void patchShared('Shortest speech', { directCallMinSpeechMs: Number(c) })
-          }
-        />
-      </Row>
+      <Row
+        title="Shortest speech that counts"
+        testID="direct-vad-min-speech-row"
+        right={
+          <NumberField
+            value={minSpeechMs}
+            integer
+            min={0}
+            unit="ms"
+            testID="direct-vad-min-speech"
+            label="Shortest speech that counts"
+            onCommit={(next) =>
+              void patchShared('Shortest speech', { directCallMinSpeechMs: next })
+            }
+          />
+        }
+      />
       <Row title="Finished-speaking threshold" testID="direct-turn-complete-row" stack>
         <SoundSlider
           control={TURN_COMPLETE_SLIDER}
@@ -466,26 +493,36 @@ export function SpeechDetectionRows({
           onCommit={(n) => void patchShared('Finished threshold', { directCallTurnComplete: n })}
         />
       </Row>
-      <Row title="No-speech confidence" testID="stt-no-speech-row" stack>
-        <Chips
-          options={NO_SPEECH_CHOICES}
-          selected={String(noSpeech) as (typeof NO_SPEECH_CHOICES)[number]}
-          testIDPrefix="stt-no-speech"
-          labelPrefix="No-speech confidence"
-          onSelect={(c) =>
-            void patchShared('No-speech confidence', { sttNoSpeechThreshold: Number(c) })
-          }
-        />
-      </Row>
-      <Row title="Word confidence" testID="stt-logprob-row" stack>
-        <Chips
-          options={LOGPROB_CHOICES}
-          selected={String(logprob) as (typeof LOGPROB_CHOICES)[number]}
-          testIDPrefix="stt-logprob"
-          labelPrefix="Word confidence"
-          onSelect={(c) => void patchShared('Word confidence', { sttLogprobThreshold: Number(c) })}
-        />
-      </Row>
+      <Row
+        title="No-speech confidence"
+        testID="stt-no-speech-row"
+        right={
+          <NumberField
+            value={noSpeech}
+            min={STT_NO_SPEECH_THRESHOLD_MIN}
+            max={STT_NO_SPEECH_THRESHOLD_MAX}
+            testID="stt-no-speech"
+            label="No-speech confidence"
+            onCommit={(next) =>
+              void patchShared('No-speech confidence', { sttNoSpeechThreshold: next })
+            }
+          />
+        }
+      />
+      <Row
+        title="Word confidence"
+        testID="stt-logprob-row"
+        right={
+          <NumberField
+            value={logprob}
+            max={STT_LOGPROB_THRESHOLD_MAX}
+            signed
+            testID="stt-logprob"
+            label="Word confidence"
+            onCommit={(next) => void patchShared('Word confidence', { sttLogprobThreshold: next })}
+          />
+        }
+      />
     </>
   );
 }

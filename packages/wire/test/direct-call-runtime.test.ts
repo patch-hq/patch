@@ -606,6 +606,18 @@ describe('direct call runtime', () => {
     expect(h.sent).toEqual(['hello there friend']);
   });
 
+  it('with the quiet off, Smart Turn saying unfinished is never overridden, however long the quiet', async () => {
+    const h = harness(
+      { turn: { label: 'Smart Turn', probability: async () => 0.1 } },
+      { turnEndQuietMs: Infinity },
+    );
+    h.say(1500);
+    h.quiet(60_000);
+    await flush();
+    await flush();
+    expect(h.sent).toEqual([]);
+  });
+
   it('muted or ended, nothing is heard or sent', async () => {
     const h = harness();
     h.call.setMuted(true);

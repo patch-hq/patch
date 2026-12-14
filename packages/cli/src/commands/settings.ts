@@ -260,6 +260,7 @@ const SETTING_KEYS: Record<string, string> = {
   'direct-call-turn-complete': 'directCallTurnComplete',
   'direct-call-interrupt-min-speech': 'directCallInterruptMinSpeechMs',
   'direct-call-turn-end-quiet': 'directCallTurnEndQuietMs',
+  'direct-call-turn-end-quiet-enabled': 'directCallTurnEndQuietEnabled',
   'direct-call-pause': 'directCallPauseMs',
   'direct-call-end-band': 'directCallEndBand',
   'stt-no-speech-threshold': 'sttNoSpeechThreshold',
@@ -287,6 +288,9 @@ const SETTING_KEYS: Record<string, string> = {
   'manager-prompt': 'managerPrompt',
   'manager-folder': 'managerFolder',
 };
+
+/** On/off settings that are absent until first set, so their kind cannot be read from the stored value. */
+const SWITCH_FIELDS = new Set(['directCallTurnEndQuietEnabled']);
 
 /**
  * Settings that live inside `voiceConfig`: the CLI name, then the field in it.
@@ -578,7 +582,7 @@ export function registerSettingsCommands(program: Command): void {
         } else {
           body = {
             [field]:
-              typeof current.settings[field] === 'boolean'
+              typeof current.settings[field] === 'boolean' || SWITCH_FIELDS.has(field)
                 ? parseBooleanValue(key, value)
                 : field === 'smallJobModels'
                   ? parseModelList(value)

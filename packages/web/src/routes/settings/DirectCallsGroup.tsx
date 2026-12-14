@@ -21,16 +21,11 @@ import {
   DirectTtsChoice,
 } from '@patch/wire/direct-call';
 import {
+  DEFAULT_TURN_END_QUIET_MS,
   directCallVadSettings,
-  INTERRUPT_MIN_SPEECH_MS_CHOICES,
-  MIN_SPEECH_MS_CHOICES,
-  LOGPROB_CHOICES,
-  NO_SPEECH_CHOICES,
   speechTuningIsCustom,
   sttLogprobThreshold,
   sttNoSpeechThreshold,
-  PAUSE_MS_CHOICES,
-  TURN_END_QUIET_MS_CHOICES,
 } from '@patch/wire/silero-vad';
 import { directCallTurnComplete } from '@patch/wire/smart-turn';
 import { CALL_ROW, CHATS_OWN_AGENT, type CatalogProvider } from '@patch/wire/audio';
@@ -41,6 +36,9 @@ import {
   DIRECT_CALL_TURN_COMPLETE_MIN,
   DIRECT_CALL_VAD_THRESHOLD_MAX,
   DIRECT_CALL_VAD_THRESHOLD_MIN,
+  STT_LOGPROB_THRESHOLD_MAX,
+  STT_NO_SPEECH_THRESHOLD_MAX,
+  STT_NO_SPEECH_THRESHOLD_MIN,
   compactModelLabel,
 } from '@patch/wire';
 import { usePreferencesStore } from '../../stores/preferencesStore.js';
@@ -48,6 +46,8 @@ import { patchShared } from './sharedWrite.js';
 import { useDevices } from './DevicesPage.js';
 import { useChatStore } from '../../stores/chatStore.js';
 import { Disclosure, Note, Pills, Row } from './ui.js';
+import { NumberInput } from './NumberInput.js';
+import { Toggle } from '../../components/Toggle.js';
 import { PromptLink } from './PromptLink.js';
 import {} from '@patch/wire';
 import { getDesktopBridge } from '../../lib/desktopBridge.js';
@@ -370,26 +370,28 @@ function ThresholdSlider({
 export function DirectCallSpeechRows(): JSX.Element {
   const prefs = usePreferencesStore((s) => s.preferences);
   const loaded = usePreferencesStore((s) => s.loaded);
-  const { interruptMinSpeechMs, turnEndQuietMs, pauseMs, endBand } = directCallVadSettings(prefs);
+  const { interruptMinSpeechMs, pauseMs, endBand } = directCallVadSettings(prefs);
+  const turnEndQuietMs = prefs.directCallTurnEndQuietMs ?? DEFAULT_TURN_END_QUIET_MS;
+  const turnEndQuietEnabled = prefs.directCallTurnEndQuietEnabled !== false;
   return (
     <>
       <Row
         title="Speech needed to interrupt"
         sub="How long you must speak over the agent to stop it."
         testid="direct-interrupt-row"
-        className="stack set-row-choices"
       >
-        <Pills
-          label="Speech to interrupt"
-          options={INTERRUPT_MIN_SPEECH_MS_CHOICES}
-          labels={Object.fromEntries(INTERRUPT_MIN_SPEECH_MS_CHOICES.map((c) => [c, `${c} ms`]))}
-          value={String(interruptMinSpeechMs) as (typeof INTERRUPT_MIN_SPEECH_MS_CHOICES)[number]}
-          disabled={!loaded}
+        <NumberInput
+          value={interruptMinSpeechMs}
+          integer
+          min={0}
+          ariaLabel="Speech to interrupt"
           testid="direct-interrupt"
-          onChange={(next) =>
-            void patchShared('interrupt speech', { directCallInterruptMinSpeechMs: Number(next) })
+          disabled={!loaded}
+          onCommit={(next) =>
+            void patchShared('interrupt speech', { directCallInterruptMinSpeechMs: next })
           }
         />
+        <span className="set-unit">ms</span>
       </Row>
       <Row
         title="Speech ends below the threshold by"
@@ -412,39 +414,50 @@ export function DirectCallSpeechRows(): JSX.Element {
         title="Pause before checking"
         sub="Quiet after you speak before Patch checks whether you have finished."
         testid="direct-pause-row"
-        className="stack set-row-choices"
       >
-        <Pills
-          label="Pause before checking"
-          options={PAUSE_MS_CHOICES}
-          labels={Object.fromEntries(PAUSE_MS_CHOICES.map((c) => [c, `${c} ms`]))}
-          value={String(pauseMs) as (typeof PAUSE_MS_CHOICES)[number]}
-          disabled={!loaded}
+        <NumberInput
+          value={pauseMs}
+          integer
+          min={0}
+          ariaLabel="Pause before checking"
           testid="direct-pause"
-          onChange={(next) =>
-            void patchShared('pause before checking', { directCallPauseMs: Number(next) })
+          disabled={!loaded}
+          onCommit={(next) =>
+            void patchShared('pause before checking', { directCallPauseMs: next })
           }
         />
+        <span className="set-unit">ms</span>
       </Row>
       <Row
         title="Wait before replying"
-        sub="Quiet after which what you said is sent even if you may not be finished."
+        sub="Quiet after which what you said is sent even if you may not be finished. Off, only Smart Turn decides."
         testid="direct-turn-end-row"
-        className="stack set-row-choices"
       >
-        <Pills
-          label="Wait before replying"
-          options={TURN_END_QUIET_MS_CHOICES}
-          labels={Object.fromEntries(
-            TURN_END_QUIET_MS_CHOICES.map((c) => [c, `${Number(c) / 1000} s`]),
-          )}
-          value={String(turnEndQuietMs) as (typeof TURN_END_QUIET_MS_CHOICES)[number]}
+        <Toggle
+          checked={turnEndQuietEnabled}
           disabled={!loaded}
-          testid="direct-turn-end"
-          onChange={(next) =>
-            void patchShared('wait before replying', { directCallTurnEndQuietMs: Number(next) })
+          ariaLabel="Wait before replying"
+          testid="direct-turn-end-enabled"
+          onChange={(on) =>
+            void patchShared('wait before replying', { directCallTurnEndQuietEnabled: on })
           }
         />
+        {turnEndQuietEnabled ? (
+          <>
+            <NumberInput
+              value={turnEndQuietMs}
+              integer
+              min={0}
+              ariaLabel="Wait before replying (milliseconds)"
+              testid="direct-turn-end"
+              disabled={!loaded}
+              onCommit={(next) =>
+                void patchShared('wait before replying', { directCallTurnEndQuietMs: next })
+              }
+            />
+            <span className="set-unit">ms</span>
+          </>
+        ) : null}
       </Row>
     </>
   );
@@ -481,22 +494,17 @@ export function SpeechDetectionRows(): JSX.Element {
           onCommit={(n) => void patchShared('speech threshold', { directCallVadThreshold: n })}
         />
       </Row>
-      <Row
-        title="Shortest speech that counts"
-        testid="direct-vad-min-speech-row"
-        className="stack set-row-choices"
-      >
-        <Pills
-          label="Shortest speech"
-          options={MIN_SPEECH_MS_CHOICES}
-          labels={Object.fromEntries(MIN_SPEECH_MS_CHOICES.map((c) => [c, `${c} ms`]))}
-          value={String(minSpeechMs) as (typeof MIN_SPEECH_MS_CHOICES)[number]}
-          disabled={!loaded}
+      <Row title="Shortest speech that counts" testid="direct-vad-min-speech-row">
+        <NumberInput
+          value={minSpeechMs}
+          integer
+          min={0}
+          ariaLabel="Shortest speech"
           testid="direct-vad-min-speech"
-          onChange={(next) =>
-            void patchShared('shortest speech', { directCallMinSpeechMs: Number(next) })
-          }
+          disabled={!loaded}
+          onCommit={(next) => void patchShared('shortest speech', { directCallMinSpeechMs: next })}
         />
+        <span className="set-unit">ms</span>
       </Row>
       <Row
         title="Finished-speaking threshold"
@@ -519,17 +527,16 @@ export function SpeechDetectionRows(): JSX.Element {
         title="No-speech confidence"
         sub="A transcribed segment the speech model itself rates this likely to be silence or noise is dropped. Lower drops more."
         testid="stt-no-speech-row"
-        className="stack set-row-choices"
       >
-        <Pills
-          label="No-speech confidence"
-          options={NO_SPEECH_CHOICES}
-          labels={Object.fromEntries(NO_SPEECH_CHOICES.map((c) => [c, c]))}
-          value={String(noSpeech) as (typeof NO_SPEECH_CHOICES)[number]}
-          disabled={!loaded}
+        <NumberInput
+          value={noSpeech}
+          min={STT_NO_SPEECH_THRESHOLD_MIN}
+          max={STT_NO_SPEECH_THRESHOLD_MAX}
+          ariaLabel="No-speech confidence"
           testid="stt-no-speech"
-          onChange={(next) =>
-            void patchShared('no-speech confidence', { sttNoSpeechThreshold: Number(next) })
+          disabled={!loaded}
+          onCommit={(next) =>
+            void patchShared('no-speech confidence', { sttNoSpeechThreshold: next })
           }
         />
       </Row>
@@ -537,18 +544,14 @@ export function SpeechDetectionRows(): JSX.Element {
         title="Word confidence"
         sub="A transcribed segment whose words the speech model is less sure of than this is dropped. Higher drops more."
         testid="stt-logprob-row"
-        className="stack set-row-choices"
       >
-        <Pills
-          label="Word confidence"
-          options={LOGPROB_CHOICES}
-          labels={Object.fromEntries(LOGPROB_CHOICES.map((c) => [c, c]))}
-          value={String(logprob) as (typeof LOGPROB_CHOICES)[number]}
-          disabled={!loaded}
+        <NumberInput
+          value={logprob}
+          max={STT_LOGPROB_THRESHOLD_MAX}
+          ariaLabel="Word confidence"
           testid="stt-logprob"
-          onChange={(next) =>
-            void patchShared('word confidence', { sttLogprobThreshold: Number(next) })
-          }
+          disabled={!loaded}
+          onCommit={(next) => void patchShared('word confidence', { sttLogprobThreshold: next })}
         />
       </Row>
     </>

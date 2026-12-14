@@ -36,7 +36,7 @@ export interface VadSegmenterOptions {
   threshold?: number;
   /** Speech shorter than this is not an utterance (and does not stop a reply being read). */
   minSpeechMs?: number;
-  /** This much quiet after speech ends the turn whatever the caller said. */
+  /** This much quiet after speech ends the turn whatever the caller said. Infinity never does. */
   turnEndQuietMs?: number;
   /** Speech under way has stopped only below `threshold - endBand` (Silero's reference: 0.15). */
   endBand?: number;
@@ -92,8 +92,11 @@ export function createVadSegmenter(opts: VadSegmenterOptions): VadSegmenter {
   const w = SILERO_WINDOW_MS;
   const minSpeechWindows = Math.ceil((opts.minSpeechMs ?? DEFAULT_MIN_SPEECH_MS) / w);
   const minSilenceWindows = Math.ceil(MIN_SILENCE_MS / w);
-  const pauseWindows = Math.ceil((opts.pauseMs ?? MIN_SILENCE_MS) / w);
-  const turnEndWindows = Math.ceil((opts.turnEndQuietMs ?? DEFAULT_TURN_END_QUIET_MS) / w);
+  const pauseWindows = Math.max(1, Math.ceil((opts.pauseMs ?? MIN_SILENCE_MS) / w));
+  const turnEndWindows = Math.max(
+    1,
+    Math.ceil((opts.turnEndQuietMs ?? DEFAULT_TURN_END_QUIET_MS) / w),
+  );
   const endThreshold = threshold - (opts.endBand ?? DEFAULT_END_BAND);
 
   let pad: Int16Array[] = [];

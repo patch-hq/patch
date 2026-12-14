@@ -288,25 +288,36 @@ describe('Direct calls', () => {
     const slider = await screen.findByTestId('direct-vad-threshold');
     expect(slider).toHaveValue('0.7');
     expect(screen.getByTestId('direct-vad-threshold-label')).toHaveTextContent('0.70');
-    expect(screen.getByTestId('direct-vad-min-speech-200')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('direct-vad-min-speech')).toHaveValue(200);
     fireEvent.change(slider, { target: { value: '0.65' } });
     expect(screen.getByTestId('direct-vad-threshold-label')).toHaveTextContent('0.65');
     expect(server.writes).toHaveLength(0);
     fireEvent.pointerUp(slider);
     await waitFor(() => expect(server.writes).toContainEqual({ directCallVadThreshold: 0.65 }));
-    fireEvent.click(screen.getByTestId('direct-vad-min-speech-400'));
+    fireEvent.change(screen.getByTestId('direct-vad-min-speech'), { target: { value: '400' } });
     await waitFor(() => expect(server.writes).toContainEqual({ directCallMinSpeechMs: 400 }));
-    expect(screen.getByTestId('direct-interrupt-200')).toHaveAttribute('aria-pressed', 'true');
-    fireEvent.click(screen.getByTestId('direct-interrupt-600'));
+    expect(screen.getByTestId('direct-interrupt')).toHaveValue(200);
+    fireEvent.change(screen.getByTestId('direct-interrupt'), { target: { value: '0' } });
+    await waitFor(() =>
+      expect(server.writes).toContainEqual({ directCallInterruptMinSpeechMs: 0 }),
+    );
+    fireEvent.change(screen.getByTestId('direct-interrupt'), { target: { value: '600' } });
     await waitFor(() =>
       expect(server.writes).toContainEqual({ directCallInterruptMinSpeechMs: 600 }),
     );
-    expect(screen.getByTestId('direct-turn-end-3000')).toHaveAttribute('aria-pressed', 'true');
-    fireEvent.click(screen.getByTestId('direct-turn-end-5000'));
-    await waitFor(() => expect(server.writes).toContainEqual({ directCallTurnEndQuietMs: 5000 }));
-    expect(screen.getByTestId('direct-pause-200')).toHaveAttribute('aria-pressed', 'true');
-    fireEvent.click(screen.getByTestId('direct-pause-500'));
-    await waitFor(() => expect(server.writes).toContainEqual({ directCallPauseMs: 500 }));
+    expect(screen.getByTestId('direct-turn-end')).toHaveValue(3000);
+    fireEvent.change(screen.getByTestId('direct-turn-end'), { target: { value: '45000' } });
+    await waitFor(() => expect(server.writes).toContainEqual({ directCallTurnEndQuietMs: 45000 }));
+    expect(screen.getByTestId('direct-pause')).toHaveValue(200);
+    fireEvent.change(screen.getByTestId('direct-pause'), { target: { value: '5000' } });
+    await waitFor(() => expect(server.writes).toContainEqual({ directCallPauseMs: 5000 }));
+    fireEvent.change(screen.getByTestId('direct-pause'), { target: { value: '-1' } });
+    expect(server.writes).not.toContainEqual({ directCallPauseMs: -1 });
+    fireEvent.click(screen.getByTestId('direct-turn-end-enabled'));
+    await waitFor(() =>
+      expect(server.writes).toContainEqual({ directCallTurnEndQuietEnabled: false }),
+    );
+    expect(screen.queryByTestId('direct-turn-end')).toBeNull();
     const band = screen.getByTestId('direct-end-band');
     expect(band).toHaveValue('0.15');
     fireEvent.change(band, { target: { value: '0.25' } });
@@ -331,8 +342,8 @@ describe('Direct calls', () => {
     const server = setup();
     renderSettings('/settings/voice');
     fireEvent.click(await screen.findByTestId('speech-fine-tuning-toggle'));
-    expect(await screen.findByTestId('stt-no-speech-0.6')).toHaveAttribute('aria-pressed', 'true');
-    fireEvent.click(screen.getByTestId('stt-no-speech-0.4'));
+    expect(await screen.findByTestId('stt-no-speech')).toHaveValue(0.6);
+    fireEvent.change(screen.getByTestId('stt-no-speech'), { target: { value: '0.4' } });
     await waitFor(() => expect(server.writes).toContainEqual({ sttNoSpeechThreshold: 0.4 }));
   });
 
@@ -340,8 +351,8 @@ describe('Direct calls', () => {
     const server = setup();
     renderSettings('/settings/voice');
     fireEvent.click(await screen.findByTestId('speech-fine-tuning-toggle'));
-    expect(await screen.findByTestId('stt-logprob--1')).toHaveAttribute('aria-pressed', 'true');
-    fireEvent.click(screen.getByTestId('stt-logprob--0.8'));
+    expect(await screen.findByTestId('stt-logprob')).toHaveValue(-1);
+    fireEvent.change(screen.getByTestId('stt-logprob'), { target: { value: '-0.8' } });
     await waitFor(() => expect(server.writes).toContainEqual({ sttLogprobThreshold: -0.8 }));
   });
 

@@ -866,6 +866,73 @@ function UsdField({
   );
 }
 
+/**
+ * A number field for a value with no preset choices: any number from `min` up
+ * to `max` when it has one, committed when it loses focus.
+ */
+export function NumberField({
+  value,
+  testID,
+  label,
+  min,
+  max,
+  integer = false,
+  signed = false,
+  unit,
+  onCommit,
+}: {
+  value: number;
+  testID: string;
+  label: string;
+  min?: number;
+  max?: number;
+  integer?: boolean;
+  signed?: boolean;
+  unit?: string;
+  onCommit: (next: number) => void;
+}): React.ReactElement {
+  const colors = useTheme();
+  const [draft, setDraft] = React.useState(String(value));
+  React.useEffect(() => setDraft(String(value)), [value]);
+  const field = (
+    <Field
+      testID={testID}
+      accessibilityLabel={label}
+      value={draft}
+      onChangeText={setDraft}
+      keyboardType={signed ? 'numbers-and-punctuation' : integer ? 'number-pad' : 'decimal-pad'}
+      style={{ width: 88, textAlign: 'center' }}
+      onBlur={() => {
+        const next = Number(draft.trim());
+        if (draft.trim() !== '' && next === value) return;
+        const wrong =
+          draft.trim() === '' ||
+          !Number.isFinite(next) ||
+          (integer && !Number.isInteger(next)) ||
+          (min !== undefined && next < min) ||
+          (max !== undefined && next > max);
+        if (wrong) {
+          useUiStore.getState().pushError(errorCopy.title('invalidValue'), {
+            detail: `${label}: ${integer ? 'a whole number' : 'a number'}${
+              min !== undefined ? ` from ${min}` : ''
+            }${max !== undefined ? ` up to ${max}` : ''}`,
+          });
+          setDraft(String(value));
+          return;
+        }
+        onCommit(next);
+      }}
+    />
+  );
+  if (unit === undefined) return field;
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
+      {field}
+      <Text style={{ ...typography.meta, color: colors.ink3 }}>{unit}</Text>
+    </View>
+  );
+}
+
 /** What counts as speech, shared by direct calls, hands-free and dictation (spec/07 § Direct calls). */
 export function SpeechDetectionSection(): React.ReactElement {
   return (

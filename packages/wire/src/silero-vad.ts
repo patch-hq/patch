@@ -108,24 +108,20 @@ export function createSileroStreams(run: SileroRun): SileroStreams {
   };
 }
 
-/** What Settings → Voice calls → Direct calls offers. */
-export const MIN_SPEECH_MS_CHOICES = ['100', '200', '400', '600'] as const;
-export const INTERRUPT_MIN_SPEECH_MS_CHOICES = ['200', '400', '600', '1000'] as const;
-export const TURN_END_QUIET_MS_CHOICES = ['1000', '2000', '3000', '5000', '8000'] as const;
-export const PAUSE_MS_CHOICES = ['200', '300', '500', '700', '1000', '1500'] as const;
-
 /** The direct-call speech settings, an absent one at Pipecat's default. */
 export function directCallVadSettings(prefs: {
   directCallVadThreshold?: number | undefined;
   directCallMinSpeechMs?: number | undefined;
   directCallInterruptMinSpeechMs?: number | undefined;
   directCallTurnEndQuietMs?: number | undefined;
+  directCallTurnEndQuietEnabled?: boolean | undefined;
   directCallPauseMs?: number | undefined;
   directCallEndBand?: number | undefined;
 }): {
   threshold: number;
   minSpeechMs: number;
   interruptMinSpeechMs: number;
+  /** Infinity when the quiet is off: only Smart Turn ends a turn. */
   turnEndQuietMs: number;
   pauseMs: number;
   endBand: number;
@@ -134,7 +130,10 @@ export function directCallVadSettings(prefs: {
     threshold: prefs.directCallVadThreshold ?? DEFAULT_VAD_THRESHOLD,
     minSpeechMs: prefs.directCallMinSpeechMs ?? DEFAULT_MIN_SPEECH_MS,
     interruptMinSpeechMs: prefs.directCallInterruptMinSpeechMs ?? DEFAULT_INTERRUPT_MIN_SPEECH_MS,
-    turnEndQuietMs: prefs.directCallTurnEndQuietMs ?? DEFAULT_TURN_END_QUIET_MS,
+    turnEndQuietMs:
+      prefs.directCallTurnEndQuietEnabled === false
+        ? Infinity
+        : (prefs.directCallTurnEndQuietMs ?? DEFAULT_TURN_END_QUIET_MS),
     pauseMs: prefs.directCallPauseMs ?? DEFAULT_PAUSE_MS,
     endBand: prefs.directCallEndBand ?? DEFAULT_END_BAND,
   };
@@ -143,20 +142,15 @@ export function directCallVadSettings(prefs: {
 /** OpenAI Whisper's own `no_speech_threshold`: a segment whose `no_speech_prob` is above it is not speech. */
 export const DEFAULT_NO_SPEECH_THRESHOLD = 0.6;
 
-/** What Settings → Voice calls → Direct calls offers; the CLI may set any value in the preference's range. */
-export const NO_SPEECH_CHOICES = ['0.3', '0.4', '0.5', '0.6', '0.7', '0.8'] as const;
-
 /** OpenAI Whisper's own `logprob_threshold`: a segment whose `avg_logprob` is below it is not believed. */
 export const DEFAULT_LOGPROB_THRESHOLD = -1;
-
-/** What Settings offers for word confidence; the CLI may set any value in the preference's range. */
-export const LOGPROB_CHOICES = ['-1.5', '-1.2', '-1', '-0.8', '-0.6'] as const;
 
 const SPEECH_TUNING_KEYS = [
   'directCallVadThreshold',
   'directCallMinSpeechMs',
   'directCallInterruptMinSpeechMs',
   'directCallTurnEndQuietMs',
+  'directCallTurnEndQuietEnabled',
   'directCallPauseMs',
   'directCallEndBand',
   'directCallTurnComplete',
@@ -166,7 +160,7 @@ const SPEECH_TUNING_KEYS = [
 
 /** Whether any speech-detection threshold or timing has been set away from its default. */
 export function speechTuningIsCustom(
-  prefs: Partial<Record<(typeof SPEECH_TUNING_KEYS)[number], number | undefined>>,
+  prefs: Partial<Record<(typeof SPEECH_TUNING_KEYS)[number], number | boolean | undefined>>,
 ): boolean {
   return SPEECH_TUNING_KEYS.some((k) => prefs[k] !== undefined);
 }

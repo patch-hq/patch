@@ -101,6 +101,31 @@ describe('VAD segmenter', () => {
     expect(finals).toEqual([false, true]);
   });
 
+  it('with the quiet off only the caller ends a turn, however long the quiet', () => {
+    const finals: boolean[] = [];
+    const seg = createVadSegmenter({
+      turnEndQuietMs: Infinity,
+      onPause: (_p, _s, final) => finals.push(final),
+    });
+    feed(seg, ms(600), 0.9);
+    feed(seg, ms(600_000), 0.01);
+    expect(finals).toEqual([false]);
+    expect(seg.speaking).toBe(true);
+  });
+
+  it('a quiet or pause of 0 ms acts at the first quiet window, not on every window of speech', () => {
+    const finals: boolean[] = [];
+    const seg = createVadSegmenter({
+      turnEndQuietMs: 0,
+      pauseMs: 0,
+      onPause: (_p, _s, final) => finals.push(final),
+    });
+    feed(seg, ms(600), 0.9);
+    expect(finals).toEqual([]);
+    feed(seg, 1, 0.01);
+    expect(finals).toEqual([false, true]);
+  });
+
   it('asks at the stop of speech (200 ms of quiet), not after a fixed longer wait', () => {
     const { seg, pauses } = make();
     feed(seg, ms(1000), 0.9);
@@ -309,6 +334,16 @@ describe('direct-call speech settings', () => {
       minSpeechMs: 100,
     });
   });
+
+  it('the quiet timer off is no quiet at all, and keeps its milliseconds for when it is back on', () => {
+    expect(directCallVadSettings({ directCallTurnEndQuietEnabled: false }).turnEndQuietMs).toBe(
+      Infinity,
+    );
+    expect(
+      directCallVadSettings({ directCallTurnEndQuietEnabled: true, directCallTurnEndQuietMs: 5000 })
+        .turnEndQuietMs,
+    ).toBe(5000);
+  });
 });
 
 describe('direct-call speech preferences on the wire', () => {
@@ -322,10 +357,12 @@ describe('direct-call speech preferences on the wire', () => {
     };
     expect(SharedSettings.parse(JSON.parse(JSON.stringify(set)))).toEqual(set);
     expect(SharedSettings.safeParse({ ...set, directCallVadThreshold: 1.5 }).success).toBe(false);
-    expect(SharedSettings.safeParse({ ...set, directCallMinSpeechMs: 0 }).success).toBe(false);
+    expect(SharedSettings.safeParse({ ...set, directCallMinSpeechMs: -1 }).success).toBe(false);
+    expect(SharedSettings.safeParse({ ...set, directCallMinSpeechMs: 0 }).success).toBe(true);
+    expect(SharedSettings.safeParse({ ...set, directCallPauseMs: 600_000 }).success).toBe(true);
     const banded = { ...set, directCallEndBand: 0 };
     expect(SharedSettings.parse(JSON.parse(JSON.stringify(banded)))).toEqual(banded);
-    expect(SharedSettings.safeParse({ ...set, directCallEndBand: 0.9 }).success).toBe(false);
+    expect(SharedSettings.safeParse({ ...set, directCallEndBand: 1.5 }).success).toBe(false);
   });
 
   it('the no-speech threshold: absent is Whisper’s 0.6, it round-trips, and out-of-range is refused', () => {
@@ -335,7 +372,8 @@ describe('direct-call speech preferences on the wire', () => {
     const set = { ...DEFAULT_SHARED_SETTINGS, sttNoSpeechThreshold: 0.4 };
     expect(SharedSettings.parse(JSON.parse(JSON.stringify(set)))).toEqual(set);
     expect(SharedSettings.safeParse({ ...set, sttNoSpeechThreshold: 1.5 }).success).toBe(false);
-    expect(SharedSettings.safeParse({ ...set, sttNoSpeechThreshold: 0.01 }).success).toBe(false);
+    expect(SharedSettings.safeParse({ ...set, sttNoSpeechThreshold: -0.01 }).success).toBe(false);
+    expect(SharedSettings.safeParse({ ...set, sttNoSpeechThreshold: 0 }).success).toBe(true);
   });
 
   it('the word-confidence threshold: absent is Whisper’s -1, it round-trips, and out-of-range is refused', () => {
@@ -344,8 +382,8 @@ describe('direct-call speech preferences on the wire', () => {
     expect(sttLogprobThreshold({ sttLogprobThreshold: -0.8 })).toBe(-0.8);
     const set = { ...DEFAULT_SHARED_SETTINGS, sttLogprobThreshold: -0.8 };
     expect(SharedSettings.parse(JSON.parse(JSON.stringify(set)))).toEqual(set);
-    expect(SharedSettings.safeParse({ ...set, sttLogprobThreshold: 0 }).success).toBe(false);
-    expect(SharedSettings.safeParse({ ...set, sttLogprobThreshold: -5 }).success).toBe(false);
+    expect(SharedSettings.safeParse({ ...set, sttLogprobThreshold: 0.1 }).success).toBe(false);
+    expect(SharedSettings.safeParse({ ...set, sttLogprobThreshold: -5 }).success).toBe(true);
   });
 
   it('the finished threshold: absent is Smart Turn’s 0.5, it round-trips, and out-of-range is refused', () => {
@@ -354,7 +392,7 @@ describe('direct-call speech preferences on the wire', () => {
     expect(directCallTurnComplete({ directCallTurnComplete: 0.7 })).toBe(0.7);
     const set = { ...DEFAULT_SHARED_SETTINGS, directCallTurnComplete: 0.7 };
     expect(SharedSettings.parse(JSON.parse(JSON.stringify(set)))).toEqual(set);
-    expect(SharedSettings.safeParse({ ...set, directCallTurnComplete: 0.95 }).success).toBe(false);
-    expect(SharedSettings.safeParse({ ...set, directCallTurnComplete: 0 }).success).toBe(false);
+    expect(SharedSettings.safeParse({ ...set, directCallTurnComplete: 1.5 }).success).toBe(false);
+    expect(SharedSettings.safeParse({ ...set, directCallTurnComplete: 0 }).success).toBe(true);
   });
 });
