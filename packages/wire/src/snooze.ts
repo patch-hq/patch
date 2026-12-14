@@ -10,6 +10,10 @@ import { z } from 'zod';
 export const SnoozeOutcomeKind = z.enum(['finished', 'waiting', 'errored', 'running', 'none']);
 export type SnoozeOutcomeKind = z.infer<typeof SnoozeOutcomeKind>;
 
+/** Why a snooze ended: the person unsnoozed, its time ran out, its work was done, or the chat stopped and needed a person. */
+export const SnoozeEndCause = z.enum(['user', 'time', 'done', 'attention']);
+export type SnoozeEndCause = z.infer<typeof SnoozeEndCause>;
+
 export const SnoozeError = z.object({ code: z.string(), message: z.string() }).strict();
 export type SnoozeError = z.infer<typeof SnoozeError>;
 
@@ -35,6 +39,10 @@ export const SnoozeRecord = z
     until: z.number().int(),
     /** When the snooze ended (lapsed or ended early); `null` while still snoozed. */
     endedAt: z.number().int().nullable(),
+    /** Highest log seq when the snooze ended — the return line sits after it. Absent on records from before it was kept. */
+    endSeq: z.number().int().optional(),
+    /** Why it ended. Absent on records from before it was kept. */
+    endCause: SnoozeEndCause.optional(),
     /** Tracked while snoozed, final once `endedAt` is set. */
     outcome: SnoozeOutcome,
     /** Tracking for `outcome`: last turn finish and last error. */

@@ -1,6 +1,7 @@
 import type {
   ChatStatusInfo,
   ChatVoiceHandoffEvent,
+  SnoozePart,
   SnoozeRecord,
   StoppedBy,
   TurnEndCause,
@@ -64,10 +65,12 @@ export interface SentToRow<E extends Entry = Entry> extends RowBase {
   targets: readonly { chatId: string; failed: boolean }[];
 }
 
-/** Where a snooze began: a permanent divider, not a message. */
+/** Where a snooze began or where the chat came back from it: a permanent divider, not a message. */
 export interface SnoozeRow extends RowBase {
   kind: 'snooze';
   record: SnoozeRecord;
+  part: SnoozePart;
+  text: string;
 }
 
 /** Where a turn ended by a person's act: "Stopped". */

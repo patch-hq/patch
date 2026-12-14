@@ -4,6 +4,7 @@ import {
   backSetToClear,
   deriveSnoozeOutcome,
   openSnoozeRecord,
+  type SnoozeEndCause,
   type SnoozeRecord,
 } from '@patch/wire';
 import type { ChatState } from '../chatState.js';
@@ -52,7 +53,7 @@ export class SnoozeRecords {
   }
 
   /** Close the open record, fixing the outcome from where the chat is now. */
-  close(chatId: string, state: ChatState, endedAt: number, cleared: boolean): void {
+  close(chatId: string, state: ChatState, endedAt: number, cause: SnoozeEndCause): void {
     const open = openSnoozeRecord(state.snoozeRecords);
     if (!open) return;
     this.host.metaStore.update(chatId, (m) => ({
@@ -63,7 +64,9 @@ export class SnoozeRecords {
     this.replaceLast(chatId, state, {
       ...open,
       endedAt,
-      backCleared: cleared,
+      endSeq: this.host.chatLog.recordedHighWater(chatId),
+      endCause: cause,
+      backCleared: cause === 'user',
       outcome: deriveSnoozeOutcome({
         activity: this.host.stateEvent.aggregateActivity(chatId),
         finishedAt: open.finishedAt,

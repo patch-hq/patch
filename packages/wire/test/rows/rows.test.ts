@@ -372,12 +372,31 @@ describe('re-sent turns', () => {
 });
 
 describe('dividers and turn ends', () => {
-  it('place a snooze divider before the first row after the log position it began at', () => {
-    const applied = applyEvents(build([user(1), reply(2), user(5)]).state, [], {
+  it("place a snooze's start line after the position it began at and its return line after the one it came back at", () => {
+    const applied = applyEvents(build([user(1), reply(2), user(5), user(7)]).state, [], {
       lastUpdated: 0,
-      snoozeRecords: [{ startSeq: 2, startedAt: 9 } as never],
+      snoozeRecords: [
+        {
+          setId: 's',
+          startSeq: 2,
+          startedAt: 9,
+          until: 20,
+          endedAt: 20,
+          endSeq: 5,
+          endCause: 'time',
+          outcome: { kind: 'none' },
+          backCleared: false,
+        },
+      ],
     });
-    expect(rowsOf(applied.state).map((r) => r.key)).toEqual(['m1', 'm2', 'snooze-9', 'm5']);
+    expect(rowsOf(applied.state).map((r) => r.key)).toEqual([
+      'm1',
+      'm2',
+      'snooze-start-9',
+      'm5',
+      'snooze-return-9',
+      'm7',
+    ]);
   });
 
   it('place a stop line after the row it ended on, and not move it as more arrives', () => {
