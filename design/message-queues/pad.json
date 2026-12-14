@@ -1,0 +1,104 @@
+{
+ "screens": [
+  {
+   "id": "index",
+   "name": "1 \u00b7 Jobs \u2192 Webhooks: grouped like jobs; a chat can subscribe to a whole group",
+   "path": "index.html"
+  },
+  {
+   "id": "index-select",
+   "name": "1b \u00b7 Tick several webhooks, set their groups in one go",
+   "path": "index-select.html"
+  },
+  {
+   "id": "index-group",
+   "name": "1c \u00b7 One group shown, with its combined requests",
+   "path": "index-group.html"
+  },
+  {
+   "id": "index-edit",
+   "name": "1d \u00b7 Edit groups: rename or delete any group",
+   "path": "index-edit.html"
+  },
+  {
+   "id": "queue",
+   "name": "1a \u00b7 Group: every request from its webhooks in one log",
+   "path": "queue.html"
+  },
+  {
+   "id": "requests",
+   "name": "2 \u00b7 Webhook \u2192 Requests: the log, one opened",
+   "path": "requests.html"
+  },
+  {
+   "id": "requests-try",
+   "name": "2b \u00b7 Webhook \u2192 Requests: typing a filter narrows the log",
+   "path": "requests-try.html"
+  },
+  {
+   "id": "listening",
+   "name": "3 \u00b7 Webhook \u2192 Listening: the jobs and chats on it",
+   "path": "listening.html"
+  },
+  {
+   "id": "settings",
+   "name": "4 \u00b7 Webhook \u2192 Settings: sender check, URL and secret",
+   "path": "settings.html"
+  },
+  {
+   "id": "settings-rotate",
+   "name": "4c \u00b7 Rotate secret: the old one can keep working for a while",
+   "path": "settings-rotate.html"
+  },
+  {
+   "id": "settings-rotated",
+   "name": "4d \u00b7 After rotating: both secrets accepted until the old one ends",
+   "path": "settings-rotated.html"
+  },
+  {
+   "id": "new",
+   "name": "4b \u00b7 New webhook: pick the sender, copy URL and secret into it",
+   "path": "new.html"
+  },
+  {
+   "id": "access",
+   "name": "5 \u00b7 Chat access: one list for every webhook",
+   "path": "access.html"
+  },
+  {
+   "id": "chat",
+   "name": "6 \u00b7 Chat: subscribed, and a request that woke it",
+   "path": "chat.html"
+  },
+  {
+   "id": "chat-open",
+   "name": "6b \u00b7 Chat: filter and request opened",
+   "path": "chat-open.html"
+  },
+  {
+   "id": "chat-ask",
+   "name": "7 \u00b7 Chat: asking to subscribe",
+   "path": "chat-ask.html"
+  },
+  {
+   "id": "phone-webhooks",
+   "name": "1p \u00b7 Phone: Jobs \u2192 Webhooks",
+   "path": "phone-webhooks.html"
+  },
+  {
+   "id": "phone-requests",
+   "name": "2p \u00b7 Phone: webhook requests",
+   "path": "phone-requests.html"
+  },
+  {
+   "id": "phone-chat",
+   "name": "6p \u00b7 Phone: subscribed chat",
+   "path": "phone-chat.html"
+  },
+  {
+   "id": "phone-ask",
+   "name": "7p \u00b7 Phone: asking to subscribe",
+   "path": "phone-ask.html"
+  }
+ ]
+}
