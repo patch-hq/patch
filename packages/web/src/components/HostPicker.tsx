@@ -5,7 +5,7 @@
 //
 import type { JSX } from 'react';
 
-export interface HostPickerOption {
+interface HostPickerOption {
   hostId: string;
   label: string;
   online: boolean;

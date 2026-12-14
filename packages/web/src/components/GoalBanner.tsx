@@ -26,7 +26,7 @@ import { StatusPill, StatusRow } from './StatusRow.js';
 import { count } from '@patch/wire';
 
 /** `3 turns`, `1 turn`, `10 minutes`. */
-export function describeEvery(e: { unit: 'turns' | 'minutes'; n: number }): string {
+function describeEvery(e: { unit: 'turns' | 'minutes'; n: number }): string {
   const unit = e.unit === 'turns' ? 'turn' : 'minute';
   return e.n === 1 ? `1 ${unit}` : `${e.n} ${unit}s`;
 }

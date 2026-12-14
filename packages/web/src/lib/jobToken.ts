@@ -4,7 +4,7 @@
 // begin the message or follow whitespace, and the token is active only while
 // the cursor sits at its end with no closing whitespace.
 
-export interface ActiveBangToken {
+interface ActiveBangToken {
   /** Index of the `#` itself. */
   start: number;
   /** Everything typed after the `#` so far (may be empty). */

@@ -152,13 +152,13 @@ interface RequestInit2 extends Omit<RequestInit, 'body'> {
  * did before pagination — only the Sidebar/LifecycleRoute sections pass one.
  * `cursor` is the previous page's `nextCursor`, opaque to the client.
  */
-export interface LifecyclePageOpts {
+interface LifecyclePageOpts {
   limit?: number;
   cursor?: string;
 }
 
 /** A lifecycle list response: the page's rows, plus the next page's cursor (`null` once nothing is left). */
-export interface LifecycleListResponse {
+interface LifecycleListResponse {
   chats: Array<unknown>;
   nextCursor: string | null;
 }
@@ -197,7 +197,7 @@ export function endCallOnPageClose(chatId: string, sessionId: string): void {
   }).catch((err: Error) => console.error('ending the call on page close failed', err));
 }
 
-export interface HostJoinStart {
+interface HostJoinStart {
   code: string;
   expiresAt: number;
   via: 'public' | 'relay';
@@ -320,7 +320,7 @@ async function uploadMultipart(
 export type AccountPreferences = SharedSettings;
 
 /** A Claude on Amazon Bedrock account as it is added (spec/10 § Signing in). */
-export interface BedrockAccountInput {
+interface BedrockAccountInput {
   label: string;
   hostId: string;
   awsProfile: string;
@@ -333,7 +333,7 @@ export interface BedrockAccountInput {
 /** What a settings write answers with: the committed shared state. */
 export type SharedState = Omit<SettingsChangedEvent, 'type'>;
 
-export interface IssueReportingStatus {
+interface IssueReportingStatus {
   enabled: boolean;
   repo: string;
   tokenConfigured: boolean;
@@ -344,7 +344,7 @@ export interface IssueReportingStatus {
   lastError: string | null;
 }
 
-export interface FiledIssue {
+interface FiledIssue {
   number: number;
   url: string;
   title: string | null;
@@ -363,7 +363,7 @@ export interface ManualIssueReport {
   recentErrors: string[];
 }
 
-export interface WebBotAuthStatus {
+interface WebBotAuthStatus {
   ready: boolean;
   issue: string | null;
   origin: string;
@@ -411,7 +411,7 @@ export interface PadLibraryScreen {
   thumbUrl: string | null;
   device: 'desktop' | 'phone';
 }
-export interface PadCreateBody {
+interface PadCreateBody {
   name: string;
   app?: string;
   device: 'desktop' | 'phone';
@@ -442,7 +442,7 @@ export interface ChatGPTSignInStarted {
   intervalSeconds: number;
   expiresAt: number;
 }
-export type ChatGPTSignInStatus =
+type ChatGPTSignInStatus =
   | { status: 'pending'; warning?: string }
   | { status: 'complete'; state: SharedState }
   | { status: 'failed'; error: string; code: string };
@@ -1819,7 +1819,7 @@ export interface NotificationEntry {
   sentAt: number;
   readAt: number | null;
 }
-export interface NotificationsResponse {
+interface NotificationsResponse {
   items: NotificationEntry[];
   unread: number;
 }

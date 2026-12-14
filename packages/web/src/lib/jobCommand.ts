@@ -6,7 +6,7 @@
 export const JOB_COMMAND_NAME = 'job';
 export const JOB_COMMAND_DESCRIPTION = 'Run a job now: /job <name>';
 
-export interface JobCommand {
+interface JobCommand {
   isJob: boolean;
   /** Text after `/job`, trimmed; `null` when nothing followed. */
   query: string | null;
@@ -19,10 +19,7 @@ export function parseJobCommand(message: string): JobCommand {
   return { isJob: true, query: rest.length > 0 ? rest : null };
 }
 
-export type JobMatch =
-  | { kind: 'one'; id: string }
-  | { kind: 'none' }
-  | { kind: 'many'; names: string[] };
+type JobMatch = { kind: 'one'; id: string } | { kind: 'none' } | { kind: 'many'; names: string[] };
 
 /** Exact id or name (case-insensitive) wins; otherwise a unique name prefix/substring. */
 export function matchJob(jobs: { id: string; name: string }[], query: string): JobMatch {

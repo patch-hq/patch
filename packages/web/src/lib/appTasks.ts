@@ -17,7 +17,7 @@
 import { useAppTasksStore } from '../stores/appTasksStore.js';
 import { openPath } from './open.js';
 
-export interface AppTaskSpec {
+interface AppTaskSpec {
   /** Stable per piece of work (`component:<hostId>:<id>`), so it is never listed twice. */
   id: string;
   label: string;
@@ -27,7 +27,7 @@ export interface AppTaskSpec {
   doneMessage: string;
 }
 
-export interface AppTaskHandle {
+interface AppTaskHandle {
   /** `progress` is 0..1; `figure` the text beside the bar. */
   update(progress: number | null, figure?: string): void;
   done(): void;
@@ -79,10 +79,6 @@ export function startAppTask(spec: AppTaskSpec): AppTaskHandle {
 /** `message` says what happened in words; `detail` is what the work reported, folded behind Details. */
 export function failAppTask(id: string, message: string, detail?: string): void {
   useAppTasksStore.getState().fail(id, message, detail);
-}
-
-export function updateAppTask(id: string, progress: number | null, figure?: string): void {
-  useAppTasksStore.getState().patch(id, { progress, figure: figure ?? null });
 }
 
 /** Take a failed row off the bell. */

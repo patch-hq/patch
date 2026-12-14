@@ -11,7 +11,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
-export interface BuildInfo {
+interface BuildInfo {
   version: string;
   gitSha: string;
   builtAt: string;

@@ -19,7 +19,7 @@
 import { create } from 'zustand';
 import type { WireEvent } from '@patch/wire';
 
-export type TerminalStatus = 'starting' | 'live' | 'ended' | 'error';
+type TerminalStatus = 'starting' | 'live' | 'ended' | 'error';
 
 /**
  * Whether a dead session should reopen itself.
@@ -29,14 +29,14 @@ export type TerminalStatus = 'starting' | 'live' | 'ended' | 'error';
  *    dial a dying daemon, so wait until it has actually gone offline.
  *  - `now`: the link or host is gone — reopen as soon as both are back.
  */
-export type TerminalReopen = 'no' | 'after-offline' | 'now';
+type TerminalReopen = 'no' | 'after-offline' | 'now';
 
-export interface TerminalChunk {
+interface TerminalChunk {
   stream: 'stdout' | 'stderr' | 'meta';
   data: string;
 }
 
-export interface TerminalSession {
+interface TerminalSession {
   sessionId: string;
   chatId: string;
   folder: string;
@@ -70,7 +70,7 @@ export const MAX_CHUNKS = 2000;
  * folded into one, since the no-usable-id case must still say so and must NOT
  * run anything.
  */
-export interface TerminalPending {
+interface TerminalPending {
   kind: 'command' | 'note';
   text: string;
 }

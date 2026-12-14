@@ -4,7 +4,7 @@
 
 import { create } from 'zustand';
 
-export interface ModelSwitchMark {
+interface ModelSwitchMark {
   /** The model the chat was on when the first switch of this run was chosen. */
   from: string | null;
   to: string;

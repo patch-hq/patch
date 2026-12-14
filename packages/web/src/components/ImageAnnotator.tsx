@@ -57,7 +57,7 @@ type Shape = BoxShape | ArrowShape | PenShape | TextShape;
 const COLORS = ['#e0393e', '#f5a623', '#3d8bfd', '#2ecc71', '#111111'];
 const DEFAULT_COLOR: string = COLORS[0] ?? '#e0393e';
 
-export interface ImageAnnotatorProps {
+interface ImageAnnotatorProps {
   /** The image to mark up. Omit to sketch on a blank white page. */
   file?: File;
   onDone(file: File): void;

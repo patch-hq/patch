@@ -29,7 +29,7 @@ import { modelCatalogHostId, useModelCatalog, type ModelOption } from '../lib/mo
 import { modelSpentReason, useCredit } from '../lib/credit.js';
 import { ErrorDetail } from './ErrorDetail.js';
 
-export interface ModelPickerProps {
+interface ModelPickerProps {
   /**
    * The model in force, as an id. `null` when there is none to name — the pill
    * then reads `placeholder` rather than inventing an id.

@@ -4,7 +4,7 @@
 
 import { create } from 'zustand';
 
-export interface RemotePosition {
+interface RemotePosition {
   page: 'chat' | 'jobs' | 'job' | 'pads' | 'pad' | 'settings';
   id?: string;
   seq?: number;
@@ -20,7 +20,7 @@ export interface ScrollAnchor {
 }
 
 /** Where a chat's transcript was left: pinned to the end, or at an anchor (raw offset when none renders). */
-export interface ChatScroll {
+interface ChatScroll {
   offset: number;
   atBottom: boolean;
   anchor: ScrollAnchor | null;

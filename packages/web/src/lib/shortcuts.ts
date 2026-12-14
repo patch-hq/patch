@@ -169,7 +169,7 @@ export function shortcutTitle(
  *     its own mount/focus/open state (a banner, the composer, a permission
  *     card) or — for the editor's own chords — a scope step 2 enforces.
  */
-export type ShortcutScope =
+type ShortcutScope =
   | { kind: 'anywhere' }
   | { kind: 'chat-view' }
   | { kind: 'other'; label: string };
@@ -191,7 +191,7 @@ export function shortcutScopeLabel(scope: ShortcutScope): string {
   }
 }
 
-export interface ShortcutEntry {
+interface ShortcutEntry {
   keys: string;
   action: string;
   scope: ShortcutScope;
@@ -333,7 +333,7 @@ export function isChatViewPath(pathname: string): boolean {
 }
 
 /** What the caller currently shows — the one fact `chat-view` scope needs. */
-export interface ShortcutScopeState {
+interface ShortcutScopeState {
   isChatView: boolean;
 }
 

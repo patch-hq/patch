@@ -13,7 +13,7 @@
 
 import type { CSSProperties, JSX } from 'react';
 
-export interface WaveformProps {
+interface WaveformProps {
   /** Smoothed input level 0..1. */
   level: number;
   bars?: number;

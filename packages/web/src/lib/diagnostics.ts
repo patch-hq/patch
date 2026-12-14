@@ -16,7 +16,7 @@ import { usePresenceStore } from '../stores/presenceStore.js';
 import { BUILD_INFO } from './buildInfo.js';
 import { wireCompatStats } from '@patch/wire';
 
-export type CheckStatus = 'pass' | 'fail';
+type CheckStatus = 'pass' | 'fail';
 export type CheckId = 'credential' | 'server' | 'agent' | 'websocket' | 'protocol';
 
 export interface DiagnosticCheck {
@@ -168,7 +168,7 @@ function checkWebsocket(): DiagnosticCheck {
 }
 
 /** How long a diagnostics run waits for a dial already in flight to settle. */
-export const WS_SETTLE_TIMEOUT_MS = 5_000;
+const WS_SETTLE_TIMEOUT_MS = 5_000;
 
 /**
  * The live-connection check must describe the attempt that is happening NOW,

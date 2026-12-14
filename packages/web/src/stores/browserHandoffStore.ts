@@ -14,7 +14,7 @@ import type {
   PatchBrowserViewStatusEvent,
 } from '@patch/wire';
 
-export type BrowserFrame = Pick<
+type BrowserFrame = Pick<
   PatchBrowserViewFrameEvent,
   | 'tabId'
   | 'data'
@@ -26,16 +26,13 @@ export type BrowserFrame = Pick<
   | 'canGoBack'
   | 'canGoForward'
 >;
-export type BrowserHandoff = Pick<
+type BrowserHandoff = Pick<
   PatchBrowserHandoffStateEvent,
   'handoffId' | 'tabId' | 'reason' | 'startedAt'
 >;
 
 /** What the host last said this chat's browser is doing: running an action, and which tabs it has open. */
-export type BrowserStatus = Pick<
-  PatchBrowserViewStatusEvent,
-  'active' | 'action' | 'tabs' | 'since'
->;
+type BrowserStatus = Pick<PatchBrowserViewStatusEvent, 'active' | 'action' | 'tabs' | 'since'>;
 
 /** The sign-in form on the tab the agent handed over, for the surface's own card. */
 export type BrowserForm = Pick<PatchBrowserViewFormEvent, 'tabId' | 'formId' | 'site' | 'fields'>;
@@ -44,7 +41,7 @@ export type BrowserForm = Pick<PatchBrowserViewFormEvent, 'tabId' | 'formId' | '
  * How this window shows a chat's browser outside the pane layout: `mini` is the
  * small floating preview. Absent: only the bar in the chat, or a browser tab.
  */
-export type BrowserViewMode = 'mini';
+type BrowserViewMode = 'mini';
 
 interface BrowserHandoffStoreState {
   status: Record<string, BrowserStatus | undefined>;

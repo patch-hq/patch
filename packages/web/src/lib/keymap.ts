@@ -86,7 +86,7 @@ export function parseChord(glyphs: string): Chord {
   return chord;
 }
 
-export interface ActionDef {
+interface ActionDef {
   id: ActionId;
   /** The words the Shortcuts page and cheat-sheet use for it. */
   label: string;
@@ -133,7 +133,7 @@ export const ACTIONS: ActionDef[] = [
 
 const BY_ID = new Map<ActionId, ActionDef>(ACTIONS.map((a) => [a.id, a]));
 
-export function actionDef(id: ActionId): ActionDef {
+function actionDef(id: ActionId): ActionDef {
   const found = BY_ID.get(id);
   if (!found) throw new Error(`unknown shortcut action: ${id}`);
   return found;

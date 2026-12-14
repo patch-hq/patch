@@ -16,7 +16,7 @@ import { ViewFileCard, viewFilePayload } from './ViewFileCard.js';
 import { JOB_CALL_VERBS, jobCallRow } from './jobAcks.js';
 import { ToolFields } from './toolResult.js';
 
-export interface ToolCardProps {
+interface ToolCardProps {
   entry: ChatEventEntry;
   result: ChatEventEntry | undefined;
   chatId: string;

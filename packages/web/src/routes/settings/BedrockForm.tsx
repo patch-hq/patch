@@ -30,7 +30,7 @@ const PREFIX_LABELS: Record<Exclude<BedrockRegionPrefix, 'auto'>, string> = {
  * Where `auto` sends a region's requests, as Claude Code derives the prefix
  * from the region's geography; `null` where the region names none of them.
  */
-export function derivedPrefix(region: string): Exclude<BedrockRegionPrefix, 'auto'> | null {
+function derivedPrefix(region: string): Exclude<BedrockRegionPrefix, 'auto'> | null {
   const geo = region.trim().toLowerCase().split('-')[0];
   if (geo === 'us') return 'us';
   if (geo === 'eu') return 'eu';

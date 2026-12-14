@@ -17,7 +17,7 @@ import { errorCopy } from '@patch/wire';
 
 const DECLINED_KEY = 'patch.meetingNamesDeclined';
 
-export type MeetingSetupMode = 'start';
+type MeetingSetupMode = 'start';
 
 interface MeetingSetupState {
   /** Which chat's Meeting button the popover sits on, and why it is open. */
@@ -120,10 +120,4 @@ export function startFromSetup(chatId: string, names: boolean): Promise<void> {
   useMeetingSetup.getState().close();
   if (!names) setNamesDeclined(true);
   return startMeeting(chatId, { names });
-}
-
-/** Test seam. */
-export function __resetMeetingSetupForTests(): void {
-  localStorage.removeItem(DECLINED_KEY);
-  useMeetingSetup.setState({ open: null, permissions: null, asking: null, namesDeclined: false });
 }

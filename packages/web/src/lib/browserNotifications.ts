@@ -10,7 +10,7 @@ import { openPath, openRef } from './open.js';
 
 export type BrowserNotificationState = 'unsupported' | 'default' | 'granted' | 'denied';
 
-export interface BrowserNotifyPayload {
+interface BrowserNotifyPayload {
   body: string;
   chatId: string;
   hostId?: string;

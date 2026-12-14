@@ -36,7 +36,7 @@ import type { PatchWs } from '../api/ws.js';
  * on screen while you read. Where there is no room for two groups side by side
  * the chat simply takes over, as a sidebar click would.
  */
-export function openBesideTriage(chatId: string): void {
+function openBesideTriage(chatId: string): void {
   const room = window.innerWidth >= SIDEBAR_AUTO_COLLAPSE_WIDTH + MIN_GROUP_WIDTH_PX;
   openRef({ kind: 'chat', chatId }, room ? 'side' : 'here');
 }

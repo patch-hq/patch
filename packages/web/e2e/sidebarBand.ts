@@ -5,10 +5,10 @@
 import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
-export const HARNESS = '/app/dev-harness.html?chat=chat_bus';
+const HARNESS = '/app/dev-harness.html?chat=chat_bus';
 
 /** The roster from the user's report: the fixed special threads plus ONE chat. */
-export const SHORT_ROSTER = [
+const SHORT_ROSTER = [
   {
     chatId: 'thread_manager',
     hostId: 'd1',
@@ -36,7 +36,7 @@ export const SHORT_ROSTER = [
 ];
 
 /** Two saved drafts, as they survive a reload (spec/14 § New chat drafts). */
-export async function seedDrafts(page: Page): Promise<void> {
+async function seedDrafts(page: Page): Promise<void> {
   await page.addInitScript(() => {
     window.localStorage.setItem(
       'patch.drafts.v1',
@@ -87,7 +87,7 @@ export async function openReportedState(page: Page): Promise<void> {
   await expect(page.getByTestId('drafts-section')).toBeVisible();
 }
 
-export interface BandFit {
+interface BandFit {
   inside: boolean;
   band: { top: number; bottom: number };
   el: { top: number; bottom: number };

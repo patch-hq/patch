@@ -50,14 +50,14 @@ import { getActiveWs } from '../api/ws.js';
 import { errorCopy } from '@patch/wire';
 
 /** How often an unacked response is resent while the link looks up. */
-export const PERMISSION_DELIVERY_RETRY_MS = 5_000;
+const PERMISSION_DELIVERY_RETRY_MS = 5_000;
 
 /**
  * How long a response may go unacknowledged before the user is told. Several
  * retry intervals, so an ordinary reconnect blip — which the tracker recovers
  * from on its own within one or two ticks — never raises anything.
  */
-export const PERMISSION_DELIVERY_WARN_AFTER_MS = 20_000;
+const PERMISSION_DELIVERY_WARN_AFTER_MS = 20_000;
 
 export const DELIVERED_MESSAGE = 'Answer delivered';
 
@@ -72,7 +72,7 @@ interface PendingResponse {
 }
 
 /** localStorage key for the process-wide tracker's unacked responses. */
-export const PERMISSION_DELIVERY_STORAGE_KEY = 'patch.permission-responses.v1';
+const PERMISSION_DELIVERY_STORAGE_KEY = 'patch.permission-responses.v1';
 
 /**
  * How long a persisted response is still worth redelivering. Past this the
@@ -81,7 +81,7 @@ export const PERMISSION_DELIVERY_STORAGE_KEY = 'patch.permission-responses.v1';
  */
 const MAX_AGE_MS = 60 * 60 * 1000;
 
-export interface PermissionDeliveryTrackerDeps {
+interface PermissionDeliveryTrackerDeps {
   /** Send an event. Defaults to the module-level active WS. */
   send?: (event: WireEvent) => void;
   retryMs?: number;

@@ -12,7 +12,7 @@ import type { EffortLevel } from '@patch/wire';
 
 const EFFORT_LEVELS: readonly EffortLevel[] = ['low', 'medium', 'high', 'xhigh', 'max'];
 
-export interface EffortCommand {
+interface EffortCommand {
   /** True when the message is an `/effort` command (and NOT a normal chat turn). */
   isEffort: boolean;
   /** The level to set — `null` clears it. Only meaningful when `isEffort`. */

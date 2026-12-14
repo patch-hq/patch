@@ -18,7 +18,7 @@ function at(deg: number, r: number): { x: number; y: number } {
   return { x: C + r * Math.sin(rad), y: C - r * Math.cos(rad) };
 }
 
-export interface TimeDialProps {
+interface TimeDialProps {
   hh: number;
   mm: number;
   onChange: (hh: number, mm: number) => void;

@@ -31,9 +31,9 @@ export function composerTargetKey(t: { id: string; draftId?: string }): string {
 }
 
 /** `starting`: the mic is being opened and no sound has arrived yet, so do not talk. `listening`: the first audio frame is in. */
-export type DictationPhase = 'starting' | 'listening' | 'transcribing' | 'error';
+type DictationPhase = 'starting' | 'listening' | 'transcribing' | 'error';
 
-export interface DictationControls {
+interface DictationControls {
   /** End the recording and keep the words (they land in the target). */
   stop(): void;
   /** Throw the dictation away. */
@@ -42,7 +42,7 @@ export interface DictationControls {
   retry?(): void;
 }
 
-export interface DictationSession {
+interface DictationSession {
   token: number;
   target: DictationTarget;
   phase: DictationPhase;

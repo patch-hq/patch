@@ -5,7 +5,7 @@
 
 import { create } from 'zustand';
 
-export interface SpeechSetupRequest {
+interface SpeechSetupRequest {
   chatId: string;
   hostId: string;
 }

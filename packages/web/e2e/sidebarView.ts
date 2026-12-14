@@ -3,7 +3,7 @@
 // filter and the Needs attention toggle.
 import type { Page } from '@playwright/test';
 
-export type SidebarViewOption = 'all' | 'unread' | 'working' | 'waiting' | 'failed' | 'batch';
+type SidebarViewOption = 'all' | 'unread' | 'working' | 'waiting' | 'failed' | 'batch';
 
 /** Open the view pop-up and pick one option. */
 export async function chooseSidebarView(page: Page, view: SidebarViewOption): Promise<void> {

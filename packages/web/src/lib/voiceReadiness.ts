@@ -31,7 +31,7 @@ export function voiceGap(feature: VoiceFeature, hostId?: string): VoiceGap | nul
  * key or on-device engine opens the setup window (spec/07 § First use); a gap
  * with nowhere to fix it here says what is missing.
  */
-export function inviteSetup(gap: VoiceGap, feature?: VoiceFeature, hostId?: string): void {
+function inviteSetup(gap: VoiceGap, feature?: VoiceFeature, hostId?: string): void {
   const fix = gap.fix;
   if (
     fix !== null &&

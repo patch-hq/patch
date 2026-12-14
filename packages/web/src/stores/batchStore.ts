@@ -12,7 +12,7 @@ import { useExperimental } from './preferencesStore.js';
 import { api, type BatchCheckInChoice, type BatchRecord, type BatchResponse } from '../api/rest.js';
 
 /** `batch` is the start picker the view dropdown opens; a running batch needs no mode (see `useBatchView`). */
-export type BatchMode = 'regular' | 'batch';
+type BatchMode = 'regular' | 'batch';
 
 interface BatchState {
   mode: BatchMode;

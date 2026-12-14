@@ -5,7 +5,7 @@
 
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 
-export type CopyState = 'idle' | 'copied' | 'failed';
+type CopyState = 'idle' | 'copied' | 'failed';
 
 /** Shown next to a copy button that could not copy. */
 export const COPY_FAILED = 'Couldn’t copy — select the text';

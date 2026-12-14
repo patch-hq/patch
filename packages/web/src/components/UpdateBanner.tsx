@@ -22,16 +22,16 @@ export const UPDATE_READY_TITLE = 'A new version of Patch is ready.';
 export const UPDATE_READY_DETAIL = 'Restarting takes a few seconds, and your chats keep running.';
 export const UPDATE_FAILED_TITLE = "Patch didn't restart.";
 export const UPDATE_PREPARING_TITLE = 'A new version of Patch is downloading.';
-export const UPDATE_PREPARING_DETAIL = 'You can restart as soon as it has arrived.';
+const UPDATE_PREPARING_DETAIL = 'You can restart as soon as it has arrived.';
 export const UPDATE_INSTALLING_TITLE = 'Restarting Patch…';
-export const UPDATE_INSTALLING_DETAIL = 'Patch will reopen in a few seconds.';
+const UPDATE_INSTALLING_DETAIL = 'Patch will reopen in a few seconds.';
 
 /**
  * Squirrel's refusal when the running app's id differs from the id of the build
  * it downloaded (docs/desktop-packaging.md § Changing the app id). Quitting and
  * reopening cannot fix it: the old binary can never install a new-id build.
  */
-export function isAppIdMismatch(installError: string | null): boolean {
+function isAppIdMismatch(installError: string | null): boolean {
   return installError !== null && /Could not locate update bundle for/i.test(installError);
 }
 
@@ -39,7 +39,7 @@ export const APP_ID_MISMATCH_DETAIL =
   'This copy of Patch is from before the app was renamed and cannot update itself. Install the latest Patch once from the download page. Your chats keep running.';
 
 /** What to do after a failed restart, for where this window is running. */
-export function failedDetail(
+function failedDetail(
   where: 'mac' | 'desktop' | 'browser',
   installError: string | null = null,
 ): string {
@@ -58,7 +58,7 @@ export function failedDetail(
 const URGENCY_DUE_MS = 8 * 60 * 60 * 1000;
 const URGENCY_OVERDUE_MS = 3 * 24 * 60 * 60 * 1000;
 
-export type UpdateUrgency = 'none' | 'ready' | 'due' | 'overdue';
+type UpdateUrgency = 'none' | 'ready' | 'due' | 'overdue';
 
 export function updateUrgency(staleSince: string | null, now: number): UpdateUrgency {
   if (staleSince === null) return 'none';

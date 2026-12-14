@@ -55,7 +55,7 @@ import { useModelOptions } from './settings/modelOptions.js';
 import { patchShared } from './settings/sharedWrite.js';
 
 /** Where a new user gets the phone app. */
-export const ANDROID_APK_URL =
+const ANDROID_APK_URL =
   'https://github.com/patch-hq/patch/releases/latest/download/Patch-android.apk';
 
 type StepId =
@@ -109,10 +109,10 @@ const STEP_VIEWS: Record<StepId, (p: StepProps) => JSX.Element> = {
 };
 
 /** How long the "installed" line stays after Claude Code finishes installing. */
-export const INSTALLED_NOTE_MS = 6000;
+const INSTALLED_NOTE_MS = 6000;
 
 /** The providers with at least one connected account, by provider id. */
-export function useConnectedProviderIds(): string[] {
+function useConnectedProviderIds(): string[] {
   const secrets = usePreferencesStore((s) => s.shared?.secrets);
   // Providers with no account (a local model) have nothing to connect here.
   return PROVIDERS.filter(

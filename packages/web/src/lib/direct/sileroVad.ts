@@ -17,7 +17,7 @@ async function sha256Hex(bytes: ArrayBuffer): Promise<string> {
 }
 
 /** The model's bytes, checked. */
-export async function fetchSileroModel(fetchImpl: typeof fetch = fetch): Promise<ArrayBuffer> {
+async function fetchSileroModel(fetchImpl: typeof fetch = fetch): Promise<ArrayBuffer> {
   const res = await fetchImpl(SILERO_VAD_MODEL.path);
   if (!res.ok) {
     throw new Error(
@@ -32,7 +32,7 @@ export async function fetchSileroModel(fetchImpl: typeof fetch = fetch): Promise
 }
 
 /** Silero VAD running `model` in its worker. */
-export function startSileroVad(model: ArrayBuffer): Promise<DirectVad> {
+function startSileroVad(model: ArrayBuffer): Promise<DirectVad> {
   const worker = new Worker(new URL('./sileroVadWorker.ts', import.meta.url), { type: 'module' });
   const waiting = new Map<number, { ok(p: number): void; bad(e: Error): void }>();
   let nextId = 0;

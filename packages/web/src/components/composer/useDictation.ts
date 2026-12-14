@@ -43,7 +43,7 @@ export interface DictationSeams {
   dictationModeFactory?: typeof startDictationMode;
 }
 
-export interface DictationOptions {
+interface DictationOptions {
   chatId: string;
   newChatDraftId: string | undefined;
   hostId: string | null;

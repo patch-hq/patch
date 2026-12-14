@@ -221,7 +221,7 @@ export interface FormState {
   scriptTimeoutMs: string;
 }
 
-export const BASE_FORM: FormState = {
+const BASE_FORM: FormState = {
   name: '',
   group: '',
   autonomyPromptCustom: false,

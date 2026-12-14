@@ -258,7 +258,7 @@ export function SideThreadMarker({
 }
 
 /** A note's text, and the legacy disclosure of records written before notes were their own entries. */
-export function SystemContextText({ text }: { text: string }): JSX.Element {
+function SystemContextText({ text }: { text: string }): JSX.Element {
   return (
     <div className="system-context-text">
       {splitQuoteLines(text).map((run, i) =>

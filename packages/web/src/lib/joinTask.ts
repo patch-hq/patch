@@ -91,8 +91,8 @@ export function endJoinTask(code: string): void {
 const following = new Set<string>();
 
 /** Polls are every second; a failed one is retried at growing gaps, and only a long run of them is reported. */
-export const FOLLOW_POLL_MS = 1000;
-export const FOLLOW_RETRY_MAX_MS = 8000;
+const FOLLOW_POLL_MS = 1000;
+const FOLLOW_RETRY_MAX_MS = 8000;
 export const FOLLOW_GIVE_UP_MS = 45_000;
 
 /**

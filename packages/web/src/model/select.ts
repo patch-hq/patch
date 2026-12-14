@@ -3,7 +3,7 @@ import { current, refKey } from './tab.js';
 import { findGroup, groupsOf } from './tree.js';
 import type { Group, Layout, Node, Ref, Tab } from './types.js';
 
-export interface Found {
+interface Found {
   group: Group;
   tab: Tab;
   index: number;

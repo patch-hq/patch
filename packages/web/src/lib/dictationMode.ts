@@ -20,7 +20,7 @@ import { startRecording, type VoiceRecording } from './voiceRecorder.js';
 import type { DictationPreview, DictationPreviewCallbacks } from './dictationPreview.js';
 import { TURN_CHECK_PAUSE_MS, TURN_COMPLETE } from '@patch/wire/smart-turn';
 
-export interface DictationModeDeps {
+interface DictationModeDeps {
   recorderFactory?: () => Promise<VoiceRecording>;
   transcribe: (clip: Blob) => Promise<{ transcript: string }>;
   /**

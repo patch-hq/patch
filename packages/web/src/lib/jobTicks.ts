@@ -10,7 +10,7 @@ import type { ChatJobTick } from '@patch/wire/jobs';
 import { api } from '../api/rest.js';
 import { formatEvery, formatWakeCountdown } from '../components/WakeBar.js';
 
-export interface JobTickState {
+interface JobTickState {
   jobs: ChatJobTick[];
   error: string | null;
   loaded: boolean;

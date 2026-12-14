@@ -5,14 +5,14 @@
 import { CLAUDE_BACKEND_ID } from '@patch/wire';
 import { usePresenceStore, type HostPresence } from '../stores/presenceStore.js';
 
-export interface ClaudeCodeHost {
+interface ClaudeCodeHost {
   host: HostPresence;
   state: string;
   error: string | undefined;
 }
 
 /** Every online host's Claude Code state, as the host last reported it. */
-export function useClaudeCodeHosts(): ClaudeCodeHost[] {
+function useClaudeCodeHosts(): ClaudeCodeHost[] {
   const hosts = usePresenceStore((s) => s.hosts);
   return Object.values(hosts)
     .filter((h) => h.online && h.host)

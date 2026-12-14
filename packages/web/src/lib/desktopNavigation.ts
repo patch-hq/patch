@@ -20,7 +20,7 @@ import { showBatch } from './batchNotifier.js';
 import { openPath } from './open.js';
 
 /** In-app routes are absolute SPA paths; the shell never sends anything else. */
-export function isInAppPath(path: unknown): path is string {
+function isInAppPath(path: unknown): path is string {
   return typeof path === 'string' && path.startsWith('/') && !path.startsWith('//');
 }
 

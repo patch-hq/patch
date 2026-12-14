@@ -243,7 +243,7 @@ function FixedPromptBlock({ p }: { p: (typeof FIXED_PROMPTS)[number] }) {
 
 /** Who is on the call, as far as speaker detection has named them. */
 /** A speaker as Tom reads it: a voice the meeting has no name for is "Unknown", not "Them". */
-export function speakerDisplay(
+function speakerDisplay(
   line: Pick<MeetingState['transcript'][number], 'speaker' | 'voice' | 'name'>,
   voices?: Record<string, string>,
 ): string {
@@ -746,13 +746,13 @@ export function topicSpanLabel(start: number, end: number): string {
 }
 
 /** Something raised during a topic: research, one of Tom's notes, or an action. */
-export type FeedItem =
+type FeedItem =
   | { kind: 'card'; at: number; card: MeetingCard }
   | { kind: 'note'; at: number; note: MeetingNote }
   | { kind: 'action'; at: number; action: MeetingAction };
 
 /** One topic with the time it ran and what came up in it. */
-export interface FeedTopic {
+interface FeedTopic {
   topic: MeetingTopic;
   start: number;
   end: number;
@@ -1255,7 +1255,7 @@ function WriteupBody({ chatId, meeting }: { chatId: string; meeting: MeetingStat
 }
 
 /** The panel across the top of the chat: one header row, errors, then the feed, the transcript or the settings. */
-export function MeetingPanel({
+function MeetingPanel({
   chatId,
   meeting,
   height,

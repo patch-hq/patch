@@ -39,7 +39,7 @@ import { useComposerInput, type SubmitFn } from './composer/useComposerInput.js'
 import { useSendPipeline, type SendOptions } from './composer/useSendPipeline.js';
 import { openPath } from '../lib/open.js';
 
-export interface ComposerProps {
+interface ComposerProps {
   chatId: string;
   /** A new chat's picked host (null until it has one); an existing chat's comes from the chat store. */
   hostId?: string | null;

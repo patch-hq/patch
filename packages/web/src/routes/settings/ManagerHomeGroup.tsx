@@ -16,7 +16,7 @@ import { hostLabel, sortHosts } from './hostScope.js';
 import { Group, Row } from './ui.js';
 import { errorCopy } from '@patch/wire';
 
-export const MANAGER_HOME_QUERY = ['manager-home'] as const;
+const MANAGER_HOME_QUERY = ['manager-home'] as const;
 
 /** The server's own sentence for a refusal, else the thrown message. */
 export function serverSays(e: unknown): string {
@@ -151,7 +151,7 @@ export function ManagerHomeGroup(): JSX.Element {
 }
 
 /** Where the Manager works when no folder is set (spec/06 § Where special threads run). */
-export const DEFAULT_MANAGER_FOLDER_LABEL = '~/.patch/threads/manager';
+const DEFAULT_MANAGER_FOLDER_LABEL = '~/.patch/threads/manager';
 
 /**
  * Settings → Manager → Home → Folder (spec/06 § Manager prompt and folder):

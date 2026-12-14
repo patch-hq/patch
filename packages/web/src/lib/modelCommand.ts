@@ -11,7 +11,7 @@
 
 import type { ModelOption } from './models.js';
 
-export interface ModelCommand {
+interface ModelCommand {
   /** True when the message is a `/model` command (and NOT a normal chat turn). */
   isModel: boolean;
   /** The raw query text, trimmed. `null` for a bare `/model` (a usage error). */
@@ -33,7 +33,7 @@ export function parseModelCommand(message: string): ModelCommand {
   return { isModel: true, query: rest.length > 0 ? rest : null };
 }
 
-export type ModelMatch =
+type ModelMatch =
   | { status: 'found'; modelId: string }
   | { status: 'not_found' }
   | { status: 'ambiguous'; candidates: string[] };

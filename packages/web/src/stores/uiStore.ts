@@ -55,7 +55,7 @@ const DEFAULT_SIDEBAR_W = 280;
 // (it can't go below 200 as a full sidebar) switches to it; dragging back out
 // restores the full sidebar at the width it last had.
 const SIDEBAR_MINI_KEY = 'patch.layout.sidebarMini';
-export const SIDEBAR_MINI_BELOW = 140;
+const SIDEBAR_MINI_BELOW = 140;
 export const SIDEBAR_MINI_WIDTH = 52;
 const DEFAULT_BROWSE_TREE_W = 280;
 
@@ -289,7 +289,7 @@ export interface PendingDiff {
  * a `file.write` wire event. It carries the whole "change set" — every file in
  * the same edit — so the fullscreen takeover can navigate between files.
  */
-export interface FileDiffEntry {
+interface FileDiffEntry {
   /** Path relative to the chat folder. */
   path: string;
   /** Left side of the unified diff — the original (e.g. on-disk before edit, or HEAD). */
@@ -298,7 +298,7 @@ export interface FileDiffEntry {
   modified: string;
 }
 
-export interface FileDiff {
+interface FileDiff {
   /** Owning chat — saves emit `file.write` for this chat. */
   chatId: string;
   /** All files in the same edit, for the change-set rail. */
@@ -401,7 +401,7 @@ export const EMPTY_BROWSE_STATE: BrowseChatState = {
  * yet (a standalone open with more than one host shows the picker);
  * `path: null` means that host's home directory.
  */
-export interface HostBrowseState {
+interface HostBrowseState {
   hostId: string | null;
   path: string | null;
   openFile: { name: string; path: string } | null;
@@ -428,7 +428,7 @@ export interface RecentHostFile {
 }
 
 /** Recent-files list cap (mirrors `BROWSE_STATE_MAX`'s reasoning — a few are useful, hundreds are noise). */
-export const RECENT_HOST_FILES_MAX = 20;
+const RECENT_HOST_FILES_MAX = 20;
 
 // Monotonic within a session and carried through localStorage, so a restored
 // map keeps the order it was saved in rather than restarting from zero and
@@ -538,7 +538,7 @@ function persistBrowseState(map: Record<string, BrowseChatState>): void {
 }
 
 /** Read the host-wide browser's last position back. Draft/version are never persisted — see `HostBrowseState`. */
-export function loadHostBrowseState(): HostBrowseState {
+function loadHostBrowseState(): HostBrowseState {
   /* v8 ignore next -- jsdom always defines localStorage; this SSR guard can't be hit under vitest+jsdom. */
   if (typeof localStorage === 'undefined') return EMPTY_HOST_BROWSE_STATE;
   const raw = localStorage.getItem(HOST_BROWSE_KEY);
@@ -570,7 +570,7 @@ function persistHostBrowseState(s: HostBrowseState): void {
   );
 }
 
-export function loadRecentHostFiles(): RecentHostFile[] {
+function loadRecentHostFiles(): RecentHostFile[] {
   /* v8 ignore next -- jsdom always defines localStorage; this SSR guard can't be hit under vitest+jsdom. */
   if (typeof localStorage === 'undefined') return [];
   const raw = localStorage.getItem(RECENT_HOST_FILES_KEY);
@@ -624,7 +624,7 @@ export interface BrowseRequest {
  * Replaces the OS-native `window.confirm()` so confirmations look like the rest
  * of the app on every surface (web / desktop / menu-bar).
  */
-export interface ConfirmDialog {
+interface ConfirmDialog {
   id: string;
   title: string;
   message: string;
@@ -642,7 +642,7 @@ export interface ConfirmDialog {
  * all in the desktop app: the exception escaped the click handler. (Verified with a
  * real Electron renderer, not assumed.)
  */
-export interface PromptDialog {
+interface PromptDialog {
   id: string;
   title: string;
   message: string;
@@ -653,7 +653,7 @@ export interface PromptDialog {
 }
 
 /** Options a caller passes to `prompt()`. `message` is optional; none renders no paragraph. */
-export interface PromptOptions {
+interface PromptOptions {
   title?: string;
   message?: string;
   placeholder?: string;
@@ -664,7 +664,7 @@ export interface PromptOptions {
 }
 
 /** Options a caller passes to `confirm()`. Only `message` is required. */
-export interface ConfirmOptions {
+interface ConfirmOptions {
   title?: string;
   message: string;
   confirmLabel?: string;

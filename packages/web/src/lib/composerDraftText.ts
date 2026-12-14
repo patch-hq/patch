@@ -4,7 +4,7 @@ import { useDraftStore } from '../stores/draftStore.js';
 // Unsent text lives in `composerDraftStore` (keyed by chat id) for an existing chat and in
 // `draftStore` (keyed by draft id) for a new one: that text is one field of the new-chat
 // draft's wire record, which also carries its folder and model.
-export interface DraftTextKey {
+interface DraftTextKey {
   chatId: string;
   newChatDraftId?: string | undefined;
 }

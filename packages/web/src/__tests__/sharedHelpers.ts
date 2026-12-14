@@ -9,7 +9,7 @@ import {
 import type { SharedState } from '../api/rest.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
 
-export const NO_SECRETS: SharedSecretsSummary = {
+const NO_SECRETS: SharedSecretsSummary = {
   claude: [],
   codex: [],
   providerKeys: [

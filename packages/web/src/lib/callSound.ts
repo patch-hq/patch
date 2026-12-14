@@ -15,9 +15,9 @@ import {
   type CallSoundName,
 } from './callSoundSynth.js';
 
-export type LoopingSound = 'connecting' | 'reconnecting' | 'agent-calling' | 'agent-working';
+type LoopingSound = 'connecting' | 'reconnecting' | 'agent-calling' | 'agent-working';
 /** A one-off sound: any call sound that does not loop. */
-export type CallCue = Exclude<CallSoundName, LoopingSound>;
+type CallCue = Exclude<CallSoundName, LoopingSound>;
 
 let ctx: AudioContext | null = null;
 const buffers = new Map<CallSoundName, AudioBuffer>();

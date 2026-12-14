@@ -67,7 +67,7 @@ export function buildSrcdoc(html: string, uiMeta: Record<string, unknown> | unde
 
 type Json = Record<string, unknown>;
 
-export interface McpAppHostApi {
+interface McpAppHostApi {
   /** Run a tool on the app's own server. Rejects with the host's refusal. */
   callTool(name: string, args: Json | undefined): Promise<Json>;
   /** Post a message from the app into the chat as the user. */
@@ -78,7 +78,7 @@ export interface McpAppHostApi {
   resize(height: number): void;
 }
 
-export interface McpAppContext {
+interface McpAppContext {
   toolInput: Json | undefined;
   toolResult: Json;
   theme: 'light' | 'dark';
@@ -86,7 +86,7 @@ export interface McpAppContext {
   timeZone: string;
 }
 
-export const MCP_APP_PROTOCOL_VERSION = '2025-11-21';
+const MCP_APP_PROTOCOL_VERSION = '2025-11-21';
 
 /**
  * The host's side of the app's JSON-RPC. `post` sends a message to the frame;

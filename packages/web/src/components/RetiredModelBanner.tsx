@@ -9,7 +9,7 @@ import { retiredModelNotice } from '@patch/wire';
 import type { ChatRow } from '../stores/types.js';
 import { openPath } from '../lib/open.js';
 
-export function newChatOnModelHref(row: Pick<ChatRow, 'folder' | 'hostId'>, model: string): string {
+function newChatOnModelHref(row: Pick<ChatRow, 'folder' | 'hostId'>, model: string): string {
   const q = new URLSearchParams({ folder: row.folder, model });
   if (row.hostId) q.set('host', row.hostId);
   return `/chats/new?${q.toString()}`;

@@ -9,7 +9,7 @@ function isPassword(el: unknown): el is HTMLInputElement {
 }
 
 /** Reset the text-input state Chromium holds after a focused password field vanished. */
-export function resetTextInputState(doc: Document): void {
+function resetTextInputState(doc: Document): void {
   const probe = doc.createElement('input');
   probe.type = 'text';
   probe.setAttribute('aria-hidden', 'true');

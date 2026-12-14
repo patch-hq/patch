@@ -11,7 +11,7 @@ import { permissionDeliveryTracker } from './permissionDeliveryTracker.js';
 import type { PatchWs } from '../api/ws.js';
 import { errorCopy } from '@patch/wire';
 
-export type FileEditorEvent =
+type FileEditorEvent =
   | {
       type: 'chat.permission_response';
       requestId: string;

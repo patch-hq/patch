@@ -53,7 +53,7 @@ export interface OutgoingFile {
   refPromise?: Promise<AttachmentRef>;
 }
 
-export interface SendMessageOptions {
+interface SendMessageOptions {
   /** The chat's folder — seeds the row of a chat the surface has not seen yet. */
   folder?: string;
   /** The socket to deliver on (the route's `ws`); retries use the live one. */

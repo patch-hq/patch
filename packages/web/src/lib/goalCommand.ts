@@ -6,7 +6,7 @@
 // send path stays a thin dispatch. `/goal` is matched case-insensitively on the
 // command word only; the goal text itself is preserved verbatim (trimmed).
 
-export interface GoalCommand {
+interface GoalCommand {
   /** True when the message is a `/goal` command (and NOT a normal chat turn). */
   isGoal: boolean;
   /** The goal to set — `null` clears it. Only meaningful when `isGoal`. */

@@ -4,7 +4,7 @@ import { KIND_WORD, activeNote, formatRunElapsed, isLive, type RunningItem } fro
 import { formatClock } from '../../lib/formatDateTime.js';
 import { StatusRow } from '../StatusRow.js';
 
-export interface RunningRowProps {
+interface RunningRowProps {
   item: RunningItem;
   now: number;
   /** Under a folded group: no icon or label word, the kind sits muted before the label. */

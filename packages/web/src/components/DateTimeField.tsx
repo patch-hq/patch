@@ -39,7 +39,7 @@ function parse(v: string): { y: number; m: number; d: number; hh: number; mm: nu
   return { y, m: m - 1, d, hh, mm };
 }
 
-export interface DateTimeFieldProps {
+interface DateTimeFieldProps {
   label: string;
   value: string;
   onChange: (value: string) => void;

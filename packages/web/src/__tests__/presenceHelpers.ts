@@ -147,31 +147,6 @@ export function clearHosts(): void {
   usePresenceStore.setState({ hosts: {}, hostOnline: false });
 }
 
-/**
- * Report a credential validation failure from the host, exactly as
- * `host.account` does with `credentialError` set. One-shot: the server
- * does not cache it, so a surface that connects after the fact never sees it.
- */
-export function reportCredentialError(
-  hostId: string,
-  credentialError: NonNullable<HostAccountEvent['credentialError']>,
-  /** The accounts that are still in the store (unchanged after a rejection). */
-  accounts: HostAccountSummary[] = [],
-  activeAccountId?: string,
-): void {
-  const active = accounts.find((a) => a.id === activeAccountId) ?? accounts[0] ?? undefined;
-  usePresenceStore.getState().setHostAccount({
-    type: 'host.account',
-    hostId,
-    backendId: CLAUDE_BACKEND_ID,
-    connected: active?.connected ?? false,
-    accountEmail: active?.accountEmail ?? null,
-    ...(accounts.length > 0 ? { accounts } : {}),
-    ...(activeAccountId === undefined ? {} : { activeAccountId }),
-    credentialError,
-  });
-}
-
 /** Seed the server's shared provider accounts, as the settings state delivers them. */
 export function setSharedAccounts(accounts: {
   claude?: {

@@ -11,7 +11,7 @@
 import { matchesChord } from './dictateChord.js';
 import { useUiStore } from '../stores/uiStore.js';
 
-export interface FrameKey {
+interface FrameKey {
   phase?: 'down' | 'up';
   code?: string;
   key?: string;

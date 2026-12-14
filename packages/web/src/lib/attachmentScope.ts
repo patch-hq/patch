@@ -6,7 +6,7 @@ import {
   type AttachmentTarget,
 } from '../stores/composerAttachmentStore.js';
 
-export interface AttachmentScope {
+interface AttachmentScope {
   /** The key the draft's attachments are held under. */
   key: string;
   target: AttachmentTarget;

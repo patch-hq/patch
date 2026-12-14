@@ -241,7 +241,7 @@ function AddressField({
  * to type into a picture of it. The values go straight into the page's fields
  * and are never shown to the agent.
  */
-export function SignInCard({
+function SignInCard({
   chatId,
   form,
   handoffId,

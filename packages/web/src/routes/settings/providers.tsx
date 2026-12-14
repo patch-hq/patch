@@ -49,7 +49,7 @@ export interface SharedRow {
 }
 
 /** What an account can be changed to; the entry says how each reaches the server. */
-export interface AccountChange {
+interface AccountChange {
   label?: string;
   auto?: boolean;
   /** A new key or token, for a provider whose accounts take one. */
@@ -95,7 +95,7 @@ export interface ProviderEntry {
 }
 
 /** The freshest reading of every account of one backend, across the hosts: one pass, however many accounts. */
-export function freshestReadings(
+function freshestReadings(
   hosts: Readonly<Record<string, HostPresence>>,
   backendKey: string,
 ): Map<string, HostAccountSummary> {
@@ -271,7 +271,7 @@ export function useProviderEntries(): ProviderEntry[] | null {
 }
 
 /** What the welcome step and Hosts need of Claude and ChatGPT: their accounts, and the welcome card. */
-export interface WelcomeProvider {
+interface WelcomeProvider {
   id: SharedBackendId;
   /** The provider's card on the welcome step: titled by the company. */
   welcome: {

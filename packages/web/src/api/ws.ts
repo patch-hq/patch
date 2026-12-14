@@ -189,7 +189,7 @@ export const HEARTBEAT_INTERVAL_MS = 10_000;
  * never noticed: the pane freezes mid-turn with the spinner up. The history
  * read back-fills the gap and re-subscribes the socket to the chat.
  */
-export const RUNNING_RESYNC_MS = 5_000;
+const RUNNING_RESYNC_MS = 5_000;
 /**
  * Zombie-socket watchdog window (patch/todo.md "Test with slow, unreliable
  * train internet"). On flaky mobile data a socket can go HALF-OPEN — TCP dies

@@ -47,7 +47,7 @@ interface IdleDetectorCtor {
 }
 
 /** The browser's minimum threshold, and so the finest it can tell idle from active. */
-export const IDLE_DETECTOR_THRESHOLD_MS = 60_000;
+const IDLE_DETECTOR_THRESHOLD_MS = 60_000;
 
 function idleDetectorCtor(): IdleDetectorCtor | undefined {
   if (typeof window === 'undefined' || !window.isSecureContext) return undefined;

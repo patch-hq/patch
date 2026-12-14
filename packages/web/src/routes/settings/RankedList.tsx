@@ -10,13 +10,13 @@
 import type { JSX, ReactNode } from 'react';
 import { useRef, useState } from 'react';
 
-export interface RankedItem {
+interface RankedItem {
   id: string;
   render: (handle: ReactNode, rank: number) => ReactNode;
 }
 
 /** A row out of the order: drawn after the ranked ones, with no handle or position. */
-export interface UnrankedItem {
+interface UnrankedItem {
   id: string;
   render: () => ReactNode;
 }

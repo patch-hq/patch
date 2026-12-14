@@ -149,8 +149,3 @@ export const useTasksStore = create<TasksState>((set, get) => ({
     set({ areas: [], tasks: [], loadError: null, loaded: false, pending: {}, draftTask: {} });
   },
 }));
-
-/** The task a chat is filed under, if any. */
-export function taskOfChat(tasks: readonly TaskItem[], chatId: string): TaskItem | undefined {
-  return tasks.find((t) => t.chatIds.includes(chatId));
-}

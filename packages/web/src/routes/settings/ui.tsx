@@ -315,7 +315,7 @@ export function Pills<T extends string>({
  * has reported: with one, there is nothing to choose and the page is simply
  * about that host.
  */
-export function HostSwitch(): JSX.Element | null {
+function HostSwitch(): JSX.Element | null {
   const { options, hostId, select } = useSettingsHost();
   if (options.length < 2) return null;
   return (

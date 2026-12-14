@@ -84,7 +84,7 @@ export function useVoiceCatalog(provider: CatalogProvider): VoiceCatalogView {
 }
 
 /** Ask every online host to read the provider's lists again, with the account's key. */
-export function refreshVoiceCatalog(provider: CatalogProvider): void {
+function refreshVoiceCatalog(provider: CatalogProvider): void {
   if (accountKeys()?.[provider] !== true) {
     useUiStore.getState().pushError(errorCopy.title('noAccountKey'), {
       detail: `${CATALOG_PROVIDER_LABEL[provider]}: add it in Settings → Connected services`,
@@ -206,7 +206,7 @@ function CatalogSelect({
 const COMMIT_AFTER_MS = 300;
 
 /** A slider that names its ends and shows its value; writes once it settles. */
-export function SoundSlider({
+function SoundSlider({
   label,
   value,
   min,
@@ -273,12 +273,12 @@ export function SoundSlider({
 }
 
 /** A slider's value as Settings shows it: `0.7`, `0.95×`. */
-export function sliderText(c: SliderControl, n: number): string {
+function sliderText(c: SliderControl, n: number): string {
   return `${Math.round(n * 100) / 100}${c.suffix ?? ''}`;
 }
 
 /** Tone: raw text kept per voice. Saved when the box loses focus. */
-export function ToneRow({
+function ToneRow({
   provider,
   voice,
   testid,

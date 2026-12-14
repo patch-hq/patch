@@ -7,13 +7,13 @@ import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 // seeds one host, `d1` "dev-host", and records outbound socket frames on
 // `window.__wsSent`.
 
-export const ME = {
+const ME = {
   account: { accountId: 'acct-123', userPublicKey: 'acct-123', createdAt: 1 },
   surface: { surfaceId: 'web-1', surfaceKind: 'web', label: 'web:web-1', issuedAt: 2 },
 };
 
 /** The shared settings (spec/01 § Settings) as the server starts them. */
-export const PREFERENCES: Record<string, unknown> = { ...DEFAULT_SHARED_SETTINGS };
+const PREFERENCES: Record<string, unknown> = { ...DEFAULT_SHARED_SETTINGS };
 
 type Secrets = {
   claude: Array<Record<string, unknown>>;
@@ -49,7 +49,7 @@ export const SETTINGS_PAYLOAD = {
   preferences: PREFERENCES,
 };
 
-export const VERSION_REPORT = {
+const VERSION_REPORT = {
   checkedAt: '2026-09-07T12:00:00.000Z',
   server: {
     version: '0.1.900',
@@ -88,7 +88,7 @@ export function settingsUrl(page?: string): string {
 }
 
 /** What the fake server recorded: preference patches and every shared-settings write. */
-export interface SettingsServer {
+interface SettingsServer {
   patches: Array<Record<string, unknown>>;
   writes: Array<{ method: string; path: string; body: unknown }>;
   /** The secrets as the server now holds them (summaries, never values). */

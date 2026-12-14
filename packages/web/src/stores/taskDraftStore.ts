@@ -14,7 +14,7 @@ import { errorCopy } from '@patch/wire';
 
 const STORAGE_KEY = 'patch.task-drafts.v1';
 
-export interface TaskDraft {
+interface TaskDraft {
   /** Tasks queued with Enter, waiting for Done. */
   queued: string[];
   /** Text typed into the add row but not yet queued. */

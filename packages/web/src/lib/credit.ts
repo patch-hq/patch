@@ -22,7 +22,7 @@ import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { formatResetLocal, isBlocked } from './usage.js';
 
 /** The connected API-key accounts per provider, which `accountRows` leaves out. */
-export type ApiKeyProviders = ReadonlySet<ProviderId>;
+type ApiKeyProviders = ReadonlySet<ProviderId>;
 
 /**
  * The accounts a chat on `hostId` could be routed to without naming one: in

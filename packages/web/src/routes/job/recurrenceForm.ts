@@ -38,7 +38,7 @@ export const RECURRENCE_MONTHS: ReadonlyArray<{ n: number; label: string }> = [
 ];
 
 /** `"09:05"` -> `{ hour: 9, minute: 5 }`. Malformed input reads as midnight. */
-export function parseHHMM(hhmm: string): { hour: number; minute: number } {
+function parseHHMM(hhmm: string): { hour: number; minute: number } {
   const [h, m] = hhmm.split(':').map((n) => Number(n));
   return {
     hour: Number.isFinite(h) && h !== undefined ? h : 0,
@@ -56,7 +56,7 @@ export function parseHHMM(hhmm: string): { hour: number; minute: number } {
  * produces a deliberately unparseable `BYDAY=` — the caller's own save-time
  * validation refuses that rather than the RRULE silently mis-describing.
  */
-export function buildRecurrenceRule(form: FormState): string {
+function buildRecurrenceRule(form: FormState): string {
   const { hour, minute } = parseHHMM(form.recurrenceTimeHHMM);
   const parts = [`FREQ=${form.recurrenceFrequency}`];
   if (form.recurrenceFrequency === 'WEEKLY') {

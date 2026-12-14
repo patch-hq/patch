@@ -10,12 +10,9 @@
 import { create } from 'zustand';
 import type { WireEvent } from '@patch/wire';
 
-export type HostSearchMatch = Extract<
-  WireEvent,
-  { type: 'patch.host_search.result' }
->['matches'][number];
+type HostSearchMatch = Extract<WireEvent, { type: 'patch.host_search.result' }>['matches'][number];
 
-export type HostSearchStatus = 'running' | 'done' | 'cancelled' | 'error';
+type HostSearchStatus = 'running' | 'done' | 'cancelled' | 'error';
 
 interface HostSearchState {
   searchId: string | null;

@@ -22,7 +22,7 @@ export function searchableQuery(raw: string): string | null {
   return q.length >= CHAT_SEARCH_MIN_QUERY ? q : null;
 }
 
-export interface HighlightSegment {
+interface HighlightSegment {
   text: string;
   marked: boolean;
 }

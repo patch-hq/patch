@@ -64,7 +64,7 @@ interface MonacoDiffEditorLikeProps extends MonacoEditorLikeProps {
   keepCurrentOriginalModel?: boolean;
   keepCurrentModifiedModel?: boolean;
 }
-export const DiffEditor: ComponentType<MonacoDiffEditorLikeProps> = lazy(async () => {
+const DiffEditor: ComponentType<MonacoDiffEditorLikeProps> = lazy(async () => {
   await bootMonaco();
   const m = await import('@monaco-editor/react');
   return { default: m.DiffEditor as unknown as ComponentType<MonacoDiffEditorLikeProps> };
@@ -107,7 +107,7 @@ interface MonacoDiffEditorLike {
  * TextModels afterwards — widget first, models second, so nothing is referenced
  * after disposal and no error is logged.
  */
-export function useDiffEditorCleanup(): {
+function useDiffEditorCleanup(): {
   onMount: (editor: MonacoDiffEditorLike) => void;
   keepProps: { keepCurrentOriginalModel: true; keepCurrentModifiedModel: true };
 } {
@@ -170,7 +170,7 @@ export function useDiffEditorCleanup(): {
  * path, which has no baseline to fetch) lands here. Each change-set entry is
  * asked independently, so one turn's rail can mix diffs and plain files.
  */
-export function isWholeFileView(original: string): boolean {
+function isWholeFileView(original: string): boolean {
   return original === '';
 }
 
@@ -252,34 +252,7 @@ export function useSaveHotkey(
   }, [enabled, scope]);
 }
 
-export interface EditorRailProps {
-  chatId: string | null;
-  /**
-   * Send a wire event back through the WS — wired in AppShell.
-   * Surface decoupling from PatchWs keeps this testable.
-   */
-  onSendEvent?: (
-    event:
-      | {
-          type: 'chat.permission_response';
-          requestId: string;
-          approve: boolean;
-          decision: 'approve' | 'deny' | 'approve_with_edits';
-          editedNewString?: string;
-        }
-      | {
-          // G3: editor save — commits the file back to the host, which
-          // validates the chat is idle before writing to disk (spec/03 +
-          // spec/14 § Diff editor).
-          type: 'file.write';
-          chatId: string;
-          path: string;
-          content: string;
-        },
-  ) => void;
-}
-
-export interface PendingDiff {
+interface PendingDiff {
   /** Permission request the user is approving. */
   requestId: string;
   /** Tool name (Edit, Write, NotebookEdit). */
@@ -295,62 +268,6 @@ export interface PendingDiff {
 }
 
 /**
- * Parse a `chat.permission_request` whose tool is a file-edit (Edit/Write/
- * NotebookEdit) into a PendingDiff. Falls through (returns null) for tools
- * we don't render in Monaco — those stay in the regular permission card.
- *
- * Source-of-truth conventions for tool args:
- *   Edit         { file_path, old_string, new_string }
- *   Write        { file_path, content }   (original empty string)
- *   NotebookEdit { notebook_path, new_source, old_source }
- */
-export function pendingDiffFromPermission(args: {
-  requestId: string;
-  tool: string;
-  toolArgs: unknown;
-  description?: string;
-}): PendingDiff | null {
-  if (typeof args.toolArgs !== 'object' || args.toolArgs === null) return null;
-  const a = args.toolArgs as Record<string, unknown>;
-  if (args.tool === 'Edit' && typeof a['file_path'] === 'string') {
-    const original = typeof a['old_string'] === 'string' ? (a['old_string'] as string) : '';
-    const modified = typeof a['new_string'] === 'string' ? (a['new_string'] as string) : '';
-    const result: PendingDiff = {
-      requestId: args.requestId,
-      tool: args.tool,
-      filePath: a['file_path'] as string,
-      original,
-      modified,
-    };
-    if (args.description !== undefined) result.description = args.description;
-    return result;
-  }
-  if (args.tool === 'Write' && typeof a['file_path'] === 'string') {
-    const result: PendingDiff = {
-      requestId: args.requestId,
-      tool: args.tool,
-      filePath: a['file_path'] as string,
-      original: '',
-      modified: typeof a['content'] === 'string' ? (a['content'] as string) : '',
-    };
-    if (args.description !== undefined) result.description = args.description;
-    return result;
-  }
-  if (args.tool === 'NotebookEdit' && typeof a['notebook_path'] === 'string') {
-    const result: PendingDiff = {
-      requestId: args.requestId,
-      tool: args.tool,
-      filePath: a['notebook_path'] as string,
-      original: typeof a['old_source'] === 'string' ? (a['old_source'] as string) : '',
-      modified: typeof a['new_source'] === 'string' ? (a['new_source'] as string) : '',
-    };
-    if (args.description !== undefined) result.description = args.description;
-    return result;
-  }
-  return null;
-}
-
-/**
  * The plain single-pane view used when a file has no original side
  * (`isWholeFileView`) — the same `<Editor>` the file browser's right pane uses,
  * showing the file itself rather than a one-sided diff, and directly editable.
@@ -360,7 +277,7 @@ export function pendingDiffFromPermission(args: {
  * Rendered as a DIRECT child of `.diff-panel`, exactly like `<DiffEditor>`, so
  * it inherits the panel's existing flex sizing with no new CSS.
  */
-export function WholeFileEditor({
+function WholeFileEditor({
   path,
   value,
   onChange,
@@ -1205,7 +1122,7 @@ export function FileSearch({
  *     the whole file as changed — but we no longer pretend that is an empty
  *     diff either.
  */
-export type AgentBaseline =
+type AgentBaseline =
   | { kind: 'reconstructed'; original: string }
   | { kind: 'whole-file'; original: string }
   | { kind: 'untouched' }
@@ -1267,7 +1184,7 @@ export function agentBaselineForFile(
  * An identical pair is a real answer ("nothing has changed"), so it still opens
  * the diff; it just no longer does it wordlessly.
  */
-export interface DiffPlan {
+interface DiffPlan {
   /** The "before" side, or null when there is nothing honest to show. */
   original: string | null;
   notice: string | null;
@@ -1369,7 +1286,7 @@ export function baseName(path: string): string {
  * first crumb (its own label), so there is always one click from anywhere to
  * the root.
  */
-export interface BreadcrumbSegment {
+interface BreadcrumbSegment {
   label: string;
   path: string;
 }

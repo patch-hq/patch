@@ -117,7 +117,7 @@ function agentEdit(
  * order, always including `anchorFilePath`. One element for a single-file edit;
  * many for a multi-file edit. This is what populates the change-set rail.
  */
-export function editTurnFiles(chatId: string, anchorFilePath: string): string[] {
+function editTurnFiles(chatId: string, anchorFilePath: string): string[] {
   const timeline = useChatStore.getState().timelines[chatId] ?? [];
 
   // Locate the anchor tool call (the most recent file-edit on this path).

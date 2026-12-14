@@ -39,9 +39,7 @@ import { openDirectOpenAI, type DirectOpenAI } from './openaiDirect.js';
 
 export { MIC_SAMPLE_RATE };
 /** Host TTS sample rate (Kokoro streams 24 kHz mono — spec/07, E1 build-context). */
-export const TTS_SAMPLE_RATE = 24_000;
-/** 30 ms @ 16 kHz = 480 samples per mic frame (E1 build-context). */
-export const MIC_FRAME_SAMPLES = 480;
+const TTS_SAMPLE_RATE = 24_000;
 /** How much microphone is held while the host decides how the call's audio goes: about ten seconds. */
 const MAX_HELD_MIC_FRAMES = 300;
 

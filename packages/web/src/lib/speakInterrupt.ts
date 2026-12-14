@@ -32,7 +32,7 @@ export function __setSpeakOpenerForTests(o: Opener | null): void {
  * never sends `audio.tts_end` (a dead Kokoro, a dropped socket) must not leave
  * the session — and on mobile the podcast — parked indefinitely.
  */
-export const SPEAK_TIMEOUT_MS = 60_000;
+const SPEAK_TIMEOUT_MS = 60_000;
 
 /** The one alert in flight: how to close it, and why. */
 let active: { finish: (reason: string) => void } | null = null;

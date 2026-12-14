@@ -9,13 +9,13 @@ import { usePairedPhone } from './usePairedPhone.js';
 import { useGuideProgress } from './useGuideProgress.js';
 import { useDictationReady } from './useDictationReady.js';
 
-export interface GuideRow {
+interface GuideRow {
   step: GuideStep;
   done: boolean;
   dismissed: boolean;
 }
 
-export interface GettingStartedState {
+interface GettingStartedState {
   rows: GuideRow[];
   progress: GuideProgress;
   /** Done steps, among those not dropped. */

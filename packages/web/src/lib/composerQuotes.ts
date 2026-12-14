@@ -11,7 +11,7 @@ export type ThreadItem =
   /** What the user wrote in reply to the quote above it (or ahead of the first quote, when a quote was dropped into the middle of typed text). Always followed by another quote. */
   | { kind: 'reply'; text: string };
 
-export interface SplitDraft {
+interface SplitDraft {
   /** Everything above the textarea; empty or ending in a quote. */
   thread: ThreadItem[];
   /** The textarea's content: the reply to the last quote. */

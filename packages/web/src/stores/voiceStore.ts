@@ -32,7 +32,7 @@ export interface DirectCallBarState {
   status: DirectCallStatus;
 }
 
-export interface IncomingCall {
+interface IncomingCall {
   callId: string;
   chatId: string;
   message: string | undefined;
@@ -44,7 +44,7 @@ export interface IncomingCall {
 export type VoiceNoteGesture = 'ptt' | 'toggle';
 
 /** Voice-note overlay state (mode 1). Null when no note is in flight. */
-export interface VoiceNoteState {
+interface VoiceNoteState {
   /** Target chat the utterance commits to. */
   chatId: string;
   gesture: VoiceNoteGesture;
@@ -154,7 +154,7 @@ export interface CostWarning {
 export type PauseReason = 'button' | 'headphones' | 'quiet';
 
 /** Mid-voice permission prompt (spec/07 ## Permission prompts during voice). */
-export interface VoicePermission {
+interface VoicePermission {
   requestId: string;
   chatId: string;
   /** Human-readable summary of what's being requested. */
@@ -162,7 +162,7 @@ export interface VoicePermission {
 }
 
 /** A call live on ANOTHER surface (`voice.call` wire event), keyed by session id. */
-export interface RemoteCall {
+interface RemoteCall {
   sessionId: string;
   surfaceId: string;
   surfaceKind: string;

@@ -15,7 +15,7 @@ export function tasksOn(): boolean {
 }
 
 /** Name of the area a "New task…" creates when there is none yet. */
-export const DEFAULT_AREA_NAME = 'Tasks';
+const DEFAULT_AREA_NAME = 'Tasks';
 
 /**
  * Create a task from a name, in `areaId` or — when there is no area at all — a

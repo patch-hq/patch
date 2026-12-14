@@ -15,12 +15,6 @@ import { useChatStore } from '../stores/chatStore.js';
 import { deriveChatTitle } from './chatTitle.js';
 import { getDesktopBridge } from './desktopBridge.js';
 
-export interface FrontChatReport {
-  chatId: string | null;
-  name: string | null;
-  folder: string | null;
-}
-
 export function useFrontChatReport(): void {
   const chatId = useFocusedChatId();
   const rawName = useChatStore((s) => (chatId === null ? null : (s.chats[chatId]?.name ?? null)));

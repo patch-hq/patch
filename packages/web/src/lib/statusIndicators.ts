@@ -23,7 +23,7 @@ const FAVICON_WORKING = '/app/favicon-working.svg';
 const FAVICON_CALL = '/app/favicon-call.svg';
 
 /** The call as the menu bar shows it: what the line is doing, and the chat it is on. */
-export interface TrayCall {
+interface TrayCall {
   label: string;
   chat: string;
 }
@@ -56,13 +56,13 @@ export function useCallIndicatorLabel(): string | null {
 }
 
 /** True while any non-archived chat's badge is `working`. */
-export function useAnyAgentWorking(): boolean {
+function useAnyAgentWorking(): boolean {
   return useChatStore((s) =>
     Object.values(s.chats).some((c) => c.status !== 'archived' && deriveBadge(c) === 'working'),
   );
 }
 
-export function setFavicon(state: 'idle' | 'working' | 'call'): void {
+function setFavicon(state: 'idle' | 'working' | 'call'): void {
   const link = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
   if (!link) throw new Error('favicon <link rel="icon"> missing from index.html');
   link.href =

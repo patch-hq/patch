@@ -12,7 +12,7 @@ import { loadModels, useModelCatalog } from '../../lib/models.js';
 import { anyProviderConnected, usePreferencesStore } from '../../stores/preferencesStore.js';
 import { catalogueHostId, usePresenceStore } from '../../stores/presenceStore.js';
 
-export type ModelListProblem =
+type ModelListProblem =
   | { kind: 'no-provider' | 'no-host'; text: string }
   /** `detail` is what the host said, for a disclosure; never the sentence itself. */
   | { kind: 'error'; text: string; detail: string };

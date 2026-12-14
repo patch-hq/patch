@@ -44,7 +44,7 @@ import { playCallSound } from '../callSound.js';
 import { useReadAloud } from '../readAloud.js';
 import { errorCopy } from '@patch/wire';
 
-export interface DirectCallDeps {
+interface DirectCallDeps {
   recorder?: () => Promise<VoiceRecording>;
   player?: () => PcmPlayer;
   turn?: () => Promise<DirectTurnDetector>;

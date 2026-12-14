@@ -16,7 +16,7 @@ import { openFile } from '../lib/openFile.js';
 import { useChatStore } from '../stores/chatStore.js';
 
 /** The highlighted (or touched) row this panel previews. */
-export interface SkillPreviewItem {
+interface SkillPreviewItem {
   name: string;
   isBuiltin: boolean;
   /** A built-in's one-line description — declared in code, not frontmatter,
@@ -24,7 +24,7 @@ export interface SkillPreviewItem {
   description?: string;
 }
 
-export interface SkillPreviewPanelProps {
+interface SkillPreviewPanelProps {
   item: SkillPreviewItem | undefined;
   /** Absolute host-side file per skill name, as reported by GET /api/skills. */
   paths: Record<string, string> | undefined;

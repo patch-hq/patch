@@ -21,7 +21,7 @@ import { MIC_SAMPLE_RATE } from './pcmDownsample.js';
 import { subscribeMic } from './micCapture.js';
 import { EchoCanceller } from './echoCanceller.js';
 
-export const CLIP_SECONDS = 6;
+const CLIP_SECONDS = 6;
 /** A tail shorter than this on stop is not worth a Whisper call. */
 export const MIN_TAIL_SECONDS = 1;
 /** RMS (0..1 of full scale) below which a clip is treated as silence. */
@@ -30,7 +30,7 @@ export const SILENCE_RMS = 0.004;
 /** The far end saying nothing for this long means the call is over: the meeting ends itself. */
 export const AUTO_END_SILENCE_SECONDS = 300;
 
-export type MeetingSource = 'mic' | 'system';
+type MeetingSource = 'mic' | 'system';
 
 export function rmsOfPcm16(pcm: Int16Array): number {
   if (pcm.length === 0) return 0;

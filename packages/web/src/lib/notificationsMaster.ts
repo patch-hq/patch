@@ -13,15 +13,9 @@ export function browserNotificationsOff(): boolean {
   return localStorage.getItem(KEY) === '1';
 }
 
-export function setBrowserNotificationsOff(off: boolean): void {
+function setBrowserNotificationsOff(off: boolean): void {
   if (off) localStorage.setItem(KEY, '1');
   else localStorage.removeItem(KEY);
-}
-
-export async function readNotificationsOff(): Promise<boolean> {
-  const bridge = getDesktopBridge();
-  if (bridge?.notificationsOff) return await bridge.notificationsOff();
-  return browserNotificationsOff();
 }
 
 export async function writeNotificationsOff(off: boolean): Promise<void> {

@@ -2,7 +2,7 @@
 // transcript, each labelled with the date (or, within one day, the time) of the
 // turn it lands on. Pure, so the choice of points is testable without a DOM.
 
-export interface RailEntry {
+interface RailEntry {
   seq: number;
   kind: string;
   role?: string;
@@ -10,7 +10,7 @@ export interface RailEntry {
   messageAt?: number;
 }
 
-export interface RailMarker {
+interface RailMarker {
   seq: number;
   label: string;
 }
@@ -71,8 +71,8 @@ export function railMarkers(timeline: readonly RailEntry[]): RailMarker[] {
  * accumulated across a burst (a pause or a turn back down resets it), and only
  * a burst worth several screens counts — an ordinary look back never does.
  */
-export const FAR_SCREENS = 3;
-export const FAR_BURST_GAP_MS = 1500;
+const FAR_SCREENS = 3;
+const FAR_BURST_GAP_MS = 1500;
 
 export interface FarState {
   up: number;

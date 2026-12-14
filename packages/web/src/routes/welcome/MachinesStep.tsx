@@ -20,7 +20,7 @@ type View = 'list' | 'add';
 
 const PLATFORM: Record<string, string> = { darwin: 'macOS', linux: 'Linux' };
 
-export interface MachinesFooter {
+interface MachinesFooter {
   (props: {
     onNext: () => void;
     ready: boolean;

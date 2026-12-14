@@ -24,15 +24,15 @@ export interface ModelOption {
   label: string;
 }
 
-export interface BackendError {
+interface BackendError {
   backend: string;
   code: string;
   message: string;
 }
 
-export type ModelCatalogStatus = 'idle' | 'loading' | 'ready' | 'error';
+type ModelCatalogStatus = 'idle' | 'loading' | 'ready' | 'error';
 
-export interface ModelCatalog {
+interface ModelCatalog {
   models: readonly ModelOption[];
   status: ModelCatalogStatus;
   /**

@@ -11,7 +11,7 @@ export interface Ledger {
   rostered: ReadonlySet<string>;
 }
 
-export const LEDGER_LIMIT = 200;
+const LEDGER_LIMIT = 200;
 export const emptyLedger = (): Ledger => ({
   retracted: new Set(),
   rostered: new Set(),

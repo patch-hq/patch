@@ -17,7 +17,7 @@ import { OpenableButton } from './OpenableLink.js';
 import { api } from '../api/rest.js';
 import { useChatStore } from '../stores/chatStore.js';
 
-export type AgentMessageDirection = 'sent' | 'from';
+type AgentMessageDirection = 'sent' | 'from';
 
 export function AgentMessageCard({
   direction,

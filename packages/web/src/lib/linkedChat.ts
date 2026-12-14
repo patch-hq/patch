@@ -8,7 +8,7 @@ import { api, ApiError, type LinkedChatDraft } from '../api/rest.js';
 import { useDraftStore } from '../stores/draftStore.js';
 
 /** Where a drafted linked chat opens. */
-export function linkedDraftPath(draftId: string): string {
+function linkedDraftPath(draftId: string): string {
   return `/chats/new?draft=${encodeURIComponent(draftId)}`;
 }
 

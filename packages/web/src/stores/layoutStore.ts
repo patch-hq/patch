@@ -26,7 +26,7 @@ import type { Edge, Layout, Ref, Tab } from '../model/types.js';
 
 export type MoveTarget = { groupId: string; index: number } | { groupId: string; edge: Edge };
 
-export interface LayoutState extends Layout {
+interface LayoutState extends Layout {
   /** Install a layout read at boot. */
   load(layout: Layout): void;
   /** Apply a placement plan from `model/place.ts`: the only way an open changes the tree. */

@@ -47,7 +47,7 @@ export interface ContextMenuItem {
 }
 
 /** Where the menu was asked for, in viewport coordinates. */
-export interface ContextMenuAnchor {
+interface ContextMenuAnchor {
   x: number;
   y: number;
   /** The element the menu was opened on; only scrolling IT away closes the menu. */

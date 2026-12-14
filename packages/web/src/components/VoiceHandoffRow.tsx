@@ -30,7 +30,7 @@ function took(ms: number): string {
 }
 
 /** The row's state, as it reads at `now`. Null for a record that has none. */
-export function handoffStateLabel(h: VoiceHandoffView | undefined, now: number): string | null {
+function handoffStateLabel(h: VoiceHandoffView | undefined, now: number): string | null {
   if (!h) return null;
   switch (h.state) {
     case 'waiting':

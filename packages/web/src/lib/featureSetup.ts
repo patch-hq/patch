@@ -33,7 +33,7 @@ export interface FeatureSetupRequest {
 }
 
 /** One real choice in the window. */
-export interface SetupOption {
+interface SetupOption {
   id: string;
   title: string;
   hint: string;
@@ -46,7 +46,7 @@ export interface SetupOption {
   start(keyValue: string): Promise<void>;
 }
 
-export interface SetupEnv {
+interface SetupEnv {
   hosts: Record<string, HostPresence>;
   /** Download size of Parakeet on this computer, when the desktop app can run it and it is not yet downloaded. */
   localDownloadBytes: number | null;
@@ -60,7 +60,7 @@ export function openFeatureSetup(
 }
 
 /** `1_500_000_000` as `1.5 GB`; under a gigabyte, whole megabytes. */
-export function sizeLabel(bytes: number): string {
+function sizeLabel(bytes: number): string {
   return bytes >= 1_000_000_000
     ? `${(bytes / 1_000_000_000).toFixed(1).replace(/\.0$/, '')} GB`
     : `${Math.round(bytes / 1_000_000)} MB`;

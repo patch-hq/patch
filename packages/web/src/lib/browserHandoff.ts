@@ -139,7 +139,7 @@ export function savePreviewPosition(pos: PreviewPosition): void {
   }
 }
 
-export const PREVIEW_MIN_WIDTH = 240;
+const PREVIEW_MIN_WIDTH = 240;
 export const PREVIEW_DEFAULT_WIDTH = 360;
 const PREVIEW_WIDTH_KEY = 'patch.browserPreview.width';
 
@@ -195,7 +195,7 @@ export function browsingSummary(
   return null;
 }
 
-export type BrowserViewModifier = 'Alt' | 'Control' | 'Meta' | 'Shift';
+type BrowserViewModifier = 'Alt' | 'Control' | 'Meta' | 'Shift';
 
 /** The modifier keys held during an event, in the wire's names. */
 export function modifiersOf(e: {

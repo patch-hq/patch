@@ -24,7 +24,7 @@ export interface FolderGroup {
   snoozed: ChatRow[];
 }
 
-export function folderGroupKey(hostId: string, folder: string): string {
+function folderGroupKey(hostId: string, folder: string): string {
   return `${hostId}\u0000${folder}`;
 }
 
@@ -127,7 +127,7 @@ export const CHAT_SORTS: ReadonlyArray<{ value: ChatSort; label: string; short: 
 export const DEFAULT_CHAT_SORT: ChatSort = 'recent';
 
 /** Independent choices: how chats order within a project, and how projects order. */
-export interface ChatOrdering {
+interface ChatOrdering {
   chatSort: ChatSort;
   groupSort: GroupSort;
   /** Chat ids in the order the user dragged them into; read only by `manual`. */
@@ -136,7 +136,7 @@ export interface ChatOrdering {
   folderOrder?: readonly string[];
 }
 
-export const DEFAULT_CHAT_ORDERING: ChatOrdering = {
+const DEFAULT_CHAT_ORDERING: ChatOrdering = {
   chatSort: DEFAULT_CHAT_SORT,
   groupSort: 'same-as-chats',
 };
@@ -467,7 +467,7 @@ export function effectiveGrouping(stored: SidebarGrouping, tasksOn: boolean): Si
 export const DEFAULT_SIDEBAR_GROUPING: SidebarGrouping = 'project';
 
 /** One status heading in the by-status grouping. */
-export interface StatusGroup {
+interface StatusGroup {
   key: string;
   label: string;
   /** The badge the heading's icon is drawn from. */

@@ -17,7 +17,7 @@
 
 const STORAGE_KEY = 'patch.readState.v1';
 
-export type ReadState = Record<string, number>;
+type ReadState = Record<string, number>;
 
 export function loadReadState(): ReadState {
   try {

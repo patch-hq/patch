@@ -7,7 +7,7 @@
 // deployed" becomes detectable instead of invisible.
 
 /** Immutable provenance of the loaded bundle. */
-export interface WebBuildInfo {
+interface WebBuildInfo {
   /** Semver, monotonic per commit (e.g. `0.1.317`). */
   version: string;
   /** Short git sha this bundle was built from. */

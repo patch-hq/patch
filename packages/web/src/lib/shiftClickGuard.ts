@@ -20,7 +20,7 @@
 import { useEffect } from 'react';
 
 /** Does this click need swallowing to stop the window navigating? */
-export function isWindowReloadingShiftClick(e: MouseEvent): boolean {
+function isWindowReloadingShiftClick(e: MouseEvent): boolean {
   if (e.button !== 0) return false;
   if (!e.shiftKey) return false;
   const target = e.target;

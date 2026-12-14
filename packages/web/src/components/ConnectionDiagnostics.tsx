@@ -26,7 +26,7 @@ import { useUiStore } from '../stores/uiStore.js';
 import { getActiveWs } from '../api/ws.js';
 
 /** Attempts a never-connected surface gets before the screen takes over. */
-export const BLOCKING_ATTEMPT_THRESHOLD = 2;
+const BLOCKING_ATTEMPT_THRESHOLD = 2;
 
 /** Headline named after the FIRST failing check — the most upstream cause. */
 const HEADLINES: Record<CheckId, string> = {

@@ -21,7 +21,7 @@ import { count } from '@patch/wire';
 
 export type UsageScope = 'session' | 'week' | 'overage';
 
-export interface AccountUsage {
+interface AccountUsage {
   session?: RateLimitWindow;
   week?: RateLimitWindow;
   overage?: RateLimitWindow;
@@ -57,17 +57,6 @@ export function formatResetDetail(at: number, now: number = Date.now()): string 
 /** Compact local reset: the time alone today, otherwise `17 Dec 10:16`. */
 export function formatResetLocal(at: number, now: number = Date.now()): string {
   return formatWhen(at, now);
-}
-
-/** Plain words for a window that has stopped work: no provider status codes. */
-export function describeLimitReached(
-  providerLabel: string,
-  resetsAt: number | undefined,
-  now: number = Date.now(),
-): string {
-  return resetsAt !== undefined
-    ? `This ${providerLabel} account has no usage left until ${formatResetLocal(resetsAt, now)}`
-    : `This ${providerLabel} account has no usage left`;
 }
 
 /** How long until an instant, coarsely — `in 28 min`, `in 3 h`, `now`. */
@@ -128,11 +117,6 @@ export const LIMIT_NAME: Record<'session' | 'week' | 'unknown', string> = {
  */
 export const EXTRA_USAGE_URL = 'https://claude.ai/settings/usage';
 
-/** Anthropic's reason code for an account that never bought the add-on. */
-export const OVERAGE_DISABLED_REASON = 'org_level_disabled_until';
-/** Anthropic's reason code when organisation policy prevents the add-on. */
-export const OVERAGE_ORG_DISABLED_REASON = 'org_level_disabled';
-
 /**
  * Extra usage being off, in the ONE sentence patch uses for it everywhere.
  *
@@ -145,7 +129,6 @@ export const OVERAGE_ORG_DISABLED_REASON = 'org_level_disabled';
  * an accusation about an account that was fine.
  */
 export const EXTRA_USAGE_OFF_TEXT = 'Extra usage: disabled';
-export const EXTRA_USAGE_ORG_DISABLED_TEXT = 'Extra usage: disabled by organisation';
 
 /** The same wording as a standalone sentence, for a tooltip. */
 export const EXTRA_USAGE_OFF_SENTENCE = `${EXTRA_USAGE_OFF_TEXT}.`;
@@ -274,7 +257,7 @@ export function formatReadAt(at: number | undefined, now: number = Date.now()): 
  *   ANY ACCOUNT STILL USABLE  — one account with credit means work continues,
  *                               so there is nothing to warn about.
  */
-export interface SpentAccount {
+interface SpentAccount {
   id: string;
   label: string;
   /** Which pool ran out on this account. */
@@ -283,7 +266,7 @@ export interface SpentAccount {
   resetsAt?: number;
 }
 
-export interface HostOutage {
+interface HostOutage {
   /** Every connected account, all of them spent, in the host's own order. */
   accounts: SpentAccount[];
   /** The first one to come back — what a person actually wants to know. */
@@ -367,34 +350,4 @@ export function summariseContext(ctx: ChatContextUsage | null | undefined): {
     tokens: `${formatTokens(ctx.usedTokens)} / ${formatTokens(ctx.windowTokens)}`,
     level: fraction >= 0.9 ? 'blocked' : fraction >= 0.7 ? 'warn' : 'ok',
   };
-}
-
-/**
- * Where the other accounts stand, in plain words — the routing strategy is a
- * Settings concern and "1 of 2 accounts out" never said what to expect.
- * "Another account is still available." / "All 3 accounts are out. The first
- * is back at 14:00 (personal)." Empty when there is nothing to add: a single
- * account that is out is the headline already.
- */
-export function routingSentence(
-  r: {
-    accounts: number;
-    exhausted: number;
-    nextResetsAt?: number;
-    nextLabel?: string;
-  },
-  now: number = Date.now(),
-): string {
-  if (r.exhausted < r.accounts) {
-    const left = r.accounts - r.exhausted;
-    return left === 1
-      ? 'Another account is still available.'
-      : `${left} other accounts are still available.`;
-  }
-  if (r.accounts === 1) return '';
-  const next =
-    r.nextResetsAt === undefined
-      ? ''
-      : ` The first is back ${formatReset(r.nextResetsAt, now)}${r.nextLabel ? ` (${r.nextLabel})` : ''}.`;
-  return `All ${r.accounts} accounts are out.${next}`;
 }

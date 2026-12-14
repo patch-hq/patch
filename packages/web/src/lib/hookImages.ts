@@ -19,7 +19,7 @@ const SHRINK_STEPS: ReadonlyArray<{ edge: number; quality: number }> = [
   { edge: 640, quality: 0.5 },
 ];
 
-export interface HookImagesResult {
+interface HookImagesResult {
   images: HookImage[];
   /** One human-readable reason per image left out of the check. */
   skipped: string[];

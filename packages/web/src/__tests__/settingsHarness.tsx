@@ -60,7 +60,7 @@ export const SETTINGS_PAYLOAD = {
 };
 
 /** A minimal agreeing version report: nothing behind, so no nav pip. */
-export const VERSION_PAYLOAD = {
+const VERSION_PAYLOAD = {
   checkedAt: '2026-07-28T12:00:00.000Z',
   server: {
     version: '0.1.317',

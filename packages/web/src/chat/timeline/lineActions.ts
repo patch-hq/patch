@@ -7,7 +7,7 @@ import { useChatStore } from '../../stores/chatStore.js';
 import { useUiStore } from '../../stores/uiStore.js';
 
 /** What a line offers to do: a link to follow or a button to press. */
-export interface LineAction {
+interface LineAction {
   label: string;
   testid: string;
   /** A thing Patch opens, rendered as an openable link. */

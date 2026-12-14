@@ -67,7 +67,7 @@ const KIND_LABEL: Record<string, string> = {
   tv: 'TV',
 };
 
-export function DeviceRow({
+function DeviceRow({
   device: d,
   onRevoke,
   extra,

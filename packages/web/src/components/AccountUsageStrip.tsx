@@ -22,14 +22,14 @@ import { formatReset } from '../lib/usage.js';
 import { bedrockSpendText } from '../routes/settings/bedrockAccounts.js';
 
 /** How many accounts show at once; the rest are a page away. */
-export const USAGE_PAGE_SIZE = 4;
+const USAGE_PAGE_SIZE = 4;
 
 const METERS: { scope: 'session' | 'week'; label: string }[] = [
   { scope: 'session', label: '5-hour' },
   { scope: 'week', label: 'Week' },
 ];
 
-export interface AccountUsageStripProps {
+interface AccountUsageStripProps {
   /** The backend the new chat's model runs on; only its accounts can be picked. */
   providerId: ProviderId;
   /** The host the chat will run on: a Bedrock account shows only for its own host. */

@@ -11,7 +11,7 @@ import { stopForeignDictation } from '../stores/dictationSessionStore.js';
  * `at` is the gesture's event `timeStamp` (keyboard or pointer). A hold is
  * measured between two of them, never from when a handler happened to run.
  */
-export interface ComposerMic {
+interface ComposerMic {
   down(at: number): void;
   up(at: number): void;
 }

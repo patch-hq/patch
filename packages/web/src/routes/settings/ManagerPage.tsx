@@ -35,8 +35,8 @@ const WAKE_LABELS: Record<ManagerWake, string> = {
   batched: 'Batched',
 };
 
-export const MANAGER_SESSION_QUERY = ['manager-session'] as const;
-export const MANAGER_FINISHED_QUERY = ['manager-finished'] as const;
+const MANAGER_SESSION_QUERY = ['manager-session'] as const;
+const MANAGER_FINISHED_QUERY = ['manager-finished'] as const;
 
 /** Finished chats → what is waiting and when the last delivery went (spec/06 § Finished chats). */
 function useFinishedStatusLine(): JSX.Element | string {
@@ -57,7 +57,7 @@ function useFinishedStatusLine(): JSX.Element | string {
 }
 
 /** `today 09:12`, `yesterday 18:40`, `3 Nov 09:12`. */
-export function sessionStarted(at: number, now: number = Date.now()): string {
+function sessionStarted(at: number, now: number = Date.now()): string {
   const d = new Date(at);
   const time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
   const day = (t: number): string => new Date(t).toDateString();

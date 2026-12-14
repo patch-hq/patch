@@ -8,7 +8,7 @@ import { MIC_SAMPLE_RATE } from './pcmDownsample.js';
 /** Long enough for a steady voiceprint; short enough to read one sentence twice. */
 export const VOICE_SAMPLE_SECONDS = 8;
 
-export interface VoiceSampleRecording {
+interface VoiceSampleRecording {
   /** Resolves with the sample once `seconds` have passed or `stop()` is called. */
   done: Promise<string>;
   stop: () => void;
@@ -55,7 +55,7 @@ export function recordVoiceSample(
   return { done, stop: () => stop() };
 }
 
-export function pcm16ToBase64(pcm: Int16Array): string {
+function pcm16ToBase64(pcm: Int16Array): string {
   const bytes = new Uint8Array(pcm.buffer, pcm.byteOffset, pcm.byteLength);
   let bin = '';
   for (let i = 0; i < bytes.length; i += 0x8000) {

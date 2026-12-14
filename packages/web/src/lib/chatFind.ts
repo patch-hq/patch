@@ -6,8 +6,8 @@
 type HighlightRegistry = { set(name: string, h: unknown): void; delete(name: string): void };
 type HighlightCtor = new (...ranges: Range[]) => unknown;
 
-export const FIND_ALL = 'chat-find';
-export const FIND_CURRENT = 'chat-find-current';
+const FIND_ALL = 'chat-find';
+const FIND_CURRENT = 'chat-find-current';
 
 /** Every case-insensitive occurrence of `query` in the text under `root`.
  *  A match never spans two text nodes: markdown splits text at inline marks,

@@ -40,7 +40,7 @@ function useShell(): { shell: DesktopUpdaterState | null; checkShell: () => void
   return { shell, checkShell };
 }
 
-export type BehindItem =
+type BehindItem =
   | { kind: 'host'; host: HostPresence }
   | { kind: 'drift'; key: string; driftKind: string; detail: string; remedy: string };
 
@@ -98,7 +98,7 @@ function isNewer(candidate: string, running: string): boolean {
 }
 
 export const AUTO_ON_HINT = 'Hosts and server update together';
-export const DEV_CHANNEL_WARNING =
+const DEV_CHANNEL_WARNING =
   'Development builds are unstable and can break things. You get every build as soon as it is made, not just tagged releases.';
 export const UPDATE_ALL_HINT = 'Chats run in their own processes and keep running.';
 

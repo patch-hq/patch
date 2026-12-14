@@ -40,7 +40,7 @@ const EVENTS = 'events';
 const CHATS = 'chats';
 const RESOLUTIONS = 'resolutions';
 /** How many chats' transcripts to keep. Beyond this, least-recently-opened go. */
-export const MAX_CACHED_CHATS = 40;
+const MAX_CACHED_CHATS = 40;
 
 /** What a cached chat knows about itself. */
 interface CachedChatMeta {
@@ -54,18 +54,18 @@ interface CachedChatMeta {
 }
 
 /** One decision taken on a question, in the order it was taken. */
-export interface CachedResolutionStep {
+interface CachedResolutionStep {
   decision: 'approve' | 'deny';
   answers?: Record<string, string>;
 }
 
-export interface CachedResolution {
+interface CachedResolution {
   chatId: string;
   requestId: string;
   steps: CachedResolutionStep[];
 }
 
-export interface CachedTranscript {
+interface CachedTranscript {
   events: unknown[];
   /** Answers given to cached questions; re-apply after the events. */
   resolutions: CachedResolution[];

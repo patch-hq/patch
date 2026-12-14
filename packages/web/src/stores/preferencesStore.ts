@@ -45,7 +45,7 @@ interface PreferencesState {
  * its schema's key order, so a nested setting (voiceAgent) sent in another
  * order is still the one that was saved. An absent key equals an undefined one.
  */
-export function sameValue(a: unknown, b: unknown): boolean {
+function sameValue(a: unknown, b: unknown): boolean {
   if (Array.isArray(a) || Array.isArray(b)) {
     return (
       Array.isArray(a) &&

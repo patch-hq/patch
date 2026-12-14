@@ -39,7 +39,7 @@ const STORAGE_KEY = 'patch.question-drafts.v1';
  */
 const MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
-export interface QuestionDraft {
+interface QuestionDraft {
   /** question text -> chosen option labels. */
   picked: Record<string, string[]>;
   /** question text -> whether the free-text `Other` row is chosen. */
@@ -51,7 +51,7 @@ export interface QuestionDraft {
 }
 
 /** An untouched card writes nothing: a draft of no selections is not a draft. */
-export function isEmptyDraft(draft: Omit<QuestionDraft, 'updatedAt'>): boolean {
+function isEmptyDraft(draft: Omit<QuestionDraft, 'updatedAt'>): boolean {
   if (Object.values(draft.picked).some((labels) => labels.length > 0)) return false;
   if (Object.values(draft.otherOn).some((on) => on)) return false;
   return !Object.values(draft.otherText).some((text) => text.length > 0);

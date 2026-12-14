@@ -7,7 +7,7 @@ import { refreshUsageOnHosts } from './hostWrite.js';
 import type { MenuItem } from './ActionMenu.js';
 import type { ProviderEntry, SharedRow } from './providers.js';
 
-export interface MenuActions {
+interface MenuActions {
   /** Draw the provider's sign-in under the row. */
   signIn: () => void;
   /** Open the provider's edit form in its card. */

@@ -19,7 +19,7 @@
 const DROP =
   'script,style,link[rel=stylesheet],link[rel=modulepreload],link[rel=preload],base,noscript';
 
-export class CaptureError extends Error {
+class CaptureError extends Error {
   override readonly name = 'CaptureError';
 }
 
@@ -107,7 +107,7 @@ export async function captureDocument(doc: Document = document): Promise<string>
   return `<!doctype html>\n${clone.outerHTML}`;
 }
 
-export interface CaptureSize {
+interface CaptureSize {
   width: number;
   height: number;
 }

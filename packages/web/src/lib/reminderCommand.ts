@@ -6,7 +6,7 @@
 // send path stays a thin dispatch. `/remind` is matched case-insensitively on
 // the command word only; the reminder text itself is preserved verbatim (trimmed).
 
-export interface ReminderCommand {
+interface ReminderCommand {
   /** True when the message is a `/remind` command (and NOT a normal chat turn). */
   isReminder: boolean;
   /** The reminder to set — `null` clears it. Only meaningful when `isReminder`. */

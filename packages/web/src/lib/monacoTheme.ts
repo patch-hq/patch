@@ -23,7 +23,7 @@
 // silently substituted colour is exactly how the editor ended up stuck on light.
 
 /** The app's two palettes (spec/14 § Theming — the OS is the only source). */
-export type ThemeMode = 'light' | 'dark';
+type ThemeMode = 'light' | 'dark';
 
 /** The single theme name Monaco is ever set to. Redefined per palette. */
 export const MONACO_THEME = 'patch';
@@ -58,7 +58,7 @@ export type MonacoPalette = { -readonly [K in keyof typeof MONACO_PALETTE_TOKENS
 /** Alpha of a whole added/removed LINE background, composited over the surface. */
 export const DIFF_LINE_ALPHA = 0.22;
 /** Alpha of the changed CHARACTERS inside such a line — deliberately stronger. */
-export const DIFF_TEXT_ALPHA = 0.45;
+const DIFF_TEXT_ALPHA = 0.45;
 
 /** Minimal shape of what `getComputedStyle()` gives us. */
 export interface StyleLike {
@@ -115,7 +115,7 @@ const HEX6 = /^#[0-9a-f]{6}$/i;
  * palette colour Monaco needs is authored as hex, so another form means the
  * palette moved and the theme needs rethinking, not patching over.
  */
-export function normaliseHexToken(token: string, value: string): string {
+function normaliseHexToken(token: string, value: string): string {
   const short = HEX3.exec(value);
   if (short)
     return `#${short[1]!}${short[1]!}${short[2]!}${short[2]!}${short[3]!}${short[3]!}`.toLowerCase();

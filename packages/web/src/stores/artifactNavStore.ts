@@ -2,7 +2,7 @@
 // cross-origin frame that reports it; the top bar's adapter (layout/tabKinds.tsx) reads it.
 import { create } from 'zustand';
 
-export interface ArtifactNav {
+interface ArtifactNav {
   canGoBack: boolean;
   canGoForward: boolean;
   go(dir: 'back' | 'forward'): void;

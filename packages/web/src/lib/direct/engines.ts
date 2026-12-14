@@ -30,7 +30,7 @@ import { usePresenceStore } from '../../stores/presenceStore.js';
 import { accountKeys } from '../accountKeys.js';
 import type { PcmPlayer } from './pcmPlayer.js';
 
-export const PARAKEET_MODEL = 'parakeet-tdt-0.6b-v3';
+const PARAKEET_MODEL = 'parakeet-tdt-0.6b-v3';
 
 /** The engines installed on this device. A browser reports none. */
 export async function deviceSpeechEngines(

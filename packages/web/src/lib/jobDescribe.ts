@@ -54,7 +54,7 @@ export function describeCron(expression: string): string {
 // RRULE: wire's `describeRecurrence` returns '' rather than guess at a shape
 // it cannot phrase exactly, and a list cell wants a clearly-tagged raw RRULE
 // there, not a blank.
-export function describeRecurrenceRule(rrule: string): string {
+function describeRecurrenceRule(rrule: string): string {
   return recurrencePhrase(rrule) || `recurrence · ${rrule}`;
 }
 

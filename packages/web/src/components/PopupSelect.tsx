@@ -11,7 +11,7 @@ import { createPortal } from 'react-dom';
 import { usePopupPlacement } from '../lib/popupPlacement.js';
 import { useDismissOnClickOff } from '../lib/dismissOnClickOff.js';
 
-export interface PopupSelectOption {
+interface PopupSelectOption {
   value: string;
   label: string;
   /** Shown in the trigger when selected, but not offered in the list. */

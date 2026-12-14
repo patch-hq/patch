@@ -285,7 +285,7 @@ let renderCacheBytes = 0;
 let lastParseMs = 0;
 
 /** @internal The cost of the most recent markdown parse, in ms. */
-export function lastMarkdownParseMs(): number {
+function lastMarkdownParseMs(): number {
   return lastParseMs;
 }
 

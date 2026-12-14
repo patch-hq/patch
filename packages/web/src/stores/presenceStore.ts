@@ -25,7 +25,7 @@ export type ConnectionState = 'connecting' | 'connected' | 'reconnecting' | 'off
 export type HostAccount = Omit<HostAccountEvent, 'type'> & { seq: number };
 
 /** Why the last WebSocket closed — a diagnostics input (spec/12 § Connection diagnostics screen). */
-export interface WsCloseInfo {
+interface WsCloseInfo {
   code: number;
   reason: string;
   at: number;

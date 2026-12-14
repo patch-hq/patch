@@ -8,7 +8,7 @@
 
 import { create } from 'zustand';
 
-export interface AppTask {
+interface AppTask {
   id: string;
   label: string;
   /** 0..1, or null while the size is not yet known. */
@@ -24,7 +24,7 @@ export interface AppTask {
   detail: string | null;
 }
 
-export interface FinishedTask {
+interface FinishedTask {
   id: string;
   message: string;
   href: string | null;

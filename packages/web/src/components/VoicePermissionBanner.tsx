@@ -14,7 +14,7 @@ import { useEffect } from 'react';
 import { Check, X } from 'lucide-react';
 import { useVoiceStore } from '../stores/voiceStore.js';
 
-export interface VoicePermissionBannerProps {
+interface VoicePermissionBannerProps {
   onRespond(requestId: string, approve: boolean): void;
 }
 

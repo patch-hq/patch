@@ -16,7 +16,7 @@ const DB_NAME = 'patch-chatlist';
 const STORE = 'list';
 const KEY = 'chats';
 /** How many rows to keep. The newest by last update; the rest load from the server. */
-export const MAX_CACHED_LIST_ROWS = 300;
+const MAX_CACHED_LIST_ROWS = 300;
 
 let dbPromise: Promise<IDBDatabase | null> | null = null;
 

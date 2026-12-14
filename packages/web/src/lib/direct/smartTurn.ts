@@ -18,7 +18,7 @@ async function sha256Hex(bytes: ArrayBuffer): Promise<string> {
 }
 
 /** The model's bytes, checked. */
-export async function fetchSmartTurnModel(fetchImpl: typeof fetch = fetch): Promise<ArrayBuffer> {
+async function fetchSmartTurnModel(fetchImpl: typeof fetch = fetch): Promise<ArrayBuffer> {
   const res = await fetchImpl(SMART_TURN_MODEL.path);
   if (!res.ok) {
     throw new Error(
@@ -33,7 +33,7 @@ export async function fetchSmartTurnModel(fetchImpl: typeof fetch = fetch): Prom
 }
 
 /** Smart Turn running `model` in its worker. */
-export function startSmartTurn(model: ArrayBuffer): Promise<DirectTurnDetector> {
+function startSmartTurn(model: ArrayBuffer): Promise<DirectTurnDetector> {
   const worker = new Worker(new URL('./smartTurnWorker.ts', import.meta.url), { type: 'module' });
   const waiting = new Map<number, { ok(p: number): void; bad(e: Error): void }>();
   let nextId = 0;

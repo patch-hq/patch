@@ -28,7 +28,7 @@ import { useTerminalStore } from '../stores/terminalStore.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { defaultHostId, usePresenceStore } from '../stores/presenceStore.js';
 
-export interface TerminalPanelProps {
+interface TerminalPanelProps {
   /** Session key: a chatId, or `new` for the not-yet-spawned chat's shell. */
   chatId: string;
   /**
@@ -58,7 +58,7 @@ const CWD_SEGMENTS = 3;
  * header keeps the tail and drops the front — the opposite of what CSS
  * `text-overflow: ellipsis` does on its own.
  */
-export function tailPath(path: string | undefined): string {
+function tailPath(path: string | undefined): string {
   if (!path) return '';
   const segments = path.split('/').filter((s) => s !== '');
   if (segments.length <= CWD_SEGMENTS) return path;

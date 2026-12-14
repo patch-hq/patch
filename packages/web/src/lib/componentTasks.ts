@@ -31,7 +31,7 @@ export function componentTaskId(hostId: string, componentId: string): string {
   return `component:${hostId}:${componentId}`;
 }
 
-export function megabytes(n: number): string {
+function megabytes(n: number): string {
   return `${Math.round(n / 1_000_000)}`;
 }
 

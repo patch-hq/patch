@@ -7,7 +7,7 @@
 import type { JSX } from 'react';
 import type { HookRunResult } from '@patch/wire/hooks';
 
-export interface HookBlockCardProps {
+interface HookBlockCardProps {
   results: HookRunResult[];
   /** Replace the composer text with this hook's suggestion. Does not send. */
   onUseSuggestion(suggestion: string): void;

@@ -14,7 +14,7 @@
 // in the message still renders as one even while the cursor is elsewhere.
 
 /** The `/` token currently being typed, if the cursor sits at its end. */
-export interface ActiveSlashToken {
+interface ActiveSlashToken {
   /** Index of the `/` itself. */
   start: number;
   /** Everything typed after the `/` so far (may be empty). */
@@ -22,7 +22,7 @@ export interface ActiveSlashToken {
 }
 
 /** A completed `/<name>` token recognised as a skill or built-in command. */
-export interface ChipToken {
+interface ChipToken {
   /** Index of the `/`. */
   start: number;
   /** Index right after the name (the closing whitespace is not included). */

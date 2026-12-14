@@ -6,7 +6,7 @@
 // device comes back a call it paused resumes. A call heard on built-in
 // speakers never sees them disappear, so it never pauses this way.
 
-export interface HeadphoneWatchDeps {
+interface HeadphoneWatchDeps {
   mediaDevices: Pick<MediaDevices, 'enumerateDevices' | 'addEventListener' | 'removeEventListener'>;
   /** The call's output device went away. */
   onGone(): void;

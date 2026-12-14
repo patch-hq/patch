@@ -5,7 +5,7 @@
 import { create } from 'zustand';
 import type { MeetingState } from '@patch/wire';
 
-export type MeetingPromptKey = 'now' | 'notes' | 'actions';
+type MeetingPromptKey = 'now' | 'notes' | 'actions';
 
 /** What the meeting panel shows: the one feed of notes, research and actions, or the whole transcript. */
 export type MeetingView = 'notes' | 'transcript';
@@ -14,9 +14,9 @@ const FOLDED_KEY = 'patch.meetingFolded';
 const HEIGHT_KEY = 'patch.meetingPanelHeight';
 
 /** The meeting panel's share of the chat's height, as Tom last dragged it. */
-export const MEETING_HEIGHT_DEFAULT = 0.6;
-export const MEETING_HEIGHT_MIN = 0.15;
-export const MEETING_HEIGHT_MAX = 0.9;
+const MEETING_HEIGHT_DEFAULT = 0.6;
+const MEETING_HEIGHT_MIN = 0.15;
+const MEETING_HEIGHT_MAX = 0.9;
 
 function readHeight(): number {
   const raw = localStorage.getItem(HEIGHT_KEY);

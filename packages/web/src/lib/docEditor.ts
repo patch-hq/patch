@@ -6,7 +6,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { DocAction, DocView } from '@patch/wire';
 import { api } from '../api/rest.js';
 
-export function docViewQueryKey(chatId: string | null, path: string | null): unknown[] {
+function docViewQueryKey(chatId: string | null, path: string | null): unknown[] {
   return ['doc-view', chatId, path];
 }
 

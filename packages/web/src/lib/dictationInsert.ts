@@ -1,7 +1,7 @@
 // Where dictated words land in the draft: at the caret, not the end, and the
 // caret moves to just after them so the user keeps their place.
 
-export interface DictationInsert {
+interface DictationInsert {
   text: string;
   /** Caret position after the inserted words. */
   caret: number;
@@ -19,7 +19,7 @@ export function insertDictation(draft: string, caret: number, words: string): Di
   return { text: `${head}${trail}${after}`, caret: head.length };
 }
 
-export interface DictationEdit {
+interface DictationEdit {
   /** The draft body with the user's edit applied, live words not included. */
   text: string;
   /** Caret in draft coordinates, where the live words now follow. */

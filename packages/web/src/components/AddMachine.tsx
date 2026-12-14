@@ -179,7 +179,7 @@ export function CommandBox({ command }: { command: string }): JSX.Element {
 }
 
 /** A command that can no longer be used: say so and offer a new one. No stages. */
-export function JoinEnded({
+function JoinEnded({
   ended,
   onRenew,
 }: {
@@ -206,7 +206,7 @@ export function JoinEnded({
 }
 
 /** An install that did not finish: the reason in words, the raw detail folded away, and a way forward. */
-export function JoinFailed({
+function JoinFailed({
   message,
   onRetry,
 }: {

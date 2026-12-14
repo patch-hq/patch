@@ -6,15 +6,15 @@
 // the attribute, and nothing here has to know about routes.
 
 /** Marker attribute an input carries to claim the page's search chords. */
-export const SEARCH_INPUT_ATTR = 'data-search-input';
+const SEARCH_INPUT_ATTR = 'data-search-input';
 
-export const SEARCH_INPUT_SELECTOR = `input[${SEARCH_INPUT_ATTR}]`;
+const SEARCH_INPUT_SELECTOR = `input[${SEARCH_INPUT_ATTR}]`;
 
 /** Carried, alongside the marker, by the sidebar's global chat search. It is on
  *  screen on nearly every view, so it answers ⌘K — but not ⌘F: find-in-page
  *  over a transcript belongs to the browser (spec/14 § Reserved OS chords), and
  *  a field that is always there would take that chord from every chat. */
-export const SEARCH_GLOBAL_ATTR = 'data-search-global';
+const SEARCH_GLOBAL_ATTR = 'data-search-global';
 
 /** Which chord is asking: ⌘K takes any marked field, ⌘F skips the global one. */
 export type SearchChord = 'k' | 'f';

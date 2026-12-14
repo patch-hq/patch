@@ -1788,11 +1788,6 @@ body {
 /* A sort group's heading. Sized and inset with the options it labels — it
    used to borrow the option-label class and so render at body size, larger
    than its own options and 2px off their left edge. */
-.sidebar-view-group-label {
-  padding: 8px 8px 2px;
-  font-size: var(--text-min);
-  color: var(--ink-3);
-}
 /* The sort switch (spec/14 § Sidebar ordering): always visible, the current
    order is the filled segment. Same pill outline as the view trigger beside it. */
 .sidebar-sort-seg {
@@ -1862,28 +1857,6 @@ body {
   border: 1px solid var(--line);
   border-radius: var(--radius);
 }
-.batch-interval-label {
-  flex: 1;
-  text-align: center;
-  font-size: var(--text-min);
-  color: var(--ink-2);
-}
-.batch-interval-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  color: var(--ink-2);
-  background: var(--bg-soft);
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  cursor: pointer;
-}
-.batch-interval-btn:hover {
-  color: var(--accent-strong);
-  border-color: var(--accent);
-}
 .batch-panel > .toggle {
   margin: 0 var(--sb-inset-right) 10px var(--sb-inset);
   padding: 0 8px;
@@ -1902,21 +1875,6 @@ body {
    then sat on the baseline, since the line box's bottom edge would drop it
    below the words either side. Same size as the row's own toggle glyph, and
    the hint's colour, because it is part of the sentence. */
-.batch-empty-glyph {
-  display: inline-block;
-  vertical-align: -3px;
-  color: var(--ink-3);
-}
-.batch-summary {
-  margin: 2px var(--sb-inset-right) 6px var(--sb-inset);
-  padding: 4px 10px;
-  font-size: var(--text-min);
-  font-weight: 600;
-  color: var(--ink-3);
-}
-.batch-summary.all-ready {
-  color: var(--accent-strong);
-}
 /* The empty panel's check-in choices and the live panel's check-in line.
    These replaced the old interval stepper (.batch-interval) without styles of
    their own, so the choices ran together as bare text ("15 min20 min…") and
@@ -2013,10 +1971,6 @@ body {
   background: var(--bg-soft);
 }
 /* The per-row add-to-batch control tints when the chat is in the batch. */
-.batch-toggle-btn.in-batch {
-  color: var(--accent-strong);
-  background: var(--accent-tint);
-}
 
 /* Hidden / Archived / Snoozed / Deleted / Automations — one row of icon-only
    buttons (App Updates: "show as single icon buttons on bottom row"), evenly
@@ -3306,16 +3260,6 @@ button.nav-row {
   display: flex;
   flex-direction: column;
 }
-.snooze-wrap-row {
-  display: flex;
-  flex-direction: column;
-}
-.snooze-wrap-row > .head-menu-item {
-  width: 100%;
-}
-.snooze-wrap-row > .head-menu-item.is-snoozed {
-  color: var(--accent-strong);
-}
 /* Icon-only header action buttons (Editor / Archive / Open in new window / …). */
 .head-action {
   width: 32px;
@@ -3494,67 +3438,6 @@ button.nav-row {
   position: relative;
   display: inline-flex;
   flex-shrink: 0;
-}
-.files-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  background: transparent;
-  border: 1px solid var(--line-soft);
-  border-radius: var(--radius-sm);
-  height: 32px;
-  padding: 0 10px;
-  cursor: pointer;
-  font-size: var(--text-min);
-  color: var(--ink-2);
-}
-.files-btn:hover {
-  background: var(--bg-soft);
-}
-.kebab-btn {
-  background: transparent;
-  border: 1px solid var(--line-soft);
-  border-radius: var(--radius-sm);
-  width: 32px;
-  height: 32px;
-  cursor: pointer;
-  font-size: 16px;
-  color: var(--ink-2);
-  /* Centre the ⋯ glyph in the button — without this the dots sit off-centre. */
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-}
-.kebab-menu {
-  position: absolute;
-  right: 28px;
-  top: 60px;
-  background: var(--bg-elevated);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow);
-  padding: 6px;
-  list-style: none;
-  margin: 0;
-  min-width: 160px;
-}
-.kebab-menu li button {
-  width: 100%;
-  text-align: left;
-  background: transparent;
-  border: 0;
-  padding: 8px 10px;
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  font-size: var(--text-min);
-  color: var(--ink);
-}
-.kebab-menu li button:hover {
-  background: var(--bg-soft);
-}
-.kebab-menu .danger {
-  color: var(--voice);
 }
 
 /* The transcript scrolls; its content is capped to a comfortable reading
@@ -6848,7 +6731,6 @@ button.view-file-download {
 }
 .send-btn,
 .voice-note-btn,
-.attach-btn,
 .call-btn,
 .stop-btn {
   background: var(--bg-elevated);
@@ -7156,13 +7038,6 @@ button.view-file-download {
   font-size: var(--text-min);
   padding: 8px 0;
 }
-.browse-path {
-  padding: 6px 14px 8px;
-  color: var(--ink-3);
-  font-size: var(--text-min);
-  border-bottom: 1px solid var(--line-soft);
-  margin-bottom: 4px;
-}
 .browse-tree .tree-row {
   display: flex;
   align-items: baseline;
@@ -7302,14 +7177,6 @@ button.view-file-download {
   font-size: 14px;
   line-height: 1.6;
   color: var(--ink);
-}
-.document-editor-loading {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--ink-3);
 }
 /* Selection-to-ask popover (spec/14 § Document editor — Working with the
    agent). Positioned by the component at the selection's own screen
@@ -7593,31 +7460,6 @@ button.view-file-download {
   display: flex;
   flex: 1;
   min-height: 0;
-}
-.changeset-rail {
-  width: 200px;
-  flex-shrink: 0;
-  border-right: 1px solid var(--line-soft);
-  background: var(--bg-panel);
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  padding: 8px 0;
-  font-family: 'JetBrains Mono Variable', ui-monospace, monospace;
-  font-size: var(--text-min);
-}
-.changeset-rail button {
-  text-align: left;
-  background: transparent;
-  border: 0;
-  color: var(--ink);
-  padding: 6px 12px;
-  cursor: pointer;
-  font: inherit;
-}
-.changeset-rail button.active {
-  background: var(--bg-soft);
-  font-weight: 600;
 }
 .diff-layout .diff-panel {
   flex: 1;
@@ -10598,31 +10440,6 @@ button.set-row-open:focus-visible {
 .set-bar-reset a {
   color: var(--accent-strong);
 }
-.pv-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 14px;
-}
-.pv-table th {
-  text-align: left;
-  font-weight: 500;
-  color: var(--ink-3);
-  padding: 12px 16px 8px;
-}
-.pv-table td {
-  padding: 10px 16px;
-  border-top: 1px solid var(--line);
-}
-.pv-table th:not(:first-child),
-.pv-table td:not(:first-child) {
-  text-align: right;
-  white-space: nowrap;
-}
-.pv-num {
-  font-variant-numeric: tabular-nums;
-  color: var(--ink-3);
-  font-size: var(--text-min);
-}
 .set-bar-row {
   display: contents;
 }
@@ -11115,20 +10932,6 @@ main.empty-state p {
   color: var(--ink-3);
 }
 
-.event-log {
-  position: absolute;
-  right: 28px;
-  top: 80px;
-  background: var(--bg-elevated);
-  padding: 12px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  font-size: var(--text-min);
-  max-width: 480px;
-  max-height: 300px;
-  overflow: auto;
-}
-
 .route-error {
   padding: 28px;
   color: var(--voice);
@@ -11183,41 +10986,12 @@ main.empty-state p {
   opacity: 0.35;
   cursor: default;
 }
-.brand-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--accent);
-  box-shadow: 0 0 0 2px rgba(120, 175, 130, 0.18);
-}
 
 /* Local-review-mode marker — only rendered when the SPA is served by the local
    vite dev server (import.meta.env.DEV). Makes "am I looking at local-latest or
    production?" answerable at a glance; never present in the production bundle. */
 /* Back button used in JobEditorRoute — minimal text button, sits before
    the h1 in .route-head. */
-.back-btn {
-  display: inline-flex;
-  align-items: center;
-  flex: none;
-  background: none;
-  border: none;
-  /* It was `padding: 0` at 13px — a ~50x16px target. spec/14 § Legibility: a
-     control is never smaller than --tap-min on either axis. The negative left
-     margin pulls the glyph back to the row's edge so the extra padding buys a
-     bigger target without indenting the row. */
-  padding: 0 12px;
-  margin-left: -12px;
-  min-height: var(--tap-min);
-  min-width: var(--tap-min);
-  font-size: 15px;
-  color: var(--ink-2);
-  cursor: pointer;
-  font-family: inherit;
-}
-.back-btn:hover {
-  color: var(--ink-2);
-}
 
 /* Dev-mode error queue overlay (devErrorQueue.ts / DevErrorOverlay.tsx).
    Never present in the production bundle — gated on import.meta.env.DEV. */
@@ -13038,12 +12812,6 @@ main.empty-state p {
 
 /* ---------- Kebab menu icons ---------- */
 
-.kebab-menu li button {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
 /* ---------- Cards in route forms ---------- */
 
 .route-card {
@@ -13338,15 +13106,6 @@ main.empty-state p {
   border-bottom: 1px solid var(--line-soft);
   margin-bottom: 4px;
 }
-.browse-tree-header .browse-path {
-  flex: 1;
-  min-width: 0;
-  border-bottom: 0;
-  margin-bottom: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .browse-tree-toggle,
 .browse-tree-expand {
   flex: 0 0 auto;
@@ -13512,26 +13271,6 @@ main.empty-state p {
   color: var(--ink);
   border-color: var(--ink-faint);
 }
-.terminal-drawer {
-  position: absolute;
-  right: 18px;
-  bottom: 132px;
-  z-index: 5;
-  display: flex;
-  flex-direction: column;
-  width: min(520px, calc(100% - 36px));
-  /* Height is state-driven and persisted (uiStore.terminalHeight), dragged from
-     the TOP edge by `.terminal-resize`. This was `resize: vertical`, whose grip
-     sits at the bottom-right of a bottom-anchored drawer: dragging the handle
-     down grew the drawer upward and the grip never tracked the pointer. spec/14
-     § Terminal says "drag-resizable by its top edge, its size persisted" —
-     native resize could do neither. */
-  overflow: hidden;
-  border: 1px solid var(--term-line);
-  border-radius: 10px;
-  background: var(--term-bg);
-  box-shadow: 0 12px 32px rgb(0 0 0 / 28%);
-}
 /* Tab form (spec/14 § Terminal): the shell FILLS the chat panel in place of the
    transcript, so it is an ordinary flex child of `.chat-main` — no absolute
    positioning, no shadow, no rounded floating card. That is the whole point:
@@ -13580,16 +13319,6 @@ main.empty-state p {
 
 /* The top-edge grip. Sits above the header, spans the full width, and shows the
    row-resize cursor so the affordance is obvious before the drag starts. */
-.terminal-resize {
-  flex: 0 0 auto;
-  height: 8px;
-  margin-bottom: -4px;
-  cursor: row-resize;
-  touch-action: none;
-}
-.terminal-resize:hover {
-  background: linear-gradient(to bottom, var(--term-resize-tint), transparent);
-}
 .terminal-head {
   display: flex;
   align-items: center;
@@ -13606,24 +13335,6 @@ main.empty-state p {
   color: var(--term-ink-dim);
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.terminal-head-actions {
-  display: flex;
-  flex: 0 0 auto;
-  align-items: center;
-  gap: 2px;
-}
-.terminal-head-action {
-  display: grid;
-  place-items: center;
-  padding: 4px;
-  border: none;
-  background: none;
-  color: var(--term-ink-dim);
-  cursor: pointer;
-}
-.terminal-head-action:hover {
-  color: var(--term-ink);
 }
 .terminal-scroll {
   flex: 1;
@@ -14093,12 +13804,6 @@ input.browse-filter {
   color: #a9d391;
   font-variant-numeric: tabular-nums;
 }
-.vb-tag {
-  font-size: var(--text-min);
-  letter-spacing: 0.08em;
-  color: #cfc8b8;
-  flex: 0 0 auto;
-}
 .vb-text {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -14281,17 +13986,6 @@ input.browse-filter {
    account was nearly spent used to be to spend it: the chat said nothing
    until a turn failed, and then said it in Anthropic's words rather than in
    figures. */
-.chat-usage-crumb {
-  font-variant-numeric: tabular-nums;
-  color: var(--ink-3);
-}
-.chat-usage-crumb.warn {
-  color: #c98a00;
-}
-.chat-usage-crumb.blocked {
-  color: var(--danger);
-  font-weight: 600;
-}
 /* The limit notice reads as a message, because that is what it is: the reply
    that is not coming yet. It borrows the system-message bubble rather than the
    banner strip it used to be. */
@@ -14595,46 +14289,6 @@ input.browse-filter {
 }
 
 /* --- Usage popover, context ring, New chat header usage bar (spec/14 § Usage popover) */
-button.chat-usage-crumb {
-  flex: 0 0 auto;
-  display: inline-flex;
-  align-items: center;
-  height: 20px;
-  padding: 0 2px;
-  vertical-align: middle;
-  border: 0;
-  background: none;
-  font: inherit;
-  cursor: pointer;
-}
-button.chat-usage-crumb:hover {
-  color: var(--ink-2);
-}
-.chat-usage-text {
-  margin-left: 6px;
-  font-size: var(--text-min);
-  white-space: nowrap;
-}
-.chat-usage-bar {
-  display: inline-block;
-  width: 36px;
-  height: 5px;
-  border-radius: 2px;
-  background: var(--bg-soft);
-  box-shadow: inset 0 0 0 1px var(--line-soft);
-  overflow: hidden;
-}
-.chat-usage-bar i {
-  display: block;
-  height: 100%;
-  background: var(--accent);
-}
-.chat-usage-crumb.warn .chat-usage-bar i {
-  background: var(--waiting);
-}
-.chat-usage-crumb.blocked .chat-usage-bar i {
-  background: var(--danger);
-}
 .context-ring {
   flex: 0 0 auto;
   min-width: 40px;
@@ -15061,22 +14715,6 @@ select.permission-mode.is-pending {
   flex-direction: column;
   min-height: 0;
 }
-.mm-label {
-  font-size: var(--text-min);
-  font-weight: 600;
-  color: var(--ink-3);
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  margin-bottom: 6px;
-}
-.mm-label-btn {
-  all: inherit;
-  margin: 0;
-  cursor: pointer;
-}
-.mm-label-btn:hover {
-  color: var(--ink);
-}
 .mm-prompts {
   display: flex;
   flex-direction: column;
@@ -15117,24 +14755,16 @@ select.permission-mode.is-pending {
   border-radius: var(--radius-sm);
   padding: 8px 10px;
 }
-.mm-prompt-tabs,
 .mm-prompt-actions {
   display: flex;
   gap: 8px;
   justify-content: flex-start;
-}
-.mm-prompt-tabs [aria-pressed='true'] {
-  font-weight: 600;
 }
 .mm-prompt-actions {
   justify-content: flex-end;
 }
 .mm-wait {
   font-size: 14px;
-  color: var(--ink-3);
-}
-.mm-act-owner-name {
-  font-size: var(--text-min);
   color: var(--ink-3);
 }
 .mm-ln {
@@ -15153,13 +14783,6 @@ select.permission-mode.is-pending {
   all: unset;
   cursor: pointer;
   text-decoration: underline dotted;
-}
-.mm-speed {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--ink-3);
-  font-size: var(--text-min);
 }
 .mm-do {
   flex: none;
@@ -15457,18 +15080,6 @@ select.permission-mode.is-pending {
   font-size: var(--text-min);
 }
 /* My notes: the list, and a box at the foot to write the next one. */
-.mm-switches {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.mm-switch {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 14px;
-  color: var(--ink);
-}
 .mm-bar {
   flex: none;
   position: relative;
@@ -15543,9 +15154,6 @@ select.permission-mode.is-pending {
 }
 .mm-icon:disabled {
   cursor: default;
-}
-.mm-spin {
-  animation: mm-spin 1s linear infinite;
 }
 @keyframes mm-spin {
   to {
@@ -18762,7 +18370,6 @@ select.permission-mode.is-pending {
 }
 
 /* Manual sort: the row a dragged chat will land above. */
-.sb-chat-row.drop-target,
 a.drop-target,
 .folder-head.drop-target {
   box-shadow: inset 0 2px 0 var(--accent);
@@ -20485,15 +20092,6 @@ button.set-row-open.vs-more-btn {
   border: 2px solid var(--line);
   box-sizing: border-box;
   flex: none;
-}
-.machine-link {
-  font: inherit;
-  font-size: 14px;
-  color: var(--accent-strong);
-  background: none;
-  border: 0;
-  padding: 0;
-  cursor: pointer;
 }
 .machine-error {
   font-size: 14px;

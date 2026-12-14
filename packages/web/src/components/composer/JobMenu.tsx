@@ -8,7 +8,7 @@ import { useUiStore } from '../../stores/uiStore.js';
 
 type Job = { id: string; name: string };
 
-export interface JobMenuState {
+interface JobMenuState {
   jobs: Job[];
   size: number;
   noJobs: boolean;

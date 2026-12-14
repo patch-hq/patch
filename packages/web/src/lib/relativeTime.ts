@@ -6,7 +6,7 @@
 // ago" reads as the discrepancy it is. That contrast is the whole diagnostic — an
 // absolute date on one row would bury it.
 
-export interface RelativeTimeOptions {
+interface RelativeTimeOptions {
   /**
    * Rendered for a timestamp in the future. Jobs mean "not yet run"
    * (`scheduled`); build timestamps mean trivial clock skew (`just now`).

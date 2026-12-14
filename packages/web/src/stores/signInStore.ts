@@ -5,7 +5,7 @@
 import { create } from 'zustand';
 import type { SignInContext } from '@patch/wire';
 
-export interface SignInRequestRow {
+interface SignInRequestRow {
   id: string;
   label: string;
   expiresAt: number;

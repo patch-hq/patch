@@ -14,7 +14,7 @@ import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { errorCopy } from '@patch/wire';
 
-export interface DictationReadiness {
+interface DictationReadiness {
   engine: ReturnType<typeof ownDictationEngine>;
   /** True when pressing the mic must open the setup window. */
   needsSetup: boolean;

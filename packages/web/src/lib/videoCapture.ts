@@ -37,7 +37,7 @@ export async function openVideoStream(
   return get({ video: { facingMode: facing }, audio: false });
 }
 
-export interface FrameLoopOpts {
+interface FrameLoopOpts {
   stream: MediaStream;
   /** Read for every frame, so a change in Settings reaches a running call. */
   sharpness: () => VideoSharpness;

@@ -7,7 +7,7 @@ import { useEffect } from 'react';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { useChatStore } from '../stores/chatStore.js';
 
-export interface IncomingCallBannerProps {
+interface IncomingCallBannerProps {
   onAccept(callId: string, chatId: string): void;
   onDismiss(callId: string): void;
 }

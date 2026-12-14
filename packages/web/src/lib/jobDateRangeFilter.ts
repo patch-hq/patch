@@ -21,7 +21,7 @@
 import { formatQuery, isRuleGroup, type RuleGroupType, type RuleType } from 'react-querybuilder';
 import { parseJSONata } from 'react-querybuilder/parseJSONata';
 
-export interface ParsedDateRangeFilter {
+interface ParsedDateRangeFilter {
   /** ISO 8601, or null if the filter sets no lower bound. */
   start: string | null;
   /** ISO 8601, or null if the filter sets no upper bound. */

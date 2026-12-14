@@ -39,7 +39,7 @@ export function resolveRange(order: string[], anchor: string | null, target: str
   return order.slice(lo, hi + 1);
 }
 
-export interface SelectionState {
+interface SelectionState {
   /** Selectable row ids, in the order they are drawn in the sidebar. */
   order: string[];
   /** The fixed end of a shift range — the last plainly-clicked row. */

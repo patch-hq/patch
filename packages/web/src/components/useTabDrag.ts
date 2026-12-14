@@ -47,7 +47,7 @@ function insertionIndex(row: HTMLElement, x: number): number {
   return next === -1 ? tabs.length : next;
 }
 
-export function edgeAt(box: DOMRect, x: number, y: number): Edge | null {
+function edgeAt(box: DOMRect, x: number, y: number): Edge | null {
   const fx = (x - box.left) / box.width;
   const fy = (y - box.top) / box.height;
   if (fx < EDGE) return 'left';

@@ -8,7 +8,7 @@ import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { accountRows, type AccountUsageRow } from '../components/UsagePopover.js';
 import { blockingScope, formatReset, isBlocked } from './usage.js';
 
-export interface AccountsLimit {
+interface AccountsLimit {
   /** When the first blocked account is usable again; null when it did not say. */
   until: number | null;
 }

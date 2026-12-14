@@ -13,7 +13,7 @@ export interface LimitControl {
   reason?: string;
 }
 
-export interface LimitControls {
+interface LimitControls {
   send: LimitControl;
   account: LimitControl & { options: { id: string; label: string }[] };
   provider: LimitControl & { options: { id: string; label: string }[] };

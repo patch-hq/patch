@@ -6,7 +6,7 @@
 import { type JSX, type KeyboardEvent, type ReactNode } from 'react';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 
-export interface StatusRowProps {
+interface StatusRowProps {
   /** 16px leading icon; omitted on rows nested under a folded group. */
   icon?: ReactNode;
   /** Fixed-width label word (Goal / Agents / Tasks / Artifacts). Hidden on a phone. */

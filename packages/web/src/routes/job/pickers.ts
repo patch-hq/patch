@@ -20,7 +20,7 @@ export function buildGroupOptions(jobs: readonly { group?: string }[]): string[]
 }
 
 /** One host's folders in the picker. */
-export interface FolderGroup {
+interface FolderGroup {
   hostId: string;
   /** What the user reads: the host's name, disambiguated by its id. */
   label: string;

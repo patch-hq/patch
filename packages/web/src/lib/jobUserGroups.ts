@@ -12,7 +12,7 @@ export interface UserGroupableJob {
   group?: string;
 }
 
-export interface UserGroupBucket<T> {
+interface UserGroupBucket<T> {
   /** `null` is the "Ungrouped" bucket — a job with no `group`, or `''`. */
   group: string | null;
   jobs: T[];

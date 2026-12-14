@@ -13,7 +13,7 @@ import { attachmentScope, useAttachBlocked } from './attachmentScope.js';
 import { useComposerAttachmentStore } from '../stores/composerAttachmentStore.js';
 import { dragHasFiles, filesFromDataTransfer } from './dropFiles.js';
 
-export interface WholeChatDropZone {
+interface WholeChatDropZone {
   dragActive: boolean;
   dropBlocked: boolean;
   handlers: {
@@ -27,7 +27,7 @@ export interface WholeChatDropZone {
 /** The real paths of the folders in a drop, read synchronously (the drop's
  *  data is gone once the event returns). Empty in a browser, which cannot
  *  learn a path, so a dropped folder there is attached as files instead. */
-export function droppedFolderPaths(dt: DataTransfer): string[] {
+function droppedFolderPaths(dt: DataTransfer): string[] {
   const pathForFile = getDesktopBridge()?.pathForFile;
   if (!pathForFile) return [];
   const paths: string[] = [];
@@ -40,7 +40,7 @@ export function droppedFolderPaths(dt: DataTransfer): string[] {
   return paths;
 }
 
-export interface DropTarget {
+interface DropTarget {
   chatId: string;
   /** A new chat's draft; its files wait under the draft until the chat exists. */
   newChatDraftId?: string;

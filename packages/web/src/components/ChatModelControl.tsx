@@ -145,7 +145,7 @@ export function AccountControl({
   );
 }
 
-export function ModelControl({
+function ModelControl({
   chatId,
   testId = 'chat-model',
   triggerLabel,

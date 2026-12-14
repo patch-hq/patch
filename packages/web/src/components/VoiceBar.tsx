@@ -247,7 +247,7 @@ export function VoiceBar(): JSX.Element | null {
 }
 
 /** The spend warning in a sentence (spec/07 § Spend guards): the amount passed, and when the call is about to end. */
-export function costWarningText(w: CostWarning): string {
+function costWarningText(w: CostWarning): string {
   const ends =
     w.endsAtUsd === undefined ? '' : ` The call ends by itself at ${formatUsd(w.endsAtUsd)}.`;
   const passed =

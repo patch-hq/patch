@@ -20,7 +20,7 @@ export type CallSoundName =
   | 'switched'
   | 'failed';
 
-export interface CallSoundSpec {
+interface CallSoundSpec {
   /**
    * Draw the sound into `ctx` from time `t`; returns its length in seconds. A
    * looping sound's length is one cycle, so cycles played back to back keep the
@@ -38,7 +38,7 @@ interface NoteOpts {
 }
 
 // One note with a soft attack and decay.
-export function note(
+function note(
   ctx: BaseAudioContext,
   t: number,
   freq: number,

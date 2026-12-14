@@ -13,7 +13,7 @@
 // same `parseDelayMs` `patch_wake_me`'s `in` already goes through, so there is
 // exactly one duration grammar in the whole system.
 
-export interface LoopCommand {
+interface LoopCommand {
   /** True when the message is a `/loop` command (and NOT a normal chat turn). */
   isLoop: boolean;
   /**

@@ -2,7 +2,7 @@
 // ">" is a quote line; consecutive quote lines form one run, marker removed —
 // the same reading chat markdown gives them.
 
-export interface QuoteRun {
+interface QuoteRun {
   quote: boolean;
   text: string;
 }

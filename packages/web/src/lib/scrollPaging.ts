@@ -4,7 +4,7 @@
 // pagination-aware lists, so they share one threshold rather than drifting.
 
 /** How close to the bottom, in px, counts as "load the next page". */
-export const LIFECYCLE_SCROLL_THRESHOLD_PX = 120;
+const LIFECYCLE_SCROLL_THRESHOLD_PX = 120;
 
 export function isNearScrollBottom(
   el: { scrollHeight: number; scrollTop: number; clientHeight: number },

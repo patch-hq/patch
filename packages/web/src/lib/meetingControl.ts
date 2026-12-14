@@ -157,7 +157,7 @@ function watchSpeakers(bridge: PatchDesktopBridge): void {
  * `names: false` is Tom starting without Accessibility: no speaker watch, so no
  * error about it either.
  */
-export async function acquireSources(opts: { names?: boolean } = {}): Promise<MeetingSources> {
+async function acquireSources(opts: { names?: boolean } = {}): Promise<MeetingSources> {
   const bridge = getDesktopBridge();
   if (!bridge) return { mic: true };
   try {
@@ -330,11 +330,6 @@ export function decideAction(
   ws().send({ type: 'meeting.action_request', chatId, actionId, decision });
 }
 
-/** Hands someone else's action to a speaker, or `Everyone`. */
-export function setActionOwner(chatId: string, actionId: string, owner: string): void {
-  ws().send({ type: 'meeting.action_request', chatId, actionId, owner });
-}
-
 /** Hands an action to Tom (`mine`), the agent (`agent`) or someone else (`other` with `owner`). */
 export function assignAction(
   chatId: string,
@@ -380,7 +375,7 @@ export function editMeetingNotes(chatId: string, edit: MeetingNotesOp): void {
 }
 
 /** The My notes text; the host stores it with the meeting and answers with `meeting.state`. */
-export function saveMyNotes(chatId: string, text: string): void {
+function saveMyNotes(chatId: string, text: string): void {
   ws().send({ type: 'meeting.my_notes_request', chatId, text });
 }
 
@@ -428,9 +423,4 @@ function stopCapture(): void {
   stopSpeakerWatch = null;
   capture = null;
   useMeetingStore.getState().setCapturing(null);
-}
-
-/** Test seam. */
-export function __resetMeetingControlForTests(): void {
-  capture = null;
 }

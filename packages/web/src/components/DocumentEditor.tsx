@@ -7,7 +7,7 @@
 import { useRef, useState } from 'react';
 import type { JSX } from 'react';
 
-export interface DocumentEditorProps {
+interface DocumentEditorProps {
   /**
    * Identifies which document is open — a file switch (this changing) always
    * resets the editor's content to `value`, even where two different files
