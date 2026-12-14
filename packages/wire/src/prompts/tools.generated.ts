@@ -626,7 +626,7 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
     {
       name: 'patch_list_accounts',
       description:
-        "List the shared Claude and ChatGPT accounts, in the order a chat with no account of its own tries them, with each backend's routing strategy. Each account has an `id` and a `label` — either is accepted as `account` on patch_spawn. Reordering is a CLI job (`patch accounts order`).",
+        "List the shared Claude and ChatGPT accounts, in the order a chat with no account of its own tries them, with each backend's routing strategy. Each account has an `id` and a `label` — either is accepted as `account` on patch_spawn — and its `state` and, once a host has read it, `usage`: for each window (`session` is the 5-hour pool, `week` the 7-day pool) a `utilization` from 0 to 1 and `resetsAt` in ms-epoch, plus `at` for when it was read. Use it to say how much an account has left. Reordering is a CLI job (`patch accounts order`).",
       params: [],
     },
     {

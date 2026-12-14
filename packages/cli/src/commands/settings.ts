@@ -16,6 +16,8 @@ import {
   ownSettingsGroups,
   type OwnSetting,
   accountsKeyForBackend,
+  type AccountState,
+  type AccountUsage,
   BedrockRegionPrefix,
   bedrockSpentThisMonth,
   type ClaudeBedrock,
@@ -33,6 +35,7 @@ import {
 import type { CommonOpts } from './_common.js';
 import { emitJson, emitText, getTransport, run } from './_common.js';
 import { resolveHost } from './hosts.js';
+import { usageLine } from './accountUsageLines.js';
 
 interface SharedState {
   version: number;
@@ -41,7 +44,15 @@ interface SharedState {
   };
   secrets: {
     claude: ClaudeAccountRow[];
-    codex: Array<{ id: string; label: string; kind: string; connected: boolean; email?: string }>;
+    codex: Array<{
+      id: string;
+      label: string;
+      kind: string;
+      connected: boolean;
+      email?: string;
+      state?: AccountState;
+      usage?: AccountUsage;
+    }>;
     providerKeys: Array<{ id: string; set: boolean; last4?: string }>;
     acp?: AcpAccountView[];
   };
@@ -59,6 +70,8 @@ interface ClaudeAccountRow {
   auto?: boolean;
   /** A Claude on Amazon Bedrock account: its host's AWS profile and the month's spend. */
   bedrock?: ClaudeBedrock;
+  state?: AccountState;
+  usage?: AccountUsage;
 }
 
 /** One ACP agent's account, as the server summarises it: never the key. */
@@ -339,7 +352,15 @@ function backendOf(name: string): ProviderBackendId {
 interface AccountsView {
   strategy: { claude: string; codex: string };
   claude: ClaudeAccountRow[];
-  codex: Array<{ id: string; label: string; connected: boolean; email?: string; auto?: boolean }>;
+  codex: Array<{
+    id: string;
+    label: string;
+    connected: boolean;
+    email?: string;
+    auto?: boolean;
+    state?: AccountState;
+    usage?: AccountUsage;
+  }>;
 }
 
 const viewOf = (state: SharedState): AccountsView => ({
@@ -410,6 +431,8 @@ export function accountLines(
     lines.push(
       `  ${lead} ${a.label}${bedrock ? ' (Bedrock)' : ''}${a.email ? ` <${a.email}>` : ''}${status}${inOrder ? '' : '  [auto off]'}  ${a.id}`,
     );
+    const usage = usageLine(a, now);
+    if (usage !== undefined) lines.push(`     ${usage}`);
     if (bedrock) {
       const runsIn = bedrock.regionPrefix === 'auto' ? '' : `, runs in ${bedrock.regionPrefix}`;
       lines.push(

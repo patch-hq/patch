@@ -70,11 +70,11 @@ describe('accounts rpc bridge', () => {
       }
       throw new Error('no patch.accounts.response');
     };
-    return { built, ask, addAccount };
+    return { built, ask, addAccount, hostLink };
   }
 
   it('lists, reorders and sets the strategy; refuses a bad order with the service code', async () => {
-    const { built, ask, addAccount } = await makeApp();
+    const { built, ask, addAccount, hostLink } = await makeApp();
     try {
       const a = await addAccount('tok-a', 'Work');
       const b = await addAccount('tok-b', 'Personal');
@@ -84,6 +84,31 @@ describe('accounts rpc bridge', () => {
       expect(
         (listed.result as { claude: Array<{ label: string }> }).claude.map((x) => x.label),
       ).toEqual(['Work', 'Personal']);
+
+      hostLink.emit(
+        {
+          type: 'host.account',
+          hostId: 'host-1',
+          backendId: 'claude-code',
+          connected: true,
+          accounts: [
+            {
+              id: a,
+              label: 'Work',
+              connected: true,
+              usage: { week: { status: 'allowed', utilization: 0.4 }, at: 5 },
+            },
+          ],
+        } as WireEvent,
+        'host-1',
+      );
+      const withUsage = await ask({ op: 'list' });
+      const rows = (withUsage.result as { claude: Array<{ id: string; usage?: unknown }> }).claude;
+      expect(rows.find((x) => x.id === a)?.usage).toEqual({
+        week: { status: 'allowed', utilization: 0.4 },
+        at: 5,
+      });
+      expect(rows.find((x) => x.id === b)?.usage).toBeUndefined();
 
       const reordered = await ask({ op: 'order', backendId: 'claude-code', accountIds: [b, a] });
       expect(reordered.ok, JSON.stringify(reordered.error)).toBe(true);
