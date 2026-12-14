@@ -186,6 +186,46 @@ describe('TaskStore', () => {
     expect(store.state()).toEqual(before);
   });
 
+  it('places tasks within and across areas, and areas among themselves', () => {
+    const store = new TaskStore({});
+    store.apply({ kind: 'area.create', id: 'a1', name: 'Home' });
+    store.apply({ kind: 'area.create', id: 'a2', name: 'Work' });
+    store.apply({ kind: 'area.create', id: 'a3', name: 'Patch' });
+    store.apply({ kind: 'task.create', id: 't1', areaId: 'a1', name: 'One' });
+    store.apply({ kind: 'task.create', id: 't2', areaId: 'a1', name: 'Two' });
+    store.apply({ kind: 'task.create', id: 't3', areaId: 'a2', name: 'Three' });
+    store.apply({ kind: 'chat.assign', chatId: 'c1', taskId: 't3' });
+    const order = (): string[] => store.state().tasks.map((t) => `${t.areaId}:${t.id}`);
+
+    store.apply({ kind: 'task.place', id: 't2', areaId: 'a1', beforeId: 't1' });
+    expect(order()).toEqual(['a1:t2', 'a1:t1', 'a2:t3']);
+    // Into another area, before one of its tasks; its chats go with it.
+    store.apply({ kind: 'task.place', id: 't3', areaId: 'a1', beforeId: 't1' });
+    expect(order()).toEqual(['a1:t2', 'a1:t3', 'a1:t1']);
+    expect(store.taskOf('c1')).toBe('t3');
+    // Last in an area.
+    store.apply({ kind: 'task.place', id: 't2', areaId: 'a2', beforeId: null });
+    expect(order()).toEqual(['a1:t3', 'a1:t1', 'a2:t2']);
+
+    store.apply({ kind: 'area.place', id: 'a3', beforeId: 'a1' });
+    expect(store.state().areas.map((a) => a.id)).toEqual(['a3', 'a1', 'a2']);
+    store.apply({ kind: 'area.place', id: 'a3', beforeId: null });
+    expect(store.state().areas.map((a) => a.id)).toEqual(['a1', 'a2', 'a3']);
+
+    const before = store.state();
+    // beforeId must be a task in the target area, and things must exist.
+    expect(() =>
+      store.apply({ kind: 'task.place', id: 't1', areaId: 'a2', beforeId: 't3' }),
+    ).toThrow(TaskOpError);
+    expect(() =>
+      store.apply({ kind: 'task.place', id: 't1', areaId: 'a1', beforeId: 'nope' }),
+    ).toThrow(TaskOpError);
+    expect(() => store.apply({ kind: 'area.place', id: 'a1', beforeId: 'nope' })).toThrow(
+      TaskOpError,
+    );
+    expect(store.state()).toEqual(before);
+  });
+
   it('completing a task already ticked off elsewhere, or gone, is a quiet no-op', () => {
     const store = new TaskStore({});
     store.apply({ kind: 'area.create', id: 'a1', name: 'Home' });
@@ -268,6 +308,26 @@ describe('tasks — surface → server → every surface', () => {
         } finally {
           await c.close();
         }
+      } finally {
+        await a.close();
+        await b.close();
+      }
+    } finally {
+      await cleanUp(ctx);
+    }
+  });
+
+  it('a tasks.place frame reorders and every surface gets the new order', async () => {
+    const ctx = await setUp();
+    try {
+      ctx.built.tasks.apply({ kind: 'area.create', id: 'a1', name: 'Home' });
+      ctx.built.tasks.apply({ kind: 'area.create', id: 'a2', name: 'Work' });
+      const a = await ctx.clientFor('srf-a');
+      const b = await ctx.clientFor('srf-b');
+      try {
+        const onB = b.waitFor('tasks.state', (e) => e.areas[0]?.id === 'a2');
+        a.send({ type: 'tasks.place', op: { kind: 'area.place', id: 'a2', beforeId: 'a1' } });
+        expect((await onB).areas.map((x) => x.id)).toEqual(['a2', 'a1']);
       } finally {
         await a.close();
         await b.close();

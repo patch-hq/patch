@@ -5,13 +5,16 @@
 // stays the roster's decision, as it is for the project grouping.
 
 import type { TaskArea, TaskItem } from '@patch/wire';
+import type { DropTarget } from './taskDrop';
 
 export type TaskListEntry =
   | { kind: 'area'; area: TaskArea; open: boolean; count: number }
-  | { kind: 'task'; task: TaskItem; count: number; ticked: boolean }
-  | { kind: 'task-chat'; chatId: string; ticked: boolean }
-  | { kind: 'task-empty'; task: TaskItem }
+  | { kind: 'task'; task: TaskItem; count: number; ticked: boolean; last: boolean }
+  | { kind: 'task-chat'; chatId: string; taskId: string; ticked: boolean; last: boolean }
+  | { kind: 'task-empty'; task: TaskItem; last: boolean }
+  | { kind: 'new-task'; areaId: string }
   | { kind: 'add-task'; areaId: string }
+  | { kind: 'drop-slot'; variant: 'chat' | 'task' | 'area'; label: string }
   | { kind: 'new-area' }
   | { kind: 'unsorted'; open: boolean; count: number }
   | { kind: 'unsorted-chat'; chatId: string }
@@ -34,6 +37,8 @@ export interface TasksListInput {
   addingIn: string | null;
   /** A search or state filter is narrowing the rows: tasks and areas with nothing in them step aside. */
   narrowed: boolean;
+  /** A drag in progress: where it would land (a slot opens there) and what it carries. */
+  drag?: { kind: 'chat' | 'task' | 'area'; label: string; target: DropTarget | null };
 }
 
 export function buildTaskEntries(input: TasksListInput): TaskListEntry[] {
@@ -45,6 +50,12 @@ export function buildTaskEntries(input: TasksListInput): TaskListEntry[] {
   const shown = new Set(input.chatIds);
   const out: TaskListEntry[] = [];
 
+  const drag = input.drag;
+  const target = drag?.target ?? null;
+  const slot = (variant: 'chat' | 'task' | 'area'): void => {
+    if (drag !== undefined) out.push({ kind: 'drop-slot', variant, label: drag.label });
+  };
+
   for (const area of input.areas) {
     const tasks = input.tasks.filter((t) => t.areaId === area.id);
     const chatsOf = (t: TaskItem): string[] =>
@@ -52,24 +63,44 @@ export function buildTaskEntries(input: TasksListInput): TaskListEntry[] {
     const visible = input.narrowed ? tasks.filter((t) => chatsOf(t).length > 0) : tasks;
     if (input.narrowed && visible.length === 0) continue;
     const open = input.areaOpen(area.id);
+    if (target?.kind === 'area-place' && target.beforeId === area.id) slot('area');
     out.push({ kind: 'area', area, open, count: visible.length });
     if (!open) continue;
     for (const task of visible) {
       const chats = chatsOf(task);
       const ticked = input.ticked[task.id] === true;
-      out.push({ kind: 'task', task, count: chats.length, ticked });
-      for (const chatId of chats) out.push({ kind: 'task-chat', chatId, ticked });
-      if (chats.length === 0 && !ticked) out.push({ kind: 'task-empty', task });
+      if (target?.kind === 'task-place' && target.beforeId === task.id) slot('task');
+      // A chat slot closes the task's lit block, so its last row is not.
+      const slotAfter = target?.kind === 'chat-into' && target.taskId === task.id;
+      const bodyless = chats.length === 0 && ticked;
+      out.push({ kind: 'task', task, count: chats.length, ticked, last: bodyless && !slotAfter });
+      chats.forEach((chatId, i) =>
+        out.push({
+          kind: 'task-chat',
+          chatId,
+          taskId: task.id,
+          ticked,
+          last: i === chats.length - 1 && !slotAfter,
+        }),
+      );
+      if (chats.length === 0 && !ticked) out.push({ kind: 'task-empty', task, last: !slotAfter });
+      if (slotAfter) slot('chat');
     }
+    if (target?.kind === 'task-place' && target.areaId === area.id && target.beforeId === null)
+      slot('task');
     if (input.addingIn === area.id) out.push({ kind: 'add-task', areaId: area.id });
+    else if (!input.narrowed) out.push({ kind: 'new-task', areaId: area.id });
   }
+  if (target?.kind === 'area-place' && target.beforeId === null) slot('area');
   if (!input.narrowed) out.push({ kind: 'new-area' });
 
   const unsorted = input.chatIds.filter((id) => shown.has(id) && !taskOf.has(id));
-  if (unsorted.length > 0) {
+  // While a chat is dragged Unsorted is always there to drop on.
+  if (unsorted.length > 0 || drag?.kind === 'chat') {
     out.push({ kind: 'unsorted', open: input.unsortedOpen, count: unsorted.length });
     if (input.unsortedOpen)
       for (const chatId of unsorted) out.push({ kind: 'unsorted-chat', chatId });
+    if (target?.kind === 'chat-into' && target.taskId === null) slot('chat');
   }
   return out;
 }
@@ -84,8 +115,11 @@ export function taskEntryKey(e: TaskListEntry): string {
       return `tc-${e.chatId}`;
     case 'task-empty':
       return `te-${e.task.id}`;
+    case 'new-task':
     case 'add-task':
       return `tn-${e.areaId}`;
+    case 'drop-slot':
+      return 't-slot';
     case 'unsorted-chat':
       return `tu-${e.chatId}`;
     default:

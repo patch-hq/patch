@@ -22,6 +22,7 @@ import {
 } from '@patch/wire';
 import { Sidebar } from './components/Sidebar.js';
 import { SnoozeSheet } from './components/SnoozeSheet.js';
+import { ChoiceModal } from './components/ChoiceModal.js';
 import { GoalEditorHost } from './components/goal/GoalEditorHost.js';
 import { loadSnoozedChats } from './lib/queryRows.js';
 import { pruneDeviceCopy } from './lib/pruneDeviceCopy.js';
@@ -813,6 +814,7 @@ export function AppShell(): JSX.Element {
       <SpeechSetupModal />
       <FeatureSetupModal />
       <PromptModal />
+      <ChoiceModal />
       <TooltipHost />
     </div>
   );

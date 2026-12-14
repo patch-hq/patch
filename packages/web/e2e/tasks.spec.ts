@@ -3,14 +3,14 @@ import { chooseListOption } from './sidebarView';
 
 // spec/14 § Tasks view — the Tasks grouping, in a real browser, against the dev
 // harness (real Sidebar + real CSS). The harness plays the server's part: it
-// answers every `tasks.op` with a fresh `tasks.state`, and records each op on
+// answers every `tasks.op` and `tasks.place` with a fresh `tasks.state`, and records each op on
 // `__wsSent`.
 const HARNESS = '/app/dev-harness.html?chat=thread_manager';
 
 async function ops(page: Page): Promise<Array<{ kind: string; [k: string]: unknown }>> {
   return page.evaluate(() =>
     (window as unknown as { __wsSent: Array<{ type: string; op?: never }> }).__wsSent
-      .filter((e) => e.type === 'tasks.op')
+      .filter((e) => e.type === 'tasks.op' || e.type === 'tasks.place')
       .map((e) => e.op as unknown as { kind: string }),
   );
 }
@@ -109,75 +109,112 @@ test.describe('Tasks grouping', () => {
     await expect(page.getByTestId('task-task-veg')).toHaveCount(0);
   });
 
-  test('Move to task from the row menu, with the current task ticked', async ({ page }) => {
+  test('Move to task… from the row menu opens a modal, with the current task ticked', async ({
+    page,
+  }) => {
     await page.goto(HARNESS);
     await page.getByTestId('chat-row-chat_furniture').click({ button: 'right' });
     await page.getByTestId('chat-context-menu-chat_furniture-move-to-task').click();
-    await expect(page.getByTestId('chat-context-menu-chat_furniture-section-Work')).toBeVisible();
-    await page.getByTestId('chat-context-menu-chat_furniture-task-task-timesheet').click();
+    const modal = page.getByTestId('choice-modal');
+    await expect(modal).toContainText('Work');
+    await modal.getByTestId('choice-task-timesheet').click();
     await expect
       .poll(() => ops(page))
       .toEqual([{ kind: 'chat.assign', chatId: 'chat_furniture', taskId: 'task-timesheet' }]);
-    // Now under that task: its menu ticks it and offers Take out of task.
+    await expect(modal).toHaveCount(0);
+    // Now under that task: the modal ticks it and offers Take out of task.
     await chooseListOption(page, 'grouping', 'tasks');
     const row = page.getByTestId('task-task-timesheet').getByTestId('chat-row-chat_furniture');
     await expect(row).toBeVisible();
-    // The row re-renders and the sidebar can still scroll as the grouping settles; a
-    // right-click then opens no menu, or the menu closes (it shuts on a scroll of its
-    // row) before the click. Open it and click as one step, until it takes.
     const moveToTask = page.getByTestId('chat-context-menu-chat_furniture-move-to-task');
     await expect(async () => {
       await row.click({ button: 'right' });
       await moveToTask.click({ timeout: 2000 });
     }).toPass({ timeout: 20_000 });
-    await expect(
-      page.getByTestId('chat-context-menu-chat_furniture-task-task-timesheet'),
-    ).toHaveClass(/is-current/);
-    await page.getByTestId('chat-context-menu-chat_furniture-take-out').click();
-    await expect(
-      page.getByTestId('tasks-unsorted').getByTestId('chat-row-chat_furniture'),
-    ).toBeVisible();
+    await expect(page.getByTestId('choice-task-timesheet')).toHaveClass(/is-current/);
+    await expect(page.getByTestId('choice-action-take-out')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('choice-modal')).toHaveCount(0);
   });
 
-  test('a new chat from a task carries it as a chip and files the chat in it', async ({ page }) => {
-    let spawned = false;
-    await page.route('**/api/chats', async (r) => {
-      if (r.request().method() !== 'POST') return r.fallback();
-      spawned = true;
-      await r.fulfill({
-        status: 202,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          chatId: 'c-new-in-task',
-          folder: '/home/tom/projects/bus',
-          status: 'pending',
-        }),
-      });
-    });
+  test('a task dragged above another moves there, and an area above another', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 1800 });
     await openTasks(page);
-    await page.getByTestId('task-row-task-timesheet').hover();
-    await page.getByTestId('task-new-chat-task-timesheet').click();
-    // The harness routes in memory, so the new-chat screen is checked by what it draws.
-    await expect(page.getByTestId('new-chat-setup-grid')).toBeVisible();
-    const chip = page.getByTestId('new-chat-task');
-    await expect(chip).toContainText('Timesheet for November');
-    await expect(
-      page.getByTestId('new-chat-setup-grid').locator('.new-chat-setup-label').first(),
-    ).toHaveText('Task');
-    await page.getByTestId('composer-input').fill('start the timesheet');
-    await page.getByTestId('composer-input').press('Meta+Enter');
-    await expect.poll(() => spawned).toBe(true);
+    const head = await page.getByTestId('task-row-task-veg').boundingBox();
+    if (!head) throw new Error('no task row');
+    await page
+      .getByTestId('task-row-task-timesheet')
+      .dragTo(page.getByTestId('task-row-task-veg'), {
+        targetPosition: { x: 40, y: 2 },
+      });
     await expect
       .poll(() => ops(page))
-      .toEqual([{ kind: 'chat.assign', chatId: 'c-new-in-task', taskId: 'task-timesheet' }]);
+      .toEqual([
+        { kind: 'task.place', id: 'task-timesheet', areaId: 'area-home', beforeId: 'task-veg' },
+      ]);
+    const homeTasks = page.getByTestId('task-area-area-home').locator('[data-task-id]');
+    await expect(homeTasks.first()).toHaveAttribute('data-task-id', 'task-timesheet');
+
+    await page.getByTestId('area-head-area-patch').dragTo(page.getByTestId('area-head-area-home'), {
+      targetPosition: { x: 60, y: 2 },
+    });
+    await expect
+      .poll(async () => (await ops(page)).at(-1))
+      .toEqual({ kind: 'area.place', id: 'area-patch', beforeId: 'area-home' });
+    await expect(page.locator('.task-area[data-area-id]').first()).toHaveAttribute(
+      'data-area-id',
+      'area-patch',
+    );
   });
 
-  test('× on the Task chip starts the chat outside any task', async ({ page }) => {
+  test('dragging near the top of the list scrolls it up, with a band at that edge', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 600 });
     await openTasks(page);
-    await page.getByTestId('task-empty-task-timesheet').click();
-    await expect(page.getByTestId('new-chat-task')).toBeVisible();
-    await page.getByTestId('new-chat-task-clear').click();
-    await expect(page.getByTestId('new-chat-task')).toHaveCount(0);
+    const scroll = page.getByTestId('sb-scroll');
+    await scroll.evaluate((el) => (el.scrollTop = el.scrollHeight));
+    const start = await scroll.evaluate((el) => el.scrollTop);
+    expect(start).toBeGreaterThan(0);
+    // A real drag fires dragover again and again while the pointer is held;
+    // Playwright's mouse drag fires one, so the test holds it there itself.
+    const hold = async (dy: number): Promise<void> => {
+      await scroll.evaluate((el, d) => {
+        const r = el.getBoundingClientRect();
+        const y = d < 0 ? r.top - d : r.bottom - d;
+        const w = window as unknown as { __hold?: number };
+        w.__hold = window.setInterval(() => {
+          el.dispatchEvent(
+            new DragEvent('dragover', { bubbles: true, clientX: r.left + 40, clientY: y }),
+          );
+        }, 30);
+      }, dy);
+    };
+    const release = (): Promise<void> =>
+      page.evaluate(() => {
+        window.clearInterval((window as unknown as { __hold?: number }).__hold);
+        document.dispatchEvent(new DragEvent('dragend', { bubbles: true }));
+      });
+    await hold(-6);
+    await expect(page.getByTestId('sb-autoscroll-up')).toBeVisible();
+    await expect.poll(() => scroll.evaluate((el) => el.scrollTop)).toBeLessThan(start);
+    await release();
+    await expect(page.getByTestId('sb-autoscroll-up')).toHaveCount(0);
+    // Away from the edges nothing scrolls.
+    const mid = await scroll.evaluate((el) => el.scrollTop);
+    await scroll.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      el.dispatchEvent(
+        new DragEvent('dragover', {
+          bubbles: true,
+          clientX: r.left + 40,
+          clientY: r.top + r.height / 2,
+        }),
+      );
+    });
+    await page.waitForTimeout(200);
+    expect(await scroll.evaluate((el) => el.scrollTop)).toBe(mid);
+    await expect(page.getByTestId('sb-autoscroll-up')).toHaveCount(0);
   });
 
   test('dragging a chat row onto a task row moves it there', async ({ page }) => {

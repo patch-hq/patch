@@ -2,21 +2,165 @@
 // chats drawn under the user's areas and tasks instead of their projects.
 // Everything here is presentation of `tasks.state` plus the ops for editing it;
 // the chat rows themselves come from the caller so every row tool stays intact.
+//
+// Dragging (spec/14 § Dragging in the sidebar): a chat drops into a task (the
+// whole task is the target, not just its name) or onto Unsorted; a task drops
+// between tasks, in its own area or another; an area drops between areas. The
+// thing being dragged leaves a dashed hole, and a slot opens where it will land.
 
 import { useEffect, useRef, useState, type DragEvent, type JSX, type ReactNode } from 'react';
+import { create } from 'zustand';
 import { openPath } from '../lib/open.js';
-import { ChevronDown, ChevronRight, Check, MoreHorizontal, Plus } from 'lucide-react';
+import { ChevronDown, ChevronRight, Check, GripVertical, MoreHorizontal, Plus } from 'lucide-react';
 import type { ChatRow } from '../stores/types.js';
 import type { TaskGroup, TasksView } from '../lib/chatGroups.js';
 import { ContextMenu, useContextMenu, type ContextMenuItem } from './ContextMenu.js';
 import { createTask } from './taskMenu.js';
 import { newTaskId, sendTaskOp, useTasksStore } from '../stores/tasksStore.js';
 import { useUiStore } from '../stores/uiStore.js';
+import { choose } from '../stores/choiceStore.js';
 import { newChatForTask } from '../lib/newChat.js';
 
 /** Collapse keys share the project headers' remembered list. */
 export const areaKey = (id: string): string => `tasks:area:${id}`;
 export const UNSORTED_KEY = 'tasks:unsorted';
+
+export const CHAT_MIME = 'application/x-patch-chat';
+export const TASK_MIME = 'application/x-patch-task';
+export const AREA_MIME = 'application/x-patch-area';
+
+type Drag = { kind: 'chat' | 'task' | 'area'; id: string; name: string };
+/** Where a drop would land. `beforeId: null` is last. */
+export type DropTarget =
+  | { kind: 'into-task'; taskId: string }
+  | { kind: 'unsorted' }
+  | { kind: 'task-before'; areaId: string; beforeId: string | null }
+  | { kind: 'area-before'; beforeId: string | null };
+
+interface DragState {
+  /** What the list draws as being dragged; set just after the browser's picture of it. */
+  drag: Drag | null;
+  target: DropTarget | null;
+  aim(t: DropTarget | null): void;
+  end(): void;
+}
+
+/**
+ * What is being dragged, known from the dragstart itself. The drawn state
+ * (`drag` in the store) follows a tick later, so redrawing the list cannot
+ * change the picture the browser takes; drops are judged on this one, so the
+ * first dragover is never missed.
+ */
+let live: Drag | null = null;
+export const liveDrag = (): Drag | null => live;
+
+export const useTaskDrag = create<DragState>((set, get) => ({
+  drag: null,
+  target: null,
+  aim: (target) => {
+    if (JSON.stringify(get().target) !== JSON.stringify(target)) set({ target });
+  },
+  end: () => {
+    live = null;
+    set({ drag: null, target: null });
+  },
+}));
+
+/** Start a drag: known at once, drawn once the browser has its picture. */
+function startDrag(d: Drag, after?: () => void): void {
+  live = d;
+  setTimeout(() => {
+    if (live !== d) return;
+    after?.();
+    useTaskDrag.setState({ drag: d, target: null });
+  }, 0);
+}
+
+const sameTarget = (a: DropTarget | null, b: DropTarget): boolean =>
+  a !== null && JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * Where a drop at `y` over `el` would land for `drag`, read from the
+ * data attributes the list draws. Null when there is nowhere to drop.
+ */
+export function dropTargetAt(el: Element, y: number, drag: Drag): DropTarget | null {
+  if (drag.kind === 'chat') {
+    const task = el.closest<HTMLElement>('[data-task-id]');
+    if (task !== null) {
+      if (task.dataset.done === 'true') return null;
+      return { kind: 'into-task', taskId: task.dataset.taskId! };
+    }
+    if (el.closest('[data-unsorted]') !== null) return { kind: 'unsorted' };
+    return null;
+  }
+  if (drag.kind === 'task') {
+    const task = el.closest<HTMLElement>('[data-task-id]');
+    if (task !== null) {
+      const head = task.querySelector('.task-row')!.getBoundingClientRect();
+      const before = y < head.top + head.height / 2;
+      return {
+        kind: 'task-before',
+        areaId: task.dataset.areaId!,
+        beforeId: before ? task.dataset.taskId! : (task.dataset.nextId ?? null),
+      };
+    }
+    const area = el.closest<HTMLElement>('[data-area-id]');
+    if (area === null) return null;
+    const onHead = el.closest('.folder-head') !== null;
+    return {
+      kind: 'task-before',
+      areaId: area.dataset.areaId!,
+      beforeId: onHead ? (area.dataset.firstTaskId ?? null) : null,
+    };
+  }
+  const area = el.closest<HTMLElement>('[data-area-id]');
+  if (area === null)
+    return el.closest('[data-tasks-end]') ? { kind: 'area-before', beforeId: null } : null;
+  const head = area.querySelector('.folder-head')!.getBoundingClientRect();
+  const before = y < head.top + head.height / 2;
+  return {
+    kind: 'area-before',
+    beforeId: before ? area.dataset.areaId! : (area.dataset.nextAreaId ?? null),
+  };
+}
+
+/** The op a drop sends, or null when it would change nothing. */
+export function dropOp(
+  drag: Drag,
+  target: DropTarget,
+  view: TasksView,
+): Parameters<typeof sendTaskOp>[0] | null {
+  if (drag.kind === 'chat') {
+    const inTask = view.areas
+      .flatMap((a) => a.tasks)
+      .find((t) => t.rows.some((r) => r.chatId === drag.id));
+    if (target.kind === 'into-task') {
+      return inTask?.id === target.taskId
+        ? null
+        : { kind: 'chat.assign', chatId: drag.id, taskId: target.taskId };
+    }
+    if (target.kind === 'unsorted') {
+      return inTask === undefined ? null : { kind: 'chat.assign', chatId: drag.id, taskId: null };
+    }
+    return null;
+  }
+  if (drag.kind === 'task' && target.kind === 'task-before') {
+    const area = view.areas.find((a) => a.tasks.some((t) => t.id === drag.id));
+    const ids = area?.tasks.map((t) => t.id) ?? [];
+    const next = ids[ids.indexOf(drag.id) + 1] ?? null;
+    if (area?.id === target.areaId && (target.beforeId === drag.id || target.beforeId === next)) {
+      return null;
+    }
+    return { kind: 'task.place', id: drag.id, areaId: target.areaId, beforeId: target.beforeId };
+  }
+  if (drag.kind === 'area' && target.kind === 'area-before') {
+    const ids = view.areas.map((a) => a.id);
+    const next = ids[ids.indexOf(drag.id) + 1] ?? null;
+    if (target.beforeId === drag.id || target.beforeId === next) return null;
+    return { kind: 'area.place', id: drag.id, beforeId: target.beforeId };
+  }
+  return null;
+}
 
 /** An input that takes a name in place: ⏎ commits, Esc or a blank ⏎ cancels. */
 function InlineName({
@@ -55,19 +199,36 @@ function InlineName({
   );
 }
 
+/** The slot a drop would fill, labelled with what is being dragged. */
+function DropSlot({ kind, name }: { kind: 'chat' | 'task' | 'area'; name: string }): JSX.Element {
+  return (
+    <div className={`drop-slot drop-slot-${kind}`} data-testid={`drop-slot-${kind}`} aria-hidden>
+      <span>{name}</span>
+    </div>
+  );
+}
+
 function TaskBlock({
   task,
-  areas,
+  nextId,
   renderRow,
 }: {
   task: TaskGroup;
-  areas: ReadonlyArray<{ id: string; name: string }>;
+  nextId: string | null;
   renderRow: (row: ChatRow) => ReactNode;
 }): JSX.Element {
   const pending = useTasksStore((s) => s.pending[task.id]);
   const done = pending !== undefined;
   const menu = useContextMenu();
-  const [dropOver, setDropOver] = useState(false);
+  const drag = useTaskDrag((s) => s.drag);
+  const into = useTaskDrag(
+    (s) =>
+      s.drag?.kind === 'chat' &&
+      s.target?.kind === 'into-task' &&
+      s.target.taskId === task.id &&
+      !task.rows.some((r) => r.chatId === s.drag?.id),
+  );
+  const lifted = drag?.kind === 'task' && drag.id === task.id;
 
   const items = (): ContextMenuItem[] => [
     {
@@ -86,18 +247,9 @@ function TaskBlock({
     },
     {
       id: 'move-area',
-      label: 'Move to area',
+      label: 'Move to area…',
       icon: null,
-      run: () => undefined,
-      submenu: areas.map((a) => ({
-        id: `area-${a.id}`,
-        label: a.name,
-        icon: null,
-        current: a.id === task.areaId,
-        run: () => {
-          if (a.id !== task.areaId) sendTaskOp({ kind: 'task.move', id: task.id, areaId: a.id });
-        },
-      })),
+      run: () => void moveTaskToArea(task),
     },
     {
       id: 'delete',
@@ -124,26 +276,34 @@ function TaskBlock({
   };
 
   return (
-    <div className={`task${done ? ' is-done' : ''}`} data-testid={`task-${task.id}`} role="list">
+    <div
+      className={`task${done ? ' is-done' : ''}${into ? ' drop-into' : ''}${lifted ? ' drag-source' : ''}`}
+      data-testid={`task-${task.id}`}
+      data-task-id={task.id}
+      data-area-id={task.areaId}
+      {...(nextId !== null ? { 'data-next-id': nextId } : {})}
+      {...(done ? { 'data-done': 'true' } : {})}
+      role="list"
+    >
       <div
-        className={`task-row${dropOver ? ' drop-target' : ''}`}
+        className="task-row"
         role="listitem"
         data-testid={`task-row-${task.id}`}
+        draggable={!done}
+        onDragStart={(e: DragEvent) => {
+          e.stopPropagation();
+          e.dataTransfer.setData(TASK_MIME, task.id);
+          e.dataTransfer.effectAllowed = 'move';
+          startDrag({ kind: 'task', id: task.id, name: task.name });
+        }}
+        onDragEnd={() => useTaskDrag.getState().end()}
         onContextMenu={menu.openAt}
-        onDragOver={(e: DragEvent) => {
-          if (done || !e.dataTransfer.types.includes('application/x-patch-chat')) return;
-          e.preventDefault();
-          setDropOver(true);
-        }}
-        onDragLeave={() => setDropOver(false)}
-        onDrop={(e: DragEvent) => {
-          setDropOver(false);
-          const chatId = e.dataTransfer.getData('application/x-patch-chat');
-          if (done || chatId === '') return;
-          e.preventDefault();
-          sendTaskOp({ kind: 'chat.assign', chatId, taskId: task.id });
-        }}
       >
+        {done ? null : (
+          <span className="drag-grip" aria-hidden>
+            <GripVertical size={14} />
+          </span>
+        )}
         <button
           type="button"
           className="task-tick"
@@ -202,9 +362,9 @@ function TaskBlock({
         )}
       </div>
       <div className="task-chats">
-        {task.rows.length > 0 ? (
-          task.rows.map((r) => renderRow(r))
-        ) : done ? null : (
+        {task.rows.map((r) => renderRow(r))}
+        {into && drag !== null ? <DropSlot kind="chat" name={drag.name} /> : null}
+        {task.rows.length > 0 || into || done ? null : (
           <button
             type="button"
             className="task-empty"
@@ -227,22 +387,59 @@ function TaskBlock({
   );
 }
 
+/** Move a task to another area, chosen in the choice modal. */
+async function moveTaskToArea(task: TaskGroup): Promise<void> {
+  const { areas } = useTasksStore.getState();
+  const picked = await choose({
+    title: 'Move to area',
+    subtitle: task.name,
+    options: areas.map((a) => ({ id: a.id, label: a.name, current: a.id === task.areaId })),
+    addLabel: 'New area…',
+  });
+  if (picked === null) return;
+  if (picked.kind === 'option') {
+    if (picked.id !== task.areaId)
+      sendTaskOp({ kind: 'task.move', id: task.id, areaId: picked.id });
+    return;
+  }
+  if (picked.kind !== 'add') return;
+  const name = await useUiStore
+    .getState()
+    .prompt({ title: 'New area', placeholder: 'Area name', confirmLabel: 'Create' });
+  if (name === null || name.trim() === '') return;
+  const areaId = newTaskId('area');
+  if (sendTaskOp({ kind: 'area.create', id: areaId, name: name.trim() })) {
+    sendTaskOp({ kind: 'task.move', id: task.id, areaId });
+  }
+}
+
 function AreaBlock({
   area,
-  areas,
+  nextAreaId,
   collapsed,
   onToggle,
   renderRow,
 }: {
   area: TasksView['areas'][number];
-  areas: ReadonlyArray<{ id: string; name: string }>;
+  nextAreaId: string | null;
   collapsed: boolean;
   onToggle: () => void;
   renderRow: (row: ChatRow) => ReactNode;
 }): JSX.Element {
   const menu = useContextMenu();
   const [adding, setAdding] = useState(false);
+  const drag = useTaskDrag((s) => s.drag);
+  const target = useTaskDrag((s) => s.target);
   const rowCount = area.tasks.reduce((n, t) => n + t.rows.length, 0);
+  // While an area is dragged every area folds to its header, so the targets are short.
+  const folded = collapsed || drag?.kind === 'area';
+  const lifted = drag?.kind === 'area' && drag.id === area.id;
+  const taskSlotBefore = (beforeId: string | null): boolean =>
+    drag?.kind === 'task' &&
+    target?.kind === 'task-before' &&
+    target.areaId === area.id &&
+    target.beforeId === beforeId;
+  const slot = drag !== null ? <DropSlot kind="task" name={drag.name} /> : null;
   const items = (): ContextMenuItem[] => [
     {
       id: 'rename',
@@ -280,8 +477,28 @@ function AreaBlock({
     },
   ];
   return (
-    <section className="sb-folder task-area" data-testid={`task-area-${area.id}`}>
-      <div className="folder-head" onContextMenu={menu.openAt} data-testid={`area-head-${area.id}`}>
+    <section
+      className={`sb-folder task-area${lifted ? ' drag-source' : ''}`}
+      data-testid={`task-area-${area.id}`}
+      data-area-id={area.id}
+      {...(nextAreaId !== null ? { 'data-next-area-id': nextAreaId } : {})}
+      {...(area.tasks[0] !== undefined ? { 'data-first-task-id': area.tasks[0].id } : {})}
+    >
+      <div
+        className="folder-head"
+        onContextMenu={menu.openAt}
+        data-testid={`area-head-${area.id}`}
+        draggable
+        onDragStart={(e: DragEvent) => {
+          e.dataTransfer.setData(AREA_MIME, area.id);
+          e.dataTransfer.effectAllowed = 'move';
+          startDrag({ kind: 'area', id: area.id, name: area.name });
+        }}
+        onDragEnd={() => useTaskDrag.getState().end()}
+      >
+        <span className="drag-grip" aria-hidden>
+          <GripVertical size={14} />
+        </span>
         <button
           type="button"
           className="folder-head-toggle"
@@ -290,53 +507,63 @@ function AreaBlock({
           aria-label={`${collapsed ? 'Expand' : 'Collapse'} ${area.name}`}
           onClick={onToggle}
         >
-          {collapsed ? (
+          {folded ? (
             <ChevronRight size={13} aria-hidden className="folder-head-chev" />
           ) : (
             <ChevronDown size={13} aria-hidden className="folder-head-chev" />
           )}
           <span className="folder-head-label">{area.name}</span>
         </button>
-        {collapsed ? (
+        {folded ? (
           <span className="folder-head-count" data-testid={`area-count-${area.id}`}>
             {rowCount}
           </span>
         ) : null}
-        <span className="folder-head-actions">
-          <button
-            type="button"
-            className="folder-archive-btn"
-            data-testid={`area-add-task-${area.id}`}
-            title={`New task in ${area.name}`}
-            aria-label={`New task in ${area.name}`}
-            onClick={() => {
-              if (collapsed) onToggle();
-              setAdding(true);
-            }}
-          >
-            <Plus size={13} aria-hidden />
-          </button>
-        </span>
       </div>
-      {collapsed
-        ? null
-        : area.tasks.map((t) => (
-            <TaskBlock key={t.id} task={t} areas={areas} renderRow={renderRow} />
-          ))}
-      {!collapsed && adding ? (
-        <div className="task-row task-new">
-          <span className="task-tick" aria-hidden="true" />
-          <InlineName
-            placeholder="New task"
-            testId={`area-new-task-input-${area.id}`}
-            onCommit={(name) => {
-              setAdding(false);
-              createTask(name, area.id);
-            }}
-            onCancel={() => setAdding(false)}
-          />
-        </div>
-      ) : null}
+      {folded ? (
+        taskSlotBefore(null) ? (
+          slot
+        ) : null
+      ) : (
+        <>
+          {area.tasks.map((t, i) => [
+            taskSlotBefore(t.id) ? <div key={`slot/${t.id}`}>{slot}</div> : null,
+            <TaskBlock
+              key={t.id}
+              task={t}
+              nextId={area.tasks[i + 1]?.id ?? null}
+              renderRow={renderRow}
+            />,
+          ])}
+          {taskSlotBefore(null) ? slot : null}
+          {adding ? (
+            <div className="task-row task-new">
+              <span className="task-tick" aria-hidden="true" />
+              <InlineName
+                placeholder="New task"
+                testId={`area-new-task-input-${area.id}`}
+                onCommit={(name) => {
+                  setAdding(false);
+                  createTask(name, area.id);
+                }}
+                onCancel={() => setAdding(false)}
+              />
+            </div>
+          ) : (
+            <button
+              type="button"
+              className="add-task"
+              data-testid={`area-add-task-${area.id}`}
+              onClick={() => setAdding(true)}
+            >
+              <span className="add-task-tick" aria-hidden>
+                <Plus size={10} />
+              </span>
+              <span>New task</span>
+            </button>
+          )}
+        </>
+      )}
       <ContextMenu
         anchor={menu.anchor}
         items={menu.anchor === null ? [] : items()}
@@ -346,6 +573,35 @@ function AreaBlock({
       />
     </section>
   );
+}
+
+/** Chats dragged from anywhere in the sidebar: read the id and name off the row. */
+function useChatDragWatch(): void {
+  useEffect(() => {
+    let source: Element | null = null;
+    const onStart = (e: globalThis.DragEvent): void => {
+      if (!e.dataTransfer?.types.includes(CHAT_MIME)) return;
+      const row = (e.target as Element | null)?.closest?.('[data-testid^="chat-row-"]');
+      if (!row) return;
+      const id = row.getAttribute('data-testid')!.slice('chat-row-'.length);
+      const name = row.getAttribute('title') ?? row.querySelector('.name')?.textContent ?? '';
+      source = row;
+      startDrag({ kind: 'chat', id, name }, () => source?.classList.add('drag-source'));
+    };
+    const onEnd = (): void => {
+      source?.classList.remove('drag-source');
+      source = null;
+      if (live?.kind === 'chat') useTaskDrag.getState().end();
+    };
+    // Bubble phase: the row's own dragstart (React's, at the root) has set its data by then.
+    document.addEventListener('dragstart', onStart);
+    document.addEventListener('dragend', onEnd);
+    return () => {
+      document.removeEventListener('dragstart', onStart);
+      document.removeEventListener('dragend', onEnd);
+      onEnd();
+    };
+  }, []);
 }
 
 export function TasksList({
@@ -363,53 +619,109 @@ export function TasksList({
 }): JSX.Element {
   const loadError = useTasksStore((s) => s.loadError);
   const [addingArea, setAddingArea] = useState(false);
-  const areaRefs = view.areas.map((a) => ({ id: a.id, name: a.name }));
   const unsortedCollapsed = collapsedFolders.includes(UNSORTED_KEY);
+  const drag = useTaskDrag((s) => s.drag);
+  const target = useTaskDrag((s) => s.target);
+  useChatDragWatch();
+  const areaSlotBefore = (beforeId: string | null): boolean =>
+    drag?.kind === 'area' && target?.kind === 'area-before' && target.beforeId === beforeId;
+  const areaSlot = drag !== null ? <DropSlot kind="area" name={drag.name} /> : null;
+  const unsortedInto = drag?.kind === 'chat' && target?.kind === 'unsorted';
+
+  const onDragOver = (e: DragEvent<HTMLDivElement>): void => {
+    const d = live;
+    if (d === null) return;
+    const t = dropTargetAt(e.target as Element, e.clientY, d);
+    if (t === null || dropOp(d, t, view) === null) {
+      // Keep the slot steady while the pointer crosses the slot itself.
+      if ((e.target as Element).closest('.drop-slot') !== null) {
+        e.preventDefault();
+        return;
+      }
+      useTaskDrag.getState().aim(null);
+      return;
+    }
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    if (!sameTarget(useTaskDrag.getState().target, t)) useTaskDrag.getState().aim(t);
+  };
+  const onDrop = (e: DragEvent<HTMLDivElement>): void => {
+    const d = live;
+    // The slot drawn is where it lands; the slot itself carries no place of its own.
+    const t =
+      d === null
+        ? null
+        : (useTaskDrag.getState().target ?? dropTargetAt(e.target as Element, e.clientY, d));
+    useTaskDrag.getState().end();
+    if (d === null || t === null) return;
+    const op = dropOp(d, t, view);
+    if (op === null) return;
+    e.preventDefault();
+    sendTaskOp(op);
+  };
+
   return (
-    <div className="tasks-list" data-testid="tasks-list">
+    <div
+      className={`tasks-list${drag !== null ? ' is-dragging' : ''}`}
+      data-testid="tasks-list"
+      onDragOver={onDragOver}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null))
+          useTaskDrag.getState().aim(null);
+      }}
+      onDrop={onDrop}
+    >
       {loadError !== null ? (
         <div className="empty-hint" data-testid="tasks-load-error">
           Tasks couldn&apos;t be read. The file was set aside on the server.
         </div>
       ) : (
-        view.areas.map((a) => (
+        view.areas.map((a, i) => [
+          areaSlotBefore(a.id) ? <div key={`slot/${a.id}`}>{areaSlot}</div> : null,
           <AreaBlock
             key={a.id}
             area={a}
-            areas={areaRefs}
+            nextAreaId={view.areas[i + 1]?.id ?? null}
             collapsed={collapsedFolders.includes(areaKey(a.id))}
             onToggle={() => toggleCollapsed(areaKey(a.id))}
             renderRow={renderRow}
-          />
-        ))
+          />,
+        ])
       )}
+      {areaSlotBefore(null) ? areaSlot : null}
       {loadError === null ? (
-        addingArea ? (
-          <div className="task-row task-new">
-            <InlineName
-              placeholder="New area"
-              testId="new-area-input"
-              onCommit={(name) => {
-                setAddingArea(false);
-                sendTaskOp({ kind: 'area.create', id: newTaskId('area'), name });
-              }}
-              onCancel={() => setAddingArea(false)}
-            />
-          </div>
-        ) : (
-          <button
-            type="button"
-            className="add-area"
-            data-testid="new-area"
-            onClick={() => setAddingArea(true)}
-          >
-            <Plus size={13} aria-hidden />
-            <span>New area</span>
-          </button>
-        )
+        <div data-tasks-end>
+          {addingArea ? (
+            <div className="task-row task-new add-area-new">
+              <InlineName
+                placeholder="New area"
+                testId="new-area-input"
+                onCommit={(name) => {
+                  setAddingArea(false);
+                  sendTaskOp({ kind: 'area.create', id: newTaskId('area'), name });
+                }}
+                onCancel={() => setAddingArea(false)}
+              />
+            </div>
+          ) : (
+            <button
+              type="button"
+              className="add-area"
+              data-testid="new-area"
+              onClick={() => setAddingArea(true)}
+            >
+              <Plus size={13} aria-hidden />
+              <span>New area</span>
+            </button>
+          )}
+        </div>
       ) : null}
-      {view.unsorted.length > 0 ? (
-        <section className="sb-folder task-area" data-testid="tasks-unsorted">
+      {view.unsorted.length > 0 || drag?.kind === 'chat' ? (
+        <section
+          className={`sb-folder task-area${unsortedInto ? ' drop-into' : ''}`}
+          data-testid="tasks-unsorted"
+          data-unsorted
+        >
           <div className="folder-head">
             <button
               type="button"
@@ -431,6 +743,7 @@ export function TasksList({
             ) : null}
           </div>
           {unsortedCollapsed ? null : view.unsorted.map((r) => renderUnsortedRow(r))}
+          {unsortedInto && drag !== null ? <DropSlot kind="chat" name={drag.name} /> : null}
         </section>
       ) : null}
     </div>

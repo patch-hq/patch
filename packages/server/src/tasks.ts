@@ -199,6 +199,37 @@ export class TaskStore {
         this.data.tasks.push(t);
         break;
       }
+      case 'task.place': {
+        this.area(op.areaId);
+        const t = this.openTask(op.id);
+        if (op.beforeId === op.id) break;
+        const rest = this.data.tasks.filter((x) => x !== t);
+        let at = rest.length;
+        if (op.beforeId !== null) {
+          at = rest.findIndex((x) => x.id === op.beforeId && x.doneAt === undefined);
+          if (at === -1) throw new TaskOpError(`no open task ${op.beforeId}`);
+          if (rest[at]!.areaId !== op.areaId) {
+            throw new TaskOpError(`task ${op.beforeId} is not in area ${op.areaId}`);
+          }
+        }
+        t.areaId = op.areaId;
+        rest.splice(at, 0, t);
+        this.data.tasks = rest;
+        break;
+      }
+      case 'area.place': {
+        const a = this.area(op.id);
+        if (op.beforeId === op.id) break;
+        const rest = this.data.areas.filter((x) => x !== a);
+        let at = rest.length;
+        if (op.beforeId !== null) {
+          at = rest.findIndex((x) => x.id === op.beforeId);
+          if (at === -1) throw new TaskOpError(`no area ${op.beforeId}`);
+        }
+        rest.splice(at, 0, a);
+        this.data.areas = rest;
+        break;
+      }
       case 'task.delete':
         this.openTask(op.id);
         this.data.tasks = this.data.tasks.filter((t) => t.id !== op.id);

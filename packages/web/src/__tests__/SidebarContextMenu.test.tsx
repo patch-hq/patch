@@ -124,8 +124,8 @@ describe('sidebar row context menu', () => {
       'Duplicate chat',
       'Pin',
       'Set goal',
-      'Move to task',
-      'Snooze',
+      'Move to task…',
+      'Snooze…',
       'Snooze until done',
       'Hide',
       'Archive',
@@ -198,35 +198,14 @@ describe('sidebar row context menu', () => {
     expect(screen.queryByTestId(MENU)).toBeNull();
   });
 
-  it('Snooze expands to time choices; a preset snoozes at once, Pick a time opens the sheet', async () => {
+  it('Snooze… opens the Snooze sheet, with no menu inside the menu, applying nothing until chosen', async () => {
     useChatStore.getState().hydrate([rowFixture()]);
     const snooze = vi.spyOn(api, 'snoozeChat').mockResolvedValue(undefined as never);
     renderSidebar();
 
     rightClick(screen.getByTestId('chat-row-c1'));
-    expect(screen.queryByTestId(`${MENU}-snooze-1-hour`)).toBeNull();
     fireEvent.click(screen.getByTestId(`${MENU}-snooze`));
-    expect(screen.getByTestId(MENU)).toBeTruthy();
-    expect(snooze).not.toHaveBeenCalled();
-
-    const before = Date.now();
-    await act(async () => {
-      fireEvent.click(screen.getByTestId(`${MENU}-snooze-1-hour`));
-    });
     expect(screen.queryByTestId(MENU)).toBeNull();
-    const until = useChatStore.getState().chats['c1']?.snoozedUntil as number;
-    expect(until).toBeGreaterThanOrEqual(before + 3_600_000);
-    expect(snooze).toHaveBeenCalledWith('c1', until, expect.any(String), false);
-  });
-
-  it('Snooze → Pick a time opens the Snooze sheet, applying nothing until chosen', async () => {
-    useChatStore.getState().hydrate([rowFixture()]);
-    const snooze = vi.spyOn(api, 'snoozeChat').mockResolvedValue(undefined as never);
-    renderSidebar();
-
-    rightClick(screen.getByTestId('chat-row-c1'));
-    fireEvent.click(screen.getByTestId(`${MENU}-snooze`));
-    fireEvent.click(screen.getByTestId(`${MENU}-snooze-custom`));
     expect(useUiStore.getState().snoozeSheet).toEqual({ kind: 'chat', chatId: 'c1' });
     expect(screen.getByTestId('snooze-sheet')).toBeTruthy();
     expect(snooze).not.toHaveBeenCalled();

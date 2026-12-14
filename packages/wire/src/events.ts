@@ -5939,7 +5939,7 @@ export const TasksStateEvent = z
   .strict();
 export type TasksStateEvent = z.infer<typeof TasksStateEvent>;
 
-export const TaskOp = z.discriminatedUnion('kind', [
+const TASK_EDIT_OPS = [
   z.object({ kind: z.literal('area.create'), id: z.string().min(1), name: TaskName }).strict(),
   z.object({ kind: z.literal('area.rename'), id: z.string().min(1), name: TaskName }).strict(),
   z.object({ kind: z.literal('area.delete'), id: z.string().min(1) }).strict(),
@@ -5964,12 +5964,55 @@ export const TaskOp = z.discriminatedUnion('kind', [
       taskId: z.string().min(1).nullable(),
     })
     .strict(),
-]);
+] as const;
+const TASK_PLACE_OPS = [
+  /** Put a task in `areaId` just before `beforeId` (a task there), or last when null. */
+  z
+    .object({
+      kind: z.literal('task.place'),
+      id: z.string().min(1),
+      areaId: z.string().min(1),
+      beforeId: z.string().min(1).nullable(),
+    })
+    .strict(),
+  /** Put an area just before `beforeId`, or last when null. */
+  z
+    .object({
+      kind: z.literal('area.place'),
+      id: z.string().min(1),
+      beforeId: z.string().min(1).nullable(),
+    })
+    .strict(),
+] as const;
+/** An edit that travels in `tasks.op`. */
+export const TaskEditOp = z.discriminatedUnion('kind', [...TASK_EDIT_OPS]);
+export type TaskEditOp = z.infer<typeof TaskEditOp>;
+/**
+ * A reorder. It travels in its own `tasks.place` frame: a server older than it drops an
+ * unknown frame quietly, where an unknown op inside `tasks.op` would close the socket.
+ */
+export const TaskPlaceOp = z.discriminatedUnion('kind', [...TASK_PLACE_OPS]);
+export type TaskPlaceOp = z.infer<typeof TaskPlaceOp>;
+/** Any change to the list, whichever frame carries it. */
+export const TaskOp = z.discriminatedUnion('kind', [...TASK_EDIT_OPS, ...TASK_PLACE_OPS]);
 export type TaskOp = z.infer<typeof TaskOp>;
 
 /** Surface → server: one change to the list. */
-export const TasksOpEvent = z.object({ type: z.literal('tasks.op'), op: TaskOp }).strict();
+export const TasksOpEvent = z.object({ type: z.literal('tasks.op'), op: TaskEditOp }).strict();
 export type TasksOpEvent = z.infer<typeof TasksOpEvent>;
+
+/** Surface → server: move a task or an area. */
+export const TasksPlaceEvent = z
+  .object({ type: z.literal('tasks.place'), op: TaskPlaceOp })
+  .strict();
+export type TasksPlaceEvent = z.infer<typeof TasksPlaceEvent>;
+
+/** The frame that carries `op`. */
+export function taskOpFrame(op: TaskOp): TasksOpEvent | TasksPlaceEvent {
+  return op.kind === 'task.place' || op.kind === 'area.place'
+    ? { type: 'tasks.place', op }
+    : { type: 'tasks.op', op };
+}
 
 /** Surface → server: this new-chat draft now looks like `draft`. Whitespace-only text is a remove. */
 export const NewChatDraftSetEvent = z
@@ -12065,6 +12108,7 @@ export const WireEvent = z.discriminatedUnion('type', [
   NewChatDraftAttachmentsListEvent,
   TasksStateEvent,
   TasksOpEvent,
+  TasksPlaceEvent,
   // Host controls (spec/03 § Host events)
   HostRenameEvent,
   HostSetManagerEvent,
@@ -12437,6 +12481,7 @@ export const EVENT_SCHEMAS = {
   'new_chat_draft.attachments_list': NewChatDraftAttachmentsListEvent,
   'tasks.state': TasksStateEvent,
   'tasks.op': TasksOpEvent,
+  'tasks.place': TasksPlaceEvent,
   'host.rename': HostRenameEvent,
   'host.set_manager': HostSetManagerEvent,
   'host.removed': HostRemovedEvent,

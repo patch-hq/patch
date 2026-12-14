@@ -541,15 +541,167 @@ a.drop-target,
   display: flex;
   align-items: center;
   gap: 6px;
-  margin: 6px 0 4px;
-  padding: 6px 20px;
+  width: calc(100% - 40px);
+  margin: 6px 20px 14px;
+  padding: 10px 0 4px;
   border: 0;
+  border-top: 1px solid var(--line-soft);
   background: transparent;
   cursor: pointer;
   font: inherit;
   font-size: var(--text-min);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
   color: var(--ink-3);
 }
 .add-area:hover {
   color: var(--ink-2);
+}
+
+/* New task: a ghost task at the end of each area, set apart from New area. */
+.add-task {
+  display: grid;
+  grid-template-columns: 18px 1fr;
+  align-items: center;
+  column-gap: 8px;
+  width: calc(100% - var(--sb-inset) - var(--sb-inset-right));
+  margin: 2px var(--sb-inset-right) 6px var(--sb-inset);
+  padding: 6px 14px;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  font: inherit;
+  font-size: var(--text-min);
+  color: var(--ink-3);
+  text-align: left;
+  cursor: pointer;
+}
+.add-task:hover {
+  background: var(--bg-soft);
+  color: var(--ink-2);
+}
+.add-task-tick {
+  width: 16px;
+  height: 16px;
+  box-sizing: border-box;
+  border: 1.5px dashed var(--ink-faint);
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+}
+
+/* Dragging in the Tasks view (spec/14 § Dragging in the sidebar). */
+.task-row,
+.task-area > .folder-head {
+  position: relative;
+}
+.task-area > .folder-head[draggable='true'],
+.task-row[draggable='true'] {
+  cursor: grab;
+}
+.drag-grip {
+  position: absolute;
+  left: -12px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: none;
+  color: var(--ink-faint);
+  pointer-events: none;
+}
+.task-area > .folder-head .drag-grip {
+  left: 4px;
+}
+.task-row:hover .drag-grip,
+.task-area > .folder-head:hover .drag-grip {
+  display: inline-flex;
+}
+.tasks-list.is-dragging .row-tools,
+.tasks-list.is-dragging .drag-grip {
+  display: none;
+}
+.tasks-list.is-dragging .task-count {
+  display: inline;
+}
+/* What is being moved leaves a dashed hole behind. */
+.sb-row.drag-source,
+.task.drag-source > .task-row,
+.task-area.drag-source > .folder-head {
+  outline: 1.5px dashed var(--line);
+  outline-offset: -2px;
+  border-radius: var(--radius);
+}
+.sb-row.drag-source > *,
+.task.drag-source,
+.task-area.drag-source > .folder-head {
+  opacity: 0.35;
+}
+/* The task (or Unsorted) a chat will land in lights up as a whole. */
+.task.drop-into,
+.task-area.drop-into {
+  background: var(--accent-tint);
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+  border-radius: var(--radius-lg);
+}
+/* The slot opens where the drop will land. */
+.drop-slot {
+  display: flex;
+  align-items: center;
+  height: 34px;
+  box-sizing: border-box;
+  margin: 2px var(--sb-inset-right) 2px var(--sb-inset);
+  padding-left: 40px;
+  border: 1.5px dashed var(--accent);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  font-size: var(--text-min);
+  color: var(--accent-strong);
+}
+.drop-slot > span {
+  opacity: 0.6;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.drop-slot-task {
+  font-weight: 600;
+  margin-top: 6px;
+  margin-bottom: 6px;
+}
+.drop-slot-area {
+  margin: 8px 12px;
+  padding-left: 26px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+/* Near the list's top or bottom edge a drag scrolls it; the edge says so. */
+.sb-autoscroll {
+  position: fixed;
+  z-index: var(--z-overlay);
+  height: 48px;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+  color: var(--accent-strong);
+}
+.sb-autoscroll.is-up {
+  align-items: flex-start;
+  padding-top: 4px;
+  border-top: 2px solid var(--accent);
+  background: linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--accent) 22%, transparent),
+    transparent
+  );
+}
+.sb-autoscroll.is-down {
+  align-items: flex-end;
+  padding-bottom: 4px;
+  border-bottom: 2px solid var(--accent);
+  background: linear-gradient(
+    to top,
+    color-mix(in srgb, var(--accent) 22%, transparent),
+    transparent
+  );
 }
