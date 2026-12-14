@@ -12,6 +12,7 @@
 import { create } from 'zustand';
 import {
   errorCopy,
+  taskOpFrame,
   type TaskArea,
   type TaskItem,
   type TaskOp,
@@ -71,7 +72,7 @@ export function sendTaskOp(op: TaskOp): boolean {
       .pushError(errorCopy.failed('edit'), { detail: 'Not connected to the server' });
     return false;
   }
-  ws.send({ type: 'tasks.op', op });
+  ws.send(taskOpFrame(op));
   return true;
 }
 

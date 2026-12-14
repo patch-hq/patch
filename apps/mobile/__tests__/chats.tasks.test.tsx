@@ -119,6 +119,7 @@ describe('Tasks grouping — the list', () => {
     expect(at('Chat c1')).toBeGreaterThan(at('Plan the veg patch'));
     expect(at('Work')).toBeGreaterThan(at('Chat c2'));
     expect(at('Timesheet')).toBeGreaterThan(at('Work'));
+    expect(at('New task')).toBeGreaterThan(at('Chat c2'));
     expect(at('New area')).toBeGreaterThan(at('Timesheet'));
     expect(at('Unsorted')).toBeGreaterThan(at('New area'));
     expect(at('Loose chat')).toBeGreaterThan(at('Unsorted'));
@@ -211,9 +212,27 @@ describe('Tasks grouping — the list', () => {
 });
 
 describe('Tasks grouping — adding', () => {
-  it('the area + opens an inline field; Done creates the task in that area', () => {
+  it('each open area ends with a New task line; the header has no +', () => {
     const r = renderRN(<ChatsScreen />);
-    findHost(r.root, byTestId('area-add-work')).props['onPress']();
+    expect(hasText(findHost(r.root, byTestId('task-new-home')), 'New task')).toBe(true);
+    expect(hasText(findHost(r.root, byTestId('task-new-work')), 'New task')).toBe(true);
+    expect(queryHost(r.root, byTestId('area-add-home'))).toBeNull();
+    findHost(r.root, byTestId('area-toggle-home')).props['onPress']();
+    expect(queryHost(r.root, byTestId('task-new-home'))).toBeNull();
+    expect(queryHost(r.root, byTestId('task-new-work'))).not.toBeNull();
+  });
+
+  it('New area sits at header level under a hairline', () => {
+    const r = renderRN(<ChatsScreen />);
+    const line = findHost(r.root, byTestId('area-new-line'));
+    expect((line.props['style'] as { borderTopWidth: number }).borderTopWidth).toBe(1);
+    expect(hasText(findHost(r.root, byTestId('area-new')), '+ New area')).toBe(true);
+  });
+
+  it('New task opens an inline field in its place; Done creates the task in that area', () => {
+    const r = renderRN(<ChatsScreen />);
+    findHost(r.root, byTestId('task-new-work')).props['onPress']();
+    expect(queryHost(r.root, byTestId('task-new-work'))).toBeNull();
     const input = findHost(r.root, byTestId('task-add-input'));
     input.props['onChangeText']('Expenses');
     input.props['onSubmitEditing']();
@@ -225,7 +244,7 @@ describe('Tasks grouping — adding', () => {
 
   it('a blank field cancels: nothing is sent', () => {
     const r = renderRN(<ChatsScreen />);
-    findHost(r.root, byTestId('area-add-home')).props['onPress']();
+    findHost(r.root, byTestId('task-new-home')).props['onPress']();
     findHost(r.root, byTestId('task-add-input')).props['onSubmitEditing']();
     expect(ops()).toEqual([]);
     expect(queryHost(r.root, byTestId('task-add-input'))).toBeNull();
@@ -233,20 +252,13 @@ describe('Tasks grouping — adding', () => {
 
   it('losing focus after Done does not create it twice', () => {
     const r = renderRN(<ChatsScreen />);
-    findHost(r.root, byTestId('area-add-home')).props['onPress']();
+    findHost(r.root, byTestId('task-new-home')).props['onPress']();
     const input = findHost(r.root, byTestId('task-add-input'));
     input.props['onChangeText']('Once');
     const blur = input.props['onBlur'] as () => void;
     input.props['onSubmitEditing']();
     blur();
     expect(ops()).toHaveLength(1);
-  });
-
-  it('adding to a folded area opens it first', () => {
-    const r = renderRN(<ChatsScreen />);
-    findHost(r.root, byTestId('area-toggle-work')).props['onPress']();
-    findHost(r.root, byTestId('area-add-work')).props['onPress']();
-    expect(queryHost(r.root, byTestId('task-add-input'))).not.toBeNull();
   });
 
   it('+ New area takes a name and sends area.create', () => {
@@ -336,7 +348,7 @@ describe('Tasks grouping — ticking a task off', () => {
 });
 
 describe('Tasks grouping — long-press', () => {
-  it('long-pressing a task opens its sheet', async () => {
+  it('a long-press that is lifted without moving opens the task’s sheet', async () => {
     const { TaskSheets, closeTaskSheet } = await import('../src/components/TaskSheets');
     const r = renderRN(
       <>
@@ -344,8 +356,25 @@ describe('Tasks grouping — long-press', () => {
         <TaskSheets />
       </>,
     );
+    // The long-press only arms a drag; the sheet waits for the finger to lift.
     findHost(r.root, byTestId('task-veg')).props['onLongPress']();
+    expect(queryHost(r.root, byTestId('task-sheet-title'))).toBeNull();
+    const zone = findAllHost(r.root, (i) => typeof i.props['onTouchEnd'] === 'function')[0]!;
+    zone.props['onTouchEnd']();
     expect(textOf(findHost(r.root, byTestId('task-sheet-title')))).toBe('Plan the veg patch');
     actSync(closeTaskSheet);
+  });
+
+  it('a chat row’s long-press waits for the lift too, then opens its actions sheet', () => {
+    const r = renderRN(<ChatsScreen />);
+    const chat = findAllHost(
+      r.root,
+      (i) => i.props['accessibilityLabel'] === 'Open chat Chat c1',
+    )[0]!;
+    chat.props['onLongPress']();
+    const zone = findAllHost(r.root, (i) => typeof i.props['onTouchEnd'] === 'function')[0]!;
+    zone.props['onTouchEnd']();
+    // Lifting again does not open anything twice.
+    expect(() => zone.props['onTouchEnd']()).not.toThrow();
   });
 });

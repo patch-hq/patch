@@ -1,4 +1,4 @@
-import type { JSX } from 'react';
+import { useRef, type JSX } from 'react';
 import { GettingStartedCard } from '../GettingStarted.js';
 import { ChatSearchResults } from '../search/ChatSearchResults.js';
 import { SidebarLifecycleIcons } from '../SidebarLifecycleIcons.js';
@@ -11,6 +11,7 @@ import { ManagerRow } from './ManagerRow.js';
 import { SidebarListHeader } from './SidebarListHeader.js';
 import { SidebarNewRow } from './SidebarNewRow.js';
 import { useHasChats, useSidebarView } from './useSidebarView.js';
+import { useDragAutoScroll } from './useDragAutoScroll.js';
 
 /**
  * The regular (non-batch) sidebar body: a fixed top band, the one scrolling
@@ -24,6 +25,8 @@ export function RegularSidebar({ standalone }: { standalone: boolean }): JSX.Ele
   const attentionOnly = useUiStore((s) => s.attentionOnly);
   const hasChats = useHasChats();
   const model = useSidebarView(activeSearch !== null);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const autoScrollEdge = useDragAutoScroll(scrollRef);
   if (activeSearch !== null) return <ChatSearchResults query={activeSearch} />;
   return (
     <>
@@ -33,6 +36,7 @@ export function RegularSidebar({ standalone }: { standalone: boolean }): JSX.Ele
       {hasChats ? <SidebarListHeader /> : null}
       <SelectionBar />
       <div
+        ref={scrollRef}
         className="sb-scroll"
         data-testid="sb-scroll"
         data-scroll-host
@@ -41,6 +45,7 @@ export function RegularSidebar({ standalone }: { standalone: boolean }): JSX.Ele
       >
         <ChatList model={model} />
       </div>
+      {autoScrollEdge}
       {attentionOnly ? null : <SidebarLifecycleIcons />}
       <SidebarNav />
     </>

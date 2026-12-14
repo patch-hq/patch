@@ -13,7 +13,7 @@ import { create } from 'zustand';
 import type { TaskArea, TaskItem, TaskOp, TasksStateEvent } from '@patch/wire';
 import { getWs } from '../api/ws';
 import { useUiStore } from './uiStore';
-import { errorCopy } from '@patch/wire';
+import { errorCopy, taskOpFrame } from '@patch/wire';
 
 /** How long a tick can be undone before the completion is sent (spec/04 § Tasks). */
 export const TICK_UNDO_MS = 5000;
@@ -79,7 +79,7 @@ export const useTasksStore = create<TasksState>((set, get) => ({
   },
   send(op) {
     try {
-      getWs().send({ type: 'tasks.op', op });
+      getWs().send(taskOpFrame(op));
       return true;
     } catch (err) {
       useUiStore.getState().pushError(errorCopy.failed('save'), { detail: err as Error });

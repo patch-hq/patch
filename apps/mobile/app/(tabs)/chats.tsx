@@ -16,6 +16,7 @@ import { ChatsHeader } from '../../src/components/chats/ChatsHeader';
 import { useHasDrafts } from '../../src/components/chats/DraftsSection';
 import { LifecycleMenu } from '../../src/components/chats/LifecycleMenu';
 import { SearchResults } from '../../src/components/chats/SearchResults';
+import { setDragEnabled, useTaskDragLayer } from '../../src/components/chats/TaskDrag';
 import { useTasksGrouping } from '../../src/components/chats/TaskEntries';
 import { NeedsUpdateBanner } from '../../src/components/NeedsUpdateBanner';
 import { OfflineBanner } from '../../src/components/OfflineBanner';
@@ -76,6 +77,11 @@ export default function ChatsScreen(): React.ReactElement {
   const hostNames = useHostNames();
   const tasks = useTasksGrouping(sidebarGrouping === 'tasks');
   const unread = useHeldAttention(attentionOnly);
+  // Dragging reorders the whole list, so it is off while a search or filter narrows it.
+  const dragLayer = useTaskDragLayer<ListEntry>();
+  setDragEnabled(
+    tasks.input !== null && query.trim() === '' && unread === null && stateFilter === 'all',
+  );
   const hasDrafts = useHasDrafts();
 
   const grouping = React.useMemo<Grouping>(
@@ -151,12 +157,15 @@ export default function ChatsScreen(): React.ReactElement {
       ) : serverQuery !== null ? (
         <SearchResults query={serverQuery} exclude={exclude} onToggle={toggleGroup} />
       ) : (
-        <FlatList
-          data={entries}
-          keyboardShouldPersistTaps="handled"
-          keyExtractor={entryKey}
-          renderItem={renderItem}
-        />
+        dragLayer.wrap(
+          <FlatList
+            data={entries}
+            keyboardShouldPersistTaps="handled"
+            keyExtractor={entryKey}
+            renderItem={renderItem}
+            {...dragLayer.listProps}
+          />,
+        )
       )}
       {menuOpen ? <LifecycleMenu onClose={() => setMenuOpen(false)} /> : null}
     </View>

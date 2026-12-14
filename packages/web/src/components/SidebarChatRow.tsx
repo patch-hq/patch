@@ -58,8 +58,6 @@ import { Link } from 'react-router-dom';
 import { isAskOutstanding, pressAskDone, pressAskReject } from '../lib/askDone.js';
 import { deriveChatTitle } from '../lib/chatTitle.js';
 import { moveToTaskItem, tasksOn as tasksOnNow } from './taskMenu.js';
-import { chatName, snooze } from '../lib/snoozeApply.js';
-import { chosenNow, currentChoices } from '../lib/snoozePresets.js';
 import { useAmbiguousHostLabel } from '../lib/hostLabel.js';
 import { VoiceNoteButton } from './sidebar/VoiceNoteButton.js';
 import { ContextMenu, useContextMenu, type ContextMenuItem } from './ContextMenu.js';
@@ -377,42 +375,16 @@ export const ChatRowView = memo(function ChatRowView({
         icon: <Target size={14} aria-hidden />,
         run: () => useUiStore.getState().openGoalEditor({ chatId: row.chatId }),
       },
-      ...(tasksOnNow() ? [moveToTaskItem(row.chatId)] : []),
+      ...(tasksOnNow() ? [moveToTaskItem(row.chatId, title)] : []),
       ...(snoozed
         ? []
         : [
             {
               id: 'snooze',
-              label: 'Snooze',
+              label: 'Snooze…',
               icon: <Clock size={14} aria-hidden />,
-              run: () => undefined,
-              submenu: [
-                ...currentChoices()
-                  .filter((c) => c.id !== 'until-done')
-                  .map((c) => ({
-                    id: `snooze-${c.id}`,
-                    label: c.label,
-                    icon: <Clock size={14} aria-hidden />,
-                    run: () => {
-                      const fresh = chosenNow(c.id);
-                      if (fresh) {
-                        snooze({
-                          targets: [row],
-                          until: fresh.until,
-                          name: chatName(row),
-                          scope: 'chat',
-                        });
-                      }
-                    },
-                  })),
-                {
-                  id: 'snooze-custom',
-                  label: 'Pick a time…',
-                  icon: <Clock size={14} aria-hidden />,
-                  run: () =>
-                    useUiStore.getState().openSnoozeSheet({ kind: 'chat', chatId: row.chatId }),
-                },
-              ],
+              run: () =>
+                useUiStore.getState().openSnoozeSheet({ kind: 'chat', chatId: row.chatId }),
             },
           ]),
       ...(snoozed

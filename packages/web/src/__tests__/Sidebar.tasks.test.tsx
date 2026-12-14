@@ -6,6 +6,7 @@ import { render, screen, cleanup, fireEvent, act, within } from '@testing-librar
 import { MemoryRouter } from 'react-router-dom';
 import type { WireEvent } from '@patch/wire';
 import { Sidebar } from '../components/Sidebar.js';
+import { ChoiceModal } from '../components/ChoiceModal.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { usePreferencesStore, DEFAULT_PREFERENCES } from '../stores/preferencesStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
@@ -35,7 +36,9 @@ function chat(id: string, over: Partial<ChatRow> = {}): ChatRow {
 
 const sent: WireEvent[] = [];
 const ops = (): unknown[] =>
-  sent.filter((e) => e.type === 'tasks.op').map((e) => (e as { op: unknown }).op);
+  sent
+    .filter((e) => e.type === 'tasks.op' || e.type === 'tasks.place')
+    .map((e) => (e as { op: unknown }).op);
 
 function feed(loadError?: string): void {
   useTasksStore.getState().apply({
@@ -60,6 +63,7 @@ function setup(tasksOn = true, grouping: 'tasks' | 'project' = 'tasks'): void {
   render(
     <MemoryRouter initialEntries={['/chats/new']}>
       <Sidebar />
+      <ChoiceModal />
     </MemoryRouter>,
   );
 }
@@ -185,24 +189,30 @@ describe('Sidebar — Tasks grouping', () => {
     expect(ops()).toEqual([{ kind: 'task.complete', id: 'veg' }]);
   });
 
-  it('Move to task lists open tasks under their areas, ticks the current one, and assigns', () => {
+  it('Move to task… opens a modal: open tasks under their areas, the current one ticked, and assigns', async () => {
     setup(true, 'project');
     fireEvent.contextMenu(screen.getByTestId('chat-row-c2'));
     fireEvent.click(screen.getByTestId('chat-context-menu-c2-move-to-task'));
-    expect(screen.getByTestId('chat-context-menu-c2-section-Home')).toBeInTheDocument();
-    expect(screen.getByTestId('chat-context-menu-c2-section-Work')).toBeInTheDocument();
-    expect(screen.queryByTestId('chat-context-menu-c2-take-out')).toBeNull();
-    fireEvent.click(screen.getByTestId('chat-context-menu-c2-task-veg'));
+    expect(screen.queryByTestId('chat-context-menu-c2')).toBeNull();
+    const modal = await screen.findByTestId('choice-modal');
+    expect(modal).toHaveTextContent('Home');
+    expect(modal).toHaveTextContent('Work');
+    expect(screen.queryByTestId('choice-action-take-out')).toBeNull();
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('choice-veg'));
+    });
     expect(ops()).toEqual([{ kind: 'chat.assign', chatId: 'c2', taskId: 'veg' }]);
+    expect(screen.queryByTestId('choice-modal')).toBeNull();
   });
 
-  it('Move to task offers Take out of task for a chat in one, and is absent with the switch off', () => {
+  it('Move to task… offers Take out of task for a chat in one, and is absent with the switch off', async () => {
     setup(true, 'project');
     fireEvent.contextMenu(screen.getByTestId('chat-row-c1'));
     fireEvent.click(screen.getByTestId('chat-context-menu-c1-move-to-task'));
-    const current = screen.getByTestId('chat-context-menu-c1-task-veg');
-    expect(current).toHaveClass('is-current');
-    fireEvent.click(screen.getByTestId('chat-context-menu-c1-take-out'));
+    expect(await screen.findByTestId('choice-veg')).toHaveClass('is-current');
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('choice-action-take-out'));
+    });
     expect(ops()).toEqual([{ kind: 'chat.assign', chatId: 'c1', taskId: null }]);
     cleanup();
     setup(false, 'project');
@@ -210,15 +220,119 @@ describe('Sidebar — Tasks grouping', () => {
     expect(screen.queryByTestId('chat-context-menu-c1-move-to-task')).toBeNull();
   });
 
-  it('dropping a chat row on a task row sends chat.assign', () => {
+  it('Move to task… creates the task typed into the search and files the chat in it', async () => {
+    setup(true, 'project');
+    fireEvent.contextMenu(screen.getByTestId('chat-row-c2'));
+    fireEvent.click(screen.getByTestId('chat-context-menu-c2-move-to-task'));
+    fireEvent.change(await screen.findByTestId('choice-search'), {
+      target: { value: 'Book the sweep' },
+    });
+    expect(screen.queryByTestId('choice-veg')).toBeNull();
+    await act(async () => {
+      fireEvent.keyDown(screen.getByTestId('choice-modal'), { key: 'Enter' });
+    });
+    const sentOps = ops() as Array<{ kind: string; id?: string; taskId?: string }>;
+    expect(sentOps[0]).toEqual(
+      expect.objectContaining({ kind: 'task.create', areaId: 'home', name: 'Book the sweep' }),
+    );
+    expect(sentOps[1]).toEqual({ kind: 'chat.assign', chatId: 'c2', taskId: sentOps[0]!.id });
+  });
+
+  it('Move to area… opens a modal and moves the task', async () => {
     setup();
-    const dt = {
-      types: ['application/x-patch-chat'],
-      getData: () => 'c2',
-    };
-    const row = screen.getByTestId('task-row-empty');
-    fireEvent.dragOver(row, { dataTransfer: dt });
-    fireEvent.drop(row, { dataTransfer: dt });
+    fireEvent.contextMenu(screen.getByTestId('task-row-veg'));
+    fireEvent.click(screen.getByTestId('task-menu-veg-move-area'));
+    expect(await screen.findByTestId('choice-home')).toHaveClass('is-current');
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('choice-work'));
+    });
+    expect(ops()).toEqual([{ kind: 'task.move', id: 'veg', areaId: 'work' }]);
+  });
+
+  it('a chat dropped anywhere on a task, not only its name, files it there; on Unsorted takes it out', async () => {
+    setup();
+    const chatDrag = dataTransfer();
+    await startDrag(screen.getByTestId('chat-row-c2'), chatDrag);
+    // Over the task's empty "New chat" line: the whole task lights up, with a slot.
+    fireEvent.dragOver(screen.getByTestId('task-empty-empty'), { dataTransfer: chatDrag });
+    expect(screen.getByTestId('task-empty')).toHaveClass('drop-into');
+    expect(screen.getByTestId('drop-slot-chat')).toHaveTextContent('chat c2');
+    expect(screen.getByTestId('chat-row-c2')).toHaveClass('drag-source');
+    fireEvent.drop(screen.getByTestId('drop-slot-chat'), { dataTransfer: chatDrag });
     expect(ops()).toEqual([{ kind: 'chat.assign', chatId: 'c2', taskId: 'empty' }]);
+    fireEvent.dragEnd(screen.getByTestId('chat-row-c2'), { dataTransfer: chatDrag });
+    expect(screen.getByTestId('chat-row-c2')).not.toHaveClass('drag-source');
+
+    sent.length = 0;
+    await startDrag(screen.getByTestId('chat-row-c1'), chatDrag);
+    // Over its own task: nowhere to move it.
+    fireEvent.dragOver(screen.getByTestId('task-row-veg'), { dataTransfer: chatDrag });
+    expect(screen.getByTestId('task-veg')).not.toHaveClass('drop-into');
+    fireEvent.dragOver(screen.getByTestId('tasks-unsorted'), { dataTransfer: chatDrag });
+    expect(screen.getByTestId('tasks-unsorted')).toHaveClass('drop-into');
+    fireEvent.drop(screen.getByTestId('tasks-unsorted'), { dataTransfer: chatDrag });
+    expect(ops()).toEqual([{ kind: 'chat.assign', chatId: 'c1', taskId: null }]);
+  });
+
+  it('a task dragged above another, or into another area, sends task.place', async () => {
+    setup();
+    const taskDrag = dataTransfer();
+    await startDrag(screen.getByTestId('task-row-empty'), taskDrag);
+    expect(screen.getByTestId('task-empty')).toHaveClass('drag-source');
+    // Below the middle of Plan the veg patch's name row: after it, last in Home.
+    fireEvent.dragOver(screen.getByTestId('task-row-veg'), { dataTransfer: taskDrag });
+    expect(screen.getByTestId('drop-slot-task')).toHaveTextContent('Timesheet');
+    fireEvent.drop(screen.getByTestId('task-row-veg'), { dataTransfer: taskDrag });
+    expect(ops()).toEqual([{ kind: 'task.place', id: 'empty', areaId: 'home', beforeId: null }]);
+    // Its own frame, so an older server drops it instead of closing the socket.
+    expect(sent.at(-1)?.type).toBe('tasks.place');
+
+    sent.length = 0;
+    await startDrag(screen.getByTestId('task-row-veg'), taskDrag);
+    // Onto its own place: nothing to do, so no slot and no op.
+    fireEvent.dragOver(screen.getByTestId('task-row-veg'), { dataTransfer: taskDrag });
+    expect(screen.queryByTestId('drop-slot-task')).toBeNull();
+    // Onto Work's New task line: last in Work.
+    fireEvent.dragOver(screen.getByTestId('area-add-task-work'), { dataTransfer: taskDrag });
+    fireEvent.drop(screen.getByTestId('area-add-task-work'), { dataTransfer: taskDrag });
+    expect(ops()).toEqual([{ kind: 'task.place', id: 'veg', areaId: 'work', beforeId: null }]);
+  });
+
+  it('an area dragged below another sends area.place, with every area folded while it moves', async () => {
+    setup();
+    const areaDrag = dataTransfer();
+    await startDrag(screen.getByTestId('area-head-home'), areaDrag);
+    expect(screen.queryByTestId('task-veg')).toBeNull();
+    fireEvent.dragOver(screen.getByTestId('area-head-work'), { dataTransfer: areaDrag });
+    expect(screen.getByTestId('drop-slot-area')).toHaveTextContent('Home');
+    fireEvent.drop(screen.getByTestId('area-head-work'), { dataTransfer: areaDrag });
+    expect(ops()).toEqual([{ kind: 'area.place', id: 'home', beforeId: null }]);
+    expect(sent.at(-1)?.type).toBe('tasks.place');
+    expect(screen.getByTestId('task-veg')).toBeInTheDocument();
   });
 });
+
+/** As a browser's: a type is listed only once the drag source has set it. */
+function dataTransfer(): DataTransfer {
+  const data = new Map<string, string>();
+  const types: string[] = [];
+  return {
+    types,
+    setData: (k: string, v: string) => {
+      if (!data.has(k)) types.push(k);
+      data.set(k, v);
+    },
+    getData: (k: string) => data.get(k) ?? '',
+    setDragImage: () => undefined,
+    effectAllowed: 'all',
+    dropEffect: 'none',
+  } as unknown as DataTransfer;
+}
+
+/** Start a drag and let the list take it up (it does so after the browser's picture). */
+async function startDrag(el: Element, dt: DataTransfer): Promise<void> {
+  fireEvent.dragStart(el, { dataTransfer: dt });
+  await act(async () => {
+    await new Promise((r) => setTimeout(r, 0));
+  });
+}

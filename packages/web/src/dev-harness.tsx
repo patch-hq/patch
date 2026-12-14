@@ -28,6 +28,7 @@ import { SideThreadsPanel, SideThreadsReconciler } from './components/SideThread
 import { useSideThreadsStore } from './stores/sideThreadsStore.js';
 import { ConfirmModal } from './components/ConfirmModal.js';
 import { PromptModal } from './components/PromptModal.js';
+import { ChoiceModal } from './components/ChoiceModal.js';
 import { DevErrorOverlay } from './components/DevErrorOverlay.js';
 import { SnoozeSheet } from './components/SnoozeSheet.js';
 import { GoalEditorHost } from './components/goal/GoalEditorHost.js';
@@ -3265,6 +3266,25 @@ function applyHarnessTaskOp(op: TaskOp): void {
     case 'task.move':
       for (const k of t.tasks) if (k.id === op.id) k.areaId = op.areaId;
       break;
+    case 'task.place': {
+      const k = t.tasks.find((x) => x.id === op.id);
+      if (!k) break;
+      const rest = t.tasks.filter((x) => x !== k);
+      const at = op.beforeId === null ? -1 : rest.findIndex((x) => x.id === op.beforeId);
+      k.areaId = op.areaId;
+      rest.splice(at === -1 ? rest.length : at, 0, k);
+      t.tasks = rest;
+      break;
+    }
+    case 'area.place': {
+      const a = t.areas.find((x) => x.id === op.id);
+      if (!a) break;
+      const rest = t.areas.filter((x) => x !== a);
+      const at = op.beforeId === null ? -1 : rest.findIndex((x) => x.id === op.beforeId);
+      rest.splice(at === -1 ? rest.length : at, 0, a);
+      t.areas = rest;
+      break;
+    }
     case 'task.delete':
       t.tasks = t.tasks.filter((k) => k.id !== op.id);
       break;
@@ -3288,7 +3308,7 @@ publishHarnessTasks();
 // reducer the host runs, and answered the way the host does (`meeting.state`).
 const harnessSend = (event: WireEvent): void => {
   wsSent.push(event);
-  if (event.type === 'tasks.op') {
+  if (event.type === 'tasks.op' || event.type === 'tasks.place') {
     applyHarnessTaskOp(event.op);
     return;
   }
@@ -5042,6 +5062,7 @@ function Harness(): JSX.Element {
             <Route path="/" element={<div data-testid="harness-root" />} />
           </Routes>
           <PromptModal />
+          <ChoiceModal />
         </MemoryRouter>
       </div>
     );
@@ -5095,6 +5116,7 @@ function Harness(): JSX.Element {
         <SideThreadsPanel floating />
         <ConfirmModal />
         <PromptModal />
+        <ChoiceModal />
         {/* Mirrors AppShell: the toast queue is the app's ONE error surface
             (spec/12 § Principles), so e2e can see what a failure actually
             looks like instead of asserting against a stand-in. */}

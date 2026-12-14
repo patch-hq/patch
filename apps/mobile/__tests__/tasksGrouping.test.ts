@@ -48,7 +48,7 @@ const kinds = (i: TasksListInput): string[] =>
   });
 
 describe('buildTaskEntries', () => {
-  it('lays out areas, tasks, their chats, New area, then Unsorted last', () => {
+  it('lays out areas, tasks, their chats, a New task line per area, New area, then Unsorted last', () => {
     expect(kinds(input())).toEqual([
       'area:home',
       'task:veg:2',
@@ -56,9 +56,11 @@ describe('buildTaskEntries', () => {
       'chat:c2',
       'task:boiler:1',
       'chat:c3',
+      'new-task',
       'area:work',
       'task:sheet:0',
       'empty:sheet',
+      'new-task',
       'new-area',
       'unsorted',
       'loose:c4',
@@ -98,11 +100,69 @@ describe('buildTaskEntries', () => {
     expect(out.some((e) => e.kind === 'task-empty')).toBe(false);
   });
 
-  it('opens the inline add field at the end of its area only', () => {
+  it('opens the inline add field in place of its area’s New task line only', () => {
     const out = kinds(input({ addingIn: 'home' }));
     const i = out.indexOf('add-task');
     expect(out[i - 1]).toBe('chat:c3');
     expect(out[i + 1]).toBe('area:work');
+    expect(out.filter((k) => k === 'new-task')).toHaveLength(1);
+  });
+
+  it('a closed area has no New task line', () => {
+    const out = kinds(input({ areaOpen: () => false }));
+    expect(out).not.toContain('new-task');
+  });
+
+  it('opens a drop slot where a drag would land', () => {
+    const slotAt = (drag: NonNullable<TasksListInput['drag']>): string[] =>
+      kinds(input({ drag })).map((k) => (k === 'drop-slot' ? '[slot]' : k));
+    // Chat into a task: the end of its chats; that block's last row stops being last.
+    const chat = buildTaskEntries(
+      input({
+        drag: { kind: 'chat', label: 'x', target: { kind: 'chat-into', taskId: 'boiler' } },
+      }),
+    );
+    const iSlot = chat.findIndex((e) => e.kind === 'drop-slot');
+    expect(chat[iSlot - 1]).toMatchObject({ kind: 'task-chat', chatId: 'c3', last: false });
+    // Task before another task, or at the end of its area.
+    expect(
+      slotAt({
+        kind: 'task',
+        label: 'x',
+        target: { kind: 'task-place', areaId: 'home', beforeId: 'boiler' },
+      }),
+    ).toContain('[slot]');
+    const end = slotAt({
+      kind: 'task',
+      label: 'x',
+      target: { kind: 'task-place', areaId: 'work', beforeId: null },
+    });
+    expect(end.slice(end.indexOf('[slot]'))).toEqual([
+      '[slot]',
+      'new-task',
+      'new-area',
+      'unsorted',
+      'loose:c4',
+    ]);
+    // Area before another area.
+    const area = slotAt({
+      kind: 'area',
+      label: 'x',
+      target: { kind: 'area-place', beforeId: 'work' },
+    });
+    expect(area[area.indexOf('[slot]') + 1]).toBe('area:work');
+    // No target, no slot.
+    expect(slotAt({ kind: 'task', label: 'x', target: null })).not.toContain('[slot]');
+  });
+
+  it('keeps Unsorted on the list while a chat is dragged, so there is somewhere to drop it', () => {
+    const out = kinds(
+      input({
+        chatIds: ['c1'],
+        drag: { kind: 'chat', label: 'x', target: { kind: 'chat-into', taskId: null } },
+      }),
+    );
+    expect(out.slice(-2)).toEqual(['unsorted', 'drop-slot']);
   });
 
   it('collapses Unsorted to its header', () => {

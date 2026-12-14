@@ -64,6 +64,9 @@ export function storeFrames(deps: StoreFrameDeps): FrameTable {
     'new_chat_draft.remove': (event) => {
       deps.newChatDrafts?.remove(event.id);
     },
+    'tasks.place': (event, conn) => {
+      applyTaskOp(deps.tasks, conn, event.op);
+    },
     'tasks.op': (event, conn, log: Logger) => {
       const applied = applyTaskOp(deps.tasks, conn, event.op);
       // Ticking a task off archives its ACTIVE chats exactly as archiving each by hand

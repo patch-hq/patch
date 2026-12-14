@@ -20,6 +20,7 @@ const ACCEPTED_SURFACE_FRAMES = [
   'new_chat_draft.set',
   'new_chat_draft.remove',
   'tasks.op',
+  'tasks.place',
   'host.rename',
   'host.settings',
   'host.component_install',

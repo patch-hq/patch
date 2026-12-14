@@ -11,6 +11,7 @@ import {
 } from '../../lib/micDevice.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { ContextMenu, useContextMenu, type ContextMenuItem } from '../ContextMenu.js';
+import { choose } from '../../stores/choiceStore.js';
 
 /** Right-click menu on the mic button: pick a microphone, keep dictating, dictation settings. */
 export function useMicMenu(actions: { keepDictating(): void; openSettings(): void }): {
@@ -36,18 +37,29 @@ export function useMicMenu(actions: { keepDictating(): void; openSettings(): voi
   const items: ContextMenuItem[] = [
     {
       id: 'microphone',
-      label: 'Microphone',
+      label: 'Microphone…',
       icon: <Mic size={14} aria-hidden />,
-      run: () => undefined,
-      submenu: [
-        { id: '', label: defaultMicName ? `System default (${defaultMicName})` : 'System default' },
-        ...mics,
-      ].map((m) => ({
-        id: `mic-${m.id || 'default'}`,
-        label: `${m.id === micId ? '✓ ' : ''}${m.label}`,
-        icon: <span aria-hidden />,
-        run: () => pickMic(m.id),
-      })),
+      run: () => {
+        const all: MicDevice[] = [
+          {
+            id: '',
+            label: defaultMicName ? `System default (${defaultMicName})` : 'System default',
+          },
+          ...mics,
+        ];
+        void choose({
+          title: 'Microphone',
+          options: all.map((m) => ({
+            id: `mic-${m.id || 'default'}`,
+            label: m.label,
+            current: m.id === micId,
+          })),
+        }).then((r) => {
+          if (r?.kind !== 'option') return;
+          const m = all.find((x) => `mic-${x.id || 'default'}` === r.id);
+          if (m) pickMic(m.id);
+        });
+      },
     },
     {
       id: 'keep-dictating',

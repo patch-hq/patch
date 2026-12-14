@@ -22,7 +22,7 @@ import {
   type ReactNode,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, ChevronDown, ChevronRight } from 'lucide-react';
+import { Check } from 'lucide-react';
 import { useDismissOnClickOff } from '../lib/dismissOnClickOff.js';
 
 /** One row of the menu. `run` is called on click or ⏎; the menu closes first. */
@@ -33,17 +33,10 @@ export interface ContextMenuItem {
   /** Destructive actions are drawn in the danger colour, as in the header menu. */
   danger?: boolean;
   run: () => void;
-  /**
-   * Sub-choices. Clicking the item expands them in place, indented, and keeps
-   * the menu open; `run` is ignored. Each sub-item runs and closes as usual.
-   */
-  submenu?: ContextMenuItem[];
   /** Heading drawn above this item when it differs from the item before it. */
   section?: string;
-  /** A sub-item that is the current choice: drawn semibold with a tick. */
+  /** The current choice among its neighbours: drawn semibold with a tick. */
   current?: boolean;
-  /** A hairline drawn above this sub-item. */
-  separatorBefore?: boolean;
 }
 
 /** Where the menu was asked for, in viewport coordinates. */
@@ -124,7 +117,6 @@ export function ContextMenu({
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
   // What had focus when the menu opened, so Esc / dismissal hands it back.
   const returnFocusTo = useRef<HTMLElement | null>(null);
-  const [expanded, setExpanded] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const searchable = searchPlaceholder !== undefined;
   const needle = query.trim().toLowerCase();
@@ -150,13 +142,10 @@ export function ContextMenu({
           ? Math.max(EDGE, Math.min(anchor.y - height, maxTop))
           : anchor.y,
     });
-  }, [anchor, shown.length, expanded]);
+  }, [anchor, shown.length]);
 
   useEffect(() => {
-    if (anchor === null) {
-      setExpanded(null);
-      setQuery('');
-    }
+    if (anchor === null) setQuery('');
   }, [anchor]);
 
   // Focus moves into the menu on open (the ARIA menu pattern) so it is usable
@@ -288,14 +277,6 @@ export function ContextMenu({
         />
       ) : null}
       {shown.flatMap((item, at) => {
-        const open = item.submenu !== undefined && expanded === item.id;
-        const rows: Array<{ item: ContextMenuItem; sub: boolean; prev?: ContextMenuItem }> = [
-          { item, sub: false },
-        ];
-        if (open) {
-          const kids = item.submenu!;
-          kids.forEach((child, i) => rows.push({ item: child, sub: true, prev: kids[i - 1] }));
-        }
         const heading =
           item.section !== undefined && item.section !== shown[at - 1]?.section ? (
             <div
@@ -307,29 +288,13 @@ export function ContextMenu({
               {item.section}
             </div>
           ) : null;
-        const buttons = rows.flatMap(({ item: it, sub, prev }) => [
-          ...(sub && it.section !== undefined && it.section !== prev?.section
-            ? [
-                <div
-                  key={`${item.id}/section/${it.section}`}
-                  className="context-menu-section"
-                  data-testid={`${testId}-section-${it.section}`}
-                  role="presentation"
-                >
-                  {it.section}
-                </div>,
-              ]
-            : []),
-          ...(sub && it.separatorBefore === true
-            ? [<div key={`${item.id}/sep/${it.id}`} className="menu-sep" role="separator" />]
-            : []),
+        const button = (
           <button
-            key={sub ? `${item.id}/${it.id}` : it.id}
+            key={item.id}
             type="button"
             role="menuitem"
-            className={`menu-item${it.danger === true ? ' danger' : ''}${sub ? ' sub' : ''}${it.current === true ? ' is-current' : ''}`}
-            data-testid={`${testId}-${it.id}`}
-            aria-expanded={!sub && item.submenu !== undefined ? open : undefined}
+            className={`menu-item${item.danger === true ? ' danger' : ''}${item.current === true ? ' is-current' : ''}`}
+            data-testid={`${testId}-${item.id}`}
             // Hover moves focus, so focus is the one highlight: opening the menu
             // focuses the first row, and without this a hovered row lit up as
             // well, leaving two rows highlighted at once.
@@ -348,25 +313,16 @@ export function ContextMenu({
             onClick={(e) => {
               e.preventDefault();
               e.stopPropagation();
-              if (!sub && item.submenu !== undefined) {
-                setExpanded(open ? null : item.id);
-                return;
-              }
               onClose();
-              it.run();
+              item.run();
             }}
           >
-            {it.icon}
-            {it.label}
-            {!sub && item.submenu !== undefined ? (
-              <span className="context-menu-chevron" aria-hidden>
-                {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-              </span>
-            ) : null}
-            {it.current === true ? <Check size={14} className="menu-tick" aria-hidden /> : null}
-          </button>,
-        ]);
-        return heading ? [heading, ...buttons] : buttons;
+            {item.icon}
+            {item.label}
+            {item.current === true ? <Check size={14} className="menu-tick" aria-hidden /> : null}
+          </button>
+        );
+        return heading ? [heading, button] : [button];
       })}
     </div>,
     document.body,
