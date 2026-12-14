@@ -1,5 +1,8 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { fileURLToPath } from 'node:url';
+import { mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { SharedMcpPool } from '../src/sharedMcp.js';
@@ -92,6 +95,50 @@ describe('SharedMcpPool', () => {
     const url = pool.urlFor(spec).replace(/\/mcp\/[0-9a-f]+\//, '/mcp/deadbeef/');
     const res = await fetch(url, { method: 'POST', body: '{}' });
     expect(res.status).toBe(404);
+  });
+});
+
+describe('a host restart', () => {
+  it('leaves a chat connected: same URL, no new session', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'shared-mcp-'));
+    const stateFile = join(dir, 'shared-mcp.json');
+    try {
+      pool = new SharedMcpPool({ stateFile, log: () => undefined });
+      await pool.listen();
+      const url = pool.urlFor(spec);
+      const chat = await connect(url);
+      expect(await pid(chat)).toBeTruthy();
+      expect(statSync(stateFile).mode & 0o777).toBe(0o600);
+      await pool.close();
+      // A real restart takes longer than the client needs to notice its pooled socket closed.
+      await new Promise((r) => setTimeout(r, 100));
+
+      // The new host never calls urlFor: the chat only has the URL it already held.
+      pool = new SharedMcpPool({ stateFile, log: () => undefined });
+      await pool.listen();
+      expect((await chat.listTools()).tools.map((t) => t.name)).toEqual(['pid']);
+      expect(await pid(chat)).toBeTruthy();
+      await chat.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('says so, and starts clean, when the state file is unreadable', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'shared-mcp-'));
+    const stateFile = join(dir, 'shared-mcp.json');
+    writeFileSync(stateFile, '{not json');
+    const log = vi.fn();
+    try {
+      pool = new SharedMcpPool({ stateFile, log });
+      expect(log).toHaveBeenCalledWith(expect.stringContaining('unreadable'));
+      await pool.listen();
+      const c = await connect(pool.urlFor(spec));
+      expect(await pid(c)).toBeTruthy();
+      await c.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 
