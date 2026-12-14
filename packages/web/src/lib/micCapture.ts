@@ -70,10 +70,16 @@ export interface MicCaptureDeps {
 /** A mic that ends again sooner than this after opening is broken, not changed under us. */
 const MIN_SESSION_MS = 1000;
 
+/** An open mic that delivers no frames for this long is wedged (a device switch can leave a live-looking track that never speaks): reopen it. */
+export const STALL_MS = 3000;
+const STALL_CHECK_MS = 1000;
+
 interface Session {
   call: boolean;
   openedAt: number;
   stopListening(): void;
+  /** `Date.now()` of the latest frame, or of the open before the first. */
+  lastFrameAt: number;
   dead: boolean;
   stream: MediaStream | null;
   reader: ReadableStreamDefaultReader<AudioData> | null;
@@ -134,9 +140,10 @@ export function createMicCapture(deps: MicCaptureDeps = {}): MicCapture {
   }
 
   /** The mic changed under us (unplugged, or the default input switched): carry on with whatever it is now. */
-  function reopen(s: Session): void {
+  function reopen(s: Session, deviceChange = false): void {
     if (s.dead || session !== s) return;
-    if (Date.now() - s.openedAt < MIN_SESSION_MS) {
+    // Plugging headphones in fires several devicechange events in a burst; one landing on a mic we just reopened is not a broken mic.
+    if (!deviceChange && Date.now() - s.openedAt < MIN_SESSION_MS) {
       fail(s, new Error('Microphone stopped'));
       return;
     }
@@ -168,6 +175,7 @@ export function createMicCapture(deps: MicCaptureDeps = {}): MicCapture {
         console.info(`[patch-voice] mic open: ${describeTiming(s.timing)}`);
         onFirstFrame();
       }
+      s.lastFrameAt = Date.now();
       const input = new Float32Array(value.numberOfFrames);
       value.copyTo(input, { planeIndex: 0, format: 'f32-planar' });
       if (value.sampleRate !== rate) {
@@ -198,16 +206,26 @@ export function createMicCapture(deps: MicCaptureDeps = {}): MicCapture {
   function open(call: boolean): Session {
     const devices =
       deps.mediaDevices ?? (typeof navigator !== 'undefined' ? navigator.mediaDevices : undefined);
-    const onDeviceChange = (): void => reopen(s);
+    const onDeviceChange = (): void => reopen(s, true);
+    const watchdog = setInterval(() => {
+      if (!s.dead && s.reader && Date.now() - s.lastFrameAt > STALL_MS) {
+        console.warn('[patch-voice] mic delivered no audio, reopening');
+        reopen(s);
+      }
+    }, STALL_CHECK_MS);
     const s: Session = {
       call,
       openedAt: Date.now(),
+      lastFrameAt: Date.now(),
       dead: false,
       stream: null,
       reader: null,
       ready: Promise.resolve(),
       timing: { start: performance.now() },
-      stopListening: () => devices?.removeEventListener('devicechange', onDeviceChange),
+      stopListening: () => {
+        clearInterval(watchdog);
+        devices?.removeEventListener('devicechange', onDeviceChange);
+      },
     };
     devices?.addEventListener('devicechange', onDeviceChange);
     s.ready = (async () => {
@@ -232,6 +250,7 @@ export function createMicCapture(deps: MicCaptureDeps = {}): MicCapture {
       track.addEventListener('ended', () => reopen(s));
       s.reader = new Processor({ track, maxBufferSize: MIC_BUFFER_FRAMES }).readable.getReader();
       s.timing.readerReady = performance.now();
+      s.lastFrameAt = Date.now();
       // `ready` waits for the first frame, so a subscriber is told the mic is
       // open only when sound is arriving. A mic that fails before that rejects
       // `ready` (the subscriber hears it from subscribe); after it, it is a
