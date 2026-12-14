@@ -7,14 +7,7 @@ import { join } from 'node:path';
 import type { SignInContext } from '@patch/wire';
 import { SignInRequestStore, SIGNIN_REQUEST_TTL_MS } from '../src/signin-requests.js';
 
-const CTX: SignInContext = {
-  requestedAt: 1000,
-  ip: '203.0.113.7',
-  clientType: 'surface-web',
-  knownDevice: null,
-  place: null,
-  placeNote: 'test',
-};
+const CTX: SignInContext = { relation: 'unknown', requestedAt: 1000, note: 'test' };
 
 describe('sign-in requests across a restart', () => {
   let dir: string;
@@ -59,6 +52,18 @@ describe('sign-in requests across a restart', () => {
     const later = 1000 + SIGNIN_REQUEST_TTL_MS + 120_000;
     const b = new SignInRequestStore({ file, nowMs: () => later });
     expect(b.get(request.id, later)).toBeUndefined();
+  });
+
+  it('drops a request saved with a context this release cannot show', () => {
+    const a = new SignInRequestStore({ file, nowMs: () => 1000 });
+    const { request } = a.create('Mac', 'dev-1', CTX, 1000);
+    writeFileSync(
+      file,
+      JSON.stringify([
+        { ...request, context: { requestedAt: 1000, ip: '203.0.113.7', place: null } },
+      ]),
+    );
+    expect(new SignInRequestStore({ file, nowMs: () => 1000 }).pending(2000)).toEqual([]);
   });
 
   it('a corrupt file starts empty and logs, without throwing', () => {

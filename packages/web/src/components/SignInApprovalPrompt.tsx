@@ -4,9 +4,8 @@
 
 import type { JSX } from 'react';
 import { useEffect, useState } from 'react';
-import { signInQuestion } from '@patch/wire';
+import { signInPrompt } from '@patch/wire';
 import { api, ApiError } from '../api/rest.js';
-import { SignInContextPanel } from './SignInContextPanel.js';
 import { useSignInStore } from '../stores/signInStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 
@@ -14,7 +13,7 @@ export function SignInApprovalPrompt(): JSX.Element | null {
   const requests = useSignInStore((s) => s.requests);
   const surfaceId = usePresenceStore((s) => s.surfaceId);
   const [now, setNow] = useState(() => Date.now());
-  const [shown, setShown] = useState<{ label: string; code: string } | null>(null);
+  const [shown, setShown] = useState<{ id: string; label: string; code: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -84,7 +83,7 @@ export function SignInApprovalPrompt(): JSX.Element | null {
     try {
       if (allow) {
         const r = await api.signInApprove(id);
-        setShown({ label: r.label, code: r.code });
+        setShown({ id, label: r.label, code: r.code });
       } else {
         await api.signInDeny(id);
       }
@@ -110,6 +109,20 @@ export function SignInApprovalPrompt(): JSX.Element | null {
     }
   }
 
+  // Withdraws an approval: the code stops working and the asking device is told it was denied.
+  async function cancel(id: string): Promise<void> {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.signInDeny(id);
+      setShown(null);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   if (shown !== null) {
     return (
       <div
@@ -124,7 +137,21 @@ export function SignInApprovalPrompt(): JSX.Element | null {
         <div className="signin-code" data-testid="signin-code-value">
           {shown.code}
         </div>
+        {error !== null ? (
+          <p className="signin-error" data-testid="signin-error" role="alert">
+            {error}
+          </p>
+        ) : null}
         <div className="signin-buttons">
+          <button
+            type="button"
+            className="quiet"
+            data-testid="signin-cancel"
+            disabled={busy}
+            onClick={() => void cancel(shown.id)}
+          >
+            Cancel sign-in
+          </button>
           <button type="button" data-testid="signin-done" onClick={() => setShown(null)}>
             Done
           </button>
@@ -133,21 +160,25 @@ export function SignInApprovalPrompt(): JSX.Element | null {
     );
   }
   if (current === undefined && error === null) return null;
+  const prompt =
+    current === undefined ? undefined : signInPrompt(current.label, current.context, now);
   return (
     <div
-      className="signin-prompt"
+      className={prompt?.warning === true ? 'signin-prompt warning' : 'signin-prompt'}
       data-testid="signin-prompt"
       role="dialog"
       aria-label="sign-in request"
     >
-      {current !== undefined ? (
+      {current !== undefined && prompt !== undefined ? (
         <>
-          <p>{signInQuestion(current.label)}</p>
-          <SignInContextPanel context={current.context} now={now} />
+          <p data-testid="signin-title">{prompt.title}</p>
+          <p className="signin-detail" data-testid="signin-detail">
+            {prompt.detail}
+          </p>
           <div className="signin-buttons">
             <button
               type="button"
-              className="deny"
+              className={prompt.warning ? undefined : 'quiet'}
               data-testid="signin-deny"
               disabled={busy}
               onClick={() => void answer(current.id, false)}
@@ -156,6 +187,7 @@ export function SignInApprovalPrompt(): JSX.Element | null {
             </button>
             <button
               type="button"
+              className={prompt.warning ? 'quiet' : undefined}
               data-testid="signin-allow"
               disabled={busy}
               onClick={() => void answer(current.id, true)}

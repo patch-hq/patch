@@ -12,14 +12,7 @@ import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
 import { SignInRequestStore, SIGNIN_REQUEST_TTL_MS } from '../src/signin-requests.js';
 
-const CTX: SignInContext = {
-  requestedAt: 1000,
-  ip: '203.0.113.7',
-  clientType: 'surface-web',
-  knownDevice: null,
-  place: null,
-  placeNote: 'test',
-};
+const CTX: SignInContext = { relation: 'unknown', requestedAt: 1000, note: 'test' };
 
 describe('sign-in by approval', () => {
   let dir: string;
@@ -239,7 +232,7 @@ describe('SignInRequestStore', () => {
     expect(store.stateFor(a.id, a.secret, 2000)).toBe('denied');
     expect(store.pending(2000).map((r) => r.id)).toEqual([b.id, c.request.id]);
   });
-  it('pending lists what the server saw: place, address, known device', async () => {
+  it("pending lists how the address relates to the account's devices", async () => {
     const dir = mkdtempSync(join(tmpdir(), 'patch-signin-ctx-'));
     const user = generateUserKeypair(() => new Uint8Array(32).fill(41));
     const registry = Registry.load(dir);
@@ -258,17 +251,7 @@ describe('SignInRequestStore', () => {
       hostLink: new InProcessHostLink(),
       locateIp: async (ip: string) => {
         located.push(ip);
-        return {
-          place: {
-            city: 'Bristol',
-            region: 'England',
-            country: 'United Kingdom',
-            latitude: 51.45,
-            longitude: -2.58,
-            network: 'Example ISP',
-            timezone: 'Europe/London',
-          },
-        };
+        return { country: 'United Kingdom' };
       },
     });
     const bearer = await mintSurfaceCredential({
@@ -293,15 +276,22 @@ describe('SignInRequestStore', () => {
       });
       const [row] = (pending.json() as { requests: { context: SignInContext }[] }).requests;
       expect(row?.context).toMatchObject({
-        ip: '198.51.100.9',
-        clientType: 'surface-web',
-        knownDevice: 'mac',
-        place: { city: 'Bristol', network: 'Example ISP' },
-        placeNote: null,
+        relation: 'unknown',
+        note: 'None of your devices has a public address to compare',
       });
     } finally {
       await app.close();
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it('an approved request can be denied, and its code then stops working', () => {
+    const store = new SignInRequestStore();
+    const r = store.create('x', 'dev', CTX, 1000).request;
+    store.approve(r.id, 1000);
+    expect(store.deny(r.id, 1000)?.state).toBe('denied');
+    expect(store.stateFor(r.id, r.secret, 1000)).toBe('denied');
+    expect(store.redeem(r.id, r.secret, r.code, 1000)).toEqual({ ok: false, reason: 'denied' });
+    expect(store.deny(r.id, 1000)).toBeUndefined();
   });
 });

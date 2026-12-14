@@ -159,6 +159,55 @@ describe('WsHub — handleHello edge cases needing direct construction', () => {
     expect(calls).toBeGreaterThan(0);
   });
 
+  it('records the address of an authenticated connection until it closes, and not before', async () => {
+    const user = generateUserKeypair(() => new Uint8Array(32).fill(92));
+    const registry = Registry.load(makeDir());
+    registry.bootstrapAccount({ keypair: user });
+    registry.upsertSurface({ surfaceId: 'srf-net', surfaceKind: 'web', label: 'b', issuedAt: 1 });
+    const jwt = await mintSurfaceCredential({
+      userPrivateKey: user.privateKey,
+      surfaceId: 'srf-net',
+      surfaceKind: 'web',
+      label: 'browser',
+    });
+    const pieces = newPieces({
+      logger: silentLogger,
+      registry,
+      presence: new PresenceTracker(),
+      hostLink: new InProcessHostLink(),
+      chatRegistry: new ChatRegistry(),
+      idGenerator: () => 'id-1',
+    });
+    const stranger = new FakeSocket();
+    connectSocket(pieces.hub, stranger, 'req-stranger', '203.0.113.50');
+    stranger.emit(
+      'message',
+      Buffer.from(encode({ type: 'surface.heartbeat' } satisfies WireEvent)),
+    );
+    expect(await pieces.networks.judge('203.0.113.50')).toMatchObject({ relation: 'unknown' });
+
+    const fs = new FakeSocket();
+    connectSocket(pieces.hub, fs, 'req-net', '198.51.100.1');
+    fs.emit(
+      'message',
+      Buffer.from(
+        encode({
+          type: 'hello',
+          protocol: WIRE_PROTOCOL_VERSION,
+          clientType: 'surface-web',
+          deviceId: 'd1',
+          deviceName: 'Test',
+          clientVersion: '0.0.0-test',
+          auth: jwt,
+        } satisfies WireEvent),
+      ),
+    );
+    await new Promise((r) => setTimeout(r, 20));
+    expect(await pieces.networks.judge('198.51.100.1')).toEqual({ relation: 'same-network' });
+    fs.emit('close', 1000, Buffer.from(''));
+    expect(await pieces.networks.judge('198.51.100.1')).toMatchObject({ relation: 'unknown' });
+  });
+
   it('the auth-error catch path fires when an unexpected internal error is thrown mid-hello', async () => {
     const dir = makeDir();
     const user = generateUserKeypair(() => new Uint8Array(32).fill(91));

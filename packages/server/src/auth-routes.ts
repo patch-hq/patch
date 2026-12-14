@@ -38,8 +38,8 @@ import {
 import { join } from 'node:path';
 import { SignInRequestStore, TooManySignInRequestsError } from './signin-requests.js';
 import { clientIp } from './client-ip.js';
-import { lookupIp, type GeoResult } from './ip-geo.js';
-import { signInPlaceName, type SignInContext } from '@patch/wire';
+import type { DeviceNetworks } from './device-networks.js';
+import { signInPrompt, type SignInContext } from '@patch/wire';
 import { ShortCodeStore } from './short-codes.js';
 import { LOCAL_ADMIN_HEADER, localAdminTokenMatches, localSurfaceId } from './local-admin.js';
 import { DEFAULT_SETTINGS } from './settings.js';
@@ -431,9 +431,9 @@ export interface AuthRoutesDeps {
    * Wake the phone for a sign-in request, which a surface that is not open
    * cannot otherwise hear. Production wires the notification router.
    */
-  pushSignInRequest?: (req: { id: string; label: string; place: string | null }) => Promise<void>;
-  /** Where an address is (tests inject; production uses `ip-geo.ts`). */
-  locateIp?: (ip: string) => Promise<GeoResult>;
+  pushSignInRequest?: (req: { id: string; title: string }) => Promise<void>;
+  /** Where the account's own devices are, to judge a request's address against. */
+  networks: DeviceNetworks;
   /** Override clock — tests inject deterministic time. */
   nowMs?: () => number;
   /**
@@ -809,11 +809,6 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
     logger: deps.logger,
     nowMs: deps.nowMs,
   });
-  /** The name of the live surface this device already signed in as, if any. */
-  const knownDeviceName = (deviceId: string): string | null => {
-    const surfaceId = deps.registry.surfaceIdForDevice(deviceId);
-    return surfaceId === undefined ? null : (deps.registry.getSurface(surfaceId)?.label ?? null);
-  };
   const SIGNIN_LOG_FIELDS = (id: string): { request: string } => ({
     request: id.slice(0, 6) + '…',
   });
@@ -840,14 +835,9 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
       }
       const label = parsed.data.label ?? parsed.data.clientType.replace('surface-', '');
       const ip = clientIp(req);
-      const geo = await (deps.locateIp ?? lookupIp)(ip);
       const context: SignInContext = {
         requestedAt: now(),
-        ip,
-        clientType: parsed.data.clientType,
-        knownDevice: knownDeviceName(parsed.data.deviceId),
-        place: geo.place,
-        placeNote: geo.place === null ? geo.note : null,
+        ...(await deps.networks.judge(ip)),
       };
       let created;
       let superseded: string[];
@@ -883,8 +873,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
         deps
           .pushSignInRequest({
             id: created.id,
-            label: created.label,
-            place: context.place === null ? null : signInPlaceName(context.place),
+            title: signInPrompt(created.label, context, now()).title,
           })
           .catch((err: unknown) => {
             deps.logger.warn({ err: (err as Error).message }, 'sign-in request: push failed');

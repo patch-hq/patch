@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
-import { DEFAULT_RELAY_URL, signInQuestion } from '@patch/wire';
+import { DEFAULT_RELAY_URL } from '@patch/wire';
 import type { BuildOptions } from '../app.js';
 import { registerAuthRoutes } from '../auth-routes.js';
 import { authed } from '../http/authed.js';
@@ -33,13 +33,13 @@ export function buildAuthArea(
     specialThreadHost: () => string | null;
   },
 ): void {
-  const { log, registry, serverDir, now, presence, connections, hostLink } = core;
+  const { log, registry, serverDir, now, presence, connections, networks, hostLink } = core;
   const { hub, settings, devices, hosts, notifications, downloadsDir } = deps;
   const online = (id: string): boolean => devices.control.list().some((d) => d.deviceId === id);
 
   registerAuthRoutes(app, {
     logger: log.child({ component: 'auth-routes' }),
-    ...(opts.locateIp ? { locateIp: opts.locateIp } : {}),
+    networks,
     registry,
     isDeviceOnline: online,
     deviceFirmware: (id) => devices.control.list().find((d) => d.deviceId === id)?.fwVersion,
@@ -86,13 +86,13 @@ export function buildAuthArea(
     accountSettings: settings,
     terminateSurface: (surfaceId) => connections.terminateSurface(surfaceId),
     broadcast: (event) => connections.sendToAll(event),
-    pushSignInRequest: ({ label, place }) =>
+    pushSignInRequest: ({ title }) =>
       notifications.router.route({
         type: 'notify',
         chatId: 'signin-request',
         kind: 'signin-request',
         channel: 'push',
-        message: `${signInQuestion(label)}${place === null ? '' : ` Near ${place}.`} Open Patch to answer.`,
+        message: `${title} Open Patch to answer.`,
         priority: 'urgent',
       }),
     ...(hostLink instanceof InboundHostLink

@@ -14,7 +14,7 @@
 import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import type { Logger } from 'pino';
-import type { SignInContext } from '@patch/wire';
+import { SignInContext } from '@patch/wire';
 import { writeAtomic } from './shared-settings.js';
 
 export const SIGNIN_REQUEST_TTL_MS = 5 * 60 * 1000;
@@ -69,7 +69,9 @@ export class SignInRequestStore {
       const rows = JSON.parse(readFileSync(file, 'utf8')) as SignInRequest[];
       const now = (opts.nowMs ?? Date.now)();
       for (const r of rows) {
-        if (r.expiresAt + KEEP_AFTER_EXPIRY_MS > now) this.entries.set(r.id, r);
+        if (r.expiresAt + KEEP_AFTER_EXPIRY_MS <= now) continue;
+        // A request saved by a release with a different context shape cannot be shown.
+        if (SignInContext.safeParse(r.context).success) this.entries.set(r.id, r);
       }
     } catch (err) {
       this.entries.clear();
@@ -150,9 +152,10 @@ export class SignInRequestStore {
     return r;
   }
 
+  /** Turn a request away; one already approved is withdrawn, so its code stops working. */
   deny(id: string, nowMs: number): SignInRequest | undefined {
     const r = this.get(id, nowMs);
-    if (!r || r.expiresAt <= nowMs || r.state !== 'pending') return undefined;
+    if (!r || r.expiresAt <= nowMs || r.state === 'denied') return undefined;
     r.state = 'denied';
     this.persist();
     return r;

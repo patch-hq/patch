@@ -27,32 +27,21 @@ describe('lookupIp', () => {
         throw new Error('must not fetch');
       }) as typeof fetch,
     });
-    expect(r.place).toBeNull();
+    expect(r.country).toBeNull();
   });
 
-  it('maps a provider answer to a place', async () => {
+  it('maps a provider answer to its country', async () => {
     const r = await lookupIp('203.0.113.7', {
-      fetchImpl: json({
-        success: true,
-        city: 'Bristol',
-        region: 'England',
-        country: 'United Kingdom',
-        latitude: 51.45,
-        longitude: -2.58,
-        connection: { isp: 'Example ISP' },
-        timezone: { id: 'Europe/London' },
-      }),
+      fetchImpl: json({ success: true, city: 'Bristol', country: 'United Kingdom' }),
     });
+    expect(r).toEqual({ country: 'United Kingdom' });
+  });
+
+  it('says so when the provider names no country', async () => {
+    const r = await lookupIp('203.0.113.7', { fetchImpl: json({ success: true }) });
     expect(r).toEqual({
-      place: {
-        city: 'Bristol',
-        region: 'England',
-        country: 'United Kingdom',
-        latitude: 51.45,
-        longitude: -2.58,
-        network: 'Example ISP',
-        timezone: 'Europe/London',
-      },
+      country: null,
+      note: 'Location lookup returned no country for this address',
     });
   });
 
@@ -60,19 +49,19 @@ describe('lookupIp', () => {
     const bad = await lookupIp('203.0.113.7', {
       fetchImpl: json({ success: false, message: 'Reserved range' }),
     });
-    expect(bad).toEqual({ place: null, note: 'Location lookup failed: Reserved range' });
+    expect(bad).toEqual({ country: null, note: 'Location lookup failed: Reserved range' });
     const http = await lookupIp('203.0.113.7', { fetchImpl: json({}, 503) });
-    expect(http).toEqual({ place: null, note: 'Location lookup failed (HTTP 503)' });
+    expect(http).toEqual({ country: null, note: 'Location lookup failed (HTTP 503)' });
     const down = await lookupIp('203.0.113.7', {
       fetchImpl: (async () => {
         throw new Error('offline');
       }) as typeof fetch,
     });
-    expect(down).toEqual({ place: null, note: 'Location lookup failed: offline' });
+    expect(down).toEqual({ country: null, note: 'Location lookup failed: offline' });
   });
 
   it('can be turned off', async () => {
     const r = await lookupIp('203.0.113.7', { url: 'off' });
-    expect(r.place).toBeNull();
+    expect(r.country).toBeNull();
   });
 });
