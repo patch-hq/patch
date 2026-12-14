@@ -45,6 +45,8 @@ import { loadSileroVad } from './sileroVad.js';
 import { playCallSound } from '../callSound.js';
 import { useReadAloud } from '../readAloud.js';
 import { errorCopy } from '@patch/wire';
+import { logCall, followCallLog } from '../callLog.js';
+import { createDirectCallTrace } from '@patch/wire/direct-call-trace';
 
 export interface DirectCallDeps {
   recorder?: () => Promise<VoiceRecording>;
@@ -61,6 +63,7 @@ interface Active {
   recording: VoiceRecording | null;
   player: PcmPlayer;
   unsubscribe: () => void;
+  stopTrace: () => void;
 }
 
 let active: Active | null = null;
@@ -160,14 +163,11 @@ function reportReading(spec: DirectCallSpec, at: ReadingAt): void {
   );
 }
 
-/**
- * A turn's stage timings go to the console and, in the desktop app, its log
- * (`~/.patch/logs/ui.log`), so a slow call shows where its time went.
- */
-function logTiming(line: string): void {
-  console.info(`direct call timing: ${line}`);
-  const bridge = (window as { patch?: { logCallAudio?: (detail: string) => void } }).patch;
-  bridge?.logCallAudio?.(`timing ${line}`);
+const trace = createDirectCallTrace(() => deps.post ?? api.voiceDirect);
+
+/** A line of the call's trace: in the console and desktop log, and in the chat's host log under the call's id. */
+function logTrace(line: string): void {
+  logCall(`timing ${line}`);
 }
 
 /** The call could not be carried on here: said, and ended. */
@@ -183,8 +183,8 @@ async function openLine(spec: DirectCallSpec): Promise<void> {
   const player = deps.player
     ? deps.player()
     : createPcmPlayer(window.AudioContext, {
-        onDry: (gapMs) => logTiming(`reply audio ran dry for ${gapMs}ms`),
-        onBuffer: (ms) => logTiming(`reply buffer now ${ms}ms`),
+        onDry: (gapMs) => logTrace(`reply audio ran dry for ${gapMs}ms`),
+        onBuffer: (ms) => logTrace(`reply buffer now ${ms}ms`),
       });
   const ctx = {
     chatId,
@@ -227,7 +227,7 @@ async function openLine(spec: DirectCallSpec): Promise<void> {
           await ctx.post('/api/voice/direct/turn', { chatId, text });
         },
         turnComplete: directCallTurnComplete(prefs),
-        onTiming: logTiming,
+        onTiming: (line) => logTrace(line),
         ...(spec.readFrom !== undefined ? { readFrom: spec.readFrom } : {}),
         onReading: (at) => reportReading(spec, at),
         vadThreshold: speech.threshold,
@@ -252,6 +252,7 @@ async function openLine(spec: DirectCallSpec): Promise<void> {
     recording: null,
     player,
     unsubscribe: followChat(chatId, runtime, spec.readFrom),
+    stopTrace: followCallLog((detail) => trace.record(chatId, spec.callId, detail)),
   };
   active = a;
   try {
@@ -287,9 +288,11 @@ function closeLine(): void {
   if (!a) return;
   active = null;
   a.unsubscribe();
+  a.stopTrace();
   a.runtime.end();
   a.recording?.cancel();
   a.player.close();
+  trace.flush();
 }
 
 /** The call this device's line is for, from the moment it was told to dial, and the chat it is on. */

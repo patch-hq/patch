@@ -177,6 +177,18 @@ describe('commands', () => {
     expect(calls.snapshot()).toEqual([]);
   });
 
+  test('finds the direct call open on a chat, and none once it has ended or for an agent call', () => {
+    const { calls } = build();
+    expect(calls.directCallOn('c1')).toBeUndefined();
+    calls.command(cmd({ op: 'start', chatId: 'c1', kind: 'direct' }));
+    expect(calls.directCallOn('c1')).toBe('call-1');
+    expect(calls.directCallOn('c2')).toBeUndefined();
+    calls.end('call-1', 'ended_by_agent');
+    expect(calls.directCallOn('c1')).toBeUndefined();
+    calls.command(cmd({ op: 'start', chatId: 'c2' }));
+    expect(calls.directCallOn('c2')).toBeUndefined();
+  });
+
   test('pause closes the session, keeps the call, and resume puts it back to connecting', () => {
     const { calls, closed } = build();
     calls.command(cmd({ op: 'start', chatId: 'c1' }));

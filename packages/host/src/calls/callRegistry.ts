@@ -112,6 +112,16 @@ export class CallRegistry {
     return this.records.get(callId);
   }
 
+  /** The direct call whose line is open on a chat (connecting, live or waiting out a lost line), by its call id. */
+  directCallOn(chatId: string): string | undefined {
+    return this.snapshot().find(
+      (r) =>
+        r.kind === 'direct' &&
+        r.chatId === chatId &&
+        (r.state === 'connecting' || r.state === 'live' || r.state === 'lost'),
+    )?.callId;
+  }
+
   private onChat(chatId: string): CallRecord | undefined {
     return this.snapshot().find((r) => r.chatId === chatId);
   }

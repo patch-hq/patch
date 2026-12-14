@@ -45,6 +45,8 @@ export interface ChatVoiceWiringDeps {
   /** The direct call whose line is open on a chat, by its call id. */
   directCallOn: (chatId: string) => string | undefined;
   /** Put a direct call's record on another chat (`patch_switch_call`). */
+  /** End a direct call's record (`patch_end_call`). */
+  endDirectCall: (callId: string) => void;
   switchDirectCall: (callId: string, chatId: string) => void;
   replies: VoiceDeps['replies'];
   voiceLedger: VoiceDeps['ledger'];
@@ -149,6 +151,9 @@ export function createChatVoiceWiring(deps: ChatVoiceWiringDeps): ChatVoiceWirin
     isDirectCall: deps.isDirectCall,
     callOpen: deps.callOpen,
     directCallOn: deps.directCallOn,
+    endDirectCall: deps.endDirectCall,
+    endOpenCall: (chatId, goodbye) =>
+      deps.audioServer()?.endOpenCall(chatId, goodbye) ?? Promise.resolve(false),
     switchDirectCall: deps.switchDirectCall,
     sessionById: (sessionId) => deps.audioServer()?.sessionById(sessionId),
     openCallIdsOn: (chatId) => deps.audioServer()?.openCallIdsOn(chatId) ?? [],

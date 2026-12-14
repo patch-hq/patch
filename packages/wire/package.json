@@ -117,6 +117,11 @@
       "import": "./dist/direct-call-runtime.js",
       "default": "./dist/direct-call-runtime.js"
     },
+    "./direct-call-trace": {
+      "types": "./dist/direct-call-trace.d.ts",
+      "import": "./dist/direct-call-trace.js",
+      "default": "./dist/direct-call-trace.js"
+    },
     "./call-command": {
       "types": "./dist/call-command.d.ts",
       "import": "./dist/call-command.js",

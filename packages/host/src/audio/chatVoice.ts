@@ -116,6 +116,12 @@ export interface ChatVoice {
    * `open` is false when no call is open on `fromChatId`.
    */
   moveCall(fromChatId: string, chat: string): Promise<MoveCallOutcome>;
+  /**
+   * End the call open on a chat as the agent ending it (`patch_end_call`): an app call held by this
+   * host's audio server, or a direct call, whose line is on its device and which ends by its record.
+   * False when no call is open on the chat.
+   */
+  endCall(chatId: string, goodbye?: string): Promise<boolean>;
   /** A hand-off's own turn has started on its chat (the chat's agent took it). */
   handoffStarted(info: { chatId: string; handoffId: string }): void;
   /** Feed every outbound wire event through here. */
@@ -241,6 +247,10 @@ export function createChatVoice(deps: {
   retargetCall?: (sessionId: string, chatId: string) => void;
   /** The direct call open on a chat, by its call id: it has no session on this host. */
   directCallOn?: (chatId: string) => string | undefined;
+  /** End the app calls open on a chat, saying `goodbye` first; false when there were none. */
+  endOpenCall?: (chatId: string, goodbye?: string) => Promise<boolean>;
+  /** End a direct call's record; the device holding its line hangs up. */
+  endDirectCall?: (callId: string) => void;
   /** Put a direct call's record on another chat; the device holding its line follows. */
   switchDirectCall?: (callId: string, chatId: string) => void;
   ledger: VoiceLedger;
@@ -860,6 +870,26 @@ export function createChatVoice(deps: {
 
   return {
     link,
+
+    async endCall(chatId, goodbye): Promise<boolean> {
+      const sessions = deps.openCallIdsOn(chatId);
+      const directCallId = deps.directCallOn?.(chatId);
+      logger.info(
+        { chatId, sessions, directCallId },
+        'voice: end call requested, checked the app calls and the direct call open on the chat',
+      );
+      if (sessions.length > 0) return (await deps.endOpenCall?.(chatId, goodbye)) ?? false;
+      if (directCallId === undefined || !deps.endDirectCall) return false;
+      // The direct call's voice is on its device, which hangs up when the record ends: a goodbye cannot be spoken.
+      if (goodbye !== undefined && goodbye.trim() !== '') {
+        logger.info(
+          { chatId, callId: directCallId },
+          'voice: a direct call ends without its goodbye',
+        );
+      }
+      deps.endDirectCall(directCallId);
+      return true;
+    },
 
     async moveCall(fromChatId, chat): Promise<MoveCallOutcome> {
       const [sessionId] = deps.openCallIdsOn(fromChatId);

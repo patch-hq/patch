@@ -396,3 +396,32 @@ describe('direct-call speech preferences on the wire', () => {
     expect(SharedSettings.safeParse({ ...set, directCallTurnComplete: 0 }).success).toBe(true);
   });
 });
+
+describe('vad segmenter trace', () => {
+  it('reports where speech began and speech that never reached the minimum', () => {
+    const started: number[] = [];
+    const dropped: number[] = [];
+    const seg = createVadSegmenter({
+      minSpeechMs: 320,
+      onPause: () => {},
+      onSpeechStart: (p) => started.push(p),
+      onDiscard: (speechMs) => dropped.push(speechMs),
+    });
+    feed(seg, 2, 0.9);
+    feed(seg, 20, 0);
+    expect(started).toEqual([0.9]);
+    expect(dropped).toEqual([64]);
+  });
+
+  it('reports speech cut off by a flush before it counted', () => {
+    const dropped: number[] = [];
+    const seg = createVadSegmenter({
+      minSpeechMs: 320,
+      onPause: () => {},
+      onDiscard: (speechMs) => dropped.push(speechMs),
+    });
+    feed(seg, 3, 0.9);
+    expect(seg.flush()).toBeNull();
+    expect(dropped).toEqual([96]);
+  });
+});

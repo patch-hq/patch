@@ -172,6 +172,13 @@ export interface DirectCall {
   end(): void;
 }
 
+/** The loudest sample of `pcm` in dBFS, so near-silence on the microphone shows in the trace. */
+function peakDb(pcm: Int16Array): string {
+  let peak = 0;
+  for (const v of pcm) peak = Math.max(peak, Math.abs(v));
+  return peak === 0 ? '-Infinity' : (20 * Math.log10(peak / 32768)).toFixed(0);
+}
+
 export function startDirectCall(
   engines: DirectCallEngines,
   opts: DirectCallOptions,
@@ -197,6 +204,14 @@ export function startDirectCall(
     turnEndQuietMs: opts.turnEndQuietMs ?? DEFAULT_TURN_END_QUIET_MS,
     pauseMs: opts.pauseMs ?? DEFAULT_PAUSE_MS,
     ...(opts.endBand !== undefined ? { endBand: opts.endBand } : {}),
+    onSpeechStart: (p) =>
+      timing(
+        `speech started (vad ${p.toFixed(2)})${speaking ? ' while a reply is being read' : ''}`,
+      ),
+    onDiscard: (ms) =>
+      timing(
+        `speech dropped: ${ms}ms of speech is under the ${opts.minSpeechMs ?? DEFAULT_MIN_SPEECH_MS}ms minimum`,
+      ),
     onPause: (pcm, seq, final) => {
       const seconds = (pcm.length / DIRECT_CALL_SAMPLE_RATE).toFixed(1);
       if (final) {
@@ -284,7 +299,7 @@ export function startDirectCall(
     const read = engines.stt.transcribe(pcm).then(
       (t) => {
         timing(
-          `transcribe ${now() - cutAt}ms for ${(pcm.length / DIRECT_CALL_SAMPLE_RATE).toFixed(1)}s of audio`,
+          `transcribe ${now() - cutAt}ms for ${(pcm.length / DIRECT_CALL_SAMPLE_RATE).toFixed(1)}s of audio, peak ${peakDb(pcm)}dBFS${t.trim() === '' ? ', no words' : ''}`,
         );
         succeeded(engines.stt.label);
         return t.trim();

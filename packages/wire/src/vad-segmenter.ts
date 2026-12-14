@@ -49,6 +49,10 @@ export interface VadSegmenterOptions {
    * ends it with `cut(seq)`. It must end it when `final`.
    */
   onPause: (pcm: Int16Array, seq: number, final: boolean) => void;
+  /** Speech has begun: the probability of the window that crossed the threshold. */
+  onSpeechStart?: (probability: number) => void;
+  /** Sound that began as speech never reached `minSpeechMs` and is dropped, with how long the model called it speech. */
+  onDiscard?: (speechMs: number) => void;
 }
 
 /** Pipecat's `stop_secs` with Smart Turn: speech has stopped after this much quiet, and speech that never reached `minSpeechMs` is dropped. */
@@ -120,6 +124,7 @@ export function createVadSegmenter(opts: VadSegmenterOptions): VadSegmenter {
   }
   function finish(): Utterance | null {
     const out = confirmed ? { pcm: concat(chunks), speechMs: voiced * w } : null;
+    if (out === null) opts.onDiscard?.(voiced * w);
     reset();
     return out;
   }
@@ -158,6 +163,7 @@ export function createVadSegmenter(opts: VadSegmenterOptions): VadSegmenter {
         active = true;
         chunks = pad;
         pad = [];
+        opts.onSpeechStart?.(probability);
       }
       chunks.push(window);
       if (isSpeech) {
@@ -176,6 +182,7 @@ export function createVadSegmenter(opts: VadSegmenterOptions): VadSegmenter {
         quiet++;
       }
       if (!confirmed && (quiet >= minSilenceWindows || under >= turnEndWindows)) {
+        opts.onDiscard?.(voiced * w);
         reset();
         return;
       }

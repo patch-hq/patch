@@ -41,6 +41,8 @@ export interface DirectSpeechDeps {
    * voices as the account's speech everywhere else. Read per request.
    */
   ttsBackend?: (engine: HostTtsEngine) => TtsBackend;
+  /** The direct call open on a chat, by its call id, so a line can be read against its call. */
+  callOn?: (chatId: string) => string | undefined;
   /** The account's `sttNoSpeechThreshold`, read per request; undefined is Whisper's default. */
   noSpeechThreshold?: () => number | undefined;
   /** The account's `sttLogprobThreshold`, read per request; undefined is Whisper's default. */
@@ -92,12 +94,25 @@ async function failure(res: Response): Promise<DirectSpeechError> {
   );
 }
 
+/** Which call and clip a transcription line is about. */
+function transcribeScope(
+  req: Pick<PatchVoiceDirectTranscribeRequestEvent, 'chatId' | 'audioBase64'>,
+  deps: DirectSpeechDeps,
+): { chatId: string; callId: string | undefined; clipSeconds: number } {
+  return {
+    chatId: req.chatId,
+    callId: deps.callOn?.(req.chatId),
+    clipSeconds: Number(wavSeconds(req.audioBase64).toFixed(2)),
+  };
+}
+
 /** Read one utterance (16 kHz mono WAV) with the chosen cloud engine. */
 export async function directTranscribe(
-  req: Pick<PatchVoiceDirectTranscribeRequestEvent, 'engine' | 'model' | 'audioBase64'>,
+  req: Pick<PatchVoiceDirectTranscribeRequestEvent, 'chatId' | 'engine' | 'model' | 'audioBase64'>,
   deps: DirectSpeechDeps,
 ): Promise<string> {
   const f = deps.fetchImpl ?? fetch;
+  const clip = transcribeScope(req, deps);
   const wav = new Blob([Buffer.from(req.audioBase64, 'base64')], { type: 'audio/wav' });
   const form = new FormData();
   form.append('file', wav, 'utterance.wav');
@@ -132,13 +147,13 @@ export async function directTranscribe(
       });
       for (const r of read.rejected) {
         deps.logger.warn(
-          { engine: req.engine, ...r },
+          { ...clip, engine: req.engine, ...r },
           'direct call: segment dropped, the model does not believe it is speech',
         );
       }
       // What the model scored every segment, so a word nobody said can be told by its numbers.
       deps.logger.info(
-        { engine: req.engine, model, segments: read.scored },
+        { ...clip, engine: req.engine, model, segments: read.scored },
         'direct call: speech to text scored',
       );
       return read.text;
@@ -374,7 +389,10 @@ export async function handleDirectTranscribe(
     });
   } catch (err) {
     const error = errorOf(err);
-    deps.logger.warn({ ...error, engine: event.engine }, 'direct call: transcription failed');
+    deps.logger.warn(
+      { ...transcribeScope(event, deps), ...error, engine: event.engine },
+      'direct call: transcription failed',
+    );
     sender({
       type: 'patch.voice.direct_transcribe_response',
       requestId: event.requestId,
@@ -431,7 +449,10 @@ export async function handleDirectSpeak(
   } catch (err) {
     if (abort.signal.aborted) return;
     const error = errorOf(err);
-    deps.logger.warn({ ...error, engine: event.engine }, 'direct call: speech failed');
+    deps.logger.warn(
+      { chatId: event.chatId, callId: deps.callOn?.(event.chatId), ...error, engine: event.engine },
+      'direct call: speech failed',
+    );
     sender({
       type: 'patch.voice.direct_speak_response',
       requestId: event.requestId,

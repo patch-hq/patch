@@ -48,7 +48,7 @@ describe('directTranscribe', () => {
       ),
     );
     const text = await directTranscribe(
-      { engine: 'groq', model: 'whisper-large-v3', audioBase64: 'UklGRg==' },
+      { chatId: 'c1', engine: 'groq', model: 'whisper-large-v3', audioBase64: 'UklGRg==' },
       { key: keys({ groq: 'g' }), fetchImpl: f.fetch, logger },
     );
     expect(text).toBe('hello there');
@@ -72,7 +72,7 @@ describe('directTranscribe', () => {
     };
     const read = (threshold?: number) =>
       directTranscribe(
-        { engine: 'groq', audioBase64: 'UklGRg==' },
+        { chatId: 'c1', engine: 'groq', audioBase64: 'UklGRg==' },
         {
           key: keys({ groq: 'g' }),
           fetchImpl: fakeFetch(new Response(JSON.stringify(reply))).fetch,
@@ -86,6 +86,28 @@ describe('directTranscribe', () => {
     expect(await read(0.01)).toBe('');
   });
 
+  it('logs the chat, call and clip length with what the model scored', async () => {
+    const info = vi.fn();
+    const reply = {
+      text: ' hi',
+      segments: [{ text: ' hi', no_speech_prob: 0, avg_logprob: -0.2 }],
+    };
+    const wav = Buffer.alloc(44 + 32_000).toString('base64');
+    await directTranscribe(
+      { chatId: 'c1', engine: 'groq', audioBase64: wav },
+      {
+        key: keys({ groq: 'g' }),
+        fetchImpl: fakeFetch(new Response(JSON.stringify(reply))).fetch,
+        callOn: (chatId) => (chatId === 'c1' ? 'call-9' : undefined),
+        logger: { warn: vi.fn(), info },
+      },
+    );
+    expect(info).toHaveBeenCalledWith(
+      expect.objectContaining({ chatId: 'c1', callId: 'call-9', clipSeconds: 1 }),
+      'direct call: speech to text scored',
+    );
+  });
+
   it('drops a Groq segment whose word confidence is below the account’s threshold', async () => {
     const warn = vi.fn();
     const reply = {
@@ -97,7 +119,7 @@ describe('directTranscribe', () => {
     };
     const read = (logprob?: number) =>
       directTranscribe(
-        { engine: 'groq', audioBase64: 'UklGRg==' },
+        { chatId: 'c1', engine: 'groq', audioBase64: 'UklGRg==' },
         {
           key: keys({ groq: 'g' }),
           fetchImpl: fakeFetch(new Response(JSON.stringify(reply))).fetch,
@@ -118,7 +140,7 @@ describe('directTranscribe', () => {
     const f = fakeFetch(new Response(JSON.stringify({ text: 'hello' })));
     await expect(
       directTranscribe(
-        { engine: 'groq', audioBase64: 'UklGRg==' },
+        { chatId: 'c1', engine: 'groq', audioBase64: 'UklGRg==' },
         { key: keys({ groq: 'g' }), fetchImpl: f.fetch, logger },
       ),
     ).rejects.toThrow(/no_speech_prob/);
@@ -127,7 +149,7 @@ describe('directTranscribe', () => {
   it('reads an utterance with ElevenLabs Scribe', async () => {
     const f = fakeFetch(new Response(JSON.stringify({ text: 'hi' })));
     await directTranscribe(
-      { engine: 'elevenlabs', audioBase64: 'UklGRg==' },
+      { chatId: 'c1', engine: 'elevenlabs', audioBase64: 'UklGRg==' },
       { key: keys({ elevenlabs: 'e' }), fetchImpl: f.fetch, logger },
     );
     expect(f.calls[0]![0]).toContain('/v1/speech-to-text');
@@ -136,7 +158,10 @@ describe('directTranscribe', () => {
 
   it('a missing key is refused naming the engine and the key', async () => {
     await expect(
-      directTranscribe({ engine: 'groq', audioBase64: 'AA==' }, { key: keys({}), logger }),
+      directTranscribe(
+        { chatId: 'c1', engine: 'groq', audioBase64: 'AA==' },
+        { key: keys({}), logger },
+      ),
     ).rejects.toThrow(/^The account has no Groq key\. Add it in Settings → Connected services\./);
   });
 });
@@ -425,7 +450,7 @@ describe('directTranscribe with Deepgram', () => {
       ),
     );
     const text = await directTranscribe(
-      { engine: 'deepgram', model: 'nova-3', audioBase64: 'UklGRg==' },
+      { chatId: 'c1', engine: 'deepgram', model: 'nova-3', audioBase64: 'UklGRg==' },
       { key: keys({ deepgram: 'd' }), fetchImpl: f.fetch, logger },
     );
     expect(text).toBe('hi there');
@@ -436,7 +461,12 @@ describe('directTranscribe with Deepgram', () => {
   });
 
   it('with no key, or an answer with no transcript, fails naming why', async () => {
-    const req = { engine: 'deepgram' as const, model: 'nova-3', audioBase64: 'UklGRg==' };
+    const req = {
+      chatId: 'c1',
+      engine: 'deepgram' as const,
+      model: 'nova-3',
+      audioBase64: 'UklGRg==',
+    };
     await expect(directTranscribe(req, { key: keys({}), logger })).rejects.toThrow(/Deepgram key/);
     const f = fakeFetch(new Response(JSON.stringify({})));
     await expect(
@@ -454,7 +484,7 @@ describe('directTranscribe with OpenAI', () => {
   it('posts the clip to OpenAI with the chosen model and the key', async () => {
     const f = fakeFetch(new Response(JSON.stringify({ text: ' hello ' })));
     const text = await directTranscribe(
-      { engine: 'openai', model: 'gpt-4o-transcribe', audioBase64: 'UklGRg==' },
+      { chatId: 'c1', engine: 'openai', model: 'gpt-4o-transcribe', audioBase64: 'UklGRg==' },
       { key: keys({ openai: 'o' }), fetchImpl: f.fetch, logger },
     );
     expect(text).toBe('hello');
@@ -469,7 +499,12 @@ describe('directTranscribe with OpenAI', () => {
     const f4o = fakeFetch(new Response(JSON.stringify({ text: ' Thank you. ' })));
     expect(
       await directTranscribe(
-        { engine: 'openai', model: 'gpt-4o-mini-transcribe', audioBase64: 'UklGRg==' },
+        {
+          chatId: 'c1',
+          engine: 'openai',
+          model: 'gpt-4o-mini-transcribe',
+          audioBase64: 'UklGRg==',
+        },
         { key: keys({ openai: 'o' }), fetchImpl: f4o.fetch, logger },
       ),
     ).toBe('Thank you.');
@@ -484,7 +519,7 @@ describe('directTranscribe with OpenAI', () => {
     );
     expect(
       await directTranscribe(
-        { engine: 'openai', model: 'whisper-1', audioBase64: 'UklGRg==' },
+        { chatId: 'c1', engine: 'openai', model: 'whisper-1', audioBase64: 'UklGRg==' },
         { key: keys({ openai: 'o' }), fetchImpl: fw.fetch, logger },
       ),
     ).toBe('');
@@ -492,7 +527,12 @@ describe('directTranscribe with OpenAI', () => {
   });
 
   it('with no key, or an answer with no text, fails naming why', async () => {
-    const req = { engine: 'openai' as const, model: 'whisper-1', audioBase64: 'UklGRg==' };
+    const req = {
+      chatId: 'c1',
+      engine: 'openai' as const,
+      model: 'whisper-1',
+      audioBase64: 'UklGRg==',
+    };
     await expect(directTranscribe(req, { key: keys({}), logger })).rejects.toThrow(/OpenAI key/);
     const f = fakeFetch(new Response(JSON.stringify({})));
     await expect(
