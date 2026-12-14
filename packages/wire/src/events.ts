@@ -2878,21 +2878,16 @@ export const VOICE_START_MESSAGES_MAX = 100;
 export const DEFAULT_VOICE_START_MESSAGES = 10;
 export const DIRECT_CALL_VAD_THRESHOLD_MIN = 0;
 export const DIRECT_CALL_VAD_THRESHOLD_MAX = 1;
-export const DIRECT_CALL_TURN_COMPLETE_MIN = 0.1;
-export const DIRECT_CALL_TURN_COMPLETE_MAX = 0.9;
-export const STT_NO_SPEECH_THRESHOLD_MIN = 0.1;
-export const STT_NO_SPEECH_THRESHOLD_MAX = 0.9;
-export const STT_LOGPROB_THRESHOLD_MIN = -3;
-export const STT_LOGPROB_THRESHOLD_MAX = -0.3;
-export const DIRECT_CALL_MIN_SPEECH_MS_MIN = 50;
-export const DIRECT_CALL_MIN_SPEECH_MS_MAX = 1000;
-/** Direct calls: the quiet after speech before Smart Turn is first asked whether the speaker has finished. */
-export const DIRECT_CALL_PAUSE_MS_MIN = 100;
-export const DIRECT_CALL_PAUSE_MS_MAX = 3000;
-export const DIRECT_CALL_TURN_END_QUIET_MS_MIN = 500;
-export const DIRECT_CALL_TURN_END_QUIET_MS_MAX = 30_000;
+export const DIRECT_CALL_TURN_COMPLETE_MIN = 0;
+export const DIRECT_CALL_TURN_COMPLETE_MAX = 1;
+export const STT_NO_SPEECH_THRESHOLD_MIN = 0;
+export const STT_NO_SPEECH_THRESHOLD_MAX = 1;
+/** A log-probability: any value up to 0 (certain), with no floor. */
+export const STT_LOGPROB_THRESHOLD_MAX = 0;
 export const DIRECT_CALL_END_BAND_MIN = 0;
-export const DIRECT_CALL_END_BAND_MAX = 0.5;
+export const DIRECT_CALL_END_BAND_MAX = 1;
+/** Every direct-call timing is a whole number of milliseconds from 0, with no upper limit. */
+const DirectCallMs = z.number().int().nonnegative();
 export const DICTATION_PAUSE_SECONDS_MIN = 1;
 export const DICTATION_PAUSE_SECONDS_MAX = 30;
 /** The pauses Settings offers; any value in range can be set through the CLI. */
@@ -3201,36 +3196,18 @@ export const SharedSettings = z
       .max(DIRECT_CALL_VAD_THRESHOLD_MAX)
       .optional(),
     /** Direct calls: speech shorter than this many ms is not an utterance and does not cut a reply being read. Absent is Pipecat's default, 200. */
-    directCallMinSpeechMs: z
-      .number()
-      .int()
-      .min(DIRECT_CALL_MIN_SPEECH_MS_MIN)
-      .max(DIRECT_CALL_MIN_SPEECH_MS_MAX)
-      .optional(),
+    directCallMinSpeechMs: DirectCallMs.optional(),
     /** Direct calls: speech this long, heard while a reply is being read, stops it (barge-in). Absent is Pipecat's `start_secs`, 200. */
-    directCallInterruptMinSpeechMs: z
-      .number()
-      .int()
-      .min(DIRECT_CALL_MIN_SPEECH_MS_MIN)
-      .max(DIRECT_CALL_MIN_SPEECH_MS_MAX)
-      .optional(),
+    directCallInterruptMinSpeechMs: DirectCallMs.optional(),
     /**
      * Direct calls: this much quiet after speech before Smart Turn is asked whether
      * the speaker has finished. Absent is Pipecat's `stop_secs` with Smart Turn, 200.
      */
-    directCallPauseMs: z
-      .number()
-      .int()
-      .min(DIRECT_CALL_PAUSE_MS_MIN)
-      .max(DIRECT_CALL_PAUSE_MS_MAX)
-      .optional(),
+    directCallPauseMs: DirectCallMs.optional(),
     /** Direct calls: this much quiet ends the turn whatever Smart Turn says. Absent is Pipecat Smart Turn's `stop_secs`, 3000. */
-    directCallTurnEndQuietMs: z
-      .number()
-      .int()
-      .min(DIRECT_CALL_TURN_END_QUIET_MS_MIN)
-      .max(DIRECT_CALL_TURN_END_QUIET_MS_MAX)
-      .optional(),
+    directCallTurnEndQuietMs: DirectCallMs.optional(),
+    /** Direct calls: whether that quiet ends a turn at all. Off, only Smart Turn does. Absent is on. */
+    directCallTurnEndQuietEnabled: z.boolean().optional(),
     /**
      * Direct calls: speech under way has stopped only this far below the speech
      * threshold (spec/07 § Direct calls). Absent is Silero's reference, 0.15;
@@ -3269,11 +3246,7 @@ export const SharedSettings = z
      * Absent is OpenAI Whisper's own `logprob_threshold`, -1.0; absent so a build
      * from before it existed still reads settings.
      */
-    sttLogprobThreshold: z
-      .number()
-      .min(STT_LOGPROB_THRESHOLD_MIN)
-      .max(STT_LOGPROB_THRESHOLD_MAX)
-      .optional(),
+    sttLogprobThreshold: z.number().max(STT_LOGPROB_THRESHOLD_MAX).optional(),
     /** Absent until one is chosen: each host then uses its Kokoro default. */
     kokoroVoice: z.string().min(1).optional(),
     /** Which engine speaks: absent is Kokoro. */

@@ -1459,11 +1459,7 @@ describe('Voice page: frame', () => {
     expect(findHost(r.root, byTestId('direct-tts-row'))).toBeTruthy();
     // Silero's defaults show until picked, and a pick is written.
     expect(textOf(findHost(r.root, byTestId('direct-vad-threshold-value')))).toBe('0.7');
-    expect(
-      findHost(r.root, byTestId('direct-vad-min-speech-200')).props.accessibilityState,
-    ).toMatchObject({
-      selected: true,
-    });
+    expect(findHost(r.root, byTestId('direct-vad-min-speech')).props.value).toBe('200');
     await actAsync(async () => {
       findHost(r.root, byTestId('direct-vad-threshold')).props.onAccessibilityAction({
         nativeEvent: { actionName: 'increment' },
@@ -1495,7 +1491,10 @@ describe('Voice page: frame', () => {
     const r = renderRN(<VoicePage />);
     await open(r, 'speech-fine-tuning');
     await actAsync(async () => {
-      findHost(r.root, byTestId('direct-vad-min-speech-400')).props.onPress();
+      findHost(r.root, byTestId('direct-vad-min-speech')).props.onChangeText('400');
+    });
+    await actAsync(async () => {
+      findHost(r.root, byTestId('direct-vad-min-speech')).props.onBlur();
     });
     expect(api.setPreferences).toHaveBeenLastCalledWith({ directCallMinSpeechMs: 400 });
   });
@@ -1520,7 +1519,10 @@ describe('Voice page: frame', () => {
     const r = renderRN(<VoicePage />);
     await open(r, 'speech-fine-tuning');
     await actAsync(async () => {
-      findHost(r.root, byTestId('direct-interrupt-600')).props.onPress();
+      findHost(r.root, byTestId('direct-interrupt')).props.onChangeText('600');
+    });
+    await actAsync(async () => {
+      findHost(r.root, byTestId('direct-interrupt')).props.onBlur();
     });
     expect(api.setPreferences).toHaveBeenLastCalledWith({ directCallInterruptMinSpeechMs: 600 });
   });
@@ -1545,9 +1547,42 @@ describe('Voice page: frame', () => {
     const r = renderRN(<VoicePage />);
     await open(r, 'speech-fine-tuning');
     await actAsync(async () => {
-      findHost(r.root, byTestId('direct-turn-end-5000')).props.onPress();
+      findHost(r.root, byTestId('direct-turn-end')).props.onChangeText('45000');
     });
-    expect(api.setPreferences).toHaveBeenLastCalledWith({ directCallTurnEndQuietMs: 5000 });
+    await actAsync(async () => {
+      findHost(r.root, byTestId('direct-turn-end')).props.onBlur();
+    });
+    expect(api.setPreferences).toHaveBeenLastCalledWith({ directCallTurnEndQuietMs: 45000 });
+  });
+
+  it('the wait before replying can be switched off, which hides its milliseconds', async () => {
+    seedSettings({
+      devices: [
+        {
+          surfaceId: 'phone-1',
+          surfaceKind: 'mobile',
+          label: 'Pixel',
+          issuedAt: 1,
+          status: 'online',
+          lastHeartbeat: 1,
+          lastSeenAt: Date.now(),
+          isCurrent: true,
+          speechEngines: { stt: [], tts: [] },
+        },
+      ] as never,
+      preferences: {
+        ...settingsFixture().preferences,
+        callMode: 'direct',
+        directCallTurnEndQuietEnabled: false,
+      },
+    });
+    const r = renderRN(<VoicePage />);
+    await open(r, 'speech-fine-tuning');
+    expect(queryHost(r.root, byTestId('direct-turn-end'))).toBeNull();
+    await actAsync(async () => {
+      findHost(r.root, byTestId('direct-turn-end-enabled')).props.onValueChange(true);
+    });
+    expect(api.setPreferences).toHaveBeenLastCalledWith({ directCallTurnEndQuietEnabled: true });
   });
   it('the pause before checking is written when picked', async () => {
     seedSettings({
@@ -1569,9 +1604,12 @@ describe('Voice page: frame', () => {
     const r = renderRN(<VoicePage />);
     await open(r, 'speech-fine-tuning');
     await actAsync(async () => {
-      findHost(r.root, byTestId('direct-pause-500')).props.onPress();
+      findHost(r.root, byTestId('direct-pause')).props.onChangeText('0');
     });
-    expect(api.setPreferences).toHaveBeenLastCalledWith({ directCallPauseMs: 500 });
+    await actAsync(async () => {
+      findHost(r.root, byTestId('direct-pause')).props.onBlur();
+    });
+    expect(api.setPreferences).toHaveBeenLastCalledWith({ directCallPauseMs: 0 });
   });
 
   it('the speech end band shows Silero’s 0.15 and is written when moved', async () => {
@@ -1649,18 +1687,20 @@ describe('Voice page: frame', () => {
     });
     const r = renderRN(<VoicePage />);
     await open(r, 'speech-fine-tuning');
-    expect(findHost(r.root, byTestId('stt-no-speech-0.6')).props.accessibilityState).toMatchObject({
-      selected: true,
+    expect(findHost(r.root, byTestId('stt-no-speech')).props.value).toBe('0.6');
+    await actAsync(async () => {
+      findHost(r.root, byTestId('stt-no-speech')).props.onChangeText('0.4');
     });
     await actAsync(async () => {
-      findHost(r.root, byTestId('stt-no-speech-0.4')).props.onPress();
+      findHost(r.root, byTestId('stt-no-speech')).props.onBlur();
     });
     expect(api.setPreferences).toHaveBeenLastCalledWith({ sttNoSpeechThreshold: 0.4 });
-    expect(findHost(r.root, byTestId('stt-logprob--1')).props.accessibilityState).toMatchObject({
-      selected: true,
+    expect(findHost(r.root, byTestId('stt-logprob')).props.value).toBe('-1');
+    await actAsync(async () => {
+      findHost(r.root, byTestId('stt-logprob')).props.onChangeText('-0.8');
     });
     await actAsync(async () => {
-      findHost(r.root, byTestId('stt-logprob--0.8')).props.onPress();
+      findHost(r.root, byTestId('stt-logprob')).props.onBlur();
     });
     expect(api.setPreferences).toHaveBeenLastCalledWith({ sttLogprobThreshold: -0.8 });
   });

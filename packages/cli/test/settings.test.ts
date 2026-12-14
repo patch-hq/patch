@@ -342,6 +342,12 @@ test('settings set lists a switch for each automatic AI job, and no status line'
   assert.doesNotMatch(help, /status-generation|title-generation/);
 });
 
+test('settings set takes an off switch for the direct-call quiet timer', () => {
+  const set = group('settings').commands.find((c) => c.name() === 'set');
+  assert.ok(set);
+  assert.match(set.description(), /direct-call-turn-end-quiet-enabled/);
+});
+
 test('memories lists and removes the account’s memories, taking no --host', () => {
   const memories = group('memories');
   const subs = memories.commands.map((c) => c.name());

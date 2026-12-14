@@ -12,5 +12,6 @@ describe('speechTuningIsCustom', () => {
     expect(speechTuningIsCustom({ sttLogprobThreshold: -0.8 })).toBe(true);
     expect(speechTuningIsCustom({ directCallTurnEndQuietMs: 5000 })).toBe(true);
     expect(speechTuningIsCustom({ directCallPauseMs: 500 })).toBe(true);
+    expect(speechTuningIsCustom({ directCallTurnEndQuietEnabled: false })).toBe(true);
   });
 });
