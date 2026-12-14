@@ -23,6 +23,7 @@ import { ensureVoiceReady } from './voiceReadiness.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { watchCallHeadphones } from './callHeadphones.js';
+import { logCall } from './callLog.js';
 import { setDirectCallMuted, startDirectCall } from './direct/directCall.js';
 import { errorCopy } from '@patch/wire';
 
@@ -455,8 +456,12 @@ useVoiceStore.subscribe((s, prev) => {
     if (mediaDevices === undefined) return; // no audio devices at all: nothing to come or go
     stopHeadphoneWatch = watchCallHeadphones({
       mediaDevices,
-      onGone: () => pauseVoiceCall('headphones'),
+      onGone: () => {
+        logCall('call output device gone: pausing');
+        pauseVoiceCall('headphones');
+      },
       onBack: () => {
+        logCall('call output device back');
         if (useVoiceStore.getState().call?.paused === 'headphones') resumeVoiceCall();
       },
     });
