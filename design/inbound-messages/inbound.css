@@ -1,0 +1,43 @@
+/* Proposed: anything that reached the chat from somewhere other than the person. */
+.page { background: var(--bg-elevated); min-height: 100vh; }
+.stream { max-width: 780px; margin: 0 auto; padding: 24px 20px 40px; box-sizing: border-box; }
+.stream .msg { pointer-events: auto; }
+
+.inbound { margin: 6px 0; border: 1px solid var(--line-soft); background: var(--bg-soft); border-radius: 10px; font-size: var(--text-sm); color: var(--ink-3); }
+.inbound + .inbound { margin-top: 4px; }
+.inbound-row { display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 12px; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; min-width: 0; }
+.inbound-row svg { flex: 0 0 auto; width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.inbound-kind { flex: 0 0 auto; font-size: var(--text-min); color: var(--ink-3); border: 1px solid var(--line); border-radius: 999px; padding: 0 8px; line-height: 18px; background: var(--bg-elevated); }
+.inbound-from { flex: 0 1 auto; color: var(--ink-2); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 50%; flex-shrink: 0; }
+.inbound-from a { color: inherit; text-decoration: none; }
+.inbound-sum { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.inbound-time { flex: 0 0 auto; font-size: var(--text-min); color: var(--ink-faint); }
+.inbound-chev { opacity: 0.6; transition: transform 0.12s; }
+.inbound.open .inbound-chev { transform: rotate(90deg); }
+.inbound-body { display: none; padding: 2px 14px 12px 35px; color: var(--ink-2); font-size: var(--text-sm); line-height: 1.55; }
+.inbound.open .inbound-body { display: block; }
+.inbound-body p { margin: 0 0 8px; }
+.inbound-body .open-chat { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+
+.batch-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.batch-list li { display: flex; gap: 8px; min-width: 0; }
+.batch-list .who { flex: 0 0 auto; color: var(--ink); font-weight: 600; }
+.batch-list .what { min-width: 0; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+@media (max-width: 600px) {
+  .stream { padding: 16px 12px 32px; }
+  .inbound-row { flex-wrap: wrap; row-gap: 2px; }
+  .inbound-from { max-width: calc(100% - 175px); }
+  .inbound-from { flex-shrink: 1; }
+  .inbound-sum { flex-basis: 100%; order: 10; padding-left: 23px; }
+  .inbound-time { margin-left: auto; }
+  .inbound-body { padding-left: 14px; }
+  .batch-list li { flex-direction: column; gap: 0; }
+}
+
+/* Agent view screen */
+.agent-view { max-width: 980px; margin: 0 auto; padding: 24px 20px; display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+.agent-view h2 { font-size: var(--text-body); margin: 0 0 8px; color: var(--ink); }
+.agent-view pre { margin: 0 0 16px; padding: 12px 14px; background: var(--bg-soft); border: 1px solid var(--line-soft); border-radius: 10px; font-size: 12.5px; line-height: 1.5; white-space: pre-wrap; color: var(--ink-2); }
+.agent-view .new { background: var(--accent-tint); color: var(--ink); border-radius: 3px; }
+@media (max-width: 700px) { .agent-view { grid-template-columns: 1fr; } }

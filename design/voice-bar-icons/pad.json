@@ -1,0 +1,14 @@
+{
+  "screens": [
+    {
+      "id": "icons-light",
+      "name": "Call bar, icon status · five states + muted + hover card · 1280/1000/760 · light",
+      "path": "index.html"
+    },
+    {
+      "id": "icons-dark",
+      "name": "Call bar, icon status · same, dark",
+      "path": "index.html#dark"
+    }
+  ]
+}
