@@ -766,7 +766,7 @@
   font-size: var(--text-min);
   color: var(--waiting);
   border: 1px solid var(--waiting-tint);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   padding: 1px 8px;
 }
 .sc-tag.ok {
