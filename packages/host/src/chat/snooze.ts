@@ -1,4 +1,4 @@
-import { SNOOZE_UNTIL_COMPLETE, openSnoozeRecord } from '@patch/wire';
+import { SNOOZE_UNTIL_COMPLETE, openSnoozeRecord, type SnoozeEndCause } from '@patch/wire';
 import type { ChatState } from '../chatState.js';
 import type { ChatPart } from './context.js';
 import { assertOrdinaryThread } from './errors.js';
@@ -6,9 +6,6 @@ import { SnoozeClock } from './snoozeClock.js';
 import { SnoozeRecords } from './snoozeRecords.js';
 
 export type SnoozeHost = ChatPart<'chatLog' | 'pending' | 'sessionTurns' | 'stateEvent' | 'events'>;
-
-/** Why a snooze ended: the person, an agent (a message into the chat, an urgent notification), its time, its work being done, or the chat stopping and needing a person. */
-export type SnoozeEnd = 'user' | 'time' | 'done' | 'attention';
 
 /**
  * Snooze (spec/04 § Snooze): `snoozedUntil` is an absolute epoch ms, or SNOOZE_UNTIL_COMPLETE, which
@@ -106,13 +103,13 @@ export class ChatSnooze {
     for (const id of [...members]) this.end(id, 'done');
   }
 
-  end(chatId: string, cause: SnoozeEnd): void {
+  end(chatId: string, cause: SnoozeEndCause): void {
     const state = this.host.chatState.get(chatId);
     if (!state || state.snoozedUntil === null) return;
     const endedAt = Math.min(this.host.now(), state.snoozedUntil);
     this.leaveSet(state);
     this.clock.clear(chatId);
-    this.records.close(chatId, state, endedAt, cause === 'user');
+    this.records.close(chatId, state, endedAt, cause);
     state.snoozedUntil = null;
     // A chat whose snooze ran out returns exactly as it left; one the person pulled out moves.
     if (cause === 'user') this.bumpForSectionMove(state);

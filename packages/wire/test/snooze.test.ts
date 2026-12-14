@@ -95,7 +95,7 @@ describe('until done', () => {
   it('reads as "done" and the open divider says until done', () => {
     expect(formatWakeAt(SNOOZE_UNTIL_COMPLETE)).toBe('done');
     const open = rec({ until: SNOOZE_UNTIL_COMPLETE, endedAt: null, startedAt: 1_700_000_000_000 });
-    expect(snoozeDividerText(open)).toMatch(/^Snoozed \d\d:\d\d – until done$/);
+    expect(snoozeDividerText(open, 'start')).toBe('Snoozed until done');
   });
   it('a same-minute snooze that errored reads as a failed, retried turn', () => {
     const t = new Date(2026, 10, 11, 12, 24, 5).getTime();
@@ -105,6 +105,7 @@ describe('until done', () => {
       until: t + 2_000,
       outcome: { kind: 'errored', at: t + 1_000 },
     });
-    expect(snoozeDividerText(r)).toBe('Turn failed at 12:24 and was retried');
+    expect(snoozeDividerText(r, 'start')).toBe('Turn failed at 12:24 and was retried');
+    expect(snoozeDividerText(r, 'return')).toBeNull();
   });
 });

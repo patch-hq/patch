@@ -1,17 +1,20 @@
-// SnoozeDivider — the permanent mark in a transcript where a snooze began
-// (spec/04 § Snooze → Back): "Snoozed 19:42 – 08:00 · finished 03:52". It stays
-// in history after the Back state clears.
+// SnoozeDivider — the permanent marks in a transcript where a snooze began
+// ("Snoozed until Mon 09:00") and where the chat came back from it ("Returned
+// from snooze 08:00 · time ran out · finished 03:52"; spec/04 § Snooze → Back).
+// They stay in history after the Back state clears.
 
 import React, { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { AlarmClock } from 'lucide-react-native';
-import { snoozeDividerText, type SnoozeRecord } from '@patch/wire';
+import type { SnoozeRow } from '@patch/wire/rows';
 import { space, typography, useTheme } from '../lib/theme';
 
-export function SnoozeDivider({ record }: { record: SnoozeRecord }): React.ReactElement {
+export function SnoozeDivider({ row }: { row: SnoozeRow }): React.ReactElement {
   const colors = useTheme();
   const [open, setOpen] = useState(false);
-  const error = record.outcome.kind === 'errored' ? record.outcome.error : undefined;
+  const { record } = row;
+  const error =
+    row.part === 'return' && record.outcome.kind === 'errored' ? record.outcome.error : undefined;
   const line = { flex: 1, height: 1, backgroundColor: colors.divider } as const;
   return (
     <View style={{ marginVertical: space.lg, paddingHorizontal: space.lg, gap: space.sm }}>
@@ -22,7 +25,7 @@ export function SnoozeDivider({ record }: { record: SnoozeRecord }): React.React
       >
         <View style={line} />
         <AlarmClock size={13} color={colors.ink3} />
-        <Text style={{ ...typography.meta, color: colors.ink3 }}>{snoozeDividerText(record)}</Text>
+        <Text style={{ ...typography.meta, color: colors.ink3 }}>{row.text}</Text>
         {error ? (
           <Pressable
             testID="snooze-error-toggle"

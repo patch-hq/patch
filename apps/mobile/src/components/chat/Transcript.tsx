@@ -87,7 +87,7 @@ export function Transcript({
   // Stable across renders so FlatList does not re-render every mounted cell (what makes the memo on TimelineItem bite).
   const renderItem = React.useCallback(
     ({ item }: { item: TimelineRow }): React.ReactElement => {
-      if (item.kind === 'snooze') return <SnoozeDivider record={item.record} />;
+      if (item.kind === 'snooze') return <SnoozeDivider row={item} />;
       if (item.kind === 'turnEnd') {
         return (
           <TurnEndDivider

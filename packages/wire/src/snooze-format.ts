@@ -5,6 +5,7 @@
 import {
   backRecord,
   isSnoozeUntilComplete,
+  type SnoozeEndCause,
   type SnoozeOutcome,
   type SnoozeRecord,
 } from './snooze.js';
@@ -106,32 +107,54 @@ export function snoozeStateLine(until: number, now: number = Date.now()): string
   return `snoozed until ${formatWakeAt(until, now)}`;
 }
 
+/** Which of a snooze's two transcript lines: where it began, or where the chat came back from it. */
+export type SnoozePart = 'start' | 'return';
+
+const END_CAUSE_TEXT: Record<SnoozeEndCause, string> = {
+  user: 'unsnoozed',
+  time: 'time ran out',
+  done: 'work finished',
+  attention: 'needed you',
+};
+
+/** A wake time seen from when the snooze began: a clock time that day, a weekday within 6 days, else the date. */
+function formatWakeFrom(at: number, from: number): string {
+  const d = new Date(at);
+  const days = Math.round((startOfDay(d) - startOfDay(new Date(from))) / DAY);
+  if (days <= 0) return clockOf(d);
+  if (days <= 6) return `${DAY_NAMES[d.getDay()]!} ${clockOf(d)}`;
+  return `${DAY_NAMES[d.getDay()]!} ${d.getDate()} ${MONTH_NAMES[d.getMonth()]!} ${clockOf(d)}`;
+}
+
 /**
- * The permanent divider in the transcript where a snooze began:
- * "Snoozed 19:42 – 08:00 · finished 03:52". A weekday goes before any time
- * that is not on the wake day.
+ * The two permanent lines a snooze leaves in the transcript. The first, where it began:
+ * "Snoozed until Mon 14 Dec 09:00". The second, where the chat came back, once it has:
+ * "Returned from snooze 08:00 · time ran out · finished 03:52". `null` where there is
+ * nothing to say: no return line while it lasts, or for a record that kept no place for one.
  */
-export function snoozeDividerText(record: SnoozeRecord): string {
-  if (record.endedAt === null && isSnoozeUntilComplete(record.until)) {
-    return `Snoozed ${clock(record.startedAt)} – until done`;
-  }
-  const end = record.endedAt ?? record.until;
+export function snoozeDividerText(record: SnoozeRecord, part: SnoozePart): string | null {
   // A "snooze" that began and ended in the same minute with an error is not a
-  // snooze: the turn failed and was retried. Say that instead.
-  if (
+  // snooze: the turn failed and was retried. One line says that instead.
+  const retried =
     record.endedAt !== null &&
     record.outcome.kind === 'errored' &&
-    clock(record.startedAt) === clock(record.endedAt)
-  ) {
-    const failedAt = record.outcome.at === undefined ? record.endedAt : record.outcome.at;
+    clock(record.startedAt) === clock(record.endedAt);
+  if (retried) {
+    if (part === 'return') return null;
+    const failedAt = record.outcome.at === undefined ? record.endedAt! : record.outcome.at;
     return `Turn failed at ${clock(failedAt)} and was retried`;
   }
-  const range = `Snoozed ${formatSnoozeMoment(record.startedAt, end)} – ${clock(end)}`;
-  const line =
-    record.endedAt === null
-      ? null
-      : outcomeLine(record.outcome, (ms) => formatSnoozeMoment(ms, end));
-  return line ? `${range} · ${line.text}` : range;
+  if (part === 'start') {
+    return isSnoozeUntilComplete(record.until)
+      ? 'Snoozed until done'
+      : `Snoozed until ${formatWakeFrom(record.until, record.startedAt)}`;
+  }
+  if (record.endedAt === null || record.endSeq === undefined) return null;
+  const parts = [`Returned from snooze ${formatWakeFrom(record.endedAt, record.startedAt)}`];
+  if (record.endCause !== undefined) parts.push(END_CAUSE_TEXT[record.endCause]);
+  const outcome = outcomeLine(record.outcome, (ms) => formatWakeFrom(ms, record.endedAt!));
+  if (outcome) parts.push(outcome.text);
+  return parts.join(' · ');
 }
 
 /** The returned-row state of a chat — its record and the line it shows — or `null` when it is not showing Back. */

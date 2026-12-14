@@ -1311,6 +1311,8 @@
     "chat.state:snoozeRecords": {"kind":"array","optional":true},
     "chat.state:snoozeRecords[]": {"kind":"object"},
     "chat.state:snoozeRecords[].backCleared": {"kind":"boolean"},
+    "chat.state:snoozeRecords[].endCause": {"kind":"enum","values":["user","time","done","attention"],"optional":true},
+    "chat.state:snoozeRecords[].endSeq": {"kind":"number","optional":true},
     "chat.state:snoozeRecords[].endedAt": {"kind":"number","nullable":true},
     "chat.state:snoozeRecords[].error": {"kind":"object","optional":true},
     "chat.state:snoozeRecords[].error.code": {"kind":"string"},

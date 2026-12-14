@@ -17,7 +17,8 @@ import {
   actAsync,
   flushMicrotasks,
 } from './testUtils/render';
-import { folderGroupKey, type SnoozeRecord } from '@patch/wire';
+import { folderGroupKey, snoozeDividerText, type SnoozeRecord } from '@patch/wire';
+import type { SnoozeRow } from '@patch/wire/rows';
 import { useChatStore } from '../src/stores/chatStore';
 import { useUiStore } from '../src/stores/uiStore';
 import { usePresenceStore } from '../src/stores/presenceStore';
@@ -424,18 +425,37 @@ describe('the Chats tab', () => {
 });
 
 describe('transcript divider', () => {
-  it('draws the span and outcome', () => {
-    const r = renderRN(
+  const returned = rec({
+    startedAt: new Date(2026, 9, 14, 19, 42).getTime(),
+    until: new Date(2026, 9, 15, 8, 0).getTime(),
+    endedAt: new Date(2026, 9, 15, 8, 0).getTime(),
+    endSeq: 9,
+    endCause: 'time',
+    outcome: { kind: 'finished', at: new Date(2026, 9, 15, 3, 52).getTime() },
+  });
+  const draw = (part: SnoozeRow['part']) =>
+    renderRN(
       <SnoozeDivider
-        record={rec({
-          startedAt: new Date(2026, 9, 14, 19, 42).getTime(),
-          endedAt: new Date(2026, 9, 15, 8, 0).getTime(),
-          outcome: { kind: 'finished', at: new Date(2026, 9, 15, 3, 52).getTime() },
-        })}
+        row={{
+          kind: 'snooze',
+          key: `snooze-${part}`,
+          rank: 1,
+          record: returned,
+          part,
+          text: snoozeDividerText(returned, part)!,
+        }}
       />,
     );
-    expect(textOf(findHost(r.root, byTestId('snooze-divider')))).toContain(
-      'Snoozed Wed 19:42 – 08:00 · finished 03:52',
+
+  it('draws when the snooze ends on the start line', () => {
+    expect(textOf(findHost(draw('start').root, byTestId('snooze-divider')))).toContain(
+      'Snoozed until Thu 08:00',
+    );
+  });
+
+  it('draws the cause and outcome on the return line', () => {
+    expect(textOf(findHost(draw('return').root, byTestId('snooze-divider')))).toContain(
+      'Returned from snooze Thu 08:00 · time ran out · finished 03:52',
     );
   });
 });

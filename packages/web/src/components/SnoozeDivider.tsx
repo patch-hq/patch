@@ -1,20 +1,23 @@
-// SnoozeDivider — the permanent mark in a transcript where a snooze began
-// (spec/04 § Snooze → Back, spec/14 § Snooze): "Snoozed 19:42 – 08:00 ·
-// finished 03:52". It stays in history after the Back state clears.
+// SnoozeDivider — the permanent marks in a transcript where a snooze began
+// ("Snoozed until Mon 09:00") and where the chat came back from it ("Returned
+// from snooze 08:00 · time ran out · finished 03:52"; spec/04 § Snooze → Back,
+// spec/14 § Snooze). They stay in history after the Back state clears.
 
 import { useState, type JSX } from 'react';
 import { Clock } from 'lucide-react';
-import { snoozeDividerText, type SnoozeRecord } from '@patch/wire';
+import type { SnoozeRow } from '@patch/wire/rows';
 
-export function SnoozeDivider({ record }: { record: SnoozeRecord }): JSX.Element {
+export function SnoozeDivider({ row }: { row: SnoozeRow }): JSX.Element {
   const [open, setOpen] = useState(false);
-  const error = record.outcome.kind === 'errored' ? record.outcome.error : undefined;
+  const { record } = row;
+  const error =
+    row.part === 'return' && record.outcome.kind === 'errored' ? record.outcome.error : undefined;
   return (
     <div className="snooze-divider-wrap" data-testid="snooze-divider-wrap">
       <div className="snooze-divider" data-testid="snooze-divider" role="separator">
         <span>
           <Clock size={13} aria-hidden />
-          {snoozeDividerText(record)}
+          {row.text}
           {error ? (
             <button
               type="button"

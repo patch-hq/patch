@@ -49,7 +49,7 @@ export function renderRows(rows: readonly Row[], v: TranscriptView): JSX.Element
         );
         break;
       case 'snooze':
-        out.push(<SnoozeDivider key={r.key} record={r.record} />);
+        out.push(<SnoozeDivider key={r.key} row={r} />);
         break;
       case 'sentTo': {
         const head = sendToCall(r.call.tool, r.call.toolArgs);

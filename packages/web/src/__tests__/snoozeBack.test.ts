@@ -50,16 +50,29 @@ describe('rowBack', () => {
 });
 
 describe('snoozeDividerText', () => {
-  it('shows the span and outcome, with a weekday on a time not on the wake day', () => {
-    expect(snoozeDividerText(rec({ outcome: { kind: 'finished', at: at(15, 3, 52) } }))).toBe(
-      'Snoozed Wed 19:42 – 08:00 · finished 03:52',
+  const returned = (over: Partial<SnoozeRecord> = {}): SnoozeRecord =>
+    rec({ endSeq: 9, endCause: 'time', ...over });
+  it('the start line says when the snooze ends, with a weekday on a later day', () => {
+    expect(snoozeDividerText(rec(), 'start')).toBe('Snoozed until Thu 08:00');
+    expect(snoozeDividerText(rec({ until: at(14, 22, 0) }), 'start')).toBe('Snoozed until 22:00');
+    expect(snoozeDividerText(rec({ until: at(25, 9, 0) }), 'start')).toBe(
+      'Snoozed until Sun 25 Oct 09:00',
     );
   });
-  it('has no outcome suffix for none, and no weekday when same-day', () => {
-    expect(snoozeDividerText(rec({ startedAt: at(15, 1, 0) }))).toBe('Snoozed 01:00 – 08:00');
+  it('the start line is all there is while the snooze runs', () => {
+    expect(snoozeDividerText(rec({ endedAt: null }), 'start')).toBe('Snoozed until Thu 08:00');
+    expect(snoozeDividerText(rec({ endedAt: null }), 'return')).toBeNull();
   });
-  it('still reads while the snooze is running', () => {
-    expect(snoozeDividerText(rec({ endedAt: null }))).toBe('Snoozed Wed 19:42 – 08:00');
+  it('the return line names why it ended and what the chat did', () => {
+    expect(
+      snoozeDividerText(returned({ outcome: { kind: 'finished', at: at(15, 3, 52) } }), 'return'),
+    ).toBe('Returned from snooze Thu 08:00 · time ran out · finished 03:52');
+    expect(snoozeDividerText(returned({ endCause: 'attention' }), 'return')).toBe(
+      'Returned from snooze Thu 08:00 · needed you',
+    );
+  });
+  it('a record from before the return place was kept has no return line', () => {
+    expect(snoozeDividerText(rec(), 'return')).toBeNull();
   });
 });
 

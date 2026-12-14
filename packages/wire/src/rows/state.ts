@@ -1,3 +1,4 @@
+import { snoozeDividerText } from '../snooze-format.js';
 import { turnEndLine } from '../turn-states.js';
 import type { StoppedBy, TurnEndCause, WireEvent } from '../events.js';
 import type { Entry } from './entry.js';
@@ -148,12 +149,21 @@ function marksOf(
       (p) => p.kind === row.kind && p.key === row.key && JSON.stringify(p) === JSON.stringify(row),
     ) as T | undefined) ?? row;
   return [
-    ...(snoozes ?? []).map((record) =>
-      reuse<SnoozeRow>({
-        kind: 'snooze',
-        key: `snooze-${record.startedAt}`,
-        rank: record.startSeq,
-        record,
+    ...(snoozes ?? []).flatMap((record) =>
+      (['start', 'return'] as const).flatMap((part) => {
+        const text = snoozeDividerText(record, part);
+        return text === null
+          ? []
+          : [
+              reuse<SnoozeRow>({
+                kind: 'snooze',
+                key: `snooze-${part}-${record.startedAt}`,
+                rank: part === 'start' ? record.startSeq : record.endSeq!,
+                record,
+                part,
+                text,
+              }),
+            ];
       }),
     ),
     ...turnEnds.flatMap((m) => {

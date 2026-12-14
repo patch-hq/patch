@@ -92,6 +92,8 @@ describe('snooze records and outcome', () => {
     expect(daemon.chatState.get(id)?.snoozedUntil).toBeNull();
     expect(last(daemon, id)).toMatchObject({
       endedAt: T0 + 40,
+      endCause: 'time',
+      endSeq: expect.any(Number),
       outcome: { kind: 'none' },
       backCleared: false,
     });
@@ -190,7 +192,7 @@ describe('snooze records and outcome', () => {
     const id = await daemon.spawner.spawn({ folder });
     await daemon.snooze.set(id, T0 + 60_000);
     await daemon.snooze.set(id, null);
-    expect(last(daemon, id)).toMatchObject({ endedAt: T0, backCleared: true });
+    expect(last(daemon, id)).toMatchObject({ endedAt: T0, endCause: 'user', backCleared: true });
     daemon.shutdown();
   });
 });
