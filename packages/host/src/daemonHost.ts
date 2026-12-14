@@ -14,6 +14,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
 import { Daemon } from './chatRunner.js';
+import { SharedMcpPool } from './sharedMcp.js';
 import { agentHeldSession, createClaudeSessionProbe, type SessionProbe } from './history.js';
 import type { ProviderId } from '@patch/wire';
 import { providerForSessionId } from '@patch/wire';
@@ -97,6 +98,9 @@ export function createDaemon(d: DaemonHostDeps): Daemon {
     metaStore,
     sdkBackend: routedBackend,
     sdkBackendKind: config.sdkBackend,
+    ...(config.sdkBackend === 'real'
+      ? { sharedMcp: new SharedMcpPool({ stateFile: join(config.patchHome, 'shared-mcp.json') }) }
+      : {}),
     // Whether a chat's provider session can still be resumed, asked of its provider.
     sessionStoreRoot: config.claudeProjectsRoot,
     discoverMcpServers: (folder) => {

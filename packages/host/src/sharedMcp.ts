@@ -13,6 +13,12 @@
 // forwarded to that one client. The upstream is connected on demand and stopped
 // after it has been idle for a while; the next request starts it again.
 //
+// A host restart is invisible to a running chat. The chat keeps the URL it was
+// given when it started, so the endpoint (port, token) and the servers behind
+// it are persisted in `stateFile` and come back identical, and the proxy holds
+// no per-chat MCP session: each request is self-contained, so there is nothing
+// in memory for a restart to lose.
+//
 // There is no fallback: if the child cannot start, the request that needed it
 // gets an HTTP 502 and the chat's MCP status shows the server as failed
 // (`mcpSupervisor.ts` then reconnects it with backoff, as before).
@@ -21,7 +27,8 @@
 // see the same browser. That is the cost of sharing, and the reason a server
 // with different env or cwd is a separate instance.
 
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
+import { chmodSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server as HttpServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -31,7 +38,6 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import {
   CallToolRequestSchema,
   GetPromptRequestSchema,
-  isInitializeRequest,
   ListPromptsRequestSchema,
   ListResourcesRequestSchema,
   ListResourceTemplatesRequestSchema,
@@ -50,8 +56,11 @@ export interface SharedMcpSpec {
 export interface SharedMcpOptions {
   /** Stop an upstream child after this long with no request (ms). */
   idleMs?: number;
-  /** Drop a chat session after this long with no request (ms). */
-  sessionIdleMs?: number;
+  /**
+   * Where the endpoint and the servers behind it are remembered across host
+   * restarts. Without it the pool is ephemeral (tests).
+   */
+  stateFile?: string;
   /** Per-call limit upstream, ms. */
   toolTimeoutMs?: number;
   log?: (line: string) => void;
@@ -63,15 +72,15 @@ interface Upstream {
   instructions: string | undefined;
 }
 
-interface Session {
-  transport: StreamableHTTPServerTransport;
-  server: Server;
-  lastUsed: number;
+/** What survives a restart: enough to answer a URL a chat was handed earlier. */
+interface PersistedState {
+  port: number;
+  token: string;
+  servers: Record<string, { spec: SharedMcpSpec; cwd: string | null }>;
 }
 
 class Shared {
   upstream: Promise<Upstream> | undefined;
-  readonly sessions = new Map<string, Session>();
   lastUsed = Date.now();
   /** POST requests being served: an upstream is never stopped under one. */
   inflight = 0;
@@ -84,22 +93,24 @@ class Shared {
 
 export class SharedMcpPool {
   private readonly idleMs: number;
-  private readonly sessionIdleMs: number;
+  private readonly stateFile: string | undefined;
   private readonly toolTimeoutMs: number;
   private readonly log: (line: string) => void;
-  private readonly token = randomBytes(18).toString('hex');
+  private token = randomBytes(18).toString('hex');
   private readonly shared = new Map<string, Shared>();
   private http: HttpServer | undefined;
   private port: Promise<number> | undefined;
   private port_ = 0;
+  private wantedPort = 0;
   private sweep: NodeJS.Timeout | undefined;
   private closed = false;
 
   constructor(opts: SharedMcpOptions = {}) {
     this.idleMs = opts.idleMs ?? 30 * 60_000;
-    this.sessionIdleMs = opts.sessionIdleMs ?? 24 * 60 * 60_000;
+    this.stateFile = opts.stateFile;
     this.toolTimeoutMs = opts.toolTimeoutMs ?? 3_660_000;
     this.log = opts.log ?? ((l) => console.warn(l));
+    this.restore();
   }
 
   /**
@@ -113,7 +124,10 @@ export class SharedMcpPool {
       .update(JSON.stringify([spec.command, spec.args, spec.env, cwd ?? null]))
       .digest('hex')
       .slice(0, 16);
-    if (!this.shared.has(id)) this.shared.set(id, new Shared(id, spec, cwd));
+    if (!this.shared.has(id)) {
+      this.shared.set(id, new Shared(id, spec, cwd));
+      this.persist();
+    }
     return `http://127.0.0.1:${this.port_}/mcp/${this.token}/${id}`;
   }
 
@@ -133,8 +147,9 @@ export class SharedMcpPool {
         });
       });
       http.once('error', reject);
-      http.listen(0, '127.0.0.1', () => {
+      http.listen(this.wantedPort, '127.0.0.1', () => {
         this.port_ = (http.address() as AddressInfo).port;
+        this.persist();
         resolve(this.port_);
       });
       this.http = http;
@@ -149,7 +164,6 @@ export class SharedMcpPool {
     this.closed = true;
     if (this.sweep) clearInterval(this.sweep);
     for (const sh of this.shared.values()) {
-      for (const s of sh.sessions.values()) await s.transport.close().catch(() => undefined);
       await this.stopUpstream(sh);
     }
     this.shared.clear();
@@ -158,6 +172,45 @@ export class SharedMcpPool {
       http.closeAllConnections();
       await new Promise<void>((r) => http.close(() => r()));
     }
+  }
+
+  private restore(): void {
+    if (!this.stateFile) return;
+    let raw: string;
+    try {
+      raw = readFileSync(this.stateFile, 'utf8');
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') return;
+      throw err;
+    }
+    try {
+      const state = JSON.parse(raw) as PersistedState;
+      for (const [id, e] of Object.entries(state.servers)) {
+        this.shared.set(id, new Shared(id, e.spec, e.cwd ?? undefined));
+      }
+      this.token = state.token;
+      this.wantedPort = state.port;
+    } catch (err) {
+      this.shared.clear();
+      this.log(
+        `shared mcp: ${this.stateFile} is unreadable, chats started earlier lose their MCP servers: ${String(err)}`,
+      );
+    }
+  }
+
+  private persist(): void {
+    if (!this.stateFile) return;
+    const state: PersistedState = {
+      port: this.port_,
+      token: this.token,
+      servers: Object.fromEntries(
+        [...this.shared].map(([id, sh]) => [id, { spec: sh.spec, cwd: sh.cwd ?? null }]),
+      ),
+    };
+    const tmp = `${this.stateFile}.tmp`;
+    writeFileSync(tmp, JSON.stringify(state), { mode: 0o600 });
+    chmodSync(tmp, 0o600);
+    renameSync(tmp, this.stateFile);
   }
 
   /** Number of upstream children currently running (for tests and diagnostics). */
@@ -179,59 +232,27 @@ export class SharedMcpPool {
       res.writeHead(404).end();
       return;
     }
+    if (req.method !== 'POST') {
+      res.writeHead(405, { allow: 'POST' }).end();
+      return;
+    }
     sh.lastUsed = Date.now();
-    const sid = req.headers['mcp-session-id'];
-    const body = req.method === 'POST' ? await readJson(req) : undefined;
-    if (typeof sid === 'string') {
-      const s = sh.sessions.get(sid);
-      if (!s) {
-        res.writeHead(404, { 'content-type': 'application/json' });
-        res.end(JSON.stringify({ error: 'unknown MCP session' }));
-        return;
-      }
-      s.lastUsed = Date.now();
-      await this.serve(sh, s.transport, req, res, body);
-      return;
-    }
-    if (req.method !== 'POST' || !isInitializeRequest(body)) {
-      res.writeHead(400, { 'content-type': 'application/json' });
-      res.end(JSON.stringify({ error: 'missing MCP session' }));
-      return;
-    }
+    const body = await readJson(req);
     const up = await this.ensureUpstream(sh);
-    const transport = new StreamableHTTPServerTransport({
-      sessionIdGenerator: () => randomUUID(),
-      onsessioninitialized: (id) => {
-        sh.sessions.set(id, session);
-      },
-    });
-    const server = this.buildSession(sh, up);
-    const session: Session = { transport, server, lastUsed: Date.now() };
-    transport.onclose = () => {
-      if (transport.sessionId) sh.sessions.delete(transport.sessionId);
-    };
-    await server.connect(transport);
-    await this.serve(sh, transport, req, res, body);
-  }
-
-  private async serve(
-    sh: Shared,
-    transport: StreamableHTTPServerTransport,
-    req: IncomingMessage,
-    res: import('node:http').ServerResponse,
-    body: unknown,
-  ): Promise<void> {
-    if (req.method !== 'POST') return transport.handleRequest(req, res, body);
+    const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
+    const server = this.buildServer(sh, up);
     sh.inflight++;
     res.once('close', () => {
       sh.inflight--;
       sh.lastUsed = Date.now();
+      void server.close();
     });
-    return transport.handleRequest(req, res, body);
+    await server.connect(transport);
+    await transport.handleRequest(req, res, body);
   }
 
-  /** The per-chat face of the shared client: forwards each request upstream. */
-  private buildSession(sh: Shared, up: Upstream): Server {
+  /** The face of the shared client for one request: forwards it upstream. */
+  private buildServer(sh: Shared, up: Upstream): Server {
     const server = new Server(
       { name: sh.spec.name, version: '1.0.0' },
       {
@@ -317,12 +338,6 @@ export class SharedMcpPool {
   private async reap(): Promise<void> {
     const now = Date.now();
     for (const sh of this.shared.values()) {
-      for (const [id, s] of sh.sessions) {
-        if (now - s.lastUsed > this.sessionIdleMs) {
-          sh.sessions.delete(id);
-          await s.transport.close().catch(() => undefined);
-        }
-      }
       if (sh.upstream && sh.inflight === 0 && now - sh.lastUsed >= this.idleMs) {
         this.log(`shared mcp: stopping idle ${sh.spec.name}`);
         await this.stopUpstream(sh);
