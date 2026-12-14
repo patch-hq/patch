@@ -38,6 +38,8 @@ export interface ClientBuildInfo {
   version: string;
   gitSha?: string;
   builtAt?: string;
+  /** The installed app's own version, which an over-the-air update does not change. */
+  nativeVersion?: string;
 }
 
 export interface PresenceRecord {
@@ -85,6 +87,22 @@ export interface SpeakTarget {
  */
 export interface PresenceView extends PresenceRecord {
   online: boolean;
+}
+
+/**
+ * Presence as `GET /api/presence` shows it to chats and the CLI: the installed app
+ * version only when the user has allowed chats to read it (`shareAppVersions`).
+ */
+export function presenceForReaders(
+  rows: PresenceView[],
+  shareAppVersions: boolean,
+): PresenceView[] {
+  if (shareAppVersions) return rows;
+  return rows.map(({ build, ...row }) => {
+    if (!build) return row;
+    const { nativeVersion: _hidden, ...visible } = build;
+    return { ...row, build: visible };
+  });
 }
 
 export const PRESENCE_STALE_MS = 30_000;

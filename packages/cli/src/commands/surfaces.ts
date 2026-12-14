@@ -14,6 +14,12 @@ interface PresenceRow {
   online?: boolean;
   lastSeen?: number;
   label?: string;
+  build?: { version: string; nativeVersion?: string };
+}
+
+function versionText(p: PresenceRow): string {
+  if (!p.build) return '';
+  return `  build=${p.build.version}${p.build.nativeVersion ? `  app=${p.build.nativeVersion}` : ''}`;
 }
 
 export function registerSurfacesCommands(program: Command): void {
@@ -39,7 +45,7 @@ export function registerSurfacesCommands(program: Command): void {
         }
         for (const p of res.presence)
           emitText(
-            `${p.surfaceId}  kind=${p.surfaceKind ?? '?'}  online=${p.online ?? false}  ${p.label ?? ''}`,
+            `${p.surfaceId}  kind=${p.surfaceKind ?? '?'}  online=${p.online ?? false}${versionText(p)}  ${p.label ?? ''}`,
           );
       });
     });

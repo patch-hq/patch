@@ -31,14 +31,18 @@ afterEach(() => {
 describe('mobileBuildInfo', () => {
   it('reports "dev" with no sha/builtAt when unstamped (Metro / Expo Go run)', async () => {
     const { mobileBuildInfo } = await import('../src/lib/buildInfo');
-    expect(mobileBuildInfo()).toEqual({ version: 'dev' });
+    expect(mobileBuildInfo()).toEqual({ version: 'dev', nativeVersion: '0.3.3' });
   });
 
   it('reports the injected native version + sha', async () => {
     process.env['EXPO_PUBLIC_PATCH_VERSION'] = '0.1.343';
     process.env['EXPO_PUBLIC_PATCH_GIT_SHA'] = 'a059a40';
     const { mobileBuildInfo } = await import('../src/lib/buildInfo');
-    expect(mobileBuildInfo()).toEqual({ version: '0.1.343', gitSha: 'a059a40' });
+    expect(mobileBuildInfo()).toEqual({
+      version: '0.1.343',
+      gitSha: 'a059a40',
+      nativeVersion: '0.3.3',
+    });
   });
 
   it('reports the APK build time when the launch is embedded (no OTA bundle)', async () => {
@@ -73,6 +77,7 @@ describe('mobileBuildInfo', () => {
       version: '0.1.343',
       gitSha: 'abc1234',
       builtAt: '2026-07-31T10:00:00.000Z',
+      nativeVersion: '0.3.3',
     });
   });
 

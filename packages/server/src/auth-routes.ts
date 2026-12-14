@@ -25,7 +25,7 @@ import {
 } from '@patch/auth';
 import { AccountConflictError, type Registry } from './registry.js';
 import { RELEASE_REPO } from './release-channel.js';
-import type { PresenceTracker } from './presence.js';
+import { presenceForReaders, type PresenceTracker } from './presence.js';
 import type { SpeechEngineStore } from './speech-engines.js';
 import {
   encodePairingUri,
@@ -1266,7 +1266,9 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
   app.get(
     '/api/presence',
     authed(deps.registry, async (req, reply) => {
-      return reply.code(200).send({ presence: deps.presence.snapshot() });
+      const share = (deps.accountSettings?.current() ?? DEFAULT_SETTINGS).shareAppVersions === true;
+      const presence = presenceForReaders(deps.presence.snapshot(), share);
+      return reply.code(200).send({ presence });
     }),
   );
 

@@ -118,7 +118,7 @@ patch threads send-to <name> <message>    # = chats send-to but by thread name
 patch threads finished                    # what is waiting for the Manager and the last delivery (06 § Finished chats)
 patch threads send-finished               # deliver now: nothing waiting / already in flight / sent N / refused: <reason> (exit 1)
 
-patch surfaces list                       # connected devices/sessions
+patch surfaces list                       # connected devices/sessions, with build (OTA/JS) and, if Settings allows, app (installed native version)
 patch surfaces ping <id>                  # heartbeat probe
 patch surfaces revoke <id>                # revoke a linked surface (confirmed)
 patch notify speak-test <text> (--surface <id> | --kind desktop|mobile) [--chat <id>]   # speak one alert aloud on exactly that surface, as Auto-notify would (09-notifications.md § Reaching the user)

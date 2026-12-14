@@ -650,6 +650,7 @@ export class PatchWs {
       // so the server can tell a surface still running an old bundle from one
       // that's picked up the current deploy.
       const identity = deviceIdentity();
+      const shellVersion = getDesktopBridge()?.shellVersion;
       const hello: WireEvent = {
         type: 'hello',
         clientType: 'surface-web',
@@ -657,6 +658,7 @@ export class PatchWs {
         protocol: WIRE_PROTOCOL_VERSION,
         clientGitSha: BUILD_INFO.gitSha,
         clientBuiltAt: BUILD_INFO.builtAt,
+        ...(shellVersion ? { clientNativeVersion: shellVersion } : {}),
         ...(cred ? { auth: cred } : {}),
         ...identity,
       };

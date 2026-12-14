@@ -2080,6 +2080,9 @@ function registerSystemIpc(): void {
   ipcMain.on('patch:server-origin', (e) => {
     e.returnValue = UPSTREAM_URL ? new URL(UPSTREAM_URL).origin : '';
   });
+  ipcMain.on('patch:shell-version', (e) => {
+    e.returnValue = app.getVersion();
+  });
   ipcMain.on('patch:device-identity', (e) => {
     try {
       e.returnValue = { deviceId: machineId(), deviceName: machineName() };
