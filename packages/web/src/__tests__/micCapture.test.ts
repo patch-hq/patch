@@ -62,7 +62,11 @@ function harness(extra: Partial<MicCaptureDeps> = {}, prime = true) {
   return { mic, opened, getUserMedia };
 }
 
-beforeEach(() => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] }));
+beforeEach(() =>
+  vi.useFakeTimers({
+    toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
+  }),
+);
 afterEach(() => vi.useRealTimers());
 
 describe('micCapture', () => {
@@ -185,7 +189,7 @@ describe('micCapture', () => {
     const { mic, opened, getUserMedia } = harness();
     const got: number[] = [];
     await mic.subscribe({ onFrame: (f) => got.push(f.pcm.length), onError: () => got.push(-1) });
-    vi.advanceTimersByTime(5_000);
+    vi.advanceTimersByTime(1_500);
     opened[0]!.track.dispatchEvent(new Event('ended'));
     await vi.advanceTimersByTimeAsync(0);
     expect(getUserMedia).toHaveBeenCalledTimes(2);
@@ -198,10 +202,32 @@ describe('micCapture', () => {
     const devices = new EventTarget();
     const { mic, getUserMedia } = harness({ mediaDevices: devices });
     await mic.subscribe({ onFrame: () => {} });
-    vi.advanceTimersByTime(5_000);
+    vi.advanceTimersByTime(1_500);
     devices.dispatchEvent(new Event('devicechange'));
     await vi.advanceTimersByTimeAsync(0);
     expect(getUserMedia).toHaveBeenCalledTimes(2);
+  });
+
+  it('a device change right after opening is followed, not reported as a broken mic', async () => {
+    const devices = new EventTarget();
+    const { mic, getUserMedia } = harness({ mediaDevices: devices });
+    const errors: string[] = [];
+    await mic.subscribe({ onFrame: () => {}, onError: (e) => errors.push(e.message) });
+    devices.dispatchEvent(new Event('devicechange'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(errors).toEqual([]);
+    expect(getUserMedia).toHaveBeenCalledTimes(2);
+  });
+
+  it('reopens a mic that stays open but stops delivering audio', async () => {
+    const { mic, opened, getUserMedia } = harness();
+    const got: number[] = [];
+    await mic.subscribe({ onFrame: (f) => got.push(f.pcm.length), onError: () => got.push(-1) });
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(getUserMedia).toHaveBeenCalledTimes(2);
+    expect(opened[0]!.track.stopped).toBe(true);
+    opened[1]!.push([0.1, 0.1]);
+    await vi.waitFor(() => expect(got).toEqual([2]));
   });
 
   it('a mic that ends straight after opening is reported, not retried', async () => {
@@ -218,7 +244,7 @@ describe('micCapture', () => {
     const { mic, opened, getUserMedia } = harness();
     const errors: string[] = [];
     await mic.subscribe({ onFrame: () => {}, onError: (e) => errors.push(e.message) });
-    vi.advanceTimersByTime(5_000);
+    vi.advanceTimersByTime(1_500);
     getUserMedia.mockRejectedValueOnce(new Error('NotFoundError'));
     opened[0]!.track.dispatchEvent(new Event('ended'));
     await vi.advanceTimersByTimeAsync(0);
