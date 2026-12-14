@@ -1,0 +1,106 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Three follow-ups</title>
+<style>
+  :root { --paper:#191817; --raised:#242220; --ink:#efede9; --ink2:#c6c2ba; --ink3:#928d84; --line:#3e3a34;
+    --leaf:#77a966; --leafsoft:#95c186; --red:#cd7e70; --elev:#2d2b28; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--paper); color:var(--ink); font:15px/1.45 Roboto, Inter, system-ui, sans-serif; }
+  main { max-width:980px; margin:0 auto; padding:24px 16px 60px; }
+  h1 { font:italic 500 28px/1.2 Georgia, serif; margin:0 0 24px; }
+  section { background:var(--raised); border-radius:18px; padding:20px; margin-bottom:22px; }
+  h2 { margin:0 0 4px; font-size:19px; font-weight:600; }
+  .what { color:var(--ink2); margin:0 0 16px; }
+  .pair { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+  @media (max-width:640px) { .pair { grid-template-columns:1fr; } }
+  .lbl { font-size:13px; font-weight:600; color:var(--ink3); margin-bottom:8px; }
+  .lbl.now { color:var(--red); } .lbl.fix { color:var(--leafsoft); }
+  .crop { border-radius:14px; overflow:hidden; border:1px solid var(--line); background:#111; }
+  .crop img { display:block; width:100%; }
+  .phone { border-radius:14px; border:1px solid var(--line); background:var(--paper); padding:14px; }
+  /* mock rows in the app's settings style */
+  .card { background:var(--raised); border-radius:16px; overflow:hidden; margin-bottom:12px; }
+  .row { display:flex; align-items:center; justify-content:space-between; padding:14px 16px; border-top:1px solid var(--line); }
+  .row:first-child { border-top:0; }
+  .row .t { font-size:16px; } .row .s { font-size:13px; color:var(--ink3); } .row .v { color:var(--ink3); }
+  .sec { font-size:13px; font-weight:600; letter-spacing:.08em; color:var(--ink3); margin:14px 4px 8px; }
+  .new { outline:2px solid var(--leaf); outline-offset:-2px; }
+  .menu { display:flex; gap:4px; padding:6px; background:var(--elev); border:1px solid #4a463f; border-radius:16px; }
+  .tile { flex:1; min-width:0; aspect-ratio:1; border-radius:12px; background:var(--raised); display:flex; flex-direction:column;
+    align-items:center; justify-content:center; gap:6px; color:var(--ink2); }
+  .tile span { font-size:12px; color:var(--ink3); }
+  .tile svg { width:22px; height:22px; }
+  .steps { list-style:none; margin:0; padding:0; }
+  .steps li { display:flex; gap:12px; align-items:flex-start; padding:10px 0; border-top:1px solid var(--line); }
+  .steps li:first-child { border-top:0; }
+  .mk { flex:none; width:22px; height:22px; border-radius:11px; display:grid; place-items:center; font-weight:700; font-size:13px; }
+  .ok { background:#2c3a25; color:var(--leafsoft); } .bad { background:#3d2622; color:var(--red); }
+  .steps .s { color:var(--ink3); font-size:13px; }
+</style>
+<main>
+  <h1>Three follow-ups</h1>
+
+  <section>
+    <h2>1. The phone's Updates page doesn't say which version the phone is on</h2>
+    <p class="what">It lists your hosts' versions but never the phone app's own, so you can't tell whether an update has landed. Your app rule says this page shows current version, last update and last check.</p>
+    <div class="pair">
+      <div><div class="lbl now">Now (the toast at the top is from my test setup — ignore it)</div>
+        <div class="crop"><img src="00-settings-updates.png" alt="Updates page today"></div></div>
+      <div><div class="lbl fix">With the fix — a row for this phone at the top</div>
+        <div class="phone">
+          <div class="card new">
+            <div class="row"><div><div class="t">This phone</div><div class="s">Updated today, 09:55</div></div><div class="v">1.1.3376</div></div>
+          </div>
+          <div class="card"><div class="row"><div class="t">Up to date</div></div></div>
+          <div class="sec">HOSTS</div>
+          <div class="card">
+            <div class="row"><div><div class="t">homeserver</div><div class="s">Up to date</div></div><div class="v">1.1.3376</div></div>
+            <div class="row"><div><div class="t">Work Mac</div><div class="s">Up to date</div></div><div class="v">1.1.3376</div></div>
+          </div>
+          <div class="card"><div class="row"><div class="t">Last checked</div><div class="v">10:02</div></div></div>
+        </div></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>2. The kit agents use to test the phone is broken</h2>
+    <p class="what">Not something you see in the app. It's the setup that lets an agent run Patch on an emulator and take screenshots — what checked the phone today. Two steps fail, so every agent has to rediscover and work around them, and some will give up.</p>
+    <div class="pair">
+      <div><div class="lbl now">Now</div>
+        <div class="phone"><ul class="steps">
+          <li><span class="mk bad">✕</span><div>Start the test server<div class="s">Won't build: a package added this week isn't in its build step</div></div></li>
+          <li><span class="mk ok">✓</span><div>Start the emulator, install the app</div></li>
+          <li><span class="mk bad">✕</span><div>Sign the emulator in with the kit's link<div class="s">Opens an "Unmatched Route" page — the link format changed</div>
+            <div class="crop" style="margin-top:8px;max-width:180px"><img src="unmatched-route.png" alt="Unmatched Route page"></div></div></li>
+          <li><span class="mk ok">✓</span><div>Take screenshots</div></li>
+        </ul></div></div>
+      <div><div class="lbl fix">With the fix</div>
+        <div class="phone"><ul class="steps">
+          <li><span class="mk ok">✓</span><div>Start the test server<div class="s">Build step includes the new package</div></div></li>
+          <li><span class="mk ok">✓</span><div>Start the emulator, install the app</div></li>
+          <li><span class="mk ok">✓</span><div>Sign the emulator in with the kit's link<div class="s">Link updated, and a test fails if it ever breaks again</div></div></li>
+          <li><span class="mk ok">✓</span><div>Take screenshots</div></li>
+        </ul></div></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>3. "Automations" is cut off in the ⋯ menu</h2>
+    <p class="what">The word is a few pixels too wide for its square. Part of it is the font bug fixed in today's install; the rest is padding inside each square.</p>
+    <div class="pair">
+      <div><div class="lbl now">Now</div>
+        <div class="crop" style="aspect-ratio:900/420"><img src="03-header-menu.png" alt="Menu today" style="margin-top:-2%"></div></div>
+      <div><div class="lbl fix">With the fix — less padding inside the squares, so the full word fits on a normal phone</div>
+        <div class="phone">
+          <div class="menu">
+            <div class="tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.53 13.53 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><path d="M9.88 9.88a3 3 0 1 0 4.24 4.24M2 2l20 20"/></svg><span>Hidden</span></div>
+            <div class="tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8M10 12h4"/></svg><span>Archived</span></div>
+            <div class="tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg><span>Snoozed</span></div>
+            <div class="tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6.5h16"/><path d="M9.5 6.5V5a1.5 1.5 0 0 1 1.5-1.5h2A1.5 1.5 0 0 1 14.5 5v1.5"/><path d="M6 6.5l1.2 12a2 2 0 0 0 2 1.8h5.6a2 2 0 0 0 2-1.8l1.2-12"/></svg><span>Deleted</span></div>
+            <div class="tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/></svg><span>Automations</span></div>
+          </div>
+        </div></div>
+    </div>
+  </section>
+</main>
