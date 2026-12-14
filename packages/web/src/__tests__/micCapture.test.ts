@@ -110,7 +110,7 @@ describe('micCapture', () => {
     opened[0]!.push([0.1]);
     await vi.waitFor(() => expect(info).toHaveBeenCalledTimes(1));
     expect(info.mock.calls[0]![0]).toMatch(
-      /^\[patch-voice\] mic open: getUserMedia \d+ms, reader \d+ms, first frame \d+ms$/,
+      /^\[patch-voice\] mic open \".*\" \d+Hz: getUserMedia \d+ms, reader \d+ms, first frame \d+ms$/,
     );
     info.mockRestore();
   });

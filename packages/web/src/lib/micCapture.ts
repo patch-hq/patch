@@ -9,6 +9,7 @@
 // subscription fails; there is no other path.
 
 import { createPcm16Downsampler } from './pcmDownsample.js';
+import { logCall } from './callLog.js';
 import { loadMicDeviceId, micConstraints } from './micDevice.js';
 
 /** How long the device stays open after the last subscriber leaves: a dictation, its preview and the next clip follow within seconds, and reopening between them flickers the OS mic indicator. */
@@ -136,14 +137,20 @@ export function createMicCapture(deps: MicCaptureDeps = {}): MicCapture {
   }
 
   function fail(s: Session, err: Error): void {
-    if (!s.dead) failAll(err);
+    if (!s.dead) {
+      logCall(`mic failed: ${err.message}`);
+      failAll(err);
+    }
   }
 
   /** The mic changed under us (unplugged, or the default input switched): carry on with whatever it is now. */
-  function reopen(s: Session, deviceChange = false): void {
+  function reopen(s: Session, why: 'devicechange' | 'ended' | 'stalled'): void {
     if (s.dead || session !== s) return;
+    logCall(
+      `mic reopening (${why}) after ${Math.round((Date.now() - s.openedAt) / 1000)}s, last audio ${Math.round((Date.now() - s.lastFrameAt) / 1000)}s ago`,
+    );
     // Plugging headphones in fires several devicechange events in a burst; one landing on a mic we just reopened is not a broken mic.
-    if (!deviceChange && Date.now() - s.openedAt < MIN_SESSION_MS) {
+    if (why !== 'devicechange' && Date.now() - s.openedAt < MIN_SESSION_MS) {
       fail(s, new Error('Microphone stopped'));
       return;
     }
@@ -172,7 +179,9 @@ export function createMicCapture(deps: MicCaptureDeps = {}): MicCapture {
       if (firstFrame) {
         firstFrame = false;
         s.timing.firstFrame = performance.now();
-        console.info(`[patch-voice] mic open: ${describeTiming(s.timing)}`);
+        logCall(
+          `mic open "${s.stream?.getAudioTracks()[0]?.label ?? ''}" ${value.sampleRate}Hz: ${describeTiming(s.timing)}`,
+        );
         onFirstFrame();
       }
       s.lastFrameAt = Date.now();
@@ -206,11 +215,10 @@ export function createMicCapture(deps: MicCaptureDeps = {}): MicCapture {
   function open(call: boolean): Session {
     const devices =
       deps.mediaDevices ?? (typeof navigator !== 'undefined' ? navigator.mediaDevices : undefined);
-    const onDeviceChange = (): void => reopen(s, true);
+    const onDeviceChange = (): void => reopen(s, 'devicechange');
     const watchdog = setInterval(() => {
       if (!s.dead && s.reader && Date.now() - s.lastFrameAt > STALL_MS) {
-        console.warn('[patch-voice] mic delivered no audio, reopening');
-        reopen(s);
+        reopen(s, 'stalled');
       }
     }, STALL_CHECK_MS);
     const s: Session = {
@@ -247,7 +255,11 @@ export function createMicCapture(deps: MicCaptureDeps = {}): MicCapture {
       s.stream = stream;
       const track = stream.getAudioTracks()[0];
       if (!track) throw new Error('Microphone stream has no audio track');
-      track.addEventListener('ended', () => reopen(s));
+      track.addEventListener('ended', () => reopen(s, 'ended'));
+      track.addEventListener('mute', () =>
+        logCall(`mic track muted by the system ("${track.label}")`),
+      );
+      track.addEventListener('unmute', () => logCall(`mic track unmuted ("${track.label}")`));
       s.reader = new Processor({ track, maxBufferSize: MIC_BUFFER_FRAMES }).readable.getReader();
       s.timing.readerReady = performance.now();
       s.lastFrameAt = Date.now();
