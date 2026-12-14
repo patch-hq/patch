@@ -21,6 +21,7 @@ import type { SurfaceFrames } from './surface-frames/index.js';
 import { sendControlError } from './surface-frames/table.js';
 import type { CallRelay } from './call-relay.js';
 import type { TooOldLog } from './too-old-log.js';
+import type { DeviceNetworks } from '../device-networks.js';
 
 const HELLO_TIMEOUT_MS = 5_000;
 const SURFACE_PING_INTERVAL_MS = 15_000;
@@ -36,6 +37,8 @@ type ConnState = 'awaiting-hello' | 'authenticating' | 'authed' | 'daemon' | 'cl
 export interface ConnectionDeps {
   logger: Logger;
   connections: Pick<SurfaceConnections, 'removeConn'>;
+  /** Told the address of every connection once it has authenticated. */
+  networks: Pick<DeviceNetworks, 'seen'>;
   presence: Pick<PresenceTracker, 'offline'>;
   /** Told when a surface's last connection closes, so the hosts holding its calls can drop their lines. */
   calls: Pick<CallRelay, 'surfaceGone'>;
@@ -112,12 +115,18 @@ function keepSurfaceAlive(
  * Malformed frame closes 4400, auth failure 4401, a hello this protocol no
  * longer accepts 4426, hello timeout 4408.
  */
-export function onConnect(deps: ConnectionDeps, socket: WebSocket, reqId: string): void {
+export function onConnect(
+  deps: ConnectionDeps,
+  socket: WebSocket,
+  reqId: string,
+  address: string,
+): void {
   const log = deps.logger.child({ reqId });
   log.info({}, 'ws connect');
 
   let state: ConnState = 'awaiting-hello';
   let authed: ConnectedSurface | null = null;
+  let unseeAddress: (() => void) | null = null;
   const pending: WireEvent[] = [];
 
   const helloTimer = setTimeout(() => {
@@ -200,6 +209,7 @@ export function onConnect(deps: ConnectionDeps, socket: WebSocket, reqId: string
             pending.length = 0;
             return;
           }
+          unseeAddress = deps.networks.seen(address);
           if (conn === HOST_CONN) {
             state = 'daemon';
             pending.length = 0;
@@ -258,6 +268,7 @@ export function onConnect(deps: ConnectionDeps, socket: WebSocket, reqId: string
     };
     clearTimeout(helloTimer);
     state = 'closed';
+    unseeAddress?.();
     if (authed) {
       const conn = authed;
       const lastForSurface = deps.connections.removeConn(conn);

@@ -16,23 +16,8 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const ctx = (over: Partial<SignInContext> = {}): SignInContext => ({
-  requestedAt: Date.now(),
-  ip: '203.0.113.7',
-  clientType: 'surface-web',
-  knownDevice: null,
-  place: {
-    city: 'Bristol',
-    region: 'England',
-    country: 'United Kingdom',
-    latitude: 51.45,
-    longitude: -2.58,
-    network: 'Example ISP',
-    timezone: 'Europe/London',
-  },
-  placeNote: null,
-  ...over,
-});
+const ctx = (over: Partial<SignInContext> = {}): SignInContext =>
+  ({ relation: 'same-network', requestedAt: Date.now(), ...over }) as SignInContext;
 
 const soon = (): number => Date.now() + 60_000;
 
@@ -52,7 +37,7 @@ describe('SignInApprovalPrompt', () => {
       useSignInStore.getState().add({ id: 'r1', label: 'Chrome on Mac', expiresAt: soon() }),
     );
     expect((await screen.findByTestId('signin-prompt')).textContent).toContain(
-      'Approve a Patch sign-in from Chrome on a Mac?',
+      'Sign in on Chrome on a Mac?',
     );
     fireEvent.click(screen.getByTestId('signin-allow'));
     expect((await screen.findByTestId('signin-code-value')).textContent).toBe('482913');
@@ -124,37 +109,75 @@ describe('SignInApprovalPrompt', () => {
     }
   });
 
-  it('shows where the request came from, with the network and address', async () => {
+  it("says it is the home network when the address is one of the account's own", async () => {
     render(<SignInApprovalPrompt />);
     act(() =>
       useSignInStore
         .getState()
         .add({ id: 'c1', label: 'Chrome on Mac', expiresAt: soon(), context: ctx() }),
     );
-    expect((await screen.findByTestId('signin-place')).textContent).toBe(
-      'Bristol, England, United Kingdom',
+    expect((await screen.findByTestId('signin-detail')).textContent).toBe(
+      'On your home network · just now',
     );
-    expect(screen.queryByTestId('signin-map')).toBeNull();
-    const text = screen.getByTestId('signin-context').textContent ?? '';
-    expect(text).toContain('Example ISP');
-    expect(text).toContain('203.0.113.7');
-    expect(text).toContain('New to this account');
   });
 
-  it('says why there is no map when the address could not be placed', async () => {
+  it('names the country of a different network', async () => {
     render(<SignInApprovalPrompt />);
     act(() =>
       useSignInStore.getState().add({
         id: 'c2',
         label: 'Chrome on Mac',
         expiresAt: soon(),
-        context: ctx({ place: null, placeNote: 'Location lookup failed: offline' }),
+        context: ctx({ relation: 'same-country', country: 'United Kingdom' } as never),
       }),
     );
-    expect((await screen.findByTestId('signin-place-note')).textContent).toBe(
-      'Location lookup failed: offline',
+    expect((await screen.findByTestId('signin-detail')).textContent).toBe(
+      'Different network · United Kingdom · just now',
     );
-    expect(screen.queryByTestId('signin-map')).toBeNull();
+  });
+
+  it('warns about an unfamiliar country and makes Deny the primary button', async () => {
+    render(<SignInApprovalPrompt />);
+    act(() =>
+      useSignInStore.getState().add({
+        id: 'c4',
+        label: 'Chrome on Mac',
+        expiresAt: soon(),
+        context: ctx({ relation: 'unfamiliar-country', country: 'Peru' } as never),
+      }),
+    );
+    expect((await screen.findByTestId('signin-title')).textContent).toBe(
+      'Someone is trying to sign in from Peru',
+    );
+    expect(screen.getByTestId('signin-prompt').className).toContain('warning');
+    expect(screen.getByTestId('signin-deny').className).not.toContain('quiet');
+    expect(screen.getByTestId('signin-allow').className).toContain('quiet');
+  });
+
+  it('Cancel sign-in withdraws an approved request and closes the code', async () => {
+    vi.spyOn(api, 'signInApprove').mockResolvedValue({ code: '482913', label: 'Chrome on Mac' });
+    const deny = vi.spyOn(api, 'signInDeny').mockResolvedValue({ ok: true });
+    render(<SignInApprovalPrompt />);
+    act(() =>
+      useSignInStore.getState().add({ id: 'r6', label: 'Chrome on Mac', expiresAt: soon() }),
+    );
+    fireEvent.click(await screen.findByTestId('signin-allow'));
+    fireEvent.click(await screen.findByTestId('signin-cancel'));
+    await waitFor(() => expect(screen.queryByTestId('signin-code')).toBeNull());
+    expect(deny).toHaveBeenCalledWith('r6');
+  });
+
+  it('keeps the code up and says so when cancelling fails', async () => {
+    vi.spyOn(api, 'signInApprove').mockResolvedValue({ code: '482913', label: 'Chrome on Mac' });
+    vi.spyOn(api, 'signInDeny').mockRejectedValue(new Error('HTTP 500'));
+    render(<SignInApprovalPrompt />);
+    act(() =>
+      useSignInStore.getState().add({ id: 'r7', label: 'Chrome on Mac', expiresAt: soon() }),
+    );
+    fireEvent.click(await screen.findByTestId('signin-allow'));
+    fireEvent.click(await screen.findByTestId('signin-cancel'));
+    expect((await screen.findByTestId('signin-error')).textContent).toBe('HTTP 500');
+    expect(screen.getByTestId('signin-code-value').textContent).toBe('482913');
   });
 
   it('fetches the context for a live request that arrived without it', async () => {
@@ -166,8 +189,12 @@ describe('SignInApprovalPrompt', () => {
     act(() =>
       useSignInStore.getState().add({ id: 'c3', label: 'Chrome on Mac', expiresAt: soon() }),
     );
-    expect(screen.getByTestId('signin-context-loading')).toBeTruthy();
-    expect(await screen.findByTestId('signin-place')).toBeTruthy();
+    expect(screen.getByTestId('signin-detail').textContent).toBe('Loading where this came from…');
+    await waitFor(() =>
+      expect(screen.getByTestId('signin-detail').textContent).toBe(
+        'On your home network · just now',
+      ),
+    );
     expect(pending).toHaveBeenCalledTimes(2);
   });
 });

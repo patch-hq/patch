@@ -57,6 +57,7 @@ export function buildHubArea(
     idGenerator,
     presence,
     connections,
+    networks,
     chatRegistry,
     chatLogStore,
     hostIngest,
@@ -191,7 +192,7 @@ export function buildHubArea(
       ...(opts.surfaceKeepalive !== undefined ? { surfaceKeepalive: opts.surfaceKeepalive } : {}),
       onCallMissed: (record) => void notifications.callOrchestrator.missed(record),
     },
-    { connections },
+    { connections, networks },
   );
   hub.register(app);
   // Restoring can expire what waited too long, and that is told to the surfaces through the hub.

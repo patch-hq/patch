@@ -1,14 +1,13 @@
-// Where an address is, for the sign-in prompt's "is this genuine?" panel.
+// The country an address is in, for the sign-in prompt's "is this genuine?" hint.
 //
 // Addresses on a private or loopback range are never sent anywhere. A public
 // one is looked up once with a free, keyless service (`PATCH_IP_GEO_URL`, a URL
 // with `{ip}` in it; default ipwho.is; `off` turns lookups off). A lookup that
-// fails says so — the prompt shows the reason rather than guessing a place.
+// fails says so — the prompt shows the reason rather than guessing a country.
 
 import { isIP } from 'node:net';
-import type { SignInPlace } from '@patch/wire';
 
-export type GeoResult = { place: SignInPlace } | { place: null; note: string };
+export type GeoResult = { country: string } | { country: null; note: string };
 
 export const DEFAULT_IP_GEO_URL = 'https://ipwho.is/{ip}';
 const LOOKUP_TIMEOUT_MS = 3000;
@@ -35,52 +34,40 @@ export function isPrivateAddress(ip: string): boolean {
 interface IpWhoIs {
   success?: boolean;
   message?: string;
-  city?: string;
-  region?: string;
   country?: string;
-  latitude?: number;
-  longitude?: number;
-  connection?: { isp?: string; org?: string };
-  timezone?: { id?: string };
 }
-
-const str = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null);
 
 export async function lookupIp(
   ip: string,
   opts: { url?: string; fetchImpl?: typeof fetch } = {},
 ): Promise<GeoResult> {
   if (isPrivateAddress(ip)) {
-    return { place: null, note: 'From a private network address, so there is no location to show' };
+    return {
+      country: null,
+      note: 'From a private network address, so there is no location to show',
+    };
   }
   const template = opts.url ?? process.env['PATCH_IP_GEO_URL'] ?? DEFAULT_IP_GEO_URL;
   if (template === 'off')
-    return { place: null, note: 'Location lookup is turned off on this server' };
+    return { country: null, note: 'Location lookup is turned off on this server' };
   const doFetch = opts.fetchImpl ?? fetch;
   try {
     const res = await doFetch(template.replace('{ip}', encodeURIComponent(ip)), {
       signal: AbortSignal.timeout(LOOKUP_TIMEOUT_MS),
     });
-    if (!res.ok) return { place: null, note: `Location lookup failed (HTTP ${res.status})` };
+    if (!res.ok) return { country: null, note: `Location lookup failed (HTTP ${res.status})` };
     const body = (await res.json()) as IpWhoIs;
     if (body.success === false) {
-      return { place: null, note: `Location lookup failed: ${body.message ?? 'no reason given'}` };
+      return {
+        country: null,
+        note: `Location lookup failed: ${body.message ?? 'no reason given'}`,
+      };
     }
-    if (typeof body.latitude !== 'number' || typeof body.longitude !== 'number') {
-      return { place: null, note: 'Location lookup returned no coordinates for this address' };
+    if (typeof body.country !== 'string' || body.country === '') {
+      return { country: null, note: 'Location lookup returned no country for this address' };
     }
-    return {
-      place: {
-        city: str(body.city),
-        region: str(body.region),
-        country: str(body.country),
-        latitude: body.latitude,
-        longitude: body.longitude,
-        network: str(body.connection?.isp) ?? str(body.connection?.org),
-        timezone: str(body.timezone?.id),
-      },
-    };
+    return { country: body.country };
   } catch (e) {
-    return { place: null, note: `Location lookup failed: ${(e as Error).message}` };
+    return { country: null, note: `Location lookup failed: ${(e as Error).message}` };
   }
 }

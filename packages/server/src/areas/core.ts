@@ -18,6 +18,8 @@ import type { PushBackend } from '../notifications/router.js';
 import { PresenceTracker } from '../presence.js';
 import { ReadMarkStore } from '../read-marks.js';
 import { Registry } from '../registry.js';
+import { DeviceNetworks } from '../device-networks.js';
+import { lookupIp } from '../ip-geo.js';
 import { SurfaceConnections } from './connections.js';
 
 const PRESENCE_SWEEP_INTERVAL_MS = 5_000;
@@ -35,6 +37,8 @@ export interface CoreArea {
   secret: string | undefined;
   presence: PresenceTracker;
   connections: SurfaceConnections;
+  /** Where the account's connected devices are, for judging a sign-in request. */
+  networks: DeviceNetworks;
   push: PushBackend;
   /** What agents sent, with read state (the bell). The host link reports what it set aside here. */
   notificationLog: NotificationLog;
@@ -76,6 +80,7 @@ export function buildCoreArea(app: FastifyInstance, opts: BuildOptions): CoreAre
     logger: log.child({ component: 'ws-hub' }),
     presence,
   });
+  const networks = new DeviceNetworks(opts.locateIp ?? lookupIp);
   const push = opts.pushBackend ?? new ExpoPushBackend();
   const notificationLog = new NotificationLog({
     dataDir: accountDir,
@@ -171,6 +176,7 @@ export function buildCoreArea(app: FastifyInstance, opts: BuildOptions): CoreAre
     secret,
     presence,
     connections,
+    networks,
     push,
     notificationLog,
     jobChatLinks,

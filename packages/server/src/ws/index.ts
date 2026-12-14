@@ -1,5 +1,6 @@
 import type WebSocket from 'ws';
 import type { SurfaceConnections } from '../areas/connections.js';
+import type { DeviceNetworks } from '../device-networks.js';
 import { WsHub, type WsHubDeps } from '../ws-hub.js';
 import { ChatStateRelay } from './chat-state.js';
 import { onConnect } from './connection.js';
@@ -18,6 +19,7 @@ import { TooOldLog } from './too-old-log.js';
 /** What the hub is handed from the other areas rather than building itself. */
 export interface WsHubPorts {
   connections: SurfaceConnections;
+  networks: DeviceNetworks;
 }
 
 /** The pieces behind a hub, for tests that drive one directly. */
@@ -28,11 +30,11 @@ export interface WsPieces {
   hostPresence: HostPresence;
   terminals: TerminalRoutes;
   history: ChatHistory;
-  connect: (socket: WebSocket, reqId: string) => void;
+  connect: (socket: WebSocket, reqId: string, address: string) => void;
 }
 
 export function assembleWsHub(deps: WsHubDeps, ports: WsHubPorts): WsPieces {
-  const { connections } = ports;
+  const { connections, networks } = ports;
   const { logger, registry, presence, hostLink, chatRegistry } = deps;
 
   const reports = new HostReports({
@@ -125,11 +127,12 @@ export function assembleWsHub(deps: WsHubDeps, ports: WsHubPorts): WsPieces {
     autoUpdateHosts: deps.autoUpdateHosts,
   });
   const tooOld = new TooOldLog();
-  const connect = (socket: WebSocket, reqId: string): void =>
+  const connect = (socket: WebSocket, reqId: string, address: string): void =>
     onConnect(
       {
         logger,
         connections,
+        networks,
         presence,
         tooOld,
         calls,
@@ -171,6 +174,7 @@ export function assembleWsHub(deps: WsHubDeps, ports: WsHubPorts): WsPieces {
       },
       socket,
       reqId,
+      address,
     );
 
   const unsubs = [

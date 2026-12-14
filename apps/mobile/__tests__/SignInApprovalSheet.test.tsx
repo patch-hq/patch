@@ -57,7 +57,7 @@ describe('SignInApprovalSheet', () => {
     actSync(() =>
       useSignInStore.getState().add({ id: 'r1', label: 'Chrome on Mac', expiresAt: soon() }),
     );
-    expect(hasText(r.root, 'Approve a Patch sign-in from Chrome on a Mac?')).toBe(true);
+    expect(hasText(r.root, 'Sign in on Chrome on a Mac?')).toBe(true);
     await actAsync(async () => {
       findHost(r.root, byLabel('Allow')).props.onPress();
     });
@@ -116,22 +116,11 @@ describe('SignInApprovalSheet', () => {
     logged.mockRestore();
   });
 
-  it('shows where the request came from, and fetches it when the live event lacks it', async () => {
+  it('shows the network line, fetching the context when the live event lacks it', async () => {
     const context = {
+      relation: 'same-country',
       requestedAt: Date.now(),
-      ip: '203.0.113.7',
-      clientType: 'surface-web',
-      knownDevice: null,
-      place: {
-        city: 'Bristol',
-        region: 'England',
-        country: 'United Kingdom',
-        latitude: 51.45,
-        longitude: -2.58,
-        network: 'Example ISP',
-        timezone: 'Europe/London',
-      },
-      placeNote: null,
+      country: 'United Kingdom',
     };
     const row = { id: 'c1', label: 'Chrome on Mac', expiresAt: soon() };
     vi.mocked(api.signInPending).mockResolvedValue({ requests: [{ ...row, context }] });
@@ -140,9 +129,37 @@ describe('SignInApprovalSheet', () => {
     await actAsync(async () => {
       useSignInStore.getState().add(row);
     });
-    expect(hasText(r.root, 'Bristol, England, United Kingdom')).toBe(true);
-    expect(hasText(r.root, 'Example ISP')).toBe(true);
-    expect(hasText(r.root, '203.0.113.7')).toBe(true);
-    expect(hasText(r.root, 'New to this account')).toBe(true);
+    expect(hasText(r.root, 'Different network · United Kingdom · just now')).toBe(true);
+  });
+
+  it('warns about an unfamiliar country', async () => {
+    const context = { relation: 'unfamiliar-country', requestedAt: Date.now(), country: 'Peru' };
+    vi.mocked(api.signInPending).mockResolvedValue({
+      requests: [{ id: 'c2', label: 'Chrome on Mac', expiresAt: soon(), context }],
+    });
+    const r = renderRN(<SignInApprovalSheet />);
+    await actAsync(async () => {});
+    expect(hasText(r.root, 'Someone is trying to sign in from Peru')).toBe(true);
+    expect(hasText(r.root, "None of your devices are there. If this isn't you, deny it.")).toBe(
+      true,
+    );
+  });
+
+  it('Cancel sign-in withdraws the approval and clears the code', async () => {
+    vi.mocked(api.signInApprove).mockResolvedValue({ code: '482913', label: 'Chrome on Mac' });
+    vi.mocked(api.signInDeny).mockResolvedValue({ ok: true });
+    const r = renderRN(<SignInApprovalSheet />);
+    await actAsync(async () => {});
+    actSync(() =>
+      useSignInStore.getState().add({ id: 'r8', label: 'Chrome on Mac', expiresAt: soon() }),
+    );
+    await actAsync(async () => {
+      findHost(r.root, byLabel('Allow')).props.onPress();
+    });
+    await actAsync(async () => {
+      findHost(r.root, byLabel('Cancel sign-in')).props.onPress();
+    });
+    expect(api.signInDeny).toHaveBeenCalledWith('r8');
+    expect(r.toJSON()).toBeNull();
   });
 });

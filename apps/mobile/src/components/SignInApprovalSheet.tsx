@@ -4,19 +4,18 @@
 
 import React, { useEffect, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
-import { signInQuestion } from '@patch/wire';
+import { signInPrompt } from '@patch/wire';
 import { api, ApiError } from '../api/rest';
-import { SignInContextPanel } from './SignInContextPanel';
 import { useSignInStore } from '../stores/signInStore';
 import { usePresenceStore } from '../stores/presenceStore';
-import { fixed, fonts, radii, space, useTheme } from '../lib/theme';
+import { fixed, fonts, radii, space, textMin, useTheme } from '../lib/theme';
 
 export function SignInApprovalSheet(): React.ReactElement | null {
   const colors = useTheme();
   const requests = useSignInStore((s) => s.requests);
   const surfaceId = usePresenceStore((s) => s.surfaceId);
   const [now, setNow] = useState(() => Date.now());
-  const [shown, setShown] = useState<{ label: string; code: string } | null>(null);
+  const [shown, setShown] = useState<{ id: string; label: string; code: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -87,7 +86,7 @@ export function SignInApprovalSheet(): React.ReactElement | null {
     try {
       if (allow) {
         const r = await api.signInApprove(id);
-        setShown({ label: r.label, code: r.code });
+        setShown({ id, label: r.label, code: r.code });
       } else {
         await api.signInDeny(id);
       }
@@ -106,6 +105,20 @@ export function SignInApprovalSheet(): React.ReactElement | null {
       } else {
         setError((e as Error).message);
       }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // Withdraws an approval: the code stops working and the asking device is told it was denied.
+  const cancel = async (id: string): Promise<void> => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.signInDeny(id);
+      setShown(null);
+    } catch (e) {
+      setError((e as Error).message);
     } finally {
       setBusy(false);
     }
@@ -135,6 +148,9 @@ export function SignInApprovalSheet(): React.ReactElement | null {
       </Text>
     </Pressable>
   );
+
+  const prompt =
+    current === undefined ? undefined : signInPrompt(current.label, current.context, now);
 
   return (
     <View
@@ -167,18 +183,30 @@ export function SignInApprovalSheet(): React.ReactElement | null {
             {shown.code}
           </Text>
           <View style={{ flexDirection: 'row', justifyContent: 'flex-end' }}>
+            {button('Cancel sign-in', () => void cancel(shown.id), false)}
             {button('Done', () => setShown(null), true)}
           </View>
         </>
-      ) : current !== undefined ? (
+      ) : current !== undefined && prompt !== undefined ? (
         <>
-          <Text style={{ color: fixed.onShade, fontFamily: fonts.bodyBold }}>
-            {signInQuestion(current.label)}
+          <Text
+            testID="signin-title"
+            style={{
+              color: prompt.warning ? colors.red : fixed.onShade,
+              fontFamily: fonts.bodyBold,
+            }}
+          >
+            {prompt.title}
           </Text>
-          <SignInContextPanel context={current.context} now={now} />
+          <Text
+            testID="signin-detail"
+            style={{ color: fixed.onShade2, fontSize: textMin, marginTop: space.sm }}
+          >
+            {prompt.detail}
+          </Text>
           <View style={{ flexDirection: 'row', justifyContent: 'flex-end', marginTop: space.md }}>
-            {button('Deny', () => void answer(current.id, false), false)}
-            {button('Allow', () => void answer(current.id, true), true)}
+            {button('Deny', () => void answer(current.id, false), prompt.warning)}
+            {button('Allow', () => void answer(current.id, true), !prompt.warning)}
           </View>
         </>
       ) : null}
