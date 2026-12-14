@@ -95,6 +95,13 @@ export interface ScreenDriver {
   lastInputAt(): Promise<number | undefined>;
   /** Open the system pane that grants `permission`. Throws where there is none. */
   openPermissionSettings(permission: ScreenBlocked['permission']): Promise<void>;
+  /**
+   * Ask the operating system to show its own prompt for `permission` (macOS: "Patch Host would
+   * like to control this computer"). Throws where the platform has no such prompt.
+   */
+  requestPermission(permission: ScreenBlocked['permission']): Promise<void>;
+  /** Drop anything the driver remembers of the OS's answers, so the next probe asks it afresh. */
+  forget(): void;
   close(): void;
 }
 

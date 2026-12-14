@@ -193,6 +193,12 @@ export function createLinuxScreenDriver(opts: LinuxScreenDriverOptions): ScreenD
       );
     },
 
+    async requestPermission(): Promise<void> {
+      throw new Error('Linux asks at the portal prompt itself; there is nothing to request');
+    },
+
+    forget(): void {},
+
     close(): void {
       atspi.close();
       portal?.close();

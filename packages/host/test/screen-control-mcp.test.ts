@@ -55,6 +55,8 @@ function driver(reach: 'full' | 'controls' = 'full'): ScreenDriver & { pressed: 
     type: async () => undefined,
     lastInputAt: async () => 0,
     openPermissionSettings: async () => undefined,
+    requestPermission: async () => undefined,
+    forget: () => undefined,
     close: () => undefined,
   };
 }

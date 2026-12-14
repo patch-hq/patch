@@ -749,3 +749,62 @@
 .agent-msg-text > :last-child {
   margin-bottom: 0;
 }
+
+/* Screen control's card (design/screen-first-use): one line naming the computer and what it
+   still needs, a short note, then the buttons. */
+.sc-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+.sc-head p {
+  margin: 0;
+}
+.sc-tag {
+  white-space: nowrap;
+  font-size: var(--text-min);
+  color: var(--waiting);
+  border: 1px solid var(--waiting-tint);
+  border-radius: 999px;
+  padding: 1px 8px;
+}
+.sc-tag.ok {
+  color: var(--accent);
+  border-color: var(--accent-soft);
+}
+.sc-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  margin-right: 5px;
+  vertical-align: 1px;
+  animation: sc-pulse 1.4s ease-in-out infinite;
+}
+@keyframes sc-pulse {
+  50% {
+    opacity: 0.3;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sc-dot {
+    animation: none;
+  }
+}
+.sc-note {
+  margin: 4px 0 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+.sc-head ~ .permission-buttons,
+.sc-head ~ .permission-reason {
+  margin-top: 10px;
+}
+/* Approved but waiting on someone at the computer: still a card waiting on you, so not dimmed. */
+.permission.resolved:has(.sc-waiting) {
+  opacity: 1;
+  background: var(--bg-elevated);
+  border-color: var(--waiting);
+}

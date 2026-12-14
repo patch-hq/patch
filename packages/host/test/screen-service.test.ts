@@ -10,7 +10,6 @@ import {
   SCREEN_CONTROL_TOOL,
   ScreenDeniedError,
   ScreenDisabledError,
-  ScreenExperimentalOffError,
   ScreenService,
   ScreenStoppedError,
   ScreenUserDrivingError,
@@ -50,6 +49,8 @@ function fakeDriver(over: Partial<ScreenDriver> & { probeValue?: ScreenProbe } =
     },
     lastInputAt: async () => lastInput,
     openPermissionSettings: async () => void calls.push('settings'),
+    requestPermission: async (p) => void calls.push(`request ${p}`),
+    forget: () => void calls.push('forget'),
     close: () => undefined,
     ...over,
   };
@@ -62,6 +63,7 @@ function service(opts: {
   experimental?: boolean;
   answer?: { approve: boolean; sessionAllow?: boolean; denyMessage?: string };
   now?: () => number;
+  permissionWaitMs?: number;
 }) {
   let mode: ScreenMode = opts.mode ?? 'ask';
   const asked: string[] = [];
@@ -77,14 +79,33 @@ function service(opts: {
       return opts.answer ?? { approve: true };
     },
     ...(opts.now ? { now: opts.now } : {}),
+    ...(opts.permissionWaitMs !== undefined ? { permissionWaitMs: opts.permissionWaitMs } : {}),
+    permissionPollMs: 5,
   });
   return { svc, asked, mode: () => mode };
 }
 
 describe('ScreenService gate', () => {
-  it('refuses while the experimental switch is off', async () => {
-    const { svc } = service({ driver: fakeDriver().driver, experimental: false });
-    await expect(svc.look('c1', {})).rejects.toBeInstanceOf(ScreenExperimentalOffError);
+  it('asks, even when Fully enabled, while Computer use is off for the account', async () => {
+    const { svc, asked } = service({
+      driver: fakeDriver().driver,
+      mode: 'enabled',
+      experimental: false,
+    });
+    await svc.look('c1', {});
+    expect(asked).toHaveLength(1);
+    // Approved once, the chat carries on without asking again.
+    await svc.look('c1', {});
+    expect(asked).toHaveLength(1);
+  });
+
+  it('refuses without asking when Computer use is off and the card is denied', async () => {
+    const { svc } = service({
+      driver: fakeDriver().driver,
+      experimental: false,
+      answer: { approve: false },
+    });
+    await expect(svc.look('c1', {})).rejects.toBeInstanceOf(ScreenDeniedError);
   });
 
   it('refuses every call when Disabled', async () => {
@@ -174,11 +195,11 @@ describe('ScreenService reach', () => {
     await expect(svc.look('c1', {})).resolves.toMatchObject({ app: 'Finder' });
   });
 
-  it('fails with the permission when one blocks it', async () => {
+  it('fails at once with a permission there is no system prompt for', async () => {
     const { driver } = fakeDriver({
       probeValue: {
         reach: 'none',
-        blocked: { permission: 'accessibility', label: 'Accessibility', canOpenSettings: true },
+        blocked: { permission: 'package', label: 'xdotool (package)', canOpenSettings: false },
         apps: [],
       },
     });
@@ -392,8 +413,71 @@ describe('Stop and Disabled reach everything', () => {
 
   it('patch_screen_status shares nothing while the feature is off or Disabled', async () => {
     const off = service({ driver: fakeDriver().driver, experimental: false });
-    await expect(off.svc.statusFor()).rejects.toBeInstanceOf(ScreenExperimentalOffError);
+    expect(await off.svc.statusFor()).toEqual({
+      computerUse: 'off',
+      note: expect.stringContaining('asks the user') as unknown,
+    });
     const disabled = service({ driver: fakeDriver().driver, mode: 'disabled' });
     expect(await disabled.svc.statusFor()).toEqual({ mode: 'disabled' });
+  });
+});
+
+describe('ScreenService waiting for a system permission', () => {
+  const blocked = (permission: 'accessibility' | 'screen-recording'): ScreenProbe => ({
+    reach: permission === 'accessibility' ? 'none' : 'controls',
+    apps: [],
+    blocked: {
+      permission,
+      label: permission === 'accessibility' ? 'Accessibility' : 'Screen Recording',
+      canOpenSettings: true,
+    },
+  });
+
+  it("shows the system's prompt once, waits, and carries on when it is allowed", async () => {
+    let probe: ScreenProbe = blocked('accessibility');
+    const d = fakeDriver({ probe: async () => probe });
+    const { svc } = service({ driver: d.driver, mode: 'enabled' });
+    const looking = svc.look('c1', {});
+    await vi.waitFor(() => expect(d.calls).toContain('request accessibility'));
+    const s = await svc.status();
+    expect(s).toMatchObject({ active: true, actionLabel: 'Waiting for Accessibility' });
+    await new Promise((r) => setTimeout(r, 30));
+    probe = { reach: 'full', apps: [] };
+    await expect(looking).resolves.toMatchObject({ app: 'Finder' });
+    expect(d.calls.filter((c) => c.startsWith('request'))).toEqual(['request accessibility']);
+    expect((await svc.status()).active).toBe(false);
+  });
+
+  it('restarts the helper while waiting for Screen Recording, which a running one never sees', async () => {
+    let probe: ScreenProbe = blocked('screen-recording');
+    const d = fakeDriver({ probe: async () => probe });
+    const { svc } = service({ driver: d.driver, mode: 'enabled' });
+    const shot = svc.screenshot('c1');
+    await vi.waitFor(() => expect(d.calls).toContain('forget'));
+    probe = { reach: 'full', apps: [] };
+    await expect(shot).resolves.toMatchObject({ width: 800 });
+  });
+
+  it('does not wait for Screen Recording when the action needs only the controls', async () => {
+    const d = fakeDriver({ probe: async () => blocked('screen-recording') });
+    const { svc } = service({ driver: d.driver, mode: 'enabled' });
+    await svc.look('c1', {});
+    expect(d.calls).not.toContain('request screen-recording');
+  });
+
+  it('gives up with the blocked permission when nobody allows it in time', async () => {
+    const d = fakeDriver({ probe: async () => blocked('accessibility') });
+    const { svc } = service({ driver: d.driver, mode: 'enabled', permissionWaitMs: 30 });
+    await expect(svc.look('c1', {})).rejects.toBeInstanceOf(ScreenBlockedError);
+    expect((await svc.status()).active).toBe(false);
+  });
+
+  it('Stop ends the wait', async () => {
+    const d = fakeDriver({ probe: async () => blocked('accessibility') });
+    const { svc } = service({ driver: d.driver, mode: 'enabled' });
+    const looking = svc.look('c1', {});
+    await vi.waitFor(() => expect(d.calls).toContain('request accessibility'));
+    expect(svc.stop()).toBe(true);
+    await expect(looking).rejects.toBeInstanceOf(ScreenStoppedError);
   });
 });

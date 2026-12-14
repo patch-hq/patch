@@ -274,6 +274,14 @@ export function createDarwinScreenDriver(opts: {
       if (!pane) throw new ScreenDriverError(`there is no system pane for ${permission}`);
       await openCmd([pane]);
     },
+    async requestPermission(permission) {
+      if (!PANES[permission]) throw new ScreenDriverError(`macOS has no prompt for ${permission}`);
+      await h().call('request', { permission });
+    },
+    forget() {
+      // macOS tells a process about a Screen Recording grant only when it next starts.
+      helper?.close();
+    },
     close() {
       helper?.close();
     },

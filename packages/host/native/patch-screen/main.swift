@@ -344,6 +344,21 @@ func lastInput() -> [String: Any] {
     return ["at": Date().timeIntervalSince1970 * 1000 - secs * 1000]
 }
 
+// MARK: - Permission prompts
+
+/// Makes macOS show its own prompt for the permission, naming the app this helper ships in.
+func requestPermission(_ permission: String) throws {
+    switch permission {
+    case "accessibility":
+        let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
+        _ = AXIsProcessTrustedWithOptions(opts)
+    case "screen-recording":
+        _ = CGRequestScreenCaptureAccess()
+    default:
+        throw Failure(code: "screen_error", message: "macOS has no prompt for \(permission)")
+    }
+}
+
 // MARK: - Loop
 
 func handle(_ req: [String: Any]) throws -> Any {
@@ -356,6 +371,7 @@ func handle(_ req: [String: Any]) throws -> Any {
     case "key": try keyEvent(req); return [:]
     case "char": try charEvent(req); return [:]
     case "last-input": return lastInput()
+    case "request": try requestPermission(req["permission"] as? String ?? ""); return [:]
     default: throw Failure(code: "screen_error", message: "unknown command")
     }
 }

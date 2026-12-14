@@ -1160,10 +1160,24 @@ Settings → Computer use:
 - `disabled` — Disabled: every `patch_screen_*` tool fails saying screen control
   is off on this host and where to turn it on.
 
-The card reads `Screen control — Use the apps, screen, mouse and keyboard on
-<host>.`, adding `Someone is using it right now.` when it was raised because the
-computer is in use. The mode is checked on every call, not once per chat, so
-turning a host to Disabled stops the next call.
+The mode is checked on every call, not once per chat, so turning a host to
+Disabled stops the next call. While the account has Computer use (the
+`experimentalComputerUse` setting) off, every host behaves as Always ask whatever
+its mode, and Disabled still refuses; approving the card is how the account
+turns Computer use on.
+
+First use (design/screen-first-use). The card is one line, `Screen control on
+<host>`, with a tag naming a permission the system still needs (`Needs
+Accessibility`), a short note, and the buttons. Once approved, a call that is
+`blocked` by a macOS permission does not fail at once: the host shows the
+system's own prompt for it, once, and the call waits up to 10 minutes while the
+host asks again every 2 seconds, reporting the action as `Waiting for
+<permission>` so Stop cancels it. A Screen Recording grant reaches only a
+freshly started helper, so the host restarts it while waiting. The card shows
+`Waiting for <host>` with Open again (opens the pane) and Cancel (Stop), then
+`Ready` once the grant lands and the agent carries on. Screen Recording is asked
+for only when a call first needs pixels. Past 10 minutes the call fails
+`screen_blocked`.
 
 The person comes first. The host watches for real input from the computer's own
 mouse and keyboard (not its own synthetic events). Input during an agent action
