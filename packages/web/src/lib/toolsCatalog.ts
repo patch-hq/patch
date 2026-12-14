@@ -725,7 +725,7 @@ const PATCH_TOOLS: ToolCatalogEntry[] = [
     label: 'patch_list_accounts',
     category: 'patch',
     description:
-      'Lists the shared Claude and ChatGPT accounts in the order chats try them, with ids and labels.',
+      'Lists the shared Claude and ChatGPT accounts in the order chats try them, with ids, labels, state and remaining usage.',
     params: '(no params)',
   },
   {

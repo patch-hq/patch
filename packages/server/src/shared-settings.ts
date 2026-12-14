@@ -63,6 +63,7 @@ import {
   type SharedCodexAccount,
   type SharedSecretsSummary,
   type AccountState,
+  type AccountUsage,
   type WireEvent,
   accountsKeyForBackend,
   isAnthropicApiKey,
@@ -615,6 +616,7 @@ export class SharedSettingsService {
           : {}),
         ...(a.credential?.organizationId ? { organizationId: a.credential.organizationId } : {}),
         state: this.stateOf(a),
+        ...this.usageOf(a.id),
         ...(a.auto !== undefined ? { auto: a.auto } : {}),
         ...(a.bedrock ? { bedrock: withoutSpendIds(a.bedrock) } : {}),
       })),
@@ -625,6 +627,7 @@ export class SharedSettingsService {
         connected: a.authJson !== null,
         ...(a.email ? { email: a.email } : {}),
         state: this.stateOf(a),
+        ...this.usageOf(a.id),
         ...(a.auto !== undefined ? { auto: a.auto } : {}),
       })),
       providerKeys: PROVIDER_KEYS.map(({ id }) => {
@@ -686,6 +689,12 @@ export class SharedSettingsService {
         return `${label ?? id}: ${message}`;
       })
       .join('; ');
+  }
+
+  /** The usage field of an account's summary: absent until a host has read one. */
+  private usageOf(accountId: string): { usage?: AccountUsage } {
+    const usage = this.accountStates.usageFor(accountId);
+    return usage ? { usage } : {};
   }
 
   private stateOf(a: SharedClaudeAccount | SharedCodexAccount): AccountState {

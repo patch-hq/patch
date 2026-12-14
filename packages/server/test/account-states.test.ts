@@ -53,6 +53,23 @@ describe('account states on the server', () => {
   });
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
+  it('sends the freshest usage reading with the account, absent until a host reports one', async () => {
+    const { id } = await service.addClaude(TOKEN, 'One');
+    const usageOf = () => service.changedEvent().secrets.claude.find((a) => a.id === id)?.usage;
+    expect(usageOf()).toBeUndefined();
+
+    const week = { status: 'allowed' as const, utilization: 0.4, resetsAt: 9_000_000 };
+    service.handleHostEvent(
+      report('mac', id, {
+        usage: { session: { status: 'allowed', utilization: 0.1 }, week, at: 20 },
+      }),
+    );
+    expect(usageOf()).toEqual({ session: { status: 'allowed', utilization: 0.1 }, week, at: 20 });
+
+    service.handleHostEvent(report('mac', id, { usage: { week: { status: 'allowed' }, at: 10 } }));
+    expect(usageOf()?.at).toBe(20);
+  });
+
   it('sends every account with one state, ready until something is reported', async () => {
     const { id } = await service.addClaude(TOKEN, 'One');
     expect(stateOf(id)).toEqual({ state: 'ready' });

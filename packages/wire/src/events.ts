@@ -3861,6 +3861,52 @@ export const SharedSecrets = z
 export type SharedSecrets = z.infer<typeof SharedSecrets>;
 export const EMPTY_SHARED_SECRETS: SharedSecrets = { claude: [], codex: [], providerKeys: {} };
 
+/**
+ * One rate-limit window's state, as last reported by the SDK's
+ * `rate_limit_event` for this backend (spec/10 § Surface in Settings — Usage).
+ * `resetsAt` is ms-epoch; absent when the SDK hasn't said when this window
+ * clears.
+ */
+export const RateLimitWindow = z
+  .object({
+    status: z.enum(['allowed', 'allowed_warning', 'rejected']),
+    utilization: z.number().min(0).max(1).optional(),
+    resetsAt: z.number().optional(),
+    /**
+     * When the host estimates this window will run out at its current burn rate
+     * (ms-epoch). Absent when there is no burn to extrapolate or the window
+     * resets first.
+     */
+    /**
+     * Why this window is refusing, in Anthropic's own words, when it says.
+     * `org_level_disabled_until` on the overage window means extra usage is
+     * not enabled on the account — nothing has been overspent, there was
+     * never anything to spill into. Extra usage is a paid add-on, so an
+     * account that never took it out reports this for ever: it is a steady
+     * state, not a fault, and must not read as blocked anywhere.
+     */
+    disabledReason: z.string().min(1).optional(),
+  })
+  .strict();
+export type RateLimitWindow = z.infer<typeof RateLimitWindow>;
+
+/**
+ * An account's usage windows with when they were read: the 5-hour session, the
+ * 7-day week and the extra-usage overage pool the other two spill into.
+ * `overage` is reported on its own because its refusal is a different fact
+ * from a spent session. `at` (ms-epoch) lets a surface tell a live figure from
+ * one left over from the turn that got blocked.
+ */
+export const AccountUsage = z
+  .object({
+    session: RateLimitWindow.optional(),
+    week: RateLimitWindow.optional(),
+    overage: RateLimitWindow.optional(),
+    at: z.number().optional(),
+  })
+  .strict();
+export type AccountUsage = z.infer<typeof AccountUsage>;
+
 /** What a surface may know of the secrets: never a value. */
 export const SharedSecretsSummary = z
   .object({
@@ -3876,6 +3922,8 @@ export const SharedSecretsSummary = z
           organizationId: z.string().min(1).optional(),
           /** The account's one state, derived by the server (spec/10 § Account states). */
           state: AccountState.optional(),
+          /** What is left in each window, as last read; absent before the first reading. */
+          usage: AccountUsage.optional(),
           /** In the order (spec/10 § Choosing an account). Absent reads as on. */
           auto: z.boolean().optional(),
           /** A Claude on Amazon Bedrock account: where it runs and its spend. */
@@ -3893,6 +3941,8 @@ export const SharedSecretsSummary = z
           email: z.string().min(1).optional(),
           /** The account's one state, derived by the server (spec/10 § Account states). */
           state: AccountState.optional(),
+          /** What is left in each window, as last read; absent before the first reading. */
+          usage: AccountUsage.optional(),
           /** In the order (spec/10 § Choosing an account). Absent reads as on. */
           auto: z.boolean().optional(),
         })
@@ -4626,35 +4676,6 @@ export const HostInfoEvent = z
 export type HostInfoEvent = z.infer<typeof HostInfoEvent>;
 
 /**
- * One rate-limit window's state, as last reported by the SDK's
- * `rate_limit_event` for this backend (spec/10 § Surface in Settings — Usage).
- * `resetsAt` is ms-epoch; absent when the SDK hasn't said when this window
- * clears.
- */
-export const RateLimitWindow = z
-  .object({
-    status: z.enum(['allowed', 'allowed_warning', 'rejected']),
-    utilization: z.number().min(0).max(1).optional(),
-    resetsAt: z.number().optional(),
-    /**
-     * When the host estimates this window will run out at its current burn rate
-     * (ms-epoch). Absent when there is no burn to extrapolate or the window
-     * resets first.
-     */
-    /**
-     * Why this window is refusing, in Anthropic's own words, when it says.
-     * `org_level_disabled_until` on the overage window means extra usage is
-     * not enabled on the account — nothing has been overspent, there was
-     * never anything to spill into. Extra usage is a paid add-on, so an
-     * account that never took it out reports this for ever: it is a steady
-     * state, not a fault, and must not read as blocked anywhere.
-     */
-    disabledReason: z.string().min(1).optional(),
-  })
-  .strict();
-export type RateLimitWindow = z.infer<typeof RateLimitWindow>;
-
-/**
  * One stored Claude account on one host, as summarised for a surface (spec/10
  * § Backend credentials — multiple accounts). Mirrors a single
  * `HostAccountEvent`'s credential-state fields, scoped to just this one
@@ -4690,27 +4711,7 @@ export const HostAccountSummary = z
      * limits. Absent on a credential stored before this was captured.
      */
     organizationId: z.string().min(1).optional(),
-    usage: z
-      .object({
-        session: RateLimitWindow.optional(),
-        week: RateLimitWindow.optional(),
-        /**
-         * The extra-usage pool the other two spill into once they are spent.
-         * Reported separately because its refusal is a DIFFERENT fact from a
-         * spent session — and because patch used to discard it, leaving the
-         * only account-level limit Claude Code names in prose with no
-         * structured counterpart anywhere.
-         */
-        overage: RateLimitWindow.optional(),
-        /**
-         * When this reading was taken, ms-epoch. Without it a surface cannot
-         * tell a live figure from one left over from the turn that got
-         * blocked — which is how Settings came to show a Wednesday reading on
-         * a Friday and nobody could tell it was stale.
-         */
-        at: z.number().optional(),
-      })
-      .optional(),
+    usage: AccountUsage.optional(),
   })
   .strict();
 export type HostAccountSummary = z.infer<typeof HostAccountSummary>;
@@ -4744,27 +4745,7 @@ export const HostAccountEvent = z
      * for either window — the surface shows that as "not reported yet", not
      * an error.
      */
-    usage: z
-      .object({
-        session: RateLimitWindow.optional(),
-        week: RateLimitWindow.optional(),
-        /**
-         * The extra-usage pool the other two spill into once they are spent.
-         * Reported separately because its refusal is a DIFFERENT fact from a
-         * spent session — and because patch used to discard it, leaving the
-         * only account-level limit Claude Code names in prose with no
-         * structured counterpart anywhere.
-         */
-        overage: RateLimitWindow.optional(),
-        /**
-         * When this reading was taken, ms-epoch. Without it a surface cannot
-         * tell a live figure from one left over from the turn that got
-         * blocked — which is how Settings came to show a Wednesday reading on
-         * a Friday and nobody could tell it was stale.
-         */
-        at: z.number().optional(),
-      })
-      .optional(),
+    usage: AccountUsage.optional(),
     /**
      * Every stored account on this (host, backend), for the multi-account
      * Settings list and the per-chat account picker (spec/10 § Backend

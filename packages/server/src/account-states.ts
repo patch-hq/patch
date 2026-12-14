@@ -14,7 +14,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import { dirname } from 'node:path';
 import {
   AccountRefusal,
-  RateLimitWindow,
+  AccountUsage,
   deriveAccountState,
   type AccountState,
   type AccountStateFacts,
@@ -22,18 +22,9 @@ import {
 } from '@patch/wire';
 import { z } from 'zod';
 
-const StoredUsage = z
-  .object({
-    session: RateLimitWindow.optional(),
-    week: RateLimitWindow.optional(),
-    overage: RateLimitWindow.optional(),
-    at: z.number().optional(),
-  })
-  .strict();
-
 const StoredFacts = z
   .object({
-    usage: StoredUsage.optional(),
+    usage: AccountUsage.optional(),
     refusal: AccountRefusal.optional(),
   })
   .strict();
@@ -129,6 +120,11 @@ export class AccountStateTracker {
     }
     if (factsChanged) this.save();
     this.opts.onChange();
+  }
+
+  /** The freshest usage reading held for an account, from whichever host took it last. */
+  usageFor(accountId: string): AccountUsage | undefined {
+    return this.stored.get(accountId)?.usage;
   }
 
   /** The credential was replaced, signed in again or removed: what was said about the old one no longer holds. */
