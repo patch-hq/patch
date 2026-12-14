@@ -20,12 +20,7 @@ import { getWs } from '../api/ws';
 import { useUiStore } from '../stores/uiStore';
 import { errorCopy } from '@patch/wire';
 
-/** Where the new-chat screen's text lived before new-chat drafts were server-owned (`stores/newChatDraftStore.ts` migrates it). Not a chatId. */
-const LEGACY_NEW_CHAT_KEY = 'new';
-
 const COMPOSER_DRAFT_PREFIX = 'patch.composerDraft:';
-/** Set once the pre-server-drafts MMKV entries have been offered to the server. */
-const MIGRATED_KEY = 'patch.composerDraftMigrated';
 /** JSON array of chatIds whose latest local write the server never confirmed. */
 const PENDING_KEY = 'patch.composerDraftPending';
 
@@ -96,31 +91,20 @@ function persistOne(chatId: string, text: string): void {
 }
 
 /**
- * Every draft MMKV already holds, keyed by chatId — this is the ENTIRE
- * migration story for the move to server-owned drafts: the on-device format
- * doesn't change, so nothing needs rewriting. Every one of them is marked as
- * owed to the server (`pendingOp`), and the ordinary reconnect-flush pushes
- * them up on the very first connection.
+ * Every draft MMKV holds, keyed by chatId. The server owns drafts, so an entry
+ * is only a cache; the ones whose latest local write the server never
+ * confirmed (`PENDING_KEY`) are owed to it and re-pushed on reconnect.
  */
 function loadAll(): { drafts: Record<string, string>; pending: string[] } {
   const drafts: Record<string, string> = {};
   const pending: string[] = [];
-  // Only the FIRST launch after the move to server-owned drafts treats every
-  // cached entry as owed to the server. After that an entry is just a cache:
-  // re-pushing it on every launch resurrected drafts that had since been sent
-  // or cleared on another surface, with a fresh timestamp that beat the clear.
-  let migrated = false;
   let owed: string[] = [];
   try {
-    migrated = store().getString(MIGRATED_KEY) === '1';
-    if (migrated) {
-      const raw = store().getString(PENDING_KEY);
-      const parsed: unknown = raw ? JSON.parse(raw) : [];
-      if (Array.isArray(parsed)) owed = parsed.filter((c): c is string => typeof c === 'string');
-    }
+    const raw = store().getString(PENDING_KEY);
+    const parsed: unknown = raw ? JSON.parse(raw) : [];
+    if (Array.isArray(parsed)) owed = parsed.filter((c): c is string => typeof c === 'string');
   } catch {
     // Unreadable bookkeeping: treat the cache as plain cache, never re-push it.
-    migrated = true;
   }
   let keys: string[];
   try {
@@ -140,18 +124,11 @@ function loadAll(): { drafts: Record<string, string>; pending: string[] } {
     }
     if (typeof text === 'string' && hasDraftText(text)) {
       drafts[chatId] = text;
-      if (chatId !== LEGACY_NEW_CHAT_KEY && (!migrated || owed.includes(chatId))) {
-        pending.push(chatId);
-      }
+      if (owed.includes(chatId)) pending.push(chatId);
     }
   }
   // A pending clear has no MMKV key to find it by, so carry those over too.
-  if (migrated) for (const chatId of owed) if (!pending.includes(chatId)) pending.push(chatId);
-  try {
-    store().set(MIGRATED_KEY, '1');
-  } catch {
-    // Storage unavailable: nothing is cached either.
-  }
+  for (const chatId of owed) if (!pending.includes(chatId)) pending.push(chatId);
   return { drafts, pending };
 }
 
@@ -260,7 +237,6 @@ export const useComposerDraftStore = create<ComposerDraftState>((set, get) => ({
     set({ drafts: { ...get().drafts, [chatId]: text } });
     // The legacy new-chat key belongs to no chat: it stays on this device
     // until the new-chat draft store migrates it.
-    if (chatId === LEGACY_NEW_CHAT_KEY) return;
     pendingOp.add(chatId);
     armSendTimer(chatId);
   },
@@ -280,7 +256,6 @@ export const useComposerDraftStore = create<ComposerDraftState>((set, get) => ({
       delete pendingRemote[chatId];
       set({ pendingRemote });
     }
-    if (chatId === LEGACY_NEW_CHAT_KEY) return;
     pendingOp.add(chatId);
     flushPending(chatId);
   },
@@ -317,7 +292,6 @@ export const useComposerDraftStore = create<ComposerDraftState>((set, get) => ({
     const pendingRemote = { ...get().pendingRemote };
     const focused = get().focused;
     for (const { chatId, text, updatedAt } of entries) {
-      if (chatId === LEGACY_NEW_CHAT_KEY) continue;
       if (focused[chatId]) {
         pendingRemote[chatId] = { text, updatedAt };
         continue;
@@ -327,7 +301,6 @@ export const useComposerDraftStore = create<ComposerDraftState>((set, get) => ({
       persistOne(chatId, text);
     }
     for (const chatId of Object.keys(drafts)) {
-      if (chatId === LEGACY_NEW_CHAT_KEY) continue;
       if (incoming.has(chatId) || pendingOp.has(chatId) || focused[chatId]) continue;
       delete drafts[chatId];
       persistOne(chatId, '');
@@ -336,7 +309,6 @@ export const useComposerDraftStore = create<ComposerDraftState>((set, get) => ({
   },
 
   applyDraftUpdated(chatId, text, updatedAt) {
-    if (chatId === LEGACY_NEW_CHAT_KEY) return;
     if (get().focused[chatId]) {
       // A keystroke made after this update was captured is still owed to the
       // server: the update may be the echo of our own earlier send.
@@ -351,7 +323,6 @@ export const useComposerDraftStore = create<ComposerDraftState>((set, get) => ({
   },
 
   applyDraftCleared(chatId, updatedAt) {
-    if (chatId === LEGACY_NEW_CHAT_KEY) return;
     if (get().focused[chatId]) {
       // A keystroke made after this update was captured is still owed to the
       // server: the update may be the echo of our own earlier send.

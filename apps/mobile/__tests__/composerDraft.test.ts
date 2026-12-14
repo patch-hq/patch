@@ -77,35 +77,19 @@ describe('composerDraft (plain function API)', () => {
 });
 
 describe('loading at module init', () => {
-  it('every existing MMKV entry migrates in as-is, marked owed to the server', async () => {
-    store().set('patch.composerDraft:chat_a', 'typed before the update');
+  it('every non-blank MMKV entry loads in as a cache', async () => {
+    store().set('patch.composerDraft:chat_a', 'typed before the relaunch');
     store().set('patch.composerDraft:chat_b', '  '); // whitespace-only: not a draft
     vi.resetModules();
     const mod = await import('../src/lib/composerDraft');
     expect(mod.useComposerDraftStore.getState().drafts).toEqual({
-      chat_a: 'typed before the update',
-    });
-  });
-
-  it('pushes every pre-existing draft to the server on the first reconnect', async () => {
-    store().set('patch.composerDraft:chat_a', 'migrate me');
-    vi.resetModules();
-    const mod = await import('../src/lib/composerDraft');
-    const wsMod = await import('../src/api/ws');
-    const send = vi.fn();
-    vi.mocked(wsMod.getWs).mockReturnValue({ send } as unknown as ReturnType<typeof getWs>);
-    mod.useComposerDraftStore.getState().resendPendingOnReconnect();
-    expect(send).toHaveBeenCalledWith({
-      type: 'composer_draft.set',
-      chatId: 'chat_a',
-      text: 'migrate me',
+      chat_a: 'typed before the relaunch',
     });
   });
 });
 
-describe('relaunching after the first launch', () => {
+describe('relaunching', () => {
   it('does not re-push a cached draft that the server no longer holds', async () => {
-    store().set('patch.composerDraftMigrated', '1');
     store().set('patch.composerDraft:chat_a', 'sent from the computer since');
     vi.resetModules();
     const mod = await import('../src/lib/composerDraft');
@@ -119,7 +103,6 @@ describe('relaunching after the first launch', () => {
   });
 
   it('still pushes an edit the server never confirmed before the app was killed', async () => {
-    store().set('patch.composerDraftMigrated', '1');
     store().set('patch.composerDraft:chat_a', 'typed offline');
     store().set('patch.composerDraftPending', JSON.stringify(['chat_a']));
     vi.resetModules();

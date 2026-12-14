@@ -69,8 +69,6 @@ export const MAX_CACHED_EVENTS = 2 * CHAT_WINDOW;
  * set.
  */
 export const MAX_CACHED_CHATS = 500;
-/** Per-chat sync marks an earlier build kept; nothing reads them now. */
-const LEGACY_SYNCED_KEY = 'patch.transcript.synced.v1';
 /** Live events trickle in; coalesce before rewriting a chat's blob. */
 const FLUSH_MS = 750;
 
@@ -407,7 +405,6 @@ export function pruneTranscripts(keep: Set<string>): void {
       delete index[chatId];
     }
     store().set(INDEX_KEY, JSON.stringify(index));
-    store().remove(LEGACY_SYNCED_KEY);
   } catch (e) {
     console.error('transcript cache:', (e as Error).message);
   }

@@ -30,9 +30,6 @@ import { useDictationSessionStore } from './dictationSessionStore';
 export const DRAFT_SEND_DEBOUNCE_MS = 400;
 
 const CACHE_KEY = 'patch.newChatDrafts.v1';
-/** The mobile single-draft key composer-drafts.ts used before this build
- * (`NEW_CHAT_DRAFT_KEY` in `lib/newChat.ts`) — read once, then removed. */
-const OLD_SINGLE_DRAFT_KEY = 'patch.composerDraft:new';
 
 const NOT_CONNECTED_MESSAGE = 'PatchWs: not connected';
 
@@ -122,31 +119,6 @@ function persist(drafts: Record<string, NewChatDraft>, order: string[]): void {
 
 function makeId(): string {
   return `draft-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-}
-
-/**
- * Migrate the phone's old single new-chat draft (text only — folder/model
- * were never persisted on the phone) into one real draft, owed to the server.
- */
-function migrateOldSingleDraft(): { cached: CachedShape; pending: string[] } | null {
-  let text: string | undefined;
-  try {
-    text = store().getString(OLD_SINGLE_DRAFT_KEY);
-  } catch {
-    return null;
-  }
-  if (text === undefined) return null;
-  try {
-    store().remove(OLD_SINGLE_DRAFT_KEY);
-  } catch {
-    // Best-effort cleanup only.
-  }
-  if (!hasDraftText(text)) return { cached: { drafts: {}, order: [] }, pending: [] };
-  const id = makeId();
-  const draft: NewChatDraft = { id, folder: '', text, updatedAt: Date.now() };
-  const cached = { drafts: { [id]: draft }, order: [id] };
-  persist(cached.drafts, cached.order);
-  return { cached, pending: [id] };
 }
 
 /** A server snapshot knows nothing of this device's failure marker: keep it. */
@@ -252,9 +224,7 @@ function flushPending(id: string): void {
   }
 }
 
-const migrated = migrateOldSingleDraft();
-const initial = migrated?.cached ?? loadCache();
-for (const id of migrated?.pending ?? []) pendingOp.add(id);
+const initial = loadCache();
 
 export const useNewChatDraftStore = create<NewChatDraftState>((set, get) => ({
   drafts: initial.drafts,
@@ -468,7 +438,6 @@ export const useNewChatDraftStore = create<NewChatDraftState>((set, get) => ({
     localEditAt.clear();
     try {
       store().remove(CACHE_KEY);
-      store().remove(OLD_SINGLE_DRAFT_KEY);
     } catch {
       // Nothing to clear if storage is unavailable.
     }
