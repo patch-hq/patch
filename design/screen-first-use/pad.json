@@ -1,0 +1,5 @@
+{ "screens": [
+  { "id": "ask", "name": "1 · Agent asks (web)", "path": "index.html" },
+  { "id": "setup", "name": "2 · Approved, waiting on the Mac", "path": "setup.html" },
+  { "id": "mac", "name": "3 · What the Mac shows", "path": "mac.html" },
+  { "id": "ready", "name": "4 · Ready, agent carries on", "path": "ready.html" } ] }

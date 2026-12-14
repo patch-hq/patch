@@ -1,0 +1,24 @@
+{
+  "screens": [
+    {
+      "id": "a-light",
+      "name": "A \u00b7 one line \u00b7 capsule + chip + controls \u00b7 light",
+      "path": "index.html#a"
+    },
+    {
+      "id": "a-dark",
+      "name": "A \u00b7 one line \u00b7 dark",
+      "path": "index.html#a-dark"
+    },
+    {
+      "id": "b-light",
+      "name": "B \u00b7 two lines \u00b7 capsule + controls, chip + cost below \u00b7 light",
+      "path": "index.html#b"
+    },
+    {
+      "id": "b-dark",
+      "name": "B \u00b7 two lines \u00b7 dark",
+      "path": "index.html#b-dark"
+    }
+  ]
+}

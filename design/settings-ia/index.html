@@ -20,63 +20,10 @@ h1{font:400 28px/1.2 Georgia,"Fraunces",serif;margin:0 0 24px}
 .same{color:var(--sub);font-size:13px;font-family:inherit}
 .removed li{color:var(--sub)}
 </style></head><body>
-<h1>Settings: what goes where</h1>
-
-<div class="group"><p class="glabel">Setup</p><div class="pages">
-<div class="page"><h2>Providers <span class="chip moved">was AI accounts</span></h2><ul>
-<li>Claude: accounts, allowance, pick-by</li>
-<li>ChatGPT: accounts, allowance, pick-by</li>
-<li>Gemini: accounts, allowance, pick-by <span class="chip new">same card as the rest</span></li>
-<li>Your own models (Ollama, LM Studio…) <span class="chip moved">from Connected services</span></li>
-<li>Background jobs: one table</li>
-<li>Top 10 chats by usage</li>
-</ul></div>
-<div class="page"><h2>Hosts</h2><ul>
-<li>Host list, details open inside the row</li>
-<li>Mac only: start when the Mac starts, keep awake <span class="chip moved">into the Mac's row</span></li>
-<li>Warning only when a host can't run something</li>
-<li>Menu: move chats to another host, remove</li>
-</ul></div>
-<div class="page"><h2>Connected services</h2><ul>
-<li>Voice and speech keys</li>
-</ul></div>
-<div class="page"><h2>Linked devices</h2><ul>
-<li>Active devices</li>
-<li>Not seen lately, folded away <span class="chip new">new</span></li>
-</ul></div>
-<div class="page"><h2>Notifications <span class="same">unchanged</span></h2><ul>
-<li>As now</li>
-</ul></div>
-</div></div>
-
-<div class="group"><p class="glabel">Agents · Voice <span class="same">unchanged</span></p></div>
-
-<div class="group"><p class="glabel">Advanced</p><div class="pages">
-<div class="page"><h2>Provider settings <span class="chip new">new page</span></h2><ul>
-<li>Claude: session cleanup, settings.json <span class="chip moved">from each host + Connected services</span></li>
-<li>ChatGPT: prompt history <span class="chip moved">from Connected services</span></li>
-<li>Gemini: session cleanup <span class="chip moved">from Connected services</span></li>
-</ul></div>
-<div class="page"><h2>Tools, Hooks, Computer use, Agent identity, Activity log <span class="same">unchanged</span></h2><ul><li>As now</li></ul></div>
-</div></div>
-
-<div class="group"><p class="glabel">App</p><div class="pages">
-<div class="page"><h2>Experimental features</h2><ul>
-<li>Existing switches</li>
-<li>Screens and TV <span class="chip moved">from Linked devices</span></li>
-</ul></div>
-<div class="page"><h2>Shortcuts, Updates, Bug reports, Account <span class="same">unchanged</span></h2><ul><li>As now</li></ul></div>
-</div></div>
-
-<div class="group"><p class="glabel">Removed</p><div class="pages">
-<div class="page removed"><h2>Gone</h2><ul>
-<li>Claude Code install and Reinstall rows <span class="chip gone">a host warning if install fails</span></li>
-<li>Sign out <span class="chip gone">Remove does it</span></li>
-<li>Signed-in lines on each host </li>
-<li>Stop until reopened </li>
-<li>Allowance graph <span class="chip gone">bars on each card</span></li>
-<li>"In all" usage line <span class="chip gone">duplicate</span></li>
-<li>Secrets <span class="chip gone">feature removed</span></li>
-</ul></div>
-</div></div>
+<h1>Settings: every page</h1>
+<div class="group"><p class="glabel">Setup</p><div class="pages"><div class="page"><h2>Providers <span class="chip same">live</span></h2><ul><li>Used-up account says "Used up until …", not a raw error <span class="chip new">fix</span></li><li>"Gemini CLI" heading becomes "Gemini"</li></ul></div><div class="page"><h2>Hosts <span class="chip new">building</span></h2><ul><li>Details open in the row; Remove only</li><li>Keep awake per Mac</li><li>Problems only when there is one</li><li>Move chats, sign-ins, Stop, Open at login <span class="chip gone">gone</span></li></ul></div><div class="page"><h2>Linked devices</h2><ul><li>Active first, unused folded away</li><li>"Remove devices not used for 30 days" <span class="chip moved">from Dictation</span></li><li>Raw push errors become "Notifications off"</li><li>Screens and TV <span class="chip moved">to Experimental</span></li></ul></div><div class="page"><h2>Connected services</h2><ul><li>Voice and speech keys only</li><li>ElevenLabs says "Working"</li><li>Anthropic workspace message: one line</li><li>Secrets <span class="chip gone">gone</span></li><li>Claude, ChatGPT, Gemini settings <span class="chip moved">to Provider settings</span></li></ul></div><div class="page"><h2>Notifications</h2><ul><li>Unchanged</li></ul></div></div></div>
+<div class="group"><p class="glabel">Agents</p><div class="pages"><div class="page"><h2>Agent</h2><ul><li>One permission mode for every provider</li><li>Long prompts collapsed to one line + Edit</li><li>System prompt, Patch tools guidance <span class="chip moved">to Provider settings</span></li><li>"Provider-level context" renamed so it says what it does</li></ul></div><div class="page"><h2>Chats</h2><ul><li>Automatic jobs, clean-up, sidebar, snooze</li><li>Copy tidy only</li></ul></div><div class="page"><h2>Goals</h2><ul><li>Unchanged</li></ul></div><div class="page"><h2>Memories</h2><ul><li>One list, no host tabs</li></ul></div><div class="page"><h2>Manager (experimental)</h2><ul><li>Raw host id in Home host picker <span class="chip new">fix</span></li><li>Two "Manager" groups and two Model rows merged</li></ul></div></div></div>
+<div class="group"><p class="glabel">Voice</p><div class="pages"><div class="page"><h2>Voice calls (experimental)</h2><ul><li>Everyday choices first</li><li>Thresholds and timings folded into "Fine tuning"</li><li>Voices shown by name, not id <span class="chip new">fix</span></li></ul></div><div class="page"><h2>Dictation</h2><ul><li>Engine, when to send, shortcut</li><li>Old devices clean-up <span class="chip moved">to Linked devices</span></li></ul></div><div class="page"><h2>Meetings</h2><ul><li>Prompts collapsed to one line + Edit</li></ul></div></div></div>
+<div class="group"><p class="glabel">Advanced</p><div class="pages"><div class="page"><h2>Provider settings <span class="chip new">new page</span></h2><ul><li>Claude, ChatGPT, Gemini: sessions, history, settings.json, system prompt</li><li>Shared by every host</li></ul></div><div class="page"><h2>Tools (MCP)</h2><ul><li>One list, no host tabs</li></ul></div><div class="page"><h2>Hooks</h2><ul><li>Unchanged</li></ul></div><div class="page"><h2>Computer use (experimental)</h2><ul><li>Hosts by name, never id <span class="chip new">fix</span></li></ul></div><div class="page"><h2>Agent identity</h2><ul><li>Shows "Unavailable" on a public HTTPS server <span class="chip new">investigate</span></li></ul></div><div class="page"><h2>Activity log</h2><ul><li>500+ near-identical rows with raw ids <span class="chip gone">?</span></li></ul></div></div></div>
+<div class="group"><p class="glabel">App</p><div class="pages"><div class="page"><h2>Shortcuts</h2><ul><li>Unchanged</li></ul></div><div class="page"><h2>Updates</h2><ul><li>Unchanged</li></ul></div><div class="page"><h2>Experimental features</h2><ul><li>Screens and TV <span class="chip moved">from Linked devices</span></li></ul></div><div class="page"><h2>Bug reports</h2><ul><li>Latest 10, older folded</li></ul></div><div class="page"><h2>Account</h2><ul><li>Open Patch at login (this device, off by default) <span class="chip moved">from Hosts</span></li><li>"Sync position between surfaces" renamed</li></ul></div></div></div>
 </body></html>

@@ -1,0 +1,4 @@
+{ "screens": [
+  { "id": "chat", "name": "Manager chat", "path": "index.html" },
+  { "id": "agent", "name": "What the agent reads", "path": "agent.html" }
+] }

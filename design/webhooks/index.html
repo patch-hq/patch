@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Webhook setup v2</title>
+<link rel="stylesheet" href="real.css">
+<style>
+  body { background: var(--bg); margin: 0; padding: 24px; }
+  .frame { width: 640px; background: var(--bg); padding: 8px 32px 32px; margin-bottom: 40px; }
+  .fold { border-top: 1px solid var(--line); margin-top: 18px; padding-top: 12px; }
+  .fold > summary { cursor: pointer; color: var(--ink); font-weight: 500; list-style: none; }
+  .fold > summary::before { content: '▸ '; color: var(--ink-3); }
+  .fold[open] > summary::before { content: '▾ '; }
+  .link { color: var(--accent, #3d7a2a); background: none; border: 0; padding: 0; cursor: pointer; font: inherit; }
+  .muted { color: var(--ink-3); }
+  .cond { display: grid; grid-template-columns: 1fr 120px 1fr 28px; gap: 8px; align-items: center; margin-bottom: 8px; }
+  .x { color: var(--ink-3); text-align: center; }
+  .picker { border: 1px solid var(--line); border-radius: 10px; background: var(--bg-elevated); box-shadow: 0 8px 30px rgba(0,0,0,.12); padding: 10px; width: 420px; margin-top: 6px; }
+  .picker .grp { font: 600 11px/1 system-ui; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3); margin: 12px 6px 6px; }
+  .picker .it { display: flex; justify-content: space-between; gap: 12px; padding: 7px 8px; border-radius: 6px; font-size: 14px; }
+  .picker .it.hl { background: var(--bg-panel); }
+  .picker .it span { color: var(--ink-3); }
+  .keychips { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .fchip { border: 1px solid var(--line); border-radius: 999px; padding: 6px 12px; background: var(--bg-panel); font-family: ui-monospace, monospace; font-size: 13px; }
+  .dd { border:1px solid var(--line); border-radius:10px; background:var(--bg-elevated); box-shadow:0 8px 30px rgba(0,0,0,.12); padding:6px; margin-top:-6px; }
+  .dd-it { padding:8px 12px; border-radius:6px; font-size:15px; color:var(--ink); }
+  .dd-it.sel { background:var(--bg-panel); font-weight:600; }
+  .cond + .link, .je-field > .link { justify-self:start; text-align:left; align-self:flex-start; }
+  .stack > * { margin-top: 10px; }
+  .line { font-size: 15px; margin: 6px 0; }
+  .bad { color: var(--danger, #b3261e); }
+  code.v { display: block; word-break: break-all; font-size: 13px; color: var(--ink); }
+</style>
+</head>
+<body>
+
+<!-- 1 -->
+<main class="je frame" id="s1">
+  <section class="je-section">
+    <h2>When</h2>
+    <div class="je-seg"><button class="chip chip-lg">Schedule</button><button class="chip chip-lg selected">Webhook</button></div>
+    <label class="je-field"><span>Sent by</span>
+      <select><option>Todoist</option></select>
+    </label>
+    <label class="je-field"><span>Secret</span><input value="8f14e45fceea167a5a36dedd4bea2543"></label>
+    <label class="je-field"><span>Webhook URL</span><div class="je-with-action"><input readonly value="https://patch.example.com/api/webhooks/j_01M9K6S3"><button type="button" class="btn btn-lg">Copy</button></div></label>
+    <div class="je-field"><span>Only when</span>
+      <div class="cond"><input value="event_name"><select><option>is</option></select><input value="item:added"><span class="x">✕</span></div>
+      <div class="cond"><input value="event_data.project_id"><select><option>is</option></select><input value="2203306141"><span class="x">✕</span></div>
+      <button class="link">Add condition</button>
+    </div>
+    <details class="fold"><summary>Verification</summary></details>
+    <details class="fold"><summary>Last request</summary></details>
+  </section>
+</main>
+
+<!-- 2 -->
+<main class="je frame" id="s2">
+  <section class="je-section">
+    <label class="je-field"><span>Sent by</span><select><option>Todoist</option></select></label>
+    <div class="dd"><div class="dd-it">Any service</div><div class="dd-it">GitHub</div><div class="dd-it">GitLab</div><div class="dd-it">Home Assistant</div><div class="dd-it">Linear</div><div class="dd-it">Notion</div><div class="dd-it">Slack</div><div class="dd-it">Standard Webhooks</div><div class="dd-it">Stripe</div><div class="dd-it">Svix</div><div class="dd-it">Telegram</div><div class="dd-it sel">Todoist</div><div class="dd-it">Another job's webhook</div></div>
+  </section>
+</main>
+
+<!-- 3 -->
+<main class="je frame" id="s3">
+  <section class="je-section">
+    <label class="je-field"><span>Sent by</span><select><option>Stripe</option></select></label>
+    <details class="fold" open><summary>Verification</summary>
+      <div class="je-field" style="margin-top:12px"><span>Check</span>
+        <div class="je-seg"><button class="chip chip-lg">None</button><button class="chip chip-lg">Token</button><button class="chip chip-lg selected">Signature</button></div>
+      </div>
+      <label class="je-field"><span>Signature header</span><input value="Stripe-Signature"></label>
+      <label class="je-field"><span>Secret</span><input value="whsec_••••••••••••••••"></label>
+      <details class="fold"><summary>More options</summary></details>
+    </details>
+  </section>
+</main>
+
+<!-- 4 -->
+<main class="je frame" id="s4">
+  <section class="je-section">
+    <details class="fold" open><summary>More options</summary>
+      <label class="je-field" style="margin-top:12px"><span>Hash</span><select><option>SHA-256</option></select></label>
+      <label class="je-field"><span>Encoding</span><select><option>Hex</option></select></label>
+      <label class="je-field"><span>Signature starts with</span><input value="v1="></label>
+      <label class="je-field"><span>Signed text</span><input value="{timestamp}.{body}"></label>
+      <label class="je-field"><span>Timestamp comes from</span><select><option>Signature header, the t= part</option></select></label>
+      <label class="je-field"><span>Reject if older than</span><select><option>5 minutes</option></select></label>
+      <label class="je-field"><span>Handshake</span><select><option>None</option></select></label>
+    </details>
+  </section>
+</main>
+
+<!-- 5 -->
+<main class="je frame" id="s5">
+  <section class="je-section">
+    <h2>What</h2>
+    <label class="je-field"><span>Chat</span><select><option>One chat per item</option></select></label>
+    <div class="je-field"><span>Item is</span>
+      <div class="keychips"><span class="fchip">event_data.id</span><button class="link">Change</button></div>
+      <div class="picker">
+        <input placeholder="Search fields" value="id">
+        <div class="grp">From the last request</div>
+        <div class="it hl"><code>event_data.id</code><span>6X7rM8997g3RQmvh</span></div>
+        <div class="it"><code>event_data.project_id</code><span>2203306141</span></div>
+        <div class="it"><code>initiator.id</code><span>2671355</span></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<!-- 6 -->
+<main class="je frame" id="s6">
+  <section class="je-section">
+    <details class="fold" open><summary>Last request</summary>
+      <p class="line">Today 18:42 · <span class="bad">Rejected: the signature doesn't match</span></p>
+      <p class="line muted">Check the secret is the one Stripe shows for this endpoint.</p>
+      <details class="fold"><summary>Details</summary></details>
+    </details>
+  </section>
+</main>
+
+
+<!-- 7 -->
+<main class="je frame" id="s7">
+  <section class="je-section">
+    <h2>When</h2>
+    <div class="je-seg"><button class="chip chip-lg">Schedule</button><button class="chip chip-lg selected">Webhook</button></div>
+    <label class="je-field"><span>Address</span><select><option>Todoist · 8 jobs</option></select></label>
+    <div class="dd">
+      <div class="dd-it">New address</div>
+      <div class="dd-it sel">Todoist · 8 jobs</div>
+      <div class="dd-it">GitHub · patch · 3 jobs</div>
+    </div>
+    <p class="line muted" style="margin-top:14px">Sent by Todoist · signature checked · <button class="link">Edit address</button></p>
+    <div class="je-field"><span>Only when</span>
+      <div class="cond"><input value="event_name"><select><option>is</option></select><input value="item:added"><span class="x">✕</span></div>
+      <div class="cond"><input value="event_data.project_id"><select><option>is</option></select><input value="2203306141"><span class="x">✕</span></div>
+      <button class="link">Add condition</button>
+    </div>
+  </section>
+</main>
+
+</body>
+</html>

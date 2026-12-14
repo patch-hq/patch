@@ -1,0 +1,6 @@
+{"screens":[
+ {"id":"before","name":"Before (your screenshot)","path":"before.html","width":412},
+ {"id":"index","name":"Queued message, full width","path":"index.html","width":412},
+ {"id":"sheet","name":"Long-press a queued message","path":"sheet.html","width":412},
+ {"id":"pill","name":"Dictation pill with cancel","path":"pill.html","width":412}
+]}

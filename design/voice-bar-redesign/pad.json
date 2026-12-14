@@ -1,0 +1,5 @@
+{ "screens": [
+  { "id": "a", "name": "A · pill beside the lights", "path": "mockup-a.html" },
+  { "id": "b", "name": "B · flat row, all controls", "path": "mockup-b.html" },
+  { "id": "c", "name": "C · centred capsule with level bars", "path": "mockup-c.html" }
+] }
