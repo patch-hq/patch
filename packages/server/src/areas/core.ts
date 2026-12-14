@@ -51,10 +51,7 @@ export function buildCoreArea(app: FastifyInstance, opts: BuildOptions): CoreAre
   if (!registry) throw new Error('build(): either registry or dataDir is required');
 
   const serverDir = opts.dataDir ?? registry.dataDir;
-  // A data folder still in the old flat layout is moved over before anything opens a file.
-  const accountDir = opts.dataDir
-    ? prepareAccountData(opts.dataDir, log.child({ component: 'account-data' }))
-    : registry.dataDir;
+  const accountDir = opts.dataDir ? prepareAccountData(opts.dataDir) : registry.dataDir;
   if (!accountDir)
     throw new Error('build(): dataDir required for jobs and every other file of the account');
   const now = opts.nowMs ?? ((): number => Date.now());
@@ -90,7 +87,6 @@ export function buildCoreArea(app: FastifyInstance, opts: BuildOptions): CoreAre
     logger: log.child({ component: 'chat-registry' }),
     jobChatLinks,
     persistPath: join(accountDir, 'chat-index.jsonl'),
-    legacyPath: join(accountDir, 'chat-registry.json'),
   });
   app.addHook('onClose', async () => chatRegistry.flush());
   const chatLogStore = new ChatLogStore({

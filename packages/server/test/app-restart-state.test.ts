@@ -26,7 +26,7 @@ describe('the app after a restart', () => {
   });
 
   /** What a previous process left on disk: a held slot, and what the mirror last knew. */
-  function leaveBehind(opts: { activity: string; workedAt?: number }): string {
+  function leaveBehind(opts: { activity: string }): string {
     mkdirSync(join(dir, 'inflight'), { recursive: true });
     const file = join(dir, 'inflight', `${JOB_ID}-fire1.json`);
     writeFileSync(
@@ -43,27 +43,23 @@ describe('the app after a restart', () => {
       }),
     );
     writeFileSync(
-      join(dir, 'chat-registry.json'),
+      join(dir, 'chat-index.jsonl'),
       JSON.stringify({
-        version: 1,
-        chats: [
-          {
-            chatId: 'c1',
-            name: null,
-            preview: null,
-            hostId: 'd1',
-            folder: '/w',
-            chatStatus: {
-              state: opts.activity === 'running' ? 'running' : 'idle',
-              since: ACQUIRED,
-            },
-            status: 'active',
-            lastUpdated: ACQUIRED + 1,
-            jobId: JOB_ID,
+        c: {
+          chatId: 'c1',
+          name: null,
+          preview: null,
+          hostId: 'd1',
+          folder: '/w',
+          chatStatus: {
+            state: opts.activity === 'running' ? 'running' : 'idle',
+            since: ACQUIRED,
           },
-        ],
-        worked: opts.workedAt === undefined ? {} : { c1: opts.workedAt },
-      }),
+          status: 'active',
+          lastUpdated: ACQUIRED + 1,
+          jobId: JOB_ID,
+        },
+      }) + '\n',
     );
     return file;
   }
@@ -78,7 +74,7 @@ describe('the app after a restart', () => {
   }
 
   it('releases a slot at once for a chat last known idle that had been seen working', async () => {
-    const slot = leaveBehind({ activity: 'idle', workedAt: ACQUIRED + 5_000 });
+    const slot = leaveBehind({ activity: 'idle' });
     const { built, link } = await boot();
     try {
       expect(built.chatRegistry.get('c1')?.chatStatus?.state).toBe('idle');
@@ -91,7 +87,7 @@ describe('the app after a restart', () => {
   });
 
   it('keeps the slot for a chat last known to be working', async () => {
-    const slot = leaveBehind({ activity: 'running', workedAt: ACQUIRED + 5_000 });
+    const slot = leaveBehind({ activity: 'running' });
     const { built, link } = await boot();
     try {
       link.setStatus('offline');

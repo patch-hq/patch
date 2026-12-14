@@ -25,7 +25,6 @@ import {
   readFileSync,
   renameSync,
   rmSync,
-  unlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { open } from 'node:fs/promises';
@@ -271,11 +270,6 @@ export interface ChatRegistryOptions {
    * bare-registry test wants.
    */
   persistPath?: string;
-  /**
-   * The whole-file mirror older servers wrote (`<dataDir>/chat-registry.json`).
-   * Read once when there is no index yet, then deleted at the next write.
-   */
-  legacyPath?: string;
 }
 
 /** How long a change waits before the mirror is written, so a burst is one write. */
@@ -303,7 +297,6 @@ export class ChatRegistry {
   private readonly now: () => number;
   private readonly jobChatLinks: { get(chatId: string): string | null } | undefined;
   private readonly persistPath: string | null;
-  private readonly legacyPath: string | null;
   /** The row object last written for each chat. Rows are replaced, never edited, so a different object means a change. */
   private written = new Map<string, ChatSummary>();
   /** Lines now in the index file, superseded ones included. */
@@ -340,7 +333,6 @@ export class ChatRegistry {
     this.now = opts.now ?? (() => Date.now());
     this.jobChatLinks = opts.jobChatLinks;
     this.persistPath = opts.persistPath ?? null;
-    this.legacyPath = opts.legacyPath ?? null;
     this.restore();
   }
 
@@ -387,7 +379,6 @@ export class ChatRegistry {
         this.indexLines += lines.length;
         this.compacting?.push(...lines);
       }
-      if (this.legacyPath && existsSync(this.legacyPath)) unlinkSync(this.legacyPath);
       if (
         this.compacting === null &&
         this.indexLines > this.liveLines() * 2 + COMPACT_SLACK_LINES
@@ -513,15 +504,6 @@ export class ChatRegistry {
         if (this.indexLines > this.chats.size + this.facts.size) {
           this.compact();
         }
-      } else if (this.legacyPath && existsSync(this.legacyPath)) {
-        const parsed = parsePersisted(readFileSync(this.legacyPath, 'utf8')) as {
-          chats?: ChatSummary[];
-        };
-        for (const chat of parsed.chats ?? []) this.adopt(chat);
-        for (const [chatId, row] of this.chats)
-          this.lines.c.set(chatId, JSON.stringify({ c: row }));
-        // Write the whole index now; the old file goes at the first flush.
-        this.compact();
       }
       this.written = new Map(this.chats);
       this.writtenFacts = new Map(this.facts);

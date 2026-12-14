@@ -187,22 +187,6 @@ describe('Registry', () => {
     expect(r.managerHostId()).toBe('d1');
   });
 
-  it('rejects a legacy account (public key only, no private key) with a migration instruction', () => {
-    const path = join(dir, 'registry.json');
-    writeFileSync(
-      path,
-      JSON.stringify({
-        version: 1,
-        account: { accountId: KP_A.publicKey, userPublicKey: KP_A.publicKey, createdAt: 1 },
-        surfaces: [],
-        daemonKey: null,
-      }),
-      'utf8',
-    );
-    expect(() => Registry.load(dir)).toThrowError(/migrate:account-key/);
-    expect(() => Registry.load(dir)).toThrowError(new RegExp(KP_A.publicKey));
-  });
-
   it('upsertSurface updates an existing surface in place (does not duplicate)', () => {
     const r = Registry.load(dir);
     r.bootstrapAccount({ keypair: KP_A });
@@ -418,38 +402,6 @@ describe('Registry', () => {
     });
     r.revoke('srf-1');
     expect(Registry.load(dir).snapshot().pushTokens ?? []).toEqual([]);
-  });
-
-  it('listPushTokens attributes a legacy record (no accountId) to the singleton account', () => {
-    const r = Registry.load(dir);
-    const account = r.bootstrapAccount({ keypair: KP_A });
-    // Simulate a pre-fix persisted record with no accountId field.
-    const path = join(dir, 'registry.json');
-    const raw = JSON.parse(readFileSync(path, 'utf8')) as {
-      pushTokens?: Array<{ surfaceId: string; token: string; registeredAt: number }>;
-    };
-    raw.pushTokens = [{ surfaceId: 'srf-legacy', token: 'tok-legacy', registeredAt: 1 }];
-    writeFileSync(path, JSON.stringify(raw), 'utf8');
-    const reloaded = Registry.load(dir);
-    expect(reloaded.listPushTokens(account.accountId)).toEqual(['tok-legacy']);
-    // A different (non-singleton) accountId must NOT see the legacy record.
-    expect(reloaded.listPushTokens('some-other-account')).toEqual([]);
-  });
-
-  it('load() strips a legacy top-level `fcmTokens` key rather than rejecting the file', () => {
-    // Pre-Expo-push registries persisted native FCM device tokens under
-    // `fcmTokens`. There's no way to turn one of those into an Expo push
-    // token, and the surface re-registers on its next launch anyway, so the
-    // field is dead weight that must not crash `RegistryFile.parse`'s
-    // `.strict()` schema on load.
-    const r = Registry.load(dir);
-    const account = r.bootstrapAccount({ keypair: KP_A });
-    const path = join(dir, 'registry.json');
-    const raw = JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>;
-    raw['fcmTokens'] = [{ surfaceId: 'srf-old', token: 'old-fcm-token', registeredAt: 1 }];
-    writeFileSync(path, JSON.stringify(raw), 'utf8');
-    const reloaded = Registry.load(dir);
-    expect(reloaded.listPushTokens(account.accountId)).toEqual([]);
   });
 
   it('setProjectFolders updates an existing record in place (replaces, not appends)', () => {

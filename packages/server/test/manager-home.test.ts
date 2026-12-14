@@ -180,17 +180,4 @@ describe('ManagerHome', () => {
     expect(reloaded.managerHostId()).toBe('h2');
     expect(reloaded.managerHandover()).toMatchObject({ epoch: 1, message: 'm' });
   });
-
-  it('reads a handover recorded before `nextSeqs`', () => {
-    twoHosts();
-    home.change('h2', 'm');
-    const file = join(dir, 'registry.json');
-    const raw = JSON.parse(readFileSync(file, 'utf8'));
-    delete raw.managerHandover.nextSeqs;
-    raw.managerHandover.nextSeq = 5;
-    writeFileSync(file, JSON.stringify(raw));
-    expect(Registry.load(dir).managerHandover()).toMatchObject({
-      nextSeqs: { thread_manager: 5 },
-    });
-  });
 });

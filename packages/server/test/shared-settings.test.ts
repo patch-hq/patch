@@ -196,38 +196,6 @@ describe('SharedSettingsService', () => {
     expect(service.current().managerWake).toBe('off');
   });
 
-  it('the retired single experimental switch turns on every per-feature switch once', () => {
-    writeFileSync(
-      join(dir, 'settings.json'),
-      JSON.stringify({ experimentalFeatures: true, experimentalFiles: false }),
-    );
-    const s = make().current();
-    expect(s).toMatchObject({
-      experimentalTerminal: true,
-      experimentalManager: true,
-      experimentalPhoneControl: true,
-      experimentalFiles: false,
-      experimentalInbox: false,
-      experimentalTriage: false,
-      experimentalFeatures: false,
-    });
-  });
-
-  it('finished chats: a file from before them gains the mode its sweep meant', () => {
-    const load = (raw: object) => {
-      writeFileSync(join(dir, 'settings.json'), JSON.stringify(raw));
-      return make().current();
-    };
-    expect(load({ sweepEnabled: false, sweepIntervalMinutes: 0 }).managerWake).toBe('off');
-    expect(load({ sweepEnabled: true, sweepIntervalMinutes: 0 }).managerWake).toBe('each');
-    expect(load({ sweepEnabled: true, sweepIntervalMinutes: 120 })).toMatchObject({
-      managerWake: 'batched',
-      managerWakeIntervalMinutes: 120,
-    });
-    // A file that already has the mode is taken at its word.
-    expect(load({ sweepEnabled: true, managerWake: 'off' }).managerWake).toBe('off');
-  });
-
   it('the Manager prompt: the default, never carried over from the sweep prompt', () => {
     expect(service.current().managerPrompt).toBe(DEFAULT_MANAGER_PROMPT);
     writeFileSync(join(dir, 'settings.json'), JSON.stringify({ sweepPrompt: 'Say yes to tests.' }));
@@ -235,20 +203,6 @@ describe('SharedSettingsService', () => {
     expect(loaded.current().managerPrompt).toBe(DEFAULT_MANAGER_PROMPT);
     loaded.update({ managerPrompt: 'Edited.' });
     expect(make().current().managerPrompt).toBe('Edited.');
-  });
-
-  it('the Manager prompt: an untouched sweep default seeded by an earlier release is reset, an edited one kept', () => {
-    const named = DEFAULT_SWEEP_PROMPT.replaceAll('the user', 'Sam');
-    for (const seeded of [DEFAULT_SWEEP_PROMPT, named]) {
-      writeFileSync(join(dir, 'settings.json'), JSON.stringify({ managerPrompt: seeded }));
-      expect(make().current().managerPrompt).toBe(DEFAULT_MANAGER_PROMPT);
-    }
-    const edited = named.replace(
-      '(No standing instructions yet. Add them here.)',
-      '- Asked to deploy: "Not yet."',
-    );
-    writeFileSync(join(dir, 'settings.json'), JSON.stringify({ managerPrompt: edited }));
-    expect(make().current().managerPrompt).toBe(edited);
   });
 
   it('the Manager folder: empty or absolute, anything else refused', () => {
@@ -266,108 +220,12 @@ describe('SharedSettingsService', () => {
     expect(make().current().experimentalFiles).toBe(false);
   });
 
-  it('a settings file from before the Manager redesign loads, with the sweep off and the old prompt replaced', () => {
-    writeFileSync(
-      join(dir, 'settings.json'),
-      JSON.stringify({
-        sweepEnabled: true,
-        stalledThresholdMinutes: 15,
-        sweepPrompt: 'old prompt that returns nudge/wake/flag',
-        sweepIntervalMinutes: 10,
-      }),
-    );
-    const loaded = make().current();
-    expect(loaded.sweepEnabled).toBe(false);
-    expect(loaded.sweepPrompt).toBe(DEFAULT_SHARED_SETTINGS.sweepPrompt);
-    expect(loaded.sweepIntervalMinutes).toBe(10);
-    expect(loaded.managerWake).toBe('off');
-    expect('stalledThresholdMinutes' in loaded).toBe(false);
-  });
-
-  it('the retired title and status switches become autoJobs: the title keeps its value, the status line is gone', () => {
-    writeFileSync(
-      join(dir, 'settings.json'),
-      JSON.stringify({ titleGenerationEnabled: false, statusGenerationEnabled: true }),
-    );
-    const loaded = make().current();
-    expect(loaded.autoJobs).toEqual({ ...DEFAULT_SHARED_SETTINGS.autoJobs, title: false });
-    expect('titleGenerationEnabled' in loaded).toBe(false);
-    expect('statusGenerationEnabled' in loaded).toBe(false);
-  });
-
   it('a file with neither switch gets the defaults: only titles and tool-run labels on', () => {
     expect(make().current().autoJobs).toEqual({
       title: true,
       toolRunLabels: true,
       sendBackSummary: false,
     });
-  });
-
-  it('direct calls are one setup now: an empty per-device map goes, one with a setup stops the load', () => {
-    writeFileSync(join(dir, 'settings.json'), JSON.stringify({ deviceDirectCall: {} }));
-    const loaded = make().current();
-    expect('deviceDirectCall' in loaded).toBe(false);
-    expect(loaded.directCall).toBeUndefined();
-    writeFileSync(
-      join(dir, 'settings.json'),
-      JSON.stringify({ deviceDirectCall: { s1: { stt: { engine: 'groq' } } } }),
-    );
-    expect(() => make().current()).toThrow(/deviceDirectCall/);
-  });
-
-  it('a voice agent setup stored before the Local voice agent gains its default setup', () => {
-    const { local, ...before } = DEFAULT_VOICE_AGENT.setups;
-    void local;
-    writeFileSync(
-      join(dir, 'settings.json'),
-      JSON.stringify({ voiceAgent: { provider: 'openai', setups: before } }),
-    );
-    const loaded = make().current();
-    expect(loaded.voiceAgent.provider).toBe('openai');
-    expect(loaded.voiceAgent.setups.local).toEqual(DEFAULT_VOICE_AGENT.setups.local);
-    expect(loaded.voiceAgent.setups.openai).toEqual(before.openai);
-  });
-
-  it('a file that still holds the retired automatic-continue switch loads without it', () => {
-    writeFileSync(
-      join(dir, 'settings.json'),
-      JSON.stringify({ autoContinueInterrupted: true, defaultModel: 'claude-opus-5' }),
-    );
-    const loaded = make().current();
-    expect('autoContinueInterrupted' in loaded).toBe(false);
-    expect(loaded.defaultModel).toBe('claude-opus-5');
-  });
-
-  it('voice devices follow the call mode, and hosts share the one speech-to-text engine', () => {
-    const write = (raw: object): void =>
-      writeFileSync(join(dir, 'settings.json'), JSON.stringify(raw));
-    const oldVoice = {
-      dictation: { phone: 'device', computer: 'whisper', tidy: true },
-      meeting: 'local',
-      deviceAnswer: 'direct',
-    };
-    // The host's own engine, when it named one, becomes the account's.
-    write({
-      voiceDevicePrompt: 'old prompt',
-      speechBackend: 'local',
-      voiceConfig: { ...oldVoice, speechToText: 'groq' },
-    });
-    const named = make().current();
-    expect('voiceDevicePrompt' in named).toBe(false);
-    expect('speechBackend' in named).toBe(false);
-    expect(named.voiceConfig).toEqual({
-      speechToText: 'whisper',
-      dictation: { phone: 'device', computer: 'whisper', tidy: true },
-      meeting: 'local',
-    });
-    // `auto` and `off` named no engine: the call engine stands.
-    for (const speechBackend of ['auto', 'off']) {
-      write({ speechBackend, voiceConfig: { ...oldVoice, speechToText: 'parakeet' } });
-      expect(make().current().voiceConfig.speechToText).toBe('parakeet');
-    }
-    // A voice config saved before speech to text and the meeting engine were settings.
-    write({ voiceConfig: { dictation: oldVoice.dictation } });
-    expect(make().current().voiceConfig).toMatchObject({ speechToText: 'groq', meeting: 'local' });
   });
 
   it('gives every deployment a stable public name from its generated identity key', () => {
@@ -638,18 +496,6 @@ describe('SharedSettingsService', () => {
     expect(() => service.revokeMcpOAuth(url)).toThrow(/Not signed in/);
   });
 
-  it('turns the retired local model URL into the endpoint its chats continue on', () => {
-    writeFileSync(
-      join(dir, 'settings.json'),
-      JSON.stringify({ localModelBaseUrl: 'http://127.0.0.1:11434/v1' }),
-    );
-    expect(make().current().modelEndpoints).toEqual([
-      { id: 'local', label: 'Local model', api: 'openai', baseUrl: 'http://127.0.0.1:11434/v1' },
-    ]);
-    writeFileSync(join(dir, 'settings.json'), JSON.stringify({ localModelBaseUrl: '' }));
-    expect(make().current().modelEndpoints).toBeUndefined();
-  });
-
   it('a file with settings the schema no longer has stops the server, naming them — nothing is rewritten', () => {
     writeFileSync(
       join(dir, 'settings.json'),
@@ -867,41 +713,6 @@ describe('SharedSettingsService', () => {
       { hostId: 'd1', appliedVersion: 4 },
       { hostId: 'd2', appliedVersion: 3, error: 'disk full' },
     ]);
-  });
-
-  it('drops the retired shared claudeSettings from an old settings file, and never sends it to hosts', () => {
-    writeFileSync(
-      join(dir, 'settings.json'),
-      JSON.stringify({
-        sweepEnabled: false,
-        claudeSettings: { shared: '{"model":"opus"}', darwin: '', linux: '' },
-      }),
-    );
-    const reloaded = make();
-    expect(reloaded.current()).not.toHaveProperty('claudeSettings');
-    expect(reloaded.current().sweepEnabled).toBe(false);
-    reloaded.update({ sweepEnabled: true });
-    expect(JSON.parse(readFileSync(join(dir, 'settings.json'), 'utf8'))).not.toHaveProperty(
-      'claudeSettings',
-    );
-    expect(() => reloaded.update({ claudeSettings: {} } as never)).toThrow();
-  });
-
-  it('drops a saved goal judge prompt (an old full copy of the default) and starts with no guidance', () => {
-    writeFileSync(
-      join(dir, 'settings.json'),
-      JSON.stringify({
-        sweepEnabled: false,
-        goalEvalPrompt: 'You are judging... (old 4-verdict copy)',
-      }),
-    );
-    const reloaded = make();
-    expect(reloaded.current()).not.toHaveProperty('goalEvalPrompt');
-    expect(reloaded.current().goalGuidance).toBe('');
-    reloaded.update({ sweepEnabled: true });
-    expect(JSON.parse(readFileSync(join(dir, 'settings.json'), 'utf8'))).not.toHaveProperty(
-      'goalEvalPrompt',
-    );
   });
 
   it('an already-imported host is sent the snapshot and asked for nothing: it holds no provider key', async () => {

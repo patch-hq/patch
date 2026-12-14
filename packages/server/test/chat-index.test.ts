@@ -26,15 +26,12 @@ const state = (chatId: string, activity: string, lastUpdated = 100): WireEvent =
 describe('chat index', () => {
   let dir: string;
   let path: string;
-  let legacy: string;
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), 'patch-idx-'));
     path = join(dir, 'chat-index.jsonl');
-    legacy = join(dir, 'chat-registry.json');
   });
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
-  const make = (): ChatRegistry =>
-    new ChatRegistry({ logger, persistPath: path, legacyPath: legacy });
+  const make = (): ChatRegistry => new ChatRegistry({ logger, persistPath: path });
 
   test('a change to one chat among many appends a line, it does not rewrite the rest', () => {
     const r = make();
@@ -93,19 +90,6 @@ describe('chat index', () => {
     } as unknown as WireEvent);
     a.flush();
     expect(make().get('c1')?.activeBranchId).toBe('b1');
-  });
-
-  test('the old chat-registry.json is imported once and then retired', () => {
-    const old = make();
-    old.observe(spawned('c1'));
-    const row = old.get('c1');
-    writeFileSync(legacy, JSON.stringify({ version: 1, chats: [row], worked: { c1: 42 } }));
-    rmSync(path, { force: true });
-    const b = make();
-    expect(b.get('c1')).toBeDefined();
-    b.flush();
-    expect(existsSync(legacy)).toBe(false);
-    expect(make().get('c1')).toBeDefined();
   });
 
   test('a long history of changes is compacted so the file tracks live rows', () => {

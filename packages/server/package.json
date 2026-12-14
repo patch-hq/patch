@@ -16,8 +16,7 @@
     "test:e2e": "vitest run test/e2e",
     "test:realstack": "vitest run --config vitest.realstack.config.ts",
     "fixtures:mint-surface-jwt": "tsx src/scripts/mint-surface-jwt.ts",
-    "fixtures:mint-daemon-key": "tsx src/scripts/mint-daemon-key.ts",
-    "migrate:account-key": "tsx src/scripts/migrate-account-key.ts"
+    "fixtures:mint-daemon-key": "tsx src/scripts/mint-daemon-key.ts"
   },
   "dependencies": {
     "@doist/todoist-api-typescript": "^7.10.0",
