@@ -18,6 +18,8 @@ export function createUnsupportedScreenDriver(platform: string): ScreenDriver {
     type: no,
     lastInputAt: async () => undefined,
     openPermissionSettings: no,
+    requestPermission: no,
+    forget: () => undefined,
     close: () => undefined,
   };
 }

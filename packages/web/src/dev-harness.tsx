@@ -1229,6 +1229,21 @@ useChatStore.getState().hydrate([
     disabled: false,
     lastUpdated: 0,
   },
+  // Screen control's first-use card (design/screen-first-use): the e2e walks it from asking,
+  // through waiting on the computer, to Ready.
+  {
+    chatId: 'chat_screen_first_use',
+    hostId: 'd1',
+    permissionMode: 'auto' as const,
+    name: 'screen-first-use-fixture',
+    folder: '/home/tom/projects/patch',
+    chatStatus: { state: 'idle', since: 0 },
+    status: 'active',
+    pinned: false,
+    pinnedAt: null,
+    disabled: false,
+    lastUpdated: 0,
+  },
   // A resolved `AskUserQuestion` in every shape its stored answer can take —
   // single-select, multi-select, and free-text `Other` — so the e2e can prove
   // a real browser still paints the SELECTION on an answered card rather than
@@ -2303,6 +2318,19 @@ useChatStore.setState((s) => ({
     chat_question: questionEntries,
     chat_question_timer: questionTimerEntries,
     chat_question_styles: questionStyleEntries,
+    chat_screen_first_use: [
+      { seq: 0, kind: 'message', role: 'user', content: 'install the extension in Chrome' },
+      { seq: 1, kind: 'message', role: 'assistant', content: 'I need the screen for this.' },
+      {
+        seq: 2,
+        kind: 'permission',
+        tool: 'Screen control',
+        permissionDescription: 'Use the apps, screen, mouse and keyboard on this computer.',
+        requestId: 'req-screen-first-use',
+        callId: 'call-screen-first-use',
+        toolArgs: {},
+      },
+    ],
     chat_question_answered: questionAnsweredEntries,
     chat_queued: [
       { seq: 0, kind: 'message', role: 'user', content: 'the running turn', at: 0 },

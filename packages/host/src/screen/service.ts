@@ -10,6 +10,7 @@ import {
   type InputGuard,
   type PointerRequest,
   type ScreenAction,
+  type ScreenBlocked,
   type ScreenDriver,
   type ScreenElement,
   type ScreenLook,
@@ -31,6 +32,10 @@ const OWN_EVENT_SLACK_MS = 5;
 const PROBE_TTL_MS = 3_000;
 /** How often the person's input is sampled while it matters (Ask when in use). */
 const WATCH_INPUT_MS = 5_000;
+/** How long a tool call waits for someone at the computer to grant a system permission. */
+export const PERMISSION_WAIT_MS = 10 * 60_000;
+/** How often the system is asked again while waiting for that grant. */
+const PERMISSION_POLL_MS = 2_000;
 /** Screenshots are scaled so their longer side is at most this. */
 export const SCREENSHOT_MAX_SIDE = 1600;
 
@@ -75,16 +80,6 @@ export class ScreenUserDrivingError extends Error {
   }
 }
 
-export class ScreenExperimentalOffError extends Error {
-  readonly code = 'experimental_off' as const;
-  constructor() {
-    super(
-      'Screen control is experimental: turn on Settings → Experimental features → Computer use first.',
-    );
-    this.name = 'ScreenExperimentalOffError';
-  }
-}
-
 export interface ScreenServiceDeps {
   driver: ScreenDriver;
   logger: Logger;
@@ -92,10 +87,14 @@ export interface ScreenServiceDeps {
   hostName: () => string;
   mode: () => ScreenMode;
   setMode: (mode: ScreenMode) => void;
+  /** The account's Computer use switch. Off, every screen action asks; approving is what turns it on. */
   experimental: () => boolean;
   /** Raise a permission card on the chat (the same path every tool approval takes). */
   askPermission: (chatId: string, tool: string, description: string) => Promise<PermissionResult>;
   now?: () => number;
+  /** Tests shorten the wait for a system permission. */
+  permissionWaitMs?: number;
+  permissionPollMs?: number;
 }
 
 interface Shot {
@@ -239,13 +238,15 @@ export class ScreenService {
 
   /** The gate every acting tool passes (spec/02 § Screen control — Mode). */
   private async gate(chatId: string): Promise<void> {
-    if (!this.deps.experimental()) throw new ScreenExperimentalOffError();
     const epoch = this.stopEpoch;
     const mode = this.mode();
     if (mode === 'disabled') throw new ScreenDisabledError();
-    if (mode === 'enabled' || this.allowedChats.has(chatId)) return;
+    // With Computer use off for the account, nothing is allowed without asking: the card's
+    // Approve is what turns it on.
+    const on = this.deps.experimental();
+    if (this.allowedChats.has(chatId) || (on && mode === 'enabled')) return;
     const busy = mode === 'ask-when-in-use' ? await this.inUse() : false;
-    if (mode === 'ask-when-in-use' && !busy) return;
+    if (on && mode === 'ask-when-in-use' && !busy) return;
     const host = this.deps.hostName();
     const result = await this.deps.askPermission(
       chatId,
@@ -259,11 +260,50 @@ export class ScreenService {
     if (result.sessionAllow === true) this.setMode('enabled');
   }
 
-  /** What a tool needs of the computer; fails with the reason when it is not there. */
-  private async need(level: 'controls' | 'full'): Promise<ScreenProbe> {
-    const p = await this.probe();
-    // The Wayland portal asks the person when input or a screenshot first needs it: let it.
-    if (p.reach === 'controls' && p.blocked?.permission === 'portal') return p;
+  /**
+   * What a tool needs of the computer; fails with the reason when it is not there. A system
+   * permission someone at the computer can grant is asked for with the system's own prompt, and
+   * the call waits for it (up to PERMISSION_WAIT_MS), so the agent carries on once it is given.
+   */
+  private async need(chatId: string, level: 'controls' | 'full'): Promise<ScreenProbe> {
+    const epoch = this.stopEpoch;
+    const until = this.now() + (this.deps.permissionWaitMs ?? PERMISSION_WAIT_MS);
+    let asked: ScreenBlocked['permission'] | undefined;
+    let waiting: Running | undefined;
+    try {
+      for (;;) {
+        const p = await this.probe();
+        // The Wayland portal asks the person when input or a screenshot first needs it: let it.
+        if (p.reach === 'controls' && p.blocked?.permission === 'portal') return p;
+        const short = p.reach === 'none' || (level === 'full' && p.reach !== 'full');
+        if (!short || !p.blocked?.canOpenSettings) return this.reachOrThrow(p, level);
+        if (this.stopEpoch !== epoch) throw new ScreenStoppedError();
+        if (this.now() >= until) throw new ScreenBlockedError(p.blocked);
+        if (asked !== p.blocked.permission) {
+          asked = p.blocked.permission;
+          if (waiting) this.running.delete(waiting);
+          waiting = {
+            chatId,
+            label: `Waiting for ${p.blocked.label}`,
+            since: this.now(),
+            stopped: false,
+          };
+          this.running.add(waiting);
+          await this.deps.driver.requestPermission(asked);
+          this.deps.logger.info({ permission: asked }, 'asked the system for a screen permission');
+        }
+        await new Promise((r) => setTimeout(r, this.deps.permissionPollMs ?? PERMISSION_POLL_MS));
+        // A Screen Recording grant reaches only a freshly started helper; restart it when
+        // nothing else is using it.
+        if (asked === 'screen-recording' && this.running.size === 1) this.deps.driver.forget();
+        this.probeCache = undefined;
+      }
+    } finally {
+      if (waiting) this.running.delete(waiting);
+    }
+  }
+
+  private reachOrThrow(p: ScreenProbe, level: 'controls' | 'full'): ScreenProbe {
     if (p.reach === 'none' || (level === 'full' && p.reach !== 'full')) {
       if (p.blocked) throw new ScreenBlockedError(p.blocked);
       throw new ScreenUnavailableError(
@@ -283,7 +323,7 @@ export class ScreenService {
     work: (guard: InputGuard) => Promise<T>,
   ): Promise<T> {
     await this.gate(chatId);
-    await this.need(level);
+    await this.need(chatId, level);
     const since = this.now();
     const run: Running = { chatId, label, since, stopped: false };
     this.running.add(run);
@@ -325,9 +365,15 @@ export class ScreenService {
   // ---- The tools (spec/06 § Screen tools) ---------------------------------------------------
 
   async statusFor(): Promise<Record<string, unknown>> {
-    if (!this.deps.experimental()) throw new ScreenExperimentalOffError();
     // Disabled shares nothing about what is on the computer.
     if (this.mode() === 'disabled') return { mode: 'disabled' };
+    // Nor does an account that has not turned Computer use on: the first action asks.
+    if (!this.deps.experimental()) {
+      return {
+        computerUse: 'off',
+        note: 'Computer use is off for this account. Your first patch_screen_* action asks the user; approving turns it on.',
+      };
+    }
     const [s, p] = await Promise.all([this.status(), this.probe()]);
     const front = p.apps.find((a) => a.front);
     return {

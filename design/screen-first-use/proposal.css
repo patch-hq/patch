@@ -1,23 +1,16 @@
 /* New for the first-use setup. Everything else is real.css. */
 .desk-tile { display: inline-flex; align-items: center; justify-content: center; background: var(--ink-2); color: var(--bg-elevated); }
-.setup-steps { list-style: none; margin: 10px 0 12px; padding: 0; display: grid; gap: 10px; }
-.setup-step { display: grid; grid-template-columns: 18px 1fr auto; gap: 10px; align-items: start; }
-.setup-mark { width: 18px; height: 18px; display: inline-flex; align-items: center; justify-content: center; margin-top: 1px; }
-.setup-step .setup-title { color: var(--ink); }
-.setup-step .setup-sub { display: block; color: var(--ink-3); font-size: var(--text-min); margin-top: 2px; }
-.setup-step.done .setup-mark { color: var(--accent); }
-.setup-step.later .setup-title { color: var(--ink-3); }
-.setup-state { font-size: var(--text-min); color: var(--waiting); white-space: nowrap; }
-.setup-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--waiting); animation: setup-pulse 1.4s ease-in-out infinite; }
-.setup-ring { width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid var(--ink-faint); }
-@keyframes setup-pulse { 50% { opacity: 0.35; } }
-.setup-need { color: var(--ink-3); font-size: var(--text-min); margin: 6px 0 10px; }
-.setup-need b { color: var(--ink-2); font-weight: 500; }
+.sc-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 0 0 10px; }
+.sc-head p { margin: 0; }
+.sc-tag { white-space: nowrap; font-size: var(--text-min); color: var(--waiting); border: 1px solid var(--waiting-tint); border-radius: 999px; padding: 1px 8px; }
+.sc-tag.ok { color: var(--accent); border-color: var(--accent-soft); }
+.sc-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: currentColor; margin-right: 5px; vertical-align: 1px; animation: sc-pulse 1.4s ease-in-out infinite; }
+@keyframes sc-pulse { 50% { opacity: 0.3; } }
 
 /* The Mac's own prompt, as macOS draws it (not Patch's markup). */
 .mac-desk { min-height: 100vh; display: flex; align-items: center; justify-content: center; background: linear-gradient(160deg, #6d7f9a, #2f3a4d); font: 13px -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif; }
 .mac-alert { width: 260px; background: rgba(246, 246, 246, 0.97); border-radius: 12px; padding: 20px 16px 16px; text-align: center; box-shadow: 0 20px 50px rgba(0,0,0,0.35); color: #1d1d1f; }
-.mac-alert img, .mac-icon { width: 56px; height: 56px; border-radius: 12px; margin: 0 auto 10px; background: #46802f; display: flex; align-items: center; justify-content: center; color: #fff; font-weight: 700; font-size: 22px; }
+.mac-icon { width: 56px; height: 56px; border-radius: 12px; margin: 0 auto 10px; background: #46802f; display: flex; align-items: center; justify-content: center; color: #fff; font-weight: 700; font-size: 22px; }
 .mac-alert h1 { font-size: 13px; font-weight: 700; margin: 0 0 6px; line-height: 1.35; }
 .mac-alert p { font-size: 11px; margin: 0 0 14px; line-height: 1.4; color: #3a3a3c; }
 .mac-alert button { display: block; width: 100%; border: 0; border-radius: 6px; padding: 5px 0; margin-top: 6px; font-size: 13px; background: #e3e3e5; color: #1d1d1f; }
@@ -26,3 +19,7 @@
 @media (max-width: 760px) {
   .sb, .sidebar-backdrop, .set-nav { display: none !important; }
 }
+.permission.resolved .sc-head { margin-bottom: 0; }
+.sc-head + .sc-note { margin: -4px 0 10px; color: var(--text-muted, #6b6b6b); font-size: var(--text-sm, 14px); }
+.permission.resolved .sc-note { margin-bottom: 0; }
+.permission.resolved .sc-head { margin-bottom: 10px; }

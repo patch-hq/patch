@@ -7,6 +7,7 @@ import { Row } from '../../ui/Row';
 import { PermissionOptions } from './PermissionOptions';
 import { PermissionOutcome } from './PermissionOutcome';
 import { QuestionPermission } from './QuestionPermission';
+import { ScreenControlPermission } from './ScreenControlPermission';
 
 /** A permission request: one shell naming the tool, with the body its state calls for. A resolved request is history with no options. */
 export function PermissionItem({
@@ -17,6 +18,9 @@ export function PermissionItem({
   entry: ChatEventEntry;
 }): React.ReactElement {
   if (entry.tool === ASK_USER_QUESTION) return <QuestionPermission chatId={chatId} entry={entry} />;
+  if (entry.tool === 'Screen control') {
+    return <ScreenControlPermission chatId={chatId} entry={entry} />;
+  }
   const resolved = entry.permissionResolved;
   return (
     <Group

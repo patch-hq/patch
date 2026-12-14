@@ -1,6 +1,10 @@
 import type { JSX } from 'react';
 import { useContext, useEffect, useRef, useState } from 'react';
+import { errorCopy } from '@patch/wire';
 import { useChatStore } from '../../stores/chatStore.js';
+import { usePreferencesStore } from '../../stores/preferencesStore.js';
+import { useUiStore } from '../../stores/uiStore.js';
+import { SCREEN_CONTROL_TOOL, ScreenControlCardBody } from './ScreenControlCard.js';
 import { hostNameOf, usePresenceStore } from '../../stores/presenceStore.js';
 import { getActiveWs } from '../../api/ws.js';
 import type { ChatEventEntry } from '../../stores/chatStore.js';
@@ -43,7 +47,7 @@ export function approvedRunState(
 export function PermissionCard({
   entry,
   chatId,
-  onPermission,
+  onPermission: answer,
   onApproveAll,
 }: {
   entry: ChatEventEntry;
@@ -57,6 +61,25 @@ export function PermissionCard({
   ): void;
   onApproveAll(): void;
 }): JSX.Element {
+  const isScreen = entry.tool === SCREEN_CONTROL_TOOL;
+  const computerUseOn = usePreferencesStore((s) => s.preferences.experimentalComputerUse);
+  const updatePreferences = usePreferencesStore((s) => s.update);
+  const pushError = useUiStore((s) => s.pushError);
+  // Approving Screen control is how the account turns Computer use on (design/screen-first-use).
+  function onPermission(
+    requestId: string,
+    approve: boolean,
+    answers?: Record<string, string>,
+    sessionAllow?: boolean,
+    reason?: string,
+  ): void {
+    answer(requestId, approve, answers, sessionAllow, reason);
+    if (isScreen && approve && !computerUseOn) {
+      void updatePreferences({ experimentalComputerUse: true }).catch((e: Error) =>
+        pushError(errorCopy.failed('update'), { detail: e }),
+      );
+    }
+  }
   // Plan Mode the agent entered itself (`EnterPlanMode`) gates every call.
   const permissionMode = useChatStore((s) => s.chats[chatId]?.permissionMode);
   const showBypassEscape = permissionMode === 'plan';
@@ -118,10 +141,14 @@ export function PermissionCard({
       role="group"
       aria-label="permission request"
     >
-      <p>
-        <strong>{entry.tool}</strong>
-        {entry.permissionDescription ? ` — ${entry.permissionDescription}` : ''}
-      </p>
+      {isScreen ? (
+        <ScreenControlCardBody entry={entry} chatId={chatId} hostId={hostId} hostName={hostName} />
+      ) : (
+        <p>
+          <strong>{entry.tool}</strong>
+          {entry.permissionDescription ? ` — ${entry.permissionDescription}` : ''}
+        </p>
+      )}
       {permissionCommand(entry.toolArgs) !== undefined ? (
         <pre className="permission-command" data-testid="permission-command">
           {permissionCommand(entry.toolArgs)}
@@ -208,7 +235,7 @@ export function PermissionCard({
           ) : null}
         </div>
       ) : null}
-      {resolved ? (
+      {resolved && !isScreen ? (
         <p
           className="permission-outcome"
           data-testid="permission-outcome"

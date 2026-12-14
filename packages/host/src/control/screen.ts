@@ -12,7 +12,6 @@ import {
 import {
   ScreenDeniedError,
   ScreenDisabledError,
-  ScreenExperimentalOffError,
   ScreenStoppedError,
   ScreenUserDrivingError,
 } from '../screen/service.js';
@@ -35,11 +34,7 @@ import type { RouteKit } from './kit.js';
 /** Never a 5xx: the tool's transport retries those, which would wait for nothing or repeat an action. */
 function screenFailure(err: unknown): Refusal {
   if (err instanceof Refusal) return err;
-  if (
-    err instanceof ScreenExperimentalOffError ||
-    err instanceof ScreenDisabledError ||
-    err instanceof ScreenDeniedError
-  ) {
+  if (err instanceof ScreenDisabledError || err instanceof ScreenDeniedError) {
     return refuse(403, err.code, err);
   }
   if (err instanceof ScreenUnavailableError || err instanceof ScreenBlockedError) {

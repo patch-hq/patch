@@ -30,9 +30,12 @@ function respond(chatId: string, requestId: string, decision: Decision, reason?:
 export function PermissionOptions({
   chatId,
   entry,
+  onApprove,
 }: {
   chatId: string;
   entry: ChatEventEntry;
+  /** Runs alongside an approval (Screen control turns Computer use on). */
+  onApprove?: () => void;
 }): React.JSX.Element {
   const colors = useTheme();
   const [denying, setDenying] = React.useState(false);
@@ -101,7 +104,10 @@ export function PermissionOptions({
             onPress={() => {
               if (!requestId) return;
               if (opt.key === 'deny') setDenying(true);
-              else respond(chatId, requestId, opt.decision);
+              else {
+                respond(chatId, requestId, opt.decision);
+                onApprove?.();
+              }
             }}
           />
         ))}
