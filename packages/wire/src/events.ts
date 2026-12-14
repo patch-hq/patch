@@ -3188,8 +3188,8 @@ export const SharedSettings = z
       .max(DICTATION_PAUSE_SECONDS_MAX),
     /** Dictation mode asks Smart Turn at each short pause whether the speaker has finished. */
     dictationTurnDetection: z.boolean(),
-    /** Chats may read each device's installed app version (`patch surfaces list`); off until the user allows it. */
-    shareAppVersions: z.boolean(),
+    /** Chats may read each device's installed app version (`patch surfaces list`); off until the user allows it; absent is off so a build from before it still reads settings. */
+    shareAppVersions: z.boolean().optional(),
     /**
      * Direct calls: Silero's speech probability at or above which the microphone
      * is speech (spec/07 § Direct calls). Absent is Pipecat's default, 0.7; absent

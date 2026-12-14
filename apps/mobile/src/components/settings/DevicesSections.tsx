@@ -109,7 +109,7 @@ function AppVersionsSection(): React.ReactElement {
           <ToggleRow
             label="Let chats see each device's app version"
             testID="share-app-versions"
-            value={data.preferences.shareAppVersions}
+            value={data.preferences.shareAppVersions === true}
             onChange={(next) => void patchShared('App versions', { shareAppVersions: next })}
           />
         )}

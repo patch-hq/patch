@@ -1277,7 +1277,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
   app.get(
     '/api/presence',
     authed(deps.registry, async (req, reply) => {
-      const share = (deps.accountSettings?.current() ?? DEFAULT_SETTINGS).shareAppVersions;
+      const share = (deps.accountSettings?.current() ?? DEFAULT_SETTINGS).shareAppVersions === true;
       const presence = presenceForReaders(deps.presence.snapshot(), share);
       return reply.code(200).send({ presence });
     }),

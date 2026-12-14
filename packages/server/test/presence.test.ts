@@ -327,7 +327,7 @@ describe('presenceForReaders', () => {
     const p = new PresenceTracker();
     p.online('acc', 'phone', 'mobile', 1000, { version: '1.1.3634', nativeVersion: '1.1.3500' });
     p.online('acc', 'browser', 'web', 1000, { version: '1.1.3634' });
-    p.online('acc', 'bare', 'cli', 1000);
+    p.online('acc', 'bare', 'desktop', 1000);
     return p.snapshot();
   };
   const byId = (r: ReturnType<typeof rows>, id: string) => r.find((x) => x.surfaceId === id);

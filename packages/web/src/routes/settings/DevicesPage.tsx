@@ -202,7 +202,7 @@ function AppVersionsGroup(): JSX.Element {
     <Group label="Chats" testid="settings-app-versions">
       <Row title="Let chats see each device's app version" testid="share-app-versions">
         <Toggle
-          checked={share}
+          checked={share === true}
           disabled={!loaded}
           onChange={(next) => void patchShared('app versions', { shareAppVersions: next })}
           testid="share-app-versions-toggle"
