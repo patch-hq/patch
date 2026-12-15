@@ -1,3 +1,4 @@
+import { folderAccountFor } from './folderAccount.js';
 import { createScreenDriver } from './screen/index.js';
 import type { Logger } from 'pino';
 import { prompts } from './promptStore.js';
@@ -77,6 +78,13 @@ export function createDaemon(d: DaemonHostDeps): Daemon {
     hostName: () => settings.hostName,
     defaultModel: () => settings.defaultModel,
     agentDefaultModel: () => settings.agentDefaultModel,
+    folderAccount: (folder, model) =>
+      folderAccountFor(
+        settings.folderAccounts,
+        hostId,
+        folder,
+        accountService.heldAccounts(model).map((a) => a.id),
+      ),
     // A mid-chat model change is checked against the model list this host offers.
     knownModelIds: async () => {
       const results = await Promise.allSettled([

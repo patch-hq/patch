@@ -1493,6 +1493,11 @@ export class SharedSettingsService {
     ) {
       throw new SettingsError(400, 'invalid_input', `No Claude account ${background}`);
     }
+    for (const rule of parsed.data.folderAccounts ?? []) {
+      if (!this.secrets.claude.some((a) => a.id === rule.accountId)) {
+        throw new SettingsError(400, 'invalid_input', `No Claude account ${rule.accountId}`);
+      }
+    }
     const callModel = parsed.data.elevenLabsModel;
     if (callModel !== undefined && callModel !== this.settings.elevenLabsModel) {
       const problem = this.speechModelRefusal(callModel, 'call');
@@ -1841,6 +1846,10 @@ export class SharedSettingsService {
     if (this.settings.backgroundAccount === accountId) {
       this.settings = { ...this.settings, backgroundAccount: BACKGROUND_ACCOUNT_AUTO };
     }
+    this.settings = {
+      ...this.settings,
+      folderAccounts: this.settings.folderAccounts.filter((r) => r.accountId !== accountId),
+    };
     this.commit({ secrets: true });
   }
 

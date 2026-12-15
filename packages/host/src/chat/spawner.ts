@@ -9,7 +9,7 @@ import { FolderNotFoundError, NoModelCatalogueError } from './errors.js';
 
 export type ChatSpawnerHost = ChatPart<
   'chatEvents' | 'goals' | 'permissionMode' | 'pump',
-  'defaultModel' | 'generateChatId' | 'hostId'
+  'defaultModel' | 'generateChatId' | 'hostId' | 'folderAccount'
 >;
 
 /** The chat was made but its goal could not be set; `chatId` names the chat that exists. */
@@ -138,6 +138,8 @@ export class ChatSpawner {
     // re-derived later: a chat created today under `auto` stays on `auto` when
     // the host default is raised tomorrow.
     const permissionMode = req.permissionMode ?? host.permissionMode.defaultFor(model);
+    // spec/10 § Folder accounts — a spawn naming no account takes its folder's.
+    const preferredAccountId = req.preferredAccountId ?? host.opts.folderAccount?.(folder, model);
     const meta: ChatMeta = {
       chatId,
       folder,
@@ -153,9 +155,7 @@ export class ChatSpawner {
       // (spec/04 § Model) — rehydrated by `chatStateFromMeta`.
       ...(model !== undefined ? { model } : {}),
       permissionMode,
-      ...(req.preferredAccountId !== undefined
-        ? { preferredAccountId: req.preferredAccountId }
-        : {}),
+      ...(preferredAccountId !== undefined ? { preferredAccountId } : {}),
       ...(req.subagent ? { subagent: { ...req.subagent } } : {}),
       ...(req.spawnedByChatId !== undefined ? { spawnedByChatId: req.spawnedByChatId } : {}),
       createdAt: now,

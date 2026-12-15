@@ -17,6 +17,7 @@ const silent = pino({ level: 'silent' });
 
 function setup(
   opts: {
+    folderAccount?: (folder: string, model: string | undefined) => string | undefined;
     permissionModeDefault?: 'default' | 'acceptEdits' | 'bypassPermissions' | 'plan' | 'auto';
   } = {},
 ) {
@@ -36,12 +37,29 @@ function setup(
     logger: silent,
     now: () => 1_700_000_000_000,
     generateChatId: () => `chat-${++id}`,
+    ...(opts.folderAccount !== undefined ? { folderAccount: opts.folderAccount } : {}),
     ...(opts.permissionModeDefault !== undefined
       ? { permissionModeDefault: opts.permissionModeDefault }
       : {}),
   });
   return { daemon, sdk, events, home, folder, metaStore };
 }
+
+describe("a folder's account", () => {
+  it("locks a spawn naming no account to the folder's, and yields to one that names its own", async () => {
+    const { daemon, folder, metaStore } = setup({ folderAccount: () => 'bc' });
+    const inFolder = await daemon.spawner.spawn({ folder });
+    expect(metaStore.read(inFolder)?.preferredAccountId).toBe('bc');
+    const named = await daemon.spawner.spawn({ folder, preferredAccountId: 'a2' });
+    expect(metaStore.read(named)?.preferredAccountId).toBe('a2');
+  });
+
+  it('leaves a spawn Automatic when the folder has no account', async () => {
+    const { daemon, folder, metaStore } = setup({ folderAccount: () => undefined });
+    const chatId = await daemon.spawner.spawn({ folder });
+    expect(metaStore.read(chatId)?.preferredAccountId).toBeUndefined();
+  });
+});
 
 describe('setChatPreferredAccount', () => {
   it('sets, announces on chat.state, persists to meta, and clears with null', async () => {
