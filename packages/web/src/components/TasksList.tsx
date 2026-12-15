@@ -20,6 +20,7 @@ import { newTaskId, sendTaskOp, useTasksStore } from '../stores/tasksStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { choose } from '../stores/choiceStore.js';
 import { newChatForTask } from '../lib/newChat.js';
+import { TaskDrafts } from './SidebarDrafts.js';
 
 /** Collapse keys share the project headers' remembered list. */
 export const areaKey = (id: string): string => `tasks:area:${id}`;
@@ -122,6 +123,33 @@ export function dropTargetAt(el: Element, y: number, drag: Drag): DropTarget | n
     kind: 'area-before',
     beforeId: before ? area.dataset.areaId! : (area.dataset.nextAreaId ?? null),
   };
+}
+
+/**
+ * The block of the list nearest to `y`, for a pointer over a gap (the margin
+ * above the first block, between blocks, beside a heading). A gap names no
+ * target, which used to clear the slot, move the layout, and bring the slot
+ * back a frame later: the flicker, and the first position unreachable because
+ * nothing sits above it. Tasks and areas are always placed relative to a
+ * block, so the nearest one, with `y` held inside it, is the answer.
+ */
+export function nearestBlock(
+  list: Element,
+  y: number,
+  drag: Drag,
+): { el: Element; y: number } | null {
+  if (drag.kind === 'chat') return null;
+  const blocks = Array.from(
+    list.querySelectorAll(drag.kind === 'task' ? '[data-task-id]' : '[data-area-id]'),
+  );
+  let best: { el: Element; y: number; gap: number } | null = null;
+  for (const el of blocks) {
+    const r = el.getBoundingClientRect();
+    const gap = y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0;
+    if (best === null || gap < best.gap)
+      best = { el, y: Math.min(Math.max(y, r.top), r.bottom), gap };
+  }
+  return best;
 }
 
 /** The op a drop sends, or null when it would change nothing. */
@@ -345,7 +373,7 @@ function TaskBlock({
                 aria-label={`New chat in ${task.name}`}
                 onClick={newChat}
               >
-                <Plus size={13} aria-hidden />
+                <Plus size={16} aria-hidden />
               </button>
               <button
                 type="button"
@@ -355,7 +383,7 @@ function TaskBlock({
                 aria-label="Task actions"
                 onClick={menu.openAt}
               >
-                <MoreHorizontal size={13} aria-hidden />
+                <MoreHorizontal size={16} aria-hidden />
               </button>
             </span>
           </>
@@ -363,18 +391,8 @@ function TaskBlock({
       </div>
       <div className="task-chats">
         {task.rows.map((r) => renderRow(r))}
+        <TaskDrafts taskId={task.id} />
         {into && drag !== null ? <DropSlot kind="chat" name={drag.name} /> : null}
-        {task.rows.length > 0 || into || done ? null : (
-          <button
-            type="button"
-            className="task-empty"
-            data-testid={`task-empty-${task.id}`}
-            onClick={newChat}
-          >
-            <Plus size={13} aria-hidden />
-            <span>New chat</span>
-          </button>
-        )}
       </div>
       <ContextMenu
         anchor={menu.anchor}
@@ -557,7 +575,7 @@ function AreaBlock({
               onClick={() => setAdding(true)}
             >
               <span className="add-task-tick" aria-hidden>
-                <Plus size={10} />
+                <Plus size={12} />
               </span>
               <span>New task</span>
             </button>
@@ -631,7 +649,11 @@ export function TasksList({
   const onDragOver = (e: DragEvent<HTMLDivElement>): void => {
     const d = live;
     if (d === null) return;
-    const t = dropTargetAt(e.target as Element, e.clientY, d);
+    let t = dropTargetAt(e.target as Element, e.clientY, d);
+    if (t === null && (e.target as Element).closest('.drop-slot') === null) {
+      const near = nearestBlock(e.currentTarget, e.clientY, d);
+      if (near !== null) t = dropTargetAt(near.el, near.y, d);
+    }
     if (t === null || dropOp(d, t, view) === null) {
       // Keep the slot steady while the pointer crosses the slot itself.
       if ((e.target as Element).closest('.drop-slot') !== null) {
@@ -710,7 +732,7 @@ export function TasksList({
               data-testid="new-area"
               onClick={() => setAddingArea(true)}
             >
-              <Plus size={13} aria-hidden />
+              <Plus size={16} aria-hidden />
               <span>New area</span>
             </button>
           )}

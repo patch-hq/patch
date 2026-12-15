@@ -2,7 +2,15 @@
 // against the real Sidebar with the tasks store fed as `tasks.state` would.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { render, screen, cleanup, fireEvent, act, within } from '@testing-library/react';
+import {
+  render,
+  screen,
+  cleanup,
+  fireEvent,
+  createEvent,
+  act,
+  within,
+} from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import type { WireEvent } from '@patch/wire';
 import { Sidebar } from '../components/Sidebar.js';
@@ -14,6 +22,7 @@ import { useUiStore } from '../stores/uiStore.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { useSelectionStore } from '../stores/selectionStore.js';
 import { useTasksStore, TASK_UNDO_MS } from '../stores/tasksStore.js';
+import { useDraftStore } from '../stores/draftStore.js';
 import { setActiveWs, type PatchWs } from '../api/ws.js';
 import type { ChatRow } from '../stores/types.js';
 
@@ -104,7 +113,10 @@ describe('Sidebar — Tasks grouping', () => {
     expect(within(veg).getByTestId('chat-row-c1')).toBeInTheDocument();
     expect(within(veg).getByTestId('chat-row-cp')).toBeInTheDocument();
     expect(within(veg).getByTestId('task-count-veg')).toHaveTextContent('2');
-    expect(screen.getByTestId('task-empty-empty')).toBeInTheDocument();
+    // A task with no chats takes one line: its + shows on hover, no separate New chat line.
+    expect(screen.getByTestId('task-empty')).toBeInTheDocument();
+    expect(screen.queryByTestId('task-empty-empty')).toBeNull();
+    expect(screen.getByTestId('task-new-chat-empty')).toBeInTheDocument();
     expect(
       within(screen.getByTestId('tasks-unsorted')).getByTestId('chat-row-c2'),
     ).toBeInTheDocument();
@@ -253,8 +265,8 @@ describe('Sidebar — Tasks grouping', () => {
     setup();
     const chatDrag = dataTransfer();
     await startDrag(screen.getByTestId('chat-row-c2'), chatDrag);
-    // Over the task's empty "New chat" line: the whole task lights up, with a slot.
-    fireEvent.dragOver(screen.getByTestId('task-empty-empty'), { dataTransfer: chatDrag });
+    // Over an empty task's name row: the whole task lights up, with a slot.
+    fireEvent.dragOver(screen.getByTestId('task-row-empty'), { dataTransfer: chatDrag });
     expect(screen.getByTestId('task-empty')).toHaveClass('drop-into');
     expect(screen.getByTestId('drop-slot-chat')).toHaveTextContent('chat c2');
     expect(screen.getByTestId('chat-row-c2')).toHaveClass('drag-source');
@@ -298,6 +310,91 @@ describe('Sidebar — Tasks grouping', () => {
     expect(ops()).toEqual([{ kind: 'task.place', id: 'veg', areaId: 'work', beforeId: null }]);
   });
 
+  it('a task dragged over a gap above the first task still lands before it, with its slot held', async () => {
+    setup();
+    // jsdom has no layout: give the blocks the places the list would draw them.
+    const rects: Record<string, [number, number]> = {
+      'task-veg': [100, 200],
+      'task-row-veg': [100, 130],
+      'task-empty': [300, 330],
+      'task-row-empty': [300, 330],
+    };
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: Element,
+    ) {
+      const [top, bottom] = rects[this.getAttribute('data-testid') ?? ''] ?? [0, 0];
+      return {
+        top,
+        bottom,
+        left: 0,
+        right: 0,
+        width: 0,
+        height: bottom - top,
+        x: 0,
+        y: top,
+      } as DOMRect;
+    });
+    const taskDrag = dataTransfer();
+    await startDrag(screen.getByTestId('task-row-empty'), taskDrag);
+    const list = screen.getByTestId('tasks-list');
+    // Over the list's own margin, above everything: before the first task, not nowhere.
+    at('dragOver', list, taskDrag, 40);
+    expect(screen.getByTestId('drop-slot-task')).toHaveTextContent('Timesheet');
+    // Over the gap between two blocks: the slot stays put rather than clearing and coming back.
+    at('dragOver', list, taskDrag, 40);
+    expect(screen.getAllByTestId('drop-slot-task')).toHaveLength(1);
+    at('drop', list, taskDrag, 40);
+    expect(ops()).toEqual([{ kind: 'task.place', id: 'empty', areaId: 'home', beforeId: 'veg' }]);
+  });
+
+  it('an area dragged over the gap above the first area goes first', async () => {
+    setup();
+    const rects: Record<string, [number, number]> = {
+      'task-area-home': [100, 134],
+      'area-head-home': [100, 134],
+      'task-area-work': [150, 184],
+      'area-head-work': [150, 184],
+    };
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: Element,
+    ) {
+      const [top, bottom] = rects[this.getAttribute('data-testid') ?? ''] ?? [0, 0];
+      return {
+        top,
+        bottom,
+        left: 0,
+        right: 0,
+        width: 0,
+        height: bottom - top,
+        x: 0,
+        y: top,
+      } as DOMRect;
+    });
+    const areaDrag = dataTransfer();
+    await startDrag(screen.getByTestId('area-head-work'), areaDrag);
+    at('dragOver', screen.getByTestId('tasks-list'), areaDrag, 60);
+    expect(screen.getByTestId('drop-slot-area')).toHaveTextContent('Work');
+    at('drop', screen.getByTestId('tasks-list'), areaDrag, 60);
+    expect(ops()).toEqual([{ kind: 'area.place', id: 'work', beforeId: 'home' }]);
+  });
+
+  it('a draft started from a task is drawn under that task, not in Drafts', () => {
+    setup();
+    const id = useDraftStore.getState().create();
+    useDraftStore.getState().update(id, { text: 'Ask about the allotment' });
+    useTasksStore.getState().setDraftTask(id, 'empty');
+    // A kept draft in no task still lists in Drafts.
+    const loose = useDraftStore.getState().create();
+    useDraftStore.getState().update(loose, { text: 'Something else' });
+    cleanup();
+    setup();
+    const task = screen.getByTestId('task-empty');
+    expect(within(task).getByTestId(`draft-row-${id}`)).toBeInTheDocument();
+    const drafts = screen.getByTestId('drafts-section');
+    expect(within(drafts).queryByTestId(`draft-row-${id}`)).toBeNull();
+    expect(within(drafts).getByTestId(`draft-row-${loose}`)).toBeInTheDocument();
+  });
+
   it('an area dragged below another sends area.place, with every area folded while it moves', async () => {
     setup();
     const areaDrag = dataTransfer();
@@ -311,6 +408,18 @@ describe('Sidebar — Tasks grouping', () => {
     expect(screen.getByTestId('task-veg')).toBeInTheDocument();
   });
 });
+
+/** A drag event with a pointer position: jsdom has no DragEvent, so `clientY` is set by hand. */
+function at(
+  type: 'dragOver' | 'drop',
+  el: Element,
+  dataTransfer: DataTransfer,
+  clientY: number,
+): void {
+  const ev = createEvent[type](el, { dataTransfer });
+  Object.defineProperty(ev, 'clientY', { value: clientY });
+  fireEvent(el, ev);
+}
 
 /** As a browser's: a type is listed only once the drag source has set it. */
 function dataTransfer(): DataTransfer {

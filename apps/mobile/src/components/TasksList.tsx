@@ -17,6 +17,10 @@ import { showTaskSheet } from './TaskSheets';
 
 /** Chats sit this far in under their task's name. */
 const TASK_CHAT_INDENT = 34;
+/** Area headers and the new-area field: a header you can read, not a caption. */
+const AREA_TITLE = { ...typography.sectionHeader, fontSize: 18, lineHeight: 24 } as const;
+/** Empty space under the new-area field, so there is somewhere to tap off it. */
+const NEW_AREA_ROOM = 64;
 
 /** A long-press must hold this long before it arms a drag (or opens the sheet on lift). */
 export const LONG_PRESS_MS = 350;
@@ -187,7 +191,7 @@ export function AreaHeader({
           delayLongPress={LONG_PRESS_MS}
           accessibilityRole="button"
         >
-          <Text numberOfLines={1} style={{ ...typography.sectionHeader, color: colors.ink3 }}>
+          <Text numberOfLines={1} style={{ ...AREA_TITLE, color: colors.ink3 }}>
             {`${area.name} ${open ? '▾' : '▸'}`}
           </Text>
         </Pressable>
@@ -311,7 +315,7 @@ export function TaskLine({
                 onPress={onNewChat}
                 style={{ paddingLeft: space.xs }}
               >
-                <Plus size={18} color={colors.ink3} />
+                <Plus size={24} color={colors.ink3} />
               </Pressable>
             </>
           )}
@@ -374,11 +378,12 @@ export function TaskEmptyLine({
               gap: space.sm,
               marginHorizontal: space.lg,
               marginBottom: space.sm,
-              paddingVertical: space.sm,
-              paddingHorizontal: space.md,
+              paddingTop: space.sm + 2,
+              paddingBottom: space.sm,
+              paddingHorizontal: 2,
             }}
           >
-            <Plus size={18} color={colors.ink3} />
+            <Plus size={24} color={colors.ink3} />
             <Text style={{ fontSize: 15, fontFamily: fonts.body, color: colors.ink3 }}>
               New chat
             </Text>
@@ -424,7 +429,7 @@ export function NewTaskLine({
           justifyContent: 'center',
         }}
       >
-        <Plus size={12} color={colors.ink3} />
+        <Plus size={14} color={colors.ink3} />
       </View>
       <Text style={{ fontSize: 16, lineHeight: 22, fontFamily: fonts.body, color: colors.ink3 }}>
         New task
@@ -517,31 +522,47 @@ export function NewAreaLine({
         marginTop: space.md,
         marginBottom: space.xs,
         paddingTop: space.md,
-        paddingBottom: space.xs,
+        paddingBottom: adding ? NEW_AREA_ROOM : space.xs,
         borderTopWidth: 1,
         borderTopColor: colors.lineSoft,
       }}
     >
       {adding ? (
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
-          <Text style={{ ...typography.sectionHeader, color: colors.ink3 }}>+</Text>
-          <TextInput
-            testID="area-add-input"
-            accessibilityLabel="New area name"
-            autoFocus
-            value={value}
-            onChangeText={setValue}
-            onSubmitEditing={finish}
-            onBlur={finish}
-            returnKeyType="done"
-            placeholder="New area"
-            placeholderTextColor={colors.ink3}
-            style={{ flex: 1, paddingVertical: 0, ...typography.sectionHeader, color: colors.ink }}
-          />
+        <View style={{ gap: space.md }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
+            <Plus size={24} color={colors.ink3} />
+            <TextInput
+              testID="area-add-input"
+              accessibilityLabel="New area name"
+              autoFocus
+              value={value}
+              onChangeText={setValue}
+              onSubmitEditing={finish}
+              onBlur={finish}
+              returnKeyType="done"
+              placeholder="New area"
+              placeholderTextColor={colors.ink3}
+              style={{ flex: 1, paddingVertical: 0, ...AREA_TITLE, color: colors.ink }}
+            />
+          </View>
+          <Pressable
+            testID="area-add-save"
+            accessibilityRole="button"
+            onPress={finish}
+            style={{
+              alignItems: 'center',
+              paddingVertical: space.md,
+              borderRadius: radii.md,
+              borderWidth: 1,
+              borderColor: colors.lineSoft,
+            }}
+          >
+            <Text style={{ ...typography.sectionHeader, color: colors.ink }}>Save</Text>
+          </Pressable>
         </View>
       ) : (
         <Pressable testID="area-new" accessibilityRole="button" onPress={onStart}>
-          <Text style={{ ...typography.sectionHeader, color: colors.ink3 }}>+ New area</Text>
+          <Text style={{ ...AREA_TITLE, color: colors.ink3 }}>+ New area</Text>
         </Pressable>
       )}
     </View>
@@ -563,9 +584,7 @@ export function UnsortedHeader({
       accessibilityRole="button"
       style={{ paddingHorizontal: space.lg, paddingTop: space.lg, paddingBottom: space.sm }}
     >
-      <Text style={{ ...typography.sectionHeader, color: colors.ink3 }}>
-        {`Unsorted ${open ? '▾' : '▸'}`}
-      </Text>
+      <Text style={{ ...AREA_TITLE, color: colors.ink3 }}>{`Unsorted ${open ? '▾' : '▸'}`}</Text>
     </Pressable>
   );
 }

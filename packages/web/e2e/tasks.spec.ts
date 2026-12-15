@@ -32,7 +32,8 @@ test.describe('Tasks grouping', () => {
     await expect(veg.locator('.task-row .name')).toHaveText('Plan the veg patch');
     await expect(veg.getByTestId('task-count-task-veg')).toHaveText('2');
     await expect(veg.getByTestId('chat-row-chat_md')).toBeVisible();
-    await expect(page.getByTestId('task-empty-task-timesheet')).toBeVisible();
+    await expect(page.getByTestId('task-row-task-timesheet')).toBeVisible();
+    await expect(page.getByTestId('task-empty-task-timesheet')).toHaveCount(0);
     await expect(page.getByTestId('tasks-unsorted')).toBeVisible();
     await expect(
       page.getByTestId('tasks-unsorted').getByTestId('chat-row-chat_furniture'),
@@ -227,6 +228,52 @@ test.describe('Tasks grouping', () => {
     await expect(
       page.getByTestId('task-task-timesheet').getByTestId('chat-row-chat_furniture'),
     ).toBeVisible();
+  });
+
+  test('the drag grips sit inside the sidebar column, not clipped at its left edge', async ({
+    page,
+  }) => {
+    await openTasks(page);
+    const column = await page.getByTestId('sb-scroll').boundingBox();
+    for (const target of [
+      page.getByTestId('task-row-task-veg'),
+      page.getByTestId('area-head-area-home'),
+    ]) {
+      await target.hover();
+      const grip = target.locator('.drag-grip');
+      await expect(grip).toBeVisible();
+      const box = (await grip.boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(column!.x);
+    }
+  });
+
+  test('a task can be dragged to the very top, and its slot does not flicker on the way', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 1800 });
+    await openTasks(page);
+    const row = (await page.getByTestId('task-row-task-timesheet').boundingBox())!;
+    const first = (await page.getByTestId('area-head-area-home').boundingBox())!;
+    await page.mouse.move(row.x + 60, row.y + row.height / 2);
+    await page.mouse.down();
+    // Up the list in small steps, through the gaps between blocks and the margin above the first.
+    const top = first.y - 8;
+    const steps = 40;
+    let slotSeen = false;
+    let flickered = false;
+    for (let i = 1; i <= steps; i++) {
+      const y = row.y + ((top - row.y) * i) / steps;
+      await page.mouse.move(row.x + 60, y);
+      const n = await page.getByTestId('drop-slot-task').count();
+      if (n > 1) flickered = true;
+      if (n === 1) slotSeen = true;
+      else if (slotSeen && y < first.y - 2) flickered = true;
+    }
+    expect(flickered).toBe(false);
+    await expect(page.getByTestId('drop-slot-task')).toHaveCount(1);
+    await page.mouse.up();
+    const placed = (await ops(page)).filter((o) => o.kind === 'task.place');
+    expect(placed.at(-1)).toMatchObject({ id: 'task-timesheet', areaId: 'area-home' });
   });
 
   test('with the experimental switch off nothing about tasks is drawn', async ({ page }) => {

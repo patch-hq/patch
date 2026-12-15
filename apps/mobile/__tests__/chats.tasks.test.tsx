@@ -270,6 +270,28 @@ describe('Tasks grouping — adding', () => {
     expect(ops()[0]).toMatchObject({ kind: 'area.create', name: 'Garden' });
   });
 
+  it('the new-area field has a Save button and room beneath it to tap off', () => {
+    const r = renderRN(<ChatsScreen />);
+    const line = (): { paddingBottom: number } =>
+      findHost(r.root, byTestId('area-new-line')).props['style'] as { paddingBottom: number };
+    const before = line().paddingBottom;
+    findHost(r.root, byTestId('area-new')).props['onPress']();
+    expect(line().paddingBottom).toBeGreaterThanOrEqual(64);
+    expect(line().paddingBottom).toBeGreaterThan(before);
+    findHost(r.root, byTestId('area-add-input')).props['onChangeText']('Garden');
+    findHost(r.root, byTestId('area-add-save')).props['onPress']();
+    expect(ops()[0]).toMatchObject({ kind: 'area.create', name: 'Garden' });
+  });
+
+  it('area titles are header size, not caption size', () => {
+    const r = renderRN(<ChatsScreen />);
+    const title = findHost(r.root, byTestId('area-toggle-home')).findAll(
+      (i) => i.type === 'Text',
+    )[0]!;
+    const size = (title.props['style'] as { fontSize: number }).fontSize;
+    expect(size).toBeGreaterThanOrEqual(18);
+  });
+
   it('a blank new area is dropped', () => {
     const r = renderRN(<ChatsScreen />);
     findHost(r.root, byTestId('area-new')).props['onPress']();

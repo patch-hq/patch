@@ -1,0 +1,19 @@
+{
+ "screens": [
+  {
+   "id": "index",
+   "name": "Web \u2013 tasks list",
+   "path": "index.html"
+  },
+  {
+   "id": "phone",
+   "name": "Phone \u2013 tasks list",
+   "path": "phone-tasks-new.html"
+  },
+  {
+   "id": "phone-add",
+   "name": "Phone \u2013 adding an area",
+   "path": "phone-adding-area.html"
+  }
+ ]
+}
