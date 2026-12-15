@@ -104,18 +104,18 @@ export function TaskDrafts({ taskId }: { taskId: string }): JSX.Element | null {
  * opened draft isn't clutter). Clicking a row reopens that draft; × discards.
  */
 export function DraftsSection({
-  underTasks = false,
+  drawnTaskIds,
 }: {
-  underTasks?: boolean;
+  /** Tasks the Tasks grouping is drawing, with their drafts; absent when it is not on. */
+  drawnTaskIds?: ReadonlySet<string>;
 }): JSX.Element | null {
   // Re-render when a draft gains or loses its attachments.
   const attachments = useComposerAttachmentStore((s) => s.byKey);
   const draftTask = useTasksStore((s) => s.draftTask);
-  const tasks = useTasksStore((s) => s.tasks);
-  // In the Tasks view a draft started from a task is drawn under that task.
-  const rows = useKeptDrafts().filter(
-    (d) => !(underTasks && tasks.some((t) => t.id === draftTask[d.id])),
-  );
+  // A draft started from a task is drawn under it, but only where that task is
+  // drawn: in a collapsed area, or with its area gone, it stays here so it is
+  // never in neither place.
+  const rows = useKeptDrafts().filter((d) => !drawnTaskIds?.has(draftTask[d.id] ?? ''));
 
   // A saved draft appears without the user expanding anything, and the band it
   // appears in may well be scrolled away from its top (opening Channels leaves

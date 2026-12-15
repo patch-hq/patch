@@ -80,6 +80,7 @@ function setup(tasksOn = true, grouping: 'tasks' | 'project' = 'tasks'): void {
 describe('Sidebar — Tasks grouping', () => {
   beforeEach(() => {
     window.localStorage.clear();
+    for (const id of [...useDraftStore.getState().order]) useDraftStore.getState().remove(id);
     sent.length = 0;
     useChatStore.getState()._reset();
     useLayoutStore.getState()._reset();
@@ -313,26 +314,11 @@ describe('Sidebar — Tasks grouping', () => {
   it('a task dragged over a gap above the first task still lands before it, with its slot held', async () => {
     setup();
     // jsdom has no layout: give the blocks the places the list would draw them.
-    const rects: Record<string, [number, number]> = {
+    placeBlocks({
       'task-veg': [100, 200],
       'task-row-veg': [100, 130],
       'task-empty': [300, 330],
       'task-row-empty': [300, 330],
-    };
-    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
-      this: Element,
-    ) {
-      const [top, bottom] = rects[this.getAttribute('data-testid') ?? ''] ?? [0, 0];
-      return {
-        top,
-        bottom,
-        left: 0,
-        right: 0,
-        width: 0,
-        height: bottom - top,
-        x: 0,
-        y: top,
-      } as DOMRect;
     });
     const taskDrag = dataTransfer();
     await startDrag(screen.getByTestId('task-row-empty'), taskDrag);
@@ -349,26 +335,11 @@ describe('Sidebar — Tasks grouping', () => {
 
   it('an area dragged over the gap above the first area goes first', async () => {
     setup();
-    const rects: Record<string, [number, number]> = {
+    placeBlocks({
       'task-area-home': [100, 134],
       'area-head-home': [100, 134],
       'task-area-work': [150, 184],
       'area-head-work': [150, 184],
-    };
-    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
-      this: Element,
-    ) {
-      const [top, bottom] = rects[this.getAttribute('data-testid') ?? ''] ?? [0, 0];
-      return {
-        top,
-        bottom,
-        left: 0,
-        right: 0,
-        width: 0,
-        height: bottom - top,
-        x: 0,
-        y: top,
-      } as DOMRect;
     });
     const areaDrag = dataTransfer();
     await startDrag(screen.getByTestId('area-head-work'), areaDrag);
@@ -395,6 +366,81 @@ describe('Sidebar — Tasks grouping', () => {
     expect(within(drafts).getByTestId(`draft-row-${loose}`)).toBeInTheDocument();
   });
 
+  it('the pointer on the open slot keeps its place: the slot does not jump to the end of the area', async () => {
+    setup();
+    placeBlocks({
+      'task-veg': [100, 200],
+      'task-row-veg': [100, 130],
+      'task-empty': [300, 330],
+      'task-row-empty': [300, 330],
+    });
+    const taskDrag = dataTransfer();
+    await startDrag(screen.getByTestId('task-row-empty'), taskDrag);
+    at('dragOver', screen.getByTestId('task-row-veg'), taskDrag, 105);
+    const slot = screen.getByTestId('drop-slot-task');
+    // The slot sits before Plan the veg patch; hover it, as the pointer does once it opens.
+    for (let i = 0; i < 5; i++) at('dragOver', slot, taskDrag, 110);
+    expect(screen.getAllByTestId('drop-slot-task')).toHaveLength(1);
+    at('drop', slot, taskDrag, 110);
+    expect(ops()).toEqual([{ kind: 'task.place', id: 'empty', areaId: 'home', beforeId: 'veg' }]);
+  });
+
+  it('a task or area dragged over + New area or Unsorted goes nowhere', async () => {
+    setup();
+    placeBlocks({
+      'task-veg': [100, 200],
+      'task-row-veg': [100, 130],
+      'task-area-work': [400, 500],
+      'area-head-work': [400, 430],
+      'task-empty': [440, 470],
+      'task-row-empty': [440, 470],
+    });
+    const taskDrag = dataTransfer();
+    await startDrag(screen.getByTestId('task-row-veg'), taskDrag);
+    at('dragOver', screen.getByTestId('new-area'), taskDrag, 560);
+    expect(screen.queryByTestId('drop-slot-task')).toBeNull();
+    at('dragOver', screen.getByTestId('tasks-unsorted'), taskDrag, 620);
+    expect(screen.queryByTestId('drop-slot-task')).toBeNull();
+    at('drop', screen.getByTestId('tasks-unsorted'), taskDrag, 620);
+    expect(ops()).toEqual([]);
+  });
+
+  it('a draft stays in Drafts where its task is not drawn: collapsed area, task gone, grouping off', () => {
+    const id = useDraftStore.getState().create();
+    useDraftStore.getState().update(id, { text: 'Ask about the allotment' });
+    useTasksStore.getState().setDraftTask(id, 'empty');
+    // Its task is in Work, collapsed: nowhere to draw it, so Drafts keeps it.
+    useUiStore.setState({ collapsedFolders: ['tasks:area:work'] });
+    setup();
+    expect(
+      within(screen.getByTestId('drafts-section')).getByTestId(`draft-row-${id}`),
+    ).toBeInTheDocument();
+    cleanup();
+    // Expanded: under the task, out of Drafts (no Drafts section at all).
+    useUiStore.setState({ collapsedFolders: [] });
+    setup();
+    expect(within(screen.getByTestId('task-empty')).getByTestId(`draft-row-${id}`)).toBeVisible();
+    expect(screen.queryByTestId('drafts-section')).toBeNull();
+    cleanup();
+    // The task is gone (completed or deleted elsewhere): back in Drafts.
+    useTasksStore.getState().apply({
+      type: 'tasks.state',
+      areas: [{ id: 'home', name: 'Home' }],
+      tasks: [{ id: 'veg', areaId: 'home', name: 'Plan the veg patch', chatIds: ['c1', 'cp'] }],
+    });
+    setup();
+    expect(
+      within(screen.getByTestId('drafts-section')).getByTestId(`draft-row-${id}`),
+    ).toBeInTheDocument();
+    cleanup();
+    // Grouping off: drafts are all in Drafts.
+    feed();
+    setup(true, 'project');
+    expect(
+      within(screen.getByTestId('drafts-section')).getByTestId(`draft-row-${id}`),
+    ).toBeInTheDocument();
+  });
+
   it('an area dragged below another sends area.place, with every area folded while it moves', async () => {
     setup();
     const areaDrag = dataTransfer();
@@ -408,6 +454,23 @@ describe('Sidebar — Tasks grouping', () => {
     expect(screen.getByTestId('task-veg')).toBeInTheDocument();
   });
 });
+
+/** jsdom has no layout: give the blocks the places the list would draw them. */
+function placeBlocks(rects: Record<string, [number, number]>): void {
+  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+    const [top, bottom] = rects[this.getAttribute('data-testid') ?? ''] ?? [0, 0];
+    return {
+      top,
+      bottom,
+      left: 0,
+      right: 0,
+      width: 0,
+      height: bottom - top,
+      x: 0,
+      y: top,
+    } as DOMRect;
+  });
+}
 
 /** A drag event with a pointer position: jsdom has no DragEvent, so `clientY` is set by hand. */
 function at(

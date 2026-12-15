@@ -1,11 +1,11 @@
-import type { JSX } from 'react';
+import { useMemo, type JSX } from 'react';
 import { MessageSquare } from 'lucide-react';
 import { useChatStore } from '../../stores/chatStore.js';
 import { useHostNames, useProjectLabel } from '../../lib/useProjectLabel.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { ChatRowView } from '../SidebarChatRow.js';
 import { DraftsSection } from '../SidebarDrafts.js';
-import { TasksList } from '../TasksList.js';
+import { TasksList, areaKey, useTaskDrag } from '../TasksList.js';
 import { ProjectSection, StatusSection } from './ListSections.js';
 import { useHasChats, type SidebarModel } from './useSidebarView.js';
 
@@ -35,6 +35,19 @@ export function ChatList({ model }: { model: SidebarModel }): JSX.Element {
   const toggleCollapsed = useUiStore((s) => s.toggleFolderCollapsed);
   const hostNames = useHostNames();
   const projectOf = useProjectLabel();
+  // The tasks the Tasks grouping draws: those in expanded areas (an area drag folds them all, briefly).
+  const dragKind = useTaskDrag((s) => s.drag?.kind);
+  const drawnTaskIds = useMemo(
+    () =>
+      tasksView === null
+        ? null
+        : new Set(
+            tasksView.areas
+              .filter((a) => dragKind === 'area' || !collapsed.includes(areaKey(a.id)))
+              .flatMap((a) => a.tasks.map((t) => t.id)),
+          ),
+    [tasksView, collapsed, dragKind],
+  );
 
   return (
     <>
@@ -46,7 +59,9 @@ export function ChatList({ model }: { model: SidebarModel }): JSX.Element {
           <div className="pinned-div" />
         </section>
       ) : null}
-      {attentionOnly ? null : <DraftsSection underTasks={tasksView !== null} />}
+      {attentionOnly ? null : (
+        <DraftsSection {...(drawnTaskIds === null ? {} : { drawnTaskIds })} />
+      )}
       {loading ? <Skeleton /> : null}
       {!loading && hydrated && !hasChats && !attentionOnly ? (
         <div className="sb-empty" data-testid="sidebar-empty">
