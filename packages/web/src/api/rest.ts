@@ -23,6 +23,8 @@ import type {
   SharedSettings,
   BedrockRegionPrefix,
   TodoItem,
+  DecisionView,
+  DecisionAction,
   ManagerFinishedStatus,
   ServerInfo,
   ServerMovePreflight,
@@ -89,6 +91,8 @@ export interface ChatSummaryRow {
   pendingWake: { message: string; fireAt: number; notAfter?: number; every?: number } | null;
   /** The chat's task list (spec/02 § Task list); empty until the agent writes one. */
   todos: TodoItem[];
+  /** The chat's open decision cards (spec/09 § `patch_decide`). Absent from an older server. */
+  decisions?: DecisionView[];
   /** The host this chat lives on (spec/04 § Chat model). */
   hostId: string;
   folder: string;
@@ -1002,6 +1006,12 @@ export const api = {
     request<unknown>(`/api/chats/${chatId}/todos`, {
       method: 'POST',
       body: { todos },
+    }),
+  // spec/09 § `patch_decide` — settle an open decision card: answer it or dismiss it.
+  settleDecision: (chatId: string, decisionId: string, action: DecisionAction) =>
+    request<unknown>(`/api/chats/${chatId}/decisions/${encodeURIComponent(decisionId)}`, {
+      method: 'POST',
+      body: action,
     }),
   // patch/todo.md — Reminders: set (or clear, with null) the chat's reminder.
   setReminder: (chatId: string, reminder: string | null, every: ReminderEvery | null = null) =>

@@ -14,6 +14,7 @@ import { useExperimental } from '../stores/preferencesStore.js';
 import { relativeTime } from '../lib/relativeTime.js';
 import { formatWakeCountdown } from './WakeBar.js';
 import { OpenableButton } from './OpenableLink.js';
+import { DecisionDeck, type DeckEntry } from './DecisionCards.js';
 
 function useNow(intervalMs: number): number {
   const [now, setNow] = useState(() => Date.now());
@@ -73,6 +74,21 @@ function WaitingList(): JSX.Element {
     queryFn: async () => (await api.listJobs()) as { jobs: Job[] },
   });
   const rows = useMemo(() => deriveWaiting(chats, data?.jobs ?? []), [chats, data]);
+  // Every open decision card across chats, oldest first (spec/14 § Decision cards).
+  const decisions = useMemo<DeckEntry[]>(
+    () =>
+      Object.values(chats)
+        .filter((c) => c.status === 'active')
+        .flatMap((c) =>
+          (c.decisions ?? []).map((card) => ({
+            chatId: c.chatId,
+            card,
+            chatName: deriveChatTitle(c.name ?? null),
+          })),
+        )
+        .sort((a, b) => a.card.createdAt - b.card.createdAt),
+    [chats],
+  );
 
   return (
     <main className="waiting-route pads-route" data-testid="waiting-route">
@@ -84,11 +100,16 @@ function WaitingList(): JSX.Element {
           Failed to load jobs: {error instanceof Error ? error.message : String(error)}
         </div>
       ) : null}
-      {isPending ? null : rows.length === 0 && !error ? (
+      {decisions.length > 0 ? (
+        <section className="waiting-decisions" data-testid="waiting-decisions">
+          <DecisionDeck entries={decisions} />
+        </section>
+      ) : null}
+      {isPending ? null : rows.length === 0 && decisions.length === 0 && !error ? (
         <p className="waiting-empty" data-testid="waiting-empty">
           Nothing is waiting.
         </p>
-      ) : (
+      ) : rows.length === 0 ? null : (
         <ul className="waiting-list">
           {rows.map((r) => (
             <Row

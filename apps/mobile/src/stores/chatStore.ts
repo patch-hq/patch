@@ -336,6 +336,7 @@ function emptyRow(chatId: string, folder: string): ChatRow {
     reminder: null,
     reminderEvery: null,
     todos: [],
+    decisions: [],
     disabled: false,
   };
 }
@@ -375,6 +376,7 @@ export function mergeListRow(prior: ChatRow | undefined, rosterRow: ChatListRow)
     reminder: r.reminder !== undefined ? r.reminder : base.reminder,
     reminderEvery: r.reminderEvery !== undefined ? r.reminderEvery : base.reminderEvery,
     todos: r.todos !== undefined ? r.todos : base.todos,
+    decisions: r.decisions !== undefined ? r.decisions : base.decisions,
     disabled: r.disabled !== undefined ? r.disabled : base.disabled,
     pendingWake: r.pendingWake !== undefined ? r.pendingWake : base.pendingWake,
     snoozedUntil: r.snoozedUntil !== undefined ? r.snoozedUntil : base.snoozedUntil,
@@ -441,6 +443,7 @@ function rowsToRecord(
             reminder: prior.reminder,
             reminderEvery: prior.reminderEvery,
             todos: prior.todos,
+            decisions: prior.decisions,
             disabled: prior.disabled,
             backgroundTasks: prior.backgroundTasks,
             preview: prior.preview,
@@ -506,6 +509,7 @@ function toListRow(row: ChatRow): ChatListRow {
     reminder: row.reminder,
     reminderEvery: row.reminderEvery,
     todos: row.todos,
+    decisions: row.decisions,
     disabled: row.disabled,
     ...(row.continuedFrom !== undefined ? { continuedFrom: row.continuedFrom } : {}),
     ...(row.continuedIn !== undefined ? { continuedIn: row.continuedIn } : {}),
@@ -835,6 +839,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
             reminderEvery:
               event.reminderEvery !== undefined ? event.reminderEvery : row.reminderEvery,
             todos: event.todos !== undefined ? event.todos : row.todos,
+            decisions: event.decisions !== undefined ? event.decisions : row.decisions,
             disabled: event.disabled !== undefined ? event.disabled : row.disabled,
           };
           // Hide / snooze are what a cold start paints from the cache, so keep the

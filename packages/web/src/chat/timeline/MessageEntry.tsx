@@ -1,4 +1,6 @@
 import type { JSX } from 'react';
+import { parseDecisionTurn } from '@patch/wire';
+import { DecisionRecordCard } from './DecisionRecordCard.js';
 import { useMemo, useState } from 'react';
 import { useLinkWait } from '../../lib/useLinkWait.js';
 import { sendToNewChat, selectionWithin } from '../../lib/sendToNewChat.js';
@@ -180,6 +182,9 @@ export function MessageEntry({
     unspoken === undefined
   )
     return <></>;
+  // A decision card's answer is drawn as its record, not a bubble (spec/14 § Decision cards).
+  const decision = entry.role === 'user' && !entry.queued ? parseDecisionTurn(text) : null;
+  if (decision) return <DecisionRecordCard record={decision} />;
   // Only a SETTLED user turn is editable.
   const editable =
     entry.role === 'user' &&

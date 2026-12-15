@@ -45,6 +45,7 @@ import { isMeetingShown, useMeetingStore } from '../stores/meetingStore.js';
 import { BrowserHandoffPanel } from '../components/BrowserHandoffPanel.js';
 import { ScreenControlBar } from '../components/ScreenControlBar.js';
 import { SignInCard } from '../components/SignInCard.js';
+import { ChatDecisionCards } from '../components/DecisionCards.js';
 import { NeedsYouBar } from '../components/NeedsYouBar.js';
 import { isAskOutstanding } from '../lib/askDone.js';
 import { useReadAloudOfFresh } from '../chat/useReadAloudOfFresh.js';
@@ -300,6 +301,7 @@ export function ChatRoute({
               />
             ) : null}
             <NeedsYouBar chatId={chatId} />
+            <ChatDecisionCards chatId={chatId} decisions={row?.decisions} />
             <ChatHostBanner row={row} />
             <Composer
               key={chatId}

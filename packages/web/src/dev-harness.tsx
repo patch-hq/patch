@@ -363,6 +363,69 @@ useChatStore.getState().hydrate([
       { text: 'schedule it nightly', status: 'pending' as const },
     ],
   },
+  // Open decision cards (spec/09 § patch_decide, spec/14 § Decision cards) —
+  // drives the decision-cards e2e: one card of every kind, so the deck steps
+  // through yes/no with a draft, single choice, multi choice, free text and an
+  // answer card.
+  {
+    chatId: 'chat_decisions',
+    hostId: 'd1',
+    permissionMode: 'auto' as const,
+    name: 'christmas shopping',
+    folder: '/home/tom/projects/bus',
+    chatStatus: { state: 'idle', since: 0 },
+    status: 'active',
+    pinned: false,
+    pinnedAt: null,
+    disabled: false,
+    lastUpdated: 6,
+    decisions: [
+      {
+        id: 'd-yesno',
+        kind: 'yesno' as const,
+        title: 'Send the order email to the shop?',
+        context: 'The stock pot is back in stock at **£64**. The draft asks them to hold one.',
+        draft: {
+          label: 'Email to the shop',
+          text: 'Hi,\n\nPlease hold one stock pot for collection.\n\nThanks',
+        },
+        refs: [
+          { label: 'Product page', url: 'https://example.com/pot' },
+          { label: 'notes.md', path: 'notes.md' },
+        ],
+        images: [{ url: '/api/chats/chat_decisions/artifact/img1', name: 'pot.png' }],
+        createdAt: 1,
+      },
+      {
+        id: 'd-choice',
+        kind: 'choice' as const,
+        title: 'Which colour?',
+        options: ['Red', 'Blue', 'Green'],
+        createdAt: 2,
+      },
+      {
+        id: 'd-multi',
+        kind: 'choice' as const,
+        multi: true,
+        title: 'Which stores should I check?',
+        options: ['John Lewis', 'Lakeland', 'Amazon'],
+        createdAt: 3,
+      },
+      {
+        id: 'd-text',
+        kind: 'text' as const,
+        title: 'What budget for Rob?',
+        createdAt: 4,
+      },
+      {
+        id: 'd-answer',
+        kind: 'answer' as const,
+        title: 'Delivery dates checked',
+        context: 'Everything arrives by the 20th.',
+        createdAt: 5,
+      },
+    ],
+  },
   // Claude Code's own provider-level context (spec/02 § Provider-level
   // context) — drives the ProviderContextPanel e2e. On its own fixture so the
   // goal/task-bar spec's chat keeps its exact bar stack; `providerContext`

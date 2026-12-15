@@ -1,0 +1,515 @@
+// The chat's open decision cards (spec/09 § `patch_decide`, spec/15 § Decision cards), above the
+// composer under the Needs you card: one at a time, with arrows between them. Read straight off
+// the chat's row, so a card goes the moment it is settled anywhere.
+
+import React from 'react';
+import {
+  Linking,
+  Pressable,
+  ScrollView,
+  Text,
+  TextInput,
+  View,
+  useWindowDimensions,
+} from 'react-native';
+import { create } from 'zustand';
+import { Check, ChevronLeft, ChevronRight, Pencil } from 'lucide-react-native';
+import {
+  decisionAnswerProblem,
+  decisionLabels,
+  type DecisionAction,
+  type DecisionView,
+} from '@patch/wire';
+import { api } from '../../api/rest';
+import { apiUrl } from '../../config';
+import { useChatStore } from '../../stores/chatStore';
+import { fonts, radii, space, textMin, typography, useTheme } from '../../lib/theme';
+import { ChatMarkdown } from '../ChatMarkdown';
+import { ServedImage } from './timeline/FileCards';
+import { ZoomableImageViewer } from './timeline/ZoomableImageViewer';
+
+/** What the user has typed on a card and not yet sent, kept per chat+card so a re-render or a step to another card loses none. */
+interface Pending {
+  note: string;
+  text: string;
+  /** The draft as edited; undefined until the pencil is used. */
+  draft?: string;
+  editing: boolean;
+  picks: string[];
+}
+const EMPTY: Pending = { note: '', text: '', editing: false, picks: [] };
+
+interface PendingStore {
+  byKey: Record<string, Pending>;
+  patch(key: string, p: Partial<Pending>): void;
+  clear(key: string): void;
+}
+export const useDecisionPending = create<PendingStore>((set) => ({
+  byKey: {},
+  patch: (key, p) =>
+    set((s) => ({ byKey: { ...s.byKey, [key]: { ...(s.byKey[key] ?? EMPTY), ...p } } })),
+  clear: (key) =>
+    set((s) => {
+      const { [key]: _gone, ...rest } = s.byKey;
+      return { byKey: rest };
+    }),
+}));
+
+const NO_DECISIONS: DecisionView[] = [];
+
+export function DecisionCards({ chatId }: { chatId: string }): React.ReactElement | null {
+  const cards = useChatStore((s) => s.chats[chatId]?.decisions) ?? NO_DECISIONS;
+  const [index, setIndex] = React.useState(0);
+  if (cards.length === 0) return null;
+  const at = Math.min(index, cards.length - 1);
+  return (
+    <DecisionCard
+      key={`${chatId}:${cards[at]!.id}`}
+      chatId={chatId}
+      card={cards[at]!}
+      position={at + 1}
+      total={cards.length}
+      onStep={(d) => setIndex(Math.max(0, Math.min(cards.length - 1, at + d)))}
+    />
+  );
+}
+
+function DecisionCard({
+  chatId,
+  card,
+  position,
+  total,
+  onStep,
+}: {
+  chatId: string;
+  card: DecisionView;
+  position: number;
+  total: number;
+  onStep: (delta: number) => void;
+}): React.ReactElement {
+  const colors = useTheme();
+  const { height } = useWindowDimensions();
+  const key = `${chatId}:${card.id}`;
+  const pending = useDecisionPending((s) => s.byKey[key]) ?? EMPTY;
+  const patch = useDecisionPending((s) => s.patch);
+  const [busy, setBusy] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+  const [viewer, setViewer] = React.useState<{ url: string; name: string } | null>(null);
+
+  const isAnswer = card.kind === 'answer';
+  const draftText = pending.draft ?? card.draft?.text;
+  const supported =
+    card.kind === 'yesno' || card.kind === 'choice' || card.kind === 'text' || isAnswer;
+
+  const submit = async (action: DecisionAction): Promise<void> => {
+    if (busy) return;
+    setError(null);
+    setBusy(true);
+    try {
+      await api.settleDecision(chatId, card.id, action);
+      useDecisionPending.getState().clear(key);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const answer = (extra: Pick<DecisionAction, 'picks' | 'text'>): void => {
+    const action: DecisionAction = { action: 'answer', ...extra };
+    const note = pending.note.trim();
+    if (note !== '' && card.kind !== 'text') action.note = note;
+    if (
+      pending.draft !== undefined &&
+      card.draft !== undefined &&
+      pending.draft !== card.draft.text
+    ) {
+      if (pending.draft.trim() === '') {
+        setError('The draft is empty');
+        return;
+      }
+      action.draft = pending.draft;
+    }
+    const problem = decisionAnswerProblem(card, action);
+    if (problem !== null) {
+      setError(problem);
+      return;
+    }
+    void submit(action);
+  };
+
+  const canSend =
+    !busy &&
+    decisionAnswerProblem(card, {
+      action: 'answer',
+      picks: pending.picks,
+      text: pending.text,
+    }) === null;
+
+  const pill = {
+    minHeight: 48,
+    borderRadius: 24,
+    borderWidth: 1,
+    borderColor: colors.divider,
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
+    paddingHorizontal: space.lg,
+    flexDirection: 'row' as const,
+    gap: space.xs,
+  };
+  const pillText = { color: colors.ink, fontSize: 16, fontFamily: fonts.bodyMedium };
+  const primary = { ...pill, backgroundColor: colors.leaf, borderColor: colors.leaf };
+  const primaryText = { ...pillText, color: colors.onAccent };
+  const field = {
+    minHeight: 44,
+    borderWidth: 1,
+    borderColor: colors.divider,
+    borderRadius: 22,
+    paddingHorizontal: space.md + 2,
+    paddingVertical: space.sm + 3,
+    fontSize: 15,
+    fontFamily: fonts.body,
+    color: colors.ink,
+    backgroundColor: colors.paper,
+  };
+
+  const header = (
+    <View style={{ flexDirection: 'row', alignItems: 'center', paddingLeft: space.lg }}>
+      <Text style={{ ...typography.label, color: colors.permission }}>
+        {isAnswer ? 'Answer' : 'Decision'}
+      </Text>
+      <Text
+        testID="decision-position"
+        style={{ color: colors.ink3, fontSize: textMin, marginLeft: space.sm, flex: 1 }}
+      >
+        {`${position} of ${total}`}
+      </Text>
+      <Pressable
+        testID="decision-prev"
+        accessibilityRole="button"
+        accessibilityLabel="Previous card"
+        disabled={position === 1}
+        onPress={() => onStep(-1)}
+        style={{
+          width: 44,
+          height: 44,
+          alignItems: 'center',
+          justifyContent: 'center',
+          opacity: position === 1 ? 0.35 : 1,
+        }}
+      >
+        <ChevronLeft size={20} color={colors.ink2} />
+      </Pressable>
+      <Pressable
+        testID="decision-next"
+        accessibilityRole="button"
+        accessibilityLabel="Next card"
+        disabled={position === total}
+        onPress={() => onStep(1)}
+        style={{
+          width: 44,
+          height: 44,
+          alignItems: 'center',
+          justifyContent: 'center',
+          opacity: position === total ? 0.35 : 1,
+        }}
+      >
+        <ChevronRight size={20} color={colors.ink2} />
+      </Pressable>
+      <Pressable
+        testID="decision-dismiss"
+        accessibilityRole="button"
+        disabled={busy}
+        onPress={() => void submit({ action: 'dismiss' })}
+        style={{ minHeight: 44, paddingHorizontal: space.md, justifyContent: 'center' }}
+      >
+        <Text style={{ color: colors.ink3, fontSize: textMin }}>Dismiss this one</Text>
+      </Pressable>
+    </View>
+  );
+
+  return (
+    <View
+      testID="decision-card"
+      style={{
+        marginHorizontal: space.md,
+        marginBottom: space.sm,
+        borderRadius: radii.lg + 2,
+        borderWidth: 1,
+        borderColor: colors.divider,
+        backgroundColor: colors.paperRaised,
+        maxHeight: Math.round(height * 0.6),
+        overflow: 'hidden',
+      }}
+    >
+      {header}
+      <ScrollView
+        style={{ flexShrink: 1 }}
+        contentContainerStyle={{ paddingHorizontal: space.lg, paddingTop: space.xs, gap: space.md }}
+        keyboardShouldPersistTaps="handled"
+      >
+        <Text
+          testID="decision-title"
+          style={{ ...typography.rowTitle, fontSize: 17, lineHeight: 23, color: colors.ink }}
+        >
+          {card.title}
+        </Text>
+        {card.context ? (
+          <View testID="decision-context">
+            <ChatMarkdown content={card.context} color={colors.ink2} selectable={false} />
+          </View>
+        ) : null}
+        {card.images && card.images.length > 0 ? (
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
+            {card.images.map((img, i) => (
+              <Pressable
+                key={`${i}-${img.url}`}
+                testID="decision-image"
+                accessibilityRole="imagebutton"
+                accessibilityLabel={`View ${img.name}`}
+                onPress={() => setViewer({ url: apiUrl(img.url), name: img.name })}
+              >
+                <ServedImage
+                  url={apiUrl(img.url)}
+                  style={{ width: 140, height: 140, borderRadius: radii.sm }}
+                  resizeMode="cover"
+                  accessibilityLabel={img.name}
+                />
+              </Pressable>
+            ))}
+          </View>
+        ) : null}
+        {card.refs && card.refs.length > 0 ? (
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
+            {card.refs.map((r, i) => (
+              <Pressable
+                key={`${i}-${r.label}`}
+                testID="decision-ref"
+                accessibilityRole={r.url ? 'link' : 'text'}
+                disabled={!r.url}
+                onPress={() => {
+                  if (r.url) void Linking.openURL(r.url);
+                }}
+                style={{
+                  minHeight: 36,
+                  justifyContent: 'center',
+                  paddingHorizontal: space.md,
+                  borderWidth: 1,
+                  borderColor: colors.divider,
+                  borderRadius: radii.pill,
+                }}
+              >
+                <Text style={{ color: colors.ink2, fontSize: textMin }}>{r.label}</Text>
+              </Pressable>
+            ))}
+          </View>
+        ) : null}
+        {card.draft ? (
+          <View
+            testID="decision-draft"
+            style={{
+              borderWidth: 1,
+              borderColor: colors.divider,
+              borderRadius: radii.md + 2,
+              backgroundColor: colors.paper,
+            }}
+          >
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                paddingLeft: space.md,
+                gap: space.sm,
+              }}
+            >
+              <Text style={{ flex: 1, color: colors.ink3, fontSize: textMin }}>
+                {card.draft.label}
+                {pending.draft !== undefined && pending.draft !== card.draft.text
+                  ? ' · Edited'
+                  : ''}
+              </Text>
+              <Pressable
+                testID="decision-draft-edit"
+                accessibilityRole="button"
+                accessibilityLabel="Edit the draft"
+                onPress={() => patch(key, { editing: !pending.editing, draft: draftText })}
+                style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}
+              >
+                <Pencil size={18} color={colors.ink2} />
+              </Pressable>
+            </View>
+            {pending.editing ? (
+              <TextInput
+                testID="decision-draft-input"
+                multiline
+                value={draftText ?? ''}
+                onChangeText={(t) => patch(key, { draft: t })}
+                style={{
+                  paddingHorizontal: space.md,
+                  paddingBottom: space.md,
+                  fontSize: 15,
+                  lineHeight: 22,
+                  color: colors.ink,
+                  fontFamily: fonts.body,
+                  textAlignVertical: 'top',
+                }}
+              />
+            ) : (
+              <Text
+                testID="decision-draft-text"
+                style={{
+                  paddingHorizontal: space.md,
+                  paddingBottom: space.md,
+                  fontSize: 15,
+                  lineHeight: 22,
+                  color: colors.ink,
+                }}
+              >
+                {draftText}
+              </Text>
+            )}
+          </View>
+        ) : null}
+      </ScrollView>
+      <View
+        style={{
+          gap: space.sm,
+          padding: space.md,
+          marginTop: space.sm,
+          borderTopWidth: 1,
+          borderTopColor: colors.lineSoft,
+        }}
+      >
+        {error !== null ? (
+          <Text
+            testID="decision-error"
+            accessibilityRole="alert"
+            style={{ color: colors.red, fontSize: textMin }}
+          >
+            {error}
+          </Text>
+        ) : null}
+        {!supported ? (
+          <Text testID="decision-unsupported" style={{ color: colors.ink3, fontSize: textMin }}>
+            This card needs a newer app. You can dismiss it.
+          </Text>
+        ) : null}
+        {supported && card.kind === 'text' ? (
+          <TextInput
+            testID="decision-text"
+            multiline
+            placeholder="Your answer"
+            placeholderTextColor={colors.ink3}
+            value={pending.text}
+            onChangeText={(t) => patch(key, { text: t })}
+            style={field}
+          />
+        ) : supported ? (
+          <TextInput
+            testID="decision-note"
+            multiline
+            placeholder={isAnswer ? 'Reply (optional)' : 'Add a note (optional)'}
+            placeholderTextColor={colors.ink3}
+            value={pending.note}
+            onChangeText={(t) => patch(key, { note: t })}
+            style={field}
+          />
+        ) : null}
+        {card.kind === 'yesno' ? (
+          <View style={{ flexDirection: 'row', gap: space.sm }}>
+            {decisionLabels(card).map((label, i) => (
+              <Pressable
+                key={label}
+                testID={i === 0 ? 'decision-yes' : 'decision-no'}
+                accessibilityRole="button"
+                disabled={busy}
+                onPress={() => answer({ picks: [label] })}
+                style={{ ...(i === 0 ? primary : pill), flex: 1 }}
+              >
+                <Text style={i === 0 ? primaryText : pillText}>{label}</Text>
+              </Pressable>
+            ))}
+          </View>
+        ) : null}
+        {card.kind === 'choice' ? (
+          <View style={{ gap: space.sm }}>
+            {(card.options ?? []).map((opt) => {
+              const on = pending.picks.includes(opt);
+              return (
+                <Pressable
+                  key={opt}
+                  testID="decision-option"
+                  accessibilityRole={card.multi ? 'checkbox' : 'button'}
+                  accessibilityState={card.multi ? { checked: on } : {}}
+                  disabled={busy}
+                  onPress={() =>
+                    card.multi
+                      ? patch(key, {
+                          picks: on
+                            ? pending.picks.filter((p) => p !== opt)
+                            : [...pending.picks, opt],
+                        })
+                      : answer({ picks: [opt] })
+                  }
+                  style={{
+                    ...pill,
+                    justifyContent: 'flex-start',
+                    borderColor: on ? colors.leaf : colors.divider,
+                  }}
+                >
+                  {card.multi ? (
+                    <View
+                      style={{
+                        width: 20,
+                        height: 20,
+                        borderRadius: 5,
+                        borderWidth: 1.5,
+                        borderColor: on ? colors.leaf : colors.ink3,
+                        backgroundColor: on ? colors.leaf : 'transparent',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      }}
+                    >
+                      {on ? <Check size={14} color={colors.onAccent} /> : null}
+                    </View>
+                  ) : null}
+                  <Text style={{ ...pillText, flexShrink: 1 }}>{opt}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        ) : null}
+        {(card.kind === 'choice' && card.multi) || card.kind === 'text' ? (
+          <Pressable
+            testID="decision-send"
+            accessibilityRole="button"
+            accessibilityState={{ disabled: !canSend }}
+            disabled={!canSend}
+            onPress={() =>
+              answer(
+                card.kind === 'text' ? { text: pending.text.trim() } : { picks: pending.picks },
+              )
+            }
+            style={{ ...primary, opacity: canSend ? 1 : 0.4 }}
+          >
+            <Text style={primaryText}>Send</Text>
+          </Pressable>
+        ) : null}
+        {isAnswer ? (
+          <Pressable
+            testID="decision-got-it"
+            accessibilityRole="button"
+            disabled={busy}
+            onPress={() => answer({})}
+            style={primary}
+          >
+            <Text style={primaryText}>Got it</Text>
+          </Pressable>
+        ) : null}
+      </View>
+      {viewer ? (
+        <ZoomableImageViewer url={viewer.url} name={viewer.name} onClose={() => setViewer(null)} />
+      ) : null}
+    </View>
+  );
+}

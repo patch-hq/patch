@@ -15,6 +15,7 @@ import type {
   SnoozeRecord,
   StatusKind,
   TodoItem,
+  DecisionView,
 } from '@patch/wire';
 
 export interface ChatRow {
@@ -94,6 +95,8 @@ export interface ChatRow {
    * Empty until the agent writes a list.
    */
   todos: TodoItem[];
+  /** The chat's open decision cards (spec/09 § `patch_decide`), pinned on the composer. */
+  decisions?: DecisionView[];
   /**
    * Auto-generated one-line "current status" summary of the thread and any
    * action it needs (patch/todo.md § Features to add — "Current status"). Shown

@@ -6,11 +6,13 @@ import {
   creditPause,
   isHostAway,
   modelHasCapability,
+  parseDecisionTurn,
   queueChip,
 } from '@patch/wire';
 import { type ChatEventEntry, useChatStore } from '../../../stores/chatStore';
 import { space, useTheme } from '../../../lib/theme';
 import { MessageBody } from './MessageBody';
+import { DecisionRecordCard } from './DecisionRecordCard';
 import { MessageFooter } from './MessageFooter';
 import type { QueuedActions } from '../../MessageActions';
 import { promoteMessage, unqueueMessage } from '../../../lib/queuedActions';
@@ -48,6 +50,7 @@ export function MessageBubble({
   const chip = queueChip({ position: queuePos ?? 1, delivery: entry.delivery, pause });
   const isUser = (entry.role ?? 'assistant') === 'user';
   const localId = entry.localId;
+  const record = isUser && !entry.queued ? parseDecisionTurn(entry.content ?? '') : null;
   const queued: QueuedActions | undefined =
     entry.queued && queuePos !== undefined && localId !== undefined
       ? {
@@ -61,6 +64,7 @@ export function MessageBubble({
           remove: () => unqueueMessage(chatId, localId),
         }
       : undefined;
+  if (record !== null) return <DecisionRecordCard record={record} />;
   return (
     <View
       testID={isUser ? 'message-user' : 'message-assistant'}
