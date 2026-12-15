@@ -314,9 +314,10 @@ test.describe('Tasks grouping', () => {
     const add = page.getByTestId('task-new-chat-task-timesheet');
     await expect(add).toBeFocused();
     await expect(add).toBeVisible();
-    expect(await add.evaluate((el) => getComputedStyle(el.closest('.row-tools')!).opacity)).toBe(
-      '1',
-    );
+    // The tools fade in, so the opacity is polled rather than read once mid-transition.
+    await expect
+      .poll(() => add.evaluate((el) => getComputedStyle(el.closest('.row-tools')!).opacity))
+      .toBe('1');
   });
 
   test('with the experimental switch off nothing about tasks is drawn', async ({ page }) => {
