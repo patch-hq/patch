@@ -138,8 +138,8 @@ export class ChatSpawner {
     // re-derived later: a chat created today under `auto` stays on `auto` when
     // the host default is raised tomorrow.
     const permissionMode = req.permissionMode ?? host.permissionMode.defaultFor(model);
-    // spec/10 § Folder accounts — a spawn naming no account takes its folder's.
-    const preferredAccountId = req.preferredAccountId ?? host.opts.folderAccount?.(folder, model);
+    // spec/10 § Folder accounts — the folder's account outranks one a spawn names.
+    const preferredAccountId = host.opts.folderAccount?.(folder, model) ?? req.preferredAccountId;
     const meta: ChatMeta = {
       chatId,
       folder,

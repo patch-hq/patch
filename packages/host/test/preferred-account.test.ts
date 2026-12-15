@@ -51,7 +51,18 @@ describe("a folder's account", () => {
     const inFolder = await daemon.spawner.spawn({ folder });
     expect(metaStore.read(inFolder)?.preferredAccountId).toBe('bc');
     const named = await daemon.spawner.spawn({ folder, preferredAccountId: 'a2' });
-    expect(metaStore.read(named)?.preferredAccountId).toBe('a2');
+    expect(metaStore.read(named)?.preferredAccountId).toBe('bc');
+  });
+
+  it('locks chats that already exist when the rule is applied', async () => {
+    let rule: string | undefined;
+    const { daemon, folder, metaStore } = setup({ folderAccount: () => rule });
+    const free = await daemon.spawner.spawn({ folder });
+    const pinned = await daemon.spawner.spawn({ folder, preferredAccountId: 'a2' });
+    rule = 'bc';
+    daemon.settings.applyFolderAccounts();
+    expect(metaStore.read(free)?.preferredAccountId).toBe('bc');
+    expect(metaStore.read(pinned)?.preferredAccountId).toBe('bc');
   });
 
   it('leaves a spawn Automatic when the folder has no account', async () => {
