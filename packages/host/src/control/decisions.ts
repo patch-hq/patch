@@ -2,7 +2,8 @@
 // Every image is checked and published before anything is stored, so a bad card posts nothing.
 
 import { createHash } from 'node:crypto';
-import { basename } from 'node:path';
+import { statSync } from 'node:fs';
+import { basename, join, resolve, sep } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import type { DecisionImage, WireEvent } from '@patch/wire';
 import { decide, decisions } from '@patch/wire/control';
@@ -35,6 +36,27 @@ export function registerDecisions(app: FastifyInstance, kit: RouteKit, deps: Dec
   kit.route(app, decide, async ({ body: { cards, callerChatId } }) => {
     limit(`decide:${callerChatId}`);
     const state = chatOrRefuse(callerChatId);
+
+    // A path ref opens a file in the chat's folder, so it must name one that is there.
+    const root = resolve(state.folder);
+    cards.forEach((card, c) => {
+      for (const ref of card.refs ?? []) {
+        if (ref.path === undefined) continue;
+        const target = resolve(join(root, ref.path));
+        if (target !== root && !target.startsWith(root + sep)) {
+          throw refuse(
+            400,
+            'invalid_input',
+            `card ${c + 1}: ref ${ref.path} is outside the chat folder`,
+          );
+        }
+        try {
+          statSync(target);
+        } catch {
+          throw refuse(400, 'invalid_input', `card ${c + 1}: ref ${ref.path} does not exist`);
+        }
+      }
+    });
 
     const read = cards.map((card, c) =>
       (card.images ?? []).map((path) => {

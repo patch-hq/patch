@@ -4,7 +4,7 @@
 // cards answer with Send. Settling a card steps to the next.
 
 import type { JSX } from 'react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { create } from 'zustand';
 import {
   Check,
@@ -52,6 +52,12 @@ export const useDecisionDraftStore = create<DecisionDraftStore>((set) => ({
     }),
 }));
 
+/** How long a settled card may stay open on chat.state before it is shown again. */
+export const CONFIRM_MS = 15_000;
+
+/** Only web links open from a ref; anything else from an older host shows as its label. */
+const isWebLink = (url: string): boolean => /^https?:\/\//i.test(url);
+
 export interface DeckEntry {
   chatId: string;
   card: DecisionView;
@@ -87,6 +93,8 @@ export function DecisionDeck({ entries }: { entries: DeckEntry[] }): JSX.Element
   const found = visible.findIndex((e) => e.card.id === currentId);
   const index = found === -1 ? 0 : found;
   const entry = visible[index];
+  const liveIds = useRef<ReadonlySet<string>>(new Set());
+  liveIds.current = new Set(entries.map((e) => e.card.id));
 
   useEffect(() => {
     // Forget optimistic hides once the server agrees the card is gone.
@@ -107,18 +115,30 @@ export function DecisionDeck({ entries }: { entries: DeckEntry[] }): JSX.Element
     setErrors(({ [card.id]: _old, ...rest }) => rest);
     setSettled((s) => new Set(s).add(card.id));
     setCurrentId(visible[index + 1]?.card.id ?? visible[index - 1]?.card.id ?? null);
-    try {
-      await api.settleDecision(chatId, card.id, action);
-      useDecisionDraftStore.getState().clear(card.id);
-    } catch (err) {
+    const restore = (message: string): void => {
       setSettled((s) => {
         const next = new Set(s);
         next.delete(card.id);
         return next;
       });
       setCurrentId(card.id);
-      setErrors((e) => ({ ...e, [card.id]: err instanceof Error ? err.message : String(err) }));
+      setErrors((e) => ({ ...e, [card.id]: message }));
+    };
+    try {
+      await api.settleDecision(chatId, card.id, action);
+    } catch (err) {
+      restore(err instanceof Error ? err.message : String(err));
+      return;
     }
+    // The server only forwards the answer; the host settles it and drops the card from
+    // chat.state. A card still open after that has not been settled, so it comes back.
+    setTimeout(() => {
+      if (liveIds.current.has(card.id)) {
+        restore('The host has not confirmed this answer. Try again.');
+      } else {
+        useDecisionDraftStore.getState().clear(card.id);
+      }
+    }, CONFIRM_MS);
   };
 
   return (
@@ -141,6 +161,14 @@ function RefChip({
   chatId: string;
   r: NonNullable<DecisionView['refs']>[number];
 }): JSX.Element {
+  if (r.url !== undefined && !isWebLink(r.url)) {
+    return (
+      <span className="dc-ref" data-testid="decision-ref">
+        <Link2 size={14} aria-hidden />
+        {r.label}
+      </span>
+    );
+  }
   if (r.url !== undefined) {
     return (
       <a
@@ -201,14 +229,14 @@ function DecisionCard({
   const picks = saved?.picks ?? [];
   const draftText = saved?.draft ?? card.draft?.text;
   const draftEdited = card.draft !== undefined && draftText !== card.draft.text;
+  // An emptied draft cannot be approved: it would silently send the original.
+  const draftEmpty = card.draft !== undefined && (draftText ?? '').trim() === '';
   const [editing, setEditing] = useState(draftEdited);
   const [lightbox, setLightbox] = useState<string | null>(null);
 
   const extras = (): Pick<DecisionAction, 'note' | 'draft'> => ({
     ...(note.trim() !== '' ? { note: note.trim() } : {}),
-    ...(draftEdited && draftText !== undefined && draftText.trim() !== ''
-      ? { draft: draftText }
-      : {}),
+    ...(draftEdited && draftText !== undefined ? { draft: draftText } : {}),
   });
   const answer = (a: Omit<DecisionAction, 'action' | 'note' | 'draft'>): void =>
     onSettle({ action: 'answer', ...a, ...extras() });
@@ -220,7 +248,8 @@ function DecisionCard({
     : isMulti
       ? { action: 'answer', picks, ...extras() }
       : null;
-  const canSend = sendAction !== null && decisionAnswerProblem(card, sendAction) === null;
+  const canSend =
+    sendAction !== null && !draftEmpty && decisionAnswerProblem(card, sendAction) === null;
   const send = (): void => {
     if (sendAction && canSend) onSettle(sendAction);
   };
@@ -355,6 +384,11 @@ function DecisionCard({
             {error}
           </p>
         ) : null}
+        {draftEmpty ? (
+          <p className="dc-error" role="alert" data-testid="decision-draft-empty">
+            The draft is empty.
+          </p>
+        ) : null}
         <textarea
           className="dc-note"
           rows={1}
@@ -388,6 +422,7 @@ function DecisionCard({
                 type="button"
                 className={i === 0 ? 'yes' : 'no'}
                 data-testid={i === 0 ? 'decision-yes' : 'decision-no'}
+                disabled={draftEmpty}
                 onClick={() => answer({ picks: [l] })}
               >
                 {i === 0 ? <Check size={16} aria-hidden /> : <X size={16} aria-hidden />}
@@ -419,6 +454,7 @@ function DecisionCard({
                   type="button"
                   className={`dc-option${isMulti ? ' multi' : ''}${on ? ' on' : ''}`}
                   data-testid="decision-option"
+                  disabled={draftEmpty && !isMulti}
                   {...(isMulti ? { role: 'checkbox', 'aria-checked': on } : {})}
                   onClick={() =>
                     isMulti

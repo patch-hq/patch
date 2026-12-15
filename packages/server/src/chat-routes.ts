@@ -30,6 +30,7 @@ import {
   ReminderEvery,
   TodoItem,
   DecisionAction,
+  decisionAnswerProblem,
 } from '@patch/wire';
 import type {
   ChatArtifactEvent,
@@ -2323,11 +2324,21 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRoutesDeps): 
         }
         const chat = deps.chatRegistry.get(req.params.id);
         if (!chat) return sendUnknownChat(reply, req.params.id);
-        if (!chat.decisions.some((d) => d.id === req.params.decisionId)) {
+        const card = chat.decisions.find((d) => d.id === req.params.decisionId);
+        if (!card) {
           return reply.code(409).send({
             error: 'decision_not_open',
             message: 'That decision is no longer open.',
           });
+        }
+        // Checked here as well as on the host: the host's refusal reaches no one, so an answer
+        // that does not fit must be refused while the surface is still waiting on this reply.
+        const problem =
+          parsed.data.draft !== undefined && card.draft === undefined
+            ? 'this card has no draft to edit'
+            : decisionAnswerProblem(card, parsed.data);
+        if (problem !== null) {
+          return reply.code(400).send({ error: 'decision_answer_invalid', message: problem });
         }
         deps.hostLink.send(auth.surfaceId, {
           type: 'chat.decision_request',

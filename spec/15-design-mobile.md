@@ -233,7 +233,7 @@ Artifacts (`14-design-web.md` § Artifacts). A published artifact appears in the
 
 ### Decision cards
 
-The chat's open decision cards sit above the composer, under the Needs you card, as on web (`14-design-web.md` § Decision cards): one at a time with `2 of 5`, arrows and `Dismiss this one`, the same parts in the same order, 44 dp targets, pill-shaped buttons and note field, and images that open full screen. Answer turns draw as the same decision record.
+The chat's open decision cards sit above the composer, under the Needs you card, as on web (`14-design-web.md` § Decision cards): one at a time with `2 of 5`, arrows and `Dismiss this one`, the same parts in the same order, 44 dp targets, pill-shaped buttons and note field, and images that open full screen. A ref opens an http(s) URL in the browser, a Pad on the Pad screen, and a `.md` or `.docx` path in the document editor; any other ref is shown as its label only. The card stays up until the host drops it from `chat.state`, so an answer that never lands leaves it showing. Answer turns draw as the same decision record.
 
 ### Composer
 

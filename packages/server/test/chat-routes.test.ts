@@ -2182,6 +2182,12 @@ describe('chat REST routes', () => {
       });
       expect((await post('d2', { action: 'dismiss' })).statusCode).toBe(409);
       expect((await post('d1', { action: 'maybe' })).statusCode).toBe(400);
+      const misfit = await post('d1', { action: 'answer', picks: ['Maybe'] });
+      expect(misfit.statusCode).toBe(400);
+      expect(misfit.json()).toMatchObject({ error: 'decision_answer_invalid' });
+      expect((await post('d1', { action: 'answer', picks: ['Yes'], draft: 'x' })).statusCode).toBe(
+        400,
+      );
       expect((await post('d1', { action: 'dismiss' })).statusCode).toBe(200);
     } finally {
       await built.app.close();

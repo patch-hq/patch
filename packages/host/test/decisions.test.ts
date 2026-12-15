@@ -107,7 +107,20 @@ describe('patch_decide', () => {
         (await t.post([{ kind: 'text', title: 'pic', images: ['missing.png'] }])).statusCode,
       ).toBe(400);
       expect(t.daemon.stateEvent.build(t.chatId)!.decisions).toEqual([]);
+      expect(
+        (await t.post([{ kind: 'text', title: 'r', refs: [{ label: 'x', path: '../etc' }] }]))
+          .statusCode,
+      ).toBe(400);
+      expect(
+        (await t.post([{ kind: 'text', title: 'r', refs: [{ label: 'x', path: 'gone.md' }] }]))
+          .statusCode,
+      ).toBe(400);
+      expect(t.daemon.stateEvent.build(t.chatId)!.decisions).toEqual([]);
       expect(t.wire.filter((e) => e.type === 'notify')).toHaveLength(0);
+      expect(
+        (await t.post([{ kind: 'text', title: 'r', refs: [{ label: 'x', path: 'notes.txt' }] }]))
+          .statusCode,
+      ).toBe(200);
     } finally {
       await t.app.close();
       t.daemon.shutdown();
@@ -153,7 +166,7 @@ describe('settling a decision', () => {
           chatId: t.chatId,
           fromUser: true,
           message:
-            '[Decision] Send this to Mum?\nAnswer: Send\nDraft (edited):\nHi Mum x\nNote: drop the fan question',
+            '[Decision] Send this to Mum?\nDraft (edited) - WhatsApp to Mum:\nHi Mum x\nAnswer: Send\nNote: drop the fan question',
         }),
       );
       expect(t.daemon.stateEvent.build(t.chatId)!.decisions).toEqual([]);
@@ -191,6 +204,25 @@ describe('settling a decision', () => {
         'acknowledged',
         'dismissed',
       ]);
+    } finally {
+      await t.app.close();
+      t.daemon.shutdown();
+    }
+  });
+
+  it('puts the card back up when the answer turn cannot be queued', async () => {
+    const t = await setup();
+    try {
+      const { ids } = (await t.post([{ kind: 'text', title: 'Name?' }])).json() as {
+        ids: string[];
+      };
+      vi.spyOn(t.daemon.pump, 'sendInput').mockRejectedValue(new Error('queue failed'));
+      await expect(
+        t.daemon.decisions.settle(t.chatId, ids[0]!, { action: 'answer', text: 'Bob' }),
+      ).rejects.toThrow(/queue failed/);
+      expect(t.daemon.stateEvent.build(t.chatId)!.decisions?.map((d) => d.id)).toEqual(ids);
+      expect(t.daemon.decisions.list(t.chatId)[0]).toMatchObject({ status: 'open' });
+      expect(t.daemon.decisions.list(t.chatId)[0]).not.toHaveProperty('answer');
     } finally {
       await t.app.close();
       t.daemon.shutdown();
