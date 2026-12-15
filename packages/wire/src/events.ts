@@ -3419,6 +3419,23 @@ export const SharedSettings = z
      */
     backgroundAccount: z.string().min(1).default(BACKGROUND_ACCOUNT_AUTO),
     /**
+     * The Claude account a folder's chats start on (spec/10 § Choosing an
+     * account — folder accounts): a chat, job run or agent spawned in the folder
+     * (or inside it) on that host is locked to it unless its spawn names another.
+     * One entry per host and folder; set by the user, never by an agent.
+     */
+    folderAccounts: z
+      .array(
+        z
+          .object({
+            hostId: z.string().min(1),
+            folder: z.string().min(1),
+            accountId: z.string().min(1),
+          })
+          .strict(),
+      )
+      .default([]),
+    /**
      * Whether an agent's `patch_call` rings (spec/07 § Agent-initiated voice).
      * Off: the tool answers that the user has turned calls off and nothing
      * rings. Defaulted so a settings snapshot from an older server still reads.
@@ -3659,6 +3676,7 @@ export const DEFAULT_SHARED_SETTINGS: SharedSettings = {
   claudeSettingsJson: '',
   accountStrategy: { claude: 'priority', codex: 'priority' },
   backgroundAccount: BACKGROUND_ACCOUNT_AUTO,
+  folderAccounts: [],
   jobAutonomyPrompt: DEFAULT_JOB_AUTONOMY_PROMPT,
   agentsCanCall: true,
   agentCallAutoAnswer: false,

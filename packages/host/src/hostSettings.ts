@@ -84,6 +84,7 @@ const LIVE = [
   'meetingTranscriptionModel',
   'accountStrategy',
   'backgroundAccount',
+  'folderAccounts',
 ] as const satisfies readonly (keyof SharedSettings)[];
 
 type Live = Pick<SharedSettings, (typeof LIVE)[number]> & {

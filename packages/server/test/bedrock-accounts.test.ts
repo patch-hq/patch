@@ -408,6 +408,18 @@ describe('Bedrock accounts in the shared settings', () => {
     svc.remove('claude-code', id);
     expect(svc.current().backgroundAccount).toBe('auto');
   });
+
+  it('folderAccounts names Claude accounts, and a removed account takes its rules with it', async () => {
+    const svc = await ready();
+    const rule = { hostId: 'mac', folder: '/p/bcyc', accountId: 'nope' };
+    expect(svc.current().folderAccounts).toEqual([]);
+    expect(() => svc.update({ folderAccounts: [rule] })).toThrow(/No Claude account nope/);
+    const { id } = await svc.addBedrock(WORK);
+    svc.update({ folderAccounts: [{ ...rule, accountId: id }] });
+    expect(make().current().folderAccounts).toEqual([{ ...rule, accountId: id }]);
+    svc.remove('claude-code', id);
+    expect(svc.current().folderAccounts).toEqual([]);
+  });
 });
 
 describe('Bedrock account routes', () => {

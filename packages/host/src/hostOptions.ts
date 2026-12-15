@@ -113,6 +113,8 @@ export interface HostOptions {
    * child on its parent's model.
    */
   agentDefaultModel?: () => string | undefined;
+  /** The account the user set for `folder` that can run `model`, if any (spec/10 § Folder accounts). */
+  folderAccount?: (folder: string, model: string | undefined) => string | undefined;
   /**
    * Every model id this host's catalogue currently offers (spec/02 § Model
    * catalogue), used to validate a mid-chat model change (spec/04 § Model).
