@@ -93,6 +93,7 @@ export const sendTo = route({
     ok: z.boolean(),
     queued: z.boolean(),
     duplicate: z.boolean().optional(),
+    targetChatName: z.string().optional(),
     targetWasArchived: z.boolean().optional(),
     note: z.string().optional(),
   }),

@@ -1517,6 +1517,25 @@ describe('C1 Control IPC: POST /internal/send-to', () => {
     }
   });
 
+  it('names the target chat in the result', async () => {
+    const { daemon, jobs, folder } = setup();
+    const callerChatId = await daemon.spawner.spawn({ folder });
+    const targetChatId = await daemon.spawner.spawn({ folder, name: 'Deploys' });
+    const app = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon, jobs }));
+    try {
+      const res = await app.inject({
+        method: 'POST',
+        url: '/internal/send-to',
+        headers: AUTH,
+        payload: { chatId: targetChatId, message: 'hi', callerChatId },
+      });
+      expect(res.statusCode).toBe(200);
+      expect(res.json().targetChatName).toBe('Deploys');
+    } finally {
+      await app.close();
+    }
+  });
+
   it('404s an unknown target chat', async () => {
     const { daemon, jobs } = setup();
     const app = await buildControl(

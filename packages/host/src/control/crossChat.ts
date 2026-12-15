@@ -106,10 +106,13 @@ export function registerCrossChat(app: FastifyInstance, kit: RouteKit, deps: Cro
       throw err instanceof Refusal ? err : relayRefusal(err, chatId);
     }
     if (outcome.duplicate) return { ok: true, queued: true, duplicate: true };
+    const targetChatName = daemon.chatState.get(chatId)?.name ?? undefined;
+    const named = targetChatName !== undefined ? { targetChatName } : {};
     if (outcome.targetWasArchived) {
       return {
         ok: true,
         queued: outcome.queued,
+        ...named,
         targetWasArchived: true,
         note: 'The target chat was archived. The message un-archived it and it is running again.',
       };
@@ -118,9 +121,10 @@ export function registerCrossChat(app: FastifyInstance, kit: RouteKit, deps: Cro
       ? {
           ok: true,
           queued: true,
-          note: `The computer that chat ${chatId} lives on is offline. The message is held and the chat will get it, in order, when the computer is back.`,
+          ...named,
+          note: `The computer that chat ${targetChatName ?? chatId} lives on is offline. The message is held and the chat will get it, in order, when the computer is back.`,
         }
-      : { ok: true, queued: outcome.queued };
+      : { ok: true, queued: outcome.queued, ...named };
   });
 
   // patch_send_back.
