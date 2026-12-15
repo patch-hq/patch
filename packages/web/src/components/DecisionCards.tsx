@@ -244,6 +244,15 @@ function DecisionCard({
         </span>
         <button
           type="button"
+          className="dc-dismiss"
+          data-testid="decision-dismiss"
+          title="Dismiss this card without replying"
+          onClick={() => onSettle({ action: 'dismiss' })}
+        >
+          Dismiss this one
+        </button>
+        <button
+          type="button"
           className="dc-icon"
           aria-label="Previous decision"
           data-testid="decision-prev"
@@ -261,15 +270,6 @@ function DecisionCard({
           onClick={onNext}
         >
           <ChevronRight size={16} aria-hidden />
-        </button>
-        <button
-          type="button"
-          className="dc-dismiss"
-          data-testid="decision-dismiss"
-          title="Dismiss this card without replying"
-          onClick={() => onSettle({ action: 'dismiss' })}
-        >
-          Dismiss this one
         </button>
       </div>
       <div className="dc-body">

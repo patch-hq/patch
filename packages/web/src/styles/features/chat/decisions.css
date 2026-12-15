@@ -54,21 +54,21 @@
   color: var(--ink);
 }
 .dc-dismiss {
-  margin-left: 4px;
+  margin-right: 4px;
   min-height: 32px;
   padding: 0 10px;
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
-  color: var(--ink-3);
+  color: var(--danger);
   font: inherit;
   font-size: var(--text-min);
   font-weight: 400;
   cursor: pointer;
 }
 .dc-dismiss:hover {
-  background: var(--bg-soft);
-  color: var(--ink);
+  background: var(--danger-tint);
+  color: var(--danger);
 }
 .dc-icon[disabled] {
   opacity: 0.35;
