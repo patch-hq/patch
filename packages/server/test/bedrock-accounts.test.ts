@@ -420,6 +420,39 @@ describe('Bedrock accounts in the shared settings', () => {
     svc.remove('claude-code', id);
     expect(svc.current().folderAccounts).toEqual([]);
   });
+
+  it('folderAccounts refuses a second rule for the same host and folder, however the path is written', async () => {
+    const svc = await ready();
+    const { id } = await svc.addBedrock(WORK);
+    const other = await svc.addBedrock({ ...WORK, label: 'Other AWS', awsProfile: 'other' });
+    const rule = { hostId: 'mac', folder: '/p/bcyc', accountId: id };
+    const refused = (rules: (typeof rule)[]) => {
+      try {
+        svc.update({ folderAccounts: rules });
+      } catch (e) {
+        return e;
+      }
+      return undefined;
+    };
+    for (const twin of [
+      { ...rule, accountId: other.id },
+      { ...rule, folder: '/p/bcyc/' },
+      { ...rule, folder: '/p//bcyc' },
+      { ...rule, folder: '/p/x/../bcyc' },
+    ]) {
+      expect(refused([rule, twin])).toMatchObject({ status: 400, code: 'invalid_input' });
+    }
+    expect(svc.current().folderAccounts).toEqual([]);
+    svc.update({
+      folderAccounts: [
+        rule,
+        { ...rule, hostId: 'other' },
+        { ...rule, folder: '/p/bcyc/deep' },
+        { hostId: 'mac', folder: '/', accountId: id },
+      ],
+    });
+    expect(svc.current().folderAccounts).toHaveLength(4);
+  });
 });
 
 describe('Bedrock account routes', () => {

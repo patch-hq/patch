@@ -36,7 +36,7 @@ import { hostSecrets, tokenExpiry, refreshOpenAI, refreshClaude } from './provid
 
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, posix } from 'node:path';
 import type { Logger } from 'pino';
 import { DEFAULT_VOICE_AGENT } from '@patch/wire/audio';
 import {
@@ -1493,10 +1493,21 @@ export class SharedSettingsService {
     ) {
       throw new SettingsError(400, 'invalid_input', `No Claude account ${background}`);
     }
+    const ruled = new Set<string>();
     for (const rule of parsed.data.folderAccounts ?? []) {
       if (!this.secrets.claude.some((a) => a.id === rule.accountId)) {
         throw new SettingsError(400, 'invalid_input', `No Claude account ${rule.accountId}`);
       }
+      const folder = posix.normalize(rule.folder).replace(/(?<=.)\/+$/, '');
+      const key = `${rule.hostId}\u0000${folder}`;
+      if (ruled.has(key)) {
+        throw new SettingsError(
+          400,
+          'invalid_input',
+          `More than one folder account for ${folder} on ${rule.hostId}`,
+        );
+      }
+      ruled.add(key);
     }
     const callModel = parsed.data.elevenLabsModel;
     if (callModel !== undefined && callModel !== this.settings.elevenLabsModel) {
