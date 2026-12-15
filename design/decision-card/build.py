@@ -107,7 +107,7 @@ def web_card(deck, i, note='', editing=False, draft_text=None, hover=None):
         to, text = d['draft']
         text = draft_text or text
         inner = (f'<textarea class="dc-draft-input" rows="3">{text}</textarea>' if editing else f'<div class="dc-draft-text">{text}</div>')
-        body.append(f'<div class="dc-draft{" editing" if editing else ""}"><div class="dc-draft-head">{ic("msg", 14)}<span>{to}</span>'
+        body.append(f'<div class="dc-draft{" editing" if editing else ""}"><div class="dc-draft-head"><span>{to}</span>'
                     f'{"<span class=dc-edited>Edited</span>" if editing else f"<button class=dc-icon aria-label=Edit title=Edit>{ic("edit", 14)}</button>"}</div>{inner}</div>')
     if d['kind'] == 'text':
         foot = (f'<div class="dc-foot"><textarea class="dc-note" rows="1" placeholder="Your answer">{note}</textarea>'
@@ -216,7 +216,7 @@ def phone_card(deck, i, note=''):
         b.append('<div class="pd-refs">' + ''.join(f'<span class="pd-ref">{ic(k, 14)}{t}</span>' for k, t in d['refs']) + '</div>')
     if d.get('draft'):
         to, text = d['draft']
-        b.append(f'<div class="pd-draft"><div class="h">{ic("msg", 14)}<span>{to}</span><span class="e">{ic("edit", 18)}</span></div><div class="t">{text}</div></div>')
+        b.append(f'<div class="pd-draft"><div class="h"><span>{to}</span><span class="e">{ic("edit", 18)}</span></div><div class="t">{text}</div></div>')
     yes, no = d['labels']
     f = (f'<div class="pd-foot"><div class="pd-note{"" if note else " ph"}">{note or "Add a note (optional)"}</div>'
          f'<div class="pd-verdict"><div class="y">{ic("check", 18)}{yes}</div><div>{ic("x", 18)}{no}</div></div></div>')

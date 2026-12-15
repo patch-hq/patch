@@ -12,7 +12,6 @@ import {
   ChevronRight,
   FileText,
   Link2,
-  MessageCircle,
   PanelsTopLeft,
   Pencil,
   X,
@@ -316,7 +315,6 @@ function DecisionCard({
         {card.draft ? (
           <div className={`dc-draft${editing ? ' editing' : ''}`} data-testid="decision-draft">
             <div className="dc-draft-head">
-              <MessageCircle size={14} aria-hidden />
               <span>{card.draft.label}</span>
               {draftEdited ? (
                 <span className="dc-edited" data-testid="decision-draft-edited">
