@@ -582,8 +582,8 @@ a.drop-target,
   color: var(--ink-2);
 }
 .add-task-tick {
-  width: 16px;
-  height: 16px;
+  width: 18px;
+  height: 18px;
   box-sizing: border-box;
   border: 1.5px dashed var(--ink-faint);
   border-radius: 50%;
@@ -592,6 +592,11 @@ a.drop-target,
 }
 
 /* Dragging in the Tasks view (spec/14 § Dragging in the sidebar). */
+/* The list contains its first block's top margin, so the gap above the first
+   row is still over the list and a drop there lands first. */
+.tasks-list {
+  display: flow-root;
+}
 .task-row,
 .task-area > .folder-head {
   position: relative;
@@ -602,7 +607,7 @@ a.drop-target,
 }
 .drag-grip {
   position: absolute;
-  left: -12px;
+  left: 0;
   top: 50%;
   transform: translateY(-50%);
   display: none;
@@ -610,7 +615,7 @@ a.drop-target,
   pointer-events: none;
 }
 .task-area > .folder-head .drag-grip {
-  left: 4px;
+  left: 2px;
 }
 .task-row:hover .drag-grip,
 .task-area > .folder-head:hover .drag-grip {

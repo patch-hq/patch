@@ -10,8 +10,9 @@ import { focusedRef } from '../model/select.js';
 import type { Ref } from '../model/types.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { useComposerAttachmentStore } from '../stores/composerAttachmentStore.js';
+import { useTasksStore } from '../stores/tasksStore.js';
 
-function DraftRow({ draft, title }: { draft: Draft; title: string }): JSX.Element {
+export function DraftRow({ draft, title }: { draft: Draft; title: string }): JSX.Element {
   const ref: Ref = { kind: 'newChat', draft: draft.id };
   const open = useOpenable(ref);
   const active = useLayoutStore((s) => {
@@ -64,19 +65,57 @@ function DraftRow({ draft, title }: { draft: Draft; title: string }): JSX.Elemen
   );
 }
 
+/** What a draft row reads: its text, else its first attachment's name, cut to 42 characters. */
+function draftTitle(
+  d: Draft,
+  attachments: ReturnType<typeof useComposerAttachmentStore.getState>['byKey'],
+): string {
+  const text = d.text.trim() || (attachments[d.id]?.[0]?.name ?? '');
+  const chars = Array.from(text);
+  return chars.length > 42 ? `${chars.slice(0, 42).join('')}…` : text;
+}
+
+/** The kept drafts, newest first. */
+function useKeptDrafts(): Draft[] {
+  const drafts = useDraftStore((s) => s.drafts);
+  const order = useDraftStore((s) => s.order);
+  return order.map((id) => drafts[id]).filter((d): d is Draft => !!d && isKeptDraft(d));
+}
+
+/** Drafts started from this task (spec/14 § Tasks view): drawn under it, not in Drafts. */
+export function TaskDrafts({ taskId }: { taskId: string }): JSX.Element | null {
+  const rows = useKeptDrafts();
+  const draftTask = useTasksStore((s) => s.draftTask);
+  const attachments = useComposerAttachmentStore((s) => s.byKey);
+  const mine = rows.filter((d) => draftTask[d.id] === taskId);
+  if (mine.length === 0) return null;
+  return (
+    <>
+      {mine.map((d) => (
+        <DraftRow key={d.id} draft={d} title={draftTitle(d, attachments)} />
+      ))}
+    </>
+  );
+}
+
 /**
  * Drafts section (spec/14 § New chat drafts) — unsent new chats the user has
  * text in but hasn't sent. Only drafts with actual text show (a blank just-
  * opened draft isn't clutter). Clicking a row reopens that draft; × discards.
  */
-export function DraftsSection(): JSX.Element | null {
-  const drafts = useDraftStore((s) => s.drafts);
-  const order = useDraftStore((s) => s.order);
+export function DraftsSection({
+  underTasks = false,
+}: {
+  underTasks?: boolean;
+}): JSX.Element | null {
   // Re-render when a draft gains or loses its attachments.
   const attachments = useComposerAttachmentStore((s) => s.byKey);
-  const rows = order
-    .map((id) => drafts[id])
-    .filter((d): d is NonNullable<typeof d> => !!d && isKeptDraft(d));
+  const draftTask = useTasksStore((s) => s.draftTask);
+  const tasks = useTasksStore((s) => s.tasks);
+  // In the Tasks view a draft started from a task is drawn under that task.
+  const rows = useKeptDrafts().filter(
+    (d) => !(underTasks && tasks.some((t) => t.id === draftTask[d.id])),
+  );
 
   // A saved draft appears without the user expanding anything, and the band it
   // appears in may well be scrolled away from its top (opening Channels leaves
@@ -109,10 +148,7 @@ export function DraftsSection(): JSX.Element | null {
         Drafts
       </div>
       {rows.map((d) => {
-        const text = d.text.trim() || (attachments[d.id]?.[0]?.name ?? '');
-        const chars = Array.from(text);
-        const title = chars.length > 42 ? `${chars.slice(0, 42).join('')}…` : text;
-        return <DraftRow key={d.id} draft={d} title={title} />;
+        return <DraftRow key={d.id} draft={d} title={draftTitle(d, attachments)} />;
       })}
     </section>
   );

@@ -46,7 +46,7 @@ export function ChatList({ model }: { model: SidebarModel }): JSX.Element {
           <div className="pinned-div" />
         </section>
       ) : null}
-      {attentionOnly ? null : <DraftsSection />}
+      {attentionOnly ? null : <DraftsSection underTasks={tasksView !== null} />}
       {loading ? <Skeleton /> : null}
       {!loading && hydrated && !hasChats && !attentionOnly ? (
         <div className="sb-empty" data-testid="sidebar-empty">

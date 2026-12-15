@@ -1,0 +1,25 @@
+/* Proposed changes only; everything else is the app's real.css / phone.css. */
+
+/* Web — grips sit inside the sidebar column instead of hanging off its left edge. */
+.task-row .drag-grip { left: 0; }
+.task-area > .folder-head .drag-grip { left: 2px; }
+.task-row, .task-area > .folder-head { position: relative; }
+.drag-grip { position: absolute; top: 50%; transform: translateY(-50%); display: inline-flex; color: var(--ink-faint); pointer-events: none; }
+
+/* Web — pluses and the row-tool buttons read at a normal tap size. */
+.task-row .pin-btn { width: 24px; height: 24px; }
+.add-task-tick { width: 18px; height: 18px; }
+.add-task-tick svg { width: 12px; height: 12px; }
+.add-area svg { width: 16px; height: 16px; }
+
+/* Phone — area titles at header size, + glyphs larger, and room below a new-area field. */
+.m-head { font: 700 18px/24px Inter, system-ui, sans-serif; padding: 18px 16px 8px; }
+.m-add svg, .m-empty svg, .m-addarea svg { width: 24px; height: 24px; }
+.m-addarea { font: 700 16px/22px Inter, system-ui, sans-serif; }
+.m-addarea.is-adding .m-field { flex: 1; border-bottom: 2px solid var(--accent, #3a7); color: var(--ink, #222); }
+.m-addarea.is-adding .m-field i { display: inline-block; width: 1px; height: 18px; background: currentColor; margin-left: 2px; vertical-align: text-bottom; }
+.m-addarea.is-adding { display: flex; align-items: center; gap: 8px; margin-bottom: 64px; }
+
+/* Phone — the empty task's New chat line lines up with the chat cards above it. */
+.m-empty { margin-left: -10px; padding-top: 4px; }
+.m-addarea .m-save { display: block; margin-top: 12px; padding: 12px 0; text-align: center; border: 1px solid var(--line-soft, #ddd); border-radius: 10px; font: 700 14px/20px Inter, system-ui, sans-serif; color: var(--ink, #222); }

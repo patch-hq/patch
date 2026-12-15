@@ -201,11 +201,11 @@ An always-visible segmented switch above the sort switch (hidden in Batch view) 
 
 ### Tasks view
 
-The `Tasks` grouping (`04-chats-and-folders.md` § Tasks) draws the active chats under the user's areas and tasks instead of their projects. Pinned, Drafts and everything below the chat list are unchanged; a pinned chat in a task is drawn under its task, not in Pinned.
+The `Tasks` grouping (`04-chats-and-folders.md` § Tasks) draws the active chats under the user's areas and tasks instead of their projects. Pinned, Drafts and everything below the chat list are unchanged, except that a draft started from a task is drawn under it (below); a pinned chat in a task is drawn under its task, not in Pinned.
 
 - **Area** — a header drawn exactly like a project header (uppercase label, chevron, collapses with a muted count, collapse remembered per browser). Right-click: Rename area, Delete area (confirm naming how many tasks go with it).
 - **`New task`** — the last line of every expanded area, drawn like a task with a dashed circle and quiet text. Clicking it turns it into an input with the cursor in it; ⏎ creates the task, Esc or a blank ⏎ cancels.
-- **Task** — a row on the chat row's own grid: an empty tick circle in the status column, the task name in semibold, and the number of its open chats in the top-right slot. Hover replaces the count with `+` (new chat in this task) and `⋯` (Rename, Move to area…, Delete task); right-click opens the same menu. Clicking the name does nothing else. A task with no open chats shows a quiet `+ New chat` line under it.
+- **Task** — a row on the chat row's own grid: an empty tick circle in the status column, the task name in semibold, and the number of its open chats in the top-right slot. Hover replaces the count with `+` (new chat in this task) and `⋯` (Rename, Move to area…, Delete task), both 16px glyphs in 24px buttons; right-click opens the same menu. Clicking the name does nothing else. A task with no open chats is that one line and nothing under it: its `+` on the right is the way in, so the list stays compact. A draft started from the task's `+` and kept (§ New chat drafts) is drawn under the task as an ordinary draft row, stepped in like its chats, and is absent from the Drafts section while the Tasks grouping is on; the task's count is of open chats only.
 - **A task's chats** follow it as ordinary chat rows, every row tool intact, their contents stepped in under the task name while the highlight keeps the sidebar's one column (§ Sidebar, One column).
 - **Ticking** — clicking the circle fills it, strikes the name, greys its chats and puts an `Undo` chip in the top-right slot. Five seconds later, unless Undo was pressed, the surface sends `task.complete`: the chats are archived and the task leaves the list. Leaving the page or ticking another task does not cancel a pending tick.
 - **`+ New area`** — after the last area, at header level: uppercase like an area header, under a hairline, so it never reads as another task. It opens an input in place the same way.
@@ -217,12 +217,13 @@ Moving a chat into a task: the row context menu (§ Row context menu) gains `Mov
 
 #### Dragging in the sidebar
 
-Every row in the Tasks view can be dragged; the grip that shows on hover at the left of a task or area marks it.
+Every row in the Tasks view can be dragged; the grip that shows on hover at the left of a task or area marks it. The grip sits inside the sidebar column, never past its left edge, so it is not clipped.
 
 - **A chat** drops into a task anywhere on the task: its name, its chats or its `New chat` line. The whole task lights up (accent tint and outline) and a dashed slot with the chat's name opens at the end of its chats. Dropped on Unsorted, it leaves its task. Over its own task nothing lights up.
 - **A task** drops between tasks, in its own area or another: a dashed slot with its name opens where it will land, before a task when the pointer is over the top half of that task's name row and after it otherwise. Over an area header it goes first in that area; over the area's `New task` line, last. Sends `task.place`.
 - **An area** drops between areas. While one is dragged every area folds to its header, so the targets are short. Sends `area.place`.
 - What is being dragged leaves a faded, dashed hole in its place. A drop that would change nothing draws no slot and sends nothing.
+- A pointer over a gap (the margin above the first row, between rows, beside a heading) is judged against the nearest task (task drag) or area (area drag), so the slot is never cleared and redrawn as the pointer crosses a gap, and the first position is reachable by holding the pointer above the first row.
 - Holding a drag within 48px of the list's top or bottom edge scrolls the list that way, faster nearer the edge, with an accent band and chevron at that edge. This applies to any drag over the list, in every grouping.
 
 New chat from a task: the task's `+` opens the new-chat screen with a `Task` row first in the setup grid, holding the task name as a selected chip with an `×` that clears it. The spawn carries `taskId` (`03-wire-protocol.md` § Tasks); the setup's project defaults as for any new chat.
