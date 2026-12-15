@@ -2162,7 +2162,7 @@ describe('chat REST routes', () => {
         decisions: [{ id: 'd1', kind: 'yesno', title: 'Send this to Mum?', createdAt: 1 }],
       });
       expect(built.chatRegistry.get('c1')?.decisions.map((d) => d.id)).toEqual(['d1']);
-      const post = (decisionId: string, payload: unknown) =>
+      const post = (decisionId: string, payload: Record<string, unknown>) =>
         built.app.inject({
           method: 'POST',
           url: `/api/chats/c1/decisions/${decisionId}`,
