@@ -185,6 +185,15 @@ function DecisionCard({
         {`${position} of ${total}`}
       </Text>
       <Pressable
+        testID="decision-dismiss"
+        accessibilityRole="button"
+        disabled={busy}
+        onPress={() => void submit({ action: 'dismiss' })}
+        style={{ minHeight: 44, paddingHorizontal: space.md, justifyContent: 'center' }}
+      >
+        <Text style={{ color: colors.red, fontSize: textMin }}>Dismiss this one</Text>
+      </Pressable>
+      <Pressable
         testID="decision-prev"
         accessibilityRole="button"
         accessibilityLabel="Previous card"
@@ -215,15 +224,6 @@ function DecisionCard({
         }}
       >
         <ChevronRight size={20} color={colors.ink2} />
-      </Pressable>
-      <Pressable
-        testID="decision-dismiss"
-        accessibilityRole="button"
-        disabled={busy}
-        onPress={() => void submit({ action: 'dismiss' })}
-        style={{ minHeight: 44, paddingHorizontal: space.md, justifyContent: 'center' }}
-      >
-        <Text style={{ color: colors.ink3, fontSize: textMin }}>Dismiss this one</Text>
       </Pressable>
     </View>
   );

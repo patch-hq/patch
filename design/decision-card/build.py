@@ -93,9 +93,10 @@ def web_card(deck, i, note='', editing=False, draft_text=None, hover=None):
     n = len(deck)
     kind_label = 'Answer' if d['kind'] == 'answer' else 'Decision'
     head = (f'<div class="dc-head"><span>{kind_label}</span><span class="dc-pos">{i + 1} of {n}</span>'
+            f'<button class="dc-dismiss">Dismiss this one</button>'
             f'<button class="dc-icon" aria-label="Previous decision"{" disabled" if i == 0 else ""}>{ic("left")}</button>'
             f'<button class="dc-icon" aria-label="Next decision"{" disabled" if i == n - 1 else ""}>{ic("right")}</button>'
-            f'<button class="dc-dismiss">Dismiss this one</button></div>')
+            '</div>')
     body = [f'<h3 class="dc-title">{d["title"]}</h3>', f'<div class="dc-context">{d["context"]}</div>']
     if d.get('images'):
         body.append('<div class="dc-images">' + ''.join(
@@ -183,7 +184,7 @@ PHONE_CSS = '''
 .pd-head .pos { color: var(--ink3); font-weight: 400; margin-left: 6px; margin-right: auto; }
 .pd-head .b { width: 44px; height: 44px; display: grid; place-items: center; color: var(--ink2); }
 .pd-head .b.off { opacity: .35; }
-.pd-head .dis { height: 44px; padding: 0 12px; display: grid; place-items: center; color: var(--ink3); font-weight: 400; font-size: 14px; }
+.pd-head .dis { height: 44px; padding: 0 12px; display: grid; place-items: center; color: var(--red); font-weight: 400; font-size: 14px; }
 .pd-body { overflow-y: auto; padding: 0 16px; display: flex; flex-direction: column; gap: 12px; }
 .pd-title { font-size: 17px; font-weight: 600; line-height: 1.35; margin: 0; }
 .pd-ctx { font-size: 15px; line-height: 1.5; color: var(--ink2); }
@@ -208,9 +209,8 @@ PHONE_CSS = '''
 def phone_card(deck, i, note=''):
     d = deck[i]
     n = len(deck)
-    h = (f'<div class="pd-head">Decision<span class="pos">{i + 1} of {n}</span>'
-         f'<span class="b{" off" if i == 0 else ""}">{ic("left", 20)}</span><span class="b{" off" if i == n - 1 else ""}">{ic("right", 20)}</span>'
-         f'<span class="dis">Dismiss this one</span></div>')
+    h = (f'<div class="pd-head">Decision<span class="pos">{i + 1} of {n}</span><span class="dis">Dismiss this one</span>'
+         f'<span class="b{" off" if i == 0 else ""}">{ic("left", 20)}</span><span class="b{" off" if i == n - 1 else ""}">{ic("right", 20)}</span></div>')
     b = [f'<h3 class="pd-title">{d["title"]}</h3>', f'<div class="pd-ctx">{d["context"]}</div>']
     if d.get('refs'):
         b.append('<div class="pd-refs">' + ''.join(f'<span class="pd-ref">{ic(k, 14)}{t}</span>' for k, t in d['refs']) + '</div>')
