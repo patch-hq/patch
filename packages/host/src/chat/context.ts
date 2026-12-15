@@ -46,6 +46,7 @@ import type { StateEventBuilder } from './stateEvent.js';
 import type { Startup } from './startup.js';
 import type { ChatTitles } from './titles.js';
 import type { ChatTodos } from './todos.js';
+import type { ChatDecisions } from './decisions.js';
 import type { ToolRuns } from './toolRuns.js';
 import type { Preflight } from './preflight.js';
 import type { SessionTurns } from './sessionTurns.js';
@@ -113,6 +114,7 @@ export interface ChatContext {
   readonly stateEvent: StateEventBuilder;
   readonly titles: ChatTitles;
   readonly todos: ChatTodos;
+  readonly decisions: ChatDecisions;
   readonly toolRuns: ToolRuns;
   readonly turnControl: TurnControl<TurnRun>;
   readonly turnOrigins: TurnOrigins;

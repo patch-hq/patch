@@ -50,6 +50,7 @@ import type {
   EffortLevel,
   PendingWake,
   TodoItem,
+  DecisionView,
   PermissionMode,
   StatusKind,
   WireEvent,
@@ -122,6 +123,8 @@ export interface ChatSummary {
    * task bar on cold-start instead of waiting for the next live `chat.state`.
    */
   todos: TodoItem[];
+  /** The chat's open decision cards (spec/09 § `patch_decide`), mirrored from the host's `chat.state`. */
+  decisions: DecisionView[];
   /**
    * The host this chat is pinned to, from `chat.spawned`, and changed only by
    * moving the chat (`rehome`). The mirror records it because routing a surface event to a chat's
@@ -690,6 +693,7 @@ export class ChatRegistry {
         statusItems: [],
         pendingWake: null,
         todos: [],
+        decisions: [],
         hostId: event.hostId,
         permissionMode: 'auto',
         folder: event.folder,
@@ -787,6 +791,7 @@ export class ChatRegistry {
         // every item), so `[]` is meaningful — only keep the existing list when
         // the field is absent (undefined).
         todos: event.todos !== undefined ? event.todos : (existing?.todos ?? []),
+        decisions: event.decisions !== undefined ? event.decisions : (existing?.decisions ?? []),
         hostId: existing?.hostId ?? event.hostId ?? '',
         permissionMode: event.permissionMode,
         folder: event.folder ?? existing?.folder ?? '',
@@ -1142,6 +1147,7 @@ export class ChatRegistry {
       statusDeclared: next.statusDeclared,
       statusItems: next.statusItems,
       todos: next.todos,
+      decisions: next.decisions,
       pendingWake: next.pendingWake,
       ...(next.model ? { model: next.model } : {}),
       effort: next.effort,

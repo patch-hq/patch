@@ -129,6 +129,7 @@ export function ensureSpecialThreads(opts: EnsureSpecialThreadsOptions): void {
         statusKind: null,
         turnSummary: null,
         todos: [],
+        decisions: [],
         lastFiredTodo: null,
         todosEditedBySurface: false,
         hiddenNotice: null,

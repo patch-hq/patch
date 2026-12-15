@@ -7,6 +7,7 @@ import type { ChatsDeps } from './chats.js';
 import type { CrossChatDeps } from './crossChat.js';
 import type { DiagDeps } from './diag.js';
 import type { DocsDeps } from './docs.js';
+import type { DecisionsDeps } from './decisions.js';
 import type { GoalsDeps } from './goals.js';
 import type { HostSettingsDeps } from './hostSettings.js';
 import type { JobsDeps } from './jobs.js';
@@ -38,6 +39,7 @@ export interface ControlDeps
     GoalsDeps,
     BrowserDeps,
     DocsDeps,
+    DecisionsDeps,
     ArtifactsDeps,
     HostSettingsDeps,
     AccountDeps,

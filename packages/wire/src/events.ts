@@ -18,6 +18,7 @@ import {
 } from './call-model.js';
 import { z } from 'zod';
 import { openEnum } from './openEnum.js';
+import { DecisionAction, DecisionView } from './decisions.js';
 import {
   HostMemorySyncEvent,
   HostMemoryUpEvent,
@@ -2224,6 +2225,11 @@ export const ChatStateEvent = z
      * back-compat with payloads predating the feature. Absent ⇒ unchanged.
      */
     todos: z.array(TodoItem).optional(),
+    /**
+     * The chat's open decision cards (spec/09 § `patch_decide`), oldest first.
+     * Absent ⇒ unchanged; `[]` ⇒ none open.
+     */
+    decisions: z.array(DecisionView).optional(),
     /**
      * The chat's pending self-wake (`02-host.md` § Self-wake), or `null` when
      * nothing is armed. Read from the chat's `wake.json` on every state emit, so
@@ -6419,6 +6425,20 @@ export const ChatTodosRequestEvent = z
   })
   .strict();
 export type ChatTodosRequestEvent = z.infer<typeof ChatTodosRequestEvent>;
+
+/**
+ * Surface → host: the user settled an open decision card (spec/09 § `patch_decide`).
+ * Sent over REST; the host answers by re-emitting `chat.state` without the card.
+ */
+export const ChatDecisionRequestEvent = z
+  .object({
+    type: z.literal('chat.decision_request'),
+    chatId: z.string().min(1),
+    decisionId: z.string().min(1),
+  })
+  .merge(DecisionAction)
+  .strict();
+export type ChatDecisionRequestEvent = z.infer<typeof ChatDecisionRequestEvent>;
 
 /**
  * Surface → host rename (spec/04 § Name). Sets the chat's name to `name`; a
@@ -12169,6 +12189,7 @@ export const WireEvent = z.discriminatedUnion('type', [
   ChatDeleteRequestEvent,
   ChatGoalRequestEvent,
   ChatTodosRequestEvent,
+  ChatDecisionRequestEvent,
   ChatRenameRequestEvent,
   ChatReminderRequestEvent,
   ChatLoopRequestEvent,
@@ -12540,6 +12561,7 @@ export const EVENT_SCHEMAS = {
   'chat.delete_request': ChatDeleteRequestEvent,
   'chat.goal_request': ChatGoalRequestEvent,
   'chat.todos_request': ChatTodosRequestEvent,
+  'chat.decision_request': ChatDecisionRequestEvent,
   'chat.rename_request': ChatRenameRequestEvent,
   'chat.reminder_request': ChatReminderRequestEvent,
   'chat.loop_request': ChatLoopRequestEvent,

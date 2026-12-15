@@ -20,6 +20,7 @@ import { registerCrossChat } from './crossChat.js';
 import type { ControlDeps } from './deps.js';
 import { registerDiag } from './diag.js';
 import { registerDocs } from './docs.js';
+import { registerDecisions } from './decisions.js';
 import { installErrorHandlers } from './errors.js';
 import { registerGoals } from './goals.js';
 import { registerHostSettings } from './hostSettings.js';
@@ -91,6 +92,7 @@ export async function buildControl(deps: ControlDeps): Promise<FastifyInstance> 
   registerHostSettings(app, kit, deps);
   registerAccount(app, kit, deps);
   registerVoice(app, kit, deps);
+  registerDecisions(app, kit, deps);
   registerDiag(app, kit, deps);
 
   return app;

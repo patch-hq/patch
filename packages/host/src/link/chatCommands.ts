@@ -1,6 +1,7 @@
 import {
   OUT_OF_BAND_SEQ,
   type ChatErrorCode,
+  type DecisionAction,
   type GoalSetInput,
   type WireEvent,
 } from '@patch/wire';
@@ -96,6 +97,8 @@ export function createChatCommands(
     goal: (id: string, goals: GoalSetInput | null) => daemon.goals.set(target(id), goals),
     todos: (id: string, todos: Parameters<Daemon['todos']['set']>[1]) =>
       daemon.todos.set(target(id), todos),
+    decision: (id: string, decisionId: string, action: DecisionAction) =>
+      daemon.decisions.settle(target(id), decisionId, action),
     /** `null` cancels the chat's pending wake. */
     loop: (id: string, wake: Wake | null) => {
       const chatId = target(id);
@@ -148,6 +151,8 @@ export const chatFrames = {
   'chat.snooze_back_clear_request': (c, e) => c.clearSnoozeBack(e.chatId),
   'chat.goal_request': (c, e) => c.goal(e.chatId, e.goals),
   'chat.todos_request': (c, e) => c.todos(e.chatId, e.todos),
+  'chat.decision_request': (c, { type: _t, chatId, decisionId, ...action }) =>
+    c.decision(chatId, decisionId, action),
   'chat.loop_request': (c, e) =>
     c.loop(
       e.chatId,

@@ -13,3 +13,4 @@ export * from './chats.js';
 export * from './host.js';
 export * from './webhooks.js';
 export * from './screen.js';
+export * from './decisions.js';

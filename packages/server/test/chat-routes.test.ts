@@ -2144,6 +2144,50 @@ describe('chat REST routes', () => {
     }
   });
 
+  it('POST /api/chats/:id/decisions/:id forwards an answer to an open card and refuses one not open (spec/09 § patch_decide)', async () => {
+    const { registry, jwt } = await bootstrap();
+    const hostLink = new InProcessHostLink();
+    const built = await makeApp({ registry, hostLink });
+    try {
+      hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/x' });
+      hostLink.emit({
+        type: 'chat.state',
+        permissionMode: 'auto',
+        chatId: 'c1',
+        lastUpdated: 1,
+        pinned: false,
+        status: 'active',
+        name: null,
+        folder: '/x',
+        decisions: [{ id: 'd1', kind: 'yesno', title: 'Send this to Mum?', createdAt: 1 }],
+      });
+      expect(built.chatRegistry.get('c1')?.decisions.map((d) => d.id)).toEqual(['d1']);
+      const post = (decisionId: string, payload: unknown) =>
+        built.app.inject({
+          method: 'POST',
+          url: `/api/chats/c1/decisions/${decisionId}`,
+          headers: { authorization: `Bearer ${jwt}` },
+          payload,
+        });
+      const ok = await post('d1', { action: 'answer', picks: ['Yes'], note: 'go' });
+      expect(ok.statusCode).toBe(200);
+      const sent = hostLink.sent.find((s) => s.event.type === 'chat.decision_request');
+      expect(sent?.event).toEqual({
+        type: 'chat.decision_request',
+        chatId: 'c1',
+        decisionId: 'd1',
+        action: 'answer',
+        picks: ['Yes'],
+        note: 'go',
+      });
+      expect((await post('d2', { action: 'dismiss' })).statusCode).toBe(409);
+      expect((await post('d1', { action: 'maybe' })).statusCode).toBe(400);
+      expect((await post('d1', { action: 'dismiss' })).statusCode).toBe(200);
+    } finally {
+      await built.app.close();
+    }
+  });
+
   it('POST /api/chats/:id/todos accepts an emptied list', async () => {
     const { registry, jwt } = await bootstrap();
     const hostLink = new InProcessHostLink();

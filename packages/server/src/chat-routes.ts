@@ -29,6 +29,7 @@ import {
   GoalSetInput,
   ReminderEvery,
   TodoItem,
+  DecisionAction,
 } from '@patch/wire';
 import type {
   ChatArtifactEvent,
@@ -2305,6 +2306,38 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRoutesDeps): 
       });
       return reply.code(200).send({ ok: true });
     }),
+  );
+
+  // ---- POST /api/chats/:id/decisions/:decisionId ----
+  // spec/09 § `patch_decide`: the user settled an open decision card. Checked against the
+  // mirrored open cards, so a card already settled elsewhere is refused here; the host
+  // checks the answer fits the card and re-emits chat.state without it.
+  app.post(
+    '/api/chats/:id/decisions/:decisionId',
+    authed<{ Params: { id: string; decisionId: string } }>(
+      deps.registry,
+      async (req, reply, auth) => {
+        const parsed = DecisionAction.safeParse(req.body);
+        if (!parsed.success) {
+          return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
+        }
+        const chat = deps.chatRegistry.get(req.params.id);
+        if (!chat) return sendUnknownChat(reply, req.params.id);
+        if (!chat.decisions.some((d) => d.id === req.params.decisionId)) {
+          return reply.code(409).send({
+            error: 'decision_not_open',
+            message: 'That decision is no longer open.',
+          });
+        }
+        deps.hostLink.send(auth.surfaceId, {
+          type: 'chat.decision_request',
+          chatId: req.params.id,
+          decisionId: req.params.decisionId,
+          ...parsed.data,
+        });
+        return reply.code(200).send({ ok: true });
+      },
+    ),
   );
 
   // ---- POST /api/chats/:id/rename ----

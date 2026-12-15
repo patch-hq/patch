@@ -1,0 +1,1 @@
+List this chat's decision cards (newest first) with their status: open, answered, acknowledged, dismissed or withdrawn, and the answer you were sent. Pass withdraw with card ids to take back open cards that no longer apply (the situation changed, you found the answer yourself); the user sees them go.
