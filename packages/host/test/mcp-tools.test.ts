@@ -524,7 +524,11 @@ describe('patch-tools MCP server — full client round-trip', () => {
         localId: 'send-to-loc-1',
       },
     })) as { content: { text: string }[] };
-    expect(JSON.parse(sent.content[0]!.text)).toEqual({ ok: true, queued: false });
+    expect(JSON.parse(sent.content[0]!.text)).toEqual({
+      ok: true,
+      queued: false,
+      targetChatName: 'a named spawn',
+    });
 
     const hist = (await client.callTool({
       name: 'patch_history',
