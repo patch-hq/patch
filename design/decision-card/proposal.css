@@ -1,0 +1,93 @@
+/* Decision card — new pieces only. Everything else is the app's real.css. */
+
+.decision-wrap { display: flex; justify-content: center; padding: 0 20px; margin: 8px 0; position: relative; z-index: 1; }
+.decision { width: 100%; max-width: 780px; box-sizing: border-box; background: var(--bg-elevated);
+  border: 1px solid var(--line-soft); border-radius: 14px; box-shadow: var(--shadow); overflow: hidden;
+  display: flex; flex-direction: column; max-height: 62vh; }
+
+/* Head: what it is, where you are in the stack, step, dismiss. */
+.dc-head { display: flex; align-items: center; gap: 6px; padding: 10px 10px 0 16px; color: var(--permission);
+  font-size: var(--text-min); font-weight: 600; }
+.dc-head .dc-pos { color: var(--ink-3); font-weight: 400; font-variant-numeric: tabular-nums; margin-right: auto; }
+.dc-icon { width: 32px; height: 32px; display: inline-grid; place-items: center; border: 0; background: transparent;
+  color: var(--ink-3); border-radius: var(--radius-sm); cursor: pointer; }
+.dc-icon:hover { background: var(--bg-soft); color: var(--ink); }
+.dc-dismiss { margin-left: 4px; min-height: 32px; padding: 0 10px; border: 0; border-radius: var(--radius-sm); background: transparent;
+  color: var(--ink-3); font: inherit; font-size: var(--text-min); font-weight: 400; cursor: pointer; }
+.dc-dismiss:hover { background: var(--bg-soft); color: var(--ink); }
+.dc-icon[disabled] { opacity: .35; cursor: default; background: transparent; }
+
+.dc-body { overflow-y: auto; padding: 4px 16px 0; display: flex; flex-direction: column; gap: 12px; }
+.dc-title { margin: 0; font-size: var(--text-md); font-weight: 600; color: var(--ink); line-height: 1.35; }
+.dc-context { margin: 0; font-size: var(--text-sm); line-height: 1.5; color: var(--ink-2); }
+.dc-context p { margin: 0 0 8px; } .dc-context p:last-child { margin: 0; }
+
+.dc-images { display: flex; gap: 8px; flex-wrap: wrap; }
+.dc-thumb { width: 220px; height: 136px; border-radius: var(--radius-sm); border: 1px solid var(--line); overflow: hidden;
+  padding: 0; background: var(--bg-soft); cursor: zoom-in; }
+.dc-thumb img { width: 100%; height: 100%; object-fit: cover; object-position: top; display: block; }
+
+.dc-refs { display: flex; flex-wrap: wrap; gap: 6px; }
+.dc-ref { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 4px 10px; border-radius: var(--radius-pill);
+  border: 1px solid var(--line); background: var(--bg-panel); color: var(--ink-2); font-size: var(--text-min);
+  text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dc-ref:hover { border-color: var(--ink-3); color: var(--ink); }
+.dc-ref svg { flex: none; color: var(--ink-3); }
+
+.dc-draft { border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--bg-panel); }
+.dc-draft-head { display: flex; align-items: center; gap: 6px; padding: 2px 4px 0 12px; color: var(--ink-3); font-size: var(--text-min); }
+.dc-draft-head span:first-of-type { margin-right: auto; }
+.dc-draft-head .dc-edited { color: var(--accent); padding: 6px 8px; }
+.dc-draft-text { padding: 2px 12px 12px; color: var(--ink); font-size: var(--text-sm); line-height: 1.5; white-space: pre-wrap; }
+.dc-draft-input { display: block; width: 100%; box-sizing: border-box; padding: 2px 12px 12px; border: 0; background: transparent; color: var(--ink);
+  font: inherit; font-size: var(--text-sm); line-height: 1.5; resize: none; field-sizing: content; outline: none; }
+.dc-draft.editing { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); background: var(--bg-elevated); }
+
+.dc-foot { display: flex; align-items: flex-end; gap: 8px; padding: 12px 16px 14px; border-top: 1px solid var(--line-soft); margin-top: 12px; }
+.dc-foot.stacked { flex-direction: column; align-items: stretch; }
+.dc-note { flex: 1; min-height: 40px; max-height: 140px; box-sizing: border-box; padding: 9px 10px; border: 1px solid var(--line);
+  border-radius: var(--radius-sm); background: var(--bg-panel); color: var(--ink); font: inherit; font-size: var(--text-sm);
+  line-height: 1.4; resize: none; field-sizing: content; }
+.dc-note::placeholder { color: var(--ink-faint); }
+
+.dc-verdict { display: flex; gap: 8px; }
+.dc-verdict button, .dc-option { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 40px;
+  border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--bg-elevated); color: var(--ink);
+  font: inherit; font-size: var(--text-sm); font-weight: 500; cursor: pointer; }
+.dc-verdict .yes { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.dc-verdict .yes:hover, .dc-verdict .yes.hover { background: var(--accent-strong); }
+.dc-verdict .no:hover, .dc-verdict .no.hover { border-color: var(--danger); color: var(--danger); }
+.dc-options { display: flex; flex-direction: column; gap: 6px; }
+.dc-option { justify-content: flex-start; padding: 0 12px; text-align: left; }
+.dc-option:hover, .dc-option.hover { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); background: var(--accent-tint); }
+
+.dc-send { align-self: flex-end; display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 14px; border-radius: var(--radius-sm);
+  border: 1px solid var(--accent); background: var(--accent); color: var(--on-accent); font: inherit; font-size: var(--text-sm);
+  font-weight: 500; cursor: pointer; }
+.dc-send[disabled] { opacity: .45; cursor: not-allowed; }
+.dc-send .btn-chord { opacity: .75; font-size: var(--text-min); }
+
+/* Transcript record of a settled decision. */
+.dc-record { margin: 12px 0; padding: 10px 12px; border: 1px solid var(--line-soft); border-radius: var(--radius);
+  background: var(--bg-panel); font-size: var(--text-sm); color: var(--ink-2); display: flex; flex-direction: column; gap: 4px; }
+.dc-record .r-head { display: flex; gap: 8px; align-items: baseline; }
+.dc-record .r-kind { color: var(--permission); font-weight: 600; font-size: var(--text-min); }
+.dc-record .r-title { color: var(--ink); font-weight: 600; }
+.dc-record .r-answer { color: var(--ink); }
+.dc-record .r-note { color: var(--ink-2); white-space: pre-wrap; }
+.dc-record.dismissed { opacity: .7; }
+.dc-record.dismissed .r-answer { color: var(--ink-3); }
+
+.agent-line { margin: 12px 0; color: var(--ink); font-size: var(--text-body); line-height: 1.55; max-width: 780px; }
+
+@media (max-width: 760px) {
+  .dc-thumb { width: 150px; height: 96px; }
+  .sb, .sidebar-backdrop, .set-nav { display: none !important; }
+  .decision-wrap { padding: 0 12px; }
+  .decision { max-height: 70vh; }
+}
+
+.dc-option.multi { gap: 10px; }
+.dc-tick { width: 16px; height: 16px; flex: none; border: 1.5px solid var(--ink-3); border-radius: 3px; display: grid; place-items: center; color: var(--on-accent); }
+.dc-option.multi.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); background: var(--accent-tint); }
+.dc-option.multi.on .dc-tick { background: var(--accent); border-color: var(--accent); }
