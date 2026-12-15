@@ -767,6 +767,22 @@ const PATCH_TOOLS: ToolCatalogEntry[] = [
     params: 'summary: string',
   },
   {
+    name: patchToolId('patch_decide'),
+    label: 'patch_decide',
+    category: 'patch',
+    description:
+      'Posts up to ten decision or answer cards the user can settle later without blocking the turn.',
+    params: 'cards: object[]',
+  },
+  {
+    name: patchToolId('patch_decisions'),
+    label: 'patch_decisions',
+    category: 'patch',
+    description:
+      'Lists this chat’s decision cards and how each was settled, or withdraws open ones.',
+    params: 'withdraw?: string[]',
+  },
+  {
     name: patchToolId('patch_call'),
     label: 'patch_call',
     category: 'patch',

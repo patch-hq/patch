@@ -8,6 +8,7 @@ type Omittable =
   | 'reminderEvery'
   | 'pendingWake'
   | 'todos'
+  | 'decisions'
   | 'statusSummary'
   | 'statusKind'
   | 'statusDeclared'
@@ -44,6 +45,7 @@ export function emptyRow(chatId: string, folder: string): ChatRow {
     reminderEvery: null,
     pendingWake: null,
     todos: [],
+    decisions: [],
     statusSummary: null,
     statusKind: null,
     statusDeclared: null,
@@ -152,6 +154,7 @@ const STATE_PASSTHROUGH = [
   'reminderEvery',
   'pendingWake',
   'todos',
+  'decisions',
   'snoozedUntil',
   'snoozeRecords',
   'snoozeShown',

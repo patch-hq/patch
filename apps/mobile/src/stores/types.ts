@@ -14,6 +14,7 @@ import type {
   SnoozeRecord,
   StatusKind,
   TodoItem,
+  DecisionView,
 } from '@patch/wire';
 
 export interface ChatRow {
@@ -174,6 +175,8 @@ export interface ChatRow {
    * Editable from the task bar — every edit sends the WHOLE list.
    */
   todos: TodoItem[];
+  /** The chat's open decision cards (spec/09 § `patch_decide`), oldest first; empty when none. */
+  decisions: DecisionView[];
   /**
    * A special thread turned off (spec/06 § Disabled). `false` for ordinary
    * chats. Toggled from the chat-detail ⋯ menu (Disable / Enable).
@@ -218,6 +221,7 @@ export type ChatListRow = Omit<
   | 'reminder'
   | 'reminderEvery'
   | 'todos'
+  | 'decisions'
   | 'disabled'
 > & {
   /**
@@ -244,6 +248,7 @@ export type ChatListRow = Omit<
   reminder?: string | null;
   reminderEvery?: ReminderEvery | null;
   todos?: TodoItem[];
+  decisions?: DecisionView[];
   disabled?: boolean;
 };
 

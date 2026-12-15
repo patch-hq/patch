@@ -1,4 +1,4 @@
-import type { ScreenMode, ScreenUseStatus } from '@patch/wire';
+import type { DecisionAction, ScreenMode, ScreenUseStatus } from '@patch/wire';
 // REST client. Mirrors packages/web/src/api/rest.ts surface so screens
 // share the same call shape. NO FALLBACK — any non-2xx is thrown.
 
@@ -768,6 +768,12 @@ export const api = {
   // spec/02 § Task list — replace the chat's task list with `todos` (the WHOLE list).
   setTodos: (chatId: string, todos: TodoItem[]) =>
     request<unknown>(`/api/chats/${chatId}/todos`, { method: 'POST', body: { todos } }),
+  // spec/09 § `patch_decide` — answer or dismiss an open decision card. 409 `decision_not_open` when it is settled.
+  settleDecision: (chatId: string, decisionId: string, action: DecisionAction) =>
+    request<unknown>(
+      `/api/chats/${encodeURIComponent(chatId)}/decisions/${encodeURIComponent(decisionId)}`,
+      { method: 'POST', body: action },
+    ),
   // `/loop` — arm (or, with null, cancel) the chat's recurring self-wake.
   // `every` is a duration string or seconds; `at` is an ISO time for a one-shot wake.
   setLoop: (

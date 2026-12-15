@@ -174,6 +174,8 @@ const EXPECTED_PATCH_TOOLS = [
   'patch_phone',
   'patch_ask_human',
   'patch_surface',
+  'patch_decide',
+  'patch_decisions',
   'patch_meeting_notes',
   'patch_artifact',
   'patch_artifact_archive',

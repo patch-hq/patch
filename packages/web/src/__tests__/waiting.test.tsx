@@ -11,7 +11,9 @@ import { WaitingPage } from '../components/WaitingPage.js';
 import { useChatStore } from '../stores/chatStore.js';
 
 const listJobs = vi.fn();
-vi.mock('../api/rest.js', () => ({ api: { listJobs: (): unknown => listJobs() } }));
+vi.mock('../api/rest.js', () => ({
+  api: { listJobs: (): unknown => listJobs(), settleDecision: vi.fn() },
+}));
 vi.mock('../components/NavHistoryControls.js', () => ({ NavHistoryControls: () => null }));
 
 function chat(chatId: string, over: Partial<ChatRow> = {}): ChatRow {
@@ -117,5 +119,30 @@ describe('WaitingPage', () => {
     listJobs.mockRejectedValue(new Error('boom'));
     mount();
     expect((await screen.findByTestId('waiting-error')).textContent).toContain('boom');
+  });
+  it('lists open decision cards from every chat above the waits, oldest first', async () => {
+    useChatStore.setState({
+      chats: {
+        c1: chat('c1', {
+          name: 'christmas',
+          decisions: [{ id: 'x', kind: 'text', title: 'Newer', createdAt: 20 }],
+        }),
+        c2: chat('c2', {
+          name: 'garden',
+          decisions: [{ id: 'y', kind: 'text', title: 'Older', createdAt: 10 }],
+        }),
+        gone: chat('gone', {
+          status: 'archived',
+          decisions: [{ id: 'z', kind: 'text', title: 'Archived', createdAt: 1 }],
+        }),
+      },
+    });
+    listJobs.mockResolvedValue({ jobs: [] });
+    mount();
+    const deck = await screen.findByTestId('waiting-decisions');
+    expect(deck.querySelector('[data-testid="decision-title"]')!.textContent).toBe('Older');
+    expect(deck.querySelector('[data-testid="decision-chat"]')!.textContent).toBe('garden');
+    expect(deck.querySelector('[data-testid="decision-position"]')!.textContent).toBe('1 of 2');
+    expect(screen.queryByTestId('waiting-empty')).toBeNull();
   });
 });
