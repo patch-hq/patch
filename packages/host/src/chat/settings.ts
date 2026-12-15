@@ -16,7 +16,7 @@ import {
 
 export type ChatSettingsHost = ChatPart<
   'lifecycle' | 'parks' | 'permissionMode',
-  'hostId' | 'knownModelIds'
+  'hostId' | 'knownModelIds' | 'folderAccount'
 >;
 
 /** What can change about a chat after it exists: its model, the account it is locked to, its effort. */
@@ -131,6 +131,17 @@ export class ChatSettings {
     );
     // A chat waiting out its old account's limit goes on at once when its new route has credit.
     host.parks.releaseIfCredit(chatId);
+  }
+
+  /** Lock every chat in a ruled folder to its folder's account, from its next turn (spec/10 § Folder accounts). */
+  applyFolderAccounts(): void {
+    const { host } = this;
+    for (const chat of host.chatState.list()) {
+      const account = host.opts.folderAccount?.(chat.folder, chat.model);
+      if (account !== undefined && account !== chat.preferredAccountId) {
+        this.setPreferredAccount(chat.chatId, account);
+      }
+    }
   }
 
   /**
