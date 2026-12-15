@@ -74,6 +74,7 @@ const DAEMON = join(REPO_ROOT, 'packages', 'host');
  * The plist carries no version, so the bundle only changes when node does.
  */
 const HOST_APP_NAME = 'Patch Host.app';
+const HOST_APP_ICON = 'patch-host';
 
 function hostAppInfoPlist() {
   return `<?xml version="1.0" encoding="UTF-8"?>
@@ -83,7 +84,11 @@ function hostAppInfoPlist() {
   <key>CFBundleIdentifier</key>
   <string>${HOST_APP_BUNDLE_ID}</string>
   <key>CFBundleName</key>
-  <string>Patch Host</string>
+  <string>Patch</string>
+  <key>CFBundleDisplayName</key>
+  <string>Patch</string>
+  <key>CFBundleIconFile</key>
+  <string>${HOST_APP_ICON}</string>
   <key>CFBundleExecutable</key>
   <string>patch-host</string>
   <key>CFBundlePackageType</key>
@@ -121,6 +126,11 @@ function signHostApp(outDir, identity) {
   rmSync(app, { recursive: true, force: true });
   mkdirSync(dirname(exe), { recursive: true });
   writeFileSync(join(app, 'Contents', 'Info.plist'), hostAppInfoPlist());
+  mkdirSync(join(app, 'Contents', 'Resources'), { recursive: true });
+  copyFileSync(
+    join(DAEMON, 'installer', `${HOST_APP_ICON}.icns`),
+    join(app, 'Contents', 'Resources', `${HOST_APP_ICON}.icns`),
+  );
   copyFileSync(join(outDir, 'node'), exe);
   chmodSync(exe, 0o755);
   buildScreenHelper(helper);
