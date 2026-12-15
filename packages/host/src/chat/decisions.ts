@@ -90,18 +90,38 @@ export class ChatDecisions {
     const status: DecisionStatus =
       action.action === 'dismiss' ? 'dismissed' : sends ? 'answered' : 'acknowledged';
     const turn = sends ? formatDecisionTurn(card, action) : undefined;
+    // Marked before the turn is queued, so a second settle of the same card is refused at once.
     this.mark(chatId, state, decisionId, status, turn);
     if (turn === undefined) {
       this.notice(chatId, status as 'dismissed' | 'acknowledged', card.title);
       return;
     }
-    // The user's own reply: a person turn, queued behind a running one like any message.
-    await this.host.pump.sendInput({
+    try {
+      // The user's own reply: a person turn, queued behind a running one like any message.
+      await this.host.pump.sendInput({
+        chatId,
+        message: turn,
+        localId: randomUUID(),
+        fromUser: true,
+      });
+    } catch (err) {
+      // The agent never heard it: the card goes back up rather than reading as answered.
+      this.reopen(chatId, decisionId);
+      throw err;
+    }
+  }
+
+  private reopen(chatId: string, id: string): void {
+    const state = this.host.chatState.require(chatId);
+    this.commit(
       chatId,
-      message: turn,
-      localId: randomUUID(),
-      fromUser: true,
-    });
+      state,
+      state.decisions.map((d) => {
+        if (d.id !== id) return d;
+        const { settledAt: _t, answer: _a, ...open } = d;
+        return { ...open, status: 'open' as const };
+      }),
+    );
   }
 
   /** The agent withdraws cards that no longer apply; returns the ids that were not open. */

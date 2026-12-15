@@ -32,7 +32,11 @@ export const DecisionRef = z
       .string()
       .min(1)
       .max(DECISION_LIMITS.label * 2),
-    url: z.string().url().optional(),
+    url: z
+      .string()
+      .url()
+      .refine((u) => /^https?:\/\//i.test(u), 'a ref url must be http or https')
+      .optional(),
     path: z.string().min(1).optional(),
     pad: z.string().min(1).optional(),
   })
@@ -55,7 +59,11 @@ export const DecisionDraft = z
 export type DecisionDraft = z.infer<typeof DecisionDraft>;
 
 const cardFields = {
-  title: z.string().min(1).max(DECISION_LIMITS.title),
+  title: z
+    .string()
+    .min(1)
+    .max(DECISION_LIMITS.title)
+    .refine((t) => !/[\r\n]/.test(t), 'a title is one line'),
   context: z.string().min(1).max(DECISION_LIMITS.context).optional(),
   refs: z.array(DecisionRef).max(DECISION_LIMITS.refs).optional(),
   draft: DecisionDraft.optional(),
@@ -196,20 +204,31 @@ export function decisionSendsTurn(card: Pick<DecisionView, 'kind'>, a: DecisionA
 const DECISION_TAG = '[Decision] ';
 const ANSWER_TAG = '[Answer] ';
 
-/** The user turn an answer becomes. It restates the card so it stands alone in the agent's context. */
+/**
+ * The user turn an answer becomes. It restates the whole card (context, options, the draft as
+ * approved) ahead of the user's answer, so it stands alone after the agent's context is compacted.
+ */
 export function formatDecisionTurn(
-  card: Pick<DecisionView, 'kind' | 'title' | 'draft'>,
+  card: Pick<DecisionView, 'kind' | 'title' | 'draft' | 'context' | 'options'>,
   a: DecisionAction,
 ): string {
   const note = a.note?.trim() ?? '';
-  if (card.kind === 'answer') return `${ANSWER_TAG}${card.title}\nReply: ${note}`;
-  const answer = card.kind === 'text' ? (a.text ?? '').trim() : (a.picks ?? []).join(', ');
-  const lines = [`${DECISION_TAG}${card.title}`, `Answer: ${answer}`];
-  if (a.draft !== undefined && card.draft !== undefined && a.draft !== card.draft.text) {
-    lines.push(`Draft (edited):\n${a.draft}`);
+  const lines: string[] = [];
+  if (card.context) lines.push(`Context:\n${card.context}`);
+  if (card.kind === 'answer') {
+    return [`${ANSWER_TAG}${card.title}`, ...lines, `Reply: ${note}`].join('\n');
   }
+  if (card.options?.length) lines.push(`Options: ${card.options.join(' | ')}`);
+  if (card.draft) {
+    const edited = a.draft !== undefined && a.draft !== card.draft.text;
+    lines.push(
+      `Draft (${edited ? 'edited' : 'as written'}) - ${card.draft.label}:\n${edited ? a.draft : card.draft.text}`,
+    );
+  }
+  const answer = card.kind === 'text' ? (a.text ?? '').trim() : (a.picks ?? []).join(', ');
+  lines.push(`Answer: ${answer}`);
   if (note !== '') lines.push(`Note: ${note}`);
-  return lines.join('\n');
+  return [`${DECISION_TAG}${card.title}`, ...lines].join('\n');
 }
 
 export interface DecisionRecord {
@@ -228,19 +247,32 @@ export function parseDecisionTurn(text: string): DecisionRecord | null {
   if (nl === -1) return null;
   const title = text.slice((isAnswer ? ANSWER_TAG : DECISION_TAG).length, nl);
   const rest = text.slice(nl + 1);
+  // The restated card comes first; the user's part starts at the last answer line.
+  const at = (tag: string): number => {
+    const j = rest.lastIndexOf(`\n${tag}`);
+    return j >= 0 ? j + 1 : rest.startsWith(tag) ? 0 : -1;
+  };
   if (isAnswer) {
-    if (!rest.startsWith('Reply: ')) return null;
-    return { kind: 'answer', title, answer: null, draft: null, note: rest.slice(7) };
+    const i = at('Reply: ');
+    if (i === -1) return null;
+    return { kind: 'answer', title, answer: null, draft: null, note: rest.slice(i + 7) };
   }
+  const i = at('Answer: ');
+  if (i === -1) return null;
+  const card = rest.slice(0, i);
   const m = /^Answer: ([\s\S]*?)(?:\nDraft \(edited\):\n([\s\S]*?))?(?:\nNote: ([\s\S]*))?$/.exec(
-    rest,
+    rest.slice(i),
   );
   if (!m) return null;
+  // Older turns put an edited draft after the answer; newer ones restate it with the card.
+  const restated = /(?:^|\n)Draft \((?:edited|as written)\)(?: - [^\n]*)?:\n([\s\S]*?)\n?$/.exec(
+    card,
+  );
   return {
     kind: 'decision',
     title,
     answer: m[1]!,
-    draft: m[2] ?? null,
+    draft: m[2] ?? restated?.[1] ?? null,
     note: m[3] ?? null,
   };
 }

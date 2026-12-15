@@ -80,6 +80,19 @@ describe('DecisionCardInput', () => {
       }).success,
     ).toBe(false);
   });
+
+  it('takes only http and https ref links', () => {
+    const card = (url: string) =>
+      DecisionCardInput.safeParse({ kind: 'text', title: 'x', refs: [{ label: 'a', url }] })
+        .success;
+    expect(card('https://x.test')).toBe(true);
+    expect(card('javascript:alert(1)')).toBe(false);
+    expect(card('file:///etc/passwd')).toBe(false);
+  });
+
+  it('keeps a title to one line', () => {
+    expect(DecisionCardInput.safeParse({ kind: 'text', title: 'a\nb' }).success).toBe(false);
+  });
 });
 
 describe('decisionAnswerProblem', () => {
@@ -131,7 +144,7 @@ describe('answer turns', () => {
       note: 'Drop the fan question',
     });
     expect(text).toBe(
-      '[Decision] Send this to Mum?\nAnswer: Send\nDraft (edited):\nHi Mum x\nsecond line\nNote: Drop the fan question',
+      '[Decision] Send this to Mum?\nDraft (edited) - WhatsApp to Mum:\nHi Mum x\nsecond line\nAnswer: Send\nNote: Drop the fan question',
     );
     expect(parseDecisionTurn(text)).toEqual({
       kind: 'decision',
@@ -142,11 +155,42 @@ describe('answer turns', () => {
     });
   });
 
-  it('leaves an unchanged draft out', () => {
-    const card = { kind: 'yesno' as const, title: 'T', draft: { label: 'L', text: 'same' } };
-    expect(formatDecisionTurn(card, { action: 'answer', picks: ['Yes'], draft: 'same' })).toBe(
-      '[Decision] T\nAnswer: Yes',
+  it('restates the context, the options and an unchanged draft as written', () => {
+    const card = {
+      kind: 'yesno' as const,
+      title: 'T',
+      context: 'Why it matters',
+      draft: { label: 'L', text: 'same' },
+    };
+    const text = formatDecisionTurn(card, { action: 'answer', picks: ['Yes'], draft: 'same' });
+    expect(text).toBe(
+      '[Decision] T\nContext:\nWhy it matters\nDraft (as written) - L:\nsame\nAnswer: Yes',
     );
+    expect(parseDecisionTurn(text)).toMatchObject({ answer: 'Yes', draft: 'same', note: null });
+    expect(
+      formatDecisionTurn(
+        { kind: 'choice', title: 'C', options: ['A', 'B'] },
+        { action: 'answer', picks: ['B'] },
+      ),
+    ).toBe('[Decision] C\nOptions: A | B\nAnswer: B');
+  });
+
+  it('still reads a turn in the older layout, with the edited draft after the answer', () => {
+    expect(parseDecisionTurn('[Decision] T\nAnswer: Yes\nDraft (edited):\nnew\nNote: n')).toEqual({
+      kind: 'decision',
+      title: 'T',
+      answer: 'Yes',
+      draft: 'new',
+      note: 'n',
+    });
+  });
+
+  it('reads the answer past an answer line in the context', () => {
+    const text = formatDecisionTurn(
+      { kind: 'text', title: 'Q', context: 'Answer: from the agent' },
+      { action: 'answer', text: 'mine' },
+    );
+    expect(parseDecisionTurn(text)).toMatchObject({ answer: 'mine' });
   });
 
   it('keeps a multi-line typed answer whole', () => {
@@ -165,10 +209,10 @@ describe('answer turns', () => {
       ),
     ).toBe('[Decision] Teams?\nAnswer: A, C');
     const reply = formatDecisionTurn(
-      { kind: 'answer', title: 'Live' },
+      { kind: 'answer', title: 'Live', context: 'All green' },
       { action: 'answer', note: 'great' },
     );
-    expect(reply).toBe('[Answer] Live\nReply: great');
+    expect(reply).toBe('[Answer] Live\nContext:\nAll green\nReply: great');
     expect(parseDecisionTurn(reply)).toEqual({
       kind: 'answer',
       title: 'Live',

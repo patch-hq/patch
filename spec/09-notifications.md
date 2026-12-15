@@ -104,10 +104,10 @@ A long-running chat often needs something from the user that it should not stop 
 patch_decide({
   cards: Array<{
     kind: 'yesno' | 'choice' | 'text' | 'answer',
-    title: string,             // ≤ 120 chars: the decision itself, readable with nothing else on screen
+    title: string,             // ≤ 120 chars, one line: the decision itself, readable with nothing else on screen
     context?: string,          // ≤ 2000 chars of markdown: what the user needs to decide, nothing else
     images?: string[],         // ≤ 6 image files inside the chat's folder
-    refs?: Array<{ label: string, url?: string, path?: string, pad?: string }>, // ≤ 8, exactly one target each
+    refs?: Array<{ label: string, url?: string, path?: string, pad?: string }>, // ≤ 8, exactly one target each: an http(s) url, a file that exists in the chat's folder, or a Pad
     draft?: { label: string, text: string }, // the thing being approved, e.g. { label: 'WhatsApp to Mum', text }
     options?: string[],        // choice only: 2–8 labels, ≤ 80 chars each
     multi?: boolean,           // choice only: the user may pick several
@@ -125,16 +125,16 @@ Kinds:
 - `text`: a typed answer and Send.
 - `answer`: something the agent found or finished that the user should see, not a question. One button, `Got it`.
 
-Every card also has a note field, above its answer controls, so a note is typed first and the answer sends it (on `text` the typed answer is the whole reply). A card with a `draft` shows it in full; the user can edit it before answering, and the edited text is part of the answer. The arguments are validated whole; a card that breaks a limit, a `draft`/`options`/`multi`/`labels` on the wrong kind, or an image that is not a png, jpeg, webp or gif inside the chat's folder refuses the call with the reason, posting nothing. Images are published to the server when the card is posted, as `view_file` does (`14-design-web.md` § view_file), so every surface loads them by URL.
+Every card also has a note field, above its answer controls, so a note is typed first and the answer sends it (on `text` the typed answer is the whole reply). A card with a `draft` shows it in full; the user can edit it before answering, and the edited text is part of the answer. The arguments are validated whole; a card that breaks a limit, a `draft`/`options`/`multi`/`labels` on the wrong kind, an image that is not a png, jpeg, webp or gif inside the chat's folder, or a ref path that is not a file or folder inside it refuses the call with the reason, posting nothing. Images are published to the server when the card is posted, as `view_file` does (`14-design-web.md` § view_file), so every surface loads them by URL.
 
 Cards are persisted per chat on the host, so a restart, a deploy or a compaction loses none of them. A card stays open until one of:
 
-- Answered: the host sends the answer to the agent as a user turn in the chat, queued behind a running turn like any message. The turn restates the card, so it stands alone: `[Decision] <title>`, then `Answer: <option(s), button label or typed text>`, `Draft (edited):` with the new text when the draft was changed, and `Note: <note>` when there is one. An `answer` card with a note sends `[Answer] <title>` and `Reply: <note>`.
+- Answered: the host sends the answer to the agent as a user turn in the chat, queued behind a running turn like any message. The turn restates the whole card, so it stands alone after a compaction: `[Decision] <title>`, then the card as posted (`Context:` and its text, `Options: A | B | C`, and the draft as approved, `Draft (as written) - <label>:` or `Draft (edited) - <label>:` with its text), then the user's part: `Answer: <option(s), button label or typed text>` and `Note: <note>` when there is one. An `answer` card with a note sends `[Answer] <title>`, its `Context:`, and `Reply: <note>`. The card is marked answered before the turn is queued, so a second answer is refused; if the turn cannot be queued the card goes back to open.
 - Acknowledged: `Got it` on an `answer` card with no note. Nothing is sent to the agent.
 - Dismissed: `Dismiss this one`, on any card. Nothing is sent to the agent; it is the user declining to engage, not a refusal.
 - Withdrawn: the agent's `patch_decisions({ withdraw })`, when the question no longer applies.
 
-An answer's turn is drawn as a decision record rather than a chat bubble (`14-design-web.md` § Decision cards); surfaces recognise it by its `[Decision]` or `[Answer]` opening line. A card settled without a turn leaves a notice line the agent never sees: `Acknowledged: <title>`, `Dismissed: <title>` or `Withdrawn: <title>`. `patch_decisions` is how the agent learns about cards that sent nothing.
+An answer's turn is drawn as a decision record rather than a chat bubble (`14-design-web.md` § Decision cards); surfaces recognise it by its `[Decision]` or `[Answer]` opening line and its `Answer:` or `Reply:` line, reading the user's part from the last such line. Turns in the older layout, with an edited draft after the answer, are read too. A message the user types in the same shape is drawn the same way; nothing else marks the turn. A card settled without a turn leaves a notice line the agent never sees: `Acknowledged: <title>`, `Dismissed: <title>` or `Withdrawn: <title>`. `patch_decisions` is how the agent learns about cards that sent nothing.
 
 While a chat has open cards it needs the user, exactly as a declared `question` does (`04-chats-and-folders.md` § Chat model): it leaves Archived, shows through Hidden and Snooze, counts as waiting on you, and its badge is the permission badge. An armed goal goes to needs-you while cards are open, as for `patch_ask_human`. Each call pushes once, at the alert rung: `<chat>: <first title>`, plus `and N more`. Snoozed chats get it as for `patch_ask_human`, with `snoozed: true` in the result.
 

@@ -13,6 +13,9 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { create } from 'zustand';
+import { useRouter, type Href } from 'expo-router';
+import { docRoute, isOpenableDoc } from '../../lib/docEditor';
+import { padRoute } from '../../lib/pads';
 import { Check, ChevronLeft, ChevronRight, Pencil } from 'lucide-react-native';
 import {
   decisionAnswerProblem,
@@ -74,6 +77,27 @@ export function DecisionCards({ chatId }: { chatId: string }): React.ReactElemen
   );
 }
 
+/** What tapping a ref does, or null when the phone cannot open it. */
+export function refOpener(
+  chatId: string,
+  r: NonNullable<DecisionView['refs']>[number],
+  push: (href: Href) => void,
+): (() => void) | null {
+  if (r.url !== undefined) {
+    const url = r.url;
+    return /^https?:\/\//i.test(url) ? () => void Linking.openURL(url) : null;
+  }
+  if (r.pad !== undefined) {
+    const href = padRoute(r.pad) as Href;
+    return () => push(href);
+  }
+  if (r.path !== undefined && isOpenableDoc(r.path)) {
+    const href = docRoute(chatId, r.path);
+    return () => push(href);
+  }
+  return null;
+}
+
 function DecisionCard({
   chatId,
   card,
@@ -88,6 +112,7 @@ function DecisionCard({
   onStep: (delta: number) => void;
 }): React.ReactElement {
   const colors = useTheme();
+  const router = useRouter();
   const { height } = useWindowDimensions();
   const key = `${chatId}:${card.id}`;
   const pending = useDecisionPending((s) => s.byKey[key]) ?? EMPTY;
@@ -281,27 +306,28 @@ function DecisionCard({
         ) : null}
         {card.refs && card.refs.length > 0 ? (
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
-            {card.refs.map((r, i) => (
-              <Pressable
-                key={`${i}-${r.label}`}
-                testID="decision-ref"
-                accessibilityRole={r.url ? 'link' : 'text'}
-                disabled={!r.url}
-                onPress={() => {
-                  if (r.url) void Linking.openURL(r.url);
-                }}
-                style={{
-                  minHeight: 36,
-                  justifyContent: 'center',
-                  paddingHorizontal: space.md,
-                  borderWidth: 1,
-                  borderColor: colors.divider,
-                  borderRadius: radii.pill,
-                }}
-              >
-                <Text style={{ color: colors.ink2, fontSize: textMin }}>{r.label}</Text>
-              </Pressable>
-            ))}
+            {card.refs.map((r, i) => {
+              const open = refOpener(chatId, r, (href) => router.push(href));
+              return (
+                <Pressable
+                  key={`${i}-${r.label}`}
+                  testID="decision-ref"
+                  accessibilityRole={open ? 'link' : 'text'}
+                  disabled={!open}
+                  onPress={open ?? undefined}
+                  style={{
+                    minHeight: 36,
+                    justifyContent: 'center',
+                    paddingHorizontal: space.md,
+                    borderWidth: 1,
+                    borderColor: colors.divider,
+                    borderRadius: radii.pill,
+                  }}
+                >
+                  <Text style={{ color: colors.ink2, fontSize: textMin }}>{r.label}</Text>
+                </Pressable>
+              );
+            })}
           </View>
         ) : null}
         {card.draft ? (

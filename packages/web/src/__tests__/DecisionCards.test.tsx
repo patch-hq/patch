@@ -2,9 +2,10 @@
 // a yes/no or single choice, Send answers multi/text, Dismiss settles without a reply.
 
 import { describe, it, expect, afterEach, vi, beforeEach } from 'vitest';
-import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent, waitFor, act } from '@testing-library/react';
 import type { DecisionView } from '@patch/wire';
 import {
+  CONFIRM_MS,
   ChatDecisionCards,
   DecisionDeck,
   useDecisionDraftStore,
@@ -188,6 +189,62 @@ describe('ChatDecisionCards', () => {
     unmount();
     render(<ChatDecisionCards chatId="c1" decisions={[yesno]} />);
     expect((screen.getByTestId('decision-note') as HTMLTextAreaElement).value).toBe('half typed');
+  });
+
+  it('brings a card back when the host never settles it', async () => {
+    vi.useFakeTimers();
+    try {
+      render(<ChatDecisionCards chatId="c1" decisions={[choice, text]} />);
+      fireEvent.click(screen.getByTestId('decision-dismiss'));
+      await act(async () => {});
+      expect(screen.getByTestId('decision-title').textContent).toBe('Budget?');
+      await act(async () => {
+        vi.advanceTimersByTime(CONFIRM_MS);
+      });
+      expect(screen.getByTestId('decision-title').textContent).toBe('Colour?');
+      expect(screen.getByTestId('decision-error').textContent).toContain('not confirmed');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps a settled card gone once the host drops it', async () => {
+    vi.useFakeTimers();
+    try {
+      const { rerender } = render(<ChatDecisionCards chatId="c1" decisions={[choice, text]} />);
+      fireEvent.click(screen.getByTestId('decision-dismiss'));
+      await act(async () => {});
+      rerender(<ChatDecisionCards chatId="c1" decisions={[text]} />);
+      await act(async () => {
+        vi.advanceTimersByTime(CONFIRM_MS);
+      });
+      expect(screen.getByTestId('decision-title').textContent).toBe('Budget?');
+      expect(screen.queryByTestId('decision-error')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('an emptied draft cannot be approved', () => {
+    render(<ChatDecisionCards chatId="c1" decisions={[yesno]} />);
+    fireEvent.click(screen.getByTestId('decision-draft-edit'));
+    fireEvent.change(screen.getByTestId('decision-draft-input'), { target: { value: '  ' } });
+    expect(screen.getByTestId('decision-draft-empty')).toBeTruthy();
+    expect(screen.getByTestId('decision-yes')).toHaveProperty('disabled', true);
+    fireEvent.click(screen.getByTestId('decision-yes'));
+    expect(settleDecision).not.toHaveBeenCalled();
+  });
+
+  it('shows a non-web ref link as a plain label', () => {
+    render(
+      <ChatDecisionCards
+        chatId="c1"
+        decisions={[{ ...text, refs: [{ label: 'bad', url: 'javascript:alert(1)' }] }]}
+      />,
+    );
+    const ref = screen.getByTestId('decision-ref');
+    expect(ref.tagName).toBe('SPAN');
+    expect(ref.getAttribute('href')).toBeNull();
   });
 
   it('a card from a newer host says it needs a newer Patch', () => {

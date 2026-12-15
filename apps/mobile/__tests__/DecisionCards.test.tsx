@@ -14,7 +14,7 @@ import {
 } from './testUtils/render';
 import { api } from '../src/api/rest';
 import { useChatStore } from '../src/stores/chatStore';
-import { DecisionCards, useDecisionPending } from '../src/components/chat/DecisionCards';
+import { DecisionCards, refOpener, useDecisionPending } from '../src/components/chat/DecisionCards';
 import { DecisionRecordCard } from '../src/components/chat/timeline/DecisionRecordCard';
 import { formatDecisionTurn, parseDecisionTurn, type DecisionView } from '@patch/wire';
 
@@ -274,5 +274,20 @@ describe('DecisionRecordCard', () => {
     expect(hasText(findHost(r.root, byTestId('decision-record-kind')), 'Answer')).toBe(true);
     expect(hasText(findHost(r.root, byTestId('decision-record-note')), 'Reply: ta')).toBe(true);
     expect(has(r, 'decision-record-answer')).toBe(false);
+  });
+});
+
+describe('refOpener', () => {
+  it('opens Pads and documents in the app, web links outside, and nothing else', () => {
+    const push = vi.fn();
+    refOpener('c1', { label: 'Pad', pad: 'p1' }, push)!();
+    expect(push).toHaveBeenLastCalledWith('/pads/p1');
+    refOpener('c1', { label: 'Doc', path: 'notes.md' }, push)!();
+    expect(push).toHaveBeenLastCalledWith(
+      expect.objectContaining({ params: { chatId: 'c1', path: 'notes.md' } }),
+    );
+    expect(refOpener('c1', { label: 'PR', url: 'https://x.test/1' }, push)).not.toBeNull();
+    expect(refOpener('c1', { label: 'bad', url: 'javascript:alert(1)' }, push)).toBeNull();
+    expect(refOpener('c1', { label: 'img', path: 'a.png' }, push)).toBeNull();
   });
 });
