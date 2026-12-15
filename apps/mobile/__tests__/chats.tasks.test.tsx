@@ -292,6 +292,21 @@ describe('Tasks grouping — adding', () => {
     expect(size).toBeGreaterThanOrEqual(18);
   });
 
+  it('adding a second area starts from an empty field, and Save still works', () => {
+    const r = renderRN(<ChatsScreen />);
+    findHost(r.root, byTestId('area-new')).props['onPress']();
+    findHost(r.root, byTestId('area-add-input')).props['onChangeText']('Garden');
+    findHost(r.root, byTestId('area-add-save')).props['onPress']();
+    expect(ops()).toHaveLength(1);
+    findHost(r.root, byTestId('area-new')).props['onPress']();
+    const input = findHost(r.root, byTestId('area-add-input'));
+    expect(input.props['value']).toBe('');
+    input.props['onChangeText']('Shed');
+    findHost(r.root, byTestId('area-add-save')).props['onPress']();
+    expect(ops()).toHaveLength(2);
+    expect(ops()[1]).toMatchObject({ kind: 'area.create', name: 'Shed' });
+  });
+
   it('a blank new area is dropped', () => {
     const r = renderRN(<ChatsScreen />);
     findHost(r.root, byTestId('area-new')).props['onPress']();

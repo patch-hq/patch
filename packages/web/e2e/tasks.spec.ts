@@ -276,6 +276,49 @@ test.describe('Tasks grouping', () => {
     expect(placed.at(-1)).toMatchObject({ id: 'task-timesheet', areaId: 'area-home' });
   });
 
+  test('holding a drag on a task keeps the slot where it opened', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 1800 });
+    await openTasks(page);
+    const row = (await page.getByTestId('task-row-task-timesheet').boundingBox())!;
+    const veg = (await page.getByTestId('task-row-task-veg').boundingBox())!;
+    await page.mouse.move(row.x + 60, row.y + row.height / 2);
+    await page.mouse.down();
+    const x = row.x + 60;
+    const y = veg.y + 6;
+    for (let i = 1; i <= 20; i++) {
+      await page.mouse.move(x, row.y + ((y - row.y) * i) / 20);
+    }
+    const slot = page.getByTestId('drop-slot-task');
+    await expect(slot).toHaveCount(1);
+    // The pointer is now over the slot it opened; the slot must not move for as long as it stays.
+    const positions: number[] = [];
+    for (let i = 0; i < 10; i++) {
+      await page.mouse.move(x, y + (i % 2));
+      await page.waitForTimeout(50);
+      positions.push(Math.round((await slot.boundingBox())!.y));
+    }
+    expect(new Set(positions).size).toBe(1);
+    await page.mouse.up();
+    const placed = (await ops(page)).filter((o) => o.kind === 'task.place');
+    expect(placed.at(-1)).toMatchObject({
+      id: 'task-timesheet',
+      areaId: 'area-home',
+      beforeId: 'task-veg',
+    });
+  });
+
+  test('a task with no chats has its + reachable by keyboard', async ({ page }) => {
+    await openTasks(page);
+    await page.getByTestId('task-tick-task-timesheet').focus();
+    await page.keyboard.press('Tab');
+    const add = page.getByTestId('task-new-chat-task-timesheet');
+    await expect(add).toBeFocused();
+    await expect(add).toBeVisible();
+    expect(await add.evaluate((el) => getComputedStyle(el.closest('.row-tools')!).opacity)).toBe(
+      '1',
+    );
+  });
+
   test('with the experimental switch off nothing about tasks is drawn', async ({ page }) => {
     // A stored Tasks choice is kept but the project grouping is drawn.
     await page.addInitScript(() => localStorage.setItem('patch.sidebar.grouping', 'tasks'));

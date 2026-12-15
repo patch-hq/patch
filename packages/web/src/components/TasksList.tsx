@@ -649,17 +649,23 @@ export function TasksList({
   const onDragOver = (e: DragEvent<HTMLDivElement>): void => {
     const d = live;
     if (d === null) return;
-    let t = dropTargetAt(e.target as Element, e.clientY, d);
-    if (t === null && (e.target as Element).closest('.drop-slot') === null) {
+    const el = e.target as Element;
+    // On the slot itself the target stays as it is. The slot sits outside any
+    // block, so reading it afresh would put it at the end of the area, move the
+    // layout, and bring it back: the flicker.
+    if (el.closest('.drop-slot') !== null) {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      return;
+    }
+    let t = dropTargetAt(el, e.clientY, d);
+    // A gap between or above blocks goes to the nearest block; the ends of the
+    // list (New area, Unsorted) are not gaps and name no place for a task or area.
+    if (t === null && el.closest('[data-tasks-end], [data-unsorted]') === null) {
       const near = nearestBlock(e.currentTarget, e.clientY, d);
       if (near !== null) t = dropTargetAt(near.el, near.y, d);
     }
     if (t === null || dropOp(d, t, view) === null) {
-      // Keep the slot steady while the pointer crosses the slot itself.
-      if ((e.target as Element).closest('.drop-slot') !== null) {
-        e.preventDefault();
-        return;
-      }
       useTaskDrag.getState().aim(null);
       return;
     }

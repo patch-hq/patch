@@ -438,19 +438,33 @@ a.drop-target,
   white-space: nowrap;
 }
 .task-row .row-tools {
-  display: none;
+  display: inline-flex;
   gap: 2px;
+  position: absolute;
+  right: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  opacity: 0;
+  pointer-events: none;
 }
 .task-row:hover,
 .task-row.is-hover {
   background: var(--bg-soft);
 }
+/* Faded, not display-toggled, so the + and ⋯ stay reachable by Tab: focus
+   inside the row brings them out like hover does. */
 .task-row:hover .row-tools,
-.task-row.is-hover .row-tools {
-  display: inline-flex;
+.task-row.is-hover .row-tools,
+.task-row:focus-within .row-tools {
+  opacity: 1;
+  pointer-events: auto;
 }
 .task-row:hover .task-count,
-.task-row.is-hover .task-count {
+.task-row.is-hover .task-count,
+.task-row:focus-within .task-count {
+  visibility: hidden;
+}
+.task-count {
   display: none;
 }
 .task-count {
@@ -499,27 +513,6 @@ a.drop-target,
 .task-chats {
   margin-bottom: 4px;
 }
-.task-empty {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: calc(100% - var(--sb-inset) - var(--sb-inset-right));
-  margin: 0 var(--sb-inset-right) 0 var(--sb-inset);
-  padding: 6px 14px 6px 40px;
-  border: 0;
-  background: transparent;
-  border-radius: var(--radius);
-  font: inherit;
-  font-size: var(--text-min);
-  color: var(--ink-3);
-  cursor: pointer;
-  text-align: left;
-}
-.task-empty:hover {
-  background: var(--bg-soft);
-  color: var(--ink-2);
-}
-
 /* Typing a new task in place. */
 .task-new .task-tick {
   cursor: default;
@@ -627,6 +620,7 @@ a.drop-target,
 }
 .tasks-list.is-dragging .task-count {
   display: inline;
+  visibility: visible;
 }
 /* What is being moved leaves a dashed hole behind. */
 .sb-row.drag-source,

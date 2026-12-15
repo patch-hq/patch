@@ -514,6 +514,12 @@ export function NewAreaLine({
     finished.current = true;
     onDone(value.trim() === '' ? null : value.trim());
   };
+  // The line stays mounted between adds, so each add starts from an empty field.
+  React.useEffect(() => {
+    if (!adding) return;
+    finished.current = false;
+    setValue('');
+  }, [adding]);
   return (
     <View
       testID="area-new-line"
