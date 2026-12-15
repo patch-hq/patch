@@ -13,6 +13,7 @@ import { registerBrowser } from './browser.js';
 import { registerScreen } from './screen.js';
 import { registerChatReads } from './chatReads.js';
 import { registerReach } from './reach.js';
+import { registerDecisions } from './decisions.js';
 import { registerArtifacts } from './artifacts.js';
 import { registerPads } from './pads.js';
 import { registerVoice } from './voice.js';
@@ -107,6 +108,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
     registerScreen,
     registerChatReads,
     registerReach,
+    registerDecisions,
     registerArtifacts,
     registerPads,
     registerVoice,

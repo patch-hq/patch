@@ -47,6 +47,7 @@ import { GoalJudgeInput } from './chat/goalJudgeInput.js';
 import { GoalAppeals } from './chat/goalAppeal.js';
 import { GoalRunner } from './chat/goalRunner.js';
 import { ChatTodos } from './chat/todos.js';
+import { ChatDecisions } from './chat/decisions.js';
 import { AgentResponseHooks } from './chat/agentResponseHooks.js';
 import { PendingWork } from './chat/pendingWork.js';
 import { WakeScheduler } from './wake.js';
@@ -335,6 +336,7 @@ export class Daemon implements ChatContext {
     this.goals = new GoalRunner(this);
     this.goalAppeals = new GoalAppeals(this);
     this.todos = new ChatTodos(this);
+    this.decisions = new ChatDecisions(this);
     this.agentHooks = new AgentResponseHooks(this);
     // Seed the mutable harness config from the initial opts (Task 3).
     if (options.harnessConfig) {
@@ -385,6 +387,7 @@ export class Daemon implements ChatContext {
   readonly goals: GoalRunner;
   readonly goalAppeals: GoalAppeals;
   readonly todos: ChatTodos;
+  readonly decisions: ChatDecisions;
   readonly agentHooks: AgentResponseHooks;
   readonly goalJudge: GoalJudgeInput;
   readonly browser: BrowserService;

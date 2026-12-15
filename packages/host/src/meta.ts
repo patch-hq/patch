@@ -11,6 +11,7 @@ import { dirname, join } from 'node:path';
 import { writeFileAtomicSync } from './atomicWrite.js';
 import { z } from 'zod';
 import { StoredGoalSet, migrateGoalMeta } from './chat/goalSet.js';
+import { StoredDecision } from './chat/decisions.js';
 import {
   ChatActivity,
   ChatContextUsage,
@@ -132,6 +133,8 @@ export const ChatMeta = z
      * back-compat with meta files written before this field existed.
      */
     todos: z.array(TodoItem).optional(),
+    /** The chat's decision cards, open and recently settled (spec/09 § `patch_decide`). */
+    decisions: z.array(StoredDecision).optional(),
     /**
      * This chat's permission-mode override (spec/02 § Permission mode).
      * Persisted so a restart does not silently return an overridden chat to its

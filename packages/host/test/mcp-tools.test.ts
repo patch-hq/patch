@@ -172,6 +172,8 @@ describe('patch-tools MCP server — full client round-trip', () => {
         'patch_capture_screen',
         'patch_cancel_timer',
         'patch_cancel_wake',
+        'patch_decide',
+        'patch_decisions',
         'patch_dismiss_card',
         'patch_list_cards',
         'patch_list_screens',

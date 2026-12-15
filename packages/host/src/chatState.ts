@@ -24,6 +24,7 @@ import type { ChatMeta } from './meta.js';
 import { ChatNotFoundError } from './chat/errors.js';
 import type { TodoRef } from './todos.js';
 import type { StoredGoalSet } from './chat/goalSet.js';
+import type { StoredDecision } from './chat/decisions.js';
 
 export const DEFAULT_LAST_MESSAGES = 20;
 
@@ -143,6 +144,8 @@ export interface ChatState {
    * the agent first writes a todo list.
    */
   todos: TodoItem[];
+  /** Decision cards, open and recently settled; persisted (spec/09 § `patch_decide`). */
+  decisions: StoredDecision[];
   /**
    * The text of the todo the host last auto-fired into this chat (or `null`).
    * Guards against re-firing a head item the agent left pending — see
@@ -379,6 +382,7 @@ export function chatStateFromMeta(meta: ChatMeta, now: number = Date.now()): Cha
     // ran, so a rehydrated chat has none until its next turn settles.
     turnSummary: null,
     todos: meta.todos ?? [],
+    decisions: meta.decisions ?? [],
     lastFiredTodo: null,
     todosEditedBySurface: false,
     hiddenNotice: null,

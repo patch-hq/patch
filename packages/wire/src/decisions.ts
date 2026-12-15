@@ -1,0 +1,257 @@
+// Decision cards (spec/09 § `patch_decide`): what an agent posts for the user
+// to settle later, and the turn the user's answer becomes.
+//
+// Three shapes live here so host, server and both surfaces agree on them:
+// - `DecisionCardInput`, what the agent passes to `patch_decide` (strict, every limit enforced);
+// - `DecisionView`, an open card as `chat.state.decisions` carries it to surfaces;
+// - the answer turn's text, written by the host and recognised by surfaces to
+//   draw it as a decision record rather than a user bubble.
+
+import { z } from 'zod';
+import { openEnum, type Open } from './openEnum.js';
+
+export const DECISION_KINDS = ['yesno', 'choice', 'text', 'answer'] as const;
+export type DecisionKind = (typeof DECISION_KINDS)[number];
+
+export const DECISION_LIMITS = {
+  cards: 10,
+  title: 120,
+  context: 2000,
+  images: 6,
+  refs: 8,
+  options: { min: 2, max: 8, label: 80 },
+  label: 40,
+  draft: 4000,
+  note: 4000,
+} as const;
+
+/** A ref: exactly one of a URL, a file path in the chat's folder, or a Pad id. */
+export const DecisionRef = z
+  .object({
+    label: z
+      .string()
+      .min(1)
+      .max(DECISION_LIMITS.label * 2),
+    url: z.string().url().optional(),
+    path: z.string().min(1).optional(),
+    pad: z.string().min(1).optional(),
+  })
+  .strict()
+  .refine(
+    (r) => [r.url, r.path, r.pad].filter((v) => v !== undefined).length === 1,
+    'a ref needs exactly one of url, path or pad',
+  );
+export type DecisionRef = z.infer<typeof DecisionRef>;
+
+export const DecisionDraft = z
+  .object({
+    label: z
+      .string()
+      .min(1)
+      .max(DECISION_LIMITS.label * 2),
+    text: z.string().min(1).max(DECISION_LIMITS.draft),
+  })
+  .strict();
+export type DecisionDraft = z.infer<typeof DecisionDraft>;
+
+const cardFields = {
+  title: z.string().min(1).max(DECISION_LIMITS.title),
+  context: z.string().min(1).max(DECISION_LIMITS.context).optional(),
+  refs: z.array(DecisionRef).max(DECISION_LIMITS.refs).optional(),
+  draft: DecisionDraft.optional(),
+  options: z
+    .array(z.string().min(1).max(DECISION_LIMITS.options.label))
+    .min(DECISION_LIMITS.options.min)
+    .max(DECISION_LIMITS.options.max)
+    .optional(),
+  multi: z.boolean().optional(),
+  labels: z
+    .tuple([
+      z.string().min(1).max(DECISION_LIMITS.label),
+      z.string().min(1).max(DECISION_LIMITS.label),
+    ])
+    .optional(),
+};
+
+/** One card as the agent passes it. Kind-specific fields are refused on the wrong kind. */
+export const DecisionCardInput = z
+  .object({
+    kind: z.enum(DECISION_KINDS),
+    ...cardFields,
+    images: z.array(z.string().min(1)).max(DECISION_LIMITS.images).optional(),
+  })
+  .strict()
+  .superRefine((c, ctx) => {
+    const bad = (message: string): void => {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message });
+    };
+    if (c.kind === 'choice' && c.options === undefined) bad('a choice card needs options');
+    if (c.kind !== 'choice' && c.options !== undefined) bad('options are only for a choice card');
+    if (c.kind !== 'choice' && c.multi !== undefined) bad('multi is only for a choice card');
+    if (c.kind !== 'yesno' && c.labels !== undefined) bad('labels are only for a yesno card');
+    if (c.kind === 'choice' && c.options && new Set(c.options).size !== c.options.length) {
+      bad('options must be different from each other');
+    }
+  });
+export type DecisionCardInput = z.infer<typeof DecisionCardInput>;
+
+export const DecisionCardsInput = z.array(DecisionCardInput).min(1).max(DECISION_LIMITS.cards);
+
+/** An image published to the server when the card was posted. */
+export const DecisionImage = z.object({ url: z.string().min(1), name: z.string().min(1) });
+export type DecisionImage = z.infer<typeof DecisionImage>;
+
+/** An open card, as surfaces receive it on `chat.state.decisions`. */
+export const DecisionView = z.object({
+  id: z.string().min(1),
+  kind: openEnum([...DECISION_KINDS]),
+  multi: z.boolean().optional(),
+  // Surfaces only read these; a newer host's limits must not refuse the whole frame.
+  title: z.string().min(1),
+  context: z.string().optional(),
+  refs: z
+    .array(
+      z.object({
+        label: z.string(),
+        url: z.string().optional(),
+        path: z.string().optional(),
+        pad: z.string().optional(),
+      }),
+    )
+    .optional(),
+  draft: z.object({ label: z.string(), text: z.string() }).optional(),
+  options: z.array(z.string()).optional(),
+  labels: z.tuple([z.string(), z.string()]).optional(),
+  images: z.array(DecisionImage).optional(),
+  createdAt: z.number().int(),
+});
+export type DecisionView = z.infer<typeof DecisionView>;
+export type DecisionViewKind = Open<DecisionKind>;
+
+export const DECISION_STATUSES = [
+  'open',
+  'answered',
+  'acknowledged',
+  'dismissed',
+  'withdrawn',
+] as const;
+export type DecisionStatus = (typeof DECISION_STATUSES)[number];
+
+/** The user settling a card from a surface. */
+export const DecisionAction = z
+  .object({
+    action: z.enum(['answer', 'dismiss']),
+    picks: z.array(z.string().min(1)).max(DECISION_LIMITS.options.max).optional(),
+    text: z.string().max(DECISION_LIMITS.note).optional(),
+    note: z.string().max(DECISION_LIMITS.note).optional(),
+    draft: z.string().min(1).max(DECISION_LIMITS.draft).optional(),
+  })
+  .strict();
+export type DecisionAction = z.infer<typeof DecisionAction>;
+
+type Answerable = Pick<DecisionView, 'kind' | 'options' | 'multi' | 'labels' | 'draft'>;
+
+/** The two button labels a yesno card shows. */
+export function decisionLabels(card: Pick<DecisionView, 'labels'>): [string, string] {
+  return card.labels ?? ['Yes', 'No'];
+}
+
+/**
+ * Why an answer does not fit its card, or null when it does. The host refuses
+ * a misfit; a surface uses the same check to decide whether Send is enabled.
+ */
+export function decisionAnswerProblem(card: Answerable, a: DecisionAction): string | null {
+  if (a.action === 'dismiss') return null;
+  const picks = a.picks ?? [];
+  const text = a.text?.trim() ?? '';
+  switch (card.kind) {
+    case 'yesno':
+      return picks.length === 1 && decisionLabels(card).includes(picks[0]!)
+        ? null
+        : 'pick one of the two buttons';
+    case 'choice': {
+      const options = card.options ?? [];
+      if (picks.length === 0) return 'pick an option';
+      if (!card.multi && picks.length > 1) return 'pick one option';
+      if (picks.some((p) => !options.includes(p))) return 'pick from the options given';
+      if (new Set(picks).size !== picks.length) return 'pick each option once';
+      return null;
+    }
+    case 'text':
+      return text === '' ? 'type an answer' : null;
+    case 'answer':
+      return picks.length === 0 && text === '' ? null : 'an answer card takes only a reply note';
+    default:
+      return 'this card kind needs a newer app';
+  }
+}
+
+/** Whether settling `card` with `a` sends a turn to the agent. */
+export function decisionSendsTurn(card: Pick<DecisionView, 'kind'>, a: DecisionAction): boolean {
+  if (a.action === 'dismiss') return false;
+  if (card.kind === 'answer') return (a.note?.trim() ?? '') !== '';
+  return true;
+}
+
+const DECISION_TAG = '[Decision] ';
+const ANSWER_TAG = '[Answer] ';
+
+/** The user turn an answer becomes. It restates the card so it stands alone in the agent's context. */
+export function formatDecisionTurn(
+  card: Pick<DecisionView, 'kind' | 'title' | 'draft'>,
+  a: DecisionAction,
+): string {
+  const note = a.note?.trim() ?? '';
+  if (card.kind === 'answer') return `${ANSWER_TAG}${card.title}\nReply: ${note}`;
+  const answer = card.kind === 'text' ? (a.text ?? '').trim() : (a.picks ?? []).join(', ');
+  const lines = [`${DECISION_TAG}${card.title}`, `Answer: ${answer}`];
+  if (a.draft !== undefined && card.draft !== undefined && a.draft !== card.draft.text) {
+    lines.push(`Draft (edited):\n${a.draft}`);
+  }
+  if (note !== '') lines.push(`Note: ${note}`);
+  return lines.join('\n');
+}
+
+export interface DecisionRecord {
+  kind: 'decision' | 'answer';
+  title: string;
+  answer: string | null;
+  draft: string | null;
+  note: string | null;
+}
+
+/** Read an answer turn back for drawing, or null when `text` is not one. */
+export function parseDecisionTurn(text: string): DecisionRecord | null {
+  const isAnswer = text.startsWith(ANSWER_TAG);
+  if (!isAnswer && !text.startsWith(DECISION_TAG)) return null;
+  const nl = text.indexOf('\n');
+  if (nl === -1) return null;
+  const title = text.slice((isAnswer ? ANSWER_TAG : DECISION_TAG).length, nl);
+  const rest = text.slice(nl + 1);
+  if (isAnswer) {
+    if (!rest.startsWith('Reply: ')) return null;
+    return { kind: 'answer', title, answer: null, draft: null, note: rest.slice(7) };
+  }
+  const m = /^Answer: ([\s\S]*?)(?:\nDraft \(edited\):\n([\s\S]*?))?(?:\nNote: ([\s\S]*))?$/.exec(
+    rest,
+  );
+  if (!m) return null;
+  return {
+    kind: 'decision',
+    title,
+    answer: m[1]!,
+    draft: m[2] ?? null,
+    note: m[3] ?? null,
+  };
+}
+
+/** The notice line a card settled without a turn leaves (spec/09 § `patch_decide`). */
+export function decisionNoticeText(
+  status: Exclude<DecisionStatus, 'open' | 'answered'>,
+  title: string,
+): string {
+  const verb = { acknowledged: 'Acknowledged', dismissed: 'Dismissed', withdrawn: 'Withdrawn' }[
+    status
+  ];
+  return `${verb}: ${title}`;
+}

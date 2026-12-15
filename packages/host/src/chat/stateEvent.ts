@@ -7,6 +7,7 @@ import {
 } from '@patch/wire';
 import type { ChatPart } from './context.js';
 import { goalPhase, goalSetView } from './goalSet.js';
+import { decisionViews, hasOpenDecisions } from './decisions.js';
 import { makePreviewSnippet } from './prompt.js';
 import { stoppedByField } from './events.js';
 import type { ChatState } from '../chatState.js';
@@ -171,6 +172,7 @@ export class StateEventBuilder {
     if (!state) return false;
     return (
       state.declaredStatus !== null ||
+      hasOpenDecisions(state) ||
       this.host.permissions.hasPending(chatId) ||
       this.aggregateActivity(chatId) === 'awaiting-permission' ||
       this.attention(chatId) !== null
@@ -196,7 +198,7 @@ export class StateEventBuilder {
             goalPhase(goalSet, {
               // A bare stop holds the goal; the turn control owns that fact, so it is read here, never copied.
               paused: this.host.turnControl.holdsGoal(s.chatId),
-              declared: s.declaredStatus !== null,
+              declared: s.declaredStatus !== null || hasOpenDecisions(s),
               awaiting: this.host.pending.awaitingOutside(s.chatId),
             }),
           )
@@ -204,6 +206,7 @@ export class StateEventBuilder {
       reminder: s.reminder,
       reminderEvery: s.reminderEvery,
       todos: s.todos,
+      decisions: decisionViews(s),
     };
   }
 

@@ -888,6 +888,14 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
       { text: 'ship it', status: 'pending' },
     ],
   },
+  'chat.decision_request': {
+    type: 'chat.decision_request',
+    chatId: 'c1',
+    decisionId: 'd1',
+    action: 'answer',
+    picks: ['Send'],
+    note: 'drop the fan question',
+  },
   'chat.rename_request': { type: 'chat.rename_request', chatId: 'c1', name: 'Bed Planner Rework' },
   'chat.reminder_request': {
     type: 'chat.reminder_request',
