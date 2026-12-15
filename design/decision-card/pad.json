@@ -1,0 +1,64 @@
+{
+ "screens": [
+  {
+   "id": "index",
+   "name": "Desktop: yes/no, one tap (1 of 5)",
+   "path": "index.html"
+  },
+  {
+   "id": "desktop-draft",
+   "name": "Desktop: approve a draft message",
+   "path": "desktop-draft.html"
+  },
+  {
+   "id": "desktop-draft-edit",
+   "name": "Desktop: draft edited, note typed, then Send",
+   "path": "desktop-draft-edit.html"
+  },
+  {
+   "id": "desktop-choice",
+   "name": "Desktop: multiple choice with images",
+   "path": "desktop-choice.html"
+  },
+  {
+   "id": "desktop-text",
+   "name": "Desktop: free text only",
+   "path": "desktop-text.html"
+  },
+  {
+   "id": "desktop-image",
+   "name": "Desktop: image full screen",
+   "path": "desktop-image.html"
+  },
+  {
+   "id": "desktop-answer",
+   "name": "Desktop: answer card, acknowledge or reply",
+   "path": "desktop-answer.html"
+  },
+  {
+   "id": "desktop-multi",
+   "name": "Desktop: pick several, then Send",
+   "path": "desktop-multi.html"
+  },
+  {
+   "id": "desktop-settled",
+   "name": "Desktop: after answering",
+   "path": "desktop-settled.html"
+  },
+  {
+   "id": "phone-yesno",
+   "name": "Phone: yes/no",
+   "path": "phone-yesno.html"
+  },
+  {
+   "id": "phone-draft",
+   "name": "Phone: approve a draft",
+   "path": "phone-draft.html"
+  },
+  {
+   "id": "phone-settled",
+   "name": "Phone: after answering",
+   "path": "phone-settled.html"
+  }
+ ]
+}

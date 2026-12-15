@@ -231,6 +231,10 @@ A `patch_agent` call is a collapsible row, collapsed by default, carrying a live
 
 Artifacts (`14-design-web.md` § Artifacts). A published artifact appears in the transcript as its own card — the artifact's title and its source filename, nothing else — on the same identity rule as web: republishing the same file (same `artifactId`) updates the existing card in place rather than adding a second one. Tapping it opens the artifact full-screen in an in-app view — a sandboxed WebView loading the artifact's served URL — with a close control and an Open in browser action that hands the same URL to the OS browser (`Linking.openURL`). Mobile has no web panel to dock an artifact into, so this in-app view is the one place an artifact opens; Open in browser is there for anyone who wants it in their own browser/history instead. Every artifact the chat has ever published also stays one tap away from the artifact bar above the transcript (above), so an earlier one does not require scrolling back to find its card. A Pad card (`chat.artifact` whose url is `/pads/<padId>`, `14-design-web.md` § Pads) is the exception: from the card or the bar's chip it opens that Pad's screen (§ Pads), never this viewer.
 
+### Decision cards
+
+The chat's open decision cards sit above the composer, under the Needs you card, as on web (`14-design-web.md` § Decision cards): one at a time with `2 of 5`, arrows and `Dismiss this one`, the same parts in the same order, 44 dp targets, pill-shaped buttons and note field, and images that open full screen. Answer turns draw as the same decision record.
+
 ### Composer
 
 **Quotes.** `> `-prefixed blocks at the head of the draft (from the document editor's "Ask about this") are drawn as cards stacked above the input, as on web (spec/14 § Composer); the input holds only the typed text and each card has a remove button.

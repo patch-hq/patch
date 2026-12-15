@@ -96,6 +96,50 @@ It goes to the computer and the phone both, at the alert rung, and **declares th
 
 Declaring is what makes the ask survive the notification. `task` becomes the line on the chat's row and is persisted, so a missed push does not lose the request and a restart does not either. It stays until the user puts a turn into the chat. Write `task` as an instruction the user could follow without opening the chat; `why` carries the consequence of not doing it. Having called it, the agent decides for itself whether to wait or carry on with whatever is still possible — the platform does not park the turn on its behalf.
 
+## `patch_decide` — decisions and answers for later
+
+A long-running chat often needs something from the user that it should not stop for: a choice, an approval, a draft to sign off, a finding to acknowledge. Asked in prose, it ends up an hour of transcript away, phrased against context the agent has since compressed ("what do you think of the designs from earlier?"). `AskUserQuestion` blocks the turn and expires. A decision card is neither: it is posted, the agent carries on, and the card stands on its own until the user deals with it.
+
+```typescript
+patch_decide({
+  cards: Array<{
+    kind: 'yesno' | 'choice' | 'text' | 'answer',
+    title: string,             // ≤ 120 chars: the decision itself, readable with nothing else on screen
+    context?: string,          // ≤ 2000 chars of markdown: what the user needs to decide, nothing else
+    images?: string[],         // ≤ 6 image files inside the chat's folder
+    refs?: Array<{ label: string, url?: string, path?: string, pad?: string }>, // ≤ 8, exactly one target each
+    draft?: { label: string, text: string }, // the thing being approved, e.g. { label: 'WhatsApp to Mum', text }
+    options?: string[],        // choice only: 2–8 labels, ≤ 80 chars each
+    multi?: boolean,           // choice only: the user may pick several
+    labels?: [string, string], // yesno only: the two buttons, default ['Yes', 'No'] (e.g. ['Approve', 'Reject'], ['Send', "Don't send"])
+  }>, // 1–10
+}) // → { ids: string[], snoozed?: true }
+
+patch_decisions({ withdraw?: string[] }) // withdraws those still open, then → this chat's newest 50 cards with their status
+```
+
+Kinds:
+
+- `yesno`: two buttons. One tap answers.
+- `choice`: one row per option; one tap answers. With `multi`, rows toggle and a Send button answers, enabled once one is picked.
+- `text`: a typed answer and Send.
+- `answer`: something the agent found or finished that the user should see, not a question. One button, `Got it`.
+
+Every card also has a note field, above its answer controls, so a note is typed first and the answer sends it (on `text` the typed answer is the whole reply). A card with a `draft` shows it in full; the user can edit it before answering, and the edited text is part of the answer. The arguments are validated whole; a card that breaks a limit, a `draft`/`options`/`multi`/`labels` on the wrong kind, or an image that is not a png, jpeg, webp or gif inside the chat's folder refuses the call with the reason, posting nothing. Images are published to the server when the card is posted, as `view_file` does (`14-design-web.md` § view_file), so every surface loads them by URL.
+
+Cards are persisted per chat on the host, so a restart, a deploy or a compaction loses none of them. A card stays open until one of:
+
+- Answered: the host sends the answer to the agent as a user turn in the chat, queued behind a running turn like any message. The turn restates the card, so it stands alone: `[Decision] <title>`, then `Answer: <option(s), button label or typed text>`, `Draft (edited):` with the new text when the draft was changed, and `Note: <note>` when there is one. An `answer` card with a note sends `[Answer] <title>` and `Reply: <note>`.
+- Acknowledged: `Got it` on an `answer` card with no note. Nothing is sent to the agent.
+- Dismissed: `Dismiss this one`, on any card. Nothing is sent to the agent; it is the user declining to engage, not a refusal.
+- Withdrawn: the agent's `patch_decisions({ withdraw })`, when the question no longer applies.
+
+An answer's turn is drawn as a decision record rather than a chat bubble (`14-design-web.md` § Decision cards); surfaces recognise it by its `[Decision]` or `[Answer]` opening line. A card settled without a turn leaves a notice line the agent never sees: `Acknowledged: <title>`, `Dismissed: <title>` or `Withdrawn: <title>`. `patch_decisions` is how the agent learns about cards that sent nothing.
+
+While a chat has open cards it needs the user, exactly as a declared `question` does (`04-chats-and-folders.md` § Chat model): it leaves Archived, shows through Hidden and Snooze, counts as waiting on you, and its badge is the permission badge. An armed goal goes to needs-you while cards are open, as for `patch_ask_human`. Each call pushes once, at the alert rung: `<chat>: <first title>`, plus `and N more`. Snoozed chats get it as for `patch_ask_human`, with `snoozed: true` in the result.
+
+The tool's description steers agents: a decision card for anything the user will not answer within the minute, `AskUserQuestion` only for a quick question while the user is plainly present, and never a decision asked in prose. One decision per card, a title that is the question itself, context only as long as it takes to decide, the draft itself rather than a description of it, and refs for PRs, files and Pads so the context stays readable.
+
 ## `patch_surface` — bring the chat back, with a push
 
 The third and only agent-elected way into the sidebar (`04-chats-and-folders.md` § Chat model):
