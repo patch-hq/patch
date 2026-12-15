@@ -423,6 +423,7 @@ async function resolveEngines(d: DirectCallDeps): Promise<ResolvedDirectCall | n
   try {
     report = await currentSpeechEngines(d.mod ?? directCallModule());
   } catch (e) {
+    void playCallSound('failed');
     useUiStore.getState().pushError(errorCopy.title('callNotStarted'), { detail: e as Error });
     return null;
   }
@@ -430,6 +431,7 @@ async function resolveEngines(d: DirectCallDeps): Promise<ResolvedDirectCall | n
   if (resolved.ok) return resolved.call;
   // Nothing starts, and the reason is said where the user is, with the way
   // to the setting as an action (spec/07 § Direct calls).
+  void playCallSound('failed');
   if (resolved.settings) {
     useUiStore.getState().pushInvitation(
       'Can’t call direct',
@@ -540,6 +542,7 @@ async function closeLine(): Promise<void> {
 
 /** The call could not be carried on here: said, and ended. */
 function failLine(title: Parameters<typeof errorCopy.title>[0], detail: string): void {
+  void playCallSound('failed');
   useUiStore.getState().pushError(errorCopy.title(title), { detail });
   callSurface.endHeld();
 }

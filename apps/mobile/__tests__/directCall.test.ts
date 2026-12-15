@@ -18,6 +18,7 @@ import {
   type PatchDirectCallModule,
 } from '../src/lib/directCall';
 import { endVoiceCall, pauseVoiceCall, resumeVoiceCall } from '../src/lib/voiceCall';
+import { playCallSound } from '../src/lib/callSounds';
 import { callCommands } from '../src/lib/callCommands';
 import { clearCalls, fakeHost, seedCall } from './testUtils/calls';
 
@@ -288,6 +289,7 @@ describe('direct call refusals and pause', () => {
     expect(pushError).toHaveBeenCalledWith(expect.objectContaining({ text: 'Can’t call direct' }), {
       detail: 'No speech engine',
     });
+    expect(playCallSound).toHaveBeenCalledWith('failed');
   });
 
   it('nothing picked yet opens Settings → Voice calls rather than failing', async () => {

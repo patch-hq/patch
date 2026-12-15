@@ -673,19 +673,19 @@ A paused call is not announced as live to other devices, and an agent's call rin
 
 The device plays each sound itself; none comes from the provider or costs anything. The sounds are defined once (`packages/web/src/lib/callSoundSynth.ts`): the web and desktop app play them from that definition, and the phone plays the same definitions rendered to files.
 
-| State                                  | Sound                                                  |
-| -------------------------------------- | ------------------------------------------------------ |
-| Connecting                             | A soft single-note pulse, repeating until connected    |
-| Connected                              | A short rising two-note                                |
-| Passed to agent                        | A single low tick                                      |
-| Reconnecting                           | A muted two-tone, like a line searching, every 5 s     |
-| Reconnected                            | The connected sound                                    |
-| Paused                                 | Two soft descending notes                              |
-| Ended                                  | A descending three-note                                |
-| Agent calling you                      | A rising three-note triplet, repeated while it rings   |
-| Agent working (direct calls only)      | Two quiet alternating notes, continuous while it works |
-| Switched over (provider session limit) | Two soft notes, a rising fourth                        |
-| Failed (the call cannot go on)         | A low falling triple                                   |
+| State                                                             | Sound                                                  |
+| ----------------------------------------------------------------- | ------------------------------------------------------ |
+| Connecting                                                        | A soft single-note pulse, repeating until connected    |
+| Connected                                                         | A short rising two-note                                |
+| Passed to agent                                                   | A single low tick                                      |
+| Reconnecting                                                      | A muted two-tone, like a line searching, every 5 s     |
+| Reconnected                                                       | The connected sound                                    |
+| Paused                                                            | Two soft descending notes                              |
+| Ended                                                             | A descending three-note                                |
+| Agent calling you                                                 | A rising three-note triplet, repeated while it rings   |
+| Agent working (direct calls only)                                 | Two quiet alternating notes, continuous while it works |
+| Switched over (provider session limit)                            | Two soft notes, a rising fourth                        |
+| Failed (the call cannot go on, or a direct call cannot be placed) | A low falling triple                                   |
 
 On the phone every call sound plays on the call's current route, from the first moment: until Android has reported the call's route the sound is pinned to where the call is heading (the headset when one is connected, else the earpiece), so there is no brief hop from one output to another, and once the route is known the sounds follow the call, so the speakerphone button moves them with it. The connecting sound starts on the press, before the host has told the device of the call, and keeps repeating until the call is ready, and only then does the connected sound play. Ready means the user can speak and be heard: the microphone is delivering audio on the route the call will keep (it is not opened before Android has reported the route, and a direct call counts as ready only once its first audio has arrived), and, for a voice agent call, the host's session is live. There is no minimum ring time. This applies to direct calls and voice agent calls alike.
 
