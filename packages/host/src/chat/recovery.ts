@@ -224,6 +224,13 @@ export class RecoveryOwner {
    * nothing can be sent.
    */
   settle(chatId: string, turn: OwedTurnInput): Promise<void> | undefined {
+    // A turn with no text has nothing to deliver, and the session refuses an empty message: say so on the chat
+    // instead of throwing out of the resume line.
+    if (turn.prompt.trim() === '') {
+      this.host.logger.warn({ chatId }, 'owed turn: its message is empty — not sent again');
+      this.host.cannotContinue(chatId, "This turn can't be continued: its message was empty.");
+      return undefined;
+    }
     const common = {
       chatId,
       ...(turn.origin ? { origin: turn.origin } : {}),
