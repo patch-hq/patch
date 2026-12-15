@@ -140,6 +140,7 @@ describe('direct call', () => {
     expect(pushError).toHaveBeenCalledWith(expect.objectContaining({ text: 'Can’t call direct' }), {
       detail: 'No speech engine',
     });
+    expect(sounds.cues).toEqual(['failed']);
   });
 
   it('nothing picked yet is an error that stays, with a Voice settings action, and starts nothing', async () => {

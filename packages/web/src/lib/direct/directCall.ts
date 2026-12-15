@@ -105,6 +105,7 @@ async function resolveEngines(): Promise<ReturnType<typeof resolveDirectCall>> {
  * error, not a notice: it stays until dismissed, so the reason is there to be read.
  */
 function reportRefusal(resolved: { reason: string; settings?: boolean }): void {
+  playCallSound('failed');
   useUiStore.getState().pushError(errorCopy.title('cantCallDirect'), {
     detail: resolved.reason,
     ...(resolved.settings
@@ -172,6 +173,7 @@ function logTrace(line: string): void {
 
 /** The call could not be carried on here: said, and ended. */
 function failLine(title: Parameters<typeof errorCopy.title>[0], detail: string): void {
+  playCallSound('failed');
   useUiStore.getState().pushError(errorCopy.title(title), { detail });
   callSurface.endHeld();
 }
