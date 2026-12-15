@@ -78,3 +78,22 @@ describe('shutdown', () => {
     expect(persisted).toEqual([]);
   });
 });
+
+describe('an owed turn with an empty message', () => {
+  it('is reported on the chat, not sent and not thrown', () => {
+    const send = vi.fn(() => Promise.resolve());
+    const cannotContinue = vi.fn();
+    const owed = new RecoveryOwner({
+      logger: { info: () => undefined, warn: () => undefined, error: () => undefined },
+      send,
+      persist: () => undefined,
+      currentSessionId: () => 's1',
+      model: () => 'claude-opus-5',
+      cannotContinue,
+    });
+    const parked = { message: '', localId: 'L1', waitingFor: 'credit' } as PendingTurn;
+    expect(owed.resend('c1', parked, 'rl-resume-c1-1')).toBeUndefined();
+    expect(send).not.toHaveBeenCalled();
+    expect(cannotContinue).toHaveBeenCalledWith('c1', expect.stringContaining('empty'));
+  });
+});
