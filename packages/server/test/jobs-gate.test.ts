@@ -293,7 +293,7 @@ describe('job gate', () => {
       });
       // A traceback read as a briefing is worse than no briefing: it is a
       // confidently wrong agent.
-      expect(spawnedPrompt()).toContain(`${DEFAULT_JOB_AUTONOMY_PROMPT}\n\n[there is work]`);
+      expect(spawnedPrompt()).toBe('[there is work]');
     });
 
     it('a skill-only action is handed the gate inside its JSON, with no template written', () => {

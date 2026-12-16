@@ -101,7 +101,6 @@ export function renderRows(rows: readonly Row[], v: TranscriptView): JSX.Element
             entry={entry}
             {...(r.notes ? { notes: r.notes } : {})}
             chatId={chatId}
-            isJobTrigger={seq !== undefined && seq === model.firstUserSeq}
             {...(r.handoff ? { handoff: r.handoff } : {})}
             queuePos={queuePos}
             {...(entry.queued && model.promoteHoverPos !== null && queuePos !== undefined

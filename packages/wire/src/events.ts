@@ -5022,7 +5022,13 @@ export const ChatInputSource = z.discriminatedUnion('kind', [
     .object({
       kind: z.literal('job'),
       jobId: z.string().min(1),
-      /** Set when the fire is a subscription or watch delivering a webhook request. */
+      /** The job's name, or the line a chat's subscription gave: what the row says started the turn. */
+      name: z.string().optional(),
+      /** The job's autonomy prompt. The host puts it in front of the message the agent reads; the record's message does not carry it. */
+      autonomy: z.string().optional(),
+      /** The webhook request that fired it, whole. The host shows it to the agent after the message. */
+      event: z.record(z.string(), z.unknown()).optional(),
+      /** Sent to a host below protocol 14, which draws the row from it; nothing newer reads it. */
       webhook: WebhookDelivery.optional(),
     })
     .strict(),
@@ -5050,6 +5056,8 @@ export const ChatInputSource = z.discriminatedUnion('kind', [
     .strict(),
 ]);
 export type ChatInputSource = z.infer<typeof ChatInputSource>;
+/** A job's fire into a chat, as the server's dispatcher stamped it. */
+export type JobSource = Extract<ChatInputSource, { kind: 'job' }>;
 
 export const ChatInputEvent = z
   .object({
@@ -5326,6 +5334,8 @@ export const ChatSpawnRequestEvent = z
     ...hostIdField,
     folder: z.string().min(1),
     prompt: z.string().optional(),
+    /** What sent the first message, when it was not a person: the server's job dispatcher. */
+    source: ChatInputSource.optional(),
     parentChatId: z.string().min(1).optional(),
     name: z.string().optional(),
     /**

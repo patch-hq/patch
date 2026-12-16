@@ -34,28 +34,55 @@ export type Inbound =
       body: string;
       /** The generic machine turn, with nothing more specific to say. */
       generic: boolean;
-      /** A chat's subscription delivering a webhook request (spec/08 § Subscriptions). */
-      webhook?: true;
+      /** The webhook request that fired it (spec/08 § Subscriptions). */
+      event?: InboundEvent;
     };
 
-const EVENT_MARK = '\n\nTrigger event:\n```json\n';
+/** A webhook request as its row shows it: the fields a person reads, and the request whole. */
+export interface InboundEvent {
+  /** The webhook that took the request ("Phone"). */
+  sender?: string;
+  from?: string;
+  subject?: string;
+  preview?: string;
+  /** The request body as JSON. */
+  raw: string;
+}
 
-/** The request a delivery carried: the JSON of the last "Trigger event:" block Patch put after the prompt. */
-function deliveredEvent(body: string): string {
-  const at = body.lastIndexOf(EVENT_MARK);
-  if (at < 0) return body;
-  const start = at + EVENT_MARK.length;
-  const end = body.lastIndexOf('\n```');
-  const text = end > start ? body.slice(start, end) : body.slice(start);
-  try {
-    const event: unknown = JSON.parse(text);
-    if (typeof event !== 'object' || event === null) return text;
-    const { payload } = event as { payload?: unknown };
-    return JSON.stringify(payload === undefined ? event : payload, null, 2);
-  } catch {
-    // A body cut at the prompt's cap is not whole JSON: show it as it came.
-    return text;
-  }
+const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+
+/** Text a mail service HTML-escaped, as it reads. */
+function decodeEntities(text: string): string {
+  return text.replace(/&(?:#(\d+)|#x([\da-f]+)|(amp|lt|gt|quot|apos));/gi, (m, dec, hex, name) =>
+    name !== undefined
+      ? (ENTITIES[name.toLowerCase()] ?? m)
+      : String.fromCodePoint(Number.parseInt(dec ?? hex, dec !== undefined ? 10 : 16)),
+  );
+}
+
+const text = (v: unknown): string | undefined =>
+  typeof v === 'string' && v !== '' ? decodeEntities(v) : undefined;
+
+/** The request a webhook delivered, read for its row: the body's own `from`, `subject` and `preview` (or `snippet`). */
+function eventOf(event: Record<string, unknown>): InboundEvent {
+  const body = typeof event.payload === 'object' && event.payload !== null ? event.payload : event;
+  const field = (name: string): unknown => (body as Record<string, unknown>)[name];
+  const sender = (event.webhook as { name?: unknown } | undefined)?.name;
+  const from = text(field('from'));
+  const subject = text(field('subject'));
+  const preview = text(field('preview')) ?? text(field('snippet'));
+  return {
+    ...(typeof sender === 'string' ? { sender } : {}),
+    ...(from !== undefined ? { from } : {}),
+    ...(subject !== undefined ? { subject } : {}),
+    ...(preview !== undefined ? { preview } : {}),
+    raw: JSON.stringify(body, null, 2),
+  };
+}
+
+/** "Amazon <a@b.c>" is "Amazon"; an address alone stays as it is. */
+function senderName(from: string): string {
+  return /^"?([^"<]+?)"?\s*<[^>]*>$/.exec(from)?.[1] ?? from;
 }
 
 /** What a message is when it did not come from the person, or null when it did. */
@@ -75,15 +102,19 @@ export function inboundOf(e: {
 
 function automaticOf(line: SystemLineOf<'trigger'>): Inbound | null {
   if (PERSON_STARTED.has(line.source)) return null;
-  if (line.webhook !== undefined) {
+  if (line.event !== undefined) {
+    const event = eventOf(line.event);
+    const summary = [event.from && senderName(event.from), event.subject]
+      .filter(Boolean)
+      .join(' · ');
     return {
       kind: 'automatic',
-      what: `${line.webhook.sender} webhook`,
+      what: line.detail ?? 'Webhook',
       icon: 'eye',
-      ...(line.webhook.line !== '' ? { detail: line.webhook.line } : {}),
-      body: deliveredEvent(line.body),
+      ...(summary !== '' ? { detail: summary } : {}),
+      body: line.body,
       generic: false,
-      webhook: true,
+      event,
     };
   }
   const view = describeTrigger(line);
@@ -114,6 +145,7 @@ export function inboundSummary(i: Inbound): string {
  */
 export function inboundSource(i: Inbound): string | null {
   if (i.kind === 'from') return `From: ${i.title ?? `chat ${i.chatId}`}`;
+  if (i.event?.sender !== undefined) return `${i.event.sender} webhook`;
   return i.generic ? null : i.what;
 }
 

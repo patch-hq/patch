@@ -137,6 +137,68 @@ describe('a message the agent takes into the turn running', () => {
   }, 30_000);
 });
 
+describe('a webhook delivery the agent takes into the turn running', () => {
+  it("is recorded as the same typed line a delivery that starts a turn gets, with only the job's words as its message", async () => {
+    const home = mkdtempSync(join('/tmp', 'pm-'));
+    const folder = realpathSync(mkdtempSync(join('/tmp', 'pmf-')));
+    const events: WireEvent[] = [];
+    const daemon = new Daemon({
+      hostId: 'd1',
+      metaStore: createMetaStore(home),
+      sdkBackend: fakeClaudeSessions(),
+      accountService: fakeAccountService(),
+      durableTurns: {
+        turnsDir: join(home, 'turns'),
+        runner: {
+          command: process.execPath,
+          args: ['--import', tsx, resolve(here, '../src/bin/turn-runner.ts')],
+        },
+      },
+      emit: (e) => void events.push(e),
+      logger: silent,
+      now: () => Date.now(),
+      generateChatId: () => 'chat-1',
+    });
+    writeFileSync(join(folder, 'merge'), '');
+    const chatId = await daemon.spawner.spawn({ folder, prompt: 'first job' });
+    await until(() => events.some((e) => e.type === 'chat.turn_started'), 'the turn to start');
+
+    const event = { payload: { subject: 'Hi' }, webhook: { id: 'a', name: 'Phone' } };
+    void daemon.pump.sendInput({
+      chatId,
+      message: 'Sort the parcels.',
+      localId: 'L2',
+      origin: 'machine',
+      jobTrigger: true,
+      job: { kind: 'job', jobId: 'j1', name: 'Gift deliveries', autonomy: 'Work alone.', event },
+    });
+    await until(
+      () =>
+        events.some(
+          (e) => e.type === 'chat.message' && (e as { localId?: string }).localId === 'L2',
+        ),
+      'the delivery to be recorded',
+    );
+    expect(
+      events.find((e) => e.type === 'chat.message' && (e as { localId?: string }).localId === 'L2'),
+    ).toMatchObject({
+      midTurn: true,
+      jobTrigger: true,
+      content: 'Sort the parcels.',
+      line: {
+        type: 'trigger',
+        source: 'job',
+        detail: 'Gift deliveries',
+        event,
+        body: 'Sort the parcels.',
+      },
+    });
+    writeFileSync(join(folder, 'release-first'), '');
+    await until(() => daemon.chatState.get(chatId)?.activity === 'idle', 'the chat to settle');
+    await daemon.sessionTurns.close(chatId, 'archive');
+  }, 30_000);
+});
+
 describe('an agent process left idle', () => {
   it('is closed at the idle deadline, and the next message starts a new one', async () => {
     const home = mkdtempSync(join('/tmp', 'pm-'));

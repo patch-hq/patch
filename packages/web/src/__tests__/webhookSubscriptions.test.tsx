@@ -71,38 +71,39 @@ describe('the Subscribed row', () => {
 });
 
 describe('a delivered request', () => {
-  const content =
-    'Work on your own.\n\nDelivery updates\n\nTrigger event:\n```json\n' +
-    JSON.stringify(
-      { payload: { app: 'Royal Mail' }, webhook: { id: 'a', name: 'Phone' } },
-      null,
-      2,
-    ) +
-    '\n```';
   const entry = {
     key: 'k',
     kind: 'message',
     role: 'user',
-    content,
+    content: 'Work on your own.',
     messageAt: Date.UTC(2026, 11, 12, 10, 42),
     line: {
       type: 'trigger',
       source: 'job',
-      detail: 'Work on your own.',
-      webhook: { sender: 'Phone', line: 'Delivery updates' },
-      body: content,
+      detail: 'Delivery updates',
+      event: {
+        payload: {
+          from: '"Royal Mail" &lt;no@rm.com&gt;',
+          subject: 'Out for delivery',
+          app: 'Royal Mail',
+        },
+        webhook: { id: 'a', name: 'Phone' },
+      },
+      body: 'Work on your own.',
     },
   } as never;
 
   const props = { entry, chatId: 'c1', notes: [] };
 
-  it('is the inbound row: webhook name, Automatic, the subscription line, JSON only when opened', async () => {
+  it('is the inbound row: Automatic, the subscription line, who and what about; fields when opened, JSON only on request', async () => {
     wrap(<TimelineEntry {...(props as unknown as ComponentProps<typeof TimelineEntry>)} />);
-    expect(screen.getByTestId('inbound-name')).toHaveTextContent('Phone webhook');
+    expect(screen.getByTestId('inbound-name')).toHaveTextContent('Delivery updates');
     expect(screen.getByTestId('inbound-chip')).toHaveTextContent('Automatic');
-    expect(screen.getByTestId('inbound-row')).toHaveTextContent('Delivery updates');
-    expect(screen.queryByTestId('inbound-payload')).toBeNull();
+    expect(screen.getByTestId('inbound-row')).toHaveTextContent('Royal Mail · Out for delivery');
     fireEvent.click(screen.getByTestId('inbound-toggle'));
+    expect(screen.getByTestId('event-fields')).toHaveTextContent('"Royal Mail" <no@rm.com>');
+    expect(screen.queryByTestId('inbound-payload')).toBeNull();
+    fireEvent.click(screen.getByTestId('event-raw-toggle'));
     expect(screen.getByTestId('inbound-payload').textContent).toContain('"app": "Royal Mail"');
   });
 });

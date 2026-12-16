@@ -95,6 +95,7 @@ export async function handleSpawnRequest(
     {
       folder: event.folder,
       ...(event.prompt !== undefined ? { prompt: event.prompt } : {}),
+      ...(event.source !== undefined ? { source: event.source } : {}),
       ...(event.name !== undefined ? { name: event.name } : {}),
       ...(event.chatId !== undefined ? { chatId: event.chatId } : {}),
       ...(event.localId !== undefined ? { localId: event.localId } : {}),

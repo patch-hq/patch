@@ -17,6 +17,7 @@
 // One socket PER HOST: attaching a second socket for the same host closes the
 // older; a socket for a different host is independent.
 
+import { forHostProtocol } from './legacy-job-source.js';
 import { HOST_PING_INTERVAL_MS, HOST_SILENCE_TIMEOUT_MS } from './host-away.js';
 import type WebSocket from 'ws';
 import type { Logger } from 'pino';
@@ -733,6 +734,7 @@ export class InboundHostLink implements HostLink {
     event: WireEvent,
     opts?: { direct?: boolean },
   ): boolean {
+    event = forHostProtocol(event, this.hostProtocol(hostId));
     if (
       (event.type === 'chat.input' ||
         event.type === 'chat.fork_request' ||

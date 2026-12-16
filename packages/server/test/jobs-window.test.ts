@@ -231,9 +231,8 @@ describe('dispatcher run window', () => {
     now = at(7, 0, 8);
     expect(disp.releaseHeld()).toEqual({ released: 40 });
     const order = link.sent.map((s) => {
-      const prompt = (s.event as { prompt?: string }).prompt ?? '';
-      // The prompt ends with the trigger event's JSON, which carries n.
-      return Number(/"n": (\d+)/.exec(prompt)?.[1]);
+      // The fire carries the trigger event, which carries n.
+      return (s.event as { source?: { event?: { n?: number } } }).source?.event?.n;
     });
     expect(order).toEqual(Array.from({ length: 40 }, (_, n) => n));
   });

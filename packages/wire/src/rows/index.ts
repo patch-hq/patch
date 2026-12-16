@@ -53,7 +53,8 @@ export {
   type LineTone,
   type LineView,
 } from './describeLine.js';
-export { lineOf, jobSpawnLine, webhookDeliveryLine, isQuietLine } from './lineOf.js';
+export { lineOf, isQuietLine } from './lineOf.js';
+export { triggerLineOf, type TriggerFacts } from './triggerLine.js';
 export {
   inboundChip,
   inboundItems,
@@ -63,5 +64,6 @@ export {
   inboundSource,
   inboundSummary,
   type Inbound,
+  type InboundEvent,
   type InboundItem,
 } from './inbound.js';

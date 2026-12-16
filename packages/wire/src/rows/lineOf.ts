@@ -1,8 +1,6 @@
 import type { ChatMessageEvent } from '../events.js';
-import type { SystemLine, SystemLineOf } from '../line.js';
-import type { WebhookDelivery } from '../webhook-delivery.js';
+import type { SystemLine } from '../line.js';
 import { legacyLine, storedLine } from './legacyLine.js';
-import { firstLine } from './lineText.js';
 
 /**
  * What a `chat.message` is as a transcript line, or null for a person's message or the agent's
@@ -11,19 +9,6 @@ import { firstLine } from './lineText.js';
  */
 export function lineOf(e: ChatMessageEvent): SystemLine | null {
   return e.line ? storedLine(e.line) : legacyLine(e);
-}
-
-/** The opening prompt a job's spawn action gave its chat: the record does not mark it, the chat's job link does. */
-export function jobSpawnLine(content: string): SystemLine {
-  return { type: 'trigger', source: 'job', detail: firstLine(content), body: content };
-}
-
-/** A chat's subscription or watch delivering a webhook request: a job fire that says who sent it. */
-export function webhookDeliveryLine(
-  content: string,
-  webhook: WebhookDelivery,
-): SystemLineOf<'trigger'> {
-  return { type: 'trigger', source: 'job', detail: firstLine(content), webhook, body: content };
 }
 
 /**

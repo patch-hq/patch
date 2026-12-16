@@ -23,8 +23,6 @@ export interface TranscriptModel {
   /** Queued turns are held at the tail and render below the thinking indicator. */
   queued: readonly Row[];
   showThinking: boolean;
-  /** A job chat's first user turn is the trigger the job sent, not something typed. */
-  firstUserSeq: number | undefined;
   /** While the limit card is up, the trailing error/interruption lines saying the same are not drawn. */
   limitTail: ReadonlySet<string>;
   /** The newest user turn, when it failed and the chat is idle: the one failure that offers Continue and Retry. */
@@ -71,9 +69,6 @@ export function deriveTranscript(
     queued,
     // A running chat must never look dead: the indicator stays through mid-turn gaps and hides only while a reply streams.
     showThinking: isRunning(row) && !lastIsStreaming,
-    firstUserSeq: row.jobId
-      ? timeline.find((e) => e.kind === 'message' && e.role === 'user')?.seq
-      : undefined,
     limitTail: row.chatStatus?.limit ? limitTailKeys(live) : new Set<string>(),
     failedTurnSeq: isRunning(row) ? undefined : failedTurn(timeline),
     continueTurnId: lastEnd && !isRunning(row) ? lastEnd.turnId : null,

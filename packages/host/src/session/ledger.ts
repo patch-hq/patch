@@ -9,7 +9,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import { writeFileAtomicSync } from '../atomicWrite.js';
-import { CONTINUE_TEXT, type AttachmentRef } from '@patch/wire';
+import { CONTINUE_TEXT, type AttachmentRef, type JobSource } from '@patch/wire';
 import type { SessionMessage } from '../providers/session.js';
 
 export type EntryState = 'accepted' | 'handed' | 'started' | 'completed' | 'cancelled';
@@ -26,7 +26,7 @@ const RANK: Record<EntryState, number> = {
 export interface TurnMeta {
   origin?: 'machine';
   jobTrigger?: boolean;
-  webhookDelivery?: { sender: string; line: string };
+  job?: JobSource;
   hookTrigger?: { hooks: Array<{ hookId: string; hookName: string }> };
   goalTrigger?: { kind?: string; reason: string };
   /** The bubble in the record this message folds back onto. */
@@ -42,6 +42,8 @@ export interface TurnMeta {
   whileWorking?: string;
   /** Said in front of a message the person did not write when the agent is idle as it is handed over: where it came from. */
   whenIdle?: string;
+  /** Said after the message, however it is handed over: what a job's webhook request carried. */
+  after?: string;
 }
 
 export interface LedgerEntry extends SessionMessage {
@@ -201,6 +203,7 @@ export class Ledger {
       drawnSeq: _drawn,
       asked: _asked,
       whileWorking: _w,
+      after: _a,
       ...kept
     } = first.turn;
     this.accept(

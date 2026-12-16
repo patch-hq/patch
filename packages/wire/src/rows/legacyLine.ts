@@ -15,6 +15,7 @@ import {
 } from '../background-task.js';
 import { isRecoveryNotice } from '../recovery-line.js';
 import { firstLine } from './lineText.js';
+import { triggerLineOf } from './triggerLine.js';
 
 // Goal notices written before the `goal` line: fixed text, Patch's own on both ends.
 const OUTCOME_LINE = /^\[goal: (met|impossible)\]\n([\s\S]*)$/;
@@ -76,20 +77,7 @@ function fromTypedFields(e: ChatMessageEvent): SystemLine | null {
     const { harness, model, seededMessages } = e.sessionChange;
     return { type: 'provider_switch', harness, model, seededMessages };
   }
-  if (e.hookTrigger) {
-    const names = e.hookTrigger.hooks.map((h) => h.hookName).join(', ');
-    return { type: 'trigger', source: 'hook', detail: names, body: e.content };
-  }
-  if (e.goalTrigger) {
-    return {
-      type: 'trigger',
-      source: 'goal',
-      detail: e.goalTrigger.reason,
-      ...(e.goalTrigger.kind ? { step: e.goalTrigger.kind } : {}),
-      body: e.content,
-    };
-  }
-  return null;
+  return triggerLineOf(e, e.content) ?? null;
 }
 
 type GoalOutcome = 'met' | 'impossible';
@@ -106,15 +94,34 @@ function goalOutcomeLine(outcome: GoalOutcome, reason: string): SystemLine {
   };
 }
 
+const EVENT_MARK = '\n\nTrigger event:\n```json\n';
+
+/** A webhook line written before `event` had the request only inside its text, after the last "Trigger event:" mark. */
+function eventInText(body: string, sender: string): Record<string, unknown> {
+  const start = body.lastIndexOf(EVENT_MARK) + EVENT_MARK.length;
+  try {
+    const event: unknown = JSON.parse(body.slice(start, body.lastIndexOf('\n```')));
+    if (typeof event === 'object' && event !== null) return event as Record<string, unknown>;
+  } catch {
+    // A request cut at the prompt's cap is not whole JSON: only the sender is known.
+  }
+  return { webhook: { name: sender } };
+}
+
 /**
- * A line stored on a record before the `goal` line replaced `goal_outcome`: the `goal` line it
- * became. Every other stored line is current and passes through.
+ * A line stored on a record before the `goal` line replaced `goal_outcome`, or before a webhook
+ * line carried its `event`: the line each became. Every other stored line is current and passes through.
  */
 export function storedLine(line: SystemLine): SystemLine {
   const stored = line as
     | SystemLine
     | { type: 'goal_outcome'; outcome: GoalOutcome; reason: string };
-  return stored.type === 'goal_outcome' ? goalOutcomeLine(stored.outcome, stored.reason) : stored;
+  if (stored.type === 'goal_outcome') return goalOutcomeLine(stored.outcome, stored.reason);
+  if (stored.type === 'trigger' && stored.webhook !== undefined) {
+    const { webhook, ...rest } = stored;
+    return { ...rest, detail: webhook.line, event: eventInText(stored.body, webhook.sender) };
+  }
+  return stored;
 }
 
 function fromSystemText(content: string): SystemLine {

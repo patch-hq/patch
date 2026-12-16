@@ -86,7 +86,7 @@ import {
   SCRIPT_ACTION_DEFAULT_TIMEOUT_MS,
   scriptVerdictLine,
 } from '@patch/wire/jobs';
-import type { JobGate, JobTrigger } from '@patch/wire/jobs';
+import type { JobGate } from '@patch/wire/jobs';
 import type { HostLink } from '../host-link.js';
 import { digestPayload, type JobLogs, type RunLogEntry } from './logs.js';
 import { evaluateFilter, filterContext } from './filter.js';
@@ -463,18 +463,44 @@ interface GatePassed {
 /** Most of a webhook event that follows the prompt; a 25 MB body must not become a 25 MB turn. */
 const EVENT_PROMPT_CAP = 20_000;
 
+/** The webhook request as the agent is shown it, whole unless it is too big for a turn. */
+function cappedEvent(view: unknown): Record<string, unknown> {
+  const text = JSON.stringify(view);
+  if (text.length > EVENT_PROMPT_CAP) {
+    return {
+      truncated: `${text.slice(0, EVENT_PROMPT_CAP)}\n… ${text.length - EVENT_PROMPT_CAP} more characters not shown`,
+    };
+  }
+  return typeof view === 'object' && view !== null && !Array.isArray(view)
+    ? (view as Record<string, unknown>)
+    : { payload: view };
+}
+
 /**
- * Where a job's fire into a chat came from. A chat's subscription or watch delivering a webhook
- * request says who sent it and the line the chat gave, so the chat draws the row from that and
- * not from the message's text (spec/08 § Subscriptions).
+ * Where a job's fire came from, as typed facts: the host frames the agent's text and draws the
+ * row from them, so the message carries only what the job wrote. A webhook trigger's request
+ * rides along when the action has a prompt for it to follow, unless the job opted out (spec/08 §
+ * Action).
  */
-function jobSource(job: Job, payload: unknown): Extract<ChatInputSource, { kind: 'job' }> {
-  const source = { kind: 'job' as const, jobId: job.id };
-  if (job.trigger.type !== 'webhook' || job.ownerChatId === undefined) return source;
-  const sender = (payload as { webhook?: { name?: unknown } } | null)?.webhook?.name;
-  return typeof sender === 'string' && sender !== ''
-    ? { ...source, webhook: { sender, line: job.name } }
-    : source;
+function jobSource(
+  job: Job,
+  view: unknown,
+  autonomy: string,
+): Extract<ChatInputSource, { kind: 'job' }> {
+  const { action } = job;
+  const withEvent =
+    job.trigger.type === 'webhook' &&
+    action.type !== 'script' &&
+    action.includePayload !== false &&
+    action.prompt !== undefined &&
+    action.prompt.length > 0;
+  return {
+    kind: 'job',
+    jobId: job.id,
+    name: job.name,
+    autonomy,
+    ...(withEvent ? { event: cappedEvent(view) } : {}),
+  };
 }
 
 function renderView(payload: unknown, gated: GatePassed | undefined): unknown {
@@ -2048,32 +2074,16 @@ export class JobDispatcher {
     return { status: 'rejected', id: fireId };
   }
 
-  /** Render an action's first user-turn with mustache substitution. */
-  static renderPrompt(
-    action: JobAction,
-    payload: unknown,
-    triggerType: JobTrigger['type'],
-    gated?: GatePassed,
-  ): string | undefined {
+  /** Render an action's first user-turn with mustache substitution: only what the job wrote, with no framing. */
+  static renderPrompt(action: JobAction, payload: unknown, gated?: GatePassed): string | undefined {
     // A `script` action delivers no user turn — there is no chat (spec/08 §
     // Action). Nothing to render.
     if (action.type === 'script') return undefined;
     const hasSkill = action.skill !== undefined && action.skill.length > 0;
     const hasPrompt = action.prompt !== undefined && action.prompt.length > 0;
     const view = renderView(payload, gated);
-    // A webhook event carries fields no template thought to pick out (a
-    // comment's `file_attachment`), so the whole event follows the prompt. A
-    // cron/recurrence payload is only `firedAt`, and `includePayload: false` is
-    // the job's own opt-out (spec/08 § Action).
-    const appendEvent = triggerType === 'webhook' && action.includePayload !== false;
-    const eventText = JSON.stringify(view, null, 2);
-    const eventShown =
-      eventText.length > EVENT_PROMPT_CAP
-        ? `${eventText.slice(0, EVENT_PROMPT_CAP)}\n… ${eventText.length - EVENT_PROMPT_CAP} more characters not shown`
-        : eventText;
-    const eventJson = `Trigger event:\n\`\`\`json\n${eventShown}\n\`\`\``;
     const renderedPrompt = hasPrompt
-      ? `${Mustache.render(action.prompt as string, view, {}, NO_ESCAPE)}${appendEvent ? `\n\n${eventJson}` : ''}`
+      ? Mustache.render(action.prompt as string, view, {}, NO_ESCAPE)
       : undefined;
     if (hasSkill) {
       // Skill + prompt → invoke the skill with the user's prompt as its body.
@@ -2085,43 +2095,6 @@ export class JobDispatcher {
       return `/${action.skill}\n\n${body}`;
     }
     return renderedPrompt;
-  }
-
-  /**
-   * Preface an already-rendered first user-turn with the job's autonomy
-   * prompt (spec/08 § Autonomy prompt) — the job's own override, or
-   * `accountPrompt` (the account-wide `jobAutonomyPrompt` setting) when the
-   * job carries none.
-   * Every job fires unattended, so every fire carries one; there is no
-   * "none" state to skip.
-   *
-   * Inserted AFTER the `/<skill>` line when the action names one: that line
-   * has to stay the very first thing in the message for the chat to read it
-   * as a slash command, so the autonomy text lands as the paragraph after it
-   * rather than before. Otherwise it simply prefixes the rendered prompt.
-   *
-   * A `script` action has no chat and so no first user-turn to preface
-   * (`renderPrompt` returns `undefined` for it) — passed through untouched.
-   * Likewise an action reaching here with neither `skill` nor `prompt` (only
-   * possible by going around the REST/RPC validation directly, since
-   * `JobAction`'s refinement requires one) has no body to preface either —
-   * there is nothing for the autonomy text to introduce, so it stays empty
-   * rather than becoming a prompt out of nothing.
-   */
-  static withAutonomyPrompt(
-    action: JobAction,
-    rendered: string,
-    job: Pick<Job, 'autonomyPrompt'>,
-    accountPrompt: string,
-  ): string {
-    if (action.type === 'script') return rendered;
-    const hasSkill = action.skill !== undefined && action.skill.length > 0;
-    if (!hasSkill && rendered.length === 0) return rendered;
-    const text = jobAutonomyPrompt(job, accountPrompt);
-    if (!hasSkill) return `${text}\n\n${rendered}`;
-    const skillLine = `/${action.skill}`;
-    const rest = rendered.startsWith(skillLine) ? rendered.slice(skillLine.length) : rendered;
-    return `${skillLine}\n\n${text}${rest}`;
   }
 
   /**
@@ -2346,11 +2319,11 @@ export class JobDispatcher {
   ): DispatchResult {
     const action = job.action;
     const fireId = this.idGenerator();
-    const rendered = JobDispatcher.withAutonomyPrompt(
-      action,
-      JobDispatcher.renderPrompt(action, payload, job.trigger.type, gated) ?? '',
+    const rendered = JobDispatcher.renderPrompt(action, payload, gated) ?? '';
+    const source = jobSource(
       job,
-      this.autonomyPrompt(),
+      renderView(payload, gated),
+      jobAutonomyPrompt(job, this.autonomyPrompt()),
     );
     // Every fire carries the same localId across its event and its run waiter.
     const localId = `job-${job.id}-${fireId}`;
@@ -2418,7 +2391,7 @@ export class JobDispatcher {
         hostId: action.hostId,
         folder: action.folder,
         chatId,
-        ...(rendered ? { prompt: rendered } : {}),
+        ...(rendered ? { prompt: rendered, source } : {}),
         localId,
         // spec/08 § Action. The job's own model where it names one, otherwise
         // the ACCOUNT's `defaultModel` — never left off. Omitting the field
@@ -2518,7 +2491,7 @@ export class JobDispatcher {
         localId,
         // spec/04 § Hidden — a job tick, not the user: it must not bring a
         // hidden chat into the list.
-        source: jobSource(job, payload),
+        source,
       };
       const exists = this.ensureSpawned.has(chatId) || this.chatExists(chatId);
       if (exists) {
@@ -2535,7 +2508,7 @@ export class JobDispatcher {
           hostId: action.hostId,
           folder: action.folder,
           chatId,
-          ...(rendered ? { prompt: rendered } : {}),
+          ...(rendered ? { prompt: rendered, source } : {}),
           localId,
           // Only on this branch: the model is fixed when the durable chat is
           // created, and every later fire is a plain `chat.input` into it.
@@ -2564,7 +2537,7 @@ export class JobDispatcher {
         chatId: action.chatId,
         message: rendered,
         localId,
-        source: jobSource(job, payload),
+        source,
       };
     }
 

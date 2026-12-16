@@ -47,12 +47,6 @@ describe('deriveTranscript', () => {
     expect(model(tl, row('running')).showThinking).toBe(false);
   });
 
-  it('flags only a job chat’s first user turn', () => {
-    const tl = [msg(3, 'user'), msg(4, 'user')];
-    expect(model(tl, row('idle', { jobId: 'j' })).firstUserSeq).toBe(3);
-    expect(model(tl).firstUserSeq).toBeUndefined();
-  });
-
   it('hides the trailing errors while the limit card is up, but not older ones', () => {
     const tl = [error(0), msg(1, 'user'), error(2), error(3, 'other')];
     const limited = row('idle', { chatStatus: { state: 'idle', since: 0, limit: {} } });

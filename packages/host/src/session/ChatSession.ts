@@ -438,8 +438,11 @@ export class ChatSession {
       if (this.mustHold(entry, proc)) break;
       const working = this.deps.ledger.in('handed', 'started').length > 0;
       const said = (working ? entry.turn.whileWorking : entry.turn.whenIdle) ?? '';
+      const after = entry.turn.after ?? '';
       proc.provider.send(
-        said === '' ? entry : { ...entry, content: prefixKeepingCommandFirst(said, entry.content) },
+        said === '' && after === ''
+          ? entry
+          : { ...entry, content: prefixKeepingCommandFirst(said, entry.content) + after },
       );
       this.deps.ledger.advance(entry.uuid, 'handed');
       handed++;

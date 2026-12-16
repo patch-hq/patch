@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { decode, type ChatMessageEvent, type SystemLine } from '../../src/index.js';
-import { lineOf, jobSpawnLine } from '../../src/rows/index.js';
+import { lineOf, triggerLineOf } from '../../src/rows/index.js';
 
 const msg = (over: Partial<ChatMessageEvent> & Pick<ChatMessageEvent, 'role' | 'content'>) =>
   ({ type: 'chat.message', chatId: 'c', seq: 1, ...over }) as ChatMessageEvent;
@@ -217,12 +217,34 @@ describe('lineOf', () => {
     expect(lineOf(event)).toEqual(line);
   });
 
-  it('names a job’s spawn prompt by its first line', () => {
-    expect(jobSpawnLine('first\nsecond')).toEqual({
-      type: 'trigger',
-      source: 'job',
-      detail: 'first',
-      body: 'first\nsecond',
+  describe('triggerLineOf', () => {
+    it('names a job by what its sender stamped, with the request it carried', () => {
+      const event = { payload: { n: 1 } };
+      expect(triggerLineOf({ job: { name: 'Nightly', event } }, 'go')).toEqual({
+        type: 'trigger',
+        source: 'job',
+        detail: 'Nightly',
+        event,
+        body: 'go',
+      });
+    });
+
+    it('is nothing for a job fire that says nothing of itself, and for no trigger at all', () => {
+      expect(triggerLineOf({ job: {} }, 'go')).toBeUndefined();
+      expect(triggerLineOf({}, 'go')).toBeUndefined();
+    });
+
+    it('names a hook by its hooks and a goal by its reason and step', () => {
+      const hooks = [{ hookId: 'h1', hookName: 'lint' }];
+      expect(triggerLineOf({ hookTrigger: { hooks } }, 'b')).toMatchObject({
+        source: 'hook',
+        detail: 'lint',
+      });
+      expect(triggerLineOf({ goalTrigger: { reason: 'r', kind: 'judge' } }, 'b')).toMatchObject({
+        source: 'goal',
+        detail: 'r',
+        step: 'judge',
+      });
     });
   });
 

@@ -3,7 +3,7 @@ import { existsSync, realpathSync, statSync } from 'node:fs';
 import { expandHome } from '../expandHome.js';
 import { chatStateFromMeta } from '../chatState.js';
 import type { ChatMeta } from '../meta.js';
-import type { SpawnChatOptions } from '../sendOptions.js';
+import { chatInputToSendOptions, type SpawnChatOptions } from '../sendOptions.js';
 import type { ChatPart } from './context.js';
 import { FolderNotFoundError, NoModelCatalogueError } from './errors.js';
 
@@ -44,10 +44,21 @@ export class ChatSpawner {
     const { chatId } = created;
     await beforeFirstTurn?.(chatId);
     if (req.prompt !== undefined && req.prompt.length > 0) {
+      const localId = randomUUID();
       // Run in the background; failures surface as chat.error rather than rejecting the spawn (the chat exists either way).
       // Sent through the pump like any message, so the chat's notes ride with it and input arriving DURING it joins the turn (spec/04).
       void this.host.pump
-        .sendInput({ chatId, message: req.prompt, localId: randomUUID() })
+        .sendInput(
+          req.source === undefined
+            ? { chatId, message: req.prompt, localId }
+            : chatInputToSendOptions({
+                type: 'chat.input',
+                chatId,
+                message: req.prompt,
+                localId,
+                source: req.source,
+              }),
+        )
         .catch((err: unknown) =>
           this.host.chatEvents.backgroundFailure(chatId, 'spawn-prompt run failed', err),
         );
