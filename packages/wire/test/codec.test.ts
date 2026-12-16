@@ -2072,6 +2072,7 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     chatId: 'c1',
     message: 'the bus chat is blocked on a permission',
   },
+  'device.log_request': { type: 'device.log_request', requestId: 'req-1', sinceMs: 1_000 },
   'chat.call_response': {
     type: 'chat.call_response',
     callId: 'call-1',
