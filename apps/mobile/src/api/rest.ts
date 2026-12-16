@@ -1052,6 +1052,12 @@ export const api = {
       method: 'POST',
       body: { token, platform: 'android-expo', ...(fresh ? { fresh } : {}) },
     }),
+  /** Answer a `device.log_request` with the developer log, or with why it could not be read. */
+  deviceLogUpload: (requestId: string, body: { content: string } | { error: string }) =>
+    request<{ ok: true }>(`/api/devices/log-upload/${encodeURIComponent(requestId)}`, {
+      method: 'POST',
+      body,
+    }),
   /** Drop this device's push token (the master Notifications switch is off). */
   pushUnregister: () => request<unknown>('/api/auth/push/register', { method: 'DELETE' }),
   // Approving a new device's sign-in (spec/10 § Surface linking).

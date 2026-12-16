@@ -188,6 +188,7 @@ import {
 import { statusOf } from '../stores/types.js';
 import { serverWsUrl } from '../lib/serverOrigin.js';
 import { setCallDetail } from '../lib/callLog.js';
+import { answerDeviceLogRequest } from '../lib/deviceLog.js';
 
 const INITIAL_BACKOFF_MS = 1000;
 const MAX_BACKOFF_MS = 30_000;
@@ -1310,6 +1311,12 @@ export class PatchWs {
     }
     // spec/09 § Reaching the user — under `auto-notify` a call is spoken aloud
     // rather than ringing. Nothing is accepted and nothing is answered.
+    if (event.type === 'device.log_request') {
+      void answerDeviceLogRequest(event.requestId, event.sinceMs).catch((e: Error) =>
+        console.error('device log:', e.message),
+      );
+      return;
+    }
     if (event.type === 'chat.speak') {
       void speakInterrupt(event.callId, event.chatId, event.message);
       return;

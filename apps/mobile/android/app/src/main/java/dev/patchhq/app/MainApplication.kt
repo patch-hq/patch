@@ -26,6 +26,7 @@ class MainApplication : Application(), ReactApplication {
           add(PatchSharePackage())
           add(PatchPastePackage())
           add(PatchCrashPackage())
+          add(PatchLogPackage())
           add(PatchReadyChipPackage())
           add(PatchHomeWidgetsPackage())
           add(PatchMediaKeyPackage())
@@ -37,6 +38,7 @@ class MainApplication : Application(), ReactApplication {
 
   override fun onCreate() {
     super.onCreate()
+    PatchLog.init(this)
     // @generated begin xml-fonts-init - expo prebuild (DO NOT MODIFY) sync-da39a3ee5e6b4b0d3255bfef95601890afd80709
 
     // @generated end xml-fonts-init

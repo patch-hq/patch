@@ -4,7 +4,7 @@
 // five files of at most 10 MB (ui.log, ui.log.1 … ui.log.4). Never content or keystrokes:
 // URLs are logged without query string or fragment, and a password field is
 // only ever reported as "focused" or "left".
-import { appendFileSync, existsSync, renameSync, rmSync, statSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs';
 
 export const UI_LOG_MAX_BYTES = 10 * 1024 * 1024;
 export const UI_LOG_FILES = 5;
@@ -39,6 +39,20 @@ export class UiLog {
     renameSync(this.file, `${this.file}.1`);
   }
 
+  /** Every line written since `sinceMs`, oldest first, across the rotated files. */
+  readSince(sinceMs: number): string {
+    const since = new Date(sinceMs).toISOString();
+    const lines: string[] = [];
+    for (let n = UI_LOG_FILES - 1; n >= 0; n--) {
+      const file = n === 0 ? this.file : `${this.file}.${n}`;
+      if (!existsSync(file)) continue;
+      for (const line of readFileSync(file, 'utf8').split('\n')) {
+        if (line !== '' && line.slice(0, 24) >= since) lines.push(line);
+      }
+    }
+    return lines.length === 0 ? '' : `${lines.join('\n')}\n`;
+  }
+
   /** Append one event. A failed write is reported on stderr, never swallowed. */
   write(event: string, detail = ''): void {
     try {
@@ -57,6 +71,12 @@ let instance: UiLog | null = null;
 export function initUiLog(file: string): UiLog {
   instance = new UiLog(file);
   return instance;
+}
+
+/** The log since `sinceMs`, for `patch logs pull`. */
+export function readUiLog(sinceMs: number): string {
+  if (!instance) throw new Error('ui log: read before initUiLog');
+  return instance.readSince(sinceMs);
 }
 
 /** Record a UI event. Using this before initUiLog is a bug and says so. */

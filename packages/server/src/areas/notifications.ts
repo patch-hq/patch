@@ -10,6 +10,7 @@ import { CallOrchestrator } from '../notifications/call-orchestrator.js';
 import { ChatCompletionNotifier } from '../notifications/chat-complete.js';
 import { registerNotificationLogRoutes } from '../notifications/log-routes.js';
 import { NotificationRouter } from '../notifications/router.js';
+import { registerDeviceLogRoutes } from '../device-log-routes.js';
 import { registerNotificationRoutes } from '../notifications/routes.js';
 import { deliverVoiceResult } from '../notifications/voice-result.js';
 import type { SharedSettingsService } from '../shared-settings.js';
@@ -195,6 +196,14 @@ export function buildNotificationsArea(
   });
 
   registerNotificationLogRoutes(app, { registry, log: notificationLog });
+  registerDeviceLogRoutes(app, {
+    logger: log.child({ component: 'device-log' }),
+    registry,
+    presence,
+    connections,
+    settings,
+    idGenerator,
+  });
   registerNotificationRoutes(app, {
     logger: log.child({ component: 'notification-routes' }),
     registry,

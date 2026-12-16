@@ -104,6 +104,7 @@ const EXPECTED_PATCH_TOOLS = [
   'patch_agent_stop',
   'patch_peek',
   'patch_host_log',
+  'patch_device_log',
   'patch_send_to',
   'patch_send_back',
   'patch_spawn',

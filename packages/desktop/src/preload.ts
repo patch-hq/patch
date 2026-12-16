@@ -88,6 +88,10 @@ contextBridge.exposeInMainWorld('patch', {
   logCallAudio(detail: string): void {
     ipcRenderer.send('patch:call-audio', detail);
   },
+  // The desktop log since `sinceMs` (ui.log), for `patch logs pull`.
+  async readUiLog(sinceMs: number): Promise<string> {
+    return (await ipcRenderer.invoke('patch:ui-log:read', sinceMs)) as string;
+  },
   // The real path of a File the person dropped onto the window (a dropped
   // folder arrives as a File too). The renderer cannot read a path off a File
   // itself; only Electron's webUtils can. Synchronous so a drop handler can

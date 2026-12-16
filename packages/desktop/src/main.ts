@@ -133,7 +133,7 @@ import { MeetingRecorder } from './meeting-recording';
 import { machineId } from './machine-id';
 import { quietInstanceFromEnv, standInPermissions } from './quiet-instance';
 import { ignoreStreamEpipe, survivesNetworkErrors } from './stdio-guard';
-import { initUiLog, uiLog } from './ui-activity-log';
+import { initUiLog, readUiLog, uiLog } from './ui-activity-log';
 import { attachUiActivityLog } from './ui-activity-hooks';
 import {
   buildNotificationExtras,
@@ -1901,6 +1901,8 @@ function registerSystemIpc(): void {
   ipcMain.on('patch:call-audio', (_e, detail: unknown) => {
     if (typeof detail === 'string') uiLog('call-audio', detail.slice(0, 600));
   });
+  // `patch logs pull`: this window's developer log since a time, for the server to hand on.
+  ipcMain.handle('patch:ui-log:read', (_e, sinceMs: number) => readUiLog(sinceMs));
   // Meeting mode, opt-in: raw lanes saved to userData/meeting-recordings/<time>/
   // so the system-audio level and the echo canceller can be checked.
   let recorder: MeetingRecorder | null = null;

@@ -6,6 +6,7 @@
 // account's cloud ones through the chat's host — every one behind the same
 // interfaces the web and desktop implement.
 
+import { devLog, traceCall } from './devLog';
 import { NativeModules, Platform } from 'react-native';
 import { router, type Href } from 'expo-router';
 import {
@@ -525,6 +526,7 @@ async function openLine(spec: Spec, holdAudio: HoldAudio): Promise<void> {
     failLine('micFailed', (e as Error).message);
     return;
   }
+  devLog('call', 'listening', { route: useVoiceStore.getState().callRoute });
   useVoiceStore.getState().setCallPhase('listening');
   void playCallSound('connected');
 }
@@ -534,6 +536,8 @@ async function closeLine(): Promise<void> {
   const l = active;
   if (!l) return;
   active = null;
+  devLog('call', 'line closed');
+  traceCall(null, null);
   l.unsubscribe();
   l.runtime.end();
   trace.flush();
@@ -542,6 +546,7 @@ async function closeLine(): Promise<void> {
 
 /** The call could not be carried on here: said, and ended. */
 function failLine(title: Parameters<typeof errorCopy.title>[0], detail: string): void {
+  devLog('call', 'line failed', { title, detail }, 'error');
   void playCallSound('failed');
   useUiStore.getState().pushError(errorCopy.title(title), { detail });
   callSurface.endHeld();
@@ -598,6 +603,8 @@ export async function dialDirect(record: CallRecord, holdAudio: HoldAudio): Prom
           ...(record.readFrom !== undefined ? { readFrom: record.readFrom } : {}),
         };
   call = spec;
+  traceCall(spec.chatId, spec.callId);
+  devLog('call', 'dial', { engines: directCallEngines(spec.resolved) });
   await announce(spec);
   // Hung up while the host was being told.
   if (line?.callId === record.callId) await openLine(spec, holdAudio);

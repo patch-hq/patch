@@ -485,6 +485,12 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
       params: [],
     },
     {
+      name: 'patch_device_log',
+      description:
+        "Pull a paired phone or desktop's developer log onto this computer, for working out what happened on the device itself (microphone, call route, speech detection, link, updates). Pass the device's name as shown in Settings → Linked devices, and `since` such as 30m, 2h or 7d (default: everything kept, about a week). Returns { device, path, lines }: the path is a JSON-lines file under ~/.patch/logs/devices/. Works only while developer logging is on (a person turns it on with `patch settings set developer-logging on`); otherwise, or when the device is offline, the call says so.",
+      params: [],
+    },
+    {
       name: 'patch_dismiss_card',
       description: 'Take a glance card down, everywhere.',
       params: [

@@ -3,6 +3,7 @@
 // install prompt does not come back afterwards. Same shape as the desktop shell's
 // log (packages/desktop/src/updateLog.ts). Stays on the device, in MMKV.
 
+import { devLog } from './devLog';
 import * as Updates from 'expo-updates';
 import { store } from './credential';
 import { mobileBuildInfo } from './buildInfo';
@@ -99,6 +100,7 @@ export function logUpdater(
     relaunches: relaunchesSinceInstall([...entries, { ...base, relaunches: 0 }]),
   };
   store().set(LOG_KEY, JSON.stringify([...entries, entry].slice(-MAX_ENTRIES)));
+  devLog('update', event, { detail, version: entry.version, updateId: entry.updateId });
   return entry;
 }
 

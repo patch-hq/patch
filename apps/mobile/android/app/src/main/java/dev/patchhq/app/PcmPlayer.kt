@@ -7,7 +7,6 @@ import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
 import android.os.Build
-import android.util.Log
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 
@@ -82,7 +81,7 @@ class PcmPlayer(private val ctx: Context) {
     queue.clear()
     requestFocus()
     t.play()
-    Log.i(TAG, "player: AudioTrack started (24kHz mono PCM16, MODE_STREAM, VOICE_COMMUNICATION)")
+    PatchLog.i(TAG, "player: AudioTrack started (24kHz mono PCM16, MODE_STREAM, VOICE_COMMUNICATION)")
     val w = Thread({ writeLoop(t) }, "patch-voice-player")
     w.start()
     writer = w
@@ -130,7 +129,7 @@ class PcmPlayer(private val ctx: Context) {
     while (off < chunk.size && running) {
       val n = t.write(chunk, off, chunk.size - off)
       if (n < 0) {
-        Log.e(TAG, "player: AudioTrack.write returned $n; playback stopped")
+        PatchLog.e(TAG, "player: AudioTrack.write returned $n; playback stopped")
         running = false
         return false
       }
@@ -145,7 +144,7 @@ class PcmPlayer(private val ctx: Context) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return
     val count = t.underrunCount
     if (count != lastUnderruns) {
-      Log.i(TAG, "player: track ran dry ${count - lastUnderruns} time(s) (total $count)")
+      PatchLog.i(TAG, "player: track ran dry ${count - lastUnderruns} time(s) (total $count)")
       lastUnderruns = count
     }
   }
@@ -223,7 +222,7 @@ class PcmPlayer(private val ctx: Context) {
         )
     }
     if (result != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
-      Log.w(TAG, "player: audio focus not granted (result=$result)")
+      PatchLog.w(TAG, "player: audio focus not granted (result=$result)")
       return
     }
     focusGranted = true

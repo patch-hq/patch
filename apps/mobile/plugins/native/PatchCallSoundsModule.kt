@@ -6,7 +6,6 @@ import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.media.MediaPlayer
 import android.net.Uri
-import android.util.Log
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
@@ -76,7 +75,7 @@ class PatchCallSoundsModule(private val ctx: ReactApplicationContext) :
 
   private fun unpinAll() {
     synchronized(players) { for (p in players.values) p.setPreferredDevice(null) }
-    Log.i(TAG, "call sounds follow the call's route")
+    PatchLog.i(TAG, "call sounds follow the call's route")
   }
 
   private val players = HashMap<String, MediaPlayer>()
@@ -121,7 +120,7 @@ class PatchCallSoundsModule(private val ctx: ReactApplicationContext) :
       synchronized(players) { players.put(name, p) }?.release()
       promise.resolve(null)
     } catch (e: Throwable) {
-      Log.e(TAG, "call sound: $name preload failed: ${e.message}")
+      PatchLog.e(TAG, "call sound: $name preload failed: ${e.message}")
       promise.reject("call_sound_failed", e.message, e)
     }
   }
@@ -151,7 +150,7 @@ class PatchCallSoundsModule(private val ctx: ReactApplicationContext) :
       }
       promise.resolve(null)
     } catch (e: Throwable) {
-      Log.e(TAG, "call sound: $name failed: ${e.message}")
+      PatchLog.e(TAG, "call sound: $name failed: ${e.message}")
       promise.reject("call_sound_failed", e.message, e)
     }
   }

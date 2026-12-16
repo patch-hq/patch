@@ -1,7 +1,6 @@
 package dev.patchhq.app
 
 import android.util.Base64
-import android.util.Log
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
@@ -34,7 +33,7 @@ class PatchVoiceTtsModule(private val ctx: ReactApplicationContext) :
       player.start()
       promise.resolve(null)
     } catch (e: Throwable) {
-      Log.e(TAG, "native tts: start failed: ${e.message}")
+      PatchLog.e(TAG, "native tts: start failed: ${e.message}")
       promise.reject("tts_unavailable", e.message, e)
     }
   }
@@ -44,7 +43,7 @@ class PatchVoiceTtsModule(private val ctx: ReactApplicationContext) :
     try {
       player.write(Base64.decode(base64, Base64.DEFAULT))
       if (!wroteFirst) {
-        Log.i(TAG, "native tts: first PCM chunk queued")
+        PatchLog.i(TAG, "native tts: first PCM chunk queued")
         wroteFirst = true
       }
       promise.resolve(null)

@@ -5,6 +5,7 @@
 // line.
 
 import { Command } from 'commander';
+import { deviceLog } from '@patch/wire/control';
 import type { CommonOpts } from './_common.js';
 import { emitJson, emitText, fail, getTransport, parseLimit, run } from './_common.js';
 import { resolveHost } from './hosts.js';
@@ -14,7 +15,7 @@ import { PatchWsClient } from '../transport/ws.js';
 import { UdsClient } from '../transport/uds.js';
 
 export function registerLogsCommands(program: Command): void {
-  program
+  const logs = program
     .command('logs')
     .description('Tail host/server events over /ws')
     .option('--json', 'JSON output')
@@ -84,6 +85,23 @@ export function registerLogsCommands(program: Command): void {
         });
       },
     );
+
+  logs
+    .command('pull')
+    .description("Save a paired phone or desktop's developer log on this computer")
+    .requiredOption('--device <name>', "the device's name, as in Settings → Linked devices")
+    .option('--since <window>', 'how far back: 30m, 2h, 7d (default: everything kept)')
+    .option('--json', 'JSON output')
+    .action(async (opts: CommonOpts & { device: string; since?: string }) => {
+      await run(opts, async () => {
+        const t = getTransport(opts);
+        const saved = await t.call(deviceLog, {
+          body: { device: opts.device, ...(opts.since !== undefined ? { since: opts.since } : {}) },
+        });
+        if (opts.json) emitJson(saved);
+        else emitText(`${saved.device}: ${saved.lines} lines saved to ${saved.path}`);
+      });
+    });
 }
 
 /** Tail the account's events through this host (`/server-events`). */

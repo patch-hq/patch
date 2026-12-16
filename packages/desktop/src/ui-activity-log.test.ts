@@ -45,6 +45,25 @@ test('rotation keeps five files in all and drops the oldest', () => {
   assert.equal(existsSync(`${f}.5`), false);
 });
 
+test('readSince returns only the lines at or after the time, across the rotated files', () => {
+  const f = join(mkdtempSync(join(tmpdir(), 'uilog-')), 'ui.log');
+  let t = 0;
+  const log = new UiLog(f, 10, () => new Date(t));
+  for (const at of [1000, 2000, 3000, 4000]) {
+    t = at;
+    log.write(`e${at}`, 'x'.repeat(20));
+  }
+  assert.deepEqual(
+    log
+      .readSince(2000)
+      .split('\n')
+      .filter(Boolean)
+      .map((l) => l.split(' ')[1]),
+    ['e2000', 'e3000', 'e4000'],
+  );
+  assert.equal(log.readSince(9000), '');
+});
+
 test('password watch script is valid JS and reports only focus state', () => {
   new Function(PASSWORD_WATCH_SCRIPT);
   assert.ok(PASSWORD_WATCH_SCRIPT.includes(PASSWORD_MARKER));

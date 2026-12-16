@@ -22,7 +22,6 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
-import android.util.Log
 
 /**
  * Foreground service that keeps the voice session (mic + audio focus) alive
@@ -163,7 +162,7 @@ class VoiceAudioService : Service() {
     // process has none of it — a null intent — and would only be a call
     // notification over nothing. A call is never resumed from here.
     if (intent == null) {
-      Log.w("PatchVoiceAudio", "restarted without a call; stopping")
+      PatchLog.w("PatchVoiceAudio", "restarted without a call; stopping")
       endService()
       return START_NOT_STICKY
     }
@@ -197,7 +196,7 @@ class VoiceAudioService : Service() {
     // service was already stopped) would start a fresh service and post a call
     // notification over nothing. Only the opening start makes the call.
     if (!inForeground && !intent.getBooleanExtra(EXTRA_FIRST_START, false)) {
-      Log.w("PatchVoiceAudio", "update with no call running; stopping")
+      PatchLog.w("PatchVoiceAudio", "update with no call running; stopping")
       endService()
       return START_NOT_STICKY
     }
@@ -301,7 +300,7 @@ class VoiceAudioService : Service() {
         },
         onError = { message ->
           actionListener?.invoke("telecom_failed")
-          Log.e("PatchVoiceAudio", message)
+          PatchLog.e("PatchVoiceAudio", message)
         },
       )
     route = null
@@ -351,7 +350,7 @@ class VoiceAudioService : Service() {
   private fun reportRoute(kind: String) {
     if (route == kind) return
     route = kind
-    Log.i("PatchVoiceAudio", "call route is $kind")
+    PatchLog.i("PatchVoiceAudio", "call route is $kind")
     PatchCallSoundsModule.followCallRoute()
     actionListener?.invoke("route:$kind")
   }
@@ -365,12 +364,12 @@ class VoiceAudioService : Service() {
   private fun setSpeaker(on: Boolean) {
     if (usesTelecom) {
       val call = telecom
-      if (call == null) Log.e("PatchVoiceAudio", "speaker asked for with no call")
+      if (call == null) PatchLog.e("PatchVoiceAudio", "speaker asked for with no call")
       else call.setSpeaker(on)
       return
     }
     if (headsetConnected()) {
-      Log.e("PatchVoiceAudio", "speaker asked for while a headset is the route")
+      PatchLog.e("PatchVoiceAudio", "speaker asked for while a headset is the route")
       return
     }
     val manager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -393,9 +392,9 @@ class VoiceAudioService : Service() {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
       val device = manager.availableCommunicationDevices.firstOrNull { it.type in headset }
       if (device == null) {
-        Log.i("PatchVoiceAudio", "no headset connected; using the phone's own route")
+        PatchLog.i("PatchVoiceAudio", "no headset connected; using the phone's own route")
       } else if (!manager.setCommunicationDevice(device)) {
-        Log.w("PatchVoiceAudio", "setCommunicationDevice refused ${device.type}")
+        PatchLog.w("PatchVoiceAudio", "setCommunicationDevice refused ${device.type}")
       }
     } else {
       @Suppress("DEPRECATION")
@@ -423,10 +422,10 @@ class VoiceAudioService : Service() {
         if (removed.any { it.type in headsetTypes }) {
           val listener = actionListener
           if (listener != null) {
-            Log.i("PatchVoiceAudio", "headset removed (paused=$paused); telling JS")
+            PatchLog.i("PatchVoiceAudio", "headset removed (paused=$paused); telling JS")
             listener.invoke("headset_removed")
           } else if (!paused) {
-            Log.w("PatchVoiceAudio", "headset removed with no JS listening; moving to the phone's route")
+            PatchLog.w("PatchVoiceAudio", "headset removed with no JS listening; moving to the phone's route")
             rerouteAfterDeviceChange()
           }
         }
@@ -434,7 +433,7 @@ class VoiceAudioService : Service() {
 
       override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>) {
         if (added.any { it.type in headsetTypes }) {
-          Log.i("PatchVoiceAudio", "headset connected (paused=$paused)")
+          PatchLog.i("PatchVoiceAudio", "headset connected (paused=$paused)")
           if (!paused) rerouteAfterDeviceChange()
           actionListener?.invoke("headset_added")
         }
@@ -490,7 +489,7 @@ class VoiceAudioService : Service() {
     previousMode = null
     @Suppress("DEPRECATION") val scoOn = manager.isBluetoothScoOn
     if (scoOn || manager.mode != AudioManager.MODE_NORMAL) {
-      Log.w("PatchVoiceAudio", "headset route released but sco=$scoOn mode=${manager.mode}")
+      PatchLog.w("PatchVoiceAudio", "headset route released but sco=$scoOn mode=${manager.mode}")
     }
   }
 

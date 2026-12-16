@@ -1,4 +1,6 @@
+import { join } from 'node:path';
 import type { Logger } from 'pino';
+import { createDeviceLogPuller } from '../deviceLog.js';
 import { prompts } from '../promptStore.js';
 import { buildControl } from '../control/app.js';
 import type { ControlDeps as ControlSocketDeps } from '../control/deps.js';
@@ -17,7 +19,7 @@ type Host = Parameters<typeof localHostControls>[0];
 
 export interface ControlDeps {
   socketPath: string;
-  accessLogPath: string;
+  patchHome: string;
   logger: Logger;
   lifecycle: Lifecycle;
   settings: HostSettings;
@@ -60,7 +62,11 @@ export async function assembleControl(d: ControlDeps) {
   const app = await buildControl({
     toolPromptOverrides: () => prompts.editsWithPrefix('tool.', 'tools.'),
     logger: true,
-    accessLog: { path: d.accessLogPath, logger },
+    accessLog: { path: join(d.patchHome, 'logs', 'access.log'), logger },
+    deviceLogs: createDeviceLogPuller({
+      serverApi: serverApiClient.request,
+      patchHome: d.patchHome,
+    }),
     daemon,
     localKey,
     jobs,

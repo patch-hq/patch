@@ -5,7 +5,6 @@ import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.telecom.DisconnectCause
-import android.util.Log
 import androidx.annotation.RequiresApi
 import androidx.core.telecom.CallAttributesCompat
 import androidx.core.telecom.CallControlResult
@@ -100,7 +99,7 @@ class TelecomCall(
           attributes,
           onAnswer = { _ -> },
           onDisconnect = { cause ->
-            Log.i(TAG, "system disconnected the call: $cause")
+            PatchLog.i(TAG, "system disconnected the call: $cause")
             control = null
             if (!ended) {
               ended = true
@@ -108,14 +107,14 @@ class TelecomCall(
             }
           },
           onSetActive = {
-            Log.i(TAG, "system made the call active")
+            PatchLog.i(TAG, "system made the call active")
             stopWatchingHold()
             wantActive = true
             onHold = false
             onEvent("unhold")
           },
           onSetInactive = {
-            Log.i(TAG, "system put the call on hold")
+            PatchLog.i(TAG, "system put the call on hold")
             wantActive = false
             onHold = true
             onEvent("hold")
@@ -123,17 +122,17 @@ class TelecomCall(
           },
         ) {
           control = this
-          Log.i(TAG, "call registered with Telecom")
+          PatchLog.i(TAG, "call registered with Telecom")
           launch { apply(if (wantActive) "setActive" else "setInactive") }
           launch {
             availableEndpoints.collect { endpoints ->
-              Log.i(TAG, "endpoints: ${endpoints.joinToString { describe(it) }}")
+              PatchLog.i(TAG, "endpoints: ${endpoints.joinToString { describe(it) }}")
               this@TelecomCall.endpoints = endpoints
             }
           }
           launch {
             currentCallEndpoint.collect {
-              Log.i(TAG, "route: ${describe(it)}")
+              PatchLog.i(TAG, "route: ${describe(it)}")
               // Telecom reports a last route as the call tears down; it is not the next call's.
               if (ended) return@collect
               val kind = routeKind(it)
@@ -148,7 +147,7 @@ class TelecomCall(
               last = systemMuted
               // Only a change the system made counts; its first report is just where it starts.
               if (changed && systemMuted != muted) {
-                Log.i(TAG, "system mute is $systemMuted, the call's is $muted")
+                PatchLog.i(TAG, "system mute is $systemMuted, the call's is $muted")
                 onEvent("mute")
               }
             }
@@ -157,7 +156,7 @@ class TelecomCall(
       } catch (e: kotlinx.coroutines.CancellationException) {
         throw e
       } catch (e: Throwable) {
-        Log.e(TAG, "Android would not take the call: ${e.message}", e)
+        PatchLog.e(TAG, "Android would not take the call: ${e.message}", e)
         onError("Android would not take the call: ${e.message}")
       }
     }
@@ -195,8 +194,8 @@ class TelecomCall(
       try {
         if (c != null) {
           val r = c.disconnect(DisconnectCause(DisconnectCause.LOCAL))
-          if (r is CallControlResult.Error) Log.e(TAG, "disconnect refused: ${r.errorCode}")
-          else Log.i(TAG, "call disconnected")
+          if (r is CallControlResult.Error) PatchLog.e(TAG, "disconnect refused: ${r.errorCode}")
+          else PatchLog.i(TAG, "call disconnected")
         }
       } finally {
         scope.cancel()
@@ -218,7 +217,7 @@ class TelecomCall(
           delay(1_000)
           normal = if (audio.mode == AudioManager.MODE_NORMAL) normal + 1 else 0
           if (normal >= 2) {
-            Log.i(TAG, "the other call has ended; taking the call off hold")
+            PatchLog.i(TAG, "the other call has ended; taking the call off hold")
             heldBySystem = null
             onEvent("unhold")
             return@launch
@@ -236,10 +235,10 @@ class TelecomCall(
     val c = control ?: return
     val r = if (what == "setActive") c.setActive() else c.setInactive()
     if (r is CallControlResult.Error) {
-      Log.e(TAG, "$what refused: ${r.errorCode}")
+      PatchLog.e(TAG, "$what refused: ${r.errorCode}")
       onError("Android refused to ${if (what == "setActive") "resume" else "hold"} the call (${r.errorCode})")
     } else {
-      Log.i(TAG, "$what done")
+      PatchLog.i(TAG, "$what done")
     }
   }
 
@@ -264,10 +263,10 @@ class TelecomCall(
       }
       val r = c.requestEndpointChange(endpoint)
       if (r is CallControlResult.Error) {
-        Log.e(TAG, "route change refused: ${r.errorCode}")
+        PatchLog.e(TAG, "route change refused: ${r.errorCode}")
         onError("Android refused to move the call to the ${if (on) "speaker" else "earpiece"} (${r.errorCode})")
       } else {
-        Log.i(TAG, "route change to ${describe(endpoint)} requested")
+        PatchLog.i(TAG, "route change to ${describe(endpoint)} requested")
       }
     }
   }

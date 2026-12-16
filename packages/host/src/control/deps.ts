@@ -5,6 +5,7 @@ import type { BackgroundDeps } from './background.js';
 import type { BrowserDeps } from './browser.js';
 import type { ChatsDeps } from './chats.js';
 import type { CrossChatDeps } from './crossChat.js';
+import type { DeviceLogDeps } from './deviceLog.js';
 import type { DiagDeps } from './diag.js';
 import type { DocsDeps } from './docs.js';
 import type { DecisionsDeps } from './decisions.js';
@@ -46,4 +47,5 @@ export interface ControlDeps
     HostSettingsDeps,
     AccountDeps,
     VoiceDeps,
+    DeviceLogDeps,
     DiagDeps {}

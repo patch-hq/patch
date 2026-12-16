@@ -38,6 +38,7 @@ export const TOOL_GROUPS: readonly ToolGroupInfo[] = [
       'patch_history',
       'patch_activity',
       'patch_host_log',
+      'patch_device_log',
       'patch_send_to',
     ],
   },

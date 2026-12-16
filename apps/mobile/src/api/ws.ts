@@ -6,6 +6,7 @@
 // and the account feed, spec/03); a host is never asked. NO FALLBACK on auth —
 // bad/missing JWT throws at hello-time.
 
+import { answerDeviceLogRequest, applyDeveloperLogging, devLog } from '../lib/devLog';
 import { helloFrame } from '../lib/hello';
 import { holdRefusalWhileCheckingLink } from '../lib/credentialLink';
 import { ensureDeviceKey, renewCredential } from '../lib/renewCredential';
@@ -589,6 +590,7 @@ export class PatchWs {
     this.followed = null;
     this.serverTooOld = false;
     ws.onopen = (): void => {
+      devLog('link', 'socket open');
       this.clearConnectTimer();
       this.lastInboundAt = Date.now();
       // The backoff is NOT reset here: an accepted upgrade proves nothing. A
@@ -659,6 +661,7 @@ export class PatchWs {
     };
 
     ws.onclose = (ev?: { code?: number; reason?: string }): void => {
+      devLog('link', 'socket closed', { code: ev?.code, reason: ev?.reason });
       // A socket already replaced (`reconnectNow` abandons the old one before
       // dialling) must not null out, or reschedule over, its successor.
       const current = this.ws === ws;
@@ -753,6 +756,7 @@ export class PatchWs {
     };
 
     ws.onerror = (): void => {
+      devLog('link', 'socket error', undefined, 'warn');
       // 'close' will follow.
     };
   }
@@ -1089,6 +1093,7 @@ export class PatchWs {
         hosts: event.hosts,
       };
       useSettingsStore.getState().applyShared(state);
+      applyDeveloperLogging(event.settings.developerLogging === true);
       return;
     }
     // spec/10 § Surface linking — a new device is asking to sign in.
@@ -1218,6 +1223,12 @@ export class PatchWs {
     }
     // spec/09 § Reaching the user — under `auto-notify` a call is spoken aloud
     // rather than ringing. Nothing is accepted and nothing is answered.
+    if (event.type === 'device.log_request') {
+      void answerDeviceLogRequest(event.requestId, event.sinceMs).catch((e: Error) =>
+        console.error('device log:', e.message),
+      );
+      return;
+    }
     if (event.type === 'chat.speak') {
       speakInterrupt(event.callId, event.chatId, event.message);
       return;

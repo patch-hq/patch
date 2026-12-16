@@ -2,7 +2,6 @@ package dev.patchhq.app
 
 import android.content.Intent
 import android.os.Handler
-import android.util.Log
 import android.os.HandlerThread
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
@@ -71,7 +70,7 @@ class PatchVoiceAudioServiceModule(private val ctx: ReactApplicationContext) :
         HeadlessJsTaskContext.getInstance(ctx)
           .startTask(HeadlessJsTaskConfig(CALL_AWAKE_TASK, Arguments.createMap(), 0, true))
       jsAwakeTask = task
-      Log.i(TAG, "call: JS kept awake (headless task $task)")
+      PatchLog.i(TAG, "call: JS kept awake (headless task $task)")
     }
   }
 
@@ -80,7 +79,7 @@ class PatchVoiceAudioServiceModule(private val ctx: ReactApplicationContext) :
       val task = jsAwakeTask ?: return@runOnUiThread
       jsAwakeTask = null
       HeadlessJsTaskContext.getInstance(ctx).finishTask(task)
-      Log.i(TAG, "call: JS no longer kept awake (headless task $task)")
+      PatchLog.i(TAG, "call: JS no longer kept awake (headless task $task)")
     }
   }
 
@@ -273,7 +272,7 @@ class PatchVoiceAudioServiceModule(private val ctx: ReactApplicationContext) :
   /** Where the call's audio is ("earpiece", "speaker" or "headset"), or null until Android has said (see the `route:` events). */
   @ReactMethod
   fun currentRoute(promise: Promise) {
-    Log.i("PatchVoiceAudio", "JS asked for the call route: ${VoiceAudioService.route}")
+    PatchLog.i("PatchVoiceAudio", "JS asked for the call route: ${VoiceAudioService.route}")
     promise.resolve(VoiceAudioService.route)
   }
 
