@@ -1772,11 +1772,11 @@ describe('JobDispatcher', () => {
         id: JOB_ID,
         action: { type: 'continue', hostId: 'd1', folder: '/work', prompt: 'go' },
       });
-      const first = disp.dispatch(job, {}, 'webhook');
-      const chatId = first.event.chatId as string;
+      disp.dispatch(job, {}, 'webhook');
+      const chatId = (link.sent[0]?.event as { chatId: string }).chatId;
       link.emit({ type: 'chat.spawned', chatId, hostId: 'd1', folder: '/work' });
-      const second = disp.dispatch(job, {}, 'webhook');
-      expect(second.event.type).toBe('chat.input');
+      disp.dispatch(job, {}, 'webhook');
+      expect(link.sent.at(-1)?.event.type).toBe('chat.input');
 
       link.emit({
         type: 'chat.error',
