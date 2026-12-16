@@ -31,6 +31,7 @@ import {
   TodoItem,
   DecisionAction,
   decisionAnswerProblem,
+  artifactRefOf,
 } from '@patch/wire';
 import type {
   ChatArtifactEvent,
@@ -158,6 +159,7 @@ const artifactRow = (e: ChatArtifactEvent) => ({
   artifactId: e.artifactId,
   title: e.title,
   url: e.url,
+  ref: artifactRefOf(e),
   path: e.path,
   seq: e.seq,
   updatedAt: e.updatedAt,

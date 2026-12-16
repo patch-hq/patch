@@ -13,7 +13,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
 import { isAbsolute, relative, resolve, basename, extname } from 'node:path';
-import type { WireEvent } from '@patch/wire';
+import type { ArtifactTabRef, WireEvent } from '@patch/wire';
 import { escapesFolder } from './pathEscape.js';
 import { imageSize } from './imageSize.js';
 import type { LinkPort } from './linkPort.js';
@@ -390,7 +390,7 @@ export interface ArtifactAutoRepublisherOptions {
   publish: PublishArtifact;
   emitArtifact: (
     chatId: string,
-    a: { artifactId: string; title: string; url: string; path: string },
+    a: { artifactId: string; title: string; url: string; path: string; ref: ArtifactTabRef },
   ) => void;
   logger: { error: (obj: object, msg: string) => void };
   debounceMs?: number;
@@ -416,7 +416,7 @@ export class ArtifactAutoRepublisher {
 
   observe(event: WireEvent): void {
     if (event.type === 'chat.artifact') {
-      if (event.artifactId.startsWith('pad-')) return;
+      if (event.ref?.kind !== 'artifact') return;
       this.known.set(`${event.chatId}\0${event.path}`, {
         artifactId: event.artifactId,
         title: event.title,
@@ -456,6 +456,7 @@ export class ArtifactAutoRepublisher {
         title: known.title,
         url,
         path,
+        ref: { kind: 'artifact', chatId, artifactId: known.artifactId },
       });
     } catch (err) {
       this.opts.logger.error({ err, chatId, path }, 'artifact auto-republish failed');

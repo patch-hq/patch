@@ -1032,3 +1032,7 @@
   color: var(--ink-faint);
   white-space: pre-wrap;
 }
+
+.artifact-problem {
+  color: var(--danger);
+}

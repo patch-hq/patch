@@ -1,4 +1,5 @@
 import type {
+  ArtifactTabRef,
   AttachmentRef,
   QueueDelivery,
   SystemContextItem,
@@ -59,6 +60,7 @@ export interface Entry {
   artifactId?: string;
   artifactTitle?: string;
   artifactUrl?: string;
+  artifactRef?: ArtifactTabRef;
   artifactPath?: string;
   /** Set only while the turn is queued: the sender's idempotency key. */
   localId?: string;

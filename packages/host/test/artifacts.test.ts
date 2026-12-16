@@ -97,6 +97,11 @@ describe('POST /internal/artifact (patch_artifact)', () => {
       expect(ev!.url).toBe(body.url);
       expect(ev!.title).toBe('Report');
       expect(ev!.path).toBe('report.html');
+      expect(ev!.ref).toEqual({
+        kind: 'artifact',
+        chatId,
+        artifactId: body.artifactId,
+      });
       expect(typeof ev!.seq).toBe('number');
       // Slim by design — the page body never rides the chat stream.
       expect(JSON.stringify(ev)).not.toContain('<p>hi</p>');

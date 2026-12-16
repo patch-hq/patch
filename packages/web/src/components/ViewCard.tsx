@@ -8,10 +8,6 @@ import { ListChecks } from 'lucide-react';
 import { api } from '../api/rest.js';
 import { openRef } from '../lib/open.js';
 
-export function viewIdOfArtifact(artifactId: string | undefined): string | null {
-  return artifactId?.startsWith('view-') ? artifactId.slice('view-'.length) : null;
-}
-
 export function ViewCard({
   viewId,
   title,

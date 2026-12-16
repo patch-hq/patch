@@ -263,6 +263,7 @@ export * from './host-update-status.js';
 export * from './chat-status-label.js';
 export * from './stop-warning.js';
 export * from './chat-status.js';
+export * from './artifact-ref.js';
 export * from './chat-badge.js';
 export * from './turn-failure.js';
 export * from './running.js';

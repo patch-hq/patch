@@ -118,6 +118,7 @@ export function registerArtifacts(app: FastifyInstance, kit: RouteKit, deps: Art
       title: resolvedTitle,
       url,
       path: relPath,
+      ref: { kind: 'artifact', chatId: callerChatId, artifactId },
     });
     return { ok: true, artifactId, url, title: resolvedTitle, path: relPath };
   });
@@ -176,6 +177,7 @@ export function registerArtifacts(app: FastifyInstance, kit: RouteKit, deps: Art
         title: pad.name,
         url: `/pads/${pad.id}`,
         path: `pad:${pad.id}`,
+        ref: { kind: 'pad', padId: pad.id },
       });
     }
     return result;
@@ -209,6 +211,7 @@ export function registerArtifacts(app: FastifyInstance, kit: RouteKit, deps: Art
         title: body.title ?? 'View',
         url: `/views/${body.id}`,
         path: `view:${body.id}`,
+        ref: { kind: 'view', chatId: callerChatId, viewId: body.id },
       });
     }
     return ans.body;

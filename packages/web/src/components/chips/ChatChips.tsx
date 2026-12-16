@@ -11,13 +11,12 @@ import {
   type StatusEntry,
 } from '@patch/wire';
 import { useChatStatus } from '../../chat/useChatStatus.js';
-import { artifactRef } from '../../lib/artifactRef.js';
 import { planChips } from '../../lib/chipFit.js';
 import { useRowWidths } from '../../lib/useRowWidths.js';
 import { findTab } from '../../model/select.js';
 import { useLayoutStore } from '../../stores/layoutStore.js';
 import type { ChatRow } from '../../stores/types.js';
-import { OpenableButton } from '../OpenableLink.js';
+import { ArtifactOpenButton } from '../ArtifactOpenButton.js';
 import { RunningPopover, type RunningScope } from './RunningPopover.js';
 import { ArtifactsPopover } from './ArtifactsPopover.js';
 import { ChipPopover } from './ChipPopover.js';
@@ -31,26 +30,20 @@ const POPOVER_LABEL: Record<PopoverKind, string> = {
   artifacts: 'Artifacts',
 };
 
-function ArtifactChip({
-  chatId,
-  artifact,
-}: {
-  chatId: string;
-  artifact: ArtifactRef;
-}): JSX.Element {
-  const ref = artifactRef(artifact.url, chatId);
-  const open = useLayoutStore((s) => findTab(s, ref) !== undefined);
+function ArtifactChip({ artifact }: { artifact: ArtifactRef }): JSX.Element {
+  const open = useLayoutStore(
+    (s) => artifact.ref !== undefined && findTab(s, artifact.ref) !== undefined,
+  );
   return (
-    <OpenableButton
-      opens={ref}
-      intent="add"
+    <ArtifactOpenButton
+      tab={artifact.ref}
       className={`chat-chip chip-art${open ? ' open' : ''}`}
       data-testid="artifact-chip"
       title={artifact.path}
     >
       <LayoutTemplate size={14} aria-hidden />
       <span className="chip-text">{artifact.title}</span>
-    </OpenableButton>
+    </ArtifactOpenButton>
   );
 }
 
@@ -114,7 +107,7 @@ export function ChatChips({
   const chip = (e: StatusEntry): JSX.Element | null => {
     if (!e.chip) return null;
     if (e.kind === 'artifact') {
-      return <ArtifactChip key={e.id} chatId={row.chatId} artifact={byId.get(e.id)!} />;
+      return <ArtifactChip key={e.id} artifact={byId.get(e.id)!} />;
     }
     if (e.kind === 'goal') {
       const word = goalStateWord(row);
@@ -234,11 +227,7 @@ export function ChatChips({
           ) : open.kind === 'running' ? (
             <RunningPopover key={open.key} chatId={row.chatId} scope={open.scope} />
           ) : (
-            <ArtifactsPopover
-              chatId={row.chatId}
-              artifacts={artifacts}
-              onArchive={archiveArtifact}
-            />
+            <ArtifactsPopover artifacts={artifacts} onArchive={archiveArtifact} />
           )}
         </ChipPopover>
       ) : null}

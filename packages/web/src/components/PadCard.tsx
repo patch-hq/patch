@@ -11,10 +11,6 @@ import { openRef } from '../lib/open.js';
 import { PadBadge, PadThumb } from './PadsPage.js';
 import { count } from '@patch/wire';
 
-export function padIdOfArtifact(artifactId: string | undefined): string | null {
-  return artifactId?.startsWith('pad-') ? artifactId.slice('pad-'.length) : null;
-}
-
 export function PadCard({ padId, title }: { padId: string; title: string }): JSX.Element {
   const { data: pad, error } = useQuery({
     queryKey: ['pad', padId],
