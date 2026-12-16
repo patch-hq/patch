@@ -1,4 +1,10 @@
-import type { FastifyInstance } from 'fastify';
+import type {
+  FastifyBaseLogger,
+  FastifyInstance,
+  RawReplyDefaultExpression,
+  RawRequestDefaultExpression,
+  RawServerDefault,
+} from 'fastify';
 import pino from 'pino';
 import type { Logger } from 'pino';
 
@@ -7,7 +13,11 @@ import type { Logger } from 'pino';
  * that mean something. A failed write is an error in daemon.log, never a
  * silent drop.
  */
-export function installAccessLog(app: FastifyInstance, path: string, logger: Logger): void {
+export function installAccessLog<L extends FastifyBaseLogger>(
+  app: FastifyInstance<RawServerDefault, RawRequestDefaultExpression, RawReplyDefaultExpression, L>,
+  path: string,
+  logger: Logger,
+): void {
   const out = pino.destination({ dest: path, mkdir: true, sync: true });
   out.on('error', (err) => logger.error({ err: err.message, path }, 'access.log write failed'));
   app.addHook('onResponse', async (req, reply) => {
