@@ -14,7 +14,7 @@ import type { Ref } from '../model/types.js';
 import { usePadsStore } from '../stores/padsStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { PadsPage } from '../components/PadsPage.js';
-import { PadCard, padIdOfArtifact } from '../components/PadCard.js';
+import { PadCard } from '../components/PadCard.js';
 import { PadPane } from '../components/PadPane.js';
 import * as recorder from '../lib/voiceRecorder.js';
 import { NewPadPage } from '../components/NewPadPage.js';
@@ -134,11 +134,6 @@ describe('PadCard', () => {
     wrap(<PadCard padId="care" title="Care screens" />);
     expect(await screen.findByTestId('pad-card-error')).toHaveTextContent('no pad "care"');
     expect(screen.getByTestId('pad-card-open')).toBeDisabled();
-  });
-  it('reads a pad id out of a chat.artifact id', () => {
-    expect(padIdOfArtifact('pad-care')).toBe('care');
-    expect(padIdOfArtifact('abc123')).toBeNull();
-    expect(padIdOfArtifact(undefined)).toBeNull();
   });
 });
 

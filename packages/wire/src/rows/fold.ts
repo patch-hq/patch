@@ -1,3 +1,4 @@
+import { artifactRefOf } from '../artifact-ref.js';
 import { isHostAway } from '../chat-status-label.js';
 import { isTransientChatError, OUT_OF_BAND_SEQ, type WireEvent } from '../events.js';
 import { isRecoveryNotice } from '../recovery-line.js';
@@ -455,6 +456,7 @@ function onToolResult(w: Work, e: Of<'chat.tool_result'>): void {
 function onArtifact(w: Work, e: Of<'chat.artifact'>): void {
   const key = `a${e.artifactId}`;
   const held = get(w, key);
+  const ref = artifactRefOf(e);
   const entry: Entry = {
     key,
     seq: e.seq,
@@ -463,6 +465,7 @@ function onArtifact(w: Work, e: Of<'chat.artifact'>): void {
     artifactId: e.artifactId,
     artifactTitle: e.title,
     artifactUrl: e.url,
+    ...(ref ? { artifactRef: ref } : {}),
     artifactPath: e.path,
     messageAt: e.updatedAt,
   };

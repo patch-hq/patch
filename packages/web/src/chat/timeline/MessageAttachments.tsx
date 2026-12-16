@@ -1,12 +1,11 @@
 import type { JSX } from 'react';
 import { useState } from 'react';
-import { OpenableButton } from '../../components/OpenableLink.js';
+import { ArtifactOpenButton } from '../../components/ArtifactOpenButton.js';
 import { type TodoCardItem, type AttachmentRef } from '@patch/wire';
 import { isVoiceTool } from '@patch/wire';
 import type { ChatEventEntry, LocalAttachment } from '../../stores/chatStore.js';
-import { artifactRef } from '../../lib/artifactRef.js';
-import { PadCard, padIdOfArtifact } from '../../components/PadCard.js';
-import { ViewCard, viewIdOfArtifact } from '../../components/ViewCard.js';
+import { PadCard } from '../../components/PadCard.js';
+import { ViewCard } from '../../components/ViewCard.js';
 import { FileText, LayoutTemplate, Check } from 'lucide-react';
 import { McpAppCard } from '../../components/McpAppCard.js';
 import { parseMcpToolName } from '../../lib/mcpApps.js';
@@ -23,26 +22,21 @@ export function ArtifactCard({
   entry: ChatEventEntry;
   chatId: string;
 }): JSX.Element {
-  const padId = padIdOfArtifact(entry.artifactId);
-  if (padId !== null) {
-    return <PadCard padId={padId} title={entry.artifactTitle ?? padId} />;
+  const tab = entry.artifactRef;
+  if (tab?.kind === 'pad') {
+    return <PadCard padId={tab.padId} title={entry.artifactTitle ?? tab.padId} />;
   }
-  const viewId = viewIdOfArtifact(entry.artifactId);
-  if (viewId !== null) {
-    return <ViewCard viewId={viewId} title={entry.artifactTitle ?? viewId} chatId={chatId} />;
+  if (tab?.kind === 'view') {
+    return (
+      <ViewCard viewId={tab.viewId} title={entry.artifactTitle ?? tab.viewId} chatId={chatId} />
+    );
   }
-  const url = entry.artifactUrl ?? '';
   return (
-    <OpenableButton
-      opens={artifactRef(url, chatId)}
-      intent="add"
-      className="artifact-card"
-      data-testid="artifact-card"
-    >
+    <ArtifactOpenButton tab={tab} className="artifact-card" data-testid="artifact-card">
       <LayoutTemplate size={16} aria-hidden />
       <span className="artifact-title">{entry.artifactTitle}</span>
       <span className="artifact-path">{entry.artifactPath}</span>
-    </OpenableButton>
+    </ArtifactOpenButton>
   );
 }
 

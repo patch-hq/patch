@@ -2,6 +2,7 @@ import {
   LOGGED_EVENT_TYPES,
   OUT_OF_BAND_SEQ,
   isOutboxEvent,
+  type ArtifactTabRef,
   type ChatMessageEvent,
   type LoggedEvent,
   type NativeRef,
@@ -407,7 +408,7 @@ export class ChatEvents {
    */
   artifact(
     chatId: string,
-    a: { artifactId: string; title: string; url: string; path: string },
+    a: { artifactId: string; title: string; url: string; path: string; ref: ArtifactTabRef },
   ): number {
     const seq = this.nextSeq(chatId);
     this.emit({
@@ -417,6 +418,7 @@ export class ChatEvents {
       title: a.title,
       url: a.url,
       path: a.path,
+      ref: a.ref,
       updatedAt: this.host.now(),
       seq,
     });

@@ -1,7 +1,13 @@
 // What a chat page says about its chat, as one ordered list both the web chips and the phone's
 // status strip draw. Each surface only decides how an entry looks and what a tap does.
 
-import type { ChatStatus, ChatStatusInfo, PendingWake, RunningItem } from './events.js';
+import type {
+  ArtifactTabRef,
+  ChatStatus,
+  ChatStatusInfo,
+  PendingWake,
+  RunningItem,
+} from './events.js';
 import { GOAL_PHASE_LABEL, goalPosition, goalTitle, type GoalSetView } from './goals.js';
 import { count } from './plural.js';
 import { creditPause } from './turn-states.js';
@@ -12,6 +18,8 @@ export interface ArtifactRef {
   title: string;
   path: string;
   url: string;
+  /** The tab it opens; absent when the card names no page this build knows. */
+  ref?: ArtifactTabRef | undefined;
   seq: number;
   /** When the page was last published (ms). */
   at: number;
@@ -30,6 +38,7 @@ export interface ArtifactEntry {
   artifactTitle?: string | undefined;
   artifactPath?: string | undefined;
   artifactUrl?: string | undefined;
+  artifactRef?: ArtifactTabRef | undefined;
   messageAt?: number | undefined;
 }
 
@@ -45,6 +54,7 @@ export function deriveArtifacts(entries: readonly ArtifactEntry[]): ArtifactRef[
       title: e.artifactTitle ?? '',
       path: e.artifactPath ?? '',
       url: e.artifactUrl ?? '',
+      ref: e.artifactRef,
       seq: e.seq,
       at: e.messageAt ?? 0,
     });

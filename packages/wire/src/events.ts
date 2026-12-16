@@ -1472,6 +1472,18 @@ export type BlobImageSource = {
 // `patch.artifact.publish_response`), and then stamps this SLIM event into the
 // chat's stream. The event never carries the page body — surfaces fetch the
 // published URL — so replay stays cheap.
+/** The tab a `chat.artifact` card opens; the same shape as the web's tab refs. */
+export const ArtifactTabRef = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('artifact'),
+    chatId: z.string().min(1),
+    artifactId: z.string().min(1),
+  }),
+  z.object({ kind: z.literal('pad'), padId: z.string().min(1) }),
+  z.object({ kind: z.literal('view'), chatId: z.string().min(1), viewId: z.string().min(1) }),
+]);
+export type ArtifactTabRef = z.infer<typeof ArtifactTabRef>;
+
 export const ChatArtifactEvent = z
   .object({
     type: z.literal('chat.artifact'),
@@ -1483,6 +1495,8 @@ export const ChatArtifactEvent = z
     url: z.string().min(1),
     /** Source file (chat-folder-relative) the artifact was published from. */
     path: z.string().min(1),
+    /** The tab the card opens. Absent on cards an older host stamped; `artifactRefOf` reads those from `url`. */
+    ref: ArtifactTabRef.optional(),
     updatedAt: z.number().int().nonnegative(),
     seq: z.number().int().nonnegative(),
     ...nativeRefField,

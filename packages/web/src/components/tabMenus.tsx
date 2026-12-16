@@ -61,17 +61,14 @@ export function useNewTabItems(workspace: Workspace, open: boolean): ContextMenu
       );
       const seen = new Set<string>();
       for (const e of timeline ?? []) {
-        if (e.kind !== 'artifact' || !e.artifactId || !e.artifactUrl || seen.has(e.artifactId)) {
-          continue;
-        }
-        seen.add(e.artifactId);
-        // A Pad card is an artifact whose url is the Pad's own route; the Pads list covers it.
-        if (/^\/pads\//.test(e.artifactUrl)) continue;
+        // Pads have their own entries below, and a view lives on its card.
+        if (e.artifactRef?.kind !== 'artifact' || seen.has(e.artifactRef.artifactId)) continue;
+        seen.add(e.artifactRef.artifactId);
         out.push(
           entry(
-            `new-artifact-${e.artifactId}`,
+            `new-artifact-${e.artifactRef.artifactId}`,
             e.artifactTitle ?? 'Artifact',
-            { kind: 'artifact', chatId, artifactId: e.artifactId },
+            e.artifactRef,
             here,
           ),
         );

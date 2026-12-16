@@ -114,6 +114,7 @@ describe('POST /internal/pad', () => {
       title: 'Care screens',
       url: '/pads/care-screens',
       path: 'pad:care-screens',
+      ref: { kind: 'pad', padId: 'care-screens' },
     });
   });
 

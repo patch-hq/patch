@@ -70,7 +70,11 @@ describe('POST /internal/view', () => {
     expect(t.calls[0]).toMatchObject({ method: 'POST', path: '/api/views/agent' });
     expect(t.calls[0]!.body).toMatchObject({ chatId: t.chatId, op: 'set', title: 'Names' });
     expect(cards(t.events)).toHaveLength(1);
-    expect(cards(t.events)[0]).toMatchObject({ artifactId: 'view-v1', title: 'Names' });
+    expect(cards(t.events)[0]).toMatchObject({
+      artifactId: 'view-v1',
+      title: 'Names',
+      ref: { kind: 'view', chatId: t.chatId, viewId: 'v1' },
+    });
   });
 
   it('a patch and a read relay but add no card', async () => {

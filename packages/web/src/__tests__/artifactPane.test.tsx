@@ -6,7 +6,6 @@ import { render as rtlRender, screen, fireEvent, act } from '@testing-library/re
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { JSX } from 'react';
 import { api } from '../api/rest.js';
-import { artifactRef } from '../lib/artifactRef.js';
 import { ArtifactPane } from '../components/ArtifactPane.js';
 import * as newWindow from '../lib/newWindow.js';
 import { useChatStore } from '../stores/chatStore.js';
@@ -22,17 +21,6 @@ function render(node: JSX.Element): ReturnType<typeof rtlRender> {
 }
 
 const pane = <ArtifactPane chatId={chatId} artifactId="abc" />;
-
-describe('artifactRef', () => {
-  it('names the artifact, or the Pad page for a Pad card', () => {
-    expect(artifactRef(url, chatId)).toEqual({ kind: 'artifact', chatId, artifactId: 'abc' });
-    expect(artifactRef('/pads/p1', chatId)).toEqual({ kind: 'pad', padId: 'p1' });
-  });
-
-  it('refuses a URL that is not an artifact', () => {
-    expect(() => artifactRef('/somewhere/else', chatId)).toThrow(/Not an artifact URL/);
-  });
-});
 
 describe('ArtifactPane', () => {
   beforeEach(() => {
