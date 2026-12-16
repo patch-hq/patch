@@ -826,55 +826,15 @@ describe('patch_delegate', () => {
     expect(listCalls).toBe(0);
   });
 
-  it("stopping a parent aborts the parent's own turn at once, not after its subagents settle", async () => {
-    const aborted = new Map<string, number>();
-    const backend: SdkBackend = withSessions({
-      async *run(opts): AsyncIterable<never> {
-        const id = String(opts.chatId);
-        await new Promise<void>((_resolve, reject) => {
-          opts.abortController.signal.addEventListener(
-            'abort',
-            () => {
-              aborted.set(id, Date.now());
-              // The subagent is slow to wind down; the parent is not.
-              const settle = (): void => {
-                const e = new Error('Request was aborted');
-                e.name = 'AbortError';
-                reject(e);
-              };
-              if (id === 'hang-1') settle();
-              else setTimeout(settle, 400);
-            },
-            { once: true },
-          );
-        });
-      },
-    });
-    const home = mkdtempSync(join(tmpdir(), 'patch-delegate-fast-'));
-    const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-delegate-fast-folder-')));
-    let n = 0;
-    const daemon = new Daemon({
-      hostId: 'd1',
-      metaStore: createMetaStore(home),
-      sdkBackend: withSessions(backend),
-      accountService: fakeAccountService(),
-      emit: () => undefined,
-      logger: silent,
-      now: () => 1_700_000_000_000,
-      generateChatId: () => `hang-${++n}`,
-      discoverMcpServers: () => [],
-    });
+  it('stopping a parent ends its turn and leaves its subagents running', async () => {
+    const { daemon, events, folder } = setupHanging();
     const parentChatId = await daemon.spawner.spawn({ folder });
-    void daemon.pump.sendInput({ chatId: parentChatId, message: 'go', localId: 'L1' });
-    await daemon.delegates.create({ parentChatId, prompt: 'a slow task' });
-    await new Promise((r) => setTimeout(r, 20));
-
-    const t0 = Date.now();
-    const stopping = daemon.stopChat(parentChatId, 'user');
-    await new Promise((r) => setTimeout(r, 50));
-    expect(aborted.has(parentChatId)).toBe(true);
-    expect(aborted.get(parentChatId)! - t0).toBeLessThan(100);
-    await stopping;
+    const { id } = await daemon.delegates.create({ parentChatId, prompt: 'a slow task' });
+    await daemon.stopChat(parentChatId, 'user');
+    expect(shownRunning(events, parentChatId)).toEqual([
+      expect.objectContaining({ kind: 'agent', id, status: 'running' }),
+    ]);
+    await daemon.delegates.stop(parentChatId, id);
   });
 
   it('announces a new subagent as running the moment it is created', async () => {

@@ -332,7 +332,7 @@ export class Delegates {
     return true;
   }
 
-  /** Stop every unfinished subagent of the parent, and theirs: stopping or archiving a parent stops its children. */
+  /** Stop every unfinished subagent of the parent, and theirs: archiving or deleting a parent stops its children. */
   async stopAllOf(parentChatId: string): Promise<void> {
     const children = this.host.chatState
       .childrenOf(parentChatId)

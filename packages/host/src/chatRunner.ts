@@ -726,13 +726,6 @@ export class Daemon implements ChatContext {
    * aborts it (spec/04 § Stopping).
    */
   async stopChat(chatId: string, by: StopActor): Promise<void> {
-    // spec/06 § Cross-chat tools — "archiving or stopping the parent stops
-    // its subagents". Unconditional, before the early return below: a parent
-    // that is itself idle (nothing of its OWN to abort) can still have a
-    // subagent running, and that is exactly the case this cascade is for.
-    // Started, not awaited, and stopped in parallel: Stop must abort THIS
-    // chat's turn at once, not wait for each subagent to wind down first.
-    const delegatesStopped = this.delegates.stopAllOf(chatId);
     const sessionStopped =
       by === 'message'
         ? this.sessionTurns.interrupt(chatId).then(() => 0)
@@ -744,7 +737,6 @@ export class Daemon implements ChatContext {
       // Idle already. Say so again: the server may still believe this chat is
       // running and be holding messages for it, and it releases them only on an
       // idle report — silence here left them queued for ever.
-      await delegatesStopped;
       // Messages withdrawn before the agent began them are what this stop ended.
       if ((await sessionStopped) > 0)
         this.pump.announceStopped(chatId, { turnId: undefined, ...statedEndOf(by) });
@@ -756,7 +748,6 @@ export class Daemon implements ChatContext {
     const run = this.runs.get(chatId);
     if (run) await run.catch(() => undefined);
     await sessionStopped;
-    await delegatesStopped;
     // Backstop: if no queue drain got there first, announce it here.
     this.pump.announceStopped(chatId);
   }
