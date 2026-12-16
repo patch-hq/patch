@@ -279,7 +279,7 @@ const PATCH_TOOLS: ToolCatalogEntry[] = [
     label: 'patch_view_patch',
     category: 'patch',
     description: 'Changes a View with small edits (JSON Patch); the open View updates in place.',
-    params: 'viewId: string, ops: { op, path, value? }[], baseRev?: number',
+    params: 'viewId: string, ops: object[], baseRev?: number',
   },
   {
     name: patchToolId('patch_view_read'),
