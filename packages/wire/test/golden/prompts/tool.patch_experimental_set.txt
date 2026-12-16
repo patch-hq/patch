@@ -1,2 +1,3 @@
 Turn one experimental feature on or off for the user, account-wide, the same as its switch in Settings → Experimental features. Only change a switch the task needs, and tell the user you did. Returns the full list as patch_experimental_list does.
 [param] feature: The feature key from patch_experimental_list, e.g. experimentalViews.
+[param] enabled: true to turn it on, false to turn it off.
