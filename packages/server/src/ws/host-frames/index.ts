@@ -123,7 +123,7 @@ export class HostFrames {
         return event;
       },
       'chat.error': (event) => {
-        history.noteRecorded(event.chatId, event.seq);
+        if (event.seq !== undefined) history.noteRecorded(event.chatId, event.seq);
         return event;
       },
       // The mirror observes the host link before this runs, so it already holds the link a job made.

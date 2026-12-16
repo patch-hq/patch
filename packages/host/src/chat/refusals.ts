@@ -1,10 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import {
-  modelHasCapability,
-  OUT_OF_BAND_SEQ,
-  type ChatErrorCode,
-  type ProviderCapability,
-} from '@patch/wire';
+import { modelHasCapability, type ChatErrorCode, type ProviderCapability } from '@patch/wire';
 import { CapabilityUnsupportedError } from './errors.js';
 import type { ChatPart } from './context.js';
 
@@ -30,7 +25,7 @@ export class TurnRefusals {
 
   /** Say it in the chat without touching its status. */
   say(chatId: string, error: Refusal): void {
-    this.host.events.emit({ type: 'chat.error', chatId, error, seq: OUT_OF_BAND_SEQ });
+    this.host.events.emit({ type: 'chat.error', chatId, error });
   }
 
   /** The chat goes back to idle and re-runnable. Returns false: the turn did not run. */
@@ -116,7 +111,6 @@ export class TurnRefusals {
       type: 'chat.error',
       chatId,
       error: { code: refused.code, message: refused.message },
-      seq: OUT_OF_BAND_SEQ,
     });
     this.host.logger.warn({ chatId, capability }, `refused: provider lacks ${capability}`);
     return true;

@@ -321,7 +321,12 @@ export class WireTestClient {
   }
 
   private recordSeq(event: WireEvent): void {
-    if ('seq' in event && 'chatId' in event && typeof event.chatId === 'string') {
+    if (
+      'seq' in event &&
+      event.seq !== undefined &&
+      'chatId' in event &&
+      typeof event.chatId === 'string'
+    ) {
       const prior = this.lastSeqByChat.get(event.chatId);
       if (prior === undefined || event.seq > prior) {
         this.lastSeqByChat.set(event.chatId, event.seq);

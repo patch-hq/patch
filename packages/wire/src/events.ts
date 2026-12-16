@@ -396,15 +396,11 @@ export const ChatInFlight = z
 export type ChatInFlight = z.infer<typeof ChatInFlight>;
 
 /**
- * Sentinel `seq` for an out-of-band `chat.error` — one emitted by the host
- * outside any known chat context (e.g. a spawn-time `folder_not_found`, where
- * the chat was never registered because folder validation failed). Negative so
- * surfaces never mistake it for a replayable per-chat stream event (those are
- * always `>= 0`). This is the ONLY case where a wire `seq` may be negative; all
- * real stream events use the per-chat monotonic counter. See
- * `02-host.md` / `12-error-and-offline.md` (out-of-band control errors).
+ * Peers below protocol 14 write and require `seq: -1` on a `chat.error` that is
+ * not part of a chat's stream. Read as absent and written back as -1; delete
+ * with the protocol minimums that are below 14.
  */
-export const OUT_OF_BAND_SEQ = -1;
+export const UNREPLAYABLE_SEQ = -1;
 
 /**
  * Discriminator for `chat.error` payloads. The codes are stable and
@@ -2669,13 +2665,12 @@ export const ChatErrorEvent = z
         provider: ProviderError.optional(),
       })
       .strict(),
-    /**
-     * Per-chat monotonic seq for replayable errors, OR `OUT_OF_BAND_SEQ` (-1)
-     * for a spawn-time / no-chat-context control error that surfaces must not
-     * treat as a replayable stream event. `chat.error` is the only event whose
-     * seq may be negative — see `OUT_OF_BAND_SEQ`.
-     */
-    seq: z.number().int().gte(OUT_OF_BAND_SEQ),
+    /** The error's place in the chat's replayable stream; absent for one raised outside any chat's stream. */
+    seq: z
+      .number()
+      .int()
+      .min(UNREPLAYABLE_SEQ)
+      .transform((v) => (v === UNREPLAYABLE_SEQ ? undefined : v)),
     /**
      * The canonical seq of the persisted `chat.message` (role user) this
      * error terminates, when the host knows it (an in-flight turn always

@@ -7,7 +7,7 @@ import { mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
-import { OUT_OF_BAND_SEQ, type WireEvent } from '@patch/wire';
+import { type WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { handleServerEvent } from './helpers/handleServerEvent.js';
@@ -62,7 +62,7 @@ describe('a held message that expired is recorded in its chat', () => {
     expect(err?.error.message).toMatch(/Not delivered.*Studio Mac/);
     expect(err?.error.message).toMatch(/please deploy/);
     // A real seq in the chat's stream: part of the record, not out of band.
-    expect(err?.seq).not.toBe(OUT_OF_BAND_SEQ);
+    expect(err?.seq).toBeDefined();
     daemon.shutdown();
   });
 

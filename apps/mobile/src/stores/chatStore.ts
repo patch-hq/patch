@@ -899,8 +899,13 @@ export const useChatStore = create<ChatState>((set, get) => ({
           };
           break;
         }
+        case 'chat.error': {
+          if (event.seq === undefined) break;
+          const row = ensureRow(event.chatId);
+          chats[event.chatId] = { ...row, lastSeq: Math.max(row.lastSeq, event.seq) };
+          break;
+        }
         case 'chat.note':
-        case 'chat.error':
         case 'chat.tool_call':
         case 'chat.tool_result':
         case 'chat.artifact': {

@@ -1,4 +1,4 @@
-import { OUT_OF_BAND_SEQ, type WireEvent } from '@patch/wire';
+import { type WireEvent } from '@patch/wire';
 import type { Logger } from 'pino';
 import type { ConnectedSurface, SurfaceConnections } from '../../areas/connections.js';
 import type { ActivityLog } from '../../activity-log.js';
@@ -74,7 +74,6 @@ export function chatFrames(deps: ChatFrameDeps): FrameTable {
           code: 'input_not_saved',
           message: 'The server could not save your message, so it was not sent. Try again.',
         },
-        seq: OUT_OF_BAND_SEQ,
         ...('localId' in event ? { rejectedLocalId: event.localId } : {}),
       });
     }
@@ -93,7 +92,6 @@ export function chatFrames(deps: ChatFrameDeps): FrameTable {
       type: 'chat.error',
       chatId,
       error: { code: 'held_message_expired', message: status.message ?? 'A held message expired.' },
-      seq: OUT_OF_BAND_SEQ,
     });
   };
 
@@ -117,7 +115,6 @@ export function chatFrames(deps: ChatFrameDeps): FrameTable {
           message:
             "This chat's host is offline, so that did not reach it. Try again when it is back.",
         },
-        seq: OUT_OF_BAND_SEQ,
       });
       return;
     }
@@ -216,7 +213,6 @@ export function chatFrames(deps: ChatFrameDeps): FrameTable {
                 ? `no user turn at seq ${event.seq} to fork from`
                 : `no message at seq ${event.seq} to hang a side thread off`,
           },
-          seq: OUT_OF_BAND_SEQ,
         });
         return;
       }

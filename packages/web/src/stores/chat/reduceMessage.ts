@@ -28,6 +28,6 @@ export const messageHandlers: Handlers = {
   },
 
   'chat.error': (d, e) => {
-    bump(d, e.chatId, e.seq);
+    if (e.seq !== undefined) bump(d, e.chatId, e.seq);
   },
 };

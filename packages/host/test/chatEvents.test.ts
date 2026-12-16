@@ -62,13 +62,13 @@ describe('ChatEvents.backgroundFailure', () => {
 });
 
 describe('ChatEvents seqs', () => {
-  it('allocErrorSeq is monotonic for a known chat and out of band for an unknown one', async () => {
+  it('allocErrorSeq is monotonic for a known chat and absent for an unknown one', async () => {
     const { daemon, folder } = makeHost();
     const chatId = await daemon.spawner.spawn({ folder });
     const a = daemon.events.allocErrorSeq(chatId);
     const b = daemon.events.allocErrorSeq(chatId);
-    expect(b).toBe(a + 1);
-    expect(daemon.events.allocErrorSeq('nobody')).toBe(-1);
+    expect(b).toBe(a! + 1);
+    expect(daemon.events.allocErrorSeq('nobody')).toBeUndefined();
     daemon.shutdown();
   });
 });

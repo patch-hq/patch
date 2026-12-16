@@ -3005,9 +3005,6 @@ describe('chatStore — a resolved daemon_unavailable notice clears itself', () 
       type: 'chat.error',
       chatId: 'c1',
       error: { code: 'daemon_unavailable', message: 'Connection to the host was lost.' },
-      // OUT_OF_BAND_SEQ — a server-generated control error, never part of the
-      // host's replayable per-chat stream.
-      seq: -1,
     });
     s.applyEvent({
       type: 'chat.state',

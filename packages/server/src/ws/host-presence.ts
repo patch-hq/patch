@@ -1,4 +1,4 @@
-import { OUT_OF_BAND_SEQ, type WireEvent } from '@patch/wire';
+import { type WireEvent } from '@patch/wire';
 import type { Logger } from 'pino';
 import type { SurfaceConnections } from '../areas/connections.js';
 import type { ChatRegistry } from '../chat-registry.js';
@@ -173,7 +173,6 @@ export class HostPresence {
           message:
             "This chat's host stopped answering, so your last stop or change may not have reached it. Check the chat and try again.",
         },
-        seq: OUT_OF_BAND_SEQ,
       });
     }
   }
