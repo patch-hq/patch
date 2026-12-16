@@ -1,0 +1,74 @@
+{
+ "screens": [
+  {
+   "id": "index",
+   "name": "Tasks \u2013 New task and New area",
+   "path": "index.html"
+  },
+  {
+   "id": "adding",
+   "name": "Adding a task",
+   "path": "adding.html"
+  },
+  {
+   "id": "drag-chat",
+   "name": "Dragging a chat into a task",
+   "path": "drag-chat.html"
+  },
+  {
+   "id": "drag-scroll",
+   "name": "Dragging near the top scrolls",
+   "path": "drag-scroll.html"
+  },
+  {
+   "id": "drag-task",
+   "name": "Dragging a task to another area",
+   "path": "drag-task.html"
+  },
+  {
+   "id": "drag-area",
+   "name": "Reordering areas",
+   "path": "drag-area.html"
+  },
+  {
+   "id": "chat-menu",
+   "name": "Chat menu \u2013 no submenus",
+   "path": "chat-menu.html"
+  },
+  {
+   "id": "move-task",
+   "name": "Move to task (modal)",
+   "path": "move-task.html"
+  },
+  {
+   "id": "move-task-typed",
+   "name": "Move to task \u2013 typing",
+   "path": "move-task-typed.html"
+  },
+  {
+   "id": "move-area",
+   "name": "Move to area (modal)",
+   "path": "move-area.html"
+  },
+  {
+   "id": "phone-tasks",
+   "name": "Phone \u2013 New task and New area",
+   "path": "phone-tasks.html"
+  },
+  {
+   "id": "phone-drag-chat",
+   "name": "Phone \u2013 long-press and drag a chat into a task",
+   "path": "phone-drag-chat.html"
+  },
+  {
+   "id": "phone-drag-task",
+   "name": "Phone \u2013 long-press and drag a task",
+   "path": "phone-drag-task.html"
+  },
+  {
+   "id": "phone-drag-scroll",
+   "name": "Phone \u2013 dragging near the top scrolls",
+   "path": "phone-drag-scroll.html"
+  }
+ ]
+}
