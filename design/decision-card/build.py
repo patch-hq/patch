@@ -79,7 +79,8 @@ LAYOUT = [dict(title='Which layout for tasks in the sidebar?',
                context='Tasks group chats under the thing you are working on. I built both layouts and deployed them to the preview build.<br><br>'
                        'Nested reads as one block per task. Flat keeps one line per chat with the task as a chip, so the sidebar stays the height it is today.',
                images=['img/a.png', 'img/b.png'],
-               refs=[('pr', 'PR #2238 Tasks view polish'), ('pad', 'Pad: Tasks layouts'), ('file', 'spec/14-design-web.md')],
+               refs=[('pr', 'PR #2238 Tasks view polish'), ('file', 'spec/14-design-web.md')],
+               pad=('Tasks layouts', 'img/b.png'),
                kind='choice', options=['Nested under the task', 'Flat, with a task chip']),
           dict(title='Merge the folder accounts change?', context='All 412 tests pass and the review bot has no open comments.',
                refs=[('pr', 'PR #2236 Folder accounts')], kind='yesno', labels=('Approve', 'Reject')),
@@ -88,12 +89,20 @@ LAYOUT = [dict(title='Which layout for tasks in the sidebar?',
                kind='text')]
 
 
-def web_card(deck, i, note='', editing=False, draft_text=None, hover=None):
+def pad_preview(d):
+    if not d.get('pad'):
+        return ''
+    name, img = d['pad']
+    return (f'<button class="dc-pad"><img src="{img}" alt=""><span class="dc-pad-name">{ic("pad", 14)}{name}</span></button>')
+
+
+def web_card(deck, i, note='', editing=False, draft_text=None, hover=None, tip=False):
     d = deck[i]
     n = len(deck)
     kind_label = 'Answer' if d['kind'] == 'answer' else 'Decision'
     head = (f'<div class="dc-head"><span>{kind_label}</span><span class="dc-pos">{i + 1} of {n}</span>'
-            f'<button class="dc-dismiss">Dismiss this one</button>'
+            f'<button class="dc-dismiss{" hover" if tip else ""}" title="Agent receives no response">Dismiss'
+            + ('<span class="dc-tip">Agent receives no response<span class="k">Esc</span></span>' if tip else '') + '</button>'
             f'<button class="dc-icon" aria-label="Previous decision"{" disabled" if i == 0 else ""}>{ic("left")}</button>'
             f'<button class="dc-icon" aria-label="Next decision"{" disabled" if i == n - 1 else ""}>{ic("right")}</button>'
             '</div>')
@@ -101,6 +110,8 @@ def web_card(deck, i, note='', editing=False, draft_text=None, hover=None):
     if d.get('images'):
         body.append('<div class="dc-images">' + ''.join(
             f'<button class="dc-thumb" aria-label="Open image {k + 1}"><img src="{s}" alt=""></button>' for k, s in enumerate(d['images'])) + '</div>')
+    if d.get('pad'):
+        body.append(pad_preview(d))
     if d.get('refs'):
         body.append('<div class="dc-refs">' + ''.join(f'<a class="dc-ref" href="#">{ic(k, 14)}{t}</a>' for k, t in d['refs']) + '</div>')
     if d.get('draft'):
@@ -111,7 +122,8 @@ def web_card(deck, i, note='', editing=False, draft_text=None, hover=None):
                     f'{"<span class=dc-edited>Edited</span>" if editing else f"<button class=dc-icon aria-label=Edit title=Edit>{ic("edit", 14)}</button>"}</div>{inner}</div>')
     if d['kind'] == 'text':
         foot = (f'<div class="dc-foot"><textarea class="dc-note" rows="1" placeholder="Your answer">{note}</textarea>'
-                f'<button class="dc-send"{"" if note else " disabled"}>Send<span class="btn-chord" aria-hidden="true">⌘↵</span></button></div>')
+                f'<button class="dc-skip">Nothing to add</button>'
+                f'<button class="dc-send"{"" if note else " disabled"}>Send<span class="btn-chord" aria-hidden="true">↵</span></button></div>')
     else:
         note_el = f'<textarea class="dc-note" rows="1" placeholder="Add a note (optional)">{note}</textarea>'
         if d['kind'] == 'answer':
@@ -119,21 +131,29 @@ def web_card(deck, i, note='', editing=False, draft_text=None, hover=None):
             ans = f'<div class="dc-verdict"><button class="yes{" hover" if hover == 0 else ""}">{ic("check")}Got it</button></div>'
         elif d['kind'] == 'yesno':
             yes, no = d['labels']
-            ans = (f'<div class="dc-verdict"><button class="yes{" hover" if hover == 0 else ""}">{ic("check")}{yes}</button>'
-                   f'<button class="no{" hover" if hover == 1 else ""}">{ic("x")}{no}</button></div>')
+            ans = (f'<div class="dc-verdict"><button class="yes{" hover" if hover == 0 else ""}">{ic("check")}{yes}<span class="btn-chord">1</span></button>'
+                   f'<button class="no{" hover" if hover == 1 else ""}">{ic("x")}{no}<span class="btn-chord">2</span></button></div>')
         elif d.get('multi'):
             picked = d.get('picked', [])
             ans = ('<div class="dc-options">' + ''.join(
                 f'<button class="dc-option multi{" on" if k in picked else ""}"><span class="dc-tick">{ic("check", 12) if k in picked else ""}</span>{o}</button>'
                 for k, o in enumerate(d['options'])) + '</div>'
-                f'<button class="dc-send"{"" if picked else " disabled"}>Send<span class="btn-chord" aria-hidden="true">⌘↵</span></button>')
+                f'<button class="dc-send"{"" if picked else " disabled"}>Send<span class="btn-chord" aria-hidden="true">↵</span></button>')
         else:
             ans = '<div class="dc-options">' + ''.join(
-                f'<button class="dc-option{" hover" if hover == k else ""}">{o}</button>' for k, o in enumerate(d['options'])) + '</div>'
+                f'<button class="dc-option{" hover" if hover == k else ""}">{o}<span class="btn-chord">{k + 1}</span></button>' for k, o in enumerate(d['options'])) + '</div>'
+            noted = d.get('note_only')
+            note_el = (f'<div class="dc-note-row"><textarea class="dc-note" rows="1" placeholder="Add a note (optional)">{noted or note}</textarea>'
+                       f'<button class="dc-send"{"" if noted else " disabled"}>Send note<span class="btn-chord" aria-hidden="true">↵</span></button></div>')
+            foot = f'<div class="dc-foot stacked">{ans}{note_el}</div>'
+            return (f'<div class="decision-wrap"><div class="decision" role="group" aria-label="Decision">{head}'
+                    f'<div class="dc-body">{"".join(body)}</div>{foot}</div></div>')
         foot = f'<div class="dc-foot stacked">{note_el}{ans}</div>'
     return (f'<div class="decision-wrap"><div class="decision" role="group" aria-label="Decision">{head}'
             f'<div class="dc-body">{"".join(body)}</div>{foot}</div></div>')
 
+
+LAYOUT_NOTE = [dict(LAYOUT[0], note_only='Neither. Keep today\'s layout and add the chip on hover only.')] + LAYOUT[1:]
 
 XMAS_USER = 'buy everyone their christmas presents, check with me before anything is bought or sent'
 XMAS_AGENT = ('<div class="agent-line">All eight people have picks and every one is at or under budget. Nothing is bought and no messages have gone out.</div>'
@@ -157,6 +177,9 @@ def web_page(title, chat, user, transcript, card='', overlay=''):
 
 
 LIGHTBOX = (f'<div class="lightbox-backdrop" role="dialog" aria-label="Image"><img class="lightbox-img" src="img/a.png" alt="">'
+            f'<button class="lb-nav prev" aria-label="Previous image" disabled>{ic("left", 24)}</button>'
+            f'<button class="lb-nav next" aria-label="Next image">{ic("right", 24)}</button>'
+            f'<span class="lb-pos">1 of 2</span>'
             f'<button class="lightbox-close" aria-label="Close">{ic("x", 20)}</button></div>')
 
 
@@ -164,6 +187,46 @@ def rec(title, answer, note='', dismissed=False):
     return (f'<div class="dc-record{" dismissed" if dismissed else ""}"><div class="r-head"><span class="r-kind">Decision</span>'
             f'<span class="r-title">{title}</span></div><div class="r-answer">{answer}</div>'
             + (f'<div class="r-note">{note}</div>' if note else '') + '</div>')
+
+
+def rec_full(kind, title, lines, note_label=None):
+    body = '\n'.join(lines)
+    return (f'<div class="dc-record"><div class="r-head"><span class="r-kind">{kind}</span>'
+            f'<span class="r-title">{title}</span><span class="r-sent">Sent to the agent</span></div>'
+            f'<pre class="r-text">{body}</pre></div>')
+
+
+def rec_fold(title, answer, note, sent, open_=False, queued=False):
+    disc = (f'<div class="tool-call system-context r-disc" data-open="{"true" if open_ else "false"}">'
+            f'<button type="button" class="tool-summary" aria-expanded="{"true" if open_ else "false"}">'
+            f'<span class="tool-text"><span class="tool-summary-text">What the agent received</span></span></button>'
+            + (f'<div class="system-context-text r-disc-text">{sent}</div>' if open_ else '') + '</div>')
+    q = '<span class="r-queued">Queued</span><button class="r-cancel" aria-label="Cancel">' + ic('x', 14) + '</button>' if queued else ''
+    return (f'<div class="dc-record{" queued" if queued else ""}"><div class="r-head"><span class="r-kind">Decision</span>'
+            f'<span class="r-title">{title}</span>{q}</div><div class="r-answer">{answer}</div>'
+            + (f'<div class="r-note">{note}</div>' if note else '') + f'</div>{disc}')
+
+
+MUM_SENT = ('[Decision] Send this to Mum?\n'
+            "Context:\nChecks she doesn't already have what we're buying her, and where to send Peter's.\n"
+            'Draft (edited) - WhatsApp to Mum:\nHi Mum, quick Christmas question. Did you get a new stock pot or knife this year? '
+            'Is Peter still at Unicorn Cottage? x\n'
+            'Answer: Send\nNote: Drop the fan question, I already know about that.')
+
+RECORDS_FULL = (XMAS_AGENT
+                + rec_full('Decision', 'Send this to Mum?', MUM_SENT.split('\n')[1:])
+                + rec_full('Decision', 'Is Sophie OK with nuts?', [
+                    'Context:', "The Hotel Chocolat box (£27.95) has a lot of nuts. If not, I'll switch to their nut-free selection at £25.",
+                    'Answer: No', 'Note: Not sure, play it safe'])
+                + rec('Send this to Dad?', 'Dismissed, nothing sent to the agent', dismissed=True)
+                + '<div class="agent-line">Sent to Mum without the fan question. Sophie is switched to the nut-free selection.</div>')
+
+RECORDS_FOLD = (XMAS_AGENT
+                + rec_fold('Send this to Mum?', 'Send, draft edited', 'Drop the fan question, I already know about that.', MUM_SENT, open_=True)
+                + rec_fold('Is Sophie OK with nuts?', 'No', 'Not sure, play it safe',
+                           "[Decision] Is Sophie OK with nuts?\nContext:\nThe Hotel Chocolat box (£27.95) has a lot of nuts. If not, I'll switch to their nut-free selection at £25.\nAnswer: No\nNote: Not sure, play it safe")
+                + rec('Send this to Dad?', 'Dismissed, nothing sent to the agent', dismissed=True)
+                + rec_fold('Send this to Eleanor?', 'Send', '', '', queued=True))
 
 
 XMAS_RECORDS = (XMAS_AGENT
@@ -248,6 +311,9 @@ X = ('Christmas shopping list', XMAS_USER)
 L = ('tasks and folders', LAYOUT_USER)
 SCREENS = [
     ('index', 'Desktop: yes/no, one tap (1 of 5)', web_page('Yes no', *X, XMAS_AGENT, web_card(XMAS, 0, hover=0))),
+    ('desktop-dismiss-tip', 'Desktop: Dismiss, with its tooltip', web_page('Dismiss', *X, XMAS_AGENT, web_card(XMAS, 1, tip=True))),
+    ('desktop-record-fold', 'Desktop: answered: summary, what the agent received folded like system messages; a queued answer', web_page('Record fold', *X, RECORDS_FOLD)),
+    ('desktop-choice-note', 'Desktop: none of the options, the note sent on its own', web_page('Choice note', *L, LAYOUT_AGENT, web_card(LAYOUT_NOTE, 0))),
     ('desktop-draft', 'Desktop: approve a draft message', web_page('Draft', *X, XMAS_AGENT, web_card(XMAS, 1))),
     ('desktop-draft-edit', 'Desktop: draft edited, note typed, then Send', web_page('Draft edit', *X, XMAS_AGENT,
         web_card(XMAS, 1, note='Drop the fan question, I already know about that.', editing=True, draft_text=MUM_EDITED, hover=0))),

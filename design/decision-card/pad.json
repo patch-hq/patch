@@ -6,6 +6,21 @@
    "path": "index.html"
   },
   {
+   "id": "desktop-dismiss-tip",
+   "name": "Desktop: Dismiss, with its tooltip",
+   "path": "desktop-dismiss-tip.html"
+  },
+  {
+   "id": "desktop-record-fold",
+   "name": "Desktop: answered: summary, what the agent received folded like system messages; a queued answer",
+   "path": "desktop-record-fold.html"
+  },
+  {
+   "id": "desktop-choice-note",
+   "name": "Desktop: none of the options, the note sent on its own",
+   "path": "desktop-choice-note.html"
+  },
+  {
    "id": "desktop-draft",
    "name": "Desktop: approve a draft message",
    "path": "desktop-draft.html"
