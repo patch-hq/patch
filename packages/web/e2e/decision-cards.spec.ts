@@ -110,7 +110,7 @@ test.describe('decision cards', () => {
     const { bodies } = await stub(page);
     await page.goto(HARNESS);
     await page.getByTestId('decision-card').focus();
-    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('Shift+ArrowRight');
     await expect(page.getByTestId('decision-title')).toHaveText('Which colour?');
     await page.keyboard.press('2');
     await expect(page.getByTestId('decision-title')).toHaveText('Which stores should I check?');
@@ -121,14 +121,28 @@ test.describe('decision cards', () => {
     expect(bodies[1]).toMatchObject({ body: { action: 'dismiss' } });
   });
 
-  test('with nothing focused, the arrows still step the only card on screen', async ({ page }) => {
+  test('with nothing focused, ⇧→ still steps the only card on screen', async ({ page }) => {
     await stub(page);
     await page.goto(HARNESS);
     await page.getByTestId('decision-position').waitFor();
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('Shift+ArrowRight');
     await expect(page.getByTestId('decision-title')).toHaveText('Which colour?');
     await expect(page.getByTestId('decision-card')).toBeFocused();
+  });
+
+  test('the arrows walk the answer buttons and Enter presses one', async ({ page }) => {
+    const { bodies } = await stub(page);
+    await page.goto(HARNESS);
+    await page.getByTestId('decision-next').click();
+    await expect(page.getByTestId('decision-title')).toHaveText('Which colour?');
+    await page.getByTestId('decision-card').focus();
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowRight');
+    await expect(page.getByTestId('decision-option').nth(1)).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect.poll(() => bodies.length).toBe(1);
+    expect(bodies[0]).toMatchObject({ body: { action: 'answer', picks: ['Blue'] } });
   });
 
   test('a note under the options sends on its own with Enter', async ({ page }) => {
