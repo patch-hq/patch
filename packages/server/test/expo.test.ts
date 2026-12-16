@@ -7,6 +7,8 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
   ExpoPushBackend,
   MESSAGES_CHANNEL_ID,
+  QUESTION_CHANNEL_ID,
+  QUESTION_SOUND,
   URGENT_CHANNEL_ID,
   URGENT_SOUND,
 } from '../src/notifications/expo.js';
@@ -91,7 +93,7 @@ describe('ExpoPushBackend.send — request shape', () => {
   it.each([
     ['normal', {}],
     ['silent', { silent: true }],
-    ['urgent', { urgent: true, urgentSound: true }],
+    ['urgent', { urgent: true, sound: 'urgent' }],
   ])('sends a %s push at high priority so Doze cannot defer it', async (_rung, flags) => {
     const fetchSpy = vi.fn(async () => jsonResponse({ data: [{ status: 'ok', id: 'ticket-1' }] }));
     vi.stubGlobal('fetch', fetchSpy);
@@ -124,7 +126,7 @@ describe('ExpoPushBackend.send — request shape', () => {
       title: 't',
       body: 'b',
       urgent: true,
-      urgentSound: true,
+      sound: 'urgent',
     });
     const [, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
     const [message] = JSON.parse(init.body as string) as Array<{
@@ -134,6 +136,22 @@ describe('ExpoPushBackend.send — request shape', () => {
     expect(message.channelId).toBe(URGENT_CHANNEL_ID);
     expect(URGENT_CHANNEL_ID).toBe('patch_urgent_alert');
     expect(URGENT_SOUND).toBe('patch_urgent');
+    expect(message.sound).toBe('default');
+  });
+
+  it('puts a question push on its own channel with the default sound', async () => {
+    const fetchSpy = vi.fn(async () => jsonResponse({ data: [{ status: 'ok', id: 'ticket-1' }] }));
+    vi.stubGlobal('fetch', fetchSpy);
+    const backend = new ExpoPushBackend();
+    await backend.send(['ExponentPushToken[tok-a]'], { title: 't', body: 'b', sound: 'question' });
+    const [, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
+    const [message] = JSON.parse(init.body as string) as Array<{
+      channelId?: string;
+      sound?: unknown;
+    }>;
+    expect(message.channelId).toBe(QUESTION_CHANNEL_ID);
+    expect(QUESTION_CHANNEL_ID).toBe('patch_question');
+    expect(QUESTION_SOUND).toBe('patch_question');
     expect(message.sound).toBe('default');
   });
 

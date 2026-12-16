@@ -312,9 +312,9 @@ const config: ExpoConfig = {
       'expo-notifications',
       {
         color: '#3a5e2c',
-        // The urgent rung's sound (spec/09 § Reaching the user), played by the
-        // `patch_urgent_alert` channel. The prebuild copies it into res/raw/.
-        sounds: ['./assets/sounds/patch_urgent.wav'],
+        // The urgent rung's sound and the question sound (spec/09 § Reaching the
+        // user), played by the `patch_urgent_alert` and `patch_question` channels. The prebuild copies it into res/raw/.
+        sounds: ['./assets/sounds/patch_urgent.wav', './assets/sounds/patch_question.wav'],
       },
     ],
     './plugins/withConnectionService',
