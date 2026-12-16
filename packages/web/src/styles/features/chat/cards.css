@@ -563,6 +563,47 @@
 .lightbox-close:hover {
   background: var(--scrim-media);
 }
+.lightbox-nav {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: calc(var(--z-overlay) + 1);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  border: none;
+  border-radius: 50%;
+  background: var(--scrim);
+  color: var(--white);
+  cursor: pointer;
+}
+.lightbox-nav.prev {
+  left: 24px;
+}
+.lightbox-nav.next {
+  right: 24px;
+}
+.lightbox-nav:hover:not([disabled]) {
+  background: var(--scrim-media);
+}
+.lightbox-nav[disabled] {
+  opacity: 0.3;
+  cursor: default;
+}
+.lightbox-pos {
+  position: absolute;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: calc(var(--z-overlay) + 1);
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--scrim);
+  color: var(--white);
+  font-size: var(--text-min);
+}
 .kbd-hint {
   display: inline-block;
   box-sizing: border-box;

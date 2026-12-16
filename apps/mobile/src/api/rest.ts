@@ -380,6 +380,8 @@ export interface PadView {
   screensError: string | null;
   /** Signed, relative URL of the editor page. */
   frameUrl: string;
+  /** Signed, relative URL of the Pad's thumbnail, or null before one is rendered. */
+  thumbUrl: string | null;
 }
 
 /** One screen of an earlier Pad, offered as a starting point for a new one. */

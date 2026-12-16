@@ -50,7 +50,7 @@ export function MessageBubble({
   const chip = queueChip({ position: queuePos ?? 1, delivery: entry.delivery, pause });
   const isUser = (entry.role ?? 'assistant') === 'user';
   const localId = entry.localId;
-  const record = isUser && !entry.queued ? parseDecisionTurn(entry.content ?? '') : null;
+  const record = isUser ? parseDecisionTurn(entry.content ?? '') : null;
   const queued: QueuedActions | undefined =
     entry.queued && queuePos !== undefined && localId !== undefined
       ? {
@@ -64,7 +64,14 @@ export function MessageBubble({
           remove: () => unqueueMessage(chatId, localId),
         }
       : undefined;
-  if (record !== null) return <DecisionRecordCard record={record} />;
+  if (record !== null)
+    return (
+      <DecisionRecordCard
+        record={record}
+        turnText={entry.content ?? ''}
+        queued={entry.queued === true}
+      />
+    );
   return (
     <View
       testID={isUser ? 'message-user' : 'message-assistant'}

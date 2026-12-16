@@ -20,6 +20,7 @@ import { Check, ChevronLeft, ChevronRight, Pencil } from 'lucide-react-native';
 import {
   decisionAnswerProblem,
   decisionLabels,
+  DECISION_NOTHING_TO_ADD,
   type DecisionAction,
   type DecisionView,
 } from '@patch/wire';
@@ -98,6 +99,80 @@ export function refOpener(
   return null;
 }
 
+/** A ref chip; a Pad ref shows its thumbnail with the name under it once that loads. */
+function DecisionRef({
+  r,
+  open,
+}: {
+  r: NonNullable<DecisionView['refs']>[number];
+  open: (() => void) | null;
+}): React.ReactElement {
+  const colors = useTheme();
+  const padId = r.pad;
+  const [pad, setPad] = React.useState<{ name: string; thumbUrl: string } | null>(null);
+  React.useEffect(() => {
+    if (padId === undefined) return;
+    let live = true;
+    api
+      .getPad(padId)
+      .then((v) => {
+        if (live && v.thumbUrl !== null) setPad({ name: v.name, thumbUrl: v.thumbUrl });
+      })
+      .catch((e: unknown) => {
+        console.error(`Decision card: could not load Pad ${padId}`, e);
+      });
+    return () => {
+      live = false;
+    };
+  }, [padId]);
+  if (pad !== null) {
+    return (
+      <Pressable
+        testID="decision-ref-pad"
+        accessibilityRole="link"
+        accessibilityLabel={`Open Pad ${pad.name}`}
+        onPress={open ?? undefined}
+        disabled={!open}
+        style={{ width: 160, gap: space.xs }}
+      >
+        <ServedImage
+          url={apiUrl(pad.thumbUrl)}
+          style={{
+            width: 160,
+            height: 110,
+            borderRadius: radii.sm,
+            borderWidth: 1,
+            borderColor: colors.divider,
+          }}
+          resizeMode="cover"
+          accessibilityLabel={pad.name}
+        />
+        <Text numberOfLines={1} style={{ color: colors.ink2, fontSize: textMin }}>
+          {pad.name}
+        </Text>
+      </Pressable>
+    );
+  }
+  return (
+    <Pressable
+      testID="decision-ref"
+      accessibilityRole={open ? 'link' : 'text'}
+      disabled={!open}
+      onPress={open ?? undefined}
+      style={{
+        minHeight: 36,
+        justifyContent: 'center',
+        paddingHorizontal: space.md,
+        borderWidth: 1,
+        borderColor: colors.divider,
+        borderRadius: radii.pill,
+      }}
+    >
+      <Text style={{ color: colors.ink2, fontSize: textMin }}>{r.label}</Text>
+    </Pressable>
+  );
+}
+
 function DecisionCard({
   chatId,
   card,
@@ -171,6 +246,11 @@ function DecisionCard({
       text: pending.text,
     }) === null;
 
+  const multi = card.kind === 'choice' && card.multi === true;
+  const hasNote = pending.note.trim() !== '';
+  // Multi-choice sends the picks with the note, or the note alone when nothing is ticked.
+  const canSendNote = !busy && (multi ? pending.picks.length > 0 || hasNote : hasNote);
+
   const pill = {
     minHeight: 48,
     borderRadius: 24,
@@ -212,11 +292,12 @@ function DecisionCard({
       <Pressable
         testID="decision-dismiss"
         accessibilityRole="button"
+        accessibilityHint="Agent receives no response"
         disabled={busy}
         onPress={() => void submit({ action: 'dismiss' })}
         style={{ minHeight: 44, paddingHorizontal: space.md, justifyContent: 'center' }}
       >
-        <Text style={{ color: colors.red, fontSize: textMin }}>Dismiss this one</Text>
+        <Text style={{ color: colors.red, fontSize: textMin }}>Dismiss</Text>
       </Pressable>
       <Pressable
         testID="decision-prev"
@@ -306,28 +387,13 @@ function DecisionCard({
         ) : null}
         {card.refs && card.refs.length > 0 ? (
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
-            {card.refs.map((r, i) => {
-              const open = refOpener(chatId, r, (href) => router.push(href));
-              return (
-                <Pressable
-                  key={`${i}-${r.label}`}
-                  testID="decision-ref"
-                  accessibilityRole={open ? 'link' : 'text'}
-                  disabled={!open}
-                  onPress={open ?? undefined}
-                  style={{
-                    minHeight: 36,
-                    justifyContent: 'center',
-                    paddingHorizontal: space.md,
-                    borderWidth: 1,
-                    borderColor: colors.divider,
-                    borderRadius: radii.pill,
-                  }}
-                >
-                  <Text style={{ color: colors.ink2, fontSize: textMin }}>{r.label}</Text>
-                </Pressable>
-              );
-            })}
+            {card.refs.map((r, i) => (
+              <DecisionRef
+                key={`${i}-${r.label}`}
+                r={r}
+                open={refOpener(chatId, r, (href) => router.push(href))}
+              />
+            ))}
           </View>
         ) : null}
         {card.draft ? (
@@ -430,32 +496,6 @@ function DecisionCard({
             onChangeText={(t) => patch(key, { text: t })}
             style={field}
           />
-        ) : supported ? (
-          <TextInput
-            testID="decision-note"
-            multiline
-            placeholder={isAnswer ? 'Reply (optional)' : 'Add a note (optional)'}
-            placeholderTextColor={colors.ink3}
-            value={pending.note}
-            onChangeText={(t) => patch(key, { note: t })}
-            style={field}
-          />
-        ) : null}
-        {card.kind === 'yesno' ? (
-          <View style={{ flexDirection: 'row', gap: space.sm }}>
-            {decisionLabels(card).map((label, i) => (
-              <Pressable
-                key={label}
-                testID={i === 0 ? 'decision-yes' : 'decision-no'}
-                accessibilityRole="button"
-                disabled={busy}
-                onPress={() => answer({ picks: [label] })}
-                style={{ ...(i === 0 ? primary : pill), flex: 1 }}
-              >
-                <Text style={i === 0 ? primaryText : pillText}>{label}</Text>
-              </Pressable>
-            ))}
-          </View>
         ) : null}
         {card.kind === 'choice' ? (
           <View style={{ gap: space.sm }}>
@@ -505,21 +545,73 @@ function DecisionCard({
             })}
           </View>
         ) : null}
-        {(card.kind === 'choice' && card.multi) || card.kind === 'text' ? (
-          <Pressable
-            testID="decision-send"
-            accessibilityRole="button"
-            accessibilityState={{ disabled: !canSend }}
-            disabled={!canSend}
-            onPress={() =>
-              answer(
-                card.kind === 'text' ? { text: pending.text.trim() } : { picks: pending.picks },
-              )
-            }
-            style={{ ...primary, opacity: canSend ? 1 : 0.4 }}
-          >
-            <Text style={primaryText}>Send</Text>
-          </Pressable>
+        {supported && card.kind !== 'text' ? (
+          <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: space.sm }}>
+            <TextInput
+              testID="decision-note"
+              multiline
+              placeholder={isAnswer ? 'Reply (optional)' : 'Add a note'}
+              placeholderTextColor={colors.ink3}
+              value={pending.note}
+              onChangeText={(t) => patch(key, { note: t })}
+              style={{ ...field, flex: 1 }}
+            />
+            {!isAnswer ? (
+              <Pressable
+                testID="decision-send-note"
+                accessibilityRole="button"
+                accessibilityState={{ disabled: !canSendNote }}
+                disabled={!canSendNote}
+                onPress={() => answer(multi ? { picks: pending.picks } : {})}
+                style={{
+                  ...(multi ? primary : pill),
+                  minHeight: 44,
+                  opacity: canSendNote ? 1 : 0.4,
+                }}
+              >
+                <Text style={multi ? primaryText : pillText}>{multi ? 'Send' : 'Send note'}</Text>
+              </Pressable>
+            ) : null}
+          </View>
+        ) : null}
+        {card.kind === 'yesno' ? (
+          <View style={{ flexDirection: 'row', gap: space.sm }}>
+            {decisionLabels(card).map((label, i) => (
+              <Pressable
+                key={label}
+                testID={i === 0 ? 'decision-yes' : 'decision-no'}
+                accessibilityRole="button"
+                disabled={busy}
+                onPress={() => answer({ picks: [label] })}
+                style={{ ...(i === 0 ? primary : pill), flex: 1 }}
+              >
+                <Text style={i === 0 ? primaryText : pillText}>{label}</Text>
+              </Pressable>
+            ))}
+          </View>
+        ) : null}
+        {card.kind === 'text' ? (
+          <View style={{ flexDirection: 'row', gap: space.sm }}>
+            <Pressable
+              testID="decision-send"
+              accessibilityRole="button"
+              accessibilityState={{ disabled: !canSend }}
+              disabled={!canSend}
+              onPress={() => answer({ text: pending.text.trim() })}
+              style={{ ...primary, flex: 1, opacity: canSend ? 1 : 0.4 }}
+            >
+              <Text style={primaryText}>Send</Text>
+            </Pressable>
+            <Pressable
+              testID="decision-nothing"
+              accessibilityRole="button"
+              disabled={busy}
+              onPress={() => answer({ text: DECISION_NOTHING_TO_ADD })}
+              style={{ ...pill, flex: 1 }}
+            >
+              <Text style={pillText}>Nothing to add</Text>
+            </Pressable>
+          </View>
         ) : null}
         {isAnswer ? (
           <Pressable
