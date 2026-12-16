@@ -5,8 +5,14 @@
 
 import { useState, type JSX } from 'react';
 import { Eye, Monitor, X } from 'lucide-react';
-import { useMutation } from '@tanstack/react-query';
-import { errorCopy, isScreenTool, runningScreenCall, screenActionLabel } from '@patch/wire';
+import { useMutation, useQuery } from '@tanstack/react-query';
+import {
+  errorCopy,
+  isScreenTool,
+  runningScreenCall,
+  screenActionLabel,
+  screenPermissionSteps,
+} from '@patch/wire';
 import { api } from '../api/rest.js';
 import { useChatStore, type ChatEventEntry } from '../stores/chatStore.js';
 import { hostNameOf, usePresenceStore } from '../stores/presenceStore.js';
@@ -55,7 +61,64 @@ export function ScreenControlBar({ chatId }: { chatId: string }): JSX.Element | 
     mutationFn: () => api.stopComputerUse(hostId),
     onError: (e) => pushError(errorCopy.failed('stop'), { detail: e as Error }),
   });
+  // A call can be held up on a system permission only the person at the computer can give,
+  // with no card in the chat when screen control was already on: the host's status says so.
+  const { data: computerUse } = useQuery({
+    queryKey: ['computer-use'],
+    queryFn: () => api.computerUse(),
+    enabled: call !== undefined,
+    refetchInterval: 2_000,
+  });
+  const status = computerUse?.hosts.find((h) => h.hostId === hostId)?.screen;
+  const waitingFor =
+    status?.active === true &&
+    status.chatId === chatId &&
+    status.actionLabel?.startsWith('Waiting for') === true &&
+    status.blocked?.canOpenSettings === true
+      ? status.blocked
+      : undefined;
+  const openAgain = useMutation({
+    mutationFn: () => api.openScreenPermission(hostId),
+    onSuccess: (r) => {
+      if (r.error)
+        pushError(errorCopy.failed('open System Settings'), { detail: new Error(r.error) });
+    },
+    onError: (e) => pushError(errorCopy.failed('open System Settings'), { detail: e as Error }),
+  });
   if (!call) return null;
+  if (waitingFor) {
+    return (
+      <div className="browser-bar" data-testid="screen-control-bar">
+        <span className="bv-site-tile screen-tile" aria-hidden>
+          <Monitor size={14} />
+        </span>
+        <span className="browser-bar-what wraps" data-testid="screen-control-status">
+          <b>Waiting for you</b> · {screenPermissionSteps(waitingFor.label)}
+        </span>
+        <span className="browser-bar-sep" aria-hidden />
+        <button
+          type="button"
+          className="btn"
+          data-testid="screen-control-open-again"
+          disabled={openAgain.isPending}
+          onClick={() => openAgain.mutate()}
+        >
+          Open again
+        </button>
+        <button
+          type="button"
+          className="bv-icon"
+          aria-label="Stop"
+          title="Stop"
+          data-testid="screen-control-stop"
+          disabled={stop.isPending}
+          onClick={() => stop.mutate()}
+        >
+          <X size={16} aria-hidden />
+        </button>
+      </div>
+    );
+  }
   const since = call.startedAt;
   const shot = watching ? latestScreenImage(timeline, chatId) : null;
   return (

@@ -1138,8 +1138,8 @@ worked round:
   assistive-technology entitlement, which Patch does not, and the grant lives in
   Privacy & Security → `System & App Protection Override` (the `Accessibility`
   list is for assistive apps). So on asking, and on `Open System Settings`, the
-  host opens the pane and reveals its app bundle in Finder for the person to
-  drag in, and reports the permission under that list's name.
+  host reveals its app bundle in Finder for the person to drag in, then opens
+  the pane so that is in front, and reports the permission under that list's name.
 - Linux X11: the XTEST extension and a reachable AT-SPI bus.
 - Linux Wayland: input and capture go through the desktop's own portal
   (`org.freedesktop.portal.RemoteDesktop` with `ScreenCast`), which shows the
