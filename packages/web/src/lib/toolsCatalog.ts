@@ -289,6 +289,20 @@ const PATCH_TOOLS: ToolCatalogEntry[] = [
     params: 'viewId?: string',
   },
   {
+    name: patchToolId('patch_experimental_list'),
+    label: 'patch_experimental_list',
+    category: 'patch',
+    description: 'Lists the experimental features and whether each is on.',
+    params: '(no params)',
+  },
+  {
+    name: patchToolId('patch_experimental_set'),
+    label: 'patch_experimental_set',
+    category: 'patch',
+    description: 'Turns one experimental feature on or off for you, account-wide.',
+    params: 'feature: string, enabled: boolean',
+  },
+  {
     name: patchToolId('view_file'),
     label: 'view_file',
     category: 'patch',

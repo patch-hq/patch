@@ -156,6 +156,8 @@
   "tool.patch_doc_reply": "b29f9d817594c84110d7c24593b23441f11b6ed0e30ad530c57085aca1c525e4",
   "tool.patch_doc_suggest": "e182c221f150356c8341127b531e37811971a7b7f08b309b01649610d72b8f82",
   "tool.patch_end_call": "cd468561390ad4b6d058b047ea98ba7bc79f385bd801aa0effc966503871ff1e",
+  "tool.patch_experimental_list": "d3e40750e915bfd30ca6cf268ac7ef19b938dbd527ea386e972ad6cf6cfff7c1",
+  "tool.patch_experimental_set": "d0bc8a3a672241df70b61cc6d030461361abaec8b1c75df3d171cccb83733793",
   "tool.patch_goal_appeal": "3c5802c2c239d012a6cbc04f531376d9a26c324a8a65e7c2ba3f5aa06b019d05",
   "tool.patch_goal_get": "b0ca4e9cd930197e6d9f2a84a4cdc3da45079211412288cb3eb27d39fdb9c8f9",
   "tool.patch_goal_set": "e70cc43191c9e81897cbd7412aa14c8b547ad864bd9608c3334aa6469e5cee2b",

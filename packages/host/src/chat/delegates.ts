@@ -57,6 +57,8 @@ const DISALLOWED_PATCH_TOOLS = [
   'mcp__patch__patch_view_set',
   'mcp__patch__patch_view_patch',
   'mcp__patch__patch_view_read',
+  'mcp__patch__patch_experimental_list',
+  'mcp__patch__patch_experimental_set',
   // Only a chat the user is in starts agents: nesting is invisible to them.
   'mcp__patch__patch_agent',
   'mcp__patch__patch_agent_list',
