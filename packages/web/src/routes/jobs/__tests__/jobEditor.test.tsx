@@ -201,6 +201,14 @@ describe('a saved job', () => {
     await waitFor(() => expect(screen.queryByTestId('job-editor-unsaved')).toBeNull());
   });
 
+  it('saves on ⌘S, and the browser does not get the chord', async () => {
+    const calls = serve([nightly]);
+    mount('j1');
+    type(await input('job-name'), 'Renamed');
+    expect(fireEvent.keyDown(document.body, { key: 's', metaKey: true })).toBe(false);
+    await waitFor(() => expect(sent(calls, 'PATCH')?.body).toEqual({ name: 'Renamed' }));
+  });
+
   it('tests a run as the draft when edited', async () => {
     const calls = serve([nightly]);
     mount('j1');
