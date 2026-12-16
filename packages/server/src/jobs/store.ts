@@ -10,13 +10,10 @@
 import type { GoalStrictness } from '@patch/wire';
 import { parsePersisted } from '../persisted-json.js';
 import { migrateJobGoal } from './migrate.js';
-import { upgradeStoredJob } from './webhook/legacy.js';
 import { AddressStore, type NewAddress } from './webhook/addresses.js';
 import { GroupStore } from './webhook/groups.js';
-import { migrateToAddress, needsAddress } from './webhook/migrate-addresses.js';
 import type { WebhookAddressPatch, WebhookAddressView, WebhookGroupView } from '@patch/wire/jobs';
 import {
-  cpSync,
   closeSync,
   existsSync,
   fsyncSync,
@@ -122,47 +119,23 @@ export class JobStore implements JobsInterface {
     }
   }
 
-  /** A copy of the jobs directory taken before jobs are moved onto addresses; never overwritten. */
-  private backupBeforeAddresses(): void {
-    const backup = `${this.jobsDir}.backup-before-addresses`;
-    if (existsSync(backup)) return;
-    cpSync(this.jobsDir, backup, { recursive: true });
-    this.logger.info({ backup }, 'job-store: backed up jobs before moving webhooks onto addresses');
-  }
-
   private loadAll(): void {
-    // Oldest first, so the first job on a shared address is the one whose
-    // settings the address takes.
-    const found: { path: string; raw: unknown }[] = [];
     for (const name of readdirSync(this.jobsDir)) {
       if (!name.endsWith('.json')) continue;
       const path = join(this.jobsDir, name);
-      const raw = readFileSync(path, 'utf8');
+      let raw: unknown;
       try {
-        found.push({
-          path,
-          raw: upgradeStoredJob(migrateJobGoal(parsePersisted(raw), this.goalStrictness)),
-        });
+        raw = migrateJobGoal(parsePersisted(readFileSync(path, 'utf8')), this.goalStrictness);
       } catch (err) {
         this.logger.error({ path, err: (err as Error).message }, 'job: malformed JSON, skipping');
+        continue;
       }
-    }
-    const created = (r: unknown): number =>
-      typeof (r as { createdAt?: unknown })?.createdAt === 'number'
-        ? (r as { createdAt: number }).createdAt
-        : 0;
-    found.sort((a, b) => created(a.raw) - created(b.raw));
-    // Rewriting a real account's jobs: keep a copy of the store as it was, once.
-    if (found.some((f) => needsAddress(f.raw))) this.backupBeforeAddresses();
-    for (const { path, raw } of found) {
-      const moved = migrateToAddress(raw, this.addresses, this.logger);
-      const result = Job.safeParse(moved.job);
+      const result = Job.safeParse(raw);
       if (!result.success) {
         this.logger.error({ path, issues: result.error.issues }, 'job: schema rejection, skipping');
         continue;
       }
       this.cache.set(result.data.id, result.data);
-      if (moved.changed) this.writeAtomic(result.data);
     }
     this.logger.info({ count: this.cache.size }, 'job-store: loaded');
   }
@@ -231,15 +204,8 @@ export class JobStore implements JobsInterface {
       return;
     }
     let parsed: unknown;
-    let migrated = false;
     try {
-      const moved = migrateToAddress(
-        upgradeStoredJob(migrateJobGoal(parsePersisted(raw), this.goalStrictness)),
-        this.addresses,
-        this.logger,
-      );
-      parsed = moved.job;
-      migrated = moved.changed;
+      parsed = migrateJobGoal(parsePersisted(raw), this.goalStrictness);
     } catch (err) {
       this.logger.error(
         { path, err: (err as Error).message },
@@ -258,7 +224,6 @@ export class JobStore implements JobsInterface {
     const job = result.data;
     const existed = this.cache.has(job.id);
     this.cache.set(job.id, job);
-    if (migrated) this.writeAtomic(job);
     this.emit(existed ? { type: 'updated', job } : { type: 'created', job });
   }
 
