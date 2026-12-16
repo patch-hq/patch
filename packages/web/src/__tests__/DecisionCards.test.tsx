@@ -461,6 +461,7 @@ describe('round 2: keys, note-only answers, Pad preview', () => {
   it('Enter while an IME is composing picks the candidate and sends nothing', () => {
     render(<ChatDecisionCards chatId="c1" decisions={[yesno]} />);
     const note = screen.getByTestId('decision-note');
+    note.focus();
     fireEvent.change(note, { target: { value: 'にほ' } });
     fireEvent.keyDown(note, { key: 'Enter', isComposing: true });
     fireEvent.keyDown(note, { key: 'Escape', isComposing: true });
@@ -514,6 +515,40 @@ describe('round 2: keys, note-only answers, Pad preview', () => {
     expect(document.activeElement?.textContent).toContain('Red');
     fireEvent.keyDown(card(), { key: 'ArrowLeft' });
     expect(document.activeElement?.textContent).toContain('Blue');
+  });
+
+  it('a card that arrives takes the cursor from an empty composer', () => {
+    const { rerender } = render(
+      <>
+        <textarea data-testid="composer" defaultValue="" />
+        <ChatDecisionCards chatId="c1" decisions={[]} />
+      </>,
+    );
+    screen.getByTestId('composer').focus();
+    rerender(
+      <>
+        <textarea data-testid="composer" defaultValue="" />
+        <ChatDecisionCards chatId="c1" decisions={[choice]} />
+      </>,
+    );
+    expect(document.activeElement).toBe(card());
+  });
+
+  it('a card that arrives leaves the cursor where the user is typing', () => {
+    const { rerender } = render(
+      <>
+        <textarea data-testid="composer" defaultValue="half a thought" />
+        <ChatDecisionCards chatId="c1" decisions={[]} />
+      </>,
+    );
+    screen.getByTestId('composer').focus();
+    rerender(
+      <>
+        <textarea data-testid="composer" defaultValue="half a thought" />
+        <ChatDecisionCards chatId="c1" decisions={[choice]} />
+      </>,
+    );
+    expect(document.activeElement).toBe(screen.getByTestId('composer'));
   });
 
   it('a focused field elsewhere keeps the card keys to itself', () => {

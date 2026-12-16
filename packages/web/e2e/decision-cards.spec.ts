@@ -131,6 +131,16 @@ test.describe('decision cards', () => {
     await expect(page.getByTestId('decision-card')).toBeFocused();
   });
 
+  test('the card takes the cursor when it appears, so the arrows work without a click', async ({
+    page,
+  }) => {
+    await stub(page);
+    await page.goto(HARNESS);
+    await expect(page.getByTestId('decision-card')).toBeFocused();
+    await page.keyboard.press('ArrowRight');
+    await expect(page.locator('.decision .dc-foot button:not(:disabled)').first()).toBeFocused();
+  });
+
   test('the arrows walk the answer buttons and Enter presses one', async ({ page }) => {
     const { bodies } = await stub(page);
     await page.goto(HARNESS);
