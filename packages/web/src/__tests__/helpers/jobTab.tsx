@@ -10,5 +10,5 @@ export function JobTab({ jobId }: { jobId: string }): JSX.Element {
     openRef({ kind: 'job', jobId });
     return focusedTab(useLayoutStore.getState())!.id;
   });
-  return <JobEditorTab jobId={jobId} tabId={tabId} />;
+  return <JobEditorTab jobId={jobId} tabId={tabId} focused />;
 }

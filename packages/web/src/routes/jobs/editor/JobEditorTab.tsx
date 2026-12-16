@@ -1,9 +1,9 @@
 // The job editor tab: /jobs/new and /jobs/:id. One form, no wizard; the draft
 // it edits lives in the draft store so the prompt tab can edit the same one.
 
-import { useState, type JSX } from 'react';
+import { useRef, useState, type JSX } from 'react';
 import { formatDateTime } from '../../../lib/formatDateTime.js';
-import { isSubmitChord } from '../../../lib/submitChord.js';
+import { useSaveHotkey } from '../../../components/EditorRail.js';
 import { UNSAVED_BADGE_LABEL } from '../../../lib/unsavedChanges.js';
 import { useJobDraftStore } from '../../../stores/jobDraftStore.js';
 import { NEW_JOB_ID } from '../model/draft.js';
@@ -17,12 +17,20 @@ import { WhenSection } from './WhenSection.js';
 import { useJobDraft } from './useJobDraft.js';
 import { useSaveJob } from './useSaveJob.js';
 
-export function JobEditorTab({ jobId, tabId }: { jobId: string; tabId: string }): JSX.Element {
+export function JobEditorTab({
+  jobId,
+  tabId,
+  focused,
+}: {
+  jobId: string;
+  tabId: string;
+  focused: boolean;
+}): JSX.Element {
   const state = useJobDraft(jobId);
   if (state.status === 'loading') return <p className="je-note">Loading…</p>;
   if (state.status === 'error') return <p className="je-note">{state.message}</p>;
   if (state.status === 'missing') return <Missing jobId={jobId} onDiscard={state.discard} />;
-  return <Editor jobId={jobId} tabId={tabId} state={state} />;
+  return <Editor jobId={jobId} tabId={tabId} focused={focused} state={state} />;
 }
 
 function Missing({ jobId, onDiscard }: { jobId: string; onDiscard(): void }): JSX.Element {
@@ -42,10 +50,12 @@ function Missing({ jobId, onDiscard }: { jobId: string; onDiscard(): void }): JS
 function Editor({
   jobId,
   tabId,
+  focused,
   state,
 }: {
   jobId: string;
   tabId: string;
+  focused: boolean;
   state: Extract<ReturnType<typeof useJobDraft>, { status: 'ready' }>;
 }): JSX.Element {
   const { draft, jobs, dirty, problems, update } = state;
@@ -71,8 +81,7 @@ function Editor({
   const reloadKey = `${jobId}:${draft.base?.updatedAt ?? 0}`;
   const { base } = draft;
 
-  function submit(e: { preventDefault(): void }): void {
-    e.preventDefault();
+  function submit(): void {
     if (save.isPending) return;
     if (Object.keys(problems).length > 0) {
       setAttempted(true);
@@ -81,9 +90,18 @@ function Editor({
     save.mutate();
   }
 
+  const formRef = useRef<HTMLFormElement>(null);
+  useSaveHotkey(focused, submit, formRef);
+
   return (
     <main className="je" data-testid="job-editor">
-      <form onSubmit={submit} onKeyDown={(e) => isSubmitChord(e) && submit(e)}>
+      <form
+        ref={formRef}
+        onSubmit={(e) => {
+          e.preventDefault();
+          submit();
+        }}
+      >
         <div className="je-body">
           {dirty || base?.oneOff || base?.expiredAt !== undefined ? (
             <header className="je-head">

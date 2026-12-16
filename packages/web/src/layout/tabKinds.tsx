@@ -231,7 +231,9 @@ export const TAB_KINDS: { [K in Kind]: KindBehaviour<RefOf<K>> } = {
     },
     Content: content(
       () => import('../routes/jobs/editor/JobEditorTab.js').then((m) => m.JobEditorTab),
-      (Editor, { ref, tab }) => <Editor jobId={ref.jobId} tabId={tab.id} />,
+      (Editor, { ref, tab, focused }) => (
+        <Editor jobId={ref.jobId} tabId={tab.id} focused={focused} />
+      ),
     ),
   },
   jobRuns: {
