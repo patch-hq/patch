@@ -125,6 +125,8 @@ function Link({ intent }: { intent?: 'group' }): ReactElement {
         onClick={o.onClick}
         onAuxClick={o.onAuxClick}
         onContextMenu={o.onContextMenu}
+        draggable={o.draggable}
+        onDragStart={o.onDragStart}
       >
         link
       </a>
@@ -146,6 +148,18 @@ describe('useOpenable', () => {
     expect(openWindow).toHaveBeenCalledWith('/chats/b?tabWindow=1&sidebar=hidden', undefined);
     fireEvent(screen.getByText('link'), new MouseEvent('auxclick', { button: 1, bubbles: true }));
     expect(focusedWorkspace(store()).tabs).toHaveLength(2);
+  });
+
+  it('dragging it carries the ref to drop on a tab row or a group edge', () => {
+    render(<Link />);
+    const link = screen.getByText('link');
+    expect(link.getAttribute('draggable')).toBe('true');
+    const dataTransfer = { setData: vi.fn(), effectAllowed: '' };
+    fireEvent.dragStart(link, { dataTransfer });
+    expect(dataTransfer.setData).toHaveBeenCalledWith(
+      'application/x-patch-tab',
+      JSON.stringify({ ref: chat('b') }),
+    );
   });
 
   it('right-click offers the four ways to open', () => {

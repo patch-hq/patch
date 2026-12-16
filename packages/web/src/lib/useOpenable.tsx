@@ -2,6 +2,7 @@
 import type { JSX, MouseEvent } from 'react';
 import { ExternalLink, FolderOpen, PanelRightOpen, Plus } from 'lucide-react';
 import { ContextMenu, useContextMenu, type ContextMenuItem } from '../components/ContextMenu.js';
+import { refDragSource } from '../components/useTabDrag.js';
 import type { Intent } from '../model/place.js';
 import type { Ref } from '../model/types.js';
 import { openRef } from './open.js';
@@ -52,19 +53,22 @@ export function openItems(ref: Ref, seq?: number): ContextMenuItem[] {
 
 /**
  * Handlers and context menu for anything that opens a ref. Click opens with
- * `intent` (links inside content pass 'add'); right-click offers all four.
+ * `intent` (links inside content pass 'add'); right-click offers all four; it
+ * can be dragged onto a tab row or a group's edge.
  */
 export function useOpenable(
   ref: Ref,
   intent: Intent = 'open',
   seq?: number,
-): ClickHandlers & {
-  onContextMenu(e: MouseEvent): void;
-  menu: JSX.Element;
-} {
+): ClickHandlers &
+  ReturnType<typeof refDragSource> & {
+    onContextMenu(e: MouseEvent): void;
+    menu: JSX.Element;
+  } {
   const { anchor, openAt, close } = useContextMenu();
   return {
     ...openClicks(ref, intent, seq),
+    ...refDragSource(ref),
     onContextMenu: openAt,
     menu: (
       <ContextMenu
