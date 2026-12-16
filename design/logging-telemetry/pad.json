@@ -1,0 +1,1 @@
+{"screens": [{"id": "logs", "name": "Logs", "path": "logs.html"}, {"id": "logs-empty", "name": "Logs, empty", "path": "logs-empty.html"}, {"id": "privacy-off", "name": "Privacy, off", "path": "privacy-off.html"}, {"id": "privacy-on", "name": "Privacy, on", "path": "privacy-on.html"}, {"id": "web-privacy", "name": "Privacy, web", "path": "web-privacy.html"}]}

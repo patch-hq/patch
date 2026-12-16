@@ -1,0 +1,26 @@
+{
+  "name": "@patch/collector",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The Patch project's collector for opt-in anonymous usage stats (spec/21): accepts the documented batch, keeps day totals for 90 days and nothing per install.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "patch-collector": "./dist/main.js"
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc -b",
+    "clean": "rm -rf dist *.tsbuildinfo",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@patch/wire": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^22.9.0",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.9"
+  }
+}

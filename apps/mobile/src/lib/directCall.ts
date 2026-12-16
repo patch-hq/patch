@@ -6,6 +6,8 @@
 // account's cloud ones through the chat's host — every one behind the same
 // interfaces the web and desktop implement.
 
+import { recordProblem } from './problemLog';
+import { countCallCompleted, countCallFailed, countCallStarted, countEngine } from './usageStats';
 import { devLog, traceCall } from './devLog';
 import { NativeModules, Platform } from 'react-native';
 import { router, type Href } from 'expo-router';
@@ -351,6 +353,8 @@ interface Spec {
   chatId: string;
   resolved: ResolvedDirectCall;
   startedAt: number;
+  /** The line could not be carried on, so the call does not count as completed. */
+  failed?: boolean;
   /** What its cloud engines were sent, across pauses, for its cost (spec/07 § Call cost). */
   meter: DirectCallMeter;
   /**
@@ -547,6 +551,9 @@ async function closeLine(): Promise<void> {
 /** The call could not be carried on here: said, and ended. */
 function failLine(title: Parameters<typeof errorCopy.title>[0], detail: string): void {
   devLog('call', 'line failed', { title, detail }, 'error');
+  recordProblem('call', detail);
+  countCallFailed(title === 'micFailed' ? 'microphone' : 'connect');
+  if (call) call.failed = true;
   void playCallSound('failed');
   useUiStore.getState().pushError(errorCopy.title(title), { detail });
   callSurface.endHeld();
@@ -604,7 +611,11 @@ export async function dialDirect(record: CallRecord, holdAudio: HoldAudio): Prom
         };
   call = spec;
   traceCall(spec.chatId, spec.callId);
-  devLog('call', 'dial', { engines: directCallEngines(spec.resolved) });
+  const engines = directCallEngines(spec.resolved);
+  devLog('call', 'dial', { engines });
+  countCallStarted();
+  countEngine(engines.hearing);
+  countEngine(engines.voice);
   await announce(spec);
   // Hung up while the host was being told.
   if (line?.callId === record.callId) await openLine(spec, holdAudio);
@@ -647,6 +658,7 @@ export function hangUpDirect(): void {
   if (held) return;
   const ended = call;
   call = null;
+  if (!ended.failed) countCallCompleted(Date.now() - ended.startedAt);
   reportDirectCallEnd({
     post: deps.post ?? api.voiceDirect,
     chatId: ended.chatId,

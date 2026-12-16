@@ -4,6 +4,8 @@
 // NO FALLBACK: if any required init step fails, we throw — caller logs to
 // the UI store and the user sees a banner. We do NOT continue half-set-up.
 
+import { AppState } from 'react-native';
+import { sendUsageStats } from './usageStats';
 import Constants from 'expo-constants';
 import { loadCredential } from './credential';
 import { getRoute } from '../config';
@@ -25,6 +27,7 @@ import { errorCopy, whenReached } from '@patch/wire';
 
 let _booted = false;
 /** Unsubscribes the incoming-call bridge, so a re-pair does not stack a second one. */
+let stopStatsSend: { remove(): void } | null = null;
 let stopCallBridge: (() => void) | null = null;
 
 export function expoExtra<T = unknown>(key: string): T | undefined {
@@ -57,6 +60,12 @@ export async function bootstrap(): Promise<void> {
   // are degraded. Awaiting these sequentially before the WS connect also
   // serialised a (potentially slow/failing) FCM round-trip in front of the
   // whole app — kick them off but don't gate the core surface on them.
+  const sendStats = (): void =>
+    void sendUsageStats().catch((e: Error) => console.error('usage stats:', e.message));
+  sendStats();
+  stopStatsSend?.remove();
+  stopStatsSend = AppState.addEventListener('change', (s) => s === 'active' && sendStats());
+
   void initPush().catch((e: Error) => {
     console.error('push init:', e.message);
   });
@@ -127,6 +136,8 @@ export async function bootstrap(): Promise<void> {
 }
 
 export function teardown(): void {
+  stopStatsSend?.remove();
+  stopStatsSend = null;
   stopCallBridge?.();
   stopCallBridge = null;
   resetPush();
