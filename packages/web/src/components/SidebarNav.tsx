@@ -32,6 +32,8 @@ function NavRow({
         onClick={open.onClick}
         onAuxClick={open.onAuxClick}
         onContextMenu={open.onContextMenu}
+        draggable={open.draggable}
+        onDragStart={open.onDragStart}
       >
         {children}
       </a>
