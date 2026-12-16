@@ -1,4 +1,5 @@
 import React from 'react';
+import { isLogged } from '@patch/wire/rows';
 import { Clock, X } from 'lucide-react-native';
 import { Pressable, Text, View } from 'react-native';
 import { WAITING_BUBBLE_TEXT } from '@patch/wire';
@@ -138,7 +139,7 @@ export function MessageFooter({
 }): React.ReactElement {
   return (
     <>
-      {entry.localId === undefined ? <SideThreadMarkers chatId={chatId} seq={entry.seq} /> : null}
+      {isLogged(entry) ? <SideThreadMarkers chatId={chatId} seq={entry.seq} /> : null}
       <DeliveryState chatId={chatId} entry={entry} hostOnline={hostOnline} />
       {entry.systemContext && entry.systemContext.length > 0 ? (
         <View testID="system-context-group" style={{ marginTop: space.xs }}>

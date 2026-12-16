@@ -1,7 +1,7 @@
 import { serverRead } from './helpers/readMark.js';
 import { deriveBadge } from '@patch/wire';
 import { describe, it, expect, beforeEach } from 'vitest';
-import { rowsOf, rowsStateOf } from '@patch/wire/rows';
+import { loggedOf, rowsOf, rowsStateOf } from '@patch/wire/rows';
 import { useChatStore } from '../stores/chatStore.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { useUiStore } from '../stores/uiStore.js';
@@ -57,6 +57,7 @@ describe('chatStore reducer', () => {
     expect(tl[0]?.role).toBe('user');
     expect(tl[0]?.content).toBe('hello world');
     expect(tl[0]?.localId).toBe('lid-1');
+    expect(tl[0]).not.toHaveProperty('seq');
     // Assistant reply streams back live. A send the host has not echoed waits at the tail, below the log.
     s.applyEvent({
       type: 'chat.message',
@@ -3435,7 +3436,8 @@ describe('chatStore — paging earlier history', () => {
       content: `m${seq}`,
       seq,
     }) as const;
-  const seqs = (): number[] => (useChatStore.getState().timelines['c1'] ?? []).map((e) => e.seq);
+  const seqs = (): number[] =>
+    loggedOf(useChatStore.getState().timelines['c1'] ?? []).map((e) => e.seq);
 
   it('an earlier page lands before the tail in seq order, and an overlapping page adds no duplicates', () => {
     const s = useChatStore.getState();

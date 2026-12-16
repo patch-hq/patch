@@ -16,6 +16,9 @@ const model = (tl: ChatEventEntry[], r: ChatRow = row('idle')) =>
 const seqs = (rows: ReturnType<typeof model>['live']) =>
   rows.flatMap((r) => (r.kind === 'entry' ? [r.entry.seq] : []));
 
+const contents = (rows: ReturnType<typeof model>['live']) =>
+  rows.flatMap((r) => (r.kind === 'entry' ? [r.entry.content] : []));
+
 describe('deriveTranscript', () => {
   it('splits queued turns off the tail', () => {
     const tl = [
@@ -68,7 +71,7 @@ describe('rowsFrom', () => {
     ];
     const rows = rowsOf(rowsStateOf(tl));
     const placed = rowsStateOf(tl);
-    expect(seqs(rowsFrom(rows, placed, 0))).toEqual([0, 1, 2, 3]);
-    expect(seqs(rowsFrom(rows, placed, 2))).toEqual([2, 3]);
+    expect(contents(rowsFrom(rows, placed, 0))).toEqual(['m0', 'm1', 'm2', 'm3']);
+    expect(contents(rowsFrom(rows, placed, 2))).toEqual(['m2', 'm3']);
   });
 });

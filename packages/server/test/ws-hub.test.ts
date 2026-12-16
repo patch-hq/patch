@@ -995,6 +995,24 @@ describe('WS hub relay', () => {
       }
     });
 
+    it('names a frame it cannot decode as the sender\u2019s, not the host\u2019s', async () => {
+      const user = generateUserKeypair(() => new Uint8Array(32).fill(20));
+      const registry = Registry.load(dir);
+      registry.bootstrapAccount({ keypair: user });
+      const h = await startServer({ registry });
+      try {
+        const c = await makeAuthedClient(h, user, 'srf-undecodable');
+        const errors: string[] = [];
+        c.on('chat.error', (e) => errors.push(e.error.code));
+        c.send({ type: 'view_position.set', page: 'chat', id: 'chat-1', seq: -1 });
+        await new Promise((r) => setTimeout(r, 50));
+        expect(errors).toEqual(['bad_client_frame']);
+        await c.close();
+      } finally {
+        await h.close();
+      }
+    });
+
     it('refuses a history request that names both directions', async () => {
       const user = generateUserKeypair(() => new Uint8Array(32).fill(19));
       const registry = Registry.load(dir);

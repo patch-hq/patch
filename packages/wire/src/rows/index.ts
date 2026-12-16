@@ -1,6 +1,12 @@
 export * from './summary.js';
 export { stripVoicePrefix } from './fold.js';
-export type { Entry, TurnAttempt } from './entry.js';
+export {
+  isLogged,
+  type Entry,
+  type HeldEntry,
+  type LocalEntry,
+  type TurnAttempt,
+} from './entry.js';
 export type {
   ChatFacts,
   EntryRow,
@@ -20,6 +26,7 @@ export {
   applyEvents,
   cutToWindow,
   editEntry,
+  editLocal,
   emptyRows,
   noteTurnEnds,
   parkLocal,
@@ -35,14 +42,7 @@ export {
   type AttemptPager,
   type AttemptSelection,
 } from './attempts.js';
-export {
-  editTimeline,
-  entriesOf,
-  factsOf,
-  rowsStateOf,
-  type FlatEntry,
-  type Placed,
-} from './flat.js';
+export { editTimeline, entriesOf, factsOf, loggedOf, rowsStateOf, type FlatEntry } from './flat.js';
 export {
   describeLine,
   describeTrigger,

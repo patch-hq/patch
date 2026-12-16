@@ -24,9 +24,9 @@ export interface TurnAttempt {
 export interface Entry {
   /** Identity of this entry for as long as it exists; never reused, never positional. */
   key: string;
-  /** The log's own number for it. `OUT_OF_BAND_SEQ` for an error raised outside any chat. */
+  /** The log's own number for it. */
   seq: number;
-  /** Where it sits: `seq`, except an out-of-band error, which sits after what was held when it came. */
+  /** Where it sits: `seq`, except an error raised outside any chat, which sits after what was held when it came. */
   rank: number;
   /** Which attempt of a re-sent turn it belongs to; absent when the turn ran once. */
   attempt?: number;
@@ -97,6 +97,19 @@ export interface Entry {
   /** When the turn was actually written (`ChatMessageEvent.createdAt`). */
   messageAt?: number;
 }
+
+/** A turn this surface sent that the log has not written yet: it has no number, only the sender's `localId`. */
+export type LocalEntry = Omit<Entry, 'seq' | 'rank'> & {
+  localId: string;
+  seq?: undefined;
+  rank?: undefined;
+};
+
+/** Anything the rows hold under a key. */
+export type HeldEntry = Entry | LocalEntry;
+
+export const isLogged = <E extends { seq?: number }>(e: E): e is E & { seq: number } =>
+  e.seq !== undefined;
 
 export const isTurnStart = (e: Pick<Entry, 'kind' | 'role' | 'midTurn' | 'queued'>): boolean =>
   e.kind === 'message' && e.role === 'user' && e.midTurn !== true && e.queued !== true;

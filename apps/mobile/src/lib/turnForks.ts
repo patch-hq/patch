@@ -5,6 +5,7 @@ import { errorCopy } from '@patch/wire';
 import { getWs } from '../api/ws';
 import { useChatStore } from '../stores/chatStore';
 import { useUiStore } from '../stores/uiStore';
+import { loggedOf } from '@patch/wire/rows';
 import { sendMessage } from './outbox';
 
 /**
@@ -16,7 +17,7 @@ export function retrySource(
   entry: { role?: string; seq: number },
 ): { content: string; seq: number } | null {
   if (entry.role !== 'user') return null;
-  const hit = (useChatStore.getState().timelines[chatId] ?? []).find(
+  const hit = loggedOf(useChatStore.getState().timelines[chatId] ?? []).find(
     (e) => e.seq === entry.seq && e.kind === 'message' && e.role === 'user',
   );
   return hit && (hit.content ?? '').length > 0 && (hit.attachments ?? []).length === 0
@@ -48,7 +49,7 @@ export function editSource(
   entry: { role?: string; seq: number },
 ): { content: string; seq: number } | null {
   if (entry.role !== 'user') return null;
-  const tl = useChatStore.getState().timelines[chatId] ?? [];
+  const tl = loggedOf(useChatStore.getState().timelines[chatId] ?? []);
   const hit = tl.find((e) => e.seq === entry.seq && e.kind === 'message' && e.role === 'user');
   if (!hit || (hit.content ?? '').length === 0 || (hit.attachments ?? []).length > 0) return null;
   return { content: hit.content ?? '', seq: hit.seq };
@@ -84,7 +85,7 @@ function forkAt(chatId: string, seq: number, message: string): void {
   useChatStore.setState((s) => ({
     timelines: {
       ...s.timelines,
-      [chatId]: (s.timelines[chatId] ?? []).filter((e) => e.seq < seq),
+      [chatId]: (s.timelines[chatId] ?? []).filter((e) => e.seq === undefined || e.seq < seq),
     },
   }));
 }

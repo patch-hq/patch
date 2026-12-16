@@ -176,7 +176,7 @@ export function onConnect(
       // Name the offending field back to the sender: a bare close code looks like an edit that did not save.
       if (authed) {
         try {
-          sendControlError(authed, 'invalid_frame', reason);
+          sendControlError(authed, 'bad_client_frame', reason);
         } catch {
           // ignore — closing anyway
         }

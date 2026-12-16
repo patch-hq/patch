@@ -83,6 +83,7 @@ export function renderRows(rows: readonly Row[], v: TranscriptView): JSX.Element
         break;
       case 'entry': {
         const entry = r.entry;
+        const { seq } = entry;
         // Retry and Continue sit on the failure of the newest turn, when that is the one it still has.
         const failedTurn =
           entry.turnFailure !== undefined && entry.turnSeq === model.failedTurnSeq
@@ -100,7 +101,7 @@ export function renderRows(rows: readonly Row[], v: TranscriptView): JSX.Element
             entry={entry}
             {...(r.notes ? { notes: r.notes } : {})}
             chatId={chatId}
-            isJobTrigger={entry.seq === model.firstUserSeq}
+            isJobTrigger={seq !== undefined && seq === model.firstUserSeq}
             {...(r.handoff ? { handoff: r.handoff } : {})}
             queuePos={queuePos}
             {...(entry.queued && model.promoteHoverPos !== null && queuePos !== undefined
@@ -128,12 +129,14 @@ export function renderRows(rows: readonly Row[], v: TranscriptView): JSX.Element
                 }
               : {})}
             onEditTurn={t.handleEditTurn}
-            branchPoint={t.branchPoints.get(entry.seq)}
-            {...(t.turnEdit?.seq === entry.seq && !entry.queued ? { editAnchor: true } : {})}
+            branchPoint={seq === undefined ? undefined : t.branchPoints.get(seq)}
+            {...(seq !== undefined && t.turnEdit?.seq === seq && !entry.queued
+              ? { editAnchor: true }
+              : {})}
             onSwitchTrack={t.handleSwitchTrack}
-            tracks={t.trackNav.get(entry.seq)}
-            {...(model.attemptSel.has(entry.seq)
-              ? { attemptAt: model.attemptSel.get(entry.seq)! }
+            tracks={seq === undefined ? undefined : t.trackNav.get(seq)}
+            {...(seq !== undefined && model.attemptSel.has(seq)
+              ? { attemptAt: model.attemptSel.get(seq)! }
               : {})}
             onAttemptAt={v.handleAttemptAt}
           />,

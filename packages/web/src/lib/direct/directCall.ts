@@ -45,6 +45,7 @@ import { loadSileroVad } from './sileroVad.js';
 import { playCallSound } from '../callSound.js';
 import { useReadAloud } from '../readAloud.js';
 import { errorCopy } from '@patch/wire';
+import { loggedOf } from '@patch/wire/rows';
 import { logCall, followCallLog } from '../callLog.js';
 import { createDirectCallTrace } from '@patch/wire/direct-call-trace';
 
@@ -78,7 +79,10 @@ let deps: DirectCallDeps = {};
  */
 function followChat(chatId: string, runtime: DirectCall, readFrom?: ReadingAt): () => void {
   const start = useChatStore.getState();
-  const from = replyStartSeq(start.timelines[chatId], isRunning(start.chats[chatId]));
+  const from = replyStartSeq(
+    loggedOf(start.timelines[chatId] ?? []),
+    isRunning(start.chats[chatId]),
+  );
   // Carrying on from another device (or an earlier line): from where it was reading.
   const baseline = readFrom !== undefined ? Math.min(from, readFrom.seq - 1) : from;
   const check = (): void => {
@@ -86,7 +90,7 @@ function followChat(chatId: string, runtime: DirectCall, readFrom?: ReadingAt): 
     const row = s.chats[chatId];
     const running = isRunning(row);
     runtime.setAgentWorking(running, running ? row?.chatStatus?.since : undefined);
-    feedAgentReply(runtime, s.timelines[chatId], baseline);
+    feedAgentReply(runtime, loggedOf(s.timelines[chatId] ?? []), baseline);
   };
   check();
   return useChatStore.subscribe(check);

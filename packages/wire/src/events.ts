@@ -462,6 +462,8 @@ export const ChatErrorCode = openEnum([
   // message names the offending field and value, because a frame silently
   // dropped at the ingress is indistinguishable from an edit that did not save.
   'invalid_frame',
+  // The server could not decode a frame this surface sent; the message names the field.
+  'bad_client_frame',
   // spec/02 § Optional components — a component operation named a component
   // that host does not offer. Named, never ignored.
   'component_not_offered',

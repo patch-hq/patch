@@ -5,6 +5,7 @@
 // and chat store over a real socket; the phone is a wire client doing what the
 // phone app sends.
 
+import { loggedOf } from '@patch/wire/rows';
 import { focusChat } from './helpers/focusChat.js';
 import './helpers/nodeEncoding.js';
 import { describe, it, expect, afterEach } from 'vitest';
@@ -127,8 +128,8 @@ async function bootWeb(harness: E2EHarness): Promise<void> {
 }
 
 const seqs = (chatId: string): number[] =>
-  (useChatStore.getState().timelines[chatId] ?? [])
-    .filter((e) => e.kind === 'message' && e.localId === undefined && e.seq >= 0)
+  loggedOf(useChatStore.getState().timelines[chatId] ?? [])
+    .filter((e) => e.kind === 'message' && e.localId === undefined)
     .map((e) => e.seq)
     .sort((a, b) => a - b);
 

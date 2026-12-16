@@ -1,4 +1,4 @@
-import { entriesOf, rowsStateOf } from '@patch/wire/rows';
+import { entriesOf, isLogged, rowsStateOf } from '@patch/wire/rows';
 import { useChatStore } from './chatStore.js';
 
 const FORK_ACK_TIMEOUT_MS = 15_000;
@@ -20,7 +20,7 @@ export function awaitForkAck(
   // in the same commit as the acknowledgement and must not be filtered out by seq.
   const leaving = new Set(
     entriesOf(rowsStateOf(useChatStore.getState().timelines[chatId] ?? []))
-      .filter((e) => e.seq >= fromSeq)
+      .filter((e) => isLogged(e) && e.seq >= fromSeq)
       .map((e) => e.key),
   );
   return new Promise((resolve, reject) => {

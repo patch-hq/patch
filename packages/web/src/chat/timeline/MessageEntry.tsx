@@ -169,9 +169,10 @@ export function MessageEntry({
     const hostId = useChatStore.getState().chats[chatId]?.hostId ?? '';
     return hostNameOf(st.hosts[hostId], hostId).trim();
   });
+  const { seq } = entry;
   const pager = attemptPager(entry, attemptAt);
   const setAttemptAt = (idx: number): void => {
-    if (pager) onAttemptAt?.(entry.seq, idx, pager.lastSeq);
+    if (pager && seq !== undefined) onAttemptAt?.(seq, idx, pager.lastSeq);
   };
   // A voice note's bubble renders before any transcript exists, so an empty `transcribing` entry must not be dropped here.
   if (
@@ -191,7 +192,7 @@ export function MessageEntry({
   // Only a SETTLED user turn is editable.
   const editable =
     entry.role === 'user' &&
-    entry.localId === undefined &&
+    seq !== undefined &&
     !entry.queued &&
     !entry.transcribing &&
     !entry.streaming &&
@@ -200,7 +201,7 @@ export function MessageEntry({
     onEditTurn !== undefined;
   const settledTurn =
     (entry.role === 'user' || entry.role === 'assistant') &&
-    entry.localId === undefined &&
+    seq !== undefined &&
     !entry.queued &&
     !entry.transcribing &&
     !entry.streaming &&
@@ -298,8 +299,8 @@ export function MessageEntry({
               {entry.streaming ? <span className="stream-caret" aria-hidden="true" /> : null}
             </div>
           </div>
-          {entry.role === 'assistant' && !entry.streaming ? (
-            <MeetingEditChips chatId={chatId} seq={entry.seq} messageAt={entry.messageAt} />
+          {entry.role === 'assistant' && !entry.streaming && seq !== undefined ? (
+            <MeetingEditChips chatId={chatId} seq={seq} messageAt={entry.messageAt} />
           ) : null}
           {/* Long user messages collapse (accordion). */}
           {isLongUserMessage ? (
@@ -324,7 +325,7 @@ export function MessageEntry({
           data-testid="msg-edit"
           aria-label="edit this message"
           title="Edit"
-          onClick={() => onEditTurn!(entry.seq, entry.content ?? '')}
+          onClick={() => onEditTurn!(seq!, entry.content ?? '')}
         >
           <Pencil size={14} aria-hidden="true" />
         </button>
@@ -525,7 +526,7 @@ export function MessageEntry({
                   data-testid="msg-side-thread-trigger"
                   aria-label="Open side thread"
                   title="Open side thread"
-                  onClick={() => openSideThreadDraft(chatId, entry.seq, text)}
+                  onClick={() => openSideThreadDraft(chatId, seq!, text)}
                 >
                   <GitFork size={14} aria-hidden="true" />
                 </button>
@@ -595,7 +596,7 @@ export function MessageEntry({
                     id: 'open-side-thread',
                     label: 'Open side thread',
                     icon: <GitFork size={14} aria-hidden="true" />,
-                    run: () => openSideThreadDraft(chatId, entry.seq, text),
+                    run: () => openSideThreadDraft(chatId, seq!, text),
                   },
                 ]
               : []),

@@ -9,7 +9,7 @@ const perm = {
   toolArgs: { command: 'ls' },
   requestId: 'r1',
   at: 0,
-} as ChatEventEntry;
+} as ChatEventEntry & { seq: number };
 const call = (seq: number, args: unknown, callId = 'c1'): ChatEventEntry =>
   ({ seq, kind: 'tool_call', tool: 'Bash', toolArgs: args, callId, at: 0 }) as ChatEventEntry;
 const result = (callId: string, isError?: boolean): ChatEventEntry =>

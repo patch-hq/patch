@@ -1,4 +1,5 @@
 import React from 'react';
+import { loggedOf } from '@patch/wire/rows';
 import type { ChatRow } from '../../stores/types';
 import { type ChatEventEntry, isLocalIdSettled, useChatStore } from '../../stores/chatStore';
 import { NO_TIMELINE } from './shared';
@@ -37,7 +38,7 @@ export function useTranscriptRows(chatId: string, row: ChatRow | undefined) {
   }, []);
   // A page chosen before a newer attempt arrived is dropped, so the new run shows.
   const attemptSel = React.useMemo(
-    () => liveAttemptSelection(timeline, attemptSelRaw),
+    () => liveAttemptSelection(loggedOf(timeline), attemptSelRaw),
     [timeline, attemptSelRaw],
   );
   const paged = React.useMemo(() => pageAttempts(built, attemptSel), [built, attemptSel]);
@@ -103,7 +104,7 @@ export function useTranscriptRows(chatId: string, row: ChatRow | undefined) {
             buildTrackNav(graph.branches, graph.activeBranchId),
             graph.branches,
             graph.activeBranchId,
-            timeline,
+            loggedOf(timeline),
           )
         : null,
     [graph, timeline],
@@ -112,17 +113,18 @@ export function useTranscriptRows(chatId: string, row: ChatRow | undefined) {
   const hasLimit = row?.chatStatus?.limit !== undefined;
   const rows = React.useMemo((): TimelineRow[] => {
     // spec/04 § Forking — edit and side thread only where the fork would succeed.
-    const points = branchPointsOf(liveTimeline, chatModelForRows);
+    const points = branchPointsOf(loggedOf(liveTimeline), chatModelForRows);
     const live = paged.filter((r) => !(r.kind === 'entry' && r.entry.queued === true));
     // The limit card says what the trailing error lines say.
     const limitTail = hasLimit ? limitTailKeys(live) : null;
     return live
       .filter((r) => limitTail === null || !limitTail.has(r.key))
       .map((r) => {
-        if (r.kind !== 'entry') return r;
-        const point = points.get(r.entry.seq);
-        const pager = attemptPager(r.entry, attemptSel.get(r.entry.seq));
-        const tracks = trackNav?.get(r.entry.seq);
+        if (r.kind !== 'entry' || r.entry.seq === undefined) return r;
+        const { seq } = r.entry;
+        const point = points.get(seq);
+        const pager = attemptPager(r.entry, attemptSel.get(seq));
+        const tracks = trackNav?.get(seq);
         return point || pager || tracks
           ? {
               ...r,

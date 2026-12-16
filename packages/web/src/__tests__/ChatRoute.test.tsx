@@ -2633,7 +2633,6 @@ describe('ChatRoute regression', () => {
         kind: 'message' as const,
         role: 'user' as const,
         content: 'do the thing',
-        localId: `L-${seq}`,
         turnFailure,
       },
       {

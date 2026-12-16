@@ -10,6 +10,7 @@ import {
 import { api } from '../api/rest.js';
 import type { PatchWs } from '../api/ws.js';
 import { branchPointsOf } from '@patch/wire';
+import { loggedOf } from '@patch/wire/rows';
 import { sendMessage } from '../lib/outbox.js';
 import type { OutgoingFile } from '../lib/outgoingAttachments.js';
 import { useChatStore, type ChatEventEntry } from '../stores/chatStore.js';
@@ -39,12 +40,17 @@ export function useTurnActions(
   const trackNav = useMemo(
     () =>
       branchGraph
-        ? placeTrackNav(baseTrackNav, branchGraph.branches, branchGraph.activeBranchId, timeline)
+        ? placeTrackNav(
+            baseTrackNav,
+            branchGraph.branches,
+            branchGraph.activeBranchId,
+            loggedOf(timeline),
+          )
         : baseTrackNav,
     [baseTrackNav, branchGraph, timeline],
   );
   // Edit and side thread are offered only where a fork would succeed.
-  const branchPoints = useMemo(() => branchPointsOf(timeline, model), [timeline, model]);
+  const branchPoints = useMemo(() => branchPointsOf(loggedOf(timeline), model), [timeline, model]);
 
   const handleFork = useCallback(
     async (seq: number, message: string, files: OutgoingFile[] = []): Promise<boolean> => {

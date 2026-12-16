@@ -1,7 +1,7 @@
 import { snoozeDividerText } from '../snooze-format.js';
 import { turnEndLine } from '../turn-states.js';
 import type { StoppedBy, TurnEndCause, WireEvent } from '../events.js';
-import type { Entry } from './entry.js';
+import { isLogged, type Entry, type LocalEntry } from './entry.js';
 import { blockBounds, layout, type LayoutEnv } from './layout.js';
 import { fold, markBranchable } from './fold.js';
 import { insertMarks, sameRow } from './marks.js';
@@ -14,6 +14,7 @@ import {
   park,
   remove,
   replace,
+  replaceLocal,
   upperBound,
   type Held,
   type Work,
@@ -30,9 +31,9 @@ export interface RowsState {
   /** The log's entries, in rank order. */
   readonly live: readonly Entry[];
   /** Turns the server has accepted but not yet written to the log, in the order they came. */
-  readonly tail: readonly Entry[];
+  readonly tail: readonly LocalEntry[];
   /** The rows the live entries make, in rank order, without dividers. */
-  readonly rows: readonly Row[];
+  readonly rows: readonly Row<Entry>[];
   readonly turnEnds: readonly TurnEnd[];
   readonly facts: ChatFacts;
   /** The snooze dividers and turn-end lines, in the order they were told. */
@@ -114,7 +115,7 @@ function dirtyRanges(live: readonly Entry[], dirty: readonly number[]): Span[] {
 }
 
 /** The rows after redrawing what changed; unchanged rows keep their object. */
-function redraw(w: Work, changed: Set<RowKey>): readonly Row[] {
+function redraw(w: Work, changed: Set<RowKey>): readonly Row<Entry>[] {
   if (w.dirty.length === 0) return w.rows;
   if (w.live.length === 0) {
     for (const r of w.rows) changed.add(r.key);
@@ -184,7 +185,7 @@ function step(state: RowsState, facts: ChatFacts, run: (w: Work) => void): Appli
     held: state.held,
     live: state.live as Entry[],
     liveOwned: false,
-    tail: state.tail as Entry[],
+    tail: state.tail as LocalEntry[],
     rows: state.rows,
     turnEnds: state.turnEnds as TurnEnd[],
     facts,
@@ -248,11 +249,11 @@ export function applyEvents(
 }
 
 /** A turn this surface sent and the server has not yet written to the log, shown below it. */
-export function parkLocal(state: RowsState, entry: Entry): RowsState {
+export function parkLocal(state: RowsState, entry: LocalEntry): RowsState {
   return step(state, state.facts, (w) => park(w, entry)).state;
 }
 
-/** Change, or with `null` remove, the entry named `key`, wherever it is held; a key that is gone is left alone. */
+/** Change, or with `null` remove, the log's entry named `key`; a key that is gone is left alone. */
 export function editEntry(
   state: RowsState,
   key: string,
@@ -264,6 +265,21 @@ export function editEntry(
     const next = edit(held);
     if (next === null) remove(w, held);
     else replace(w, held, next);
+  }).state;
+}
+
+/** Change, or with `null` remove, the unwritten turn named `key`; a key that is gone is left alone. */
+export function editLocal(
+  state: RowsState,
+  key: string,
+  edit: (entry: LocalEntry) => LocalEntry | null,
+): RowsState {
+  return step(state, state.facts, (w) => {
+    const held = w.tail.find((x) => x.key === key);
+    if (!held) return;
+    const next = edit(held);
+    if (next === null) remove(w, held);
+    else replaceLocal(w, held, next);
   }).state;
 }
 
@@ -306,12 +322,13 @@ export function rowsOf(state: RowsState, lastEnd?: Omit<TurnEnd, 'anchor'>): rea
     const ends = state.marks.flatMap((m) => {
       if (m.kind !== 'turnEnd') return [];
       const anchor = state.turnEnds.find((t) => t.turnId === m.turnId)!.anchor;
-      return [{ row: m, after: anchor === null ? undefined : state.held.byKey.get(anchor)?.rank }];
+      const held = anchor === null ? undefined : state.held.byKey.get(anchor);
+      return [{ row: m, after: held && isLogged(held) ? held.rank : undefined }];
     });
     const snoozes = state.marks.filter((m): m is SnoozeRow => m.kind === 'snooze');
     out = [
       ...insertMarks(state.rows, snoozes, ends),
-      ...state.tail.map((e): Row => ({ kind: 'entry', key: e.key, rank: e.rank, entry: e })),
+      ...state.tail.map((e): Row => ({ kind: 'entry', key: e.key, rank: Infinity, entry: e })),
     ];
     rowsCache.set(state, out);
   }

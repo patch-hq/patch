@@ -1,5 +1,5 @@
 import { isTurnStart } from './entry.js';
-import type { Entry } from './entry.js';
+import type { Entry, HeldEntry } from './entry.js';
 import type { Row } from './types.js';
 
 /**
@@ -8,16 +8,16 @@ import type { Row } from './types.js';
  * are left out. `selected` maps a turn's seq to the attempt its pager is on;
  * a turn with none selected shows its newest.
  */
-export function pageAttempts(
-  rows: readonly Row[],
+export function pageAttempts<E extends HeldEntry>(
+  rows: readonly Row<E>[],
   selected: ReadonlyMap<number, number>,
-): readonly Row[] {
+): readonly Row<E>[] {
   let shown: number | undefined;
   const visible = rows.filter((row) => {
     if (row.kind === 'entry' && isTurnStart(row.entry)) {
       const attempts = row.entry.attempts;
       shown =
-        attempts && attempts.length > 1
+        attempts && attempts.length > 1 && row.entry.seq !== undefined
           ? Math.min(selected.get(row.entry.seq) ?? attempts.length - 1, attempts.length - 1)
           : undefined;
       return true;
