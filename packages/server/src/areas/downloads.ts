@@ -72,15 +72,20 @@ export function buildDownloadsArea(
     async (req, reply) => {
       const name = req.params.name;
       const isApk = APK_NAME.test(name);
-      const isSidecar = name === 'android-latest.json' || name === 'tv-latest.json';
+      const isSidecar =
+        name === 'android-latest.json' ||
+        name === 'android-voice-latest.json' ||
+        name === 'tv-latest.json';
       if (!isApk && !isSidecar) return reply.code(404).send({ error: 'not found' });
       let fileName = name;
       const aliasSidecar =
         name === 'patch.apk'
           ? 'android-latest.json'
-          : name === 'patch-tv.apk'
-            ? 'tv-latest.json'
-            : null;
+          : name === 'patch-voice.apk'
+            ? 'android-voice-latest.json'
+            : name === 'patch-tv.apk'
+              ? 'tv-latest.json'
+              : null;
       if (aliasSidecar !== null) {
         try {
           const sidecar = JSON.parse(readFileSync(join(dir, aliasSidecar), 'utf8')) as {

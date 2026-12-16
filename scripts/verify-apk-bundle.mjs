@@ -7,7 +7,7 @@
 // correctly-built release carries its own version and sha as literals. A build
 // run WITHOUT those vars produces a bundle that reports itself as `dev` — and
 // Gradle does not treat environment variables as task inputs, so a stale
-// bundle from an earlier env-less `assembleRelease` is reused as "up to date"
+// bundle from an earlier env-less `assemble<Flavour>Release` is reused as "up to date"
 // and shipped under a commit it does not contain.
 //
 // That is not a theoretical failure: a phone showed `App: dev` while the box

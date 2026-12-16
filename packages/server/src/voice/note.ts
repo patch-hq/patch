@@ -55,6 +55,16 @@ const DIRECT_SPEECH_TIMEOUT_MS = 30_000;
  */
 const DIRECT_FAILED_STATUS = 424;
 
+/**
+ * The kind a direct call is tagged with for the host. Patch Voice calls exactly as the
+ * phone app does, so its calls are the phone's (spec/07 § Voice-only app); null for a
+ * surface that does not make direct calls.
+ */
+function directCallKind(kind: string | undefined): VoiceAppSurfaceKind | null {
+  if (kind === 'voice-app') return 'mobile';
+  return kind === 'web' || kind === 'desktop' || kind === 'mobile' ? kind : null;
+}
+
 const VALID_SURFACE_KINDS: readonly VoiceAppSurfaceKind[] = ['web', 'desktop', 'mobile'];
 function normaliseSurfaceKind(raw: string | undefined): VoiceAppSurfaceKind {
   // Default 'mobile' for back-compat: the mobile surface (the original caller)
@@ -726,7 +736,8 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
         type: 'patch.voice.direct_call_timing',
         chatId: body.data.chatId,
         ...(body.data.callId === undefined ? {} : { callId: body.data.callId }),
-        surfaceKind: deps.registry.getSurface(auth.surfaceId)?.surfaceKind ?? 'unknown',
+        surfaceKind:
+          directCallKind(deps.registry.getSurface(auth.surfaceId)?.surfaceKind) ?? 'unknown',
         lines: body.data.lines,
       });
       return reply.code(200).send({ ok: true });
@@ -754,11 +765,12 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
       if (!deps.chatRegistry.get(chatId)) {
         return reply.code(404).send({ error: `chat not found: ${chatId}` });
       }
-      const kind = deps.registry.getSurface(auth.surfaceId)?.surfaceKind;
-      if (kind !== 'web' && kind !== 'desktop' && kind !== 'mobile') {
+      const registered = deps.registry.getSurface(auth.surfaceId)?.surfaceKind;
+      const kind = directCallKind(registered);
+      if (kind === null) {
         return reply
           .code(400)
-          .send({ error: `a ${kind ?? 'unknown'} surface cannot make a direct call` });
+          .send({ error: `a ${registered ?? 'unknown'} surface cannot make a direct call` });
       }
       const endedAt = Date.now();
       if (startedAt > endedAt) return reply.code(400).send({ error: 'startedAt is in the future' });
@@ -791,11 +803,12 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
       if (!deps.chatRegistry.get(chatId)) {
         return reply.code(404).send({ error: `chat not found: ${chatId}` });
       }
-      const kind = deps.registry.getSurface(auth.surfaceId)?.surfaceKind;
-      if (kind !== 'web' && kind !== 'desktop' && kind !== 'mobile') {
+      const registered = deps.registry.getSurface(auth.surfaceId)?.surfaceKind;
+      const kind = directCallKind(registered);
+      if (kind === null) {
         return reply
           .code(400)
-          .send({ error: `a ${kind ?? 'unknown'} surface cannot make a direct call` });
+          .send({ error: `a ${registered ?? 'unknown'} surface cannot make a direct call` });
       }
       deps.hostLink.send(auth.surfaceId, {
         type: 'chat.input',

@@ -306,22 +306,23 @@ export function computeDrift(input: DriftInput): VersionDrift[] {
   for (const c of input.clients) {
     if (!c.online) continue; // an offline device's staleness isn't actionable now.
     // Web + desktop surfaces load the SPA, so the deployed SPA is their target.
-    const target =
-      c.surfaceKind === 'mobile'
-        ? input.android
-        : input.web
-          ? { version: input.web.version }
-          : null;
+    const isApp = c.surfaceKind === 'mobile' || c.surfaceKind === 'voice-app';
+    const target = isApp ? input.android : input.web ? { version: input.web.version } : null;
     if (!target) continue;
     const cmp = compareVersions(c.version, target.version);
     // Name the DEVICE, not its surfaceId — "mobile \"srf_01J9…\"" told the user
     // nothing they could act on.
-    const who = c.surfaceKind === 'mobile' ? 'your mobile device' : `a ${c.surfaceKind} window`;
+    const who =
+      c.surfaceKind === 'voice-app'
+        ? 'Patch Voice'
+        : c.surfaceKind === 'mobile'
+          ? 'your mobile device'
+          : `a ${c.surfaceKind} window`;
     if (cmp === null) {
       drift.push({
         kind: 'client-version-unknown',
         detail: `${who} reports version "${c.version}", which can't be compared to ${target.version}`,
-        remedy: c.surfaceKind === 'mobile' ? 'reinstall the app' : 'reload it (Cmd+R)',
+        remedy: isApp ? 'reinstall the app' : 'reload it (Cmd+R)',
       });
       continue;
     }
@@ -329,7 +330,7 @@ export function computeDrift(input: DriftInput): VersionDrift[] {
       drift.push({
         kind: 'client-behind',
         detail: `${who} is on ${c.version}, but ${target.version} is available`,
-        remedy: c.surfaceKind === 'mobile' ? 'install the newer APK' : 'reload it (Cmd+R)',
+        remedy: isApp ? 'install the newer APK' : 'reload it (Cmd+R)',
       });
     }
   }

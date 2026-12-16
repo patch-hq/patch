@@ -49,7 +49,7 @@ const withManifestNodes = (config) =>
     // EAS requires a channel on every update request and returns HTTP 400
     // without one, so an APK built here with no channel can never receive an
     // OTA. `eas build` injects this meta-data automatically; a local
-    // `gradlew assembleRelease` (how this repo actually builds, per the
+    // `gradlew assemblePatchRelease` (how this repo actually builds, per the
     // mobile README) does not — so without codifying it here, a bare
     // `expo prebuild` silently wipes it and OTA breaks with no error, only a
     // client that quietly never updates. Keep in lockstep with eas.json's

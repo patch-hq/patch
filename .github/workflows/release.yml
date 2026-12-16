@@ -252,34 +252,41 @@ jobs:
           mkdir -p "$HOME/.patch-mobile-credentials"
           printf '%s' "$KEYSTORE_B64" | base64 -d > "$HOME/.patch-mobile-credentials/patch-upload.keystore"
           printf '%s' "$CREDENTIALS_JSON" > "$HOME/.patch-mobile-credentials/credentials.json"
-      - name: Build the release APK
+      - name: Build the release APKs
         id: build
         run: |
           set -euo pipefail
           read -r VERSION SHA BUILT < <(node scripts/version.mjs --json | node -e 'const v=JSON.parse(require("fs").readFileSync(0,"utf8"));console.log(v.version,v.gitSha,v.builtAt)')
-          # Maven Central / the Gradle plugin portal answer 429 to shared runner IPs; retry the build.
-          for attempt in 1 2 3; do
-            if node scripts/build-apk-local.mjs --version "$VERSION" --sha "$SHA" --built-at "$BUILT" | tee "$RUNNER_TEMP/apk.log"; then
-              break
-            fi
-            [ "$attempt" = 3 ] && exit 1
-            echo "apk build attempt $attempt failed" >&2
-            sleep $((attempt * 30))
-          done
-          APK=$(sed -n 's/^##apk //p' "$RUNNER_TEMP/apk.log" | tail -1)
-          test -f "$APK"
-          # Refuse anything that is not this app: a wrong id would install beside it.
-          PKG=$("$ANDROID_HOME/build-tools/37.0.0/aapt2" dump badging "$APK" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")
-          if [ "$PKG" != "dev.patchhq.app" ]; then
-            echo "built package is '$PKG', expected dev.patchhq.app" >&2
-            exit 1
-          fi
-          mkdir -p "$RUNNER_TEMP/apk"
-          cp "$APK" "$RUNNER_TEMP/apk/patch-$VERSION.apk"
           # The runtime says whether an over-the-air update can reach a phone or
-          # it must install this APK (spec/11 § Mobile updates).
+          # it must install this APK (spec/11 § Mobile updates). Both apps run one bundle on one runtime.
           RUNTIME=$(node -e 'import("./scripts/build-mobile-update.mjs").then((m) => console.log(m.runtimeVersionOf()))')
-          printf '{"version":"%s","gitSha":"%s","builtAt":"%s","file":"patch-%s.apk","runtimeVersion":"%s"}\n' "$VERSION" "$SHA" "$BUILT" "$VERSION" "$RUNTIME" > "$RUNNER_TEMP/apk/android-latest.json"
+          mkdir -p "$RUNNER_TEMP/apk"
+          # The phone app (dev.patchhq.app) and Patch Voice (dev.patchhq.voice, spec/07 § Voice-only
+          # app) are two flavours of one Android project, each its own gradle run.
+          build_apk() {
+            # $1 flavour, $2 expected package, $3 file stem, $4 sidecar name
+            # Maven Central / the Gradle plugin portal answer 429 to shared runner IPs; retry the build.
+            for attempt in 1 2 3; do
+              if node scripts/build-apk-local.mjs --flavor "$1" --version "$VERSION" --sha "$SHA" --built-at "$BUILT" | tee "$RUNNER_TEMP/apk-$1.log"; then
+                break
+              fi
+              [ "$attempt" = 3 ] && exit 1
+              echo "apk build attempt $attempt failed" >&2
+              sleep $((attempt * 30))
+            done
+            APK=$(sed -n 's/^##apk //p' "$RUNNER_TEMP/apk-$1.log" | tail -1)
+            test -f "$APK"
+            # Refuse anything that is not this app: a wrong id would install beside it.
+            PKG=$("$ANDROID_HOME/build-tools/37.0.0/aapt2" dump badging "$APK" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")
+            if [ "$PKG" != "$2" ]; then
+              echo "built package is '$PKG', expected $2" >&2
+              exit 1
+            fi
+            cp "$APK" "$RUNNER_TEMP/apk/$3-$VERSION.apk"
+            printf '{"version":"%s","gitSha":"%s","builtAt":"%s","file":"%s-%s.apk","runtimeVersion":"%s"}\n' "$VERSION" "$SHA" "$BUILT" "$3" "$VERSION" "$RUNTIME" > "$RUNNER_TEMP/apk/$4"
+          }
+          build_apk main dev.patchhq.app patch android-latest.json
+          build_apk voice dev.patchhq.voice patch-voice android-voice-latest.json
           rm -rf "$HOME/.patch-mobile-credentials" apps/mobile/credentials
       - uses: actions/upload-artifact@v4
         with:
@@ -288,6 +295,7 @@ jobs:
           path: |
             ${{ runner.temp }}/apk/*.apk
             ${{ runner.temp }}/apk/android-latest.json
+            ${{ runner.temp }}/apk/android-voice-latest.json
 
   # The Patch TV app (apps/tv), signed with the phone's release key. It carries
   # its own version code and a `tv-latest.json` sidecar the TV reads to update

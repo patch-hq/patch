@@ -14,6 +14,8 @@ export function helloFrame(credential: string): WireEvent {
   const build = mobileBuildInfo();
   return {
     type: 'hello',
+    // Patch Voice says surface-mobile too: the hello's list of client types is closed, and the
+    // server takes the surface's kind from the credential. Only pairing declares surface-voice-app.
     clientType: 'surface-mobile',
     clientVersion: build.version,
     protocol: WIRE_PROTOCOL_VERSION,

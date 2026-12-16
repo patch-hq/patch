@@ -68,20 +68,23 @@ git add android      # commit the generated tree
 
 ## Build pipeline
 
-| Goal                       | Command                                        |
-| -------------------------- | ---------------------------------------------- |
-| Dev (Metro)                | `pnpm --filter @patch/mobile dev`              |
-| Run on a connected device  | `pnpm --filter @patch/mobile android`          |
-| Internal preview APK       | `pnpm --filter @patch/mobile build:preview`    |
-| Production AAB             | `pnpm --filter @patch/mobile build:production` |
-| Static JS bundle (sanity)  | `pnpm --filter @patch/mobile build`            |
-| Type-check                 | `pnpm --filter @patch/mobile typecheck`        |
-| Lint                       | `pnpm --filter @patch/mobile lint`             |
-| Tests (vitest, pure logic) | `pnpm --filter @patch/mobile test`             |
+| Goal                               | Command                                        |
+| ---------------------------------- | ---------------------------------------------- |
+| Dev (Metro)                        | `pnpm --filter @patch/mobile dev`              |
+| Run on a connected device          | `pnpm --filter @patch/mobile android`          |
+| Internal preview APK               | `pnpm --filter @patch/mobile build:preview`    |
+| Release APKs (Patch + Patch Voice) | `pnpm build:android` (repo root)               |
+| Production AAB                     | `pnpm --filter @patch/mobile build:production` |
+| Static JS bundle (sanity)          | `pnpm --filter @patch/mobile build`            |
+| Type-check                         | `pnpm --filter @patch/mobile typecheck`        |
+| Lint                               | `pnpm --filter @patch/mobile lint`             |
+| Tests (vitest, pure logic)         | `pnpm --filter @patch/mobile test`             |
 
 `build:preview` and `build:production` shell out to `eas build`. The
 preview profile builds an APK distributed via EAS internal; the
-production profile builds an AAB for the Play Store. No server address is
+production profile builds an AAB for the Play Store. `build:android` runs `assemblePatchRelease assembleVoiceRelease`: two flavours of one bundle, Patch
+(`dev.patchhq.app`) and Patch Voice (`dev.patchhq.voice`), written to `android/app/build/outputs/apk/{patch,voice}/release/`;
+`node scripts/build-apk-local.mjs --flavor main|voice` builds one. No server address is
 built in: the app learns where its server is from the pairing code it scans.
 
 ## Push (`google-services.json` + EAS credentials)

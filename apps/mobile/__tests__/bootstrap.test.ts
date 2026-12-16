@@ -9,7 +9,7 @@
 // reads mutable state from (credential store, chat/folder/ui/voice stores,
 // the mocked api) so assertions land on the same instances bootstrap.ts used.
 
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { toastText } from './helpers/errorTitle';
 
 const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
@@ -308,4 +308,44 @@ it('does not start network services with a saved credential but no server route'
   await bootstrap();
   expect(wsMock.connect).not.toHaveBeenCalled();
   expect(apiMocks.listChats).not.toHaveBeenCalled();
+});
+
+describe('bootstrap() in Patch Voice', () => {
+  const asVoice = async () => {
+    const App = (await import('expo-application')) as unknown as {
+      __setApplicationId(id: string): void;
+    };
+    App.__setApplicationId('dev.patchhq.voice');
+    const { saveCredential } = await import('../src/lib/credential');
+    saveCredential('a.b.c');
+  };
+  afterEach(async () => {
+    (
+      (await import('expo-application')) as unknown as { __setApplicationId(id: string): void }
+    ).__setApplicationId('dev.patchhq.app');
+  });
+
+  it('connects, loads the settings and lists the chats — and nothing else', async () => {
+    await asVoice();
+    apiMocks.settings.mockResolvedValue({ preferences: {}, devices: [] });
+    apiMocks.listChats.mockResolvedValue({ chats: [] });
+    const { bootstrap } = await import('../src/lib/bootstrap');
+    await bootstrap();
+    await vi.waitFor(() => expect(apiMocks.settings).toHaveBeenCalled());
+    expect(wsMock.connect).toHaveBeenCalled();
+    expect(apiMocks.listChats).toHaveBeenCalled();
+    expect(apiMocks.folders).not.toHaveBeenCalled();
+    await bootstrap();
+    expect(apiMocks.listChats).toHaveBeenCalledTimes(1);
+  });
+
+  it('says when the chats or the settings could not be loaded', async () => {
+    await asVoice();
+    apiMocks.settings.mockRejectedValue(new Error('settings down'));
+    apiMocks.listChats.mockRejectedValue(new Error('chats down'));
+    const { bootstrap } = await import('../src/lib/bootstrap');
+    const { useUiStore } = await import('../src/stores/uiStore');
+    await bootstrap();
+    await vi.waitFor(() => expect(useUiStore.getState().errors.length).toBe(2));
+  });
 });

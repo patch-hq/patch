@@ -5,6 +5,7 @@
 // the UI store and the user sees a banner. We do NOT continue half-set-up.
 
 import { AppState } from 'react-native';
+import { isVoiceApp } from './appVariant';
 import { sendUsageStats } from './usageStats';
 import Constants from 'expo-constants';
 import { loadCredential } from './credential';
@@ -49,6 +50,14 @@ export async function bootstrap(): Promise<void> {
   // instantly, instead of only after the user taps through the first-launch
   // permission dialogs (spec/12 § connection state). connect() is non-blocking.
   getWs().connect();
+  // Patch Voice sets up less (spec/07 § Voice-only app): no outbox to resume, no push
+  // token, no incoming-call service, no usage stats, notifications or folders — the
+  // server refuses what it never asks for, and it never rings.
+  if (isVoiceApp()) {
+    await bootstrapVoiceApp();
+    _booted = true;
+    return;
+  }
   await resumeOutbox();
 
   // CallKeep + push set up the native notification/incoming-call path.
@@ -133,6 +142,24 @@ export async function bootstrap(): Promise<void> {
   });
 
   _booted = true;
+}
+
+/** What Patch Voice needs to list chats and place a call: the account's settings, and the chat index. */
+async function bootstrapVoiceApp(): Promise<void> {
+  // A call is placed the way the account's `callMode` says, read from the settings store
+  // (voiceCall.ts startCall), so the store is loaded here rather than by a Settings screen.
+  void whenReached(async () => {
+    await loadPreferences();
+    await useSettingsStore.getState().load();
+  }).catch((e: Error) => {
+    useUiStore.getState().pushError(errorCopy.title('loadSettingsFailed'), { detail: e });
+  });
+  try {
+    const list = await whenReached(() => api.listChats());
+    useChatStore.getState().hydrate(list.chats.map(toChatListRow));
+  } catch (e) {
+    useUiStore.getState().pushError(errorCopy.title('loadChatsFailed'), { detail: e as Error });
+  }
 }
 
 export function teardown(): void {

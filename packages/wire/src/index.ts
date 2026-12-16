@@ -525,3 +525,4 @@ export * from './signin-context.js';
 export * from './tts.js';
 export * from './autoJobs.js';
 export * from './history-ledger.js';
+export * from './voice-app-allowed.js';

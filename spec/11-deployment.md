@@ -336,7 +336,7 @@ deployments — artifacts a person installs:
 
 ```sh
 pnpm build:desktop   # Mac app → /Applications (signed release needs Apple creds); carries the server release and this Mac's host build
-pnpm build:android   # APK — no server address is built in
+pnpm build:android   # APKs (Patch and Patch Voice) — no server address is built in
 pnpm build:host    # host artifacts per OS/arch → published for install + self-update
 ```
 

@@ -33,7 +33,7 @@ const EAS_PROJECT_ID = '07ef948a-199a-4689-ad8b-24d6b87300c4';
 const config: ExpoConfig = {
   name: 'Patch',
   slug: 'patch',
-  version: '0.3.7',
+  version: '0.3.8',
   icon: './assets/icon.png',
   orientation: 'portrait',
   scheme: 'patch',
@@ -215,7 +215,12 @@ const config: ExpoConfig = {
   // 0.3.7: the question sound (res/raw/patch_question.wav) and its channel: the
   // sound is baked into the APK, so the JS that creates the channel must not
   // reach a 0.3.6 APK.
-  runtimeVersion: '0.3.7',
+  //
+  // 0.3.8: Patch Voice, the voice-only app, as a second Gradle product flavour
+  // (plugins/withVoiceFlavor.js): the project's tasks, outputs and manifest change
+  // shape, and the JS that shows the voice-only screens reads the application id,
+  // so it must not reach a 0.3.7 APK.
+  runtimeVersion: '0.3.8',
   updates: {
     // Never contacted. The app points the updater at ITS server once paired
     // (src/lib/otaUpdates.ts), and nothing checks before that: there is no
@@ -333,6 +338,7 @@ const config: ExpoConfig = {
     './plugins/withReleaseSigning',
     './plugins/withGradleJvmArgs',
     './plugins/withLauncherIcons',
+    './plugins/withVoiceFlavor',
     [
       'expo-splash-screen',
       {

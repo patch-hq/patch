@@ -288,6 +288,7 @@ const SETTING_KEYS: Record<string, string> = {
   'manager-wake-interval': 'managerWakeIntervalMinutes',
   'manager-prompt': 'managerPrompt',
   'manager-folder': 'managerFolder',
+  'voice-app-address': 'voiceAppAddress',
 };
 
 /** On/off settings that are absent until first set, so their kind cannot be read from the stored value. */

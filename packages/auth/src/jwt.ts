@@ -25,6 +25,7 @@ export const SURFACE_KINDS = [
   'web',
   'desktop',
   'mobile',
+  'voice-app',
   'voice-device',
   'screen',
   'tv',

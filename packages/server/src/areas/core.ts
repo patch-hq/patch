@@ -20,6 +20,7 @@ import { ReadMarkStore } from '../read-marks.js';
 import { Registry } from '../registry.js';
 import { DeviceNetworks } from '../device-networks.js';
 import { lookupIp } from '../ip-geo.js';
+import { registerVoiceAppGuard } from '../http/voice-app-guard.js';
 import { SurfaceConnections } from './connections.js';
 
 const PRESENCE_SWEEP_INTERVAL_MS = 5_000;
@@ -57,6 +58,9 @@ export function buildCoreArea(app: FastifyInstance, opts: BuildOptions): CoreAre
   const log = app.log as unknown as Logger;
   const registry = opts.registry ?? (opts.dataDir ? Registry.load(opts.dataDir) : null);
   if (!registry) throw new Error('build(): either registry or dataDir is required');
+
+  // First hook of the server, so it runs ahead of every route's own auth.
+  registerVoiceAppGuard(app, registry);
 
   const serverDir = opts.dataDir ?? registry.dataDir;
   // A data folder still in the old flat layout is moved over before anything opens a file.

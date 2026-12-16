@@ -101,6 +101,11 @@ interface VoiceState {
    * cleared by the next utterance.
    */
   callUnaddressed: string | null;
+  /**
+   * The words of the utterance being heard, as the host's streaming recogniser guesses them
+   * so far; empty between utterances. Shown by Patch Voice's call screen as the live line.
+   */
+  callLive: string;
   /** When the hands-free follow-up window closes (ms since the epoch), while it is open (`audio.follow_up`). */
   callFollowUpUntil: number | null;
   /**
@@ -174,6 +179,7 @@ interface VoiceState {
   setCallRoute(route: CallRoute | null): void;
   setCallMode(t: AudioSessionMode): void;
   setCallUnaddressed(t: string | null): void;
+  setCallLive(t: string): void;
   setCallFollowUp(until: number | null): void;
   setCallAddressWord(w: string | null): void;
   setCallEngine(e: string | null): void;
@@ -189,6 +195,7 @@ const PER_CALL = {
   callPhase: 'connecting' as CallPhase,
   callRoute: null,
   callUnaddressed: null,
+  callLive: '',
   callFollowUpUntil: null,
   callConnectedAt: null,
   callReconnectingSince: null,
@@ -268,6 +275,7 @@ export const useVoiceStore = create<VoiceState>((set) => ({
   callRoute: null,
   callMode: 'call',
   callUnaddressed: null,
+  callLive: '',
   callFollowUpUntil: null,
   callConnectedAt: null,
   callReconnectingSince: null,
@@ -385,6 +393,9 @@ export const useVoiceStore = create<VoiceState>((set) => ({
   },
   setCallUnaddressed(t) {
     set({ callUnaddressed: t });
+  },
+  setCallLive(t) {
+    set({ callLive: t });
   },
   setCallFollowUp(until) {
     set({ callFollowUpUntil: until });
