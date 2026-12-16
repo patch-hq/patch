@@ -7,7 +7,6 @@
 
 import { describe, test, expect, afterEach, beforeEach, vi } from 'vitest';
 import pino from 'pino';
-import { createHmac } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { WebSocket } from 'ws';
 import type { WebSocket as WsSocket } from 'ws';
@@ -24,8 +23,9 @@ import {
   encodeAudio,
   type AudioEvent,
 } from '@patch/wire/audio';
+import { voiceTestKeys } from './helpers/voiceToken.js';
 
-const SECRET = 'unit-test-internal-token-aaaaaaaaaa';
+const keys = voiceTestKeys();
 const logger = pino({ level: 'silent' });
 
 class FakeGemini extends EventEmitter {
@@ -45,20 +45,15 @@ class FakeGemini extends EventEmitter {
   }
 }
 
-function mintToken(sessionId: string): string {
-  const claims = Buffer.from(
-    JSON.stringify({
-      accountId: 'a',
-      surfaceId: 'phone',
-      sessionId,
-      chatId: 'c1',
-      exp: Date.now() + 600_000,
-      jti: `jti-${sessionId}`,
-    }),
-    'utf8',
-  ).toString('base64url');
-  const sig = createHmac('sha256', SECRET).update(claims).digest().toString('base64url');
-  return `${claims}.${sig}`;
+function mintToken(sessionId: string): Promise<string> {
+  return keys.mint({
+    accountId: 'a',
+    surfaceId: 'phone',
+    sessionId,
+    chatId: 'c1',
+    exp: Date.now() + 600_000,
+    jti: `jti-${sessionId}`,
+  });
 }
 
 /**
@@ -111,7 +106,7 @@ async function start(restored?: CallRecord[]): Promise<void> {
     host: '127.0.0.1',
     port: 0,
     logger,
-    internalToken: SECRET,
+    accountPublicKey: keys.publicKey,
     whisper: createWhisper({ backend: 'mock', logger }),
     tts: createKokoro({ backend: 'mock', logger }),
     makeVad: () => new MockVad(),
@@ -156,7 +151,7 @@ async function dial(sessionId: string, resumes?: string, callId?: string): Promi
       surfaceKind: 'mobile',
       chatId: 'c1',
       role: 'voice-call',
-      token: mintToken(sessionId),
+      token: await mintToken(sessionId),
       mode: 'call',
       ...(resumes !== undefined ? { resumes } : {}),
       ...(callId !== undefined ? { callId } : {}),
@@ -243,7 +238,7 @@ describe('a dropped call is held and resumed', () => {
         surfaceKind: 'mobile',
         chatId: 'c1',
         role: 'voice-call',
-        token: mintToken('s2'),
+        token: await mintToken('s2'),
         mode: 'call',
         resumes: 's1',
       }),

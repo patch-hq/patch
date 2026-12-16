@@ -83,7 +83,7 @@ export interface BuildOptions {
    * is not known (a plain restart).
    */
   restartTarget?: () => string | null;
-  /** Shared HMAC secret for voice session tokens: surfaces present the minted token to the host's audio socket, where the same secret verifies. */
+  /** Guards the dev-only diagnostic routes; unset or under 16 characters leaves them off. */
   internalToken?: string;
   /** The server's reachability through a relay, when it has one (`relay-service.ts`). */
   relay?: RelayService;

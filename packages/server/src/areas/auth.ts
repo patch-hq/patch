@@ -56,7 +56,6 @@ export function buildAuthArea(
     ...(opts.dataDir ? { localAdminToken: ensureLocalAdminToken(serverDir) } : {}),
     presence,
     speechEngines: devices.speechEngines,
-    ...(opts.internalToken ? { internalToken: opts.internalToken } : {}),
     ...(opts.relay ? { relay: opts.relay } : {}),
     ...(opts.relay
       ? {}

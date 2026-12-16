@@ -7,7 +7,6 @@ import { DEFAULT_VOICE_INSTRUCTIONS } from '@patch/wire';
 import { fakeVoiceAgentLink, emptyToolbox } from './helpers/fakeVoiceAgentLink.js';
 import { describe, test, expect, afterEach, vi } from 'vitest';
 import pino from 'pino';
-import { createHmac } from 'node:crypto';
 import { WebSocket } from 'ws';
 import { startAudioServer, type AudioServerHandle } from '../src/audio/server.js';
 import { createSpeechToTextResolver } from '../src/audio/stt-engines.js';
@@ -22,8 +21,9 @@ import {
   type SpeechToTextEngine,
   type VoiceKeys,
 } from '@patch/wire/audio';
+import { voiceTestKeys } from './helpers/voiceToken.js';
 
-const SECRET = 'unit-test-internal-token-aaaaaaaaaa';
+const keys = voiceTestKeys();
 const logger = pino({ level: 'silent' });
 
 function stub(): WhisperBackend {
@@ -47,17 +47,8 @@ class SilentVad implements Vad {
   async close(): Promise<void> {}
 }
 
-function token(sessionId: string): string {
-  const obj = {
-    accountId: 'a',
-    surfaceId: 'surf',
-    sessionId,
-    chatId: 'c1',
-    exp: Date.now() + 60_000,
-    jti: `jti-${Math.random().toString(36).slice(2)}`,
-  };
-  const b = Buffer.from(JSON.stringify(obj), 'utf8').toString('base64url');
-  return `${b}.${createHmac('sha256', SECRET).update(b).digest().toString('base64url')}`;
+function token(sessionId: string): Promise<string> {
+  return keys.mint({ accountId: 'a', surfaceId: 'surf', sessionId, chatId: 'c1' });
 }
 
 async function deviceConversation(
@@ -83,7 +74,7 @@ async function deviceConversation(
       deviceId: 'surf',
       chatId: 'c1',
       role: 'voice-device-conv',
-      token: token(sessionId),
+      token: await token(sessionId),
     }),
   );
   return { events, ws };
@@ -125,7 +116,7 @@ describe('audio server — speech to text setting on a host-speech conversation'
       host: '127.0.0.1',
       port: 0,
       logger,
-      internalToken: SECRET,
+      accountPublicKey: keys.publicKey,
       whisper: stub(),
       tts: createKokoro({ backend: 'mock', logger }),
       makeVad: () => new SilentVad(),
@@ -203,7 +194,7 @@ describe('audio server — speech to text setting on a host-speech conversation'
         surfaceKind: 'web',
         chatId: 'c1',
         role: 'announcement',
-        token: token(sessionId),
+        token: await token(sessionId),
       }),
     );
     ws.send(encodeAudio({ type: 'audio.speak', sessionId, text: 'The build finished.' }));
@@ -243,7 +234,7 @@ describe('audio server — speech to text setting on a host-speech conversation'
         surfaceKind: 'web',
         chatId: 'c1',
         role: 'announcement',
-        token: token(sessionId),
+        token: await token(sessionId),
       }),
     );
     await vi.waitFor(() => expect(events.some((e) => e.type === 'audio.error')).toBe(true), {

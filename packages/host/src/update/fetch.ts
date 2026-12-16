@@ -56,11 +56,6 @@ export function verifyArtifactSignature(opts: {
   }
 }
 
-/** Never let the server's shared secret travel in an error string: an error from here reaches a surface. */
-export function redactToken(text: string, token: string): string {
-  return token ? text.split(token).join('<internal-token>') : text;
-}
-
 /** Why a build could not be fetched, as the code the update record keeps. */
 export class FetchError extends Error {
   constructor(

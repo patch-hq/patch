@@ -8,7 +8,6 @@
 import { makeCalls } from './helpers/calls.js';
 import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest';
 import pino from 'pino';
-import { createHmac } from 'node:crypto';
 import { connect as netConnect } from 'node:net';
 import { WebSocket } from 'ws';
 import { fakeVoiceAgent } from './helpers/fakeVoiceAgent.js';
@@ -22,9 +21,11 @@ import {
   HEARTBEAT_LOST_AFTER_MS,
   type AudioEvent,
 } from '@patch/wire/audio';
+import { createHmac } from 'node:crypto';
 import { MockVad, type Vad, type VadFrameResult } from '../src/audio/vad.js';
+import { voiceTestKeys } from './helpers/voiceToken.js';
 
-const SECRET = 'unit-test-internal-token-aaaaaaaaaa';
+const keys = voiceTestKeys();
 const logger = pino({ level: 'silent' });
 
 function mintToken(claims: {
@@ -34,18 +35,8 @@ function mintToken(claims: {
   chatId?: string;
   exp?: number;
   jti?: string;
-}): string {
-  const obj = {
-    accountId: claims.accountId,
-    surfaceId: claims.surfaceId,
-    sessionId: claims.sessionId,
-    chatId: claims.chatId ?? 'c',
-    exp: claims.exp ?? Date.now() + 60_000,
-    jti: claims.jti ?? `jti-${Math.random().toString(36).slice(2)}`,
-  };
-  const claimsB64 = Buffer.from(JSON.stringify(obj), 'utf8').toString('base64url');
-  const sig = createHmac('sha256', SECRET).update(claimsB64).digest().toString('base64url');
-  return `${claimsB64}.${sig}`;
+}): Promise<string> {
+  return keys.mint({ ...claims, chatId: claims.chatId ?? 'c' });
 }
 
 async function recvOne(ws: WebSocket): Promise<AudioEvent> {
@@ -80,7 +71,7 @@ async function startServer(opts?: {
     getCallMode: () => 'direct' as const,
     port: 0,
     logger,
-    internalToken: SECRET,
+    accountPublicKey: keys.publicKey,
     whisper: createWhisper({ backend: 'mock', logger }),
     tts: createKokoro({ backend: 'mock', logger }),
     makeVad: () => new MockVad(),
@@ -137,9 +128,88 @@ describe('audio WSS server', () => {
     ws.close();
   });
 
+  test('rejects an HMAC-signed token from before voice tokens were account-signed', async () => {
+    const ws = await openSocket(server.port, 'sess-hmac');
+    const claims = Buffer.from(
+      JSON.stringify({
+        accountId: 'a',
+        surfaceId: 's',
+        sessionId: 'sess-hmac',
+        chatId: 'c',
+        exp: Date.now() + 60_000,
+        jti: 'jti-hmac',
+      }),
+    ).toString('base64url');
+    const sig = createHmac('sha256', 'shared-secret').update(claims).digest('base64url');
+    ws.send(
+      encodeAudio({
+        type: 'audio.session_start',
+        sessionId: 'sess-hmac',
+        accountId: 'a',
+        surfaceId: 's',
+        surfaceKind: 'device',
+        deviceId: 's',
+        chatId: 'c',
+        role: 'voice-device-conv',
+        token: `${claims}.${sig}`,
+      }),
+    );
+    const msg = await recvOne(ws);
+    expect(msg).toMatchObject({ type: 'audio.error', code: 'auth_failed' });
+    ws.close();
+  });
+
+  test('frames sent right behind session_start wait for the token check and reach the session', async () => {
+    const ws = await openSocket(server.port, 'sess-pending');
+    const token = await mintToken({ accountId: 'a', surfaceId: 's', sessionId: 'sess-pending' });
+    const events: AudioEvent[] = [];
+    ws.on('message', (data: Buffer | string, isBinary: boolean) => {
+      if (!isBinary) events.push(decodeAudio(data));
+    });
+    ws.send(
+      encodeAudio({
+        type: 'audio.session_start',
+        sessionId: 'sess-pending',
+        accountId: 'a',
+        surfaceId: 's',
+        surfaceKind: 'device',
+        deviceId: 's',
+        chatId: 'c',
+        role: 'voice-device-conv',
+        token,
+      }),
+    );
+    ws.send(Buffer.alloc(640));
+    ws.send(encodeAudio({ type: 'audio.session_end' }));
+    await new Promise((r) => ws.once('close', r));
+    expect(events.filter((e) => e.type === 'audio.error')).toEqual([]);
+    expect(events.some((e) => e.type === 'audio.state')).toBe(true);
+  });
+
+  test('a socket that closes while its token is being checked leaves no session behind', async () => {
+    const ws = await openSocket(server.port, 'sess-gone');
+    const token = await mintToken({ accountId: 'a', surfaceId: 's', sessionId: 'sess-gone' });
+    ws.send(
+      encodeAudio({
+        type: 'audio.session_start',
+        sessionId: 'sess-gone',
+        accountId: 'a',
+        surfaceId: 's',
+        surfaceKind: 'device',
+        deviceId: 's',
+        chatId: 'c',
+        role: 'voice-device-conv',
+        token,
+      }),
+    );
+    ws.terminate();
+    await new Promise((r) => setTimeout(r, 100));
+    expect(server.getSessionState('sess-gone')).toBeUndefined();
+  });
+
   test('rejects expired tokens', async () => {
     const ws = await openSocket(server.port, 'sess-exp');
-    const token = mintToken({
+    const token = await mintToken({
       accountId: 'a',
       surfaceId: 's',
       sessionId: 'sess-exp',
@@ -168,7 +238,7 @@ describe('audio WSS server', () => {
     const jti = 'fixed-jti-aaaa';
     // First session: accept and wait briefly for it to register.
     const ws1 = await openSocket(server.port, 'sess-r1');
-    const token1 = mintToken({
+    const token1 = await mintToken({
       accountId: 'a',
       surfaceId: 's1',
       sessionId: 'sess-r1',
@@ -192,7 +262,7 @@ describe('audio WSS server', () => {
     expect(server.activeCount()).toBe(1);
     // Second session reusing the same JTI under a different sessionId.
     const ws2 = await openSocket(server.port, 'sess-r2');
-    const token2 = mintToken({
+    const token2 = await mintToken({
       accountId: 'a',
       surfaceId: 's2',
       sessionId: 'sess-r2',
@@ -225,7 +295,7 @@ describe('audio WSS server', () => {
     for (let i = 0; i < 2; i++) {
       const sid = `sess-cap-${i}`;
       const ws = await openSocket(server.port, sid);
-      const token = mintToken({ accountId: 'a', surfaceId: `s${i}`, sessionId: sid });
+      const token = await mintToken({ accountId: 'a', surfaceId: `s${i}`, sessionId: sid });
       ws.send(
         encodeAudio({
           type: 'audio.session_start',
@@ -247,7 +317,7 @@ describe('audio WSS server', () => {
     // Third session should be rejected.
     const sid3 = 'sess-cap-3';
     const ws3 = await openSocket(server.port, sid3);
-    const token3 = mintToken({ accountId: 'a', surfaceId: 's3', sessionId: sid3 });
+    const token3 = await mintToken({ accountId: 'a', surfaceId: 's3', sessionId: sid3 });
     ws3.send(
       encodeAudio({
         type: 'audio.session_start',
@@ -293,7 +363,7 @@ describe('audio WSS server', () => {
       getCallMode: () => 'direct' as const,
       port: 0,
       logger,
-      internalToken: SECRET,
+      accountPublicKey: keys.publicKey,
       whisper: createWhisper({ backend: 'mock', logger }),
       tts: createKokoro({ backend: 'mock', logger }),
       makeVad: () => new CapturingVad(),
@@ -303,7 +373,7 @@ describe('audio WSS server', () => {
     server = Object.assign(handle, { port: handle.address().port });
     const sid = 'sess-le';
     const ws = await openSocket(server.port, sid);
-    const token = mintToken({ accountId: 'a', surfaceId: 's-le', sessionId: sid });
+    const token = await mintToken({ accountId: 'a', surfaceId: 's-le', sessionId: sid });
     ws.send(
       encodeAudio({
         type: 'audio.session_start',
@@ -349,7 +419,7 @@ describe('audio WSS server', () => {
   test('rejects a device session with no deviceId (spec/16 coupling)', async () => {
     const sid = 'sess-dev-missing';
     const ws = await openSocket(server.port, sid);
-    const token = mintToken({
+    const token = await mintToken({
       accountId: 'a',
       surfaceId: 's-dev',
       sessionId: sid,
@@ -376,7 +446,7 @@ describe('audio WSS server', () => {
   test('accepts a device session that carries its deviceId', async () => {
     const sid = 'sess-dev-ok';
     const ws = await openSocket(server.port, sid);
-    const token = mintToken({
+    const token = await mintToken({
       accountId: 'a',
       surfaceId: 's-dev2',
       sessionId: sid,
@@ -400,11 +470,11 @@ describe('audio WSS server', () => {
     ws.close();
   });
 
-  test('F1-audible: speakCanned diag seam streams Kokoro TTS straight to the device session (no SDK)', async () => {
+  test('F1-audible: speakCanned streams Kokoro TTS straight to the device session (no SDK)', async () => {
     const sid = 'sess-dev-speak';
     const deviceSurfaceId = 'voice-pe-canned';
     const ws = await openSocket(server.port, sid);
-    const token = mintToken({
+    const token = await mintToken({
       accountId: 'a',
       surfaceId: deviceSurfaceId,
       sessionId: sid,
@@ -437,14 +507,7 @@ describe('audio WSS server', () => {
       if (ev.type === 'audio.tts_chunk') ttsChunks.push(ev);
     });
 
-    // Fire the diag seam over HTTP (the path the F1 verification uses).
-    const res = await fetch(`http://127.0.0.1:${server.port}/internal/diag/voice-device/speak`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-patch-internal-token': SECRET },
-      body: JSON.stringify({ surfaceId: deviceSurfaceId, text: 'patch online and ready' }),
-    });
-    expect(res.status).toBe(202);
-    expect(await res.json()).toEqual({ ok: true });
+    expect(server.speakCanned(deviceSurfaceId, 'patch online and ready')).toBe(true);
 
     // The device path buffers the WHOLE utterance, then resamples 24→48 kHz
     // ONCE and sends it — so nothing arrives until the (paced) mock stream
@@ -459,25 +522,6 @@ describe('audio WSS server', () => {
     // The session entered the speaking state via the Kokoro path.
     expect(server.getSessionState(sid)).toBeDefined();
     ws.close();
-  });
-
-  test('F1-audible: speakCanned diag seam rejects a bad internal token (401) and unknown surface (404)', async () => {
-    const bad = await fetch(`http://127.0.0.1:${server.port}/internal/diag/voice-device/speak`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-patch-internal-token': 'wrong' },
-      body: JSON.stringify({ surfaceId: 'whoever', text: 'hi' }),
-    });
-    expect(bad.status).toBe(401);
-
-    const missing = await fetch(
-      `http://127.0.0.1:${server.port}/internal/diag/voice-device/speak`,
-      {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', 'x-patch-internal-token': SECRET },
-        body: JSON.stringify({ surfaceId: 'no-such-surface', text: 'hi' }),
-      },
-    );
-    expect(missing.status).toBe(404);
   });
 
   test('speakCanned failure (Kokoro stream throws mid-utterance) is caught and logged, not thrown', async () => {
@@ -500,7 +544,7 @@ describe('audio WSS server', () => {
       getCallMode: () => 'direct' as const,
       port: 0,
       logger,
-      internalToken: SECRET,
+      accountPublicKey: keys.publicKey,
       whisper: createWhisper({ backend: 'mock', logger }),
       tts: throwingKokoro,
       makeVad: () => new MockVad(),
@@ -511,7 +555,7 @@ describe('audio WSS server', () => {
     const sid = 'sess-speak-fail';
     const surfaceId = 's-speak-fail';
     const ws = await openSocket(server.port, sid);
-    const token = mintToken({
+    const token = await mintToken({
       accountId: 'a',
       surfaceId,
       sessionId: sid,
@@ -550,7 +594,7 @@ describe('audio WSS server', () => {
       getCallMode: () => 'direct' as const,
       port: 0,
       logger,
-      internalToken: SECRET,
+      accountPublicKey: keys.publicKey,
       whisper: createWhisper({ backend: 'mock', logger }),
       tts: createKokoro({ backend: 'mock', logger }),
       makeVad: () => new MockVad(),
@@ -564,7 +608,7 @@ describe('audio WSS server', () => {
       // A phone-side voice-call (web/desktop/mobile) closing -> wasPhoneCall: true.
       const callSid = 'sess-closed-call';
       const wsCall = await openSocket(s3.port, callSid);
-      const callToken = mintToken({
+      const callToken = await mintToken({
         accountId: 'a',
         surfaceId: 's-closed-call',
         sessionId: callSid,
@@ -589,7 +633,7 @@ describe('audio WSS server', () => {
       // A device session closing -> wasPhoneCall: false.
       const devSid = 'sess-closed-device';
       const wsDev = await openSocket(s3.port, devSid);
-      const devToken = mintToken({
+      const devToken = await mintToken({
         accountId: 'a',
         surfaceId: 's-closed-device',
         sessionId: devSid,
@@ -626,7 +670,7 @@ describe('audio WSS server', () => {
     try {
       const sid = 'sess-dev-pill';
       const ws = await openSocket(s2.port, sid);
-      const token = mintToken({
+      const token = await mintToken({
         accountId: 'a',
         surfaceId: 's-pill',
         sessionId: sid,
@@ -688,7 +732,7 @@ describe('audio WSS server', () => {
       getCallMode: () => 'direct' as const,
       port: 0,
       logger,
-      internalToken: SECRET,
+      accountPublicKey: keys.publicKey,
       whisper: createWhisper({ backend: 'mock', logger }),
       tts: createKokoro({ backend: 'mock', logger }),
       makeVad: () => new ScriptedVad(),
@@ -702,7 +746,7 @@ describe('audio WSS server', () => {
     const sid = 'sess-focus';
     const surfaceId = 's-focus';
     const ws = await openSocket(server.port, sid);
-    const token = mintToken({ accountId: 'a', surfaceId, sessionId: sid, chatId: 'chat-a' });
+    const token = await mintToken({ accountId: 'a', surfaceId, sessionId: sid, chatId: 'chat-a' });
     ws.send(
       encodeAudio({
         type: 'audio.session_start',
@@ -737,7 +781,12 @@ describe('audio WSS server', () => {
     try {
       const sid = 'sess-web-nopill';
       const ws = await openSocket(s2.port, sid);
-      const token = mintToken({ accountId: 'a', surfaceId: 's-web', sessionId: sid, chatId: 'c1' });
+      const token = await mintToken({
+        accountId: 'a',
+        surfaceId: 's-web',
+        sessionId: sid,
+        chatId: 'c1',
+      });
       ws.send(
         encodeAudio({
           type: 'audio.session_start',
@@ -766,7 +815,7 @@ describe('audio WSS server', () => {
     const sid = 'sess-chat-mismatch';
     const ws = await openSocket(server.port, sid);
     // Token minted for chat-A …
-    const token = mintToken({
+    const token = await mintToken({
       accountId: 'a',
       surfaceId: 's-mm',
       sessionId: sid,
@@ -800,7 +849,7 @@ describe('audio WSS server', () => {
     server = await startServer({ chatExists: (id) => id !== 'GONE_CHAT' });
     const sid = 'sess-no-chat';
     const ws = await openSocket(server.port, sid);
-    const token = mintToken({
+    const token = await mintToken({
       accountId: 'a',
       surfaceId: 's-nc',
       sessionId: sid,
@@ -832,7 +881,7 @@ describe('audio WSS server', () => {
     server = await startServer({ chatExists: () => false });
     const open = async (sid: string, role: 'voice-note' | 'voice-call') => {
       const ws = await openSocket(server.port, sid);
-      const token = mintToken({
+      const token = await mintToken({
         accountId: 'a',
         surfaceId: 's-dr',
         sessionId: sid,
@@ -877,7 +926,7 @@ describe('audio WSS server', () => {
           surfaceKind: 'mobile',
           chatId: 'c',
           role: 'voice-note',
-          token: mintToken({ accountId: 'a', surfaceId: sid, sessionId: sid, chatId: 'c' }),
+          token: await mintToken({ accountId: 'a', surfaceId: sid, sessionId: sid, chatId: 'c' }),
         }),
       );
       return ws;
@@ -959,7 +1008,7 @@ describe('audio WSS server', () => {
       getCallMode: () => 'direct' as const,
       port: 0,
       logger,
-      internalToken: SECRET,
+      accountPublicKey: keys.publicKey,
       whisper: createWhisper({ backend: 'mock', logger }),
       tts: createKokoro({ backend: 'mock', logger }),
       makeVad: () => new SilentVad(),
@@ -973,7 +1022,7 @@ describe('audio WSS server', () => {
     try {
       const sid = 'sess-note';
       const ws = await openSocket(s.port, sid);
-      const token = mintToken({
+      const token = await mintToken({
         accountId: 'a',
         surfaceId: 's-note',
         sessionId: sid,
@@ -1027,7 +1076,7 @@ describe('audio WSS server', () => {
       getCallMode: () => 'direct' as const,
       port: 0,
       logger,
-      internalToken: SECRET,
+      accountPublicKey: keys.publicKey,
       whisper: createWhisper({ backend: 'mock', logger }),
       tts: createKokoro({ backend: 'mock', logger }),
       makeVad: () => new SilentVad(),
@@ -1041,7 +1090,12 @@ describe('audio WSS server', () => {
     try {
       const sid = 'sess-note-cancel';
       const ws = await openSocket(s.port, sid);
-      const token = mintToken({ accountId: 'a', surfaceId: 's-nc', sessionId: sid, chatId: 'nc' });
+      const token = await mintToken({
+        accountId: 'a',
+        surfaceId: 's-nc',
+        sessionId: sid,
+        chatId: 'nc',
+      });
       ws.send(
         encodeAudio({
           type: 'audio.session_start',
@@ -1065,53 +1119,9 @@ describe('audio WSS server', () => {
     }
   });
 
-  // --- DIAG HTTP endpoint edge cases ---------------------------------------
-
-  test('diag speak endpoint rejects an invalid JSON body with 400', async () => {
-    const res = await fetch(`http://127.0.0.1:${server.port}/internal/diag/voice-device/speak`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-patch-internal-token': SECRET },
-      body: '{ not valid json',
-    });
-    expect(res.status).toBe(400);
-    expect(await res.json()).toEqual({ error: 'invalid json' });
-  });
-
-  test('diag speak endpoint rejects a body missing surfaceId/text as strings with 400', async () => {
-    const res = await fetch(`http://127.0.0.1:${server.port}/internal/diag/voice-device/speak`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-patch-internal-token': SECRET },
-      body: JSON.stringify({ surfaceId: 123, text: 'hi' }),
-    });
-    expect(res.status).toBe(400);
-    expect(await res.json()).toEqual({ error: 'surfaceId and text are required strings' });
-  });
-
   test('an unmatched HTTP path/method 404s', async () => {
     const res = await fetch(`http://127.0.0.1:${server.port}/not-a-real-path`);
     expect(res.status).toBe(404);
-  });
-
-  test('a POST to a path OTHER than the diag speak path also 404s (method matches, path does not)', async () => {
-    const res = await fetch(`http://127.0.0.1:${server.port}/not-the-diag-path`, {
-      method: 'POST',
-      body: '{}',
-    });
-    expect(res.status).toBe(404);
-  });
-
-  test('diag speak endpoint destroys the request once the body exceeds 64KB', async () => {
-    const hugeBody = 'x'.repeat(70 * 1024);
-    // The request socket is destroyed mid-upload — `fetch` surfaces this as a
-    // network error (not a normal HTTP response), which is exactly the
-    // observable effect of `req.destroy()` on the oversized-body guard.
-    await expect(
-      fetch(`http://127.0.0.1:${server.port}/internal/diag/voice-device/speak`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', 'x-patch-internal-token': SECRET },
-        body: hugeBody,
-      }),
-    ).rejects.toThrow();
   });
 
   // --- device-control-upgrade mounting --------------------------------------
@@ -1234,7 +1244,7 @@ describe('audio WSS server', () => {
   test('a ws protocol error (garbage frame) is caught and logged (audio: ws error), not a crash', async () => {
     const sid = 'sess-ws-proto-err';
     const ws = await openSocket(server.port, sid);
-    const token = mintToken({ accountId: 'a', surfaceId: 's-err', sessionId: sid });
+    const token = await mintToken({ accountId: 'a', surfaceId: 's-err', sessionId: sid });
     ws.send(
       encodeAudio({
         type: 'audio.session_start',
@@ -1278,7 +1288,7 @@ describe('audio WSS server', () => {
       getCallMode: () => 'direct' as const,
       port: 0,
       logger,
-      internalToken: SECRET,
+      accountPublicKey: keys.publicKey,
       whisper: createWhisper({ backend: 'mock', logger }),
       tts: createKokoro({ backend: 'mock', logger }),
       makeVad: () => new RecordingVad(),
@@ -1288,7 +1298,7 @@ describe('audio WSS server', () => {
     server = Object.assign(handle, { port: handle.address().port });
     const sid = 'sess-pcm-mismatch';
     const ws = await openSocket(server.port, sid);
-    const token = mintToken({ accountId: 'a', surfaceId: 's-mismatch', sessionId: sid });
+    const token = await mintToken({ accountId: 'a', surfaceId: 's-mismatch', sessionId: sid });
     ws.send(
       encodeAudio({
         type: 'audio.session_start',
@@ -1314,7 +1324,7 @@ describe('audio WSS server', () => {
   test('an odd-byte-length binary PCM16 frame is rejected as invalid_frame', async () => {
     const sid = 'sess-odd-bytes';
     const ws = await openSocket(server.port, sid);
-    const token = mintToken({ accountId: 'a', surfaceId: 's-odd', sessionId: sid });
+    const token = await mintToken({ accountId: 'a', surfaceId: 's-odd', sessionId: sid });
     ws.send(
       encodeAudio({
         type: 'audio.session_start',
@@ -1356,7 +1366,7 @@ describe('audio WSS server', () => {
       getCallMode: () => 'direct' as const,
       port: 0,
       logger,
-      internalToken: SECRET,
+      accountPublicKey: keys.publicKey,
       whisper: createWhisper({ backend: 'mock', logger }),
       tts: createKokoro({ backend: 'mock', logger }),
       makeVad: () => new ThrowingVad(),
@@ -1366,7 +1376,7 @@ describe('audio WSS server', () => {
     server = Object.assign(handle, { port: handle.address().port });
     const sid = 'sess-mic-err';
     const ws = await openSocket(server.port, sid);
-    const token = mintToken({ accountId: 'a', surfaceId: 's-mic-err', sessionId: sid });
+    const token = await mintToken({ accountId: 'a', surfaceId: 's-mic-err', sessionId: sid });
     ws.send(
       encodeAudio({
         type: 'audio.session_start',
@@ -1434,7 +1444,7 @@ describe('audio WSS server', () => {
 
   test('rejects a session_start whose sessionId differs from the URL path', async () => {
     const ws = await openSocket(server.port, 'sess-url-one');
-    const token = mintToken({ accountId: 'a', surfaceId: 's', sessionId: 'sess-url-one' });
+    const token = await mintToken({ accountId: 'a', surfaceId: 's', sessionId: 'sess-url-one' });
     ws.send(
       encodeAudio({
         type: 'audio.session_start',
@@ -1459,7 +1469,11 @@ describe('audio WSS server', () => {
     const ws = await openSocket(server.port, sid);
     // Token internally claims a DIFFERENT sessionId than what session_start
     // (and the URL) declare.
-    const token = mintToken({ accountId: 'a', surfaceId: 's', sessionId: 'a-totally-other-id' });
+    const token = await mintToken({
+      accountId: 'a',
+      surfaceId: 's',
+      sessionId: 'a-totally-other-id',
+    });
     ws.send(
       encodeAudio({
         type: 'audio.session_start',
@@ -1485,7 +1499,11 @@ describe('audio WSS server', () => {
   test('rejects when the token does not bind to the declared accountId/surfaceId', async () => {
     const sid = 'sess-identity-mismatch';
     const ws = await openSocket(server.port, sid);
-    const token = mintToken({ accountId: 'account-A', surfaceId: 'surface-A', sessionId: sid });
+    const token = await mintToken({
+      accountId: 'account-A',
+      surfaceId: 'surface-A',
+      sessionId: sid,
+    });
     ws.send(
       encodeAudio({
         type: 'audio.session_start',
@@ -1517,7 +1535,7 @@ describe('audio WSS server', () => {
       getCallMode: () => 'direct' as const,
       port: 0,
       logger,
-      internalToken: SECRET,
+      accountPublicKey: keys.publicKey,
       whisper: createWhisper({ backend: 'mock', logger }),
       tts: createKokoro({ backend: 'mock', logger }),
       makeVad: () => new MockVad(),
@@ -1535,7 +1553,7 @@ describe('audio WSS server', () => {
     try {
       const sid = 'sess-note-finalize-err';
       const ws = await openSocket(s.port, sid);
-      const token = mintToken({
+      const token = await mintToken({
         accountId: 'a',
         surfaceId: 's-note-err',
         sessionId: sid,
@@ -1579,7 +1597,7 @@ describe('audio WSS server', () => {
       getCallMode: () => 'direct' as const,
       port: 0,
       logger,
-      internalToken: SECRET,
+      accountPublicKey: keys.publicKey,
       whisper: createWhisper({ backend: 'mock', logger }),
       tts: createKokoro({ backend: 'mock', logger }),
       makeVad: () => new MockVad(),
@@ -1593,7 +1611,7 @@ describe('audio WSS server', () => {
     // A device (voice-device-conv) session must NOT count as a phone call.
     const deviceSid = 'sess-phone-device';
     const wsDevice = await openSocket(server.port, deviceSid);
-    const deviceToken = mintToken({
+    const deviceToken = await mintToken({
       accountId: 'a',
       surfaceId: 's-phone-device',
       sessionId: deviceSid,
@@ -1618,7 +1636,11 @@ describe('audio WSS server', () => {
     // A phone-side voice-call (web/desktop/mobile, role voice-call) DOES count.
     const callSid = 'sess-phone-call';
     const wsCall = await openSocket(server.port, callSid);
-    const callToken = mintToken({ accountId: 'a', surfaceId: 's-phone-call', sessionId: callSid });
+    const callToken = await mintToken({
+      accountId: 'a',
+      surfaceId: 's-phone-call',
+      sessionId: callSid,
+    });
     wsCall.send(
       encodeAudio({
         type: 'audio.session_start',
@@ -1651,7 +1673,7 @@ describe('audio WSS server', () => {
       getCallMode: () => 'direct' as const,
       port: 0,
       logger,
-      internalToken: SECRET,
+      accountPublicKey: keys.publicKey,
       whisper: createWhisper({ backend: 'mock', logger }),
       tts: createKokoro({ backend: 'mock', logger }),
       makeVad: () => new MockVad(),
@@ -1669,7 +1691,12 @@ describe('audio WSS server', () => {
     const sid = 'sess-inject';
     const surfaceId = 's-inject';
     const ws = await openSocket(server.port, sid);
-    const token = mintToken({ accountId: 'a', surfaceId, sessionId: sid, chatId: 'chat-inj' });
+    const token = await mintToken({
+      accountId: 'a',
+      surfaceId,
+      sessionId: sid,
+      chatId: 'chat-inj',
+    });
     ws.send(
       encodeAudio({
         type: 'audio.session_start',
@@ -1704,7 +1731,7 @@ describe('audio WSS server', () => {
       getCallMode: () => 'direct' as const,
       port: 0,
       logger,
-      internalToken: SECRET,
+      accountPublicKey: keys.publicKey,
       whisper: createWhisper({ backend: 'mock', logger }),
       tts: createKokoro({ backend: 'mock', logger }),
       makeVad: () => new MockVad(),
@@ -1720,7 +1747,12 @@ describe('audio WSS server', () => {
     const sid = 'sess-inject-err';
     const surfaceId = 's-inject-err';
     const ws = await openSocket(server.port, sid);
-    const token = mintToken({ accountId: 'a', surfaceId, sessionId: sid, chatId: 'chat-err' });
+    const token = await mintToken({
+      accountId: 'a',
+      surfaceId,
+      sessionId: sid,
+      chatId: 'chat-err',
+    });
     ws.send(
       encodeAudio({
         type: 'audio.session_start',
@@ -1753,7 +1785,7 @@ describe('audio WSS server', () => {
       getCallMode: () => 'direct' as const,
       port: 0,
       logger,
-      internalToken: SECRET,
+      accountPublicKey: keys.publicKey,
       whisper: createWhisper({ backend: 'mock', logger }),
       tts: createKokoro({ backend: 'mock', logger }),
       makeVad: () => new MockVad(),
@@ -1766,7 +1798,12 @@ describe('audio WSS server', () => {
     const sid = 'sess-speak-handle';
     const surfaceId = 's-speak-handle';
     const ws = await openSocket(server.port, sid);
-    const token = mintToken({ accountId: 'a', surfaceId, sessionId: sid, chatId: 'chat-speak' });
+    const token = await mintToken({
+      accountId: 'a',
+      surfaceId,
+      sessionId: sid,
+      chatId: 'chat-speak',
+    });
     ws.send(
       encodeAudio({
         type: 'audio.session_start',
@@ -1795,7 +1832,7 @@ describe('audio WSS server', () => {
       getCallMode: () => 'direct' as const,
       port: 0,
       logger,
-      internalToken: SECRET,
+      accountPublicKey: keys.publicKey,
       whisper: createWhisper({ backend: 'mock', logger }),
       tts: createKokoro({ backend: 'mock', logger }),
       makeVad: () => new MockVad(),
@@ -1807,7 +1844,7 @@ describe('audio WSS server', () => {
     const jti = 'ttl-jti-1';
     const sid1 = 'sess-ttl-1';
     const ws1 = await openSocket(server.port, sid1);
-    const token1 = mintToken({
+    const token1 = await mintToken({
       accountId: 'a',
       surfaceId: 's1',
       sessionId: sid1,
@@ -1837,7 +1874,7 @@ describe('audio WSS server', () => {
     now += 200;
     const sid2 = 'sess-ttl-2';
     const ws2 = await openSocket(server.port, sid2);
-    const token2 = mintToken({
+    const token2 = await mintToken({
       accountId: 'a',
       surfaceId: 's2',
       sessionId: sid2,
@@ -1872,7 +1909,7 @@ describe('audio WSS server', () => {
       getCallMode: () => 'direct' as const,
       port: 0,
       logger,
-      internalToken: SECRET,
+      accountPublicKey: keys.publicKey,
       whisper: createWhisper({ backend: 'mock', logger }),
       tts: createKokoro({ backend: 'mock', logger }),
       // No `makeVad` — exercises the internal `?? (() => new MockVad())` default.
@@ -1882,7 +1919,7 @@ describe('audio WSS server', () => {
     server = Object.assign(handle, { port: handle.address().port });
     const sid = 'sess-default-vad';
     const ws = await openSocket(server.port, sid);
-    const token = mintToken({ accountId: 'a', surfaceId: 's-default-vad', sessionId: sid });
+    const token = await mintToken({ accountId: 'a', surfaceId: 's-default-vad', sessionId: sid });
     ws.send(
       encodeAudio({
         type: 'audio.session_start',
@@ -1904,7 +1941,7 @@ describe('audio WSS server', () => {
   test('an unrecognised (but schema-valid) control frame after session_start is a harmless no-op (switch default)', async () => {
     const sid = 'sess-default-case';
     const ws = await openSocket(server.port, sid);
-    const token = mintToken({ accountId: 'a', surfaceId: 's-default-case', sessionId: sid });
+    const token = await mintToken({ accountId: 'a', surfaceId: 's-default-case', sessionId: sid });
     ws.send(
       encodeAudio({
         type: 'audio.session_start',
@@ -1951,7 +1988,7 @@ describe('audio WSS server', () => {
   test("handle.close() swallows an error thrown by an individual session socket's close()", async () => {
     const sid = 'sess-close-throws';
     const ws = await openSocket(server.port, sid);
-    const token = mintToken({ accountId: 'a', surfaceId: 's-close-throws', sessionId: sid });
+    const token = await mintToken({ accountId: 'a', surfaceId: 's-close-throws', sessionId: sid });
     ws.send(
       encodeAudio({
         type: 'audio.session_start',
@@ -2024,7 +2061,7 @@ describe('audio WSS server', () => {
       getCallMode: () => 'direct' as const,
       port: 0,
       logger,
-      internalToken: SECRET,
+      accountPublicKey: keys.publicKey,
       whisper: createWhisper({ backend: 'mock', logger }),
       tts: createKokoro({ backend: 'mock', logger }),
       makeVad: () => new MockVad(),
@@ -2038,7 +2075,11 @@ describe('audio WSS server', () => {
     const surfaceB = 's-collide-b';
 
     const wsA = await openSocket(server.port, sharedSessionId);
-    const tokenA = mintToken({ accountId: 'a', surfaceId: surfaceA, sessionId: sharedSessionId });
+    const tokenA = await mintToken({
+      accountId: 'a',
+      surfaceId: surfaceA,
+      sessionId: sharedSessionId,
+    });
     wsA.send(
       encodeAudio({
         type: 'audio.session_start',
@@ -2055,7 +2096,11 @@ describe('audio WSS server', () => {
     await new Promise((r) => setTimeout(r, 40));
 
     const wsB = await openSocket(server.port, sharedSessionId);
-    const tokenB = mintToken({ accountId: 'a', surfaceId: surfaceB, sessionId: sharedSessionId });
+    const tokenB = await mintToken({
+      accountId: 'a',
+      surfaceId: surfaceB,
+      sessionId: sharedSessionId,
+    });
     wsB.send(
       encodeAudio({
         type: 'audio.session_start',

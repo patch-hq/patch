@@ -24,7 +24,7 @@ export function buildVoiceArea(
   core: CoreArea,
   deps: { hub: WsHub; devices: DevicesArea; managerHome: ManagerHome },
 ): VoiceArea {
-  const { log, registry, now, secret, idGenerator, chatRegistry, hostLink } = core;
+  const { log, registry, now, mintVoice, idGenerator, chatRegistry, hostLink } = core;
   const { hub, devices, managerHome } = deps;
 
   // A closing page ends its call: the browser lets a `keepalive` request
@@ -50,21 +50,17 @@ export function buildVoiceArea(
     takeSpeech: devices.takeSpeech,
   });
 
-  // The internal token is the HMAC secret; surfaces present the minted token to
-  // the host's audio socket, where the same secret verifies.
-  if (secret !== undefined) {
-    registerVoiceTokenRoute(app, {
-      logger: log.child({ component: 'voice-token' }),
-      registry,
-      chatRegistry,
-      internalToken: secret,
-      isHostOnline: (hostId) => hostLink.isOnline(hostId),
-      recordSessionHost: (sessionId, hostId) => devices.audioSessions.record(sessionId, hostId),
-      nowMs: now,
-    });
-  }
+  registerVoiceTokenRoute(app, {
+    logger: log.child({ component: 'voice-token' }),
+    registry,
+    chatRegistry,
+    mintVoice,
+    isHostOnline: (hostId) => hostLink.isOnline(hostId),
+    recordSessionHost: (sessionId, hostId) => devices.audioSessions.record(sessionId, hostId),
+    nowMs: now,
+  });
 
-  // Needs no secret: it round-trips the clip to the host that owns Whisper and
+  // It round-trips the clip to the host that owns Whisper and
   // injects the transcript as a chat.input.
   registerVoiceNoteRoute(app, {
     logger: log.child({ component: 'voice-note' }),

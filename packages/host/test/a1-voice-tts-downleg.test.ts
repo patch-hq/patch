@@ -23,7 +23,6 @@
 import { makeCalls } from './helpers/calls.js';
 import { describe, test, expect, afterEach } from 'vitest';
 import pino from 'pino';
-import { createHmac } from 'node:crypto';
 import { WebSocket } from 'ws';
 import type { WireEvent } from '@patch/wire';
 import { encodeAudio, decodeAudio, type AudioEvent } from '@patch/wire/audio';
@@ -33,8 +32,9 @@ import { createWhisper, type WhisperBackend } from '../src/audio/whisper.js';
 import { createKokoro } from '../src/audio/kokoro.js';
 import type { TtsSpeaker } from '../src/audio/tts.js';
 import { MockVad, type Vad, type VadFrameResult } from '../src/audio/vad.js';
+import { voiceTestKeys } from './helpers/voiceToken.js';
 
-const SECRET = 'a117-internal-token-aaaaaaaaaaaaaaaa';
+const keys = voiceTestKeys();
 const logger = pino({ level: 'silent' });
 const CHAT = 'chat-a117';
 
@@ -185,11 +185,8 @@ function mintToken(c: {
   surfaceId: string;
   sessionId: string;
   chatId: string;
-}): string {
-  const obj = { ...c, exp: Date.now() + 60_000, jti: `jti-${Math.random().toString(36).slice(2)}` };
-  const b = Buffer.from(JSON.stringify(obj), 'utf8').toString('base64url');
-  const sig = createHmac('sha256', SECRET).update(b).digest().toString('base64url');
-  return `${b}.${sig}`;
+}): Promise<string> {
+  return keys.mint({ ...c, jti: `jti-${Math.random().toString(36).slice(2)}` });
 }
 
 /** VAD scripted per fed frame: speech … then one utterance_end. */
@@ -250,7 +247,7 @@ async function startServer(o: {
     getCallMode: () => 'direct' as const,
     port: 0,
     logger,
-    internalToken: SECRET,
+    accountPublicKey: keys.publicKey,
     whisper: o.whisper ?? createWhisper({ backend: 'mock', logger }),
     tts: o.tts,
     makeVad: o.vad ?? ((): Vad => new MockVad()),
@@ -305,11 +302,11 @@ async function waitFor(pred: () => boolean, timeoutMs = 25_000): Promise<void> {
  * or dictation from the app (`dictation`), which is the one that shows live
  * partials (a device has no screen to show them on).
  */
-function startSession(
+async function startSession(
   ws: WebSocket,
   sessionId: string,
   kind: 'conversation' | 'dictation' = 'conversation',
-): void {
+): Promise<void> {
   ws.send(
     encodeAudio({
       type: 'audio.session_start',
@@ -324,7 +321,7 @@ function startSession(
           }
         : { surfaceKind: 'web' as const, role: 'voice-note' as const }),
       chatId: CHAT,
-      token: mintToken({
+      token: await mintToken({
         accountId: 'acct-a117',
         surfaceId: 'surf-a117',
         sessionId,
@@ -363,7 +360,7 @@ describe('A1-17 — TTS down leg over the real audio WSS', () => {
     const ws = await openWs(handle.port, sessionId);
     const frames: Frame[] = [];
     record(ws, frames);
-    startSession(ws, sessionId);
+    await startSession(ws, sessionId);
     await waitFor(() => frames.length > 0, 2000);
     // A call greets on open ("Connected."); let that finish and drop it so the
     // frames below are the turn's own.
@@ -414,7 +411,7 @@ describe('A1-17 — TTS down leg over the real audio WSS', () => {
     const ws = await openWs(handle.port, sessionId);
     const frames: Frame[] = [];
     record(ws, frames);
-    startSession(ws, sessionId);
+    await startSession(ws, sessionId);
     await waitFor(() => frames.length > 0, 2000);
     // A call greets on open ("Connected."); let that finish and drop it so the
     // frames below are the turn's own.
@@ -453,7 +450,7 @@ describe('A1 — audio.transcript_partial (live STT of the utterance in flight)'
     const ws = await openWs(handle.port, sessionId);
     const frames: Frame[] = [];
     record(ws, frames);
-    startSession(ws, sessionId, 'dictation');
+    await startSession(ws, sessionId, 'dictation');
     await waitFor(() => frames.length > 0, 2000);
 
     // 0.5 s, then 1.0 s more, then 1.0 s more of mic audio @ 16 kHz — well past
@@ -496,7 +493,7 @@ describe('A1 — audio.transcript_partial (live STT of the utterance in flight)'
     const ws = await openWs(handle.port, sessionId);
     const frames: Frame[] = [];
     record(ws, frames);
-    startSession(ws, sessionId, 'dictation');
+    await startSession(ws, sessionId, 'dictation');
     await waitFor(() => frames.length > 0, 2000);
 
     for (const samples of [8000, 16000, 16000]) {
@@ -526,7 +523,7 @@ describe('A1 — audio.session_end accepts the spec-documented payload', () => {
     ws.on('close', (code) => {
       closeCode = code;
     });
-    startSession(ws, sessionId);
+    await startSession(ws, sessionId);
     await waitFor(() => frames.length > 0, 2000);
 
     // EXACTLY what spec/03-wire-protocol.md documents: `{reason}`.
@@ -547,7 +544,7 @@ describe('A1 — audio.session_end accepts the spec-documented payload', () => {
     const ws = await openWs(handle.port, sessionId);
     const frames: Frame[] = [];
     record(ws, frames);
-    startSession(ws, sessionId);
+    await startSession(ws, sessionId);
     await waitFor(() => frames.length > 0, 2000);
 
     ws.send(JSON.stringify({ type: 'audio.session_end', sessionId: 'someone-else', reason: 'x' }));

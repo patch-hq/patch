@@ -1777,12 +1777,12 @@ describe('surface-initiated add-daemon pairing (G4-9)', () => {
     }
   });
 
-  it("register/await hands the new host the server's voice-session secret with its key", async () => {
+  it('register/await hands the new host its key and nothing else', async () => {
     const user = generateUserKeypair(() => new Uint8Array(32).fill(94));
     const registry = Registry.load(dir);
     bootstrap(registry, user);
     registry.upsertSurface({ surfaceId: 'srf-web', surfaceKind: 'web', label: 'b', issuedAt: 1 });
-    const { app } = await makeApp(registry, { internalToken: 'voice-secret-0123456789' });
+    const { app } = await makeApp(registry);
     try {
       const startRes = await app.inject({
         method: 'POST',
@@ -1800,7 +1800,7 @@ describe('surface-initiated add-daemon pairing (G4-9)', () => {
         url: `/api/auth/daemon/register/await?nonce=${encodeURIComponent(nonce)}`,
       });
       expect(awaitRes.statusCode).toBe(200);
-      expect(awaitRes.json()).toMatchObject({ internalToken: 'voice-secret-0123456789' });
+      expect(Object.keys(awaitRes.json())).toEqual(['daemonKey']);
     } finally {
       await app.close();
     }

@@ -42,7 +42,6 @@ function service(
   const { installer = exited(0), build = '1.0.1', server = '9.9.9', ...rest } = over;
   const svc = new UpdateService({
     serverUrl: 'http://s',
-    internalToken: 'tok-123',
     patchHome: home,
     version: '1.0.0',
     target: 'linux-x64',

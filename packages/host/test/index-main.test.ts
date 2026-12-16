@@ -38,7 +38,12 @@ import { EventEmitter } from 'node:events';
 import { WebSocketServer, WebSocket as WSClient } from 'ws';
 import pino from 'pino';
 import { PASS_TO_AGENT_TOOL_NAME } from '../src/audio/voiceAgent.js';
-import { generateUserKeypair, mintDaemonKey } from '@patch/auth';
+import {
+  generateUserKeypair,
+  mintDaemonKey,
+  mintVoiceToken,
+  type MintVoiceTokenOptions,
+} from '@patch/auth';
 import {
   DEFAULT_SHARED_SETTINGS,
   decode,
@@ -62,7 +67,6 @@ import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { FolderRegistry } from '../src/folders.js';
 import { UnsupportedClipFormatError, type WhisperBackend } from '../src/audio/whisper.js';
-import { mintVoiceToken } from '../src/audio/token-verifier.js';
 import { encodeAudio, decodeAudio, type AudioEvent } from '@patch/wire/audio';
 
 // Nearly every test here boots main() end-to-end: a UDS control server, a raw
@@ -454,6 +458,8 @@ interface Boot {
   localKey: string;
   audioPort: number;
   healthzPort: number;
+  /** A voice token signed by the account key whose public half is in this host's daemon.key. */
+  voiceToken(claims: Omit<MintVoiceTokenOptions, 'privateKey'>): Promise<string>;
   /** Shuts everything down cleanly (mocks process.exit for the duration). */
   cleanup(): Promise<void>;
 }
@@ -602,8 +608,8 @@ async function bootMain(
 
   // Pre-write a valid (genuinely EdDSA-signed) daemon.key so boot skips the
   // QR-registration flow by default — individual tests override this.
+  const user = generateUserKeypair();
   if (envOverrides['__NO_DAEMON_KEY__'] === undefined) {
-    const user = generateUserKeypair();
     const daemonKey = await mintDaemonKey({
       userPrivateKey: user.privateKey,
       hostId: 'd1',
@@ -623,7 +629,6 @@ async function bootMain(
     PATCH_DAEMON_HEALTHZ_HOST: '127.0.0.1',
     PATCH_SERVER_WS_URL: fakeServer.url,
     PATCH_SERVER_URL: `http://127.0.0.1:${fakeServer.port}`,
-    PATCH_INTERNAL_TOKEN: 'test-internal-token',
     SDK_BACKEND: 'mock',
     PATCH_CLAUDE_PROJECTS_ROOT: join(home, 'claude-projects'),
     PATCH_DAEMON_AUDIO_PORT: String(audioPort),
@@ -696,6 +701,8 @@ async function bootMain(
     localKey,
     audioPort,
     healthzPort,
+    voiceToken: async (claims: Omit<MintVoiceTokenOptions, 'privateKey'>): Promise<string> =>
+      (await mintVoiceToken({ privateKey: user.privateKey, ...claims })).token,
     cleanup: async () => {
       const exitSpy = vi
         .spyOn(process, 'exit')
@@ -1310,8 +1317,7 @@ describe('src/index.ts main() — full host boot', () => {
         }
       });
 
-      const { token } = mintVoiceToken({
-        secret: 'test-internal-token',
+      const token = await boot.voiceToken({
         accountId: 'acct-1',
         surfaceId: 'device-9',
         sessionId: 'dev-session-1',
@@ -1423,8 +1429,7 @@ describe('src/index.ts main() — full host boot', () => {
         ws.once('open', () => resolve());
         ws.once('error', reject);
       });
-      const { token } = mintVoiceToken({
-        secret: 'test-internal-token',
+      const token = await boot.voiceToken({
         accountId: 'acct-1',
         surfaceId: 'web-1',
         sessionId: 'call-session-1',
@@ -1508,8 +1513,7 @@ describe('src/index.ts main() — full host boot', () => {
         ws.once('open', () => resolve());
         ws.once('error', reject);
       });
-      const { token } = mintVoiceToken({
-        secret: 'test-internal-token',
+      const token = await boot.voiceToken({
         accountId: 'acct-1',
         surfaceId: 'web-1',
         sessionId: 'stay-session-1',
@@ -1593,8 +1597,7 @@ describe('src/index.ts main() — full host boot', () => {
           /* ignore non-audio-codec frames */
         }
       });
-      const { token } = mintVoiceToken({
-        secret: 'test-internal-token',
+      const token = await boot.voiceToken({
         accountId: 'acct-1',
         surfaceId: 'surface-disk-only',
         sessionId: 'disk-only-session-1',
@@ -1656,8 +1659,7 @@ describe('src/index.ts main() — full host boot', () => {
           /* ignore non-audio-codec frames */
         }
       });
-      const { token } = mintVoiceToken({
-        secret: 'test-internal-token',
+      const token = await boot.voiceToken({
         accountId: 'acct-1',
         surfaceId: 'surface-old-home',
         sessionId: 'old-home-session-1',
@@ -1704,8 +1706,7 @@ describe('src/index.ts main() — full host boot', () => {
         ws.once('open', () => resolve());
         ws.once('error', reject);
       });
-      const { token } = mintVoiceToken({
-        secret: 'test-internal-token',
+      const token = await boot.voiceToken({
         accountId: 'acct-1',
         surfaceId: 'phone-1',
         sessionId: 'perm-call-1',
@@ -1764,8 +1765,7 @@ describe('src/index.ts main() — full host boot', () => {
         ws.once('open', () => resolve());
         ws.once('error', reject);
       });
-      const { token } = mintVoiceToken({
-        secret: 'test-internal-token',
+      const token = await boot.voiceToken({
         accountId: 'acct-1',
         surfaceId: 'surface-mobile-1',
         sessionId: 'mobile-session-1',
@@ -2027,7 +2027,6 @@ describe('src/index.ts main() — full host boot', () => {
       PATCH_DAEMON_HEALTHZ_HOST: '127.0.0.1',
       PATCH_SERVER_WS_URL: fakeServer.url,
       PATCH_SERVER_URL: `http://127.0.0.1:${fakeServer.port}`,
-      PATCH_INTERNAL_TOKEN: 'test-internal-token',
       SDK_BACKEND: 'mock',
       PATCH_CLAUDE_PROJECTS_ROOT: join(home, 'claude-projects'),
       PATCH_DAEMON_AUDIO_PORT: String(audioPort),
@@ -2087,7 +2086,6 @@ describe('src/index.ts main() — full host boot', () => {
       PATCH_DAEMON_HEALTHZ_HOST: '127.0.0.1',
       PATCH_SERVER_WS_URL: fakeServer.url,
       PATCH_SERVER_URL: `http://127.0.0.1:${fakeServer.port}`,
-      PATCH_INTERNAL_TOKEN: 'test-internal-token',
       SDK_BACKEND: 'mock',
       PATCH_CLAUDE_PROJECTS_ROOT: join(home, 'claude-projects'),
       PATCH_DAEMON_AUDIO_PORT: String(audioPort),
@@ -4273,8 +4271,7 @@ describe('src/index.ts main() — a voice surface on a provider with no key', ()
       ws.on('message', (data: Buffer, isBinary: boolean) => {
         if (!isBinary) events.push(decodeAudio(data.toString('utf8')));
       });
-      const { token } = mintVoiceToken({
-        secret: 'test-internal-token',
+      const token = await boot.voiceToken({
         accountId: 'acct-1',
         surfaceId: 'phone-1',
         sessionId: 'dict-1',
@@ -4330,8 +4327,7 @@ describe('src/index.ts main() — provider keys set from Settings (spec/02 § Pr
         if (!isBinary) resolve(decodeAudio(data.toString('utf8')));
       });
     });
-    const { token } = mintVoiceToken({
-      secret: 'test-internal-token',
+    const token = await boot.voiceToken({
       accountId: 'acct-1',
       surfaceId: 'phone-1',
       sessionId,

@@ -21,12 +21,7 @@ import {
 } from './artifact.js';
 import { EXIT, InstallerError } from './exitCodes.js';
 import { runFirstRun } from './firstRun.js';
-import {
-  passThroughEnv,
-  readMachineSettings,
-  storedSecretFor,
-  writeMachineSettings,
-} from './machineSettings.js';
+import { passThroughEnv, readMachineSettings, writeMachineSettings } from './machineSettings.js';
 import { runPostTasks } from './post/index.js';
 import { opsFor, ServiceRegistrationError } from './service/index.js';
 import type { InstallerContext, InstallResult } from './types.js';
@@ -86,11 +81,8 @@ async function dispatch(ctx: InstallerContext): Promise<InstallResult> {
     io.err(USAGE);
     return { code: EXIT.usage };
   }
-  const internalToken = storedSecretFor(args, stored, serverUrl);
   const host = args.hostName ?? stored.hostName ?? machineName();
-  const firstRun =
-    args.code !== undefined || !internalToken || readDaemonKey(patchHome) === undefined;
-  if (firstRun) {
+  if (args.code !== undefined || readDaemonKey(patchHome) === undefined) {
     return runFirstRun(ctx, {
       args,
       build,
@@ -107,7 +99,6 @@ async function dispatch(ctx: InstallerContext): Promise<InstallResult> {
   const installDir = stageArtifact(ctx.artifactDir, patchHome, build);
   const settings = {
     serverUrl,
-    internalToken,
     hostName: host,
     env: { ...stored.env, ...passThroughEnv(ctx.env) },
     ...((ctx.relay ?? stored.relay) ? { relay: (ctx.relay ?? stored.relay)! } : {}),

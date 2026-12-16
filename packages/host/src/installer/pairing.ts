@@ -25,8 +25,6 @@ export interface PairSuccess {
   ok: true;
   daemonKey: string;
   hostId: string;
-  /** The server's voice-session secret, when it hands one over (spec/10). */
-  internalToken?: string;
 }
 
 export interface PairError {
@@ -180,7 +178,7 @@ export async function redeemPairingCode(opts: RedeemOptions): Promise<PairResult
       }`,
     };
   }
-  const payload = (await awaitRes.json()) as { daemonKey?: unknown; internalToken?: unknown };
+  const payload = (await awaitRes.json()) as { daemonKey?: unknown };
   if (typeof payload.daemonKey !== 'string' || payload.daemonKey.length === 0) {
     return {
       ok: false,
@@ -192,8 +190,5 @@ export async function redeemPairingCode(opts: RedeemOptions): Promise<PairResult
     ok: true,
     daemonKey: payload.daemonKey,
     hostId: opts.identity.hostId,
-    ...(typeof payload.internalToken === 'string' && payload.internalToken.length > 0
-      ? { internalToken: payload.internalToken }
-      : {}),
   };
 }

@@ -18,6 +18,8 @@ import type { PushBackend } from '../notifications/router.js';
 import { PresenceTracker } from '../presence.js';
 import { ReadMarkStore } from '../read-marks.js';
 import { Registry } from '../registry.js';
+import type { MintVoice } from '../voice/token.js';
+import { mintVoiceToken } from '@patch/auth';
 import { DeviceNetworks } from '../device-networks.js';
 import { lookupIp } from '../ip-geo.js';
 import { SurfaceConnections } from './connections.js';
@@ -33,8 +35,10 @@ export interface CoreArea {
   accountDir: string;
   now: () => number;
   idGenerator: () => string;
-  /** The shared HMAC secret for voice sessions and the diagnostic routes, when long enough to be one. */
+  /** Guards the dev-only diagnostic routes; never sent to a host or surface. Unset when absent or too short to be one. */
   secret: string | undefined;
+  /** Mints a voice token with the account key, for the token route and for device sessions. */
+  mintVoice: MintVoice;
   presence: PresenceTracker;
   connections: SurfaceConnections;
   /** Where the account's connected devices are, for judging a sign-in request. */
@@ -69,6 +73,12 @@ export function buildCoreArea(app: FastifyInstance, opts: BuildOptions): CoreAre
   const idGenerator = opts.idGenerator ?? ((): string => ulid());
   const secret =
     opts.internalToken && opts.internalToken.length >= 16 ? opts.internalToken : undefined;
+
+  const mintVoice: MintVoice = async (args) => {
+    const privateKey = registry.getAccountPrivateKey();
+    if (!privateKey) throw new Error('no account to sign a voice token with');
+    return mintVoiceToken({ ...args, privateKey });
+  };
 
   const presence = new PresenceTracker();
   // Nothing else ages a silent surface to `stale`, so /api/presence would call it online forever.
@@ -174,6 +184,7 @@ export function buildCoreArea(app: FastifyInstance, opts: BuildOptions): CoreAre
     now,
     idGenerator,
     secret,
+    mintVoice,
     presence,
     connections,
     networks,

@@ -47,7 +47,7 @@ export function buildDefinition(
   ctx: InstallerContext,
   patchHome: string,
   stableNode: string,
-  settings: Required<Pick<MachineSettings, 'serverUrl' | 'internalToken' | 'hostName'>> &
+  settings: Required<Pick<MachineSettings, 'serverUrl' | 'hostName'>> &
     Pick<MachineSettings, 'env' | 'relay'>,
 ): ServiceDefinition {
   const home = ctx.env['HOME'] as string;
@@ -86,7 +86,6 @@ export function buildDefinition(
       ...Object.fromEntries(Object.entries(machineEnv).filter(([k]) => !secret(k))),
     },
     secretEnv: {
-      PATCH_INTERNAL_TOKEN: settings.internalToken,
       ...Object.fromEntries(Object.entries(machineEnv).filter(([k]) => secret(k))),
     },
   };

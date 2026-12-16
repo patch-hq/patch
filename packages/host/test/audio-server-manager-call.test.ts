@@ -13,7 +13,6 @@ import { DEFAULT_VOICE_INSTRUCTIONS } from '@patch/wire';
 import { fakeVoiceAgentLink, emptyToolbox } from './helpers/fakeVoiceAgentLink.js';
 import { describe, test, expect, afterEach, vi } from 'vitest';
 import pino from 'pino';
-import { createHmac } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { WebSocket } from 'ws';
 import type { WebSocket as WsSocket } from 'ws';
@@ -43,23 +42,14 @@ import {
   type AudioEvent,
   type VoiceConfig,
 } from '@patch/wire/audio';
+import { voiceTestKeys } from './helpers/voiceToken.js';
 
-const SECRET = 'unit-test-internal-token-aaaaaaaaaa';
+const keys = voiceTestKeys();
 const logger = pino({ level: 'silent' });
 const until = (fn: () => void): Promise<void> => vi.waitFor(fn, { timeout: 3000, interval: 5 });
 
-function mintToken(sessionId: string, chatId: string): string {
-  const claims = {
-    accountId: 'a',
-    surfaceId: 'surf',
-    sessionId,
-    chatId,
-    exp: Date.now() + 60_000,
-    jti: `jti-${Math.random().toString(36).slice(2)}`,
-  };
-  const b64 = Buffer.from(JSON.stringify(claims), 'utf8').toString('base64url');
-  const sig = createHmac('sha256', SECRET).update(b64).digest().toString('base64url');
-  return `${b64}.${sig}`;
+function mintToken(sessionId: string, chatId: string): Promise<string> {
+  return keys.mint({ accountId: 'a', surfaceId: 'surf', sessionId, chatId });
 }
 
 async function openCall(port: number, sessionId: string, chatId: string) {
@@ -82,7 +72,7 @@ async function openCall(port: number, sessionId: string, chatId: string) {
       chatId,
       role: 'voice-call',
       mode: 'call',
-      token: mintToken(sessionId, chatId),
+      token: await mintToken(sessionId, chatId),
     }),
   );
   return { ws, events };
@@ -239,7 +229,7 @@ describe('audio server — a hosted call to the Manager', () => {
         host: '127.0.0.1',
         port: 0,
         logger,
-        internalToken: SECRET,
+        accountPublicKey: keys.publicKey,
         whisper,
         tts: createKokoro({ backend: 'mock', logger }),
         makeVad: () => new SilentVad(),

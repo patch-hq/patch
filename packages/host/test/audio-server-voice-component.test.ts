@@ -5,15 +5,15 @@
 import { makeCalls } from './helpers/calls.js';
 import { describe, test, expect, afterEach } from 'vitest';
 import pino from 'pino';
-import { createHmac } from 'node:crypto';
 import { WebSocket } from 'ws';
 import { startAudioServer, type AudioServerHandle } from '../src/audio/server.js';
 import { createWhisper } from '../src/audio/whisper.js';
 import { createKokoro } from '../src/audio/kokoro.js';
 import { VoiceComponentMissingError } from '../src/voiceComponent.js';
 import { encodeAudio, decodeAudio, type AudioEvent } from '@patch/wire/audio';
+import { voiceTestKeys } from './helpers/voiceToken.js';
 
-const SECRET = 'unit-test-internal-token-aaaaaaaaaa';
+const keys = voiceTestKeys();
 const logger = pino({ level: 'silent' });
 
 function mintToken(claims: {
@@ -21,18 +21,8 @@ function mintToken(claims: {
   surfaceId: string;
   sessionId: string;
   chatId?: string;
-}): string {
-  const obj = {
-    accountId: claims.accountId,
-    surfaceId: claims.surfaceId,
-    sessionId: claims.sessionId,
-    chatId: claims.chatId ?? 'c',
-    exp: Date.now() + 60_000,
-    jti: `jti-${Math.random().toString(36).slice(2)}`,
-  };
-  const claimsB64 = Buffer.from(JSON.stringify(obj), 'utf8').toString('base64url');
-  const sig = createHmac('sha256', SECRET).update(claimsB64).digest().toString('base64url');
-  return `${claimsB64}.${sig}`;
+}): Promise<string> {
+  return keys.mint({ ...claims, chatId: claims.chatId ?? 'c' });
 }
 
 async function recvOne(ws: WebSocket): Promise<AudioEvent> {
@@ -76,7 +66,7 @@ describe('audio server — voice component missing', () => {
       getCallMode: () => 'direct' as const,
       port: 0,
       logger,
-      internalToken: SECRET,
+      accountPublicKey: keys.publicKey,
       whisper: createWhisper({ backend: 'mock', logger }),
       tts: createKokoro({ backend: 'mock', logger }),
       makeVad: () => {
@@ -98,7 +88,7 @@ describe('audio server — voice component missing', () => {
         deviceId: 'surf',
         chatId: 'c1',
         role: 'voice-device-conv',
-        token: mintToken({ accountId: 'a', surfaceId: 'surf', sessionId, chatId: 'c1' }),
+        token: await mintToken({ accountId: 'a', surfaceId: 'surf', sessionId, chatId: 'c1' }),
       }),
     );
     expect(await recvOne(ws)).toMatchObject({

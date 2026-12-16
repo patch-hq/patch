@@ -40,7 +40,7 @@ export interface NotificationRouterDeps {
    * Speak an announcement on voice devices; returns how many it reached.
    * Unset, or 0 reached, and the notify is pushed instead (spec/09 § speakers).
    */
-  announce?: (a: { chatId: string; message: string; deviceId?: string }) => number;
+  announce?: (a: { chatId: string; message: string; deviceId?: string }) => Promise<number>;
   /**
    * True while the chat is snoozed. A snoozed chat is silent on every channel
    * (spec/09 § Snoozed chats): nothing routed for it is delivered or replayed.
@@ -300,7 +300,7 @@ export class NotificationRouter {
 
   private async routeSpeakers(event: NotifyEvent): Promise<void> {
     const reached = this.deps.announce
-      ? this.deps.announce({
+      ? await this.deps.announce({
           chatId: event.chatId,
           message: event.message,
           ...(event.deviceId ? { deviceId: event.deviceId } : {}),

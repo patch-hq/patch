@@ -7,7 +7,6 @@
 
 import { test, expect, afterEach } from 'vitest';
 import pino from 'pino';
-import { createHmac } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { WebSocket } from 'ws';
 import type { WebSocket as WsSocket } from 'ws';
@@ -19,24 +18,19 @@ import { startAudioServer, type AudioServerHandle } from '../src/audio/server.js
 import { createWhisper } from '../src/audio/whisper.js';
 import { createKokoro } from '../src/audio/kokoro.js';
 import { MockVad } from '../src/audio/vad.js';
+import { voiceTestKeys } from './helpers/voiceToken.js';
 
-const SECRET = 'unit-test-internal-token-aaaaaaaaaa';
+const keys = voiceTestKeys();
 const logger = pino({ level: 'silent' });
 
-function mintToken(sessionId: string): string {
-  const claims = Buffer.from(
-    JSON.stringify({
-      accountId: 'a',
-      surfaceId: 'phone',
-      sessionId,
-      chatId: 'c1',
-      exp: Date.now() + 60_000,
-      jti: `jti-${sessionId}`,
-    }),
-    'utf8',
-  ).toString('base64url');
-  const sig = createHmac('sha256', SECRET).update(claims).digest().toString('base64url');
-  return `${claims}.${sig}`;
+function mintToken(sessionId: string): Promise<string> {
+  return keys.mint({
+    accountId: 'a',
+    surfaceId: 'phone',
+    sessionId,
+    chatId: 'c1',
+    jti: `jti-${sessionId}`,
+  });
 }
 
 let server: (AudioServerHandle & { port: number }) | undefined;
@@ -53,7 +47,7 @@ test('a 4 s stall on the socket shows lost contact and recovers on the same line
     host: '127.0.0.1',
     port: 0,
     logger,
-    internalToken: SECRET,
+    accountPublicKey: keys.publicKey,
     whisper: createWhisper({ backend: 'mock', logger }),
     tts: createKokoro({ backend: 'mock', logger }),
     makeVad: () => new MockVad(),
@@ -81,7 +75,7 @@ test('a 4 s stall on the socket shows lost contact and recovers on the same line
       const sessionId = `s${attempt}`;
       const ws = new WebSocket(`ws://127.0.0.1:${server!.port}/audio/${sessionId}`);
       sockets.set(attempt, ws);
-      ws.on('open', () =>
+      ws.on('open', async () =>
         ws.send(
           encodeAudio({
             type: 'audio.session_start',
@@ -91,7 +85,7 @@ test('a 4 s stall on the socket shows lost contact and recovers on the same line
             surfaceKind: 'mobile',
             chatId: 'c1',
             role: 'voice-call',
-            token: mintToken(sessionId),
+            token: await mintToken(sessionId),
             mode: 'call',
             ...(resumes !== null ? { resumes } : {}),
           }),
@@ -186,7 +180,7 @@ test('ending a call whose line dropped ends the held host session at once', asyn
     host: '127.0.0.1',
     port: 0,
     logger,
-    internalToken: SECRET,
+    accountPublicKey: keys.publicKey,
     whisper: createWhisper({ backend: 'mock', logger }),
     tts: createKokoro({ backend: 'mock', logger }),
     makeVad: () => new MockVad(),
@@ -208,7 +202,7 @@ test('ending a call whose line dropped ends the held host session at once', asyn
       surfaceKind: 'mobile',
       chatId: 'c1',
       role: 'voice-call',
-      token: mintToken('s1'),
+      token: await mintToken('s1'),
       mode: 'call',
     }),
   );

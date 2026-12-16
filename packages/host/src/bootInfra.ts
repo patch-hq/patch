@@ -39,9 +39,6 @@ const loggerOptions: pino.LoggerOptions = {
   redact: {
     paths: [
       'req.headers.authorization',
-      'req.headers["x-patch-internal-token"]',
-      'internalToken',
-      '*.internalToken',
       'localKey',
       '*.localKey',
       'oauthAccessToken',
@@ -207,6 +204,8 @@ export async function startBootInfra(
 export interface HostIdentity {
   /** This host's id. Stamped on every frame this host emits. */
   selfHostId: string;
+  /** The account's public key (the `sub` of daemon.key); voice tokens are verified against it. */
+  accountPublicKey: string;
   /** The EdDSA-JWT this host dials the server with. */
   daemonKey: string;
   /** Minted fresh on every start; guards the local control socket. */
@@ -247,5 +246,5 @@ export async function pairHost(config: HostConfig, logger: Logger): Promise<Host
   if (typeof payload.daemon_id !== 'string' || payload.daemon_id.length === 0) {
     throw new Error("daemon.key: payload has no `daemon_id` (this host's identity)");
   }
-  return { selfHostId: payload.daemon_id, daemonKey, localKey };
+  return { selfHostId: payload.daemon_id, accountPublicKey: payload.sub, daemonKey, localKey };
 }

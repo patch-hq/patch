@@ -2,7 +2,6 @@ export interface Args {
   code?: string;
   join?: string;
   serverUrl?: string;
-  internalToken?: string;
   hostName?: string;
   nonInteractive: boolean;
   /** Re-run the post-activation tasks against the installed version, and nothing else. */
@@ -23,7 +22,6 @@ export function parseArgs(argv: string[], env: NodeJS.ProcessEnv): Args {
     if (a === '--code') args.code = next();
     else if (a === '--join') args.join = next();
     else if (a === '--server') args.serverUrl = next();
-    else if (a === '--internal-token') args.internalToken = next();
     else if (a === '--host-name') args.hostName = next();
     else if (a === '--non-interactive') args.nonInteractive = true;
     else if (a === '--post-only') args.postOnly = true;
@@ -33,19 +31,16 @@ export function parseArgs(argv: string[], env: NodeJS.ProcessEnv): Args {
   if (args.code === undefined && env['PATCH_PAIRING_CODE']) args.code = env['PATCH_PAIRING_CODE'];
   if (args.serverUrl === undefined && env['PATCH_SERVER_URL'])
     args.serverUrl = env['PATCH_SERVER_URL'];
-  if (args.internalToken === undefined && env['PATCH_INTERNAL_TOKEN'])
-    args.internalToken = env['PATCH_INTERNAL_TOKEN'];
   if (args.hostName === undefined && env['PATCH_HOST_NAME']) args.hostName = env['PATCH_HOST_NAME'];
   return args;
 }
 
 export const USAGE = `patch host installer
 
-  ./install --server <url> [--code <pairing code>] [--internal-token <token>]
+  ./install --server <url> [--code <pairing code>]
   ./install --post-only
 
   --server <url>            the patch server this host reports to
-  --internal-token <token>  the server's voice-session secret (default: sent at pairing)
   --code <code>             the pairing code from a linked surface's Add host
   --join <code>             the code in an Add a computer or server command (same as --code,
                             and it reports progress; a relayed server is reached through its relay)

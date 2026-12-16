@@ -1,5 +1,5 @@
 // Server config (spec/01 § Starting with no settings). A server starts with
-// NOTHING set: the port, the data directory and the voice-token secret all have
+// NOTHING set: the port, the data directory and the diagnostics token all have
 // a home of their own, and a secret the server needs it makes itself — into the
 // data directory, the first time it starts. Anything that
 // IS set is taken at its word: an explicit value that cannot be used (a data
@@ -17,10 +17,8 @@ export interface ServerConfig {
   /** When set, listen on this Unix socket instead of port/host. */
   socketPath?: string;
   /**
-   * HMAC secret for voice session tokens (spec/13). Surfaces present a minted
-   * token to a host's audio WSS, which verifies it with the same secret — so
-   * the server hands it to each host when the host is registered
-   * (spec/10 § Host registration) and no one types it anywhere.
+   * Guards the dev-only diagnostic routes (`PATCH_INTERNAL_TOKEN`). It stays on
+   * the server: nothing is signed with it and it is never sent to a host.
    */
   internalToken: string;
   /** Directory for the persistent registry.json. */
@@ -55,7 +53,7 @@ const TOKEN_FILE = 'internal.token';
 const MIN_TOKEN_LENGTH = 16;
 
 /**
- * The voice-token secret: `PATCH_INTERNAL_TOKEN` when set, else the one in the
+ * The diagnostics token: `PATCH_INTERNAL_TOKEN` when set, else the one in the
  * data directory, made on the first start. `wx` so two servers starting on one
  * data directory cannot each write a different one.
  */
@@ -80,7 +78,7 @@ function internalTokenFor(dataDir: string): string {
   const token = readFileSync(path, 'utf8').trim();
   if (token.length < MIN_TOKEN_LENGTH) {
     throw new Error(
-      `${path} is not a token (${token.length} chars, need >=${MIN_TOKEN_LENGTH}). Delete it to have the server make a new one — every host must then be given it again.`,
+      `${path} is not a token (${token.length} chars, need >=${MIN_TOKEN_LENGTH}). Delete it to have the server make a new one.`,
     );
   }
   return token;

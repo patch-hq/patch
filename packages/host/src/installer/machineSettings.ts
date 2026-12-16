@@ -43,7 +43,6 @@ export function passThroughEnv(env: NodeJS.ProcessEnv): Record<string, string> {
 
 export interface MachineSettings {
   serverUrl?: string;
-  internalToken?: string;
   hostName?: string;
   env?: Record<string, string>;
   /** Set when the server is reached through a relay: the host dials a loopback bridge to it. */
@@ -74,25 +73,4 @@ export function wsUrlFor(serverUrl: string): string {
   u.protocol = u.protocol === 'https:' ? 'wss:' : 'ws:';
   u.pathname = `${u.pathname.replace(/\/+$/, '')}/ws`;
   return u.toString();
-}
-
-/**
- * The voice-session secret this install may reuse: one named on the command
- * line, else the stored one, but only for the server it came from and only when
- * no pairing code was given. A host pointed at another server, or paired again
- * with a code, takes the secret that server hands over: keeping the old one
- * leaves every voice token the new server mints failing as "signature mismatch".
- */
-export function storedSecretFor(
-  args: { internalToken?: string | undefined; code?: string | undefined },
-  stored: { internalToken?: string | undefined; serverUrl?: string | undefined },
-  serverUrl: string,
-): string | undefined {
-  if (args.internalToken !== undefined) return args.internalToken;
-  if (args.code !== undefined) return undefined;
-  return sameServer(stored.serverUrl, serverUrl) ? stored.internalToken : undefined;
-}
-
-function sameServer(a: string | undefined, b: string): boolean {
-  return a !== undefined && a.replace(/\/+$/, '') === b.replace(/\/+$/, '');
 }
