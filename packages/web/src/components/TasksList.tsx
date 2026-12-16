@@ -480,6 +480,13 @@ function AreaBlock({
       danger: true,
       run: () => {
         const n = area.tasks.length;
+        const del = (): void => {
+          sendTaskOp({ kind: 'area.delete', id: area.id });
+        };
+        if (n === 0) {
+          del();
+          return;
+        }
         void useUiStore
           .getState()
           .confirm({
@@ -489,7 +496,7 @@ function AreaBlock({
             danger: true,
           })
           .then((ok) => {
-            if (ok) sendTaskOp({ kind: 'area.delete', id: area.id });
+            if (ok) del();
           });
       },
     },

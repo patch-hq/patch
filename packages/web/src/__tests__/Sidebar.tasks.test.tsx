@@ -15,6 +15,7 @@ import { MemoryRouter } from 'react-router-dom';
 import type { WireEvent } from '@patch/wire';
 import { Sidebar } from '../components/Sidebar.js';
 import { ChoiceModal } from '../components/ChoiceModal.js';
+import { ConfirmModal } from '../components/ConfirmModal.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { usePreferencesStore, DEFAULT_PREFERENCES } from '../stores/preferencesStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
@@ -73,6 +74,7 @@ function setup(tasksOn = true, grouping: 'tasks' | 'project' = 'tasks'): void {
     <MemoryRouter initialEntries={['/chats/new']}>
       <Sidebar />
       <ChoiceModal />
+      <ConfirmModal />
     </MemoryRouter>,
   );
 }
@@ -249,6 +251,30 @@ describe('Sidebar — Tasks grouping', () => {
       expect.objectContaining({ kind: 'task.create', areaId: 'home', name: 'Book the sweep' }),
     );
     expect(sentOps[1]).toEqual({ kind: 'chat.assign', chatId: 'c2', taskId: sentOps[0]!.id });
+  });
+
+  it('Delete area on an empty area sends area.delete with no confirmation', () => {
+    useTasksStore.getState().apply({
+      type: 'tasks.state',
+      areas: [{ id: 'bare', name: 'Bare' }],
+      tasks: [],
+    });
+    setup();
+    fireEvent.contextMenu(screen.getByTestId('area-head-bare'));
+    fireEvent.click(screen.getByTestId('area-menu-bare-delete'));
+    expect(screen.queryByTestId('confirm-modal')).toBeNull();
+    expect(ops()).toEqual([{ kind: 'area.delete', id: 'bare' }]);
+  });
+
+  it('Delete area on an area with tasks confirms first', async () => {
+    setup();
+    fireEvent.contextMenu(screen.getByTestId('area-head-home'));
+    fireEvent.click(screen.getByTestId('area-menu-home-delete'));
+    expect(ops()).toEqual([]);
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('confirm-ok'));
+    });
+    expect(ops()).toEqual([{ kind: 'area.delete', id: 'home' }]);
   });
 
   it('Move to area… opens a modal and moves the task', async () => {
