@@ -59,7 +59,11 @@ const withAttempt = (e: Entry): { attempt?: number } =>
   e.attempt === undefined ? {} : { attempt: e.attempt };
 
 /** The key of the earliest row already drawn within `[rank, lastRank]`: a row that grows keeps its key. */
-function inherited(previous: readonly Row[], rank: number, lastRank: number): RowKey | undefined {
+function inherited(
+  previous: readonly Row<Entry>[],
+  rank: number,
+  lastRank: number,
+): RowKey | undefined {
   return previous.find((r) => r.rank >= rank && r.rank <= lastRank)?.key;
 }
 

@@ -2,6 +2,7 @@ import {
   entriesOf,
   limitTailKeys,
   liveAttemptSelection,
+  loggedOf,
   pageAttempts,
   type AttemptSelection,
   type Row,
@@ -51,7 +52,7 @@ export function deriveTranscript(
   promoteHover: string | null,
 ): TranscriptModel {
   // A page chosen before a newer attempt arrived is dropped, so the new run shows.
-  const attemptSel = liveAttemptSelection(timeline, attemptSelRaw);
+  const attemptSel = liveAttemptSelection(loggedOf(timeline), attemptSelRaw);
   const paged = pageAttempts(built, attemptSel);
   const live = paged.filter((r) => !isQueued(r));
   const queued = paged.filter(isQueued);
@@ -89,7 +90,7 @@ export function rowsFrom(rows: readonly Row[], state: RowsState, start: number):
   let kept = true;
   return rows.filter((r) => {
     // A turn-end line follows the row before it.
-    if (r.kind !== 'turnEnd') kept = r.rank >= from || r.rank < 0;
+    if (r.kind !== 'turnEnd') kept = r.rank >= from;
     return kept;
   });
 }

@@ -5,17 +5,18 @@
 import React from 'react';
 import type { ChatEventEntry } from '../stores/chatStore';
 import { useVoiceStore } from '../stores/voiceStore';
+import { loggedOf } from '@patch/wire/rows';
 import { useReadAloud } from './readAloud';
 
 const FRESH_MS = 60_000;
 
 /** The newest settled assistant reply past `baseline`, stamped within a minute of `now`. */
 export function freshReply(
-  timeline: readonly ChatEventEntry[],
+  timeline: readonly (ChatEventEntry & { seq: number })[],
   baseline: number,
   now: number,
-): ChatEventEntry | undefined {
-  let fresh: ChatEventEntry | undefined;
+): (ChatEventEntry & { seq: number }) | undefined {
+  let fresh: (ChatEventEntry & { seq: number }) | undefined;
   for (const e of timeline) {
     if (e.kind !== 'message' || e.role !== 'assistant') continue;
     if (
@@ -30,7 +31,9 @@ export function freshReply(
   return fresh;
 }
 
-export function latestAssistantSeq(timeline: readonly ChatEventEntry[]): number {
+export function latestAssistantSeq(
+  timeline: readonly (ChatEventEntry & { seq: number })[],
+): number {
   let latest = -1;
   for (const e of timeline) {
     if (e.kind === 'message' && e.role === 'assistant' && e.seq > latest) {
@@ -50,9 +53,9 @@ export function useReadEverything(chatId: string, timeline: readonly ChatEventEn
   }, [chatId]);
   React.useEffect(() => {
     const prev = baseline.current;
-    const fresh = prev === null ? undefined : freshReply(timeline, prev, Date.now());
+    const fresh = prev === null ? undefined : freshReply(loggedOf(timeline), prev, Date.now());
     if (timeline.length > 0) {
-      baseline.current = Math.max(prev ?? -1, latestAssistantSeq(timeline));
+      baseline.current = Math.max(prev ?? -1, latestAssistantSeq(loggedOf(timeline)));
     }
     if (readAll && !callLive && fresh !== undefined) {
       // A background read never shows an error (spec/14 § Read everything aloud).

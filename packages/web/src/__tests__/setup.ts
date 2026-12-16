@@ -43,6 +43,18 @@ vi.mock('@testing-library/react', async (importOriginal) => {
   };
 });
 
+// Every frame the app sends must be one the server's decoder accepts: the check production skips (`encode` is total) runs under test.
+vi.mock('@patch/wire', async (importOriginal) => {
+  const wire = await importOriginal<typeof import('@patch/wire')>();
+  return {
+    ...wire,
+    encode: (event: Parameters<typeof wire.encode>[0]) => {
+      wire.WireEvent.parse(event);
+      return wire.encode(event);
+    },
+  };
+});
+
 // jsdom has no layout and no ResizeObserver; a row measured here reports every chip as fitting.
 globalThis.ResizeObserver = class {
   observe(): void {}

@@ -2,22 +2,20 @@ import { describe, expect, it } from 'vitest';
 import {
   applyEvents,
   compactionFigures,
-  editEntry,
+  editLocal,
   editTimeline,
   entriesOf,
   noteTurnEnds,
   parkLocal,
   rowsOf,
   rowsStateOf,
-  type Entry,
+  type LocalEntry,
 } from '../../src/rows/index.js';
 import { answered, call, permission, reply, result, user } from './events.js';
 import { FACTS, build, keys, kinds } from './harness.js';
 
-const sent = (localId: string, content: string): Entry => ({
+const sent = (localId: string, content: string): LocalEntry => ({
   key: localId,
-  seq: -1,
-  rank: -1,
   kind: 'message',
   role: 'user',
   content,
@@ -40,10 +38,10 @@ describe('a send the surface makes', () => {
 
   it('is edited and removed by its key', () => {
     const parked = parkLocal(build([user(1)]).state, sent('L1', 'draft'));
-    const edited = editEntry(parked, 'L1', (e) => ({ ...e, content: 'changed' }));
+    const edited = editLocal(parked, 'L1', (e) => ({ ...e, content: 'changed' }));
     expect(rowsOf(edited).at(-1)).toMatchObject({ entry: { content: 'changed' } });
-    const unchanged = editEntry(edited, 'gone', () => null);
-    expect(keys(editEntry(unchanged, 'L1', () => null))).toEqual(['m1']);
+    const unchanged = editLocal(edited, 'gone', () => null);
+    expect(keys(editLocal(unchanged, 'L1', () => null))).toEqual(['m1']);
   });
 });
 

@@ -1,4 +1,4 @@
-import { isTurnStart, type Entry } from './entry.js';
+import { isLogged, isTurnStart, type Entry, type HeldEntry, type LocalEntry } from './entry.js';
 import { layout } from './layout.js';
 import { emptyRows, envOf, type RowsState } from './state.js';
 import type { ChatFacts } from './types.js';
@@ -6,12 +6,14 @@ import type { ChatFacts } from './types.js';
 const ASK_USER_QUESTION = 'AskUserQuestion';
 
 /** An entry as a surface holds it in a flat timeline: a fixture or a cache may not have given it a place yet. */
-export type FlatEntry = Omit<Entry, 'key' | 'rank' | 'attempt'> & { key?: string; rank?: number };
+export type FlatEntry = Omit<Entry, 'key' | 'seq' | 'rank' | 'attempt'> & {
+  key?: string;
+  /** Absent on a turn this surface sent that the log has not written yet. */
+  seq?: number;
+  rank?: number;
+};
 
-/** A flat entry once it has the place the rows give it. */
-export type Placed<E extends FlatEntry> = E & Pick<Entry, 'key' | 'rank' | 'attempt'>;
-
-const flats = new WeakMap<RowsState, Entry[]>();
+const flats = new WeakMap<RowsState, HeldEntry[]>();
 const owners = new WeakMap<readonly FlatEntry[], RowsState>();
 
 /**
@@ -19,11 +21,11 @@ const owners = new WeakMap<readonly FlatEntry[], RowsState>();
  * it: the flat timeline a surface holds. The same array for the same state, and
  * `rowsStateOf` hands the state back for it.
  */
-export function entriesOf(state: RowsState): Entry[] {
+export function entriesOf(state: RowsState): HeldEntry[] {
   const held = flats.get(state);
   if (held) return held;
   const results = [...state.held.results.values()].sort((a, b) => a.rank - b.rank);
-  const flat: Entry[] = [];
+  const flat: HeldEntry[] = [];
   let r = 0;
   for (const e of state.live) {
     while (r < results.length && results[r]!.rank < e.rank) flat.push(results[r++]!);
@@ -33,6 +35,20 @@ export function entriesOf(state: RowsState): Entry[] {
   flats.set(state, flat);
   owners.set(flat, state);
   return flat;
+}
+
+const loggeds = new WeakMap<readonly object[], readonly object[]>();
+
+/** The entries of a flat timeline the log has written, which are the ones with a seq. The same array for the same timeline. */
+export function loggedOf<E extends { seq?: number }>(
+  timeline: readonly E[],
+): readonly (E & { seq: number })[] {
+  let held = loggeds.get(timeline);
+  if (!held) {
+    held = timeline.filter(isLogged);
+    loggeds.set(timeline, held);
+  }
+  return held as readonly (E & { seq: number })[];
 }
 
 /** What identifies an entry for as long as it exists: the sender's localId, else the log's own number. */
@@ -62,16 +78,21 @@ function adopt(timeline: readonly FlatEntry[]): RowsState {
   const state = emptyRows();
   const { held } = state;
   const taken = new Set<string>();
-  const placed = timeline.map((e): Entry => {
+  const placed = timeline.map((e): HeldEntry => {
     let key = keyOf(e);
     for (let n = 1; taken.has(key); n++) key = `${keyOf(e)}.${n}`;
     taken.add(key);
-    return { ...e, key, rank: e.seq };
+    if (e.localId !== undefined) {
+      const { seq: _seq, rank: _rank, ...local } = e;
+      return { ...local, key, localId: e.localId };
+    }
+    if (e.seq === undefined)
+      throw new Error(`timeline entry ${key} has neither a seq nor a localId`);
+    return { ...e, key, seq: e.seq, rank: e.seq };
   });
   // A result with no callId has no call to join: it stands as its own row.
-  const live = placed.filter(
-    (e) => (e.kind !== 'tool_result' || e.callId === undefined) && e.localId === undefined,
-  );
+  const logged = placed.filter(isLogged);
+  const live = logged.filter((e) => e.kind !== 'tool_result' || e.callId === undefined);
   live.sort((a, b) => a.rank - b.rank);
   let turn: Entry | undefined;
   for (const [i, e] of live.entries()) {
@@ -84,16 +105,17 @@ function adopt(timeline: readonly FlatEntry[]): RowsState {
     }
     if (isTurnStart(e)) turn = e;
   }
-  for (const e of placed) {
+  for (const e of logged) {
     if (e.kind === 'tool_result' && e.callId !== undefined && !held.results.has(e.callId)) {
       held.results.set(e.callId, e);
     }
   }
-  const tail = placed.filter((e) => e.localId !== undefined);
+  const tail = placed.filter((e): e is LocalEntry => !isLogged(e));
   for (const e of [...live, ...tail]) {
     held.byKey.set(e.key, e);
     if (e.kind === 'error') held.errors.add(e.key);
-    if (e.kind === 'permission' && e.tool === ASK_USER_QUESTION) held.askCards.push(e);
+    if (isLogged(e) && e.kind === 'permission' && e.tool === ASK_USER_QUESTION)
+      held.askCards.push(e);
     if (e.streaming) held.streaming = e.key;
   }
   held.openTurn = turn?.key ?? null;
@@ -114,7 +136,7 @@ export function rowsStateOf(timeline: readonly FlatEntry[]): RowsState {
 export function editTimeline(
   timeline: readonly FlatEntry[],
   edit: (state: RowsState) => RowsState,
-): Entry[] {
+): HeldEntry[] {
   return entriesOf(edit(rowsStateOf(timeline)));
 }
 

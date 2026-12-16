@@ -6,7 +6,7 @@ import type {
   StoppedBy,
   TurnEndCause,
 } from '../index.js';
-import type { Entry } from './entry.js';
+import type { Entry, HeldEntry } from './entry.js';
 
 export type RowKey = string;
 
@@ -29,7 +29,7 @@ interface RowBase {
 }
 
 /** Any single entry that is neither a tool call nor a line: a message, a permission card, an artifact. */
-export interface EntryRow<E extends Entry = Entry> extends RowBase {
+export interface EntryRow<E extends HeldEntry = HeldEntry> extends RowBase {
   kind: 'entry';
   entry: E;
   /** Where the voice hand-off this message is stands. */
@@ -82,12 +82,12 @@ export interface TurnEndRow extends RowBase {
   text: string;
 }
 
-export type Row<E extends Entry = Entry> =
+export type Row<E extends HeldEntry = HeldEntry> =
   | EntryRow<E>
-  | LinesRow<E>
-  | ToolRow<E>
-  | ToolRunRow<E>
-  | SentToRow<E>
+  | LinesRow<E & Entry>
+  | ToolRow<E & Entry>
+  | ToolRunRow<E & Entry>
+  | SentToRow<E & Entry>
   | SnoozeRow
   | TurnEndRow;
 

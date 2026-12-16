@@ -10,6 +10,7 @@ import {
   type StatusEntry,
 } from '@patch/wire';
 import type { ChatJobTick } from '@patch/wire/jobs';
+import { loggedOf } from '@patch/wire/rows';
 import { api } from '../api/rest.js';
 import { useChatJobTicks } from '../lib/jobTicks.js';
 import { useRunningItems } from '../lib/running.js';
@@ -47,7 +48,7 @@ export function useChatStatus(row: ChatRow): ChatStatus {
     ],
     [items, browsing, jobs],
   );
-  const live = useMemo(() => deriveArtifacts(timeline ?? []), [timeline]);
+  const live = useMemo(() => deriveArtifacts(loggedOf(timeline ?? [])), [timeline]);
   const [served, setServed] = useState<ServerArtifact[]>([]);
   const [archivedIds, setArchivedIds] = useState<ReadonlySet<string>>(new Set());
   const [reload, setReload] = useState(0);

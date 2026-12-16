@@ -6,6 +6,7 @@
 // host's MeetingState; every control goes through lib/meetingControl.
 
 import { pickerIds, pickerLabels, pickerProviders } from '@patch/wire/providerPickers';
+import { loggedOf } from '@patch/wire/rows';
 import { OpenableLink } from './OpenableLink.js';
 import { formatDay } from '../lib/formatDateTime.js';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -1376,7 +1377,7 @@ export function MeetingEditChips({
   const edits = useMeetingStore((s) => s.byChat[chatId]?.agentEdits);
   const timeline = useChatStore((s) => s.timelines[chatId]);
   if (!edits?.length || messageAt === undefined || !timeline) return null;
-  const earlier = timeline.flatMap((e) =>
+  const earlier = loggedOf(timeline).flatMap((e) =>
     e.kind === 'message' && e.role === 'assistant' && e.seq < seq && e.messageAt !== undefined
       ? [e.messageAt]
       : [],

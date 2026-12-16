@@ -2,7 +2,8 @@
 //
 // `encode` is total: zod is the source of truth for *inbound* validation, but
 // outbound events are constructed by code that already passes typecheck, so we
-// don't pay double validation on every send.
+// don't pay double validation on every send. The web's test setup does validate
+// every frame it sends, so a producer that types but cannot decode fails there.
 //
 // There are TWO decoders, and which one a reader uses is a policy decision, not
 // a taste one — spec/03-wire-protocol.md § Forward compatibility:

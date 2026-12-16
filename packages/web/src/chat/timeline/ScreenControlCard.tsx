@@ -6,6 +6,7 @@
 import type { JSX } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { errorCopy, runningScreenCall, type ScreenUseStatus } from '@patch/wire';
+import { loggedOf } from '@patch/wire/rows';
 import { api } from '../../api/rest.js';
 import { useChatStore, type ChatEventEntry } from '../../stores/chatStore.js';
 import { useUiStore } from '../../stores/uiStore.js';
@@ -57,14 +58,16 @@ export function ScreenControlCardBody({
   hostName: string;
 }): JSX.Element {
   const resolved = entry.permissionResolved;
+  const { seq } = entry;
   const approved = resolved === 'approve' && !entry.permissionCancelled;
   const turnRunning = useChatStore((s) => s.chats[chatId]?.chatStatus?.state === 'running');
   const callRunning = useChatStore(
     (s) =>
       approved &&
+      seq !== undefined &&
       turnRunning &&
       runningScreenCall(
-        (s.timelines[chatId] ?? EMPTY_TIMELINE).filter((e) => e.seq > entry.seq),
+        loggedOf(s.timelines[chatId] ?? EMPTY_TIMELINE).filter((e) => e.seq > seq),
       ) !== undefined,
   );
   const screen = useHostScreen(hostId, callRunning);

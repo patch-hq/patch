@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { loggedOf } from '@patch/wire/rows';
 import type { ChatEventEntry } from '../stores/chatStore.js';
 import { useReadAloud } from '../lib/readAloud.js';
 import { callUpOnChat, useVoiceStore } from '../stores/voiceStore.js';
@@ -19,7 +20,7 @@ export function useReadAloudOfFresh(chatId: string, timeline: readonly ChatEvent
     const prev = baseline.current?.chatId === chatId ? baseline.current.seq : null;
     let latest = -1;
     let fresh: ChatEventEntry | undefined;
-    for (const e of timeline) {
+    for (const e of loggedOf(timeline)) {
       if (e.kind !== 'message' || e.role !== 'assistant' || e.streaming) continue;
       if (e.seq > latest) latest = e.seq;
       if (

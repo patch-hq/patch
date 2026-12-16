@@ -73,6 +73,7 @@ describe('fromCode', () => {
       ['unknown_host', 'Host not found'],
       ['folder_not_found', 'Folder not found'],
       ['chat_not_found', 'Chat not found'],
+      ['bad_client_frame', 'Request not valid'],
     ];
     for (const [code, title] of cases) {
       const out = errorCopy.fromCode({ code }, 'models');

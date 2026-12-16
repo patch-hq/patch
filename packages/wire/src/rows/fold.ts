@@ -3,7 +3,7 @@ import { isHostAway } from '../chat-status-label.js';
 import { isTransientChatError, OUT_OF_BAND_SEQ, type WireEvent } from '../events.js';
 import { isRecoveryNotice } from '../recovery-line.js';
 import { isTurnFailureCode } from '../turn-failure.js';
-import { isTurnStart, type Entry } from './entry.js';
+import { isLogged, isTurnStart, type Entry, type HeldEntry } from './entry.js';
 import { lineOf } from './lineOf.js';
 import {
   get,
@@ -16,6 +16,7 @@ import {
   promote,
   remove,
   replace,
+  replaceLocal,
   turnStartBefore,
   upperBound,
   type Work,
@@ -135,7 +136,7 @@ function findHeld(
   e: Of<'chat.message'>,
   content: string,
   spoken: boolean,
-): Entry | undefined {
+): HeldEntry | undefined {
   if (e.role === 'assistant' && w.held.streaming !== null) {
     const streaming = get(w, w.held.streaming);
     if (streaming && e.seq >= streaming.seq) return streaming;
@@ -219,11 +220,18 @@ function onMessage(w: Work, e: Of<'chat.message'>): void {
     transcribing: _t,
     ...rest
   } = held;
-  const next: Entry = { ...rest, content, seq: e.seq, ...mid, ...fields };
+  const next: Entry = {
+    ...rest,
+    content,
+    seq: e.seq,
+    rank: isLogged(held) ? held.rank : e.seq,
+    ...mid,
+    ...fields,
+  };
   if (w.held.streaming === held.key) w.held.streaming = null;
-  if (localId === undefined) return replace(w, held, next);
   // The turn the sender queued is now in the log, under the same key.
-  promote(w, held, { ...next, rank: e.seq });
+  if (isLogged(held)) replace(w, held, next);
+  else promote(w, held, next);
 }
 
 function onDelta(w: Work, e: Of<'chat.message_delta'>): void {
@@ -371,14 +379,14 @@ function onStopped(w: Work, e: Of<'chat.stopped'>): void {
 // -------------------------------------------------------------------- queue
 
 function onQueued(w: Work, e: Of<'chat.queued'>): void {
-  const held = get(w, e.localId);
+  const held = w.held.byKey.get(e.localId);
   const flags = {
     ...(e.ownTurn ? { queuedOwnTurn: true } : {}),
     ...(e.delivery ? { delivery: e.delivery } : {}),
   };
-  if (held?.localId !== undefined) {
+  if (held && !isLogged(held)) {
     // The host re-announcing an edit keeps the turn's place in the queue; a first word is delivery.
-    replace(
+    replaceLocal(
       w,
       held,
       held.queued
@@ -390,8 +398,6 @@ function onQueued(w: Work, e: Of<'chat.queued'>): void {
     know(w, e.localId);
     park(w, {
       key: e.localId,
-      seq: OUT_OF_BAND_SEQ,
-      rank: OUT_OF_BAND_SEQ,
       kind: 'message',
       role: 'user',
       content: e.message,
@@ -416,7 +422,7 @@ function onDequeued(w: Work, e: Of<'chat.dequeued'>): void {
   const held = w.tail.find((x) => x.localId === e.localId);
   if (!held) return;
   if (e.reason === 'cancelled') remove(w, held);
-  else replace(w, held, { ...held, queued: false });
+  else replaceLocal(w, held, { ...held, queued: false });
 }
 
 // ------------------------------------------------------------------- others

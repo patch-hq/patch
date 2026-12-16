@@ -7,6 +7,7 @@
 // bundles it for dev-harness.html.
 
 import { StrictMode, useEffect } from 'react';
+import { isLogged } from '@patch/wire/rows';
 import type { JSX } from 'react';
 import { createRoot } from 'react-dom/client';
 import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom';
@@ -4876,7 +4877,7 @@ if (meetingParam === 'live' || meetingParam === 'paused' || meetingParam === 'en
     timelines: {
       ...st.timelines,
       [chatId]: (st.timelines[chatId] ?? []).map((e) =>
-        e.kind === 'message' && e.messageAt === undefined
+        isLogged(e) && e.kind === 'message' && e.messageAt === undefined
           ? { ...e, messageAt: 1760000000000 + e.seq * 1000 }
           : e,
       ),
