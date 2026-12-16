@@ -63,7 +63,7 @@ test.describe('dragging a tab', () => {
 });
 
 test.describe('menus', () => {
-  test('a sidebar row menu offers Open, Add to this group, Open in new group and Open in new window', async ({
+  test('a sidebar row menu offers Open, Open in new tab, Open in new group and Open in new window', async ({
     page,
   }) => {
     await page.goto(HARNESS);
@@ -71,7 +71,7 @@ test.describe('menus', () => {
     const items = await page.getByRole('menu').getByRole('menuitem').allTextContents();
     expect(items.slice(0, 4)).toEqual([
       'Open',
-      'Add to this group',
+      'Open in new tab',
       'Open in new group',
       'Open in new window',
     ]);

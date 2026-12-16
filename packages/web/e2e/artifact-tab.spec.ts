@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import { groups, tabs } from './support/layout';
 
 // spec/14 § Artifacts — an artifact opens as a tab in the chat's own group
-// (a link in content is Add to this group). Its slim address row has reload, the
+// (a link in content is Open in new tab). Its slim address row has reload, the
 // title and file, and open-in-browser; back and forward are the top bar's.
 
 const HARNESS = '/app/dev-harness.html?chat=chat_artifact';

@@ -92,7 +92,7 @@ test.describe('file browser — redesigned tree', () => {
     await expect(page.getByTestId('tree-row-src/components/Panel.tsx')).toBeVisible();
   });
 
-  // spec/14 § Opening things: a file is Add to this group: a tab of its own beside the
+  // spec/14 § Opening things: a file is Open in new tab: a tab of its own beside the
   // Files tab, in the same group, which comes back when its tab is clicked.
   test("clicking a file opens its own tab next to the tree's, in the same group", async ({
     page,

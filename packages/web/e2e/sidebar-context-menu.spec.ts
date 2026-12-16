@@ -107,7 +107,7 @@ test.describe('sidebar row context menu', () => {
   test('⏎ on a focused item runs it, so the menu never needs a mouse', async ({ page }) => {
     const id = await firstRowId(page);
     await page.getByTestId(`chat-row-${id}`).click({ button: 'right' });
-    // Open, Add to this group, Open in new group, Open in new window, Rename and Duplicate chat sit between the first item and Pin.
+    // Open, Open in new tab, Open in new group, Open in new window, Rename and Duplicate chat sit between the first item and Pin.
     for (let i = 0; i < 6; i++) await page.keyboard.press('ArrowDown');
     await expect(page.getByTestId(`chat-context-menu-${id}-pin`)).toBeFocused();
     await page.keyboard.press('Enter');

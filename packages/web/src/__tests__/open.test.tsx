@@ -152,12 +152,7 @@ describe('useOpenable', () => {
     render(<Link />);
     fireEvent.contextMenu(screen.getByText('link'));
     const labels = screen.getAllByRole('menuitem').map((i) => i.textContent);
-    expect(labels).toEqual([
-      'Open',
-      'Add to this group',
-      'Open in new group',
-      'Open in new window',
-    ]);
+    expect(labels).toEqual(['Open', 'Open in new tab', 'Open in new group', 'Open in new window']);
     fireEvent.click(screen.getByText('Open in new group'));
     expect(groupsOf(store().root)).toHaveLength(2);
   });

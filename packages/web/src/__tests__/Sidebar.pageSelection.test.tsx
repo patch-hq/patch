@@ -171,7 +171,7 @@ describe('Sidebar selection tracks the page you are actually on', () => {
       within(screen.getByTestId('open-menu'))
         .getAllByRole('menuitem')
         .map((i) => i.textContent),
-    ).toEqual(['Open', 'Add to this group', 'Open in new group', 'Open in new window']);
+    ).toEqual(['Open', 'Open in new tab', 'Open in new group', 'Open in new window']);
   });
 
   it('leaves Triage out of the nav while its own switch is off', () => {
