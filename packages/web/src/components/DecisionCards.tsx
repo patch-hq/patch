@@ -116,6 +116,23 @@ export function DecisionDeck({ entries }: { entries: DeckEntry[] }): JSX.Element
     keepFocus.current = false;
     wrap.current?.querySelector<HTMLElement>('.decision')?.focus();
   }, [shownId]);
+  // A card that has just arrived takes the cursor, so its keys work at once, unless the user is
+  // typing somewhere: only an empty field (the composer, usually) or nothing at all gives it up.
+  const seen = useRef<ReadonlySet<string>>(new Set());
+  useEffect(() => {
+    const ids = entries.map((e) => e.card.id);
+    const arrived = ids.some((id) => !seen.current.has(id));
+    seen.current = new Set(ids);
+    if (!arrived || !shownId) return;
+    const active = document.activeElement;
+    const idle =
+      active === null ||
+      active === document.body ||
+      ((active instanceof HTMLTextAreaElement || active instanceof HTMLInputElement) &&
+        active.value === '' &&
+        !wrap.current?.contains(active));
+    if (idle) wrap.current?.querySelector<HTMLElement>('.decision')?.focus();
+  }, [entries, shownId]);
   const noteFocus = (): void => {
     keepFocus.current = wrap.current?.contains(document.activeElement) ?? false;
   };
