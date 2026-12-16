@@ -1,0 +1,14 @@
+{
+ "screens": [
+  {
+   "id": "phone",
+   "name": "Phone \u2014 call audio and mic",
+   "path": "phone.html"
+  },
+  {
+   "id": "desktop",
+   "name": "Desktop \u2014 call audio menu",
+   "path": "index.html"
+  }
+ ]
+}

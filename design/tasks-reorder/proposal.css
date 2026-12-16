@@ -1,0 +1,316 @@
+/* Tasks: reorder, drag feedback, New task, modals. New pieces only; the rest is real.css. */
+
+/* ---- Grip: shows on hover in the left gutter of a task row or area header ---- */
+.task-row,
+.task-area > .folder-head {
+  position: relative;
+}
+.drag-grip {
+  position: absolute;
+  left: -12px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: none;
+  color: var(--ink-faint);
+  cursor: grab;
+}
+.task-row:hover .drag-grip,
+.task-row.is-hover .drag-grip,
+.task-area > .folder-head:hover .drag-grip {
+  display: inline-flex;
+}
+.task-area > .folder-head .drag-grip {
+  left: 4px;
+}
+.sb-row {
+  cursor: grab;
+}
+
+/* ---- New task: a ghost task at the end of each area ---- */
+.add-task {
+  display: grid;
+  grid-template-columns: 18px 1fr;
+  align-items: center;
+  column-gap: 8px;
+  width: calc(100% - var(--sb-inset) - var(--sb-inset-right));
+  margin: 2px var(--sb-inset-right) 6px var(--sb-inset);
+  padding: 6px 14px;
+  border: 0;
+  background: transparent;
+  border-radius: var(--radius);
+  font: inherit;
+  font-size: var(--text-min);
+  color: var(--ink-3);
+  text-align: left;
+  cursor: pointer;
+}
+.add-task:hover {
+  background: var(--bg-soft);
+  color: var(--ink-2);
+}
+.add-task-tick {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 1.5px dashed var(--ink-faint);
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+}
+.add-task-tick svg {
+  width: 10px;
+  height: 10px;
+}
+
+/* ---- New area: header level, set apart from the areas by a rule ---- */
+.add-area-v2 {
+  width: calc(100% - 40px);
+  margin: 6px 20px 14px;
+  padding: 10px 0 4px;
+  border-top: 1px solid var(--line-soft);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  font-weight: 600;
+}
+
+/* ---- While dragging ---- */
+body.is-dragging,
+body.is-dragging * {
+  cursor: grabbing !important;
+}
+body.is-dragging .row-tools {
+  display: none !important;
+}
+
+/* The row being moved leaves a dashed hole behind. */
+.sb-row.drag-source {
+  outline: 1.5px dashed var(--line);
+  outline-offset: -2px;
+  background: transparent;
+}
+.sb-row.drag-source > * {
+  opacity: 0.25;
+}
+
+/* The task it will land in lights up as a whole, with a slot where it goes. */
+.task.drop-into {
+  background: var(--accent-tint);
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+  border-radius: var(--radius-lg, 10px);
+  margin: 2px 6px;
+  padding-bottom: 4px;
+}
+.task.drop-into .task-row {
+  margin-left: calc(var(--sb-inset) - 6px);
+  margin-right: calc(var(--sb-inset-right) - 6px);
+}
+.task.drop-into .task-tick {
+  border-color: var(--accent);
+}
+.drop-slot {
+  margin: 2px var(--sb-inset-right) 2px var(--sb-inset);
+  border: 1.5px dashed var(--accent);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  font-size: var(--text-min);
+  color: var(--accent-strong);
+  display: flex;
+  align-items: center;
+}
+.drop-slot > span {
+  opacity: 0.55;
+}
+.chat-slot {
+  height: 34px;
+  padding-left: 40px;
+  margin-left: calc(var(--sb-inset) - 6px);
+  margin-right: calc(var(--sb-inset-right) - 6px);
+}
+.task-slot {
+  height: 34px;
+  padding-left: 40px;
+  font-weight: 600;
+  margin-top: 6px;
+  margin-bottom: 6px;
+}
+.area-slot {
+  margin-top: 12px !important;
+  height: 34px;
+  margin: 6px 12px;
+  padding-left: 26px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  font-weight: 600;
+}
+
+/* The thing in your hand: the real row, lifted. */
+.drag-ghost {
+  position: fixed;
+  z-index: 50;
+  pointer-events: none;
+  background: var(--bg-elevated) !important;
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-lg);
+  transform: rotate(-1.2deg);
+  opacity: 0.97;
+}
+.drag-caption {
+  position: absolute;
+  right: 10px;
+  bottom: calc(100% + 4px);
+  white-space: nowrap;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--on-accent);
+  background: var(--accent);
+  padding: 2px 8px;
+  border-radius: 999px;
+  transform: rotate(1.2deg);
+}
+.task-ghost {
+  padding: 0;
+}
+.task-ghost .task-row {
+  margin: 0;
+}
+.area-ghost .folder-head {
+  padding-left: 26px;
+}
+
+/* A task being moved: its whole block becomes the hole. */
+.task.drag-source-task {
+  opacity: 0.3;
+}
+.task.drag-source-task .task-row {
+  outline: 1.5px dashed var(--line);
+  outline-offset: -2px;
+}
+
+/* Reordering areas folds every area to its header so the targets are short. */
+body.areas-folded .task-area:not([data-testid='tasks-unsorted']) > :not(.folder-head) {
+  display: none;
+}
+body.areas-folded .folder-head-count {
+  margin-left: auto;
+  padding-right: 4px;
+}
+.task-area.drag-source-area > .folder-head {
+  opacity: 0.3;
+  outline: 1.5px dashed var(--line);
+  outline-offset: -2px;
+  border-radius: var(--radius);
+  margin: 0 12px;
+  padding-left: 8px;
+}
+
+/* Near the top or bottom edge the list scrolls; the edge says so. */
+.autoscroll-edge {
+  position: fixed;
+  z-index: 49;
+  height: 44px;
+  pointer-events: none;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 4px;
+  padding-top: 4px;
+  background: linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--accent) 22%, transparent),
+    transparent
+  );
+  border-top: 2px solid var(--accent);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--accent-strong);
+}
+
+/* ---- Picker modal: every "choose one of these" is a modal, never a submenu ---- */
+.picker-modal {
+  max-width: 400px;
+  padding: 20px 20px 16px;
+}
+.picker-modal .modal-title {
+  margin-bottom: 2px;
+}
+.picker-sub {
+  margin: 0 0 12px;
+  color: var(--ink-3);
+  font-size: var(--text-min);
+}
+.picker-search {
+  position: relative;
+  display: block;
+  color: var(--ink-3);
+}
+.picker-search svg {
+  position: absolute;
+  left: 10px;
+  top: 14px;
+}
+.picker-search .prompt-modal-input {
+  padding-left: 32px;
+  margin-bottom: 8px;
+}
+.picker-search .prompt-modal-input:focus,
+.picker-search .prompt-modal-input {
+  border-color: var(--accent);
+  outline: none;
+}
+.picker-list {
+  max-height: 420px;
+  overflow: auto;
+  margin: 0 -8px;
+}
+.picker-sec {
+  padding: 10px 10px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+.picker-opt {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  font: inherit;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+.picker-opt:hover,
+.picker-opt.is-active {
+  background: var(--bg-soft);
+}
+.picker-opt.is-current {
+  font-weight: 600;
+}
+.picker-opt .menu-tick {
+  margin-left: auto;
+  color: var(--accent);
+}
+.picker-create {
+  color: var(--accent-strong);
+  margin-top: 4px;
+  border-top: 1px solid var(--line-soft);
+  border-radius: 0;
+  padding-top: 10px;
+}
+.picker-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+.picker-actions .spacer {
+  flex: 1;
+}
+.picker-out {
+  color: var(--ink-3);
+}
