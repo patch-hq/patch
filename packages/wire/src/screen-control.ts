@@ -28,6 +28,14 @@ export const ScreenBlocked = z
   .strict();
 export type ScreenBlocked = z.infer<typeof ScreenBlocked>;
 
+/**
+ * What the person at the computer does to allow a permission the system will not prompt for:
+ * the host opens the pane and shows its app in Finder, and they switch it on there.
+ */
+export function screenPermissionSteps(label: string): string {
+  return `Turn on Patch Host in Privacy & Security → ${label}. If it isn’t listed, drag it in from the Finder window that opens.`;
+}
+
 /** One host's screen control, as Settings → Computer use shows it. */
 export const ScreenUseStatus = z
   .object({

@@ -1,6 +1,11 @@
 import React from 'react';
 import { loggedOf } from '@patch/wire/rows';
-import { errorCopy, runningScreenCall, type ScreenUseStatus } from '@patch/wire';
+import {
+  errorCopy,
+  runningScreenCall,
+  screenPermissionSteps,
+  type ScreenUseStatus,
+} from '@patch/wire';
 import { api } from '../../../api/rest';
 import { type ChatEventEntry, useChatStore } from '../../../stores/chatStore';
 import { hostNameOf, usePresenceStore } from '../../../stores/presenceStore';
@@ -94,10 +99,12 @@ export function ScreenControlPermission({
   let note: string | undefined;
   if (!resolved) {
     chip = blocked ? <StateChip tone="warn">Needs {blocked.label}</StateChip> : undefined;
-    note = `Lets the agent use apps, mouse and keyboard.${blocked?.canOpenSettings ? ` ${where} will ask once.` : ''}`;
+    note = `Lets the agent use apps, mouse and keyboard.${blocked?.canOpenSettings ? ` You allow it once on ${where}.` : ''}`;
   } else if (waiting && blocked) {
     chip = <StateChip tone="warn">Waiting for {where}</StateChip>;
-    note = `Click Open System Settings on ${where} and switch on Patch Host under ${blocked.label}.`;
+    note = blocked.canOpenSettings
+      ? `On ${where}: ${screenPermissionSteps(blocked.label)}`
+      : `Someone at ${where} has to allow ${blocked.label}.`;
   } else if (approved) {
     chip = <StateChip tone="ok">{callRunning ? 'Ready' : 'Approved'}</StateChip>;
     note = callRunning ? 'The agent is carrying on.' : undefined;

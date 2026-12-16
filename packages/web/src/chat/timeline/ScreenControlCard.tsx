@@ -5,7 +5,12 @@
 
 import type { JSX } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { errorCopy, runningScreenCall, type ScreenUseStatus } from '@patch/wire';
+import {
+  errorCopy,
+  runningScreenCall,
+  screenPermissionSteps,
+  type ScreenUseStatus,
+} from '@patch/wire';
 import { loggedOf } from '@patch/wire/rows';
 import { api } from '../../api/rest.js';
 import { useChatStore, type ChatEventEntry } from '../../stores/chatStore.js';
@@ -88,7 +93,7 @@ export function ScreenControlCardBody({
   let note: string | null = null;
   if (!resolved) {
     tag = blocked ? <Tag>Needs {blocked.label}</Tag> : null;
-    note = `Lets the agent use apps, mouse and keyboard.${blocked?.canOpenSettings ? ` ${where} will ask once.` : ''}`;
+    note = `Lets the agent use apps, mouse and keyboard.${blocked?.canOpenSettings ? ` You allow it once on ${where}.` : ''}`;
   } else if (waiting && blocked) {
     tag = (
       <Tag>
@@ -96,7 +101,9 @@ export function ScreenControlCardBody({
         Waiting for {where}
       </Tag>
     );
-    note = `Click Open System Settings on ${where} and switch on Patch Host under ${blocked.label}.`;
+    note = blocked.canOpenSettings
+      ? `On ${where}: ${screenPermissionSteps(blocked.label)}`
+      : `Someone at ${where} has to allow ${blocked.label}.`;
   } else if (approved) {
     tag = <Tag ok>{callRunning ? 'Ready' : 'Approved'}</Tag>;
     note = callRunning ? 'The agent is carrying on.' : null;
