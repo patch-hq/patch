@@ -684,6 +684,13 @@ const PATCH_TOOLS: ToolCatalogEntry[] = [
     params: 'chatId: string, fromSeq?: number, limit?: number',
   },
   {
+    name: patchToolId('patch_device_log'),
+    label: 'patch_device_log',
+    category: 'patch',
+    description: "Pulls a paired phone or desktop's developer log onto this computer.",
+    params: 'device: string, since?: string',
+  },
+  {
     name: patchToolId('patch_host_log'),
     label: 'patch_host_log',
     category: 'patch',

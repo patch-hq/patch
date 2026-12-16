@@ -15,7 +15,6 @@ import android.media.audiofx.NoiseSuppressor
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
-import android.util.Log
 
 /**
  * The microphone at the host's canonical 16 kHz mono PCM16, read on its own
@@ -98,7 +97,7 @@ class MicCapture(private val ctx: Context, private val listener: Listener) {
     devices.joinToString(", ") { "${it.productName} (type ${it.type})" }
 
   private fun audioStopped(reason: String, detail: String) {
-    Log.i(TAG, "mic: audio stopped ($reason): $detail")
+    PatchLog.i(TAG, "mic: audio stopped ($reason): $detail")
     listener.onAudioStopped(reason, detail)
   }
 
@@ -157,7 +156,7 @@ class MicCapture(private val ctx: Context, private val listener: Listener) {
       stop()
       throw e
     }
-    Log.i(TAG, "mic: AudioRecord started (16kHz mono PCM16, VOICE_COMMUNICATION, echo cancel on, noise suppression and gain off)")
+    PatchLog.i(TAG, "mic: AudioRecord started (16kHz mono PCM16, VOICE_COMMUNICATION, echo cancel on, noise suppression and gain off)")
     val seen = java.util.concurrent.CountDownLatch(1)
     firstFrameSeen = seen
     val t = Thread({ readLoop(rec, seen) }, "patch-voice-mic")
@@ -192,7 +191,7 @@ class MicCapture(private val ctx: Context, private val listener: Listener) {
         if (n <= 0) {
           // ERROR_INVALID_OPERATION (-3) / ERROR_BAD_VALUE (-2) / DEAD_OBJECT.
           if (running) {
-            Log.e(TAG, "mic: read loop error: AudioRecord.read returned $n")
+            PatchLog.e(TAG, "mic: read loop error: AudioRecord.read returned $n")
             listener.onError("AudioRecord.read returned $n")
           }
           return
@@ -201,7 +200,7 @@ class MicCapture(private val ctx: Context, private val listener: Listener) {
       }
       if (!running) break
       if (firstFrame) {
-        Log.i(TAG, "mic: first PCM frame captured")
+        PatchLog.i(TAG, "mic: first PCM frame captured")
         firstFrame = false
         seen.countDown()
       }
@@ -282,7 +281,7 @@ class MicCapture(private val ctx: Context, private val listener: Listener) {
         )
     }
     if (result != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
-      Log.w(TAG, "mic: audio focus not granted (result=$result)")
+      PatchLog.w(TAG, "mic: audio focus not granted (result=$result)")
       return
     }
     focusGranted = true

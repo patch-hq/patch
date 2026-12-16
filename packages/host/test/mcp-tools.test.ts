@@ -202,6 +202,7 @@ describe('patch-tools MCP server — full client round-trip', () => {
         'patch_goal_set',
         'patch_history',
         'patch_host_log',
+        'patch_device_log',
         'patch_agent',
         'patch_agent_list',
         'patch_agent_send',

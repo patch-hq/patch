@@ -18,6 +18,7 @@ import { registerBrowser } from './browser.js';
 import { registerChats } from './chats.js';
 import { registerCrossChat } from './crossChat.js';
 import type { ControlDeps } from './deps.js';
+import { registerDeviceLog } from './deviceLog.js';
 import { registerDiag } from './diag.js';
 import { registerDocs } from './docs.js';
 import { registerDecisions } from './decisions.js';
@@ -99,6 +100,7 @@ export async function buildControl(deps: ControlDeps): Promise<FastifyInstance> 
   registerAccount(app, kit, deps);
   registerVoice(app, kit, deps);
   registerDecisions(app, kit, deps);
+  registerDeviceLog(app, kit, deps);
   registerDiag(app, kit, deps);
 
   return app;

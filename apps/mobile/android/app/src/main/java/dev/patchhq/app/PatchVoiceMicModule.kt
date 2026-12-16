@@ -1,7 +1,6 @@
 package dev.patchhq.app
 
 import android.util.Base64
-import android.util.Log
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
@@ -84,7 +83,7 @@ class PatchVoiceMicModule(private val ctx: ReactApplicationContext) :
       capture.awaitFirstFrame(3000)
       promise.resolve(null)
     } catch (e: Throwable) {
-      Log.e(TAG, "native mic: start failed: ${e.message}")
+      PatchLog.e(TAG, "native mic: start failed: ${e.message}")
       promise.reject("mic_unavailable", e.message, e)
     }
   }

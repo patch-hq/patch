@@ -18,7 +18,6 @@ import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.util.Base64
-import android.util.Log
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
@@ -321,7 +320,7 @@ class PatchDirectCallModule(private val ctx: ReactApplicationContext) :
         playing = promise
         t.play()
       } catch (e: Exception) {
-        Log.w(TAG, "direct call: playback failed: ${e.message}")
+        PatchLog.w(TAG, "direct call: playback failed: ${e.message}")
         track = null
         promise.reject("playback_failed", "the phone could not play the reply: ${e.message}", e)
       }
@@ -380,7 +379,7 @@ class PatchDirectCallModule(private val ctx: ReactApplicationContext) :
         t.play()
         promise.resolve(null)
       } catch (e: Exception) {
-        Log.w(TAG, "direct call: playback failed: ${e.message}")
+        PatchLog.w(TAG, "direct call: playback failed: ${e.message}")
         track = null
         promise.reject("playback_failed", "the phone could not play the reply: ${e.message}", e)
       }

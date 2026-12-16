@@ -1240,6 +1240,12 @@ export const api = {
       method: 'POST',
       body: { token, platform },
     }),
+  /** Answer a `device.log_request` with the developer log, or with why it could not be read. */
+  deviceLogUpload: (requestId: string, body: { content: string } | { error: string }) =>
+    request<{ ok: true }>(`/api/devices/log-upload/${encodeURIComponent(requestId)}`, {
+      method: 'POST',
+      body,
+    }),
   // Revoke the current surface (self, no id) or a specific surface/daemon id.
   revoke: (id?: string) =>
     request<{ ok: true }>('/api/auth/revoke', {

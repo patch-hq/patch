@@ -9,6 +9,7 @@
 // on every tab screen until the app ran out of memory. Reading the container
 // ref and listening for its own events never touches the store.
 
+import { devLog } from './devLog';
 import React from 'react';
 import { useNavigationContainerRef } from 'expo-router';
 import { pathFromRoute } from './viewPosition';
@@ -47,6 +48,7 @@ export function useCurrentRoute(): CurrentRoute {
   React.useEffect(() => {
     const update = (): void => {
       const next = read(ref);
+      devLog('nav', 'route', { pathname: next.pathname });
       // Same place, same state: keep the object so nothing re-renders.
       setCurrent((prev) =>
         prev.ready === next.ready && prev.pathname === next.pathname && prev.id === next.id

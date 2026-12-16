@@ -33,7 +33,7 @@ const EAS_PROJECT_ID = '07ef948a-199a-4689-ad8b-24d6b87300c4';
 const config: ExpoConfig = {
   name: 'Patch',
   slug: 'patch',
-  version: '0.3.5',
+  version: '0.3.6',
   icon: './assets/icon.png',
   orientation: 'portrait',
   scheme: 'patch',
@@ -208,7 +208,10 @@ const config: ExpoConfig = {
   // deliberate stop (force stop, install), which the JS logs instead of filing
   // as an unexpected exit; the JS calls the new name, so it must not reach a
   // 0.3.4 APK.
-  runtimeVersion: '0.3.5',
+  //
+  // 0.3.6: the developer log (plugins/withDeveloperLog.js): the JS calls PatchLog
+  // and throws when it is missing, so it must not reach a 0.3.5 APK.
+  runtimeVersion: '0.3.6',
   updates: {
     // Never contacted. The app points the updater at ITS server once paired
     // (src/lib/otaUpdates.ts), and nothing checks before that: there is no
@@ -318,6 +321,7 @@ const config: ExpoConfig = {
     './plugins/withShareIntent',
     './plugins/withImagePaste',
     './plugins/withCrashCapture',
+    './plugins/withDeveloperLog',
     './plugins/withReadyChip',
     './plugins/withHomeScreen',
     './plugins/withPhoneControl',

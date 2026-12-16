@@ -37,6 +37,8 @@ const ALLOWED_PREFIXES = [
   '/api/manager/home',
   // `patch surfaces list` — who is connected.
   '/api/presence',
+  // `patch logs pull` — a paired device's developer log.
+  '/api/devices',
   // `patch notify speak-test` — speak on one surface.
   '/api/speak-test',
 ];

@@ -10,7 +10,6 @@ import android.os.ParcelFileDescriptor
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
-import android.util.Log
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
@@ -98,7 +97,7 @@ class PatchSpeechModule(private val ctx: ReactApplicationContext) :
           }
         PatchVoiceMicModule.tap = { frame -> write(frame) }
         rec.startListening(intent)
-        Log.i(TAG, "phone recogniser: started ($language)")
+        PatchLog.i(TAG, "phone recogniser: started ($language)")
         promise.resolve(null)
       } catch (e: Throwable) {
         teardown()
@@ -203,7 +202,7 @@ class PatchSpeechModule(private val ctx: ReactApplicationContext) :
       }
 
       override fun onError(error: Int) {
-        Log.e(TAG, "phone recogniser: error $error")
+        PatchLog.e(TAG, "phone recogniser: error $error")
         emit("error", "${errorText(error)} (Android code $error)")
         main.post { teardown() }
       }

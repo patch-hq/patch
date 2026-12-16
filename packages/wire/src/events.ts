@@ -11610,6 +11610,21 @@ export const ChatSpeakEvent = z
   .strict();
 export type ChatSpeakEvent = z.infer<typeof ChatSpeakEvent>;
 
+/**
+ * Server → one surface: upload your developer log from `sinceMs` on (spec/21 §
+ * Developer logging) to `POST /api/devices/log-upload/:requestId`. Only sent
+ * while `developerLogging` is on. A surface that does not know this event
+ * stays silent and the request times out, which the asker is told.
+ */
+export const DeviceLogRequestEvent = z
+  .object({
+    type: z.literal('device.log_request'),
+    requestId: z.string().min(1),
+    sinceMs: z.number().int().nonnegative(),
+  })
+  .strict();
+export type DeviceLogRequestEvent = z.infer<typeof DeviceLogRequestEvent>;
+
 /** Surface → server: user accepted or declined. */
 export const ChatCallResponseEvent = z
   .object({
@@ -12394,6 +12409,7 @@ export const WireEvent = z.discriminatedUnion('type', [
   VoiceResultEvent,
   ChatCallRequestEvent,
   ChatSpeakEvent,
+  DeviceLogRequestEvent,
   ChatCallResponseEvent,
   ChatCallWinnerEvent,
   ChatCallTimeoutEvent,
@@ -12755,6 +12771,7 @@ export const EVENT_SCHEMAS = {
   'voice.result': VoiceResultEvent,
   'chat.call_request': ChatCallRequestEvent,
   'chat.speak': ChatSpeakEvent,
+  'device.log_request': DeviceLogRequestEvent,
   'chat.call_response': ChatCallResponseEvent,
   'chat.call_winner': ChatCallWinnerEvent,
   'chat.call_timeout': ChatCallTimeoutEvent,
