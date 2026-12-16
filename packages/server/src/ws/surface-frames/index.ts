@@ -1,7 +1,6 @@
 import {
   encode,
   isHostAddressedSurfaceEvent,
-  OUT_OF_BAND_SEQ,
   CLOSE_MALFORMED_FRAME,
   type WireEvent,
 } from '@patch/wire';
@@ -89,7 +88,6 @@ export class SurfaceFrames {
             code: 'host_not_registered',
             message: `no host registered with hostId: ${addressed}`,
           },
-          seq: OUT_OF_BAND_SEQ,
         }),
       );
       return;

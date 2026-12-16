@@ -30,7 +30,9 @@ export function replyFromRecord(
   if (!asked || asked.type !== 'chat.message') return { state: 'waiting' };
   const at = asked.seq;
   const error = events.find(
-    (e) => e.type === 'chat.error' && (e.causeSeq !== undefined ? e.causeSeq === at : e.seq > at),
+    (e) =>
+      e.type === 'chat.error' &&
+      (e.causeSeq !== undefined ? e.causeSeq === at : e.seq !== undefined && e.seq > at),
   );
   if (error?.type === 'chat.error') return { state: 'failed', message: error.error.message };
   const ended = store.turns(chatId).find((t) => t.ended !== undefined && t.ended.seq >= at)?.ended;

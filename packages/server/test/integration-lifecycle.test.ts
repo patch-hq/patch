@@ -10,12 +10,7 @@ import type { AddressInfo } from 'node:net';
 import pino from 'pino';
 import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
 import { WireTestClient } from '@patch/wire/test-client';
-import {
-  OUT_OF_BAND_SEQ,
-  type WireEvent,
-  type ChatErrorCode,
-  WIRE_PROTOCOL_VERSION,
-} from '@patch/wire';
+import { type WireEvent, type ChatErrorCode, WIRE_PROTOCOL_VERSION } from '@patch/wire';
 import { Daemon } from '../../host/src/chatRunner.js';
 import { ChatNotFoundError, FolderNotFoundError } from '../../host/src/chat/errors.js';
 import { createMetaStore } from '../../host/src/meta.js';
@@ -92,10 +87,8 @@ class WiredHostLink implements HostLink {
     } catch (err) {
       // Mirror the REAL host control path (packages/host/src/index.ts):
       // classify the error code and allocate the seq through the host's
-      // `allocErrorSeq` so an out-of-band spawn-time error carries the same
-      // OUT_OF_BAND_SEQ (-1) the production path emits. This is what proves the
-      // wire `chat.error.seq` schema admits the sentinel (regression: it used
-      // to require nonnegative, so the server dropped the frame on decode).
+      // `allocErrorSeq` so an out-of-band spawn-time error carries no seq, as the
+      // production path emits.
       const code: ChatErrorCode =
         err instanceof FolderNotFoundError
           ? 'folder_not_found'
@@ -379,10 +372,10 @@ describe('integration: spawn → message → pin → archive → resume → repl
       expect(failBody.chatId).toBeUndefined();
 
       // And the chat.error ALSO fans out over /ws — it must not be silently
-      // dropped on decode (the OUT_OF_BAND_SEQ regression). seq is the sentinel.
+      // dropped on decode. It has no seq.
       const errEvent = await errorPromise;
       expect(errEvent.error.code).toBe('folder_not_found');
-      expect(errEvent.seq).toBe(OUT_OF_BAND_SEQ);
+      expect(errEvent.seq).toBeUndefined();
       await c1.close();
     } finally {
       await built.app.close();

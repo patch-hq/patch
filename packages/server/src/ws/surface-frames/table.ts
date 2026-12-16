@@ -1,4 +1,4 @@
-import { encode, OUT_OF_BAND_SEQ, type WireEvent } from '@patch/wire';
+import { encode, type WireEvent } from '@patch/wire';
 import type { Logger } from 'pino';
 import type { ConnectedSurface } from '../../areas/connections.js';
 
@@ -20,7 +20,7 @@ export function rows<T extends FrameType>(types: readonly T[], handler: Handler<
 
 /**
  * Refuse a surface frame with a named reason. Control errors carry
- * `OUT_OF_BAND_SEQ`: they are not part of any chat's replayable stream.
+ * no seq: they are not part of any chat's replayable stream.
  */
 export function sendControlError(
   conn: ConnectedSurface,
@@ -33,7 +33,6 @@ export function sendControlError(
       type: 'chat.error',
       chatId,
       error: { code, message },
-      seq: OUT_OF_BAND_SEQ,
     }),
   );
 }

@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { heldMessageExpiredText, OUT_OF_BAND_SEQ, SESSION_HOST_PROTOCOL } from '@patch/wire';
+import { heldMessageExpiredText, SESSION_HOST_PROTOCOL } from '@patch/wire';
 import type { BuildOptions } from '../app.js';
 import { attachApiRpcBridge } from '../api-rpc-bridge.js';
 import { registerCrossHostBridge } from '../cross-host.js';
@@ -115,7 +115,6 @@ export function buildHubArea(
         type: 'chat.error',
         chatId,
         error: { code: 'held_message_expired', message: text },
-        seq: OUT_OF_BAND_SEQ,
       });
     },
     dataDir: accountDir,

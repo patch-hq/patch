@@ -12,7 +12,6 @@ import {
   isWireEvent,
   assertValidPermissionResponse,
   EVENT_SCHEMAS,
-  OUT_OF_BAND_SEQ,
   WireDecodeError,
   type WireEvent,
   type WireEventType,
@@ -2263,26 +2262,18 @@ describe('codec', () => {
     expect(() => decode(JSON.stringify(bad))).toThrow(WireDecodeError);
   });
 
-  test('chat.error round-trips with OUT_OF_BAND_SEQ (-1) — spawn-time error', () => {
-    // Regression: the host emits a spawn-time `chat.error` (folder_not_found)
-    // with seq=OUT_OF_BAND_SEQ when no chat context exists. The schema used to
-    // require nonnegative seq, so the server dropped the frame on decode and the
-    // error never reached the surface (silent failure). The codec must now
-    // round-trip it intact.
-    expect(OUT_OF_BAND_SEQ).toBe(-1);
+  test('a chat.error outside any stream has no seq, and goes out as -1 for peers below protocol 14', () => {
     const ev: WireEvent = {
       type: 'chat.error',
       chatId: 'pending-spawn',
       error: { code: 'folder_not_found', message: 'folder does not exist: /tmp/nope' },
-      seq: OUT_OF_BAND_SEQ,
     };
-    const decoded = decode(encode(ev));
-    expect(decoded).toEqual(ev);
+    expect(JSON.parse(encode(ev))).toMatchObject({ seq: -1 });
+    expect(decode(encode(ev))).toEqual(ev);
+    expect(decode(JSON.stringify({ ...ev, seq: -1 }))).toEqual(ev);
   });
 
-  test('only chat.error may carry a negative seq; chat.message still rejects -1', () => {
-    // The sentinel is scoped to chat.error. A negative seq on a real stream
-    // event remains a hard decode error.
+  test('chat.message still rejects a seq of -1', () => {
     const badMessage = {
       type: 'chat.message',
       chatId: 'c1',
@@ -2291,7 +2282,7 @@ describe('codec', () => {
       seq: -1,
     };
     expect(() => decode(JSON.stringify(badMessage))).toThrow(WireDecodeError);
-    // And -2 is rejected even on chat.error (only -1 is the sentinel floor).
+    // And -2 is rejected on chat.error too.
     const tooNegative = {
       type: 'chat.error',
       chatId: 'c1',

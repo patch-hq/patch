@@ -96,18 +96,6 @@ import { ChatTitles } from './chat/titles.js';
 import { ChatWakes } from './chat/wakes.js';
 import { ChatWatches } from './chat/watches.js';
 
-/**
- * Sentinel seq for control-path `chat.error` events emitted when no chat
- * context exists (F4). Negative so a surface's replay logic — which only ever
- * sees `seq >= 0` for real persisted stream events — won't mistake it for a
- * gap-fill or reuse it. See `allocErrorSeq`.
- *
- * Single source of truth lives in `@patch/wire` (the wire `ChatErrorEvent.seq`
- * schema admits this exact sentinel); re-exported here for daemon-local use.
- */
-
-export { OUT_OF_BAND_SEQ } from '@patch/wire';
-import { OUT_OF_BAND_SEQ } from '@patch/wire';
 import { ChatLog, HistoryWriteError } from './chatLog.js';
 import { readTrack } from './readTrack.js';
 import { recordEntries, turnBoundaryOf } from './recordEntries.js';
@@ -901,7 +889,6 @@ export class Daemon implements ChatContext {
         type: 'chat.error',
         chatId,
         error: { code: 'history_write_failed', message },
-        seq: OUT_OF_BAND_SEQ,
         ...(causeSeq !== undefined ? { causeSeq } : {}),
       },
       { skipHistory: true },

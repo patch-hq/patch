@@ -25,7 +25,6 @@ import {
   encode,
   isInboxEvent,
   isOutboxEvent,
-  OUT_OF_BAND_SEQ,
   type ChatForkRequestEvent,
   type ChatInputEvent,
   type ChatSideRequestEvent,
@@ -475,7 +474,6 @@ export class InboundHostLink implements HostLink {
             code: 'record_refused',
             message: said,
           },
-          seq: OUT_OF_BAND_SEQ,
         };
         fanOut(this.eventHandlers, notice, null, (err) =>
           this.opts.logger.error({ err: err.message, type: notice.type }, 'event handler threw'),
@@ -707,7 +705,6 @@ export class InboundHostLink implements HostLink {
             ? "This chat's host is not known to the server. Message not sent."
             : `This chat's host is not known to the server (${names.join(' or ')} offline). Message not sent.`,
       },
-      seq: OUT_OF_BAND_SEQ,
       forSurfaceId: surfaceId,
     };
     fanOut(this.eventHandlers, notice, null, (err) =>

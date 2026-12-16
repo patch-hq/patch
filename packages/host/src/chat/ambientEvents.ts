@@ -45,7 +45,7 @@ export class AmbientEvents implements ChatEventsPort {
   closeTurn: ChatEvents['closeTurn'] = (chatId, outcome, error, usage, stoppedBy, ctx) =>
     this.events.closeTurn(chatId, outcome, error, usage, stoppedBy, this.ctx(chatId, ctx));
 
-  allocErrorSeq = (chatId: string): number => this.events.allocErrorSeq(chatId);
+  allocErrorSeq = (chatId: string): number | undefined => this.events.allocErrorSeq(chatId);
   mirrorSeq = (chatId: string): void => this.events.mirrorSeq(chatId);
   flush = (): void => this.events.flush();
   historyFailure: ChatEvents['historyFailure'] = (chatId) => this.events.historyFailure(chatId);

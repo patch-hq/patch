@@ -1,6 +1,6 @@
 import { artifactRefOf } from '../artifact-ref.js';
 import { isHostAway } from '../chat-status-label.js';
-import { isTransientChatError, OUT_OF_BAND_SEQ, type WireEvent } from '../events.js';
+import { isTransientChatError, type WireEvent } from '../events.js';
 import { isRecoveryNotice } from '../recovery-line.js';
 import { isTurnFailureCode } from '../turn-failure.js';
 import { isLogged, isTurnStart, type Entry, type HeldEntry } from './entry.js';
@@ -272,7 +272,7 @@ function onDelta(w: Work, e: Of<'chat.message_delta'>): void {
  * itself is its own row at its own seq, so it follows everything the turn drew
  * and, once the turn is re-sent, stays on the attempt that failed.
  */
-function markFailedTurn(w: Work, e: Of<'chat.error'>): boolean {
+function markFailedTurn(w: Work, e: Of<'chat.error'> & { seq: number }): boolean {
   if (lastIndexWhere(w.live, (x) => x.turnFailure?.seq === e.seq) >= 0) return true;
   const named = (x: Entry): boolean =>
     x.kind === 'message' &&
@@ -311,14 +311,21 @@ function onError(w: Work, e: Of<'chat.error'>): void {
   if (isTransientChatError(e.error.code) && (state === 'running' || state === 'waiting_for_user')) {
     return;
   }
-  if (isTurnFailureCode(e.error.code) && markFailedTurn(w, e)) return;
-  // Out-of-band errors share a sentinel seq, so identity is (seq, code, message).
-  const key = `e${e.seq}:${e.error.code}:${e.error.message}`;
-  const attempt = attemptAt(w, e.seq);
+  if (
+    e.seq !== undefined &&
+    isTurnFailureCode(e.error.code) &&
+    markFailedTurn(w, { ...e, seq: e.seq })
+  ) {
+    return;
+  }
+  // An error outside the stream has no seq, so identity is (seq, code, message) and it takes its place after what is held.
+  const key = `e${e.seq ?? ''}:${e.error.code}:${e.error.message}`;
+  const rank = e.seq ?? afterLast(w);
+  const attempt = attemptAt(w, rank);
   appendOnce(w, {
     key,
-    seq: e.seq,
-    rank: e.seq === OUT_OF_BAND_SEQ ? afterLast(w) : e.seq,
+    seq: rank,
+    rank,
     kind: 'error',
     errorCode: e.error.code,
     content: e.error.message,
