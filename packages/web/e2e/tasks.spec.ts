@@ -309,6 +309,8 @@ test.describe('Tasks grouping', () => {
 
   test('a task with no chats has its + reachable by keyboard', async ({ page }) => {
     await openTasks(page);
+    // :focus-within only matches in a page the browser counts as focused; CI runs shards headless.
+    await page.bringToFront();
     await page.getByTestId('task-tick-task-timesheet').focus();
     await page.keyboard.press('Tab');
     const add = page.getByTestId('task-new-chat-task-timesheet');
