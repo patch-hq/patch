@@ -38,7 +38,11 @@ export function MessageMarkdown({
   if (role === 'user' && /(^|\s)\/[A-Za-z]/.test(content)) {
     return <UserSkillMarkdown chatId={chatId} content={content} streaming={streaming} />;
   }
-  return <Markdown content={content} streaming={streaming} />;
+  return (
+    <SkillRefChatContext.Provider value={chatId}>
+      <Markdown content={content} streaming={streaming} />
+    </SkillRefChatContext.Provider>
+  );
 }
 
 function UserSkillMarkdown({

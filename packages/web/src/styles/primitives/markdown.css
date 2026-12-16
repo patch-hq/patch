@@ -22,6 +22,18 @@
 .md a {
   color: var(--accent-strong);
 }
+.md .md-path-link {
+  font: inherit;
+  color: var(--accent-strong);
+  background: none;
+  border: 0;
+  padding: 0;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+  text-align: inherit;
+  overflow-wrap: anywhere;
+}
 .md h1,
 .md h2,
 .md h3,
