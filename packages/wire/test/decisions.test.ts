@@ -95,6 +95,22 @@ describe('DecisionCardInput', () => {
   });
 });
 
+describe('note-only answers', () => {
+  it('a note alone answers a yes/no or choice card, and reads as none of these', () => {
+    const yesno = { kind: 'yesno' as const, title: 'Merge?' };
+    const choice = { kind: 'choice' as const, title: 'Which?', options: ['A', 'B'] };
+    expect(decisionAnswerProblem(yesno, { action: 'answer', note: 'neither' })).toBeNull();
+    expect(decisionAnswerProblem(choice, { action: 'answer', note: 'neither' })).toBeNull();
+    expect(decisionAnswerProblem(choice, { action: 'answer', note: '  ' })).not.toBeNull();
+    expect(
+      decisionAnswerProblem({ ...choice, multi: true }, { action: 'answer', note: 'none' }),
+    ).toBeNull();
+    const text = formatDecisionTurn(choice, { action: 'answer', note: 'neither' });
+    expect(text).toBe('[Decision] Which?\nOptions: A | B\nAnswer: None of these\nNote: neither');
+    expect(parseDecisionTurn(text)).toMatchObject({ answer: 'None of these', note: 'neither' });
+  });
+});
+
 describe('decisionAnswerProblem', () => {
   const yesno = { kind: 'yesno' as const, labels: ['Send', "Don't send"] as [string, string] };
   const choice = { kind: 'choice' as const, options: ['A', 'B', 'C'] };
