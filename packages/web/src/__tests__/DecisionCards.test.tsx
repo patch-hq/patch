@@ -289,11 +289,11 @@ describe('round 2: keys, note-only answers, Pad preview', () => {
     expect(d.getAttribute('title')).toContain('Agent receives no response');
   });
 
-  it('← / → step the cards and Esc dismisses, when the card has focus', async () => {
+  it('⇧← / ⇧→ step the cards and Esc dismisses, when the card has focus', async () => {
     render(<ChatDecisionCards chatId="c1" decisions={[choice, text]} />);
-    fireEvent.keyDown(card(), { key: 'ArrowRight' });
+    fireEvent.keyDown(card(), { key: 'ArrowRight', shiftKey: true });
     expect(screen.getByTestId('decision-title').textContent).toBe('Budget?');
-    fireEvent.keyDown(card(), { key: 'ArrowLeft' });
+    fireEvent.keyDown(card(), { key: 'ArrowLeft', shiftKey: true });
     expect(screen.getByTestId('decision-title').textContent).toBe('Colour?');
     fireEvent.keyDown(card(), { key: 'Escape' });
     await waitFor(() =>
@@ -480,9 +480,40 @@ describe('round 2: keys, note-only answers, Pad preview', () => {
   it('with nothing focused, the keys still reach the only card on screen', async () => {
     render(<ChatDecisionCards chatId="c1" decisions={[choice, text]} />);
     (document.activeElement as HTMLElement | null)?.blur();
-    fireEvent.keyDown(document.body, { key: 'ArrowRight' });
+    fireEvent.keyDown(document.body, { key: 'ArrowRight', shiftKey: true });
     expect(screen.getByTestId('decision-title').textContent).toBe('Budget?');
     expect(document.activeElement).toBe(card());
+  });
+
+  it('← / → walk the answer buttons, and Enter presses the one with focus', async () => {
+    render(<ChatDecisionCards chatId="c1" decisions={[text, choice]} />);
+    card().focus();
+    fireEvent.keyDown(card(), { key: 'ArrowRight' });
+    expect(document.activeElement).toBe(screen.getByTestId('decision-nothing'));
+    // Send is disabled with no answer typed, so → stays on Nothing to add.
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowRight' });
+    expect(document.activeElement).toBe(screen.getByTestId('decision-nothing'));
+    expect(screen.getByTestId('decision-title').textContent).toBe('Budget?');
+    fireEvent.click(document.activeElement!);
+    await waitFor(() =>
+      expect(settleDecision).toHaveBeenCalledWith('c1', 'd4', {
+        action: 'answer',
+        text: 'Nothing to add',
+      }),
+    );
+  });
+
+  it('← / → walk the options of a choice card through to Send note', () => {
+    render(<ChatDecisionCards chatId="c1" decisions={[choice]} />);
+    card().focus();
+    fireEvent.keyDown(card(), { key: 'ArrowRight' });
+    expect(document.activeElement?.textContent).toContain('Red');
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowRight' });
+    expect(document.activeElement?.textContent).toContain('Blue');
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowLeft' });
+    expect(document.activeElement?.textContent).toContain('Red');
+    fireEvent.keyDown(card(), { key: 'ArrowLeft' });
+    expect(document.activeElement?.textContent).toContain('Blue');
   });
 
   it('a focused field elsewhere keeps the card keys to itself', () => {

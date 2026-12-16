@@ -340,11 +340,37 @@ function DecisionCard({
   // Enter's action: the note row's send, or "Got it" on an answer card.
   const enter = (): void => (isAnswer ? gotIt() : send());
 
+  const self = useRef<HTMLDivElement>(null);
+  // ← / → walk the answer buttons (options, Nothing to add, Send, Got it); Enter presses the
+  // one with focus. From the card itself → lands on the first and ← on the last.
+  const moveAcross = (step: 1 | -1, from: Element | null): boolean => {
+    const buttons = Array.from(
+      self.current?.querySelectorAll<HTMLButtonElement>('.dc-foot button:not(:disabled)') ?? [],
+    );
+    if (buttons.length === 0) return false;
+    const at = buttons.indexOf(from as HTMLButtonElement);
+    const next =
+      at === -1
+        ? step === 1
+          ? 0
+          : buttons.length - 1
+        : Math.min(buttons.length - 1, Math.max(0, at + step));
+    buttons[next]!.focus();
+    return true;
+  };
+
   // The card's own keys, once nothing is being typed. True when the key was used.
-  const cardKey = (key: string): boolean => {
-    if (key === 'ArrowLeft' && position.index > 0) onPrev();
-    else if (key === 'ArrowRight' && position.index < position.count - 1) onNext();
-    else if (key === 'Escape') onSettle({ action: 'dismiss' });
+  const cardKey = (key: string, shift: boolean, from: Element | null): boolean => {
+    if (shift) {
+      // ⇧← / ⇧→ step the cards.
+      if (key === 'ArrowLeft' && position.index > 0) onPrev();
+      else if (key === 'ArrowRight' && position.index < position.count - 1) onNext();
+      else return false;
+      return true;
+    }
+    if (key === 'ArrowLeft') return moveAcross(-1, from);
+    if (key === 'ArrowRight') return moveAcross(1, from);
+    if (key === 'Escape') onSettle({ action: 'dismiss' });
     else if (/^[1-9]$/.test(key) && (card.kind === 'yesno' || card.kind === 'choice'))
       pick(Number(key) - 1);
     else if (key === 'Enter') enter();
@@ -377,27 +403,29 @@ function DecisionCard({
     }
     // Enter on a button inside the card presses that button, not the card's send.
     if (e.key === 'Enter' && e.target !== e.currentTarget) return;
-    if (e.shiftKey) return;
-    if (cardKey(e.key)) e.preventDefault();
+    const arrow = e.key === 'ArrowLeft' || e.key === 'ArrowRight';
+    if (e.shiftKey && !arrow) return;
+    if (cardKey(e.key, e.shiftKey, e.target as Element)) e.preventDefault();
   };
 
   // With nothing focused, the card's keys reach it anyway, as long as it is the only card on
   // screen and no dialog is open. Focus in a field (the composer) keeps its keys to itself.
-  const self = useRef<HTMLDivElement>(null);
   const cardKeyRef = useRef(cardKey);
   cardKeyRef.current = cardKey;
   const lightboxOpen = lightbox !== null;
   useEffect(() => {
     if (lightboxOpen) return;
     const onWindowKey = (e: globalThis.KeyboardEvent): void => {
-      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
+      const arrow = e.key === 'ArrowLeft' || e.key === 'ArrowRight';
+      if (e.shiftKey && !arrow) return;
       if (e.isComposing) return;
       if (e.target !== document.body) return;
       if (document.querySelectorAll('.decision').length !== 1) return;
       if (document.querySelector('[role="dialog"], [aria-modal="true"]')) return;
       // Focus first, so the deck hands focus on to whichever card comes next.
       self.current?.focus();
-      if (cardKeyRef.current(e.key)) e.preventDefault();
+      if (cardKeyRef.current(e.key, e.shiftKey, self.current)) e.preventDefault();
       else self.current?.blur();
     };
     window.addEventListener('keydown', onWindowKey);
