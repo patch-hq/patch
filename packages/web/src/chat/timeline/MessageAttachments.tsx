@@ -6,6 +6,7 @@ import { isVoiceTool } from '@patch/wire';
 import type { ChatEventEntry, LocalAttachment } from '../../stores/chatStore.js';
 import { artifactRef } from '../../lib/artifactRef.js';
 import { PadCard, padIdOfArtifact } from '../../components/PadCard.js';
+import { ViewCard, viewIdOfArtifact } from '../../components/ViewCard.js';
 import { FileText, LayoutTemplate, Check } from 'lucide-react';
 import { McpAppCard } from '../../components/McpAppCard.js';
 import { parseMcpToolName } from '../../lib/mcpApps.js';
@@ -25,6 +26,10 @@ export function ArtifactCard({
   const padId = padIdOfArtifact(entry.artifactId);
   if (padId !== null) {
     return <PadCard padId={padId} title={entry.artifactTitle ?? padId} />;
+  }
+  const viewId = viewIdOfArtifact(entry.artifactId);
+  if (viewId !== null) {
+    return <ViewCard viewId={viewId} title={entry.artifactTitle ?? viewId} chatId={chatId} />;
   }
   const url = entry.artifactUrl ?? '';
   return (

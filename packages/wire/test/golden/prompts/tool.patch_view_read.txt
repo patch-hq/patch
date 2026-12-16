@@ -1,0 +1,1 @@
+Read a View of this chat — its data and the user's marks on every item (verdict yes/no and note) — or, without viewId, list this chat's Views. Marks the user has not sent yet are counted as unsent; they only reach you as a [View] message when the user presses Send in the View.

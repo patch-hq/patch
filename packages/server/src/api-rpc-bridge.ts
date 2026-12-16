@@ -31,6 +31,8 @@ const ALLOWED_PREFIXES = [
   '/api/threads',
   // spec/16 § Who is speaking — `patch voice recent`/`enrol`, so the Manager can enrol someone.
   '/api/voice',
+  // spec/14 § Views — the agent's patch_view_* tools.
+  '/api/views',
   // spec/06 § Finished chats — `patch threads finished` / `send-finished`.
   '/api/manager/finished',
   // `patch manager home` — read or move the Manager's home host.

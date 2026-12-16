@@ -32,6 +32,7 @@ const samples: Ref[] = [
   { kind: 'inbox' },
   { kind: 'waiting' },
   { kind: 'artifact', chatId: 'c1', artifactId: 'art 1' },
+  { kind: 'view', chatId: 'c1', viewId: 'v 1' },
   { kind: 'lifecycle', section: 'archived' },
   { kind: 'lifecycle', section: 'snoozed', folder: '/p/a', host: 'h1' },
 ];

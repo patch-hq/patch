@@ -16,6 +16,7 @@ import { registerReach } from './reach.js';
 import { registerDecisions } from './decisions.js';
 import { registerArtifacts } from './artifacts.js';
 import { registerPads } from './pads.js';
+import { registerViews } from './views.js';
 import { registerVoice } from './voice.js';
 import { wrapRegisterTool } from './register.js';
 import { routeRequest, withRetry } from './transport.js';
@@ -111,6 +112,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
     registerDecisions,
     registerArtifacts,
     registerPads,
+    registerViews,
     registerVoice,
   ]) {
     register(ctx);
