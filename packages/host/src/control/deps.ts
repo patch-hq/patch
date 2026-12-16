@@ -16,6 +16,8 @@ import type { WebhooksDeps } from './webhooks.js';
 
 export interface AppDeps {
   logger?: boolean;
+  /** Where routine request lines go instead of the main log. */
+  accessLog?: { path: string; logger: import('pino').Logger };
   /**
    * The bearer key gating EVERY route on this socket except `/healthz`
    * (spec/02 § Control IPC). Minted by the host on each start and written to

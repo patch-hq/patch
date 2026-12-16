@@ -17,6 +17,7 @@ type Host = Parameters<typeof localHostControls>[0];
 
 export interface ControlDeps {
   socketPath: string;
+  accessLogPath: string;
   logger: Logger;
   lifecycle: Lifecycle;
   settings: HostSettings;
@@ -59,6 +60,7 @@ export async function assembleControl(d: ControlDeps) {
   const app = await buildControl({
     toolPromptOverrides: () => prompts.editsWithPrefix('tool.', 'tools.'),
     logger: true,
+    accessLog: { path: d.accessLogPath, logger },
     daemon,
     localKey,
     jobs,

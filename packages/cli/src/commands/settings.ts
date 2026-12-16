@@ -226,6 +226,7 @@ export function parseOwnSettingValue(setting: OwnSetting, raw: string): number {
 /** `permission-mode` → `permissionModeDefault`, and the few other CLI names. */
 const SETTING_KEYS: Record<string, string> = {
   timezone: 'timezone',
+  'developer-logging': 'developerLogging',
   'permission-mode': 'permissionModeDefault',
   'default-model': 'defaultModel',
   'agent-default-model': 'agentDefaultModel',
@@ -290,7 +291,7 @@ const SETTING_KEYS: Record<string, string> = {
 };
 
 /** On/off settings that are absent until first set, so their kind cannot be read from the stored value. */
-const SWITCH_FIELDS = new Set(['directCallTurnEndQuietEnabled']);
+const SWITCH_FIELDS = new Set(['directCallTurnEndQuietEnabled', 'developerLogging']);
 
 /**
  * Settings that live inside `voiceConfig`: the CLI name, then the field in it.
