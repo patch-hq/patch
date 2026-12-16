@@ -1766,6 +1766,31 @@ describe('JobDispatcher', () => {
       disp.close();
     });
 
+    it('a continue fire into a chat its host no longer has spawns it again instead of dropping the work', () => {
+      const { link, disp } = setup();
+      const job = makeJob({
+        id: JOB_ID,
+        action: { type: 'continue', hostId: 'd1', folder: '/work', prompt: 'go' },
+      });
+      disp.dispatch(job, {}, 'webhook');
+      const chatId = (link.sent[0]?.event as { chatId: string }).chatId;
+      link.emit({ type: 'chat.spawned', chatId, hostId: 'd1', folder: '/work' });
+      disp.dispatch(job, {}, 'webhook');
+      expect(link.sent.at(-1)?.event.type).toBe('chat.input');
+
+      link.emit({
+        type: 'chat.error',
+        chatId,
+        error: { code: 'chat_not_found', message: `no such chat: ${chatId}` },
+        seq: 4,
+      });
+
+      const spawns = link.sent.filter((x) => x.event.type === 'chat.spawn_request');
+      expect(spawns).toHaveLength(2);
+      expect((spawns[1]?.event as { chatId: string }).chatId).toBe(chatId);
+      disp.close();
+    });
+
     it('a spawn-action chat error is never retried — a spawn creates its own chat', () => {
       const { link, disp } = setup();
       const result = disp.dispatch(makeJob({ id: JOB_ID }), {}, 'webhook');
