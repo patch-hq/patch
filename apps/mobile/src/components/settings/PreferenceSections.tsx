@@ -62,6 +62,7 @@ import { HANDS_FREE_FOLLOW_UP_CHOICES } from '@patch/wire/audio';
 type DictationPauseChoice = (typeof DICTATION_PAUSE_CHOICES)[number];
 import { SettingsSection } from '../SettingsSection';
 import { VoiceDevicesRows } from './DevicesSections';
+import { VoiceOnlyAppSection } from './VoiceOnlyAppSection';
 import { SpokenSpeechRows } from './SpokenSpeech';
 import {
   AgentsCallingRows,
@@ -619,6 +620,7 @@ export function VoicePage(): React.ReactElement {
           <SpeakersRows />
         </SettingsSection>
       ) : null}
+      <VoiceOnlyAppSection />
       <WithSettings testID="voice-more">
         {(data) => <MoreSection preferences={data.preferences} open={open} onOpen={toggle} />}
       </WithSettings>

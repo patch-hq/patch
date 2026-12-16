@@ -1,0 +1,37 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+  <application>
+    <!-- Home-screen widgets and the launcher shortcuts that open patch:// links. -->
+    <service android:name="dev.patchhq.app.UnreadRowsService" tools:node="remove"/>
+    <receiver android:name="dev.patchhq.app.CallWidgetProvider" tools:node="remove"/>
+    <receiver android:name="dev.patchhq.app.UnreadWidgetProvider" tools:node="remove"/>
+    <!-- The incoming-call ringing: Patch Voice never rings (spec/07 § Voice-only app). -->
+    <service android:name="io.wazo.callkeep.VoiceConnectionService" tools:node="remove"/>
+    <activity android:name=".MainActivity">
+      <meta-data android:name="android.app.shortcuts" tools:node="remove"/>
+      <!-- The patch:// scheme: Patch Voice answers patch-voice:// only. -->
+      <intent-filter tools:node="remove">
+        <action android:name="android.intent.action.VIEW"/>
+        <category android:name="android.intent.category.DEFAULT"/>
+        <category android:name="android.intent.category.BROWSABLE"/>
+        <data android:scheme="patch"/>
+      </intent-filter>
+      <!-- The share sheet. -->
+      <intent-filter tools:node="remove">
+        <action android:name="android.intent.action.SEND"/>
+        <category android:name="android.intent.category.DEFAULT"/>
+        <data android:mimeType="*/*"/>
+      </intent-filter>
+      <intent-filter tools:node="remove">
+        <action android:name="android.intent.action.SEND_MULTIPLE"/>
+        <category android:name="android.intent.category.DEFAULT"/>
+        <data android:mimeType="*/*"/>
+      </intent-filter>
+      <intent-filter>
+        <action android:name="android.intent.action.VIEW"/>
+        <category android:name="android.intent.category.DEFAULT"/>
+        <category android:name="android.intent.category.BROWSABLE"/>
+        <data android:scheme="patch-voice"/>
+      </intent-filter>
+    </activity>
+  </application>
+</manifest>

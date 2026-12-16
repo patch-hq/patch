@@ -302,6 +302,19 @@ describe('POST /api/auth/pair/code', () => {
     }
   });
 
+  it('pairs Patch Voice as a voice-app surface', async () => {
+    const { app, start, redeem, registry } = await setup();
+    try {
+      const { code } = (await start()).json() as { code: string };
+      const res = await redeem(code, { clientType: 'surface-voice-app', deviceId: 'voice:dev-9' });
+      expect(res.statusCode).toBe(200);
+      const body = res.json() as { surfaceId: string };
+      expect(registry.getSurface(body.surfaceId)?.surfaceKind).toBe('voice-app');
+    } finally {
+      await app.close();
+    }
+  });
+
   it('tells a wrong code in words, and burns the code after five wrong tries', async () => {
     const { app, start, redeem } = await setup();
     try {

@@ -39,7 +39,7 @@ import { join } from 'node:path';
 import { SignInRequestStore, TooManySignInRequestsError } from './signin-requests.js';
 import { clientIp } from './client-ip.js';
 import type { DeviceNetworks } from './device-networks.js';
-import { signInPrompt, type SignInContext } from '@patch/wire';
+import { signInPrompt, VOICE_APP_FORBIDDEN, type SignInContext } from '@patch/wire';
 import { ShortCodeStore } from './short-codes.js';
 import { LOCAL_ADMIN_HEADER, localAdminTokenMatches, localSurfaceId } from './local-admin.js';
 import { DEFAULT_SETTINGS } from './settings.js';
@@ -93,6 +93,7 @@ const CLIENT_TYPE_TO_SURFACE_KIND: Record<string, SurfaceKind> = {
   'surface-desktop': 'desktop',
   'surface-terminal': 'terminal',
   'surface-cli': 'terminal',
+  'surface-voice-app': 'voice-app',
   'surface-voice-device': 'voice-device',
 };
 
@@ -102,6 +103,7 @@ const ClientTypeSchema = z.enum([
   'surface-desktop',
   'surface-terminal',
   'surface-cli',
+  'surface-voice-app',
   'surface-voice-device',
 ]);
 
@@ -1053,6 +1055,14 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
       const parsed = RevokeBody.safeParse(req.body);
       if (!parsed.success) {
         return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
+      }
+      // Patch Voice signs itself out and nothing else.
+      if (auth.surfaceKind === 'voice-app' && parsed.data.id !== auth.surfaceId) {
+        deps.logger.warn(
+          { surfaceId: auth.surfaceId, target: parsed.data.id },
+          'voice-only app refused: revoke of another surface',
+        );
+        return reply.code(403).send(VOICE_APP_FORBIDDEN);
       }
       try {
         deps.registry.revoke(parsed.data.id);

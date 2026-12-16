@@ -13,6 +13,7 @@
 
 import React from 'react';
 import { useRouter } from 'expo-router';
+import { unpairedRoute } from '../lib/appVariant';
 import { usePresenceStore } from '../stores/presenceStore';
 
 export function SignedOutRedirect(): null {
@@ -29,7 +30,7 @@ export function SignedOutRedirect(): null {
     }
     if (sent.current) return;
     sent.current = true;
-    router.replace('/pair');
+    router.replace(unpairedRoute());
   }, [connection, router]);
 
   return null;

@@ -16,6 +16,7 @@ import * as FileSystem from 'expo-file-system/legacy';
 import * as IntentLauncher from 'expo-intent-launcher';
 import * as Notifications from 'expo-notifications';
 import { create } from 'zustand';
+import { apkStem, appName } from './appVariant';
 import { store } from './credential';
 import { noteInstallAborted, noteInstallStarting } from './exitLog';
 import { useUiStore } from '../stores/uiStore';
@@ -47,7 +48,7 @@ const NOTIFIED_KEY = 'patch.apk.notifiedVersion';
 async function downloadApk(url: string, version: string): Promise<string> {
   const dir = FileSystem.cacheDirectory;
   if (!dir) throw new Error('no cache directory to download into');
-  const target = `${dir}patch-${version}.apk`;
+  const target = `${dir}${apkStem()}-${version}.apk`;
   // Claim the phase before the first await: the in-progress guards in
   // installApk/stageApk read it, so a second caller arriving while we check the
   // cache must already see 'downloading' or it would write the same .part file.
@@ -116,7 +117,7 @@ export async function stageApk(url: string, version: string): Promise<void> {
     await Notifications.scheduleNotificationAsync({
       identifier: `app-update-${version}`,
       content: {
-        title: `Patch ${version} is ready to install`,
+        title: `${appName()} ${version} is ready to install`,
         body: 'Tap to install',
         data: { kind: 'app-update', deepLink: url },
       },

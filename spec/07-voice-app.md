@@ -339,9 +339,54 @@ Partials reach the composer's dictation preview (§ Dictation into the composer)
 
 The standalone voice device (`16-voice-device.md`) runs the same two tiers and the same light/heavy split, on ESP32-S3 hardware — its session lifecycle differs (opened by an on-device wake word rather than a gesture) but the turn semantics below are what it reuses for its wake-triggered conversations; see `16-voice-device.md` § A conversation.
 
+## Voice-only app
+
+Patch Voice is a second Android app for calls and nothing else. It exists for people who block Patch at certain hours, with an app blocker on the phone or a site filter on the network, and still want to talk to their chats. Blockers work by app and by address, so Patch Voice is a separate app (`dev.patchhq.voice`, named Patch Voice, with its own icon) and can reach the server at a separate address. Unblocking it is the person's own choice; Patch does not loosen any blocker.
+
+It is built from the phone app's code and calls exactly as the phone app does: the account's call mode, engines, voice agent, hands-free, call lines, cost guards, background playback and the call notification all behave the same. What it leaves out is everything else.
+
+### What it shows
+
+- Chats: the Manager card (Call, Hands-free) and the account's chats, latest activity first, each with a Call button. Hidden, snoozed and archived chats are left out. No search, composer, tabs, new chat, jobs, files or pads. A running chat is marked with a dot.
+- In a call: the chat's folder and title, the words of this call only (what was heard and the reply, the line being heard shown live), and the phone's call panel. No earlier history and no composer. Back returns to Chats and the call carries on in the call strip.
+- Settings (the gear on Chats): Updates (the phone app's own section: status, Check now, Update automatically, Last checked, This phone) and the server it uses, with Sign out.
+- Before it is set up: its name, the three steps to set it up from Patch, and Scan a code (the phone app's scanner).
+
+It does not ring: an agent's call, a Manager call and an incoming-call notification go to the account's other surfaces as before, never to Patch Voice. It registers no push token.
+
+### Setting it up
+
+Patch Voice pairs like any surface (`10-auth.md` § Surface linking) and declares itself `surface-voice-app`, so its credential's kind is `voice-app`. Two ways in:
+
+- On the same phone: Patch → Settings → Voice calls → Voice-only app → Set up on this phone. The phone app opens a pairing window and hands its code to Patch Voice through the `patch-voice://pair` link; Patch Voice completes the pairing and lands on Chats. If Patch Voice is not installed the button says so and offers the APK from the server's latest release.
+- From any linked surface: Link a device shows a code, and Patch Voice's Scan a code reads it.
+
+Its device identity is the phone's Android id with a `voice:` prefix, so pairing it never merges it with the phone app on the same phone.
+
+The address it is given is the account's Voice-only app address (Settings → Voice calls → Voice-only app → Address; `voiceAppAddress` in the shared settings), when set, else the address the pairing code carries. It is any address that reaches this server: a second hostname that a blocker does not list. Patch does not create the address; the server's owner points it at the server.
+
+The section lists each paired Patch Voice (its device name, when it was last used, Revoke), like Voice devices.
+
+### What its credential can do
+
+The server, not the app, keeps a `voice-app` credential to calls. Everything it is not given is refused with 403 `{error: 'forbidden', message: 'a voice-only app cannot do this'}`, on HTTP and on the socket alike, and logged with the route or frame type. It is given:
+
+- Signing in and staying signed in: `GET /api/auth/me`, renewal (`10-auth.md` § Renewal), its own sign-out.
+- Reading: the chat index and each chat's state, the shared settings, the hosts and their speech engines, app updates, the speech models a direct call loads.
+- Calls: `POST /api/voice/token`, every `/api/voice/direct/*` route, the audio socket, and the call frames (`call.command`, `voice.end_call_request`).
+- On the socket: `hello`, heartbeats and input, focus, `surface.speech_engines`, and `feed.resume` / `feed.follow` for the chat it is calling, so it hears that chat's replies live.
+- Its own crash and developer logs.
+
+Everything else is refused, including typed messages (`chat.input`), new chats, stop, continue and queue changes, permission answers, history pages (`chat.history_request`), settings changes, keys, hosts, jobs, files, tasks, pads and pairing other devices. Account broadcasts (the chat index, settings, host state, notifications) reach its socket as they reach any surface; the app shows none but the chat list. The allowlist is one table in the server (`VOICE_APP_ALLOWED` in `@patch/wire`), so a route added later is refused until it is put there.
+
+### Building and updating it
+
+The phone app's Android project builds both apps as two product flavours, `main` (`dev.patchhq.app`) and `voice` (`dev.patchhq.voice`), from one JavaScript bundle: the bundle reads which app it is running in from the application id and shows the voice-only screens in Patch Voice. Both share a runtime version, so one OTA update reaches both. The release builds both APKs (`patch-<version>.apk`, `patch-voice-<version>.apk`) and its own sidecar `android-voice-latest.json`, and Patch Voice updates itself the way the phone app does (`11-deployment.md` § Mobile updates).
+
 ## Surfaces covered here
 
 - Web app — voice button in any chat. WSS audio session to host when active.
+- Patch Voice (Android) — the voice-only app (§ Voice-only app).
 - Phone app (Android) — tap-to-talk button. Foreground service while voice is active. WSS audio session to host. Manager-call ringing via ConnectionService.
 
 ## Architecture (host speech)

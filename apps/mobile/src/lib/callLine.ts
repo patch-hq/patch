@@ -301,10 +301,12 @@ function onHostFrame(line: CallLine, attempt: number, sessionId: string, text: s
         console.log('[patch-voice] call user speech over queued reply → flush playback');
         flushCallPlayback();
       }
+      useVoiceStore.getState().setCallLive(frame.text);
       useVoiceStore.getState().setCallPhase('transcribing');
       break;
     case 'audio.transcript_final':
       quiet.heard();
+      useVoiceStore.getState().setCallLive('');
       // Final for this utterance; the committed user turn is the chat's own
       // message. The host has moved to
       // 'thinking' (it emits audio.state), but set it here too so the UI

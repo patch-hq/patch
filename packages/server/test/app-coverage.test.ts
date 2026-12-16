@@ -465,6 +465,46 @@ describe('app.ts — /api/download/:name (APK download)', () => {
     }
   });
 
+  it('patch-voice.apk serves the release named in android-voice-latest.json; an older release without one is absent', async () => {
+    writeFileSync(
+      join(downloadsDir, 'android-latest.json'),
+      JSON.stringify({ file: 'patch-1.2.3.apk' }),
+    );
+    writeFileSync(join(downloadsDir, 'patch-1.2.3.apk'), 'phone bytes');
+    const registry = Registry.load(dir);
+    const app = await build({ logger: false, registry, hostLink: new InProcessHostLink() });
+    try {
+      // No voice sidecar yet: absent, never the phone app's.
+      expect(
+        (await app.inject({ method: 'GET', url: '/api/download/android-voice-latest.json' }))
+          .statusCode,
+      ).toBe(404);
+      expect(
+        (await app.inject({ method: 'GET', url: '/api/download/patch-voice.apk' })).statusCode,
+      ).toBe(404);
+      writeFileSync(join(downloadsDir, 'patch-voice-1.2.3.apk'), 'voice bytes');
+      writeFileSync(
+        join(downloadsDir, 'android-voice-latest.json'),
+        JSON.stringify({ version: '1.2.3', file: 'patch-voice-1.2.3.apk' }),
+      );
+      const apk = await app.inject({ method: 'GET', url: '/api/download/patch-voice.apk' });
+      expect(apk.statusCode).toBe(200);
+      expect(apk.body).toBe('voice bytes');
+      const named = await app.inject({
+        method: 'GET',
+        url: '/api/download/patch-voice-1.2.3.apk',
+      });
+      expect(named.body).toBe('voice bytes');
+      const sidecar = await app.inject({
+        method: 'GET',
+        url: '/api/download/android-voice-latest.json',
+      });
+      expect(JSON.parse(sidecar.body).file).toBe('patch-voice-1.2.3.apk');
+    } finally {
+      await app.close();
+    }
+  });
+
   it('patch-tv.apk 404s without its sidecar, and is not the phone app', async () => {
     writeFileSync(
       join(downloadsDir, 'android-latest.json'),

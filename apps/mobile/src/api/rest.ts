@@ -1087,7 +1087,7 @@ export const api = {
   pairComplete: (body: {
     nonce: string;
     devicePublicKey: string;
-    clientType: 'surface-mobile';
+    clientType: 'surface-mobile' | 'surface-voice-app';
     deviceId: string;
     label: string;
   }) =>

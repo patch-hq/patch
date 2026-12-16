@@ -11,6 +11,7 @@ import React from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft } from 'lucide-react-native';
+import { isVoiceApp } from '../../lib/appVariant';
 import { useGoBack } from '../../lib/goBack';
 import { fonts, space, textMin, useTheme } from '../../lib/theme';
 import { SettingsPageContext } from './pageContext';
@@ -28,7 +29,7 @@ export function SettingsPage({
 }): React.ReactElement {
   const colors = useTheme();
   const meta = React.useContext(SettingsPageContext);
-  const goBack = useGoBack('/(tabs)/settings');
+  const goBack = useGoBack(isVoiceApp() ? '/voice' : '/(tabs)/settings');
   const insets = useSafeAreaInsets();
   return (
     <View testID={testID} style={{ flex: 1, backgroundColor: colors.paper }}>

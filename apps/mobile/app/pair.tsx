@@ -8,6 +8,10 @@
 // the server returns a JWT we persist via MMKV. The private key never leaves
 // the device.
 //
+// Patch Voice (spec/07 § Voice-only app) has its own first-run screen
+// (app/voice/first-run.tsx); its Scan a code opens this screen straight on the
+// camera, and pairing declares the voice app (src/lib/pairing.ts).
+//
 // First run opens on a welcome screen (spec/15-design-mobile.md § First run):
 // what Patch is, the two steps, `Scan code` and `Share the link`. The camera
 // opens only from Scan code; its sheet says where the code is and offers a
@@ -22,17 +26,11 @@ import React from 'react';
 import { Alert, BackHandler, Linking, Pressable, Share, Text, TextInput, View } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useRouter } from 'expo-router';
-import { api } from '../src/api/rest';
-import { bootstrap, teardown } from '../src/lib/bootstrap';
-import { useUiStore } from '../src/stores/uiStore';
-import { saveCredential } from '../src/lib/credential';
-import { getOrCreateDeviceKeypair } from '../src/lib/deviceKey';
-import { parsePairingUri, errorCopy, signedOutReason } from '@patch/wire';
-import { clearRoute, getRoute, setRoute } from '../src/config';
+import { homeRoute, isVoiceApp, unpairedRoute } from '../src/lib/appVariant';
+import { pairWithCode } from '../src/lib/pairing';
+import { parsePairingUri, signedOutReason } from '@patch/wire';
 import { usePresenceStore } from '../src/stores/presenceStore';
 import { fixed, fonts, radii, space, textMin, useTheme } from '../src/lib/theme';
-import { pointUpdatesAtServer } from '../src/lib/updateSource';
-import { deviceIdentity } from '../src/lib/deviceIdentity';
 
 const SITE_URL = 'https://patchhq.dev';
 
@@ -47,7 +45,8 @@ export default function Pair(): React.ReactElement {
   const [pasted, setPasted] = React.useState('');
   const router = useRouter();
   // The welcome screen comes first; the camera opens only from Scan code.
-  const [scanner, setScanner] = React.useState(false);
+  // Patch Voice's first-run screen is the welcome; it arrives here to scan.
+  const [scanner, setScanner] = React.useState(isVoiceApp());
   const [pasteOpen, setPasteOpen] = React.useState(false);
   // What went wrong with the last code, shown where the code is asked for.
   const [problem, setProblem] = React.useState<string | null>(null);
@@ -61,18 +60,22 @@ export default function Pair(): React.ReactElement {
   React.useEffect(() => {
     const was = lastConnection.current;
     lastConnection.current = connection;
-    if (connection === 'connected' && was !== 'connected') router.replace('/(tabs)/chats');
+    if (connection === 'connected' && was !== 'connected') router.replace(homeRoute());
   }, [connection, router]);
 
   React.useEffect(() => {
     if (!scanner) return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      setScanner(false);
-      setPasteOpen(false);
+      // Patch Voice has no welcome screen of its own here: back is its first-run.
+      if (isVoiceApp()) router.replace(unpairedRoute());
+      else {
+        setScanner(false);
+        setPasteOpen(false);
+      }
       return true;
     });
     return () => sub.remove();
-  }, [scanner]);
+  }, [scanner, router]);
 
   const shareLink = (): void => {
     Share.share({ message: SITE_URL }).catch((e: Error) => {
@@ -105,13 +108,12 @@ export default function Pair(): React.ReactElement {
     if (!typed && Date.now() < deafUntil.current) return;
     scanning.current = true;
     setProblem(null);
-    let code: ReturnType<typeof parsePairingUri>;
     try {
       // The QR carries the pairing nonce in a `patch-pair://` URI. The new
       // surface generates its OWN device keypair locally (spec/10-auth.md §
       // Surface linking) and sends only the public key — the private seed never
       // leaves the device.
-      code = parsePairingUri(raw);
+      parsePairingUri(raw);
     } catch {
       deafUntil.current = Date.now() + SCAN_COOLDOWN_MS;
       setProblem('That’s not a Patch code');
@@ -119,39 +121,8 @@ export default function Pair(): React.ReactElement {
       return;
     }
     try {
-      const { publicKey: devicePublicKey } = getOrCreateDeviceKeypair();
-      const { deviceId, deviceName } = deviceIdentity();
-      // Aim at the server the code names for the pairing call itself, and put
-      // the old aim back if it does not work out.
-      const before = getRoute();
-      setRoute(
-        code.relay
-          ? { kind: 'relay', relay: code.relay }
-          : { kind: 'direct', url: code.server as string },
-      );
-      try {
-        const res = await api.pairComplete({
-          nonce: code.nonce,
-          devicePublicKey,
-          clientType: 'surface-mobile',
-          deviceId,
-          label: deviceName,
-        });
-        saveCredential(res.credential);
-        // Updates come from this server from the next launch (updateSource.ts).
-        pointUpdatesAtServer();
-      } catch (e) {
-        if (before) setRoute(before);
-        else clearRoute();
-        throw e;
-      }
-      teardown();
-      useUiStore.getState().setDiagnosticsOpen(false);
-      useUiStore.getState().closeDiagnosticsBlocking();
-      void bootstrap().catch((e: Error) =>
-        useUiStore.getState().pushError(errorCopy.title('connectionSetupFailed'), { detail: e }),
-      );
-      router.replace('/(tabs)/chats');
+      await pairWithCode(raw);
+      router.replace(homeRoute());
     } catch (e) {
       deafUntil.current = Date.now() + SCAN_COOLDOWN_MS;
       setProblem((e as Error).message);

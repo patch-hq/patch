@@ -212,6 +212,23 @@ describe('mirrorOnce', () => {
     expect(await mirrorOnce(opts(fetchImpl))).toBeNull();
   });
 
+  it('mirrors the Patch Voice APK and its sidecar when a release carries them, and a release without them is still mirrored', async () => {
+    const without = github(GOOD());
+    await mirrorOnce(opts(without.fetchImpl));
+    expect(existsSync(join(dir, 'android-voice-latest.json'))).toBe(false);
+  });
+
+  it('serves a release that carries Patch Voice', async () => {
+    const files = {
+      ...GOOD(),
+      'patch-voice-1.2.3.apk': 'VOICEAPK',
+      'android-voice-latest.json': '{"file":"patch-voice-1.2.3.apk"}',
+    };
+    await mirrorOnce(opts(github(files).fetchImpl));
+    expect(readFileSync(join(dir, 'patch-voice-1.2.3.apk'), 'utf8')).toBe('VOICEAPK');
+    expect(readFileSync(join(dir, 'android-voice-latest.json'), 'utf8')).toContain('patch-voice');
+  });
+
   it('does nothing when the release is already served', async () => {
     const { fetchImpl } = github(GOOD());
     await mirrorOnce(opts(fetchImpl));

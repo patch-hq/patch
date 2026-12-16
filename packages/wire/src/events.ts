@@ -18,6 +18,7 @@ import {
 } from './call-model.js';
 import { z } from 'zod';
 import { openEnum } from './openEnum.js';
+import { isVoiceAppAddress } from './voice-app-allowed.js';
 import { DecisionAction, DecisionView } from './decisions.js';
 import {
   HostMemorySyncEvent,
@@ -460,6 +461,8 @@ export const ChatErrorCode = openEnum([
   'invalid_frame',
   // The server could not decode a frame this surface sent; the message names the field.
   'bad_client_frame',
+  // spec/07 § Voice-only app — a voice-only app's credential sent something it is not given.
+  'forbidden',
   // spec/02 § Optional components — a component operation named a component
   // that host does not offer. Named, never ignored.
   'component_not_offered',
@@ -3072,6 +3075,11 @@ export const SharedSettings = z
     managerPrompt: z.string().min(1).default(DEFAULT_MANAGER_PROMPT),
     /** The absolute folder on the home host the Manager works in; `''` is the default `~/.patch/threads/manager`. */
     managerFolder: z.string().default(''),
+    /** The address Patch Voice reaches this server at (spec/07 § Voice-only app): an https URL, or loopback http for a local stack. `''` is unset, and the pairing code's address is used. */
+    voiceAppAddress: z
+      .string()
+      .refine(isVoiceAppAddress, 'The Voice-only app address must be an https URL')
+      .default(''),
     /** The Manager's own bounded context window (spec/06 § Bounded context): a fresh session after this many messages, carrying half. */
     managerContextWindow: z.number().int().positive(),
     /**
@@ -3608,6 +3616,7 @@ export const DEFAULT_SHARED_SETTINGS: SharedSettings = {
   managerWakeIntervalMinutes: 30,
   managerPrompt: DEFAULT_MANAGER_PROMPT,
   managerFolder: '',
+  voiceAppAddress: '',
   managerContextWindow: 80,
   sweepEnabled: false,
   sweepIntervalMinutes: 30,

@@ -24,7 +24,7 @@ export function rows<T extends FrameType>(types: readonly T[], handler: Handler<
  */
 export function sendControlError(
   conn: ConnectedSurface,
-  code: 'invalid_frame' | 'bad_client_frame' | 'host_not_registered',
+  code: 'invalid_frame' | 'bad_client_frame' | 'host_not_registered' | 'forbidden',
   message: string,
   chatId = 'pending-spawn',
 ): void {
