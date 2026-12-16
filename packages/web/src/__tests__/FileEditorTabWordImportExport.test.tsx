@@ -31,6 +31,9 @@ vi.mock('@monaco-editor/react', () => {
   return { DiffEditor, Editor };
 });
 
+const openRefInNewWindow = vi.hoisted(() => vi.fn());
+vi.mock('../lib/newWindow.js', () => ({ openRefInNewWindow }));
+
 function withQuery(node: JSX.Element): JSX.Element {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return <QueryClientProvider client={qc}>{node}</QueryClientProvider>;
@@ -195,6 +198,17 @@ describe('FileEditorTab — export menu (Download .docx/.pdf/.md)', () => {
     seedChat('c1');
     renderTab();
     await screen.findByTestId('document-editor-export');
+  });
+
+  it('opens the document in a new tab from its toolbar', async () => {
+    seedChat('c1');
+    renderTab();
+    fireEvent.click(await screen.findByTestId('doc-open-new-tab'));
+    expect(openRefInNewWindow).toHaveBeenCalledWith({
+      kind: 'file',
+      chatId: 'c1',
+      path: 'notes.md',
+    });
   });
 
   it('exports to .docx and triggers a real download of the returned bytes', async () => {

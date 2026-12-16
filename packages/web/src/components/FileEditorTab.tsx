@@ -45,6 +45,7 @@ import { useUiStore } from '../stores/uiStore.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { api } from '../api/rest.js';
 import { sendFileEditorEvent } from '../lib/fileEditorSend.js';
+import { openRefInNewWindow } from '../lib/newWindow.js';
 import type { PatchWs } from '../api/ws.js';
 
 export function FileEditorTab({
@@ -531,6 +532,15 @@ function PlainFileEditor({
                   onClick={() => setDiffToggle((t) => (t === 'history' ? null : 'history'))}
                 >
                   History
+                </button>
+                <button
+                  type="button"
+                  className="browse-meta-btn"
+                  title="Open in new tab"
+                  data-testid="doc-open-new-tab"
+                  onClick={() => openRefInNewWindow({ kind: 'file', chatId, path })}
+                >
+                  Open in new tab
                 </button>
               </>
             ) : null}
