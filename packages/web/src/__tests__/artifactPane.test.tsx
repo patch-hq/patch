@@ -129,3 +129,59 @@ describe('artifact new window', () => {
     spy.mockRestore();
   });
 });
+
+describe('artifact find in page', () => {
+  async function openFind(): Promise<{ post: ReturnType<typeof vi.fn>; frame: HTMLIFrameElement }> {
+    render(<ArtifactPane chatId={chatId} artifactId="find1" />);
+    const frame = (await screen.findByTestId('artifact-pane-frame')) as HTMLIFrameElement;
+    const post = vi.fn();
+    Object.defineProperty(frame, 'contentWindow', {
+      configurable: true,
+      value: { postMessage: post },
+    });
+    return { post, frame };
+  }
+
+  it('opens on ⌘F from the page and sends each query and step to it', async () => {
+    const { post, frame } = await openFind();
+    expect(screen.queryByTestId('artifact-find')).toBeNull();
+    act(() => {
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          source: frame.contentWindow as Window,
+          data: { type: 'patch:artifact-find-open' },
+        }),
+      );
+    });
+    const input = screen.getByTestId('artifact-find-input');
+    expect(input).toHaveFocus();
+    fireEvent.change(input, { target: { value: 'bus' } });
+    expect(post).toHaveBeenLastCalledWith(
+      { type: 'patch:artifact-find', query: 'bus', backwards: false },
+      '*',
+    );
+    fireEvent.keyDown(input, { key: 'Enter', shiftKey: true });
+    expect(post).toHaveBeenLastCalledWith(
+      { type: 'patch:artifact-find', query: 'bus', backwards: true },
+      '*',
+    );
+  });
+
+  it('opens on ⌘F from the pane, says when nothing matches, and clears on Esc', async () => {
+    const { post, frame } = await openFind();
+    fireEvent.keyDown(screen.getByTestId('artifact-pane'), { key: 'f', metaKey: true });
+    fireEvent.change(screen.getByTestId('artifact-find-input'), { target: { value: 'zzz' } });
+    act(() => {
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          source: frame.contentWindow as Window,
+          data: { type: 'patch:artifact-find-result', found: false },
+        }),
+      );
+    });
+    expect(screen.getByTestId('artifact-find-none')).toBeInTheDocument();
+    fireEvent.keyDown(screen.getByTestId('artifact-find-input'), { key: 'Escape' });
+    expect(screen.queryByTestId('artifact-find')).toBeNull();
+    expect(post).toHaveBeenLastCalledWith({ type: 'patch:artifact-find', query: '' }, '*');
+  });
+});

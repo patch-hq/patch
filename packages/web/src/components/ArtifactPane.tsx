@@ -7,7 +7,7 @@
 // (served sandboxed), so the served page's own shim reports whether it can go
 // either way and performs the move when asked (`server/src/artifacts.ts`).
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { JSX } from 'react';
 import { AppWindow, ExternalLink, RotateCw } from 'lucide-react';
 import { useChatStore } from '../stores/chatStore.js';
@@ -16,6 +16,7 @@ import { useQuery } from '@tanstack/react-query';
 import { api } from '../api/rest.js';
 import { openRefInNewWindow } from '../lib/newWindow.js';
 import { serverOrigin } from '../lib/serverOrigin.js';
+import { ArtifactFind, isFindChord } from './ArtifactFind.js';
 
 /** Last scroll position per artifact: the pane unmounts when its tab is left, and the page
  * would otherwise reload at the top. */
@@ -57,6 +58,7 @@ function ArtifactFrame({
     s.timelines[chatId]?.find((e) => e.kind === 'artifact' && e.artifactId === artifactId),
   );
   const frameRef = useRef<HTMLIFrameElement | null>(null);
+  const [findOpen, setFindOpen] = useState(false);
   const absolute = new URL(url, serverOrigin());
 
   const href = absolute.toString();
@@ -76,6 +78,7 @@ function ArtifactFrame({
       };
       if (d?.type === 'patch:artifact-scroll')
         savedScroll.set(artifactId, { x: d.x ?? 0, y: d.y ?? 0 });
+      else if (d?.type === 'patch:artifact-find-open') setFindOpen(true);
     }
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
@@ -100,7 +103,15 @@ function ArtifactFrame({
   );
 
   return (
-    <div className="artifact-pane" data-testid="artifact-pane">
+    <div
+      className="artifact-pane"
+      data-testid="artifact-pane"
+      onKeyDown={(e) => {
+        if (!isFindChord(e.nativeEvent)) return;
+        e.preventDefault();
+        setFindOpen(true);
+      }}
+    >
       <div className="artifact-pane-bar" data-testid="artifact-pane-bar">
         <button
           type="button"
@@ -137,6 +148,7 @@ function ArtifactFrame({
           <ExternalLink size={14} aria-hidden />
         </button>
       </div>
+      {findOpen && <ArtifactFind frameRef={frameRef} onClose={() => setFindOpen(false)} />}
       <iframe
         ref={frameRef}
         className="artifact-pane-frame"
