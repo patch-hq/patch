@@ -576,6 +576,27 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
       ],
     },
     {
+      name: 'patch_experimental_list',
+      description:
+        'List the features behind Settings → Experimental features, each as { key, label, description, enabled }. They are off until switched on, account-wide. Use it to see whether a feature you built or need (a View, phone control) is on.',
+      params: [],
+    },
+    {
+      name: 'patch_experimental_set',
+      description:
+        'Turn one experimental feature on or off for the user, account-wide, the same as its switch in Settings → Experimental features. Only change a switch the task needs, and tell the user you did. Returns the full list as patch_experimental_list does.',
+      params: [
+        {
+          path: 'feature',
+          description: 'The feature key from patch_experimental_list, e.g. experimentalViews.',
+        },
+        {
+          path: 'enabled',
+          description: 'true to turn it on, false to turn it off.',
+        },
+      ],
+    },
+    {
       name: 'patch_goal_appeal',
       description:
         "Dispute the goal judge's mark on one item of THIS chat's current goal. Name the item (its id is in patch_goal_get), say which mark you think is right (done, needs_you or open), argue why, and give evidence the judge can check itself: a step of a skill you are following (for example one that says to stop and confirm with the user), a message from the user, a file, or a tool result. The judge reads the evidence itself and answers your appeal specifically, accepting or rejecting with a reason; you get that reply back. If it accepts, the item takes that mark. If it rejects, carry on, or appeal again with better evidence. Use it when you think the mark is wrong, not to avoid work you can do yourself.",

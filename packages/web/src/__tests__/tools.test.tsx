@@ -185,6 +185,8 @@ const EXPECTED_PATCH_TOOLS = [
   'patch_view_set',
   'patch_view_patch',
   'patch_view_read',
+  'patch_experimental_list',
+  'patch_experimental_set',
   'patch_pad_create',
   'patch_capture_screen',
   'patch_pad_list',
