@@ -19,7 +19,6 @@ import pino from 'pino';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
 import { JobDispatcher } from '../src/jobs/dispatcher.js';
 import { JobLogs } from '../src/jobs/logs.js';
-import { DEFAULT_JOB_AUTONOMY_PROMPT } from '../src/jobs/types.js';
 import type { Job } from '../src/jobs/types.js';
 
 const silentLogger = pino({ level: 'silent' });
