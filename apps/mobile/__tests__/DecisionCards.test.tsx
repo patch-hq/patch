@@ -355,7 +355,7 @@ describe('Pad ref preview', () => {
     expect(has(r, 'decision-ref-pad')).toBe(false);
   });
 
-  it('keeps the chip and logs the error when loading fails', async () => {
+  it('keeps the chip, says the preview failed and logs the error when loading fails', async () => {
     const err = new Error('boom');
     vi.mocked(api.getPad).mockRejectedValue(err);
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -363,6 +363,7 @@ describe('Pad ref preview', () => {
     const r = renderRN(<DecisionCards chatId="c1" />);
     await flushMicrotasks();
     expect(has(r, 'decision-ref')).toBe(true);
+    expect(has(r, 'decision-pad-error')).toBe(true);
     expect(log).toHaveBeenCalledWith(expect.stringContaining('p1'), err);
     log.mockRestore();
   });

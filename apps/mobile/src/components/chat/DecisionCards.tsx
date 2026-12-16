@@ -110,6 +110,7 @@ function DecisionRef({
   const colors = useTheme();
   const padId = r.pad;
   const [pad, setPad] = React.useState<{ name: string; thumbUrl: string } | null>(null);
+  const [padFailed, setPadFailed] = React.useState(false);
   React.useEffect(() => {
     if (padId === undefined) return;
     let live = true;
@@ -120,6 +121,7 @@ function DecisionRef({
       })
       .catch((e: unknown) => {
         console.error(`Decision card: could not load Pad ${padId}`, e);
+        if (live) setPadFailed(true);
       });
     return () => {
       live = false;
@@ -168,7 +170,14 @@ function DecisionRef({
         borderRadius: radii.pill,
       }}
     >
-      <Text style={{ color: colors.ink2, fontSize: textMin }}>{r.label}</Text>
+      <Text style={{ color: colors.ink2, fontSize: textMin }}>
+        {r.label}
+        {padFailed ? (
+          <Text testID="decision-pad-error" style={{ color: colors.red }}>
+            {'  Preview failed'}
+          </Text>
+        ) : null}
+      </Text>
     </Pressable>
   );
 }

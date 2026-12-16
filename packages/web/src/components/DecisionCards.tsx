@@ -29,7 +29,7 @@ import { Markdown } from './Markdown.js';
 import { ImageLightbox } from './ImageLightbox.js';
 import { OpenableLink } from './OpenableLink.js';
 import { serverUrl } from '../lib/serverOrigin.js';
-import { isSubmitChord } from '../lib/submitChord.js';
+import { isPlainEnter, isSubmitChord } from '../lib/submitChord.js';
 
 /** What the user has typed on a card but not sent, kept across chat switches. Keyed by card id. */
 interface DecisionDraft {
@@ -236,7 +236,7 @@ function PadPreview({ padId, label }: { padId: string; label: string }): JSX.Ele
     // The Pad could not be read (deleted, or another chat's): the chip still opens it and says why.
     return (
       <OpenableLink
-        className="dc-ref"
+        className="dc-ref failed"
         data-testid="decision-ref"
         title={pad.error instanceof Error ? pad.error.message : String(pad.error)}
         opens={{ kind: 'pad', padId }}
@@ -244,6 +244,9 @@ function PadPreview({ padId, label }: { padId: string; label: string }): JSX.Ele
       >
         <PanelsTopLeft size={14} aria-hidden />
         {label}
+        <span className="dc-ref-problem" data-testid="decision-pad-error">
+          Preview failed
+        </span>
       </OpenableLink>
     );
   }
@@ -332,20 +335,39 @@ function DecisionCard({
     else answer({ picks: [o] });
   };
 
+  const gotIt = (): void =>
+    onSettle({ action: 'answer', ...(note.trim() !== '' ? { note: note.trim() } : {}) });
+  // Enter's action: the note row's send, or "Got it" on an answer card.
+  const enter = (): void => (isAnswer ? gotIt() : send());
+
+  // The card's own keys, once nothing is being typed. True when the key was used.
+  const cardKey = (key: string): boolean => {
+    if (key === 'ArrowLeft' && position.index > 0) onPrev();
+    else if (key === 'ArrowRight' && position.index < position.count - 1) onNext();
+    else if (key === 'Escape') onSettle({ action: 'dismiss' });
+    else if (/^[1-9]$/.test(key) && (card.kind === 'yesno' || card.kind === 'choice'))
+      pick(Number(key) - 1);
+    else if (key === 'Enter') enter();
+    else return false;
+    return true;
+  };
+
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>): void => {
     if (lightbox !== null || e.metaKey || e.ctrlKey || e.altKey) {
       // ⌘↵ / Ctrl↵ still send from the note, as everywhere else in Patch.
-      if (isSubmitChord(e) && isTyping(e.target) && sendAction) {
+      if (isSubmitChord(e) && isTyping(e.target)) {
         e.preventDefault();
-        send();
+        enter();
       }
       return;
     }
     if (isTyping(e.target)) {
+      // An IME's Enter and Esc pick or cancel a candidate; they never send or leave the field.
+      if (e.nativeEvent.isComposing) return;
       const t = e.target as HTMLElement;
-      if (e.key === 'Enter' && !e.shiftKey && t.classList.contains('dc-note')) {
+      if (isPlainEnter(e) && !e.shiftKey && t.classList.contains('dc-note')) {
         e.preventDefault();
-        send();
+        enter();
       } else if (e.key === 'Escape') {
         // Leaving the field first, so Esc while typing never throws the card away.
         e.preventDefault();
@@ -353,23 +375,34 @@ function DecisionCard({
       }
       return;
     }
-    if (e.key === 'ArrowLeft' && position.index > 0) {
-      e.preventDefault();
-      onPrev();
-    } else if (e.key === 'ArrowRight' && position.index < position.count - 1) {
-      e.preventDefault();
-      onNext();
-    } else if (e.key === 'Escape') {
-      e.preventDefault();
-      onSettle({ action: 'dismiss' });
-    } else if (/^[1-9]$/.test(e.key) && (card.kind === 'yesno' || card.kind === 'choice')) {
-      e.preventDefault();
-      pick(Number(e.key) - 1);
-    } else if (e.key === 'Enter' && e.target === e.currentTarget && sendAction) {
-      e.preventDefault();
-      send();
-    }
+    // Enter on a button inside the card presses that button, not the card's send.
+    if (e.key === 'Enter' && e.target !== e.currentTarget) return;
+    if (e.shiftKey) return;
+    if (cardKey(e.key)) e.preventDefault();
   };
+
+  // With nothing focused, the card's keys reach it anyway, as long as it is the only card on
+  // screen and no dialog is open. Focus in a field (the composer) keeps its keys to itself.
+  const self = useRef<HTMLDivElement>(null);
+  const cardKeyRef = useRef(cardKey);
+  cardKeyRef.current = cardKey;
+  const lightboxOpen = lightbox !== null;
+  useEffect(() => {
+    if (lightboxOpen) return;
+    const onWindowKey = (e: globalThis.KeyboardEvent): void => {
+      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+      if (e.isComposing) return;
+      if (e.target !== document.body) return;
+      if (document.querySelectorAll('.decision').length !== 1) return;
+      if (document.querySelector('[role="dialog"], [aria-modal="true"]')) return;
+      // Focus first, so the deck hands focus on to whichever card comes next.
+      self.current?.focus();
+      if (cardKeyRef.current(e.key)) e.preventDefault();
+      else self.current?.blur();
+    };
+    window.addEventListener('keydown', onWindowKey);
+    return () => window.removeEventListener('keydown', onWindowKey);
+  }, [lightboxOpen]);
 
   const noteRow = (
     <div className="dc-note-row">
@@ -415,6 +448,7 @@ function DecisionCard({
       role="group"
       aria-label={label}
       tabIndex={-1}
+      ref={self}
       data-testid="decision-card"
       data-kind={card.kind}
       onKeyDown={onKeyDown}
@@ -581,19 +615,12 @@ function DecisionCard({
           <>
             {noteRow}
             <div className="dc-verdict">
-              <button
-                type="button"
-                className="yes"
-                data-testid="decision-got-it"
-                onClick={() =>
-                  onSettle({
-                    action: 'answer',
-                    ...(note.trim() !== '' ? { note: note.trim() } : {}),
-                  })
-                }
-              >
+              <button type="button" className="yes" data-testid="decision-got-it" onClick={gotIt}>
                 <Check size={16} aria-hidden />
                 Got it
+                <span className="btn-chord" aria-hidden="true">
+                  ↵
+                </span>
               </button>
             </div>
           </>

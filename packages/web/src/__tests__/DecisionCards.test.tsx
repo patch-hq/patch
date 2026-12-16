@@ -455,5 +455,47 @@ describe('round 2: keys, note-only answers, Pad preview', () => {
     await waitFor(() =>
       expect(screen.getByTestId('decision-ref').getAttribute('title')).toBe('pad not found'),
     );
+    expect(screen.getByTestId('decision-pad-error').textContent).toBe('Preview failed');
+  });
+
+  it('Enter while an IME is composing picks the candidate and sends nothing', () => {
+    render(<ChatDecisionCards chatId="c1" decisions={[yesno]} />);
+    const note = screen.getByTestId('decision-note');
+    fireEvent.change(note, { target: { value: 'にほ' } });
+    fireEvent.keyDown(note, { key: 'Enter', isComposing: true });
+    fireEvent.keyDown(note, { key: 'Escape', isComposing: true });
+    expect(settleDecision).not.toHaveBeenCalled();
+    expect(document.activeElement).not.toBe(card());
+  });
+
+  it('Enter on an answer card is Got it', async () => {
+    render(<ChatDecisionCards chatId="c1" decisions={[answer]} />);
+    card().focus();
+    fireEvent.keyDown(card(), { key: 'Enter' });
+    await waitFor(() =>
+      expect(settleDecision).toHaveBeenCalledWith('c1', 'd5', { action: 'answer' }),
+    );
+  });
+
+  it('with nothing focused, the keys still reach the only card on screen', async () => {
+    render(<ChatDecisionCards chatId="c1" decisions={[choice, text]} />);
+    (document.activeElement as HTMLElement | null)?.blur();
+    fireEvent.keyDown(document.body, { key: 'ArrowRight' });
+    expect(screen.getByTestId('decision-title').textContent).toBe('Budget?');
+    expect(document.activeElement).toBe(card());
+  });
+
+  it('a focused field elsewhere keeps the card keys to itself', () => {
+    render(
+      <>
+        <textarea data-testid="composer" />
+        <ChatDecisionCards chatId="c1" decisions={[choice, text]} />
+      </>,
+    );
+    screen.getByTestId('composer').focus();
+    fireEvent.keyDown(screen.getByTestId('composer'), { key: '1' });
+    fireEvent.keyDown(screen.getByTestId('composer'), { key: 'ArrowRight' });
+    expect(settleDecision).not.toHaveBeenCalled();
+    expect(screen.getByTestId('decision-position').textContent).toBe('1 of 2');
   });
 });
