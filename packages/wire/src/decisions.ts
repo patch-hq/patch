@@ -172,6 +172,9 @@ export function decisionAnswerProblem(card: Answerable, a: DecisionAction): stri
   if (a.action === 'dismiss') return null;
   const picks = a.picks ?? [];
   const text = a.text?.trim() ?? '';
+  // A note on its own is always an answer: none of the options fit.
+  const noteOnly = picks.length === 0 && text === '' && (a.note?.trim() ?? '') !== '';
+  if (noteOnly && (card.kind === 'yesno' || card.kind === 'choice')) return null;
   switch (card.kind) {
     case 'yesno':
       return picks.length === 1 && decisionLabels(card).includes(picks[0]!)
@@ -201,6 +204,11 @@ export function decisionSendsTurn(card: Pick<DecisionView, 'kind'>, a: DecisionA
   return true;
 }
 
+/** The answer line when the user sent only a note: none of the options fit. */
+export const DECISION_NO_PICK = 'None of these';
+/** What a text card's "Nothing to add" sends as its answer. */
+export const DECISION_NOTHING_TO_ADD = 'Nothing to add';
+
 const DECISION_TAG = '[Decision] ';
 const ANSWER_TAG = '[Answer] ';
 
@@ -225,7 +233,13 @@ export function formatDecisionTurn(
       `Draft (${edited ? 'edited' : 'as written'}) - ${card.draft.label}:\n${edited ? a.draft : card.draft.text}`,
     );
   }
-  const answer = card.kind === 'text' ? (a.text ?? '').trim() : (a.picks ?? []).join(', ');
+  const picks = a.picks ?? [];
+  const answer =
+    card.kind === 'text'
+      ? (a.text ?? '').trim()
+      : picks.length === 0
+        ? DECISION_NO_PICK
+        : picks.join(', ');
   lines.push(`Answer: ${answer}`);
   if (note !== '') lines.push(`Note: ${note}`);
   return [`${DECISION_TAG}${card.title}`, ...lines].join('\n');
