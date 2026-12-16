@@ -582,6 +582,14 @@ stable code.
   ready to install". Tapping it, or Install, opens Android's installer on the
   staged file with no further download. A failed background download is shown
   as an error and retried on the next read.
+- Patch Voice (`07-voice-app.md` § Voice-only app) is the same Android project's
+  `voice` flavour. The release builds its APK beside the phone app's
+  (`patch-voice-<version>.apk`, with `android-voice-latest.json`), signed with
+  the same key; the over-the-air update is the phone app's own, since both run
+  one bundle on one runtime. Patch Voice registers no push token, so it learns
+  of a new APK only by reading `android-voice-latest.json` (on launch, every half
+  hour, on return to the foreground) and shows the same install row,
+  banner and notification, naming Patch Voice.
 - The signing key. `PATCH_UPDATE_SIGNING_KEY` is in the password manager
   (`patch-update-signing-key`); its certificate ships in
   the app, valid to 2056. Losing the key means no
