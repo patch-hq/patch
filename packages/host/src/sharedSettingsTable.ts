@@ -62,9 +62,16 @@ const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.str
 function table(d: SharedSettingsDeps): Entry[] {
   const { settings: s, logger } = d;
   const daemon = d.daemon();
+  const baseLogLevel = logger.level;
   return [
     { take: ['experimentalPhoneControl', 'experimentalScreens', 'experimentalComputerUse'] },
     { always: true, apply: (n) => setAccountTimeZone(n.timezone) },
+    {
+      always: true,
+      apply: (n) => {
+        logger.level = n.developerLogging === true ? 'debug' : baseLogLevel;
+      },
+    },
     {
       read: (n) => ({ webBotAuthEnabled: n.agentIdentity.enabled }),
       apply: () =>

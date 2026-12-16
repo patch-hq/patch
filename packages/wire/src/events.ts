@@ -3119,6 +3119,8 @@ export const SharedSettings = z
     quietHoursStart: TimeOfDay,
     quietHoursEnd: TimeOfDay,
     addressWord: z.string().min(1).max(32),
+    /** Every surface and host logs everything (spec/21). Set only from the CLI; absent is off. */
+    developerLogging: z.boolean().optional(),
     reach: z.enum(['notify', 'auto-notify']),
     /** How long a computer may sit idle before notifications go to the phone (spec/09 § Presence heuristic). */
     sendToPhoneAfter: SendToPhoneAfter,
