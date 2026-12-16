@@ -21,7 +21,7 @@ test('formatLine is one line', () => {
   assert.equal(formatLine(new Date(0), 'route', 'a\nb'), '1970-01-01T00:00:00.000Z route a b\n');
 });
 
-test('write appends and rotates to a single .1 at the cap', () => {
+test('write appends and rotates to the newest .1 at the cap', () => {
   const f = join(mkdtempSync(join(tmpdir(), 'uilog-')), 'ui.log');
   const log = new UiLog(f, 100);
   log.write('one', 'x'.repeat(120));
@@ -33,6 +33,16 @@ test('write appends and rotates to a single .1 at the cap', () => {
   log.write('three');
   assert.match(readFileSync(f, 'utf8'), / three\n$/);
   assert.equal(readFileSync(`${f}.1`, 'utf8'), 'y'.repeat(200));
+});
+
+test('rotation keeps five files in all and drops the oldest', () => {
+  const f = join(mkdtempSync(join(tmpdir(), 'uilog-')), 'ui.log');
+  const log = new UiLog(f, 10);
+  for (let i = 1; i <= 7; i++) log.write(`gen${i}`, 'x'.repeat(20));
+  assert.match(readFileSync(f, 'utf8'), /gen7/);
+  assert.match(readFileSync(`${f}.1`, 'utf8'), /gen6/);
+  assert.match(readFileSync(`${f}.4`, 'utf8'), /gen3/);
+  assert.equal(existsSync(`${f}.5`), false);
 });
 
 test('password watch script is valid JS and reports only focus state', () => {

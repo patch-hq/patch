@@ -19,3 +19,41 @@ export function logCall(detail: string): void {
   bridge?.patch?.logCallAudio?.(detail);
   follower?.(detail);
 }
+
+let detailOn = false;
+
+/** Follow the account's `developerLogging` switch (spec/21): detail lines are written only while it is on. */
+export function setCallDetail(on: boolean): void {
+  detailOn = on;
+}
+
+/** A line only developer logging asks for: levels and the like, never what is said. */
+export function logCallDetail(detail: string): void {
+  if (detailOn) logCall(detail);
+}
+
+/** Feeds frame energy in; once a second, while detail is on, logs the mic's rms and peak since the last line. */
+export function createLevelLog(
+  label: string,
+  everyMs = 1000,
+  now: () => number = Date.now,
+): (meanSquare: number) => void {
+  let since = now();
+  let peak = 0;
+  let sum = 0;
+  let frames = 0;
+  return (meanSquare) => {
+    const rms = Math.sqrt(meanSquare);
+    peak = Math.max(peak, rms);
+    sum += meanSquare;
+    frames++;
+    if (now() - since < everyMs) return;
+    logCallDetail(
+      `${label} level rms=${Math.sqrt(sum / frames).toFixed(4)} peak=${peak.toFixed(4)}`,
+    );
+    since = now();
+    peak = 0;
+    sum = 0;
+    frames = 0;
+  };
+}
