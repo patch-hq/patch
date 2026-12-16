@@ -10,8 +10,9 @@ import { isHidden, isSnoozed, type ChatRow } from '../stores/types';
 export function listedInVoice(row: ChatRow, now: number): boolean {
   return (
     row.chatId !== SPECIAL_THREAD_IDS.manager &&
-    // `errored` is still a live chat; archived and deleted are not.
-    (row.status === 'active' || row.status === 'errored') &&
+    // A live chat, errored or not; archived and deleted chats are not listed.
+    row.status !== 'archived' &&
+    row.status !== 'deleted' &&
     !isHidden(row) &&
     !isSnoozed(row, now) &&
     row.continuedIn === undefined
