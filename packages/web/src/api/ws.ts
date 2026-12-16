@@ -187,6 +187,7 @@ import {
 } from '../lib/inputPresence.js';
 import { statusOf } from '../stores/types.js';
 import { serverWsUrl } from '../lib/serverOrigin.js';
+import { setCallDetail } from '../lib/callLog.js';
 
 const INITIAL_BACKOFF_MS = 1000;
 const MAX_BACKOFF_MS = 30_000;
@@ -1094,6 +1095,7 @@ export class PatchWs {
       void import('../stores/preferencesStore.js').then((m) =>
         m.usePreferencesStore.getState().apply(state),
       );
+      setCallDetail(event.settings.developerLogging === true);
       return;
     }
     if (event.type === 'chats.moved') {

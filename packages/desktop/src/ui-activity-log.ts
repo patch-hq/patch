@@ -1,12 +1,13 @@
 // UI activity log — what the desktop app was showing, so a past moment can be
 // reconstructed ("Secure Keyboard Entry stuck on with Patch in front: which
 // screen was it?"). ~/.patch/logs/ui.log beside daemon.log, one line per event,
-// two files of at most 5 MB (ui.log + ui.log.1). Never content or keystrokes:
+// five files of at most 10 MB (ui.log, ui.log.1 … ui.log.4). Never content or keystrokes:
 // URLs are logged without query string or fragment, and a password field is
 // only ever reported as "focused" or "left".
-import { appendFileSync, existsSync, renameSync, statSync } from 'node:fs';
+import { appendFileSync, existsSync, renameSync, rmSync, statSync } from 'node:fs';
 
-export const UI_LOG_MAX_BYTES = 5 * 1024 * 1024;
+export const UI_LOG_MAX_BYTES = 10 * 1024 * 1024;
+export const UI_LOG_FILES = 5;
 
 /** Origin + path only: queries and fragments carry tokens and ids, not screens. */
 export function redactUrl(raw: string): string {
@@ -30,11 +31,19 @@ export class UiLog {
     private readonly now: () => Date = () => new Date(),
   ) {}
 
+  private rotate(): void {
+    rmSync(`${this.file}.${UI_LOG_FILES - 1}`, { force: true });
+    for (let n = UI_LOG_FILES - 2; n >= 1; n--) {
+      if (existsSync(`${this.file}.${n}`)) renameSync(`${this.file}.${n}`, `${this.file}.${n + 1}`);
+    }
+    renameSync(this.file, `${this.file}.1`);
+  }
+
   /** Append one event. A failed write is reported on stderr, never swallowed. */
   write(event: string, detail = ''): void {
     try {
       if (existsSync(this.file) && statSync(this.file).size >= this.maxBytes) {
-        renameSync(this.file, `${this.file}.1`);
+        this.rotate();
       }
       appendFileSync(this.file, formatLine(this.now(), event, detail));
     } catch (err) {

@@ -9,7 +9,7 @@
 // subscription fails; there is no other path.
 
 import { createPcm16Downsampler } from './pcmDownsample.js';
-import { logCall } from './callLog.js';
+import { createLevelLog, logCall } from './callLog.js';
 import { loadMicDeviceId, micConstraints } from './micDevice.js';
 
 /** How long the device stays open after the last subscriber leaves: a dictation, its preview and the next clip follow within seconds, and reopening between them flickers the OS mic indicator. */
@@ -168,6 +168,7 @@ export function createMicCapture(deps: MicCaptureDeps = {}): MicCapture {
   ): Promise<void> {
     let rate = 0;
     let firstFrame = true;
+    const logLevel = createLevelLog('mic');
     let down: (input: Float32Array) => Int16Array = () => new Int16Array(0);
     for (;;) {
       const { value, done } = await reader.read();
@@ -196,6 +197,7 @@ export function createMicCapture(deps: MicCaptureDeps = {}): MicCapture {
       for (let i = 0; i < input.length; i++) sumSq += (input[i] ?? 0) ** 2;
       const pcm = down(input);
       if (pcm.length === 0) continue;
+      logLevel(sumSq / input.length);
       const frame: MicFrame = {
         pcm,
         level: Math.min(1, Math.sqrt(sumSq / input.length) * 4),
