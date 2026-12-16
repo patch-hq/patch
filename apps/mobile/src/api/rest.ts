@@ -1123,6 +1123,11 @@ export const api = {
   clearMcpToken: (url: string) =>
     request<SharedState>(`/api/mcp-token?url=${encodeURIComponent(url)}`, { method: 'DELETE' }),
   listJobs: () => request<{ jobs: unknown[] }>('/api/jobs'),
+  /** Every chat's webhook subscriptions: whose each is and what it listens on. */
+  listWebhookSubscriptions: () =>
+    request<{ subscriptions: import('@patch/wire/jobs').WebhookSubscriptionRow[] }>(
+      '/api/webhook-subscriptions',
+    ),
   /** The addresses webhook jobs listen on, each with how many jobs use it. */
   listAddresses: () =>
     request<{ addresses: import('@patch/wire/jobs').WebhookAddressView[] }>('/api/addresses'),

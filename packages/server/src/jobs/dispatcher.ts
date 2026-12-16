@@ -56,6 +56,7 @@ import { parsePersisted } from '../persisted-json.js';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { FireDir } from './fire-dir.js';
+import { cappedEvent } from './webhook/source.js';
 import { HostOutbox, type HostOutageInfo } from './host-outbox.js';
 
 export type { HostOutageInfo };
@@ -443,22 +444,6 @@ interface GatePassed {
  * shape this is legitimately handed — it is there so a hand-built payload
  * cannot throw inside a fire whose gate has already approved it.
  */
-/** Most of a webhook event that follows the prompt; a 25 MB body must not become a 25 MB turn. */
-const EVENT_PROMPT_CAP = 20_000;
-
-/** The webhook request as the agent is shown it, whole unless it is too big for a turn. */
-function cappedEvent(view: unknown): Record<string, unknown> {
-  const text = JSON.stringify(view);
-  if (text.length > EVENT_PROMPT_CAP) {
-    return {
-      truncated: `${text.slice(0, EVENT_PROMPT_CAP)}\n… ${text.length - EVENT_PROMPT_CAP} more characters not shown`,
-    };
-  }
-  return typeof view === 'object' && view !== null && !Array.isArray(view)
-    ? (view as Record<string, unknown>)
-    : { payload: view };
-}
-
 /**
  * Where a job's fire came from, as typed facts: the host frames the agent's text and draws the
  * row from them, so the message carries only what the job wrote. A webhook trigger's request

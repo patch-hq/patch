@@ -464,3 +464,10 @@ export const WebhookSubscription = z
   })
   .strict();
 export type WebhookSubscription = z.infer<typeof WebhookSubscription>;
+
+/** A subscription as the apps list it: whose it is, and when it ends if it does. */
+export const WebhookSubscriptionRow = WebhookSubscription.extend({
+  chatId: z.string().min(1),
+  expiresAt: z.number().int().optional(),
+}).strict();
+export type WebhookSubscriptionRow = z.infer<typeof WebhookSubscriptionRow>;

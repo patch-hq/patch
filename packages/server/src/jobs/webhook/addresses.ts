@@ -19,7 +19,8 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import type { Logger } from 'pino';
-import type { Job } from '../types.js';
+import type { Job, JobTriggerInput } from '../types.js';
+import type { Subscription, SubscriptionStore } from './subscriptions.js';
 import {
   WebhookAddress,
   type WebhookAddressView,
@@ -225,4 +226,15 @@ export interface AddressBook {
   deleteGroup(id: string): void;
   addToGroup(id: string, addressIds: string[]): WebhookGroupView;
   removeFromGroup(id: string, addressIds: string[]): WebhookGroupView;
+  /** What chats listen on, beside the jobs (spec/08 § Subscriptions). */
+  readonly subscriptions: SubscriptionStore;
+  subscribe(
+    chatId: string,
+    trigger: JobTriggerInput,
+    rest: { filter: string | null; line: string; expiresAt?: number | undefined },
+  ): Subscription;
+  /** Changes a subscription's filter or line. */
+  resubscribe(sub: Subscription, change: { filter?: string; line?: string }): Subscription;
+  /** Ends a subscription; an address made for it goes too. */
+  unsubscribe(id: string): boolean;
 }

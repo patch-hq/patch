@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify';
+import { join } from 'node:path';
 import { Cron } from 'croner';
 import { strictnessFromSetting } from '@patch/wire';
 import type { BuildOptions } from '../app.js';
@@ -9,9 +10,9 @@ import { HookStore } from '../hooks/store.js';
 import type { HooksInterface } from '../hooks/types.js';
 import { attachJobsRpcBridge } from '../jobs/rpc-bridge.js';
 import { describeFailure, JobAlerts } from '../jobs/alerts.js';
-import { ChatWatchReaper } from '../jobs/chat-watch-reaper.js';
 import { CronScheduler } from '../jobs/cron.js';
 import { JobDispatcher } from '../jobs/dispatcher.js';
+import { withSubscriptionJobs } from '../jobs/legacy-subscription-jobs.js';
 import { HostWaker } from '../jobs/host-wake.js';
 import { hostOutageNotices } from '../jobs/late-fire.js';
 import { JobLogs } from '../jobs/logs.js';
@@ -20,6 +21,7 @@ import { registerJobRoutes } from '../jobs/routes.js';
 import { JobStore } from '../jobs/store.js';
 import type { JobsInterface } from '../jobs/types.js';
 import type { AddressBook } from '../jobs/webhook/addresses.js';
+import { SubscriptionDelivery } from '../jobs/webhook/delivery.js';
 import { registerWebhookRoutes } from '../jobs/webhook/ingress.js';
 import { AccessStore } from '../jobs/webhook/access.js';
 import { RequestLog } from '../jobs/webhook/requests.js';
@@ -53,6 +55,7 @@ export function openJobStore(
     watch: opts.jobsWatch ?? opts.dataDir !== undefined,
     // A job saved with the old single goal is read in under the account's goal strictness.
     goalStrictness: () => strictnessFromSetting(settings.current().goalStringency),
+    chatStatus: (chatId) => core.chatRegistry.get(chatId)?.status,
   });
   app.addHook('onClose', async () => store.close());
   return store;
@@ -173,13 +176,8 @@ export function buildJobsArea(
     },
   });
   hostWaker.start();
-  // A watch goes with its chat and at its expiry.
-  const chatWatchReaper = new ChatWatchReaper({
-    jobs,
-    chatStatus: (chatId) => chatRegistry.get(chatId)?.status,
-    logger: log.child({ component: 'chat-watch-reaper' }),
-  });
-  chatWatchReaper.start();
+  // A subscription goes with its chat: the registry says when chats move, and the store reads where they are.
+  chatRegistry.onSectionsMoved(() => jobs.subscriptions.sweep());
   const recurrenceScheduler = new RecurrenceScheduler({
     jobs,
     dispatcher: jobDispatcher,
@@ -201,10 +199,12 @@ export function buildJobsArea(
     });
   }
 
+  // Installed hosts and apps still see a chat's subscriptions as jobs.
+  const legacyJobs = withSubscriptionJobs(jobs);
   // The host's RemoteJobsStore RPC.
   const detachJobsBridge = attachJobsRpcBridge({
     link: hostLink,
-    jobs,
+    jobs: legacyJobs,
     logs: jobLogs,
     logger: log.child({ component: 'jobs-rpc-bridge' }),
   });
@@ -212,7 +212,7 @@ export function buildJobsArea(
   registerJobRoutes(app, {
     logger: log.child({ component: 'jobs-routes' }),
     registry,
-    jobs,
+    jobs: legacyJobs,
     addresses: jobs,
     chatRegistry,
     jobLogs,
@@ -250,10 +250,11 @@ export function buildJobsArea(
     opts.webhookRequestRetentionDays ?? 30,
   );
   requestLog.start();
+  const access = new AccessStore(accountDir);
   const webhookService = new WebhookService({
     jobs,
     requests: requestLog,
-    access: new AccessStore(accountDir),
+    access,
     last: (addressId) => jobLogs.readLast(addressId),
     // The chat hears it as it hears a subscription's own message: an input to its host, held while the host is away.
     notifyChat: (chatId, text) => {
@@ -271,9 +272,18 @@ export function buildJobsArea(
       });
     },
   });
+  const delivery = new SubscriptionDelivery({
+    dir: join(accountDir, 'subscription-outbox'),
+    hostLink,
+    logger: log.child({ component: 'subscription-delivery' }),
+    chatHost: (chatId) => chatRegistry.get(chatId)?.hostId ?? null,
+    timeZone: () => accountZone(settings.current()),
+  });
   registerWebhookRoutes(app, {
     jobs,
     dispatcher: jobDispatcher,
+    delivery,
+    access,
     logs: jobLogs,
     requests: requestLog,
     logger: log.child({ component: 'webhooks' }),
@@ -310,7 +320,7 @@ export function buildJobsArea(
 
   app.addHook('onClose', async () => {
     hostWaker.stop();
-    chatWatchReaper.stop();
+    delivery.close();
     cronScheduler.stop();
     recurrenceScheduler.stop();
     jobDispatcher.close();

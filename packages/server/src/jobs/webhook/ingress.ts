@@ -12,6 +12,9 @@ import { digestPayload, type JobLogs } from '../logs.js';
 import { ADDRESS_ID_REGEX, type AddressBook } from './addresses.js';
 import { ingressRateLimit } from '../ingress-rate-limit.js';
 import type { JobDispatcher } from '../dispatcher.js';
+import type { AccessStore } from './access.js';
+import type { SubscriptionDelivery } from './delivery.js';
+import type { Subscription } from './subscriptions.js';
 import { jobFires } from '../types.js';
 import type { WebhookAddress, WebhookReached, WebhookRejection } from '@patch/wire/jobs';
 import type { Job, JobsInterface } from '../types.js';
@@ -25,6 +28,10 @@ import type { WebhookRequest } from './source.js';
 export interface WebhookIngressDeps {
   jobs: JobsInterface & AddressBook;
   dispatcher: JobDispatcher;
+  /** Delivers a matching request to the chat that subscribed to it. */
+  delivery: SubscriptionDelivery;
+  /** A chat's subscriptions are delivered only while it is on this list. */
+  access: AccessStore;
   logs: JobLogs;
   /** Every request is written here, accepted or not. */
   requests: RequestLog;
@@ -106,11 +113,10 @@ export function registerWebhookRoutes(app: FastifyInstance, deps: WebhookIngress
     const check = address.check.type;
     const signature = check === 'none' ? 'none' : 'ok';
     const base0 = filterContext(nowMs(), req.body, visibleHeaders(address.check, req.headers));
-    // A job on a group is told which address the request came to (spec/08 § Webhook groups), and
-    // so is a chat's subscription or watch, whose delivery names the sender (§ Subscriptions).
+    // A job on a group is told which address the request came to (spec/08 § Webhook groups).
     // `webhook` sits beside `payload`, not inside it: a body is not always an object.
     const payload =
-      job.trigger.group !== undefined || job.ownerChatId !== undefined
+      job.trigger.group !== undefined
         ? { ...base0, webhook: { id: address.id, name: address.name } }
         : base0;
     const base = { ts: nowMs(), jobId, signature, check } as const;
@@ -157,6 +163,36 @@ export function registerWebhookRoutes(app: FastifyInstance, deps: WebhookIngress
       });
       return { outcome: { jobId, status: 'dispatch-error' }, handled: 'error' };
     }
+  }
+
+  /** Filter one chat's subscription and deliver the request to its chat. */
+  async function deliver(
+    sub: Subscription,
+    address: WebhookAddress,
+    req: WebhookRequest,
+  ): Promise<{ outcome: Outcome; handled: Handled }> {
+    // The delivery names the sender, as a group's jobs are told which address a request came to.
+    const payload = {
+      ...filterContext(nowMs(), req.body, visibleHeaders(address.check, req.headers)),
+      webhook: { id: address.id, name: address.name },
+    };
+    let passed: boolean;
+    try {
+      passed = await evaluateFilter(sub.filter, payload);
+    } catch (err) {
+      const message = err instanceof FilterError ? err.message : String(err);
+      deps.logger.error(
+        { subscription: sub.id, err: message },
+        'webhook: filter error, fail-closed (not delivered)',
+      );
+      return { outcome: { jobId: sub.id, status: 'filter-error' }, handled: 'error' };
+    }
+    if (!passed)
+      return { outcome: { jobId: sub.id, status: 'filter-rejected' }, handled: 'filtered-out' };
+    return {
+      outcome: { jobId: sub.id, status: deps.delivery.deliver(sub, payload) },
+      handled: 'fired',
+    };
   }
 
   function sendHandshake(reply: FastifyReply, h: HandshakeReply): FastifyReply {
@@ -285,6 +321,9 @@ export function registerWebhookRoutes(app: FastifyInstance, deps: WebhookIngress
           log('handshake');
           return sendHandshake(reply, handshake);
         }
+        const subs = deps.jobs.subscriptions
+          .onAddress(addressId, address.groups)
+          .filter((s) => deps.access.allows(s.chatId));
         const results: Outcome[] = [];
         const handled: Handled[] = [];
         for (const job of jobs) {
@@ -292,7 +331,12 @@ export function registerWebhookRoutes(app: FastifyInstance, deps: WebhookIngress
           results.push(r.outcome);
           handled.push(r.handled);
         }
-        if (jobs.length === 0) {
+        for (const sub of subs) {
+          const r = await deliver(sub, address, wreq);
+          results.push(r.outcome);
+          handled.push(r.handled);
+        }
+        if (jobs.length + subs.length === 0) {
           deps.logger.info({ addressId }, 'webhook: accepted, no enabled job is listening');
         }
         note(address, wreq, summarise(handled));
@@ -300,17 +344,28 @@ export function registerWebhookRoutes(app: FastifyInstance, deps: WebhookIngress
           reached: results.flatMap((r) => {
             if (NOT_REACHED.has(r.status)) return [];
             const job = jobs.find((j) => j.id === r.jobId);
-            if (!job) return [];
-            const chatId = job.action.type === 'message' ? job.action.chatId : job.ownerChatId;
-            return [
-              {
-                jobId: job.id,
-                name: job.name,
-                ...(chatId !== undefined ? { chatId } : {}),
-                ...(job.subscription === true ? { subscription: true } : {}),
-                status: r.status,
-              },
-            ];
+            if (job) {
+              return [
+                {
+                  jobId: job.id,
+                  name: job.name,
+                  ...(job.action.type === 'message' ? { chatId: job.action.chatId } : {}),
+                  status: r.status,
+                },
+              ];
+            }
+            const sub = subs.find((s) => s.id === r.jobId);
+            return sub
+              ? [
+                  {
+                    jobId: sub.id,
+                    name: sub.line,
+                    chatId: sub.chatId,
+                    subscription: true,
+                    status: r.status,
+                  },
+                ]
+              : [];
           }),
         });
         const only = results.length === 1 ? results[0] : undefined;

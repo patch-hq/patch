@@ -46,6 +46,7 @@ export function useWebhookWrite<V = void, R = unknown>(
       void qc.invalidateQueries({ queryKey: ['addresses'] });
       void qc.invalidateQueries({ queryKey: ['webhook-groups'] });
       void qc.invalidateQueries({ queryKey: ['jobs'] });
+      void qc.invalidateQueries({ queryKey: ['webhook-subscriptions'] });
       after?.(r, v);
     },
     onError: (e) => pushError(errorCopy.failed(verb), { detail: describeApiError(e) }),
