@@ -275,8 +275,14 @@ export function createDarwinScreenDriver(opts: {
       await openCmd([pane]);
     },
     async requestPermission(permission) {
-      if (!PANES[permission]) throw new ScreenDriverError(`macOS has no prompt for ${permission}`);
+      const pane = PANES[permission];
+      if (!pane) throw new ScreenDriverError(`macOS has no prompt for ${permission}`);
       await h().call('request', { permission });
+      // macOS 27 shows the Accessibility prompt only to apps holding Apple's
+      // com.apple.developer.assistive-technology entitlement; for anyone else the request is
+      // dropped without a word (universalAccessAuthWarn logs phase=notEntitled). The settings
+      // pane is where the person can actually allow it, so put it in front of them.
+      await openCmd([pane]);
     },
     forget() {
       // macOS tells a process about a Screen Recording grant only when it next starts.
