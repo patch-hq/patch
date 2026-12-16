@@ -5,7 +5,10 @@ import { test, expect, type Page, type Route } from '@playwright/test';
 // fake of the server's webhook routes. Screenshots go to .tmp/webhook-screens/ at the repo root.
 
 const SHOTS = '../../.tmp/webhook-screens';
-const NOW = Date.now();
+// The seeded requests are minutes old and must count as "today"; just after local midnight
+// Date.now() minus 40 minutes is yesterday, so the clock never sits less than an hour into the day.
+const startOfDay = new Date().setHours(0, 0, 0, 0);
+const NOW = Math.max(Date.now(), startOfDay + 60 * 60_000);
 const MIN = 60_000;
 
 interface Address {
