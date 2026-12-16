@@ -35,10 +35,10 @@ const blockedProbe = {
 };
 
 describe('darwin screen driver asking for a permission', () => {
-  it('opens the pane and shows the app in Finder, since macOS 27.3 may drop the prompt', async () => {
+  it('shows the app in Finder, then brings the pane to the front, since macOS 27.3 may drop the prompt', async () => {
     const { d, calls } = driver({ bundle: BUNDLE });
     await d.requestPermission('accessibility');
-    expect(calls).toEqual(['request accessibility', `open ${PANE}`, `open -R ${BUNDLE}`]);
+    expect(calls).toEqual(['request accessibility', `open -R ${BUNDLE}`, `open ${PANE}`]);
   });
 
   it('opens only the pane in a dev build, where there is no app to show', async () => {

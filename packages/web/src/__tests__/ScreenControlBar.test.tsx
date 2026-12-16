@@ -10,7 +10,11 @@ import { usePresenceStore } from '../stores/presenceStore.js';
 import { api } from '../api/rest.js';
 
 vi.mock('../api/rest.js', () => ({
-  api: { stopComputerUse: vi.fn(async () => ({ hostId: 'd1', active: false, tabs: 0 })) },
+  api: {
+    stopComputerUse: vi.fn(async () => ({ hostId: 'd1', active: false, tabs: 0 })),
+    computerUse: vi.fn(async () => ({ hosts: [] })),
+    openScreenPermission: vi.fn(async () => ({ hostId: 'd1', name: null })),
+  },
 }));
 
 const TOOL = (name: string) => `mcp__patch__${name}`;
@@ -102,5 +106,38 @@ describe('ScreenControlBar', () => {
   it('latestScreenImage ignores images from other tools', () => {
     const timeline = [call('x', 'patch_browser_screenshot'), result('x', [shot])] as never;
     expect(latestScreenImage(timeline, 'c1')).toBeNull();
+  });
+
+  it('says what the person has to do while a call waits on a system permission', async () => {
+    vi.mocked(api.computerUse).mockResolvedValue({
+      hosts: [
+        {
+          hostId: 'd1',
+          name: 'Studio Mac',
+          screen: {
+            platform: 'darwin',
+            mode: 'enabled',
+            reach: 'none',
+            active: true,
+            chatId: 'c1',
+            actionLabel: 'Waiting for System & App Protection Override',
+            blocked: {
+              permission: 'accessibility',
+              label: 'System & App Protection Override',
+              canOpenSettings: true,
+            },
+          },
+        },
+      ],
+    });
+    seed([call('a', 'patch_screen_open', { app: 'Google Chrome' })]);
+    renderBar();
+    await waitFor(() =>
+      expect(screen.getByTestId('screen-control-status').textContent).toContain(
+        'Waiting for you · Turn on Patch Host in Privacy & Security → System & App Protection Override',
+      ),
+    );
+    fireEvent.click(screen.getByTestId('screen-control-open-again'));
+    await waitFor(() => expect(api.openScreenPermission).toHaveBeenCalledWith('d1'));
   });
 });

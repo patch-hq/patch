@@ -25,6 +25,7 @@ import {
 
 const run = promisify(execFile);
 const REQUEST_TIMEOUT_MS = 30_000;
+const REVEAL_SETTLE_MS = 700;
 
 /**
  * Where the helper is: beside the host's own executable in an installed host, or the dev
@@ -199,11 +200,16 @@ export function createDarwinScreenDriver(opts: {
   const openSettings = async (permission: ScreenBlocked['permission']): Promise<void> => {
     const pane = PANES[permission];
     if (!pane) throw new ScreenDriverError(`there is no system pane for ${permission}`);
-    await openCmd([pane]);
     // Neither list offers an app the system has not prompted for, so show the person the app
-    // to drag in (or pick with +). It lives in a hidden folder the + picker would not show.
+    // to drag in (or pick with +): it lives in a hidden folder the + picker would not show.
+    // Finder first, then the pane, so the pane is what ends up in front; Finder activates a
+    // moment after `open` returns, hence the pause.
     const bundle = appBundle();
-    if (bundle) await openCmd(['-R', bundle]);
+    if (bundle) {
+      await openCmd(['-R', bundle]);
+      await pause(REVEAL_SETTLE_MS);
+    }
+    await openCmd([pane]);
   };
   const mouse = (kind: string, x: number, y: number, extra: Record<string, unknown> = {}) =>
     h().call('mouse', { kind, x, y, ...extra });
