@@ -172,7 +172,7 @@ describe('Settings → Computer use', () => {
     renderSettings('/settings/computer');
     const blocked = await screen.findByTestId('screen-control-blocked');
     expect(blocked).toHaveTextContent('Accessibility');
-    expect(blocked).toHaveTextContent('Needs enabling');
+    expect(blocked).toHaveTextContent('Turn on Patch Host in Privacy & Security → Accessibility');
     fireEvent.click(screen.getByTestId('screen-control-open-settings'));
     await waitFor(() => expect(opens).toHaveLength(1));
   });

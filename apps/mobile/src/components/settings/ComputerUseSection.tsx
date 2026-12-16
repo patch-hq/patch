@@ -12,7 +12,7 @@ import { SettingsSection } from '../SettingsSection';
 import { SettingsPage } from './SettingsPage';
 import { Chips, ErrorLine, Muted, SettingsButton } from './ui';
 import { Row } from '../ui/Row';
-import { errorCopy } from '@patch/wire';
+import { errorCopy, screenPermissionSteps } from '@patch/wire';
 
 /** Fast while something is moving, so the banner and Stop are never stale. */
 const POLL_MS = 2_000;
@@ -197,7 +197,9 @@ function HostSection({
               ? 'Waiting for permission on the screen'
               : blocked.permission === 'package'
                 ? 'Not installed'
-                : 'Needs enabling'
+                : blocked.canOpenSettings
+                  ? screenPermissionSteps(blocked.label)
+                  : 'Needs enabling'
           }
           right={
             blocked.canOpenSettings ? (
