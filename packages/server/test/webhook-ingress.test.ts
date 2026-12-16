@@ -148,8 +148,9 @@ describe('webhook ingress', () => {
       try {
         const j = hook({ check: NONE });
         await post(`/api/webhooks/${addr(j)}`, JSON.stringify({ pad: 'a'.repeat(200_000) }));
-        const { event } = (spawns()[0]!.event as { source: { event: { truncated: string } } })
-          .source;
+        const { event } = (
+          spawns()[0]!.event as unknown as { source: { event: { truncated: string } } }
+        ).source;
         expect(event.truncated.length).toBeLessThan(25_000);
         expect(event.truncated).toContain('more characters not shown');
       } finally {

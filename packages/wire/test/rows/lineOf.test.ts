@@ -240,10 +240,10 @@ describe('lineOf', () => {
         source: 'hook',
         detail: 'lint',
       });
-      expect(triggerLineOf({ goalTrigger: { reason: 'r', kind: 'judge' } }, 'b')).toMatchObject({
+      expect(triggerLineOf({ goalTrigger: { reason: 'r', kind: 'question' } }, 'b')).toMatchObject({
         source: 'goal',
         detail: 'r',
-        step: 'judge',
+        step: 'question',
       });
     });
   });
