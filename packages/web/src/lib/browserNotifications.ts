@@ -62,7 +62,8 @@ export function showBrowserNotification(payload: BrowserNotifyPayload): void {
     tag: payload.chatId,
     silent: payload.priority === 'silent',
   });
-  if (payload.priority === 'urgent') playUrgentTone();
+  const tone = toneFor(payload);
+  if (tone) playTone(tone);
   n.onclick = (): void => {
     window.focus();
     openTarget(payload);
@@ -70,14 +71,23 @@ export function showBrowserNotification(payload: BrowserNotifyPayload): void {
   };
 }
 
-/** A web Notification cannot choose its sound, so an urgent one is chimed here. */
-function playUrgentTone(): void {
+/** The pitch (Hz) a notification is chimed at: urgent is high, a question a lower one. */
+const TONES = { urgent: 880, question: 660 } as const;
+
+function toneFor(payload: BrowserNotifyPayload): number | undefined {
+  if (payload.priority === 'urgent') return TONES.urgent;
+  if (payload.priority !== 'silent' && payload.kind === 'ask') return TONES.question;
+  return undefined;
+}
+
+/** A web Notification cannot choose its sound, so a notable one is chimed here. */
+function playTone(frequency: number): void {
   const Ctx = window.AudioContext;
-  if (!Ctx) throw new Error('urgent tone: AudioContext unavailable');
+  if (!Ctx) throw new Error('notification tone: AudioContext unavailable');
   const ctx = new Ctx();
   const osc = ctx.createOscillator();
   const gain = ctx.createGain();
-  osc.frequency.value = 880;
+  osc.frequency.value = frequency;
   gain.gain.setValueAtTime(0.3, ctx.currentTime);
   gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.8);
   osc.connect(gain).connect(ctx.destination);

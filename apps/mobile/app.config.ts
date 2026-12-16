@@ -33,7 +33,7 @@ const EAS_PROJECT_ID = '07ef948a-199a-4689-ad8b-24d6b87300c4';
 const config: ExpoConfig = {
   name: 'Patch',
   slug: 'patch',
-  version: '0.3.6',
+  version: '0.3.7',
   icon: './assets/icon.png',
   orientation: 'portrait',
   scheme: 'patch',
@@ -211,7 +211,11 @@ const config: ExpoConfig = {
   //
   // 0.3.6: the developer log (plugins/withDeveloperLog.js): the JS calls PatchLog
   // and throws when it is missing, so it must not reach a 0.3.5 APK.
-  runtimeVersion: '0.3.6',
+  //
+  // 0.3.7: the question sound (res/raw/patch_question.wav) and its channel: the
+  // sound is baked into the APK, so the JS that creates the channel must not
+  // reach a 0.3.6 APK.
+  runtimeVersion: '0.3.7',
   updates: {
     // Never contacted. The app points the updater at ITS server once paired
     // (src/lib/otaUpdates.ts), and nothing checks before that: there is no
@@ -312,9 +316,9 @@ const config: ExpoConfig = {
       'expo-notifications',
       {
         color: '#3a5e2c',
-        // The urgent rung's sound (spec/09 § Reaching the user), played by the
-        // `patch_urgent_alert` channel. The prebuild copies it into res/raw/.
-        sounds: ['./assets/sounds/patch_urgent.wav'],
+        // The urgent rung's sound and the question sound (spec/09 § Reaching the
+        // user), played by the `patch_urgent_alert` and `patch_question` channels. The prebuild copies it into res/raw/.
+        sounds: ['./assets/sounds/patch_urgent.wav', './assets/sounds/patch_question.wav'],
       },
     ],
     './plugins/withConnectionService',
