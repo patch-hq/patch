@@ -155,6 +155,9 @@
   flex: none;
   color: var(--ink-3);
 }
+.dc-ref-problem {
+  color: var(--danger);
+}
 
 .dc-draft {
   border: 1px solid var(--line);

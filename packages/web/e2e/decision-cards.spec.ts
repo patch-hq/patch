@@ -121,6 +121,16 @@ test.describe('decision cards', () => {
     expect(bodies[1]).toMatchObject({ body: { action: 'dismiss' } });
   });
 
+  test('with nothing focused, the arrows still step the only card on screen', async ({ page }) => {
+    await stub(page);
+    await page.goto(HARNESS);
+    await page.getByTestId('decision-position').waitFor();
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.keyboard.press('ArrowRight');
+    await expect(page.getByTestId('decision-title')).toHaveText('Which colour?');
+    await expect(page.getByTestId('decision-card')).toBeFocused();
+  });
+
   test('a note under the options sends on its own with Enter', async ({ page }) => {
     const { bodies } = await stub(page);
     await page.goto(HARNESS);
