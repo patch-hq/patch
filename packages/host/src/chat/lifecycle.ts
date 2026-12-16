@@ -25,6 +25,7 @@ export type LifecycleHost = ChatPart<
   | 'recovery'
   | 'sideTurns'
   | 'stopChat'
+  | 'delegates'
   | 'sessionTurns'
   | 'chatLog'
   | 'contextCapture'
@@ -191,9 +192,10 @@ export class ChatLifecycle {
     );
   }
 
+  /** Everything the chat has in motion ends: its turn, its watches and wake, its goals and its subagents. A plain stop ends only the turn. */
   async stopAllWork(chatId: string): Promise<void> {
-    await this.host.stopChat(chatId, 'other');
     const { host } = this;
+    await Promise.all([host.stopChat(chatId, 'other'), host.delegates.stopAllOf(chatId)]);
     host.wake.cancel(chatId);
     for (const rec of host.watch.list(chatId)) {
       if (rec.status === 'running') host.watch.stop(chatId, rec.taskId);
