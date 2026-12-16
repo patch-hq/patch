@@ -664,6 +664,13 @@ export class JobDispatcher {
 
   /** Chats already retried once, so a chat that stays broken cannot loop. */
   private readonly sessionRetried = new Set<string>();
+  /**
+   * Chats a host has said it does not have, though the mirror or `ensureSpawned`
+   * still lists them. Overrides both until the chat is spawned again.
+   */
+  private readonly goneChats = new Set<string>();
+  /** Re-runs the latest `continue` fire for a chat, to redo it once that chat turns out gone. */
+  private readonly refireEnsure = new Map<string, () => DispatchResult>();
   /** Cap on `lastEnsureEntry`, which would otherwise grow with every chat. */
   private static readonly MAX_RETAINED_ENSURE = 500;
   private statusUnsub: (() => void) | null = null;
@@ -877,6 +884,7 @@ export class JobDispatcher {
       return;
     }
     if (event.type === 'chat.spawned') {
+      this.goneChats.delete(event.chatId);
       const w = this.outbox.take(event.chatId);
       if (!w) return;
       this.writeRun(w.entry, { status: 'ok', chatId: event.chatId });
@@ -975,8 +983,29 @@ export class JobDispatcher {
       // A refused fire is not in flight — its slot goes back now rather than
       // waiting for an idle from a chat that was never created.
       this.releaseSlot(w.entry.chatId, w.entry.localId);
+      this.refireIfChatGone(w.entry, event.error.code);
       return;
     }
+  }
+
+  /**
+   * The host has no such chat, so the dispatcher's belief that it exists was
+   * stale (deleted on the host, or a shared chat that went with its job). Drop
+   * it and decide the fire again: that spawns the job's own chat, or joins the
+   * next live shared one. Every pass marks one more chat gone, so it ends.
+   */
+  private refireIfChatGone(entry: PendingEntry, code: string): void {
+    if (code !== 'chat_not_found' || entry.event.type !== 'chat.input') return;
+    const refire = this.refireEnsure.get(entry.chatId);
+    this.refireEnsure.delete(entry.chatId);
+    this.goneChats.add(entry.chatId);
+    this.ensureSpawned.delete(entry.chatId);
+    if (refire === undefined) return;
+    this.logger.warn(
+      { jobId: entry.jobId, chatId: entry.chatId },
+      'jobs: ensure chat is gone on its host, deciding the fire again',
+    );
+    refire();
   }
 
   /**
@@ -1302,6 +1331,13 @@ export class JobDispatcher {
    * unreadable file throws: guessing a generation would either append into a
    * chat that should have reset or reset one that should not.
    */
+  /** Is this chat there to deliver into: spawned by us or mirrored, and not reported gone by its host. */
+  private chatLive(chatId: string): boolean {
+    return (
+      !this.goneChats.has(chatId) && (this.ensureSpawned.has(chatId) || this.chatExists(chatId))
+    );
+  }
+
   /** `followActivity`: has the current generation's chat finished its turn? */
   private appendChatFinished(
     jobId: string,
@@ -1347,7 +1383,7 @@ export class JobDispatcher {
       for (const [owner, generation] of candidates) {
         const jobId = owner.slice('jobchat-'.length);
         if (jobId.includes('-') || jobId === ownJobId) continue;
-        if (!this.ensureSpawned.has(id) && !this.chatExists(id)) continue;
+        if (!this.chatLive(id)) continue;
         if (generation > best) {
           best = generation;
           bestIds = [id];
@@ -1359,6 +1395,15 @@ export class JobDispatcher {
     const owners = new Set(bestIds.map((id) => id.slice(prefix.length - 2).split(/-/)[0]));
     if (bestIds.length > 1 && owners.size > 1) return { ambiguous: bestIds };
     return { chatId: bestIds[0] as string };
+  }
+
+  /** Keep the newest `MAX_RETAINED_ENSURE` per-chat records; the oldest goes first. */
+  private retain<T>(map: Map<string, T>, chatId: string, value: T): void {
+    if (map.size >= JobDispatcher.MAX_RETAINED_ENSURE) {
+      const oldest = map.keys().next();
+      if (!oldest.done) map.delete(oldest.value);
+    }
+    map.set(chatId, value);
   }
 
   private appendGeneration(job: Job, keySlug: string | undefined): number {
@@ -1750,11 +1795,7 @@ export class JobDispatcher {
     // `sessionRetried` below, so the one-shot guard would rearm on its own
     // resend and a permanently session-less chat would be retried forever.
     if (!opts?.isRetry && entry.actionType === 'continue' && entry.event.type === 'chat.input') {
-      if (this.lastEnsureEntry.size >= JobDispatcher.MAX_RETAINED_ENSURE) {
-        const oldest = this.lastEnsureEntry.keys().next();
-        if (!oldest.done) this.lastEnsureEntry.delete(oldest.value);
-      }
-      this.lastEnsureEntry.set(entry.chatId ?? '', entry);
+      this.retain(this.lastEnsureEntry, entry.chatId ?? '', entry);
       this.sessionRetried.delete(entry.chatId ?? '');
     }
     if (opts?.takeSlot !== false) this.acquireSlot(entry);
@@ -2168,12 +2209,7 @@ export class JobDispatcher {
         }
       }
       let chatId = ensureChatId(job.id, keySlug, this.appendGeneration(job, keySlug));
-      if (
-        action.shareKey === true &&
-        keySlug !== undefined &&
-        !this.ensureSpawned.has(chatId) &&
-        !this.chatExists(chatId)
-      ) {
+      if (action.shareKey === true && keySlug !== undefined && !this.chatLive(chatId)) {
         const shared = this.sharedKeyChat(keySlug, job.id);
         if (shared !== null && 'ambiguous' in shared) {
           return this.refuse(
@@ -2187,6 +2223,9 @@ export class JobDispatcher {
         if (shared !== null) chatId = shared.chatId;
       }
       targetChatId = chatId;
+      this.retain(this.refireEnsure, chatId, () =>
+        this.dispatchAction(job, payload, trigger, gated),
+      );
       // Tagged for `▸ Automations` exactly as a spawn's chat is (spec/08 ##
       // Action, spec/14 § Sidebar). Recorded unconditionally rather than only
       // on the creating fire: `record` is idempotent on (chatId, jobId), and a
@@ -2203,7 +2242,7 @@ export class JobDispatcher {
         // hidden chat into the list.
         source,
       };
-      const exists = this.ensureSpawned.has(chatId) || this.chatExists(chatId);
+      const exists = this.chatLive(chatId);
       if (exists) {
         event = input;
       } else {
@@ -2368,7 +2407,7 @@ export class JobDispatcher {
   private decideEnsure(entry: PendingEntry): PendingEntry {
     const { ensureInput, ...rest } = entry;
     if (ensureInput === undefined) return entry;
-    if (this.ensureSpawned.has(entry.chatId) || this.chatExists(entry.chatId)) {
+    if (this.chatLive(entry.chatId)) {
       return { ...rest, event: ensureInput };
     }
     this.ensureSpawned.add(entry.chatId);
