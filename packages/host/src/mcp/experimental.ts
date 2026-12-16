@@ -24,7 +24,7 @@ export function registerExperimental(ctx: ToolCtx): void {
         feature: contract.ExperimentalFeatureSchema.describe(
           'The feature key from patch_experimental_list, e.g. experimentalViews.',
         ),
-        enabled: z.boolean(),
+        enabled: z.boolean().describe('true to turn it on, false to turn it off.'),
       },
     },
     async ({ feature, enabled }) => run(contract.experimentalSet, { body: { feature, enabled } }),

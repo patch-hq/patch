@@ -590,6 +590,10 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
           path: 'feature',
           description: 'The feature key from patch_experimental_list, e.g. experimentalViews.',
         },
+        {
+          path: 'enabled',
+          description: 'true to turn it on, false to turn it off.',
+        },
       ],
     },
     {
