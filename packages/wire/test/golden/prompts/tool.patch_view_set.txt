@@ -1,0 +1,5 @@
+Create a View, or replace one this chat made, with a full copy of its data. A View is a lasting screen the user keeps open beside this chat: a template that draws it plus a data document you change over time. Template "review-list": data is { heading?: string, items: [{ id, title, detail? }] } and the user marks each item yes, no or with a note. Item ids are yours and must stay stable (marks hang off them). Send the whole document here once, then change it with patch_view_patch. Without viewId it creates a View and a card appears in this chat; with viewId it replaces that View. Refused unless Settings → Experimental features → Views is on. Returns { id, rev, data, marks }.
+[param] title: The View's name.
+[param] template: Which template draws the data.
+[param] data: The whole data document.
+[param] viewId: An existing View of this chat to replace.

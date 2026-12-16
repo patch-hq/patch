@@ -31,7 +31,10 @@ export function registerViews(ctx: ToolCtx): void {
       description:
         'Change a View with small edits instead of resending it: JSON Patch operations (add, replace, remove) on its data, e.g. [{"op":"replace","path":"/items/2/title","value":"New"},{"op":"add","path":"/items/-","value":{"id":"x","title":"..."}}]. The open View updates in place. Pass baseRev (the rev you last saw) to refuse the edit if the View has moved on. A bad path or data the template cannot draw is refused and nothing changes. Removing an item drops the user\'s mark on it. Returns { id, rev, data, marks }.',
       inputSchema: {
-        viewId: z.string().min(1),
+        viewId: z
+          .string()
+          .min(1)
+          .describe('The View to change, from patch_view_set or patch_view_read.'),
         ops: z
           .array(
             z.object({

@@ -1218,6 +1218,50 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
       ],
     },
     {
+      name: 'patch_view_patch',
+      description:
+        'Change a View with small edits instead of resending it: JSON Patch operations (add, replace, remove) on its data, e.g. [{"op":"replace","path":"/items/2/title","value":"New"},{"op":"add","path":"/items/-","value":{"id":"x","title":"..."}}]. The open View updates in place. Pass baseRev (the rev you last saw) to refuse the edit if the View has moved on. A bad path or data the template cannot draw is refused and nothing changes. Removing an item drops the user\'s mark on it. Returns { id, rev, data, marks }.',
+      params: [
+        {
+          path: 'viewId',
+          description: 'The View to change, from patch_view_set or patch_view_read.',
+        },
+        {
+          path: 'ops[].path',
+          description: 'JSON Pointer into the data, e.g. /items/0/title.',
+        },
+      ],
+    },
+    {
+      name: 'patch_view_read',
+      description:
+        "Read a View of this chat — its data and the user's marks on every item (verdict yes/no and note) — or, without viewId, list this chat's Views. Marks the user has not sent yet are counted as unsent; they only reach you as a [View] message when the user presses Send in the View.",
+      params: [],
+    },
+    {
+      name: 'patch_view_set',
+      description:
+        'Create a View, or replace one this chat made, with a full copy of its data. A View is a lasting screen the user keeps open beside this chat: a template that draws it plus a data document you change over time. Template "review-list": data is { heading?: string, items: [{ id, title, detail? }] } and the user marks each item yes, no or with a note. Item ids are yours and must stay stable (marks hang off them). Send the whole document here once, then change it with patch_view_patch. Without viewId it creates a View and a card appears in this chat; with viewId it replaces that View. Refused unless Settings → Experimental features → Views is on. Returns { id, rev, data, marks }.',
+      params: [
+        {
+          path: 'title',
+          description: "The View's name.",
+        },
+        {
+          path: 'template',
+          description: 'Which template draws the data.',
+        },
+        {
+          path: 'data',
+          description: 'The whole data document.',
+        },
+        {
+          path: 'viewId',
+          description: 'An existing View of this chat to replace.',
+        },
+      ],
+    },
+    {
       name: 'patch_wake_me',
       description:
         'Schedule a DURABLE self-wake: Patch delivers `message` back into THIS chat as a new turn after a delay, then you decide what to do (re-arm for a loop, or stop). You do NOT wait — call this and END your turn; the host owns the timer and survives restarts. Use for a self-rescheduling reminder/check loop (e.g. nag every 10 min until done). Provide exactly one of `in` (relative: "10m", "1h30m", "90s", or seconds) or `at` (absolute ISO 8601 — compute the user\'s local time yourself). Optional `notAfter` (ISO) voids the wake if it would fire past it. Re-calling REPLACES the pending wake (one per chat); the result says what was replaced. Check with `patch_wake_status` instead of re-arming. This is NOT a job (jobs fire an external schedule into a new chat) — a job is for a different or new chat, this is for re-invoking THIS one.',
