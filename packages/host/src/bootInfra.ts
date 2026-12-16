@@ -16,7 +16,7 @@ import { bundledBuildInfo } from './installPaths.js';
 import { checkLaunchPath } from './launchPath.js';
 import type { loadConfig } from './config.js';
 import { localKeyPath, mintLocalKey } from './localKey.js';
-import { rotateLog } from './logRotate.js';
+import { rotateLog, type RotateOptions } from './logRotate.js';
 import { readDaemonKey, registerHost, writeDaemonKey } from './registration.js';
 import { recordShutdown, recordStart } from './runDiag.js';
 import type { MainTestHooks } from './testing.js';
@@ -163,12 +163,18 @@ export async function startBootInfra(
   }
 
   // The service manager appends stdout/stderr to daemon.log for ever; cap it.
-  const daemonLog = join(config.patchHome, 'logs', 'daemon.log');
+  // access.log is routine request noise, kept short.
+  const logs: Array<[string, RotateOptions]> = [
+    [join(config.patchHome, 'logs', 'daemon.log'), {}],
+    [join(config.patchHome, 'logs', 'access.log'), { maxBytes: 5 * 1024 * 1024, generations: 1 }],
+  ];
   const rotateDaemonLog = (): void => {
-    try {
-      if (rotateLog(daemonLog)) logger.info({ path: daemonLog }, 'daemon.log rotated');
-    } catch (e) {
-      logger.error({ err: (e as Error).message }, 'daemon.log rotation failed');
+    for (const [path, opts] of logs) {
+      try {
+        if (rotateLog(path, opts)) logger.info({ path }, 'log rotated');
+      } catch (e) {
+        logger.error({ path, err: (e as Error).message }, 'log rotation failed');
+      }
     }
   };
   rotateDaemonLog();

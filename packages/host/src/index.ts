@@ -708,6 +708,7 @@ async function startHost(
 
   const app = await assembleControl({
     socketPath: config.socketPath,
+    accessLogPath: join(config.patchHome, 'logs', 'access.log'),
     logger,
     lifecycle,
     settings,

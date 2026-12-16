@@ -22,6 +22,7 @@ import { registerDiag } from './diag.js';
 import { registerDocs } from './docs.js';
 import { registerDecisions } from './decisions.js';
 import { installErrorHandlers } from './errors.js';
+import { installAccessLog } from '../accessLog.js';
 import { registerGoals } from './goals.js';
 import { registerHostSettings } from './hostSettings.js';
 import { registerJobs } from './jobs.js';
@@ -33,7 +34,12 @@ export async function buildControl(deps: ControlDeps): Promise<FastifyInstance> 
   // forceCloseConnections: the host's own MCP servers and the CLI keep
   // connections open, some on requests that wait for the user. `close()` must
   // end them, not wait for them (spec/02 § Restarting the host).
-  const app = Fastify({ logger: deps.logger ?? false, forceCloseConnections: true });
+  const app = Fastify({
+    logger: deps.logger ?? false,
+    disableRequestLogging: deps.accessLog !== undefined,
+    forceCloseConnections: true,
+  });
+  if (deps.accessLog) installAccessLog(app, deps.accessLog.path, deps.accessLog.logger);
   installErrorHandlers(app);
 
   // 60 calls per minute per caller, applied to the mutating cross-chat tools.

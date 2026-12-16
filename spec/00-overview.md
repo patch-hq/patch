@@ -101,6 +101,7 @@ See `principles.md` for each in full.
 | `18-tech-stack.md`               | Languages, frameworks, libraries, build tools. Decisions made upfront.                                                                      |
 | `19-testing.md`                  | The five test layers, which layers a change requires, and the verification gate.                                                            |
 | `20-hooks.md`                    | User-defined checks Patch runs on a message before it reaches the agent, and on the agent's reply — pass/advise/block.                      |
+| `21-logging-and-telemetry.md`    | What each surface logs by default, the CLI-only developer logging, and the opt-in anonymous telemetry with its fixed field list.            |
 
 ## Permission model
 
