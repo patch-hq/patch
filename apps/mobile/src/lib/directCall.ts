@@ -7,8 +7,7 @@
 // interfaces the web and desktop implement.
 
 import { loggedOf } from '@patch/wire/rows';
-import { recordProblem } from './problemLog';
-import { countCallCompleted, countCallFailed, countCallStarted, countEngine } from './usageStats';
+import { emitAppEvent } from './appEvents';
 import { devLog, traceCall } from './devLog';
 import { NativeModules, Platform } from 'react-native';
 import { router, type Href } from 'expo-router';
@@ -555,8 +554,11 @@ async function closeLine(): Promise<void> {
 /** The call could not be carried on here: said, and ended. */
 function failLine(title: Parameters<typeof errorCopy.title>[0], detail: string): void {
   devLog('call', 'line failed', { title, detail }, 'error');
-  recordProblem('call', detail);
-  countCallFailed(title === 'micFailed' ? 'microphone' : 'connect');
+  emitAppEvent({
+    type: 'call.failed',
+    stage: title === 'micFailed' ? 'microphone' : 'connect',
+    detail,
+  });
   if (call) call.failed = true;
   void playCallSound('failed');
   useUiStore.getState().pushError(errorCopy.title(title), { detail });
@@ -617,9 +619,7 @@ export async function dialDirect(record: CallRecord, holdAudio: HoldAudio): Prom
   traceCall(spec.chatId, spec.callId);
   const engines = directCallEngines(spec.resolved);
   devLog('call', 'dial', { engines });
-  countCallStarted();
-  countEngine(engines.hearing);
-  countEngine(engines.voice);
+  emitAppEvent({ type: 'call.started', engines: [engines.hearing, engines.voice] });
   await announce(spec);
   // Hung up while the host was being told.
   if (line?.callId === record.callId) await openLine(spec, holdAudio);
@@ -662,7 +662,8 @@ export function hangUpDirect(): void {
   if (held) return;
   const ended = call;
   call = null;
-  if (!ended.failed) countCallCompleted(Date.now() - ended.startedAt);
+  if (!ended.failed)
+    emitAppEvent({ type: 'call.completed', lengthMs: Date.now() - ended.startedAt });
   reportDirectCallEnd({
     post: deps.post ?? api.voiceDirect,
     chatId: ended.chatId,

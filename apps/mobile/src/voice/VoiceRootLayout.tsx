@@ -19,6 +19,7 @@ import { getRoute } from '../config';
 import { installApk } from '../lib/apkInstall';
 import { bootstrap } from '../lib/bootstrap';
 import { preloadCallSounds } from '../lib/callSounds';
+import { startAppEventSinks } from '../lib/appEventSinks';
 import { startCrashCapture } from '../lib/crashReport';
 import { loadCredential } from '../lib/credential';
 import { onCallScreen } from '../lib/appVariant';
@@ -70,6 +71,7 @@ export function VoiceRootLayout(): React.ReactElement {
   useDefaultTextStyle();
 
   React.useEffect(() => {
+    startAppEventSinks();
     startCrashCapture();
     // Updates come from the paired server; set that before anything checks.
     pointUpdatesAtServer();

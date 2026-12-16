@@ -20,6 +20,7 @@ import { getScreenToken } from '../src/lib/screenMode';
 import { preloadCallSounds } from '../src/lib/callSounds';
 import { useCurrentRoute } from '../src/lib/currentRoute';
 import { useShakeToCapture } from '../src/lib/shakeToCapture';
+import { startAppEventSinks } from '../src/lib/appEventSinks';
 import { startCrashCapture } from '../src/lib/crashReport';
 import { checkForOtaUpdate, startOtaUpdatePolling } from '../src/lib/otaUpdates';
 import { startPublishedApkPolling } from '../src/lib/publishedApk';
@@ -104,6 +105,7 @@ function RootLayout(): React.ReactElement | null {
     // Fetch any OTA JS update in the background (no-op in dev / Expo Go). It is
     // only DOWNLOADED — it launches at the next cold start, so startup is never
     // interrupted by a reload (spec/11 § Mobile OTA "NO automatic reload").
+    startAppEventSinks();
     startCrashCapture();
     // Updates come from the paired server; set that before anything checks.
     pointUpdatesAtServer();
