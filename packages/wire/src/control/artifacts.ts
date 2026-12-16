@@ -17,6 +17,29 @@ const PadBody = z
   })
   .strict();
 
+const ViewBody = z
+  .object({
+    op: z.enum(['set', 'patch', 'read', 'list']),
+    callerChatId: z.string().min(1),
+    viewId: z.string().min(1).optional(),
+    title: z.string().min(1).optional(),
+    template: z.string().min(1).optional(),
+    data: z.unknown().optional(),
+    ops: z
+      .array(
+        z
+          .object({
+            op: z.enum(['add', 'replace', 'remove']),
+            path: z.string(),
+            value: z.unknown().optional(),
+          })
+          .strict(),
+      )
+      .optional(),
+    baseRev: z.number().int().optional(),
+  })
+  .strict();
+
 const ArtifactBody = z
   .object({
     path: z.string().min(1),
@@ -72,6 +95,13 @@ export const pad = route({
   method: 'POST',
   path: '/internal/pad',
   body: PadBody,
+  result: z.unknown(),
+});
+
+export const view = route({
+  method: 'POST',
+  path: '/internal/view',
+  body: ViewBody,
   result: z.unknown(),
 });
 

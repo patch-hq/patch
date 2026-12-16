@@ -434,6 +434,21 @@ export const TAB_KINDS: { [K in Kind]: KindBehaviour<RefOf<K>> } = {
       (Artifact, { ref }) => <Artifact chatId={ref.chatId} artifactId={ref.artifactId} />,
     ),
   },
+  view: {
+    title: (r, ctx) => ctx.name(r) ?? 'View',
+    icon: ListChecks,
+    path: (r) => `/chats/${enc(r.chatId)}/views/${enc(r.viewId)}`,
+    parse: (url) => {
+      const [head, chatId, sub, viewId, ...rest] = segments(url);
+      return head === 'chats' && chatId && sub === 'views' && viewId && rest.length === 0
+        ? { kind: 'view', chatId, viewId }
+        : null;
+    },
+    Content: content(
+      () => import('../components/ViewPane.js').then((m) => m.ViewPane),
+      (View, { ref }) => <View viewId={ref.viewId} />,
+    ),
+  },
   lifecycle: {
     title: (r) => r.section.charAt(0).toUpperCase() + r.section.slice(1),
     icon: Archive,

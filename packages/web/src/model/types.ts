@@ -28,6 +28,7 @@ export const KINDS = {
   inbox: { id: [], data: [], home: 'self' },
   waiting: { id: [], data: [], home: 'self' },
   artifact: { id: ['chatId', 'artifactId'], data: [], home: 'chat' },
+  view: { id: ['chatId', 'viewId'], data: [], home: 'chat' },
   lifecycle: { id: ['section'], data: ['folder?', 'host?'], home: 'self' },
 } as const satisfies Record<
   string,

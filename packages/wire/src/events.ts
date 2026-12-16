@@ -3031,6 +3031,8 @@ export const SharedSettings = z
     experimentalTasks: z.boolean().default(false),
     /** Whether Screens and TV are offered; Settings → Experimental features. */
     experimentalScreens: z.boolean().default(false),
+    /** Whether Views (lasting screens an agent keeps current and the user marks) are offered; Settings → Experimental features. */
+    experimentalViews: z.boolean().default(false),
     /** Whether the Getting started card in the sidebar has been hidden for good. Per account. */
     introDismissed: z.boolean(),
     /** Getting started steps the person dropped with their own ×. Per account, so a step dropped on one device stays dropped on the rest. `introDismissed` hides the whole card. */
@@ -3552,6 +3554,12 @@ export const EXPERIMENTAL_FEATURES = [
     label: 'Screens and TV',
     description: 'Screens and TVs on the Devices page, and the tools an agent uses to drive them.',
   },
+  {
+    key: 'experimentalViews',
+    label: 'Views',
+    description:
+      'Lasting screens an agent keeps current beside a chat, where you mark each item yes, no or with a note.',
+  },
 ] as const satisfies readonly { key: keyof SharedSettings; label: string; description: string }[];
 export type ExperimentalFeatureKey = (typeof EXPERIMENTAL_FEATURES)[number]['key'];
 
@@ -3573,6 +3581,7 @@ export const DEFAULT_SHARED_SETTINGS: SharedSettings = {
   experimentalWaiting: false,
   experimentalTasks: false,
   experimentalScreens: false,
+  experimentalViews: false,
   introDismissed: false,
   guideStepsDismissed: [],
   agentIdentity: {
@@ -5009,6 +5018,16 @@ export const ChatInputSource = z.discriminatedUnion('kind', [
     .object({
       kind: z.literal('pad'),
       padId: z.string().min(1),
+    })
+    .strict(),
+  /**
+   * A view's Send delivering the user's marks into the view's chat (spec/14 §
+   * Views). Set only by the server's view routes; written by Patch, not typed.
+   */
+  z
+    .object({
+      kind: z.literal('view'),
+      viewId: z.string().min(1),
     })
     .strict(),
 ]);

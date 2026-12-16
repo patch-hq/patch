@@ -37,6 +37,12 @@ function StoreTitle({ tabRef }: { tabRef: Ref }): JSX.Element {
           );
           return entry?.artifactTitle;
         }
+        if (r.kind === 'view') {
+          const entry = s.timelines[r.chatId]?.find(
+            (e) => e.kind === 'artifact' && e.artifactId === `view-${r.viewId}`,
+          );
+          return entry?.artifactTitle;
+        }
         const id = chatIdOf(r);
         return (id && s.chats[id]?.name) || undefined;
       },

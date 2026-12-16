@@ -209,7 +209,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   const jobs = openJobStore(app, opts, core, settings);
   const notifications = buildNotificationsArea(app, core, settings, devices, jobs);
   const downloads = buildDownloadsArea(app, opts, core, settings, notifications);
-  const artifacts = buildArtifactsArea(app, core);
+  const artifacts = buildArtifactsArea(app, core, settings);
   const { hub, serverQueue } = buildHubArea(app, opts, core, {
     settings,
     artifacts,

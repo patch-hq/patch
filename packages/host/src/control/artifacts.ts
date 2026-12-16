@@ -21,6 +21,7 @@ import {
   artifactList,
   linkFile,
   pad,
+  view,
   viewFile,
 } from '@patch/wire/control';
 import { Refusal, errorMessage, linkFailure, refuse } from './errors.js';
@@ -178,6 +179,39 @@ export function registerArtifacts(app: FastifyInstance, kit: RouteKit, deps: Art
       });
     }
     return result;
+  });
+
+  // patch_view_* (spec/14 § Views). The server owns the view; this names the calling chat itself
+  // (never the model), relays the call and, after a set, stamps a card into the chat (a
+  // `chat.artifact` whose id is `view-<id>`).
+  kit.route(app, view, async ({ body: { callerChatId, ...call } }) => {
+    callerChat(callerChatId);
+    let ans;
+    try {
+      ans = await deps.serverApi({
+        method: 'POST',
+        path: '/api/views/agent',
+        body: { ...call, chatId: callerChatId },
+      });
+    } catch (err) {
+      throw linkFailure(err, 502);
+    }
+    const body = ans.body as { error?: string; id?: string; title?: string } | undefined;
+    if (ans.status >= 400) {
+      throw new Refusal(ans.status === 409 ? 409 : 400, {
+        error: 'view_refused',
+        message: body?.error ?? `server answered ${ans.status}`,
+      });
+    }
+    if (call.op === 'set' && body?.id) {
+      daemon.chatEvents.artifact(callerChatId, {
+        artifactId: `view-${body.id}`,
+        title: body.title ?? 'View',
+        url: `/views/${body.id}`,
+        path: `view:${body.id}`,
+      });
+    }
+    return ans.body;
   });
 
   // view_file puts a file on the USER's screen: the bytes are published to the server and the
