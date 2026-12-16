@@ -10,7 +10,7 @@ import { useChatSubscriptions, type ChatSubscription } from './useChatSubscripti
 
 function Row({ sub }: { sub: ChatSubscription }): JSX.Element {
   const [open, setOpen] = useState(false);
-  const unsubscribe = useWebhookWrite('remove', () => api.deleteJob(sub.job.id));
+  const unsubscribe = useWebhookWrite('remove', () => api.unsubscribeWebhook(sub.id));
   return (
     <>
       <div className="sub-row" data-testid="subscribed-row">
@@ -62,7 +62,7 @@ export function SubscribedRows({ chatId }: { chatId: string }): JSX.Element | nu
   return (
     <div className="sub-rows" data-testid="subscribed">
       {subs.map((s) => (
-        <Row key={s.job.id} sub={s} />
+        <Row key={s.id} sub={s} />
       ))}
     </div>
   );

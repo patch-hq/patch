@@ -211,8 +211,34 @@ export function registerWebhookManagementRoutes(
     }),
   );
 
+  // Every chat's subscriptions, for the apps' Listening lists and a chat's Subscribed rows.
+  app.get(
+    '/api/webhook-subscriptions',
+    authed(registry, async (_req, reply) =>
+      send(reply, () => ({
+        subscriptions: deps.jobs.subscriptions.list().map((s) => ({
+          ...service.viewSubscription(s),
+          chatId: s.chatId,
+          ...(s.expiresAt !== undefined ? { expiresAt: s.expiresAt } : {}),
+        })),
+      })),
+    ),
+  );
+
   // A chat's Allow card.
   type Job = { Params: { jobId: string } };
+  app.delete(
+    '/api/webhook-subscriptions/:jobId',
+    rl,
+    authed<Job>(registry, async (req, reply) =>
+      send(reply, () => {
+        if (!deps.jobs.unsubscribe(req.params.jobId)) {
+          throw new WebhookServiceError('not_found', `no subscription ${req.params.jobId}`);
+        }
+        return { state: 'gone' };
+      }),
+    ),
+  );
   app.get(
     '/api/webhook-subscriptions/:jobId',
     authed<Job>(registry, async (req, reply) =>

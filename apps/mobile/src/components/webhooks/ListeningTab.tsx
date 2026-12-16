@@ -4,9 +4,25 @@
 import React from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
-import type { Job, WebhookAddressView, WebhookGroupView } from '@patch/wire/jobs';
+import type {
+  Job,
+  WebhookAddressView,
+  WebhookGroupView,
+  WebhookSubscriptionRow,
+} from '@patch/wire/jobs';
 import { api } from '../../api/rest';
 import { fonts, radii, space, textMin, useTheme } from '../../lib/theme';
+
+export function subscribersOf(
+  rows: readonly WebhookSubscriptionRow[],
+  address: Pick<WebhookAddressView, 'id' | 'groups'>,
+): WebhookSubscriptionRow[] {
+  return rows.filter(
+    (s) =>
+      s.webhook?.id === address.id ||
+      (s.group !== undefined && (address.groups ?? []).includes(s.group.id)),
+  );
+}
 
 export function listeners(
   jobs: readonly Job[],
@@ -14,7 +30,8 @@ export function listeners(
 ): Job[] {
   return jobs.filter((j) => {
     const t = j.trigger;
-    if (t.type !== 'webhook' || j.archived === true) return false;
+    // An older server lists a subscription as a job too; the records are read from their own list.
+    if (t.type !== 'webhook' || j.archived === true || j.subscription === true) return false;
     return (
       t.address === address.id ||
       (t.group !== undefined && (address.groups ?? []).includes(t.group))
@@ -30,15 +47,16 @@ export function ListeningTab({
   groups: readonly WebhookGroupView[];
 }): React.ReactElement {
   const colors = useTheme();
-  const router = useRouter();
   const [jobs, setJobs] = React.useState<Job[] | null>(null);
+  const [subs, setSubs] = React.useState<WebhookSubscriptionRow[] | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   React.useEffect(() => {
     let live = true;
-    void api
-      .listJobs()
-      .then((r) => {
-        if (live) setJobs(r.jobs as Job[]);
+    void Promise.all([api.listJobs(), api.listWebhookSubscriptions()])
+      .then(([j, s]) => {
+        if (!live) return;
+        setJobs(j.jobs as Job[]);
+        setSubs(s.subscriptions);
       })
       .catch((e: Error) => {
         if (live) setError(e.message);
@@ -48,9 +66,10 @@ export function ListeningTab({
     };
   }, []);
   if (error !== null) return <Text style={{ color: colors.red }}>{error}</Text>;
-  if (jobs === null) return <Text style={{ color: colors.ink3 }}>Loading…</Text>;
+  if (jobs === null || subs === null) return <Text style={{ color: colors.ink3 }}>Loading…</Text>;
   const rows = listeners(jobs, address);
-  if (rows.length === 0) {
+  const subscribers = subscribersOf(subs, address);
+  if (rows.length === 0 && subscribers.length === 0) {
     return (
       <Text testID="wh-no-listeners" style={{ color: colors.ink3 }}>
         Nothing is listening
@@ -73,38 +92,70 @@ export function ListeningTab({
           j.trigger.type === 'webhook' && j.trigger.group !== undefined
             ? groups.find((g) => g.id === (j.trigger as { group?: string }).group)?.name
             : undefined;
-        const chatId =
-          j.subscription === true && j.action.type === 'message' ? j.action.chatId : undefined;
         return (
-          <Pressable
+          <Row
             key={j.id}
             testID={`wh-listener-${j.id}`}
-            accessibilityRole="button"
-            onPress={() =>
-              router.push((chatId ? `/chats/${chatId}` : `/settings/job-editor?id=${j.id}`) as Href)
-            }
-            style={{
-              padding: space.lg - 2,
-              gap: 2,
-              borderTopWidth: i === 0 ? 0 : 1,
-              borderTopColor: colors.lineSoft,
-            }}
-          >
-            <Text style={{ fontFamily: fonts.bodyMedium, fontSize: 16, color: colors.ink }}>
-              {j.name}
-            </Text>
-            <Text style={{ fontSize: textMin + 1, color: colors.ink3 }}>
-              {[
-                chatId ? 'Subscription' : 'Job',
-                group !== undefined ? `via ${group}` : undefined,
-                j.enabled ? undefined : 'Off',
-              ]
-                .filter((x) => x !== undefined)
-                .join(' · ')}
-            </Text>
-          </Pressable>
+            first={i === 0}
+            title={j.name}
+            detail={[
+              'Job',
+              group !== undefined ? `via ${group}` : undefined,
+              j.enabled ? undefined : 'Off',
+            ]}
+            href={`/settings/job-editor?id=${j.id}`}
+          />
         );
       })}
+      {subscribers.map((s, i) => (
+        <Row
+          key={s.id}
+          testID={`wh-listener-${s.id}`}
+          first={rows.length === 0 && i === 0}
+          title={s.description}
+          detail={[
+            'Subscription',
+            s.group !== undefined ? `via ${s.group.name}` : undefined,
+            s.pending ? 'Waiting for Allow' : undefined,
+          ]}
+          href={`/chats/${s.chatId}`}
+        />
+      ))}
     </View>
+  );
+}
+
+function Row({
+  testID,
+  first,
+  title,
+  detail,
+  href,
+}: {
+  testID: string;
+  first: boolean;
+  title: string;
+  detail: readonly (string | undefined)[];
+  href: string;
+}): React.ReactElement {
+  const colors = useTheme();
+  const router = useRouter();
+  return (
+    <Pressable
+      testID={testID}
+      accessibilityRole="button"
+      onPress={() => router.push(href as Href)}
+      style={{
+        padding: space.lg - 2,
+        gap: 2,
+        borderTopWidth: first ? 0 : 1,
+        borderTopColor: colors.lineSoft,
+      }}
+    >
+      <Text style={{ fontFamily: fonts.bodyMedium, fontSize: 16, color: colors.ink }}>{title}</Text>
+      <Text style={{ fontSize: textMin + 1, color: colors.ink3 }}>
+        {detail.filter((x) => x !== undefined).join(' · ')}
+      </Text>
+    </Pressable>
   );
 }

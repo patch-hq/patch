@@ -2,32 +2,28 @@ import type { ComponentProps } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import type { Job } from '@patch/wire/jobs';
+import type { WebhookSubscriptionRow } from '@patch/wire/jobs';
 import { api } from '../api/rest.js';
 import { SubscribedRows } from '../chat/SubscribedRows.js';
 import { TimelineEntry } from '../chat/timeline/TimelineEntry.js';
 import { WebhookSubscriptionCard } from '../chat/timeline/WebhookSubscriptionCard.js';
 
-const SUB = {
+const SUB: WebhookSubscriptionRow = {
   id: 'j_sub',
-  name: 'Delivery updates',
-  enabled: true,
-  trigger: { type: 'webhook', group: 'g_p' },
+  description: 'Delivery updates',
   filter: 'payload.app = "Royal Mail"',
-  action: { type: 'message', chatId: 'c1', prompt: 'Delivery updates', includePayload: true },
-  ownerChatId: 'c1',
-  subscription: true,
-  createdAt: 1,
-  updatedAt: 1,
-} as unknown as Job;
+  group: { id: 'g_p', name: 'Personal messages' },
+  pending: false,
+  chatId: 'c1',
+};
 
 function wrap(node: React.ReactNode): void {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(<QueryClientProvider client={qc}>{node}</QueryClientProvider>);
 }
 
-function serve(jobs: Job[] = [SUB]): void {
-  vi.spyOn(api, 'listJobs').mockResolvedValue({ jobs });
+function serve(subscriptions: WebhookSubscriptionRow[] = [SUB]): void {
+  vi.spyOn(api, 'listWebhookSubscriptions').mockResolvedValue({ subscriptions });
   vi.spyOn(api, 'listAddresses').mockResolvedValue({ addresses: [] });
   vi.spyOn(api, 'listWebhookGroups').mockResolvedValue({
     groups: [{ id: 'g_p', name: 'Personal messages', addresses: [], jobCount: 1, createdAt: 1 }],
@@ -55,15 +51,15 @@ describe('the Subscribed row', () => {
   });
 
   it('shows nothing in a chat with no subscription, or for another chat’s', async () => {
-    serve([{ ...SUB, ownerChatId: 'other' } as Job]);
+    serve([{ ...SUB, chatId: 'other' }]);
     wrap(<SubscribedRows chatId="c1" />);
-    await waitFor(() => expect(api.listJobs).toHaveBeenCalled());
+    await waitFor(() => expect(api.listWebhookSubscriptions).toHaveBeenCalled());
     expect(screen.queryByTestId('subscribed')).toBeNull();
   });
 
   it('ends the subscription from its own button', async () => {
     serve();
-    const del = vi.spyOn(api, 'deleteJob').mockResolvedValue({});
+    const del = vi.spyOn(api, 'unsubscribeWebhook').mockResolvedValue({ state: 'gone' });
     wrap(<SubscribedRows chatId="c1" />);
     fireEvent.click(await screen.findByTestId('subscribed-end'));
     await waitFor(() => expect(del).toHaveBeenCalledWith('j_sub'));

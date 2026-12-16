@@ -12,6 +12,8 @@ import { parsePersisted } from '../persisted-json.js';
 import { migrateJobGoal } from './migrate.js';
 import { AddressStore, type NewAddress } from './webhook/addresses.js';
 import { GroupStore } from './webhook/groups.js';
+import { subscriptionOfJob } from './webhook/migrate-subscriptions.js';
+import { SubscriptionStore, type ChatStatus, type Subscription } from './webhook/subscriptions.js';
 import type { WebhookAddressPatch, WebhookAddressView, WebhookGroupView } from '@patch/wire/jobs';
 import {
   closeSync,
@@ -59,6 +61,8 @@ export interface JobStoreOptions {
   watch?: boolean;
   /** The account's goal strictness, used to read a job stored with a legacy goal string. */
   goalStrictness?: () => GoalStrictness;
+  /** The mirrored status of a chat, so a subscription ends with its chat. */
+  chatStatus?: (chatId: string) => ChatStatus | undefined;
 }
 
 /** The address a webhook job listens on. */
@@ -82,6 +86,8 @@ export class JobStore implements JobsInterface {
   readonly addresses: AddressStore;
   /** The groups of addresses (spec/08 § Webhook groups). */
   readonly groups: GroupStore;
+  /** What chats listen on, beside the jobs (spec/08 § Subscriptions). */
+  readonly subscriptions: SubscriptionStore;
   private readonly handlers = new Set<(e: JobsChangeEvent) => void>();
   private watcher: FSWatcher | null = null;
   /**
@@ -107,6 +113,12 @@ export class JobStore implements JobsInterface {
     if (!existsSync(this.jobsDir)) mkdirSync(this.jobsDir, { recursive: true });
     this.addresses = new AddressStore(opts.dataDir, opts.logger, this.nowMs);
     this.groups = new GroupStore(opts.dataDir, opts.logger, this.nowMs);
+    this.subscriptions = new SubscriptionStore({
+      dir: join(opts.dataDir, 'subscriptions'),
+      logger: opts.logger,
+      nowMs: this.nowMs,
+      chatStatus: opts.chatStatus ?? (() => undefined),
+    });
     this.loadAll();
     this.watcherReady = new Promise<void>((resolve) => {
       this.watcherReadyResolve = resolve;
@@ -135,7 +147,17 @@ export class JobStore implements JobsInterface {
         this.logger.error({ path, issues: result.error.issues }, 'job: schema rejection, skipping');
         continue;
       }
-      this.cache.set(result.data.id, result.data);
+      // A job from before subscriptions were their own thing becomes one, and the job goes.
+      const sub = subscriptionOfJob(result.data);
+      if (sub === null) this.cache.set(result.data.id, result.data);
+      else {
+        this.subscriptions.put(sub);
+        rmSync(path);
+        this.logger.info(
+          { id: sub.id, chatId: sub.chatId },
+          'job-store: job moved to a subscription',
+        );
+      }
     }
     this.logger.info({ count: this.cache.size }, 'job-store: loaded');
   }
@@ -299,9 +321,6 @@ export class JobStore implements JobsInterface {
       ...(body.autonomyPrompt !== undefined && body.autonomyPrompt !== null
         ? { autonomyPrompt: body.autonomyPrompt }
         : {}),
-      ...(body.ownerChatId !== undefined ? { ownerChatId: body.ownerChatId } : {}),
-      ...(body.expiresAt !== undefined ? { expiresAt: body.expiresAt } : {}),
-      ...(body.subscription === true ? { subscription: true } : {}),
       createdAt: now,
       updatedAt: now,
     };
@@ -340,18 +359,23 @@ export class JobStore implements JobsInterface {
     return this.list().filter((j) => addressOf(j) === id);
   }
 
+  /** How many jobs and subscriptions listen on an address. */
+  private listenersOn(id: string): number {
+    return this.jobsOnAddress(id).length + this.subscriptions.onAddress(id).length;
+  }
+
   /** The jobs listening on a group. */
   jobsOnGroup(id: string): Job[] {
     return this.list().filter((j) => groupOf(j) === id);
   }
 
   listAddresses(): WebhookAddressView[] {
-    return this.addresses.list().map((a) => ({ ...a, jobCount: this.jobsOnAddress(a.id).length }));
+    return this.addresses.list().map((a) => ({ ...a, jobCount: this.listenersOn(a.id) }));
   }
 
   getAddress(id: string): WebhookAddressView | null {
     const a = this.addresses.get(id);
-    return a ? { ...a, jobCount: this.jobsOnAddress(id).length } : null;
+    return a ? { ...a, jobCount: this.listenersOn(id) } : null;
   }
 
   /** Change an address; every job on it sees the change. */
@@ -361,7 +385,7 @@ export class JobStore implements JobsInterface {
     const check = patch.check ?? current.check;
     this.assertCheckedIfShared(id, check, null);
     const next = this.addresses.patch(id, patch);
-    return { ...next, jobCount: this.jobsOnAddress(id).length };
+    return { ...next, jobCount: this.listenersOn(id) };
   }
 
   /** An address with no check lets any request fire its jobs, so it can have only one. */
@@ -371,8 +395,10 @@ export class JobStore implements JobsInterface {
     joining: string | null,
   ): void {
     if (check.type !== 'none') return;
-    const others = this.jobsOnAddress(addressId).filter((j) => j.id !== joining);
-    const total = others.length + (joining === null ? 0 : 1);
+    const others =
+      this.jobsOnAddress(addressId).filter((j) => j.id !== joining).length +
+      this.subscriptions.onAddress(addressId).filter((s) => s.id !== joining).length;
+    const total = others + (joining === null ? 0 : 1);
     if (total > 1) {
       throw new JobValidationError(
         'an address with no check can have only one job, or every request would fire all of them: add a check to the address first',
@@ -383,7 +409,7 @@ export class JobStore implements JobsInterface {
 
   /** An address nobody listens on any more goes with its last job, unless it was made on its own. */
   private dropIfUnused(addressId: string | undefined): void {
-    if (addressId === undefined || this.jobsOnAddress(addressId).length > 0) return;
+    if (addressId === undefined || this.listenersOn(addressId) > 0) return;
     if (this.addresses.get(addressId)?.standalone === true) return;
     this.addresses.delete(addressId);
   }
@@ -400,8 +426,7 @@ export class JobStore implements JobsInterface {
   deleteAddress(id: string): void {
     if (!this.addresses.get(id))
       throw new JobValidationError(`address not found: ${id}`, 'address');
-    const on = this.jobsOnAddress(id);
-    const ordinary = on.filter((j) => j.ownerChatId === undefined);
+    const ordinary = this.jobsOnAddress(id);
     if (ordinary.length > 0) {
       throw new JobValidationError(
         `${ordinary.length} job${ordinary.length === 1 ? '' : 's'} listen${ordinary.length === 1 ? 's' : ''} on this address (${ordinary
@@ -411,7 +436,7 @@ export class JobStore implements JobsInterface {
         'address',
       );
     }
-    for (const j of on) this.delete(j.id);
+    for (const s of this.subscriptions.onAddress(id)) this.subscriptions.remove(s.id);
     this.addresses.delete(id);
   }
 
@@ -419,14 +444,14 @@ export class JobStore implements JobsInterface {
     if (!this.addresses.get(id))
       throw new JobValidationError(`address not found: ${id}`, 'address');
     const a = this.addresses.rotate(id, secret, keepOldUntil);
-    return { ...a, jobCount: this.jobsOnAddress(id).length };
+    return { ...a, jobCount: this.listenersOn(id) };
   }
 
   endPreviousSecret(id: string): WebhookAddressView {
     if (!this.addresses.get(id))
       throw new JobValidationError(`address not found: ${id}`, 'address');
     const a = this.addresses.endPrevious(id);
-    return { ...a, jobCount: this.jobsOnAddress(id).length };
+    return { ...a, jobCount: this.listenersOn(id) };
   }
 
   // ---- Groups (spec/08 § Webhook groups) ----------------------------------
@@ -440,7 +465,7 @@ export class JobStore implements JobsInterface {
         .list()
         .filter((a) => a.groups?.includes(id))
         .map((a) => a.id),
-      jobCount: this.jobsOnGroup(id).length,
+      jobCount: this.jobsOnGroup(id).length + this.subscriptions.onGroup(id).length,
     };
   }
 
@@ -485,6 +510,7 @@ export class JobStore implements JobsInterface {
   deleteGroup(id: string): void {
     if (!this.groups.get(id)) throw new JobValidationError(`group not found: ${id}`, 'group');
     for (const j of this.jobsOnGroup(id)) this.delete(j.id);
+    for (const s of this.subscriptions.onGroup(id)) this.subscriptions.remove(s.id);
     for (const a of this.addresses.list()) {
       if (a.groups?.includes(id)) {
         this.addresses.setGroups(
@@ -526,6 +552,54 @@ export class JobStore implements JobsInterface {
    * and the address writes to make once the rest of the body has passed.
    * `existing` is the job as it is now (absent on create).
    */
+  /**
+   * A chat's subscription or watch on what the trigger names. Settings for a new address make one
+   * that goes with the subscription.
+   */
+  subscribe(
+    chatId: string,
+    trigger: JobTriggerInput,
+    rest: { filter: string | null; line: string; expiresAt?: number | undefined },
+  ): Subscription {
+    if (rest.filter !== null) assertValidJobBody({ filter: rest.filter });
+    const id = `j_${this.idGenerator()}`;
+    const plan = this.planTrigger(id, rest.line, undefined, trigger);
+    const target = plan.trigger.type === 'webhook' ? webhookTarget(plan.trigger) : null;
+    if (target === null)
+      throw new JobValidationError('a subscription listens on a webhook or a group', 'trigger');
+    plan.apply();
+    const sub: Subscription = {
+      id,
+      chatId,
+      ...(target.kind === 'group' ? { group: target.id } : { address: target.id }),
+      filter: rest.filter,
+      line: rest.line,
+      ...(rest.expiresAt !== undefined ? { expiresAt: rest.expiresAt } : {}),
+      createdAt: this.nowMs(),
+    };
+    this.subscriptions.put(sub);
+    return sub;
+  }
+
+  resubscribe(sub: Subscription, change: { filter?: string; line?: string }): Subscription {
+    if (change.filter !== undefined) assertValidJobBody({ filter: change.filter });
+    const next = {
+      ...sub,
+      ...(change.filter !== undefined ? { filter: change.filter } : {}),
+      ...(change.line !== undefined ? { line: change.line } : {}),
+    };
+    this.subscriptions.put(next);
+    return next;
+  }
+
+  /** Ends a subscription; an address made for it goes too, unless it was made on its own. */
+  unsubscribe(id: string): boolean {
+    const sub = this.subscriptions.get(id);
+    if (!sub || !this.subscriptions.remove(id)) return false;
+    this.dropIfUnused(sub.address);
+    return true;
+  }
+
   private planTrigger(
     jobId: string,
     jobName: string,
@@ -573,7 +647,9 @@ export class JobStore implements JobsInterface {
     }
     const current = input.addressName === undefined && existing ? addressOf(existing) : undefined;
     if (current !== undefined && this.addresses.get(current)) {
-      const others = this.jobsOnAddress(current).filter((j) => j.id !== jobId).length;
+      const others =
+        this.jobsOnAddress(current).filter((j) => j.id !== jobId).length +
+        this.subscriptions.onAddress(current).length;
       if (others > 0) {
         throw new JobValidationError(
           `this job's address is used by ${others} other job${others === 1 ? '' : 's'}: change the address itself, or pick another address`,
@@ -700,8 +776,6 @@ export class JobStore implements JobsInterface {
     // § Autonomy prompt); omitting the key leaves whatever override the job
     // already has.
     if (body.autonomyPrompt === null) delete next.autonomyPrompt;
-    if (body.expiresAt === null) delete next.expiresAt;
-    else if (body.expiresAt !== undefined) next.expiresAt = body.expiresAt;
     // An enabled job is never expired (spec/08 § One-off jobs): enabling is
     // exactly how a retired one-off is re-armed, so the stamp comes off here
     // rather than leaving a job that reads "retired" while firing again.
@@ -757,6 +831,7 @@ export class JobStore implements JobsInterface {
   }
 
   async close(): Promise<void> {
+    this.subscriptions.close();
     if (this.watcher) {
       await this.watcher.close();
       this.watcher = null;

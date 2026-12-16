@@ -1,13 +1,12 @@
-// A chat's own webhook subscriptions (spec/08 § Subscriptions): the jobs it owns that listen on a
-// webhook or a group. The chat shows each on its Subscribed row.
+// A chat's own webhook subscriptions (spec/08 § Subscriptions): what it listens on and the line it
+// gave for it. The chat shows each on its Subscribed row.
 
 import { useQuery } from '@tanstack/react-query';
-import type { Job, WebhookAddressView, WebhookGroupView } from '@patch/wire/jobs';
 import { api } from '../api/rest.js';
 import { targetWords } from '../routes/webhooks/model.js';
 
 export interface ChatSubscription {
-  job: Job;
+  id: string;
   /** The webhook's or group's own name. */
   target: string;
   /** What the Subscribed row names it: "Personal messages webhooks". */
@@ -15,45 +14,29 @@ export interface ChatSubscription {
   /** The one line the chat gave for what it waits for. */
   line: string;
   filter: string | null;
-  /** Switched off until the user allows the chat. */
+  /** Waiting for the user to allow the chat. */
   pending: boolean;
 }
 
 export function useChatSubscriptions(chatId: string): ChatSubscription[] {
-  const jobs = useQuery({
-    queryKey: ['jobs'],
-    queryFn: () => api.listJobs() as Promise<{ jobs: Job[] }>,
-    staleTime: 30_000,
-    select: (r) => r.jobs.filter((j) => j.subscription === true && j.ownerChatId === chatId),
-  });
-  const addresses = useQuery({
-    queryKey: ['addresses'],
-    queryFn: () => api.listAddresses(),
+  const { data } = useQuery({
+    queryKey: ['webhook-subscriptions'],
+    queryFn: () => api.listWebhookSubscriptions(),
     staleTime: 30_000,
   });
-  const groups = useQuery({
-    queryKey: ['webhook-groups'],
-    queryFn: () => api.listWebhookGroups(),
-    staleTime: 30_000,
-  });
-  return (jobs.data ?? []).flatMap((job) => {
-    const t = job.trigger;
-    if (t.type !== 'webhook') return [];
-    const kind = t.group !== undefined ? 'group' : 'webhook';
-    const target =
-      kind === 'group'
-        ? groups.data?.groups.find((g: WebhookGroupView) => g.id === t.group)?.name
-        : addresses.data?.addresses.find((a: WebhookAddressView) => a.id === t.address)?.name;
-    // A target still loading, or deleted along with its subscriptions, is not named wrongly.
-    if (target === undefined) return [];
+  return (data?.subscriptions ?? []).flatMap((s) => {
+    const kind = s.group !== undefined ? 'group' : 'webhook';
+    const target = (s.group ?? s.webhook)?.name;
+    // A target deleted along with its subscriptions is not named wrongly.
+    if (s.chatId !== chatId || target === undefined) return [];
     return [
       {
-        job,
+        id: s.id,
         target,
         targetWords: targetWords(target, kind),
-        line: job.name,
-        filter: typeof job.filter === 'string' ? job.filter : null,
-        pending: job.enabled === false,
+        line: s.description,
+        filter: s.filter,
+        pending: s.pending,
       },
     ];
   });

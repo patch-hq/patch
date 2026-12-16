@@ -31,6 +31,7 @@ vi.mock('../src/api/rest', () => ({
     listAddresses: vi.fn(),
     listWebhookGroups: vi.fn(),
     listJobs: vi.fn(),
+    listWebhookSubscriptions: vi.fn(),
     webhookRequests: vi.fn(),
     webhookRequest: vi.fn(),
     rotateWebhookSecret: vi.fn(),
@@ -75,6 +76,7 @@ beforeEach(() => {
   vi.mocked(api.listAddresses).mockResolvedValue({ addresses } as never);
   vi.mocked(api.listWebhookGroups).mockResolvedValue({ groups } as never);
   vi.mocked(api.listJobs).mockResolvedValue({ jobs: [] });
+  vi.mocked(api.listWebhookSubscriptions).mockResolvedValue({ subscriptions: [] });
   __resetRouterMock();
   __resetClipboard();
   useSubscriptionsStore.setState({ byChat: {}, error: null });
@@ -342,22 +344,28 @@ describe('ListeningTab', () => {
   it('lists them, opening a subscription’s chat and a job’s editor', async () => {
     vi.mocked(api.listJobs).mockResolvedValue({
       jobs: [
-        job(
-          'sub',
-          { type: 'webhook', group: 'g1' },
-          {
-            name: 'Delivery updates',
-            subscription: true,
-            action: { type: 'message', chatId: 'c1' },
-          },
-        ),
         job('plain', { type: 'webhook', address: 'a1' }, { enabled: false }),
+        // An older server lists the subscription as a job too; it is not drawn twice.
+        job('sub', { type: 'webhook', group: 'g1' }, { subscription: true }),
+      ],
+    });
+    vi.mocked(api.listWebhookSubscriptions).mockResolvedValue({
+      subscriptions: [
+        {
+          id: 'sub',
+          description: 'Delivery updates',
+          filter: null,
+          group: { id: 'g1', name: 'Personal messages' },
+          pending: false,
+          chatId: 'c1',
+        },
       ],
     });
     const r = renderRN(<ListeningTab address={addresses[0] as never} groups={groups as never} />);
     await flush();
     expect(hasText(r.root, 'Subscription · via Personal messages')).toBe(true);
     expect(hasText(r.root, 'Job · Off')).toBe(true);
+    expect(findAllHost(r.root, byTestId('wh-listener-sub'))).toHaveLength(1);
     findHost(r.root, byTestId('wh-listener-sub')).props.onPress();
     expect(routerMock.push).toHaveBeenCalledWith('/chats/c1');
     findHost(r.root, byTestId('wh-listener-plain')).props.onPress();
@@ -419,26 +427,28 @@ describe('the webhook screen', () => {
 describe('a chat’s subscriptions', () => {
   const sub = (id: string, extra = {}) => ({
     id,
-    name: 'Delivery updates from Royal Mail',
-    enabled: true,
-    subscription: true,
-    ownerChatId: 'c1',
-    trigger: { type: 'webhook', address: 'a1' },
-    filter: 'payload.app = "Royal Mail"',
-    action: { type: 'message', chatId: 'c1' },
+    description: 'Delivery updates from Royal Mail',
+    filter: 'payload.app = "Royal Mail"' as string | null,
+    webhook: { id: 'a1', name: 'Phone' },
+    pending: false,
+    chatId: 'c1',
     ...extra,
   });
+  const serve = (...subscriptions: ReturnType<typeof sub>[]) =>
+    vi.mocked(api.listWebhookSubscriptions).mockResolvedValue({ subscriptions } as never);
 
   it('names each by the webhook or group it listens on, and only this chat’s', () => {
-    const jobs = [
+    const rows = [
       sub('s1'),
-      sub('s2', { trigger: { type: 'webhook', group: 'g1' }, enabled: false, filter: undefined }),
-      sub('s3', { ownerChatId: 'other' }),
-      sub('s4', { subscription: undefined }),
-      sub('s5', { trigger: { type: 'webhook', address: 'deleted' } }),
-      sub('s6', { trigger: { type: 'cron' } }),
+      sub('s2', {
+        webhook: undefined,
+        group: { id: 'g1', name: 'Personal messages' },
+        pending: true,
+        filter: null,
+      }),
+      sub('s3', { chatId: 'other' }),
     ];
-    const subs = subscriptionsOf('c1', jobs as never, addresses as never, groups as never);
+    const subs = subscriptionsOf('c1', rows as never);
     expect(subs.map((s) => [s.jobId, s.targetWords, s.pending, s.filter])).toEqual([
       ['s1', 'Phone webhook', false, 'payload.app = "Royal Mail"'],
       ['s2', 'Personal messages webhooks', true, null],
@@ -446,7 +456,7 @@ describe('a chat’s subscriptions', () => {
   });
 
   it('draws the Subscribed row with its line, and a funnel that shows the filter', async () => {
-    vi.mocked(api.listJobs).mockResolvedValue({ jobs: [sub('s1')] });
+    serve(sub('s1'));
     const r = renderRN(<SubscribedRows chatId="c1" />);
     await flush();
     expect(textOf(findHost(r.root, byTestId('subscribed-line')))).toBe(
@@ -461,7 +471,7 @@ describe('a chat’s subscriptions', () => {
   });
 
   it('shows no row for a chat with none, nor for one not allowed yet', async () => {
-    vi.mocked(api.listJobs).mockResolvedValue({ jobs: [sub('s1', { enabled: false })] });
+    serve(sub('s1', { pending: true }));
     const r = renderRN(<SubscribedRows chatId="c1" />);
     await flush();
     expect(findAllHost(r.root, byTestId('subscribed'))).toHaveLength(0);
@@ -469,21 +479,25 @@ describe('a chat’s subscriptions', () => {
 
   it('keeps reading them while the chat is open', async () => {
     vi.useFakeTimers();
-    vi.mocked(api.listJobs).mockResolvedValue({ jobs: [] });
+    serve();
     const r = renderRN(<SubscribedRows chatId="c1" />);
     await actAsync(async () => {
       await vi.advanceTimersByTimeAsync(31_000);
     });
-    expect(api.listJobs).toHaveBeenCalledTimes(2);
+    expect(api.listWebhookSubscriptions).toHaveBeenCalledTimes(2);
     r.unmount();
     vi.useRealTimers();
   });
 
   it('asks above the composer for one not allowed yet, and Allow turns it into a row', async () => {
-    const jobs = [sub('s1', { enabled: false, trigger: { type: 'webhook', group: 'g1' } })];
-    vi.mocked(api.listJobs).mockResolvedValue({ jobs });
+    const waiting = sub('s1', {
+      pending: true,
+      webhook: undefined,
+      group: { id: 'g1', name: 'Personal messages' },
+    });
+    serve(waiting);
     vi.mocked(api.answerWebhookSubscription).mockImplementation((async () => {
-      vi.mocked(api.listJobs).mockResolvedValue({ jobs: [{ ...jobs[0]!, enabled: true }] });
+      serve({ ...waiting, pending: false });
       return { state: 'allowed' };
     }) as never);
     const rows = renderRN(<SubscribedRows chatId="c1" />);
@@ -502,7 +516,7 @@ describe('a chat’s subscriptions', () => {
   });
 
   it('Refuse sends the deny, and an answer that fails is said on the card', async () => {
-    vi.mocked(api.listJobs).mockResolvedValue({ jobs: [sub('s1', { enabled: false })] });
+    serve(sub('s1', { pending: true }));
     vi.mocked(api.answerWebhookSubscription).mockRejectedValue(new Error('not allowed'));
     const rows = renderRN(<SubscribedRows chatId="c1" />);
     const card = renderRN(<SubscriptionAskCards chatId="c1" />);
@@ -519,7 +533,7 @@ describe('a chat’s subscriptions', () => {
   });
 
   it('keeps what it last knew and records a failed read', async () => {
-    vi.mocked(api.listJobs).mockRejectedValue(new Error('offline'));
+    vi.mocked(api.listWebhookSubscriptions).mockRejectedValue(new Error('offline'));
     await useSubscriptionsStore.getState().load('c1');
     expect(useSubscriptionsStore.getState().error).toBe('offline');
   });

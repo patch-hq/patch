@@ -2,7 +2,7 @@
 
 import { useState, type JSX } from 'react';
 import { MoreHorizontal } from 'lucide-react';
-import type { Job } from '@patch/wire/jobs';
+import { useQuery } from '@tanstack/react-query';
 import { api } from '../../api/rest.js';
 import { ContextMenu, type ContextMenuAnchor } from '../../components/ContextMenu.js';
 import { openRef } from '../../lib/open.js';
@@ -15,54 +15,75 @@ export type ListeningOn =
   | { kind: 'address'; id: string; groups: readonly string[] }
   | { kind: 'group'; id: string };
 
-function listensOn(job: Job, on: ListeningOn): 'direct' | 'group' | null {
-  const t = job.trigger;
-  if (t.type !== 'webhook') return null;
+function listensOn(
+  t: { type?: string; address?: string | undefined; group?: string | undefined },
+  on: ListeningOn,
+): 'direct' | 'group' | null {
+  if (t.type !== undefined && t.type !== 'webhook') return null;
   if (on.kind === 'group') return t.group === on.id ? 'direct' : null;
   if (t.address === on.id) return 'direct';
   return t.group !== undefined && on.groups.includes(t.group) ? 'group' : null;
 }
 
+interface Row {
+  id: string;
+  /** Set for a chat's subscription. */
+  chatId?: string;
+  name: string;
+  kind: 'Chat' | 'Job';
+  detail: string;
+}
+
 export function Listening({ on }: { on: ListeningOn }): JSX.Element {
   const { data, isLoading, error } = useJobsQuery();
+  const subs = useQuery({
+    queryKey: ['webhook-subscriptions'],
+    queryFn: () => api.listWebhookSubscriptions(),
+  });
   const { groups } = useGroupList();
   const chats = useChatStore((s) => s.chats);
-  const [menu, setMenu] = useState<{ job: Job; anchor: ContextMenuAnchor } | null>(null);
-  const unsubscribe = useWebhookWrite('remove', (id: string) => api.deleteJob(id));
+  const [menu, setMenu] = useState<{ row: Row; anchor: ContextMenuAnchor } | null>(null);
+  const unsubscribe = useWebhookWrite('remove', (id: string) => api.unsubscribeWebhook(id));
+  const groupName = (id: string | undefined): string | undefined =>
+    groups.find((g) => g.id === id)?.name;
+  const through = (via: 'direct' | 'group', group: string | undefined): string =>
+    via === 'group' && groupName(group) ? `Through ${groupName(group)}` : '';
 
-  const rows = (data?.jobs ?? []).flatMap((job) => {
-    const via = listensOn(job, on);
+  const jobRows: Row[] = (data?.jobs ?? []).flatMap((job) => {
+    // Older servers list a chat's subscription as a job too; it is read from its own list below.
+    const via = job.subscription === true ? null : listensOn(job.trigger, on);
     if (via === null || job.archived === true) return [];
-    const chatId =
-      job.subscription === true && job.action.type === 'message' ? job.action.chatId : undefined;
-    const viaName =
-      via === 'group'
-        ? groups.find((g) => g.id === (job.trigger as { group?: string }).group)?.name
-        : undefined;
+    const group = (job.trigger as { group?: string }).group;
+    return [{ id: job.id, name: job.name, kind: 'Job', detail: through(via, group) }];
+  });
+  const subRows: Row[] = (subs.data?.subscriptions ?? []).flatMap((s) => {
+    const via = listensOn({ address: s.webhook?.id, group: s.group?.id }, on);
+    if (via === null) return [];
     return [
       {
-        job,
-        chatId,
-        name: chatId ? (chats[chatId]?.name ?? 'Chat') : job.name,
-        kind: chatId ? 'Chat' : 'Job',
-        detail: [chatId ? job.name : '', viaName ? `Through ${viaName}` : '']
-          .filter(Boolean)
-          .join(', '),
+        id: s.id,
+        chatId: s.chatId,
+        name: chats[s.chatId]?.name ?? 'Chat',
+        kind: 'Chat',
+        detail: [s.description, through(via, s.group?.id)].filter(Boolean).join(', '),
       },
     ];
   });
+  const rows = [...jobRows, ...subRows];
 
-  if (error) return <p className="wh-error">Failed to load: {(error as Error).message}</p>;
+  if (error ?? subs.error) {
+    return <p className="wh-error">Failed to load: {((error ?? subs.error) as Error).message}</p>;
+  }
   return (
     <section className="wh-card" data-testid="wh-listening">
-      {isLoading ? <p className="wh-none">Loading…</p> : null}
-      {!isLoading && rows.length === 0 ? (
+      {isLoading || subs.isLoading ? <p className="wh-none">Loading…</p> : null}
+      {!isLoading && !subs.isLoading && rows.length === 0 ? (
         <p className="wh-none" data-testid="wh-nobody">
           Nothing is listening
         </p>
       ) : null}
       {rows.map((r) => (
-        <div className="wh-w" key={r.job.id} data-testid="wh-listener">
+        <div className="wh-w" key={r.id} data-testid="wh-listener">
           <div className="wh-w-top">
             <span className="wh-w-name">{r.name}</span>
             <span className="wh-kind">{r.kind}</span>
@@ -75,7 +96,7 @@ export function Listening({ on }: { on: ListeningOn }): JSX.Element {
               onClick={(e) => {
                 const b = e.currentTarget.getBoundingClientRect();
                 setMenu({
-                  job: r.job,
+                  row: r,
                   anchor: { x: b.right, y: b.bottom, source: e.currentTarget },
                 });
               }}
@@ -93,39 +114,32 @@ export function Listening({ on }: { on: ListeningOn }): JSX.Element {
         onClose={() => setMenu(null)}
         items={
           menu
-            ? (() => {
-                const job = menu.job;
-                const chatId =
-                  job.subscription === true && job.action.type === 'message'
-                    ? job.action.chatId
-                    : undefined;
-                return [
-                  chatId
-                    ? {
-                        id: 'chat',
-                        label: 'Open chat',
+            ? [
+                menu.row.chatId
+                  ? {
+                      id: 'chat',
+                      label: 'Open chat',
+                      icon: null,
+                      run: () => openRef({ kind: 'chat', chatId: menu.row.chatId as string }),
+                    }
+                  : {
+                      id: 'job',
+                      label: 'Open job',
+                      icon: null,
+                      run: () => openRef({ kind: 'job', jobId: menu.row.id }),
+                    },
+                ...(menu.row.chatId
+                  ? [
+                      {
+                        id: 'unsubscribe',
+                        label: 'Unsubscribe',
                         icon: null,
-                        run: () => openRef({ kind: 'chat', chatId }),
-                      }
-                    : {
-                        id: 'job',
-                        label: 'Open job',
-                        icon: null,
-                        run: () => openRef({ kind: 'job', jobId: job.id }),
+                        danger: true,
+                        run: () => unsubscribe.mutate(menu.row.id),
                       },
-                  ...(job.subscription === true
-                    ? [
-                        {
-                          id: 'unsubscribe',
-                          label: 'Unsubscribe',
-                          icon: null,
-                          danger: true,
-                          run: () => unsubscribe.mutate(job.id),
-                        },
-                      ]
-                    : []),
-                ];
-              })()
+                    ]
+                  : []),
+              ]
             : []
         }
       />
