@@ -222,7 +222,7 @@ partials were starving Groq's 20 RPM quota, so the committed STT 429'd and the
 turn silently died — an outer-leg failure no loopback test could see).
 
 - `scripts/voice-probe.mjs` — INNER legs. Runs ON the host, mints its
-  own HMAC token, talks to the audio WSS on loopback. Proves Whisper → agent →
+  own token with the account key, talks to the audio WSS on loopback. Proves Whisper → agent →
   Kokoro.
 - `scripts/voice-probe-fullpath.mjs` — OUTER legs too. Runs anywhere with a
   surface credential (`~/.patch/credential.jwt`): real `POST /api/voice/token`

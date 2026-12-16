@@ -46,7 +46,6 @@ const SERVER_PORT = 3301;
 const HEALTHZ_PORT = 3311;
 const AUDIO_PORT = 3313;
 const CDP_PORT = 9334;
-const INTERNAL_TOKEN = 'meeting-e2e-internal-token-0123456789';
 const HOST_ID = 'e2e-host-1';
 
 const t0 = Date.now();
@@ -125,7 +124,7 @@ async function bootStack(work: string): Promise<Stack> {
   mkdirSync(patchHome, { recursive: true });
   // Meetings use local Whisper: the host's own state names it, as the speech setting would.
   writeFileSync(join(patchHome, 'host.json'), JSON.stringify({ speechBackend: 'local' }));
-  const env = { ...process.env, PATCH_DATA_DIR: dataDir, PATCH_INTERNAL_TOKEN: INTERNAL_TOKEN };
+  const env = { ...process.env, PATCH_DATA_DIR: dataDir };
   const credential = join(dataDir, 'web-credential.json');
   // Mint before the server boots: it loads its registry once, at start.
   pnpm(

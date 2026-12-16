@@ -42,7 +42,7 @@ beforeEach(async () => {
       seen.push({ url: req.url ?? '', body: Buffer.concat(parts).toString() });
       res.writeHead(200, { 'content-type': 'application/json' });
       if (req.url?.startsWith('/api/auth/daemon/register/await')) {
-        res.end(JSON.stringify({ daemonKey: 'DKEY', internalToken: 'ITOK' }));
+        res.end(JSON.stringify({ daemonKey: 'DKEY' }));
       } else res.end(JSON.stringify({ ok: true }));
     });
   });
@@ -79,7 +79,7 @@ describe('a machine with no route to the server but the relay', () => {
         label: 'patch-box',
         fetchImpl: opened.fetchImpl,
       });
-      expect(result).toMatchObject({ ok: true, daemonKey: 'DKEY', internalToken: 'ITOK' });
+      expect(result).toMatchObject({ ok: true, daemonKey: 'DKEY' });
       expect(seen.map((s) => s.url.split('?')[0])).toEqual([
         '/api/auth/daemon/register/complete',
         '/api/auth/daemon/register/await',

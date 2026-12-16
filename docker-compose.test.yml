@@ -74,12 +74,6 @@ services:
       PORT: '3000'
       HOST: 0.0.0.0
       PATCH_DATA_DIR: /data
-      # PATCH_INTERNAL_TOKEN is now used ONLY for voice session tokens (spec/13),
-      # shared with the host's audio WSS. The host↔server control link no
-      # longer uses it — the host authenticates by dialing /ws with its
-      # EdDSA-JWT daemonKey (spec/10). DAEMON_HEALTHZ_URL / PATCH_DAEMON_UPSTREAM_URL
-      # are gone: host liveness is now derived from the inbound /ws connection.
-      PATCH_INTERNAL_TOKEN: test-internal-token-not-for-prod-aaaa
       LOG_LEVEL: info
       # spec/09 + group B2 "Channel credentials — fail at startup": the server
       # now ABORTS in production when no push-channel credential is configured
@@ -131,7 +125,6 @@ services:
       # mock-check:allow link-only stack; a real turn needs credentials this image has not got
       SDK_BACKEND: mock
       PATCH_BUILT_AT: 2026-01-01T00:00:00Z
-      PATCH_INTERNAL_TOKEN: test-internal-token-not-for-prod-aaaa
       PATCH_DAEMON_LOCAL_KEY: test-local-key-not-for-prod-aaaa
       # Read the seeded daemon.key from the shared /data volume instead of
       # falling into the QR flow (no human to scan it in the test stack). The

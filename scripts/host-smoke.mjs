@@ -221,7 +221,6 @@ export async function main(argv) {
         PATCH_SERVER_URL: `http://127.0.0.1:${deadPort}`,
         PATCH_SERVER_WS_URL: `ws://127.0.0.1:${deadPort}/ws`,
         PATCH_HOST_NAME: 'host-smoke',
-        PATCH_INTERNAL_TOKEN: 'smoke',
         SDK_BACKEND: 'real',
         VAD_BACKEND: 'silero',
         PATCH_DAEMON_HEALTHZ_PORT: String(healthPort),

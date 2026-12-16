@@ -74,9 +74,9 @@ describe('run diagnostics', () => {
     expect(storm?.count).toBe(4);
   });
 
-  it('redacts the token from installer argv', () => {
-    expect(redactArgs(['--non-interactive', '--internal-token', 'secret', '--server', 'x'])).toBe(
-      '--non-interactive --internal-token <redacted> --server x',
+  it('redacts the pairing code from installer argv', () => {
+    expect(redactArgs(['--non-interactive', '--code', 'secret', '--server', 'x'])).toBe(
+      '--non-interactive --code <redacted> --server x',
     );
   });
 });

@@ -5,12 +5,11 @@ sessions for one user on one host machine. It maintains live `chat_state`,
 streams SDK output as `@patch/wire` events, and exposes three control
 surfaces:
 
-| Surface             | Bind                                                                                  | Auth                                                                                      | Used by                                        |
-| ------------------- | ------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- | ---------------------------------------------- |
-| Loopback HTTP (UDS) | `~/.patch/daemon.sock`                                                                | `Bearer <PATCH_DAEMON_LOCAL_KEY>` (same-host CLI)                                         | `patch list` / `patch stop`                    |
-| Healthz (TCP)       | `:3001/healthz`                                                                       | none — public to the local network only                                                   | docker compose healthcheck                     |
-| Server WS (TCP)     | `:3002/control` (HMAC-SHA256 over WS)                                                 | `PATCH_INTERNAL_TOKEN`                                                                    | `@patch/server` upstream link                  |
-| Audio WSS (TCP)     | `ws://daemon:3003/audio/<sessionId>` inside the box; `wss://...` externally via Caddy | one-shot voice token (HMAC over `PATCH_INTERNAL_TOKEN`, 5-min expiry, JTI replay-guarded) | surface voice overlays + voice-device firmware |
+| Surface             | Bind                                                                                  | Auth                                                                           | Used by                                        |
+| ------------------- | ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ | ---------------------------------------------- |
+| Loopback HTTP (UDS) | `~/.patch/daemon.sock`                                                                | `Bearer <PATCH_DAEMON_LOCAL_KEY>` (same-host CLI)                              | `patch list` / `patch stop`                    |
+| Healthz (TCP)       | `:3001/healthz`                                                                       | none — public to the local network only                                        | docker compose healthcheck                     |
+| Audio WSS (TCP)     | `ws://daemon:3003/audio/<sessionId>` inside the box; `wss://...` externally via Caddy | one-shot voice token (account-key signature, 5-min expiry, JTI replay-guarded) | surface voice overlays + voice-device firmware |
 
 See `spec/02-host.md` and `spec/03-wire-protocol.md` for the protocol
 contract; the audio WSS frame catalogue lives in `@patch/wire/audio` (see
@@ -68,11 +67,10 @@ Two routes, both running the same installer:
 
 ```sh
 # 1. one shell command on any host with a shell
-curl -fsSL https://<server>/api/daemon/install.sh | sh -s -- --code <pairing code> \
-    --internal-token <token>
+curl -fsSL https://<server>/api/daemon/install.sh | sh -s -- --code <pairing code>
 
 # 2. from an unpacked artifact (what a surface runs)
-./install --non-interactive --code <pairing code> --server <url> --internal-token <token>
+./install --non-interactive --code <pairing code> --server <url>
 ```
 
 The pairing code comes from an already-linked surface (Settings → Hosts → Add
@@ -177,7 +175,7 @@ on any session-level failure. Codes are defined in `@patch/wire/audio`
 
 | Code                  | Meaning                                                                                                                                                                                                      |
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `auth_failed`         | Token signature mismatch, missing/empty token, or token does not bind to the declared (accountId, surfaceId, sessionId).                                                                                     |
+| `auth_failed`         | Token not signed by the account key, missing/empty token, or token does not bind to the declared (accountId, surfaceId, sessionId).                                                                          |
 | `token_expired`       | Token's `exp` has passed (5-min TTL).                                                                                                                                                                        |
 | `token_replayed`      | Token's JTI was already consumed by an earlier session.                                                                                                                                                      |
 | `concurrency_cap`     | Voice-session concurrency cap reached (`PATCH_VOICE_MAX_SESSIONS`).                                                                                                                                          |
@@ -224,13 +222,12 @@ for client-side debug only. A mismatch yields `audio.error { code:
 
 ### Voice-token mint flow
 
-Surfaces don't speak directly to the host's HMAC secret — they hit
-`POST /api/voice/token` on the server (JWT-authed bearer = the surface's
-EdDSA credential). The server signs a `<b64url(claims)>.<b64url(hmac)>`
-token using the same `PATCH_INTERNAL_TOKEN` the host already shares,
-binding (accountId, surfaceId, sessionId) for 5 minutes. The host
-verifies the HMAC, enforces JTI one-shot consumption (in-memory replay
-guard), and only then promotes the WS to `listening`.
+Surfaces hit `POST /api/voice/token` on the server (bearer = the surface's
+EdDSA credential). The server signs a `typ: 'voice-session'` EdDSA JWT with the
+account key, binding (accountId, surfaceId, sessionId, chatId) for 5 minutes.
+The host verifies it with the account public key in its `daemon.key`, enforces
+JTI one-shot consumption (in-memory replay guard), and only then promotes the WS
+to `listening`.
 
 ## Public action interface
 
@@ -268,25 +265,10 @@ the action layer).
 `nextSeq` is persisted with every emit (atomic write via temp+rename), so
 `seq` is non-decreasing across host crashes.
 
-## Server-daemon WS handshake
-
-```
-client → ws://daemon:3002/control     (TCP upgrade)
-server (host) → { type: 'challenge', nonce: <hex> }
-client (server) → { type: 'challenge_response', mac: HMAC-SHA256(token, nonce) }
-server → { type: 'challenge_ok' }   on success
-server → close 4401 'bad token'     on failure
-```
-
-After the handshake both ends speak `@patch/wire` JSON frames.
-`buildChallengeResponse(token, nonce)` is exported for the server task to
-implement the client side without re-deriving the construction.
-
 ## Environment
 
 | Var                         | Required                    | Purpose                                                                                                                      |
 | --------------------------- | --------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `PATCH_INTERNAL_TOKEN`      | yes                         | Shared HMAC secret for the server-daemon WS link.                                                                            |
 | `PATCH_DAEMON_LOCAL_KEY`    | yes                         | Bearer for the UDS HTTP `/chats*` endpoints.                                                                                 |
 | `PATCH_DAEMON_SOCKET`       | no (`~/.patch/daemon.sock`) | UDS path.                                                                                                                    |
 | `PATCH_HOME`                | no (`~/.patch`)             | Override host-local state root (test hook).                                                                                  |
@@ -382,7 +364,6 @@ Unit tests (`packages/host/test/`) cover:
 - `chat_state` hydration from disk
 - atomic `meta.json` write + non-decreasing `nextSeq`
 - JSONL → wire history reader with `fromSeq` filter
-- HMAC handshake: valid / wrong-token / malformed / missing-mac
 - SDK lifecycle via mock backend (assistant / tool / result / abort)
 - `patch_peek` round-trip over UDS
 - daemon.key written atomically with mode 0600

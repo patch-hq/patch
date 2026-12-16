@@ -25,7 +25,6 @@ CLI_HOME="$DATA_DIR/cli-home"
 SERVER_PORT=3100
 DAEMON_HEALTHZ_PORT=3111
 DAEMON_AUDIO_PORT=3113
-INTERNAL_TOKEN="dev-internal-token-sandbox-0123456789"
 PID_FILE="$DATA_DIR/.pids"
 SERVER_LOG="/tmp/patch-cli-sandbox-server.log"
 HOST_LOG="/tmp/patch-cli-sandbox-daemon.log"
@@ -77,7 +76,6 @@ up() {
     "$CLI_HOME/config.json" "$SERVER_PORT"
 
   PORT="$SERVER_PORT" HOST=127.0.0.1 PATCH_DATA_DIR="$DATA_DIR" \
-    PATCH_INTERNAL_TOKEN="$INTERNAL_TOKEN" \
     nohup pnpm --filter @patch/server dev > "$SERVER_LOG" 2>&1 &
   echo "$!" >> "$PID_FILE"
   wait_for "http://127.0.0.1:$SERVER_PORT/api/healthz" "server"
@@ -91,7 +89,6 @@ up() {
   PATCH_HOME="$HOME_DIR" \
     PATCH_SERVER_WS_URL="ws://127.0.0.1:$SERVER_PORT/ws" \
     PATCH_SERVER_URL="http://127.0.0.1:$SERVER_PORT" \
-    PATCH_INTERNAL_TOKEN="$INTERNAL_TOKEN" \
     PATCH_DAEMON_LOCAL_KEY=dev-local-key \
     PATCH_DAEMON_HEALTHZ_PORT="$DAEMON_HEALTHZ_PORT" \
     PATCH_DAEMON_AUDIO_PORT="$DAEMON_AUDIO_PORT" \
