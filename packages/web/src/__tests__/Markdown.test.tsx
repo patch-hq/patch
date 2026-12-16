@@ -2,6 +2,9 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, cleanup, act, waitFor, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { useLayoutStore } from '../stores/layoutStore.js';
+import { useChatStore } from '../stores/chatStore.js';
+import { useUiStore } from '../stores/uiStore.js';
+import { SkillRefChatContext } from '../components/SkillRef.js';
 import { chat, shownPath, single } from './layoutFixtures.js';
 import hljs from 'highlight.js';
 import type { JSX } from 'react';
@@ -414,12 +417,32 @@ describe('Markdown chat links', () => {
     expect(container.querySelector('a[data-chat-link]')).toBeNull();
   });
 
-  it('renders a local file path as non-clickable text, not a link that 404s', () => {
-    const { container } = renderLinked('[s](/Users/tom/projects/x/SOURCES.md)');
+  it('shows a host path as written outside a chat', () => {
+    const { container, queryByTestId } = renderLinked(
+      '[s](/Users/tom/x/SOURCES.md) and `~/a/b.md`',
+    );
     expect(container.querySelector('a')).toBeNull();
-    const el = container.querySelector('[data-unlinked-path]');
-    expect(el?.textContent).toBe('s');
-    expect(el?.getAttribute('data-unlinked-path')).toBe('/Users/tom/projects/x/SOURCES.md');
+    expect(queryByTestId('md-path-link')).toBeNull();
+    expect(container.textContent).toBe('s and ~/a/b.md');
+  });
+
+  it('opens a host path from a chat message in the host file browser', async () => {
+    useChatStore.setState({
+      chats: { c1: { chatId: 'c1', hostId: 'h1', folder: '/work/app' } },
+    } as never);
+    const { getAllByTestId } = render(
+      <SkillRefChatContext.Provider value="c1">
+        <Markdown content={'See `/srv/notes/todo.md` and [dir](/srv/notes)'} />
+      </SkillRefChatContext.Provider>,
+    );
+    const links = getAllByTestId('md-path-link');
+    expect(links.map((l) => l.getAttribute('title'))).toEqual(['/srv/notes/todo.md', '/srv/notes']);
+    await act(async () => fireEvent.click(links[0]!));
+    expect(useUiStore.getState().hostBrowse).toMatchObject({
+      hostId: 'h1',
+      path: '/srv/notes',
+      openFile: { name: 'todo.md', path: '/srv/notes/todo.md' },
+    });
   });
 
   it('still links other in-app routes', () => {

@@ -104,6 +104,7 @@ const FAILED_VERBS = [
   'dismiss',
   'set up',
   'convert',
+  'open',
   'sign out',
   'change screen control',
   'open System Settings',
