@@ -111,9 +111,17 @@ func runningApp(named name: String?) throws -> NSRunningApplication {
     return front
 }
 
+/// An app the person has not allowed Patch to control answers apiDisabled; say which, and where.
+func requireAllowed(_ app: NSRunningApplication) throws {
+    if AXIsProcessTrusted() || axReachable(app.processIdentifier) { return }
+    let name = app.localizedName ?? app.bundleIdentifier ?? "this app"
+    throw Failure(code: "screen_app_not_allowed", message: "Patch is not allowed to control \(name). Someone at the computer can add it for Patch Host in System Settings → Privacy & Security.")
+}
+
 func look(app: String?, maxChars: Int) throws -> [String: Any] {
     let target = try runningApp(named: app)
     let root = AXUIElementCreateApplication(target.processIdentifier)
+    try requireAllowed(target)
     // Chromium and Electron build their accessibility tree only when asked.
     AXUIElementSetAttributeValue(root, "AXManualAccessibility" as CFString, kCFBooleanTrue)
     AXUIElementSetAttributeValue(root, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)
@@ -169,28 +177,47 @@ func act(ref: String, action: String, value: String?) throws -> [String: Any] {
 
 // MARK: - Probe
 
+/// Whether this process may use the accessibility API on one app. Since macOS 27.3 a person can
+/// allow Patch for chosen apps only (System & App Protection Override), and then
+/// AXIsProcessTrusted() is false although those apps answer.
+func axReachable(_ pid: pid_t) -> Bool {
+    let el = AXUIElementCreateApplication(pid)
+    AXUIElementSetMessagingTimeout(el, 0.25)
+    var v: CFTypeRef?
+    return AXUIElementCopyAttributeValue(el, kAXRoleAttribute as CFString, &v) == .success
+}
+
 func probe() -> [String: Any] {
     let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
     var apps: [[String: Any]] = []
     let trusted = AXIsProcessTrusted()
+    var allowed: [String] = []
     for app in NSWorkspace.shared.runningApplications where app.activationPolicy == .regular {
+        let name = app.localizedName ?? app.bundleIdentifier ?? "app"
         var windows = 0
-        if trusted {
+        if trusted || axReachable(app.processIdentifier) {
+            if !trusted { allowed.append(name) }
             // A window count is only a hint: a busy app gets a quarter of a second, not the probe.
             let el = AXUIElementCreateApplication(app.processIdentifier)
             AXUIElementSetMessagingTimeout(el, 0.25)
             windows = children(el).filter { str($0, kAXRoleAttribute) == "AXWindow" }.count
         }
-        var a: [String: Any] = ["name": app.localizedName ?? app.bundleIdentifier ?? "app",
-                                "pid": Int(app.processIdentifier), "windows": windows]
+        var a: [String: Any] = ["name": name, "pid": Int(app.processIdentifier), "windows": windows]
         if app.processIdentifier == front { a["front"] = true }
         apps.append(a)
     }
     var r: [String: Any] = ["apps": apps]
-    if !trusted {
+    if !trusted && allowed.isEmpty {
         r["reach"] = "none"
         r["reason"] = "Accessibility is not allowed for Patch"
         r["blocked"] = ["permission": "accessibility", "label": "Accessibility", "canOpenSettings": true]
+        return r
+    }
+    let limited = trusted ? nil : "Patch may control only \(allowed.joined(separator: ", "))"
+    func done(_ r: [String: Any]) -> [String: Any] {
+        guard let limited, r["reason"] == nil else { return r }
+        var r = r
+        r["reason"] = limited
         return r
     }
     var count: UInt32 = 0
@@ -198,16 +225,16 @@ func probe() -> [String: Any] {
     if count == 0 || CGDisplayIsAsleep(CGMainDisplayID()) != 0 {
         r["reach"] = "controls"
         r["reason"] = count == 0 ? "No display attached" : "The display is asleep"
-        return r
+        return done(r)
     }
     if !CGPreflightScreenCaptureAccess() {
         r["reach"] = "controls"
         r["reason"] = "Screen Recording is not allowed for Patch"
         r["blocked"] = ["permission": "screen-recording", "label": "Screen Recording", "canOpenSettings": true]
-        return r
+        return done(r)
     }
     r["reach"] = "full"
-    return r
+    return done(r)
 }
 
 // MARK: - Screenshot

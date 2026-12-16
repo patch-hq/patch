@@ -1139,7 +1139,10 @@ worked round:
   Privacy & Security → `System & App Protection Override` (the `Accessibility`
   list is for assistive apps). So on asking, and on `Open System Settings`, the
   host reveals its app bundle in Finder for the person to drag in, then opens
-  the pane so that is in front, and reports the permission under that list's name.
+  the pane so that is in front, and reports the permission under that list's
+  name. A person may allow Patch for chosen apps only; the host then counts
+  those apps as reachable (the probe's reason names them), and an action on any
+  other app fails naming it.
 - Linux X11: the XTEST extension and a reachable AT-SPI bus.
 - Linux Wayland: input and capture go through the desktop's own portal
   (`org.freedesktop.portal.RemoteDesktop` with `ScreenCast`), which shows the
