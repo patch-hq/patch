@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import { groups, openRowMenu, tabNamed, tabs } from './support/layout';
 
 // How a click decides where something opens (spec/14 § Opening things): plain → the
-// subject's workspace in the focused group, middle → Add to this group, ⌘/Ctrl → a
+// subject's workspace in the focused group, middle → Open in new tab, ⌘/Ctrl → a
 // window; a subject some group already shows is focused, never shown twice.
 
 const HARNESS = '/app/dev-harness.html?chat=chat_bus';

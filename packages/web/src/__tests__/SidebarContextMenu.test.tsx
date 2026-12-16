@@ -117,7 +117,7 @@ describe('sidebar row context menu', () => {
     expect(menu.getAttribute('role')).toBe('menu');
     expect([...menu.querySelectorAll('[role="menuitem"]')].map((n) => n.textContent)).toEqual([
       'Open',
-      'Add to this group',
+      'Open in new tab',
       'Open in new group',
       'Open in new window',
       'Rename',
@@ -298,7 +298,7 @@ describe('sidebar row context menu', () => {
     expect(focusedRef(useLayoutStore.getState())).toEqual(chat('c1'));
   });
 
-  it('"Add to this group" adds a tab beside the active one', async () => {
+  it('"Open in new tab" adds a tab beside the active one', async () => {
     useChatStore.getState().hydrate([rowFixture(), rowFixture({ chatId: 'c2' })]);
     openRef(chat('c2'));
     renderSidebar();

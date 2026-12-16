@@ -31,7 +31,7 @@ export function openItems(ref: Ref, seq?: number): ContextMenuItem[] {
     { id: 'open', label: 'Open', icon: <FolderOpen size={14} aria-hidden />, run: open('open') },
     {
       id: 'add',
-      label: 'Add to this group',
+      label: 'Open in new tab',
       icon: <Plus size={14} aria-hidden />,
       run: open('add'),
     },

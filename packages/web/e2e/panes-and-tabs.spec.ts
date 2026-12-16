@@ -63,10 +63,10 @@ test.describe('opening', () => {
     );
   });
 
-  test('right-click → Add to this group adds a tab after the active one', async ({ page }) => {
+  test('right-click → Open in new tab adds a tab after the active one', async ({ page }) => {
     await page.goto(HARNESS);
     await openRowMenu(page, 'chat-row-chat_md');
-    await page.getByText('Add to this group').click();
+    await page.getByText('Open in new tab').click();
     await expect(tabs(page)).toHaveCount(2);
     await expect(groups(page)).toHaveCount(1);
   });
