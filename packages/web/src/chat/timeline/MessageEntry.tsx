@@ -183,8 +183,11 @@ export function MessageEntry({
   )
     return <></>;
   // A decision card's answer is drawn as its record, not a bubble (spec/14 § Decision cards).
-  const decision = entry.role === 'user' && !entry.queued ? parseDecisionTurn(text) : null;
-  if (decision) return <DecisionRecordCard record={decision} />;
+  // A queued answer is drawn as its record too, without the queue's edit and cancel: the card is
+  // already settled on the host, so changing the queued turn would leave the agent unanswered.
+  const decision = entry.role === 'user' ? parseDecisionTurn(text) : null;
+  if (decision)
+    return <DecisionRecordCard record={decision} sent={text} queued={entry.queued === true} />;
   // Only a SETTLED user turn is editable.
   const editable =
     entry.role === 'user' &&

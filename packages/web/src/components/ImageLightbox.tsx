@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState, type JSX } from 'react';
 import { createPortal } from 'react-dom';
-import { Copy as CopyGlyph, Download as DownloadGlyph } from 'lucide-react';
+import {
+  ChevronLeft,
+  ChevronRight,
+  Copy as CopyGlyph,
+  Download as DownloadGlyph,
+} from 'lucide-react';
 import { CloseIcon } from './icons.js';
 import { copyImageToClipboard } from '../lib/copyImage.js';
 import { ContextMenu, useContextMenu, type ContextMenuItem } from './ContextMenu.js';
@@ -24,17 +29,26 @@ export function imageDownloadName(typeOrUrl: string): string {
   return `image.${sub === 'jpeg' ? 'jpg' : sub === 'svg+xml' ? 'svg' : sub}`;
 }
 
+/** Several images viewed as one set: ← / → and the side arrows step through them. */
+export interface LightboxGallery {
+  index: number;
+  count: number;
+  onStep(delta: -1 | 1): void;
+}
+
 export function ImageLightbox({
   url,
   alt,
   downloadName,
   onClose,
+  gallery,
 }: {
   url: string;
   alt: string;
   /** File name offered by the download action; derived from the URL's type when omitted. */
   downloadName?: string | undefined;
   onClose(): void;
+  gallery?: LightboxGallery | undefined;
 }): JSX.Element {
   const [scale, setScale] = useState(1);
   const [offset, setOffset] = useState({ x: 0, y: 0 });
@@ -73,8 +87,26 @@ export function ImageLightbox({
   const menuOpen = useRef(false);
   menuOpen.current = menu.anchor !== null;
 
+  const galleryRef = useRef(gallery);
+  galleryRef.current = gallery;
+  // A new image starts fitted, not at the last one's zoom.
+  useEffect(() => {
+    setScale(1);
+    setOffset({ x: 0, y: 0 });
+  }, [url]);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
+      const g = galleryRef.current;
+      if (g && (e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !menuOpen.current) {
+        // Captured on window, so nothing behind the viewer sees the arrow too.
+        e.stopPropagation();
+        e.preventDefault();
+        const delta = e.key === 'ArrowLeft' ? -1 : 1;
+        const next = g.index + delta;
+        if (next >= 0 && next < g.count) g.onStep(delta);
+        return;
+      }
       if (e.key === 'Escape') {
         if (menuOpen.current) return; // the menu's own Esc handler closes it
         e.stopPropagation();
@@ -161,6 +193,39 @@ export function ImageLightbox({
       >
         <DownloadGlyph size={20} aria-hidden />
       </a>
+      {gallery ? (
+        <>
+          <button
+            type="button"
+            className="lightbox-nav prev"
+            data-testid="lightbox-prev"
+            aria-label="Previous image"
+            disabled={gallery.index === 0}
+            onClick={(e) => {
+              e.stopPropagation();
+              gallery.onStep(-1);
+            }}
+          >
+            <ChevronLeft size={24} aria-hidden />
+          </button>
+          <button
+            type="button"
+            className="lightbox-nav next"
+            data-testid="lightbox-next"
+            aria-label="Next image"
+            disabled={gallery.index >= gallery.count - 1}
+            onClick={(e) => {
+              e.stopPropagation();
+              gallery.onStep(1);
+            }}
+          >
+            <ChevronRight size={24} aria-hidden />
+          </button>
+          <span className="lightbox-pos" data-testid="lightbox-pos">
+            {gallery.index + 1} of {gallery.count}
+          </span>
+        </>
+      ) : null}
       <img
         className="lightbox-img"
         src={serverUrl(url)}

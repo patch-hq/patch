@@ -4,6 +4,7 @@
 import { describe, it, expect, afterEach, vi, beforeEach } from 'vitest';
 import { render, screen, cleanup, fireEvent, waitFor, act } from '@testing-library/react';
 import type { DecisionView } from '@patch/wire';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
   CONFIRM_MS,
   ChatDecisionCards,
@@ -12,8 +13,12 @@ import {
 } from '../components/DecisionCards.js';
 
 const settleDecision = vi.fn();
+const getPad = vi.fn();
 vi.mock('../api/rest.js', () => ({
-  api: { settleDecision: (...a: unknown[]): unknown => settleDecision(...a) },
+  api: {
+    settleDecision: (...a: unknown[]): unknown => settleDecision(...a),
+    getPad: (...a: unknown[]): unknown => getPad(...a),
+  },
 }));
 
 const yesno: DecisionView = {
@@ -271,5 +276,184 @@ describe('DecisionDeck across chats', () => {
     expect(screen.getByTestId('decision-chat').textContent).toBe('christmas');
     fireEvent.click(screen.getByTestId('decision-next'));
     expect(screen.getByTestId('decision-chat').textContent).toBe('garden');
+  });
+});
+
+describe('round 2: keys, note-only answers, Pad preview', () => {
+  const card = (): HTMLElement => screen.getByTestId('decision-card');
+
+  it('Dismiss is one word and says the agent gets nothing', () => {
+    render(<ChatDecisionCards chatId="c1" decisions={[choice]} />);
+    const d = screen.getByTestId('decision-dismiss');
+    expect(d.textContent).toBe('Dismiss');
+    expect(d.getAttribute('title')).toContain('Agent receives no response');
+  });
+
+  it('← / → step the cards and Esc dismisses, when the card has focus', async () => {
+    render(<ChatDecisionCards chatId="c1" decisions={[choice, text]} />);
+    fireEvent.keyDown(card(), { key: 'ArrowRight' });
+    expect(screen.getByTestId('decision-title').textContent).toBe('Budget?');
+    fireEvent.keyDown(card(), { key: 'ArrowLeft' });
+    expect(screen.getByTestId('decision-title').textContent).toBe('Colour?');
+    fireEvent.keyDown(card(), { key: 'Escape' });
+    await waitFor(() =>
+      expect(settleDecision).toHaveBeenCalledWith('c1', 'd2', { action: 'dismiss' }),
+    );
+  });
+
+  it('Esc in the note leaves the note rather than dismissing', () => {
+    render(<ChatDecisionCards chatId="c1" decisions={[choice]} />);
+    const note = screen.getByTestId('decision-note');
+    note.focus();
+    fireEvent.keyDown(note, { key: 'Escape' });
+    expect(settleDecision).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(card());
+  });
+
+  it('number keys pick a button or option, and show on them', async () => {
+    render(<ChatDecisionCards chatId="c1" decisions={[{ ...yesno, draft: undefined }]} />);
+    expect(screen.getByTestId('decision-no').textContent).toContain('2');
+    fireEvent.keyDown(card(), { key: '2' });
+    await waitFor(() =>
+      expect(settleDecision).toHaveBeenCalledWith('c1', 'd1', { action: 'answer', picks: ['No'] }),
+    );
+  });
+
+  it('number keys toggle picks on a multi-choice card', () => {
+    render(<ChatDecisionCards chatId="c1" decisions={[multi]} />);
+    fireEvent.keyDown(card(), { key: '3' });
+    expect(screen.getAllByTestId('decision-option')[2]!.getAttribute('aria-checked')).toBe('true');
+    expect(settleDecision).not.toHaveBeenCalled();
+  });
+
+  it('keys typed into the note are just typing', () => {
+    render(<ChatDecisionCards chatId="c1" decisions={[choice, text]} />);
+    const note = screen.getByTestId('decision-note');
+    fireEvent.keyDown(note, { key: '1' });
+    fireEvent.keyDown(note, { key: 'ArrowRight' });
+    expect(settleDecision).not.toHaveBeenCalled();
+    expect(screen.getByTestId('decision-title').textContent).toBe('Colour?');
+  });
+
+  it('a single-choice card puts the note under the options and sends it alone', async () => {
+    render(<ChatDecisionCards chatId="c1" decisions={[choice]} />);
+    const foot = card().querySelector('.dc-foot')!;
+    const order = Array.from(foot.querySelectorAll('[data-testid]')).map((e) =>
+      e.getAttribute('data-testid'),
+    );
+    expect(order.indexOf('decision-option')).toBeLessThan(order.indexOf('decision-note'));
+    const send = screen.getByTestId('decision-send');
+    expect(send.textContent).toContain('Send note');
+    expect(send).toHaveProperty('disabled', true);
+    fireEvent.change(screen.getByTestId('decision-note'), { target: { value: 'neither' } });
+    fireEvent.keyDown(screen.getByTestId('decision-note'), { key: 'Enter' });
+    await waitFor(() =>
+      expect(settleDecision).toHaveBeenCalledWith('c1', 'd2', {
+        action: 'answer',
+        note: 'neither',
+      }),
+    );
+  });
+
+  it('a yes/no card can send just the note', async () => {
+    render(<ChatDecisionCards chatId="c1" decisions={[{ ...yesno, draft: undefined }]} />);
+    fireEvent.change(screen.getByTestId('decision-note'), { target: { value: 'not yet' } });
+    fireEvent.click(screen.getByTestId('decision-send'));
+    await waitFor(() =>
+      expect(settleDecision).toHaveBeenCalledWith('c1', 'd1', {
+        action: 'answer',
+        note: 'not yet',
+      }),
+    );
+  });
+
+  it('Shift+Enter in the note is a new line, not a send', () => {
+    render(<ChatDecisionCards chatId="c1" decisions={[choice]} />);
+    fireEvent.change(screen.getByTestId('decision-note'), { target: { value: 'a' } });
+    fireEvent.keyDown(screen.getByTestId('decision-note'), { key: 'Enter', shiftKey: true });
+    expect(settleDecision).not.toHaveBeenCalled();
+  });
+
+  it('multi choice sends a note with nothing ticked', async () => {
+    render(<ChatDecisionCards chatId="c1" decisions={[multi]} />);
+    fireEvent.change(screen.getByTestId('decision-note'), { target: { value: 'none' } });
+    fireEvent.click(screen.getByTestId('decision-send'));
+    await waitFor(() =>
+      expect(settleDecision).toHaveBeenCalledWith('c1', 'd3', {
+        action: 'answer',
+        picks: [],
+        note: 'none',
+      }),
+    );
+  });
+
+  it('a free-text card has Nothing to add, which answers the agent', async () => {
+    render(<ChatDecisionCards chatId="c1" decisions={[text]} />);
+    fireEvent.click(screen.getByTestId('decision-nothing'));
+    await waitFor(() =>
+      expect(settleDecision).toHaveBeenCalledWith('c1', 'd4', {
+        action: 'answer',
+        text: 'Nothing to add',
+      }),
+    );
+  });
+
+  it('answering from the keyboard hands focus to the next card', async () => {
+    render(<ChatDecisionCards chatId="c1" decisions={[choice, text]} />);
+    card().focus();
+    fireEvent.keyDown(card(), { key: '1' });
+    await waitFor(() => expect(screen.getByTestId('decision-title').textContent).toBe('Budget?'));
+    expect(document.activeElement).toBe(card());
+  });
+
+  it('the full-screen images step with ← / → and the side arrows', () => {
+    const two = {
+      ...text,
+      images: [
+        { url: '/a.png', name: 'a.png' },
+        { url: '/b.png', name: 'b.png' },
+      ],
+    };
+    render(<ChatDecisionCards chatId="c1" decisions={[two, choice]} />);
+    fireEvent.click(screen.getAllByTestId('decision-image')[0]!);
+    expect(screen.getByTestId('lightbox-pos').textContent).toBe('1 of 2');
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    expect(screen.getByTestId('lightbox-pos').textContent).toBe('2 of 2');
+    // The arrow moved the image, not the card behind it.
+    expect(screen.getByTestId('decision-title').textContent).toBe('Budget?');
+    fireEvent.click(screen.getByTestId('lightbox-prev'));
+    expect(screen.getByTestId('lightbox-pos').textContent).toBe('1 of 2');
+  });
+
+  it('a Pad ref shows its preview', async () => {
+    getPad.mockResolvedValue({ name: 'Layouts', thumbUrl: '/api/padx/p1/thumb/index.png' });
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ChatDecisionCards
+          chatId="c1"
+          decisions={[{ ...text, refs: [{ label: 'Layouts', pad: 'p1' }] }]}
+        />
+      </QueryClientProvider>,
+    );
+    const pad = await screen.findByTestId('decision-pad');
+    expect(pad.querySelector('img')!.getAttribute('src')).toContain('/api/padx/p1/thumb/index.png');
+    expect(pad.textContent).toContain('Layouts');
+  });
+
+  it('a Pad that cannot be read stays a chip that says why', async () => {
+    getPad.mockRejectedValue(new Error('pad not found'));
+    render(
+      <QueryClientProvider
+        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
+        <ChatDecisionCards
+          chatId="c1"
+          decisions={[{ ...text, refs: [{ label: 'Gone', pad: 'p2' }] }]}
+        />
+      </QueryClientProvider>,
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId('decision-ref').getAttribute('title')).toBe('pad not found'),
+    );
   });
 });
