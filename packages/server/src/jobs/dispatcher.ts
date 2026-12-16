@@ -53,17 +53,9 @@
 //     mustache's standard behaviour). Logged at debug.
 
 import { parsePersisted } from '../persisted-json.js';
-import {
-  appendFileSync,
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { FireDir } from './fire-dir.js';
 import Mustache from 'mustache';
 import { monotonicFactory } from 'ulid';
 import type { Logger } from 'pino';
@@ -665,7 +657,7 @@ interface AwaitedOutcome {
 }
 
 export class JobDispatcher {
-  private readonly pendingDir: string;
+  private readonly pending: FireDir<PendingEntry>;
   private readonly logger: Logger;
   private readonly hostLink: HostLink;
   private readonly idGenerator: () => string;
@@ -738,8 +730,8 @@ export class JobDispatcher {
    * flight at once; they settle in order (the host-link is ordered).
    */
   private readonly awaiting = new Map<string, AwaitedOutcome[]>();
-  private readonly queuedDir: string;
-  private readonly inflightDir: string;
+  private readonly queued: FireDir<QueuedEntry>;
+  private readonly inflight: FireDir<HeldSlotRecord>;
   private readonly slotTimeoutMs: number;
   private readonly chatPhase: (chatId: string) => TurnPhase | null;
   private readonly defaultModel: () => string | undefined;
@@ -766,7 +758,7 @@ export class JobDispatcher {
       }
     | undefined;
   private readonly jobs: Pick<JobsInterface, 'expireOneOff' | 'get' | 'list'> | undefined;
-  private readonly heldDir: string;
+  private readonly held: FireDir<HeldFire>;
   private heldTimer: ReturnType<typeof setInterval> | null = null;
   /**
    * Held slots keyed by the chat whose completion frees them. A list per chat
@@ -789,7 +781,7 @@ export class JobDispatcher {
   /** Each job's limit as of its most recent fire, for its views. Absent → none. */
   private readonly jobLimits = new Map<string, number>();
   private readonly appendDir: string;
-  private readonly execFiresDir: string;
+  private readonly execFires: FireDir<ExecFireRecord>;
   private readonly onLate: ((info: HostOutageInfo) => void) | undefined;
   private readonly onHostBack: ((hostId: string | null) => void) | undefined;
   /** Hosts whose outage has been announced and not yet closed; null until seeded from the pending files. */
@@ -798,13 +790,16 @@ export class JobDispatcher {
   private readonly timeZone: () => string;
 
   constructor(opts: DispatcherOptions) {
-    this.pendingDir = join(opts.dataDir, 'pending');
-    this.queuedDir = join(opts.dataDir, 'queued');
-    this.inflightDir = join(opts.dataDir, 'inflight');
-    this.appendDir = join(opts.dataDir, 'append');
-    this.execFiresDir = join(opts.dataDir, 'exec-fires');
-    this.heldDir = join(opts.dataDir, 'held');
     this.logger = opts.logger;
+    const dir = <T>(name: string, label: string): FireDir<T> =>
+      new FireDir<T>(join(opts.dataDir, name), opts.logger, label);
+    this.pending = dir('pending', 'buffered fire');
+    mkdirSync(join(opts.dataDir, 'pending'), { recursive: true });
+    this.queued = dir('queued', 'queued fire');
+    this.inflight = dir('inflight', 'in-flight slot record');
+    this.execFires = dir('exec-fires', 'script fire record');
+    this.held = dir('held', 'held fire');
+    this.appendDir = join(opts.dataDir, 'append');
     this.hostLink = opts.hostLink;
     this.logs = opts.logs;
     // Monotonic: plain ulid()s from the same millisecond sort randomly, and held,
@@ -832,7 +827,6 @@ export class JobDispatcher {
     this.onHostBack = opts.onHostBack;
     this.lateAfterMs = opts.lateAfterMs ?? DEFAULT_LATE_AFTER_MS;
     this.timeZone = opts.timeZone;
-    if (!existsSync(this.pendingDir)) mkdirSync(this.pendingDir, { recursive: true });
     // Slots and queued fires are server-owned state that must outlive a
     // restart (spec/08 ## Concurrency), so both are read back at construction:
     // the queue so nothing queued is lost, the slots so a restart does not
@@ -960,11 +954,11 @@ export class JobDispatcher {
    */
   private resendUnanswered(w: AwaitedOutcome, entry: PendingEntry): void {
     const attempt = (entry.ackAttempt ?? 0) + 1;
-    writeFileSync(
-      join(this.pendingDir, entry.filename),
-      `${JSON.stringify({ ...entry, ackAttempt: attempt, retryAfter: this.nowMs() + this.ackRetryDelayMs })}\n`,
-      'utf8',
-    );
+    this.pending.put(entry.filename, {
+      ...entry,
+      ackAttempt: attempt,
+      retryAfter: this.nowMs() + this.ackRetryDelayMs,
+    });
     this.logger.warn(
       { jobId: w.jobId, hostId: w.hostId, chatId: w.chatId, attempt, of: this.ackRetries },
       'jobs: host did not answer the fire, will send it again',
@@ -1263,14 +1257,13 @@ export class JobDispatcher {
     }
   }
 
-  private execFirePath(fireId: string): string {
-    return join(this.execFiresDir, `${fireId.replace(/[^A-Za-z0-9_-]/g, '_')}.json`);
+  private execFireName(fireId: string): string {
+    return `${fireId.replace(/[^A-Za-z0-9_-]/g, '_')}.json`;
   }
 
   private keepExecFire(record: ExecFireRecord): void {
     try {
-      if (!existsSync(this.execFiresDir)) mkdirSync(this.execFiresDir, { recursive: true });
-      writeFileSync(this.execFirePath(record.fireId), JSON.stringify(record), 'utf8');
+      this.execFires.put(this.execFireName(record.fireId), record);
     } catch (err) {
       this.logger.error(
         { jobId: record.jobId, fireId: record.fireId, err: (err as Error).message },
@@ -1281,47 +1274,16 @@ export class JobDispatcher {
 
   /** Remove and return what was kept about a script fire, if anything. */
   private takeExecFire(fireId: string): ExecFireRecord | null {
-    const path = this.execFirePath(fireId);
-    if (!existsSync(path)) return null;
-    let record: ExecFireRecord | null = null;
-    try {
-      record = parsePersisted(readFileSync(path, 'utf8')) as ExecFireRecord;
-    } catch (err) {
-      this.logger.error(
-        { fireId, err: (err as Error).message },
-        'jobs: unreadable script fire record',
-      );
-    }
-    try {
-      rmSync(path);
-    } catch (err) {
-      this.logger.error(
-        { fireId, err: (err as Error).message },
-        'jobs: could not remove a script fire record',
-      );
-    }
+    const name = this.execFireName(fireId);
+    const record = this.execFires.read(name);
+    this.execFires.remove(name);
     return record;
   }
 
   /** Records of script fires no host has answered in a month are given up on. */
   private pruneExecFires(): void {
-    if (!existsSync(this.execFiresDir)) return;
     const cutoff = this.nowMs() - EXEC_FIRE_RECORD_MAX_AGE_MS;
-    for (const filename of readdirSync(this.execFiresDir)) {
-      if (!filename.endsWith('.json')) continue;
-      const path = join(this.execFiresDir, filename);
-      try {
-        const record = parsePersisted(readFileSync(path, 'utf8')) as ExecFireRecord;
-        if (record.ts >= cutoff) continue;
-        this.logger.warn(
-          { jobId: record.jobId, fireId: record.fireId },
-          'jobs: no host ever reported this script fire; its record is removed',
-        );
-      } catch {
-        this.logger.warn({ filename }, 'jobs: malformed script fire record, removing');
-      }
-      rmSync(path, { force: true });
-    }
+    this.execFires.sweep((r) => r.ts < cutoff);
   }
 
   /**
@@ -1687,9 +1649,8 @@ export class JobDispatcher {
       hostId: entry.hostId,
       ...(entry.folder !== undefined ? { folder: entry.folder } : {}),
     };
-    if (!existsSync(this.inflightDir)) mkdirSync(this.inflightDir, { recursive: true });
     const filename = `${entry.jobId}-${entry.localId}.json`;
-    writeFileSync(join(this.inflightDir, filename), JSON.stringify(record), 'utf8');
+    this.inflight.put(filename, record);
     const slot: HeldSlot = { ...record, filename, timer: null, restored: false };
     this.armSlotTimer(slot);
     const list = this.slots.get(entry.chatId) ?? [];
@@ -1754,14 +1715,7 @@ export class JobDispatcher {
     }
     if (!slot) return null;
     if (slot.timer) clearTimeout(slot.timer);
-    try {
-      rmSync(join(this.inflightDir, slot.filename));
-    } catch (err) {
-      this.logger.error(
-        { err: (err as Error).message, filename: slot.filename },
-        'jobs: failed to remove in-flight slot record',
-      );
-    }
+    this.inflight.remove(slot.filename);
     return slot;
   }
 
@@ -1797,18 +1751,7 @@ export class JobDispatcher {
 
   /** Read back the slots and limits a previous process left behind. */
   private loadSlots(): void {
-    if (!existsSync(this.inflightDir)) return;
-    for (const filename of readdirSync(this.inflightDir)) {
-      if (!filename.endsWith('.json')) continue;
-      let record: HeldSlotRecord;
-      try {
-        record = parsePersisted(
-          readFileSync(join(this.inflightDir, filename), 'utf8'),
-        ) as HeldSlotRecord;
-      } catch {
-        this.logger.warn({ filename }, 'jobs: malformed in-flight slot record, skipping');
-        continue;
-      }
+    for (const { name: filename, entry: record } of this.inflight.list()) {
       this.limits.set(scopeOf(record), record.concurrency);
       this.jobLimits.set(record.jobId, record.concurrency);
       const slot: HeldSlot = { ...record, filename, timer: null, restored: true };
@@ -1886,8 +1829,7 @@ export class JobDispatcher {
    * enforce.
    */
   private enqueue(entry: QueuedEntry): 'queued' {
-    if (!existsSync(this.queuedDir)) mkdirSync(this.queuedDir, { recursive: true });
-    writeFileSync(join(this.queuedDir, entry.filename), `${JSON.stringify(entry)}\n`, 'utf8');
+    this.queued.put(entry.filename, entry);
     this.logs.appendRun({
       ts: entry.createdAt,
       jobId: entry.jobId,
@@ -1908,28 +1850,10 @@ export class JobDispatcher {
   }
 
   private listQueued(): QueuedEntry[] {
-    // A job with no limit never touches this directory, so a server that has
-    // never queued anything has none — reading must not conjure one.
-    if (!existsSync(this.queuedDir)) return [];
-    const out: QueuedEntry[] = [];
-    for (const name of readdirSync(this.queuedDir)) {
-      if (!name.endsWith('.jsonl')) continue;
-      let raw: string;
-      try {
-        raw = readFileSync(join(this.queuedDir, name), 'utf8');
-      } catch {
-        continue;
-      }
-      const firstLine = raw.split('\n').find((l) => l.length > 0);
-      if (!firstLine) continue;
-      try {
-        out.push(parsePersisted(firstLine) as QueuedEntry);
-      } catch {
-        this.logger.warn({ filename: name }, 'jobs: malformed queued entry, skipping');
-      }
-    }
-    out.sort((a, b) => a.createdAt - b.createdAt);
-    return out;
+    return this.queued
+      .list()
+      .map((r) => r.entry)
+      .sort((a, b) => a.createdAt - b.createdAt);
   }
 
   private listQueuedForJob(scope: string, wholeJob = false): QueuedEntry[] {
@@ -1950,17 +1874,9 @@ export class JobDispatcher {
       if (!next) return;
       if (!this.hostOnline(next.hostId)) return;
       if (!this.hostHasRoom(next.hostId)) return;
-      try {
-        rmSync(join(this.queuedDir, next.filename));
-      } catch (err) {
-        // Leaving the file would re-send this fire on the next drain, so stop
-        // rather than loop on it.
-        this.logger.error(
-          { err: (err as Error).message, filename: next.filename },
-          'jobs: failed to remove queued entry, stopping drain',
-        );
-        return;
-      }
+      // Leaving the file would re-send this fire on the next drain, so stop
+      // rather than loop on it.
+      if (!this.queued.remove(next.filename)) return;
       this.send(next);
     }
   }
@@ -2125,12 +2041,9 @@ export class JobDispatcher {
   private hold(job: Job, payload: unknown, trigger: RunTrigger): DispatchResult {
     const fireId = this.idGenerator();
     const ts = this.nowMs();
-    if (!existsSync(this.heldDir)) mkdirSync(this.heldDir, { recursive: true });
     const entry: HeldFire = { fireId, jobId: job.id, payload, trigger, heldAt: ts };
     const name = `${String(ts).padStart(15, '0')}-${job.id}-${fireId}.json`;
-    const tmp = join(this.heldDir, `${name}.tmp`);
-    writeFileSync(tmp, JSON.stringify(entry), 'utf8');
-    renameSync(tmp, join(this.heldDir, name));
+    this.held.put(name, entry);
     this.logs.appendRun({
       ts,
       jobId: job.id,
@@ -2149,26 +2062,9 @@ export class JobDispatcher {
     return { status: 'queued', id: fireId };
   }
 
-  private listHeld(): Array<{ name: string; entry: HeldFire }> {
-    if (!existsSync(this.heldDir)) return [];
-    const out: Array<{ name: string; entry: HeldFire }> = [];
-    for (const name of readdirSync(this.heldDir).sort()) {
-      if (!name.endsWith('.json')) continue;
-      try {
-        out.push({
-          name,
-          entry: parsePersisted(readFileSync(join(this.heldDir, name), 'utf8')) as HeldFire,
-        });
-      } catch (err) {
-        this.logger.error({ filename: name, err }, 'jobs: malformed held fire, skipping');
-      }
-    }
-    return out;
-  }
-
   /** How many fires this job has parked behind its window. */
   heldCount(jobId: string): number {
-    return this.listHeld().filter((h) => h.entry.jobId === jobId).length;
+    return this.held.list().filter((h) => h.entry.jobId === jobId).length;
   }
 
   /**
@@ -2178,7 +2074,7 @@ export class JobDispatcher {
    */
   releaseHeld(): { released: number } {
     let released = 0;
-    for (const { name, entry } of this.listHeld()) {
+    for (const { name, entry } of this.held.list()) {
       if (!this.jobs) throw new Error('run windows need the dispatcher to be given `jobs`');
       const job = this.jobs.get(entry.jobId);
       if (!job || !jobFires(job)) {
@@ -2186,11 +2082,11 @@ export class JobDispatcher {
           { jobId: entry.jobId, fireId: entry.fireId },
           'jobs: job deleted, disabled or archived while a fire was held, dropped it',
         );
-        rmSync(join(this.heldDir, name));
+        this.held.remove(name);
         continue;
       }
       if (job.window && !inRunWindow(job.window, this.nowMs())) continue;
-      rmSync(join(this.heldDir, name));
+      if (!this.held.remove(name)) continue;
       try {
         this.dispatch(job, entry.payload, entry.trigger);
       } catch (err) {
@@ -2629,7 +2525,7 @@ export class JobDispatcher {
 
     // The addressed host is offline — buffer against it (spec/12 § Cron fires
     // while a host is down) and log the fire as pending against that host.
-    appendFileSync(join(this.pendingDir, filename), `${JSON.stringify(entry)}\n`, 'utf8');
+    this.pending.put(filename, entry);
     this.logs.appendRun({
       ts,
       jobId: job.id,
@@ -2661,14 +2557,7 @@ export class JobDispatcher {
       // loop invariant.
       /* v8 ignore next */
       if (!oldest) break;
-      try {
-        rmSync(join(this.pendingDir, oldest.filename));
-      } catch (err) {
-        this.logger.error(
-          { err: (err as Error).message, filename: oldest.filename },
-          'jobs: failed to remove overflowed pending entry',
-        );
-      }
+      this.pending.remove(oldest.filename);
       this.logger.warn(
         { jobId, droppedFireId: oldest.fireId, cap: this.cap },
         'jobs: pending buffer overflow, dropped oldest',
@@ -2676,40 +2565,12 @@ export class JobDispatcher {
     }
   }
 
-  private removePending(filename: string): void {
-    try {
-      rmSync(join(this.pendingDir, filename));
-    } catch (err) {
-      this.logger.error(
-        { err: (err as Error).message, filename },
-        'jobs: failed to remove flushed pending entry',
-      );
-    }
-  }
-
   /** Every buffered fire across all jobs, oldest first. */
   private listPending(): PendingEntry[] {
-    const out: PendingEntry[] = [];
-    for (const name of readdirSync(this.pendingDir)) {
-      if (!name.endsWith('.jsonl')) continue;
-      const path = join(this.pendingDir, name);
-      let raw: string;
-      try {
-        raw = readFileSync(path, 'utf8');
-      } catch {
-        continue;
-      }
-      const firstLine = raw.split('\n').find((l) => l.length > 0);
-      if (!firstLine) continue;
-      try {
-        out.push(parsePersisted(firstLine) as PendingEntry);
-      } catch {
-        // Malformed pending file — surface and skip.
-        this.logger.warn({ filename: name }, 'jobs: malformed pending entry, skipping');
-      }
-    }
-    out.sort((a, b) => a.createdAt - b.createdAt);
-    return out;
+    return this.pending
+      .list()
+      .map((r) => r.entry)
+      .sort((a, b) => a.createdAt - b.createdAt);
   }
 
   private listPendingForJob(jobId: string): PendingEntry[] {
@@ -2755,8 +2616,7 @@ export class JobDispatcher {
     for (const [hostId, late] of lateByHost) {
       for (const entry of late) {
         if (entry.lateNotified === true) continue;
-        const marked = { ...entry, lateNotified: true };
-        writeFileSync(join(this.pendingDir, entry.filename), `${JSON.stringify(marked)}\n`, 'utf8');
+        this.pending.put(entry.filename, { ...entry, lateNotified: true });
       }
       if (outages.has(hostId)) continue;
       outages.add(hostId);
@@ -2844,12 +2704,12 @@ export class JobDispatcher {
           this.inFlightFor(scopeOf(entry)) >= limit)
       ) {
         this.enqueue({ ...entry, concurrency: limit });
-        this.removePending(entry.filename);
+        this.pending.remove(entry.filename);
         continue;
       }
       // A released fire settles like any other: its outcome comes from the host.
       this.send({ ...this.labelIfLate(entry), createdAt: this.nowMs() });
-      this.removePending(entry.filename);
+      this.pending.remove(entry.filename);
       flushed += 1;
     }
     if (flushed > 0) {

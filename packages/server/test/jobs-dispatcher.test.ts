@@ -1963,6 +1963,7 @@ describe('JobDispatcher', () => {
   describe('late fires', () => {
     const MIN = 60_000;
     function lateSetup() {
+      let n = 0;
       const link = new InProcessHostLink();
       link.setStatus('offline');
       const clock = { now: Date.UTC(2026, 9, 16, 3, 0, 0) };
@@ -1978,7 +1979,7 @@ describe('JobDispatcher', () => {
         logs: new JobLogs(dir),
         hostLink: link,
         logger: silentLogger,
-        idGenerator: () => 'fire1',
+        idGenerator: () => `fire${(n += 1)}`,
         ackTimeoutMs: 50,
         nowMs: () => clock.now,
         onLate: (info) => late.push(info),
