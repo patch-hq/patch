@@ -32,6 +32,18 @@ export {
 } from './daemon-key.js';
 
 export {
+  mintVoiceToken,
+  verifyVoiceToken,
+  VoiceTokenError,
+  VOICE_TOKEN_TTL_MS,
+  VOICE_TOKEN_TYP,
+  type VoiceTokenClaims,
+  type VoiceTokenErrorCode,
+  type MintVoiceTokenOptions,
+  type VerifyVoiceTokenOptions,
+} from './voice-token.js';
+
+export {
   bindDeviceKey,
   renewSurfaceCredential,
   RENEWAL_PROOF_WINDOW_SECONDS,
