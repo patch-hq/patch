@@ -142,6 +142,9 @@ const queryClient = new QueryClient({
 const openingJobTriggerFixture =
   new URLSearchParams(window.location.search).get('chat') === 'chat_job_trigger';
 
+const openingUnloadedFixture =
+  new URLSearchParams(window.location.search).get('chat') === 'chat_job_trigger_unloaded';
+
 // `?recency=host` gives the new-chat screen's recently used models
 // something to ignore: a job-spawned chat and the Manager thread, both NEWER
 // than the one chat a person started (`chat_bus`), each on a model of its own
@@ -1103,6 +1106,20 @@ useChatStore.getState().hydrate([
     lastUpdated: 0,
     ...(openingJobTriggerFixture ? { jobId: 'job_bus_watch' } : {}),
   },
+  {
+    chatId: 'chat_job_trigger_unloaded',
+    hostId: 'd1',
+    permissionMode: 'auto' as const,
+    name: 'job-trigger-unloaded-fixture',
+    folder: '/home/tom/projects/unloaded',
+    chatStatus: { state: 'idle', since: 0 },
+    status: 'active',
+    pinned: false,
+    pinnedAt: null,
+    disabled: false,
+    lastUpdated: 0,
+    ...(openingUnloadedFixture ? { jobId: 'job_bus_watch' } : {}),
+  },
   // spec/14 § Job trigger turn — drives the later-fire half of the e2e: a
   // `continue`/`message` action's fire into this chat carries its own
   // `jobTrigger` flag and gets the same quiet treatment, even though it is
@@ -1644,27 +1661,16 @@ const monitorEntries: ChatEventEntry[] = [
     callId: 'call-monitor-1',
   },
 ];
-// What a webhook subscription's delivery says to the chat: the line it gave, then the event.
-const webhookDeliveryText = `Work on your own.
-
-Delivery updates from Royal Mail, Evri and DPD
-
-Trigger event:
-\`\`\`json
-${JSON.stringify(
-  {
-    payload: {
-      app: 'Royal Mail',
-      title: 'Out for delivery',
-      text: 'Your parcel from Lakeland is out for delivery',
-    },
-    headers: {},
-    webhook: { id: 'a_phone', name: 'Phone' },
+// A webhook subscription's delivery: the request the sender stamped on the turn.
+const webhookEvent = {
+  payload: {
+    from: '"Royal Mail" &lt;noreply@royalmail.com&gt;',
+    subject: 'Out for delivery',
+    preview: 'Your parcel from Lakeland is out for delivery',
   },
-  null,
-  2,
-)}
-\`\`\``;
+  headers: {},
+  webhook: { id: 'a_phone', name: 'Phone' },
+};
 // A context compression part-way through the chat (spec/14 § Context
 // compression) — the quiet one-line disclosure that expands to the figures.
 const compactionEntry: ChatEventEntry = {
@@ -2952,6 +2958,12 @@ useChatStore.setState((s) => ({
         kind: 'message',
         role: 'user',
         content: JSON.stringify({ event: 'departure', route: '36', etaMinutes: 4 }, null, 2),
+        line: {
+          type: 'trigger',
+          source: 'job',
+          detail: 'Bus watch',
+          body: JSON.stringify({ event: 'departure', route: '36', etaMinutes: 4 }, null, 2),
+        },
         at: 0,
       },
       {
@@ -2968,6 +2980,12 @@ useChatStore.setState((s) => ({
         content: 'thanks, keep watching',
         at: 2,
       },
+    ],
+    // A long job chat opened part-way: the job's own first message is not loaded, so the first
+    // message that is loaded is the person's, and is drawn as theirs.
+    chat_job_trigger_unloaded: [
+      { seq: 40, kind: 'message', role: 'user', content: 'what time is the next one?', at: 0 },
+      { seq: 41, kind: 'message', role: 'assistant', content: 'The 36 is 4 minutes out.', at: 1 },
     ],
     // spec/14 § Job trigger turn — the first turn is a genuine the user-authored
     // message (no `jobId` on this chat at all), then a `continue` action's
@@ -2996,7 +3014,7 @@ useChatStore.setState((s) => ({
         line: {
           type: 'trigger',
           source: 'job',
-          detail: '{',
+          detail: 'Bus watch',
           body: JSON.stringify({ event: 'departure', route: '36', etaMinutes: 4 }, null, 2),
         },
         at: 2,
@@ -3028,13 +3046,13 @@ useChatStore.setState((s) => ({
         seq: 2,
         kind: 'message',
         role: 'user',
-        content: webhookDeliveryText,
+        content: 'Work on your own.',
         line: {
           type: 'trigger',
           source: 'job',
-          detail: 'Work on your own.',
-          webhook: { sender: 'Phone', line: 'Delivery updates from Royal Mail, Evri and DPD' },
-          body: webhookDeliveryText,
+          detail: 'Delivery updates from Royal Mail, Evri and DPD',
+          event: webhookEvent,
+          body: 'Work on your own.',
         },
         at: 2,
       },

@@ -38,7 +38,8 @@ import { abandonPendingDecisions } from '../pendingDecisions.js';
 import { chatDirOf } from '../meta.js';
 import { extractNotes } from '../notes.js';
 import type { SendInputOptions } from '../sendOptions.js';
-import { inboundOfTurn, whenIdleNote, whileWorkingNote } from './prompt.js';
+import { askedOf, modeOf, requestOf, turnMetaOf } from './turnMeta.js';
+import { triggerRecord, type TurnTrigger } from './triggerRecord.js';
 import { TurnContinuedError } from '../turnStopped.js';
 import { turnKey } from '../turnControl.js';
 import {
@@ -52,7 +53,6 @@ import {
 import { chatAtRest, settleChat, TurnLoop, type SettleHost } from '../session/settle.js';
 import type { TurnCapture } from '../context/capture.js';
 import { SESSION_TURN_POLICY, SIDE_TRACK_POLICY, TurnRun } from './turnRun.js';
-import type { TurnRequest } from './turnRequest.js';
 
 export type SessionTurnsHost = ProcessHost & SettleHost;
 
@@ -83,55 +83,6 @@ interface BranchTurns {
 /** The side track a branch's turns are logged to: none while it is the chat's own. */
 function trackOf(turns: BranchTurns): string | undefined {
   return turns.side ? turns.branchId : undefined;
-}
-
-function modeOf(req: SendInputOptions): SendMode {
-  return req.sendNow ? 'now' : req.afterTurn ? 'afterTurn' : 'normal';
-}
-
-/** What the person sent, kept so a waiting message can be built again from it. */
-function askedOf(req: SendInputOptions): NonNullable<TurnMeta['asked']> {
-  return {
-    message: req.message,
-    ...(req.attachments !== undefined ? { attachments: req.attachments } : {}),
-    ...(req.voicePrefix !== undefined ? { voicePrefix: req.voicePrefix } : {}),
-  };
-}
-
-function turnMetaOf(req: SendInputOptions): TurnMeta {
-  const inbound = inboundOfTurn(req);
-  const whenIdle = whenIdleNote(inbound);
-  return {
-    ...(req.origin === 'machine' ? { origin: 'machine' as const } : {}),
-    ...(req.jobTrigger ? { jobTrigger: true } : {}),
-    ...(req.webhookDelivery ? { webhookDelivery: req.webhookDelivery } : {}),
-    ...(req.hookTrigger ? { hookTrigger: req.hookTrigger } : {}),
-    ...(req.goalTrigger ? { goalTrigger: req.goalTrigger } : {}),
-    ...(req.retryOfSeq !== undefined ? { retryOfSeq: req.retryOfSeq } : {}),
-    ...(req.deliverDrawn !== undefined ? { drawnSeq: req.deliverDrawn } : {}),
-    ...(req.fork ? { fork: req.fork } : {}),
-    ...(req.ahead ? { ahead: true } : {}),
-    asked: askedOf(req),
-    whileWorking: whileWorkingNote(inbound),
-    ...(whenIdle !== undefined ? { whenIdle } : {}),
-  };
-}
-
-function requestOf(chatId: string, entry: LedgerEntry): TurnRequest {
-  const { turn } = entry;
-  return {
-    chatId,
-    message: entry.content,
-    localId: entry.localId,
-    ...(turn.origin ? { origin: turn.origin } : {}),
-    ...(turn.jobTrigger ? { jobTrigger: true } : {}),
-    ...(turn.webhookDelivery ? { webhookDelivery: turn.webhookDelivery } : {}),
-    ...(turn.hookTrigger ? { hookTrigger: turn.hookTrigger } : {}),
-    ...(turn.goalTrigger ? { goalTrigger: turn.goalTrigger as TurnRequest['goalTrigger'] } : {}),
-    ...(turn.retryOfSeq !== undefined ? { retryOfSeq: turn.retryOfSeq } : {}),
-    ...(turn.drawnSeq !== undefined ? { drawnSeq: turn.drawnSeq } : {}),
-    ...(turn.fork ? { fork: turn.fork } : {}),
-  };
 }
 
 export class SessionTurns {
@@ -769,7 +720,7 @@ export class SessionTurns {
           createdAt: host.now(),
           localId: entry.localId,
           midTurn: true,
-          ...(entry.turn.origin === 'machine' ? { origin: 'machine' as const } : {}),
+          ...triggerRecord(entry.turn as TurnTrigger, content),
         },
       ]);
       run.events.emit(hydrated as WireEvent);

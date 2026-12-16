@@ -19,7 +19,6 @@ import pino from 'pino';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
 import { JobDispatcher } from '../src/jobs/dispatcher.js';
 import { JobLogs } from '../src/jobs/logs.js';
-import { DEFAULT_JOB_AUTONOMY_PROMPT } from '../src/jobs/types.js';
 import type { Job } from '../src/jobs/types.js';
 
 const silentLogger = pino({ level: 'silent' });
@@ -293,7 +292,7 @@ describe('job gate', () => {
       });
       // A traceback read as a briefing is worse than no briefing: it is a
       // confidently wrong agent.
-      expect(spawnedPrompt()).toContain(`${DEFAULT_JOB_AUTONOMY_PROMPT}\n\n[there is work]`);
+      expect(spawnedPrompt()).toBe('[there is work]');
     });
 
     it('a skill-only action is handed the gate inside its JSON, with no template written', () => {

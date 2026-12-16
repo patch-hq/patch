@@ -75,6 +75,33 @@
 .inbound-payload {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+  margin-top: 8px;
+  max-height: 260px;
+  overflow: auto;
+}
+.event-fields {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 14px;
+  margin: 0 0 10px;
+}
+.event-fields dt {
+  color: var(--ink-3);
+}
+.event-fields dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.raw-toggle {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
 }
 .sub-ask {
   margin: 8px 0;

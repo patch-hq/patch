@@ -517,19 +517,32 @@ test.describe('in a chat', () => {
     await page.screenshot({ path: `${SHOTS}/chat-open-1400.png` });
   });
 
-  test('a delivered request is an Automatic webhook row with the JSON only when opened', async ({
+  test('a delivered request is an Automatic row naming the subscription: fields when opened, the request on demand', async ({
     page,
   }) => {
     await serve(page, seed());
     await page.goto(CHAT);
     const row = page.getByTestId('inbound-row');
-    await expect(page.getByTestId('inbound-name')).toHaveText('Phone webhook', { timeout: 15_000 });
+    await expect(page.getByTestId('inbound-name')).toHaveText(
+      'Delivery updates from Royal Mail, Evri and DPD',
+      { timeout: 15_000 },
+    );
     await expect(page.getByTestId('inbound-chip')).toHaveText('Automatic');
-    await expect(row).toContainText('Delivery updates from Royal Mail, Evri and DPD');
-    await expect(page.getByTestId('inbound-payload')).toHaveCount(0);
+    await expect(row).toContainText('Royal Mail · Out for delivery');
+    await expect(page.getByTestId('event-fields')).toHaveCount(0);
     await page.screenshot({ path: `${SHOTS}/chat-1400.png` });
     await page.getByTestId('inbound-toggle').click();
-    await expect(page.getByTestId('inbound-payload')).toContainText('"title": "Out for delivery"');
+    await expect(page.getByTestId('event-fields')).toContainText(
+      '"Royal Mail" <noreply@royalmail.com>',
+    );
+    await expect(page.getByTestId('event-fields')).toContainText(
+      'Your parcel from Lakeland is out for delivery',
+    );
+    await expect(page.getByTestId('inbound-payload')).toHaveCount(0);
+    await page.getByTestId('event-raw-toggle').click();
+    await expect(page.getByTestId('inbound-payload')).toContainText(
+      '"subject": "Out for delivery"',
+    );
     await expect(page.getByTestId('inbound-payload')).not.toContainText('"headers"');
   });
 });

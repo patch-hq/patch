@@ -557,7 +557,7 @@ Areas, tasks and chat membership (`04-chats-and-folders.md` § Tasks). Never rel
 
 ### Job-trigger events
 
-No dedicated event type. When a job trigger (cron / webhook / Todoist) fires server-side, the server emits the action event directly — a `chat.spawn_request` or a `chat.input` (`08-triggers-and-jobs.md` § Action) — targeted at the host the action carries, identical to what a surface would emit. The host does not know or care whether the event came from a user or a fired trigger.
+No dedicated event type. When a job trigger (cron / webhook / Todoist) fires server-side, the server emits the action event directly — a `chat.spawn_request` or a `chat.input` (`08-triggers-and-jobs.md` § Action) — targeted at the host the action carries. Its `source` is `{kind: 'job', jobId, name, autonomy, event?}`: the typed facts of the fire, and its message only what the job wrote. The host frames the agent's text from them and writes the trigger line from them, whether the turn starts or is taken into one running. A host below protocol 14 reads none of those fields, so the server sends it the whole text in the message and the old `webhook` key instead.
 
 Job CRUD itself goes over HTTP to the server (see `01-server.md` endpoints), not over the WebSocket. The Manager / Speakers threads invoke `patch_job_*` tools that the host implements as HTTP calls to the server, authenticated with the host's `daemonKey`.
 

@@ -106,18 +106,18 @@ describe('job trigger turn (spec/08 § Action, spec/14 § Job trigger turn)', ()
     expect(msgs[1]?.jobTrigger).toBe(true);
   });
 
-  it('a subscription delivery is written as a typed webhook line, and the job flag stays for older clients', async () => {
+  it('a webhook delivery is written as a typed line, and the job flag stays for older clients', async () => {
     const { backend } = recordingBackend();
     const { daemon, folder, events } = setup(backend);
     const chatId = await daemon.spawner.spawn({ folder });
     await tick();
+    const event = { payload: { subject: 'Hi' }, webhook: { id: 'a', name: 'Phone' } };
     await daemon.pump.sendInput({
       chatId,
       message: 'Delivery updates',
       localId: 'j1',
       jobTrigger: true,
-      webhookDelivery: { sender: 'Phone', line: 'Delivery updates' },
-      source: { kind: 'job', jobId: 'job-1' },
+      job: { kind: 'job', jobId: 'job-1', name: 'Delivery updates', event },
     });
     await tick(60);
     const [msg] = userMessages(events, chatId);
@@ -126,9 +126,30 @@ describe('job trigger turn (spec/08 § Action, spec/14 § Job trigger turn)', ()
       type: 'trigger',
       source: 'job',
       detail: 'Delivery updates',
-      webhook: { sender: 'Phone', line: 'Delivery updates' },
+      event,
       body: 'Delivery updates',
     });
+  });
+
+  it("a job's spawn prompt is its typed line, and the agent is told the autonomy prompt and the request around it", async () => {
+    const { backend, prompts } = recordingBackend();
+    const { daemon, folder, events } = setup(backend);
+    const event = { payload: { subject: 'Hi' } };
+    const chatId = await daemon.spawner.spawn({
+      folder,
+      prompt: 'Sort the parcels.',
+      source: { kind: 'job', jobId: 'job-1', name: 'Parcels', autonomy: 'Work alone.', event },
+    });
+    await tick(80);
+    const [msg] = userMessages(events, chatId);
+    expect(msg).toMatchObject({
+      content: 'Sort the parcels.',
+      jobTrigger: true,
+      line: { type: 'trigger', source: 'job', detail: 'Parcels', event, body: 'Sort the parcels.' },
+    });
+    expect(prompts[0]).toBe(
+      `An automatic message (Parcels):\n\nWork alone.\n\nSort the parcels.\n\nTrigger event:\n\`\`\`json\n${JSON.stringify(event, null, 2)}\n\`\`\``,
+    );
   });
 
   it('a jobTrigger fire that queues behind a running turn still carries it once it runs', async () => {
@@ -239,15 +260,16 @@ describe('Pad delivery is system input', () => {
     expect(o.jobTrigger).toBe(true);
     expect(o.fromUser).toBe(true);
   });
-  it('a job fire that is a webhook delivery carries who sent it', () => {
+  it('a job fire carries what its sender stamped on it', () => {
+    const source = { kind: 'job' as const, jobId: 'j', name: 'Delivery updates', event: { a: 1 } };
     const o = chatInputToSendOptions({
       type: 'chat.input',
       chatId: 'c',
       message: 'x',
       localId: 'l',
-      source: { kind: 'job', jobId: 'j', webhook: { sender: 'Phone', line: 'Delivery updates' } },
+      source,
     });
-    expect(o.webhookDelivery).toEqual({ sender: 'Phone', line: 'Delivery updates' });
+    expect(o.job).toEqual(source);
     expect(o.jobTrigger).toBe(true);
   });
   it('a job fire is still not the user', () => {

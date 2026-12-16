@@ -218,12 +218,13 @@ describe('webhook groups, log, rotation, subscriptions and access', () => {
           .find((e) => e.type === 'chat.input' && e.chatId === 'c1');
         expect(input).toBeDefined();
         if (input?.type !== 'chat.input') throw new Error('no delivery');
-        expect(input.source).toEqual({
+        expect(input.source).toMatchObject({
           kind: 'job',
           jobId: sub.id,
-          webhook: { sender: 'Phone', line: 'Delivery updates' },
+          name: 'Delivery updates',
+          event: { webhook: { id: a.address.id, name: 'Phone' } },
         });
-        expect(input.message).toMatch(/"webhook":\s*\{\s*"id":\s*"a_[^"]+",\s*"name":\s*"Phone"/);
+        expect(input.message).toBe('Delivery updates');
       } finally {
         await built.app.close();
       }
@@ -274,12 +275,15 @@ describe('webhook groups, log, rotation, subscriptions and access', () => {
         expect(rb.json().results).toEqual([{ jobId: onGroup.id, status: 'filter-rejected' }]);
         const rc = await send(`/api/webhooks/${c.address.id}`, {}, bearer(c.secret));
         expect(rc.json()).toEqual({ results: [] });
-        const prompts = spawns().map((s) => (s.event as { prompt?: string }).prompt ?? '');
-        expect(prompts).toHaveLength(2);
-        const group = prompts.find((p) => p.includes('"webhook"'));
-        expect(group).toMatch(/"webhook":\s*\{\s*"id":\s*"a_[^"]+",\s*"name":\s*"Phone"/);
+        const events = spawns().map(
+          (s) => (s.event as { source?: { event?: Record<string, unknown> } }).source?.event ?? {},
+        );
+        expect(events).toHaveLength(2);
+        expect(events.find((e) => 'webhook' in e)).toMatchObject({
+          webhook: { id: a.address.id, name: 'Phone' },
+        });
         // The job on the address alone is unchanged: its event has no `webhook`.
-        expect(prompts.filter((p) => !p.includes('"webhook"'))).toHaveLength(1);
+        expect(events.filter((e) => !('webhook' in e))).toHaveLength(1);
         // The log says who each request reached.
         const log = (await api<WebhookRequestPage>('GET', `/api/webhook-groups/${g.id}/requests`))
           .body;

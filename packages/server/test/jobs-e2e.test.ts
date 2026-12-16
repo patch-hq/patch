@@ -29,12 +29,8 @@ import { turnEnded, turnStarted } from './support/turn-facts.js';
 
 const ACCOUNT_KP: UserKeypair = generateUserKeypair();
 
-/** Every fire prefaces its first user-turn with the job's autonomy prompt
- * (spec/08 § Autonomy prompt) — `DEFAULT_JOB_AUTONOMY_PROMPT` unless the job
- * overrides it. */
-function withDefaultAutonomyPrompt(body: string): string {
-  return `${DEFAULT_JOB_AUTONOMY_PROMPT}\n\n${body}`;
-}
+/** Every fire says the job's autonomy prompt on its source (spec/08 § Autonomy prompt) — `DEFAULT_JOB_AUTONOMY_PROMPT` unless the job overrides it. */
+const autonomous = { source: { kind: 'job', autonomy: DEFAULT_JOB_AUTONOMY_PROMPT } };
 
 interface Harness {
   base: string;
@@ -218,7 +214,7 @@ describe('jobs E2E [running server]', () => {
     const ev = spawn!.event as any;
     expect(ev.folder).toBe('/work');
     // Prompt mustache-substituted the firedAt ISO timestamp.
-    expect(ev.prompt.startsWith(DEFAULT_JOB_AUTONOMY_PROMPT)).toBe(true);
+    expect(ev).toMatchObject(autonomous);
     expect(ev.prompt).toMatch(/fired at \d{4}-\d{2}-\d{2}T/);
     // Spawned job chats open in the ACTIVE inbox unless the action sets
     // `startHidden` (spec/08 ## Action).
@@ -667,7 +663,8 @@ describe('jobs E2E [running server]', () => {
     const j1 = await mkHook({ type: 'spawn', hostId: 'd1', folder: '/w', skill: 'bus-watch' });
     const e1 = await fire(j1, { stop: 'X' });
     expect(e1.type).toBe('chat.spawn_request');
-    const e1Prefix = `/bus-watch\n\n${DEFAULT_JOB_AUTONOMY_PROMPT}\n\n`;
+    const e1Prefix = '/bus-watch\n\n';
+    expect(e1).toMatchObject(autonomous);
     expect(e1.prompt.startsWith(`${e1Prefix}{`)).toBe(true);
     // The first turn is the filter's root object: `{ payload, headers, now }` (spec/08 § Filter).
     expect(JSON.parse(e1.prompt.slice(e1Prefix.length))).toEqual({
@@ -685,14 +682,15 @@ describe('jobs E2E [running server]', () => {
     });
     const e2 = await fire(j2, { who: 'Tom' });
     expect(e2.type).toBe('chat.spawn_request');
-    expect(e2.prompt).toContain(withDefaultAutonomyPrompt('Hi Tom'));
+    expect(e2).toMatchObject({ prompt: 'Hi Tom', ...autonomous });
 
     // message + skill → chat.input with "/skill\n\n<json>"
     const j3 = await mkHook({ type: 'message', chatId: 'c_existing', skill: 'handler' });
     const e3 = await fire(j3, { task: 1 });
     expect(e3.type).toBe('chat.input');
     expect(e3.chatId).toBe('c_existing');
-    expect(e3.message.startsWith(`/handler\n\n${DEFAULT_JOB_AUTONOMY_PROMPT}\n\n{`)).toBe(true);
+    expect(e3).toMatchObject(autonomous);
+    expect(e3.message.startsWith('/handler\n\n{')).toBe(true);
 
     // message + prompt → chat.input with substituted prompt
     const j4 = await mkHook({
@@ -702,7 +700,7 @@ describe('jobs E2E [running server]', () => {
     });
     const e4 = await fire(j4, { title: 'My PR' });
     expect(e4.type).toBe('chat.input');
-    expect(e4.message).toContain(withDefaultAutonomyPrompt('PR: My PR'));
+    expect(e4).toMatchObject({ message: 'PR: My PR', ...autonomous });
   });
 
   // Issue #41: a verified todoist hit lands in webhooks.jsonl.
@@ -857,7 +855,7 @@ describe('jobs E2E [running server]', () => {
     expect(work().length).toBe(before + 1);
     const flushed = work().at(-1)!.event as any;
     expect(flushed.type).toBe('chat.spawn_request');
-    expect(flushed.prompt).toContain(withDefaultAutonomyPrompt('buffered'));
+    expect(flushed).toMatchObject({ prompt: 'buffered', ...autonomous });
     // Pending dir drained.
     const remaining = readdirSync(pendingDir).filter((n) => n.startsWith(jobId));
     expect(remaining.length).toBe(0);
@@ -900,7 +898,7 @@ describe('jobs E2E [running server]', () => {
     expect(spawn, 'real node-cron tick should have dispatched a spawn within 65s').toBeDefined();
     const ev = spawn!.event as any;
     expect(ev.folder).toBe('/live');
-    expect(ev.prompt.startsWith(DEFAULT_JOB_AUTONOMY_PROMPT)).toBe(true);
+    expect(ev).toMatchObject(autonomous);
     expect(ev.prompt).toMatch(/tick \d{4}-\d{2}-\d{2}T/);
     expect(ev.hidden).toBe(false);
     // The run is written from the host's own answer (spec/08 step 6).

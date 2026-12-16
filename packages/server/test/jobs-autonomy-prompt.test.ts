@@ -209,7 +209,7 @@ describe('job autonomy prompt', () => {
 
   // ---- dispatcher --------------------------------------------------------
 
-  describe('JobDispatcher.withAutonomyPrompt', () => {
+  describe('JobDispatcher', () => {
     function makeJob(overrides: Partial<Job> = {}): Job {
       return {
         id: 'j_autonomy',
@@ -224,73 +224,9 @@ describe('job autonomy prompt', () => {
       };
     }
 
-    it('prefaces a prompt-only first turn with the default when uncustomised', () => {
-      const out = JobDispatcher.withAutonomyPrompt(
-        ACTION,
-        'go',
-        makeJob(),
-        DEFAULT_JOB_AUTONOMY_PROMPT,
-      );
-      expect(out).toBe(`${DEFAULT_JOB_AUTONOMY_PROMPT}\n\ngo`);
-    });
-
-    it("prefaces with the job's custom override instead of the default", () => {
-      const out = JobDispatcher.withAutonomyPrompt(
-        ACTION,
-        'go',
-        { autonomyPrompt: 'Just get on with it.' },
-        DEFAULT_JOB_AUTONOMY_PROMPT,
-      );
-      expect(out).toBe('Just get on with it.\n\ngo');
-    });
-
-    it('inserts the prompt AFTER the /<skill> line, so it stays a recognisable slash command', () => {
-      const out = JobDispatcher.withAutonomyPrompt(
-        { type: 'spawn', hostId: 'd1', folder: '/x', skill: 'bus-watch' },
-        '/bus-watch\n\n{"payload":{}}',
-        makeJob(),
-        DEFAULT_JOB_AUTONOMY_PROMPT,
-      );
-      expect(out).toBe(`/bus-watch\n\n${DEFAULT_JOB_AUTONOMY_PROMPT}\n\n{"payload":{}}`);
-    });
-
-    it('a script action passes the rendered text through untouched (no chat to preface)', () => {
-      const scriptAction = {
-        type: 'script',
-        hostId: 'd1',
-        folder: '/x',
-        command: 'true',
-      } as const;
-      expect(
-        JobDispatcher.withAutonomyPrompt(scriptAction, '', makeJob(), DEFAULT_JOB_AUTONOMY_PROMPT),
-      ).toBe('');
-    });
-
-    it('an action with no skill and empty rendered text stays empty — nothing to preface', () => {
-      const bareAction = { type: 'spawn', hostId: 'd1', folder: '/x' } as const;
-      expect(
-        JobDispatcher.withAutonomyPrompt(bareAction, '', makeJob(), DEFAULT_JOB_AUTONOMY_PROMPT),
-      ).toBe('');
-    });
-
-    it('an uncustomised job is prefaced with the ACCOUNT prompt passed in, not the built-in default', () => {
-      const out = JobDispatcher.withAutonomyPrompt(ACTION, 'go', makeJob(), 'House rule.');
-      expect(out).toBe('House rule.\n\ngo');
-    });
-
-    it("a job's own override beats the account prompt", () => {
-      const out = JobDispatcher.withAutonomyPrompt(
-        ACTION,
-        'go',
-        { autonomyPrompt: 'Mine.' },
-        'House rule.',
-      );
-      expect(out).toBe('Mine.\n\ngo');
-    });
-
-    it('end-to-end: an edit to the account prompt reaches the NEXT fire of an uncustomised job', () => {
+    /** The autonomy prompt each spawn was sent with, as the host frames it in front of the job's words. */
+    function fire(jobs: Job[], accountPrompt: () => string): Array<string | undefined> {
       const link = new InProcessHostLink();
-      let account = 'First rule.';
       let n = 0;
       const disp = new JobDispatcher({
         dataDir: dir,
@@ -298,25 +234,21 @@ describe('job autonomy prompt', () => {
         hostLink: link,
         logger: silentLogger,
         idGenerator: () => `fire-${n++}`,
-        autonomyPrompt: () => account,
+        autonomyPrompt: accountPrompt,
       });
       try {
-        const job = makeJob();
-        disp.dispatch(job, { firedAt: '1' }, 'cron');
-        account = 'Second rule.';
-        disp.dispatch(job, { firedAt: '2' }, 'cron');
-        const prompts = link.sent.flatMap((s) =>
-          s.event.type === 'chat.spawn_request' ? [s.event.prompt] : [],
+        for (const job of jobs) disp.dispatch(job, { firedAt: '1' }, 'cron');
+        return link.sent.flatMap((s) =>
+          s.event.type === 'chat.spawn_request' && s.event.source?.kind === 'job'
+            ? [s.event.source.autonomy]
+            : [],
         );
-        expect(prompts).toHaveLength(2);
-        expect(prompts[0]).toContain('First rule.\n\ngo');
-        expect(prompts[1]).toContain('Second rule.\n\ngo');
       } finally {
         disp.close();
       }
-    });
+    }
 
-    it("end-to-end: a customised job's fire carries its own text, not the default", () => {
+    it("is sent as the source's autonomy, not written into the job's words", () => {
       const link = new InProcessHostLink();
       const disp = new JobDispatcher({
         dataDir: dir,
@@ -324,18 +256,33 @@ describe('job autonomy prompt', () => {
         hostLink: link,
         logger: silentLogger,
         idGenerator: () => 'fixed-autonomy',
+        autonomyPrompt: () => DEFAULT_JOB_AUTONOMY_PROMPT,
       });
       try {
-        const job = makeJob({ autonomyPrompt: 'Be quick.' });
-        disp.dispatch(job, { firedAt: '2026-01-01' }, 'cron');
-        const sent = link.sent.find((s) => s.event.type === 'chat.spawn_request');
-        expect(sent).toBeDefined();
-        if (sent && sent.event.type === 'chat.spawn_request') {
-          expect(sent.event.prompt).toContain('Be quick.\n\ngo');
-        }
+        disp.dispatch(makeJob(), { firedAt: '1' }, 'cron');
+        const sent = link.sent.find((s) => s.event.type === 'chat.spawn_request')?.event;
+        expect(sent).toMatchObject({
+          prompt: 'go',
+          source: { autonomy: DEFAULT_JOB_AUTONOMY_PROMPT },
+        });
       } finally {
         disp.close();
       }
+    });
+
+    it("is the ACCOUNT prompt for an uncustomised job, and the job's own override when it has one", () => {
+      expect(fire([makeJob(), makeJob({ autonomyPrompt: 'Mine.' })], () => 'House rule.')).toEqual([
+        'House rule.',
+        'Mine.',
+      ]);
+    });
+
+    it('an edit to the account prompt reaches the NEXT fire of an uncustomised job', () => {
+      let account = 'First rule.';
+      const job = makeJob();
+      const first = fire([job], () => account);
+      account = 'Second rule.';
+      expect([...first, ...fire([job], () => account)]).toEqual(['First rule.', 'Second rule.']);
     });
   });
 });

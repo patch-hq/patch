@@ -1,4 +1,4 @@
-import type { AttachmentRef, TurnOrigin, WebhookDelivery } from '@patch/wire';
+import type { AttachmentRef, JobSource, TurnOrigin } from '@patch/wire';
 import { type SdkPermissionMode } from './chatState.js';
 import { type ForkRun, type GoalTriggerInfo, type HookTriggerInfo } from './chat/turnRequest.js';
 import type { ChatInputEvent, ChatInputSource } from '@patch/wire';
@@ -8,6 +8,8 @@ export interface SpawnChatOptions {
   folder: string;
   name?: string;
   prompt?: string;
+  /** What sent the prompt when a person did not: a job's spawn. */
+  source?: ChatInputSource;
   /**
    * Server-allocated chatId (ULID per spec/04). When omitted, the host
    * generates one. Production traffic over WS always supplies it; the unit
@@ -81,9 +83,7 @@ export function chatInputToSendOptions(event: ChatInputEvent): SendInputOptions 
         }
       : {}),
     ...(event.trigger?.kind === 'hook' ? { hookTrigger: { hooks: event.trigger.hooks } } : {}),
-    ...(event.source?.kind === 'job' && event.source.webhook !== undefined
-      ? { webhookDelivery: event.source.webhook }
-      : {}),
+    ...(event.source?.kind === 'job' ? { job: event.source } : {}),
     // spec/14 & spec/15 § Composer — attachments ride the chat.input; the host
     // resolves each ref to its stored path and folds it into the turn.
     ...(event.attachments !== undefined ? { attachments: event.attachments } : {}),
@@ -241,13 +241,8 @@ export interface SendInputOptions {
    * Hidden membership.
    */
   jobTrigger?: boolean;
-  /**
-   * The job fire is a chat's subscription or watch delivering a webhook request (spec/08 §
-   * Subscriptions): the host writes a typed `webhook` trigger line for it. Taken from
-   * `chat.input.source`, so a turn handed back to the queue keeps it. A job fire
-   * interrupted by a restart is not re-sent, so it is not saved in the chat's meta.
-   */
-  webhookDelivery?: WebhookDelivery;
+  /** The job's fire, from `chat.input.source`, so a turn handed back to the queue keeps it: the host draws and frames the turn from it. */
+  job?: JobSource;
   /**
    * This turn is a `block` resubmit the host fired because an
    * `agent_response` hook asked the agent to redo its answer
