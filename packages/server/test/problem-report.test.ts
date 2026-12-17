@@ -15,6 +15,7 @@ import { registerDeviceLogRoutes } from '../src/device-log-routes.js';
 import {
   capNewest,
   lineTime,
+  ownDomains,
   registerProblemReportRoutes,
   scrubLog,
   windowLines,
@@ -30,7 +31,11 @@ afterEach(async () => {
 });
 
 describe('scrubLog', () => {
-  const opts = { salt: 'salt-one-report', names: ['Tom’s Pixel', 'studio-mac'] };
+  const opts = {
+    salt: 'salt-one-report',
+    names: ['Tom’s Pixel', 'studio-mac'],
+    domains: ['example.co.uk'],
+  };
 
   it('drops named-content fields at any depth and keeps what happened', () => {
     const line = JSON.stringify({
@@ -64,8 +69,27 @@ describe('scrubLog', () => {
     expect(out).toBe('link to <name> failed from <name>; <host>; ~/x; <email>; <token>');
   });
 
+  it('removes every hostname under the server’s own domain', () => {
+    expect(
+      scrubLog(
+        '{"err":"getaddrinfo ENOTFOUND patch-link.example.co.uk","url2":"example.co.uk"}',
+        opts,
+      ),
+    ).toBe('{"err":"getaddrinfo ENOTFOUND <host>","url2":"<host>"}');
+    expect(scrubLog('fetch api.github.com and notexample.co.uk.ts', opts)).toBe(
+      'fetch api.github.com and notexample.co.uk.ts',
+    );
+  });
+
+  it('finds the domain a public address sits under', () => {
+    expect(ownDomains('https://patch.example.com')).toEqual(['example.com']);
+    expect(ownDomains('https://patch.example.co.uk/')).toEqual(['example.co.uk']);
+    expect(ownDomains('http://10.0.0.5:3971')).toEqual(['10.0.0.5']);
+    expect(ownDomains('')).toEqual([]);
+  });
+
   it('does not take a name out of the middle of a word', () => {
-    expect(scrubLog('inbox', { salt: 'saltsalt', names: ['box'] })).toBe('inbox');
+    expect(scrubLog('inbox', { salt: 'saltsalt', names: ['box'], domains: [] })).toBe('inbox');
   });
 });
 
