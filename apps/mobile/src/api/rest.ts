@@ -2,6 +2,11 @@ import type { DecisionAction, ScreenMode, ScreenUseStatus } from '@patch/wire';
 // REST client. Mirrors packages/web/src/api/rest.ts surface so screens
 // share the same call shape. NO FALLBACK — any non-2xx is thrown.
 
+import type {
+  ProblemReportInfo,
+  ProblemReportLog,
+  ProblemReportLogRequest,
+} from '@patch/wire/problem-report';
 import {
   assertVersionReport,
   CHAT_SEARCH_MAX_LIMIT,
@@ -1050,6 +1055,11 @@ export const api = {
       method: 'POST',
       body: { token, platform: 'android-expo', ...(fresh ? { fresh } : {}) },
     }),
+  /** Report a problem (spec/21): what a report can include. */
+  problemReport: () => request<ProblemReportInfo>('/api/problem-report'),
+  /** One log for a report, windowed and scrubbed exactly as it will be sent. */
+  problemReportLog: (body: ProblemReportLogRequest) =>
+    request<ProblemReportLog>('/api/problem-report/log', { method: 'POST', body }),
   /** Answer a `device.log_request` with the developer log, or with why it could not be read. */
   deviceLogUpload: (requestId: string, body: { content: string } | { error: string }) =>
     request<{ ok: true }>(`/api/devices/log-upload/${encodeURIComponent(requestId)}`, {

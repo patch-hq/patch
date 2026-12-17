@@ -26,6 +26,7 @@ import { ExperimentalPage } from './ExperimentalSection';
 import type { ExperimentalFeatureKey } from '@patch/wire';
 import { AgentIdentityPage } from './AgentIdentitySection';
 import { PromptsPage } from './PromptsPage';
+import { ReportProblemPage } from './ReportProblemSection';
 
 type SettingsGroup = 'Setup' | 'Agents' | 'Voice' | 'Advanced' | 'App';
 
@@ -203,6 +204,13 @@ export const SETTINGS_PAGES: readonly SettingsPageEntry[] = [
     group: 'App',
     Page: ExperimentalPage,
     intro: "Features that aren't finished yet. Each one has its own switch.",
+  },
+  {
+    id: 'report',
+    title: 'Report a problem',
+    group: 'App',
+    Page: ReportProblemPage,
+    intro: 'Open a GitHub issue with the versions and logs you choose.',
   },
   {
     id: 'account',

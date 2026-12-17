@@ -83,6 +83,12 @@ export interface ReportingDevice {
   os: string | null;
 }
 
+/** How the reporter's own screen names a source: its kind and the device's own name, which never leaves the account. */
+export function sourceTitle(s: ReportSource): string {
+  const kind = s.label.split(' · ')[0] ?? s.label;
+  return `${kind} · ${s.name}`;
+}
+
 export function zipName(now: Date): string {
   return `patch-report-${now.toISOString().slice(0, 10)}.zip`;
 }
