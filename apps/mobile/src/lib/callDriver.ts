@@ -11,7 +11,7 @@ import type { CallRecord } from '@patch/wire/call-model';
 import { closeAttempt, closeCall, openAttempt, sendOn } from './callLine';
 import { callSurface, mySurfaceId, quiet } from './callSurface';
 import { playCallSound } from './callSounds';
-import { holdCallService, setTransientFocus } from './callService';
+import { holdCallService } from './callService';
 import { nativeCallClock } from './callTransport';
 import { dialDirect, directLine, followDirect, hangUpDirect, reannounceDirect } from './directCall';
 import { usePresenceStore } from '../stores/presenceStore';
@@ -22,8 +22,6 @@ import { useVoiceStore } from '../stores/voiceStore';
 interface Launch {
   /** Why the agent rang, on a call answering its `patch_call`: the voice opens with it. */
   callReason?: string;
-  /** Answered on its own for an agent: take transient audio focus (callService.ts). */
-  transientFocus?: boolean;
   /** Run once, when the line first goes live (a video call turns its camera on). */
   onLive?: () => void;
 }
@@ -37,7 +35,6 @@ let agent: { callId: string; line: CallLine } | null = null;
 function dialAgent(record: CallRecord): void {
   const first = launch;
   launch = {};
-  if (first.transientFocus !== undefined) setTransientFocus(first.transientFocus);
   const line = startAgentLine(record, first, {
     clock: nativeCallClock,
     surface: callSurface,

@@ -28,7 +28,7 @@ const {
   setCallModeSpy,
   pauseSpy,
   resumeSpy,
-  speakerSpy,
+  selectOutputSpy,
 } = vi.hoisted(() => ({
   setCallModeSpy: vi.fn(),
   endVoiceCallSpy: vi.fn().mockResolvedValue(undefined),
@@ -36,7 +36,7 @@ const {
   setCallMutedSpy: vi.fn(),
   pauseSpy: vi.fn(),
   resumeSpy: vi.fn(),
-  speakerSpy: vi.fn(),
+  selectOutputSpy: vi.fn(),
 }));
 vi.mock('../src/lib/voiceCall', () => ({
   endVoiceCall: endVoiceCallSpy,
@@ -45,7 +45,7 @@ vi.mock('../src/lib/voiceCall', () => ({
   setCallMode: setCallModeSpy,
   pauseVoiceCall: pauseSpy,
   resumeVoiceCall: resumeSpy,
-  toggleCallSpeaker: speakerSpy,
+  selectCallOutput: selectOutputSpy,
 }));
 
 const route = vi.hoisted(() => ({ pathname: '/' }));
@@ -306,26 +306,36 @@ describe('CallStrip', () => {
     );
   });
 
-  describe('speakerphone button', () => {
-    it('shows off on the earpiece and lit on the speaker, from the route Android reports, and toggles', () => {
-      call({ callRoute: 'earpiece' });
+  describe('output buttons', () => {
+    const outputs = {
+      outputs: [
+        { id: 'e', name: 'Earpiece', kind: 'earpiece' as const },
+        { id: 's', name: 'Speaker', kind: 'speaker' as const },
+        { id: 'b', name: 'Buds', kind: 'bluetooth' as const },
+      ],
+      current: 'e',
+    };
+
+    it('shows every output Android offers, lit on the one it reports in use, and moves the call on a press', () => {
+      call({ callOutputs: outputs });
       const r = renderRN(<CallStrip />);
-      const off = findHost(r.root, byTestId('call-speaker'));
-      expect(off.props['accessibilityState']).toEqual({ selected: false });
-      off.props['onPress']();
-      expect(speakerSpy).toHaveBeenCalledTimes(1);
-      actSync(() => useVoiceStore.getState().setCallRoute('speaker'));
-      expect(findHost(r.root, byTestId('call-speaker')).props['accessibilityState']).toEqual({
-        selected: true,
-      });
+      for (const kind of ['earpiece', 'speaker', 'bluetooth'])
+        expect(findHost(r.root, byTestId(`call-output-${kind}`))).toBeDefined();
+      expect(
+        findHost(r.root, byTestId('call-output-earpiece')).props['accessibilityState'],
+      ).toEqual({ selected: true });
+      findHost(r.root, byTestId('call-output-speaker')).props['onPress']();
+      expect(selectOutputSpy).toHaveBeenCalledWith('s');
+      actSync(() => useVoiceStore.getState().setCallOutputs({ ...outputs, current: 's' }));
+      expect(findHost(r.root, byTestId('call-output-speaker')).props['accessibilityState']).toEqual(
+        { selected: true },
+      );
     });
 
-    it('is not offered while a headset is the route, or before Android has said', () => {
-      call({ callRoute: 'headset' });
+    it('offers none before Android has said', () => {
+      call({ callOutputs: null });
       const r = renderRN(<CallStrip />);
-      expect(queryHost(r.root, byTestId('call-speaker'))).toBeNull();
-      actSync(() => useVoiceStore.getState().setCallRoute(null));
-      expect(queryHost(r.root, byTestId('call-speaker'))).toBeNull();
+      expect(queryHost(r.root, byTestId('call-output-earpiece'))).toBeNull();
     });
   });
 

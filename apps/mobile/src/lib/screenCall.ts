@@ -35,7 +35,6 @@ function serviceState(call: ScreenCall): VoiceServiceState {
     mode: call.mode,
     muted: call.muted,
     paused: call.paused,
-    transientFocus: false,
     cost: call.cost,
     line: call.line,
   };

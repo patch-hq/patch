@@ -26,13 +26,11 @@ vi.mock('../src/lib/callSounds', () => ({
   playCallSound: vi.fn(async () => {}),
   syncCallSoundLoop: vi.fn(),
 }));
-vi.mock('../src/lib/voiceAudioService', () => ({
-  startVoiceAudioService: vi.fn(async () => {}),
+vi.mock('../src/lib/voiceAudioService', async () => ({
+  ...(await import('./testUtils/callOutputs')).voiceAudioServiceFake,
   stopVoiceAudioService: vi.fn(async () => {}),
   updateVoiceAudioService: vi.fn(async () => {}),
   onVoiceServiceAction: vi.fn(() => () => {}),
-  currentCallRoute: vi.fn(async () => 'earpiece' as const),
-  setCallSpeaker: vi.fn(async () => undefined),
 }));
 
 function fakeModule(over: Partial<PatchDirectCallModule> = {}) {
@@ -96,10 +94,6 @@ const start = async (...args: Parameters<typeof startDirectCall>): Promise<void>
 };
 
 beforeEach(async () => {
-  // Android puts a call's audio on the speaker as soon as the call starts.
-  useVoiceStore.subscribe((st) => {
-    if (st.activeSession !== null && st.callRoute === null) st.setCallRoute('earpiece');
-  });
   fakeHost();
   await endDirectCall();
   clearCalls();

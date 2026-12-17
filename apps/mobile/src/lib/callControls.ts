@@ -1,5 +1,5 @@
 // What the user does to the call they hold (spec/07 § A call is a record): mute,
-// mode, speaker, and the commands that end, pause, resume or move it. A command
+// mode, output, and the commands that end, pause, resume or move it. A command
 // changes the call by the host's record of it; this phone then follows the record.
 
 import { errorCopy } from '@patch/wire';
@@ -7,7 +7,7 @@ import type { AudioSessionMode } from '@patch/wire/audio';
 import { callSurface, quiet } from './callSurface';
 import { playCallSound } from './callSounds';
 import { setDirectCallMuted } from './directCall';
-import { setCallSpeaker } from './voiceAudioService';
+import { selectOutput } from './voiceAudioService';
 import { useUiStore } from '../stores/uiStore';
 import { useVoiceStore, type PauseReason } from '../stores/voiceStore';
 
@@ -42,16 +42,13 @@ export function setCallMode(next: AudioSessionMode): void {
 }
 
 /**
- * The speakerphone button (spec/07 § The call is a phone call): ask Android to
- * move the call between earpiece and speaker. The button shows what Android
- * reports afterwards (`route:` events), not what was asked, so a refusal leaves
- * it as it was and says so. A headset is the route while one is connected: the
- * button is not offered then.
+ * Move the call to one of the outputs Android offers it (spec/07 § The call is a
+ * phone call). What the strip shows is what Android reports afterwards, not what
+ * was asked, so a refusal leaves it as it was and says so.
  */
-export function toggleCallSpeaker(): void {
-  const st = useVoiceStore.getState();
-  if (!st.activeSession || (st.callRoute !== 'earpiece' && st.callRoute !== 'speaker')) return;
-  setCallSpeaker(st.callRoute === 'earpiece').catch((e: Error) => {
+export function selectCallOutput(id: string): void {
+  if (!useVoiceStore.getState().activeSession) return;
+  selectOutput(id).catch((e: Error) => {
     useUiStore.getState().pushError(errorCopy.title('callNotStarted'), { detail: e });
   });
 }

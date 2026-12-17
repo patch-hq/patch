@@ -1,6 +1,6 @@
 // Each call is a Core-Telecom VoIP call (spec/07 § The call is a phone call).
 // Kotlin cannot run under Node, so this pins the sources: Android, not the
-// voice service, does the call's audio on Android 8+.
+// voice service, does the call's audio.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
@@ -19,7 +19,7 @@ describe('the call is a Telecom call', () => {
   it('hangs up with Telecom when the call ends, and holds it when paused', () => {
     expect(telecom).toMatch(/disconnect\(DisconnectCause\(DisconnectCause\.LOCAL\)\)/);
     expect(telecom).toContain('setInactive()');
-    expect(service).toMatch(/if \(paused\) call\.hold\(\) else call\.resume\(\)/);
+    expect(service).toMatch(/if \(state\.paused\) \{\s+held\.hold\(\)/);
     expect(service).toMatch(/private fun endService\(\) \{\s+endTelecomCall\(\)/);
     expect(service).toMatch(/override fun onDestroy\(\) \{\s+endTelecomCall\(\)/);
   });
@@ -41,27 +41,35 @@ describe('the call is a Telecom call', () => {
     for (const e of ['"stop"', '"hold"', '"unhold"', '"mute"']) expect(telecom).toContain(e);
   });
 
-  it("starts where Android puts a phone call (earpiece, or a headset), with no route policy of Patch's own", () => {
-    expect(telecom).not.toContain('preferredStartingCallEndpoint');
-    expect(telecom).not.toContain('speakerWhenNoHeadset');
-    expect(telecom).not.toContain('getAvailableStartingCallEndpoints');
+  it('starts on the endpoint CallAudio chooses from those Android offers before the call exists', () => {
+    expect(telecom).toContain('getAvailableStartingCallEndpoints()');
+    expect(telecom).toContain('preferredStartingCallEndpoint = CallAudio.chooseStarting(starting');
   });
 
-  it('reports the call route Android has, and moves it earpiece ⇄ speaker on request', () => {
-    expect(telecom).toContain('onEvent("route:$kind")');
+  it('publishes the outputs Android offers and the one in use, and moves the call on request', () => {
+    expect(telecom).toContain('CallAudio.offered(');
+    expect(telecom).toContain('CallAudio.using(');
     expect(telecom).toContain('requestEndpointChange(endpoint)');
-    expect(telecom).toContain('TYPE_EARPIECE -> "earpiece"');
-    expect(telecom).toMatch(/if \(ended\) return@collect/);
-    expect(service).toContain('ACTION_SPEAKER');
-    expect(service).toContain('reportRoute(');
+    expect(telecom).toMatch(/CallAudio\.clear\(\)/);
   });
 
-  it('plays call sounds on the call route from the first moment: pinned until Android reports one', () => {
+  it('leaves mode, focus, route and Bluetooth to Telecom: the voice service sets none of them', () => {
+    for (const api of [
+      'AudioManager',
+      'requestAudioFocus',
+      'AudioFocusRequest',
+      'setCommunicationDevice',
+      'startBluetoothSco',
+      'isSpeakerphoneOn',
+      'AudioDeviceCallback',
+    ])
+      expect(service).not.toContain(api);
+  });
+
+  it('plays call sounds with no routing of their own: they follow the call', () => {
     const sounds = read('../plugins/native/PatchCallSoundsModule.kt');
-    expect(sounds).toContain('VoiceAudioService.route == null');
-    expect(sounds).toContain('TYPE_BUILTIN_EARPIECE');
-    expect(sounds).toContain('setPreferredDevice(null)');
-    expect(service).toContain('PatchCallSoundsModule.followCallRoute()');
+    expect(sounds).not.toContain('setPreferredDevice');
+    expect(sounds).not.toContain('AudioDeviceInfo');
   });
 
   it('calls a direct line ready only once the microphone has delivered audio', () => {
@@ -70,23 +78,16 @@ describe('the call is a Telecom call', () => {
     expect(read('../plugins/native/MicCapture.kt')).toContain('fun awaitFirstFrame');
   });
 
-  it('leaves mode, focus and route to Android on 8+, setting them itself only below', () => {
-    expect(service).toContain('Build.VERSION.SDK_INT >= Build.VERSION_CODES.O');
-    for (const fn of [
-      'requestAudioFocus() {\n    if (usesTelecom',
-      'routeToHeadset() {\n    if (usesTelecom',
-      'releaseHeadsetRoute() {\n    if (usesTelecom',
-      'abandonAudioFocus() {\n    if (usesTelecom',
-      'rerouteAfterDeviceChange() {\n    if (usesTelecom',
-    ])
-      expect(service).toContain(fn);
-  });
-
-  it('is in the build: the dependency and the source the prebuild writes', () => {
+  it('is in the build: the dependency and the sources the prebuild writes', () => {
     expect(read('../android/app/build.gradle')).toContain('androidx.core:core-telecom:1.1.0');
     const plugin = read('../plugins/withConnectionService.js');
-    expect(plugin).toContain("'TelecomCall.kt'");
-    expect(plugin).toContain('androidx.core:core-telecom');
+    for (const file of [
+      'TelecomCall.kt',
+      'CallAudio.kt',
+      'CallNotification.kt',
+      'TransientFocus.kt',
+    ])
+      expect(plugin).toContain(`'${file}'`);
     expect(read('../android/app/src/main/java/dev/patchhq/app/TelecomCall.kt')).toBe(telecom);
     expect(read('../android/app/src/main/java/dev/patchhq/app/VoiceAudioService.kt')).toBe(service);
   });

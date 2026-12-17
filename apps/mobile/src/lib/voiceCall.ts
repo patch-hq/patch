@@ -7,6 +7,7 @@ import { errorCopy } from '@patch/wire';
 import type { AudioSessionMode } from '@patch/wire/audio';
 import { setLaunch } from './callDriver';
 import { callInTheWay, callSurface } from './callSurface';
+import { openCallService } from './callService';
 import { startDirectCall } from './directCall';
 import { addressWordOrNull, voiceAgentOrNull } from './preferences';
 import { callEngineLabel } from './voiceEngine';
@@ -25,8 +26,8 @@ export {
   retryVoiceCall,
   setCallMode,
   setCallMuted,
+  selectCallOutput,
   switchCallHere,
-  toggleCallSpeaker,
 } from './callControls';
 
 /**
@@ -43,8 +44,6 @@ export function startVoiceCall(
   opts: {
     /** Why the agent rang, on a call answering its `patch_call`: the voice opens with it. */
     callReason?: string;
-    /** Answered on its own for an agent: take transient audio focus. */
-    transientFocus?: boolean;
     /** Run once, when the line first goes live. */
     onLive?: () => void;
     /** Answers the call ringing with this id, rather than placing one. */
@@ -68,6 +67,7 @@ export function startVoiceCall(
   store.setCallPlacing(true);
   store.setCallAddressWord(addressWordOrNull());
   store.setCallEngine(callEngineLabel(voiceAgentOrNull()));
+  openCallService(chatId);
   setLaunch(opts);
   callSurface.request(
     opts.answers === undefined
@@ -87,6 +87,6 @@ export async function startCall(chatId: string): Promise<void> {
     useUiStore.getState().pushError(errorCopy.title('settingsNotLoadedYet'));
     return;
   }
-  if (prefs.callMode === 'direct') return startDirectCall(chatId);
+  if (prefs.callMode === 'direct') return startDirectCall(chatId, { onPlaced: openCallService });
   startVoiceCall(chatId);
 }

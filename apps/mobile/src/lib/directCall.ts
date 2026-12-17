@@ -62,7 +62,7 @@ import { useVoiceStore } from '../stores/voiceStore';
 import type { CallRecord } from '@patch/wire/call-model';
 import { callInTheWay, callSurface, mySurfaceId } from './callSurface';
 import { playCallSound } from './callSounds';
-import { waitForCallRoute } from './callRoute';
+import { waitForCallOutputs } from './callOutputs';
 import { useReadAloud } from './readAloud';
 import { startMicCapture, stopMicCapture } from './voiceMic';
 import { ensurePermission } from './permissionGate';
@@ -346,6 +346,8 @@ interface DirectCallDeps {
   openSetup?: () => void;
   /** Ask for the microphone (tests stub it). */
   micPermission?: () => Promise<boolean>;
+  /** The call is being placed: register it with Android now (callService.ts; it cannot be imported here). */
+  onPlaced?: (chatId: string) => void;
 }
 
 interface Spec {
@@ -416,6 +418,7 @@ export async function startDirectCall(chatId: string, d: DirectCallDeps = {}): P
   deps = d;
   store.setCallMode('call');
   store.setCallPlacing(true);
+  d.onPlaced?.(chatId);
   store.setCallCost({ usd: 0, estimate: false });
   store.setCallDirect({
     engines: directCallEngines(resolved),
@@ -518,9 +521,9 @@ async function openLine(spec: Spec, holdAudio: HoldAudio): Promise<void> {
   const mic = deps.mic ?? { start: startMicCapture, stop: stopMicCapture };
   try {
     await holdAudio(chatId);
-    // The microphone opens on the route the call will keep, so ready means
+    // The microphone opens on the output the call will keep, so ready means
     // heard (spec/07 § Call sounds): wait for Android to say where that is.
-    if (useVoiceStore.getState().callRoute === null) await waitForCallRoute();
+    if (useVoiceStore.getState().callOutputs === null) await waitForCallOutputs();
     if (active !== mine) return;
     await mic.start(
       (pcm) => mine.runtime.pushPcm(pcm),
@@ -533,7 +536,7 @@ async function openLine(spec: Spec, holdAudio: HoldAudio): Promise<void> {
     failLine('micFailed', (e as Error).message);
     return;
   }
-  devLog('call', 'listening', { route: useVoiceStore.getState().callRoute });
+  devLog('call', 'listening', { output: useVoiceStore.getState().callOutputs?.current });
   useVoiceStore.getState().setCallPhase('listening');
   void playCallSound('connected');
 }

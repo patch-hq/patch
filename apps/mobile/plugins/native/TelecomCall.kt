@@ -3,9 +3,7 @@ package dev.patchhq.app
 import android.content.Context
 import android.media.AudioManager
 import android.net.Uri
-import android.os.Build
 import android.telecom.DisconnectCause
-import androidx.annotation.RequiresApi
 import androidx.core.telecom.CallAttributesCompat
 import androidx.core.telecom.CallControlResult
 import androidx.core.telecom.CallControlScope
@@ -18,7 +16,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
-import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
@@ -30,16 +28,12 @@ import kotlinx.coroutines.launch
  * for the call and resumes after it), the route to a Bluetooth or wired
  * headset and back, and telling a Bluetooth headset that a call began and
  * ended — which is what lets multipoint earbuds hand their microphone back to
- * another device afterwards. Patch sets none of that itself on Android 8+.
+ * another device afterwards. Patch sets none of that itself.
  *
- * Patch makes no route choice of its own: the call starts where Android puts a
- * phone call (the earpiece, or a wired or Bluetooth headset when one is
- * connected). The speakerphone button is [setSpeaker], which asks Core-Telecom
- * to move the call between earpiece and speaker; whatever Android reports as
- * the call's current endpoint is what [onEvent] says, as "route:earpiece",
- * "route:speaker" or "route:headset", so the app shows what Android did, not
- * what it asked for. The first such event is also "the route is known": the
- * call's sounds and microphone wait for it.
+ * The call starts on [CallAudio.chooseStarting] of the endpoints Android offers
+ * before it exists. After that Patch makes no route choice: the outputs on offer
+ * and the one in use are whatever Android reports, published to [CallAudio], and
+ * [selectEndpoint] moves the call to one the user picked.
  *
  * What the system does to the call comes back as [onEvent]: "stop" (hung up
  * from a car, a headset or the system), "hold" (another call took over) and
@@ -57,7 +51,6 @@ import kotlinx.coroutines.launch
  * logged as an error and reported through [onError]; the call is not quietly
  * run outside Telecom instead.
  */
-@RequiresApi(Build.VERSION_CODES.O)
 class TelecomCall(
   private val context: Context,
   private val onEvent: (String) -> Unit,
@@ -74,7 +67,7 @@ class TelecomCall(
   /** Whether Telecom has the call on hold; resume only asks Telecom when it does. */
   private var onHold = false
   private var ended = false
-  /** The endpoints Android currently offers the call, for [setSpeaker]. */
+  /** The endpoints Android currently offers the call, for [selectEndpoint]. */
   private var endpoints: List<CallEndpointCompat> = emptyList()
   /** The call's mute as the app has it, to tell a system mute from an echo of ours. */
   @Volatile var muted: Boolean = false
@@ -87,6 +80,8 @@ class TelecomCall(
     scope.launch {
       try {
         manager.registerAppWithTelecom(CallsManager.CAPABILITY_BASELINE)
+        val starting = manager.getAvailableStartingCallEndpoints().first()
+        PatchLog.i(TAG, "starting endpoints: ${starting.joinToString { describe(it) }}")
         val attributes =
           CallAttributesCompat(
             displayName = displayName,
@@ -94,6 +89,7 @@ class TelecomCall(
             direction = CallAttributesCompat.DIRECTION_OUTGOING,
             callType = CallAttributesCompat.CALL_TYPE_AUDIO_CALL,
             callCapabilities = CallAttributesCompat.SUPPORTS_SET_INACTIVE,
+            preferredStartingCallEndpoint = CallAudio.chooseStarting(starting, ::kindOf),
           )
         manager.addCall(
           attributes,
@@ -125,19 +121,18 @@ class TelecomCall(
           PatchLog.i(TAG, "call registered with Telecom")
           launch { apply(if (wantActive) "setActive" else "setInactive") }
           launch {
-            availableEndpoints.collect { endpoints ->
-              PatchLog.i(TAG, "endpoints: ${endpoints.joinToString { describe(it) }}")
-              this@TelecomCall.endpoints = endpoints
+            availableEndpoints.collect { offered ->
+              PatchLog.i(TAG, "endpoints: ${offered.joinToString { describe(it) }}")
+              // Telecom reports a last set as the call tears down; it is not the next call's.
+              if (ended) return@collect
+              endpoints = offered
+              CallAudio.offered(offered.map { CallOutput(idOf(it), it.name.toString(), kindOf(it)) })
             }
           }
           launch {
             currentCallEndpoint.collect {
-              PatchLog.i(TAG, "route: ${describe(it)}")
-              // Telecom reports a last route as the call tears down; it is not the next call's.
-              if (ended) return@collect
-              val kind = routeKind(it)
-              if (kind == null) onError("Android put the call on an audio route Patch does not know (${describe(it)})")
-              else onEvent("route:$kind")
+              PatchLog.i(TAG, "current endpoint: ${describe(it)}")
+              if (!ended) CallAudio.using(idOf(it))
             }
           }
           launch {
@@ -188,6 +183,7 @@ class TelecomCall(
       return
     }
     ended = true
+    CallAudio.clear()
     val c = control
     control = null
     scope.launch {
@@ -242,42 +238,34 @@ class TelecomCall(
     }
   }
 
-  /**
-   * The speakerphone button: move the call to the speaker, or back to the
-   * earpiece. Android decides; the new route comes back as a "route:" event.
-   * A headset is the route while one is connected, and the button is not
-   * offered then, so asking is an error, not a quiet no-op.
-   */
-  fun setSpeaker(on: Boolean) {
+  /** Move the call to the output the user picked; the new current endpoint comes back through [CallAudio]. */
+  fun selectEndpoint(id: String) {
     scope.launch {
       val c = control
-      if (c == null) {
-        onError("The call has no audio route to change yet")
-        return@launch
-      }
-      val target = if (on) CallEndpointCompat.TYPE_SPEAKER else CallEndpointCompat.TYPE_EARPIECE
-      val endpoint = endpoints.firstOrNull { it.type == target }
-      if (endpoint == null) {
-        onError("Android offers no ${if (on) "speaker" else "earpiece"} for this call")
+      val endpoint = endpoints.firstOrNull { idOf(it) == id }
+      if (c == null || endpoint == null) {
+        onError("The call has no audio output $id to move to")
         return@launch
       }
       val r = c.requestEndpointChange(endpoint)
       if (r is CallControlResult.Error) {
         PatchLog.e(TAG, "route change refused: ${r.errorCode}")
-        onError("Android refused to move the call to the ${if (on) "speaker" else "earpiece"} (${r.errorCode})")
+        onError("Android refused to move the call to ${describe(endpoint)} (${r.errorCode})")
       } else {
         PatchLog.i(TAG, "route change to ${describe(endpoint)} requested")
       }
     }
   }
 
-  private fun routeKind(e: CallEndpointCompat): String? =
+  private fun idOf(e: CallEndpointCompat): String = e.identifier.toString()
+
+  private fun kindOf(e: CallEndpointCompat): String =
     when (e.type) {
-      CallEndpointCompat.TYPE_EARPIECE -> "earpiece"
-      CallEndpointCompat.TYPE_SPEAKER -> "speaker"
-      CallEndpointCompat.TYPE_BLUETOOTH,
-      CallEndpointCompat.TYPE_WIRED_HEADSET -> "headset"
-      else -> null
+      CallEndpointCompat.TYPE_EARPIECE -> CallAudio.EARPIECE
+      CallEndpointCompat.TYPE_SPEAKER -> CallAudio.SPEAKER
+      CallEndpointCompat.TYPE_BLUETOOTH -> CallAudio.BLUETOOTH
+      CallEndpointCompat.TYPE_WIRED_HEADSET -> CallAudio.WIRED
+      else -> CallAudio.OTHER
     }
 
   private fun describe(e: CallEndpointCompat): String = "${e.name}(${e.type})"
