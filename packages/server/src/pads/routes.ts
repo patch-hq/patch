@@ -41,7 +41,7 @@ import { CaptureError, type CaptureStore } from '../captures.js';
 import { PatchPadRequestEvent, type WireEvent } from '@patch/wire';
 import type { HostLink } from '../host-link.js';
 import type { Registry } from '../registry.js';
-import type { ChatRegistry } from '../chat-registry.js';
+import type { Roster } from '../roster.js';
 import { loadLinkSecret } from '../artifacts.js';
 import { batchMessage, type PicturePlan } from './format.js';
 import { renderChangePictures, renderThumbnails } from './pictures.js';
@@ -88,7 +88,7 @@ export interface PadRoutesDeps {
   logger: Logger;
   hostLink: HostLink;
   registry: Registry;
-  chatRegistry: ChatRegistry;
+  roster: Roster;
   /** `<dataDir>/pads` — one folder per Pad. */
   padsDir: string;
   /** Where the link-signing secret lives (shared with artifacts). */
@@ -397,8 +397,8 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): Pa
         ];
   }
 
-  function deliver(pad: PadRecord, message: string): void {
-    if (!deps.chatRegistry.get(pad.chatId)) {
+  async function deliver(pad: PadRecord, message: string): Promise<void> {
+    if (!(await deps.roster.get(pad.chatId))) {
       throw new PadError(502, `the chat this Pad belongs to (${pad.chatId}) no longer exists`);
     }
     const sent = deps.hostLink.send(BRIDGE_SURFACE_ID, {
@@ -450,7 +450,7 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): Pa
           ? { n: p.n, url: `${origin}${base(id)}/pictures/${basename(p.file)}` }
           : { n: p.n, problem: p.problem ?? 'none was drawn' },
       );
-      deliver(pad, batchMessage({ pad, changes: ordered, screens, pictures: plan }));
+      await deliver(pad, batchMessage({ pad, changes: ordered, screens, pictures: plan }));
       return store.commitBatch(id, batch);
     } finally {
       sending.delete(id);
@@ -518,7 +518,7 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): Pa
     authed<{ Body: Record<string, any> }>(deps.registry, async (req, reply) => {
       try {
         const b = req.body ?? {};
-        if (!deps.chatRegistry.get(String(b['chatId'] ?? ''))) {
+        if (!(await deps.roster.get(String(b['chatId'] ?? '')))) {
           throw new PadError(400, `chatId "${String(b['chatId'])}" is not a chat on this server`);
         }
         const device: Device = b['device'] === 'phone' ? 'phone' : 'desktop';

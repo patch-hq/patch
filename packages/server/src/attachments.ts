@@ -95,7 +95,7 @@ import {
   type WireEvent,
 } from '@patch/wire';
 import type { Registry } from './registry.js';
-import type { ChatRegistry } from './chat-registry.js';
+import type { Roster } from './roster.js';
 import type { HostLink } from './host-link.js';
 import type { DraftAttachmentStore } from './draft-attachments.js';
 import { isResizable, parseThumbWidth, resizeImage } from './image-thumb.js';
@@ -268,7 +268,7 @@ function multipartError(reply: import('fastify').FastifyReply, message: string):
 export interface AttachmentRoutesDeps {
   logger: Logger;
   registry: Registry;
-  chatRegistry: ChatRegistry;
+  roster: Roster;
   hostLink: HostLink;
   idGenerator: () => string;
   /** Root the server writes its serving-copies under: `<dir>/<chatId>/<id>`. */
@@ -440,7 +440,7 @@ export function registerAttachmentRoutes(app: FastifyInstance, deps: AttachmentR
 
       // NO SILENT FALLBACK (mirrors /voice/note): an attachment for an unknown
       // chatId must be rejected, not stored-then-orphaned.
-      if (!deps.chatRegistry.get(chatId)) {
+      if (!(await deps.roster.get(chatId))) {
         return reply.code(404).send({ error: `chat not found: ${chatId}` });
       }
 
@@ -686,7 +686,7 @@ export function registerAttachmentRoutes(app: FastifyInstance, deps: AttachmentR
         if (!chatId || chatId.length === 0) {
           return reply.code(400).send({ error: 'chatId is required' });
         }
-        if (!deps.chatRegistry.get(chatId)) {
+        if (!(await deps.roster.get(chatId))) {
           return reply.code(404).send({ error: `chat not found: ${chatId}` });
         }
         const attachments = deps.newChatAttachments.get(draftId);

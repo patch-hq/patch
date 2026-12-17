@@ -7,7 +7,7 @@ import { z } from 'zod';
 import { HookImages, HOOK_IMAGES_MAX, HOOK_IMAGE_MAX_BASE64 } from '@patch/wire/hooks';
 import { SPECIAL_THREAD_IDS } from '@patch/wire';
 import type { Registry } from '../registry.js';
-import type { ChatRegistry } from '../chat-registry.js';
+import type { Roster } from '../roster.js';
 import { HookCreateBody, HookPatchBody, type HooksInterface } from './types.js';
 import { HookValidationError } from './validate.js';
 import type { HookRunner } from './runner.js';
@@ -22,7 +22,7 @@ export interface HookRoutesDeps {
   logger: Logger;
   registry: Registry;
   hooks: HooksInterface;
-  chatRegistry: ChatRegistry;
+  roster: Roster;
   runner: HookRunner;
 }
 
@@ -130,7 +130,7 @@ export function registerHookRoutes(app: FastifyInstance, deps: HookRoutesDeps): 
         return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
       }
       const { chatId, message, images } = parsed.data;
-      const chat = deps.chatRegistry.get(chatId);
+      const chat = await deps.roster.get(chatId);
       if (!chat) {
         // No chat to resolve host/folder from yet (a brand-new, not-yet-spawned
         // chat) — nothing to check against, so the send proceeds uncounted

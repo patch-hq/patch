@@ -314,7 +314,7 @@ export function buildJobsArea(
     logger: log.child({ component: 'hooks-routes' }),
     registry,
     hooks,
-    chatRegistry,
+    roster: core.store.roster,
     runner: hookRunner,
   });
 
