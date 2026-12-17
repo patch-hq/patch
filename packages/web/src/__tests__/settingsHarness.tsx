@@ -94,6 +94,15 @@ export function makeFetch(overrides: Record<string, unknown> = {}, handler?: Han
     const own = handler?.(u, init);
     if (own) return own;
     if (u.includes('/api/version')) return json(VERSION_PAYLOAD);
+    if (u.endsWith('/api/problem-report')) {
+      return json({
+        repo: 'example/patch',
+        reporter: 'Browser',
+        developerLogging: false,
+        versions: [],
+        sources: [],
+      });
+    }
     if (u.includes('/api/auth/me')) return json(ME_PAYLOAD);
     if (u.includes('/api/web-bot-auth')) {
       return json({

@@ -31,11 +31,16 @@ const RULES: [RegExp, string][] = [
   [/\b[A-Za-z0-9+/_-]{40,}={0,2}/g, '<id>'],
 ];
 
-/** Remove identifying and credential-like text; cut each line to a sane length. */
-export function scrub(text: string): string {
+/** The same removals as `scrub`, with every line kept whole (a log line is often longer than an issue line). */
+export function scrubUncut(text: string): string {
   let out = text;
   for (const [re, to] of RULES) out = out.replace(re, to);
-  return out
+  return out;
+}
+
+/** Remove identifying and credential-like text; cut each line to a sane length. */
+export function scrub(text: string): string {
+  return scrubUncut(text)
     .split('\n')
     .map((l) => (l.length > MAX_LINE ? `${l.slice(0, MAX_LINE)}…` : l))
     .join('\n');

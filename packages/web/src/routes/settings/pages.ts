@@ -29,6 +29,7 @@ export type SettingsPageId =
   | 'experimental'
   | 'updates'
   | 'bugs'
+  | 'report'
   | 'account';
 
 /** Expert pages, folded away in the nav until asked for. */
@@ -60,6 +61,7 @@ export const SETTINGS_PAGES: { id: SettingsPageId; title: string; group: string 
   { id: 'updates', title: 'Updates', group: 'App' },
   { id: 'experimental', title: 'Experimental features', group: 'App' },
   { id: 'bugs', title: 'Bug reports', group: 'App' },
+  { id: 'report', title: 'Report a problem', group: 'App' },
   { id: 'account', title: 'Account', group: 'App' },
 ];
 
