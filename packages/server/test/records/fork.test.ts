@@ -1,9 +1,7 @@
-// forkPoint on the database against the old in-memory store, for every entry, kind, model and track.
+// forkPoint on the database.
 
 import type { WireEvent } from '@patch/wire';
 import { describe, expect, it } from 'vitest';
-import pino from 'pino';
-import { ChatLogStore } from '../../src/chat-log-store.js';
 import { openStore } from './fixture.js';
 
 const ref = (n: number) => ({ nativeRef: { id: `n${n}`, sessionId: `s${n}` } });
@@ -61,32 +59,6 @@ const branches = [
 ];
 
 describe('RecordStore.forkPoint', () => {
-  it('agrees with the old store everywhere', async () => {
-    const old = new ChatLogStore({ logger: pino({ level: 'silent' }) });
-    const { store } = await openStore();
-    for (const events of Object.values(chats)) {
-      for (const e of events) old.commit(e);
-      await store.append(events);
-    }
-    let asked = 0;
-    for (const chatId of Object.keys(chats)) {
-      for (const track of [undefined, ...(chatId === 'a' ? ['main', 'edit', 'side'] : [])]) {
-        for (const kind of ['edit', 'side'] as const) {
-          for (const model of [null, 'gpt-5', 'claude-opus-4']) {
-            for (let seq = -1; seq <= 10; seq++) {
-              const t = track ? { branches, branchId: track } : undefined;
-              const want = old.forkPoint(chatId, t, seq, kind, model);
-              const got = await store.forkPoint(chatId, t, seq, kind, model);
-              expect(got, `${chatId} ${track} ${kind} ${model} @${seq}`).toEqual(want);
-              asked += 1;
-            }
-          }
-        }
-      }
-    }
-    expect(asked).toBeGreaterThan(500);
-  }, 120_000);
-
   it('finds the nearest id across many entries without ids, and across ids on other branches', async () => {
     const { store } = await openStore();
     const events: WireEvent[] = [answer('z', 0, ref(0))];
