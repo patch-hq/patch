@@ -76,6 +76,9 @@ describe('windowing and the cap', () => {
     expect(lineTime('{"time":"2026-12-17T10:58:02.114Z"}')).toBe(
       Date.parse('2026-12-17T10:58:02.114Z'),
     );
+    expect(lineTime('2026-12-17T14:58:02.114Z call.audio mic=default')).toBe(
+      Date.parse('2026-12-17T14:58:02.114Z'),
+    );
     expect(lineTime('    at foo (bar.js:1)')).toBeNull();
   });
 
