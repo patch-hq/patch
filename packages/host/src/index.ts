@@ -15,7 +15,7 @@ import { loadConfig, patchHomeFrom } from './config.js';
 import { assembleControl } from './assemble/control.js';
 import { createServerAsk } from './serverAsk.js';
 import type { LinkPort } from './linkPort.js';
-import { type SandboxState } from '@patch/wire';
+import { lineUp, type SandboxState } from '@patch/wire';
 import { createMetaStore } from './meta.js';
 import type { MeetingManager } from './meeting.js';
 import { createMeetings } from './meetingSetup.js';
@@ -252,7 +252,7 @@ async function startHost(
     target: BUILD_TARGET,
     autoUpdateHosts: () => settings.autoUpdateHosts,
     // A direct call's line runs on its device, so only its record says it is open.
-    activeCalls: () => (audioServer?.activeCount() ?? 0) + calls.snapshot().length,
+    activeCalls: () => (audioServer?.activeCount() ?? 0) + calls.snapshot().filter(lineUp).length,
     announce: () => emit(describeHost()),
     logger,
     lifecycle,
@@ -641,7 +641,7 @@ async function startHost(
     emit,
     changed: (prev, next) => {
       chatVoice.callRecordChanged(prev, next);
-      if (next.state === 'ended') selfUpdate.callsEnded();
+      if (prev !== undefined && lineUp(prev) && !lineUp(next)) selfUpdate.callsEnded();
     },
     lines: {
       close: (sessionId, reason) => audioServer?.closeLine(sessionId, reason),

@@ -60,6 +60,17 @@ describe('call records across a server restart', () => {
     expect(callSet(relay(path).r)).toMatchObject({ records: [] });
   });
 
+  it('a paused call stays paused: it has no line to lose, so nothing redials it', () => {
+    const path = join(mkdtempSync(join(tmpdir(), 'patch-calls-')), 'calls.json');
+    const paused: CallRecord = { ...live, state: 'paused', pauseReason: 'quiet' };
+    relay(path).r.fromHost('host-1', { type: 'call.set', records: [paused] });
+
+    const after = relay(path).r;
+    expect(callSet(after)).toMatchObject({ records: [{ state: 'paused', rev: 4 }] });
+    after.hostDown('host-1');
+    expect(callSet(after)).toMatchObject({ records: [{ state: 'paused', rev: 4 }] });
+  });
+
   it('an unreadable file is said and starts with no calls', () => {
     const path = join(mkdtempSync(join(tmpdir(), 'patch-calls-')), 'calls.json');
     writeFileSync(path, '{"host-1": [{"callId": ');
