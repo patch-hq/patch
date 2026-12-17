@@ -30,7 +30,7 @@ function setup(jobs: Job[], next: Date | null = new Date(NEXT)) {
     hostLink: link,
     logger: pino({ level: 'silent' }),
     nextRun: () => next,
-    hostFor: (j) => (j.action.type === 'message' ? null : j.action.hostId),
+    hostFor: async (j) => (j.action.type === 'message' ? null : j.action.hostId),
     onFailure: (f) => failures.push({ error: f.error, hostId: f.hostId }),
     nowMs: () => NOW,
   });

@@ -54,7 +54,7 @@ describe('the app on the database', () => {
     const first = await boot(true);
     try {
       const page = await first.store.records.page('old', { limit: 10 });
-      expect(page.entries.map((e) => e.seq)).toEqual([0, 1, 2]);
+      expect(page.entries.map((e) => (e as { seq: number }).seq)).toEqual([0, 1, 2]);
     } finally {
       await first.app.close();
     }

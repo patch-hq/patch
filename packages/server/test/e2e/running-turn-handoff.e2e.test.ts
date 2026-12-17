@@ -305,6 +305,11 @@ describe('e2e: a running turn blocked on patch_browser_handoff', () => {
       c.h.daemon.stateEvent.build(c.chatId)?.goalSet?.phase === 'paused',
       'a promote does not pause the goal',
     ).toBeFalsy();
+    await until(
+      () => stoppedCauses(c).length > 0,
+      SETTLE,
+      'the interrupted stop to reach the surface',
+    );
     expect(stoppedCauses(c), 'a promote is not a Stopped line').toEqual(['interrupted']);
   });
 
@@ -316,6 +321,7 @@ describe('e2e: a running turn blocked on patch_browser_handoff', () => {
     await until(() => c.stateOf() === 'idle', SETTLE, 'the chat to go idle');
     expect(c.turnEnds()[0], 'log outcome').toMatch(/^(stopped|interrupted)$/);
     expect(c.h.daemon.stateEvent.build(c.chatId)?.goalSet?.phase).toBe('paused');
+    await until(() => stoppedCauses(c).length > 0, SETTLE, 'the stop to reach the surface');
     expect(stoppedCauses(c), "the user's Stop button is the one stopped turn").toEqual(['stopped']);
     // One representation everywhere: cause stopped, by the user.
     expect(c.lastEnd()).toMatchObject({ cause: 'stopped', stoppedBy: 'user' });
@@ -336,6 +342,7 @@ describe('e2e: a running turn blocked on patch_browser_handoff', () => {
     await until(() => !handoffOpen(c), SETTLE, 'the hand-off to be settled by the stop');
     await until(() => c.stateOf() === 'idle', SETTLE, 'the chat to go idle');
     expect(c.turnEnds()[0], 'log outcome').toBe('stopped');
+    await until(() => stoppedCauses(c).length > 0, SETTLE, 'the stop to reach the surface');
     // Said once, as what it is: a stop, by something other than the user.
     expect(stoppedCauses(c)).toEqual(['stopped']);
     expect(c.events.find((e) => e.type === 'chat.stopped')).toMatchObject({ stoppedBy: 'other' });

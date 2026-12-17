@@ -1035,7 +1035,12 @@ describe('jobs REST routes', () => {
       trigger: { type: 'cron', expression: '0 9 * * *' },
       action: { type: 'spawn', hostId: 'd1', folder: '/x', prompt: 'x' },
     });
-    registerJobRoutes(app, { logger: silentLogger, registry, jobs: store });
+    registerJobRoutes(app, {
+      logger: silentLogger,
+      registry,
+      jobs: store,
+      roster: { get: async () => undefined } as never,
+    });
     await app.ready();
     try {
       const res = await app.inject({
@@ -1088,6 +1093,7 @@ describe('jobs REST routes', () => {
       const app = Fastify();
       registerJobRoutes(app, {
         logger: silentLogger,
+        roster: { get: async () => undefined } as never,
         registry,
         jobs: store,
         ...(withScheduler ? { nextFires: () => [new Date(1_800_000_000_000), null] } : {}),

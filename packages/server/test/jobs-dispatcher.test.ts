@@ -930,6 +930,7 @@ describe('JobDispatcher', () => {
       dataDir: dir,
       logs: new JobLogs(dir),
       hostLink: link,
+      timeZone: () => 'UTC',
       logger: silentLogger,
       idGenerator: () => 'x',
       chatsReady: async (ids) => {

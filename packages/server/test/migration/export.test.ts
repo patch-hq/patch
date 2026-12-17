@@ -4,16 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { RECORD_WRITE } from '../../src/record-apply.js';
 import { toRow } from '../../src/record-rows.js';
 import { exportJsonl } from '../../src/migration/export.js';
-import {
-  account,
-  chatFile,
-  event,
-  hooks,
-  logDir,
-  messages,
-  migration,
-  openAccountDb,
-} from './fixture.js';
+import { chatFile, event, hooks, logDir, messages, migration, openAccountDb } from './fixture.js';
 
 const blobDir = () => join(logDir(), 'blobs');
 

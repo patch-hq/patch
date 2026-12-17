@@ -6,7 +6,7 @@ import { describe, test, expect, beforeEach } from 'vitest';
 import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
 import type { ChatState } from '../src/chat-state.js';
-import { markAway, stateRig } from './helpers/chat-state-rig.js';
+import { stateRig } from './helpers/chat-state-rig.js';
 import { observe } from './helpers/observe.js';
 import { QueueTracker } from '../src/queue-tracker.js';
 

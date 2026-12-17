@@ -23,7 +23,7 @@ export function memoryIngest(over: Partial<HostIngestOptions> = {}): HostIngest 
     chatState: {
       open: async () => undefined,
       held: () => undefined,
-      setMessageCount: () => undefined,
+      setMessageCount: async () => undefined,
     },
     logger: silentLogger,
     ...over,

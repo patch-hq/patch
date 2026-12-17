@@ -759,7 +759,7 @@ describe('NotificationRouter — desktop / speakers', () => {
       presence: new PresenceTracker(),
       connections: makeFakeWsHub() as never,
       dataDir: dir,
-      announce: (a) => {
+      announce: async (a) => {
         asked.push(a);
         return 1;
       },
@@ -795,7 +795,7 @@ describe('NotificationRouter — desktop / speakers', () => {
       presence: new PresenceTracker(),
       connections: makeFakeWsHub() as never,
       dataDir: dir,
-      announce: () => 0,
+      announce: async () => 0,
       pushBackend: push.backend,
     });
     await router.route({ type: 'notify', chatId: 'c1', channel: 'speakers', message: 'm' });

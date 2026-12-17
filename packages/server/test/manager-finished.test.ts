@@ -9,8 +9,7 @@ import { join } from 'node:path';
 import pino from 'pino';
 import { SPECIAL_THREAD_IDS, type WireEvent } from '@patch/wire';
 import type { ChatState } from '../src/chat-state.js';
-import { markAway, stateRig } from './helpers/chat-state-rig.js';
-import { observe } from './helpers/observe.js';
+import { stateRig } from './helpers/chat-state-rig.js';
 import { createHostFacts } from './support/turn-facts.js';
 import {
   ManagerFinishedCollector,

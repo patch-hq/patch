@@ -32,13 +32,11 @@ export class HeldRows {
     return this.rows.get(chatId);
   }
 
-  /** The row held, or else read from the roster once the chat's writes have landed. */
+  /** The row held, or else read from the roster, once the chat's writes have landed. */
   async open(chatId: string): Promise<ChatSummary | undefined> {
-    const held = this.rows.get(chatId);
-    if (held) return this.hold(chatId, held).row;
     await this.tails.get(chatId);
     const known = this.rows.get(chatId);
-    if (known) return known.row;
+    if (known) return this.hold(chatId, known).row;
     const row = await this.roster.get(chatId);
     if (row === undefined) return undefined;
     // A spawn or another open may have held it while the read was out; the held one is newer.

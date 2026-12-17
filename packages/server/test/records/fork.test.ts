@@ -16,47 +16,6 @@ const answer = (chatId: string, seq: number, extra = {}) =>
     seq,
     ...extra,
   }) as WireEvent;
-const call = (chatId: string, seq: number, extra = {}) =>
-  ({
-    type: 'chat.tool_call',
-    chatId,
-    callId: `k${seq}`,
-    seq,
-    tool: 't',
-    args: {},
-    ...extra,
-  }) as WireEvent;
-const result = (chatId: string, seq: number, extra = {}) =>
-  ({
-    type: 'chat.tool_result',
-    chatId,
-    callId: `k${seq - 1}`,
-    seq,
-    result: 'ok',
-    ...extra,
-  }) as WireEvent;
-
-const chats: Record<string, WireEvent[]> = {
-  a: [
-    user('a', 0),
-    answer('a', 1, ref(1)),
-    call('a', 2),
-    result('a', 3),
-    user('a', 4, ref(4)),
-    answer('a', 5, ref(5)),
-    { ...user('a', 6), branchId: 'edit' } as WireEvent,
-    { ...answer('a', 7, ref(7)), branchId: 'edit' } as WireEvent,
-    { ...user('a', 8), branchId: 'edit' } as WireEvent,
-  ],
-  b: [user('b', 0), user('b', 1)],
-  c: [user('c', 0), answer('c', 1), call('c', 2), user('c', 3)],
-  d: [],
-};
-const branches = [
-  { branchId: 'main', parentBranchId: null, forkFromSeq: null },
-  { branchId: 'edit', parentBranchId: 'main', forkFromSeq: 6 },
-  { branchId: 'side', parentBranchId: 'main', forkFromSeq: 5, sideThread: true as const },
-];
 
 describe('RecordStore.forkPoint', () => {
   it('finds the nearest id across many entries without ids, and across ids on other branches', async () => {

@@ -12,7 +12,7 @@ import {
   type ChatStatusFacts,
   type HostFacts,
 } from '../src/chat-status.js';
-import { stateRig, type StateRig } from './helpers/chat-state-rig.js';
+import { stateRig } from './helpers/chat-state-rig.js';
 
 const facts = (host: Partial<HostFacts>): ChatStatusFacts => ({
   ...emptyFacts(),

@@ -141,6 +141,7 @@ export function buildHubArea(
   hostLink.setEventGate?.(async (event) => {
     const chatId = (event as { chatId?: unknown }).chatId;
     if (typeof chatId === 'string') await chatState.open(chatId);
+    if (event.type === 'chat.state') await chatState.settled();
     const gated = chatState.gate(event);
     const out = serverQueue.gate(gated);
     chatState.markApplied(gated, out);

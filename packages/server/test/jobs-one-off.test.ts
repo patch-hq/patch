@@ -152,7 +152,7 @@ describe('one-off jobs', () => {
       link: InProcessHostLink;
       store: JobStore;
       disp: JobDispatcher;
-      dispatchOnce: () => string;
+      dispatchOnce: () => Promise<string>;
     } {
       const link = new InProcessHostLink();
       const store = makeStore();

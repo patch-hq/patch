@@ -33,6 +33,7 @@ async function spawnChat(harness: E2EHarness, jwt: string, folder: string): Prom
   expect(res.statusCode).toBe(202);
   const chatId = (res.json() as { chatId: string }).chatId;
   await until(async () => (await harness.built.chatState.open(chatId)) !== undefined, 5000);
+  await harness.built.chatState.settled();
   return chatId;
 }
 

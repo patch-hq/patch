@@ -183,7 +183,7 @@ describe('CallOrchestrator — not placed', () => {
   };
 
   it('a snoozed chat neither rings nor notifies', async () => {
-    const { wsHub, routeSpy } = await quiet({ isChatSnoozed: () => true });
+    const { wsHub, routeSpy } = await quiet({ isChatSnoozed: async () => true });
     expect(wsHub.rung).toEqual([]);
     expect(routeSpy).not.toHaveBeenCalled();
   });

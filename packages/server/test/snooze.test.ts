@@ -15,10 +15,6 @@ import { stateRig, type StateRig } from './helpers/chat-state-rig.js';
 
 const T0 = 1_700_000_000_000;
 
-function silentLogger() {
-  return { warn: () => undefined };
-}
-
 async function seeded(now: () => number): Promise<StateRig> {
   const reg = await stateRig({ now });
   await reg.observe({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/x' });

@@ -1984,7 +1984,6 @@ describe('chat REST routes', () => {
         hostId: 'd1',
         chatId: 'c1',
         lastUpdated: 1,
-        lastUpdated: 1,
       } as never);
       expect(await list()).toMatchObject({ goalSet: goalSet() });
       await hostLink.emit({

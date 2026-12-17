@@ -84,11 +84,9 @@ function liveCount(d: Device, chatId: string, content: string): number {
 }
 
 /** The seqs of the chat's messages in the server's record. */
-function recordSeqs(harness: E2EHarness, chatId: string): number[] {
-  return harness.built.chatLogStore
-    .read(chatId, -1)
-    .filter((e) => e.type === 'chat.message')
-    .map((e) => (e as { seq: number }).seq);
+async function recordSeqs(harness: E2EHarness, chatId: string): Promise<number[]> {
+  const { entries } = await harness.built.store.records.page(chatId, { limit: 1000 });
+  return entries.filter((e) => e.type === 'chat.message').map((e) => (e as { seq: number }).seq);
 }
 
 async function archivedChat(harness: E2EHarness): Promise<string> {
@@ -176,7 +174,7 @@ describe('e2e: unarchive a chat on one device and chat in it', () => {
       expect(
         messagesOf(d, chatId).map((m) => m.seq),
         `${name} holds the whole chat`,
-      ).toEqual(recordSeqs(h, chatId));
+      ).toEqual(await recordSeqs(h, chatId));
     }
 
     // Reconnect each device from what it holds: nothing lost, nothing twice.
@@ -199,7 +197,7 @@ describe('e2e: unarchive a chat on one device and chat in it', () => {
         }
       }
       // Nothing lost: what it holds plus what it was sent is the whole record.
-      const record = recordSeqs(h, chatId);
+      const record = await recordSeqs(h, chatId);
       const now = new Set([
         ...held.map((m) => m.seq),
         ...messagesOf(again, chatId).map((m) => m.seq),
@@ -225,7 +223,7 @@ describe('e2e: unarchive a chat on one device and chat in it', () => {
       'phone: reply live',
     );
     for (const d of [web, phone]) {
-      expect(messagesOf(d, chatId).map((m) => m.seq)).toEqual(recordSeqs(h, chatId));
+      expect(messagesOf(d, chatId).map((m) => m.seq)).toEqual(await recordSeqs(h, chatId));
     }
   });
 
@@ -245,11 +243,11 @@ describe('e2e: unarchive a chat on one device and chat in it', () => {
     );
     for (const d of [web, phone]) {
       await until(
-        () => messagesOf(d, chatId).length === recordSeqs(h!, chatId).length,
+        async () => messagesOf(d, chatId).length === (await recordSeqs(h!, chatId)).length,
         5000,
         'whole chat held',
       );
-      expect(messagesOf(d, chatId).map((m) => m.seq)).toEqual(recordSeqs(h, chatId));
+      expect(messagesOf(d, chatId).map((m) => m.seq)).toEqual(await recordSeqs(h, chatId));
     }
   });
 });

@@ -191,7 +191,9 @@ describe('InboundHostLink', () => {
     link.onEvent(() => {
       throw new Error('handler blew up');
     });
-    link.onEvent((e) => received.push(e));
+    link.onEvent((e) => {
+      received.push(e);
+    });
     const fs = fakeSocket();
     link.attach(fs as unknown as WebSocket, 'd1', EPOCH);
     const frame = encode({ type: 'host.online', hostId: 'd1' } as WireEvent);
@@ -204,7 +206,9 @@ describe('InboundHostLink', () => {
     inproc.onEvent(() => {
       throw new Error('handler blew up');
     });
-    inproc.onEvent((e) => seen.push(e));
+    inproc.onEvent((e) => {
+      seen.push(e);
+    });
     expect(() => inproc.injectHostEvent({ type: 'host.online', hostId: 'd1' })).not.toThrow();
     await inproc.emit({ type: 'host.online', hostId: 'd1' });
     expect(seen).toHaveLength(2);
@@ -213,7 +217,9 @@ describe('InboundHostLink', () => {
   it('onEvent unsubscribe stops further delivery', () => {
     link = newLink();
     const received: WireEvent[] = [];
-    const unsub = link.onEvent((e) => received.push(e));
+    const unsub = link.onEvent((e) => {
+      received.push(e);
+    });
     link.injectHostEvent({ type: 'host.online', hostId: 'd1' });
     unsub();
     link.injectHostEvent({ type: 'host.online', hostId: 'd1' });
@@ -223,7 +229,9 @@ describe('InboundHostLink', () => {
   it('feeds frames arriving on the host socket to onEvent', async () => {
     link = newLink();
     const received: WireEvent[] = [];
-    link.onEvent((e) => received.push(e));
+    link.onEvent((e) => {
+      received.push(e);
+    });
 
     const { server, client } = await makePair(wss, url);
     sockets.push(client);
@@ -237,7 +245,9 @@ describe('InboundHostLink', () => {
   it('takes an outbox frame as the event it carries, then acknowledges its position', async () => {
     link = newLink();
     const received: WireEvent[] = [];
-    link.onEvent((e) => received.push(e));
+    link.onEvent((e) => {
+      received.push(e);
+    });
     const { server, client } = await makePair(wss, url);
     sockets.push(client);
     const acks: unknown[] = [];
@@ -363,7 +373,9 @@ describe('InboundHostLink', () => {
     it('lets a live-only frame through on its own', async () => {
       link = newLink();
       const received: WireEvent[] = [];
-      link.onEvent((e) => received.push(e));
+      link.onEvent((e) => {
+        received.push(e);
+      });
       const { client } = await attached(link);
       client.send(
         JSON.stringify({ type: 'chat.message_delta', chatId: 'c1', messageSeq: 2, delta: 'y' }),
@@ -537,7 +549,9 @@ describe('InboundHostLink', () => {
     it('says a resent position was recorded without running it again', async () => {
       link = newLink();
       const received: WireEvent[] = [];
-      link.onEvent((e) => received.push(e));
+      link.onEvent((e) => {
+        received.push(e);
+      });
       const { client, frames } = await attached(link);
       client.send(JSON.stringify({ type: 'host.outbox', position: 0, event: say(1) }));
       await waitFor(() => frames.some((f) => f.type === 'host.outbox_ack'), 1000);
@@ -789,7 +803,9 @@ describe('InboundHostLink', () => {
     const fs = fakeSocket();
     link.attach(fs as unknown as WebSocket, 'd1', EPOCH);
     const received: WireEvent[] = [];
-    link.onEvent((e) => received.push(e));
+    link.onEvent((e) => {
+      received.push(e);
+    });
     expect(() => fs.emit('message', Buffer.from('not a valid wire frame'))).not.toThrow();
     expect(received).toHaveLength(0);
   });
@@ -801,7 +817,9 @@ describe('InboundHostLink', () => {
     const second = fakeSocket();
     link.attach(second as unknown as WebSocket, 'd1', EPOCH); // first is detached now
     const received: WireEvent[] = [];
-    link.onEvent((e) => received.push(e));
+    link.onEvent((e) => {
+      received.push(e);
+    });
     // Stale 'message' on the now-detached first socket must be ignored.
     first.emit('message', encode({ type: 'host.online', hostId: 'd1' } satisfies WireEvent));
     expect(received).toHaveLength(0);
@@ -812,7 +830,9 @@ describe('InboundHostLink', () => {
     const fs = fakeSocket();
     link.attach(fs as unknown as WebSocket, 'd1', EPOCH);
     const received: WireEvent[] = [];
-    link.onEvent((e) => received.push(e));
+    link.onEvent((e) => {
+      received.push(e);
+    });
     const full = Buffer.from(
       encode({ type: 'host.online', hostId: 'd1' } satisfies WireEvent),
       'utf8',
@@ -847,7 +867,9 @@ describe('InboundHostLink', () => {
   it('injectHostEvent() feeds the same onEvent pipeline a real frame would', () => {
     link = newLink();
     const received: WireEvent[] = [];
-    link.onEvent((e) => received.push(e));
+    link.onEvent((e) => {
+      received.push(e);
+    });
     link.injectHostEvent({ type: 'host.online', hostId: 'd1' });
     expect(received).toEqual([{ type: 'host.online', hostId: 'd1' }]);
   });
@@ -908,7 +930,9 @@ describe('InProcessHostLink', () => {
   it('injectHostEvent() drives the same handlers as emit()', () => {
     const link = new InProcessHostLink();
     const received: WireEvent[] = [];
-    const unsub = link.onEvent((e) => received.push(e));
+    const unsub = link.onEvent((e) => {
+      received.push(e);
+    });
     link.injectHostEvent({ type: 'host.online', hostId: 'd1' });
     expect(received).toEqual([{ type: 'host.online', hostId: 'd1' }]);
     unsub();

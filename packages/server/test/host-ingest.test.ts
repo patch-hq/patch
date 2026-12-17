@@ -26,7 +26,7 @@ describe('host ingest', () => {
   const chatState = {
     open: async () => undefined,
     held: () => undefined,
-    setMessageCount: () => undefined,
+    setMessageCount: async () => undefined,
   };
 
   async function make(managerHostId?: () => string | null) {

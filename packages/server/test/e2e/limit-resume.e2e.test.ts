@@ -90,7 +90,7 @@ describe('e2e: released turns after a limit', () => {
     expect(Date.now() - t0).toBeLessThan(5000);
     expect(started).toEqual(['chat-0', 'chat-1', 'chat-2']);
     // None waited for the turn in front of it to finish: all three are in their turns at once.
-    expect(ids.map(status)).toEqual(['running', 'running', 'running']);
+    expect(await Promise.all(ids.map(status))).toEqual(['running', 'running', 'running']);
 
     finish();
     await until(

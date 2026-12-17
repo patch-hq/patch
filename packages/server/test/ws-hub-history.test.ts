@@ -60,7 +60,10 @@ async function setup(graph = true) {
     await vi.waitFor(() => expect(sent.some((e) => e.type === 'chat.running')).toBe(true));
   };
   const last = (): Extract<WireEvent, { type: 'chat.history' }> =>
-    sent.findLast((e) => e.type === 'chat.history') as Extract<WireEvent, { type: 'chat.history' }>;
+    [...sent].reverse().find((e) => e.type === 'chat.history') as Extract<
+      WireEvent,
+      { type: 'chat.history' }
+    >;
   const take = (...events: WireEvent[]) => store.append(events);
   return { history, store, sent, ask, last, take };
 }

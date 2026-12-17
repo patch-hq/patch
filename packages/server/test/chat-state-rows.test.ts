@@ -7,12 +7,7 @@
 import { stateRig, type StateRig } from './helpers/chat-state-rig.js';
 import { describe, it, expect } from 'vitest';
 import type { WireEvent } from '@patch/wire';
-import type { ChatSummary } from '../src/chat-summary.js';
 import { hostSnapshot, turnEnded, turnStarted } from './support/turn-facts.js';
-
-function silentLogger() {
-  return { warn: () => undefined };
-}
 
 describe('ChatState phantom-row gating', () => {
   it('chat.state for an unspawned chat is a no-op', async () => {
@@ -319,12 +314,11 @@ describe('ChatState seed', () => {
         chatId: 'seeded',
         name: null,
         folder: '/x',
-        activity: 'idle',
         status: 'active',
         pinned: false,
         pinnedAt: null,
         lastUpdated: 0,
-      },
+      } as never,
     ]);
     await reg.observe({
       type: 'chat.state',
