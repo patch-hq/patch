@@ -35,6 +35,16 @@ export interface FileState {
   verifiedOffset: number;
 }
 
+export interface VerifiedMark {
+  file: string;
+  offset: number;
+  chatId: string;
+  count: number;
+  top: number;
+  hash: string;
+  sideHash: string;
+}
+
 export const NOT_IMPORTED: FileState = { offset: 0, skipped: 0, replaced: 0, verifiedOffset: 0 };
 
 export interface Imported {
@@ -88,27 +98,22 @@ export const IMPORT = defineOps('import', {
     };
   },
 
-  /** The file is verified up to `offset`; notes what the chat's record held then, for the rollback export. */
-  verified: (
-    tx,
-    p: {
-      file: string;
-      offset: number;
-      chatId: string;
-      count: number;
-      top: number;
-      hash: string;
-      sideHash: string;
-    },
-  ) => {
-    tx.run(S.verified, { file: p.file, offset: p.offset });
-    tx.run(S.putBaseline, {
-      chatId: p.chatId,
-      count: p.count,
-      top: p.top,
-      hash: p.hash,
-      sideHash: p.sideHash,
-    });
+  /**
+   * The files are verified up to their offsets; notes what each chat's record held then, for the rollback
+   * export. Many at a time, so verification pays for one commit, not one a file. The offset is only a hint that
+   * the file need not be read again: a mark lost to a crash costs a second look, never a wrong answer.
+   */
+  verified: (tx, p: { marks: VerifiedMark[] }) => {
+    for (const m of p.marks) {
+      tx.run(S.verified, { file: m.file, offset: m.offset });
+      tx.run(S.putBaseline, {
+        chatId: m.chatId,
+        count: m.count,
+        top: m.top,
+        hash: m.hash,
+        sideHash: m.sideHash,
+      });
+    }
   },
 
   /** The rollback export has written the chat's changes into its file: the files now match what it holds. */

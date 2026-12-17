@@ -6,7 +6,13 @@ import { existsSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Logger } from 'pino';
 import type { Database } from '../db/database.js';
-import { IMPORT, IMPORT_PROGRESS, type FileState, type Imported } from './ops.js';
+import {
+  IMPORT,
+  IMPORT_PROGRESS,
+  type FileState,
+  type Imported,
+  type VerifiedMark,
+} from './ops.js';
 import { IMPORT_VERIFY } from './read-ops.js';
 import { importRoster, rosterProblems } from './roster-import.js';
 import type { Summary } from './lines.js';
@@ -18,7 +24,9 @@ const CONVERGED_BYTES = 1_000_000;
  * together. Many small chat files cost one commit between them, not one each; a large file is on its own.
  */
 const WRITE_BATCH_BYTES = 16 * 1024 * 1024;
-const READ_JOBS = 2;
+/** Enough files in flight to keep the readers busy while the marks for finished ones are written. */
+const VERIFY_JOBS = 8;
+const MARKS_PER_WRITE = 500;
 const FILES_PAGE = 1000;
 const REPORTED_PROBLEMS = 20;
 
@@ -311,19 +319,29 @@ export class Migration {
   /** Compares each file with the database, skipping files already verified up to their offset. */
   private async verifyFiles(files: OldFile[]): Promise<string[]> {
     const problems: string[] = [];
-    await inParallel(files, READ_JOBS, async (file) => {
-      problems.push(...(await this.verifyFile(file)));
+    let marks: VerifiedMark[] = [];
+    const flush = async () => {
+      const batch = marks;
+      marks = [];
+      if (batch.length > 0) await this.opts.db.write(IMPORT.verified, { marks: batch });
+    };
+    await inParallel(files, VERIFY_JOBS, async (file) => {
+      const verdict = await this.verifyFile(file);
+      problems.push(...verdict.problems);
+      if (verdict.mark) marks.push(verdict.mark);
+      if (marks.length >= MARKS_PER_WRITE) await flush();
     });
+    await flush();
     return problems;
   }
 
-  private async verifyFile(file: OldFile): Promise<string[]> {
+  private async verifyFile(file: OldFile): Promise<{ problems: string[]; mark?: VerifiedMark }> {
     const { db } = this.opts;
-    if (this.failed.has(file.name)) return [];
+    if (this.failed.has(file.name)) return { problems: [] };
     const held = JSON.parse(
       await db.read(IMPORT_PROGRESS.fileState, { file: file.name }),
     ) as FileState;
-    if (held.verifiedOffset === held.offset) return [];
+    if (held.verifiedOffset === held.offset) return { problems: [] };
     // The file side is what the import read, when it read this file from its start up to this offset. A file
     // that grew since, or was imported in more than one run, is read again. The database side is always read
     // from the database, so a row that did not land, or landed changed, is found either way.
@@ -339,21 +357,25 @@ export class Migration {
       db.read(IMPORT_VERIFY.summary, { chatId: file.chatId }),
     ]).then((both) => both.map((json) => JSON.parse(json)))) as [Summary, Summary];
     if (inFile.count !== inDb.count || inFile.top !== inDb.top || inFile.hash !== inDb.hash) {
-      return [
-        `${file.chatId}: the file holds ${inFile.count} events up to seq ${inFile.top}, the database ${inDb.count} up to ${inDb.top}${inFile.hash === inDb.hash ? '' : ' (content differs)'}`,
-      ];
+      return {
+        problems: [
+          `${file.chatId}: the file holds ${inFile.count} events up to seq ${inFile.top}, the database ${inDb.count} up to ${inDb.top}${inFile.hash === inDb.hash ? '' : ' (content differs)'}`,
+        ],
+      };
     }
     const sideHash = JSON.parse(await db.read(IMPORT_VERIFY.sideHash, { chatId: file.chatId }));
-    await db.write(IMPORT.verified, {
-      file: file.name,
-      offset: held.offset,
-      chatId: file.chatId,
-      count: inDb.count,
-      top: inDb.top,
-      hash: inDb.hash,
-      sideHash,
-    });
-    return [];
+    return {
+      problems: [],
+      mark: {
+        file: file.name,
+        offset: held.offset,
+        chatId: file.chatId,
+        count: inDb.count,
+        top: inDb.top,
+        hash: inDb.hash,
+        sideHash,
+      },
+    };
   }
 }
 
