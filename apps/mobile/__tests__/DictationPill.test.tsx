@@ -17,7 +17,7 @@ import { DictationPill, splitLiveWords } from '../src/components/DictationPill';
 import { dictationSession, useDictationSessionStore } from '../src/lib/dictationSession';
 import type { DictationOutcome } from '../src/lib/dictation';
 import type * as dictationModule from '../src/lib/dictation';
-import { registerReveal } from '../src/lib/dictationWords';
+import { registerReveal, registerWordSink } from '../src/lib/dictationWords';
 import { dictationTargetRoute } from '../src/lib/dictationTarget';
 
 const st = () => useDictationSessionStore.getState();
@@ -60,7 +60,7 @@ describe('DictationPill', () => {
     expect(queryHost(r.root, byTestId('dictation-pill'))).toBeNull();
   });
 
-  it('shows the live words, then Transcribing, then the failure, with only a cancel button', async () => {
+  it('shows the live words, then Transcribing, then the failure, with only a cancel button left', async () => {
     const r = renderRN(<DictationPill />);
     actSync(() => begin('c1', 'Chat'));
     actSync(() => onPartial('make the heading bigger please'));
@@ -78,6 +78,30 @@ describe('DictationPill', () => {
     expect(textOf(findHost(r.root, byTestId('dictation-pill-text')))).toBe('timeout');
     expect(queryHost(r.root, byTestId('dictation-pill-retry'))).toBeNull();
     expect(queryHost(r.root, byTestId('dictation-pill-cancel'))).not.toBeNull();
+    expect(queryHost(r.root, byTestId('dictation-pill-send'))).toBeNull();
+  });
+
+  it('its Send ends the dictation and sends once the words have landed, without opening the chat', async () => {
+    const take = vi.fn();
+    const submit = vi.fn();
+    const unregister = registerWordSink('c1', { take, submit });
+    const r = renderRN(<DictationPill />);
+    actSync(() => begin('c1', 'Chat'));
+    finish.mockResolvedValueOnce({ kind: 'text', text: 'ship it' });
+    await actAsync(async () =>
+      findHost(r.root, byTestId('dictation-pill-send')).props['onPress'](),
+    );
+    expect(finish).toHaveBeenCalledWith(true);
+    expect(take).toHaveBeenCalledWith('ship it', 'caret');
+    expect(submit).toHaveBeenCalledTimes(1);
+    expect(routerMock.push).not.toHaveBeenCalled();
+    unregister();
+  });
+
+  it('has no Send for a new-chat draft, which is opened to send', () => {
+    const r = renderRN(<DictationPill />);
+    actSync(() => begin('d1', 'New chat', true));
+    expect(queryHost(r.root, byTestId('dictation-pill-send'))).toBeNull();
   });
 
   it('its ✕ discards the dictation, without opening the chat', () => {
