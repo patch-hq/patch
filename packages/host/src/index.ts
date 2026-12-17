@@ -225,12 +225,14 @@ async function startHost(
     settings,
     daemon: () => daemon,
     announce: () => emit(describeHost()),
+    rejectionsPath: join(config.patchHome, 'mcp-rejections.json'),
+    // Not urgent: it has been so for as long as the credential is wrong, and it blocks nothing now.
     onMcpRejected: (message) =>
       emit({
         type: 'notify',
         chatId: 'thread_manager',
         message,
-        priority: 'urgent',
+        priority: 'normal',
         needsYou: true,
       }),
   });

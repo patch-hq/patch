@@ -2,6 +2,7 @@ import { describe, test, expect, vi } from 'vitest';
 import {
   ProviderLimitError,
   ProviderLimits,
+  limitNoticePriority,
   UNKNOWN_RESET_RECHECK_MS,
   audioErrorFor,
   providerLimitFrom,
@@ -155,5 +156,12 @@ describe('ProviderLimits', () => {
     limits.record({ provider: 'elevenlabs' });
     expect(limits.list()).toEqual([{ provider: 'elevenlabs', resetsAt: 9_000 }]);
     expect(onChange).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('limitNoticePriority', () => {
+  test('a refused call is urgent; a limit read from the plan is not', () => {
+    expect(limitNoticePriority('chat-1')).toBe('urgent');
+    expect(limitNoticePriority(undefined)).toBe('normal');
   });
 });

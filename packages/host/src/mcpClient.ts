@@ -17,6 +17,9 @@
 // keep presenting a bad token (Home Assistant's `ip_ban`) must not be given the
 // chance to.
 
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { writeFileAtomicSync } from './atomicWrite.js';
 import { TurnFailedError } from './providers/claude/limits.js';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
@@ -91,16 +94,52 @@ export function mcpConnectionKey(spec: McpServerConfig): string {
     : JSON.stringify([spec.name, spec.command, spec.args, spec.env]);
 }
 
-/** Why the server is not being asked: it refused this credential. Only a new token or sign-in lifts it. */
-interface Rejection {
-  connectionKey: string;
-  error: TurnFailedError;
-}
-
-const rejections = new Map<string, Rejection>();
+/**
+ * Servers that refused their credential, by server, with a fingerprint of the credential refused.
+ * Only a new token or sign-in lifts it. Kept in a file beside the host's state when one is set, so
+ * a restart neither asks the server again nor tells the user a second time: a host that updates
+ * itself restarts often, and what is told "once" must survive that. The fingerprint is a hash;
+ * the credential itself is never written.
+ */
+const rejections = new Map<string, string>();
+let rejectionsPath: string | undefined;
 let onRejected: ((spec: McpServerConfig, message: string) => void) | undefined;
 
-/** Told once each time a server first refuses its credential (not on the refusals that follow). */
+const fingerprint = (connectionKey: string): string =>
+  createHash('sha256').update(connectionKey).digest('hex');
+
+/**
+ * Keep refusals in `path` (undefined: in memory only, tests) and load what an earlier run kept.
+ * A file that cannot be read is an error, not an empty record: starting empty would ask a server
+ * that bans bad tokens again.
+ */
+export function setMcpRejectionStore(path: string | undefined): void {
+  rejectionsPath = path;
+  rejections.clear();
+  if (path === undefined) return;
+  let raw: string;
+  try {
+    raw = readFileSync(path, 'utf8');
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return;
+    throw err;
+  }
+  const parsed: unknown = JSON.parse(raw);
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error(`${path} is not a record of refused MCP credentials`);
+  }
+  for (const [key, value] of Object.entries(parsed)) {
+    if (typeof value !== 'string') throw new Error(`${path}: entry ${key} is not a fingerprint`);
+    rejections.set(key, value);
+  }
+}
+
+function saveRejections(): void {
+  if (rejectionsPath === undefined) return;
+  writeFileAtomicSync(rejectionsPath, JSON.stringify(Object.fromEntries(rejections)), 0o600);
+}
+
+/** Told once each time a server first refuses its credential (not on the refusals that follow, nor after a restart). */
 export function setMcpRejectionListener(
   listener: ((spec: McpServerConfig, message: string) => void) | undefined,
 ): void {
@@ -110,6 +149,7 @@ export function setMcpRejectionListener(
 /** Forget every remembered refusal (tests). */
 export function forgetMcpRejections(): void {
   rejections.clear();
+  saveRejections();
 }
 
 const isRefusedCredential = (err: unknown): boolean =>
@@ -133,8 +173,7 @@ export async function connectMcpClient(
 ): Promise<Client> {
   const key = mcpConnectionKey(spec);
   const rejectionKey = JSON.stringify([spec.name, 'url' in spec ? spec.url : null]);
-  const refused = rejections.get(rejectionKey);
-  if (refused?.connectionKey === key) throw refused.error;
+  if ('url' in spec && rejections.get(rejectionKey) === fingerprint(key)) throw rejectionOf(spec);
   const transport =
     'url' in spec
       ? new StreamableHTTPClientTransport(new URL(spec.url), {
@@ -156,7 +195,8 @@ export async function connectMcpClient(
   } catch (err) {
     if (!('url' in spec) || !isRefusedCredential(err)) throw err;
     const error = rejectionOf(spec);
-    rejections.set(rejectionKey, { connectionKey: key, error });
+    rejections.set(rejectionKey, fingerprint(key));
+    saveRejections();
     onRejected?.(spec, error.message);
     throw error;
   }
