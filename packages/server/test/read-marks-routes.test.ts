@@ -2,6 +2,7 @@
 // mark, set from the server's own newest message, carried on the chat's
 // `chat.state` to every surface, and never regressed by a host's frame.
 
+import { observe } from './helpers/observe.js';
 import { afterEach, describe, expect, it } from 'vitest';
 import { WireTestClient } from '@patch/wire/test-client';
 import type { WireEvent } from '@patch/wire';
@@ -229,7 +230,7 @@ describe('read marks', () => {
     const r = await rig();
     await r.announce('c1', 4);
     await r.announce('c2', 4);
-    const before = r.built.chatState.feedPosition();
+    const before = await r.built.store.roster.feedPosition();
     await r.post('/api/chats/read', { target: { ids: ['c1'] } });
     const late = await r.surface('late');
     const s = await afterAct(
@@ -273,9 +274,10 @@ describe('read marks', () => {
     const r = await rig();
     const web = await r.surface('web-1');
     const ids = Array.from({ length: 300 }, (_, i) => `bulk${i}`);
-    for (const id of ids) r.emit(id, 2);
+    for (const id of ids) await r.emit(id, 2);
     const reset = web.waitFor('feed.reset');
     await r.post('/api/chats/read', { target: { ids } });
-    expect((await reset).feedPos).toBe(r.built.chatState.feedPosition());
+    const { feedPos } = await reset;
+    expect(feedPos).toBe(await r.built.store.roster.feedPosition());
   });
 });
