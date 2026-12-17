@@ -14,7 +14,8 @@ import { EventEmitter } from 'node:events';
 import { WebSocketServer, WebSocket as WsClient, type WebSocket } from 'ws';
 import pino from 'pino';
 import { encode, decode, type WireEvent } from '@patch/wire';
-import { InboundHostLink, OUTBOX_ACK_DELAY_MS } from '../src/host-link.js';
+import { InboundHostLink } from '../src/host-link.js';
+import { OUTBOX_ACK_DELAY_MS } from '../src/host-socket.js';
 import {
   HOST_LINK_GRACE_MS,
   HOST_PING_INTERVAL_MS,
