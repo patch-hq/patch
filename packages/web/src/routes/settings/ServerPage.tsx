@@ -46,6 +46,41 @@ export function ServerPage(): JSX.Element {
                 {data?.dataBytes === undefined ? '—' : formatBytes(data.dataBytes)}
               </span>
             </Row>
+            {data?.backup ? (
+              <Row
+                title="Backups"
+                sub={
+                  data.backup.onDataDisk
+                    ? 'Same disk: protects against corruption, not disk loss'
+                    : undefined
+                }
+                testid="server-backup"
+              >
+                <span className="set-val" data-testid="server-backup-location">
+                  {data.backup.directory}
+                </span>
+              </Row>
+            ) : null}
+            {data?.backup ? (
+              <Row title="Last backup" testid="server-backup-last">
+                <span className="set-val">
+                  {data.backup.lastSuccessAt
+                    ? new Date(data.backup.lastSuccessAt).toLocaleString()
+                    : 'Never'}
+                </span>
+              </Row>
+            ) : null}
+            {data?.backup?.lastFailure ? (
+              <Row
+                title="Last failure"
+                sub={data.backup.lastFailure.message}
+                testid="server-backup-failure"
+              >
+                <span className="set-val">
+                  {new Date(data.backup.lastFailure.at).toLocaleString()}
+                </span>
+              </Row>
+            ) : null}
             <Row title="Move server" testid="server-move">
               <button
                 type="button"

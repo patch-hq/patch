@@ -3009,6 +3009,24 @@ export function managerWakeFromSweep(
 /** `SharedSettings.backgroundAccount` when no account is named. */
 export const BACKGROUND_ACCOUNT_AUTO = 'auto';
 
+/** Scheduled backups of the chat database and its blobs. An empty `directory` is `backups` in the data folder. */
+export const BackupSettings = z
+  .object({
+    enabled: z.boolean(),
+    everyHours: z.number().int().min(1).max(720),
+    directory: z.string().trim(),
+    /** How many snapshots to keep; older ones are removed. Blobs are never removed. */
+    keep: z.number().int().min(1).max(1000),
+  })
+  .strict();
+export type BackupSettings = z.infer<typeof BackupSettings>;
+export const DEFAULT_BACKUP_SETTINGS: BackupSettings = {
+  enabled: true,
+  everyHours: 24,
+  directory: '',
+  keep: 14,
+};
+
 export const SharedSettings = z
   .object({
     /** Retired: the single switch that showed every experimental feature. Each feature has its own `experimental*` key now; the server copies a `true` here into all of them once, on load. Kept so older clients still parse snapshots. Nothing reads it. */
@@ -3157,6 +3175,8 @@ export const SharedSettings = z
     specialThreadModel: z.string().min(1),
     rotationEnabled: z.boolean(),
     rotationTime: TimeOfDay,
+    /** Settings → Server. Defaulted so a snapshot from an older server still reads. */
+    backup: BackupSettings.default(DEFAULT_BACKUP_SETTINGS),
     suppressProviderSwitchWarning: z.boolean(),
     providerContextVerbosity: ContextNotesVerbosity,
     /**
@@ -3657,6 +3677,7 @@ export const DEFAULT_SHARED_SETTINGS: SharedSettings = {
   specialThreadModel: 'claude-sonnet-5',
   rotationEnabled: true,
   rotationTime: '02:00',
+  backup: DEFAULT_BACKUP_SETTINGS,
   suppressProviderSwitchWarning: false,
   providerContextVerbosity: 'summary',
   voiceConfig: {
