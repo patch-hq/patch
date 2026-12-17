@@ -48,6 +48,23 @@ describe('the migration', () => {
     expect((await migration(db, hooks()).run()).phase).toBe('done');
   });
 
+  it('logs how long each phase took', async () => {
+    const db = await openAccountDb();
+    chatFile('a', ...messages('a', 5));
+    const log = logger();
+    await migration(db, hooks(), log).run();
+    const phases = log.info.mock.calls
+      .filter(([, message]) => message === 'migration: phase finished')
+      .map(([fields]) => (fields as { phase: string; ms: number }).phase);
+    expect(phases).toEqual([
+      'import',
+      'verify',
+      'integrity_check',
+      'final catch-up',
+      'final roster and verify',
+    ]);
+  });
+
   it('picks up bytes written while it ran, under the pause', async () => {
     const db = await openAccountDb();
     chatFile('a', ...messages('a', 10));

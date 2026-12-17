@@ -66,6 +66,18 @@ export async function isCutOver(db: Database): Promise<boolean> {
   return JSON.parse(value) !== null;
 }
 
+/** Logs how long each phase took since the last one, so a run on real data says where its time went. */
+function phaseTimer(logger: Pick<Logger, 'info'>) {
+  let last = Date.now();
+  return {
+    done(phase: string, extra: Record<string, unknown> = {}): void {
+      const now = Date.now();
+      logger.info({ phase, ms: now - last, ...extra }, 'migration: phase finished');
+      last = now;
+    },
+  };
+}
+
 export class Migration {
   private readonly logDir: string;
   private readonly blobDir: string;
@@ -93,17 +105,20 @@ export class Migration {
   async run(): Promise<MigrationProgress> {
     const { db, hooks, logger } = this.opts;
     if (await isCutOver(db)) return this.finish('done');
+    const timer = phaseTimer(logger);
     try {
       this.state.phase = 'importing';
       await this.loadOffsets();
+      let passes = 0;
+      do passes++;
       while ((await this.importPass()) >= CONVERGED_BYTES);
+      timer.done('import', { passes });
       this.state.phase = 'verifying';
+      const fileProblems = await this.verifyFiles(this.list());
+      timer.done('verify');
       const integrity = JSON.parse(await db.read(IMPORT_VERIFY.integrity, {})) as string[];
-      const early = [
-        ...this.failures(),
-        ...(await this.verifyFiles(this.list())),
-        ...integrityProblems(integrity),
-      ];
+      timer.done('integrity_check');
+      const early = [...this.failures(), ...fileProblems, ...integrityProblems(integrity)];
       if (early.length > 0) return this.fail(early);
     } catch (error) {
       return this.crash(error);
@@ -113,12 +128,14 @@ export class Migration {
     await hooks.pause();
     try {
       await this.importPass();
+      timer.done('final catch-up');
       const roster = await importRoster(db, join(this.opts.accountDir, 'chat-index.jsonl'));
       const problems = [
         ...this.failures(),
         ...(await this.verifyFiles(this.list())),
         ...(await rosterProblems(db, roster.ids)),
       ];
+      timer.done('final roster and verify');
       if (problems.length > 0) {
         await hooks.abort();
         return this.fail(problems);
