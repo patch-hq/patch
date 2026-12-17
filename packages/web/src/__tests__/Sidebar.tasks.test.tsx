@@ -313,6 +313,31 @@ describe('Sidebar — Tasks grouping', () => {
     expect(ops()).toEqual([{ kind: 'chat.assign', chatId: 'c1', taskId: null }]);
   });
 
+  it('a selected chat dragged takes the whole selection into a task, skipping those already there', async () => {
+    setup();
+    act(() => useSelectionStore.setState({ selected: ['c1', 'c2'] }));
+    const chatDrag = dataTransfer();
+    await startDrag(screen.getByTestId('chat-row-c2'), chatDrag);
+    expect(screen.getByTestId('chat-row-c1')).toHaveClass('drag-source');
+    expect(screen.getByTestId('chat-row-c2')).toHaveClass('drag-source');
+    fireEvent.dragOver(screen.getByTestId('task-row-veg'), { dataTransfer: chatDrag });
+    expect(screen.getByTestId('drop-slot-chat')).toHaveTextContent('2 chats');
+    fireEvent.drop(screen.getByTestId('drop-slot-chat'), { dataTransfer: chatDrag });
+    expect(ops()).toEqual([{ kind: 'chat.assign', chatId: 'c2', taskId: 'veg' }]);
+    expect(useSelectionStore.getState().selected).toEqual([]);
+  });
+
+  it('a chat outside the selection is dragged alone, leaving the selection as it was', async () => {
+    setup();
+    act(() => useSelectionStore.setState({ selected: ['c1', 'c2'] }));
+    const chatDrag = dataTransfer();
+    await startDrag(screen.getByTestId('chat-row-cq'), chatDrag);
+    fireEvent.dragOver(screen.getByTestId('task-row-empty'), { dataTransfer: chatDrag });
+    fireEvent.drop(screen.getByTestId('drop-slot-chat'), { dataTransfer: chatDrag });
+    expect(ops()).toEqual([{ kind: 'chat.assign', chatId: 'cq', taskId: 'empty' }]);
+    expect(useSelectionStore.getState().selected).toEqual(['c1', 'c2']);
+  });
+
   it('a task dragged above another, or into another area, sends task.place', async () => {
     setup();
     const taskDrag = dataTransfer();

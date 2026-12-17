@@ -220,6 +220,7 @@ Moving a chat into a task: the row context menu (§ Row context menu) gains `Mov
 Every row in the Tasks view can be dragged; the grip that shows on hover at the left of a task or area marks it. The grip sits inside the sidebar column, never past its left edge, so it is not clipped.
 
 - **A chat** drops into a task anywhere on the task: its name or its chats. The whole task lights up (accent tint and outline) and a dashed slot with the chat's name opens at the end of its chats. Dropped on Unsorted, it leaves its task. Over its own task nothing lights up.
+  Dragging a row that is part of a multi-selection (§ Selecting multiple rows) takes the whole selection: every selected row fades, the slot reads `N chats`, and the drop files each of them that is not already there (or takes each out of its task on Unsorted), then clears the selection. Dragging a row outside the selection moves that row alone.
 - **A task** drops between tasks, in its own area or another: a dashed slot with its name opens where it will land, before a task when the pointer is over the top half of that task's name row and after it otherwise. Over an area header it goes first in that area; over the area's `New task` line, last. Sends `task.place`.
 - **An area** drops between areas. While one is dragged every area folds to its header, so the targets are short. Sends `area.place`.
 - What is being dragged leaves a faded, dashed hole in its place. A drop that would change nothing draws no slot and sends nothing.
