@@ -34,7 +34,7 @@ for (const [label, width] of [
     const msg = page.getByTestId('msg').filter({ hasText: 'tools inline answer' });
     const meta = msg.getByTestId('msg-meta');
     await expect(meta).toHaveCSS('opacity', '0');
-    await msg.hover();
+    await msg.locator('.content').hover();
     await expect(meta).toHaveCSS('opacity', '1');
 
     const m = await meta.boundingBox();

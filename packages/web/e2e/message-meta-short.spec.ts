@@ -34,7 +34,7 @@ for (const role of ['user', 'assistant'] as const) {
     const msg = page
       .getByTestId('msg')
       .filter({ has: page.locator('.content', { hasText: /^ok$/ }) });
-    await msg.hover();
+    await msg.locator('.content').hover();
     const box = await msg.boundingBox();
     const meta = await msg.getByTestId('msg-meta').boundingBox();
     if (!box || !meta) throw new Error('missing boxes');
