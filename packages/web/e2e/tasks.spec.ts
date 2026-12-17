@@ -314,10 +314,16 @@ test.describe('Tasks grouping', () => {
     await page.bringToFront();
     const cdp = await page.context().newCDPSession(page);
     await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true });
-    await page.getByTestId('task-tick-task-timesheet').focus();
-    await page.keyboard.press('Tab');
+    const tick = page.getByTestId('task-tick-task-timesheet');
     const add = page.getByTestId('task-new-chat-task-timesheet');
-    await expect(add).toBeFocused();
+    // A late re-render can drop focus from the tick, so Tab would start from the page top:
+    // retry focusing the tick and pressing Tab until the + takes focus.
+    await expect(async () => {
+      await tick.focus();
+      await expect(tick).toBeFocused({ timeout: 1000 });
+      await page.keyboard.press('Tab');
+      await expect(add).toBeFocused({ timeout: 1000 });
+    }).toPass({ timeout: 15000 });
     await expect(add).toBeVisible();
     // The tools fade in, so the opacity is polled rather than read once mid-transition.
     await expect
