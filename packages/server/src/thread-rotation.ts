@@ -16,13 +16,13 @@
 
 import type { Logger } from 'pino';
 import { SPECIAL_THREAD_IDS, wallClockIn } from '@patch/wire';
-import type { ChatRegistry } from './chat-registry.js';
+import type { ChatState } from './chat-state.js';
 import { accountZone, type AccountSettings } from './settings.js';
 
 const SPECIAL_THREAD_LIST: readonly string[] = Object.values(SPECIAL_THREAD_IDS);
 
 export interface ThreadRotatorDeps {
-  chats: ChatRegistry;
+  chats: Pick<ChatState, 'open'>;
   settings: () => AccountSettings;
   /** Ask this chat's host to rotate it (fire-and-forget, same shape as the
    *  Manager watcher's `deliver` — the host-link forwards it to whichever
@@ -54,7 +54,7 @@ export class ThreadRotator {
    * Called on a steady tick (mirrors `ManagerSweeper.tick`). Returns whether
    * any thread was rotated this call, which is what tests assert on.
    */
-  tick(): boolean {
+  async tick(): Promise<boolean> {
     const settings = this.deps.settings();
     if (!settings.rotationEnabled) return false;
     // The tick runs on a bare interval, so an unset zone is said and waited out
@@ -72,7 +72,7 @@ export class ThreadRotator {
     let rotatedAny = false;
     for (const chatId of SPECIAL_THREAD_LIST) {
       if (this.lastAttemptedDay.get(chatId) === today) continue;
-      const chat = this.deps.chats.get(chatId);
+      const chat = await this.deps.chats.open(chatId);
       // Not registered yet (a fresh install whose host hasn't bootstrapped
       // it) — nothing to rotate, and not "handled" either, so it's picked up
       // the moment it does exist rather than waiting for tomorrow's minute.

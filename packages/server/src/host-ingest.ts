@@ -11,9 +11,11 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Logger } from 'pino';
-import { isReservedSpecialThread, type WireEvent } from '@patch/wire';
-import { entryBranch, type ChatLogStore } from './chat-log-store.js';
-import type { ChatRegistry } from './chat-registry.js';
+import { isReservedSpecialThread, TURN_BOUNDARY_TYPES, type WireEvent } from '@patch/wire';
+import type { ChatState } from './chat-state.js';
+import { entryBranch } from './surface-entry.js';
+import type { RecordStore } from './record-store.js';
+import { QUESTION_TOOL, type Outcome } from './record-rows.js';
 import { appendDurable, writeFileDurableAsync } from '@patch/wire/numbered-log';
 
 /**
@@ -34,8 +36,8 @@ export interface IngestResult {
 }
 
 export interface HostIngestOptions {
-  chatLogStore: ChatLogStore;
-  chatRegistry: ChatRegistry;
+  records: Pick<RecordStore, 'append' | 'noteRequest'>;
+  chatState: Pick<ChatState, 'open' | 'held'>;
   logger: Pick<Logger, 'info' | 'warn' | 'error'>;
   /** Where the outbox ledger lives. Absent keeps it in memory only (tests). */
   dataDir?: string;
@@ -54,6 +56,12 @@ export class HostIngest {
   /** The highest position this process has taken per host, before it is durable: a resend of it is not taken again. */
   private readonly takenThrough = new Map<string, number>();
   private ledgerDirty = false;
+  private readonly waiting: Array<{
+    event: WireEvent;
+    resolve: (result: IngestResult) => void;
+    reject: (err: unknown) => void;
+  }> = [];
+  private committing = false;
 
   constructor(private readonly opts: HostIngestOptions) {
     this.ledgerPath = opts.dataDir ? join(opts.dataDir, 'host-outbox-ledger.json') : null;
@@ -95,34 +103,29 @@ export class HostIngest {
     );
   }
 
-  /** The frame at `position` was taken. Not acknowledged until `flush`. */
+  /** The frame at `position` is in the record. Not acknowledged until `flush`. */
   taken(hostId: string, position: number): void {
     // A host's frames are taken in order, and none is skipped: one that is not kept stops the link.
     if (position > (this.takenThrough.get(hostId) ?? -1)) this.takenThrough.set(hostId, position);
   }
 
   /**
-   * Make everything taken so far durable, then the ledger: once this resolves
-   * the host may be told `through`. Rejects when the record cannot be made
-   * durable; what was taken since the last flush is then forgotten, so the host's
-   * resend is taken again rather than skipped. The syncs run off the event loop:
-   * on a busy disk one can take seconds, and every chat waits while the loop does.
+   * Write the ledger through `through`: once this resolves the host may be told. The record itself is
+   * already durable, because a frame is `taken` only after its `record` resolved. Rejects when the ledger
+   * cannot be written; what was taken since is then forgotten, so the host's resend is taken again.
    */
   async flush(hostId: string, through: number): Promise<void> {
+    const entry = this.ledger.get(hostId);
+    if (entry === undefined) throw new Error(`host ingest: no outbox begun for ${hostId}`);
+    const was = entry.through;
+    if (through > was) {
+      entry.through = through;
+      this.ledgerDirty = true;
+    }
     try {
-      await this.opts.chatLogStore.makeDurable();
-      // What the chats' statuses were derived from what was just recorded goes to disk
-      // with it: a host is told its turn boundary is kept only once the server would
-      // still read that chat as running after a restart.
-      this.opts.chatRegistry.flush();
-      const entry = this.ledger.get(hostId);
-      if (entry === undefined) throw new Error(`host ingest: no outbox begun for ${hostId}`);
-      if (through > entry.through) {
-        entry.through = through;
-        this.ledgerDirty = true;
-      }
       await this.saveLedger();
     } catch (err) {
+      entry.through = was;
       this.takenThrough.delete(hostId);
       throw err;
     }
@@ -161,35 +164,63 @@ export class HostIngest {
     return manager !== null && manager !== fromHostId;
   }
 
+  /** Holds the frame's chat row, so what reads it while the frame is dealt with can answer without waiting. */
+  async prepare(event: WireEvent): Promise<void> {
+    const chatId = (event as { chatId?: unknown }).chatId;
+    if (typeof chatId === 'string') await this.opts.chatState.open(chatId);
+  }
+
   /**
-   * Take a host's event into the record, durably in the file (fsynced by
-   * `flush` before any acknowledgement), and say what it was. The caller shows
+   * Take a host's event into the record and say what it was. Events that arrive while a commit is on its way
+   * join the next one, so a burst of frames costs one durable write. Resolves, in the order the events were
+   * given, once the commit is on the disk; rejects, and keeps nothing, if it could not be. The caller shows
    * surfaces the event only when `broadcast`.
    */
-  record(event: WireEvent): IngestResult {
-    const { chatLogStore, chatRegistry, logger } = this.opts;
-    if (event.type === 'chat.turn_started' || event.type === 'chat.turn_ended') {
-      // A turn boundary is a fact for the record and the chat's status, not
-      // something a surface draws.
-      chatLogStore.commit(event);
-      return { verdict: 'recorded', broadcast: false };
+  record(event: WireEvent): Promise<IngestResult> {
+    // An approval is waited on, not kept: the record holds a question, and live state holds the rest.
+    if (event.type === 'chat.permission_request' && event.request.tool !== QUESTION_TOOL) {
+      this.opts.records.noteRequest(event);
     }
+    return new Promise((resolve, reject) => {
+      this.waiting.push({ event, resolve, reject });
+      if (!this.committing) void this.commit();
+    });
+  }
+
+  private async commit(): Promise<void> {
+    this.committing = true;
+    while (this.waiting.length > 0) {
+      const batch = this.waiting.splice(0);
+      try {
+        const { outcomes } = await this.opts.records.append(
+          batch.map((b) => b.event),
+          (e) => ({ activeBranchId: this.held(e)?.activeBranchId ?? undefined }),
+        );
+        batch.forEach((b, i) => b.resolve(this.result(b.event, outcomes[i]!)));
+      } catch (err) {
+        for (const b of batch) b.reject(err);
+      }
+    }
+    this.committing = false;
+  }
+
+  private held(event: WireEvent): ReturnType<ChatState['held']> {
     const chatId = (event as { chatId?: unknown }).chatId;
-    const row = typeof chatId === 'string' ? chatRegistry.get(chatId) : undefined;
-    chatLogStore.notePermission(event, row?.activeBranchId ?? undefined);
-    const outcome = chatLogStore.commit(event);
+    return typeof chatId === 'string' ? this.opts.chatState.held(chatId) : undefined;
+  }
+
+  private result(event: WireEvent, outcome: Outcome): IngestResult {
     if (outcome === 'duplicate') return { verdict: 'duplicate', broadcast: false };
     if (outcome === 'conflict') {
       const reason = `a host event (${event.type}) contradicts the committed log`;
-      logger.error({ type: event.type, chatId }, `host ingest: ${reason}; refused`);
+      this.opts.logger.error({ type: event.type }, `host ingest: ${reason}; refused`);
       return { verdict: 'refused', broadcast: false, reason };
     }
-    if (event.type === 'chat.message' && typeof chatId === 'string') {
-      const count = chatLogStore.messageCount(chatId);
-      if (count !== null) chatRegistry.setMessageCount(chatId, count);
-    }
+    // A turn boundary is a fact for the record and the chat's status, not something a surface draws.
+    if (TURN_BOUNDARY_TYPES.has(event.type)) return { verdict: 'recorded', broadcast: false };
     // A side branch's entry is kept and not broadcast: no surface draws a second
     // track live (spec/04 § Parallel branches); history reads it.
+    const row = this.held(event);
     const live = row === undefined || !offTheLiveTrack(event, row);
     return { verdict: outcome === 'ignored' ? 'ignored' : 'recorded', broadcast: live };
   }

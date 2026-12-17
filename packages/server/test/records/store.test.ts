@@ -161,11 +161,11 @@ describe('RecordStore.page', () => {
       'chat.message:2',
       'chat.message:4',
     ]);
-    expect(store.tail.openRequests('c').map((r) => (r as { requestId: string }).requestId)).toEqual(
-      ['b'],
-    );
+    expect(
+      (await store.openRequests('c')).map((r) => (r as { requestId: string }).requestId),
+    ).toEqual(['b']);
     await store.append([answer('b')]);
-    expect(store.tail.openRequests('c')).toEqual([]);
+    expect(await store.openRequests('c')).toEqual([]);
     // A page ending before the question's entry leaves it for the next one.
     expect(await types({ before: 2, limit: 10 })).toEqual(['chat.message:0']);
   });

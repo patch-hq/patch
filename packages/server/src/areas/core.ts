@@ -133,8 +133,8 @@ export async function buildCoreArea(app: FastifyInstance, opts: BuildOptions): P
   });
   // Built before the link: its ingest decides, per host frame, what the record keeps.
   const hostIngest = new HostIngest({
-    chatLogStore,
-    chatRegistry,
+    records: store.records,
+    chatState: chatRegistry,
     logger: log.child({ component: 'host-ingest' }),
     dataDir: accountDir,
     managerHostId: () => registry.managerHostId(),
@@ -164,7 +164,7 @@ export async function buildCoreArea(app: FastifyInstance, opts: BuildOptions): P
 
   // First, so every later observer reads the state this event just wrote.
   hostLink.onEvent((event) => chatRegistry.observe(event));
-  attachRecordImport(hostLink, chatLogStore, chatRegistry, log);
+  attachRecordImport(hostLink, store.records, log);
   app.addHook('onClose', async () => chatLogStore.search.close());
   void chatLogStore.search
     .catchUp(

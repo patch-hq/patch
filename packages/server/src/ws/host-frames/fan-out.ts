@@ -1,6 +1,10 @@
 import { encode, type WireEvent } from '@patch/wire';
 import type { Logger } from 'pino';
-import type { SurfaceConnections } from '../../areas/connections.js';
+import type { ConnectedSurface, SurfaceConnections } from '../../areas/connections.js';
+import type { ChatHistory } from '../history.js';
+
+/** A surface with this much unsent is not keeping up: it is dropped, and resyncs from its position. */
+export const SLOW_SURFACE_BYTES = 8 * 1024 * 1024;
 
 /**
  * Chat events a surface sees only for a chat it is watching (`chat.focus_change`,
@@ -32,10 +36,20 @@ const DETAIL_LEVEL_EVENT_TYPES: ReadonlySet<WireEvent['type']> = new Set([
 
 export interface FanOutDeps {
   logger: Logger;
+  history: Pick<ChatHistory, 'divert'>;
   connections: Pick<
     SurfaceConnections,
     'allConns' | 'sendToAll' | 'sendToSurface' | 'connectedSurfaceIds' | 'tap'
   >;
+}
+
+function sendOrDrop(conn: ConnectedSurface, wire: string): boolean {
+  if (conn.socket.bufferedAmount > SLOW_SURFACE_BYTES) {
+    conn.socket.close(1013, 'too slow');
+    return false;
+  }
+  conn.socket.send(wire);
+  return true;
 }
 
 /** Deliver one host frame to the surfaces it is for. */
@@ -70,7 +84,8 @@ export function fanOut(deps: FanOutDeps, event: WireEvent): void {
     let fanout = 0;
     for (const conn of connections.allConns()) {
       if (isDetail && !conn.watchedChats.has(chatId)) continue;
-      conn.socket.send(wire);
+      if (deps.history.divert(conn, chatId, event)) continue;
+      if (!sendOrDrop(conn, wire)) continue;
       fanout++;
     }
     logger.debug({ type: event.type, chatId, fanout, isDetail }, 'fanout chat-scoped event');

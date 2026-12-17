@@ -37,22 +37,23 @@ describe('ManagerHome', () => {
     rehomed = [];
     home = new ManagerHome({
       registry,
-      log: {
-        read: (_id: string, from: number) =>
-          events.filter((e) => (e as { seq: number }).seq > from),
-        highWater: (id: string) =>
-          Math.max(
+      records: {
+        lastMessages: async (_id: string, limit: number) =>
+          events.filter((e) => e.type === 'chat.message' && e.role !== 'system').slice(-limit),
+        facts: async (id: string) => ({
+          highWater: Math.max(
             -1,
             ...events
               .filter((e) => (e as { chatId: string }).chatId === id)
               .map((e) => (e as { seq: number }).seq),
           ),
+        }),
       } as never,
       contextWindow: () => 2,
       sendTo: (hostId, _surface, event) => sent.push([hostId, event]),
       registeredHostIds: () => registry.registeredHostIds(),
       onChanged: () => changed++,
-      rehomeThread: (chatId, hostId) => rehomed.push([chatId, hostId]),
+      rehomeThread: async (chatId, hostId) => void rehomed.push([chatId, hostId]),
     });
   });
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
@@ -64,20 +65,20 @@ describe('ManagerHome', () => {
     registry.setHostName('h2', 'Server');
   }
 
-  it('the registry stays where the user put it: nothing moves the Manager by itself', () => {
+  it('the registry stays where the user put it: nothing moves the Manager by itself', async () => {
     twoHosts();
     expect(home.current()).toBe('h1');
     expect(registry.managerHandover()).toBeNull();
   });
 
-  it('refuses an unknown host and the host that is already home', () => {
+  it('refuses an unknown host and the host that is already home', async () => {
     twoHosts();
-    expect(() => home.change('nope', '')).toThrow(ManagerHomeError);
-    expect(() => home.change('h1', '')).toThrow(/already/);
+    await expect(home.change('nope', '')).rejects.toThrow(ManagerHomeError);
+    await expect(home.change('h1', '')).rejects.toThrow(/already/);
     expect(sent).toEqual([]);
   });
 
-  it('drafts the recent conversation, leaving out system lines', () => {
+  it('drafts the recent conversation, leaving out system lines', async () => {
     twoHosts();
     events = [
       say(0, 'user', 'one'),
@@ -85,22 +86,22 @@ describe('ManagerHome', () => {
       say(2, 'assistant', 'two'),
       say(3, 'user', 'three'),
     ];
-    const draft = home.draft('h2');
+    const draft = await home.draft('h2');
     expect(draft).toContain('assistant: two');
     expect(draft).toContain('user: three');
     expect(draft).not.toContain('one');
     expect(draft).not.toContain('divider');
   });
 
-  it('drafts nothing for a Manager that has said nothing', () => {
+  it('drafts nothing for a Manager that has said nothing', async () => {
     twoHosts();
-    expect(home.draft('h2')).toBe('');
+    expect(await home.draft('h2')).toBe('');
   });
 
-  it('a change tells every host who is home and the new home to continue after the stored record', () => {
+  it('a change tells every host who is home and the new home to continue after the stored record', async () => {
     twoHosts();
     events = [say(0, 'user', 'a'), say(7, 'assistant', 'b')];
-    home.change('h2', 'summary the user approved');
+    await home.change('h2', 'summary the user approved');
     expect(home.current()).toBe('h2');
     expect(
       sent
@@ -122,31 +123,31 @@ describe('ManagerHome', () => {
     expect(changed).toBe(1);
   });
 
-  it('a change puts the special thread on the new home, so calls, devices and lists go there', () => {
+  it('a change puts the special thread on the new home, so calls, devices and lists go there', async () => {
     twoHosts();
-    home.change('h2', '');
+    await home.change('h2', '');
     expect(rehomed).toEqual([['thread_manager', 'h2']]);
   });
 
-  it('a Manager folder is a path on the old home: the move puts it back to the default, in order', () => {
+  it('a Manager folder is a path on the old home: the move puts it back to the default, in order', async () => {
     twoHosts();
     let folder = '/Users/me/work';
     const order: string[] = [];
     home = new ManagerHome({
       registry,
-      log: { read: () => [], highWater: () => -1 } as never,
+      records: { lastMessages: async () => [], facts: async () => ({ highWater: -1 }) } as never,
       contextWindow: () => 2,
       sendTo: (hostId, _surface, event) => order.push(`${event.type}→${hostId}`),
       registeredHostIds: () => registry.registeredHostIds(),
       onChanged: () => {},
-      rehomeThread: () => {},
+      rehomeThread: async () => {},
       currentFolder: () => folder,
       resetFolder: () => {
         order.push('folder reset');
         folder = '';
       },
     });
-    home.change('h2', '');
+    await home.change('h2', '');
     expect(folder).toBe('');
     // The old home stops running the Manager first; the new one starts after.
     expect(order).toEqual([
@@ -158,32 +159,32 @@ describe('ManagerHome', () => {
     expect(home.pendingFor('h2')).toMatchObject({ folderReset: '/Users/me/work' });
     // The default folder is nothing to reset.
     order.length = 0;
-    home.change('h1', '');
+    await home.change('h1', '');
     expect(order).not.toContain('folder reset');
     expect(home.pendingFor('h1')).not.toHaveProperty('folderReset');
   });
 
-  it('a new home that was offline is told again when it attaches, and the old home is not', () => {
+  it('a new home that was offline is told again when it attaches, and the old home is not', async () => {
     twoHosts();
-    home.change('h2', '');
+    await home.change('h2', '');
     expect(home.pendingFor('h2')).toMatchObject({ type: 'host.manager_handover', epoch: 1 });
     expect(home.pendingFor('h1')).toBeNull();
-    home.change('h1', '');
+    await home.change('h1', '');
     expect(home.pendingFor('h2')).toBeNull();
     expect(home.pendingFor('h1')).toMatchObject({ epoch: 2 });
   });
 
-  it('survives a restart', () => {
+  it('survives a restart', async () => {
     twoHosts();
-    home.change('h2', 'm');
+    await home.change('h2', 'm');
     const reloaded = Registry.load(dir);
     expect(reloaded.managerHostId()).toBe('h2');
     expect(reloaded.managerHandover()).toMatchObject({ epoch: 1, message: 'm' });
   });
 
-  it('reads a handover recorded before `nextSeqs`', () => {
+  it('reads a handover recorded before `nextSeqs`', async () => {
     twoHosts();
-    home.change('h2', 'm');
+    await home.change('h2', 'm');
     const file = join(dir, 'registry.json');
     const raw = JSON.parse(readFileSync(file, 'utf8'));
     delete raw.managerHandover.nextSeqs;
