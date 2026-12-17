@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
 import { buildAll } from '../../src/app.js';
 import { Registry } from '../../src/registry.js';
+import { mirrorToRoster } from './roster-rows.js';
 import { InProcessHostLink } from './in-process-host-link.js';
 
 /** A built server with one signed-in surface and a stand-in host link, for route tests. */
@@ -31,6 +32,8 @@ export async function chatApp() {
     app: built.app,
     hostLink,
     chatRegistry: built.chatRegistry,
+    store: built.store,
+    mirror: () => mirrorToRoster(built.chatRegistry, built.store.roster),
     readMarks: built.readMarks,
     notificationLog: built.notificationLog,
     connections: built.connections,

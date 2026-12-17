@@ -1,0 +1,39 @@
+import pino from 'pino';
+import { vi } from 'vitest';
+import type { WireEvent } from '@patch/wire';
+import { registerCrossHostBridge } from '../../src/cross-host.js';
+import type { QueryDeps } from '../../src/chat-query-run.js';
+import type { HostLink } from '../../src/host-link.js';
+import type { Registry } from '../../src/registry.js';
+
+/** The cross-host bridge over `deps`, with a host that asks and a record of what it was answered. */
+export function bridge(deps: QueryDeps) {
+  const sent: Array<{ hostId: string; event: WireEvent }> = [];
+  let handler: ((e: WireEvent, from: string | null) => void) | undefined;
+  const hostLink = {
+    sendTo: (hostId: string, _s: string, event: WireEvent) => sent.push({ hostId, event }),
+    isOnline: () => true,
+    onHostStatus: () => () => {},
+    onEvent: (h: typeof handler) => {
+      handler = h;
+      return () => undefined;
+    },
+  } as unknown as HostLink;
+  registerCrossHostBridge({
+    logger: pino({ level: 'silent' }),
+    hostLink,
+    registry: { isRegisteredHost: () => true } as unknown as Registry,
+    store: deps.store,
+  } as never);
+  return {
+    sent,
+    /** Delivers the request and resolves with the one response it is answered with. */
+    ask: async (event: Record<string, unknown>) => {
+      handler?.({ sourceChatId: 'x', ...event } as WireEvent, 'host-a');
+      await vi.waitFor(() => {
+        if (sent.length === 0) throw new Error('no answer yet');
+      });
+      return sent[0]!.event;
+    },
+  };
+}

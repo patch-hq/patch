@@ -14,12 +14,10 @@ import { resolveTarget } from './chat-bulk.js';
 import type { QueryDeps } from './chat-query-run.js';
 import type { NotificationLog } from './notifications/log.js';
 import type { ReadMarkStore } from './read-marks.js';
-import type { Roster } from './roster.js';
 
 export type ReadMarkRoutesDeps = QueryDeps & {
   registry: Registry;
   readMarks: ReadMarkStore;
-  roster: Pick<Roster, 'get'>;
   notificationLog: NotificationLog;
 };
 
@@ -34,7 +32,8 @@ export function registerReadMarkRoutes(app: FastifyInstance, deps: ReadMarkRoute
         }
         const resolved = await resolveTarget(deps, parsed.data.target);
         if ('mismatch' in resolved) return reply.code(409).send(resolved.mismatch);
-        const found = await Promise.all(resolved.ids.map((id) => deps.roster.get(id)));
+        if ('tooMany' in resolved) return reply.code(400).send(resolved.tooMany);
+        const found = await Promise.all(resolved.ids.map((id) => deps.store.roster.get(id)));
         const known = found.filter((row) => row !== undefined);
         const moved = read
           ? deps.readMarks.markRead(known, auth.surfaceId)

@@ -3,8 +3,8 @@
 //   GET /api/chats/search?q=<query>&exclude=<filters>&limit=<n>&offset=<n>
 //
 // Searches every chat on every host — names and the full text of what was said
-// — from the server's search index (`chat-search-index.ts`), so a chat on an
-// offline host is found like any other. `exclude` leaves whole filter groups
+// — from the database's search, so a chat on an offline host is found like any other.
+// Past the first CHAT_SEARCH_MAX_DEPTH hits there is no next page. `exclude` leaves whole filter groups
 // out of the hits; `counts` always says how many each group holds. Clients
 // that predate `exclude` send `includeArchived` / `includeHidden`, which map
 // onto it; their `fullText` is ignored, every search being full text.
@@ -19,19 +19,19 @@ import {
   CHAT_SEARCH_MAX_LIMIT,
   CHAT_SEARCH_MIN_QUERY,
   ChatSearchFilter,
-  searchFilterOf,
+  parseSearchQuery,
   type ChatSearchResponse,
+  type ChatSection,
 } from '@patch/wire';
 import type { Registry } from './registry.js';
 import type { HostLink } from './host-link.js';
-import type { ChatRegistry } from './chat-registry.js';
-import { search, type SearchDeps } from './chat-search-hits.js';
+import { runQuery, type QueryDeps } from './chat-query-run.js';
+import { toSearchHit } from './chat-search-hits.js';
 import { authed } from './http/authed.js';
 
-export interface ChatSearchRoutesDeps extends SearchDeps {
+export interface ChatSearchRoutesDeps extends QueryDeps {
   registry: Registry;
   hostLink: Pick<HostLink, 'onlineHostIds'>;
-  chatRegistry: ChatRegistry;
 }
 
 interface SearchQuery {
@@ -84,7 +84,15 @@ function excludedOf(q: SearchQuery): Set<ChatSearchFilter> {
   return excluded;
 }
 
+const FILTERS = [
+  'active',
+  'snoozed',
+  'archived',
+  'hidden',
+] as const satisfies readonly ChatSection[];
+
 export function registerChatSearchRoutes(app: FastifyInstance, deps: ChatSearchRoutesDeps): void {
+  const { roster } = deps.store;
   app.get(
     '/api/chats/search',
     authed<{ Querystring: SearchQuery }>(deps.registry, async (req, reply) => {
@@ -108,25 +116,41 @@ export function registerChatSearchRoutes(app: FastifyInstance, deps: ChatSearchR
         if (!(err instanceof BadQuery)) throw err;
         return reply.code(400).send({ error: 'invalid_query', message: err.message });
       }
-      const found = search(deps, query);
-      const searched = deps.chatRegistry.list({ section: 'all' });
-      const shown = found.hits.filter((h) => {
-        const filter = searchFilterOf(h.section);
-        return filter !== null && !excluded.has(filter);
-      });
-      const end = offset + limit;
+      const shown = FILTERS.filter((f) => !excluded.has(f));
+      const end = Math.min(offset + limit, CHAT_SEARCH_MAX_DEPTH);
+      const found =
+        shown.length === 0
+          ? { chats: [], total: 0, totalCapped: false, nextCursor: null, hits: new Map() }
+          : await runQuery(
+              deps,
+              { section: shown, text: query },
+              { limit: end - offset, skip: offset },
+            );
+      if ('error' in found) throw new Error(found.error);
+      const chatIds = [...found.hits.keys()];
+      const terms = parseSearchQuery(query);
+      const counts = Object.fromEntries(
+        await Promise.all(
+          FILTERS.map(async (section) => [
+            section,
+            chatIds.length === 0 ? 0 : (await roster.count({ section }, chatIds)).count,
+          ]),
+        ),
+      ) as ChatSearchResponse['counts'];
       const body: ChatSearchResponse = {
         query,
-        hits: found.withSnippets(shown.slice(offset, Math.min(end, CHAT_SEARCH_MAX_DEPTH))),
-        total: shown.length,
-        nextOffset: end < Math.min(shown.length, CHAT_SEARCH_MAX_DEPTH) ? end : null,
-        counts: found.counts,
-        indexing: deps.chatLogStore.search.indexing,
+        hits: found.chats
+          .map((chat) => toSearchHit(chat, found.hits.get(chat.chatId)!, terms, roster))
+          .filter((hit) => hit.section !== 'manager'),
+        total: found.total,
+        totalCapped: found.totalCapped,
+        nextOffset: found.nextCursor !== null && end < CHAT_SEARCH_MAX_DEPTH ? end : null,
+        counts,
+        indexing: null,
         hosts: hostIds().map((hostId) => ({
           hostId,
           hostName: deps.registry.hostName(hostId) ?? null,
           state: 'searched',
-          searchedChats: searched.filter((c) => c.hostId === hostId).length,
         })),
       };
       return reply.code(200).send(body);

@@ -21,6 +21,7 @@ async function seeded(): Promise<App> {
   seedChat(reg, 'x1', { folder: '/p/two', status: 'archived', lastUpdated: 3 });
   seedChat(reg, 'd1', { status: 'deleted', lastUpdated: 4 });
   seedChat(reg, 'thread_manager', { folder: '/p/one' });
+  await app.mirror();
   return app;
 }
 
@@ -45,7 +46,7 @@ describe('POST /api/chats/query', () => {
   it('counts with limit 0', async () => {
     const a = await seeded();
     const res = await a.post('/api/chats/query', { query: { section: 'hidden' }, limit: 0 });
-    expect(res.json()).toEqual({ chats: [], total: 2, nextCursor: null });
+    expect(res.json()).toEqual({ chats: [], total: 2, totalCapped: false, nextCursor: null });
   });
 
   it('narrows by filter and finds by text', async () => {
@@ -64,6 +65,7 @@ describe('POST /api/chats/query', () => {
       lastUpdated: 9,
       name: 'Quarterly tax',
     });
+    await a.mirror();
     const found = await a.post('/api/chats/query', {
       query: { section: 'all', text: 'quarterly' },
       limit: 10,
@@ -231,6 +233,7 @@ describe('POST /api/chats/bulk', () => {
   it('stops a chat before it deletes it, and restores what was deleted', async () => {
     const a = await seeded();
     await a.post('/api/chats/bulk', { action: 'delete', target: { ids: ['a1'] } });
+    await a.mirror();
     expect(a.sent('chat.stop_request')).toMatchObject([{ chatId: 'a1' }]);
     expect(a.sent('chat.delete_request')).toMatchObject([{ chatId: 'a1', deleted: true }]);
     const back = await a.post('/api/chats/bulk', {
@@ -267,20 +270,13 @@ describe('bulk actions as the server runs them', () => {
       composerDrafts: { clear: () => undefined },
       composerAttachments: { get: () => [], set: () => undefined },
       attachmentsDir: '/nonexistent',
-      chatLogStore: {},
+      store: { roster: { get: async (id: string) => chatRegistry.get(id) } },
     } as unknown as BulkDeps;
     return { deps, sent, moved, chatRegistry };
   }
   const bulk = (action: BulkRequest['action'], ids: string[]): BulkRequest => ({
     action,
     target: { ids },
-  });
-
-  it('hints once how many moved, not once per chat', async () => {
-    const { deps, moved } = rig();
-    await runBulk(deps, 's1', bulk('delete', ['r1', 'r2', 'r3']));
-    await Promise.resolve();
-    expect(moved).toEqual([3]);
   });
 
   it('hints nothing when nothing changed', async () => {

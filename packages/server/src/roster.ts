@@ -76,9 +76,8 @@ export class Roster {
     await this.db.write(ROSTER.remove, { chatId });
   }
 
-  async isSnoozed(chatId: string): Promise<boolean> {
-    const row = await this.get(chatId);
-    return row !== undefined && isSnoozedAt(row, this.now());
+  isSnoozed(chat: ChatSummary): boolean {
+    return isSnoozedAt(chat, this.now());
   }
 
   /** The newest position of the account feed; 0 before any chat has been written. */

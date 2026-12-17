@@ -18,17 +18,17 @@
 // resolves inside the turn rather than hanging.
 
 import type { Logger } from 'pino';
-import type { ChatQuery, WireEvent } from '@patch/wire';
-import { ordered } from './chat-query.js';
+import type { WireEvent } from '@patch/wire';
 import type { HostLink } from './host-link.js';
 import type { ChatRegistry } from './chat-registry.js';
 import type { Registry } from './registry.js';
 import type { ActivityReader } from './activity.js';
 import type { ChatState } from './chat-state.js';
 import type { RecordStore } from './record-store.js';
+import { answerListChats } from './chat-list.js';
 import { searchChats } from './chat-search.js';
+import type { Store } from './store.js';
 import { chatHistory, peekChat } from './agent-reads.js';
-import { pendingWork } from './pending-work.js';
 import { registerChatActionRelay, BRIDGE_SURFACE_ID } from './chat-actions-relay.js';
 import { askedAt, replyAfter } from './reply-from-record.js';
 import type { TimerService } from './timers.js';
@@ -43,6 +43,7 @@ export interface CrossHostBridgeDeps {
   activity: ActivityReader;
   records: RecordStore;
   chatState: ChatState;
+  store: Pick<Store, 'roster' | 'search'>;
   /** Voice timers and alarms; a host's voice tools act on these. */
   timers?: TimerService;
   /** What each screen shows; a host's screen tools act on these. */
@@ -114,6 +115,14 @@ export function registerCrossHostBridge(deps: CrossHostBridgeDeps): () => void {
     }
   });
 
+  /** The caller times out on its own; the reason has to be somewhere findable. */
+  const answerOrLog = (type: string, caller: string, answer: Promise<WireEvent>): void => {
+    answer.then(
+      (response) => hostLink.sendTo(caller, BRIDGE_SURFACE_ID, response),
+      (err: unknown) => logger.error({ err, from: caller }, `${type} could not be answered`),
+    );
+  };
+
   const waitForReply = async (
     event: Extract<WireEvent, { type: 'patch.reply.request' }>,
     fromHostId: string,
@@ -163,39 +172,8 @@ export function registerCrossHostBridge(deps: CrossHostBridgeDeps): () => void {
 
     if (event.type === 'patch.list_chats.request') {
       if (fromHostId === null) return;
-      const scopeQuery: ChatQuery = {
-        section:
-          event.scope === 'archived'
-            ? 'archived'
-            : event.scope === 'all'
-              ? 'all'
-              : event.scope === 'open'
-                ? ['active', 'snoozed', 'hidden']
-                : 'active',
-      };
-      const chats = ordered(chatRegistry.list(scopeQuery), scopeQuery).map((c) => ({
-        chatId: c.chatId,
-        hostId: c.hostId,
-        name: c.name,
-        preview: c.preview,
-        folder: c.folder,
-        status: c.status,
-        hidden: c.hidden,
-        snoozed: chatRegistry.isSnoozed(c),
-        job: c.jobId !== null,
-        ...(c.chatStatus !== undefined ? { chatStatus: c.chatStatus } : {}),
-        pinned: c.pinned,
-        pinnedAt: c.pinnedAt,
-        lastUpdated: c.lastUpdated,
-        statusSummary: c.statusSummary,
-        inFlight: pendingWork(c),
-      }));
-      hostLink.sendTo(fromHostId, BRIDGE_SURFACE_ID, {
-        type: 'patch.list_chats.response',
-        sourceChatId: event.sourceChatId,
-        chatCount: chats.length,
-        chats,
-      });
+      const caller = fromHostId;
+      answerOrLog(event.type, caller, answerListChats(deps, event));
       return;
     }
 
@@ -256,17 +234,13 @@ export function registerCrossHostBridge(deps: CrossHostBridgeDeps): () => void {
     if (event.type === 'patch.search_chats.request') {
       if (fromHostId === null) return;
       const caller = fromHostId;
-      try {
-        hostLink.sendTo(caller, BRIDGE_SURFACE_ID, {
-          type: 'patch.search_chats.response',
-          sourceChatId: event.sourceChatId,
-          query: event.query,
-          ...searchChats({ chatRegistry, chatLogStore }, event.query, event.limit),
-        });
-      } catch (err) {
-        // The caller times out on its own; the reason has to be somewhere findable.
-        logger.error({ err, from: caller }, 'patch.search_chats.request could not be answered');
-      }
+      const answer = searchChats(deps, event.query, event.limit).then((found) => ({
+        type: 'patch.search_chats.response' as const,
+        sourceChatId: event.sourceChatId,
+        query: event.query,
+        ...found,
+      }));
+      answerOrLog(event.type, caller, answer);
       return;
     }
 

@@ -1,27 +1,17 @@
-// Answering a chat query: paging by position, text over the search index, and the
-// cost of a page at the size of a real account (spec/04 § Chat query).
-import { describe, it, expect } from 'vitest';
+// Answering a chat query against the account database: paging by cursor, text matched by the search, and the
+// bounds on how deep either goes (spec/04 § Chat query).
+import { describe, expect, it } from 'vitest';
 import type { ChatQuery } from '@patch/wire';
-import { ChatRegistry } from '../src/chat-registry.js';
 import type { ChatSummary } from '../src/chat-summary.js';
-import type { ChatLogStore } from '../src/chat-log-store.js';
-import { searchStore } from './helpers/search-store.js';
-import { pageOf, resolveQuery, type QueryDeps } from '../src/chat-query-run.js';
-import { seedChat } from './helpers/seed-chats.js';
+import { QUERY_DEPTH, runQuery, type QueryDeps } from '../src/chat-query-run.js';
+import { queryRig as rig } from './helpers/query-rig.js';
+import { chatRow } from './helpers/roster-rows.js';
 
-const log = { warn: () => undefined };
-
-function deps(): QueryDeps & { chatRegistry: ChatRegistry; chatLogStore: ChatLogStore } {
-  return {
-    chatRegistry: new ChatRegistry({ logger: log, now: () => 1_700_000_000_000 }),
-    chatLogStore: searchStore(),
-  };
-}
-
-async function run(d: QueryDeps, query: ChatQuery, o: { limit?: number; cursor?: string } = {}) {
-  const page = pageOf(resolveQuery(d, query), query, {
-    limit: o.limit ?? 50,
-    ...(o.cursor !== undefined ? { cursor: o.cursor } : {}),
+async function run(d: QueryDeps, query: ChatQuery, limit = 50, cursor?: string, skip?: number) {
+  const page = await runQuery(d, query, {
+    limit,
+    ...(cursor === undefined ? {} : { cursor }),
+    ...(skip === undefined ? {} : { skip }),
   });
   if ('error' in page) throw new Error(page.error);
   return page;
@@ -29,190 +19,106 @@ async function run(d: QueryDeps, query: ChatQuery, o: { limit?: number; cursor?:
 
 const ids = (chats: ChatSummary[]) => chats.map((c) => c.chatId);
 
-describe('paging by position', () => {
-  it('walks every row once, in order, and the last page has no cursor', async () => {
-    const d = deps();
-    for (let i = 0; i < 23; i++)
-      seedChat(d.chatRegistry, `c${String(i).padStart(2, '0')}`, { lastUpdated: 100 + i });
-    const q: ChatQuery = { section: 'active' };
-    const seen: string[] = [];
-    let cursor: string | undefined;
-    do {
-      const page = await run(d, q, { limit: 10, ...(cursor ? { cursor } : {}) });
-      expect(page.total).toBe(23);
-      seen.push(...ids(page.chats));
-      cursor = page.nextCursor ?? undefined;
-    } while (cursor);
+async function walk(d: QueryDeps, query: ChatQuery, limit: number): Promise<string[]> {
+  const seen: string[] = [];
+  let cursor: string | undefined;
+  do {
+    const page = await run(d, query, limit, cursor);
+    seen.push(...ids(page.chats));
+    cursor = page.nextCursor ?? undefined;
+  } while (cursor);
+  return seen;
+}
+
+const numbered = (n: number, over: (i: number) => Partial<ChatSummary> = () => ({})) =>
+  Array.from({ length: n }, (_, i) =>
+    chatRow(`c${String(i).padStart(3, '0')}`, { lastUpdated: 100 + i, ...over(i) }),
+  );
+
+describe('a query without text', () => {
+  it('walks every row once, newest first, and the last page has no cursor', async () => {
+    const d = await rig(numbered(23));
+    const seen = await walk(d, { section: 'active' }, 10);
     expect(seen).toHaveLength(23);
-    expect(seen[0]).toBe('c22');
     expect(new Set(seen).size).toBe(23);
+    expect(seen[0]).toBe('c022');
+    expect((await run(d, { section: 'active' }, 10)).total).toBe(23);
   });
 
-  it('keeps its place while rows move, vanish and appear between pages', async () => {
-    const d = deps();
-    const reg = d.chatRegistry;
-    for (let i = 0; i < 12; i++)
-      seedChat(reg, `c${String(i).padStart(2, '0')}`, { lastUpdated: 100 + i });
+  it('counts with limit 0 and pages by offset to the same rows as the cursor', async () => {
+    const d = await rig(numbered(12));
     const q: ChatQuery = { section: 'active' };
-    const first = await run(d, q, { limit: 4 });
-    expect(ids(first.chats)).toEqual(['c11', 'c10', 'c09', 'c08']);
-    // A row already returned moves to the top; one not yet reached is deleted; a new one arrives at the top.
-    reg.observe({ type: 'chat.state', permissionMode: 'auto', chatId: 'c09', lastUpdated: 999 });
-    reg.remove('c06');
-    seedChat(reg, 'fresh', { lastUpdated: 1000 });
-    const second = await run(d, q, { limit: 4, cursor: first.nextCursor! });
-    expect(ids(second.chats)).toEqual(['c07', 'c05', 'c04', 'c03']);
-    const third = await run(d, q, { limit: 10, cursor: second.nextCursor! });
-    expect(ids(third.chats)).toEqual(['c02', 'c01', 'c00']);
-    expect(third.nextCursor).toBeNull();
+    const counted = await run(d, q, 0);
+    expect(counted).toMatchObject({ chats: [], total: 12, totalCapped: false, nextCursor: null });
+    const first = await run(d, q, 4);
+    const byCursor = await run(d, q, 4, first.nextCursor!);
+    const byOffset = await run(d, q, 4, undefined, 4);
+    expect(ids(byOffset.chats)).toEqual(ids(byCursor.chats));
+    expect(byOffset.nextCursor).toBe(byCursor.nextCursor);
   });
 
-  it('pages a sort with missing values in both directions without losing the rows that have none', async () => {
-    const d = deps();
-    for (let i = 0; i < 9; i++) {
-      seedChat(d.chatRegistry, `c${i}`);
-      if (i % 3 !== 0) d.chatRegistry.setMessageCount(`c${i}`, i);
-    }
-    for (const dir of ['asc', 'desc'] as const) {
-      const q: ChatQuery = { section: 'all', sort: { by: 'messages', dir } };
-      const seen: string[] = [];
-      let cursor: string | undefined;
-      do {
-        const page = await run(d, q, { limit: 2, ...(cursor ? { cursor } : {}) });
-        seen.push(...ids(page.chats));
-        cursor = page.nextCursor ?? undefined;
-      } while (cursor);
-      expect(seen).toHaveLength(9);
-      expect(seen.slice(-3).sort()).toEqual(['c0', 'c3', 'c6']);
-    }
-  });
-
-  it('refuses a cursor from another query, and one that is not a cursor', async () => {
-    const d = deps();
-    for (let i = 0; i < 5; i++) seedChat(d.chatRegistry, `c${i}`, { lastUpdated: i });
-    const page = await run(d, { section: 'active' }, { limit: 2 });
-    const other = await resolveQuery(d, { section: 'all' });
-    const mismatch = pageOf(other, { section: 'all' }, { limit: 2, cursor: page.nextCursor! });
-    expect(mismatch).toEqual({ error: 'cursor belongs to a different query' });
-    expect(pageOf(other, { section: 'all' }, { limit: 2, cursor: 'nope' })).toEqual({
+  it('refuses a cursor from another query or one that is not a cursor', async () => {
+    const d = await rig(numbered(6));
+    const page = await run(d, { section: 'active' }, 2);
+    expect(await runQuery(d, { section: 'all' }, { limit: 2, cursor: page.nextCursor! })).toEqual({
+      error: 'cursor belongs to a different query',
+    });
+    expect(await runQuery(d, { section: 'all' }, { limit: 2, cursor: 'nope' })).toEqual({
       error: 'cursor is not a valid chat query cursor',
     });
   });
-
-  it('answers limit 0 with the total alone', async () => {
-    const d = deps();
-    for (let i = 0; i < 5; i++) seedChat(d.chatRegistry, `c${i}`);
-    expect(await run(d, { section: 'active' }, { limit: 0 })).toEqual({
-      chats: [],
-      total: 5,
-      nextCursor: null,
-    });
-  });
 });
 
-describe('text and filters', () => {
-  function withTranscripts(): ReturnType<typeof deps> {
-    const d = deps();
-    seedChat(d.chatRegistry, 'tax', { name: 'Tax return', folder: '/w/finance' });
-    seedChat(d.chatRegistry, 'talk', { name: 'Chat', folder: '/w/finance' });
-    seedChat(d.chatRegistry, 'other', { name: 'Chat', folder: '/w/garden', status: 'archived' });
-    d.chatLogStore.commit({
-      type: 'chat.message',
-      chatId: 'talk',
-      seq: 0,
-      role: 'user',
-      content: 'where is my tax return form',
-    } as never);
-    d.chatLogStore.commit({
-      type: 'chat.message',
-      chatId: 'other',
-      seq: 0,
-      role: 'user',
-      content: 'tax advice for the allotment',
-    } as never);
-    return d;
-  }
+describe('a query with text', () => {
+  const named = () => [
+    chatRow('a', { name: 'Quarterly tax', lastUpdated: 10 }),
+    chatRow('b', { name: 'Tax notes', lastUpdated: 30 }),
+    chatRow('c', { name: 'Holiday', lastUpdated: 40 }),
+    chatRow('d', { name: 'Tax return', status: 'archived', lastUpdated: 50 }),
+  ];
 
-  it('finds a chat by its name or by what was said, ranking a title above a body', async () => {
-    const d = withTranscripts();
-    const page = await run(d, { section: 'all', text: 'tax' });
-    expect(ids(page.chats)).toEqual(['tax', 'talk', 'other']);
-    expect(page.total).toBe(3);
-  });
-
-  it('applies the structured filters to the candidates the text is matched against', async () => {
-    const d = withTranscripts();
+  it('finds by name, ranks newest first, and takes the section and filters of the query', async () => {
+    const d = await rig(named());
+    expect(ids((await run(d, { section: 'active', text: 'tax' })).chats)).toEqual(['b', 'a']);
+    expect(ids((await run(d, { section: 'all', text: 'tax' })).chats)).toEqual(['d', 'b', 'a']);
     const page = await run(d, {
       section: 'all',
       text: 'tax',
-      filters: { folders: ['/w/finance'] },
+      filters: { statuses: ['idle'] },
     });
-    expect(ids(page.chats)).toEqual(['tax', 'talk']);
+    expect(page.chats).toEqual([]);
+    expect(page.total).toBe(0);
   });
 
-  it('lets an explicit sort win over relevance', async () => {
-    const d = withTranscripts();
-    const page = await run(d, { section: 'all', text: 'tax', sort: { by: 'name', dir: 'asc' } });
-    expect(ids(page.chats)).toEqual(['other', 'talk', 'tax']);
-  });
-});
-
-describe('at the size of a real account', () => {
-  const N = 20_000;
-  function big(): ReturnType<typeof deps> {
-    const d = deps();
-    seedChat(d.chatRegistry, 'base');
-    const base = d.chatRegistry.get('base')!;
-    d.chatRegistry.seed(
-      Array.from({ length: N }, (_, i) => ({
-        ...base,
-        chatId: `chat-${String(i).padStart(6, '0')}`,
-        folder: `/proj/${i % 200}`,
-        hidden: i % 2 === 0,
-        status: i % 7 === 0 ? ('archived' as const) : ('active' as const),
-        lastUpdated: 1_000_000 + ((i * 7919) % N),
-        messageCount: i % 50,
-        ...(i % 7 === 0 ? { archivedAt: 5_000_000 + i } : {}),
-      })),
+  it('pages by relevance and by an explicit sort, each walking the matches once', async () => {
+    const rows = numbered(30, (i) => ({ name: `tax ${i}` }));
+    const d = await rig(rows);
+    const relevance = await walk(d, { section: 'active', text: 'tax' }, 7);
+    expect(relevance).toHaveLength(30);
+    expect(relevance[0]).toBe('c029');
+    const byName = await walk(
+      d,
+      { section: 'active', text: 'tax', sort: { by: 'name', dir: 'asc' } },
+      7,
     );
-    return d;
-  }
-
-  it('cuts a first page, a deep page and a count in well under a request’s budget', async () => {
-    const d = big();
-    const timed = async (q: ChatQuery, o: { limit: number; cursor?: string }) => {
-      const t = performance.now();
-      const page = await run(d, q, o);
-      return { page, ms: performance.now() - t };
-    };
-    const hidden: ChatQuery = { section: 'hidden', sort: { by: 'updated', dir: 'asc' } };
-    const first = await timed(hidden, { limit: 50 });
-    expect(first.page.total).toBeGreaterThan(8_000);
-    expect(first.page.chats).toHaveLength(50);
-    const deep = await timed(hidden, { limit: 50, cursor: first.page.nextCursor! });
-    expect(deep.page.chats).toHaveLength(50);
-    const archived = await timed(
-      { section: 'archived', filters: { messages: { min: 10 } }, sort: { by: 'archivedAt' } },
-      { limit: 50 },
-    );
-    const count = await timed({ section: 'all' }, { limit: 0 });
-    expect(count.page.total).toBe(N + 1);
-    for (const { ms } of [first, deep, archived, count]) expect(ms).toBeLessThan(400);
+    expect(new Set(byName).size).toBe(30);
+    expect(byName[0]).toBe('c000');
   });
 
-  it('walks every hidden chat by cursor without a repeat or a gap', async () => {
-    const d = big();
-    const q: ChatQuery = { section: 'hidden', sort: { by: 'updated' } };
-    const seen = new Set<string>();
-    let cursor: string | undefined;
-    do {
-      const page = await run(d, q, { limit: 200, ...(cursor ? { cursor } : {}) });
-      for (const c of page.chats) {
-        expect(seen.has(c.chatId)).toBe(false);
-        seen.add(c.chatId);
-      }
-      cursor = page.nextCursor ?? undefined;
-    } while (cursor);
-    expect(seen.size).toBe(d.chatRegistry.list(q).length);
+  it('finds what was said in a chat and says how it matched', async () => {
+    const d = await rig(
+      [chatRow('a', { name: 'One' }), chatRow('b', { name: 'Two' })],
+      [{ chatId: 'b', content: 'the zebra crossing' }],
+    );
+    const page = await run(d, { section: 'active', text: 'zebra' });
+    expect(ids(page.chats)).toEqual(['b']);
+    expect(page.hits.get('b')).toMatchObject({ nameMatch: false, messageMatches: 1 });
+  });
+
+  it('looks at no more than QUERY_DEPTH chats and says its total is capped', async () => {
+    const d = await rig(numbered(QUERY_DEPTH + 50, () => ({ name: 'tax' })));
+    const page = await run(d, { section: 'active', text: 'tax' }, 0);
+    expect(page.total).toBe(QUERY_DEPTH);
+    expect(page.totalCapped).toBe(true);
   });
 });

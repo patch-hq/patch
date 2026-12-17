@@ -137,6 +137,8 @@ export type ChatQueryRequest = z.infer<typeof ChatQueryRequest>;
 export interface ChatQueryResponse<Row = unknown> {
   chats: Row[];
   total: number;
+  /** The query matches more than `total`: show it as "10,000+". Absent from servers that count exactly. */
+  totalCapped?: boolean;
   /** `null` on the last page. */
   nextCursor: string | null;
 }

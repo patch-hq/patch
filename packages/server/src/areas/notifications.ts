@@ -55,7 +55,10 @@ export function buildNotificationsArea(
     hostLink,
   } = core;
 
-  const isChatSnoozed = (chatId: string): Promise<boolean> => core.store.roster.isSnoozed(chatId);
+  const isChatSnoozed = async (chatId: string): Promise<boolean> => {
+    const row = await core.store.roster.get(chatId);
+    return row !== undefined && core.store.roster.isSnoozed(row);
+  };
   const router = new NotificationRouter({
     announce: (a) => devices.control.announce(a),
     logger: log.child({ component: 'notification-router' }),
