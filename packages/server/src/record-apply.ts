@@ -238,14 +238,17 @@ export interface Applied {
   before: Record<string, number>;
 }
 
+/** Applies the rows in order, inside the transaction the caller holds. */
+export function applyRows(tx: Tx, rows: Row[], blobDir: string): Applied {
+  const before: Record<string, number> = {};
+  const outcomes = rows.map((row) => {
+    before[row.chatId] ??= maxSeq(tx, row.chatId);
+    return apply(tx, row, blobDir);
+  });
+  return { outcomes, before };
+}
+
 export const RECORD_WRITE = defineOps('record', {
   /** Applies the rows in order. Used by the live path and by the importer alike. */
-  apply: (tx, p: { rows: Row[]; blobDir: string }): Applied => {
-    const before: Record<string, number> = {};
-    const outcomes = p.rows.map((row) => {
-      before[row.chatId] ??= maxSeq(tx, row.chatId);
-      return apply(tx, row, p.blobDir);
-    });
-    return { outcomes, before };
-  },
+  apply: (tx, p: { rows: Row[]; blobDir: string }): Applied => applyRows(tx, p.rows, p.blobDir),
 });

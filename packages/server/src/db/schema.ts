@@ -145,6 +145,18 @@ const MESSAGES = `
   END;
 `;
 
+/** Where the one-off import from the old jsonl store has got to, so it can resume and so step 3 knows it finished. */
+const IMPORT = `
+  CREATE TABLE import_files (
+    file TEXT PRIMARY KEY,
+    offset INTEGER NOT NULL,
+    skipped INTEGER NOT NULL,
+    replaced INTEGER NOT NULL,
+    verified_offset INTEGER NOT NULL
+  ) WITHOUT ROWID;
+  CREATE TABLE import_state (name TEXT PRIMARY KEY, value INTEGER NOT NULL) WITHOUT ROWID;
+`;
+
 export const MIGRATIONS: Migration[] = [
-  { version: 1, up: (db) => db.exec(CHATS + CHATS_FTS + EVENTS + MESSAGES) },
+  { version: 1, up: (db) => db.exec(CHATS + CHATS_FTS + EVENTS + MESSAGES + IMPORT) },
 ];
