@@ -17,9 +17,19 @@ object CallAudio {
   /** A headset is any Bluetooth or wired output. */
   fun isHeadset(kind: String): Boolean = kind == BLUETOOTH || kind == WIRED
 
-  /** Where a call starts: a headset if one is offered, else the earpiece; null when neither is. */
+  /** Where a call starts: a headset if one is offered, else the speaker, else the earpiece; null when none is. */
   fun <T> chooseStarting(offered: List<T>, kindOf: (T) -> String): T? =
-    offered.firstOrNull { isHeadset(kindOf(it)) } ?: offered.firstOrNull { kindOf(it) == EARPIECE }
+    offered.firstOrNull { isHeadset(kindOf(it)) }
+      ?: offered.firstOrNull { kindOf(it) == SPEAKER }
+      ?: offered.firstOrNull { kindOf(it) == EARPIECE }
+
+  /**
+   * The phone's own output a call belongs on: the earpiece while held to the ear, the speaker
+   * otherwise. Null when the call is on a headset or other output, which the phone's position
+   * does not decide.
+   */
+  fun phoneOutputFor(near: Boolean, currentKind: String?): String? =
+    if (currentKind == EARPIECE || currentKind == SPEAKER) (if (near) EARPIECE else SPEAKER) else null
 
   /** [current] is an output's id; null until Android has said. */
   data class Snapshot(val outputs: List<CallOutput> = emptyList(), val current: String? = null)
@@ -28,6 +38,9 @@ object CallAudio {
 
   /** Told of every change once the current output is known. */
   @Volatile var listener: ((Snapshot) -> Unit)? = null
+
+  /** The kind of the output in use, null until Android has said. */
+  fun currentKind(): String? = snapshot.outputs.firstOrNull { it.id == snapshot.current }?.kind
 
   fun offered(outputs: List<CallOutput>) = publish(snapshot.copy(outputs = outputs))
 

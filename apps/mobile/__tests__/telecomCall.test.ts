@@ -46,6 +46,13 @@ describe('the call is a Telecom call', () => {
     expect(telecom).toContain('preferredStartingCallEndpoint = CallAudio.chooseStarting(starting');
   });
 
+  it('follows the proximity sensor between the speaker and the earpiece, screen off at the ear', () => {
+    expect(telecom).toContain('CallProximity(context)');
+    expect(telecom).toContain('CallAudio.phoneOutputFor(near, CallAudio.currentKind())');
+    expect(telecom).toContain('proximity.screenOffWhenNear(');
+    expect(telecom).toContain('proximity.stop()');
+  });
+
   it('publishes the outputs Android offers and the one in use, and moves the call on request', () => {
     expect(telecom).toContain('CallAudio.offered(');
     expect(telecom).toContain('CallAudio.using(');

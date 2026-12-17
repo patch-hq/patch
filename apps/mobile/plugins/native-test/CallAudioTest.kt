@@ -9,8 +9,26 @@ class CallAudioTest {
     CallAudio.chooseStarting(kinds.toList()) { it }
 
   @Test
-  fun aCallStartsOnTheEarpieceWhenNothingElseIsConnected() {
-    assertEquals("earpiece", starting("speaker", "earpiece"))
+  fun aCallStartsOnTheSpeakerWhenNothingElseIsConnected() {
+    assertEquals("speaker", starting("earpiece", "speaker"))
+  }
+
+  @Test
+  fun aCallStartsOnTheEarpieceWhenThereIsNoSpeaker() {
+    assertEquals("earpiece", starting("earpiece", "other"))
+  }
+
+  @Test
+  fun thePhoneIsHeldToTheEarOnTheEarpieceAndAwayOnTheSpeaker() {
+    assertEquals("earpiece", CallAudio.phoneOutputFor(true, "speaker"))
+    assertEquals("speaker", CallAudio.phoneOutputFor(false, "earpiece"))
+  }
+
+  @Test
+  fun theHeldPositionDoesNotMoveACallOffAHeadset() {
+    assertNull(CallAudio.phoneOutputFor(true, "bluetooth"))
+    assertNull(CallAudio.phoneOutputFor(false, "wired"))
+    assertNull(CallAudio.phoneOutputFor(true, null))
   }
 
   @Test

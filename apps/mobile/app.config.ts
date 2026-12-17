@@ -33,7 +33,7 @@ const EAS_PROJECT_ID = '07ef948a-199a-4689-ad8b-24d6b87300c4';
 const config: ExpoConfig = {
   name: 'Patch',
   slug: 'patch',
-  version: '0.3.10',
+  version: '0.3.11',
   icon: './assets/icon.png',
   orientation: 'portrait',
   scheme: 'patch',
@@ -230,7 +230,11 @@ const config: ExpoConfig = {
   // it without (Telecom owns the call's focus); PatchVoiceMic.start takes that
   // flag, so this JS must not reach a 0.3.9 APK. PatchVoiceAudioService.selectOutput
   // settles on Android's answer to the route change (it rejected nothing before).
-  runtimeVersion: '0.3.10',
+  //
+  // 0.3.11: a call starts on the speaker and follows the proximity sensor (new
+  // CallProximity in the native call code); no JS depends on it, but the native
+  // code changed.
+  runtimeVersion: '0.3.11',
   updates: {
     // Never contacted. The app points the updater at ITS server once paired
     // (src/lib/otaUpdates.ts), and nothing checks before that: there is no
