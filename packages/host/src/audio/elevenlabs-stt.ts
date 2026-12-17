@@ -14,7 +14,7 @@
 // quota failure is an error that reaches the user. Nothing here answers with
 // another provider.
 
-import { throwIfProviderLimit } from './providerLimits.js';
+import { providerFetch, refusalFrom } from './providerRefusal.js';
 import WebSocket from 'ws';
 import type { Logger } from 'pino';
 import { pcm16ToWav, type LiveTranscriptStream, type WhisperBackend } from './whisper.js';
@@ -170,7 +170,7 @@ export class ScribeRealtimeStream implements LiveTranscriptStream {
       this.onMessage(msg);
     });
     ws.on('unexpected-response', (_req, res) => {
-      this.fail(`ElevenLabs refused the connection (HTTP ${res.statusCode ?? '?'})`);
+      this.fail(refusalFrom('ElevenLabs', res.statusCode ?? 0, '').message);
     });
     ws.on('error', (err: Error) => this.fail(`ElevenLabs connection failed: ${err.message}`));
     ws.on('close', (code: number, reason: Buffer) => {
@@ -509,23 +509,11 @@ export class ElevenLabsScribeBackend implements WhisperBackend {
       `clip.${format}`,
     );
     const doFetch = this.opts.fetchImpl ?? fetch;
-    let res: Response;
-    try {
-      res = await doFetch(SCRIBE_URL, {
-        method: 'POST',
-        headers: { 'xi-api-key': apiKey },
-        body: form,
-      });
-    } catch (err) {
-      throw new ScribeError(`ElevenLabs transcription request failed: ${(err as Error).message}`);
-    }
-    if (!res.ok) {
-      const body = await res.text().catch(() => '');
-      throwIfProviderLimit('elevenlabs', { status: res.status, text: body });
-      throw new ScribeError(
-        `ElevenLabs transcription failed: HTTP ${res.status}${body ? `: ${body.slice(0, 300)}` : ''}`,
-      );
-    }
+    const res = await providerFetch('ElevenLabs', doFetch, SCRIBE_URL, {
+      method: 'POST',
+      headers: { 'xi-api-key': apiKey },
+      body: form,
+    });
     const json = (await res.json()) as { text?: unknown };
     if (typeof json.text !== 'string') {
       throw new ScribeError('ElevenLabs transcription returned no transcript');
@@ -555,23 +543,11 @@ export class ElevenLabsScribeBackend implements WhisperBackend {
       'clip.wav',
     );
     const doFetch = this.opts.fetchImpl ?? fetch;
-    let res: Response;
-    try {
-      res = await doFetch(SCRIBE_URL, {
-        method: 'POST',
-        headers: { 'xi-api-key': apiKey },
-        body: form,
-      });
-    } catch (err) {
-      throw new ScribeError(`ElevenLabs transcription request failed: ${(err as Error).message}`);
-    }
-    if (!res.ok) {
-      const body = await res.text().catch(() => '');
-      throwIfProviderLimit('elevenlabs', { status: res.status, text: body });
-      throw new ScribeError(
-        `ElevenLabs transcription failed: HTTP ${res.status}${body ? `: ${body.slice(0, 300)}` : ''}`,
-      );
-    }
+    const res = await providerFetch('ElevenLabs', doFetch, SCRIBE_URL, {
+      method: 'POST',
+      headers: { 'xi-api-key': apiKey },
+      body: form,
+    });
     const json = (await res.json()) as { words?: unknown };
     if (!Array.isArray(json.words)) {
       throw new ScribeError('ElevenLabs transcription returned no words');

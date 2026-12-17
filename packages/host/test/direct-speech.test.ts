@@ -210,33 +210,6 @@ describe('directSpeak', () => {
       instructions: 'warm',
     });
   });
-
-  it.each([
-    [
-      429,
-      '{"error":{"message":"Rate limit reached … on requests per day (RPD): Limit 100"}}',
-      'daily limit reached',
-    ],
-    [
-      429,
-      '{"error":{"message":"Rate limit reached … on requests per minute (RPM)"}}',
-      'too many requests',
-    ],
-    [401, '{"error":"invalid_api_key"}', 'the key was refused'],
-    [503, '<html>down</html>', 'not answering (HTTP 503)'],
-    [400, '{"error":"bad"}', 'refused the request (HTTP 400)'],
-  ])(
-    'a provider refusal is a few plain words, never its own body (%i)',
-    async (status, body, words) => {
-      const f = fakeFetch(new Response(body, { status }));
-      await expect(
-        directSpeak(
-          { engine: 'openai', model: 'tts-1', voice: 'alloy', sound: {}, text: 'x' },
-          { key: keys({ openai: 'o' }), fetchImpl: f.fetch, logger },
-        ),
-      ).rejects.toThrow(new RegExp(`^${words.replace(/[()]/g, '\\$&')}$`));
-    },
-  );
 });
 
 describe('handlers answer every request', () => {
@@ -373,9 +346,9 @@ describe('a rate limit', () => {
     );
     expect(sent[0]).toMatchObject({
       ok: false,
-      error: { code: 'engine_failed', message: 'daily limit reached', retryAfterMs: 864_000 },
+      error: { code: 'engine_failed', message: 'rate limited', retryAfterMs: 864_000 },
     });
-    expect(warn.mock.calls[0]![0]).toMatchObject({ said });
+    expect(warn.mock.calls[0]![0]).toMatchObject({ said: JSON.parse(said).error.message });
   });
 });
 

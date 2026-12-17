@@ -6,11 +6,11 @@
 // NO FALLBACK: no key, no voice, a refusal (bad key, no credits) or a stream
 // that dies part-way all throw with the provider's own words.
 
+import { providerFetch } from './providerRefusal.js';
 import type { Logger } from 'pino';
 import { OPENAI_TTS_VOICES } from '@patch/wire/audio';
 import type { TtsVoice } from '@patch/wire';
 import { readKey, type KeySource } from './keySource.js';
-import { throwIfProviderLimit } from './providerLimits.js';
 import {
   bodyBytes,
   synthesisFromBytes,
@@ -41,24 +41,6 @@ export interface CreateOpenAiTtsOptions {
   fetchImpl?: typeof fetch;
   url?: string;
   now?: () => number;
-}
-
-/** OpenAI's own explanation of a refusal: its error code and message, or the bare status. */
-async function refusal(res: Response): Promise<{ text: string; errorCode?: string }> {
-  const body = await res.text().catch(() => '');
-  let detail = body.slice(0, 300);
-  let errorCode: string | undefined;
-  try {
-    const j = JSON.parse(body) as { error?: { message?: string; code?: string; type?: string } };
-    if (j.error?.message) detail = j.error.message;
-    errorCode = j.error?.code ?? j.error?.type;
-  } catch {
-    // Not JSON: the raw text above stands.
-  }
-  return {
-    text: `HTTP ${res.status}${detail ? `: ${detail}` : ''}`,
-    ...(errorCode !== undefined ? { errorCode } : {}),
-  };
 }
 
 export class OpenAiTtsBackend implements TtsBackend {
@@ -102,27 +84,17 @@ export class OpenAiTtsBackend implements TtsBackend {
       );
     }
     const abort = new AbortController();
-    let res: Response;
-    try {
-      res = await this.fetchImpl(this.url, {
-        method: 'POST',
-        headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
-        body: JSON.stringify({
-          model: OPENAI_TTS_MODEL,
-          voice,
-          input: text,
-          response_format: 'pcm',
-        }),
-        signal: abort.signal,
-      });
-    } catch (err) {
-      throw new OpenAiTtsError(`OpenAI request failed: ${(err as Error).message}`);
-    }
-    if (!res.ok) {
-      const why = await refusal(res);
-      throwIfProviderLimit('openai', { status: res.status, ...why });
-      throw new OpenAiTtsError(`OpenAI refused speech: ${why.text}`);
-    }
+    const res = await providerFetch('OpenAI', this.fetchImpl, this.url, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        model: OPENAI_TTS_MODEL,
+        voice,
+        input: text,
+        response_format: 'pcm',
+      }),
+      signal: abort.signal,
+    });
     if (res.body === null) throw new OpenAiTtsError('OpenAI returned no audio stream');
     this.opts.logger.info(
       { model: OPENAI_TTS_MODEL, characters: text.length },

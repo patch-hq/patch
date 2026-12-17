@@ -92,7 +92,7 @@ export const CUE_MS: Readonly<Record<CallCue, number>> = {
   paused: 600,
   ended: 750,
   switched: 500,
-  failed: 300,
+  failed: 700,
 };
 
 /** Slack for the player starting a little after the press. */

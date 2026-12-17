@@ -40,7 +40,7 @@ describe('fetchConversationCharge', () => {
   it('throws on an HTTP error', async () => {
     await expect(
       fetchConversationCharge({ apiKey: 'k', fetchImpl: reply({}, 401) }, 'c'),
-    ).rejects.toThrow(/HTTP 401/);
+    ).rejects.toThrow('ElevenLabs: the key was refused');
   });
 });
 
@@ -59,7 +59,7 @@ describe('fetchPlanCredits', () => {
 
   it('throws when the permission is missing', async () => {
     await expect(fetchPlanCredits({ apiKey: 'k', fetchImpl: reply({}, 401) })).rejects.toThrow(
-      /HTTP 401/,
+      'ElevenLabs: the key was refused',
     );
   });
 });

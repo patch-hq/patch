@@ -442,13 +442,13 @@ describe('readVoiceCatalog', () => {
       readVoiceCatalog('anthropic', 'bad', {
         fetchImpl: fakeFetch({ '/v1/models': new Response('invalid x-api-key', { status: 401 }) }),
       }),
-    ).rejects.toThrow('Anthropic model list failed: HTTP 401 — invalid x-api-key');
+    ).rejects.toThrow('Anthropic: the key was refused');
   });
 
   test('a failed read throws with the provider’s reason, never an empty list', async () => {
     const fetchImpl = fakeFetch({ '/v1/models': new Response('bad key', { status: 401 }) });
     await expect(readVoiceCatalog('openai', 'o-key', { fetchImpl })).rejects.toThrow(
-      'OpenAI model list failed: HTTP 401 — bad key',
+      'OpenAI: the key was refused',
     );
   });
 });
@@ -486,7 +486,7 @@ describe('VoiceCatalogStore', () => {
     });
     expect(onError).toHaveBeenCalledWith(
       'gemini',
-      expect.stringContaining('Gemini model list failed'),
+      expect.stringContaining('Gemini: refused the request (HTTP 404)'),
     );
     keys['openai'] = undefined;
     await store.refresh('openai');

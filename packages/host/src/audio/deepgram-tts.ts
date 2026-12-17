@@ -17,10 +17,10 @@
 // text, or a socket that closes before the reply is spoken all throw with
 // Deepgram's own words.
 
+import { providerFetch } from './providerRefusal.js';
 import type { Logger } from 'pino';
 import type { TtsVoice } from '@patch/wire';
 import { readKey, type KeySource } from './keySource.js';
-import { throwIfProviderLimit } from './providerLimits.js';
 import { socketReply, type SocketEvent } from './socket-reply.js';
 import {
   bodyBytes,
@@ -53,18 +53,6 @@ export interface CreateDeepgramTtsOptions {
   apiUrl?: string;
   wsUrl?: string;
   now?: () => number;
-}
-
-/** Deepgram's own explanation of a refusal, or the bare status. */
-function refusalText(status: number, body: string): string {
-  let detail = body.slice(0, 300);
-  try {
-    const j = JSON.parse(body) as { err_msg?: string; reason?: string; message?: string };
-    detail = j.err_msg ?? j.reason ?? j.message ?? detail;
-  } catch {
-    // Not JSON: the raw text above stands.
-  }
-  return `HTTP ${status}${detail ? `: ${detail}` : ''}`;
 }
 
 /** The Aura-2 model of Deepgram's model list, as one voice. */
@@ -161,20 +149,9 @@ export class DeepgramTtsBackend implements TtsBackend {
 
   /** Deepgram's Aura-2 voices, from its model list; its documented default first, then English. */
   async listVoices(): Promise<TtsVoice[]> {
-    let res: Response;
-    try {
-      res = await this.fetchImpl(`${this.apiUrl}/v1/models`, {
-        headers: { authorization: `Token ${this.key()}` },
-      });
-    } catch (err) {
-      if (err instanceof DeepgramTtsError) throw err;
-      throw new DeepgramTtsError(`Deepgram model list failed: ${(err as Error).message}`);
-    }
-    if (!res.ok) {
-      throw new DeepgramTtsError(
-        `Deepgram model list refused: ${refusalText(res.status, await res.text().catch(() => ''))}`,
-      );
-    }
+    const res = await providerFetch('Deepgram', this.fetchImpl, `${this.apiUrl}/v1/models`, {
+      headers: { authorization: `Token ${this.key()}` },
+    });
     const body = (await res.json()) as { tts?: DeepgramModel[] };
     if (!Array.isArray(body.tts)) {
       throw new DeepgramTtsError('Deepgram model list had no speech models');
@@ -189,25 +166,17 @@ export class DeepgramTtsBackend implements TtsBackend {
     const key = this.key();
     const model = DeepgramTtsBackend.voice(voice);
     const abort = new AbortController();
-    let res: Response;
-    try {
-      res = await this.fetchImpl(
-        `${this.apiUrl}/v1/speak?model=${encodeURIComponent(model)}&${AUDIO_PARAMS}&container=none`,
-        {
-          method: 'POST',
-          headers: { authorization: `Token ${key}`, 'content-type': 'application/json' },
-          body: JSON.stringify({ text }),
-          signal: abort.signal,
-        },
-      );
-    } catch (err) {
-      throw new DeepgramTtsError(`Deepgram request failed: ${(err as Error).message}`);
-    }
-    if (!res.ok) {
-      const why = refusalText(res.status, await res.text().catch(() => ''));
-      throwIfProviderLimit('deepgram', { status: res.status, text: why });
-      throw new DeepgramTtsError(`Deepgram refused speech: ${why}`);
-    }
+    const res = await providerFetch(
+      'Deepgram',
+      this.fetchImpl,
+      `${this.apiUrl}/v1/speak?model=${encodeURIComponent(model)}&${AUDIO_PARAMS}&container=none`,
+      {
+        method: 'POST',
+        headers: { authorization: `Token ${key}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ text }),
+        signal: abort.signal,
+      },
+    );
     if (res.body === null) throw new DeepgramTtsError('Deepgram returned no audio stream');
     this.usage(model, text.length);
     return synthesisFromBytes(
@@ -231,7 +200,6 @@ export class DeepgramTtsBackend implements TtsBackend {
       end: { type: 'Flush' },
       close: { type: 'Close' },
       read: readDeepgram,
-      refusal: refusalText,
       makeError: (m) => new DeepgramTtsError(m),
       bill: (characters) => this.usage(model, characters),
       logger: this.opts.logger,

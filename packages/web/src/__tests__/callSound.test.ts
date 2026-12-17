@@ -121,7 +121,7 @@ describe('call sounds', () => {
     expect(notesOf('ended')).toEqual([783.99, 659.25, 523.25]);
     expect(notesOf('passed-to-agent')).toEqual([196]);
     expect(notesOf('paused')).toEqual([659.25, 523.25]);
-    expect(notesOf('failed')).toEqual([330, 330, 247]);
+    expect(notesOf('failed')).toEqual([587.33, 493.88]);
     // A provider's session limit: a soft rising fourth, unlike the connected sound.
     expect(notesOf('switched')).toEqual([440, 587.33]);
   });

@@ -73,15 +73,6 @@ export class ProviderLimitError extends Error {
   }
 }
 
-/**
- * Throw the limit error when `failure` is one; otherwise return, and the
- * caller raises its own error. For the sites that read an HTTP refusal.
- */
-export function throwIfProviderLimit(provider: LimitedProvider, failure: ProviderFailure): void {
-  const limit = providerLimitFrom(provider, failure);
-  if (limit !== null) throw new ProviderLimitError(limit);
-}
-
 /** The `audio.error` for a failure: the limit sentence when it is one, else `fallback`'s code and words. */
 export function audioErrorFor(
   err: unknown,

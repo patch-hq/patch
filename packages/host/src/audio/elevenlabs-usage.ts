@@ -4,6 +4,7 @@
 // down; a lookup that fails throws and the caller says so (NO FALLBACK).
 
 import { ELEVENLABS_API_BASE, type ElevenLabsFetch } from './elevenlabs-agent.js';
+import { providerFetch } from './providerRefusal.js';
 
 export interface ConversationCharge {
   credits: number;
@@ -29,15 +30,17 @@ interface Deps {
 
 async function get(deps: Deps, path: string): Promise<unknown> {
   const doFetch: ElevenLabsFetch = deps.fetchImpl ?? ((u, i) => fetch(u, i));
-  const res = await doFetch(`${deps.apiBase ?? ELEVENLABS_API_BASE}${path}`, {
-    method: 'GET',
-    headers: { 'xi-api-key': deps.apiKey },
-    signal: AbortSignal.timeout(20_000),
-  });
-  const text = await res.text();
-  if (!res.ok)
-    throw new Error(`ElevenLabs GET ${path} → HTTP ${res.status}: ${text.slice(0, 300)}`);
-  return JSON.parse(text);
+  const res = await providerFetch(
+    'ElevenLabs',
+    doFetch,
+    `${deps.apiBase ?? ELEVENLABS_API_BASE}${path}`,
+    {
+      method: 'GET',
+      headers: { 'xi-api-key': deps.apiKey },
+      signal: AbortSignal.timeout(20_000),
+    },
+  );
+  return JSON.parse(await res.text());
 }
 
 /**

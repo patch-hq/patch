@@ -9,23 +9,14 @@
 // ends with neither words nor a tool call is a failure, never an empty reply.
 
 import type { KeyedLocalProvider, LocalModel } from '@patch/wire/audio';
-import { anthropicKeyHeaders, providerKeyInfo } from '@patch/wire';
+import { anthropicKeyHeaders, providerKeyInfo, providerName } from '@patch/wire';
 import { readKey, type KeySource } from './keySource.js';
-import { throwIfProviderLimit } from './providerLimits.js';
+import { providerFetch } from './providerRefusal.js';
 import type { EngineTokens } from './voiceCost.js';
 import type { DeclaredTool } from './voiceAgentCall.js';
 
 export class CascadeModelError extends Error {
   override readonly name = 'CascadeModelError';
-  /** The provider's HTTP status and own words, when it refused the request. */
-  readonly refusal: { status: number; said: string } | undefined;
-  constructor(
-    message: string,
-    opts: ErrorOptions & { refusal?: { status: number; said: string } } = {},
-  ) {
-    super(message, opts.cause === undefined ? undefined : { cause: opts.cause });
-    this.refusal = opts.refusal;
-  }
 }
 
 /** One message of the conversation the text model is given. */
@@ -102,31 +93,6 @@ interface ChatChunk {
   } | null;
 }
 
-async function refusal(provider: KeyedLocalProvider, res: Response): Promise<never> {
-  const body = await res.text().catch(() => '');
-  let detail = body.slice(0, 300);
-  let errorCode: string | undefined;
-  try {
-    const parsed = JSON.parse(body) as unknown;
-    const j = (Array.isArray(parsed) ? parsed[0] : parsed) as {
-      error?: { message?: string; code?: string | number; type?: string; status?: string };
-    };
-    if (j.error?.message) detail = j.error.message;
-    errorCode = String(j.error?.code ?? j.error?.status ?? j.error?.type ?? '');
-  } catch {
-    // Not JSON: the raw text above stands.
-  }
-  throwIfProviderLimit(provider, {
-    status: res.status,
-    ...(errorCode !== undefined ? { errorCode } : {}),
-    text: detail,
-  });
-  throw new CascadeModelError(
-    `${provider} chat failed: HTTP ${res.status}${detail ? `: ${detail}` : ''}`,
-    { refusal: { status: res.status, said: detail } },
-  );
-}
-
 /** The refusal for a model whose provider the account holds no key for. */
 function missingKey(provider: KeyedLocalProvider): string {
   return `The account has no ${providerKeyInfo(provider).label} key. Add it in Settings → Connected services.`;
@@ -142,7 +108,7 @@ export function openAiChatModel(opts: OpenAiChatModelOptions): CascadeModel {
       if (key === undefined) {
         throw new CascadeModelError(missingKey(opts.provider));
       }
-      const res = await doFetch(url, {
+      const res = await providerFetch(providerName(opts.provider), doFetch, url, {
         method: 'POST',
         signal: req.signal,
         headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
@@ -162,7 +128,6 @@ export function openAiChatModel(opts: OpenAiChatModelOptions): CascadeModel {
           ...(opts.reasoningEffort !== undefined ? { reasoning_effort: opts.reasoningEffort } : {}),
         }),
       });
-      if (!res.ok) await refusal(opts.provider, res);
       if (!res.body) throw new CascadeModelError(`${opts.provider} chat returned no body`);
       const calls = new Map<number, ModelToolCall>();
       let sawOutput = false;
@@ -315,7 +280,7 @@ export function anthropicChatModel(opts: AnthropicChatModelOptions): CascadeMode
       const key = readKey(opts.apiKey);
       if (key === undefined) throw new CascadeModelError(missingKey('anthropic'));
       const { system, messages } = toAnthropicMessages(req.messages);
-      const res = await doFetch(url, {
+      const res = await providerFetch('Anthropic', doFetch, url, {
         method: 'POST',
         signal: req.signal,
         headers: {
@@ -341,7 +306,6 @@ export function anthropicChatModel(opts: AnthropicChatModelOptions): CascadeMode
             : {}),
         }),
       });
-      if (!res.ok) await refusal('anthropic', res);
       if (!res.body) throw new CascadeModelError('anthropic chat returned no body');
       const calls = new Map<number, ModelToolCall>();
       let sawOutput = false;

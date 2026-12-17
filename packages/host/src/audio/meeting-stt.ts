@@ -6,6 +6,7 @@
 // NO SILENT FALLBACK: a missing key or a failed request throws and fails the clip;
 // it is never answered by quietly transcribing locally instead.
 
+import { providerFetch } from './providerRefusal.js';
 import type { Logger } from 'pino';
 import { readKey, type KeySource } from './keySource.js';
 import type { ScribeSpeakerRun } from './elevenlabs-stt.js';
@@ -33,13 +34,6 @@ export interface MeetingSttOptions {
 
 function bytes(b: Buffer): Uint8Array {
   return new Uint8Array(b.buffer, b.byteOffset, b.byteLength);
-}
-
-async function failure(what: string, res: Response): Promise<MeetingSttError> {
-  const body = await res.text().catch(() => '');
-  return new MeetingSttError(
-    `${what} failed: HTTP ${res.status}${body ? `: ${body.slice(0, 300)}` : ''}`,
-  );
 }
 
 /** Consecutive stretches by the same speaker are one run; empty ones go. */
@@ -76,17 +70,11 @@ export class DeepgramMeetingBackend implements DiarisedClipEngine {
       diarize: 'true',
       utterances: 'true',
     }).toString()}`;
-    let res: Response;
-    try {
-      res = await (this.opts.fetchImpl ?? fetch)(url, {
-        method: 'POST',
-        headers: { Authorization: `Token ${apiKey}`, 'Content-Type': 'audio/wav' },
-        body: bytes(wav),
-      });
-    } catch (err) {
-      throw new MeetingSttError(`Deepgram transcription request failed: ${(err as Error).message}`);
-    }
-    if (!res.ok) throw await failure('Deepgram transcription', res);
+    const res = await providerFetch('Deepgram', this.opts.fetchImpl ?? fetch, url, {
+      method: 'POST',
+      headers: { Authorization: `Token ${apiKey}`, 'Content-Type': 'audio/wav' },
+      body: bytes(wav),
+    });
     const json = (await res.json()) as {
       results?: { utterances?: Array<{ speaker?: unknown; transcript?: unknown }> };
     };
@@ -120,49 +108,44 @@ export class AssemblyAiMeetingBackend implements DiarisedClipEngine {
   readonly costModel = ASSEMBLYAI_MEETING_MODEL;
   constructor(private readonly opts: AssemblyAiOptions) {}
 
-  private async call(path: string, init: RequestInit, what: string): Promise<unknown> {
+  private async call(path: string, init: RequestInit): Promise<unknown> {
     const apiKey = readKey(this.opts.apiKey);
     if (apiKey === undefined) {
       throw new MeetingSttError(
         'The account has no AssemblyAI key. Add it in Settings → Connected services.',
       );
     }
-    let res: Response;
-    try {
-      res = await (this.opts.fetchImpl ?? fetch)(`${ASSEMBLYAI_API}${path}`, {
+    const res = await providerFetch(
+      'AssemblyAI',
+      this.opts.fetchImpl ?? fetch,
+      `${ASSEMBLYAI_API}${path}`,
+      {
         ...init,
         headers: { ...(init.headers as Record<string, string>), Authorization: apiKey },
-      });
-    } catch (err) {
-      throw new MeetingSttError(`AssemblyAI ${what} request failed: ${(err as Error).message}`);
-    }
-    if (!res.ok) throw await failure(`AssemblyAI ${what}`, res);
+      },
+    );
     return res.json();
   }
 
   async transcribeDiarised(wav: Buffer): Promise<ScribeSpeakerRun[]> {
-    const up = (await this.call(
-      '/upload',
-      { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: bytes(wav) },
-      'upload',
-    )) as { upload_url?: unknown };
+    const up = (await this.call('/upload', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/octet-stream' },
+      body: bytes(wav),
+    })) as { upload_url?: unknown };
     if (typeof up.upload_url !== 'string') {
       throw new MeetingSttError('AssemblyAI upload returned no upload_url');
     }
-    const created = (await this.call(
-      '/transcript',
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          audio_url: up.upload_url,
-          speaker_labels: true,
-          speech_model: ASSEMBLYAI_MEETING_MODEL,
-          language_code: 'en',
-        }),
-      },
-      'transcription',
-    )) as { id?: unknown };
+    const created = (await this.call('/transcript', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        audio_url: up.upload_url,
+        speaker_labels: true,
+        speech_model: ASSEMBLYAI_MEETING_MODEL,
+        language_code: 'en',
+      }),
+    })) as { id?: unknown };
     if (typeof created.id !== 'string') {
       throw new MeetingSttError('AssemblyAI transcription returned no id');
     }
@@ -170,7 +153,7 @@ export class AssemblyAiMeetingBackend implements DiarisedClipEngine {
     const pollMs = this.opts.pollMs ?? 1000;
     const deadline = Date.now() + (this.opts.timeoutMs ?? 120_000);
     for (;;) {
-      const t = (await this.call(`/transcript/${created.id}`, { method: 'GET' }, 'poll')) as {
+      const t = (await this.call(`/transcript/${created.id}`, { method: 'GET' })) as {
         status?: unknown;
         error?: unknown;
         utterances?: Array<{ speaker?: unknown; text?: unknown }> | null;

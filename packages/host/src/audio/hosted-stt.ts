@@ -12,6 +12,7 @@
 // (`voice_key_missing`) and a failed request throws; it is never answered by
 // quietly transcribing with Whisper instead.
 
+import { providerFetch } from './providerRefusal.js';
 import type { Logger } from 'pino';
 import { keyMissingGap, refusalMessage, type DictationEngine } from '@patch/wire/audio';
 
@@ -50,11 +51,6 @@ function mimeFor(format: 'm4a' | 'wav'): string {
   return format === 'wav' ? 'audio/wav' : 'audio/m4a';
 }
 
-async function failureText(res: Response): Promise<string> {
-  const body = await res.text().catch(() => '');
-  return `HTTP ${res.status}${body ? `: ${body.slice(0, 300)}` : ''}`;
-}
-
 export class DeepgramTranscribeBackend implements WhisperBackend {
   readonly supportsLivePartials = false;
   readonly costModel = DEEPGRAM_MODEL;
@@ -81,25 +77,11 @@ export class DeepgramTranscribeBackend implements WhisperBackend {
       smart_format: 'true',
     }).toString()}`;
     const doFetch = this.opts.fetchImpl ?? fetch;
-    let res: Response;
-    try {
-      res = await doFetch(url, {
-        method: 'POST',
-        headers: { Authorization: `Token ${apiKey}`, 'Content-Type': mimeFor(format) },
-        body: new Uint8Array(audio.buffer, audio.byteOffset, audio.byteLength),
-      });
-    } catch (err) {
-      throw new HostedSttError(
-        'deepgram',
-        `Deepgram transcription request failed: ${(err as Error).message}`,
-      );
-    }
-    if (!res.ok) {
-      throw new HostedSttError(
-        'deepgram',
-        `Deepgram transcription failed: ${await failureText(res)}`,
-      );
-    }
+    const res = await providerFetch('Deepgram', doFetch, url, {
+      method: 'POST',
+      headers: { Authorization: `Token ${apiKey}`, 'Content-Type': mimeFor(format) },
+      body: new Uint8Array(audio.buffer, audio.byteOffset, audio.byteLength),
+    });
     const json = (await res.json()) as {
       results?: { channels?: Array<{ alternatives?: Array<{ transcript?: unknown }> }> };
     };

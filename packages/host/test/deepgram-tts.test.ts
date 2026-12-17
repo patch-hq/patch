@@ -226,9 +226,7 @@ describe('a reply over one Deepgram socket', () => {
     const reply = tts.openReply('aura-2-thalia-en');
     reply.say('Hi.');
     reply.end();
-    await expect(drain(reply.audio)).rejects.toThrow(
-      'Deepgram refused speech: HTTP 401: Invalid credentials.',
-    );
+    await expect(drain(reply.audio)).rejects.toThrow('Deepgram: the key was refused');
   });
 
   test('an account with no credits left is the shared out-of-credits error', async () => {
@@ -307,7 +305,7 @@ describe('one Deepgram synthesis', () => {
     );
     const tts = createDeepgramTts({ apiKey: KEY, logger, fetchImpl });
     await expect(tts.synthesize('Hi.', 'aura-2-nope-en')).rejects.toThrow(
-      'Deepgram refused speech: HTTP 403: Project does not have access to the requested model.',
+      'Deepgram: the key was refused',
     );
   });
 });
@@ -339,8 +337,6 @@ describe('Deepgram voices', () => {
         new Response(JSON.stringify({ err_msg: 'Invalid credentials.' }), { status: 401 }),
     );
     const tts = createDeepgramTts({ apiKey: KEY, logger, fetchImpl });
-    await expect(tts.listVoices()).rejects.toThrow(
-      'Deepgram model list refused: HTTP 401: Invalid credentials.',
-    );
+    await expect(tts.listVoices()).rejects.toThrow('Deepgram: the key was refused');
   });
 });

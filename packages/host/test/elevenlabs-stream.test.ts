@@ -234,9 +234,7 @@ describe('a reply over one ElevenLabs socket', () => {
     const reply = tts.openReply(VOICE);
     reply.say('Hi.');
     reply.end();
-    await expect(drain(reply.audio)).rejects.toThrow(
-      'ElevenLabs refused speech: HTTP 401: invalid_api_key Invalid API key',
-    );
+    await expect(drain(reply.audio)).rejects.toThrow('ElevenLabs: the key was refused');
   });
 
   test('a spent quota is the shared out-of-credits error', async () => {

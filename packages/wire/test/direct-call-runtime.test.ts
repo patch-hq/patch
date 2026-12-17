@@ -257,7 +257,7 @@ describe('direct call runtime', () => {
         stt: {
           label: 'Groq Whisper',
           transcribe: async () => {
-            if (fail) throw new EngineError('daily limit reached', 864_000);
+            if (fail) throw new EngineError('rate limited', 864_000);
             return 'it worked this time';
           },
         },
@@ -269,10 +269,8 @@ describe('direct call runtime', () => {
     h.quiet(800);
     await flush();
     await flush();
-    expect(h.call.status().failure).toBe('Groq Whisper — daily limit reached · back in 14 minutes');
-    expect(said).toEqual([
-      'I didn’t catch that. Groq Whisper: daily limit reached, back in 14 minutes.',
-    ]);
+    expect(h.call.status().failure).toBe('Groq Whisper — rate limited · back in 14 minutes');
+    expect(said).toEqual(['I didn’t catch that. Groq Whisper: rate limited, back in 14 minutes.']);
     expect(h.sent).toEqual([]);
     // Each utterance lost to it is said, so the person knows to stop talking.
     h.say(1200);
@@ -299,7 +297,7 @@ describe('direct call runtime', () => {
           stt: {
             label: 'Groq Whisper',
             transcribe: async () => {
-              if (refusals-- > 0) throw new EngineError('too many requests', 6000);
+              if (refusals-- > 0) throw new EngineError('rate limited', 6000);
               return 'held and sent';
             },
           },
@@ -310,8 +308,8 @@ describe('direct call runtime', () => {
       h.say(1200);
       h.quiet(800);
       await vi.advanceTimersByTimeAsync(0);
-      expect(h.call.status().failure).toBe('Groq Whisper — too many requests · trying again');
-      expect(said).toEqual(['Groq Whisper: too many requests, trying again.']);
+      expect(h.call.status().failure).toBe('Groq Whisper — rate limited · trying again');
+      expect(said).toEqual(['Groq Whisper: rate limited, trying again.']);
       await vi.advanceTimersByTimeAsync(12_000);
       expect(h.sent).toEqual(['held and sent']);
       expect(h.call.status().failure).toBeNull();
