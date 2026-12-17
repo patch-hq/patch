@@ -9,7 +9,7 @@ import {
   type WireEvent,
 } from '@patch/wire';
 import type { SurfaceKind } from '@patch/auth';
-import type { ServerMoveRecord } from '@patch/wire';
+import { lineUp, type ServerMoveRecord } from '@patch/wire';
 import type { SurfaceConnections } from './areas/connections.js';
 import type { ActivityLog } from './activity-log.js';
 import type { ChatLogStore } from './chat-log-store.js';
@@ -174,9 +174,9 @@ export class WsHub {
     });
   }
 
-  /** Calls the hosts hold records of: direct calls included, whose audio never passes through here. */
+  /** Calls whose line is up, by the hosts' records: direct calls included, whose audio never passes through here. */
   callsUp(): number {
-    return this.parts.calls.records().length;
+    return this.parts.calls.records().filter(lineUp).length;
   }
 
   /** Drop all upstream subscriptions (test cleanup). */

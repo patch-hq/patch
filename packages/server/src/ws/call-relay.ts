@@ -5,7 +5,6 @@ import { z } from 'zod';
 import {
   CallRecord as CallRecordSchema,
   applyCallRecord,
-  canTransition,
   EMPTY_CALL_SET,
   legacyAccept,
   legacyCall,
@@ -47,11 +46,11 @@ export interface CallRelayDeps {
 
 const Persisted = z.record(z.string(), z.array(CallRecordSchema));
 
-/** Every call of a host whose link is down reads lost: none is on a live line any more. */
+/** Every call of a host whose link is down reads lost: none is on a live line any more. A paused call has no line to lose. */
 function linesLost(known: CallSet): CallSet {
   const at = Date.now();
   return Object.values(known.calls)
-    .filter((r) => r.state !== 'lost' && canTransition(r.state, 'lost'))
+    .filter((r) => r.state === 'connecting' || r.state === 'live')
     .reduce(
       (set, r) => applyCallRecord(set, { ...r, state: 'lost', lostAt: at, rev: r.rev + 1 }),
       known,
