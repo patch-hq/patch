@@ -275,9 +275,9 @@ describe('initPush — NO FALLBACK throws', () => {
 });
 
 describe('initPush — listeners', () => {
-  it('a call notification triggers showIncomingCall via callkeep', async () => {
-    const showIncomingCall = vi.fn();
-    vi.doMock('../src/lib/callkeep', () => ({ showIncomingCall }));
+  it('a call push answered on its own is answered here, in hands-free', async () => {
+    const answerOnItsOwn = vi.fn();
+    vi.doMock('../src/lib/incomingRing', () => ({ answerOnItsOwn }));
     const Notifications = await import('./stubs/expo-notifications');
     const { initPush } = await import('../src/lib/push');
     await initPush();
@@ -285,74 +285,42 @@ describe('initPush — listeners', () => {
       request: {
         content: {
           body: 'The deploy failed; roll back?',
-          data: { kind: 'call', callId: 'call1', chatId: 'chat1' },
-        },
-      },
-    });
-    // The body is the agent's reason, which the call opens with.
-    expect(showIncomingCall).toHaveBeenCalledWith(
-      expect.objectContaining({
-        callId: 'call1',
-        chatId: 'chat1',
-        message: 'The deploy failed; roll back?',
-      }),
-    );
-    expect(showIncomingCall.mock.calls[0]![0].autoAnswer).toBeUndefined();
-  });
-
-  it('a call notification with no data at all is ignored (data ?? {} branch)', async () => {
-    const showIncomingCall = vi.fn();
-    vi.doMock('../src/lib/callkeep', () => ({ showIncomingCall }));
-    const Notifications = await import('./stubs/expo-notifications');
-    const { initPush } = await import('../src/lib/push');
-    await initPush();
-    expect(() =>
-      Notifications.__emitNotificationReceived({ request: { content: {} } }),
-    ).not.toThrow();
-    expect(showIncomingCall).not.toHaveBeenCalled();
-  });
-
-  it('a call push with no reason and answer-automatically set answers it on its own', async () => {
-    const showIncomingCall = vi.fn();
-    vi.doMock('../src/lib/callkeep', () => ({ showIncomingCall }));
-    const Notifications = await import('./stubs/expo-notifications');
-    const { initPush } = await import('../src/lib/push');
-    await initPush();
-    Notifications.__emitNotificationReceived({
-      request: {
-        content: {
-          body: '',
           data: { kind: 'call', callId: 'call1', chatId: 'chat1', autoAnswer: 'true' },
         },
       },
     });
-    expect(showIncomingCall).toHaveBeenCalledWith(
-      expect.objectContaining({ callId: 'call1', message: undefined, autoAnswer: true }),
-    );
+    expect(answerOnItsOwn).toHaveBeenCalledWith({
+      callId: 'call1',
+      chatId: 'chat1',
+      message: 'The deploy failed; roll back?',
+    });
   });
 
-  it('a call notification missing callId/chatId is ignored', async () => {
-    const showIncomingCall = vi.fn();
-    vi.doMock('../src/lib/callkeep', () => ({ showIncomingCall }));
+  it('a ringing call push is not handled here: it rings natively', async () => {
+    const answerOnItsOwn = vi.fn();
+    vi.doMock('../src/lib/incomingRing', () => ({ answerOnItsOwn }));
     const Notifications = await import('./stubs/expo-notifications');
     const { initPush } = await import('../src/lib/push');
     await initPush();
     Notifications.__emitNotificationReceived({
-      request: { content: { data: { kind: 'call' } } },
+      request: { content: { body: '', data: { kind: 'call', callId: 'c', chatId: 'x' } } },
     });
-    expect(showIncomingCall).not.toHaveBeenCalled();
+    expect(answerOnItsOwn).not.toHaveBeenCalled();
   });
 
-  it('a non-call notification does not trigger showIncomingCall', async () => {
-    const showIncomingCall = vi.fn();
-    vi.doMock('../src/lib/callkeep', () => ({ showIncomingCall }));
+  it('an answered-on-its-own push missing its call or chat is ignored', async () => {
+    const answerOnItsOwn = vi.fn();
+    vi.doMock('../src/lib/incomingRing', () => ({ answerOnItsOwn }));
     const Notifications = await import('./stubs/expo-notifications');
     const { initPush } = await import('../src/lib/push');
     await initPush();
     Notifications.__emitNotificationReceived({
-      request: { content: { data: { kind: 'message' } } },
+      request: { content: { data: { kind: 'call', autoAnswer: 'true' } } },
     });
-    expect(showIncomingCall).not.toHaveBeenCalled();
+    expect(() =>
+      Notifications.__emitNotificationReceived({ request: { content: {} } }),
+    ).not.toThrow();
+    expect(answerOnItsOwn).not.toHaveBeenCalled();
   });
 
   it('re-registers with the freshly-minted Expo push token on native token rotation', async () => {

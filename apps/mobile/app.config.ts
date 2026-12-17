@@ -1,5 +1,5 @@
 // Expo dynamic config. Replaces app.json so we can:
-// - Wire react-native-callkeep config plugin (ConnectionService).
+// - Wire the phone's calls and native incoming calls (plugins/withConnectionService).
 // - Declare both platforms. Android is built locally/CI as an APK; iOS is
 //   prebuilt in CI and shipped through TestFlight (spec/15 § iOS, docs/ios.md).
 //
@@ -33,7 +33,7 @@ const EAS_PROJECT_ID = '07ef948a-199a-4689-ad8b-24d6b87300c4';
 const config: ExpoConfig = {
   name: 'Patch',
   slug: 'patch',
-  version: '0.3.11',
+  version: '0.3.12',
   icon: './assets/icon.png',
   orientation: 'portrait',
   scheme: 'patch',
@@ -234,7 +234,10 @@ const config: ExpoConfig = {
   // 0.3.11: a call starts on the speaker and follows the proximity sensor (new
   // CallProximity in the native call code); no JS depends on it, but the native
   // code changed.
-  runtimeVersion: '0.3.11',
+  //
+  // 0.3.12: an agent's call rings natively (push receiver, ringing screen, incoming Telecom
+  // call, new bridge methods) and react-native-callkeep is gone; it must not reach a 0.3.11 APK.
+  runtimeVersion: '0.3.12',
   updates: {
     // Never contacted. The app points the updater at ITS server once paired
     // (src/lib/otaUpdates.ts), and nothing checks before that: there is no
@@ -307,6 +310,9 @@ const config: ExpoConfig = {
       'CALL_PHONE',
       'READ_PHONE_STATE',
       'MANAGE_OWN_CALLS',
+      // An agent's call rings full screen over the lock screen (spec/15 § Ringing full screen).
+      // Android 14+ has the user allow it; the app asks when calls are turned on.
+      'USE_FULL_SCREEN_INTENT',
       'WAKE_LOCK',
       'VIBRATE',
       // Hand a downloaded APK to Android's installer (spec/11 § Mobile updates).
@@ -321,7 +327,7 @@ const config: ExpoConfig = {
     ['expo-router', { sitemap: false }],
     [
       'expo-build-properties',
-      // R8 stays off for this jump (callkeep, onnxruntime and Core-Telecom need keep
+      // R8 stays off for this jump (onnxruntime and Core-Telecom need keep
       // rules before it can be turned on); the SDK 58 template turns it on.
       { android: { enableMinifyInReleaseBuilds: false, minSdkVersion: 29 } },
     ],
@@ -337,7 +343,12 @@ const config: ExpoConfig = {
         color: '#3a5e2c',
         // The urgent rung's sound and the question sound (spec/09 § Reaching the
         // user), played by the `patch_urgent_alert` and `patch_question` channels. The prebuild copies it into res/raw/.
-        sounds: ['./assets/sounds/patch_urgent.wav', './assets/sounds/patch_question.wav'],
+        // And the agent-calling triplet, which an agent's call rings with on the ringer (spec/15 § Incoming call).
+        sounds: [
+          './assets/sounds/patch_urgent.wav',
+          './assets/sounds/patch_question.wav',
+          './assets/sounds/call_agent_calling.wav',
+        ],
       },
     ],
     './plugins/withConnectionService',

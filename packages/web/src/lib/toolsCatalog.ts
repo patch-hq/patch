@@ -819,6 +819,14 @@ const PATCH_TOOLS: ToolCatalogEntry[] = [
     params: 'withdraw?: string[]',
   },
   {
+    name: patchToolId('patch_offer_feature'),
+    label: 'patch_offer_feature',
+    category: 'patch',
+    description:
+      'Asks the user whether to enable a feature that is off, such as agents calling them, as a card they can accept.',
+    params: 'feature: string, reason: string',
+  },
+  {
     name: patchToolId('patch_call'),
     label: 'patch_call',
     category: 'patch',

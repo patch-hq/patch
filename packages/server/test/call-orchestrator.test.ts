@@ -234,6 +234,21 @@ describe('CallOrchestrator — ringing', () => {
     ]);
   });
 
+  it('the push names the calling chat, so a phone can ring with no app running', async () => {
+    const router = makeRouter(tmpDir());
+    const routeSpy = vi.spyOn(router, 'route').mockResolvedValue();
+    const orch = new CallOrchestrator({
+      logger: silent,
+      ...wired(makeFakeWsHub()),
+      chatRegistry: { get: () => ({ hostId: 'host-1', name: 'Build watcher' }) as never },
+      router,
+      idGenerator: () => 'call-ring',
+    });
+    await orch.startCall({ type: 'patch.call', chatId: 'c1', message: 'done' });
+    const push = routeSpy.mock.calls.map(([e]) => e).find((e) => e.channel === 'push');
+    expect(push).toMatchObject({ callerName: 'Build watcher' });
+  });
+
   it('answered automatically, it rings with the flag, and only the push goes out', async () => {
     const wsHub = makeFakeWsHub();
     const router = makeRouter(tmpDir());

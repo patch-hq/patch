@@ -13,6 +13,7 @@ import {
   flushMicrotasks,
 } from './testUtils/render';
 import { api } from '../src/api/rest';
+import { answerExplainer, usePermissionGate } from '../src/lib/permissionGate';
 import { useChatStore } from '../src/stores/chatStore';
 import { DecisionCards, refOpener, useDecisionPending } from '../src/components/chat/DecisionCards';
 import { DecisionRecordCard } from '../src/components/chat/timeline/DecisionRecordCard';
@@ -29,6 +30,11 @@ vi.mock('../src/api/rest', () => ({
 }));
 vi.mock('../src/components/chat/timeline/FileCards', () => ({
   ServedImage: (p: { url: string }) => <img data-url={p.url} />,
+}));
+const canRing = vi.hoisted(() => ({ value: true }));
+vi.mock('../src/lib/ringModule', () => ({
+  canRingFullScreen: vi.fn(async () => canRing.value),
+  openFullScreenSettings: vi.fn(async () => undefined),
 }));
 vi.mock('../src/api/ws', () => ({ getWs: () => ({ send: vi.fn(), safeSend: vi.fn() }) }));
 
@@ -89,6 +95,49 @@ describe('DecisionCards', () => {
       action: 'answer',
       picks: ['Approve'],
       note: 'carefully',
+    });
+  });
+
+  it('an offer to turn agent calls on asks to ring full screen first; Not now leaves it unanswered', async () => {
+    canRing.value = false;
+    seed([
+      card({
+        id: 'o',
+        title: 'Let agents call you?',
+        labels: ['Turn on', 'Not now'],
+        offer: 'agentCalls',
+      }),
+    ]);
+    const r = renderRN(<DecisionCards chatId="c1" />);
+    press(r, 'decision-yes');
+    await flushMicrotasks();
+    expect(usePermissionGate.getState().pending?.kind).toBe('fullScreen');
+    act(() => answerExplainer(false));
+    await flushMicrotasks();
+    expect(api.settleDecision).not.toHaveBeenCalled();
+    expect(hasText(findHost(r.root, byTestId('decision-card')), 'agent calls stay off')).toBe(true);
+    canRing.value = true;
+  });
+
+  it('an offer turned on where the phone may ring full screen answers at once; Not now never asks', async () => {
+    canRing.value = false;
+    seed([card({ id: 'o', labels: ['Turn on', 'Not now'], offer: 'agentCalls' })]);
+    let r = renderRN(<DecisionCards chatId="c1" />);
+    press(r, 'decision-no');
+    await flushMicrotasks();
+    expect(usePermissionGate.getState().pending).toBeNull();
+    expect(api.settleDecision).toHaveBeenCalledWith('c1', 'o', {
+      action: 'answer',
+      picks: ['Not now'],
+    });
+    canRing.value = true;
+    seed([card({ id: 'p', labels: ['Turn on', 'Not now'], offer: 'agentCalls' })]);
+    r = renderRN(<DecisionCards chatId="c1" />);
+    press(r, 'decision-yes');
+    await flushMicrotasks();
+    expect(api.settleDecision).toHaveBeenCalledWith('c1', 'p', {
+      action: 'answer',
+      picks: ['Turn on'],
     });
   });
 

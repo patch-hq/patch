@@ -486,6 +486,14 @@ export const api = {
     ),
   /** The voices the devices heard lately, newest first (Settings → Who is speaking). */
   updateAll: () => request<{ ok: true }>('/api/update-all', { method: 'POST' }),
+  /** A call command with no socket open (spec/15 § Incoming call): a decline sent from the background. */
+  callCommand: (req: { requestId: string; op: 'end'; callId: string }) =>
+    retryOnNetworkFailure(() =>
+      request<{ type: 'call.ack'; requestId: string }>('/api/calls/command', {
+        method: 'POST',
+        body: req,
+      }),
+    ),
   recentVoices: () => request<{ recent: RecentVoice[] }>('/api/voice/recent-voices'),
   addScreen: (label: string) =>
     request<{ surfaceId: string; label: string; token: string }>('/api/devices', {

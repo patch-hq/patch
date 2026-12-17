@@ -74,6 +74,7 @@ export function pushPayload(event: NotifyEvent): PushPayload {
   if (event.priority) data['priority'] = event.priority;
   if (event.callId) data['callId'] = event.callId;
   if (event.autoAnswer === true) data['autoAnswer'] = 'true';
+  if (event.callerName) data['callerName'] = event.callerName;
   if (event.deepLink) data['deepLink'] = event.deepLink;
   if (event.hostId) data['hostId'] = event.hostId;
   if (event.actions) {

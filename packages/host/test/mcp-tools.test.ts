@@ -178,6 +178,7 @@ describe('patch-tools MCP server — full client round-trip', () => {
         'patch_list_cards',
         'patch_list_screens',
         'patch_list_timers',
+        'patch_offer_feature',
         'patch_remove_from_screen',
         'patch_set_timer',
         'patch_show_card',

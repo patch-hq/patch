@@ -212,7 +212,8 @@ export class CallRegistry {
     if (record === undefined) return;
     switch (cmd.op) {
       case 'end':
-        return this.end(record.callId, 'ended_by_user');
+        // Ending a call that is still ringing is declining it (spec/09 § `patch_call`).
+        return this.end(record.callId, record.state === 'ringing' ? 'declined' : 'ended_by_user');
       case 'move':
         return this.hold(record, cmd);
       case 'accept':

@@ -5,6 +5,15 @@ import { describe, it, expect, afterEach, vi } from 'vitest';
 import * as Audio from 'expo-audio';
 import * as Notifications from 'expo-notifications';
 import { ensurePermission, answerExplainer, usePermissionGate } from '../src/lib/permissionGate';
+import { __emitAppStateChange } from './stubs/react-native';
+
+const ring = vi.hoisted(() => ({ can: true, opened: 0 }));
+vi.mock('../src/lib/ringModule', () => ({
+  canRingFullScreen: async () => ring.can,
+  openFullScreenSettings: async () => {
+    ring.opened += 1;
+  },
+}));
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -50,6 +59,27 @@ describe('permission gate', () => {
     answerExplainer(true);
     expect(await Promise.all([a, b])).toEqual([true, true]);
     expect(req).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('ringing full screen (spec/15 § Ringing full screen)', () => {
+  it('opens Android’s page after Continue and reads the answer when Patch is back', async () => {
+    ring.can = false;
+    ring.opened = 0;
+    const p = ensurePermission('fullScreen');
+    await vi.waitFor(() => expect(usePermissionGate.getState().pending?.kind).toBe('fullScreen'));
+    answerExplainer(true);
+    await vi.waitFor(() => expect(ring.opened).toBe(1));
+    __emitAppStateChange('background');
+    ring.can = true;
+    __emitAppStateChange('active');
+    expect(await p).toBe(true);
+  });
+
+  it('allowed already: nothing is shown', async () => {
+    ring.can = true;
+    expect(await ensurePermission('fullScreen')).toBe(true);
+    expect(usePermissionGate.getState().pending).toBeNull();
   });
 });
 

@@ -167,7 +167,7 @@ export function registerVoice(app: FastifyInstance, kit: RouteKit, deps: VoiceDe
         ok: true,
         rang: false,
         message:
-          'The user has turned off agent calls (Settings → Voice calls), so nothing rang. Reach them another way if it matters.',
+          'The user has turned off agent calls (Settings → Voice calls), so nothing rang. Reach them another way if it matters, and if being able to ring them would help with what they asked, offer to turn calls on with patch_offer_feature({ feature: "agentCalls", reason }).',
       };
     }
     // A session already open takes the message as speech at the next pause: ringing a surface the

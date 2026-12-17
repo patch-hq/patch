@@ -1,6 +1,6 @@
 // lib/bootstrap.ts — app-wide bootstrap (spec/11/12/15). NO FALLBACK: a
 // missing credential short-circuits (the auth gate redirects to /pair);
-// push / callkeep failures are surfaced as banners but
+// push and native-ring failures are surfaced as banners but
 // must not abort bootstrap; the cold-start chat/folder fetches are
 // independently best-effort.
 //
@@ -45,6 +45,13 @@ beforeEach(async () => {
   // credential, matching a fresh install.
   const { __clearAllMmkv } = await import('./stubs/mmkv');
   __clearAllMmkv();
+});
+
+// Mocks a test sets with doMock outlast resetModules: drop them.
+afterEach(() => {
+  vi.doUnmock('../src/lib/permissionGate');
+  vi.doUnmock('../src/lib/ringModule');
+  vi.doUnmock('../src/lib/preferences');
 });
 
 describe('expoExtra', () => {
@@ -126,22 +133,19 @@ describe('bootstrap()', () => {
     await vi.waitFor(() => expect(logged).toHaveBeenCalledWith('push init:', 'push boom'));
   });
 
-  it('surfaces a callkeep-init failure as a banner but still boots', async () => {
+  it('surfaces a native-ring start failure as a banner but still boots', async () => {
     const { saveCredential } = await import('../src/lib/credential');
     saveCredential('a.b.c');
-    vi.doMock('../src/lib/callkeep', () => ({
-      initCallKeep: vi.fn(async () => {
-        throw new Error('callkeep boom');
+    vi.doMock('../src/lib/incomingRing', () => ({
+      startIncomingRing: vi.fn(() => {
+        throw new Error('ring module missing');
       }),
-      showIncomingCall: vi.fn(),
     }));
     const { bootstrap } = await import('../src/lib/bootstrap');
     const { useUiStore } = await import('../src/stores/uiStore');
     await bootstrap();
-    await vi.waitFor(() =>
-      expect(useUiStore.getState().errors.some((e) => toastText(e).includes('Call failed'))).toBe(
-        true,
-      ),
+    expect(useUiStore.getState().errors.some((e) => toastText(e).includes('Call failed'))).toBe(
+      true,
     );
   });
 
@@ -171,92 +175,66 @@ describe('bootstrap()', () => {
     ).toBe(true);
   });
 
-  it('bridges a new incoming call into CallKeep via the voice-store subscription', async () => {
+  it('starts the native ring once the chat list is in', async () => {
     const { saveCredential } = await import('../src/lib/credential');
     saveCredential('a.b.c');
-    const showIncomingCall = vi.fn();
-    vi.doMock('../src/lib/callkeep', () => ({
-      initCallKeep: vi.fn(async () => undefined),
-      showIncomingCall,
-    }));
+    const startIncomingRing = vi.fn(() => () => undefined);
+    vi.doMock('../src/lib/incomingRing', () => ({ startIncomingRing }));
     const { bootstrap } = await import('../src/lib/bootstrap');
-    const { useVoiceStore } = await import('../src/stores/voiceStore');
     await bootstrap();
-    useVoiceStore.getState().setIncoming({
-      callId: 'call1',
-      chatId: 'chat1',
-      message: undefined,
-      receivedAt: Date.now(),
-    });
-    expect(showIncomingCall).toHaveBeenCalledWith(
-      expect.objectContaining({ callId: 'call1', chatId: 'chat1' }),
-    );
+    expect(startIncomingRing).toHaveBeenCalledTimes(1);
+    expect(apiMocks.listChats).toHaveBeenCalled();
   });
 
-  it('bootstrapping again after a teardown (re-pair) bridges an incoming call once, not twice', async () => {
+  it('bootstrapping again after a teardown (re-pair) leaves one ring bridge, not two', async () => {
     const { saveCredential } = await import('../src/lib/credential');
     saveCredential('a.b.c');
-    const showIncomingCall = vi.fn();
-    vi.doMock('../src/lib/callkeep', () => ({
-      initCallKeep: vi.fn(async () => undefined),
-      showIncomingCall,
-    }));
+    const stops: ReturnType<typeof vi.fn>[] = [];
+    const startIncomingRing = vi.fn(() => {
+      const stop = vi.fn();
+      stops.push(stop);
+      return stop;
+    });
+    vi.doMock('../src/lib/incomingRing', () => ({ startIncomingRing }));
     const { bootstrap, teardown } = await import('../src/lib/bootstrap');
-    const { useVoiceStore } = await import('../src/stores/voiceStore');
     await bootstrap();
     teardown();
     await bootstrap();
-    useVoiceStore.getState().setIncoming({
-      callId: 'call1',
-      chatId: 'chat1',
-      message: undefined,
-      receivedAt: Date.now(),
-    });
-    expect(showIncomingCall).toHaveBeenCalledTimes(1);
+    expect(startIncomingRing).toHaveBeenCalledTimes(2);
+    expect(stops[0]).toHaveBeenCalledTimes(1);
+    expect(stops[1]).not.toHaveBeenCalled();
   });
 
-  it('a showIncomingCall failure from the bridge is surfaced as a banner', async () => {
+  it('agent calls on but no full-screen ringing: asks on open (spec/15 § Ringing full screen)', async () => {
     const { saveCredential } = await import('../src/lib/credential');
     saveCredential('a.b.c');
-    vi.doMock('../src/lib/callkeep', () => ({
-      initCallKeep: vi.fn(async () => undefined),
-      showIncomingCall: vi.fn(() => {
-        throw new Error('callkeep not ready');
-      }),
+    const ensurePermission = vi.fn(async () => true);
+    vi.doMock('../src/lib/permissionGate', () => ({ ensurePermission }));
+    vi.doMock('../src/lib/ringModule', () => ({ canRingFullScreen: async () => false }));
+    vi.doMock('../src/lib/preferences', () => ({
+      __resetPreferences: vi.fn(),
+      loadPreferences: async () => ({ agentsCanCall: true }),
     }));
     const { bootstrap } = await import('../src/lib/bootstrap');
-    const { useVoiceStore } = await import('../src/stores/voiceStore');
-    const { useUiStore } = await import('../src/stores/uiStore');
     await bootstrap();
-    useVoiceStore.getState().setIncoming({
-      callId: 'call1',
-      chatId: 'chat1',
-      message: undefined,
-      receivedAt: Date.now(),
-    });
-    expect(useUiStore.getState().errors.some((e) => toastText(e).includes('Call failed'))).toBe(
-      true,
-    );
+    await vi.waitFor(() => expect(ensurePermission).toHaveBeenCalledWith('fullScreen'));
   });
 
-  it('does not re-trigger the CallKeep bridge when incomingCall is unchanged', async () => {
+  it('agent calls off, or full-screen ringing allowed: asks nothing on open', async () => {
     const { saveCredential } = await import('../src/lib/credential');
     saveCredential('a.b.c');
-    const showIncomingCall = vi.fn();
-    vi.doMock('../src/lib/callkeep', () => ({
-      initCallKeep: vi.fn(async () => undefined),
-      showIncomingCall,
+    const ensurePermission = vi.fn(async () => true);
+    const canRing = vi.fn(async () => true);
+    vi.doMock('../src/lib/permissionGate', () => ({ ensurePermission }));
+    vi.doMock('../src/lib/ringModule', () => ({ canRingFullScreen: canRing }));
+    vi.doMock('../src/lib/preferences', () => ({
+      __resetPreferences: vi.fn(),
+      loadPreferences: async () => ({ agentsCanCall: true }),
     }));
     const { bootstrap } = await import('../src/lib/bootstrap');
-    const { useVoiceStore } = await import('../src/stores/voiceStore');
     await bootstrap();
-    const call = { callId: 'call1', chatId: 'chat1', message: undefined, receivedAt: Date.now() };
-    useVoiceStore.getState().setIncoming(call);
-    expect(showIncomingCall).toHaveBeenCalledTimes(1);
-    // Re-set to the exact same object reference (e.g. an unrelated field in
-    // the store changes) — must not fire again.
-    useVoiceStore.setState({ incomingCall: call });
-    expect(showIncomingCall).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(canRing).toHaveBeenCalled());
+    expect(ensurePermission).not.toHaveBeenCalled();
   });
 });
 

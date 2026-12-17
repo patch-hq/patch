@@ -33,6 +33,7 @@ import {
 import { api } from '../src/api/rest';
 import { __getLastAlert, __clearLastAlert } from './stubs/react-native';
 import { useSettingsStore } from '../src/stores/settingsStore';
+import { answerExplainer, usePermissionGate } from '../src/lib/permissionGate';
 import { addressWordOrNull, handsFreeFollowUpSeconds } from '../src/lib/preferences';
 import {
   reportHost,
@@ -41,6 +42,12 @@ import {
   settingsFixture,
   setAccountKeys,
 } from './testUtils/settingsFixtures';
+
+const canRing = vi.hoisted(() => ({ value: true }));
+vi.mock('../src/lib/ringModule', () => ({
+  canRingFullScreen: vi.fn(async () => canRing.value),
+  openFullScreenSettings: vi.fn(async () => undefined),
+}));
 
 const send = vi.fn();
 vi.mock('../src/api/ws', () => ({ getWs: () => ({ send }) }));
@@ -626,6 +633,58 @@ describe('Voice calls: agents calling you and calls', () => {
     const off = renderRN(<VoicePage />);
     await open(off, 'settings-agents-calling');
     expect(queryHost(off.root, byTestId('agent-call-auto-answer'))).toBeNull();
+  });
+
+  it('turning agent calls on asks to ring full screen first, and stays off on Not now', async () => {
+    canRing.value = false;
+    seedSettings({ preferences: { ...settingsFixture().preferences, agentsCanCall: false } });
+    const r = renderRN(<VoicePage />);
+    await open(r, 'settings-agents-calling');
+    await actAsync(async () => {
+      findHost(r.root, byTestId('agents-can-call')).props.onValueChange(true);
+      await flush();
+    });
+    expect(usePermissionGate.getState().pending?.kind).toBe('fullScreen');
+    await actAsync(async () => {
+      answerExplainer(false);
+      await flush();
+    });
+    expect(api.setPreferences).not.toHaveBeenCalledWith({ agentsCanCall: true });
+    canRing.value = true;
+  });
+
+  it('turning agent calls on where the phone may already ring full screen asks nothing', async () => {
+    canRing.value = true;
+    seedSettings({ preferences: { ...settingsFixture().preferences, agentsCanCall: false } });
+    const r = renderRN(<VoicePage />);
+    await open(r, 'settings-agents-calling');
+    await actAsync(async () => {
+      findHost(r.root, byTestId('agents-can-call')).props.onValueChange(true);
+      await flush();
+    });
+    expect(usePermissionGate.getState().pending).toBeNull();
+    expect(api.setPreferences).toHaveBeenLastCalledWith({ agentsCanCall: true });
+  });
+
+  it('on, with full-screen ringing refused, the row says so and offers Allow', async () => {
+    canRing.value = false;
+    seedSettings();
+    const r = renderRN(<VoicePage />);
+    await open(r, 'settings-agents-calling');
+    await actAsync(flush);
+    expect(textOf(findHost(r.root, byTestId('agents-can-call-full-screen')))).toBe(
+      'Can’t ring this phone full screen',
+    );
+    await actAsync(async () => {
+      findHost(r.root, byTestId('agents-can-call-allow')).props.onPress();
+      await flush();
+    });
+    expect(usePermissionGate.getState().pending?.kind).toBe('fullScreen');
+    await actAsync(async () => {
+      answerExplainer(false);
+      await flush();
+    });
+    canRing.value = true;
   });
 
   it('Call with: Voice agent by default, writes callMode', async () => {

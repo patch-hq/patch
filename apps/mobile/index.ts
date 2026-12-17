@@ -3,9 +3,11 @@
 // before the task is called (spec/05 § Handover).
 import { defineHandoverTask } from './src/lib/handover';
 import { defineCallAwakeTask } from './src/lib/callAwake';
+import { defineCallDeclineTask } from './src/lib/callDecline';
 
 defineHandoverTask();
 defineCallAwakeTask();
+defineCallDeclineTask();
 
 // eslint-disable-next-line import/first
 import 'expo-router/entry';

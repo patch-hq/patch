@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
-import { heldMessageExpiredText, SESSION_HOST_PROTOCOL } from '@patch/wire';
+import { CallCommandEvent, heldMessageExpiredText, SESSION_HOST_PROTOCOL } from '@patch/wire';
+import { authed } from '../http/authed.js';
 import type { BuildOptions } from '../app.js';
 import { attachApiRpcBridge } from '../api-rpc-bridge.js';
 import { registerCrossHostBridge } from '../cross-host.js';
@@ -11,6 +12,8 @@ import { QueueTracker } from '../queue-tracker.js';
 import { ServerQueue } from '../server-queue.js';
 import type { SharedSettingsService } from '../shared-settings.js';
 import { VERSION } from '../version.js';
+import { sendExpoData } from '../notifications/expo.js';
+import { ringEndedPush } from '../notifications/ring-ended-push.js';
 import type { WsHub } from '../ws-hub.js';
 import { createWsHub } from '../ws/index.js';
 import type { ActivityArea } from './activity.js';
@@ -50,6 +53,15 @@ export function buildHubArea(
   },
 ): HubArea {
   const { settings, drafts, devices, activity, notifications, downloads, web, artifacts } = deps;
+  // spec/09 § `patch_call`: a ring that ended stops ringing on phones that rang from a push.
+  const ringEnded = ringEndedPush({
+    phones: () => {
+      const account = core.registry.getAccount();
+      return account ? core.registry.listPushTokenRecords(account.accountId) : [];
+    },
+    sendData: opts.sendPushData ?? ((tokens, data) => sendExpoData(tokens, data)),
+    logger: core.log.child({ component: 'calls' }),
+  });
   const {
     log,
     registry,
@@ -192,10 +204,31 @@ export function buildHubArea(
       ...(opts.helloTimeoutMs !== undefined ? { helloTimeoutMs: opts.helloTimeoutMs } : {}),
       ...(opts.surfaceKeepalive !== undefined ? { surfaceKeepalive: opts.surfaceKeepalive } : {}),
       onCallMissed: (record) => void notifications.callOrchestrator.missed(record),
+      onCallRingEnded: (record) => void ringEnded(record),
     },
     { connections, networks },
   );
   hub.register(app);
+  // spec/15 § Incoming call: a phone declines a ring from a background task, with no socket
+  // open, so a call command can also come over REST. The surface is the caller's credential.
+  app.post(
+    '/api/calls/command',
+    authed(registry, async (req, reply, auth) => {
+      const raw = (req.body ?? {}) as Record<string, unknown>;
+      const parsed = CallCommandEvent.safeParse({
+        ...raw,
+        type: 'call.command',
+        surfaceId: undefined,
+        surfaceKind: undefined,
+      });
+      if (!parsed.success) {
+        return reply.code(400).send({ error: parsed.error.issues[0]?.message ?? 'bad command' });
+      }
+      const surfaceKind = registry.getSurface(auth.surfaceId)?.surfaceKind;
+      if (surfaceKind === undefined) return reply.code(403).send({ error: 'unknown surface' });
+      return hub.commandCall({ surfaceId: auth.surfaceId, surfaceKind }, parsed.data);
+    }),
+  );
   // Restoring can expire what waited too long, and that is told to the surfaces through the hub.
   serverQueue.restore();
   // Catches a host build being published after this server started.

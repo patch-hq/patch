@@ -77,8 +77,52 @@ class TelecomCall(
   /** Watching for the call that took over to end, while the system holds this one. */
   private var heldBySystem: Job? = null
 
-  /** Register and start the call: it goes active at once (an outgoing call the user placed or answered). */
-  fun start(displayName: String, address: Uri) {
+  /** The call came in and is ringing (an agent calling): it goes active only when answered. */
+  private var incoming = false
+  /** Answer was pressed before Telecom handed over the call's control. */
+  private var answerWanted = false
+  /** The ringing call has been answered, by Patch or by the system (a headset, a car). */
+  @Volatile var answered = false
+    private set
+
+  /** Register and start the call: it goes active at once (an outgoing call the user placed). */
+  fun start(displayName: String, address: Uri) =
+    register(displayName, address, CallAttributesCompat.DIRECTION_OUTGOING)
+
+  /**
+   * Register an agent's call as ringing (spec/15 § Incoming call). It is not active
+   * until [answer], or until the system answers it (a headset's or a car's answer
+   * button), which comes back as the "answer" event. Answered, it is this call's
+   * Telecom call from then on: the same object goes on to hold, resume and end it.
+   */
+  fun ring(displayName: String, address: Uri) {
+    incoming = true
+    wantActive = false
+    register(displayName, address, CallAttributesCompat.DIRECTION_INCOMING)
+  }
+
+  /** Answer the ringing call. Before Telecom has handed over control it is answered on arrival. */
+  fun answer() {
+    if (!incoming || answered) return
+    answerWanted = true
+    scope.launch { control?.let { answerNow(it) } }
+  }
+
+  private suspend fun answerNow(c: CallControlScope) {
+    if (answered) return
+    val r = c.answer(CallAttributesCompat.CALL_TYPE_AUDIO_CALL)
+    if (r is CallControlResult.Error) {
+      PatchLog.e(TAG, "answer refused: ${r.errorCode}")
+      onError("Android refused to answer the call (${r.errorCode})")
+      return
+    }
+    answered = true
+    wantActive = true
+    proximity.start()
+    PatchLog.i(TAG, "call answered")
+  }
+
+  private fun register(displayName: String, address: Uri, direction: Int) {
     val manager = CallsManager(context)
     scope.launch {
       try {
@@ -89,14 +133,21 @@ class TelecomCall(
           CallAttributesCompat(
             displayName = displayName,
             address = address,
-            direction = CallAttributesCompat.DIRECTION_OUTGOING,
+            direction = direction,
             callType = CallAttributesCompat.CALL_TYPE_AUDIO_CALL,
             callCapabilities = CallAttributesCompat.SUPPORTS_SET_INACTIVE,
             preferredStartingCallEndpoint = CallAudio.chooseStarting(starting, ::kindOf),
           )
         manager.addCall(
           attributes,
-          onAnswer = { _ -> },
+          // The system answered the ringing call (a headset, a car, a watch).
+          onAnswer = { _ ->
+            PatchLog.i(TAG, "system answered the call")
+            answered = true
+            wantActive = true
+            proximity.start()
+            onEvent("answer")
+          },
           onDisconnect = { cause ->
             PatchLog.i(TAG, "system disconnected the call: $cause")
             control = null
@@ -122,8 +173,13 @@ class TelecomCall(
         ) {
           control = this
           PatchLog.i(TAG, "call registered with Telecom")
-          proximity.start()
-          launch { apply(if (wantActive) "setActive" else "setInactive") }
+          // A ringing call stays ringing until it is answered; an outgoing one goes active now.
+          if (incoming) {
+            if (answerWanted) launch { answerNow(this@addCall) }
+          } else {
+            proximity.start()
+            launch { apply(if (wantActive) "setActive" else "setInactive") }
+          }
           launch {
             availableEndpoints.collect { offered ->
               PatchLog.i(TAG, "endpoints: ${offered.joinToString { describe(it) }}")
@@ -182,8 +238,12 @@ class TelecomCall(
     scope.launch { apply("setActive") }
   }
 
-  /** Hang up and let go of everything; the call's route and focus go with it. */
-  fun end() {
+  /**
+   * Hang up and let go of everything; the call's route and focus go with it.
+   * [cause] says why to Android: a ring declined is REJECTED, one that rang out
+   * or was answered elsewhere is MISSED, anything else LOCAL.
+   */
+  fun end(cause: Int = DisconnectCause.LOCAL) {
     proximity.stop()
     stopWatchingHold()
     if (ended) {
@@ -197,7 +257,7 @@ class TelecomCall(
     scope.launch {
       try {
         if (c != null) {
-          val r = c.disconnect(DisconnectCause(DisconnectCause.LOCAL))
+          val r = c.disconnect(DisconnectCause(cause))
           if (r is CallControlResult.Error) PatchLog.e(TAG, "disconnect refused: ${r.errorCode}")
           else PatchLog.i(TAG, "call disconnected")
         }

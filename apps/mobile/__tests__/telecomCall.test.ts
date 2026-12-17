@@ -17,11 +17,14 @@ describe('the call is a Telecom call', () => {
   });
 
   it('hangs up with Telecom when the call ends, and holds it when paused', () => {
-    expect(telecom).toMatch(/disconnect\(DisconnectCause\(DisconnectCause\.LOCAL\)\)/);
+    expect(telecom).toMatch(/fun end\(cause: Int = DisconnectCause\.LOCAL\)/);
+    expect(telecom).toMatch(/disconnect\(DisconnectCause\(cause\)\)/);
     expect(telecom).toContain('setInactive()');
     expect(service).toMatch(/if \(state\.paused\) \{\s+held\.hold\(\)/);
-    expect(service).toMatch(/private fun endService\(\) \{\s+endTelecomCall\(\)/);
-    expect(service).toMatch(/override fun onDestroy\(\) \{\s+endTelecomCall\(\)/);
+    expect(service).toMatch(
+      /private fun endService\(\) \{\s+callPaused = false\s+endTelecomCall\(\)/,
+    );
+    expect(service).toMatch(/override fun onDestroy\(\) \{[\s\S]*?\n    endTelecomCall\(\)/);
   });
 
   it('takes a call the system held off hold once the other call has ended, but not one the user paused', () => {
