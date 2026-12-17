@@ -6,6 +6,7 @@
 import { formatCallCost, type LiveCallCost } from '@patch/wire/audio';
 import { lineStatusText } from '@patch/wire/call-line';
 import { syncCallSoundLoop } from './callSounds';
+import { devLog } from './devLog';
 import { headsetChange, waitForCallOutputs } from './callOutputs';
 import { ensurePermission } from './permissionGate';
 import {
@@ -94,6 +95,8 @@ function serviceState(chatId: string): VoiceServiceState {
 function onOutputs(next: CallOutputs): void {
   const store = useVoiceStore.getState();
   const change = headsetChange(store.callOutputs, next);
+  if (next.current !== store.callOutputs?.current)
+    devLog('call', 'output reported', { id: next.current });
   store.setCallOutputs(next);
   if (store.activeSession === null) return;
   if (change === 'left') pauseVoiceCall('headphones');

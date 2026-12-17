@@ -7,6 +7,7 @@ import type { AudioSessionMode } from '@patch/wire/audio';
 import { callSurface, quiet } from './callSurface';
 import { playCallSound } from './callSounds';
 import { setDirectCallMuted } from './directCall';
+import { devLog } from './devLog';
 import { selectOutput } from './voiceAudioService';
 import { useUiStore } from '../stores/uiStore';
 import { useVoiceStore, type PauseReason } from '../stores/voiceStore';
@@ -43,14 +44,21 @@ export function setCallMode(next: AudioSessionMode): void {
 
 /**
  * Move the call to one of the outputs Android offers it (spec/07 § The call is a
- * phone call). What the strip shows is what Android reports afterwards, not what
- * was asked, so a refusal leaves it as it was and says so.
+ * phone call). The strip shows the change as pending until Android reports the
+ * new output; what it shows is what Android reports, never what was asked, so a
+ * refusal leaves it as it was and says so.
  */
 export function selectCallOutput(id: string): void {
-  if (!useVoiceStore.getState().activeSession) return;
-  selectOutput(id).catch((e: Error) => {
-    useUiStore.getState().pushError(errorCopy.title('callNotStarted'), { detail: e });
-  });
+  const store = useVoiceStore.getState();
+  if (!store.activeSession || store.callOutputs?.current === id) return;
+  devLog('call', 'output tap', { id });
+  store.setCallOutputPending(id);
+  selectOutput(id)
+    .then(() => devLog('call', 'output requested', { id }))
+    .catch((e: Error) => {
+      store.setCallOutputPending(null);
+      useUiStore.getState().pushError(errorCopy.title('callNotStarted'), { detail: e });
+    });
 }
 
 /**
