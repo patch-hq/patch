@@ -1,0 +1,232 @@
+// POST /api/chats allocates a ULID, forwards a `chat.spawn_request` to the host and waits for the matching
+// `chat.spawned` or `chat.error`. A confirmed spawn is 202, a refusal 400, and silence 503: claiming success on a
+// timeout once handed a client a chatId the host had never received.
+
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import {
+  backendIdForModel,
+  backendUsable,
+  pickAvailableModel,
+  type ChatErrorCode,
+  type ChatSpawnRequestEvent,
+  type Open,
+  type WireEvent,
+} from '@patch/wire';
+import { checkRegisteredHost, UNKNOWN_HOST_STATUS } from '../host-addressing.js';
+import { authed } from '../http/authed.js';
+import type { HostCalls } from './host-call.js';
+import { requestModels } from './catalog.js';
+import type { ChatRoutesDeps } from './index.js';
+
+const SpawnBody = z
+  .object({
+    hostId: z.string().min(1),
+    folder: z.string().min(1),
+    prompt: z.string().optional(),
+    name: z.string().optional(),
+    parentChatId: z.string().min(1).optional(),
+    /** Idempotency: a repeat of a spawn that named this id is answered with the chat the first one made. */
+    localId: z.string().min(1).optional(),
+    model: z.string().min(1).optional(),
+    permissionMode: z
+      .enum(['auto', 'default', 'acceptEdits', 'bypassPermissions', 'plan'])
+      .optional(),
+    preferredAccountId: z.string().min(1).optional(),
+    /** The chat this one continues; once the spawn is confirmed the server links the two. */
+    continuedFrom: z.string().min(1).optional(),
+  })
+  .strict();
+
+/** The host re-reads its backend credential before it creates the chat, so a cold host can take well over 5s. */
+const SPAWN_ERROR_WAIT_MS = 20_000;
+
+/** The chatId a host's `chat.error` carries when it refused before it read the id the server allocated. */
+const PENDING_SPAWN_PLACEHOLDER = 'pending-spawn';
+
+interface SpawnFailure {
+  code: Open<ChatErrorCode>;
+  message: string;
+  /** The id the refusal went out to every surface under; the caller retracts the row a surface drew for it. */
+  wireChatId: string;
+}
+
+interface Waiter {
+  resolve: (result: SpawnFailure | 'spawned') => void;
+  timer: NodeJS.Timeout;
+}
+
+export function registerSpawnRoutes(
+  app: FastifyInstance,
+  deps: ChatRoutesDeps,
+  calls: HostCalls,
+): void {
+  const waiting = new Map<string, Waiter>();
+  let placeholderFor: string | null = null;
+
+  const settle = (chatId: string, result: SpawnFailure | 'spawned'): void => {
+    const w = waiting.get(chatId);
+    if (!w) return;
+    waiting.delete(chatId);
+    if (placeholderFor === chatId) placeholderFor = null;
+    clearTimeout(w.timer);
+    w.resolve(result);
+  };
+
+  deps.hostLink.onEvent((event: WireEvent) => {
+    if (event.type === 'chat.spawned') settle(event.chatId, 'spawned');
+    if (event.type !== 'chat.error') return;
+    const target = event.chatId === PENDING_SPAWN_PLACEHOLDER ? placeholderFor : event.chatId;
+    if (target === null) return;
+    settle(target, {
+      code: event.error.code,
+      message: event.error.message,
+      wireChatId: event.chatId,
+    });
+  });
+
+  app.post(
+    '/api/chats',
+    authed(deps.registry, async (req, reply, auth) => {
+      const parsed = SpawnBody.safeParse(req.body);
+      if (!parsed.success) {
+        return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
+      }
+      const { hostId, folder, localId, continuedFrom } = parsed.data;
+      const unknownHost = checkRegisteredHost(deps.registry, hostId);
+      if (unknownHost) {
+        deps.logger.warn({ hostId, folder }, 'POST /api/chats rejected: unregistered hostId');
+        return reply.code(UNKNOWN_HOST_STATUS).send(unknownHost);
+      }
+      // Forwarded to an offline host the request would sit in the link's buffer, and every retry would buffer
+      // another that the host starts on its return.
+      if (!deps.hostLink.isOnline(hostId)) {
+        deps.logger.warn({ hostId, folder }, 'POST /api/chats rejected: host offline');
+        const gone = deps.chatState.hostGonePhrase(hostId, deps.registry.hostLabel(hostId));
+        return reply
+          .code(503)
+          .send({ error: 'host_offline', message: `${gone}, so the chat was not started`, hostId });
+      }
+      if (continuedFrom !== undefined) {
+        const old = await deps.roster.get(continuedFrom);
+        if (!old) {
+          return reply
+            .code(404)
+            .send({ error: 'chat_not_found', message: `no chat ${continuedFrom} to continue` });
+        }
+        if (old.continuedIn !== undefined) {
+          return reply.code(409).send({
+            error: 'already_continued',
+            message: 'That chat already continues in a newer chat; carry on from that one',
+            continuedIn: old.continuedIn,
+          });
+        }
+      }
+      // The host's own dedupe confirms nothing, so forwarding a repeat would only time out.
+      const existing =
+        localId === undefined ? undefined : await deps.roster.bySpawnLocalId(localId);
+      if (existing) {
+        return reply
+          .code(202)
+          .send({ chatId: existing.chatId, folder: existing.folder, status: 'pending' });
+      }
+
+      const model = parsed.data.model ?? (await availableDefault(auth.surfaceId, hostId));
+      const chatId = deps.idGenerator();
+      const frame: ChatSpawnRequestEvent = {
+        type: 'chat.spawn_request',
+        hostId,
+        folder,
+        chatId,
+        ...(parsed.data.prompt !== undefined ? { prompt: parsed.data.prompt } : {}),
+        ...(parsed.data.name !== undefined ? { name: parsed.data.name } : {}),
+        ...(parsed.data.parentChatId !== undefined
+          ? { parentChatId: parsed.data.parentChatId }
+          : {}),
+        ...(localId !== undefined ? { localId } : {}),
+        ...(model !== undefined ? { model } : {}),
+        ...(parsed.data.permissionMode !== undefined
+          ? { permissionMode: parsed.data.permissionMode }
+          : {}),
+        ...(parsed.data.preferredAccountId !== undefined
+          ? { preferredAccountId: parsed.data.preferredAccountId }
+          : {}),
+      };
+
+      // The waiter is registered before the frame goes out so a fast reply is never missed.
+      const outcome = new Promise<SpawnFailure | 'spawned' | 'timeout'>((resolve) => {
+        const timer = setTimeout(() => {
+          waiting.delete(chatId);
+          if (placeholderFor === chatId) placeholderFor = null;
+          resolve('timeout');
+        }, deps.spawnErrorWaitMs ?? SPAWN_ERROR_WAIT_MS);
+        waiting.set(chatId, { resolve, timer });
+        placeholderFor = chatId;
+      });
+      deps.hostLink.send(auth.surfaceId, frame);
+      deps.logger.info({ chatId, folder, surfaceId: auth.surfaceId }, 'spawn forwarded to host');
+
+      const result = await outcome;
+      if (result === 'timeout') {
+        deps.logger.warn({ chatId }, 'POST /api/chats: host did not confirm spawn');
+        return reply.code(503).send({
+          error: 'daemon_timeout',
+          message: 'The host did not confirm the new chat. Try again.',
+        });
+      }
+      if (result !== 'spawned') {
+        deps.logger.warn({ chatId, ...result }, 'POST /api/chats: synchronous spawn failure');
+        const message =
+          result.code === 'folder_not_found'
+            ? `folder does not exist on the host: ${folder}. Note: paths are checked on the host container/host, not the caller's host.`
+            : result.message;
+        // No `chatId`: the spawn made no chat. `retractChatId` is the id the refusal was broadcast under, which
+        // surfaces drew a "New chat" row for and only this caller knows to retract (spec/04 § Spawn).
+        return reply
+          .code(400)
+          .send({ error: result.code, message, retractChatId: result.wireChatId });
+      }
+
+      if (localId !== undefined) await deps.chatState.recordSpawnLocalId(chatId, localId);
+      if (continuedFrom !== undefined) {
+        // The chat exists whatever happens here, so a link that cannot be made is reported on the reply.
+        try {
+          for (const state of await deps.chatState.linkContinuation(chatId, continuedFrom)) {
+            deps.broadcastChatState?.(state);
+          }
+        } catch (err) {
+          const linkError = (err as Error).message;
+          deps.logger.error({ chatId, continuedFrom, err: linkError }, 'spawned, but not linked');
+          return reply.code(202).send({ chatId, folder, status: 'pending', linkError });
+        }
+      }
+      return reply.code(202).send({
+        chatId,
+        folder,
+        status: 'pending',
+        ...(continuedFrom !== undefined ? { continuedFrom } : {}),
+      });
+    }),
+  );
+
+  /** The account default, moved to the first model with an account that can run it on this host. */
+  async function availableDefault(surfaceId: string, hostId: string): Promise<string | undefined> {
+    const preferred = deps.defaultModel?.();
+    if (preferred === undefined || !deps.accountReport) return preferred;
+    const reportFor = (backendId: string) => deps.accountReport!(hostId, backendId);
+    if (backendUsable(reportFor(backendIdForModel(preferred)))) return preferred;
+    const catalogue = await requestModels(calls, surfaceId, hostId);
+    if (catalogue === 'timeout') {
+      deps.logger.warn(
+        { hostId, preferred },
+        'catalogue did not answer; keeping the default model',
+      );
+      return preferred;
+    }
+    return pickAvailableModel({
+      preferred,
+      catalogue: catalogue.models.map((m) => m.id),
+      reportFor,
+    });
+  }
+}

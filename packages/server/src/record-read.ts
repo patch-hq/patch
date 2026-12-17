@@ -32,7 +32,7 @@ const S = defineStatements('record.read', {
     WHERE chat_id = :chatId AND seq > :after AND ${IN_TRACK} ORDER BY seq LIMIT :n`,
   before: `SELECT seq, branch, body FROM events
     WHERE chat_id = :chatId AND seq < :before AND ${IN_TRACK} ORDER BY seq DESC LIMIT :n`,
-  ofType: `SELECT seq, body FROM events WHERE chat_id = :chatId AND type = :type ORDER BY seq DESC LIMIT :n`,
+  ofType: `SELECT seq, body FROM events WHERE chat_id = :chatId AND type = :type AND seq < :before ORDER BY seq DESC LIMIT :n`,
   branchAt: 'SELECT branch FROM events WHERE chat_id = :chatId AND seq = :seq',
   sideRange: `SELECT key, json FROM side
     WHERE chat_id = :chatId AND kind = :kind AND key >= :lo AND key <= :hi ORDER BY key`,
@@ -181,9 +181,9 @@ export const RECORD_READ = defineOps('record.read', {
     };
   },
 
-  latest: (tx, p: { chatId: string; types: string[]; limit: number }) => {
+  latest: (tx, p: { chatId: string; types: string[]; limit: number; before?: number }) => {
     const rows = p.types.flatMap((type) =>
-      eventRows(tx, S.ofType, { chatId: p.chatId, type, n: p.limit }),
+      eventRows(tx, S.ofType, { chatId: p.chatId, type, n: p.limit, before: p.before ?? LAST_SEQ }),
     );
     rows.sort((a, b) => b.seq - a.seq);
     return marked(tx, p.chatId, rows.slice(0, p.limit).reverse());

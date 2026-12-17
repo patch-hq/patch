@@ -15,9 +15,9 @@
 // slow host keeps its own status.
 
 import type { FastifyInstance } from 'fastify';
-import type { ChatContextEvent, ChatJudgeRulingEvent, WireEvent } from '@patch/wire';
-import type { ChatLogStore } from './chat-log-store.js';
-import type { ChatRegistry } from './chat-registry.js';
+import type { ChatContextEvent, ChatJudgeRulingEvent } from '@patch/wire';
+import type { RecordStore } from './record-store.js';
+import type { Roster } from './roster.js';
 import type { HostLink } from './host-link.js';
 import type { Registry } from './registry.js';
 import { authed } from './http/authed.js';
@@ -25,8 +25,8 @@ import type { HostBlobRelay } from './blob-routes.js';
 
 export interface ContextRoutesDeps {
   registry: Registry;
-  chatRegistry: Pick<ChatRegistry, 'get'>;
-  chatLogStore: Pick<ChatLogStore, 'read'>;
+  roster: Pick<Roster, 'get'>;
+  records: Pick<RecordStore, 'latest'>;
   hostLink: Pick<HostLink, 'isOnline'>;
   relay: HostBlobRelay;
 }
@@ -35,22 +35,24 @@ const SHA_RE = /^[0-9a-f]{64}$/;
 
 const STATUS_BY_CODE = { not_found: 404, too_large: 413, internal: 502 } as const;
 
-const captures = (log: Pick<ChatLogStore, 'read'>, chatId: string): ChatContextEvent[] =>
-  log.read(chatId, -1).filter((e: WireEvent): e is ChatContextEvent => e.type === 'chat.context');
+/** The captures and rulings a surface is offered: the newest, so a chat of any age answers in one read. */
+const LISTED = 200;
 
-const rulings = (log: Pick<ChatLogStore, 'read'>, chatId: string): ChatJudgeRulingEvent[] =>
-  log
-    .read(chatId, -1)
-    .filter((e: WireEvent): e is ChatJudgeRulingEvent => e.type === 'chat.judge_ruling');
+const ofType = <E>(
+  records: ContextRoutesDeps['records'],
+  chatId: string,
+  type: string,
+  opts: { limit: number; before?: number },
+) => records.latest(chatId, { types: [type], ...opts }) as Promise<E[]>;
 
 export function registerContextRoutes(app: FastifyInstance, deps: ContextRoutesDeps): void {
   type ContextRoute = { Params: { chatId: string }; Querystring: { atSeq?: string } };
   type BlobRoute = { Params: { chatId: string; sha: string } };
   app.get<ContextRoute>(
     '/api/chats/:chatId/context',
-    authed<ContextRoute>(deps.registry, (req, reply) => {
+    authed<ContextRoute>(deps.registry, async (req, reply) => {
       const { chatId } = req.params;
-      if (!deps.chatRegistry.get(chatId)) {
+      if (!(await deps.roster.get(chatId))) {
         return reply
           .code(404)
           .send({ error: 'chat_not_found', message: `chat not found: ${chatId}` });
@@ -64,8 +66,14 @@ export function registerContextRoutes(app: FastifyInstance, deps: ContextRoutesD
             .send({ error: 'bad_seq', message: 'atSeq must be a non-negative integer' });
         }
       }
-      const all = captures(deps.chatLogStore, chatId);
-      const inForce = all.filter((c) => c.seq <= atSeq).at(-1) ?? null;
+      const [all, [inForce = null], judgeRulings] = await Promise.all([
+        ofType<ChatContextEvent>(deps.records, chatId, 'chat.context', { limit: LISTED }),
+        ofType<ChatContextEvent>(deps.records, chatId, 'chat.context', {
+          limit: 1,
+          ...(Number.isFinite(atSeq) ? { before: atSeq + 1 } : {}),
+        }),
+        ofType<ChatJudgeRulingEvent>(deps.records, chatId, 'chat.judge_ruling', { limit: LISTED }),
+      ]);
       return reply.code(200).send({
         chatId,
         context: inForce && { seq: inForce.seq, hash: inForce.hash, manifest: inForce.manifest },
@@ -75,7 +83,7 @@ export function registerContextRoutes(app: FastifyInstance, deps: ContextRoutesD
           capturedAt: c.manifest.capturedAt,
         })),
         // What each goal judge ruling was asked, newest last; the goal rows link by `seq`.
-        judgeRulings: rulings(deps.chatLogStore, chatId).map(({ type: _type, ...r }) => r),
+        judgeRulings: judgeRulings.map(({ type: _type, ...r }) => r),
       });
     }),
   );
@@ -87,16 +95,19 @@ export function registerContextRoutes(app: FastifyInstance, deps: ContextRoutesD
       if (!SHA_RE.test(sha)) {
         return reply.code(400).send({ error: 'bad_sha', message: 'sha must be 64 hex characters' });
       }
-      const chat = deps.chatRegistry.get(chatId);
+      const chat = await deps.roster.get(chatId);
       if (!chat) {
         return reply
           .code(404)
           .send({ error: 'chat_not_found', message: `chat not found: ${chatId}` });
       }
+      const [captures, rulings] = await Promise.all([
+        ofType<ChatContextEvent>(deps.records, chatId, 'chat.context', { limit: LISTED }),
+        ofType<ChatJudgeRulingEvent>(deps.records, chatId, 'chat.judge_ruling', { limit: LISTED }),
+      ]);
       const named =
-        captures(deps.chatLogStore, chatId).some((c) =>
-          c.manifest.items.some((item) => item.hash === sha),
-        ) || rulings(deps.chatLogStore, chatId).some((r) => r.promptHash === sha);
+        captures.some((c) => c.manifest.items.some((item) => item.hash === sha)) ||
+        rulings.some((r) => r.promptHash === sha);
       if (!named) {
         return reply
           .code(404)

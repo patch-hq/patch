@@ -34,7 +34,7 @@ import {
   type WireEvent,
 } from '@patch/wire';
 import type { Registry } from '../registry.js';
-import type { ChatRegistry } from '../chat-registry.js';
+import type { Roster } from '../roster.js';
 import type { HostLink } from '../host-link.js';
 import { authed } from '../http/authed.js';
 import type { SurfaceCalls } from './surface-calls.js';
@@ -85,7 +85,7 @@ function normaliseSurfaceKind(raw: string | undefined): VoiceAppSurfaceKind {
 export interface VoiceNoteRouteDeps {
   logger: Logger;
   registry: Registry;
-  chatRegistry: ChatRegistry;
+  roster: Roster;
   hostLink: HostLink;
   idGenerator: () => string;
   /** Override the wait for the host's transcript (tests). */
@@ -280,7 +280,7 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
 
       // NO SILENT FALLBACK (mirrors /send-to, /voice/token): a note for an
       // unknown chatId must be rejected, not transcribed-then-dropped.
-      if (!deps.chatRegistry.get(chatId)) {
+      if (!(await deps.roster.get(chatId))) {
         return reply.code(404).send({ error: `chat not found: ${chatId}` });
       }
 
@@ -510,7 +510,7 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
     authed(deps.registry, async (req, reply, auth) => {
       const body = TranscribeBody.safeParse(req.body);
       if (!body.success) return reply.code(400).send({ error: body.error.issues[0]?.message });
-      if (!deps.chatRegistry.get(body.data.chatId)) {
+      if (!(await deps.roster.get(body.data.chatId))) {
         return reply.code(404).send({ error: `chat not found: ${body.data.chatId}` });
       }
       if (!inOwnCall(reply, 'transcribe', auth.surfaceId, body.data.chatId)) return reply;
@@ -676,7 +676,7 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
     authed(deps.registry, async (req, reply, auth) => {
       const body = SpeakBody.safeParse(req.body);
       if (!body.success) return reply.code(400).send({ error: body.error.issues[0]?.message });
-      if (!deps.chatRegistry.get(body.data.chatId)) {
+      if (!(await deps.roster.get(body.data.chatId))) {
         return reply.code(404).send({ error: `chat not found: ${body.data.chatId}` });
       }
       if (!inOwnCall(reply, 'speak', auth.surfaceId, body.data.chatId)) return reply;
@@ -708,7 +708,7 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
     authed(deps.registry, async (req, reply, auth) => {
       const body = StartBody.safeParse(req.body);
       if (!body.success) return reply.code(400).send({ error: body.error.issues[0]?.message });
-      if (!deps.chatRegistry.get(body.data.chatId)) {
+      if (!(await deps.roster.get(body.data.chatId))) {
         return reply.code(404).send({ error: `chat not found: ${body.data.chatId}` });
       }
       // Only a voice-only app is held to its own calls, so only its calls are kept.
@@ -739,7 +739,7 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
     authed(deps.registry, async (req, reply, auth) => {
       const body = ReadingBody.safeParse(req.body);
       if (!body.success) return reply.code(400).send({ error: body.error.issues[0]?.message });
-      if (!deps.chatRegistry.get(body.data.chatId)) {
+      if (!(await deps.roster.get(body.data.chatId))) {
         return reply.code(404).send({ error: `chat not found: ${body.data.chatId}` });
       }
       if (!inOwnCall(reply, 'reading', auth.surfaceId, body.data.chatId, body.data.callId)) {
@@ -774,7 +774,7 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
     authed(deps.registry, async (req, reply, auth) => {
       const body = TimingBody.safeParse(req.body);
       if (!body.success) return reply.code(400).send({ error: body.error.issues[0]?.message });
-      if (!deps.chatRegistry.get(body.data.chatId)) {
+      if (!(await deps.roster.get(body.data.chatId))) {
         return reply.code(404).send({ error: `chat not found: ${body.data.chatId}` });
       }
       if (!inOwnCall(reply, 'timing', auth.surfaceId, body.data.chatId, body.data.callId)) {
@@ -810,7 +810,7 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
       const body = EndBody.safeParse(req.body);
       if (!body.success) return reply.code(400).send({ error: body.error.issues[0]?.message });
       const { chatId, callId, startedAt, usage } = body.data;
-      if (!deps.chatRegistry.get(chatId)) {
+      if (!(await deps.roster.get(chatId))) {
         return reply.code(404).send({ error: `chat not found: ${chatId}` });
       }
       const registered = deps.registry.getSurface(auth.surfaceId)?.surfaceKind;
@@ -850,7 +850,7 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
       const { chatId } = body.data;
       const text = body.data.text.trim();
       if (text === '') return reply.code(400).send({ error: 'text is empty' });
-      if (!deps.chatRegistry.get(chatId)) {
+      if (!(await deps.roster.get(chatId))) {
         return reply.code(404).send({ error: `chat not found: ${chatId}` });
       }
       const registered = deps.registry.getSurface(auth.surfaceId)?.surfaceKind;

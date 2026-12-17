@@ -24,7 +24,7 @@ export function buildVoiceArea(
   core: CoreArea,
   deps: { hub: WsHub; devices: DevicesArea; managerHome: ManagerHome },
 ): VoiceArea {
-  const { log, registry, now, secret, idGenerator, chatRegistry, hostLink } = core;
+  const { log, registry, now, secret, idGenerator, hostLink } = core;
   const { hub, devices, managerHome } = deps;
 
   // A closing page ends its call: the browser lets a `keepalive` request
@@ -56,7 +56,7 @@ export function buildVoiceArea(
     registerVoiceTokenRoute(app, {
       logger: log.child({ component: 'voice-token' }),
       registry,
-      chatRegistry,
+      roster: core.store.roster,
       internalToken: secret,
       isHostOnline: (hostId) => hostLink.isOnline(hostId),
       recordSessionHost: (sessionId, hostId) => devices.audioSessions.record(sessionId, hostId),
@@ -71,7 +71,7 @@ export function buildVoiceArea(
   registerVoiceNoteRoute(app, {
     logger: log.child({ component: 'voice-note' }),
     registry,
-    chatRegistry,
+    roster: core.store.roster,
     hostLink,
     idGenerator,
     surfaceCalls: core.connections.surfaceCalls,
@@ -92,7 +92,7 @@ export function buildVoiceArea(
   registerTtsRoutes(app, {
     logger: log.child({ component: 'tts-routes' }),
     registry,
-    chatRegistry,
+    roster: core.store.roster,
     hostLink,
     idGenerator,
   });

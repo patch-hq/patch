@@ -12,14 +12,14 @@
 import type { FastifyInstance } from 'fastify';
 import type { Logger } from 'pino';
 import { TTS_CLIP_MAX_CHARS, type WireEvent } from '@patch/wire';
-import type { ChatRegistry } from './chat-registry.js';
+import type { Roster } from './roster.js';
 import type { HostLink } from './host-link.js';
 import type { Registry } from './registry.js';
 import { authed } from './http/authed.js';
 
 export interface TtsRoutesDeps {
   logger: Logger;
-  chatRegistry: ChatRegistry;
+  roster: Roster;
   hostLink: HostLink;
   registry: Registry;
   idGenerator: () => string;
@@ -66,7 +66,7 @@ export function registerTtsRoutes(app: FastifyInstance, deps: TtsRoutesDeps): vo
             message: `text must be 1-${TTS_CLIP_MAX_CHARS} characters`,
           });
         }
-        const chat = deps.chatRegistry.get(chatId);
+        const chat = await deps.roster.get(chatId);
         if (!chat) {
           return reply
             .code(404)

@@ -327,7 +327,7 @@ export function buildJobsArea(
     logger: log.child({ component: 'hooks-routes' }),
     registry,
     hooks,
-    chatState,
+    roster: core.store.roster,
     runner: hookRunner,
   });
 

@@ -20,7 +20,7 @@ export interface LinkedDraftSource {
   folder: string;
   hostName: string;
   model: string | null;
-  /** The old chat's record, oldest first (`ChatLogStore.read`). */
+  /** The old chat's messages, oldest first. */
   events: readonly WireEvent[];
 }
 

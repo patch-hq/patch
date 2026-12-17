@@ -1,0 +1,234 @@
+// The actions that are more than a relay: the lifecycle of a chat, the Manager's rotate and disable, and the
+// answers a surface gives a chat that is waiting on it.
+
+import type { FastifyInstance, FastifyReply } from 'fastify';
+import { z } from 'zod';
+import { DecisionAction, decisionAnswerProblem, isReservedSpecialThread } from '@patch/wire';
+import { archiveChat, deleteChat, hideChat, restoreChat, type Refusal } from '../chat-lifecycle.js';
+import { authed } from '../http/authed.js';
+import { archiveCancelled } from '../pending-work.js';
+import { knownChat, sendUnknownChat } from './shared.js';
+import type { ChatRoutesDeps } from './index.js';
+
+const ArchiveBody = z.object({ archived: z.boolean(), force: z.boolean().optional() }).strict();
+const DisableBody = z.object({ disabled: z.boolean() }).strict();
+const HideBody = z.object({ hidden: z.boolean() }).strict();
+const SendToBody = z
+  .object({
+    message: z.string(),
+    localId: z.string().min(1).optional(),
+    voicePrefix: z.string().optional(),
+  })
+  .strict();
+
+/** The answer to a lifecycle action on one chat: 200, or why it was refused. */
+function sendRefusal(reply: FastifyReply, chatId: string, refusal: Refusal | null): FastifyReply {
+  if (refusal === null) return reply.code(200).send({ ok: true });
+  if (refusal.reason === 'unknown_chat') return sendUnknownChat(reply, chatId);
+  return reply.code(403).send({ error: refusal.message });
+}
+
+export function registerActionRoutes(app: FastifyInstance, deps: ChatRoutesDeps): void {
+  const inputFrame = (chatId: string, body: z.infer<typeof SendToBody>) => ({
+    type: 'chat.input' as const,
+    chatId,
+    message: body.voicePrefix ? body.voicePrefix + body.message : body.message,
+    localId: body.localId ?? deps.idGenerator(),
+  });
+
+  // A message into a chat over the host link. An unknown chat is refused, not queued: a misrouted message would
+  // be accepted and dropped on the host.
+  app.post(
+    '/api/chats/:id/send-to',
+    authed<{ Params: { id: string } }>(deps.registry, async (req, reply, auth) => {
+      const parsed = SendToBody.safeParse(req.body);
+      if (!parsed.success) {
+        return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
+      }
+      if (!(await knownChat(deps, reply, req.params.id))) return reply;
+      const frame = inputFrame(req.params.id, parsed.data);
+      // Only the CLI calls this, and a CLI send-to is an agent's, not a person's.
+      deps.hostLink.send(auth.surfaceId, { ...frame, origin: 'machine' });
+      return reply.code(200).send({ ok: true, queued: true, localId: frame.localId });
+    }),
+  );
+
+  app.post(
+    '/api/threads/:thread/send-to',
+    authed<{ Params: { thread: string } }>(deps.registry, async (req, reply, auth) => {
+      const parsed = SendToBody.safeParse(req.body);
+      if (!parsed.success) {
+        return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
+      }
+      if (req.params.thread !== 'manager') {
+        return reply
+          .code(400)
+          .send({ error: `unknown thread: ${req.params.thread} (try manager)` });
+      }
+      const chatId = `thread_${req.params.thread}`;
+      const frame = inputFrame(chatId, parsed.data);
+      deps.hostLink.send(auth.surfaceId, frame);
+      return reply.code(200).send({ ok: true, queued: true, chatId, localId: frame.localId });
+    }),
+  );
+
+  // Continue a failed chat (spec/12 § Continue): `continued: false` when the chat has not failed.
+  app.post(
+    '/api/chats/:id/continue-turn',
+    authed<{ Params: { id: string } }>(deps.registry, async (req, reply, auth) => {
+      if (!(await knownChat(deps, reply, req.params.id))) return reply;
+      return reply
+        .code(200)
+        .send({ ok: true, continued: deps.continueChat(req.params.id, auth.surfaceId) });
+    }),
+  );
+
+  // The Manager's session rotation, the one ThreadRotator runs on a schedule (spec/06): only reserved special
+  // threads have one. `{carry: false}` is Clear, with no carry-over.
+  app.post(
+    '/api/chats/:id/rotate',
+    authed<{ Params: { id: string }; Body: { carry?: unknown } | undefined }>(
+      deps.registry,
+      async (req, reply, auth) => {
+        if (!isReservedSpecialThread(req.params.id)) {
+          return reply
+            .code(403)
+            .send({ error: `cannot rotate a non-special thread: ${req.params.id}` });
+        }
+        const row = await deps.roster.get(req.params.id);
+        if (!row) return reply.code(404).send({ error: `chat not found: ${req.params.id}` });
+        const carry = req.body?.carry;
+        if (carry !== undefined && typeof carry !== 'boolean') {
+          return reply.code(400).send({ error: 'carry must be true or false' });
+        }
+        // The host refuses a thread mid-turn and answers nothing, so the refusal is made here where it is seen.
+        const working = row.chatStatus?.state;
+        if (working === 'running' || working === 'waiting_for_user') {
+          const action = carry === false ? 'clear' : 'rotate';
+          return reply.code(409).send({
+            error: `Cannot ${action} the Manager while it is working. Try again when the turn has finished.`,
+          });
+        }
+        if (carry === false && !deps.hostTakesClear(row.hostId)) {
+          const name = deps.registry.hostLabel(row.hostId);
+          return reply.code(409).send({ error: `${name} needs updating to clear the Manager` });
+        }
+        deps.hostLink.send(auth.surfaceId, {
+          type: 'chat.rotate_request',
+          chatId: req.params.id,
+          ...(carry === false ? { carry: false } : {}),
+        });
+        return reply.code(200).send({ ok: true });
+      },
+    ),
+  );
+
+  app.delete(
+    '/api/chats/:id',
+    authed<{ Params: { id: string } }>(deps.registry, async (req, reply, auth) =>
+      sendRefusal(reply, req.params.id, await deleteChat(deps, auth.surfaceId, req.params.id)),
+    ),
+  );
+
+  app.post(
+    '/api/chats/:id/restore',
+    authed<{ Params: { id: string } }>(deps.registry, async (req, reply, auth) =>
+      sendRefusal(reply, req.params.id, await restoreChat(deps, auth.surfaceId, req.params.id)),
+    ),
+  );
+
+  // Archive always works: whatever the chat had in flight is stopped with it, and the answer says what.
+  // `force` is sent by older clients and means nothing now.
+  app.post(
+    '/api/chats/:id/archive',
+    authed<{ Params: { id: string } }>(deps.registry, async (req, reply, auth) => {
+      const parsed = ArchiveBody.safeParse(req.body);
+      if (!parsed.success) {
+        return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
+      }
+      const row = await deps.roster.get(req.params.id);
+      const cancelled = row && parsed.data.archived ? archiveCancelled(row) : null;
+      const refusal = await archiveChat(deps, auth.surfaceId, req.params.id, parsed.data.archived);
+      if (refusal === null && cancelled) return reply.code(200).send({ ok: true, cancelled });
+      return sendRefusal(reply, req.params.id, refusal);
+    }),
+  );
+
+  // `hidden: false` is the Hidden section's Show. The host owns the rules for special threads and archived chats.
+  app.post(
+    '/api/chats/:id/hide',
+    authed<{ Params: { id: string } }>(deps.registry, async (req, reply, auth) => {
+      const parsed = HideBody.safeParse(req.body);
+      if (!parsed.success) {
+        return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
+      }
+      const refusal = await hideChat(deps, auth.surfaceId, req.params.id, parsed.data.hidden);
+      if (refusal?.reason === 'unknown_chat') return sendUnknownChat(reply, req.params.id);
+      if (refusal?.reason === 'reserved_special_thread') {
+        return reply.code(403).send({ error: refusal.message });
+      }
+      if (refusal) return reply.code(409).send({ error: refusal.message });
+      return reply.code(200).send({ ok: true });
+    }),
+  );
+
+  // The real "off" switch for the Manager: archive is refused for special threads (spec/06 § Disabled).
+  app.post(
+    '/api/chats/:id/disable',
+    authed<{ Params: { id: string } }>(deps.registry, async (req, reply, auth) => {
+      const parsed = DisableBody.safeParse(req.body);
+      if (!parsed.success) {
+        return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
+      }
+      if (!isReservedSpecialThread(req.params.id)) {
+        return reply
+          .code(403)
+          .send({ error: `not a special thread, use archive instead: ${req.params.id}` });
+      }
+      if (!(await knownChat(deps, reply, req.params.id))) return reply;
+      deps.hostLink.send(auth.surfaceId, {
+        type: 'chat.disable_request',
+        chatId: req.params.id,
+        disabled: parsed.data.disabled,
+      });
+      return reply.code(200).send({ ok: true });
+    }),
+  );
+
+  // The user settled an open decision card (spec/09 § `patch_decide`). A card settled elsewhere is refused here,
+  // and an answer that does not fit while the surface is still waiting on this reply: the host's refusal reaches no one.
+  app.post(
+    '/api/chats/:id/decisions/:decisionId',
+    authed<{ Params: { id: string; decisionId: string } }>(
+      deps.registry,
+      async (req, reply, auth) => {
+        const parsed = DecisionAction.safeParse(req.body);
+        if (!parsed.success) {
+          return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
+        }
+        const chat = await knownChat(deps, reply, req.params.id);
+        if (!chat) return reply;
+        const card = chat.decisions.find((d) => d.id === req.params.decisionId);
+        if (!card) {
+          return reply
+            .code(409)
+            .send({ error: 'decision_not_open', message: 'That decision is no longer open.' });
+        }
+        const problem =
+          parsed.data.draft !== undefined && card.draft === undefined
+            ? 'this card has no draft to edit'
+            : decisionAnswerProblem(card, parsed.data);
+        if (problem !== null) {
+          return reply.code(400).send({ error: 'decision_answer_invalid', message: problem });
+        }
+        deps.hostLink.send(auth.surfaceId, {
+          type: 'chat.decision_request',
+          chatId: req.params.id,
+          decisionId: req.params.decisionId,
+          ...parsed.data,
+        });
+        return reply.code(200).send({ ok: true });
+      },
+    ),
+  );
+}

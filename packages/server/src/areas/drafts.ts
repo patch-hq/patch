@@ -34,7 +34,7 @@ export function buildDraftsArea(
   core: CoreArea,
   settings: SharedSettingsService,
 ): DraftsArea {
-  const { log, registry, accountDir, now, chatRegistry, hostLink, idGenerator } = core;
+  const { log, registry, accountDir, now, hostLink, idGenerator } = core;
   const store = { dataDir: accountDir, nowMs: now };
 
   const composerDrafts =
@@ -70,7 +70,7 @@ export function buildDraftsArea(
   registerAttachmentRoutes(app, {
     logger: log.child({ component: 'attachments' }),
     registry,
-    chatRegistry,
+    roster: core.store.roster,
     hostLink,
     idGenerator,
     attachmentsDir,

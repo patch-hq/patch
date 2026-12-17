@@ -4,7 +4,7 @@ import { createHostBlobRelay, registerBlobRoutes } from '../blob-routes.js';
 import { registerContextRoutes } from '../context-routes.js';
 import { registerChatContinueRoutes } from '../chat-continue-routes.js';
 import { registerChatQueryRoutes } from '../chat-query-routes.js';
-import { registerChatRoutes } from '../chat-routes.js';
+import { registerChatRoutes } from '../chat-routes/index.js';
 import { registerChatSearchRoutes } from '../chat-search-routes.js';
 import { sendExpoData } from '../notifications/expo.js';
 import { startReadMarkPush } from '../read-marks-push.js';
@@ -38,11 +38,12 @@ export function buildChatsArea(
     logger: log.child({ component: 'chat-routes' }),
     registry,
     hostLink,
-    chatState,
+    roster: core.store.roster,
+    chatState: core.chatState,
+    records: core.store.records,
     composerDrafts: drafts.composerDrafts,
     composerAttachments: drafts.composerAttachments,
     attachmentsDir: drafts.attachmentsDir,
-    chatLogStore,
     idGenerator,
     accountReport: (hostId, backendId) => hub.accountReport(hostId, backendId),
     hostTakesClear: (hostId) => hub.hostManagerClear(hostId),
@@ -100,8 +101,8 @@ export function buildChatsArea(
   // What a chat's agent was handed, and the text of the files in it, relayed from the host.
   registerContextRoutes(app, {
     registry,
-    chatState,
-    chatLogStore,
+    roster: core.store.roster,
+    records: core.store.records,
     hostLink,
     relay: hostBlobs,
   });
@@ -111,8 +112,8 @@ export function buildChatsArea(
     accountDir,
     registry,
     hostLink,
-    chatState,
-    chatLogStore,
+    roster: core.store.roster,
+    records: core.store.records,
     newChatDrafts: drafts.newChatDrafts,
     idGenerator,
   });

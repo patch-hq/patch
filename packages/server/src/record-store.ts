@@ -162,8 +162,11 @@ export class RecordStore {
     return this.read(RECORD_READ.page, ask);
   }
 
-  /** The chat's last `limit` events of these types, oldest first. */
-  latest(chatId: string, opts: { types: string[]; limit: number }): Promise<WireEvent[]> {
+  /** The chat's last `limit` events of these types below seq `before`, oldest first. */
+  latest(
+    chatId: string,
+    opts: { types: string[]; limit: number; before?: number },
+  ): Promise<WireEvent[]> {
     return this.read(RECORD_READ.latest, { chatId, ...opts });
   }
 

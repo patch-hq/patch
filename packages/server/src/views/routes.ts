@@ -13,7 +13,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Logger } from 'pino';
 import type { HostLink } from '../host-link.js';
 import type { Registry } from '../registry.js';
-import type { ChatRegistry } from '../chat-registry.js';
+import type { Roster } from '../roster.js';
 import { authenticate, replyUnauthenticated } from '../http/authed.js';
 import type { PatchOp } from './jsonpatch.js';
 import {
@@ -31,7 +31,7 @@ export interface ViewRoutesDeps {
   logger: Logger;
   hostLink: HostLink;
   registry: Registry;
-  chatRegistry: ChatRegistry;
+  roster: Roster;
   viewsDir: string;
   idGenerator: () => string;
   /** Views are an experimental feature: every route refuses while it is off. */
@@ -192,7 +192,7 @@ export function registerViewRoutes(app: FastifyInstance, deps: ViewRoutesDeps): 
       const v = store.mustGet(req.params.id);
       const sent = store.takeUnsent(v.id, false);
       if (sent.length === 0) throw new ViewError(409, 'no changed marks to send');
-      if (!deps.chatRegistry.get(v.chatId)) {
+      if (!(await deps.roster.get(v.chatId))) {
         throw new ViewError(502, `the chat this view belongs to (${v.chatId}) no longer exists`);
       }
       deps.hostLink.send(BRIDGE_SURFACE_ID, {
