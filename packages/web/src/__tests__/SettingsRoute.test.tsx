@@ -468,18 +468,12 @@ describe('Settings → Manager (account-wide)', () => {
     renderSettings('/settings/manager');
     fireEvent.click(await screen.findByTestId('manager-wake-mode-batched'));
     await waitFor(() => expect(server.writes).toHaveLength(1));
-    fireEvent.change(screen.getByTestId('manager-quiet-start'), { target: { value: '22:30' } });
-    await waitFor(() => expect(server.writes).toHaveLength(2));
-    fireEvent.change(screen.getByTestId('manager-quiet-end'), { target: { value: '06:15' } });
-    await waitFor(() => expect(server.writes).toHaveLength(3));
     fireEvent.click(screen.getByTestId('rotation-enabled'));
-    await waitFor(() => expect(server.writes).toHaveLength(4));
+    await waitFor(() => expect(server.writes).toHaveLength(2));
     fireEvent.change(screen.getByTestId('rotation-time'), { target: { value: '03:00' } });
-    await waitFor(() => expect(server.writes).toHaveLength(5));
+    await waitFor(() => expect(server.writes).toHaveLength(3));
     expect(server.writes).toEqual([
       { managerWake: 'batched' },
-      { quietHoursStart: '22:30' },
-      { quietHoursEnd: '06:15' },
       { rotationEnabled: false },
       { rotationTime: '03:00' },
     ]);

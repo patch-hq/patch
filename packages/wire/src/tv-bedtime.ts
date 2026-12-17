@@ -13,6 +13,7 @@ export interface Bedtime {
 }
 
 export const DEFAULT_BEDTIME_START = '22:00';
+export const DEFAULT_BEDTIME_END = '07:00';
 
 export interface BedtimeState {
   /** True from the start time until the end time. */

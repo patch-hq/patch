@@ -46,7 +46,7 @@ describe('TV', () => {
     expect(textOf(findHost(r.root, byTestId('tv-status')))).toBe('Not locked.');
   });
 
-  it('saves a changed bedtime start, leaving the end following quiet hours', async () => {
+  it('saves a changed bedtime start, leaving the end at its default', async () => {
     const r = renderRN(<TvSection />);
     await actAsync(flush);
     expect(findHost(r.root, byTestId('tv-bedtime-save')).props.disabled).toBe(true);

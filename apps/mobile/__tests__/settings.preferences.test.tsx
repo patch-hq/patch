@@ -775,7 +775,7 @@ describe('Manager page', () => {
     expect(textOf(findHost(r.root, byTestId('settings-page-title')))).toBe('Manager');
     const manager = findHost(r.root, byTestId('settings-manager'));
     expect(textOf(manager)).not.toContain('Enabled');
-    expect(textOf(manager)).toContain('Quiet hours');
+    expect(textOf(manager)).not.toContain('Quiet hours');
     expect(textOf(manager)).toContain('Start a fresh session daily');
     expect(textOf(findHost(r.root, byTestId('settings-manager-calls')))).toContain('Address word');
     // No host switcher: nothing here belongs to one host.
@@ -974,36 +974,6 @@ describe('Manager page', () => {
       await flush();
     });
     expect(__getLastAlert()).toMatchObject({ title: 'Could not clear the session', message });
-  });
-
-  it('quiet hours commit a valid HH:MM on blur, and refuse anything else', async () => {
-    seedSettings();
-    const r = renderRN(<ManagerPage />);
-    const start = (): ReturnType<typeof findHost> =>
-      findHost(r.root, byTestId('manager-quiet-start'));
-    expect(start().props.value).toBe('23:00');
-    await actAsync(() => start().props.onChangeText('22:30'));
-    await actAsync(async () => {
-      start().props.onBlur();
-      await flush();
-    });
-    expect(api.setPreferences).toHaveBeenCalledWith({ quietHoursStart: '22:30' });
-    vi.mocked(api.setPreferences).mockClear();
-    const end = (): ReturnType<typeof findHost> => findHost(r.root, byTestId('manager-quiet-end'));
-    for (const bad of ['25:00', '7:30', '07:60', 'noon']) {
-      __clearLastAlert();
-      await actAsync(() => end().props.onChangeText(bad));
-      await actAsync(() => end().props.onBlur());
-      expect(__getLastAlert()).toEqual({
-        title: 'Invalid time',
-        message: 'Quiet hours end must be a 24-hour time like 07:30.',
-        buttons: undefined,
-      });
-      expect(end().props.value).toBe('07:00');
-    }
-    // An unchanged value is not re-sent.
-    await actAsync(() => end().props.onBlur());
-    expect(api.setPreferences).not.toHaveBeenCalled();
   });
 
   it('address word saves a new word, and an emptied field returns to the saved one', async () => {
