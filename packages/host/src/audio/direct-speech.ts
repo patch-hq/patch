@@ -57,6 +57,9 @@ class DirectSpeechError extends Error {
   constructor(
     readonly code: ErrorCode,
     message: string,
+    readonly retryAfterMs?: number,
+    /** The provider's own answer, for the log. */
+    readonly said?: string,
   ) {
     super(message);
   }
@@ -80,18 +83,26 @@ function needKey(deps: DirectSpeechDeps, provider: keyof typeof KEY_NAME): strin
   return k;
 }
 
-/** Messages leave out the engine's name: the surface already names the engine it asked. */
+/**
+ * A provider's refusal in a few plain words, which the call says aloud after
+ * the engine's name; its own answer goes to the log only. `retry-after` is how
+ * long a rate limit lasts, and the body says which limit it is.
+ */
 async function failure(res: Response): Promise<DirectSpeechError> {
-  let detail = '';
-  try {
-    detail = (await res.text()).slice(0, 300);
-  } catch {
-    detail = '';
-  }
-  return new DirectSpeechError(
-    'engine_failed',
-    `HTTP ${res.status}${detail ? ` — ${detail}` : ''}`,
-  );
+  const said = (await res.text().catch(() => '')).slice(0, 500);
+  const after = Number(res.headers.get('retry-after'));
+  const retryAfterMs = after > 0 ? Math.round(after * 1000) : undefined;
+  const message =
+    res.status === 429
+      ? /per day|\(RPD\)|\(ASD\)|quota/i.test(said)
+        ? 'daily limit reached'
+        : 'too many requests'
+      : res.status === 401 || res.status === 403
+        ? 'the key was refused'
+        : res.status >= 500
+          ? `not answering (HTTP ${res.status})`
+          : `refused the request (HTTP ${res.status})`;
+  return new DirectSpeechError('engine_failed', message, retryAfterMs, said);
 }
 
 /** Which call and clip a transcription line is about. */
@@ -363,9 +374,18 @@ function wavSeconds(audioBase64: string): number {
   return Math.max(0, bytes - 44) / (16_000 * 2);
 }
 
-function errorOf(err: unknown): { code: ErrorCode; message: string } {
-  if (err instanceof DirectSpeechError) return { code: err.code, message: err.message };
-  return { code: 'internal', message: (err as Error).message };
+function errorOf(err: unknown): {
+  error: { code: ErrorCode; message: string; retryAfterMs?: number };
+  said?: string;
+} {
+  if (!(err instanceof DirectSpeechError)) {
+    return { error: { code: 'internal', message: (err as Error).message } };
+  }
+  const { code, message, retryAfterMs, said } = err;
+  return {
+    error: { code, message, ...(retryAfterMs !== undefined ? { retryAfterMs } : {}) },
+    ...(said ? { said } : {}),
+  };
 }
 
 /** Answer a `patch.voice.direct_transcribe_request`; every failure is answered with its reason. */
@@ -388,9 +408,9 @@ export async function handleDirectTranscribe(
       ),
     });
   } catch (err) {
-    const error = errorOf(err);
+    const { error, said } = errorOf(err);
     deps.logger.warn(
-      { ...transcribeScope(event, deps), ...error, engine: event.engine },
+      { ...transcribeScope(event, deps), ...error, said, engine: event.engine },
       'direct call: transcription failed',
     );
     sender({
@@ -448,9 +468,15 @@ export async function handleDirectSpeak(
     });
   } catch (err) {
     if (abort.signal.aborted) return;
-    const error = errorOf(err);
+    const { error, said } = errorOf(err);
     deps.logger.warn(
-      { chatId: event.chatId, callId: deps.callOn?.(event.chatId), ...error, engine: event.engine },
+      {
+        chatId: event.chatId,
+        callId: deps.callOn?.(event.chatId),
+        ...error,
+        said,
+        engine: event.engine,
+      },
       'direct call: speech failed',
     );
     sender({

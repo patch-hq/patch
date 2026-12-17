@@ -10928,7 +10928,10 @@ export type PatchVoiceDirectTranscribeRequestEvent = z.infer<
 const DirectSpeechError = z
   .object({
     code: z.enum(['key_missing', 'engine_failed', 'internal']),
+    /** A few plain words, without the engine's name; the provider's own answer stays in the host's log. */
     message: z.string(),
+    /** The provider said when asking again is worth it (a rate limit). */
+    retryAfterMs: z.number().int().nonnegative().optional(),
   })
   .strict();
 

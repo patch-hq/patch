@@ -211,15 +211,32 @@ describe('directSpeak', () => {
     });
   });
 
-  it('a provider failure names the engine and the reason', async () => {
-    const f = fakeFetch(new Response('quota exceeded', { status: 429 }));
-    await expect(
-      directSpeak(
-        { engine: 'openai', model: 'tts-1', voice: 'alloy', sound: {}, text: 'x' },
-        { key: keys({ openai: 'o' }), fetchImpl: f.fetch, logger },
-      ),
-    ).rejects.toThrow('HTTP 429 — quota exceeded');
-  });
+  it.each([
+    [
+      429,
+      '{"error":{"message":"Rate limit reached … on requests per day (RPD): Limit 100"}}',
+      'daily limit reached',
+    ],
+    [
+      429,
+      '{"error":{"message":"Rate limit reached … on requests per minute (RPM)"}}',
+      'too many requests',
+    ],
+    [401, '{"error":"invalid_api_key"}', 'the key was refused'],
+    [503, '<html>down</html>', 'not answering (HTTP 503)'],
+    [400, '{"error":"bad"}', 'refused the request (HTTP 400)'],
+  ])(
+    'a provider refusal is a few plain words, never its own body (%i)',
+    async (status, body, words) => {
+      const f = fakeFetch(new Response(body, { status }));
+      await expect(
+        directSpeak(
+          { engine: 'openai', model: 'tts-1', voice: 'alloy', sound: {}, text: 'x' },
+          { key: keys({ openai: 'o' }), fetchImpl: f.fetch, logger },
+        ),
+      ).rejects.toThrow(new RegExp(`^${words.replace(/[()]/g, '\\$&')}$`));
+    },
+  );
 });
 
 describe('handlers answer every request', () => {
@@ -333,6 +350,32 @@ describe('handlers answer every request', () => {
       (e) => sent.push(e),
     );
     expect(sent[0]).toMatchObject({ ok: false, error: { code: 'engine_failed' } });
+  });
+});
+
+describe('a rate limit', () => {
+  it('answers how long it lasts, and logs what the provider said', async () => {
+    const said =
+      '{"error":{"message":"Rate limit reached for model `whisper-large-v3` on requests per day (RPD): Limit 100, Used 100"}}';
+    const f = fakeFetch(new Response(said, { status: 429, headers: { 'retry-after': '864' } }));
+    const warn = vi.fn();
+    const sent: WireEvent[] = [];
+    await handleDirectTranscribe(
+      {
+        type: 'patch.voice.direct_transcribe_request',
+        requestId: 'r9',
+        chatId: 'c1',
+        engine: 'groq',
+        audioBase64: 'UklGRg==',
+      },
+      { key: keys({ groq: 'g' }), fetchImpl: f.fetch, logger: { warn, info: vi.fn() } },
+      (e) => sent.push(e),
+    );
+    expect(sent[0]).toMatchObject({
+      ok: false,
+      error: { code: 'engine_failed', message: 'daily limit reached', retryAfterMs: 864_000 },
+    });
+    expect(warn.mock.calls[0]![0]).toMatchObject({ said });
   });
 });
 

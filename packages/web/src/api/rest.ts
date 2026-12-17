@@ -63,7 +63,7 @@ import { hookImages } from '../lib/hookImages.js';
 import type { OutgoingFile } from '../lib/outgoingAttachments.js';
 import type { AudioSessionRole } from '@patch/wire/audio';
 import type { SpeechEngineReport } from '@patch/wire/direct-call';
-import { ndjsonLines } from '@patch/wire/direct-call-runtime';
+import { engineErrorOf, ndjsonLines } from '@patch/wire/direct-call-runtime';
 
 /** The backends whose accounts are shared settings. */
 export type SharedBackendId = 'claude-code' | 'codex';
@@ -1202,17 +1202,13 @@ export const api = {
       return parsed as { ok: true; transcript: string };
     }),
   // POST /api/voice/direct/* — a direct call's cloud speech and its turns
-  // (spec/07 § Direct calls). Rejects with the server's own sentence, which
+  // (spec/07 § Direct calls). Rejects with the server’s refusal as an EngineError, which
   // the call bar shows after the engine's name.
   voiceDirect: async <T>(path: string, body: object): Promise<T> => {
     try {
       return await request<T>(path, { method: 'POST', body });
     } catch (e) {
-      const b = e instanceof ApiError ? e.body : null;
-      if (b && typeof b === 'object' && typeof (b as { message?: unknown }).message === 'string') {
-        throw new Error((b as { message: string }).message);
-      }
-      throw e;
+      throw (e instanceof ApiError && engineErrorOf(e.body)) || e;
     }
   },
   // POST /api/voice/direct/speak with `stream` — the reply's audio as newline-delimited

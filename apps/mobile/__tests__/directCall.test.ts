@@ -24,6 +24,7 @@ import { clearCalls, fakeHost, seedCall } from './testUtils/calls';
 
 vi.mock('../src/lib/callSounds', () => ({
   playCallSound: vi.fn(async () => {}),
+  callSoundsQuiet: vi.fn(async () => {}),
   syncCallSoundLoop: vi.fn(),
 }));
 vi.mock('../src/lib/voiceAudioService', async () => ({
@@ -198,8 +199,8 @@ describe('a direct call on the phone', () => {
     ]);
   });
 
-  it('a Silero VAD model that will not load is named, and nothing is sent', async () => {
-    const { mod } = fakeModule({
+  it('a Silero VAD model that will not load is named and said, and nothing is sent', async () => {
+    const { mod, calls } = fakeModule({
       loadSileroVad: async () => {
         throw new Error("the server's Silero VAD model does not match its pinned checksum");
       },
@@ -218,8 +219,12 @@ describe('a direct call on the phone', () => {
     say(3500, false);
     await flush();
     expect(useVoiceStore.getState().callDirect?.status.failure).toMatch(
-      /^Silero VAD failed — .*pinned checksum/,
+      /^Silero VAD — .*pinned checksum/,
     );
+    expect(playCallSound).toHaveBeenCalledWith('failed');
+    expect(calls.speak).toEqual([
+      "Silero VAD: the server's Silero VAD model does not match its pinned checksum.",
+    ]);
     expect(posts.some((p) => p.endsWith('/turn'))).toBe(false);
   });
 

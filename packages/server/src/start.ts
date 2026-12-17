@@ -213,7 +213,7 @@ export async function startServer(
   }
   // One switch for every part of Patch; the app wires it to account settings.
   const updateControl = new UpdateControl({ dataDir: config.dataDir });
-  const { app, issueFiler, audioCalls, checkVoiceFirmware } = await buildAll({
+  const { app, issueFiler, calls, checkVoiceFirmware } = await buildAll({
     logger,
     dataDir: config.dataDir,
     updateControl,
@@ -291,7 +291,7 @@ export async function startServer(
             home,
             downloadsDir,
             running,
-            busy: () => audioCalls.active() > 0,
+            busy: () => calls.active() > 0,
             log: (msg) => app.log.info(msg),
             logError: (msg) => app.log.error(msg),
           }),
