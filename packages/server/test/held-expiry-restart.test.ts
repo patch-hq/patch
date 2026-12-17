@@ -58,6 +58,7 @@ describe('a held message that aged out while the server was down', () => {
     writeFileSync(file, readFileSync(file, 'utf8').replace(/"queuedAt":\d+/g, `"queuedAt":${old}`));
 
     built = await boot();
+    await built.app.ready();
     await vi.waitFor(async () => {
       const row = await built!.chatState.open(CHAT);
       expect(row?.chatStatus?.state).toBe('failed');

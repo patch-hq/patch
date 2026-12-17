@@ -92,6 +92,9 @@ export function buildHubArea(
     sendTo: (hostId, surfaceId, event) =>
       hostLink.sendTo(hostId, surfaceId, event, { direct: true }),
     isOnline: (hostId) => hostLink.isOnline(hostId),
+    openChats: async (chatIds) => {
+      await Promise.all(chatIds.map((id) => chatState.open(id)));
+    },
     hostCritical: (hostId) => hostHealth.critical(hostId),
     takesStraightIn: (chatId) => {
       const chat = chatState.held(chatId);
@@ -209,7 +212,7 @@ export function buildHubArea(
   );
   hub.register(app);
   // Restoring can expire what waited too long, and that is told to the surfaces through the hub.
-  serverQueue.restore();
+  app.addHook('onReady', () => serverQueue.restore());
   // Catches a host build being published after this server started.
   const hostRecheck = setInterval(() => hub.recheckHostVersions(), 30_000);
   hostRecheck.unref();

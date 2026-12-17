@@ -102,6 +102,7 @@ export function chatFrames(deps: ChatFrameDeps): FrameTable {
   ): Promise<void> => {
     if ('chatId' in event && typeof event.chatId === 'string') {
       conn.watchedChats.add(event.chatId);
+      await deps.chatState.open(event.chatId);
     }
     const went = deps.hostLink.send(conn.surfaceId, event);
     if (!('chatId' in event) || typeof event.chatId !== 'string') return;

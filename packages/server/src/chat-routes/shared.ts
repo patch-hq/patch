@@ -10,11 +10,11 @@ export const sendUnknownChat = (reply: FastifyReply, chatId: string): FastifyRep
 
 /** The chat's row, or undefined after answering 404 for it. */
 export async function knownChat(
-  deps: Pick<ChatRoutesDeps, 'roster'>,
+  deps: Pick<ChatRoutesDeps, 'chatState'>,
   reply: FastifyReply,
   chatId: string,
 ): Promise<ChatSummary | undefined> {
-  const row = await deps.roster.get(chatId);
+  const row = await deps.chatState.open(chatId);
   if (!row) sendUnknownChat(reply, chatId);
   return row;
 }

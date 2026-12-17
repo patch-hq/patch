@@ -65,6 +65,9 @@ describe('ServerQueue', () => {
         else sent.push({ hostId, surfaceId, event });
       },
       isOnline: () => online,
+      openChats: async (ids) => {
+        await Promise.all(ids.map((id) => chats.open(id)));
+      },
       inject: (e) => injected.push(e),
       onOwedChange: (chatId) => void chats.recompute(chatId),
       dataDir: dir,
@@ -692,7 +695,7 @@ describe('ServerQueue', () => {
     first.enqueue('srf-1', input('L1'));
     const second = make();
     injected.length = 0;
-    second.restore();
+    await second.restore();
     expect(
       injected
         .filter((e) => e.type === 'chat.queued')
@@ -722,6 +725,7 @@ describe('ServerQueue', () => {
         chats: queueChats(),
         sendTo: () => undefined,
         isOnline: () => true,
+        openChats: async () => undefined,
         inject: () => undefined,
         ...(dataDir ? { dataDir } : {}),
         logger: noisy,

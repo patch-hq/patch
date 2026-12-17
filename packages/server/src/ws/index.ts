@@ -49,7 +49,7 @@ export function assembleWsHub(deps: WsHubDeps, ports: WsHubPorts): WsPieces {
     sendToKinds: (kinds, event) => connections.sendToKinds(kinds, event),
     onMissed: (record) => deps.onCallMissed?.(record),
     sendToHost: (hostId, surfaceId, event) => hostLink.sendTo(hostId, surfaceId, event),
-    hostOfChat: (chatId) => chatState.held(chatId)?.hostId,
+    hostOfChat: async (chatId) => (await chatState.open(chatId))?.hostId,
     onRecordsChanged: () => connections.surfaceCalls.recordsChanged(),
   });
   connections.surfaceCalls.readRecordsFrom(() => calls.records());

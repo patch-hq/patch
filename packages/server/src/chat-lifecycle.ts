@@ -4,7 +4,7 @@
 import { isReservedSpecialThread } from '@patch/wire';
 import type { ChatRoutesDeps } from './chat-routes/index.js';
 import type { HostLink } from './host-link.js';
-import type { Roster } from './roster.js';
+import type { ChatState } from './chat-state.js';
 import { discardComposerDraftAttachments } from './attachments.js';
 
 export type LifecycleDeps = Pick<
@@ -24,7 +24,7 @@ export type Refusal =
  * a host-side refusal would still read as success. A chat that is running is stopped as it is archived.
  */
 export async function archiveChat(
-  deps: { hostLink: Pick<HostLink, 'send'>; roster: Pick<Roster, 'get'> },
+  deps: { hostLink: Pick<HostLink, 'send'>; chatState: Pick<ChatState, 'open'> },
   surfaceId: string,
   chatId: string,
   archived: boolean,
@@ -35,7 +35,7 @@ export async function archiveChat(
       message: `cannot archive reserved special thread: ${chatId}`,
     };
   }
-  const row = await deps.roster.get(chatId);
+  const row = await deps.chatState.open(chatId);
   if (!row) return { reason: 'unknown_chat' };
   if (archived && row.chatStatus?.state === 'running') {
     deps.hostLink.send(surfaceId, { type: 'chat.stop_request', chatId });
@@ -59,7 +59,7 @@ export async function deleteChat(
       message: `cannot delete reserved special thread: ${chatId}`,
     };
   }
-  if (!(await deps.roster.get(chatId))) return { reason: 'unknown_chat' };
+  if (!(await deps.chatState.open(chatId))) return { reason: 'unknown_chat' };
   deps.hostLink.send(surfaceId, { type: 'chat.stop_request', chatId });
   deps.hostLink.send(surfaceId, { type: 'chat.delete_request', chatId, deleted: true });
   await deps.chatState.setDeleted(chatId, true);
@@ -74,7 +74,7 @@ export async function restoreChat(
   surfaceId: string,
   chatId: string,
 ): Promise<Refusal | null> {
-  if (!(await deps.roster.get(chatId))) return { reason: 'unknown_chat' };
+  if (!(await deps.chatState.open(chatId))) return { reason: 'unknown_chat' };
   deps.hostLink.send(surfaceId, { type: 'chat.delete_request', chatId, deleted: false });
   await deps.chatState.setDeleted(chatId, false);
   return null;
@@ -85,12 +85,12 @@ export async function restoreChat(
  * has no precondition. The host applies the change and reports it, which moves the chat between sections.
  */
 export async function hideChat(
-  deps: Pick<LifecycleDeps, 'hostLink' | 'roster'>,
+  deps: Pick<LifecycleDeps, 'hostLink' | 'chatState'>,
   surfaceId: string,
   chatId: string,
   hidden: boolean,
 ): Promise<Refusal | null> {
-  const chat = await deps.roster.get(chatId);
+  const chat = await deps.chatState.open(chatId);
   if (!chat) return { reason: 'unknown_chat' };
   if (hidden && isReservedSpecialThread(chatId)) {
     return {

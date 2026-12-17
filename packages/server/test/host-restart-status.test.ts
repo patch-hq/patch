@@ -322,7 +322,7 @@ describe('host restart statuses', () => {
       from: number;
       to: number;
     }>;
-    expect(lines.map((l) => l.chatId)).toEqual(['busy']);
+    expect(lines.map((l) => l.chatId).sort()).toEqual(['busy', 'quiet']);
     expect(lines[0]!.from).toBeLessThan(lines[0]!.to);
     expect(lines[0]!.hostName.length).toBeGreaterThan(0);
     back.ws.close();

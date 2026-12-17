@@ -17,8 +17,14 @@ const state = (
   permissionMode: 'auto',
   chatId,
   lastUpdated,
+  createdAt: 1,
   status,
 });
+
+async function seedReported(rig: Parameters<typeof seedChat>[0], chatId: string): Promise<void> {
+  await seedChat(rig, chatId);
+  await rig.observe(state(chatId, 'active'));
+}
 
 describe('archivedAt and deletedAt', () => {
   async function clocked() {
@@ -29,7 +35,7 @@ describe('archivedAt and deletedAt', () => {
 
   it('are stamped when a chat the server held is seen entering the status', async () => {
     const { rig, at } = await clocked();
-    await seedChat(rig, 'c1');
+    await seedReported(rig, 'c1');
     at(2000);
     await rig.observe(state('c1', 'archived'));
     expect(rig.get('c1')?.archivedAt).toBe(2000);
@@ -41,7 +47,7 @@ describe('archivedAt and deletedAt', () => {
 
   it('are kept while the chat stays and cleared when it leaves', async () => {
     const { rig, at } = await clocked();
-    await seedChat(rig, 'c1');
+    await seedReported(rig, 'c1');
     at(2000);
     await rig.observe(state('c1', 'archived'));
     at(5000);
@@ -61,7 +67,7 @@ describe('archivedAt and deletedAt', () => {
 
   it('follow a delete and a restore made through the server before the host echoes', async () => {
     const { rig, at } = await clocked();
-    await seedChat(rig, 'c1');
+    await seedReported(rig, 'c1');
     at(4000);
     await rig.state.setDeleted('c1', true);
     expect(rig.get('c1')).toMatchObject({ status: 'deleted', deletedAt: 4000 });
@@ -74,7 +80,7 @@ describe('archivedAt and deletedAt', () => {
 
   it('reach surfaces on the chat’s state', async () => {
     const { rig, at } = await clocked();
-    await seedChat(rig, 'c1');
+    await seedReported(rig, 'c1');
     at(7);
     await rig.observe(state('c1', 'archived'));
     expect(rig.state.stateEventFor('c1')).toMatchObject({ archivedAt: 7 });
@@ -82,7 +88,7 @@ describe('archivedAt and deletedAt', () => {
 
   it('are carried through the merge of an unrelated update', async () => {
     const { rig, at } = await clocked();
-    await seedChat(rig, 'c1');
+    await seedReported(rig, 'c1');
     at(2000);
     await rig.observe(state('c1', 'archived'));
     await rig.observe({ ...state('c1', 'archived', 8), name: 'renamed' } as WireEvent);
@@ -110,7 +116,7 @@ describe('messageCount', () => {
 
   it('is put on the chat’s row as host events are ingested', async () => {
     const rig = await stateRig();
-    await seedChat(rig, 'c1');
+    await seedReported(rig, 'c1');
     const ingest = new HostIngest({
       records: rig.store.records,
       chatState: rig.state,

@@ -31,7 +31,7 @@ export function spawnedRow(event: Spawned, jobId: string | null, now: number): C
     snoozeRecords: [],
     runningSince: null,
     hidden: false,
-    lastUpdated: 0,
+    lastUpdated: now,
     lastUserActivity: 0,
     jobId,
     model: event.model ?? null,
@@ -48,8 +48,8 @@ export function spawnedRow(event: Spawned, jobId: string | null, now: number): C
 
 /**
  * `archivedAt` and `deletedAt` for a row that takes `status`: stamped now when a chat the server already held
- * enters the status, kept while it stays, absent otherwise. A row that only `chat.spawned` made (`lastUpdated`
- * 0) has reported no status yet, so the first it reports is how the server finds the chat, not a change.
+ * enters the status, kept while it stays, absent otherwise. A row that only `chat.spawned` made (no
+ * `createdAt`) has reported no status yet, so the first it reports is how the server finds the chat, not a change.
  */
 export function lifecycleStamps(
   existing: ChatSummary,
@@ -57,7 +57,7 @@ export function lifecycleStamps(
   now: number,
 ): Pick<ChatSummary, 'archivedAt' | 'deletedAt'> {
   const stamp = (kind: 'archived' | 'deleted', held: number | undefined): number | undefined => {
-    if (status !== kind || existing.lastUpdated === 0) return undefined;
+    if (status !== kind || existing.createdAt === undefined) return undefined;
     return existing.status === kind ? held : now;
   };
   const archivedAt = stamp('archived', existing.archivedAt);

@@ -1029,3 +1029,16 @@ describe('ChatState keeps why a chat failed', () => {
     expect(reg.get('c1')?.chatStatus?.state).toBe('host_offline');
   });
 });
+
+describe('ChatState a chat only spawn has reported', () => {
+  it('is dated at its spawn, so it is in the recent index like any other', async () => {
+    const rig = await stateRig({ now: () => 5000 });
+    await rig.observe({ type: 'chat.spawned', hostId: 'd1', chatId: 'fresh', folder: '/x' });
+    expect(rig.get('fresh')?.lastUpdated).toBe(5000);
+    const seen: string[] = [];
+    for await (const page of rig.store.roster.recentOnHost('d1', 4000)) {
+      for (const row of page) seen.push(row.chatId);
+    }
+    expect(seen).toEqual(['fresh']);
+  });
+});

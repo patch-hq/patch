@@ -254,8 +254,8 @@ export class WsHub {
   relayLegacyCallEnd(
     surfaceId: string,
     event: Extract<WireEvent, { type: 'voice.end_call_request' }>,
-  ): void {
-    this.parts.calls.legacyEnd(surfaceId, event);
+  ): Promise<unknown> {
+    return this.parts.calls.legacyEnd(surfaceId, event);
   }
 
   /** Send a `chat.state` the server itself produced to every surface. */

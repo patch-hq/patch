@@ -97,14 +97,18 @@ function state(chatId: string, over: Record<string, unknown>): WireEvent {
 }
 
 /** Run a whole turn through the link, exactly as a host emits it. */
-function runTurn(link: InProcessHostLink, chatId: string, over: Record<string, unknown>): void {
+async function runTurn(
+  link: InProcessHostLink,
+  chatId: string,
+  over: Record<string, unknown>,
+): Promise<void> {
   // The host reports facts (a turn started, a turn ended); the server decides.
   const facts = createHostFacts();
   for (const e of [
     state(chatId, { activity: 'running', ...over }),
     state(chatId, { activity: 'idle', ...over }),
   ]) {
-    for (const f of facts(e)) link.emit(f);
+    for (const f of facts(e)) await link.emit(f);
   }
 }
 
@@ -115,7 +119,7 @@ describe('turn-end push, end to end (spec/09 § Chat completion)', () => {
     const { app, link, push } = await harness();
     try {
       await link.emit(spawned('c1'));
-      runTurn(link, 'c1', { name: 'bed planner', turnOrigin: 'user' });
+      await runTurn(link, 'c1', { name: 'bed planner', turnOrigin: 'user' });
       await settle();
 
       expect(push.sent).toHaveLength(1);
@@ -131,7 +135,7 @@ describe('turn-end push, end to end (spec/09 § Chat completion)', () => {
     const { app, link, push } = await harness();
     try {
       await link.emit(spawned('c1'));
-      runTurn(link, 'c1', { name: 'bed planner', turnOrigin: 'user' });
+      await runTurn(link, 'c1', { name: 'bed planner', turnOrigin: 'user' });
       await settle();
 
       expect(push.sent[0]?.payload.data?.['chatId']).toBe('c1');
@@ -147,7 +151,7 @@ describe('turn-end push, end to end (spec/09 § Chat completion)', () => {
     try {
       await link.emit(spawned('c1'));
       for (let i = 0; i < 5; i++) {
-        runTurn(link, 'c1', { name: 'site watcher', turnOrigin: 'machine' });
+        await runTurn(link, 'c1', { name: 'site watcher', turnOrigin: 'machine' });
       }
       await settle();
 
@@ -161,7 +165,7 @@ describe('turn-end push, end to end (spec/09 § Chat completion)', () => {
     const { app, link, push } = await harness();
     try {
       await link.emit(spawned('c1'));
-      runTurn(link, 'c1', { name: 'nightly job', turnOrigin: 'user', status: 'archived' });
+      await runTurn(link, 'c1', { name: 'nightly job', turnOrigin: 'user', status: 'archived' });
       await settle();
 
       expect(push.sent).toEqual([]);
@@ -174,9 +178,9 @@ describe('turn-end push, end to end (spec/09 § Chat completion)', () => {
     const { app, link, push } = await harness();
     try {
       await link.emit(spawned('c1'));
-      runTurn(link, 'c1', { name: 'site watcher', turnOrigin: 'machine' });
-      runTurn(link, 'c1', { name: 'site watcher', turnOrigin: 'machine' });
-      runTurn(link, 'c1', { name: 'site watcher', turnOrigin: 'user' });
+      await runTurn(link, 'c1', { name: 'site watcher', turnOrigin: 'machine' });
+      await runTurn(link, 'c1', { name: 'site watcher', turnOrigin: 'machine' });
+      await runTurn(link, 'c1', { name: 'site watcher', turnOrigin: 'user' });
       await settle();
 
       expect(push.sent).toHaveLength(1);
@@ -206,7 +210,7 @@ describe('turn-end push, end to end (spec/09 § Chat completion)', () => {
       // And a host that predates the field still notifies, rather than
       // silently going quiet.
       await link.emit(spawned('c2'));
-      runTurn(link, 'c2', { name: 'old host chat' });
+      await runTurn(link, 'c2', { name: 'old host chat' });
       await settle();
       expect(push.sent).toHaveLength(1);
     } finally {
