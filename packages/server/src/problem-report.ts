@@ -18,6 +18,7 @@ import type { DeviceLogPuller } from './device-log-routes.js';
 import { authed } from './http/authed.js';
 import { readHostLogTail, type HostLogDeps } from './host-log.js';
 import { scrubUncut } from './issue-scrub.js';
+import { configuredPublicUrl } from './public-url.js';
 import type { ClientBuildInfo, PresenceTracker } from './presence.js';
 import type { Registry, SurfaceRecord } from './registry.js';
 
@@ -73,6 +74,23 @@ export interface ScrubOptions {
   salt: string;
   /** The account's own names (hosts, devices), replaced wherever they appear. */
   names: string[];
+  /** The server's own domains: every hostname under one becomes `<host>`. */
+  domains: string[];
+}
+
+/**
+ * The domain a public address sits under (`patch.example.co.uk` → `example.co.uk`),
+ * so sibling hostnames the owner runs (a link host, a relay) are removed too.
+ * An IP address is kept whole. Empty when the server has no public address.
+ */
+export function ownDomains(publicUrl: string): string[] {
+  if (!publicUrl) return [];
+  const host = new URL(publicUrl).hostname.toLowerCase();
+  if (/^[\d.]+$/.test(host) || host.includes(':')) return [host];
+  const labels = host.split('.');
+  if (labels.length <= 2) return [host];
+  const secondLevel = labels.at(-2)!.length <= 3 && labels.at(-1)!.length === 2;
+  return [labels.slice(secondLevel ? -3 : -2).join('.')];
 }
 
 /** Drop the named-content fields at any depth (the phone nests its own under `fields`). */
@@ -104,6 +122,13 @@ export function scrubLog(content: string, opts: ScrubOptions): string {
     names.length > 0
       ? new RegExp(`(?<![A-Za-z0-9])(?:${names.map(escapeRe).join('|')})(?![A-Za-z0-9])`, 'gi')
       : null;
+  const domainRe =
+    opts.domains.length > 0
+      ? new RegExp(
+          `(?<![A-Za-z0-9.-])(?:[A-Za-z0-9-]+\\.)*(?:${opts.domains.map(escapeRe).join('|')})(?![A-Za-z0-9-])`,
+          'gi',
+        )
+      : null;
   return content
     .split('\n')
     .map((line) => {
@@ -116,6 +141,7 @@ export function scrubLog(content: string, opts: ScrubOptions): string {
         }
       }
       out = out.replace(UUID, pseudonym).replace(ULID, pseudonym).replace(LONG_HEX, pseudonym);
+      if (domainRe) out = out.replace(domainRe, '<host>');
       if (nameRe) out = out.replace(nameRe, '<name>');
       out = out.replace(LOCAL_HOST, '<host>');
       return scrubUncut(out);
@@ -351,7 +377,11 @@ export function registerProblemReportRoutes(app: FastifyInstance, deps: ProblemR
           .send({ error: 'invalid body', message: 'source is device:… or host:…' });
       }
       const windowed = windowLines(raw, sinceMs);
-      const scrubbed = scrubLog(windowed.join('\n'), { salt, names: accountNames() }).split('\n');
+      const scrubbed = scrubLog(windowed.join('\n'), {
+        salt,
+        names: accountNames(),
+        domains: ownDomains(configuredPublicUrl()),
+      }).split('\n');
       const capped = capNewest(
         scrubbed.filter((l) => l !== ''),
         REPORT_LOG_MAX_BYTES,

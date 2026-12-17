@@ -75,7 +75,8 @@ one), using the same pull as `patch logs pull`. Each log is scrubbed: fields
 that carry names or content (hostname, chat name, text, prompt, folder and the
 like) are dropped; chat, call and other ids become short pseudonyms salted per
 report, so one call can still be followed across files but not linked to
-another report; the account's own host and device names, local hostnames, paths
+another report; the account's own host and device names, local hostnames, any
+hostname under the domain of the server's public address, paths
 below the home folder, emails, URLs, IP addresses and credentials are removed.
 Preview shows exactly the scrubbed text that will be sent, with Leave out. Each
 log is capped at its newest 4 MB.
