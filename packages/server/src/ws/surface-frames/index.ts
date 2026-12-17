@@ -11,7 +11,7 @@ import { serverClose, type ConnectedSurface } from '../../areas/connections.js';
 import type { Registry } from '../../registry.js';
 import { callFrames, type CallFrameDeps } from './calls.js';
 import { chatFrames, queueFrames, type ChatFrameDeps } from './chat.js';
-import { feedFrames, type FeedFrameDeps } from './feed.js';
+import { feedFrames, refollowVoiceApp, type FeedFrameDeps } from './feed.js';
 import { hostFrames, type HostFrameDeps } from './hosts.js';
 import { storeFrames, type StoreFrameDeps } from './stores.js';
 import { surfaceFrames, type SurfaceFrameDeps } from './surface.js';
@@ -49,6 +49,12 @@ export class SurfaceFrames {
    * its type. Thrown from the socket's message handler it exited the server, and
    * the surface resending the same frame on reconnect did it again.
    */
+  /** Take up what a voice-app surface asked to follow, now that its calls have changed. */
+  readonly refollow = (conn: ConnectedSurface): void => {
+    if (conn.surfaceKind !== 'voice-app') return;
+    refollowVoiceApp(this.deps, conn);
+  };
+
   readonly handle = (conn: ConnectedSurface, event: WireEvent, log: Logger): void => {
     try {
       this.dispatch(conn, event, log);

@@ -469,3 +469,50 @@ describe('useUpdatesBehind', () => {
     expect(await read()).toBe('no');
   });
 });
+
+describe("Patch Voice's Updates", () => {
+  const borderOf = (r: ReactTestRenderer, id: string): unknown => {
+    const style = findHost(r.root, byTestId(id)).props.style as
+      | { borderColor: unknown }
+      | ((s: { pressed: boolean }) => { borderColor: unknown });
+    return (typeof style === 'function' ? style({ pressed: false }) : style).borderColor;
+  };
+  const mountVoice = async (): Promise<ReactTestRenderer> => {
+    const r = renderRN(<UpdatesPage voiceOnly />);
+    await flush();
+    return r;
+  };
+
+  it('is one card: the status with Check now, when it last checked, and this phone, with no auto-update row', async () => {
+    const r = await mountVoice();
+    const card = findHost(r.root, byTestId('updates-status'));
+    for (const id of [
+      'update-status',
+      'check-updates',
+      'update-last-checked',
+      'version-phone-row',
+    ]) {
+      expect(queryHost(card, byTestId(id)), id).not.toBeNull();
+    }
+    for (const id of [
+      'auto-update',
+      'updates-mode',
+      'version-phone',
+      'updates-last-checked',
+      'version-hosts',
+    ]) {
+      expect(queryHost(r.root, byTestId(id)), id).toBeNull();
+    }
+    expect(api.version).not.toHaveBeenCalled();
+  });
+
+  it('makes Check now quiet beside Restart to update, and primary when it stands alone', async () => {
+    const alone = await mountVoice();
+    const primary = borderOf(alone, 'check-updates');
+    __setUseUpdates({ isUpdatePending: true });
+    const beside = await mountVoice();
+    expect(queryHost(beside.root, byTestId('restart-to-update'))).not.toBeNull();
+    expect(borderOf(beside, 'restart-to-update')).toBe(primary);
+    expect(borderOf(beside, 'check-updates')).not.toBe(primary);
+  });
+});

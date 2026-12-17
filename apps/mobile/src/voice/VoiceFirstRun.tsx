@@ -70,7 +70,13 @@ export function VoiceFirstRun(): React.ReactElement {
           ))}
         </View>
       </View>
-      <View style={{ paddingHorizontal: space.xl, paddingBottom: space.xl }}>
+      <View style={{ paddingHorizontal: space.xl, paddingBottom: space.xl, gap: space.md }}>
+        <Text
+          testID="voice-scan-note"
+          style={{ color: colors.ink3, fontFamily: fonts.body, fontSize: textMin }}
+        >
+          Scan a code needs a code made for Patch Voice’s address.
+        </Text>
         <Pressable
           testID="voice-scan"
           onPress={() => router.push('/pair')}

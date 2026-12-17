@@ -3,13 +3,11 @@
 // right when it has one, then the page's groups.
 //
 // A page is pushed on the root stack ABOVE the tabs, so no tab bar sits under
-// it: its scroll content pads itself past the system navigation bar's inset
-// (useSafeAreaInsets().bottom) — counted once, here. The top inset is already
-// claimed app-wide by the root layout's SafeAreaView.
+// it. Both insets are already claimed app-wide by the root frame (RootFrame.tsx:
+// status bar on top, navigation bar below), so nothing here pads for either.
 
 import React from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft } from 'lucide-react-native';
 import { isVoiceApp } from '../../lib/appVariant';
 import { useGoBack } from '../../lib/goBack';
@@ -30,7 +28,6 @@ export function SettingsPage({
   const colors = useTheme();
   const meta = React.useContext(SettingsPageContext);
   const goBack = useGoBack(isVoiceApp() ? '/voice' : '/(tabs)/settings');
-  const insets = useSafeAreaInsets();
   return (
     <View testID={testID} style={{ flex: 1, backgroundColor: colors.paper }}>
       <View
@@ -107,7 +104,7 @@ export function SettingsPage({
         contentContainerStyle={{
           paddingHorizontal: space.md,
           paddingTop: space.sm,
-          paddingBottom: insets.bottom + space.xl,
+          paddingBottom: space.xl,
         }}
         keyboardShouldPersistTaps="handled"
       >

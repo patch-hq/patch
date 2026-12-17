@@ -219,25 +219,41 @@ export function UpdatesPage({ voiceOnly = false }: { voiceOnly?: boolean }): Rea
       label={busy ? 'Checking…' : 'Check now'}
       onPress={() => void check()}
       disabled={busy}
+      // Beside a primary action (Restart to update, Update) it is the quiet one.
+      variant={voiceOnly && action !== null ? 'quiet' : 'primary'}
     />
   );
-  const sections = (
-    <>
+  const lastCheckedRow = (
+    <ValueRow
+      label="Last checked"
+      value={lastChecked ? formatWhen(lastChecked) : 'Never'}
+      testID="update-last-checked"
+    />
+  );
+  // Patch Voice's Updates is one card (design/voice-only-app/settings.html): the status
+  // with its buttons, when it last checked, and what this phone runs.
+  if (voiceOnly) {
+    return (
       <SettingsSection testID="updates-status">
         <Row
           title={sentence}
           titleTestID="update-status"
           right={
-            voiceOnly ? (
-              <>
-                {action}
-                {checkButton}
-              </>
-            ) : (
-              action
-            )
+            <>
+              {action}
+              {checkButton}
+            </>
           }
         />
+        {lastCheckedRow}
+        <PhoneRow />
+      </SettingsSection>
+    );
+  }
+  const sections = (
+    <>
+      <SettingsSection testID="updates-status">
+        <Row title={sentence} titleTestID="update-status" right={action} />
         {reportError ? (
           <ErrorLine testID="version-error" message={reportError} onRetry={readReport} />
         ) : null}
@@ -247,7 +263,7 @@ export function UpdatesPage({ voiceOnly = false }: { voiceOnly?: boolean }): Rea
         <PhoneRow />
       </SettingsSection>
 
-      {!voiceOnly && sortedHosts(hosts).length > 0 ? (
+      {sortedHosts(hosts).length > 0 ? (
         <SettingsSection testID="version-hosts" title="Hosts">
           {sortedHosts(hosts).map((h) => (
             <Row
@@ -261,29 +277,21 @@ export function UpdatesPage({ voiceOnly = false }: { voiceOnly?: boolean }): Rea
         </SettingsSection>
       ) : null}
 
-      {voiceOnly ? null : (
-        <WithSettings testID="update-mode">
-          {(data) => (
-            <SettingsSection testID="updates-mode">
-              <ToggleRow
-                label="Update automatically"
-                testID="auto-update"
-                value={data.preferences.autoUpdateHosts}
-                onChange={(next) => void patchShared('Auto-update', { autoUpdateHosts: next })}
-              />
-            </SettingsSection>
-          )}
-        </WithSettings>
-      )}
+      <WithSettings testID="update-mode">
+        {(data) => (
+          <SettingsSection testID="updates-mode">
+            <ToggleRow
+              label="Update automatically"
+              testID="auto-update"
+              value={data.preferences.autoUpdateHosts}
+              onChange={(next) => void patchShared('Auto-update', { autoUpdateHosts: next })}
+            />
+          </SettingsSection>
+        )}
+      </WithSettings>
 
-      <SettingsSection testID="updates-last-checked">
-        <ValueRow
-          label="Last checked"
-          value={lastChecked ? formatWhen(lastChecked) : 'Never'}
-          testID="update-last-checked"
-        />
-      </SettingsSection>
-      {voiceOnly ? null : <ExitLogSection />}
+      <SettingsSection testID="updates-last-checked">{lastCheckedRow}</SettingsSection>
+      <ExitLogSection />
     </>
   );
   if (voiceOnly) return sections;

@@ -94,3 +94,16 @@ describe('the phone app, for comparison', () => {
     ws.close();
   });
 });
+
+describe('Patch Voice settings', () => {
+  it('reads the settings again after a reconnect, since the server pushes none', async () => {
+    const { useSettingsStore } = await import('../src/stores/settingsStore');
+    const load = vi.spyOn(useSettingsStore.getState(), 'load').mockResolvedValue();
+    useSettingsStore.setState({ load });
+    const ws = connect();
+    expect(load).not.toHaveBeenCalled();
+    FakeWebSocket.last().emitMessage(JSON.stringify(authOk));
+    expect(load).toHaveBeenCalledTimes(1);
+    ws.close();
+  });
+});

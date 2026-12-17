@@ -27,11 +27,17 @@ import { PassThrough } from 'node:stream';
 import { z } from 'zod';
 import { CLOUD_STT_ENGINES, CLOUD_TTS_ENGINES, DirectTtsSound } from '@patch/wire/direct-call';
 import type { Logger } from 'pino';
-import { DirectCallUsage, type VoiceAppSurfaceKind, type WireEvent } from '@patch/wire';
+import {
+  DirectCallUsage,
+  VOICE_APP_FORBIDDEN,
+  type VoiceAppSurfaceKind,
+  type WireEvent,
+} from '@patch/wire';
 import type { Registry } from '../registry.js';
 import type { ChatRegistry } from '../chat-registry.js';
 import type { HostLink } from '../host-link.js';
 import { authed } from '../http/authed.js';
+import type { SurfaceCalls } from './surface-calls.js';
 
 /**
  * A clip is minutes of speech, uploaded and transcribed in one request, so it
@@ -86,9 +92,38 @@ export interface VoiceNoteRouteDeps {
   transcribeTimeoutMs?: number;
   /** Override the wait for a direct call's cloud speech (tests). */
   directSpeechTimeoutMs?: number;
+  /** Which calls each surface holds, for holding a voice-only app to its own calls. */
+  surfaceCalls: Pick<SurfaceCalls, 'startDirect' | 'endDirect' | 'holdsDirect'>;
 }
 
 export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRouteDeps): void {
+  const isVoiceApp = (surfaceId: string): boolean =>
+    deps.registry.getSurface(surfaceId)?.surfaceKind === 'voice-app';
+
+  /**
+   * A voice-only app may use a direct call's routes only inside a call it began on
+   * this chat (spec/07 § What its credential can do): `start`, from this surface,
+   * and not yet ended or abandoned. Any other credential is not held to it.
+   * True when the request may go on; otherwise the refusal is already sent.
+   */
+  function inOwnCall(
+    reply: FastifyReply,
+    route: string,
+    surfaceId: string,
+    chatId: string,
+    callId?: string,
+  ): boolean {
+    if (!isVoiceApp(surfaceId) || deps.surfaceCalls.holdsDirect(surfaceId, chatId, callId)) {
+      return true;
+    }
+    deps.logger.warn(
+      { route, surfaceId, chatId, ...(callId === undefined ? {} : { callId }) },
+      'voice-only app refused: no direct call of its own on this chat',
+    );
+    void reply.code(403).send(VOICE_APP_FORBIDDEN);
+    return false;
+  }
+
   // Correlate `patch.voice_note.transcribe_response` frames back to the
   // awaiting HTTP call (same pattern as secrets/skills/files RPCs).
   const pending = new Map<
@@ -263,6 +298,7 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
       // the two legitimate attachers of `source` (the voice-device
       // hook, and this route); it goes straight to the host link (not the surface
       // ingress path, which strips `source`). The host prepends `[voice • <kind>]`.
+      if (!inOwnCall(reply, 'turn', auth.surfaceId, chatId)) return reply;
       deps.hostLink.send(auth.surfaceId, {
         type: 'chat.input',
         chatId,
@@ -477,6 +513,7 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
       if (!deps.chatRegistry.get(body.data.chatId)) {
         return reply.code(404).send({ error: `chat not found: ${body.data.chatId}` });
       }
+      if (!inOwnCall(reply, 'transcribe', auth.surfaceId, body.data.chatId)) return reply;
       const result = await awaitDirect(auth.surfaceId, (requestId) => ({
         type: 'patch.voice.direct_transcribe_request',
         requestId,
@@ -642,6 +679,7 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
       if (!deps.chatRegistry.get(body.data.chatId)) {
         return reply.code(404).send({ error: `chat not found: ${body.data.chatId}` });
       }
+      if (!inOwnCall(reply, 'speak', auth.surfaceId, body.data.chatId)) return reply;
       if (body.data.stream === true) return streamSpeak(auth.surfaceId, reply, body.data);
       const result = await awaitDirect(auth.surfaceId, (requestId) => ({
         type: 'patch.voice.direct_speak_request',
@@ -673,6 +711,10 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
       if (!deps.chatRegistry.get(body.data.chatId)) {
         return reply.code(404).send({ error: `chat not found: ${body.data.chatId}` });
       }
+      // Only a voice-only app is held to its own calls, so only its calls are kept.
+      if (isVoiceApp(auth.surfaceId)) {
+        deps.surfaceCalls.startDirect(auth.surfaceId, body.data.chatId, body.data.callId);
+      }
       deps.hostLink.send(auth.surfaceId, {
         type: 'patch.voice.direct_call_start',
         chatId: body.data.chatId,
@@ -699,6 +741,9 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
       if (!body.success) return reply.code(400).send({ error: body.error.issues[0]?.message });
       if (!deps.chatRegistry.get(body.data.chatId)) {
         return reply.code(404).send({ error: `chat not found: ${body.data.chatId}` });
+      }
+      if (!inOwnCall(reply, 'reading', auth.surfaceId, body.data.chatId, body.data.callId)) {
+        return reply;
       }
       deps.hostLink.send(auth.surfaceId, {
         type: 'patch.voice.direct_call_reading',
@@ -731,6 +776,9 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
       if (!body.success) return reply.code(400).send({ error: body.error.issues[0]?.message });
       if (!deps.chatRegistry.get(body.data.chatId)) {
         return reply.code(404).send({ error: `chat not found: ${body.data.chatId}` });
+      }
+      if (!inOwnCall(reply, 'timing', auth.surfaceId, body.data.chatId, body.data.callId)) {
+        return reply;
       }
       deps.hostLink.send(auth.surfaceId, {
         type: 'patch.voice.direct_call_timing',
@@ -774,6 +822,8 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
       }
       const endedAt = Date.now();
       if (startedAt > endedAt) return reply.code(400).send({ error: 'startedAt is in the future' });
+      if (!inOwnCall(reply, 'end', auth.surfaceId, chatId, callId)) return reply;
+      if (isVoiceApp(auth.surfaceId)) deps.surfaceCalls.endDirect(auth.surfaceId, chatId);
       deps.hostLink.send(auth.surfaceId, {
         type: 'patch.voice.direct_call_end',
         chatId,
@@ -810,6 +860,7 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
           .code(400)
           .send({ error: `a ${registered ?? 'unknown'} surface cannot make a direct call` });
       }
+      if (!inOwnCall(reply, 'turn', auth.surfaceId, chatId)) return reply;
       deps.hostLink.send(auth.surfaceId, {
         type: 'chat.input',
         chatId,

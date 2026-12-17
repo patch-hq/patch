@@ -339,6 +339,24 @@ describe('bootstrap() in Patch Voice', () => {
     expect(apiMocks.listChats).toHaveBeenCalledTimes(1);
   });
 
+  it('aims at the account address once the settings are in, then lists the chats from there', async () => {
+    await asVoice();
+    const { setRoute, getRoute } = await import('../src/config');
+    setRoute({ kind: 'direct', url: 'https://patch.example' });
+    apiMocks.settings.mockResolvedValue({
+      preferences: { voiceAppAddress: 'https://voice.example' },
+      devices: [],
+    });
+    apiMocks.listChats.mockImplementation(async () => {
+      expect(getRoute()).toEqual({ kind: 'direct', url: 'https://voice.example' });
+      return { chats: [] };
+    });
+    const { bootstrap } = await import('../src/lib/bootstrap');
+    await bootstrap();
+    expect(getRoute()).toEqual({ kind: 'direct', url: 'https://voice.example' });
+    expect(apiMocks.listChats).toHaveBeenCalledTimes(1);
+  });
+
   it('says when the chats or the settings could not be loaded', async () => {
     await asVoice();
     apiMocks.settings.mockRejectedValue(new Error('settings down'));

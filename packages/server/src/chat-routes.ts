@@ -32,6 +32,7 @@ import {
   DecisionAction,
   decisionAnswerProblem,
   artifactRefOf,
+  voiceAppChatRow,
 } from '@patch/wire';
 import type {
   ChatArtifactEvent,
@@ -507,11 +508,13 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRoutesDeps): 
   // ---- GET /api/chats/:id ----
   app.get(
     '/api/chats/:id',
-    authed<{ Params: { id: string } }>(deps.registry, async (req, reply) => {
+    authed<{ Params: { id: string } }>(deps.registry, async (req, reply, auth) => {
       const summary = deps.chatRegistry.get(req.params.id);
       if (!summary) {
         return sendUnknownChat(reply, req.params.id);
       }
+      // A voice-only app is shown what its chat list draws and no more (spec/07 § What its credential can do).
+      if (auth.surfaceKind === 'voice-app') return reply.code(200).send(voiceAppChatRow(summary));
       return reply.code(200).send(deps.chatRegistry.withReadSeq(summary));
     }),
   );

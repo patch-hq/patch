@@ -17,6 +17,7 @@ import {
   BedrockRegionPrefix,
   ProviderKeyId,
   SharedSettingsPatch,
+  voiceAppSettings,
 } from '@patch/wire';
 import {
   CHATGPT_VERIFICATION_URL,
@@ -128,7 +129,7 @@ export function registerSettingsRoutes(app: FastifyInstance, deps: SettingsRoute
     schema: z.ZodType<B> | undefined,
     run: (req: FastifyRequest, body: B) => Promise<void> | void,
   ) =>
-    authed(deps.registry, async (req: FastifyRequest, reply: FastifyReply) => {
+    authed(deps.registry, async (req: FastifyRequest, reply: FastifyReply, auth) => {
       let body = undefined as B;
       if (schema) {
         const parsed = schema.safeParse(req.body ?? {});
@@ -147,6 +148,12 @@ export function registerSettingsRoutes(app: FastifyInstance, deps: SettingsRoute
       }
       // eslint-disable-next-line @typescript-eslint/no-unused-vars -- dropping `type` from the broadcast event shape, not using it
       const { type: _type, ...state } = shared.changedEvent();
+      // A voice-only app is shown the settings a call reads and no more (spec/07 § What its credential can do).
+      if (auth.surfaceKind === 'voice-app') {
+        return reply
+          .code(200)
+          .send({ version: state.version, settings: voiceAppSettings(state.settings) });
+      }
       return reply.code(200).send(state);
     });
 

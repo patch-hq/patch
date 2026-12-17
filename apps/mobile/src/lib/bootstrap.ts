@@ -24,6 +24,7 @@ import { useVoiceStore } from '../stores/voiceStore';
 import { showIncomingCall, initCallKeep } from './callkeep';
 import { __resetPreferences, loadPreferences } from './preferences';
 import { useSettingsStore } from '../stores/settingsStore';
+import { reaimAtVoiceAddress } from '../voice/reaim';
 import { errorCopy, whenReached } from '@patch/wire';
 
 let _booted = false;
@@ -148,12 +149,17 @@ export async function bootstrap(): Promise<void> {
 async function bootstrapVoiceApp(): Promise<void> {
   // A call is placed the way the account's `callMode` says, read from the settings store
   // (voiceCall.ts startCall), so the store is loaded here rather than by a Settings screen.
-  void whenReached(async () => {
-    await loadPreferences();
-    await useSettingsStore.getState().load();
-  }).catch((e: Error) => {
-    useUiStore.getState().pushError(errorCopy.title('loadSettingsFailed'), { detail: e });
-  });
+  try {
+    await whenReached(async () => {
+      await loadPreferences();
+      await useSettingsStore.getState().load();
+    });
+    // The account's Voice-only app address, once its settings are in: the chats below
+    // are listed from there, as is everything after.
+    reaimAtVoiceAddress();
+  } catch (e) {
+    useUiStore.getState().pushError(errorCopy.title('loadSettingsFailed'), { detail: e as Error });
+  }
   try {
     const list = await whenReached(() => api.listChats());
     useChatStore.getState().hydrate(list.chats.map(toChatListRow));
