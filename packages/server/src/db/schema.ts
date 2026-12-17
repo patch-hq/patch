@@ -161,16 +161,26 @@ export const DROP_MESSAGE_TRIGGERS = `
   DROP TRIGGER IF EXISTS msg_unindex;
 `;
 
-/** The index of every message already in `events`, in one pass: what the triggers would have built row by row. */
-export const INDEX_ALL_MESSAGES = `
-  INSERT INTO msg_key (chat_id, seq, role, ts)
+/**
+ * The index of the messages already in `events` for the chats after `:after` up to `:upTo`, in one pass: what
+ * the triggers would have built row by row. Run in ranges of chats so no one transaction holds the whole index.
+ */
+export const INDEX_MESSAGES_IN_RANGE = [
+  `INSERT INTO msg_key (chat_id, seq, role, ts)
     SELECT chat_id, seq, json_extract(body, '$.role'), ts FROM events AS new
-    WHERE ${IS_MESSAGE} AND length(${INDEXED_TEXT}) > 0
-    ORDER BY chat_id, seq;
-  INSERT INTO msg_fts (rowid, text)
+    WHERE chat_id > :after AND chat_id <= :upTo AND ${IS_MESSAGE} AND length(${INDEXED_TEXT}) > 0
+    ORDER BY chat_id, seq`,
+  `INSERT INTO msg_fts (rowid, text)
     SELECT k.rowid, patch_indexed_text(json_extract(new.body, '$.content'))
     FROM msg_key AS k JOIN events AS new ON new.chat_id = k.chat_id AND new.seq = k.seq
-    ORDER BY k.rowid;
+    WHERE k.chat_id > :after AND k.chat_id <= :upTo
+    ORDER BY k.rowid`,
+];
+
+/** Empties the message index, so a build that stopped part way starts from nothing. */
+export const CLEAR_MESSAGE_INDEX = `
+  DELETE FROM msg_key;
+  INSERT INTO msg_fts (msg_fts) VALUES ('delete-all');
 `;
 
 const MESSAGES = MESSAGE_TABLES + MESSAGE_TRIGGERS;

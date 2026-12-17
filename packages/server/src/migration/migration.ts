@@ -27,6 +27,8 @@ const WRITE_BATCH_BYTES = 16 * 1024 * 1024;
 /** Enough files in flight to keep the readers busy while the marks for finished ones are written. */
 const VERIFY_JOBS = 8;
 const MARKS_PER_WRITE = 500;
+/** Chats indexed in one transaction: measured on the live-sized data, the same time as one pass at a quarter of the memory. */
+const INDEX_CHATS_PER_WRITE = 1500;
 const FILES_PAGE = 1000;
 const REPORTED_PROBLEMS = 20;
 
@@ -165,7 +167,7 @@ export class Migration {
       while ((await this.importPass()) >= CONVERGED_BYTES);
       timer.done('import', { passes });
       if (indexed !== 1) {
-        await db.write(IMPORT.buildIndex, {});
+        await this.buildIndex();
         timer.done('message index');
       }
       this.state.phase = 'verifying';
@@ -289,6 +291,18 @@ export class Migration {
       },
     );
     return moved;
+  }
+
+  /** Indexes every message, a range of chats to a transaction, then puts the triggers back. */
+  private async buildIndex(): Promise<void> {
+    const { db } = this.opts;
+    await db.write(IMPORT.clearIndex, {});
+    for (let after = ''; ; ) {
+      const last = await db.write(IMPORT.buildIndex, { after, n: INDEX_CHATS_PER_WRITE });
+      if (last === null) break;
+      after = last;
+    }
+    await db.write(IMPORT.finishIndex, {});
   }
 
   private async importFile(file: OldFile): Promise<Imported> {

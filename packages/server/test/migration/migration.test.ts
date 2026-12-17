@@ -102,6 +102,35 @@ describe('the migration', () => {
     raw.close();
   });
 
+  it('builds the index a few chats at a time, covering every chat once', async () => {
+    const db = await openAccountDb();
+    await db.write(IMPORT.deferIndex, {});
+    const raw = openWriter(dbPath());
+    for (const chat of ['a', 'b', 'c', 'd', 'e']) {
+      for (let seq = 0; seq < 3; seq++) {
+        raw.exec(
+          `INSERT INTO events (chat_id, seq, branch, type, ts, fmt, body) VALUES ('${chat}', ${seq}, '', 'chat.message', 1, 1,
+            '{"type":"chat.message","role":"user","content":"hello from ${chat} ${seq}"}')`,
+        );
+      }
+    }
+    const count = () =>
+      Number((raw.prepare('SELECT count(*) AS n FROM msg_key').get() as { n: number }).n);
+    expect(count()).toBe(0);
+    const covered: string[] = [];
+    for (let after = ''; ; ) {
+      const last = await db.write(IMPORT.buildIndex, { after, n: 2 });
+      if (last === null) break;
+      covered.push(last);
+      after = last;
+    }
+    expect(covered).toEqual(['b', 'd', 'e']);
+    expect(count()).toBe(15);
+    await db.write(IMPORT.clearIndex, {});
+    expect(count()).toBe(0);
+    raw.close();
+  });
+
   it('commits many small files together rather than one by one', async () => {
     const sizes: number[] = [];
     const db = await openAccountDb((size) => sizes.push(size));

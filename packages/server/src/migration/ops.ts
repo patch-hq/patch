@@ -4,7 +4,12 @@
 import { applyRows } from '../record-apply.js';
 import { pad } from '../record-keys.js';
 import { defineOps, defineStatements } from '../db/registry.js';
-import { DROP_MESSAGE_TRIGGERS, INDEX_ALL_MESSAGES, MESSAGE_TRIGGERS } from '../db/schema.js';
+import {
+  CLEAR_MESSAGE_INDEX,
+  DROP_MESSAGE_TRIGGERS,
+  INDEX_MESSAGES_IN_RANGE,
+  MESSAGE_TRIGGERS,
+} from '../db/schema.js';
 import { digestOf, readChunks, rowsOf, summaryOf, type Summary } from './lines.js';
 
 const S = defineStatements('import', {
@@ -125,17 +130,40 @@ export const IMPORT = defineOps('import', {
   },
 
   /**
-   * Takes the message triggers off, so the import writes events without indexing each one. The index is built in
-   * one pass by `buildIndex` before anything reads it. The database serves nothing until the cutover, and both
-   * steps are single transactions: a crash leaves either no index and no triggers, or both whole.
+   * Takes the message triggers off, so the import writes events without indexing each one. The index is built
+   * afterwards, a range of chats at a time, and the triggers go back with the last range. The database serves
+   * nothing until the cutover, and the state says which side of that a stopped run is on: a run that stops
+   * part way through the build starts it again from an empty index.
    */
   deferIndex: (tx) => {
     tx.db.exec(DROP_MESSAGE_TRIGGERS);
     tx.run(S.putState, { name: 'messageIndex', value: 0 });
   },
 
-  buildIndex: (tx) => {
-    tx.db.exec(INDEX_ALL_MESSAGES);
+  /** Empties the index ahead of a build. */
+  clearIndex: (tx) => {
+    tx.db.exec(CLEAR_MESSAGE_INDEX);
+  },
+
+  /**
+   * Indexes the messages of the next `n` chats with events after `after`; returns the last chat it covered, or
+   * null when there are none left.
+   */
+  buildIndex: (tx, p: { after: string; n: number }): string | null => {
+    const last = tx.db
+      .prepare(
+        'SELECT chat_id FROM events WHERE chat_id > :after GROUP BY chat_id ORDER BY chat_id LIMIT :n',
+      )
+      .all({ after: p.after, n: p.n })
+      .at(-1)?.chat_id as string | undefined;
+    if (last === undefined) return null;
+    for (const sql of INDEX_MESSAGES_IN_RANGE)
+      tx.db.prepare(sql).run({ after: p.after, upTo: last });
+    return last;
+  },
+
+  /** The index is whole: the triggers keep it so from here. */
+  finishIndex: (tx) => {
     tx.db.exec(MESSAGE_TRIGGERS);
     tx.run(S.putState, { name: 'messageIndex', value: 1 });
   },
