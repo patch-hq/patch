@@ -85,9 +85,9 @@ export function buildNotificationsArea(
     logger: log.child({ component: 'batch-notifier' }),
     now,
   });
-  hostLink.onEvent((event) => batchNotifier.observe(event));
-  settings.onChanged(() => batchNotifier.recomputeTriggers());
-  batchNotifier.start();
+  hostLink.onEvent((event) => void batchNotifier.observe(event));
+  settings.onChanged(() => void batchNotifier.recomputeTriggers());
+  void batchNotifier.start();
   registerBatchRoutes(app, { registry, store: batchStore, notifier: batchNotifier });
 
   const callOrchestrator = new CallOrchestrator({

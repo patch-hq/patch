@@ -11,6 +11,7 @@ import { observe } from './helpers/observe.js';
 import { AwaitingPermissionNotifier } from '../src/notifications/awaiting-permission.js';
 import type { NotificationRouter, RouteOptions } from '../src/notifications/router.js';
 import { withStatus } from './support/turn-facts.js';
+import { createHostFacts } from './support/turn-facts.js';
 
 const logger = pino({ level: 'silent' });
 
@@ -83,6 +84,7 @@ describe('AwaitingPermissionNotifier', () => {
   let failRouter: boolean;
 
   beforeEach(async () => {
+    hostFacts = { current: createHostFacts() };
     chats = (await stateRig({ logger })).state;
     routed = [];
     failRouter = false;
@@ -95,9 +97,11 @@ describe('AwaitingPermissionNotifier', () => {
     notifier = new AwaitingPermissionNotifier({ chats, router, logger });
   });
 
+  let hostFacts = { current: createHostFacts() };
   async function feed(event: WireEvent): Promise<void> {
-    await observe(chats, event);
-    notifier.observe(event);
+    const chatId = (event as { chatId?: string }).chatId;
+    if (chatId !== undefined) await chats.open(chatId);
+    for (const f of hostFacts.current(event)) notifier.observe(chats.gate(f));
   }
 
   async function seedRunning(chatId: string, over: Record<string, unknown> = {}): Promise<void> {
@@ -118,16 +122,16 @@ describe('AwaitingPermissionNotifier', () => {
     await feed(state(chatId, { activity: 'awaiting-permission', ...over }));
   }
 
-  test('a chat blocking on a permission decision notifies desktop and push', () => {
-    seedRunning('c1');
-    blockOn('c1', { tool: 'Bash', description: 'Run: rm -rf build' });
+  test('a chat blocking on a permission decision notifies desktop and push', async () => {
+    await seedRunning('c1');
+    await blockOn('c1', { tool: 'Bash', description: 'Run: rm -rf build' });
     expect(routed).toHaveLength(1);
     expect(routed.every((r) => r.event.chatId === 'c1')).toBe(true);
   });
 
-  test('the notification names no channel and no routing options', () => {
-    seedRunning('c1');
-    blockOn('c1', { tool: 'Bash', description: 'Run: rm -rf build' });
+  test('the notification names no channel and no routing options', async () => {
+    await seedRunning('c1');
+    await blockOn('c1', { tool: 'Bash', description: 'Run: rm -rf build' });
     expect(routed[0]?.event.channel).toBeUndefined();
     expect(routed[0]?.opts).toEqual({});
   });
@@ -137,21 +141,21 @@ describe('AwaitingPermissionNotifier', () => {
   test('a tool approval names the chat and what is being approved', async () => {
     await feed(spawned('c1'));
     await feed(state('c1', { activity: 'running', name: 'bed planner' }));
-    blockOn('c1', { tool: 'Bash', description: 'Run: rm -rf build' });
+    await blockOn('c1', { tool: 'Bash', description: 'Run: rm -rf build' });
     expect(routed[0]?.event.message).toBe('bed planner needs permission: Run: rm -rf build');
   });
 
   test('a tool approval with no description names the tool', async () => {
     await feed(spawned('c1'));
     await feed(state('c1', { activity: 'running', name: 'bed planner' }));
-    blockOn('c1', { tool: 'WebFetch' });
+    await blockOn('c1', { tool: 'WebFetch' });
     expect(routed[0]?.event.message).toBe('bed planner needs permission: WebFetch');
   });
 
   test('an AskUserQuestion reads as the question itself, not as a tool approval', async () => {
     await feed(spawned('c1'));
     await feed(state('c1', { activity: 'running', name: 'bed planner' }));
-    blockOn('c1', {
+    await blockOn('c1', {
       tool: 'AskUserQuestion',
       args: questionArgs('Which bed should the beans go in?'),
     });
@@ -171,19 +175,19 @@ describe('AwaitingPermissionNotifier', () => {
   ])('an AskUserQuestion carrying %s still says a question is waiting', async (_label, args) => {
     await feed(spawned('c1'));
     await feed(state('c1', { activity: 'running', name: 'bed planner' }));
-    blockOn('c1', { tool: 'AskUserQuestion', args });
+    await blockOn('c1', { tool: 'AskUserQuestion', args });
     expect(routed[0]?.event.message).toBe('bed planner has a question for you');
   });
 
   test('an unnamed chat falls back to its preview, then to a placeholder', async () => {
     await feed(spawned('c1'));
     await feed(state('c1', { activity: 'running', preview: 'plan the veg beds' }));
-    blockOn('c1', { tool: 'WebFetch' });
+    await blockOn('c1', { tool: 'WebFetch' });
     expect(routed[0]?.event.message).toBe('plan the veg beds needs permission: WebFetch');
 
     routed.length = 0;
-    seedRunning('c2');
-    blockOn('c2', { tool: 'WebFetch' });
+    await seedRunning('c2');
+    await blockOn('c2', { tool: 'WebFetch' });
     expect(routed[0]?.event.message).toBe('unnamed chat needs permission: WebFetch');
   });
 
@@ -195,7 +199,7 @@ describe('AwaitingPermissionNotifier', () => {
   });
 
   test('a question left open when a turn ended is still described when the next turn blocks on it', async () => {
-    seedRunning('c1', { name: 'bed planner' });
+    await seedRunning('c1', { name: 'bed planner' });
     await feed(
       permissionRequest('c1', { tool: 'AskUserQuestion', args: questionArgs('OAuth or API key?') }),
     );
@@ -211,8 +215,8 @@ describe('AwaitingPermissionNotifier', () => {
   // --- The edge -----------------------------------------------------------
 
   test('a repeated awaiting-permission state does not notify again', async () => {
-    seedRunning('c1');
-    blockOn('c1', { tool: 'Bash', description: 'Run: echo hi' });
+    await seedRunning('c1');
+    await blockOn('c1', { tool: 'Bash', description: 'Run: echo hi' });
     expect(routed).toHaveLength(1);
     // The run loop re-asserts the state when the turn's iterator returns with
     // the request still outstanding.
@@ -221,8 +225,8 @@ describe('AwaitingPermissionNotifier', () => {
   });
 
   test('resolving the permission and running on again does not notify', async () => {
-    seedRunning('c1');
-    blockOn('c1', { tool: 'Bash', description: 'Run: echo hi' });
+    await seedRunning('c1');
+    await blockOn('c1', { tool: 'Bash', description: 'Run: echo hi' });
     routed.length = 0;
     await feed(state('c1', { activity: 'running' }));
     await feed(state('c1', { activity: 'idle' }));
@@ -230,10 +234,10 @@ describe('AwaitingPermissionNotifier', () => {
   });
 
   test('a second question inside one turn notifies again', async () => {
-    seedRunning('c1');
-    blockOn('c1', { tool: 'Bash', description: 'Run: echo hi' });
+    await seedRunning('c1');
+    await blockOn('c1', { tool: 'Bash', description: 'Run: echo hi' });
     await feed(state('c1', { activity: 'running' }));
-    blockOn('c1', { tool: 'Bash', description: 'Run: echo bye' });
+    await blockOn('c1', { tool: 'Bash', description: 'Run: echo bye' });
     expect(routed).toHaveLength(2);
     expect(routed[1]?.event.message).toBe('unnamed chat needs permission: Run: echo bye');
   });
@@ -248,9 +252,9 @@ describe('AwaitingPermissionNotifier', () => {
   });
 
   test('a settled or errored turn is not a block', async () => {
-    seedRunning('c1');
+    await seedRunning('c1');
     await feed(state('c1', { activity: 'idle' }));
-    seedRunning('c2');
+    await seedRunning('c2');
     await feed(state('c2', { activity: 'errored' }));
     expect(routed).toEqual([]);
   });
@@ -260,31 +264,31 @@ describe('AwaitingPermissionNotifier', () => {
   // spec/09 § Waiting on you. The INVERSE of the chat-completion rule, and
   // deliberately so: a host-started run that stops to ask is exactly the run
   // nobody is watching, and it stays stopped until a human answers.
-  test('a host-started turn blocking on the user DOES notify', () => {
-    seedRunning('c1', { turnOrigin: 'machine' });
-    blockOn('c1', { tool: 'Bash', description: 'Run: echo hi' }, { turnOrigin: 'machine' });
+  test('a host-started turn blocking on the user DOES notify', async () => {
+    await seedRunning('c1', { turnOrigin: 'machine' });
+    await blockOn('c1', { tool: 'Bash', description: 'Run: echo hi' }, { turnOrigin: 'machine' });
     expect(routed).toHaveLength(1);
   });
 
-  test('a user-started turn blocking on the user notifies too', () => {
-    seedRunning('c1', { turnOrigin: 'user' });
-    blockOn('c1', { tool: 'Bash', description: 'Run: echo hi' }, { turnOrigin: 'user' });
+  test('a user-started turn blocking on the user notifies too', async () => {
+    await seedRunning('c1', { turnOrigin: 'user' });
+    await blockOn('c1', { tool: 'Bash', description: 'Run: echo hi' }, { turnOrigin: 'user' });
     expect(routed).toHaveLength(1);
   });
 
   // --- Who is skipped -----------------------------------------------------
 
-  test('the special threads are skipped — each already reaches the user', () => {
+  test('the special threads are skipped — each already reaches the user', async () => {
     for (const chatId of Object.values(SPECIAL_THREAD_IDS)) {
-      seedRunning(chatId);
-      blockOn(chatId, { tool: 'Bash' });
+      await seedRunning(chatId);
+      await blockOn(chatId, { tool: 'Bash' });
     }
     expect(routed).toEqual([]);
   });
 
-  test('deleted chats are skipped', () => {
-    seedRunning('c1');
-    blockOn('c1', { tool: 'Bash' }, { status: 'deleted' });
+  test('deleted chats are skipped', async () => {
+    await seedRunning('c1');
+    await blockOn('c1', { tool: 'Bash' }, { status: 'deleted' });
     expect(routed).toEqual([]);
   });
 
@@ -307,7 +311,7 @@ describe('AwaitingPermissionNotifier', () => {
   test("a hidden job's archived chat notifies, because the block unarchived it first", async () => {
     await feed(spawned('c1'));
     await feed(state('c1', { activity: 'running', status: 'archived', turnOrigin: 'machine' }));
-    blockOn(
+    await blockOn(
       'c1',
       { tool: 'AskUserQuestion', args: questionArgs('Ship it?') },
       { status: 'active' },
@@ -318,16 +322,16 @@ describe('AwaitingPermissionNotifier', () => {
 
   // --- Robustness ---------------------------------------------------------
 
-  test('a router that rejects does not make the notifier throw', () => {
+  test('a router that rejects does not make the notifier throw', async () => {
     failRouter = true;
-    seedRunning('c1');
+    await seedRunning('c1');
     expect(() => blockOn('c1', { tool: 'Bash' })).not.toThrow();
     expect(routed).toHaveLength(1);
   });
 
   test('an answered request is not reused to describe a later block', async () => {
-    seedRunning('c1');
-    blockOn('c1', { tool: 'Bash', description: 'Run: echo hi' });
+    await seedRunning('c1');
+    await blockOn('c1', { tool: 'Bash', description: 'Run: echo hi' });
     await feed(state('c1', { activity: 'running' }));
     await feed(state('c1', { activity: 'idle' }));
     routed.length = 0;
@@ -341,15 +345,15 @@ describe('AwaitingPermissionNotifier', () => {
 
   // --- Notification actions (spec/09 § Notification actions) -------------
 
-  test('a tool approval carries kind permission + the requestId', () => {
-    seedRunning('c1');
-    blockOn('c1', { tool: 'Bash', description: 'Run: echo hi' });
+  test('a tool approval carries kind permission + the requestId', async () => {
+    await seedRunning('c1');
+    await blockOn('c1', { tool: 'Bash', description: 'Run: echo hi' });
     expect(routed[0]?.event.actions).toEqual({ kind: 'permission', requestId: 'req-c1' });
   });
 
-  test('an AskUserQuestion with <=3 single-select options carries them as actions', () => {
-    seedRunning('c1');
-    blockOn('c1', {
+  test('an AskUserQuestion with <=3 single-select options carries them as actions', async () => {
+    await seedRunning('c1');
+    await blockOn('c1', {
       tool: 'AskUserQuestion',
       args: questionArgs('Which bed should the beans go in?'),
     });
@@ -361,9 +365,9 @@ describe('AwaitingPermissionNotifier', () => {
     });
   });
 
-  test('a multi-select question omits options — the surface falls back to Reply', () => {
-    seedRunning('c1');
-    blockOn('c1', {
+  test('a multi-select question omits options — the surface falls back to Reply', async () => {
+    await seedRunning('c1');
+    await blockOn('c1', {
       tool: 'AskUserQuestion',
       args: {
         questions: [
@@ -383,9 +387,9 @@ describe('AwaitingPermissionNotifier', () => {
     });
   });
 
-  test('a question with more than 3 options omits options', () => {
-    seedRunning('c1');
-    blockOn('c1', {
+  test('a question with more than 3 options omits options', async () => {
+    await seedRunning('c1');
+    await blockOn('c1', {
       tool: 'AskUserQuestion',
       args: {
         questions: [
@@ -410,9 +414,9 @@ describe('AwaitingPermissionNotifier', () => {
     });
   });
 
-  test('a batch of more than one question omits options but keeps the first question text', () => {
-    seedRunning('c1');
-    blockOn('c1', {
+  test('a batch of more than one question omits options but keeps the first question text', async () => {
+    await seedRunning('c1');
+    await blockOn('c1', {
       tool: 'AskUserQuestion',
       args: {
         questions: [
@@ -438,9 +442,9 @@ describe('AwaitingPermissionNotifier', () => {
     });
   });
 
-  test('an AskUserQuestion whose args cannot even name the question carries no actions', () => {
-    seedRunning('c1');
-    blockOn('c1', { tool: 'AskUserQuestion', args: { questions: [] } });
+  test('an AskUserQuestion whose args cannot even name the question carries no actions', async () => {
+    await seedRunning('c1');
+    await blockOn('c1', { tool: 'AskUserQuestion', args: { questions: [] } });
     expect(routed[0]?.event.actions).toBeUndefined();
   });
 
@@ -452,7 +456,7 @@ describe('AwaitingPermissionNotifier', () => {
   });
 
   test('a blocking browser hand-off rings, saying what the user has to do', async () => {
-    seedRunning('c1', { name: 'bed planner' });
+    await seedRunning('c1', { name: 'bed planner' });
     await feed({
       type: 'patch.browser_handoff.state',
       chatId: 'c1',
@@ -470,7 +474,7 @@ describe('AwaitingPermissionNotifier', () => {
   });
 
   test('a shared browser view does not ring', async () => {
-    seedRunning('c1');
+    await seedRunning('c1');
     await feed({
       type: 'patch.browser_handoff.state',
       chatId: 'c1',
@@ -485,11 +489,11 @@ describe('AwaitingPermissionNotifier', () => {
     expect(routed).toEqual([]);
   });
 
-  test('every chat that blocks is reported, not just the first', () => {
-    seedRunning('c1');
-    seedRunning('c2');
-    blockOn('c1', { tool: 'Bash' });
-    blockOn('c2', { tool: 'Bash' });
+  test('every chat that blocks is reported, not just the first', async () => {
+    await seedRunning('c1');
+    await seedRunning('c2');
+    await blockOn('c1', { tool: 'Bash' });
+    await blockOn('c2', { tool: 'Bash' });
     expect(routed.map((r) => r.event.chatId)).toEqual(['c1', 'c2']);
   });
 });

@@ -6,6 +6,7 @@ import { fixture } from './fixture.js';
 import { callOp, migratedDb, useTempDir } from './helpers.js';
 
 const dir = useTempDir();
+const CURRENT = MIGRATIONS.at(-1)!.version;
 const message = (seq: number, content: unknown, role = 'user') => ({
   chatId: 'c',
   seq,
@@ -17,7 +18,7 @@ const hits = (db: ReturnType<typeof migratedDb>, term: string) =>
 describe('migrate', () => {
   it('creates the schema and records its version', () => {
     const db = migratedDb(dir.file());
-    expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 1 });
+    expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: CURRENT });
     const tables = db.prepare("SELECT name FROM sqlite_schema WHERE type = 'table'").all();
     expect(tables.map((t) => t.name)).toEqual(
       expect.arrayContaining(['chats', 'events', 'side', 'msg_key', 'msg_fts', 'chats_fts']),
@@ -27,7 +28,7 @@ describe('migrate', () => {
   it('runs nothing the second time', () => {
     const db = migratedDb(dir.file());
     migrate(db, MIGRATIONS);
-    expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 1 });
+    expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: CURRENT });
   });
 
   it('refuses a database from a newer build', () => {
@@ -39,17 +40,17 @@ describe('migrate', () => {
   it('adds a column, an index and a batched backfill to a populated table without moving it', () => {
     const db = migratedDb(dir.file());
     callOp(db, fixture.append, [message(0, 'a'), message(1, 'b')]);
-    const v2: Migration = {
-      version: 2,
+    const next: Migration = {
+      version: CURRENT + 1,
       up: (d) => {
         d.exec('ALTER TABLE events ADD COLUMN size INTEGER');
         d.exec('CREATE INDEX events_by_size ON events (size)');
         d.exec("UPDATE events SET size = length(body) WHERE chat_id = 'c' AND seq < 1000");
       },
     };
-    migrate(db, [...MIGRATIONS, v2]);
+    migrate(db, [...MIGRATIONS, next]);
     expect(db.prepare('SELECT count(*) AS n FROM events WHERE size > 0').get()).toEqual({ n: 2 });
-    expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 2 });
+    expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: CURRENT + 1 });
   });
 
   it.each([
@@ -60,9 +61,9 @@ describe('migrate', () => {
     ['drops', 'DROP TABLE side'],
   ])('refuses a migration that %s a table, and leaves the database as it was', (_, sql) => {
     const db = migratedDb(dir.file());
-    const bad: Migration = { version: 2, up: (d) => d.exec(sql) };
+    const bad: Migration = { version: CURRENT + 1, up: (d) => d.exec(sql) };
     expect(() => migrate(db, [...MIGRATIONS, bad])).toThrow('rewrote table');
-    expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 1 });
+    expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: CURRENT });
     expect(db.prepare('SELECT count(*) AS n FROM side').get()).toEqual({ n: 0 });
   });
 

@@ -217,9 +217,10 @@ export class ManagerFinishedCollector {
     await Promise.all(ids.map((id) => this.deps.chats.open(id)));
   }
 
-  observe(event: WireEvent): void {
+  async observe(event: WireEvent): Promise<void> {
     if (event.type !== 'chat.state') return;
-    void this.openChats([event.chatId]).then(() => this.observeState(event));
+    await this.openChats([event.chatId]);
+    this.observeState(event);
   }
 
   private observeState(event: ChatStateEvent): void {
@@ -437,10 +438,11 @@ export class ManagerFinishedCollector {
     };
   }
 
-  onResult(
+  async onResult(
     event: Pick<ManagerFinishedResultEvent, 'runId' | 'delivered' | 'error' | 'recorded'>,
-  ): void {
-    void this.openChats().then(() => this.applyResult(event));
+  ): Promise<void> {
+    await this.openChats();
+    this.applyResult(event);
   }
 
   private applyResult(

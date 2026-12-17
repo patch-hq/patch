@@ -51,9 +51,9 @@ export class BatchNotifier {
    *  and fires immediately if its deadline already passed while the server was
    *  down (NO FALLBACK — a missed check-in is never silently skipped). Also
    *  catches a restored batch that is already all-done. */
-  start(): void {
+  async start(): Promise<void> {
     this.arm();
-    this.recomputeTriggers();
+    await this.recomputeTriggers();
   }
 
   /** The members' chats are opened, so what is read of them next is read from their rows. */
@@ -116,13 +116,11 @@ export class BatchNotifier {
   }
 
   /** Observe the host's wire stream: auto-join, and recompute both triggers. */
-  observe(event: WireEvent): void {
-    if (event.type === 'chat.state') {
-      void this.open([event.chatId]).then(() => {
-        this.observeAutoJoin(event);
-        this.evaluate();
-      });
-    }
+  async observe(event: WireEvent): Promise<void> {
+    if (event.type !== 'chat.state') return;
+    await this.open([event.chatId]);
+    this.observeAutoJoin(event);
+    this.evaluate();
   }
 
   /**
@@ -145,8 +143,9 @@ export class BatchNotifier {
   /** Re-evaluate both the check-in trigger and the ending condition. Called on
    *  every relevant chat.state AND after a REST mutation (remove/opened) that
    *  could complete either. */
-  recomputeTriggers(): void {
-    void this.open().then(() => this.evaluate());
+  async recomputeTriggers(): Promise<void> {
+    await this.open();
+    this.evaluate();
   }
 
   private evaluate(): void {

@@ -9,7 +9,7 @@ import type { Registry } from '../../src/registry.js';
 /** The cross-host bridge over `deps`, with a host that asks and a record of what it was answered. */
 export function bridge(deps: QueryDeps) {
   const sent: Array<{ hostId: string; event: WireEvent }> = [];
-  let handler: ((e: WireEvent, from: string | null) => void) | undefined;
+  let handler: ((e: WireEvent, from: string | null) => unknown) | undefined;
   const hostLink = {
     sendTo: (hostId: string, _s: string, event: WireEvent) => sent.push({ hostId, event }),
     isOnline: () => true,
@@ -24,12 +24,14 @@ export function bridge(deps: QueryDeps) {
     hostLink,
     registry: { isRegisteredHost: () => true } as unknown as Registry,
     store: deps.store,
+    records: deps.store.records,
+    chatState: { open: (chatId: string) => deps.store.roster.get(chatId) },
   } as never);
   return {
     sent,
     /** Delivers the request and resolves with the one response it is answered with. */
     ask: async (event: Record<string, unknown>) => {
-      handler?.({ sourceChatId: 'x', ...event } as WireEvent, 'host-a');
+      await handler?.({ sourceChatId: 'x', ...event } as WireEvent, 'host-a');
       await vi.waitFor(() => {
         if (sent.length === 0) throw new Error('no answer yet');
       });

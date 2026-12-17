@@ -1970,6 +1970,7 @@ describe('chat REST routes', () => {
         type: 'chat.state',
         hostId: 'd1',
         chatId: 'c1',
+        lastUpdated: 1,
         goalSet: goalSet(),
         statusSummary: 'Which branch?',
         statusItems: ['main or dev'],
@@ -1983,12 +1984,14 @@ describe('chat REST routes', () => {
         hostId: 'd1',
         chatId: 'c1',
         lastUpdated: 1,
+        lastUpdated: 1,
       } as never);
       expect(await list()).toMatchObject({ goalSet: goalSet() });
       await hostLink.emit({
         type: 'chat.state',
         hostId: 'd1',
         chatId: 'c1',
+        lastUpdated: 1,
         goalSet: null,
         statusSummary: null,
       } as never);
@@ -2336,6 +2339,7 @@ describe('chat REST routes', () => {
       await hostLink.emit({
         type: 'chat.state',
         chatId: 'c1',
+        lastUpdated: 1,
         todos: [{ text: 'rebuild the index', status: 'in_progress' }],
       });
       const res = await built.app.inject({

@@ -35,7 +35,7 @@ export function registerBatchRoutes(app: FastifyInstance, deps: BatchRoutesDeps)
   app.get(
     '/api/batch',
     authed(deps.registry, async (req, reply) => {
-      deps.notifier.recomputeTriggers();
+      await deps.notifier.recomputeTriggers();
       return reply.code(200).send(snapshot(deps));
     }),
   );
@@ -49,7 +49,7 @@ export function registerBatchRoutes(app: FastifyInstance, deps: BatchRoutesDeps)
       }
       if (!deps.store.isEnabled()) return reply.code(409).send({ error: 'batch mode is off' });
       deps.store.start(parsed.data.checkIn);
-      deps.notifier.recomputeTriggers();
+      await deps.notifier.recomputeTriggers();
       return reply.code(200).send(snapshot(deps));
     }),
   );
@@ -59,7 +59,7 @@ export function registerBatchRoutes(app: FastifyInstance, deps: BatchRoutesDeps)
     '/api/batch/end',
     authed(deps.registry, async (req, reply) => {
       deps.store.stop();
-      deps.notifier.recomputeTriggers();
+      await deps.notifier.recomputeTriggers();
       return reply.code(200).send(snapshot(deps));
     }),
   );
@@ -68,7 +68,7 @@ export function registerBatchRoutes(app: FastifyInstance, deps: BatchRoutesDeps)
     '/api/batch/members/:chatId',
     authed<{ Params: { chatId: string } }>(deps.registry, async (req, reply) => {
       deps.store.removeMember(req.params.chatId);
-      deps.notifier.recomputeTriggers();
+      await deps.notifier.recomputeTriggers();
       return reply.code(200).send(snapshot(deps));
     }),
   );
@@ -79,7 +79,7 @@ export function registerBatchRoutes(app: FastifyInstance, deps: BatchRoutesDeps)
     '/api/batch/check-in-now',
     authed(deps.registry, async (req, reply) => {
       deps.store.checkIn();
-      deps.notifier.recomputeTriggers();
+      await deps.notifier.recomputeTriggers();
       return reply.code(200).send(snapshot(deps));
     }),
   );
@@ -95,7 +95,7 @@ export function registerBatchRoutes(app: FastifyInstance, deps: BatchRoutesDeps)
         return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
       }
       deps.store.markOpened(parsed.data.chatId);
-      deps.notifier.recomputeTriggers();
+      await deps.notifier.recomputeTriggers();
       return reply.code(200).send(snapshot(deps));
     }),
   );

@@ -140,8 +140,8 @@ export function buildManagerArea(
     now,
   });
   hostLink.onEvent((event) => {
-    managerFinished.observe(event);
-    if (event.type === 'manager.finished_result') managerFinished.onResult(event);
+    void managerFinished.observe(event);
+    if (event.type === 'manager.finished_result') void managerFinished.onResult(event);
   });
   const finishedTick = setInterval(() => void managerFinished.tick(), MANAGER_FINISHED_TICK_MS);
   finishedTick.unref();

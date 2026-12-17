@@ -13,6 +13,7 @@ import { ChatCompletionNotifier } from '../src/notifications/chat-complete.js';
 import type { NotificationRouter, RouteOptions } from '../src/notifications/router.js';
 import { goalSet } from './support/goal-set.js';
 import { withStatus } from './support/turn-facts.js';
+import { createHostFacts } from './support/turn-facts.js';
 
 const logger = pino({ level: 'silent' });
 
@@ -65,6 +66,7 @@ describe('ChatCompletionNotifier', () => {
   let batchMembers: Set<string>;
 
   beforeEach(async () => {
+    hostFacts = { current: createHostFacts() };
     chats = (await stateRig({ logger })).state;
     routed = [];
     failRouter = false;
@@ -95,9 +97,12 @@ describe('ChatCompletionNotifier', () => {
     });
   });
 
+  /** What production does: the gate puts the server's status on each frame, then every reader sees it. */
+  let hostFacts = { current: createHostFacts() };
   async function feed(event: WireEvent): Promise<void> {
-    await observe(chats, event);
-    notifier.observe(event);
+    const chatId = (event as { chatId?: string }).chatId;
+    if (chatId !== undefined) await chats.open(chatId);
+    for (const f of hostFacts.current(event)) notifier.observe(chats.gate(f));
   }
 
   async function seedRunning(chatId: string): Promise<void> {
@@ -106,7 +111,7 @@ describe('ChatCompletionNotifier', () => {
   }
 
   test('a completed turn notifies once, leaving the channel to the router', async () => {
-    seedRunning('c1');
+    await seedRunning('c1');
     await feed(state('c1', { activity: 'idle' }));
     expect(routed).toHaveLength(1);
     expect(routed.every((r) => r.event.chatId === 'c1')).toBe(true);
@@ -117,7 +122,7 @@ describe('ChatCompletionNotifier', () => {
   // `running` across a queue drain (spec/04 § Message queueing), so the stream
   // this sees has no idle edge until the chat has actually finished.
   test('a chat still draining its queue does not ring the doorbell', async () => {
-    seedRunning('c1');
+    await seedRunning('c1');
     // Turn 1 settles, turn 2 is dequeued and started — one continuous `running`.
     await feed(state('c1', { activity: 'running' }));
     expect(routed).toEqual([]);
@@ -139,7 +144,7 @@ describe('ChatCompletionNotifier', () => {
   // is not a `chat.state` frame, so it must not disturb the tracked activity
   // either.
   test('an interrupted drain rings once at its end, not at the interruption', async () => {
-    seedRunning('c1');
+    await seedRunning('c1');
     // The promote: the interrupted turn is announced stopped, the promoted turn
     // is announced running. No idle in between.
     await feed(stopped('c1'));
@@ -165,14 +170,14 @@ describe('ChatCompletionNotifier', () => {
   // settled the interrupted turn to `idle` and that looked like a real finish.
   describe('a turn cut off by the host link dropping', () => {
     test('the idle that follows the reconnect does not ring', async () => {
-      seedRunning('c1');
+      await seedRunning('c1');
       notifier.hostLinkLost('c1');
       await feed(state('c1', { activity: 'idle' }));
       expect(routed).toEqual([]);
     });
 
     test('the resumed turn still rings when it really finishes', async () => {
-      seedRunning('c1');
+      await seedRunning('c1');
       notifier.hostLinkLost('c1');
       await feed(state('c1', { activity: 'idle' }));
       await feed(state('c1', { activity: 'running' }));
@@ -183,14 +188,14 @@ describe('ChatCompletionNotifier', () => {
 
   describe('a turn the user stopped', () => {
     test('a stopped turn settling does not ring the doorbell', async () => {
-      seedRunning('c1');
+      await seedRunning('c1');
       await feed(state('c1', { activity: 'idle', stoppedBy: 'user' }));
       await feed(stopped('c1'));
       expect(routed).toEqual([]);
     });
 
     test('a turn that carried on after an expired question does not ring', async () => {
-      seedRunning('c1');
+      await seedRunning('c1');
       await feed({
         type: 'chat.permission_response',
         chatId: 'c1',
@@ -204,7 +209,7 @@ describe('ChatCompletionNotifier', () => {
     });
 
     test('the silence after an expiry covers one turn, the next rings', async () => {
-      seedRunning('c1');
+      await seedRunning('c1');
       await feed({
         type: 'chat.permission_response',
         chatId: 'c1',
@@ -222,7 +227,7 @@ describe('ChatCompletionNotifier', () => {
     // The silence belongs to the turn that carried on unanswered. If that turn
     // fails instead of finishing, the next turn the user sends must still ring.
     test('an expiry whose turn then fails does not mute the next turn', async () => {
-      seedRunning('c1');
+      await seedRunning('c1');
       await feed({
         type: 'chat.permission_response',
         chatId: 'c1',
@@ -241,7 +246,7 @@ describe('ChatCompletionNotifier', () => {
     });
 
     test('a turn that really finished still rings it', async () => {
-      seedRunning('c1');
+      await seedRunning('c1');
       await feed(state('c1', { activity: 'idle' }));
       expect(routed).toHaveLength(1);
     });
@@ -249,7 +254,7 @@ describe('ChatCompletionNotifier', () => {
     // The suppression belongs to the stopped TURN, not to the chat: silencing
     // the chat would leave it mute for good.
     test('a fresh turn after a stop rings when it completes', async () => {
-      seedRunning('c1');
+      await seedRunning('c1');
       await feed(state('c1', { activity: 'idle', stoppedBy: 'user' }));
       await feed(stopped('c1'));
       expect(routed).toEqual([]);
@@ -266,7 +271,7 @@ describe('ChatCompletionNotifier', () => {
     // genuinely finished. An implementation that remembered `chat.stopped` and
     // spent it on the next idle would swallow this one.
     test('a promoted turn that completes after a stop still rings', async () => {
-      seedRunning('c1');
+      await seedRunning('c1');
       await feed(stopped('c1'));
       await feed(state('c1', { activity: 'running' }));
       await feed(state('c1', { activity: 'idle' }));
@@ -277,14 +282,14 @@ describe('ChatCompletionNotifier', () => {
     // nothing about stopping, and a chat there keeps the behaviour it had
     // rather than losing notifications for turns that really did complete.
     test('a host too old to send stoppedBy still notifies', async () => {
-      seedRunning('c1');
+      await seedRunning('c1');
       await feed(state('c1', { activity: 'idle' }));
       expect(routed).toHaveLength(1);
     });
   });
 
   test('the notification names no channel and no routing options', async () => {
-    seedRunning('c1');
+    await seedRunning('c1');
     await feed(state('c1', { activity: 'idle' }));
     expect(routed[0]?.event.channel).toBeUndefined();
     expect(routed[0]?.opts).toEqual({});
@@ -374,13 +379,13 @@ describe('ChatCompletionNotifier', () => {
     test('a suppressed turn stays silent however good its closing text is', async () => {
       const text = { turnSummary: 'Dug over the top bed and sowed rocket.' };
 
-      seedRunning('machine');
+      await seedRunning('machine');
       await feed(state('machine', { activity: 'idle', turnOrigin: 'machine', ...text }));
 
-      seedRunning('stopped');
+      await seedRunning('stopped');
       await feed(state('stopped', { activity: 'idle', stoppedBy: 'user', ...text }));
 
-      seedRunning('archived');
+      await seedRunning('archived');
       await feed(state('archived', { activity: 'idle', status: 'archived', ...text }));
 
       expect(routed).toEqual([]);
@@ -394,7 +399,7 @@ describe('ChatCompletionNotifier', () => {
     expect(routed[0]?.event.message).toBe('plan the veg beds finished');
 
     routed.length = 0;
-    seedRunning('c2');
+    await seedRunning('c2');
     await feed(state('c2', { activity: 'idle' }));
     expect(routed[0]?.event.message).toBe('unnamed chat finished');
   });
@@ -406,7 +411,7 @@ describe('ChatCompletionNotifier', () => {
   });
 
   test('a repeated idle state does not notify again', async () => {
-    seedRunning('c1');
+    await seedRunning('c1');
     await feed(state('c1', { activity: 'idle' }));
     expect(routed).toHaveLength(1);
     // The async status summary arrives on a later idle → idle frame.
@@ -415,9 +420,9 @@ describe('ChatCompletionNotifier', () => {
   });
 
   test('a turn that ends in a permission prompt or an error is not a completion', async () => {
-    seedRunning('c1');
+    await seedRunning('c1');
     await feed(state('c1', { activity: 'awaiting-permission' }));
-    seedRunning('c2');
+    await seedRunning('c2');
     await feed(state('c2', { activity: 'errored' }));
     // The error rings as a failure (§ A turn that failed), never as "finished".
     expect(routed.map((r) => r.event.message)).toEqual(['unnamed chat failed']);
@@ -433,9 +438,9 @@ describe('ChatCompletionNotifier', () => {
   });
 
   test('archived and deleted chats are skipped', async () => {
-    seedRunning('c1');
+    await seedRunning('c1');
     await feed(state('c1', { activity: 'idle', status: 'archived' }));
-    seedRunning('c2');
+    await seedRunning('c2');
     await feed(state('c2', { activity: 'idle', status: 'deleted' }));
     expect(routed).toEqual([]);
   });
@@ -444,19 +449,19 @@ describe('ChatCompletionNotifier', () => {
   // doorbell. These are the loops the user flagged: a watcher that wakes itself
   // every few minutes must not push on every tick.
   test('a host-started turn settling is silent', async () => {
-    seedRunning('c1');
+    await seedRunning('c1');
     await feed(state('c1', { activity: 'idle', turnOrigin: 'machine' }));
     expect(routed).toEqual([]);
   });
 
   test('an explicit user turn notifies', async () => {
-    seedRunning('c1');
+    await seedRunning('c1');
     await feed(state('c1', { activity: 'idle', turnOrigin: 'user' }));
     expect(routed).toHaveLength(1);
   });
 
   test('a host too old to send turnOrigin still notifies', async () => {
-    seedRunning('c1');
+    await seedRunning('c1');
     await feed(state('c1', { activity: 'idle' }));
     expect(routed).toHaveLength(1);
   });
@@ -464,7 +469,7 @@ describe('ChatCompletionNotifier', () => {
   // Origin is a property of the TURN, not of the chat: a chat that has been
   // looping silently all day must still notify the moment the user types into it.
   test('a user turn in a chat that has been looping silently still notifies', async () => {
-    seedRunning('c1');
+    await seedRunning('c1');
     await feed(state('c1', { activity: 'idle', turnOrigin: 'machine' }));
     expect(routed).toEqual([]);
     await feed(state('c1', { activity: 'running', turnOrigin: 'user' }));
@@ -493,21 +498,21 @@ describe('ChatCompletionNotifier', () => {
 
     test('notifyOnComplete: false silences the chats that job created', async () => {
       linkTo('c1', job({ notifyOnComplete: false }));
-      seedRunning('c1');
+      await seedRunning('c1');
       await feed(state('c1', { activity: 'idle' }));
       expect(routed).toEqual([]);
     });
 
     test('a job that never set it notifies, exactly as it did before the field', async () => {
       linkTo('c1', job());
-      seedRunning('c1');
+      await seedRunning('c1');
       await feed(state('c1', { activity: 'idle' }));
       expect(routed).toHaveLength(1);
     });
 
     test('an explicit notifyOnComplete: true notifies — it means the same as absent', async () => {
       linkTo('c1', job({ notifyOnComplete: true }));
-      seedRunning('c1');
+      await seedRunning('c1');
       await feed(state('c1', { activity: 'idle' }));
       expect(routed).toHaveLength(1);
     });
@@ -524,7 +529,7 @@ describe('ChatCompletionNotifier', () => {
         },
       } as Job;
       linkTo('jobchat-j1', stored);
-      seedRunning('jobchat-j1');
+      await seedRunning('jobchat-j1');
       await feed(state('jobchat-j1', { activity: 'idle' }));
       expect(routed).toEqual([]);
     });
@@ -533,7 +538,7 @@ describe('ChatCompletionNotifier', () => {
     // created must not be able to reach it.
     test('a chat no job created is untouched, even while a silenced job exists', async () => {
       linkTo('c1', job({ notifyOnComplete: false }));
-      seedRunning('c2');
+      await seedRunning('c2');
       await feed(state('c2', { activity: 'idle' }));
       expect(routed).toHaveLength(1);
     });
@@ -544,7 +549,7 @@ describe('ChatCompletionNotifier', () => {
     // label names the job rather than the run.
     test("a user turn typed into a silenced job's chat is silent too", async () => {
       linkTo('c1', job({ notifyOnComplete: false }));
-      seedRunning('c1');
+      await seedRunning('c1');
       await feed(state('c1', { activity: 'idle', turnOrigin: 'user' }));
       expect(routed).toEqual([]);
     });
@@ -554,7 +559,7 @@ describe('ChatCompletionNotifier', () => {
     // silent on that edge with the option left on.
     test('the machine-origin rule still stands on a job chat with the option ON', async () => {
       linkTo('c1', job());
-      seedRunning('c1');
+      await seedRunning('c1');
       await feed(state('c1', { activity: 'idle', turnOrigin: 'machine' }));
       expect(routed).toEqual([]);
       // ...and the job's own fire, which is a `user` turn, still rings.
@@ -568,7 +573,7 @@ describe('ChatCompletionNotifier', () => {
     // asked for — so it notifies AND says so in the log.
     test('a link whose job has been deleted notifies, and warns', async () => {
       links.set('c1', 'j-gone');
-      seedRunning('c1');
+      await seedRunning('c1');
       await feed(state('c1', { activity: 'idle' }));
       expect(routed).toHaveLength(1);
       expect(warnings).toEqual([{ chatId: 'c1', jobId: 'j-gone' }]);
@@ -582,7 +587,7 @@ describe('ChatCompletionNotifier', () => {
         action: { type: 'message', chatId: 'c1', prompt: 'go' },
       } as Job;
       linkTo('c1', stored);
-      seedRunning('c1');
+      await seedRunning('c1');
       await feed(state('c1', { activity: 'idle' }));
       expect(routed).toHaveLength(1);
       expect(warnings).toEqual([]);
@@ -612,16 +617,16 @@ describe('ChatCompletionNotifier', () => {
     });
   });
 
-  test('a router that rejects does not make the notifier throw', () => {
+  test('a router that rejects does not make the notifier throw', async () => {
     failRouter = true;
-    seedRunning('c1');
+    await seedRunning('c1');
     expect(() => feed(state('c1', { activity: 'idle' }))).not.toThrow();
     expect(routed).toHaveLength(1);
   });
 
   test('every chat that finishes is reported, not just the first', async () => {
-    seedRunning('c1');
-    seedRunning('c2');
+    await seedRunning('c1');
+    await seedRunning('c2');
     await feed(state('c1', { activity: 'idle' }));
     await feed(state('c2', { activity: 'idle' }));
     expect(routed.map((r) => r.event.chatId)).toEqual(['c1', 'c2']);
@@ -635,14 +640,14 @@ describe('ChatCompletionNotifier', () => {
     }
 
     test('a final failure notifies with the error', async () => {
-      seedRunning('c1');
+      await seedRunning('c1');
       await feed(state('c1', { activity: 'errored', lastError: err('API Error: 500 Internal') }));
       expect(routed).toHaveLength(1);
       expect(messages()[0]).toMatch(/ failed: API Error: 500 Internal$/);
     });
 
     test('the server-invented link-lost error is not a failure', async () => {
-      seedRunning('c1');
+      await seedRunning('c1');
       await feed(
         state('c1', {
           activity: 'errored',
@@ -653,7 +658,7 @@ describe('ChatCompletionNotifier', () => {
     });
 
     test('a machine turn failing is silent', async () => {
-      seedRunning('c1');
+      await seedRunning('c1');
       await feed(
         state('c1', { activity: 'errored', turnOrigin: 'machine', lastError: err('boom') }),
       );
@@ -668,14 +673,14 @@ describe('ChatCompletionNotifier', () => {
     });
 
     test('a re-sent errored frame does not ring again', async () => {
-      seedRunning('c1');
+      await seedRunning('c1');
       await feed(state('c1', { activity: 'errored', lastError: err('boom') }));
       await feed(state('c1', { activity: 'errored', lastError: err('boom') }));
       expect(routed).toHaveLength(1);
     });
 
     test('a failure that persists the errored status still notifies', async () => {
-      seedRunning('c1');
+      await seedRunning('c1');
       await feed(
         state('c1', {
           activity: 'errored',
@@ -687,15 +692,15 @@ describe('ChatCompletionNotifier', () => {
     });
 
     test('archived and hidden chats are skipped', async () => {
-      seedRunning('c1');
+      await seedRunning('c1');
       await feed(state('c1', { activity: 'errored', status: 'archived', lastError: err('boom') }));
-      seedRunning('c2');
+      await seedRunning('c2');
       await feed(state('c2', { activity: 'errored', hidden: true, lastError: err('boom') }));
       expect(routed).toHaveLength(0);
     });
 
     test('a long error is cut to one line', async () => {
-      seedRunning('c1');
+      await seedRunning('c1');
       await feed(
         state('c1', { activity: 'errored', lastError: err(`line one\n${'x'.repeat(400)}`) }),
       );
@@ -706,7 +711,7 @@ describe('ChatCompletionNotifier', () => {
     });
 
     test('a long error is cut between characters, never through an emoji', async () => {
-      seedRunning('c1');
+      await seedRunning('c1');
       await feed(
         state('c1', {
           activity: 'errored',
@@ -725,13 +730,13 @@ describe('ChatCompletionNotifier', () => {
     const err = (message: string) => ({ code: 'sdk_error', message, at: 0 });
 
     test('a finished turn the host says was said in a call is silent', async () => {
-      seedRunning('c1');
+      await seedRunning('c1');
       await feed(state('c1', { activity: 'idle', turnSpokenInCall: true }));
       expect(routed).toEqual([]);
     });
 
     test('a failure the call said is silent too', async () => {
-      seedRunning('c1');
+      await seedRunning('c1');
       await feed(
         state('c1', { activity: 'errored', turnSpokenInCall: true, lastError: err('boom') }),
       );
@@ -739,7 +744,7 @@ describe('ChatCompletionNotifier', () => {
     });
 
     test('the next turn, not said in a call, rings: the mark is per turn', async () => {
-      seedRunning('c1');
+      await seedRunning('c1');
       await feed(state('c1', { activity: 'idle', turnSpokenInCall: true }));
       await feed(state('c1', { activity: 'running' }));
       await feed(state('c1', { activity: 'idle' }));
@@ -747,13 +752,13 @@ describe('ChatCompletionNotifier', () => {
     });
 
     test('a failure the call did not say still rings', async () => {
-      seedRunning('c1');
+      await seedRunning('c1');
       await feed(state('c1', { activity: 'errored', lastError: err('boom') }));
       expect(routed).toHaveLength(1);
     });
 
     test('a chat still owed its ring is silent when the turn that finishes it was said in a call', async () => {
-      seedRunning('c1');
+      await seedRunning('c1');
       await feed(state('c1', { activity: 'idle', backgroundTasks: 1 }));
       await feed(state('c1', { activity: 'running', turnOrigin: 'machine' }));
       await feed(
@@ -771,28 +776,28 @@ describe('ChatCompletionNotifier', () => {
   describe('a running batch member (spec/14 § Batch mode)', () => {
     test('a completed turn is silent for a batch member', async () => {
       batchMembers.add('c1');
-      seedRunning('c1');
+      await seedRunning('c1');
       await feed(state('c1', { activity: 'idle' }));
       expect(routed).toEqual([]);
     });
 
     test('a failed turn is silent for a batch member too', async () => {
       batchMembers.add('c1');
-      seedRunning('c1');
+      await seedRunning('c1');
       await feed(state('c1', { activity: 'errored', lastError: { message: 'boom' } }));
       expect(routed).toEqual([]);
     });
 
     test('a chat that is not a member is untouched by a batch running elsewhere', async () => {
       batchMembers.add('c1');
-      seedRunning('c2');
+      await seedRunning('c2');
       await feed(state('c2', { activity: 'idle' }));
       expect(routed).toHaveLength(1);
     });
 
     test('once removed from the batch, the chat notifies again', async () => {
       batchMembers.add('c1');
-      seedRunning('c1');
+      await seedRunning('c1');
       batchMembers.delete('c1');
       await feed(state('c1', { activity: 'idle' }));
       expect(routed).toHaveLength(1);
@@ -805,7 +810,7 @@ describe('ChatCompletionNotifier', () => {
   // turns, so the ring is deferred to the real finish rather than dropped.
   describe('a chat that settles with work still owed', () => {
     test('rings once the background tasks are done, on the machine turn that reports them', async () => {
-      seedRunning('c1');
+      await seedRunning('c1');
       await feed(state('c1', { activity: 'idle', turnOrigin: 'user', backgroundTasks: 2 }));
       expect(routed).toEqual([]);
 
@@ -819,7 +824,7 @@ describe('ChatCompletionNotifier', () => {
     });
 
     test('rings when the goal is met, though no further turn runs', async () => {
-      seedRunning('c1');
+      await seedRunning('c1');
       await feed(state('c1', { activity: 'idle', turnOrigin: 'user', goalSet: goalSet() }));
       expect(routed).toEqual([]);
 
@@ -832,7 +837,7 @@ describe('ChatCompletionNotifier', () => {
     });
 
     test('rings only once', async () => {
-      seedRunning('c1');
+      await seedRunning('c1');
       await feed(state('c1', { activity: 'idle', turnOrigin: 'user', backgroundTasks: 1 }));
       await feed(state('c1', { activity: 'idle', turnOrigin: 'user', backgroundTasks: 0 }));
       await feed(state('c1', { activity: 'idle', turnOrigin: 'user', backgroundTasks: 0 }));
@@ -840,7 +845,7 @@ describe('ChatCompletionNotifier', () => {
     });
 
     test('a stop clears what was owed', async () => {
-      seedRunning('c1');
+      await seedRunning('c1');
       await feed(state('c1', { activity: 'idle', turnOrigin: 'user', backgroundTasks: 1 }));
       await feed(state('c1', { activity: 'running', turnOrigin: 'user', backgroundTasks: 1 }));
       await feed(state('c1', { activity: 'idle', stoppedBy: 'user', backgroundTasks: 1 }));
@@ -849,7 +854,7 @@ describe('ChatCompletionNotifier', () => {
     });
 
     test('a host-only chat never starts owing', async () => {
-      seedRunning('c1');
+      await seedRunning('c1');
       await feed(state('c1', { activity: 'idle', turnOrigin: 'machine', backgroundTasks: 0 }));
       await feed(state('c1', { activity: 'idle', turnOrigin: 'machine', backgroundTasks: 0 }));
       expect(routed).toEqual([]);
