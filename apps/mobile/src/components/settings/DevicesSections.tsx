@@ -72,7 +72,7 @@ export function DevicesPage(): React.ReactElement {
 }
 
 /** The devices this page lists as linked: voice devices, screens and TVs have their own sections. */
-const OWN_SECTION_KINDS = new Set(['voice-device', 'screen', 'tv']);
+const OWN_SECTION_KINDS = new Set(['voice-device', 'voice-app', 'screen', 'tv']);
 
 function DeviceRow({ d }: { d: LinkedDevice }): React.ReactElement {
   return (

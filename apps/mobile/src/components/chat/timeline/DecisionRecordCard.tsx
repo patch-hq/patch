@@ -4,9 +4,20 @@
 import React from 'react';
 import { Text, View } from 'react-native';
 import type { DecisionRecord } from '@patch/wire';
+import { ContextDisclosure } from '../../ContextDisclosure';
 import { fonts, radii, space, textMin, useTheme } from '../../../lib/theme';
 
-export function DecisionRecordCard({ record }: { record: DecisionRecord }): React.ReactElement {
+export function DecisionRecordCard({
+  record,
+  turnText,
+  queued = false,
+}: {
+  record: DecisionRecord;
+  /** The exact turn the agent receives, folded under the record. */
+  turnText: string;
+  /** Not yet delivered: marked "Queued", with no cancel or edit (the card is already settled). */
+  queued?: boolean;
+}): React.ReactElement {
   const colors = useTheme();
   const body = { color: colors.ink2, fontSize: 15, lineHeight: 22, fontFamily: fonts.body };
   return (
@@ -35,6 +46,11 @@ export function DecisionRecordCard({ record }: { record: DecisionRecord }): Reac
         <Text testID="decision-record-title" style={{ fontFamily: fonts.bodyBold }}>
           {record.title}
         </Text>
+        {queued ? (
+          <Text testID="decision-record-queued" style={{ color: colors.ink3, fontSize: textMin }}>
+            {'  Queued'}
+          </Text>
+        ) : null}
       </Text>
       {record.answer !== null ? (
         <Text testID="decision-record-answer" style={{ ...body, color: colors.ink }}>
@@ -51,6 +67,11 @@ export function DecisionRecordCard({ record }: { record: DecisionRecord }): Reac
           {record.kind === 'answer' ? `Reply: ${record.note}` : `Note: ${record.note}`}
         </Text>
       ) : null}
+      <ContextDisclosure
+        testID="decision-record-received"
+        summary="What the agent received"
+        text={turnText}
+      />
     </View>
   );
 }

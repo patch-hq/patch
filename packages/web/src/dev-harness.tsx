@@ -7,6 +7,7 @@
 // bundles it for dev-harness.html.
 
 import { StrictMode, useEffect } from 'react';
+import { isLogged } from '@patch/wire/rows';
 import type { JSX } from 'react';
 import { createRoot } from 'react-dom/client';
 import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom';
@@ -140,6 +141,9 @@ const queryClient = new QueryClient({
 // load (no `?chat=`) automations-free.
 const openingJobTriggerFixture =
   new URLSearchParams(window.location.search).get('chat') === 'chat_job_trigger';
+
+const openingUnloadedFixture =
+  new URLSearchParams(window.location.search).get('chat') === 'chat_job_trigger_unloaded';
 
 // `?recency=host` gives the new-chat screen's recently used models
 // something to ignore: a job-spawned chat and the Manager thread, both NEWER
@@ -864,6 +868,19 @@ useChatStore.getState().hydrate([
     disabled: false,
     lastUpdated: 0,
   },
+  {
+    chatId: 'chat_artifact_kinds',
+    hostId: 'd1',
+    permissionMode: 'auto' as const,
+    name: 'artifact-kinds-fixture',
+    folder: '/home/tom/projects/portfolio',
+    chatStatus: { state: 'idle', since: 0 },
+    status: 'active',
+    pinned: false,
+    pinnedAt: null,
+    disabled: false,
+    lastUpdated: 0,
+  },
   // An MCP App (SEP-1865): an `mcp__dash__show` call whose template runs in a frame.
   {
     chatId: 'chat_mcp_app',
@@ -1088,6 +1105,20 @@ useChatStore.getState().hydrate([
     disabled: false,
     lastUpdated: 0,
     ...(openingJobTriggerFixture ? { jobId: 'job_bus_watch' } : {}),
+  },
+  {
+    chatId: 'chat_job_trigger_unloaded',
+    hostId: 'd1',
+    permissionMode: 'auto' as const,
+    name: 'job-trigger-unloaded-fixture',
+    folder: '/home/tom/projects/unloaded',
+    chatStatus: { state: 'idle', since: 0 },
+    status: 'active',
+    pinned: false,
+    pinnedAt: null,
+    disabled: false,
+    lastUpdated: 0,
+    ...(openingUnloadedFixture ? { jobId: 'job_bus_watch' } : {}),
   },
   // spec/14 § Job trigger turn — drives the later-fire half of the e2e: a
   // `continue`/`message` action's fire into this chat carries its own
@@ -1630,27 +1661,16 @@ const monitorEntries: ChatEventEntry[] = [
     callId: 'call-monitor-1',
   },
 ];
-// What a webhook subscription's delivery says to the chat: the line it gave, then the event.
-const webhookDeliveryText = `Work on your own.
-
-Delivery updates from Royal Mail, Evri and DPD
-
-Trigger event:
-\`\`\`json
-${JSON.stringify(
-  {
-    payload: {
-      app: 'Royal Mail',
-      title: 'Out for delivery',
-      text: 'Your parcel from Lakeland is out for delivery',
-    },
-    headers: {},
-    webhook: { id: 'a_phone', name: 'Phone' },
+// A webhook subscription's delivery: the request the sender stamped on the turn.
+const webhookEvent = {
+  payload: {
+    from: '"Royal Mail" &lt;noreply@royalmail.com&gt;',
+    subject: 'Out for delivery',
+    preview: 'Your parcel from Lakeland is out for delivery',
   },
-  null,
-  2,
-)}
-\`\`\``;
+  headers: {},
+  webhook: { id: 'a_phone', name: 'Phone' },
+};
 // A context compression part-way through the chat (spec/14 § Context
 // compression) — the quiet one-line disclosure that expands to the figures.
 const compactionEntry: ChatEventEntry = {
@@ -2344,6 +2364,7 @@ useChatStore.setState((s) => ({
       artifactId: `art-${i}`,
       artifactTitle: title,
       artifactUrl: `/api/chats/chat_status/artifact/art-${i}`,
+      artifactRef: { kind: 'artifact' as const, chatId: 'chat_status', artifactId: `art-${i}` },
       artifactPath: `out/art-${i}.html`,
       at: Date.now() - (3 - i) * 20 * 60_000,
     })),
@@ -2653,8 +2674,41 @@ useChatStore.setState((s) => ({
         artifactId: 'art001',
         artifactTitle: 'Bus times',
         artifactUrl: '/api/chats/chat_artifact/artifact/art001?sig=s',
+        artifactRef: { kind: 'artifact', chatId: 'chat_artifact', artifactId: 'art001' },
         artifactPath: 'out/buses.html',
         at: 0,
+      },
+    ],
+    // The three things a card opens, and one it cannot.
+    chat_artifact_kinds: [
+      {
+        seq: 0,
+        kind: 'artifact',
+        artifactId: 'pad-p1',
+        artifactTitle: 'Care screens',
+        artifactUrl: '/pads/p1',
+        artifactRef: { kind: 'pad', padId: 'p1' },
+        artifactPath: 'pad:p1',
+        at: 0,
+      },
+      {
+        seq: 1,
+        kind: 'artifact',
+        artifactId: 'view-v1',
+        artifactTitle: 'Which names?',
+        artifactUrl: '/views/v1',
+        artifactRef: { kind: 'view', chatId: 'chat_artifact_kinds', viewId: 'v1' },
+        artifactPath: 'view:v1',
+        at: 1,
+      },
+      {
+        seq: 2,
+        kind: 'artifact',
+        artifactId: 'old-card',
+        artifactTitle: 'Unreadable card',
+        artifactUrl: '/somewhere/else',
+        artifactPath: 'old.html',
+        at: 2,
       },
     ],
     // MCP Apps (SEP-1865): the call's tool declares a UI; the e2e answers the host's REST.
@@ -2904,6 +2958,12 @@ useChatStore.setState((s) => ({
         kind: 'message',
         role: 'user',
         content: JSON.stringify({ event: 'departure', route: '36', etaMinutes: 4 }, null, 2),
+        line: {
+          type: 'trigger',
+          source: 'job',
+          detail: 'Bus watch',
+          body: JSON.stringify({ event: 'departure', route: '36', etaMinutes: 4 }, null, 2),
+        },
         at: 0,
       },
       {
@@ -2920,6 +2980,12 @@ useChatStore.setState((s) => ({
         content: 'thanks, keep watching',
         at: 2,
       },
+    ],
+    // A long job chat opened part-way: the job's own first message is not loaded, so the first
+    // message that is loaded is the person's, and is drawn as theirs.
+    chat_job_trigger_unloaded: [
+      { seq: 40, kind: 'message', role: 'user', content: 'what time is the next one?', at: 0 },
+      { seq: 41, kind: 'message', role: 'assistant', content: 'The 36 is 4 minutes out.', at: 1 },
     ],
     // spec/14 § Job trigger turn — the first turn is a genuine the user-authored
     // message (no `jobId` on this chat at all), then a `continue` action's
@@ -2948,7 +3014,7 @@ useChatStore.setState((s) => ({
         line: {
           type: 'trigger',
           source: 'job',
-          detail: '{',
+          detail: 'Bus watch',
           body: JSON.stringify({ event: 'departure', route: '36', etaMinutes: 4 }, null, 2),
         },
         at: 2,
@@ -2980,13 +3046,13 @@ useChatStore.setState((s) => ({
         seq: 2,
         kind: 'message',
         role: 'user',
-        content: webhookDeliveryText,
+        content: 'Work on your own.',
         line: {
           type: 'trigger',
           source: 'job',
-          detail: 'Work on your own.',
-          webhook: { sender: 'Phone', line: 'Delivery updates from Royal Mail, Evri and DPD' },
-          body: webhookDeliveryText,
+          detail: 'Delivery updates from Royal Mail, Evri and DPD',
+          event: webhookEvent,
+          body: 'Work on your own.',
         },
         at: 2,
       },
@@ -4829,7 +4895,7 @@ if (meetingParam === 'live' || meetingParam === 'paused' || meetingParam === 'en
     timelines: {
       ...st.timelines,
       [chatId]: (st.timelines[chatId] ?? []).map((e) =>
-        e.kind === 'message' && e.messageAt === undefined
+        isLogged(e) && e.kind === 'message' && e.messageAt === undefined
           ? { ...e, messageAt: 1760000000000 + e.seq * 1000 }
           : e,
       ),

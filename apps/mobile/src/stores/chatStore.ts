@@ -13,11 +13,11 @@ import type {
   TurnEndCause,
   WireEvent,
 } from '@patch/wire';
-import { OUT_OF_BAND_SEQ, headCodePoints, isRecoveryNotice } from '@patch/wire';
+import { headCodePoints, isRecoveryNotice } from '@patch/wire';
 import {
   applyEvents,
   cutToWindow,
-  editEntry,
+  editLocal,
   editTimeline,
   entriesOf,
   factsOf,
@@ -26,7 +26,7 @@ import {
   parkLocal,
   rowsStateOf,
   stripVoicePrefix,
-  type Entry,
+  type LocalEntry,
   type FlatEntry,
   type RowsState,
   type VoiceHandoffView,
@@ -899,8 +899,13 @@ export const useChatStore = create<ChatState>((set, get) => ({
           };
           break;
         }
+        case 'chat.error': {
+          if (event.seq === undefined) break;
+          const row = ensureRow(event.chatId);
+          chats[event.chatId] = { ...row, lastSeq: Math.max(row.lastSeq, event.seq) };
+          break;
+        }
         case 'chat.note':
-        case 'chat.error':
         case 'chat.tool_call':
         case 'chat.tool_result':
         case 'chat.artifact': {
@@ -1323,10 +1328,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
     // delivery-pending: nothing has been sent yet (spec/15 § Composer →
     // Attachments). It becomes an ordinary send once the uploads land.
     const local = opts?.localAttachments ?? [];
-    const sent: Entry = {
+    const sent: LocalEntry = {
       key: localId,
-      seq: OUT_OF_BAND_SEQ,
-      rank: OUT_OF_BAND_SEQ,
       kind: 'message',
       role: 'user',
       content,
@@ -1356,7 +1359,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
   },
 
   patchLocalMessage(chatId, localId, patch) {
-    editChat(chatId, (rows) => editEntry(rows, localId, (e) => ({ ...e, ...patch }) as Entry));
+    editChat(chatId, (rows) => editLocal(rows, localId, (e) => ({ ...e, ...patch }) as LocalEntry));
   },
 
   clearTimeline(chatId) {
@@ -1382,7 +1385,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
   },
 
   removeLocalMessage(chatId, localId) {
-    editChat(chatId, (rows) => editEntry(rows, localId, () => null));
+    editChat(chatId, (rows) => editLocal(rows, localId, () => null));
   },
 
   clearDelivery(chatId, localId) {

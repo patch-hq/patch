@@ -7,6 +7,7 @@ const FOCUS_CLAIMED_SELECTOR = [
   '[contenteditable="true"]',
   '[role="dialog"]',
   '.permission',
+  '.decision',
 ].join(', ');
 
 export function focusIsClaimed(): boolean {

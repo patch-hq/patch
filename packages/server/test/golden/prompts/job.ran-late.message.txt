@@ -1,5 +1,3 @@
 [Ran late (due 05:00 CEST): its host was offline.]
 
-You are running autonomously, don't stop to ask the user questions
-
 hi

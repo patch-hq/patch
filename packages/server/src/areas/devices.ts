@@ -80,7 +80,7 @@ export function buildDevicesArea(
         body: t.label !== '' ? `${t.label} is done` : 'Time is up',
         data: { kind: 'timer', timerId: t.id },
         urgent: true,
-        urgentSound: true,
+        sound: 'urgent',
       });
     } catch (err) {
       log.error({ err, timerId: t.id }, 'timers: could not push the ring to the phones');

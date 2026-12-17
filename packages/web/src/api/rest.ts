@@ -767,6 +767,15 @@ export const api = {
       method: 'PUT',
       body,
     }),
+  /** Every chat's webhook subscriptions and watches. */
+  listWebhookSubscriptions: () =>
+    request<{ subscriptions: import('@patch/wire/jobs').WebhookSubscriptionRow[] }>(
+      '/api/webhook-subscriptions',
+    ),
+  unsubscribeWebhook: (id: string) =>
+    request<{ state: 'gone' }>(`/api/webhook-subscriptions/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
   webhookSubscription: (jobId: string) =>
     request<{ state: 'pending' | 'allowed' | 'gone'; chatId?: string }>(
       `/api/webhook-subscriptions/${encodeURIComponent(jobId)}`,

@@ -8,6 +8,8 @@ import {
   type NotifyEvent,
 } from '@patch/wire';
 
+export type PushSound = 'urgent' | 'question';
+
 export interface PushPayload {
   title: string;
   body: string;
@@ -16,8 +18,8 @@ export interface PushPayload {
   urgent?: boolean;
   /** When true, it arrives with no sound and no vibration. */
   silent?: boolean;
-  /** When true, it plays the urgent sound instead of the ordinary one. */
-  urgentSound?: boolean;
+  /** The sound it plays instead of the ordinary one. */
+  sound?: PushSound;
 }
 
 /** Whether a notification is about something that needs the user, not just news. */
@@ -79,6 +81,13 @@ export function pushPayload(event: NotifyEvent): PushPayload {
     data['categoryId'] = categoryIdForActions(event.actions);
   }
   const isCall = event.kind === 'call';
+  const sound: PushSound | undefined = isCall
+    ? undefined
+    : event.priority === 'urgent'
+      ? 'urgent'
+      : event.kind === 'ask'
+        ? 'question'
+        : undefined;
   return {
     title: isCall ? 'Patch is calling' : 'Patch',
     // The OS tray renders the body verbatim, not as markdown.
@@ -86,6 +95,6 @@ export function pushPayload(event: NotifyEvent): PushPayload {
     data,
     urgent: event.priority === 'urgent' || isCall,
     silent: event.priority === 'silent',
-    urgentSound: event.priority === 'urgent' && !isCall,
+    ...(sound ? { sound } : {}),
   };
 }

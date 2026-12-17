@@ -9,6 +9,7 @@ import {
   type UIEvent,
   type WheelEvent,
 } from 'react';
+import { loggedOf } from '@patch/wire/rows';
 import { isDictatedSend } from '../lib/dictatedSends.js';
 import { railMarkers, nextFarState, isFar, type FarState } from '../lib/scrollRail.js';
 import type { ChatEventEntry } from '../stores/chatStore.js';
@@ -78,7 +79,7 @@ export function useTranscriptScroll({
   const callOn = useVoiceStore((s) => callUpOnChat(s.calls, chatId));
   // The up arrow above it: jump straight to the first message of a long chat.
   const [showScrollUp, setShowScrollUp] = useState(false);
-  const railPoints = useMemo(() => railMarkers(timeline), [timeline]);
+  const railPoints = useMemo(() => railMarkers(loggedOf(timeline)), [timeline]);
   const showScrollUpRef = useRef(false);
   showScrollUpRef.current = showScrollUp;
   // The scroll rail (up arrow + dated dots) is for someone heading a long way

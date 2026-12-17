@@ -16,6 +16,9 @@ const model = (tl: ChatEventEntry[], r: ChatRow = row('idle')) =>
 const seqs = (rows: ReturnType<typeof model>['live']) =>
   rows.flatMap((r) => (r.kind === 'entry' ? [r.entry.seq] : []));
 
+const contents = (rows: ReturnType<typeof model>['live']) =>
+  rows.flatMap((r) => (r.kind === 'entry' ? [r.entry.content] : []));
+
 describe('deriveTranscript', () => {
   it('splits queued turns off the tail', () => {
     const tl = [
@@ -44,12 +47,6 @@ describe('deriveTranscript', () => {
     expect(model(tl, row('running')).showThinking).toBe(false);
   });
 
-  it('flags only a job chat’s first user turn', () => {
-    const tl = [msg(3, 'user'), msg(4, 'user')];
-    expect(model(tl, row('idle', { jobId: 'j' })).firstUserSeq).toBe(3);
-    expect(model(tl).firstUserSeq).toBeUndefined();
-  });
-
   it('hides the trailing errors while the limit card is up, but not older ones', () => {
     const tl = [error(0), msg(1, 'user'), error(2), error(3, 'other')];
     const limited = row('idle', { chatStatus: { state: 'idle', since: 0, limit: {} } });
@@ -68,7 +65,7 @@ describe('rowsFrom', () => {
     ];
     const rows = rowsOf(rowsStateOf(tl));
     const placed = rowsStateOf(tl);
-    expect(seqs(rowsFrom(rows, placed, 0))).toEqual([0, 1, 2, 3]);
-    expect(seqs(rowsFrom(rows, placed, 2))).toEqual([2, 3]);
+    expect(contents(rowsFrom(rows, placed, 0))).toEqual(['m0', 'm1', 'm2', 'm3']);
+    expect(contents(rowsFrom(rows, placed, 2))).toEqual(['m2', 'm3']);
   });
 });

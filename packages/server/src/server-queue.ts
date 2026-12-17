@@ -20,7 +20,6 @@ import { join } from 'node:path';
 import type { Logger } from 'pino';
 import {
   HELD_INPUT_MAX_AGE_MS,
-  OUT_OF_BAND_SEQ,
   ownsTurn,
   providerCapabilities,
   type QueueDelivery,
@@ -720,7 +719,6 @@ export class ServerQueue {
             code: 'daemon_unavailable',
             message: 'A queued message could not be sent to the host. It will be sent again.',
           },
-          seq: OUT_OF_BAND_SEQ,
         });
       }
       return false;

@@ -3,7 +3,7 @@
 // with a chip saying which ("From" / "Automatic"), the name, a one-line summary and the time;
 // it opens to the whole message, and to each note that came with it (a batch of finished chats).
 
-import { useState, type JSX } from 'react';
+import { Fragment, useState, type JSX } from 'react';
 import { ChevronRight, CornerDownRight, Webhook } from 'lucide-react';
 import {
   inboundChip,
@@ -12,6 +12,7 @@ import {
   inboundNames,
   inboundSummary,
   type Inbound,
+  type InboundEvent,
   type InboundItem,
 } from '@patch/wire/rows';
 import { useChatName } from '../../components/AgentMessageCard.js';
@@ -39,6 +40,46 @@ function Item({ item }: { item: InboundItem }): JSX.Element {
   );
 }
 
+const FIELDS = [
+  ['From', 'from'],
+  ['Subject', 'subject'],
+  ['Preview', 'preview'],
+] as const;
+
+/** A webhook request as the fields a person reads, with the request whole behind "Full event". */
+function EventFields({ event }: { event: InboundEvent }): JSX.Element {
+  const [raw, setRaw] = useState(false);
+  const shown = FIELDS.filter(([, key]) => event[key] !== undefined);
+  return (
+    <>
+      {shown.length > 0 ? (
+        <dl className="event-fields" data-testid="event-fields">
+          {shown.map(([label, key]) => (
+            <Fragment key={key}>
+              <dt>{label}</dt>
+              <dd>{event[key]}</dd>
+            </Fragment>
+          ))}
+        </dl>
+      ) : null}
+      <button
+        type="button"
+        className="raw-toggle"
+        aria-expanded={raw}
+        data-testid="event-raw-toggle"
+        onClick={() => setRaw((r) => !r)}
+      >
+        Full event
+      </button>
+      {raw ? (
+        <pre className="inbound-payload" data-testid="inbound-payload">
+          {event.raw}
+        </pre>
+      ) : null}
+    </>
+  );
+}
+
 function FromName({ chatId, title }: { chatId: string; title: string | null }): JSX.Element {
   return <>{useChatName(chatId, title)}</>;
 }
@@ -55,8 +96,8 @@ export function InboundRow({
 }): JSX.Element {
   const [open, setOpen] = useState(false);
   const items = inboundItems(notes);
-  const webhook = inbound.kind === 'automatic' && inbound.webhook === true;
-  const Icon = inbound.kind === 'from' ? CornerDownRight : webhook ? Webhook : ICONS[inbound.icon];
+  const event = inbound.kind === 'automatic' ? inbound.event : undefined;
+  const Icon = inbound.kind === 'from' ? CornerDownRight : event ? Webhook : ICONS[inbound.icon];
   const summary = items.length > 0 ? inboundNames(items) : inboundSummary(inbound);
   return (
     <div
@@ -95,10 +136,8 @@ export function InboundRow({
               ))}
             </ul>
           ) : null}
-          {webhook ? (
-            <pre className="inbound-payload" data-testid="inbound-payload">
-              {inbound.body}
-            </pre>
+          {event ? (
+            <EventFields event={event} />
           ) : (
             <div className="content md">
               <Markdown content={inbound.kind === 'from' ? inbound.message : inbound.body} />

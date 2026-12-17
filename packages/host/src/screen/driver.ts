@@ -123,7 +123,9 @@ export class ScreenBlockedError extends Error {
         ? 'Waiting for permission on the screen: someone at this computer has to accept the system prompt that lets Patch control it.'
         : blocked.permission === 'package'
           ? `${blocked.label} is not installed on this computer; install it to use screen control.`
-          : `${blocked.label} is not allowed for Patch on this computer. Someone at the computer has to allow it${blocked.canOpenSettings ? ' (Settings → Computer use has a button that opens the right system pane)' : ''}.`,
+          : blocked.canOpenSettings
+            ? `${blocked.label} is not allowed for Patch on this computer. Someone at the computer has to turn Patch Host on in System Settings → Privacy & Security → ${blocked.label}; if it is not in the list, drag it in from the Finder window Patch opened, or add it with +. Settings → Computer use in Patch opens both again.`
+            : `${blocked.label} is not allowed for Patch on this computer. Someone at the computer has to allow it.`,
     );
     this.name = 'ScreenBlockedError';
   }

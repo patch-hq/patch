@@ -155,7 +155,7 @@ describe('H1 deploy artifacts — deploy command + backup scripts', () => {
   it('exposes the app builds (desktop + android) as package scripts', () => {
     const scripts = JSON.parse(read('package.json')).scripts as Record<string, string>;
     expect(scripts['build:desktop'] ?? '').toMatch(/@patch\/desktop/);
-    expect(scripts['build:android'] ?? '').toMatch(/assembleRelease/);
+    expect(scripts['build:android'] ?? '').toMatch(/assemblePatchRelease assembleVoiceRelease/);
   });
 
   it('backup.sh runs restic against the data dir and requires repo + password', () => {

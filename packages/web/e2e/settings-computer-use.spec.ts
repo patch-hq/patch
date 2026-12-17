@@ -65,7 +65,9 @@ test.describe('Settings — Computer use', () => {
     await expect(studio).toContainText('Studio Mac · macOS');
     await expect(studio.getByTestId('screen-control-mode')).toHaveValue('ask-when-in-use');
     await expect(studio.getByTestId('screen-control-blocked')).toContainText('Accessibility');
-    await expect(studio.getByTestId('screen-control-blocked')).toContainText('Needs enabling');
+    await expect(studio.getByTestId('screen-control-blocked')).toContainText(
+      'Turn on Patch Host in Privacy & Security',
+    );
 
     const box = page.getByTestId('computer-use-h-box');
     await expect(box).toContainText('home-server · Linux');

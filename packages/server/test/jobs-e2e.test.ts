@@ -29,12 +29,8 @@ import { turnEnded, turnStarted } from './support/turn-facts.js';
 
 const ACCOUNT_KP: UserKeypair = generateUserKeypair();
 
-/** Every fire prefaces its first user-turn with the job's autonomy prompt
- * (spec/08 § Autonomy prompt) — `DEFAULT_JOB_AUTONOMY_PROMPT` unless the job
- * overrides it. */
-function withDefaultAutonomyPrompt(body: string): string {
-  return `${DEFAULT_JOB_AUTONOMY_PROMPT}\n\n${body}`;
-}
+/** Every fire says the job's autonomy prompt on its source (spec/08 § Autonomy prompt) — `DEFAULT_JOB_AUTONOMY_PROMPT` unless the job overrides it. */
+const autonomous = { source: { kind: 'job', autonomy: DEFAULT_JOB_AUTONOMY_PROMPT } };
 
 interface Harness {
   base: string;
@@ -192,6 +188,34 @@ afterEach(async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
+const CHECK = {
+  hmac: { type: 'signature', header: 'x-patch-signature', hash: 'sha256', encoding: 'hex' },
+  github: {
+    type: 'signature',
+    header: 'x-hub-signature-256',
+    hash: 'sha256',
+    encoding: 'hex',
+    prefix: 'sha256=',
+  },
+  stripe: {
+    type: 'signature',
+    header: 'stripe-signature',
+    hash: 'sha256',
+    encoding: 'hex',
+    prefix: 'v1=',
+    separator: ',',
+    content: '{timestamp}.{body}',
+    timestamp: { source: { in: 'header', name: 'stripe-signature', key: 't' }, unit: 'seconds' },
+    tolerance: 300,
+  },
+  todoist: {
+    type: 'signature',
+    header: 'x-todoist-hmac-sha256',
+    hash: 'sha256',
+    encoding: 'base64',
+  },
+};
+
 describe('jobs E2E [running server]', () => {
   // --- Cron trigger ---------------------------------------------------------
   it('cron trigger: REST-created, scheduler fires, spawns chat with {firedAt} payload', async () => {
@@ -218,7 +242,7 @@ describe('jobs E2E [running server]', () => {
     const ev = spawn!.event as any;
     expect(ev.folder).toBe('/work');
     // Prompt mustache-substituted the firedAt ISO timestamp.
-    expect(ev.prompt.startsWith(DEFAULT_JOB_AUTONOMY_PROMPT)).toBe(true);
+    expect(ev).toMatchObject(autonomous);
     expect(ev.prompt).toMatch(/fired at \d{4}-\d{2}-\d{2}T/);
     // Spawned job chats open in the ACTIVE inbox unless the action sets
     // `startHidden` (spec/08 ## Action).
@@ -511,7 +535,7 @@ describe('jobs E2E [running server]', () => {
     const secret = 'supersecretkey';
     const created = await api(h, 'POST', '/api/jobs', {
       name: 'hook',
-      trigger: { type: 'webhook', scheme: 'hmac-sha256', secret },
+      trigger: { type: 'webhook', check: CHECK.hmac, secret },
       action: { type: 'spawn', hostId: 'd1', folder: '/w', prompt: 'hit' },
     });
     const jobId = created.json.id;
@@ -543,7 +567,7 @@ describe('jobs E2E [running server]', () => {
     const secret = 'ghsecret';
     const created = await api(h, 'POST', '/api/jobs', {
       name: 'gh',
-      trigger: { type: 'webhook', scheme: 'github', secret },
+      trigger: { type: 'webhook', check: CHECK.github, secret },
       action: { type: 'spawn', hostId: 'd1', folder: '/w', prompt: 'gh' },
     });
     const jobId = created.json.id;
@@ -560,7 +584,7 @@ describe('jobs E2E [running server]', () => {
     const secret = 'whsec_test';
     const created = await api(h, 'POST', '/api/jobs', {
       name: 'stripe',
-      trigger: { type: 'webhook', scheme: 'stripe', secret },
+      trigger: { type: 'webhook', check: CHECK.stripe, secret },
       action: { type: 'spawn', hostId: 'd1', folder: '/w', prompt: 'stripe' },
     });
     const jobId = created.json.id;
@@ -577,7 +601,7 @@ describe('jobs E2E [running server]', () => {
   it('webhook scheme=none: URL secrecy only, any body accepted', async () => {
     const created = await api(h, 'POST', '/api/jobs', {
       name: 'none',
-      trigger: { type: 'webhook', scheme: 'none' },
+      trigger: { type: 'webhook', check: { type: 'none' } },
       action: { type: 'spawn', hostId: 'd1', folder: '/w', prompt: 'none' },
     });
     const jobId = created.json.id;
@@ -591,7 +615,7 @@ describe('jobs E2E [running server]', () => {
     const secret = 'fsecret';
     const created = await api(h, 'POST', '/api/jobs', {
       name: 'filtered',
-      trigger: { type: 'webhook', scheme: 'hmac-sha256', secret },
+      trigger: { type: 'webhook', check: CHECK.hmac, secret },
       filter: "payload.action = 'closed' and payload.merged = true",
       action: { type: 'spawn', hostId: 'd1', folder: '/w', prompt: 'merged' },
     });
@@ -629,7 +653,7 @@ describe('jobs E2E [running server]', () => {
     // A filter that references an undefined function errors at eval time.
     const created = await api(h, 'POST', '/api/jobs', {
       name: 'ferr',
-      trigger: { type: 'webhook', scheme: 'none' },
+      trigger: { type: 'webhook', check: { type: 'none' } },
       filter: '$nonexistentFn(payload)',
       action: { type: 'spawn', hostId: 'd1', folder: '/w', prompt: 'x' },
     });
@@ -651,7 +675,7 @@ describe('jobs E2E [running server]', () => {
     const mkHook = async (action: unknown): Promise<string> => {
       const c = await api(h, 'POST', '/api/jobs', {
         name: 'combo',
-        trigger: { type: 'webhook', scheme: 'none' },
+        trigger: { type: 'webhook', check: { type: 'none' } },
         action,
       });
       expect(c.status).toBe(201);
@@ -667,7 +691,8 @@ describe('jobs E2E [running server]', () => {
     const j1 = await mkHook({ type: 'spawn', hostId: 'd1', folder: '/w', skill: 'bus-watch' });
     const e1 = await fire(j1, { stop: 'X' });
     expect(e1.type).toBe('chat.spawn_request');
-    const e1Prefix = `/bus-watch\n\n${DEFAULT_JOB_AUTONOMY_PROMPT}\n\n`;
+    const e1Prefix = '/bus-watch\n\n';
+    expect(e1).toMatchObject(autonomous);
     expect(e1.prompt.startsWith(`${e1Prefix}{`)).toBe(true);
     // The first turn is the filter's root object: `{ payload, headers, now }` (spec/08 § Filter).
     expect(JSON.parse(e1.prompt.slice(e1Prefix.length))).toEqual({
@@ -685,14 +710,15 @@ describe('jobs E2E [running server]', () => {
     });
     const e2 = await fire(j2, { who: 'Tom' });
     expect(e2.type).toBe('chat.spawn_request');
-    expect(e2.prompt).toContain(withDefaultAutonomyPrompt('Hi Tom'));
+    expect(e2).toMatchObject({ prompt: 'Hi Tom', ...autonomous });
 
     // message + skill → chat.input with "/skill\n\n<json>"
     const j3 = await mkHook({ type: 'message', chatId: 'c_existing', skill: 'handler' });
     const e3 = await fire(j3, { task: 1 });
     expect(e3.type).toBe('chat.input');
     expect(e3.chatId).toBe('c_existing');
-    expect(e3.message.startsWith(`/handler\n\n${DEFAULT_JOB_AUTONOMY_PROMPT}\n\n{`)).toBe(true);
+    expect(e3).toMatchObject(autonomous);
+    expect(e3.message.startsWith('/handler\n\n{')).toBe(true);
 
     // message + prompt → chat.input with substituted prompt
     const j4 = await mkHook({
@@ -702,7 +728,7 @@ describe('jobs E2E [running server]', () => {
     });
     const e4 = await fire(j4, { title: 'My PR' });
     expect(e4.type).toBe('chat.input');
-    expect(e4.message).toContain(withDefaultAutonomyPrompt('PR: My PR'));
+    expect(e4).toMatchObject({ message: 'PR: My PR', ...autonomous });
   });
 
   // Issue #41: a verified todoist hit lands in webhooks.jsonl.
@@ -710,7 +736,7 @@ describe('jobs E2E [running server]', () => {
     const secret = 'todoist-cs3';
     const created = await api(h, 'POST', '/api/jobs', {
       name: 'todo-hooklog',
-      trigger: { type: 'webhook', scheme: 'todoist', secret },
+      trigger: { type: 'webhook', check: CHECK.todoist, secret },
       action: { type: 'spawn', hostId: 'd1', folder: '/w', skill: 'todoist-handler' },
     });
     const jobId = created.json.id;
@@ -734,7 +760,7 @@ describe('jobs E2E [running server]', () => {
   it('runs.jsonl records {ts,jobId,status,trigger,payloadDigest,action}', async () => {
     const created = await api(h, 'POST', '/api/jobs', {
       name: 'logshape',
-      trigger: { type: 'webhook', scheme: 'none' },
+      trigger: { type: 'webhook', check: { type: 'none' } },
       action: { type: 'spawn', hostId: 'd1', folder: '/w', prompt: 'x' },
     });
     const jobId = created.json.id;
@@ -807,7 +833,7 @@ describe('jobs E2E [running server]', () => {
 
     const badFilter = await api(h, 'POST', '/api/jobs', {
       name: 'badfilter',
-      trigger: { type: 'webhook', scheme: 'none' },
+      trigger: { type: 'webhook', check: { type: 'none' } },
       filter: 'payload.( unbalanced',
       action: { type: 'spawn', hostId: 'd1', folder: '/w', prompt: 'x' },
     });
@@ -818,7 +844,7 @@ describe('jobs E2E [running server]', () => {
   it('offline buffering: webhook while host offline → /data/pending; flush on reconnect', async () => {
     const created = await api(h, 'POST', '/api/jobs', {
       name: 'offline',
-      trigger: { type: 'webhook', scheme: 'none' },
+      trigger: { type: 'webhook', check: { type: 'none' } },
       action: { type: 'spawn', hostId: 'd1', folder: '/w', prompt: 'buffered' },
     });
     const jobId = created.json.id;
@@ -857,7 +883,7 @@ describe('jobs E2E [running server]', () => {
     expect(work().length).toBe(before + 1);
     const flushed = work().at(-1)!.event as any;
     expect(flushed.type).toBe('chat.spawn_request');
-    expect(flushed.prompt).toContain(withDefaultAutonomyPrompt('buffered'));
+    expect(flushed).toMatchObject({ prompt: 'buffered', ...autonomous });
     // Pending dir drained.
     const remaining = readdirSync(pendingDir).filter((n) => n.startsWith(jobId));
     expect(remaining.length).toBe(0);
@@ -900,7 +926,7 @@ describe('jobs E2E [running server]', () => {
     expect(spawn, 'real node-cron tick should have dispatched a spawn within 65s').toBeDefined();
     const ev = spawn!.event as any;
     expect(ev.folder).toBe('/live');
-    expect(ev.prompt.startsWith(DEFAULT_JOB_AUTONOMY_PROMPT)).toBe(true);
+    expect(ev).toMatchObject(autonomous);
     expect(ev.prompt).toMatch(/tick \d{4}-\d{2}-\d{2}T/);
     expect(ev.hidden).toBe(false);
     // The run is written from the host's own answer (spec/08 step 6).

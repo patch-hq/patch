@@ -1,7 +1,7 @@
 import {
   LOGGED_EVENT_TYPES,
-  OUT_OF_BAND_SEQ,
   isOutboxEvent,
+  type ArtifactTabRef,
   type ChatMessageEvent,
   type LoggedEvent,
   type NativeRef,
@@ -123,9 +123,9 @@ export class ChatEvents {
     return seq;
   }
 
-  /** A seq for a `chat.error` sent outside a running query; an unknown chat gets OUT_OF_BAND_SEQ, which is not replayable. */
-  allocErrorSeq(chatId: string): number {
-    if (!this.host.chatState.has(chatId)) return OUT_OF_BAND_SEQ;
+  /** A seq for a `chat.error` sent outside a running query; an unknown chat has none, so its error is not replayable. */
+  allocErrorSeq(chatId: string): number | undefined {
+    if (!this.host.chatState.has(chatId)) return undefined;
     const seq = this.nextSeq(chatId);
     // The caller sends this itself, so only this puts its seq in the log.
     this.host.chatLog.reserve(chatId, seq, this.branchIdFor(chatId));
@@ -407,7 +407,7 @@ export class ChatEvents {
    */
   artifact(
     chatId: string,
-    a: { artifactId: string; title: string; url: string; path: string },
+    a: { artifactId: string; title: string; url: string; path: string; ref: ArtifactTabRef },
   ): number {
     const seq = this.nextSeq(chatId);
     this.emit({
@@ -417,6 +417,7 @@ export class ChatEvents {
       title: a.title,
       url: a.url,
       path: a.path,
+      ref: a.ref,
       updatedAt: this.host.now(),
       seq,
     });

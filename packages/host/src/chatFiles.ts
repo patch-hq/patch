@@ -12,7 +12,6 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { dirname, join, relative, resolve as pathResolve, sep } from 'node:path';
-import { OUT_OF_BAND_SEQ } from '@patch/wire';
 import { writeFileAtomicSync } from './atomicWrite.js';
 import { invalidateFilesRecursiveCache } from './files-recursive.js';
 import { invalidateGitDirtyCache } from './git-dirty.js';
@@ -304,7 +303,7 @@ export class ChatFiles {
       type: 'chat.error',
       chatId,
       error: { code: known ? 'file_write_rejected' : 'chat_not_found', message },
-      seq: known ? this.host.events.nextSeq(chatId) : OUT_OF_BAND_SEQ,
+      ...(known ? { seq: this.host.events.nextSeq(chatId) } : {}),
     });
   }
 

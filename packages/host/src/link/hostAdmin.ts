@@ -1,7 +1,6 @@
 // Frames a surface sends to administer this host: rename, handover, settings, installs, accounts, components, folders, updates.
 
 import type { HostInfoEvent, WireEvent } from '@patch/wire';
-import { OUT_OF_BAND_SEQ } from '@patch/wire';
 import type { Logger } from 'pino';
 import { CODEX_BACKEND_ID, type CodexAccounts } from '../codexAccounts.js';
 import type { ClaudeAccounts } from '../accounts/claudeAccounts.js';
@@ -68,7 +67,6 @@ export function createHostAdmin(deps: HostAdminDeps): FrameTable {
       type: 'chat.error',
       chatId: 'pending-spawn',
       error: { code: 'backend_not_found', message },
-      seq: OUT_OF_BAND_SEQ,
     });
     return true;
   };

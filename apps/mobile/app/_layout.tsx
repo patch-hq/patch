@@ -4,16 +4,16 @@ import { CallStrip } from '../src/components/CallStrip';
 import { CallCamera } from '../src/components/CallCamera';
 import { RemoteCallPill } from '../src/components/RemoteCallPill';
 import React from 'react';
-import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { rootBottomInset, useAndroidKeyboardHeight } from '../src/lib/keyboardInset';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { RootFrame, StatusBarStrip, useDefaultTextStyle } from '../src/components/RootFrame';
+import { isVoiceApp } from '../src/lib/appVariant';
+import { VoiceRootLayout } from '../src/voice/VoiceRootLayout';
 import { Stack, useRootNavigationState, useRouter, type ErrorBoundaryProps } from 'expo-router';
 import { AppErrorScreen } from '../src/components/AppErrorScreen';
-import { StatusBar } from 'expo-status-bar';
 import * as Notifications from 'expo-notifications';
 import * as Linking from 'expo-linking';
-import { Platform, Text, View, useColorScheme } from 'react-native';
+import { Platform, View, useColorScheme } from 'react-native';
 import { startReadySurfaces } from '../src/lib/ready/readySurfaces';
-import { useStatusBarTone } from '../src/lib/statusBarTone';
 import { installRelayTransport } from '../src/lib/relayTransport';
 import { bootstrap } from '../src/lib/bootstrap';
 import { getScreenToken } from '../src/lib/screenMode';
@@ -55,7 +55,7 @@ import { DictationPill } from '../src/components/DictationPill';
 import { TimersBar } from '../src/components/TimersBar';
 import { CardsBar } from '../src/components/CardsBar';
 import { PermissionExplainerModal } from '../src/components/PermissionExplainerModal';
-import { fonts, useTheme } from '../src/lib/theme';
+import { useTheme } from '../src/lib/theme';
 import { useUiStore } from '../src/stores/uiStore';
 import { useVoiceStore } from '../src/stores/voiceStore';
 import { useBatchStore } from '../src/stores/batchStore';
@@ -87,7 +87,16 @@ type NavTarget =
  */
 export const PENDING_NAVIGATION_TIMEOUT_MS = 10_000;
 
-export default function RootLayout(): React.ReactElement | null {
+/**
+ * Patch Voice (spec/07 § Voice-only app) is this same bundle on another application id:
+ * it mounts its own root layout, which sets up and routes to the voice-only screens
+ * and nothing of the phone app's. Which app this is never changes while it runs.
+ */
+export default function Root(): React.ReactElement | null {
+  return isVoiceApp() ? <VoiceRootLayout /> : <RootLayout />;
+}
+
+function RootLayout(): React.ReactElement | null {
   const router = useRouter();
   const colors = useTheme();
   const scheme = useColorScheme();
@@ -310,16 +319,7 @@ export default function RootLayout(): React.ReactElement | null {
     [],
   );
 
-  // Apply Inter as the default body font for any <Text> without an explicit
-  // fontFamily, by mutating the Text defaultProps. The faces are embedded in
-  // the binary (spec/15 § Display font), so the name resolves from the first
-  // frame and every measurement is made in the face that is drawn.
-  type TextWithDefaults = typeof Text & {
-    defaultProps?: { style?: { fontFamily?: string; color?: string } };
-  };
-  const T = Text as TextWithDefaults;
-  T.defaultProps = T.defaultProps ?? {};
-  T.defaultProps.style = { fontFamily: fonts.body, color: colors.ink };
+  useDefaultTextStyle();
 
   return (
     <SafeAreaProvider>
@@ -402,60 +402,5 @@ export default function RootLayout(): React.ReactElement | null {
         </RootFrame>
       </View>
     </SafeAreaProvider>
-  );
-}
-
-/** The app's one safe-area frame: status bar on top, nav bar or keyboard below. */
-function RootFrame({
-  background,
-  children,
-}: {
-  background: string;
-  children: React.ReactNode;
-}): React.ReactElement {
-  const insets = useSafeAreaInsets();
-  const keyboard = useAndroidKeyboardHeight();
-  return (
-    <View
-      testID="root-frame"
-      style={{
-        flex: 1,
-        backgroundColor: background,
-        paddingTop: insets.top,
-        paddingBottom: rootBottomInset(insets.bottom, keyboard),
-      }}
-    >
-      {children}
-    </View>
-  );
-}
-
-/**
- * The strip behind the status bar: `paper`, or white while a screen whose own top
- * bar is white is focused (lib/statusBarTone.ts), so the two read as one block.
- * Drawn over the root wrapper's top inset: the app is edge-to-edge, so this is
- * the only status-bar colour there is; <StatusBar> only chooses the glyph tone.
- */
-function StatusBarStrip({ scheme }: { scheme: string | null | undefined }): React.ReactElement {
-  const colors = useTheme();
-  const insets = useSafeAreaInsets();
-  const tone = useStatusBarTone((s) => s.tone);
-  const color = tone === 'raised' ? colors.paperRaised : colors.paper;
-  return (
-    <>
-      <View
-        testID="status-bar-strip"
-        pointerEvents="none"
-        style={{
-          position: 'absolute',
-          top: 0,
-          left: 0,
-          right: 0,
-          height: insets.top,
-          backgroundColor: color,
-        }}
-      />
-      <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
-    </>
   );
 }

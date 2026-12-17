@@ -1,6 +1,6 @@
 // An answer turn draws as a decision record, not a user bubble (spec/14 § Decision cards).
 import { describe, it, expect, afterEach } from 'vitest';
-import { render, screen, cleanup } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent } from '@testing-library/react';
 import { formatDecisionTurn, parseDecisionTurn } from '@patch/wire';
 import { DecisionRecordCard } from '../chat/timeline/DecisionRecordCard.js';
 
@@ -12,7 +12,7 @@ describe('DecisionRecordCard', () => {
       { kind: 'yesno', title: 'Send it?', draft: { label: 'Email', text: 'a' } },
       { action: 'answer', picks: ['Yes'], draft: 'b', note: 'go' },
     );
-    render(<DecisionRecordCard record={parseDecisionTurn(turn)!} />);
+    render(<DecisionRecordCard record={parseDecisionTurn(turn)!} sent={turn} />);
     const rec = screen.getByTestId('decision-record');
     expect(rec.textContent).toContain('Decision');
     expect(rec.textContent).toContain('Send it?');
@@ -26,7 +26,30 @@ describe('DecisionRecordCard', () => {
       { kind: 'answer', title: 'Dates' },
       { action: 'answer', note: 'ok' },
     );
-    render(<DecisionRecordCard record={parseDecisionTurn(turn)!} />);
+    render(<DecisionRecordCard record={parseDecisionTurn(turn)!} sent={turn} />);
     expect(screen.getByTestId('decision-record').getAttribute('data-kind')).toBe('answer');
+  });
+
+  it('folds exactly what the agent received under the record, like a system line', () => {
+    const turn = formatDecisionTurn(
+      { kind: 'choice', title: 'Which?', options: ['A', 'B'], context: 'Why' },
+      { action: 'answer', note: 'neither' },
+    );
+    render(<DecisionRecordCard record={parseDecisionTurn(turn)!} sent={turn} />);
+    expect(screen.getByTestId('decision-record').textContent).toContain('None of these');
+    const fold = screen.getByTestId('decision-record-sent');
+    expect(fold.getAttribute('data-open')).toBe('false');
+    expect(fold.textContent).toContain('What the agent received');
+    fireEvent.click(screen.getByTestId('decision-record-sent-summary'));
+    expect(screen.getByTestId('decision-record-sent').textContent).toContain('Options: A | B');
+  });
+
+  it('marks a queued answer, with no edit or cancel', () => {
+    const turn = formatDecisionTurn({ kind: 'text', title: 'Q' }, { action: 'answer', text: 'x' });
+    render(<DecisionRecordCard record={parseDecisionTurn(turn)!} sent={turn} queued />);
+    expect(screen.getByTestId('decision-record-queued').textContent).toBe('Queued');
+    expect(screen.queryAllByRole('button').map((b) => b.textContent)).toEqual([
+      'What the agent received',
+    ]);
   });
 });

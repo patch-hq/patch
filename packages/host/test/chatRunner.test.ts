@@ -9,7 +9,7 @@ import pino from 'pino';
 import { editPrompts, resetPrompts } from './helpers/promptEdits.js';
 import type { WireEvent } from '@patch/wire';
 import { DEFAULT_AUTO_JOBS, SPECIAL_THREAD_IDS } from '@patch/wire';
-import { Daemon, OUT_OF_BAND_SEQ } from '../src/chatRunner.js';
+import { Daemon } from '../src/chatRunner.js';
 import { makePreviewSnippet } from '../src/chat/prompt.js';
 import { type HostOptions } from '../src/hostOptions.js';
 import { chatInputToSendOptions } from '../src/sendOptions.js';
@@ -1244,10 +1244,9 @@ describe('Host ChatRunner', () => {
     next.shutdown();
   });
 
-  it('F4: allocErrorSeq returns OUT_OF_BAND_SEQ for an unknown chat', () => {
+  it('F4: allocErrorSeq returns no seq for an unknown chat', () => {
     const { daemon } = setup();
-    expect(daemon.events.allocErrorSeq('never-heard-of-it')).toBe(OUT_OF_BAND_SEQ);
-    expect(OUT_OF_BAND_SEQ).toBe(-1);
+    expect(daemon.events.allocErrorSeq('never-heard-of-it')).toBeUndefined();
   });
 
   it('the record serves the whole chat under the mock SDK backend (no JSONL on disk)', async () => {

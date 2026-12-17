@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
 import {
-  OUT_OF_BAND_SEQ,
   providerDescriptor,
   spokenTime,
   type ChatBranchesEvent,
@@ -464,7 +463,6 @@ export class BranchGraph {
       type: 'chat.error',
       chatId,
       error: { code, message },
-      seq: OUT_OF_BAND_SEQ,
     });
     this.host.logger.warn({ chatId, code }, `refused: ${message}`);
   }

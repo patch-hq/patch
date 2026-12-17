@@ -1,6 +1,7 @@
 // The chat's artifacts, newest first. The transcript is paged, so the server's list supplies the
 // older ones and is refetched when a new one lands.
 
+import { loggedOf } from '@patch/wire/rows';
 import React from 'react';
 import { useRouter, type Href } from 'expo-router';
 import {
@@ -17,7 +18,7 @@ import { openArtifactViewer } from '../../ArtifactViewer';
 
 export function useArtifacts(chatId: string): ArtifactRef[] {
   const timeline = useChatStore((s) => s.timelines[chatId]);
-  const live = deriveArtifacts(timeline ?? []);
+  const live = deriveArtifacts(loggedOf(timeline ?? []));
   const [served, setServed] = React.useState<ServerArtifact[]>([]);
   const [archivedIds, setArchivedIds] = React.useState<ReadonlySet<string>>(new Set());
   React.useEffect(() => {

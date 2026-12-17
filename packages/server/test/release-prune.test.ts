@@ -45,6 +45,18 @@ describe('pruneDownloads', () => {
     expect(logs.join()).toMatch(/removed/);
   });
 
+  it('prunes Patch Voice old builds, keeping what android-voice-latest.json names', async () => {
+    for (const v of ['1.1.9', '1.1.10', '1.1.11', '1.1.12', '1.1.13']) {
+      touch(`patch-voice-${v}.apk`);
+    }
+    touch('android-voice-latest.json', JSON.stringify({ file: 'patch-voice-1.1.9.apk' }));
+    await pruneDownloads(dir);
+    const left = readdirSync(dir);
+    expect(left).toContain('patch-voice-1.1.9.apk');
+    expect(left).toContain('patch-voice-1.1.13.apk');
+    expect(left).not.toContain('patch-voice-1.1.10.apk');
+  });
+
   it('prunes the TV apps old builds like any other, keeping what tv-latest.json names', async () => {
     for (const v of ['1.1.9', '1.1.10', '1.1.11', '1.1.12', '1.1.13']) touch(`patch-tv-${v}.apk`);
     touch('tv-latest.json', JSON.stringify({ file: 'patch-tv-1.1.9.apk' }));

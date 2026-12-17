@@ -1,6 +1,14 @@
 import type { AttachmentRef } from '@patch/wire';
-import { headCodePoints, OUT_OF_BAND_SEQ } from '@patch/wire';
-import { editEntry, editTimeline, parkLocal, type Entry, type RowsState } from '@patch/wire/rows';
+import { headCodePoints } from '@patch/wire';
+import {
+  editEntry,
+  editLocal,
+  editTimeline,
+  parkLocal,
+  type Entry,
+  type LocalEntry,
+  type RowsState,
+} from '@patch/wire/rows';
 import type { ChatRow } from '../types.js';
 import { emptyRow } from './rows.js';
 import type { ChatEventEntry, LocalAttachment } from './types.js';
@@ -66,7 +74,7 @@ export function optimisticActions(
     chatId: string,
     localId: string,
     fn: (e: ChatEventEntry) => ChatEventEntry | null,
-  ) => edit(chatId, (rows) => editEntry(rows, localId, (e) => fn(e) as Entry | null));
+  ) => edit(chatId, (rows) => editLocal(rows, localId, (e) => fn(e) as LocalEntry | null));
 
   const setDelivery = (chatId: string, localId: string, pending: boolean, failed: boolean) =>
     patchEntry(chatId, localId, (e) => ({
@@ -81,16 +89,14 @@ export function optimisticActions(
    */
   const push = (
     chatId: string,
-    entry: Omit<ChatEventEntry, 'key' | 'seq' | 'kind' | 'role'> & { localId: string },
+    entry: Omit<ChatEventEntry, 'key' | 'seq' | 'rank' | 'kind' | 'role'> & { localId: string },
     folder: string | undefined,
     previewOf?: string,
   ) => {
     const state = get();
-    const sent: Entry = {
+    const sent: LocalEntry = {
       ...entry,
       key: entry.localId,
-      seq: OUT_OF_BAND_SEQ,
-      rank: OUT_OF_BAND_SEQ,
       kind: 'message',
       role: 'user',
     };

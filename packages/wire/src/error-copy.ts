@@ -124,6 +124,7 @@ const TITLES = {
   hostOffline: 'Host offline',
   hostNotAnswering: 'Host not answering',
   hostRefused: 'Host refused',
+  badRequest: 'Request not valid',
   hostNotFound: 'Host not found',
   versionMismatch: 'Versions out of step',
   serverTooOld: 'Server out of date',
@@ -287,6 +288,7 @@ const CODES: ReadonlyArray<readonly [string, Copy]> = [
   ['unknown_host', { title: 'hostNotFound' }],
   ['folder_not_found', { title: 'folderNotFound' }],
   ['chat_not_found', { title: 'chatNotFound' }],
+  ['bad_client_frame', { title: 'badRequest' }],
 ];
 
 // An unrecognised code is never the title — it goes in the detail alone.

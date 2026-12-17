@@ -103,4 +103,78 @@ test.describe('decision cards', () => {
     await expect(deck.getByTestId('decision-chat')).toHaveText('christmas shopping');
     await expect(deck.getByTestId('decision-position')).toHaveText('1 of 5');
   });
+
+  test('the keyboard drives the deck: arrows step, numbers answer, Esc dismisses', async ({
+    page,
+  }) => {
+    const { bodies } = await stub(page);
+    await page.goto(HARNESS);
+    await page.getByTestId('decision-card').focus();
+    await page.keyboard.press('Shift+ArrowRight');
+    await expect(page.getByTestId('decision-title')).toHaveText('Which colour?');
+    await page.keyboard.press('2');
+    await expect(page.getByTestId('decision-title')).toHaveText('Which stores should I check?');
+    await expect(page.getByTestId('decision-card')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect.poll(() => bodies.length).toBe(2);
+    expect(bodies[0]).toMatchObject({ body: { action: 'answer', picks: ['Blue'] } });
+    expect(bodies[1]).toMatchObject({ body: { action: 'dismiss' } });
+  });
+
+  test('with nothing focused, ⇧→ still steps the only card on screen', async ({ page }) => {
+    await stub(page);
+    await page.goto(HARNESS);
+    await page.getByTestId('decision-position').waitFor();
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.keyboard.press('Shift+ArrowRight');
+    await expect(page.getByTestId('decision-title')).toHaveText('Which colour?');
+    await expect(page.getByTestId('decision-card')).toBeFocused();
+  });
+
+  test('the card takes the cursor when it appears, so the arrows work without a click', async ({
+    page,
+  }) => {
+    await stub(page);
+    await page.goto(HARNESS);
+    await expect(page.getByTestId('decision-card')).toBeFocused();
+    await page.keyboard.press('ArrowRight');
+    await expect(page.locator('.decision .dc-foot button:not(:disabled)').first()).toBeFocused();
+  });
+
+  test('the arrows walk the answer buttons and Enter presses one', async ({ page }) => {
+    const { bodies } = await stub(page);
+    await page.goto(HARNESS);
+    await page.getByTestId('decision-next').click();
+    await expect(page.getByTestId('decision-title')).toHaveText('Which colour?');
+    await page.getByTestId('decision-card').focus();
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowRight');
+    await expect(page.getByTestId('decision-option').nth(1)).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect.poll(() => bodies.length).toBe(1);
+    expect(bodies[0]).toMatchObject({ body: { action: 'answer', picks: ['Blue'] } });
+  });
+
+  test('a note under the options sends on its own with Enter', async ({ page }) => {
+    const { bodies } = await stub(page);
+    await page.goto(HARNESS);
+    await page.getByTestId('decision-next').click();
+    const opt = (await page.getByTestId('decision-option').last().boundingBox())!;
+    const note = (await page.getByTestId('decision-note').boundingBox())!;
+    expect(note.y).toBeGreaterThan(opt.y);
+    await page.getByTestId('decision-note').fill('neither, something warmer');
+    await page.keyboard.press('Enter');
+    await expect.poll(() => bodies.length).toBe(1);
+    expect(bodies[0]).toMatchObject({
+      body: { action: 'answer', note: 'neither, something warmer' },
+    });
+  });
+
+  test('the full-screen image steps with the arrow keys', async ({ page }) => {
+    await stub(page);
+    await page.goto(HARNESS);
+    await page.getByTestId('decision-image').first().click();
+    await expect(page.getByTestId('lightbox-pos')).toHaveText('1 of 1');
+    await expect(page.getByTestId('lightbox-next')).toBeDisabled();
+  });
 });

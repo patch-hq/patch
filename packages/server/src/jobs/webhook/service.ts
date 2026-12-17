@@ -22,10 +22,11 @@ import {
   type WebhookRequestQuery,
   type WebhookSubscription,
 } from '@patch/wire/jobs';
-import type { Job, JobsInterface } from '../types.js';
+import type { JobsInterface } from '../types.js';
 import { JobValidationError } from '../validate.js';
 import type { AddressBook } from './addresses.js';
 import type { AccessStore } from './access.js';
+import type { Subscription } from './subscriptions.js';
 import { RequestQueryError, type RequestLog } from './requests.js';
 
 export type ServiceErrorCode = 'not_found' | 'invalid_input' | 'forbidden' | 'conflict';
@@ -169,6 +170,7 @@ export class WebhookService {
       ...this.deps.jobs.jobsOnAddress(a.id),
       ...(a.groups ?? []).flatMap((g) => this.deps.jobs.jobsOnGroup(g)),
     ];
+    const subs = this.deps.jobs.subscriptions.onAddress(a.id, a.groups);
     return {
       id: a.id,
       name: a.name,
@@ -199,7 +201,7 @@ export class WebhookService {
         : {}),
       listeners: {
         jobs: jobs.map((j) => ({ id: j.id, name: j.name })),
-        chats: [...new Set(jobs.flatMap((j) => (j.ownerChatId ? [j.ownerChatId] : [])))],
+        chats: [...new Set(subs.map((x) => x.chatId))],
       },
     };
   }
@@ -343,7 +345,7 @@ export class WebhookService {
 
   deleteAddress(id: string): { endedSubscriptions: { id: string; chatId: string }[] } {
     const current = this.resolveAddress(id);
-    const listeners = this.deps.jobs.jobsOnAddress(current.id);
+    const listeners = this.deps.jobs.subscriptions.onAddress(current.id);
     try {
       this.deps.jobs.deleteAddress(current.id);
     } catch (err) {
@@ -355,24 +357,21 @@ export class WebhookService {
 
   /** Tells each chat that lost a subscription or watch which one, and why; returns who was told. */
   private tellEnded(
-    listeners: Job[],
+    listeners: Subscription[],
     why: string,
   ): { endedSubscriptions: { id: string; chatId: string }[] } {
-    const ended: { id: string; chatId: string }[] = [];
-    for (const j of listeners) {
-      if (!j.ownerChatId) continue;
-      ended.push({ id: j.id, chatId: j.ownerChatId });
-      const kind = j.subscription === true ? 'subscription' : 'watch';
-      this.deps.notifyChat(j.ownerChatId, `Your ${kind} "${j.name}" has ended: ${why}.`);
+    for (const s of listeners) {
+      const kind = s.expiresAt === undefined ? 'subscription' : 'watch';
+      this.deps.notifyChat(s.chatId, `Your ${kind} "${s.line}" has ended: ${why}.`);
     }
-    return { endedSubscriptions: ended };
+    return { endedSubscriptions: listeners.map((s) => ({ id: s.id, chatId: s.chatId })) };
   }
 
   // ---- groups -------------------------------------------------------------
 
   deleteGroup(ref: string): { endedSubscriptions: { id: string; chatId: string }[] } {
     const g = this.resolveGroup(ref);
-    const listeners = this.deps.jobs.jobsOnGroup(g.id);
+    const listeners = this.deps.jobs.subscriptions.onGroup(g.id);
     try {
       this.deps.jobs.deleteGroup(g.id);
     } catch (err) {
@@ -416,33 +415,37 @@ export class WebhookService {
 
   // ---- subscriptions (spec/08 § Subscriptions) -----------------------------
 
-  private subscriptionOf(chatId: string, jobId: string): Job {
-    const job = this.deps.jobs.get(jobId);
-    if (!job || job.subscription !== true || job.ownerChatId !== chatId) {
-      // Another chat's subscription is reported as missing, the same as one that is not there.
-      throw new WebhookServiceError('not_found', `no subscription ${jobId} in this chat`);
+  private subscriptionOf(chatId: string, id: string): Subscription {
+    const sub = this.deps.jobs.subscriptions.get(id);
+    // Another chat's subscription is reported as missing, the same as one that is not there.
+    if (!sub || sub.chatId !== chatId) {
+      throw new WebhookServiceError('not_found', `no subscription ${id} in this chat`);
     }
-    return job;
+    return sub;
   }
 
-  private viewSubscription(job: Job): WebhookSubscription {
-    const t = job.trigger;
-    const address = t.type === 'webhook' && t.address ? this.deps.jobs.getAddress(t.address) : null;
-    const group = t.type === 'webhook' && t.group ? this.deps.jobs.getGroup(t.group) : null;
+  /** What a subscription listens on, as the webhook or group itself. */
+  private targetOf(
+    sub: Subscription,
+  ): { webhook: { id: string; name: string } } | { group: { id: string; name: string } } | null {
+    const group = sub.group ? this.deps.jobs.getGroup(sub.group) : null;
+    if (group) return { group: { id: group.id, name: group.name } };
+    const address = sub.address ? this.deps.jobs.getAddress(sub.address) : null;
+    return address ? { webhook: { id: address.id, name: address.name } } : null;
+  }
+
+  viewSubscription(sub: Subscription): WebhookSubscription {
     return {
-      id: job.id,
-      description: job.name,
-      filter: job.filter ?? null,
-      ...(address ? { webhook: { id: address.id, name: address.name } } : {}),
-      ...(group ? { group: { id: group.id, name: group.name } } : {}),
-      pending: !job.enabled && job.ownerChatId !== undefined && !this.allows(job.ownerChatId),
+      id: sub.id,
+      description: sub.line,
+      filter: sub.filter,
+      ...this.targetOf(sub),
+      // Held until the user allows the chat; nothing is delivered meanwhile.
+      pending: !this.allows(sub.chatId),
     };
   }
 
-  /**
-   * A subscription for `chatId`. Without access it is made switched off, and
-   * `pending` says the user is to be asked.
-   */
+  /** A subscription for `chatId`. Without access it waits, and `pending` says the user is to be asked. */
   subscribe(
     chatId: string,
     target: Target,
@@ -451,124 +454,88 @@ export class WebhookService {
   ): { subscription: WebhookSubscription; pending: boolean; target: { id: string; name: string } } {
     const resolved =
       target.kind === 'webhook' ? this.resolveAddress(target.id) : this.resolveGroup(target.id);
-    const allowed = this.allows(chatId);
-    let job: Job;
+    let sub: Subscription;
     try {
-      job = this.deps.jobs.create({
-        name: description,
-        enabled: allowed,
-        trigger:
-          target.kind === 'webhook'
-            ? { type: 'webhook', address: resolved.id }
-            : { type: 'webhook', group: resolved.id },
-        filter,
-        action: { type: 'message', chatId, prompt: description, includePayload: true },
-        ownerChatId: chatId,
-        subscription: true,
-      });
+      sub = this.deps.jobs.subscribe(
+        chatId,
+        { type: 'webhook', [target.kind === 'webhook' ? 'address' : 'group']: resolved.id },
+        { filter, line: description },
+      );
     } catch (err) {
       throw asServiceError(err);
     }
     return {
-      subscription: this.viewSubscription(job),
-      pending: !allowed,
+      subscription: this.viewSubscription(sub),
+      pending: !this.allows(chatId),
       target: { id: resolved.id, name: resolved.name },
     };
   }
 
   updateSubscription(
     chatId: string,
-    jobId: string,
+    id: string,
     change: { filter?: string | undefined; description?: string | undefined },
   ): WebhookSubscription {
-    this.subscriptionOf(chatId, jobId);
+    const sub = this.subscriptionOf(chatId, id);
     try {
-      const job = this.deps.jobs.patch(jobId, {
-        ...(change.filter !== undefined ? { filter: change.filter } : {}),
-        ...(change.description !== undefined
-          ? {
-              name: change.description,
-              action: {
-                type: 'message',
-                chatId,
-                prompt: change.description,
-                includePayload: true,
-              },
-            }
-          : {}),
-      });
-      return this.viewSubscription(job);
+      return this.viewSubscription(
+        this.deps.jobs.resubscribe(sub, {
+          ...(change.filter !== undefined ? { filter: change.filter } : {}),
+          ...(change.description !== undefined ? { line: change.description } : {}),
+        }),
+      );
     } catch (err) {
       throw asServiceError(err);
     }
   }
 
   subscriptions(chatId: string): WebhookSubscription[] {
-    return this.deps.jobs
-      .list()
-      .filter((j) => j.subscription === true && j.ownerChatId === chatId)
-      .map((j) => this.viewSubscription(j));
+    return this.deps.jobs.subscriptions.ofChat(chatId).map((s) => this.viewSubscription(s));
   }
 
-  unsubscribe(chatId: string, jobId: string): void {
-    this.subscriptionOf(chatId, jobId);
-    this.deps.jobs.delete(jobId);
+  unsubscribe(chatId: string, id: string): void {
+    this.deps.jobs.unsubscribe(this.subscriptionOf(chatId, id).id);
   }
 
   /** Where a subscription's Allow card stands. `gone` is a subscription that was denied or has ended. */
-  subscriptionState(jobId: string): { state: 'pending' | 'allowed' | 'gone'; chatId?: string } {
-    const job = this.deps.jobs.get(jobId);
-    if (!job || job.subscription !== true || job.ownerChatId === undefined)
-      return { state: 'gone' };
-    return {
-      state: !job.enabled && !this.allows(job.ownerChatId) ? 'pending' : 'allowed',
-      chatId: job.ownerChatId,
-    };
+  subscriptionState(id: string): { state: 'pending' | 'allowed' | 'gone'; chatId?: string } {
+    const sub = this.deps.jobs.subscriptions.get(id);
+    if (!sub) return { state: 'gone' };
+    return { state: this.allows(sub.chatId) ? 'allowed' : 'pending', chatId: sub.chatId };
   }
 
-  /** The user allows the chat: it joins the list and its subscription turns on. */
-  allowSubscription(jobId: string): { chatId: string; access: WebhookAccess } {
-    const job = this.deps.jobs.get(jobId);
-    if (!job || job.subscription !== true || job.ownerChatId === undefined) {
-      throw new WebhookServiceError('not_found', `no subscription ${jobId}`);
-    }
-    const access = this.deps.access.allow(job.ownerChatId);
-    // Every subscription this chat was waiting on is turned on with it, not only the one answered.
-    for (const j of this.deps.jobs.list()) {
-      if (j.subscription === true && j.ownerChatId === job.ownerChatId && !j.enabled) {
-        this.deps.jobs.enable(j.id);
-        this.deps.notifyChat(
-          job.ownerChatId,
-          `Your subscription "${j.name}" to ${this.targetOf(j)} is now on: the user allowed this chat to use webhooks.`,
-        );
-      }
-    }
-    return { chatId: job.ownerChatId, access };
-  }
-
-  denySubscription(jobId: string): void {
-    const job = this.deps.jobs.get(jobId);
-    if (!job || job.subscription !== true) {
-      throw new WebhookServiceError('not_found', `no subscription ${jobId}`);
-    }
-    const target = this.targetOf(job);
-    this.deps.jobs.delete(jobId);
-    if (job.ownerChatId !== undefined) {
+  /** The user allows the chat: it joins the list, and what it was waiting on starts to be delivered. */
+  allowSubscription(id: string): { chatId: string; access: WebhookAccess } {
+    const sub = this.deps.jobs.subscriptions.get(id);
+    if (!sub) throw new WebhookServiceError('not_found', `no subscription ${id}`);
+    const waiting = this.allows(sub.chatId) ? [] : this.deps.jobs.subscriptions.ofChat(sub.chatId);
+    const access = this.deps.access.allow(sub.chatId);
+    // Every subscription this chat was waiting on is on with it, not only the one answered.
+    for (const s of waiting) {
       this.deps.notifyChat(
-        job.ownerChatId,
-        `Your subscription "${job.name}" to ${target} was removed: the user did not allow this chat to subscribe.`,
+        sub.chatId,
+        `Your subscription "${s.line}" to ${this.targetWords(s)} is now on: the user allowed this chat to use webhooks.`,
       );
     }
+    return { chatId: sub.chatId, access };
+  }
+
+  denySubscription(id: string): void {
+    const sub = this.deps.jobs.subscriptions.get(id);
+    if (!sub) throw new WebhookServiceError('not_found', `no subscription ${id}`);
+    const target = this.targetWords(sub);
+    this.deps.jobs.unsubscribe(id);
+    this.deps.notifyChat(
+      sub.chatId,
+      `Your subscription "${sub.line}" to ${target} was removed: the user did not allow this chat to subscribe.`,
+    );
   }
 
   /** What a subscription listens to, in words: `the webhook "Phone"` or `the group "Personal"`. */
-  private targetOf(job: Job): string {
-    const t = job.trigger;
-    if (t.type !== 'webhook') return 'a webhook';
-    const group = t.group ? this.deps.jobs.getGroup(t.group) : null;
-    if (group) return `the group "${group.name}"`;
-    const address = t.address ? this.deps.jobs.getAddress(t.address) : null;
-    return address ? `the webhook "${address.name}"` : 'a webhook';
+  private targetWords(sub: Subscription): string {
+    const t = this.targetOf(sub);
+    if (t === null) return 'a webhook';
+    return 'group' in t ? `the group "${t.group.name}"` : `the webhook "${t.webhook.name}"`;
   }
 }
 

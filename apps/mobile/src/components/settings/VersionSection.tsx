@@ -18,6 +18,7 @@ import * as Updates from 'expo-updates';
 import { useUpdates } from 'expo-updates';
 import { describeStuckUpdate, type VersionReport } from '@patch/wire';
 import { api } from '../../api/rest';
+import { appName, isVoiceApp } from '../../lib/appVariant';
 import { mobileBuildInfo } from '../../lib/buildInfo';
 import { getLastCheckedAt, runUpdateCheck, type UpdateCheckResult } from '../../lib/updateCheck';
 import { installApk, useApkInstallStore } from '../../lib/apkInstall';
@@ -81,7 +82,13 @@ function hostStatus(h: HostPresence): string {
 /** How long a reload may take to replace this page before it counts as not having happened. */
 const RELOAD_WAIT_MS = 4000;
 
-export function UpdatesPage(): React.ReactElement {
+/**
+ * `voiceOnly`: Patch Voice's own Updates section (spec/07 § Voice-only app), drawn inside
+ * its Settings page instead of a page of its own — the status row with Check now,
+ * Last checked and This phone. Hosts, the version report and the exit log
+ * are the phone app's: the server refuses them to Patch Voice's credential.
+ */
+export function UpdatesPage({ voiceOnly = false }: { voiceOnly?: boolean }): React.ReactElement {
   const { isUpdatePending, isChecking, isDownloading, checkError } = useUpdates();
   const [lastChecked, setLastChecked] = React.useState<string | null>(() => getLastCheckedAt());
   const [checking, setChecking] = React.useState(false);
@@ -102,7 +109,9 @@ export function UpdatesPage(): React.ReactElement {
       .then(setReport)
       .catch((e: Error) => setReportError(e.message));
   }, []);
-  React.useEffect(readReport, [readReport]);
+  React.useEffect(() => {
+    if (!voiceOnly) readReport();
+  }, [readReport, voiceOnly]);
 
   const check = React.useCallback(async () => {
     setChecking(true);
@@ -111,9 +120,9 @@ export function UpdatesPage(): React.ReactElement {
     setLastChecked(getLastCheckedAt());
     setCheckedResult(res);
     setChecking(false);
-    readReport();
+    if (!voiceOnly) readReport();
     void refreshPublishedApk();
-  }, [readReport]);
+  }, [readReport, voiceOnly]);
 
   const busy = checking || isChecking || isDownloading;
   const pending = isUpdatePending || checkedResult?.status === 'downloaded';
@@ -128,7 +137,9 @@ export function UpdatesPage(): React.ReactElement {
         ? checkError.message
         : null;
 
-  const behindHosts = sortedHosts(hosts).filter((h) => h.host?.updateAvailable === true);
+  const behindHosts = voiceOnly
+    ? []
+    : sortedHosts(hosts).filter((h) => h.host?.updateAvailable === true);
   const onlineBehind = behindHosts.filter((h) => h.online);
   // The agent lagging the server is the same fact a host row already states.
   const drift = (report?.drift ?? []).filter(
@@ -148,7 +159,7 @@ export function UpdatesPage(): React.ReactElement {
   else if (failure) sentence = `Couldn't check for updates: ${failure}`;
   else if (reportError) sentence = `Couldn't check for updates: ${reportError}`;
   else if (anyBehind) sentence = 'Update available';
-  else if (!report) sentence = 'Checking for updates…';
+  else if (!report && !voiceOnly) sentence = 'Checking for updates…';
   else sentence = 'Up to date';
 
   // One action for the one thing that matters most; the rest follows on its own.
@@ -202,21 +213,31 @@ export function UpdatesPage(): React.ReactElement {
     );
   }
 
-  return (
-    <SettingsPage
-      title="Updates"
-      testID="settings-version"
-      right={
-        <SettingsButton
-          testID="check-updates"
-          label={busy ? 'Checking…' : 'Check now'}
-          onPress={() => void check()}
-          disabled={busy}
-        />
-      }
-    >
+  const checkButton = (
+    <SettingsButton
+      testID="check-updates"
+      label={busy ? 'Checking…' : 'Check now'}
+      onPress={() => void check()}
+      disabled={busy}
+    />
+  );
+  const sections = (
+    <>
       <SettingsSection testID="updates-status">
-        <Row title={sentence} titleTestID="update-status" right={action} />
+        <Row
+          title={sentence}
+          titleTestID="update-status"
+          right={
+            voiceOnly ? (
+              <>
+                {action}
+                {checkButton}
+              </>
+            ) : (
+              action
+            )
+          }
+        />
         {reportError ? (
           <ErrorLine testID="version-error" message={reportError} onRetry={readReport} />
         ) : null}
@@ -226,7 +247,7 @@ export function UpdatesPage(): React.ReactElement {
         <PhoneRow />
       </SettingsSection>
 
-      {sortedHosts(hosts).length > 0 ? (
+      {!voiceOnly && sortedHosts(hosts).length > 0 ? (
         <SettingsSection testID="version-hosts" title="Hosts">
           {sortedHosts(hosts).map((h) => (
             <Row
@@ -240,18 +261,20 @@ export function UpdatesPage(): React.ReactElement {
         </SettingsSection>
       ) : null}
 
-      <WithSettings testID="update-mode">
-        {(data) => (
-          <SettingsSection testID="updates-mode">
-            <ToggleRow
-              label="Update automatically"
-              testID="auto-update"
-              value={data.preferences.autoUpdateHosts}
-              onChange={(next) => void patchShared('Auto-update', { autoUpdateHosts: next })}
-            />
-          </SettingsSection>
-        )}
-      </WithSettings>
+      {voiceOnly ? null : (
+        <WithSettings testID="update-mode">
+          {(data) => (
+            <SettingsSection testID="updates-mode">
+              <ToggleRow
+                label="Update automatically"
+                testID="auto-update"
+                value={data.preferences.autoUpdateHosts}
+                onChange={(next) => void patchShared('Auto-update', { autoUpdateHosts: next })}
+              />
+            </SettingsSection>
+          )}
+        </WithSettings>
+      )}
 
       <SettingsSection testID="updates-last-checked">
         <ValueRow
@@ -260,7 +283,13 @@ export function UpdatesPage(): React.ReactElement {
           testID="update-last-checked"
         />
       </SettingsSection>
-      <ExitLogSection />
+      {voiceOnly ? null : <ExitLogSection />}
+    </>
+  );
+  if (voiceOnly) return sections;
+  return (
+    <SettingsPage title="Updates" testID="settings-version" right={checkButton}>
+      {sections}
     </SettingsPage>
   );
 }
@@ -273,7 +302,7 @@ function PhoneRow(): React.ReactElement {
     <Row
       title="This phone"
       subtitle={[
-        apk ? `App ${apk}` : null,
+        apk ? `${isVoiceApp() ? appName() : 'App'} ${apk}` : null,
         since !== null ? `Updated ${formatWhen(new Date(since).toISOString())}` : null,
       ]
         .filter((s) => s !== null)

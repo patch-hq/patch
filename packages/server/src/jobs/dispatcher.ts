@@ -53,17 +53,13 @@
 //     mustache's standard behaviour). Logged at debug.
 
 import { parsePersisted } from '../persisted-json.js';
-import {
-  appendFileSync,
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { FireDir } from './fire-dir.js';
+import { cappedEvent } from './webhook/source.js';
+import { HostOutbox, type HostOutageInfo } from './host-outbox.js';
+
+export type { HostOutageInfo };
 import Mustache from 'mustache';
 import { monotonicFactory } from 'ulid';
 import type { Logger } from 'pino';
@@ -74,7 +70,7 @@ import type {
   JobExecResultEvent,
   WireEvent,
 } from '@patch/wire';
-import { spokenClock, type ChatInputSource } from '@patch/wire';
+import type { ChatInputSource } from '@patch/wire';
 import {
   ensureChatId,
   ensureChatKeySlug,
@@ -86,7 +82,7 @@ import {
   SCRIPT_ACTION_DEFAULT_TIMEOUT_MS,
   scriptVerdictLine,
 } from '@patch/wire/jobs';
-import type { JobGate, JobTrigger } from '@patch/wire/jobs';
+import type { JobGate } from '@patch/wire/jobs';
 import type { HostLink } from '../host-link.js';
 import { digestPayload, type JobLogs, type RunLogEntry } from './logs.js';
 import { evaluateFilter, filterContext } from './filter.js';
@@ -214,18 +210,6 @@ export interface JobQueueView {
 
 /** Which trigger fired this dispatch — carried onto the run entry. */
 export type RunTrigger = RunLogEntry['trigger'];
-
-/** A host whose buffered fires have waited past `lateAfterMs`: one outage, however many fires pile up behind it. */
-export interface HostOutageInfo {
-  /** The host the fires are waiting for. */
-  hostId: string | null;
-  /** The jobs with a fire waiting, each named once. */
-  jobNames: string[];
-  /** When the oldest waiting fire was due (ms epoch). */
-  dueAt: number;
-  /** `dueAt` told in the account's zone, zone named ("03:00 GMT"). */
-  due: string;
-}
 
 /** A buffered fire counts as late — alerted, and labelled when it runs — past this. */
 const DEFAULT_LATE_AFTER_MS = 10 * 60_000;
@@ -460,21 +444,31 @@ interface GatePassed {
  * shape this is legitimately handed — it is there so a hand-built payload
  * cannot throw inside a fire whose gate has already approved it.
  */
-/** Most of a webhook event that follows the prompt; a 25 MB body must not become a 25 MB turn. */
-const EVENT_PROMPT_CAP = 20_000;
-
 /**
- * Where a job's fire into a chat came from. A chat's subscription or watch delivering a webhook
- * request says who sent it and the line the chat gave, so the chat draws the row from that and
- * not from the message's text (spec/08 § Subscriptions).
+ * Where a job's fire came from, as typed facts: the host frames the agent's text and draws the
+ * row from them, so the message carries only what the job wrote. A webhook trigger's request
+ * rides along when the action has a prompt for it to follow, unless the job opted out (spec/08 §
+ * Action).
  */
-function jobSource(job: Job, payload: unknown): Extract<ChatInputSource, { kind: 'job' }> {
-  const source = { kind: 'job' as const, jobId: job.id };
-  if (job.trigger.type !== 'webhook' || job.ownerChatId === undefined) return source;
-  const sender = (payload as { webhook?: { name?: unknown } } | null)?.webhook?.name;
-  return typeof sender === 'string' && sender !== ''
-    ? { ...source, webhook: { sender, line: job.name } }
-    : source;
+function jobSource(
+  job: Job,
+  view: unknown,
+  autonomy: string,
+): Extract<ChatInputSource, { kind: 'job' }> {
+  const { action } = job;
+  const withEvent =
+    job.trigger.type === 'webhook' &&
+    action.type !== 'script' &&
+    action.includePayload !== false &&
+    action.prompt !== undefined &&
+    action.prompt.length > 0;
+  return {
+    kind: 'job',
+    jobId: job.id,
+    name: job.name,
+    autonomy,
+    ...(withEvent ? { event: cappedEvent(view) } : {}),
+  };
 }
 
 function renderView(payload: unknown, gated: GatePassed | undefined): unknown {
@@ -619,31 +613,11 @@ interface HeldSlot extends HeldSlotRecord {
 }
 
 /** One fire waiting for its host to report the outcome. */
-interface AwaitedOutcome {
-  jobId: string;
-  trigger: RunTrigger;
-  payloadDigest: string;
-  actionType: JobAction['type'];
-  chatId: string;
-  localId: string;
-  /** The host the fire was addressed to — named in the log either way. */
-  hostId: string | null;
-  folder?: string;
-  /** Fire time — the run entry is stamped when it FIRED, not when it settled. */
-  ts: number;
-  /** A passing gate's output, shown as this run's verdict (spec/08 § Gate). */
-  gateOutput?: string;
-  /** What to send again if the host never answers; absent when the fire cannot be resent. */
-  resend?: PendingEntry;
-  timer: NodeJS.Timeout;
-}
-
 export class JobDispatcher {
-  private readonly pendingDir: string;
+  private readonly outbox: HostOutbox<PendingEntry>;
   private readonly logger: Logger;
   private readonly hostLink: HostLink;
   private readonly idGenerator: () => string;
-  private readonly cap: number;
   private readonly chatExists: (chatId: string) => boolean;
   /**
    * `ensure` chat ids we've already issued a spawn for this process. Guards the
@@ -690,6 +664,13 @@ export class JobDispatcher {
 
   /** Chats already retried once, so a chat that stays broken cannot loop. */
   private readonly sessionRetried = new Set<string>();
+  /**
+   * Chats a host has said it does not have, though the mirror or `ensureSpawned`
+   * still lists them. Overrides both until the chat is spawned again.
+   */
+  private readonly goneChats = new Set<string>();
+  /** Re-runs the latest `continue` fire for a chat, to redo it once that chat turns out gone. */
+  private readonly refireEnsure = new Map<string, () => DispatchResult>();
   /** Cap on `lastEnsureEntry`, which would otherwise grow with every chat. */
   private static readonly MAX_RETAINED_ENSURE = 500;
   private statusUnsub: (() => void) | null = null;
@@ -700,20 +681,9 @@ export class JobDispatcher {
   private readonly hostReported: (hostId: string) => boolean;
   private readonly hostTakesPayload: (hostId: string) => boolean;
   private readonly ackTimeoutMs: number;
-  private readonly ackRetries: number;
-  private readonly ackRetryDelayMs: number;
-  private readonly maxUnackedPerHost: number;
-  private pumpScheduled = false;
-  private closed = false;
   private readonly nowMs: () => number;
-  /**
-   * Fires waiting on their host's answer, keyed by the chatId the fire names.
-   * A list per chat because an `ensure`/`message` job can have two fires in
-   * flight at once; they settle in order (the host-link is ordered).
-   */
-  private readonly awaiting = new Map<string, AwaitedOutcome[]>();
-  private readonly queuedDir: string;
-  private readonly inflightDir: string;
+  private readonly queued: FireDir<QueuedEntry>;
+  private readonly inflight: FireDir<HeldSlotRecord>;
   private readonly slotTimeoutMs: number;
   private readonly chatPhase: (chatId: string) => TurnPhase | null;
   private readonly defaultModel: () => string | undefined;
@@ -740,7 +710,7 @@ export class JobDispatcher {
       }
     | undefined;
   private readonly jobs: Pick<JobsInterface, 'expireOneOff' | 'get' | 'list'> | undefined;
-  private readonly heldDir: string;
+  private readonly held: FireDir<HeldFire>;
   private heldTimer: ReturnType<typeof setInterval> | null = null;
   /**
    * Held slots keyed by the chat whose completion frees them. A list per chat
@@ -763,28 +733,22 @@ export class JobDispatcher {
   /** Each job's limit as of its most recent fire, for its views. Absent → none. */
   private readonly jobLimits = new Map<string, number>();
   private readonly appendDir: string;
-  private readonly execFiresDir: string;
-  private readonly onLate: ((info: HostOutageInfo) => void) | undefined;
-  private readonly onHostBack: ((hostId: string | null) => void) | undefined;
-  /** Hosts whose outage has been announced and not yet closed; null until seeded from the pending files. */
-  private outageHosts: Set<string | null> | null = null;
-  private readonly lateAfterMs: number;
-  private readonly timeZone: () => string;
+  private readonly execFires: FireDir<ExecFireRecord>;
 
   constructor(opts: DispatcherOptions) {
-    this.pendingDir = join(opts.dataDir, 'pending');
-    this.queuedDir = join(opts.dataDir, 'queued');
-    this.inflightDir = join(opts.dataDir, 'inflight');
-    this.appendDir = join(opts.dataDir, 'append');
-    this.execFiresDir = join(opts.dataDir, 'exec-fires');
-    this.heldDir = join(opts.dataDir, 'held');
     this.logger = opts.logger;
+    const dir = <T>(name: string, label: string): FireDir<T> =>
+      new FireDir<T>(join(opts.dataDir, name), opts.logger, label);
+    this.queued = dir('queued', 'queued fire');
+    this.inflight = dir('inflight', 'in-flight slot record');
+    this.execFires = dir('exec-fires', 'script fire record');
+    this.held = dir('held', 'held fire');
+    this.appendDir = join(opts.dataDir, 'append');
     this.hostLink = opts.hostLink;
     this.logs = opts.logs;
     // Monotonic: plain ulid()s from the same millisecond sort randomly, and held,
     // queued and buffered fires are replayed in id order within a timestamp.
     this.idGenerator = opts.idGenerator ?? monotonicFactory();
-    this.cap = opts.pendingCapPerJob ?? DEFAULT_PENDING_CAP_PER_JOB;
     this.slotTimeoutMs = opts.slotTimeoutMs ?? DEFAULT_SLOT_TIMEOUT_MS;
     this.chatExists = opts.chatExists ?? ((): boolean => false);
     this.chatHost = opts.chatHost ?? ((): string | null => null);
@@ -798,15 +762,37 @@ export class JobDispatcher {
     this.chatLinks = opts.chatLinks;
     this.jobs = opts.jobs;
     this.ackTimeoutMs = opts.ackTimeoutMs ?? DEFAULT_ACK_TIMEOUT_MS;
-    this.ackRetries = opts.ackRetries ?? DEFAULT_ACK_RETRIES;
-    this.ackRetryDelayMs = opts.ackRetryDelayMs ?? DEFAULT_ACK_RETRY_DELAY_MS;
-    this.maxUnackedPerHost = opts.maxUnackedPerHost ?? DEFAULT_MAX_UNACKED_PER_HOST;
     this.nowMs = opts.nowMs ?? ((): number => Date.now());
-    this.onLate = opts.onLate;
-    this.onHostBack = opts.onHostBack;
-    this.lateAfterMs = opts.lateAfterMs ?? DEFAULT_LATE_AFTER_MS;
-    this.timeZone = opts.timeZone;
-    if (!existsSync(this.pendingDir)) mkdirSync(this.pendingDir, { recursive: true });
+    this.outbox = new HostOutbox<PendingEntry>({
+      dir: join(opts.dataDir, 'pending'),
+      hostLink: opts.hostLink,
+      logger: opts.logger,
+      nowMs: this.nowMs,
+      timeZone: opts.timeZone,
+      ackTimeoutMs: this.ackTimeoutMs,
+      ackRetries: opts.ackRetries ?? DEFAULT_ACK_RETRIES,
+      ackRetryDelayMs: opts.ackRetryDelayMs ?? DEFAULT_ACK_RETRY_DELAY_MS,
+      maxUnackedPerHost: opts.maxUnackedPerHost ?? DEFAULT_MAX_UNACKED_PER_HOST,
+      capPerJob: opts.pendingCapPerJob ?? DEFAULT_PENDING_CAP_PER_JOB,
+      lateAfterMs: opts.lateAfterMs ?? DEFAULT_LATE_AFTER_MS,
+      onLate: opts.onLate,
+      onHostBack: opts.onHostBack,
+      pump: () => {
+        this.flush();
+        this.drainAll();
+      },
+      resent: (entry) => this.releaseSlot(entry.chatId, entry.localId),
+      gaveUp: (entry, error) => {
+        this.writeRun(entry, { status: 'dispatch-error', error });
+        this.logger.error(
+          { jobId: entry.jobId, hostId: entry.hostId, chatId: entry.chatId },
+          'jobs: dispatch unconfirmed by host, recorded dispatch-error',
+        );
+        // Unconfirmed means it never landed, so nothing is running behind this
+        // slot — give it back rather than making the queue wait out the bound.
+        this.releaseSlot(entry.chatId, entry.localId);
+      },
+    });
     // Slots and queued fires are server-owned state that must outlive a
     // restart (spec/08 ## Concurrency), so both are read back at construction:
     // the queue so nothing queued is lost, the slots so a restart does not
@@ -840,13 +826,13 @@ export class JobDispatcher {
     // look at the clock. Once a minute is finer than the window's HH:MM edges.
     this.heldTimer = setInterval(() => {
       this.releaseHeld();
-      this.checkLate();
+      this.outbox.checkLate();
     }, HELD_CHECK_MS);
     this.heldTimer.unref();
   }
 
   close(): void {
-    this.closed = true;
+    this.outbox.close();
     if (this.heldTimer) {
       clearInterval(this.heldTimer);
       this.heldTimer = null;
@@ -859,10 +845,6 @@ export class JobDispatcher {
       this.eventUnsub();
       this.eventUnsub = null;
     }
-    for (const waiters of this.awaiting.values()) {
-      for (const w of waiters) clearTimeout(w.timer);
-    }
-    this.awaiting.clear();
     // Slot timers only; the slot RECORDS stay on disk so the next process
     // knows what was in flight when this one stopped.
     for (const held of this.slots.values()) {
@@ -874,135 +856,6 @@ export class JobDispatcher {
 
   // -------------------------------------------------------------------------
   // Run outcomes — spec/08 ## Execution model step 6.
-
-  /**
-   * Park a dispatched fire until its host reports what happened to it.
-   *
-   * `waitMs` overrides the "is anyone home" bound for a fire whose ONLY answer
-   * comes when the work itself is done — a `script` action, whose result event
-   * arrives after the command has run. Bounding that at the ack timeout would
-   * record a dispatch-error for every script taking longer than 20 seconds
-   * while it was still happily running.
-   */
-  private await_(entry: Omit<AwaitedOutcome, 'timer'>, waitMs?: number): void {
-    const bound = waitMs ?? this.ackTimeoutMs;
-    const timer = setTimeout(() => {
-      const w = this.take(entry.chatId, entry.localId);
-      if (!w) return;
-      let resendFailed: string | undefined;
-      if (w.resend !== undefined && (w.resend.ackAttempt ?? 0) < this.ackRetries) {
-        try {
-          this.resendUnanswered(w, w.resend);
-          return;
-        } catch (err) {
-          // Thrown from this timer it exited the server, with the fire already
-          // off the waiting list and no run recorded. It is a dispatch-error.
-          resendFailed = (err as Error).message;
-          this.logger.error(
-            { err, jobId: w.jobId, hostId: w.hostId },
-            'jobs: could not queue the fire to be sent again',
-          );
-        }
-      }
-      this.writeRun(w, {
-        status: 'dispatch-error',
-        error:
-          `no answer from host ${w.hostId ?? 'unknown'} within ${bound}ms — the fire was sent but never confirmed` +
-          (resendFailed !== undefined ? `, and it could not be queued again: ${resendFailed}` : ''),
-      });
-      this.logger.error(
-        { jobId: w.jobId, hostId: w.hostId, chatId: w.chatId },
-        'jobs: dispatch unconfirmed by host, recorded dispatch-error',
-      );
-      // Unconfirmed means it never landed, so nothing is running behind this
-      // slot — give it back rather than making the queue wait out the bound.
-      const slot = this.takeSlot(w.chatId, w.localId);
-      if (slot) this.drain(scopeOf(slot));
-    }, bound);
-    // A pending run outcome must never hold the process open.
-    timer.unref?.();
-    const list = this.awaiting.get(entry.chatId) ?? [];
-    list.push({ ...entry, timer });
-    this.awaiting.set(entry.chatId, list);
-  }
-
-  /**
-   * The host did not answer a fire inside the ack window. It may have been
-   * frozen or mid-reconnect rather than gone, so the fire goes back to the
-   * host's buffer to be sent again after a short wait, and the slot it took
-   * goes back with it. Only when the resends run out is it a dispatch-error.
-   */
-  private resendUnanswered(w: AwaitedOutcome, entry: PendingEntry): void {
-    const attempt = (entry.ackAttempt ?? 0) + 1;
-    writeFileSync(
-      join(this.pendingDir, entry.filename),
-      `${JSON.stringify({ ...entry, ackAttempt: attempt, retryAfter: this.nowMs() + this.ackRetryDelayMs })}\n`,
-      'utf8',
-    );
-    this.logger.warn(
-      { jobId: w.jobId, hostId: w.hostId, chatId: w.chatId, attempt, of: this.ackRetries },
-      'jobs: host did not answer the fire, will send it again',
-    );
-    const slot = this.takeSlot(w.chatId, w.localId);
-    if (slot) this.drain(scopeOf(slot));
-    // +1ms: a timer can fire a millisecond ahead of Date.now(), and the pump would then
-    // skip this entry as not yet due with nothing left to wake it again.
-    const wake = setTimeout(() => this.schedulePump(), this.ackRetryDelayMs + 1);
-    wake.unref?.();
-  }
-
-  /** Fires sent to a host that it has not yet answered. A script answers when its command ends, so it is not counted. */
-  private unackedFor(hostId: string | null): number {
-    let n = 0;
-    for (const list of this.awaiting.values()) {
-      for (const w of list) if (w.hostId === hostId && w.actionType !== 'script') n += 1;
-    }
-    return n;
-  }
-
-  /** Whether a host has room for another fire before it has answered the ones it has. */
-  private hostHasRoom(hostId: string | null): boolean {
-    return hostId === null || this.unackedFor(hostId) < this.maxUnackedPerHost;
-  }
-
-  /** Release whatever was waiting on an answer or a retry delay, once, on the next tick. */
-  private schedulePump(): void {
-    if (this.pumpScheduled || this.closed) return;
-    this.pumpScheduled = true;
-    queueMicrotask(() => {
-      this.pumpScheduled = false;
-      if (this.closed) return;
-      this.flush();
-      this.drainAll();
-    });
-  }
-
-  /** Remove and return the oldest waiter for a chat (optionally by localId). */
-  private take(chatId: string, localId?: string): AwaitedOutcome | null {
-    const list = this.awaiting.get(chatId);
-    if (!list || list.length === 0) return null;
-    const idx = localId === undefined ? 0 : list.findIndex((w) => w.localId === localId);
-    if (idx < 0) return null;
-    const [w] = list.splice(idx, 1);
-    if (list.length === 0) this.awaiting.delete(chatId);
-    if (!w) return null;
-    clearTimeout(w.timer);
-    // An answer frees the host's next buffered fire.
-    this.schedulePump();
-    return w;
-  }
-
-  /** The most recently registered spawn waiter, for the host's placeholder id. */
-  private takeAnySpawn(): AwaitedOutcome | null {
-    let newest: { chatId: string; w: AwaitedOutcome } | null = null;
-    for (const [chatId, list] of this.awaiting) {
-      for (const w of list) {
-        if (newest === null || w.ts >= newest.w.ts) newest = { chatId, w };
-      }
-    }
-    if (!newest) return null;
-    return this.take(newest.chatId, newest.w.localId);
-  }
 
   private onHostEvent(event: WireEvent, fromHostId: string | null): void {
     // A host's folders.list closes its chat re-announcement: any `ensure` held
@@ -1031,15 +884,16 @@ export class JobDispatcher {
       return;
     }
     if (event.type === 'chat.spawned') {
-      const w = this.take(event.chatId);
+      this.goneChats.delete(event.chatId);
+      const w = this.outbox.take(event.chatId);
       if (!w) return;
-      this.writeRun(w, { status: 'ok', chatId: event.chatId });
+      this.writeRun(w.entry, { status: 'ok', chatId: event.chatId });
       return;
     }
     if (event.type === 'chat.input_ack') {
-      const w = this.take(event.chatId, event.localId);
+      const w = this.outbox.take(event.chatId, event.localId);
       if (!w) return;
-      this.writeRun(w, { status: 'ok', chatId: event.chatId });
+      this.writeRun(w.entry, { status: 'ok', chatId: event.chatId });
       return;
     }
     if (event.type === 'job.exec_result') {
@@ -1061,7 +915,7 @@ export class JobDispatcher {
       // start, or been killed on its timeout); this is the only thing that
       // settles a script fire, and the only thing that frees its slot.
       const key = execFireKey(event.fireId);
-      const w = this.take(key);
+      const w = this.outbox.take(key);
       const kept = this.takeExecFire(event.fireId);
       if (!w && kept) {
         // Past the wait window, or after a server restart: the run was
@@ -1077,7 +931,7 @@ export class JobDispatcher {
         const announced = parseScriptChatId(event.stdout);
         const chat = announced === null ? {} : { chatId: announced };
         this.writeRun(
-          w,
+          w.entry,
           event.ok
             ? { status: 'ok', exitCode: event.exitCode, output: tail, ...chat }
             : {
@@ -1097,13 +951,14 @@ export class JobDispatcher {
           );
         }
       }
-      const slot = this.takeSlot(key, w?.localId);
-      if (slot) this.drain(scopeOf(slot));
+      this.releaseSlot(key, w?.entry.localId);
       return;
     }
     if (event.type === 'chat.error') {
       const w =
-        event.chatId === PENDING_SPAWN_PLACEHOLDER ? this.takeAnySpawn() : this.take(event.chatId);
+        event.chatId === PENDING_SPAWN_PLACEHOLDER
+          ? this.outbox.takeNewest()
+          : this.outbox.take(event.chatId);
       // No waiter means the fire was already settled `ok` - the host accepted
       // it and created the chat. The chat has now failed anyway. That is still
       // this job's outcome, so record it against the job rather than dropping
@@ -1116,21 +971,41 @@ export class JobDispatcher {
       // spec/08 ## Logs: name the host and carry ITS error text. `fromHostId`
       // is the host that actually raised it (authoritative); the addressed
       // host is the fallback label when the link could not attribute it.
-      const host = fromHostId ?? w.hostId ?? 'unknown';
-      this.writeRun(w, {
+      const host = fromHostId ?? w.entry.hostId ?? 'unknown';
+      this.writeRun(w.entry, {
         status: 'dispatch-error',
         error: `host ${host} refused the action: ${event.error.code}: ${event.error.message}`,
       });
       this.logger.error(
-        { jobId: w.jobId, hostId: host, code: event.error.code, err: event.error.message },
+        { jobId: w.entry.jobId, hostId: host, code: event.error.code, err: event.error.message },
         'jobs: host refused the dispatched action',
       );
       // A refused fire is not in flight — its slot goes back now rather than
       // waiting for an idle from a chat that was never created.
-      const slot = this.takeSlot(w.chatId, w.localId);
-      if (slot) this.drain(scopeOf(slot));
+      this.releaseSlot(w.entry.chatId, w.entry.localId);
+      this.refireIfChatGone(w.entry, event.error.code);
       return;
     }
+  }
+
+  /**
+   * The host has no such chat, so the dispatcher's belief that it exists was
+   * stale (deleted on the host, or a shared chat that went with its job). Drop
+   * it and decide the fire again: that spawns the job's own chat, or joins the
+   * next live shared one. Every pass marks one more chat gone, so it ends.
+   */
+  private refireIfChatGone(entry: PendingEntry, code: string): void {
+    if (code !== 'chat_not_found' || entry.event.type !== 'chat.input') return;
+    const refire = this.refireEnsure.get(entry.chatId);
+    this.refireEnsure.delete(entry.chatId);
+    this.goneChats.add(entry.chatId);
+    this.ensureSpawned.delete(entry.chatId);
+    if (refire === undefined) return;
+    this.logger.warn(
+      { jobId: entry.jobId, chatId: entry.chatId },
+      'jobs: ensure chat is gone on its host, deciding the fire again',
+    );
+    refire();
   }
 
   /**
@@ -1237,14 +1112,13 @@ export class JobDispatcher {
     }
   }
 
-  private execFirePath(fireId: string): string {
-    return join(this.execFiresDir, `${fireId.replace(/[^A-Za-z0-9_-]/g, '_')}.json`);
+  private execFireName(fireId: string): string {
+    return `${fireId.replace(/[^A-Za-z0-9_-]/g, '_')}.json`;
   }
 
   private keepExecFire(record: ExecFireRecord): void {
     try {
-      if (!existsSync(this.execFiresDir)) mkdirSync(this.execFiresDir, { recursive: true });
-      writeFileSync(this.execFirePath(record.fireId), JSON.stringify(record), 'utf8');
+      this.execFires.put(this.execFireName(record.fireId), record);
     } catch (err) {
       this.logger.error(
         { jobId: record.jobId, fireId: record.fireId, err: (err as Error).message },
@@ -1255,47 +1129,16 @@ export class JobDispatcher {
 
   /** Remove and return what was kept about a script fire, if anything. */
   private takeExecFire(fireId: string): ExecFireRecord | null {
-    const path = this.execFirePath(fireId);
-    if (!existsSync(path)) return null;
-    let record: ExecFireRecord | null = null;
-    try {
-      record = parsePersisted(readFileSync(path, 'utf8')) as ExecFireRecord;
-    } catch (err) {
-      this.logger.error(
-        { fireId, err: (err as Error).message },
-        'jobs: unreadable script fire record',
-      );
-    }
-    try {
-      rmSync(path);
-    } catch (err) {
-      this.logger.error(
-        { fireId, err: (err as Error).message },
-        'jobs: could not remove a script fire record',
-      );
-    }
+    const name = this.execFireName(fireId);
+    const record = this.execFires.read(name);
+    this.execFires.remove(name);
     return record;
   }
 
   /** Records of script fires no host has answered in a month are given up on. */
   private pruneExecFires(): void {
-    if (!existsSync(this.execFiresDir)) return;
     const cutoff = this.nowMs() - EXEC_FIRE_RECORD_MAX_AGE_MS;
-    for (const filename of readdirSync(this.execFiresDir)) {
-      if (!filename.endsWith('.json')) continue;
-      const path = join(this.execFiresDir, filename);
-      try {
-        const record = parsePersisted(readFileSync(path, 'utf8')) as ExecFireRecord;
-        if (record.ts >= cutoff) continue;
-        this.logger.warn(
-          { jobId: record.jobId, fireId: record.fireId },
-          'jobs: no host ever reported this script fire; its record is removed',
-        );
-      } catch {
-        this.logger.warn({ filename }, 'jobs: malformed script fire record, removing');
-      }
-      rmSync(path, { force: true });
-    }
+    this.execFires.sweep((r) => r.ts < cutoff);
   }
 
   /**
@@ -1342,7 +1185,7 @@ export class JobDispatcher {
 
   /** Write the settled run entry for one fire. */
   private writeRun(
-    w: AwaitedOutcome,
+    w: PendingEntry,
     outcome:
       | { status: 'ok'; chatId: string }
       // A `script` fire settles with no chat of the SERVER's making: its exit
@@ -1362,7 +1205,7 @@ export class JobDispatcher {
     const script = 'exitCode' in outcome;
     const fireId = fireIdOfExecKey(w.chatId);
     this.logs.appendRun({
-      ts: w.ts,
+      ts: w.createdAt,
       jobId: w.jobId,
       ...(fireId !== null ? { fireId } : {}),
       status: outcome.status,
@@ -1488,6 +1331,13 @@ export class JobDispatcher {
    * unreadable file throws: guessing a generation would either append into a
    * chat that should have reset or reset one that should not.
    */
+  /** Is this chat there to deliver into: spawned by us or mirrored, and not reported gone by its host. */
+  private chatLive(chatId: string): boolean {
+    return (
+      !this.goneChats.has(chatId) && (this.ensureSpawned.has(chatId) || this.chatExists(chatId))
+    );
+  }
+
   /** `followActivity`: has the current generation's chat finished its turn? */
   private appendChatFinished(
     jobId: string,
@@ -1533,7 +1383,7 @@ export class JobDispatcher {
       for (const [owner, generation] of candidates) {
         const jobId = owner.slice('jobchat-'.length);
         if (jobId.includes('-') || jobId === ownJobId) continue;
-        if (!this.ensureSpawned.has(id) && !this.chatExists(id)) continue;
+        if (!this.chatLive(id)) continue;
         if (generation > best) {
           best = generation;
           bestIds = [id];
@@ -1545,6 +1395,15 @@ export class JobDispatcher {
     const owners = new Set(bestIds.map((id) => id.slice(prefix.length - 2).split(/-/)[0]));
     if (bestIds.length > 1 && owners.size > 1) return { ambiguous: bestIds };
     return { chatId: bestIds[0] as string };
+  }
+
+  /** Keep the newest `MAX_RETAINED_ENSURE` per-chat records; the oldest goes first. */
+  private retain<T>(map: Map<string, T>, chatId: string, value: T): void {
+    if (map.size >= JobDispatcher.MAX_RETAINED_ENSURE) {
+      const oldest = map.keys().next();
+      if (!oldest.done) map.delete(oldest.value);
+    }
+    map.set(chatId, value);
   }
 
   private appendGeneration(job: Job, keySlug: string | undefined): number {
@@ -1661,9 +1520,8 @@ export class JobDispatcher {
       hostId: entry.hostId,
       ...(entry.folder !== undefined ? { folder: entry.folder } : {}),
     };
-    if (!existsSync(this.inflightDir)) mkdirSync(this.inflightDir, { recursive: true });
     const filename = `${entry.jobId}-${entry.localId}.json`;
-    writeFileSync(join(this.inflightDir, filename), JSON.stringify(record), 'utf8');
+    this.inflight.put(filename, record);
     const slot: HeldSlot = { ...record, filename, timer: null, restored: false };
     this.armSlotTimer(slot);
     const list = this.slots.get(entry.chatId) ?? [];
@@ -1728,14 +1586,7 @@ export class JobDispatcher {
     }
     if (!slot) return null;
     if (slot.timer) clearTimeout(slot.timer);
-    try {
-      rmSync(join(this.inflightDir, slot.filename));
-    } catch (err) {
-      this.logger.error(
-        { err: (err as Error).message, filename: slot.filename },
-        'jobs: failed to remove in-flight slot record',
-      );
-    }
+    this.inflight.remove(slot.filename);
     return slot;
   }
 
@@ -1763,26 +1614,15 @@ export class JobDispatcher {
     this.releaseSlot(chatId);
   }
 
-  private releaseSlot(chatId: string): void {
-    const slot = this.takeSlot(chatId);
+  private releaseSlot(chatId: string, localId?: string): void {
+    const slot = this.takeSlot(chatId, localId);
     if (!slot) return;
     this.drain(scopeOf(slot));
   }
 
   /** Read back the slots and limits a previous process left behind. */
   private loadSlots(): void {
-    if (!existsSync(this.inflightDir)) return;
-    for (const filename of readdirSync(this.inflightDir)) {
-      if (!filename.endsWith('.json')) continue;
-      let record: HeldSlotRecord;
-      try {
-        record = parsePersisted(
-          readFileSync(join(this.inflightDir, filename), 'utf8'),
-        ) as HeldSlotRecord;
-      } catch {
-        this.logger.warn({ filename }, 'jobs: malformed in-flight slot record, skipping');
-        continue;
-      }
+    for (const { name: filename, entry: record } of this.inflight.list()) {
       this.limits.set(scopeOf(record), record.concurrency);
       this.jobLimits.set(record.jobId, record.concurrency);
       const slot: HeldSlot = { ...record, filename, timer: null, restored: true };
@@ -1798,7 +1638,7 @@ export class JobDispatcher {
       this.limits.set(scopeOf(entry), entry.concurrency);
       this.jobLimits.set(entry.jobId, entry.concurrency);
     }
-    for (const entry of this.listPending()) {
+    for (const entry of this.outbox.list()) {
       if (entry.concurrency === undefined) continue;
       this.limits.set(scopeOf(entry), entry.concurrency);
       this.jobLimits.set(entry.jobId, entry.concurrency);
@@ -1860,8 +1700,7 @@ export class JobDispatcher {
    * enforce.
    */
   private enqueue(entry: QueuedEntry): 'queued' {
-    if (!existsSync(this.queuedDir)) mkdirSync(this.queuedDir, { recursive: true });
-    writeFileSync(join(this.queuedDir, entry.filename), `${JSON.stringify(entry)}\n`, 'utf8');
+    this.queued.put(entry.filename, entry);
     this.logs.appendRun({
       ts: entry.createdAt,
       jobId: entry.jobId,
@@ -1882,28 +1721,10 @@ export class JobDispatcher {
   }
 
   private listQueued(): QueuedEntry[] {
-    // A job with no limit never touches this directory, so a server that has
-    // never queued anything has none — reading must not conjure one.
-    if (!existsSync(this.queuedDir)) return [];
-    const out: QueuedEntry[] = [];
-    for (const name of readdirSync(this.queuedDir)) {
-      if (!name.endsWith('.jsonl')) continue;
-      let raw: string;
-      try {
-        raw = readFileSync(join(this.queuedDir, name), 'utf8');
-      } catch {
-        continue;
-      }
-      const firstLine = raw.split('\n').find((l) => l.length > 0);
-      if (!firstLine) continue;
-      try {
-        out.push(parsePersisted(firstLine) as QueuedEntry);
-      } catch {
-        this.logger.warn({ filename: name }, 'jobs: malformed queued entry, skipping');
-      }
-    }
-    out.sort((a, b) => a.createdAt - b.createdAt);
-    return out;
+    return this.queued
+      .list()
+      .map((r) => r.entry)
+      .sort((a, b) => a.createdAt - b.createdAt);
   }
 
   private listQueuedForJob(scope: string, wholeJob = false): QueuedEntry[] {
@@ -1923,18 +1744,10 @@ export class JobDispatcher {
       const next = this.listQueuedForJob(scope)[0];
       if (!next) return;
       if (!this.hostOnline(next.hostId)) return;
-      if (!this.hostHasRoom(next.hostId)) return;
-      try {
-        rmSync(join(this.queuedDir, next.filename));
-      } catch (err) {
-        // Leaving the file would re-send this fire on the next drain, so stop
-        // rather than loop on it.
-        this.logger.error(
-          { err: (err as Error).message, filename: next.filename },
-          'jobs: failed to remove queued entry, stopping drain',
-        );
-        return;
-      }
+      if (!this.outbox.hasRoom(next.hostId)) return;
+      // Leaving the file would re-send this fire on the next drain, so stop
+      // rather than loop on it.
+      if (!this.queued.remove(next.filename)) return;
       this.send(next);
     }
   }
@@ -1982,11 +1795,7 @@ export class JobDispatcher {
     // `sessionRetried` below, so the one-shot guard would rearm on its own
     // resend and a permanently session-less chat would be retried forever.
     if (!opts?.isRetry && entry.actionType === 'continue' && entry.event.type === 'chat.input') {
-      if (this.lastEnsureEntry.size >= JobDispatcher.MAX_RETAINED_ENSURE) {
-        const oldest = this.lastEnsureEntry.keys().next();
-        if (!oldest.done) this.lastEnsureEntry.delete(oldest.value);
-      }
-      this.lastEnsureEntry.set(entry.chatId ?? '', entry);
+      this.retain(this.lastEnsureEntry, entry.chatId ?? '', entry);
       this.sessionRetried.delete(entry.chatId ?? '');
     }
     if (opts?.takeSlot !== false) this.acquireSlot(entry);
@@ -2001,20 +1810,8 @@ export class JobDispatcher {
         ts: entry.createdAt,
       });
     }
-    this.await_(
-      {
-        jobId: entry.jobId,
-        trigger: entry.trigger,
-        payloadDigest: entry.payloadDigest,
-        actionType: entry.actionType,
-        chatId: entry.chatId,
-        localId: entry.localId,
-        ...(entry.gateOutput !== undefined ? { gateOutput: entry.gateOutput } : {}),
-        hostId: entry.hostId,
-        ...(entry.folder !== undefined ? { folder: entry.folder } : {}),
-        ts: entry.createdAt,
-        ...(entry.event.type !== 'job.exec_request' ? { resend: entry } : {}),
-      },
+    this.outbox.await(
+      entry,
       // A script answers only when its command finishes: give it its own
       // timeout plus the ack bound to get the result frame back.
       entry.event.type === 'job.exec_request'
@@ -2048,32 +1845,16 @@ export class JobDispatcher {
     return { status: 'rejected', id: fireId };
   }
 
-  /** Render an action's first user-turn with mustache substitution. */
-  static renderPrompt(
-    action: JobAction,
-    payload: unknown,
-    triggerType: JobTrigger['type'],
-    gated?: GatePassed,
-  ): string | undefined {
+  /** Render an action's first user-turn with mustache substitution: only what the job wrote, with no framing. */
+  static renderPrompt(action: JobAction, payload: unknown, gated?: GatePassed): string | undefined {
     // A `script` action delivers no user turn — there is no chat (spec/08 §
     // Action). Nothing to render.
     if (action.type === 'script') return undefined;
     const hasSkill = action.skill !== undefined && action.skill.length > 0;
     const hasPrompt = action.prompt !== undefined && action.prompt.length > 0;
     const view = renderView(payload, gated);
-    // A webhook event carries fields no template thought to pick out (a
-    // comment's `file_attachment`), so the whole event follows the prompt. A
-    // cron/recurrence payload is only `firedAt`, and `includePayload: false` is
-    // the job's own opt-out (spec/08 § Action).
-    const appendEvent = triggerType === 'webhook' && action.includePayload !== false;
-    const eventText = JSON.stringify(view, null, 2);
-    const eventShown =
-      eventText.length > EVENT_PROMPT_CAP
-        ? `${eventText.slice(0, EVENT_PROMPT_CAP)}\n… ${eventText.length - EVENT_PROMPT_CAP} more characters not shown`
-        : eventText;
-    const eventJson = `Trigger event:\n\`\`\`json\n${eventShown}\n\`\`\``;
     const renderedPrompt = hasPrompt
-      ? `${Mustache.render(action.prompt as string, view, {}, NO_ESCAPE)}${appendEvent ? `\n\n${eventJson}` : ''}`
+      ? Mustache.render(action.prompt as string, view, {}, NO_ESCAPE)
       : undefined;
     if (hasSkill) {
       // Skill + prompt → invoke the skill with the user's prompt as its body.
@@ -2085,43 +1866,6 @@ export class JobDispatcher {
       return `/${action.skill}\n\n${body}`;
     }
     return renderedPrompt;
-  }
-
-  /**
-   * Preface an already-rendered first user-turn with the job's autonomy
-   * prompt (spec/08 § Autonomy prompt) — the job's own override, or
-   * `accountPrompt` (the account-wide `jobAutonomyPrompt` setting) when the
-   * job carries none.
-   * Every job fires unattended, so every fire carries one; there is no
-   * "none" state to skip.
-   *
-   * Inserted AFTER the `/<skill>` line when the action names one: that line
-   * has to stay the very first thing in the message for the chat to read it
-   * as a slash command, so the autonomy text lands as the paragraph after it
-   * rather than before. Otherwise it simply prefixes the rendered prompt.
-   *
-   * A `script` action has no chat and so no first user-turn to preface
-   * (`renderPrompt` returns `undefined` for it) — passed through untouched.
-   * Likewise an action reaching here with neither `skill` nor `prompt` (only
-   * possible by going around the REST/RPC validation directly, since
-   * `JobAction`'s refinement requires one) has no body to preface either —
-   * there is nothing for the autonomy text to introduce, so it stays empty
-   * rather than becoming a prompt out of nothing.
-   */
-  static withAutonomyPrompt(
-    action: JobAction,
-    rendered: string,
-    job: Pick<Job, 'autonomyPrompt'>,
-    accountPrompt: string,
-  ): string {
-    if (action.type === 'script') return rendered;
-    const hasSkill = action.skill !== undefined && action.skill.length > 0;
-    if (!hasSkill && rendered.length === 0) return rendered;
-    const text = jobAutonomyPrompt(job, accountPrompt);
-    if (!hasSkill) return `${text}\n\n${rendered}`;
-    const skillLine = `/${action.skill}`;
-    const rest = rendered.startsWith(skillLine) ? rendered.slice(skillLine.length) : rendered;
-    return `${skillLine}\n\n${text}${rest}`;
   }
 
   /**
@@ -2152,12 +1896,9 @@ export class JobDispatcher {
   private hold(job: Job, payload: unknown, trigger: RunTrigger): DispatchResult {
     const fireId = this.idGenerator();
     const ts = this.nowMs();
-    if (!existsSync(this.heldDir)) mkdirSync(this.heldDir, { recursive: true });
     const entry: HeldFire = { fireId, jobId: job.id, payload, trigger, heldAt: ts };
     const name = `${String(ts).padStart(15, '0')}-${job.id}-${fireId}.json`;
-    const tmp = join(this.heldDir, `${name}.tmp`);
-    writeFileSync(tmp, JSON.stringify(entry), 'utf8');
-    renameSync(tmp, join(this.heldDir, name));
+    this.held.put(name, entry);
     this.logs.appendRun({
       ts,
       jobId: job.id,
@@ -2176,26 +1917,9 @@ export class JobDispatcher {
     return { status: 'queued', id: fireId };
   }
 
-  private listHeld(): Array<{ name: string; entry: HeldFire }> {
-    if (!existsSync(this.heldDir)) return [];
-    const out: Array<{ name: string; entry: HeldFire }> = [];
-    for (const name of readdirSync(this.heldDir).sort()) {
-      if (!name.endsWith('.json')) continue;
-      try {
-        out.push({
-          name,
-          entry: parsePersisted(readFileSync(join(this.heldDir, name), 'utf8')) as HeldFire,
-        });
-      } catch (err) {
-        this.logger.error({ filename: name, err }, 'jobs: malformed held fire, skipping');
-      }
-    }
-    return out;
-  }
-
   /** How many fires this job has parked behind its window. */
   heldCount(jobId: string): number {
-    return this.listHeld().filter((h) => h.entry.jobId === jobId).length;
+    return this.held.list().filter((h) => h.entry.jobId === jobId).length;
   }
 
   /**
@@ -2205,7 +1929,7 @@ export class JobDispatcher {
    */
   releaseHeld(): { released: number } {
     let released = 0;
-    for (const { name, entry } of this.listHeld()) {
+    for (const { name, entry } of this.held.list()) {
       if (!this.jobs) throw new Error('run windows need the dispatcher to be given `jobs`');
       const job = this.jobs.get(entry.jobId);
       if (!job || !jobFires(job)) {
@@ -2213,11 +1937,11 @@ export class JobDispatcher {
           { jobId: entry.jobId, fireId: entry.fireId },
           'jobs: job deleted, disabled or archived while a fire was held, dropped it',
         );
-        rmSync(join(this.heldDir, name));
+        this.held.remove(name);
         continue;
       }
       if (job.window && !inRunWindow(job.window, this.nowMs())) continue;
-      rmSync(join(this.heldDir, name));
+      if (!this.held.remove(name)) continue;
       try {
         this.dispatch(job, entry.payload, entry.trigger);
       } catch (err) {
@@ -2346,11 +2070,11 @@ export class JobDispatcher {
   ): DispatchResult {
     const action = job.action;
     const fireId = this.idGenerator();
-    const rendered = JobDispatcher.withAutonomyPrompt(
-      action,
-      JobDispatcher.renderPrompt(action, payload, job.trigger.type, gated) ?? '',
+    const rendered = JobDispatcher.renderPrompt(action, payload, gated) ?? '';
+    const source = jobSource(
       job,
-      this.autonomyPrompt(),
+      renderView(payload, gated),
+      jobAutonomyPrompt(job, this.autonomyPrompt()),
     );
     // Every fire carries the same localId across its event and its run waiter.
     const localId = `job-${job.id}-${fireId}`;
@@ -2418,7 +2142,7 @@ export class JobDispatcher {
         hostId: action.hostId,
         folder: action.folder,
         chatId,
-        ...(rendered ? { prompt: rendered } : {}),
+        ...(rendered ? { prompt: rendered, source } : {}),
         localId,
         // spec/08 § Action. The job's own model where it names one, otherwise
         // the ACCOUNT's `defaultModel` — never left off. Omitting the field
@@ -2485,12 +2209,7 @@ export class JobDispatcher {
         }
       }
       let chatId = ensureChatId(job.id, keySlug, this.appendGeneration(job, keySlug));
-      if (
-        action.shareKey === true &&
-        keySlug !== undefined &&
-        !this.ensureSpawned.has(chatId) &&
-        !this.chatExists(chatId)
-      ) {
+      if (action.shareKey === true && keySlug !== undefined && !this.chatLive(chatId)) {
         const shared = this.sharedKeyChat(keySlug, job.id);
         if (shared !== null && 'ambiguous' in shared) {
           return this.refuse(
@@ -2504,6 +2223,9 @@ export class JobDispatcher {
         if (shared !== null) chatId = shared.chatId;
       }
       targetChatId = chatId;
+      this.retain(this.refireEnsure, chatId, () =>
+        this.dispatchAction(job, payload, trigger, gated),
+      );
       // Tagged for `▸ Automations` exactly as a spawn's chat is (spec/08 ##
       // Action, spec/14 § Sidebar). Recorded unconditionally rather than only
       // on the creating fire: `record` is idempotent on (chatId, jobId), and a
@@ -2518,9 +2240,9 @@ export class JobDispatcher {
         localId,
         // spec/04 § Hidden — a job tick, not the user: it must not bring a
         // hidden chat into the list.
-        source: jobSource(job, payload),
+        source,
       };
-      const exists = this.ensureSpawned.has(chatId) || this.chatExists(chatId);
+      const exists = this.chatLive(chatId);
       if (exists) {
         event = input;
       } else {
@@ -2535,7 +2257,7 @@ export class JobDispatcher {
           hostId: action.hostId,
           folder: action.folder,
           chatId,
-          ...(rendered ? { prompt: rendered } : {}),
+          ...(rendered ? { prompt: rendered, source } : {}),
           localId,
           // Only on this branch: the model is fixed when the durable chat is
           // created, and every later fire is a plain `chat.input` into it.
@@ -2564,7 +2286,7 @@ export class JobDispatcher {
         chatId: action.chatId,
         message: rendered,
         localId,
-        source: jobSource(job, payload),
+        source,
       };
     }
 
@@ -2656,7 +2378,7 @@ export class JobDispatcher {
 
     // The addressed host is offline — buffer against it (spec/12 § Cron fires
     // while a host is down) and log the fire as pending against that host.
-    appendFileSync(join(this.pendingDir, filename), `${JSON.stringify(entry)}\n`, 'utf8');
+    this.outbox.hold(entry);
     this.logs.appendRun({
       ts,
       jobId: job.id,
@@ -2675,78 +2397,9 @@ export class JobDispatcher {
         ? 'jobs: ensure chat not yet reported by its host, buffered until it reports'
         : 'jobs: addressed host offline, buffered action',
     );
-    this.enforceCap(job.id);
     return { status: 'buffered', id: fireId, event };
   }
 
-  private enforceCap(jobId: string): void {
-    const entries = this.listPendingForJob(jobId);
-    while (entries.length > this.cap) {
-      const oldest = entries.shift();
-      // Defensive: the while condition guarantees entries has at least one
-      // element here, so shift() always returns one — unreachable given the
-      // loop invariant.
-      /* v8 ignore next */
-      if (!oldest) break;
-      try {
-        rmSync(join(this.pendingDir, oldest.filename));
-      } catch (err) {
-        this.logger.error(
-          { err: (err as Error).message, filename: oldest.filename },
-          'jobs: failed to remove overflowed pending entry',
-        );
-      }
-      this.logger.warn(
-        { jobId, droppedFireId: oldest.fireId, cap: this.cap },
-        'jobs: pending buffer overflow, dropped oldest',
-      );
-    }
-  }
-
-  private removePending(filename: string): void {
-    try {
-      rmSync(join(this.pendingDir, filename));
-    } catch (err) {
-      this.logger.error(
-        { err: (err as Error).message, filename },
-        'jobs: failed to remove flushed pending entry',
-      );
-    }
-  }
-
-  /** Every buffered fire across all jobs, oldest first. */
-  private listPending(): PendingEntry[] {
-    const out: PendingEntry[] = [];
-    for (const name of readdirSync(this.pendingDir)) {
-      if (!name.endsWith('.jsonl')) continue;
-      const path = join(this.pendingDir, name);
-      let raw: string;
-      try {
-        raw = readFileSync(path, 'utf8');
-      } catch {
-        continue;
-      }
-      const firstLine = raw.split('\n').find((l) => l.length > 0);
-      if (!firstLine) continue;
-      try {
-        out.push(parsePersisted(firstLine) as PendingEntry);
-      } catch {
-        // Malformed pending file — surface and skip.
-        this.logger.warn({ filename: name }, 'jobs: malformed pending entry, skipping');
-      }
-    }
-    out.sort((a, b) => a.createdAt - b.createdAt);
-    return out;
-  }
-
-  private listPendingForJob(jobId: string): PendingEntry[] {
-    return this.listPending().filter((e) => e.jobId === jobId);
-  }
-
-  /**
-   * Flush every pending entry across all jobs to the host. Called on
-   * `host.online` transitions; idempotent and safe to call repeatedly.
-   */
   /**
    * Settle an undecided `ensure` now that its host has reported: input if the
    * chat exists (or this process already spawned it), else the spawn.
@@ -2754,63 +2407,15 @@ export class JobDispatcher {
   private decideEnsure(entry: PendingEntry): PendingEntry {
     const { ensureInput, ...rest } = entry;
     if (ensureInput === undefined) return entry;
-    if (this.ensureSpawned.has(entry.chatId) || this.chatExists(entry.chatId)) {
+    if (this.chatLive(entry.chatId)) {
       return { ...rest, event: ensureInput };
     }
     this.ensureSpawned.add(entry.chatId);
     return rest;
   }
 
-  /**
-   * Announce each host outage once, and its end once. A host is in outage while
-   * any fire waiting on it is past `lateAfterMs`; further fires piling up behind
-   * it add nothing. Run on the dispatcher's minute tick. Announced fires are
-   * marked in the pending file so a restart does not announce the outage again.
-   */
   checkLate(): void {
-    if (!this.onLate) return;
-    const now = this.nowMs();
-    const pending = this.listPending();
-    const outages = (this.outageHosts ??= new Set(
-      pending.filter((e) => e.lateNotified === true).map((e) => e.hostId),
-    ));
-    const lateByHost = new Map<string | null, PendingEntry[]>();
-    for (const entry of pending) {
-      if (now - entry.createdAt <= this.lateAfterMs) continue;
-      lateByHost.set(entry.hostId, [...(lateByHost.get(entry.hostId) ?? []), entry]);
-    }
-    for (const [hostId, late] of lateByHost) {
-      for (const entry of late) {
-        if (entry.lateNotified === true) continue;
-        const marked = { ...entry, lateNotified: true };
-        writeFileSync(join(this.pendingDir, entry.filename), `${JSON.stringify(marked)}\n`, 'utf8');
-      }
-      if (outages.has(hostId)) continue;
-      outages.add(hostId);
-      const dueAt = Math.min(...late.map((e) => e.createdAt));
-      this.onLate({
-        hostId,
-        jobNames: [...new Set(late.map((e) => e.jobName ?? e.jobId))],
-        dueAt,
-        due: this.dueText(dueAt),
-      });
-    }
-    for (const hostId of [...outages]) {
-      if (lateByHost.has(hostId)) continue;
-      outages.delete(hostId);
-      this.onHostBack?.(hostId);
-    }
-  }
-
-  private dueText(dueAt: number): string {
-    // A fire must never be lost over how its lateness is worded, so a missing
-    // zone is logged as an error and the time is said to be unknown.
-    try {
-      return spokenClock(dueAt, this.nowMs(), this.timeZone());
-    } catch (err) {
-      this.logger.error({ err }, 'job-dispatcher: cannot tell when a late fire was due');
-      return 'an unknown time (the account time zone is not set)';
-    }
+    this.outbox.checkLate();
   }
 
   /**
@@ -2820,8 +2425,8 @@ export class JobDispatcher {
    * has no chat to label.
    */
   private labelIfLate(entry: PendingEntry): PendingEntry {
-    if (this.nowMs() - entry.createdAt <= this.lateAfterMs) return entry;
-    const due = this.dueText(entry.createdAt);
+    if (!this.outbox.isLate(entry)) return entry;
+    const due = this.outbox.dueText(entry.createdAt);
     const ev = entry.event;
     if (ev.type === 'chat.spawn_request') {
       const base = ev.name ?? entry.jobName ?? entry.jobId;
@@ -2842,46 +2447,35 @@ export class JobDispatcher {
     return entry;
   }
 
+  /** Sends what was buffered against a host that was away, to the hosts that are back. */
   flush(): { flushed: number } {
-    if (this.hostLink.status() !== 'online') return { flushed: 0 };
-    let flushed = 0;
-    for (let entry of this.listPending()) {
-      // Only release a fire to the host it was queued FOR. Another host
-      // coming online says nothing about this one.
-      if (entry.hostId !== null && !this.hostLink.isOnline(entry.hostId)) continue;
-      if (entry.retryAfter !== undefined && this.nowMs() < entry.retryAfter) continue;
-      // A host catching up on a backlog gets it a few at a time: each answer
-      // releases the next (`take` pumps), so it is never asked for more than it
-      // can answer inside the ack window.
-      if (!this.hostHasRoom(entry.hostId)) continue;
-      // An undecided `ensure` waits for its host's chat list, not just its link:
-      // the link comes up before the chats are re-announced.
-      if (entry.ensureInput !== undefined) {
-        if (entry.hostId === null || !this.hostReported(entry.hostId)) continue;
-        entry = this.decideEnsure(entry);
-      }
-      // The gate applies here too (spec/08 ## Concurrency). A host that has
-      // been down all morning has a backlog, and releasing it unchecked is the
-      // exact stampede the limit exists to stop — so an over-limit fire moves
-      // from the host's buffer into the job's queue rather than going out.
-      const limit = this.limits.get(scopeOf(entry));
-      if (
-        limit !== undefined &&
-        (this.listQueuedForJob(scopeOf(entry)).length > 0 ||
-          this.inFlightFor(scopeOf(entry)) >= limit)
-      ) {
-        this.enqueue({ ...entry, concurrency: limit });
-        this.removePending(entry.filename);
-        continue;
-      }
+    const flushed = this.outbox.flush(
+      (buffered) => {
+        let entry = buffered;
+        // An undecided `ensure` waits for its host's chat list, not just its link:
+        // the link comes up before the chats are re-announced.
+        if (entry.ensureInput !== undefined) {
+          if (entry.hostId === null || !this.hostReported(entry.hostId)) return 'wait';
+          entry = this.decideEnsure(entry);
+        }
+        // The gate applies here too (spec/08 ## Concurrency). A host that has
+        // been down all morning has a backlog, and releasing it unchecked is the
+        // exact stampede the limit exists to stop — so an over-limit fire moves
+        // from the host's buffer into the job's queue rather than going out.
+        const limit = this.limits.get(scopeOf(entry));
+        if (
+          limit !== undefined &&
+          (this.listQueuedForJob(scopeOf(entry)).length > 0 ||
+            this.inFlightFor(scopeOf(entry)) >= limit)
+        ) {
+          this.enqueue({ ...entry, concurrency: limit });
+          return 'taken';
+        }
+        return { ...this.labelIfLate(entry), createdAt: this.nowMs() };
+      },
       // A released fire settles like any other: its outcome comes from the host.
-      this.send({ ...this.labelIfLate(entry), createdAt: this.nowMs() });
-      this.removePending(entry.filename);
-      flushed += 1;
-    }
-    if (flushed > 0) {
-      this.logger.info({ flushed }, 'jobs: flushed pending actions on host online');
-    }
+      (entry) => this.send(entry),
+    );
     return { flushed };
   }
 }

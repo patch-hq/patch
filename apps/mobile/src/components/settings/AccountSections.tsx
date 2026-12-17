@@ -7,11 +7,10 @@ import { Alert } from 'react-native';
 import { useRouter } from 'expo-router';
 import { api } from '../../api/rest';
 import { routeLabel } from '../../config';
-import { teardown } from '../../lib/bootstrap';
-import { clearCredential, decodeSurfaceClaims } from '../../lib/credential';
+import { deactivateThisDevice } from '../../lib/signOut';
+import { decodeSurfaceClaims } from '../../lib/credential';
 import { friendlyDeviceName } from '../../lib/labels';
 import { useUiStore } from '../../stores/uiStore';
-import { usePresenceStore } from '../../stores/presenceStore';
 import { timeZoneChoices } from '@patch/wire';
 import { OptionPicker } from '../OptionPicker';
 import { SettingsSection } from '../SettingsSection';
@@ -172,20 +171,7 @@ export function ThisSurfaceSection(): React.ReactElement {
   const router = useRouter();
 
   const deactivate = async (): Promise<void> => {
-    const surfaceId =
-      decodeSurfaceClaims()?.surfaceId ?? usePresenceStore.getState().surfaceId ?? null;
-    let failure: string | null = null;
-    if (surfaceId === null) {
-      failure = 'this phone does not know its own surface id, so it could not be revoked';
-    } else {
-      try {
-        await api.revoke(surfaceId);
-      } catch (e) {
-        failure = (e as Error).message;
-      }
-    }
-    clearCredential();
-    teardown();
+    const failure = await deactivateThisDevice();
     router.replace('/pair');
     if (failure !== null) Alert.alert('Revoke failed', failure);
   };

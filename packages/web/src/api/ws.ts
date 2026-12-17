@@ -20,6 +20,7 @@ import {
   RESTART_RETRY_MS,
   RESTART_WINDOW_MS,
   decodeCompat,
+  encode,
   errorCopy,
   providerDescriptor,
   providerForBackendId,
@@ -492,14 +493,14 @@ export class PatchWs {
   /** Best-effort send: a no-op when the socket is not open. For frames that are re-sent anyway. */
   safeSend(event: WireEvent): void {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
-    this.ws.send(JSON.stringify(event));
+    this.ws.send(encode(event));
   }
 
   send(event: WireEvent): void {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
       throw new Error('PatchWs: not connected');
     }
-    this.ws.send(JSON.stringify(event));
+    this.ws.send(encode(event));
     // The hub reads `chatId: null` as "unsubscribe from everything" bar the followed chats.
     if (event.type === 'chat.focus_change' && event.chatId === null)
       this.history.dropWatch(this.followed ?? new Set());
@@ -934,7 +935,7 @@ export class PatchWs {
     if (event.type === 'chat.error' && typeof event.chatId === 'string') {
       useChatStore.getState().setReplaying(event.chatId, false);
       // A refusal (out of band, not a turn's recorded error) answers the ask.
-      if (event.seq < 0) this.history.abandon(event.chatId);
+      if (event.seq === undefined) this.history.abandon(event.chatId);
     }
     // Heartbeat pong (patch/todo.md train-internet resilience): the server acks
     // every surface.heartbeat. The first ack arms the zombie-socket watchdog;

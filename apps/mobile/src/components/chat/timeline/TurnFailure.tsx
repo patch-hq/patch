@@ -1,4 +1,5 @@
 import React from 'react';
+import { loggedOf } from '@patch/wire/rows';
 import { Pressable, Text, View } from 'react-native';
 import {
   providerLabelForModel,
@@ -18,10 +19,10 @@ function useLiveTurn(
   chatId: string,
   turnSeq: number | undefined,
   failureSeq: number | undefined,
-): ChatEventEntry | undefined {
+): (ChatEventEntry & { seq: number }) | undefined {
   return useChatStore((s) => {
     if (turnSeq === undefined || s.chats[chatId]?.chatStatus?.state === 'running') return undefined;
-    const timeline = s.timelines[chatId] ?? [];
+    const timeline = loggedOf(s.timelines[chatId] ?? []);
     for (let i = timeline.length - 1; i >= 0; i--) {
       const e = timeline[i]!;
       if (e.kind === 'message' && e.role === 'user') {

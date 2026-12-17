@@ -1,5 +1,4 @@
 import {
-  OUT_OF_BAND_SEQ,
   type ChatErrorCode,
   type DecisionAction,
   type GoalSetInput,
@@ -171,5 +170,5 @@ export const chatFrames = {
 
 /** The out-of-band `chat.error` frame every refusal on the link is answered with. */
 export function chatErrorFrame(chatId: string, code: ChatErrorCode, message: string): WireEvent {
-  return { type: 'chat.error', chatId, error: { code, message }, seq: OUT_OF_BAND_SEQ };
+  return { type: 'chat.error', chatId, error: { code, message } };
 }

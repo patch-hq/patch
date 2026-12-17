@@ -321,13 +321,13 @@ describe('mobile chatStore', () => {
     expect(tl?.length).toBe(2);
   });
 
-  it('appendLocalUserMessage echoes into the timeline with negative seq + delivery-pending', () => {
+  it('appendLocalUserMessage echoes into the timeline with no seq + delivery-pending', () => {
     useChatStore.getState().appendLocalUserMessage('c1', 'hi', 'L1');
     const tl = useChatStore.getState().timelines['c1'];
     expect(tl?.length).toBe(1);
     expect(tl?.[0]?.role).toBe('user');
     expect(tl?.[0]?.content).toBe('hi');
-    expect((tl?.[0]?.seq ?? 0) < 0).toBe(true);
+    expect(tl?.[0]).not.toHaveProperty('seq');
     // spec/12 — optimistic sends start delivery-pending, keyed by localId.
     expect(tl?.[0]?.localId).toBe('L1');
     expect(tl?.[0]?.deliveryPending).toBe(true);

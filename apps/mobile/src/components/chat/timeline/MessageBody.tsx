@@ -1,4 +1,5 @@
 import React from 'react';
+import { isLogged } from '@patch/wire/rows';
 import { Text, View } from 'react-native';
 import type { ChatEventEntry } from '../../../stores/chatStore';
 import { copyableText } from '../../../lib/messageText';
@@ -41,7 +42,7 @@ export function MessageBody({
 }): React.ReactElement {
   const colors = useTheme();
   const hasText = (entry.content ?? '').length > 0;
-  const settled = entry.localId === undefined;
+  const logged = isLogged(entry) ? entry : undefined;
   // A voice reply's words not yet said: muted, after the words that were heard.
   const unspoken = entry.voice && !isUser && entry.unspoken ? entry.unspoken : undefined;
   const waiting = entry.deliveryPending && !entry.queued && !hostOnline;
@@ -58,25 +59,25 @@ export function MessageBody({
       text={copyableText(entry)}
       messageAt={entry.messageAt}
       // A side thread forks a settled message: a localId is an optimistic echo with no fork point.
-      {...(settled && branchPoint?.side === true ? { sideThread: { chatId, seq: entry.seq } } : {})}
+      {...(logged && branchPoint?.side === true ? { sideThread: { chatId, seq: logged.seq } } : {})}
       // Retry belongs to the turn that failed, and runs it again where it is.
-      {...(settled &&
+      {...(logged &&
       !entry.queued &&
       entry.turnFailure !== undefined &&
-      retrySource(chatId, entry) !== null
-        ? { retry: () => retryTurn(chatId, entry) }
+      retrySource(chatId, logged) !== null
+        ? { retry: () => retryTurn(chatId, logged) }
         : {})}
-      {...(settled &&
+      {...(logged &&
       !entry.queued &&
       branchPoint?.edit === true &&
-      editSource(chatId, entry) !== null
-        ? { edit: (next: string) => editTurn(chatId, entry.seq, next) }
+      editSource(chatId, logged) !== null
+        ? { edit: (next: string) => editTurn(chatId, logged.seq, next) }
         : {})}
       // A tap on a queued message opens it for editing in place.
       {...(entry.queued && entry.localId !== undefined && onQueuedDraft && queuedDraft === undefined
         ? { onPress: () => onQueuedDraft(entry.localId!, entry.content ?? '') }
         : {})}
-      {...(!isUser && settled && hasText ? { readKey: `${chatId}:${entry.seq}` } : {})}
+      {...(!isUser && logged && hasText ? { readKey: `${chatId}:${logged.seq}` } : {})}
       {...(queued !== undefined ? { queued } : {})}
       {...(queueLabel !== undefined ? { hint: queueLabel } : {})}
       testID={isUser ? 'message-body-user' : 'message-body-assistant'}

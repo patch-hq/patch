@@ -98,3 +98,13 @@ test('trigger line text is not at the legibility floor', async ({ page }) => {
   const size = await line.evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
   expect(size).toBeGreaterThanOrEqual(15);
 });
+
+// A job-started chat opened part-way: the job's own first message is not loaded, so the first
+// message that is loaded is the person's. Nothing says it came from the job, so it is theirs.
+test("a person's message in a job chat is never drawn as Automatic, whichever is loaded first", async ({
+  page,
+}) => {
+  await page.goto('/app/dev-harness.html?chat=chat_job_trigger_unloaded');
+  await expect(page.locator('.msg-user')).toContainText('what time is the next one?');
+  await expect(page.getByTestId('inbound-row')).toHaveCount(0);
+});

@@ -31,7 +31,7 @@ export const result = (seq: number, callId: string, tool = 'Bash', isError = fal
     ...(isError ? { isError } : {}),
   });
 export const failure = (
-  seq: number,
+  seq: number | undefined,
   message: string,
   code = 'sdk_error',
   extra: Record<string, unknown> = {},

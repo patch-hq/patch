@@ -1,6 +1,7 @@
 import type { JSX } from 'react';
 import { useContext, useEffect, useRef, useState } from 'react';
 import { errorCopy } from '@patch/wire';
+import { isLogged, loggedOf } from '@patch/wire/rows';
 import { useChatStore } from '../../stores/chatStore.js';
 import { usePreferencesStore } from '../../stores/preferencesStore.js';
 import { useUiStore } from '../../stores/uiStore.js';
@@ -32,10 +33,10 @@ function permissionCommand(args: unknown): string | undefined {
 /** Where an approved request's tool call has got to. */
 export function approvedRunState(
   timeline: readonly ChatEventEntry[],
-  perm: ChatEventEntry,
+  perm: ChatEventEntry & { seq: number },
 ): 'running' | 'done' | 'failed' | null {
   const permission = { tool: perm.tool, args: perm.toolArgs };
-  const call = timeline.find(
+  const call = loggedOf(timeline).find(
     (e) => e.kind === 'tool_call' && e.seq > perm.seq && matchesPermission(e, permission),
   );
   if (!call) return null;
@@ -97,7 +98,7 @@ export function PermissionCard({
   const resolved = entry.permissionResolved;
   // After approval the card is the only thing on screen for this command until it finishes, so it follows the matching tool call.
   const runState = useChatStore((s) =>
-    resolved === 'approve' && !entry.permissionCancelled
+    resolved === 'approve' && !entry.permissionCancelled && isLogged(entry)
       ? approvedRunState(s.timelines[chatId] ?? EMPTY_TIMELINE, entry)
       : null,
   );

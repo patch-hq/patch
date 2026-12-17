@@ -107,7 +107,7 @@ test('the card asks, turns Computer use on, waits on the computer, then says Rea
   await expect(card).toContainText('Screen control on dev-host');
   await expect(card.getByTestId('screen-control-tag')).toHaveText('Needs Accessibility');
   await expect(card.getByTestId('screen-control-note')).toHaveText(
-    'Lets the agent use apps, mouse and keyboard. dev-host will ask once.',
+    'Lets the agent use apps, mouse and keyboard. You allow it once on dev-host.',
   );
 
   await card.getByRole('button', { name: /^Approve/ }).click();
@@ -123,7 +123,7 @@ test('the card asks, turns Computer use on, waits on the computer, then says Rea
   await approvedAndRunning(page);
   await expect(card.getByTestId('screen-control-tag')).toHaveText('Waiting for dev-host');
   await expect(card.getByTestId('screen-control-note')).toContainText(
-    'switch on Patch Host under Accessibility',
+    'On dev-host: Turn on Patch Host in Privacy & Security → Accessibility. If it isn’t listed, drag it in from the Finder window that opens.',
   );
   await card.getByTestId('screen-control-open-again').click();
   await expect.poll(() => fake.calls).toContain('open-permission');

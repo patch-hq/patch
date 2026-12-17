@@ -2,6 +2,7 @@
 // The transcript is a virtualised list, so matching is over the data, not the
 // rendered text; the screen scrolls to each hit with the search-jump path.
 
+import { loggedOf } from '@patch/wire/rows';
 import type { ChatEventEntry } from '../stores/chatStore';
 
 /** Seqs of the messages whose text contains `query` (case-insensitive,
@@ -10,7 +11,7 @@ export function findMessageSeqs(timeline: readonly ChatEventEntry[], query: stri
   const q = query.trim().toLowerCase();
   if (q === '') return [];
   const out: number[] = [];
-  for (const e of timeline) {
+  for (const e of loggedOf(timeline)) {
     if (e.kind !== 'message' || typeof e.content !== 'string') continue;
     if (e.content.toLowerCase().includes(q)) out.push(e.seq);
   }

@@ -1,4 +1,5 @@
 import { accountKey } from './accountRoute.js';
+import { triggerRecord } from './triggerRecord.js';
 import { existsSync, statSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import {
@@ -7,9 +8,7 @@ import {
   requireKnown,
   retiredModelNotice,
   type ChatMessageEvent,
-  type SystemLine,
 } from '@patch/wire';
-import { webhookDeliveryLine } from '@patch/wire/rows';
 import { HistoryWriteError } from '../chatLog.js';
 import { lastAssistantMessage, type ChatState } from '../chatState.js';
 import { survivingTurn } from '../durableTurn.js';
@@ -334,7 +333,7 @@ export class Preflight {
   ): { turnIds: ReturnType<ChatContext['branches']['userTurnIds']> } | false {
     const { host } = this;
     const { req, chatId, fork, localId } = run;
-    const { origin, retryOfSeq, jobTrigger, hookTrigger, goalTrigger, webhookDelivery } = req;
+    const { origin, retryOfSeq } = req;
     if (run.policy.settlesChat) this.startChat(run, state);
 
     // The user message goes out after every gate so live and persisted numbering agree. A turn whose runner survived a restart is still
@@ -401,26 +400,6 @@ export class Preflight {
     } else if (userContent !== null && userContent.trim() !== '') {
       // An empty message is never drawn: a turn the agent opened itself has no words of anyone's to show.
       host.chatEvents.notes(chatId, extractNotes(run.prompt), run.ctx);
-      const triggerLine: SystemLine | undefined = hookTrigger
-        ? {
-            type: 'trigger',
-            source: 'hook',
-            detail: hookTrigger.hooks.map((h) => h.hookName).join(', '),
-            body: userContent,
-          }
-        : goalTrigger
-          ? {
-              type: 'trigger',
-              source: 'goal',
-              detail: goalTrigger.reason,
-              ...(goalTrigger.kind !== undefined ? { step: goalTrigger.kind } : {}),
-              body: userContent,
-            }
-          : webhookDelivery
-            ? {
-                ...webhookDeliveryLine(userContent, webhookDelivery),
-              }
-            : undefined;
       const raw: ChatMessageEvent = {
         type: 'chat.message',
         chatId,
@@ -430,11 +409,7 @@ export class Preflight {
         createdAt: host.now(),
         ...(localId !== undefined ? { localId } : {}),
         ...(retryOfSeq !== undefined ? { retryOfSeq } : {}),
-        ...(jobTrigger ? { jobTrigger } : {}),
-        ...(hookTrigger ? { hookTrigger } : {}),
-        ...(goalTrigger ? { goalTrigger } : {}),
-        ...(origin === 'machine' ? { origin } : {}),
-        ...(triggerLine ? { line: triggerLine } : {}),
+        ...triggerRecord(req, userContent),
       };
       run.userMessageSeq = raw.seq;
       const [hydrated] = host.attachments.hydrateReplay(chatId, [raw]);

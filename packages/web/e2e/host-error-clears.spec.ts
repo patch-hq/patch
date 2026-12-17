@@ -57,8 +57,6 @@ async function deliverBlip(page: import('@playwright/test').Page) {
       code: 'daemon_unavailable',
       message: 'Connection to the host was lost. Message will resend.',
     },
-    // OUT_OF_BAND_SEQ — server-generated, never part of the host's stream.
-    seq: -1,
   } as WireEvent);
 }
 

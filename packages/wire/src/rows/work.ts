@@ -1,6 +1,6 @@
 import type { StoppedBy, TurnEndCause } from '../events.js';
 import { turnEndLine } from '../turn-states.js';
-import { isTurnStart, type Entry } from './entry.js';
+import { isLogged, isTurnStart, type Entry, type HeldEntry, type LocalEntry } from './entry.js';
 import type { ChatFacts, Row, TurnEnd, VoiceHandoffView } from './types.js';
 
 /** How many localIds a chat remembers having settled, so a late `chat.queued` for one is ignored. */
@@ -13,7 +13,7 @@ export const KNOWN_LIMIT = 200;
  */
 export interface Held {
   version: number;
-  byKey: Map<string, Entry>;
+  byKey: Map<string, HeldEntry>;
   /** Every result seen, by call id, including ones whose call is not loaded. */
   results: Map<string, Entry>;
   handoffs: Map<number, VoiceHandoffView>;
@@ -48,8 +48,8 @@ export interface Work {
   live: Entry[];
   liveOwned: boolean;
   /** Turns the server has accepted but not yet written to the log, in the order they came. */
-  tail: Entry[];
-  rows: readonly Row[];
+  tail: LocalEntry[];
+  rows: readonly Row<Entry>[];
   turnEnds: TurnEnd[];
   facts: ChatFacts;
   /** Ranks of the live entries added, changed or removed: where the rows must be drawn again. */
@@ -102,28 +102,32 @@ export function indexOf(w: Work, entry: Entry): number {
   return -1;
 }
 
+/** The log's entry held under `key`; a send the log has not written is not one. */
 export function get(w: Work, key: string): Entry | undefined {
-  return w.held.byKey.get(key);
+  const held = w.held.byKey.get(key);
+  return held && isLogged(held) ? held : undefined;
 }
 
 /** Every key names one entry; a second claim on it is a bug in whatever minted it. */
-function claim(w: Work, entry: Entry): void {
+function claim(w: Work, entry: HeldEntry): void {
   if (w.held.byKey.has(entry.key)) w.problems.push(`duplicate key ${entry.key}`);
   w.held.byKey.set(entry.key, entry);
   if (entry.kind === 'error') w.held.errors.add(entry.key);
-  const open = w.held.openTurn === null ? undefined : w.held.byKey.get(w.held.openTurn);
-  if (isTurnStart(entry) && (!open || entry.rank >= open.rank)) w.held.openTurn = entry.key;
 }
 
 export function insert(w: Work, entry: Entry): void {
   claim(w, entry);
+  const open = w.held.openTurn === null ? undefined : w.held.byKey.get(w.held.openTurn);
+  if (isTurnStart(entry) && (!open || !isLogged(open) || entry.rank >= open.rank)) {
+    w.held.openTurn = entry.key;
+  }
   const live = ownLive(w);
   live.splice(upperBound(live, entry.rank), 0, entry);
   w.dirty.push(entry.rank);
 }
 
 /** Put the turns waiting on the server below the log. */
-export function park(w: Work, entry: Entry): void {
+export function park(w: Work, entry: LocalEntry): void {
   claim(w, entry);
   w.tail = [...w.tail, entry];
 }
@@ -132,28 +136,32 @@ export function park(w: Work, entry: Entry): void {
 export function replace(w: Work, entry: Entry, next: Entry): void {
   w.held.byKey.set(entry.key, next);
   const at = indexOf(w, entry);
-  if (at >= 0) {
-    ownLive(w)[at] = next;
-    w.dirty.push(entry.rank);
-  } else {
-    const t = w.tail.indexOf(entry);
-    if (t < 0) w.problems.push(`replaced an entry that is held nowhere: ${entry.key}`);
-    else w.tail = w.tail.map((x, i) => (i === t ? next : x));
-  }
+  if (at < 0) return void w.problems.push(`replaced an entry that is held nowhere: ${entry.key}`);
+  ownLive(w)[at] = next;
+  w.dirty.push(entry.rank);
+}
+
+/** `next` stands in for the unwritten turn `entry`, in place. */
+export function replaceLocal(w: Work, entry: LocalEntry, next: LocalEntry): void {
+  w.held.byKey.set(entry.key, next);
+  const t = w.tail.indexOf(entry);
+  if (t < 0) w.problems.push(`replaced an entry that is held nowhere: ${entry.key}`);
+  else w.tail = w.tail.map((x, i) => (i === t ? next : x));
 }
 
 /** A turn the server has now written to the log: it leaves the tail for its place, keeping its key. */
-export function promote(w: Work, entry: Entry, next: Entry): void {
+export function promote(w: Work, entry: LocalEntry, next: Entry): void {
   w.tail = w.tail.filter((x) => x !== entry);
   w.held.byKey.delete(entry.key);
   insert(w, next);
 }
 
-export function remove(w: Work, entry: Entry): void {
+export function remove(w: Work, entry: HeldEntry): void {
   w.held.byKey.delete(entry.key);
   w.held.errors.delete(entry.key);
-  const at = indexOf(w, entry);
-  if (at >= 0) {
+  if (isLogged(entry)) {
+    const at = indexOf(w, entry);
+    if (at < 0) return;
     ownLive(w).splice(at, 1);
     w.dirty.push(entry.rank);
   } else w.tail = w.tail.filter((x) => x !== entry);

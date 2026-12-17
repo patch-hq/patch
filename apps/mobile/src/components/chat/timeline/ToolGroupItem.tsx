@@ -9,7 +9,7 @@ import { ToolCallItem } from './ToolCallItem';
 import { View } from 'react-native';
 import { labelForRun, toolSource } from '@patch/wire';
 import { toolRunNarrative, type ToolCall } from '@patch/wire/rows';
-import type { PlacedEntry } from '../../../lib/transcriptRows';
+import type { LoggedPlacedEntry } from '../../../lib/transcriptRows';
 import { isTurnOpen } from '../../../stores/types';
 import { space, useTheme } from '../../../lib/theme';
 
@@ -22,7 +22,7 @@ export const ToolGroupItem = React.memo(function ToolGroupItem({
   calls: runCalls,
   chatId,
 }: {
-  calls: readonly ToolCall<PlacedEntry>[];
+  calls: readonly ToolCall<LoggedPlacedEntry>[];
   chatId: string;
 }): React.ReactElement {
   const colors = useTheme();

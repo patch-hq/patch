@@ -380,6 +380,8 @@ export interface PadView {
   screensError: string | null;
   /** Signed, relative URL of the editor page. */
   frameUrl: string;
+  /** Signed, relative URL of the Pad's thumbnail, or null before one is rendered. */
+  thumbUrl: string | null;
 }
 
 /** One screen of an earlier Pad, offered as a starting point for a new one. */
@@ -1085,7 +1087,7 @@ export const api = {
   pairComplete: (body: {
     nonce: string;
     devicePublicKey: string;
-    clientType: 'surface-mobile';
+    clientType: 'surface-mobile' | 'surface-voice-app';
     deviceId: string;
     label: string;
   }) =>
@@ -1121,6 +1123,11 @@ export const api = {
   clearMcpToken: (url: string) =>
     request<SharedState>(`/api/mcp-token?url=${encodeURIComponent(url)}`, { method: 'DELETE' }),
   listJobs: () => request<{ jobs: unknown[] }>('/api/jobs'),
+  /** Every chat's webhook subscriptions: whose each is and what it listens on. */
+  listWebhookSubscriptions: () =>
+    request<{ subscriptions: import('@patch/wire/jobs').WebhookSubscriptionRow[] }>(
+      '/api/webhook-subscriptions',
+    ),
   /** The addresses webhook jobs listen on, each with how many jobs use it. */
   listAddresses: () =>
     request<{ addresses: import('@patch/wire/jobs').WebhookAddressView[] }>('/api/addresses'),

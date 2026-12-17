@@ -13,14 +13,6 @@ import { DEFAULT_JOB_AUTONOMY_PROMPT } from '../src/jobs/types.js';
 import type { GoalSetInput } from '@patch/wire';
 import type { Job } from '../src/jobs/types.js';
 
-/** Every fire prefaces its first user-turn with the job's autonomy prompt
- * (spec/08 § Autonomy prompt) — `DEFAULT_JOB_AUTONOMY_PROMPT` unless the job
- * overrides it. Tests that assert an exact rendered prompt/message wrap the
- * body in this to say so. */
-function withDefaultAutonomyPrompt(body: string): string {
-  return `${DEFAULT_JOB_AUTONOMY_PROMPT}\n\n${body}`;
-}
-
 // Paths that the mocked fs calls below should fail for — set per-test,
 // cleared in afterEach. Everything else delegates to the real fs module.
 // This lets us deterministically exercise the fs-error catch branches in
@@ -105,29 +97,8 @@ describe('JobDispatcher', () => {
         prompt: 'PR by {{payload.user.login}} merged: {{payload.title}}',
       },
       { payload: { user: { login: 'tom' }, title: 'My PR' } },
-      'webhook',
     );
     expect(out).toContain('PR by tom merged: My PR');
-  });
-
-  it('always appends the whole event payload, even fields the prompt never templates', () => {
-    const payload = {
-      payload: { event_data: { content: '', file_attachment: { file_url: 'https://x/p.jpg' } } },
-    };
-    const out = JobDispatcher.renderPrompt(
-      {
-        type: 'spawn',
-        hostId: 'd1',
-        folder: '/x',
-        prompt: 'comment: {{payload.event_data.content}}',
-      },
-      payload,
-      'webhook',
-    ) as string;
-    expect(out.startsWith('comment: \n\nTrigger event:')).toBe(true);
-    expect(out).toContain('"file_url": "https://x/p.jpg"');
-    const json = out.slice(out.indexOf('```json\n') + 8, out.lastIndexOf('\n```'));
-    expect(JSON.parse(json)).toEqual(payload);
   });
 
   // Escaping is a PER-RENDER choice, not a global one. `renderPrompt` used to
@@ -159,7 +130,6 @@ describe('JobDispatcher', () => {
     const out = JobDispatcher.renderPrompt(
       { type: 'spawn', hostId: 'd1', folder: '/x', skill: 'todoist-handler' },
       { payload: { task: { id: 1 } } },
-      'webhook',
     );
     expect(out).toContain('/todoist-handler');
     expect(out).toContain('"payload"');
@@ -176,115 +146,84 @@ describe('JobDispatcher', () => {
         prompt: 'Focus on {{season}} near home.',
       },
       { season: 'autumn' },
-      'webhook',
     );
-    expect(out).toContain('/forage-podcast\n\nFocus on autumn near home.');
-    // The raw JSON payload follows the rendered prompt.
-    expect(out).toContain('"season": "autumn"');
+    expect(out).toBe('/forage-podcast\n\nFocus on autumn near home.');
   });
 
-  describe('renderPrompt trigger event block', () => {
+  describe('a fire as the host is sent it', () => {
     const spawn = { type: 'spawn', hostId: 'd1', folder: '/x' } as const;
     const payload = { payload: { event_data: { id: 7 } } };
-    const block = (out: string): unknown =>
-      JSON.parse(out.slice(out.indexOf('```json\n') + 8, out.lastIndexOf('\n```')));
+    const fire = (
+      action: Job['action'],
+      body: unknown,
+      trigger: Job['trigger'],
+      run: 'webhook' | 'cron' = 'webhook',
+    ) => {
+      const link = new InProcessHostLink();
+      const disp = new TrackedJobDispatcher({
+        dataDir: dir,
+        logs: new JobLogs(dir),
+        hostLink: link,
+        logger: silentLogger,
+        idGenerator: () => 'fixed1',
+      });
+      disp.dispatch(makeJob({ trigger, action }), body, run);
+      disp.close();
+      const sent = link.sent.find((s) => s.event.type === 'chat.spawn_request')?.event;
+      if (sent?.type !== 'chat.spawn_request') throw new Error('no spawn sent');
+      return sent;
+    };
+    const hook: Job['trigger'] = { type: 'webhook', address: 'a_test' };
+    const cron: Job['trigger'] = { type: 'cron', expression: '* * * * *' } as Job['trigger'];
 
-    it.each(['webhook'] as const)('%s + prompt appends the event under Trigger event:', (t) => {
-      const out = JobDispatcher.renderPrompt(
-        { ...spawn, prompt: 'task {{payload.event_data.id}}' },
-        payload,
-        t,
-      ) as string;
-      expect(out.startsWith('task 7\n\nTrigger event:\n```json\n')).toBe(true);
-      expect(out.endsWith('\n```')).toBe(true);
-      expect(block(out)).toEqual(payload);
+    it("carries the job's words alone, and says the rest as typed facts of its source", () => {
+      const sent = fire({ ...spawn, prompt: 'task {{payload.event_data.id}}' }, payload, hook);
+      expect(sent.prompt).toBe('task 7');
+      expect(sent.source).toEqual({
+        kind: 'job',
+        jobId: 'j_00000000000000000000000012',
+        name: 'test',
+        autonomy: DEFAULT_JOB_AUTONOMY_PROMPT,
+        event: payload,
+      });
     });
 
-    it.each(['cron', 'recurrence'] as const)('%s + prompt appends nothing', (t) => {
-      const out = JobDispatcher.renderPrompt({ ...spawn, prompt: 'go' }, { firedAt: 1 }, t);
-      expect(out).toBe('go');
-    });
-
-    it('skill + prompt on cron appends nothing', () => {
+    it('carries no request for a trigger that has none, or when the job opts out', () => {
       expect(
-        JobDispatcher.renderPrompt({ ...spawn, skill: 's', prompt: 'go' }, { firedAt: 1 }, 'cron'),
-      ).toBe('/s\n\ngo');
+        fire({ ...spawn, prompt: 'go' }, { firedAt: 1 }, cron, 'cron').source,
+      ).not.toHaveProperty('event');
+      expect(
+        fire({ ...spawn, prompt: 'go', includePayload: false }, payload, hook).source,
+      ).not.toHaveProperty('event');
     });
 
-    it('skill-only carries the payload once, not twice', () => {
-      const out = JobDispatcher.renderPrompt(
-        { ...spawn, skill: 's' },
-        payload,
-        'webhook',
-      ) as string;
-      expect(out).not.toContain('Trigger event:');
-      expect(out.match(/"event_data"/g)).toHaveLength(1);
+    it('carries the request whole when the job asks, whether or not it says so', () => {
+      for (const includePayload of [true, undefined]) {
+        expect(
+          fire({ ...spawn, prompt: 'go', includePayload }, payload, hook).source,
+        ).toMatchObject({
+          event: payload,
+        });
+      }
     });
 
-    it('skill + prompt on todoist appends the event after the prompt', () => {
-      const out = JobDispatcher.renderPrompt(
-        { ...spawn, skill: 's', prompt: 'go' },
-        payload,
-        'webhook',
-      ) as string;
-      expect(out.startsWith('/s\n\ngo\n\nTrigger event:')).toBe(true);
+    it('carries a skill alone as its command with the payload once, and no request after it', () => {
+      const sent = fire({ ...spawn, skill: 's' }, payload, hook);
+      expect(sent.prompt?.match(/"event_data"/g)).toHaveLength(1);
+      expect(sent.source).not.toHaveProperty('event');
+    });
+
+    it('cuts a request too big for a turn, and says how much', () => {
+      const big = { payload: { text: 'x'.repeat(30_000) } };
+      const { source } = fire({ ...spawn, prompt: 'go' }, big, hook);
+      expect(source).toMatchObject({
+        event: { truncated: expect.stringContaining('more characters not shown') },
+      });
     });
 
     it('a script action renders nothing', () => {
       const script = { type: 'script', hostId: 'd1', folder: '/x', command: 'true' } as const;
-      expect(JobDispatcher.renderPrompt(script, payload, 'webhook')).toBeUndefined();
-    });
-
-    it('includePayload: false opts out; true and absent both append', () => {
-      const off = JobDispatcher.renderPrompt(
-        { ...spawn, prompt: 'go', includePayload: false },
-        payload,
-        'webhook',
-      );
-      expect(off).toBe('go');
-      for (const includePayload of [true, undefined]) {
-        const on = JobDispatcher.renderPrompt(
-          { ...spawn, prompt: 'go', includePayload },
-          payload,
-          'webhook',
-        ) as string;
-        expect(on).toContain('Trigger event:');
-      }
-    });
-
-    it('applies to message and continue actions too', () => {
-      const msg = { type: 'message', chatId: 'c1', prompt: 'go' } as const;
-      const cont = { ...spawn, type: 'continue', prompt: 'go' } as const;
-      for (const a of [msg, cont]) {
-        expect(JobDispatcher.renderPrompt(a, payload, 'webhook')).toContain('Trigger event:');
-        expect(
-          JobDispatcher.renderPrompt({ ...a, includePayload: false }, payload, 'webhook'),
-        ).toBe('go');
-      }
-    });
-
-    it('a gated job includes the gate output in the block', () => {
-      const gated = { gateOutput: 'two new items', gateStdout: 'two new items' };
-      const out = JobDispatcher.renderPrompt(
-        { ...spawn, prompt: 'go' },
-        payload,
-        'webhook',
-        gated,
-      ) as string;
-      expect(JSON.stringify(block(out))).toContain('two new items');
-    });
-
-    it('the autonomy prompt still comes first', () => {
-      const action = { ...spawn, prompt: 'go' } as const;
-      const rendered = JobDispatcher.renderPrompt(action, payload, 'webhook') as string;
-      const full = JobDispatcher.withAutonomyPrompt(
-        action,
-        rendered,
-        { autonomyPrompt: 'AUTONOMY' },
-        'acct',
-      );
-      expect(full.startsWith('AUTONOMY\n\ngo')).toBe(true);
-      expect(full.indexOf('Trigger event:')).toBeGreaterThan(full.indexOf('go'));
+      expect(JobDispatcher.renderPrompt(script, payload)).toBeUndefined();
     });
   });
 
@@ -303,7 +242,11 @@ describe('JobDispatcher', () => {
     expect(sent).toBeDefined();
     if (sent && sent.event.type === 'chat.spawn_request') {
       expect(sent.event.folder).toBe('/work');
-      expect(sent.event.prompt).toContain(withDefaultAutonomyPrompt('go'));
+      expect(sent.event.prompt).toBe('go');
+      expect(sent.event.source).toMatchObject({
+        kind: 'job',
+        autonomy: DEFAULT_JOB_AUTONOMY_PROMPT,
+      });
       expect(sent.event.localId).toBe('job-j_00000000000000000000000012-fixed1');
       // spec/08 ## Action: a job-spawned chat opens in the ACTIVE inbox unless
       // its action opts into `hidden` — a run that stops on a question has to
@@ -311,47 +254,6 @@ describe('JobDispatcher', () => {
       expect(sent.event.hidden).toBe(false);
     }
     disp.close();
-  });
-
-  it('a todoist fire delivers the event after the autonomy prompt; includePayload:false drops it', () => {
-    const payload = { payload: { event_data: { id: 'abc' } } };
-    const sentPrompt = (action: Job['action']): string => {
-      const link = new InProcessHostLink();
-      const disp = new TrackedJobDispatcher({
-        dataDir: dir,
-        logs: new JobLogs(dir),
-        hostLink: link,
-        logger: silentLogger,
-        idGenerator: () => 'fixed1',
-      });
-      disp.dispatch(
-        makeJob({
-          trigger: {
-            type: 'webhook',
-            address: 'a_test',
-          },
-          action,
-        }),
-        payload,
-        'webhook',
-      );
-      const sent = link.sent.find((s) => s.event.type === 'chat.spawn_request');
-      disp.close();
-      if (!sent || sent.event.type !== 'chat.spawn_request') throw new Error('no spawn sent');
-      return sent.event.prompt as string;
-    };
-    const on = sentPrompt({ type: 'spawn', hostId: 'd1', folder: '/work', prompt: 'go' });
-    expect(on).toContain('go\n\nTrigger event:\n```json');
-    expect(on).toContain('"id": "abc"');
-    expect(on.indexOf(withDefaultAutonomyPrompt('go').split('go')[0]!)).toBe(0);
-    const off = sentPrompt({
-      type: 'spawn',
-      hostId: 'd1',
-      folder: '/work',
-      prompt: 'go',
-      includePayload: false,
-    });
-    expect(off).toBe(withDefaultAutonomyPrompt('go'));
   });
 
   it('spawn with action.startHidden spawns into Hidden (spec/08 ## Action)', () => {
@@ -909,15 +811,20 @@ describe('JobDispatcher', () => {
     expect(sent).toBeDefined();
     if (sent && sent.event.type === 'chat.input') {
       expect(sent.event.chatId).toBe('c_abc');
-      expect(sent.event.message).toContain(withDefaultAutonomyPrompt('hi world'));
+      expect(sent.event.message).toBe('hi world');
       expect(sent.event.localId).toBe('job-j_00000000000000000000000012-fid');
       // spec/04 § Hidden — marked as a job's, so it cannot un-hide the chat.
-      expect(sent.event.source).toEqual({ kind: 'job', jobId: 'j_00000000000000000000000012' });
+      expect(sent.event.source).toEqual({
+        kind: 'job',
+        jobId: 'j_00000000000000000000000012',
+        name: 'test',
+        autonomy: DEFAULT_JOB_AUTONOMY_PROMPT,
+      });
     }
     disp.close();
   });
 
-  it("a chat's subscription delivery names the sender and the chat's line on the source", () => {
+  it("a chat's subscription delivery carries its line and the request on the source", () => {
     const link = new InProcessHostLink();
     const disp = new TrackedJobDispatcher({
       dataDir: dir,
@@ -933,23 +840,17 @@ describe('JobDispatcher', () => {
       trigger: { type: 'webhook', address: 'a_phone' },
       action: { type: 'message', chatId: 'c_abc', prompt: 'Delivery updates' },
     });
-    disp.dispatch(job, { payload: {}, webhook: { id: 'a_phone', name: 'Phone' } }, 'webhook');
-    // A job nobody's chat owns, and a request that names no sender, stay plain job fires.
-    disp.dispatch(
-      makeJob({
-        trigger: { type: 'webhook', address: 'a_phone' },
-        action: { type: 'message', chatId: 'c_abc', prompt: 'x' },
-      }),
-      { payload: {}, webhook: { id: 'a_phone', name: 'Phone' } },
-      'webhook',
-    );
-    const inputs = link.sent.flatMap((s) => (s.event.type === 'chat.input' ? [s.event] : []));
-    expect(inputs[0]?.source).toEqual({
+    const request = { payload: {}, webhook: { id: 'a_phone', name: 'Phone' } };
+    disp.dispatch(job, request, 'webhook');
+    const [input] = link.sent.flatMap((s) => (s.event.type === 'chat.input' ? [s.event] : []));
+    expect(input?.message).toBe('Delivery updates');
+    expect(input?.source).toEqual({
       kind: 'job',
       jobId: job.id,
-      webhook: { sender: 'Phone', line: 'Delivery updates' },
+      name: 'Delivery updates',
+      autonomy: DEFAULT_JOB_AUTONOMY_PROMPT,
+      event: request,
     });
-    expect(inputs[1]?.source).toEqual({ kind: 'job', jobId: 'j_00000000000000000000000012' });
     disp.close();
   });
 
@@ -1205,7 +1106,7 @@ describe('JobDispatcher', () => {
     expect(inputs).toHaveLength(1);
     if (inputs[0]?.event.type === 'chat.input') {
       expect(inputs[0].event.chatId).toBe('jobchat-j_00000000000000000000000021-taskA');
-      expect(inputs[0].event.message).toContain(withDefaultAutonomyPrompt('edit: no, blue'));
+      expect(inputs[0].event.message).toBe('edit: no, blue');
     }
     disp.close();
   });
@@ -1865,6 +1766,31 @@ describe('JobDispatcher', () => {
       disp.close();
     });
 
+    it('a continue fire into a chat its host no longer has spawns it again instead of dropping the work', () => {
+      const { link, disp } = setup();
+      const job = makeJob({
+        id: JOB_ID,
+        action: { type: 'continue', hostId: 'd1', folder: '/work', prompt: 'go' },
+      });
+      disp.dispatch(job, {}, 'webhook');
+      const chatId = (link.sent[0]?.event as { chatId: string }).chatId;
+      link.emit({ type: 'chat.spawned', chatId, hostId: 'd1', folder: '/work' });
+      disp.dispatch(job, {}, 'webhook');
+      expect(link.sent.at(-1)?.event.type).toBe('chat.input');
+
+      link.emit({
+        type: 'chat.error',
+        chatId,
+        error: { code: 'chat_not_found', message: `no such chat: ${chatId}` },
+        seq: 4,
+      });
+
+      const spawns = link.sent.filter((x) => x.event.type === 'chat.spawn_request');
+      expect(spawns).toHaveLength(2);
+      expect((spawns[1]?.event as { chatId: string }).chatId).toBe(chatId);
+      disp.close();
+    });
+
     it('a spawn-action chat error is never retried — a spawn creates its own chat', () => {
       const { link, disp } = setup();
       const result = disp.dispatch(makeJob({ id: JOB_ID }), {}, 'webhook');
@@ -2062,6 +1988,7 @@ describe('JobDispatcher', () => {
   describe('late fires', () => {
     const MIN = 60_000;
     function lateSetup() {
+      let n = 0;
       const link = new InProcessHostLink();
       link.setStatus('offline');
       const clock = { now: Date.UTC(2026, 9, 16, 3, 0, 0) };
@@ -2077,7 +2004,7 @@ describe('JobDispatcher', () => {
         logs: new JobLogs(dir),
         hostLink: link,
         logger: silentLogger,
-        idGenerator: () => 'fire1',
+        idGenerator: () => `fire${(n += 1)}`,
         ackTimeoutMs: 50,
         nowMs: () => clock.now,
         onLate: (info) => late.push(info),
@@ -2321,9 +2248,7 @@ describe('JobDispatcher — ensure before its host has reported', () => {
     await tick();
     expect(types()).toEqual(['chat.input']);
     const input = link.sent[0]!.event;
-    expect(input.type === 'chat.input' && input.message).toContain(
-      withDefaultAutonomyPrompt('tick'),
-    );
+    expect(input.type === 'chat.input' && input.message).toBe('tick');
     disp.close();
   });
 

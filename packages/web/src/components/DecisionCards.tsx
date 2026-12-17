@@ -3,9 +3,10 @@
 // first; one tap on a yes/no button or a single-choice row answers with it. Multi-choice and text
 // cards answer with Send. Settling a card steps to the next.
 
-import type { JSX } from 'react';
+import type { JSX, KeyboardEvent } from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { create } from 'zustand';
+import { useQuery } from '@tanstack/react-query';
 import {
   Check,
   ChevronLeft,
@@ -17,6 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  DECISION_NOTHING_TO_ADD,
   decisionAnswerProblem,
   decisionLabels,
   type DecisionAction,
@@ -27,8 +29,7 @@ import { Markdown } from './Markdown.js';
 import { ImageLightbox } from './ImageLightbox.js';
 import { OpenableLink } from './OpenableLink.js';
 import { serverUrl } from '../lib/serverOrigin.js';
-import { isSubmitChord } from '../lib/submitChord.js';
-import { shortcutLabel } from '../lib/shortcuts.js';
+import { isPlainEnter, isSubmitChord } from '../lib/submitChord.js';
 
 /** What the user has typed on a card but not sent, kept across chat switches. Keyed by card id. */
 interface DecisionDraft {
@@ -106,12 +107,46 @@ export function DecisionDeck({ entries }: { entries: DeckEntry[] }): JSX.Element
     );
   }, [entries]);
 
+  // Answering or stepping from the keyboard keeps the keyboard on the deck: the next card takes focus.
+  const wrap = useRef<HTMLDivElement>(null);
+  const keepFocus = useRef(false);
+  const shownId = entry?.card.id;
+  useEffect(() => {
+    if (!keepFocus.current) return;
+    keepFocus.current = false;
+    wrap.current?.querySelector<HTMLElement>('.decision')?.focus();
+  }, [shownId]);
+  // A card that has just arrived takes the cursor, so its keys work at once, unless the user is
+  // typing somewhere: only an empty field (the composer, usually) or nothing at all gives it up.
+  const seen = useRef<ReadonlySet<string>>(new Set());
+  useEffect(() => {
+    const ids = entries.map((e) => e.card.id);
+    const arrived = ids.some((id) => !seen.current.has(id));
+    seen.current = new Set(ids);
+    if (!arrived || !shownId) return;
+    const active = document.activeElement;
+    const idle =
+      active === null ||
+      active === document.body ||
+      ((active instanceof HTMLTextAreaElement || active instanceof HTMLInputElement) &&
+        active.value === '' &&
+        !wrap.current?.contains(active));
+    if (idle) wrap.current?.querySelector<HTMLElement>('.decision')?.focus();
+  }, [entries, shownId]);
+  const noteFocus = (): void => {
+    keepFocus.current = wrap.current?.contains(document.activeElement) ?? false;
+  };
+
   if (!entry) return null;
 
-  const go = (i: number): void => setCurrentId(visible[i]?.card.id ?? null);
+  const go = (i: number): void => {
+    noteFocus();
+    setCurrentId(visible[i]?.card.id ?? null);
+  };
 
   const settle = async (action: DecisionAction): Promise<void> => {
     const { chatId, card } = entry;
+    noteFocus();
     setErrors(({ [card.id]: _old, ...rest }) => rest);
     setSettled((s) => new Set(s).add(card.id));
     setCurrentId(visible[index + 1]?.card.id ?? visible[index - 1]?.card.id ?? null);
@@ -142,15 +177,17 @@ export function DecisionDeck({ entries }: { entries: DeckEntry[] }): JSX.Element
   };
 
   return (
-    <DecisionCard
-      key={entry.card.id}
-      entry={entry}
-      position={{ index, count: visible.length }}
-      onPrev={() => go(index - 1)}
-      onNext={() => go(index + 1)}
-      onSettle={(a) => void settle(a)}
-      error={errors[entry.card.id]}
-    />
+    <div ref={wrap} className="dc-deck">
+      <DecisionCard
+        key={entry.card.id}
+        entry={entry}
+        position={{ index, count: visible.length }}
+        onPrev={() => go(index - 1)}
+        onNext={() => go(index + 1)}
+        onSettle={(a) => void settle(a)}
+        error={errors[entry.card.id]}
+      />
+    </div>
   );
 }
 
@@ -189,6 +226,7 @@ function RefChip({
         className="dc-ref"
         data-testid="decision-ref"
         opens={{ kind: 'pad', padId: r.pad }}
+        intent="add"
       >
         <PanelsTopLeft size={14} aria-hidden />
         {r.label}
@@ -200,12 +238,54 @@ function RefChip({
       className="dc-ref"
       data-testid="decision-ref"
       opens={{ kind: 'file', chatId, path: r.path ?? '' }}
+      intent="add"
     >
       <FileText size={14} aria-hidden />
       {r.label}
     </OpenableLink>
   );
 }
+
+/** A Pad named on a card shows as its preview; it opens in a tab like any Pad link. */
+function PadPreview({ padId, label }: { padId: string; label: string }): JSX.Element {
+  const pad = useQuery({ queryKey: ['pad', padId], queryFn: () => api.getPad(padId) });
+  if (pad.isError) {
+    // The Pad could not be read (deleted, or another chat's): the chip still opens it and says why.
+    return (
+      <OpenableLink
+        className="dc-ref failed"
+        data-testid="decision-ref"
+        title={pad.error instanceof Error ? pad.error.message : String(pad.error)}
+        opens={{ kind: 'pad', padId }}
+        intent="add"
+      >
+        <PanelsTopLeft size={14} aria-hidden />
+        {label}
+        <span className="dc-ref-problem" data-testid="decision-pad-error">
+          Preview failed
+        </span>
+      </OpenableLink>
+    );
+  }
+  const thumb = pad.data?.thumbUrl ?? null;
+  return (
+    <OpenableLink
+      className={thumb ? 'dc-pad' : 'dc-ref'}
+      data-testid={thumb ? 'decision-pad' : 'decision-ref'}
+      opens={{ kind: 'pad', padId }}
+      intent="add"
+    >
+      {thumb ? <img src={serverUrl(thumb)} alt="" /> : null}
+      <span className="dc-pad-name">
+        <PanelsTopLeft size={14} aria-hidden />
+        {label}
+      </span>
+    </OpenableLink>
+  );
+}
+
+const isTyping = (t: EventTarget): boolean =>
+  t instanceof HTMLTextAreaElement || t instanceof HTMLInputElement;
 
 function DecisionCard({
   entry,
@@ -232,7 +312,7 @@ function DecisionCard({
   // An emptied draft cannot be approved: it would silently send the original.
   const draftEmpty = card.draft !== undefined && (draftText ?? '').trim() === '';
   const [editing, setEditing] = useState(draftEdited);
-  const [lightbox, setLightbox] = useState<string | null>(null);
+  const [lightbox, setLightbox] = useState<number | null>(null);
 
   const extras = (): Pick<DecisionAction, 'note' | 'draft'> => ({
     ...(note.trim() !== '' ? { note: note.trim() } : {}),
@@ -243,27 +323,180 @@ function DecisionCard({
 
   const isText = card.kind === 'text';
   const isMulti = card.kind === 'choice' && card.multi === true;
+  const isAnswer = card.kind === 'answer';
+  // What the note row's button sends: the typed answer, the picks with the note, or the note alone.
   const sendAction: DecisionAction | null = isText
     ? { action: 'answer', text: note, ...(draftEdited && draftText ? { draft: draftText } : {}) }
     : isMulti
       ? { action: 'answer', picks, ...extras() }
-      : null;
+      : isAnswer
+        ? null
+        : { action: 'answer', ...extras() };
   const canSend =
     sendAction !== null && !draftEmpty && decisionAnswerProblem(card, sendAction) === null;
   const send = (): void => {
     if (sendAction && canSend) onSettle(sendAction);
   };
+  const sendLabel = isText || isMulti ? 'Send' : 'Send note';
 
   const label = card.kind === 'answer' ? 'Answer' : 'Decision';
   const known = ['yesno', 'choice', 'text', 'answer'].includes(card.kind);
+  const choices = card.kind === 'yesno' ? decisionLabels(card) : (card.options ?? []);
+  const pick = (i: number): void => {
+    const o = choices[i];
+    if (o === undefined || draftEmpty) return;
+    if (isMulti)
+      setDraft(card.id, {
+        picks: picks.includes(o) ? picks.filter((p) => p !== o) : [...picks, o],
+      });
+    else answer({ picks: [o] });
+  };
+
+  const gotIt = (): void =>
+    onSettle({ action: 'answer', ...(note.trim() !== '' ? { note: note.trim() } : {}) });
+  // Enter's action: the note row's send, or "Got it" on an answer card.
+  const enter = (): void => (isAnswer ? gotIt() : send());
+
+  const self = useRef<HTMLDivElement>(null);
+  // ← / → walk the answer buttons (options, Nothing to add, Send, Got it); Enter presses the
+  // one with focus. From the card itself → lands on the first and ← on the last.
+  const moveAcross = (step: 1 | -1, from: Element | null): boolean => {
+    const buttons = Array.from(
+      self.current?.querySelectorAll<HTMLButtonElement>('.dc-foot button:not(:disabled)') ?? [],
+    );
+    if (buttons.length === 0) return false;
+    const at = buttons.indexOf(from as HTMLButtonElement);
+    const next =
+      at === -1
+        ? step === 1
+          ? 0
+          : buttons.length - 1
+        : Math.min(buttons.length - 1, Math.max(0, at + step));
+    buttons[next]!.focus();
+    return true;
+  };
+
+  // The card's own keys, once nothing is being typed. True when the key was used.
+  const cardKey = (key: string, shift: boolean, from: Element | null): boolean => {
+    if (shift) {
+      // ⇧← / ⇧→ step the cards.
+      if (key === 'ArrowLeft' && position.index > 0) onPrev();
+      else if (key === 'ArrowRight' && position.index < position.count - 1) onNext();
+      else return false;
+      return true;
+    }
+    if (key === 'ArrowLeft') return moveAcross(-1, from);
+    if (key === 'ArrowRight') return moveAcross(1, from);
+    if (key === 'Escape') onSettle({ action: 'dismiss' });
+    else if (/^[1-9]$/.test(key) && (card.kind === 'yesno' || card.kind === 'choice'))
+      pick(Number(key) - 1);
+    else if (key === 'Enter') enter();
+    else return false;
+    return true;
+  };
+
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>): void => {
+    if (lightbox !== null || e.metaKey || e.ctrlKey || e.altKey) {
+      // ⌘↵ / Ctrl↵ still send from the note, as everywhere else in Patch.
+      if (isSubmitChord(e) && isTyping(e.target)) {
+        e.preventDefault();
+        enter();
+      }
+      return;
+    }
+    if (isTyping(e.target)) {
+      // An IME's Enter and Esc pick or cancel a candidate; they never send or leave the field.
+      if (e.nativeEvent.isComposing) return;
+      const t = e.target as HTMLElement;
+      if (isPlainEnter(e) && !e.shiftKey && t.classList.contains('dc-note')) {
+        e.preventDefault();
+        enter();
+      } else if (e.key === 'Escape') {
+        // Leaving the field first, so Esc while typing never throws the card away.
+        e.preventDefault();
+        (e.currentTarget as HTMLElement).focus();
+      }
+      return;
+    }
+    // Enter on a button inside the card presses that button, not the card's send.
+    if (e.key === 'Enter' && e.target !== e.currentTarget) return;
+    const arrow = e.key === 'ArrowLeft' || e.key === 'ArrowRight';
+    if (e.shiftKey && !arrow) return;
+    if (cardKey(e.key, e.shiftKey, e.target as Element)) e.preventDefault();
+  };
+
+  // With nothing focused, the card's keys reach it anyway, as long as it is the only card on
+  // screen and no dialog is open. Focus in a field (the composer) keeps its keys to itself.
+  const cardKeyRef = useRef(cardKey);
+  cardKeyRef.current = cardKey;
+  const lightboxOpen = lightbox !== null;
+  useEffect(() => {
+    if (lightboxOpen) return;
+    const onWindowKey = (e: globalThis.KeyboardEvent): void => {
+      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
+      const arrow = e.key === 'ArrowLeft' || e.key === 'ArrowRight';
+      if (e.shiftKey && !arrow) return;
+      if (e.isComposing) return;
+      if (e.target !== document.body) return;
+      if (document.querySelectorAll('.decision').length !== 1) return;
+      if (document.querySelector('[role="dialog"], [aria-modal="true"]')) return;
+      // Focus first, so the deck hands focus on to whichever card comes next.
+      self.current?.focus();
+      if (cardKeyRef.current(e.key, e.shiftKey, self.current)) e.preventDefault();
+      else self.current?.blur();
+    };
+    window.addEventListener('keydown', onWindowKey);
+    return () => window.removeEventListener('keydown', onWindowKey);
+  }, [lightboxOpen]);
+
+  const noteRow = (
+    <div className="dc-note-row">
+      <textarea
+        className="dc-note"
+        rows={1}
+        data-testid="decision-note"
+        aria-label={isText ? 'Your answer' : isAnswer ? 'Reply' : 'Note'}
+        placeholder={isText ? 'Your answer' : isAnswer ? 'Reply (optional)' : 'Add a note'}
+        value={note}
+        onChange={(e) => setDraft(card.id, { note: e.target.value })}
+      />
+      {isText ? (
+        <button
+          type="button"
+          className="dc-skip"
+          data-testid="decision-nothing"
+          onClick={() => onSettle({ action: 'answer', text: DECISION_NOTHING_TO_ADD })}
+        >
+          {DECISION_NOTHING_TO_ADD}
+        </button>
+      ) : null}
+      {sendAction ? (
+        <button
+          type="button"
+          className="dc-send"
+          data-testid="decision-send"
+          disabled={!canSend}
+          onClick={send}
+        >
+          {sendLabel}
+          <span className="btn-chord" aria-hidden="true">
+            ↵
+          </span>
+        </button>
+      ) : null}
+    </div>
+  );
 
   return (
     <div
       className="decision"
       role="group"
       aria-label={label}
+      tabIndex={-1}
+      ref={self}
       data-testid="decision-card"
       data-kind={card.kind}
+      onKeyDown={onKeyDown}
     >
       <div className="dc-head">
         <span>{label}</span>
@@ -274,10 +507,10 @@ function DecisionCard({
           type="button"
           className="dc-dismiss"
           data-testid="decision-dismiss"
-          title="Dismiss this card without replying"
+          title="Agent receives no response (Esc)"
           onClick={() => onSettle({ action: 'dismiss' })}
         >
-          Dismiss this one
+          Dismiss
         </button>
         <button
           type="button"
@@ -306,6 +539,7 @@ function DecisionCard({
             className="dc-chat"
             data-testid="decision-chat"
             opens={{ kind: 'chat', chatId }}
+            intent="add"
           >
             {entry.chatName}
           </OpenableLink>
@@ -327,18 +561,25 @@ function DecisionCard({
                 className="dc-thumb"
                 data-testid="decision-image"
                 aria-label={`Open image ${i + 1}: ${img.name}`}
-                onClick={() => setLightbox(img.url)}
+                onClick={() => setLightbox(i)}
               >
                 <img src={serverUrl(img.url)} alt={img.name} />
               </button>
             ))}
           </div>
         ) : null}
-        {card.refs?.length ? (
+        {card.refs
+          ?.filter((r) => r.pad !== undefined)
+          .map((r, i) => (
+            <PadPreview key={`pad-${i}`} padId={r.pad!} label={r.label} />
+          ))}
+        {card.refs?.some((r) => r.pad === undefined) ? (
           <div className="dc-refs">
-            {card.refs.map((r, i) => (
-              <RefChip key={`${r.label}-${i}`} chatId={chatId} r={r} />
-            ))}
+            {card.refs
+              .filter((r) => r.pad === undefined)
+              .map((r, i) => (
+                <RefChip key={`${r.label}-${i}`} chatId={chatId} r={r} />
+              ))}
           </div>
         ) : null}
         {card.draft ? (
@@ -389,112 +630,91 @@ function DecisionCard({
             The draft is empty.
           </p>
         ) : null}
-        <textarea
-          className="dc-note"
-          rows={1}
-          data-testid="decision-note"
-          aria-label={isText ? 'Your answer' : card.kind === 'answer' ? 'Reply' : 'Note'}
-          placeholder={
-            isText
-              ? 'Your answer'
-              : card.kind === 'answer'
-                ? 'Reply (optional)'
-                : 'Add a note (optional)'
-          }
-          value={note}
-          onChange={(e) => setDraft(card.id, { note: e.target.value })}
-          onKeyDown={(e) => {
-            if (isSubmitChord(e) && sendAction) {
-              e.preventDefault();
-              send();
-            }
-          }}
-        />
         {!known ? (
           <p className="dc-error" role="alert">
             This card needs a newer version of Patch.
           </p>
         ) : card.kind === 'yesno' ? (
-          <div className="dc-verdict">
-            {decisionLabels(card).map((l, i) => (
-              <button
-                key={l}
-                type="button"
-                className={i === 0 ? 'yes' : 'no'}
-                data-testid={i === 0 ? 'decision-yes' : 'decision-no'}
-                disabled={draftEmpty}
-                onClick={() => answer({ picks: [l] })}
-              >
-                {i === 0 ? <Check size={16} aria-hidden /> : <X size={16} aria-hidden />}
-                {l}
-              </button>
-            ))}
-          </div>
-        ) : card.kind === 'answer' ? (
-          <div className="dc-verdict">
-            <button
-              type="button"
-              className="yes"
-              data-testid="decision-got-it"
-              onClick={() =>
-                onSettle({ action: 'answer', ...(note.trim() !== '' ? { note: note.trim() } : {}) })
-              }
-            >
-              <Check size={16} aria-hidden />
-              Got it
-            </button>
-          </div>
-        ) : card.kind === 'choice' ? (
-          <div className="dc-options" role={isMulti ? 'group' : undefined}>
-            {(card.options ?? []).map((o) => {
-              const on = picks.includes(o);
-              return (
+          <>
+            {noteRow}
+            <div className="dc-verdict">
+              {choices.map((l, i) => (
                 <button
-                  key={o}
+                  key={l}
                   type="button"
-                  className={`dc-option${isMulti ? ' multi' : ''}${on ? ' on' : ''}`}
-                  data-testid="decision-option"
-                  disabled={draftEmpty && !isMulti}
-                  {...(isMulti ? { role: 'checkbox', 'aria-checked': on } : {})}
-                  onClick={() =>
-                    isMulti
-                      ? setDraft(card.id, {
-                          picks: on ? picks.filter((p) => p !== o) : [...picks, o],
-                        })
-                      : answer({ picks: [o] })
-                  }
+                  className={i === 0 ? 'yes' : 'no'}
+                  data-testid={i === 0 ? 'decision-yes' : 'decision-no'}
+                  disabled={draftEmpty}
+                  onClick={() => pick(i)}
                 >
-                  {isMulti ? (
-                    <span className="dc-tick" aria-hidden>
-                      {on ? <Check size={12} /> : null}
-                    </span>
-                  ) : null}
-                  {o}
+                  {i === 0 ? <Check size={16} aria-hidden /> : <X size={16} aria-hidden />}
+                  {l}
+                  <span className="btn-chord" aria-hidden="true">
+                    {i + 1}
+                  </span>
                 </button>
-              );
-            })}
-          </div>
-        ) : null}
-        {sendAction ? (
-          <button
-            type="button"
-            className="dc-send"
-            data-testid="decision-send"
-            disabled={!canSend}
-            onClick={send}
-          >
-            Send
-            <span className="btn-chord" aria-hidden="true">
-              {shortcutLabel('⌘↵')}
-            </span>
-          </button>
-        ) : null}
+              ))}
+            </div>
+          </>
+        ) : isAnswer ? (
+          <>
+            {noteRow}
+            <div className="dc-verdict">
+              <button type="button" className="yes" data-testid="decision-got-it" onClick={gotIt}>
+                <Check size={16} aria-hidden />
+                Got it
+                <span className="btn-chord" aria-hidden="true">
+                  ↵
+                </span>
+              </button>
+            </div>
+          </>
+        ) : card.kind === 'choice' ? (
+          <>
+            <div className="dc-options" role={isMulti ? 'group' : undefined}>
+              {choices.map((o, i) => {
+                const on = picks.includes(o);
+                return (
+                  <button
+                    key={o}
+                    type="button"
+                    className={`dc-option${isMulti ? ' multi' : ''}${on ? ' on' : ''}`}
+                    data-testid="decision-option"
+                    disabled={draftEmpty && !isMulti}
+                    {...(isMulti ? { role: 'checkbox', 'aria-checked': on } : {})}
+                    onClick={() => pick(i)}
+                  >
+                    {isMulti ? (
+                      <span className="dc-tick" aria-hidden>
+                        {on ? <Check size={12} /> : null}
+                      </span>
+                    ) : null}
+                    {o}
+                    {i < 9 ? (
+                      <span className="btn-chord" aria-hidden="true">
+                        {i + 1}
+                      </span>
+                    ) : null}
+                  </button>
+                );
+              })}
+            </div>
+            {noteRow}
+          </>
+        ) : (
+          noteRow
+        )}
       </div>
-      {lightbox ? (
+      {lightbox !== null && card.images?.[lightbox] ? (
         <ImageLightbox
-          url={serverUrl(lightbox)}
-          alt={card.title}
+          url={serverUrl(card.images[lightbox].url)}
+          alt={card.images[lightbox].name}
           onClose={() => setLightbox(null)}
+          gallery={{
+            index: lightbox,
+            count: card.images.length,
+            onStep: (d) => setLightbox((i) => (i === null ? null : i + d)),
+          }}
         />
       ) : null}
     </div>

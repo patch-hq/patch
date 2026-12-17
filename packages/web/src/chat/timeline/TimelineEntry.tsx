@@ -7,7 +7,7 @@ import {
   ASK_USER_QUESTION,
   type TrackNav,
 } from '@patch/wire';
-import { inboundOf, jobSpawnLine } from '@patch/wire/rows';
+import { inboundOf } from '@patch/wire/rows';
 import { AgentMessageCard } from '../../components/AgentMessageCard.js';
 import { CONNECT_PATH } from '../../components/ClaudeDisconnectedBanner.js';
 import { TurnFailure } from './TurnFailure.js';
@@ -28,7 +28,6 @@ export const TimelineEntry = memo(function TimelineEntry({
   entry,
   notes,
   chatId,
-  isJobTrigger,
   handoff,
   queuePos,
   queueScope,
@@ -61,8 +60,6 @@ export const TimelineEntry = memo(function TimelineEntry({
   chatId: string;
   /** Whether an edit or a side thread here would fork. */
   branchPoint?: { edit: boolean; side: boolean } | undefined;
-  /** This is the job-spawned chat's trigger turn (see `firstUserSeq` above). */
-  isJobTrigger?: boolean;
   /** Where the voice hand-off this entry is stands. */
   handoff?: VoiceHandoffView | undefined;
   /** 1-based place in the queued block; set only on a queued entry. */
@@ -108,13 +105,9 @@ export const TimelineEntry = memo(function TimelineEntry({
   onAttemptAt?(seq: number, idx: number, lastSeq: number): void;
 }): JSX.Element {
   // What Patch or the agent layer said, and the turns Patch started itself: one quiet line.
-  const line =
-    entry.line ??
-    (isJobTrigger && entry.kind === 'message' && entry.role === 'user'
-      ? jobSpawnLine(entry.content ?? '')
-      : undefined);
+  const { line } = entry;
   // Not from the person: another chat's `patch_send_to`, or a turn Patch started itself.
-  const inbound = inboundOf(line ? { ...entry, line } : entry);
+  const inbound = inboundOf(entry);
   if (inbound) return <InboundRow inbound={inbound} notes={notes} at={entry.messageAt} />;
   if (line) return <SystemLines entries={[{ ...entry, line }]} chatId={chatId} />;
   if (entry.kind === 'message' && entry.role === 'user' && entry.voiceHandoff) {

@@ -1,8 +1,9 @@
 import {
   encode,
   isHostAddressedSurfaceEvent,
-  OUT_OF_BAND_SEQ,
   CLOSE_MALFORMED_FRAME,
+  VOICE_APP_FORBIDDEN,
+  voiceAppMaySend,
   type WireEvent,
 } from '@patch/wire';
 import type { Logger } from 'pino';
@@ -14,7 +15,7 @@ import { feedFrames, type FeedFrameDeps } from './feed.js';
 import { hostFrames, type HostFrameDeps } from './hosts.js';
 import { storeFrames, type StoreFrameDeps } from './stores.js';
 import { surfaceFrames, type SurfaceFrameDeps } from './surface.js';
-import type { FrameTable, Handler } from './table.js';
+import { sendControlError, type FrameTable, type Handler } from './table.js';
 
 export type SurfaceFramesDeps = SurfaceFrameDeps &
   ChatFrameDeps &
@@ -66,6 +67,19 @@ export class SurfaceFrames {
       ...('chatId' in event && typeof event.chatId === 'string' ? { chatId: event.chatId } : {}),
     });
 
+    // Patch Voice sends calls and presence only (spec/07 § Voice-only app). Anything else
+    // is dropped with a named error; the socket stays open so the call goes on.
+    if (conn.surfaceKind === 'voice-app' && !voiceAppMaySend(event.type)) {
+      slog.warn({ type: event.type }, 'voice-only app refused: frame not allowed');
+      sendControlError(
+        conn,
+        VOICE_APP_FORBIDDEN.error,
+        VOICE_APP_FORBIDDEN.message,
+        'chatId' in event && typeof event.chatId === 'string' ? event.chatId : 'pending-spawn',
+      );
+      return;
+    }
+
     // A frame that names a host this account has not registered is refused before
     // anything is allocated or relayed: relaying it would hand the work to whichever
     // host is attached, which is the wrong filesystem the moment there are two.
@@ -89,7 +103,6 @@ export class SurfaceFrames {
             code: 'host_not_registered',
             message: `no host registered with hostId: ${addressed}`,
           },
-          seq: OUT_OF_BAND_SEQ,
         }),
       );
       return;

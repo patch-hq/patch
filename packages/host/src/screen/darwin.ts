@@ -25,6 +25,7 @@ import {
 
 const run = promisify(execFile);
 const REQUEST_TIMEOUT_MS = 30_000;
+const REVEAL_SETTLE_MS = 700;
 
 /**
  * Where the helper is: beside the host's own executable in an installed host, or the dev
@@ -45,6 +46,27 @@ export function screenHelperPath(execPath = process.execPath): string {
   throw new ScreenDriverError(
     `the patch-screen helper is missing from this install (looked in ${installed} and ${dev}); reinstall Patch`,
   );
+}
+
+/**
+ * macOS 27.3 split the old Accessibility list in two: "Accessibility" is now only for assistive
+ * apps holding Apple's entitlement, and every other app that controls the Mac is allowed under
+ * "System & App Protection Override" (still the Privacy_Accessibility pane). Such an app never
+ * gets the system prompt there, so it has to be added with + or by dragging it in.
+ */
+export const OVERRIDE_LIST = 'System & App Protection Override';
+
+/** True from macOS 27.3, where Accessibility for a non-assistive app lives in OVERRIDE_LIST. */
+export function usesOverrideList(productVersion: string): boolean {
+  const [major = 0, minor = 0] = productVersion.split('.').map((n) => Number.parseInt(n, 10));
+  return major > 27 || (major === 27 && minor >= 3);
+}
+
+/** The `.app` the helper ships in, which is what the person adds to the list; none in a dev build. */
+export function hostAppBundle(helperPath: string): string | undefined {
+  const macos = dirname(helperPath);
+  const bundle = dirname(dirname(macos));
+  return macos.endsWith('/Contents/MacOS') && bundle.endsWith('.app') ? bundle : undefined;
 }
 
 const PANES: Partial<Record<ScreenBlocked['permission'], string>> = {
@@ -160,16 +182,45 @@ export function createDarwinScreenDriver(opts: {
   logger: Logger;
   helper?: Helper;
   open?: (args: string[]) => Promise<void>;
+  /** `sw_vers -productVersion`, e.g. "27.3". */
+  productVersion?: () => Promise<string>;
+  /** The `.app` to show in Finder for the person to add. */
+  appBundle?: () => string | undefined;
 }): ScreenDriver {
   let helper = opts.helper;
   const h = (): Helper => (helper ??= startHelper(screenHelperPath(), opts.logger));
   const openCmd = opts.open ?? (async (args: string[]) => void (await run('/usr/bin/open', args)));
+  let version: Promise<string> | undefined;
+  const productVersion = () =>
+    (version ??= (
+      opts.productVersion ??
+      (async () => (await run('/usr/bin/sw_vers', ['-productVersion'])).stdout.trim())
+    )());
+  const appBundle = opts.appBundle ?? (() => hostAppBundle(screenHelperPath()));
+  const openSettings = async (permission: ScreenBlocked['permission']): Promise<void> => {
+    const pane = PANES[permission];
+    if (!pane) throw new ScreenDriverError(`there is no system pane for ${permission}`);
+    // Neither list offers an app the system has not prompted for, so show the person the app
+    // to drag in (or pick with +): it lives in a hidden folder the + picker would not show.
+    // Finder first, then the pane, so the pane is what ends up in front; Finder activates a
+    // moment after `open` returns, hence the pause.
+    const bundle = appBundle();
+    if (bundle) {
+      await openCmd(['-R', bundle]);
+      await pause(REVEAL_SETTLE_MS);
+    }
+    await openCmd([pane]);
+  };
   const mouse = (kind: string, x: number, y: number, extra: Record<string, unknown> = {}) =>
     h().call('mouse', { kind, x, y, ...extra });
 
   return {
     async probe() {
-      return (await h().call('probe')) as ScreenProbe;
+      const p = (await h().call('probe')) as ScreenProbe;
+      if (p.blocked?.permission === 'accessibility' && usesOverrideList(await productVersion())) {
+        return { ...p, blocked: { ...p.blocked, label: OVERRIDE_LIST } };
+      }
+      return p;
     },
     async open(target) {
       if (target.app !== undefined) await openCmd(['-a', target.app]);
@@ -270,13 +321,16 @@ export function createDarwinScreenDriver(opts: {
       return Math.floor(r.at);
     },
     async openPermissionSettings(permission) {
-      const pane = PANES[permission];
-      if (!pane) throw new ScreenDriverError(`there is no system pane for ${permission}`);
-      await openCmd([pane]);
+      await openSettings(permission);
     },
     async requestPermission(permission) {
       if (!PANES[permission]) throw new ScreenDriverError(`macOS has no prompt for ${permission}`);
       await h().call('request', { permission });
+      // From macOS 27.3 the Accessibility prompt is shown only to apps holding Apple's
+      // com.apple.developer.assistive-technology entitlement; for anyone else the request is
+      // dropped without a word (universalAccessAuthWarn logs phase=notEntitled). Put the place
+      // the person can actually allow it in front of them.
+      await openSettings(permission);
     },
     forget() {
       // macOS tells a process about a Screen Recording grant only when it next starts.

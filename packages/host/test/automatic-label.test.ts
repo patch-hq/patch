@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { inboundOfTurn, whenIdleNote, whileWorkingNote } from '../src/chat/prompt.js';
+import { agentFrame, inboundOfTurn, whenIdleNote, whileWorkingNote } from '../src/chat/prompt.js';
 import { noteBlock } from '../src/notes.js';
 
 // spec/04 § Messages not from the person — the agent is told, in front of every message the person
@@ -73,5 +73,36 @@ describe('the label on a message the person did not write', () => {
       label({ chatId: 'c', message: 'The user says they have done this: x', origin: 'machine' })
         .idle,
     ).toBe(undefined);
+  });
+});
+
+describe('what the agent is told around a job fire', () => {
+  const job = {
+    kind: 'job' as const,
+    jobId: 'j',
+    name: 'Phone',
+    autonomy: 'Work alone.',
+    event: { payload: { subject: 'Hi' }, webhook: { id: 'a', name: 'Phone' } },
+  };
+  const frame = (j: typeof job | undefined) =>
+    agentFrame(
+      inboundOfTurn({ chatId: 'c', message: 'go', jobTrigger: true, ...(j ? { job: j } : {}) }),
+      j,
+    );
+
+  it('puts the autonomy prompt after the label and the request after the message, naming the webhook that sent it', () => {
+    expect(frame(job)).toEqual({
+      whenIdle: 'An automatic message (Phone webhook):\n\nWork alone.\n\n',
+      whileWorking:
+        'An automatic message (Phone webhook) arrived while you were working:\n\nWork alone.\n\n',
+      after: `\n\nTrigger event:\n\`\`\`json\n${JSON.stringify(job.event, null, 2)}\n\`\`\``,
+    });
+  });
+
+  it('adds nothing for a fire from a server that has not stamped one', () => {
+    expect(frame(undefined)).toEqual({
+      whenIdle: 'An automatic message (Job fired):\n\n',
+      whileWorking: 'An automatic message (Job fired) arrived while you were working:\n\n',
+    });
   });
 });

@@ -215,6 +215,13 @@ async function register(): Promise<void> {
     importance: Notifications.AndroidImportance.HIGH,
     sound: 'patch_urgent.wav',
   });
+  // Channel for a chat asking the user a question (`patch_ask_human`) — a
+  // distinct sound so a blocked agent is told apart from news without looking.
+  await Notifications.setNotificationChannelAsync('patch_question', {
+    name: 'Questions',
+    importance: Notifications.AndroidImportance.HIGH,
+    sound: 'patch_question.wav',
+  });
   // Channel for Manager calls — high importance + heads-up.
   await Notifications.setNotificationChannelAsync('patch_call', {
     name: 'Manager calls',

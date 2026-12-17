@@ -1,5 +1,11 @@
 import React from 'react';
-import { errorCopy, runningScreenCall, type ScreenUseStatus } from '@patch/wire';
+import { loggedOf } from '@patch/wire/rows';
+import {
+  errorCopy,
+  runningScreenCall,
+  screenPermissionSteps,
+  type ScreenUseStatus,
+} from '@patch/wire';
 import { api } from '../../../api/rest';
 import { type ChatEventEntry, useChatStore } from '../../../stores/chatStore';
 import { hostNameOf, usePresenceStore } from '../../../stores/presenceStore';
@@ -58,14 +64,16 @@ export function ScreenControlPermission({
   entry: ChatEventEntry;
 }): React.ReactElement {
   const resolved = entry.permissionResolved;
+  const { seq } = entry;
   const approved = resolved === 'approve' && !entry.permissionCancelled;
   const hostId = useChatStore((s) => s.chats[chatId]?.hostId ?? '');
   const hostName = usePresenceStore((s) => hostNameOf(s.hosts[hostId], hostId).trim());
   const callRunning = useChatStore(
     (s) =>
       approved &&
+      seq !== undefined &&
       isRunning(s.chats[chatId]) &&
-      runningScreenCall((s.timelines[chatId] ?? NO_TIMELINE).filter((e) => e.seq > entry.seq)) !==
+      runningScreenCall(loggedOf(s.timelines[chatId] ?? NO_TIMELINE).filter((e) => e.seq > seq)) !==
         undefined,
   );
   const screen = useHostScreen(hostId, callRunning);
@@ -91,10 +99,12 @@ export function ScreenControlPermission({
   let note: string | undefined;
   if (!resolved) {
     chip = blocked ? <StateChip tone="warn">Needs {blocked.label}</StateChip> : undefined;
-    note = `Lets the agent use apps, mouse and keyboard.${blocked?.canOpenSettings ? ` ${where} will ask once.` : ''}`;
+    note = `Lets the agent use apps, mouse and keyboard.${blocked?.canOpenSettings ? ` You allow it once on ${where}.` : ''}`;
   } else if (waiting && blocked) {
     chip = <StateChip tone="warn">Waiting for {where}</StateChip>;
-    note = `Click Open System Settings on ${where} and switch on Patch Host under ${blocked.label}.`;
+    note = blocked.canOpenSettings
+      ? `On ${where}: ${screenPermissionSteps(blocked.label)}`
+      : `Someone at ${where} has to allow ${blocked.label}.`;
   } else if (approved) {
     chip = <StateChip tone="ok">{callRunning ? 'Ready' : 'Approved'}</StateChip>;
     note = callRunning ? 'The agent is carrying on.' : undefined;

@@ -38,6 +38,10 @@ describe('initPush — happy path', () => {
       name: 'Urgent',
       sound: 'patch_urgent.wav',
     });
+    expect(Notifications.__getChannel('patch_question')).toMatchObject({
+      name: 'Questions',
+      sound: 'patch_question.wav',
+    });
     expect(Notifications.__getChannel('patch_urgent')).toBeUndefined();
     expect(api.pushRegister).toHaveBeenCalledWith('ExponentPushToken[test-token]', false);
     // Second call is a no-op (already registered).

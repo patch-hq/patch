@@ -123,18 +123,22 @@ describe('the server picks the surface, not the agent', () => {
     expect(h.toasts, 'and the computer gets the toast too').toHaveLength(1);
   });
 
-  it('gives an urgent push the urgent sound, and nothing else does', async () => {
+  it('gives an urgent push the urgent sound, a question its own, and nothing else a special one', async () => {
     const urgent = harness();
     await urgent.router.route(notify('urgent'));
-    expect(urgent.sent[0]?.payload.urgentSound).toBe(true);
+    expect(urgent.sent[0]?.payload.sound).toBe('urgent');
 
     const normal = harness();
     await normal.router.route(notify('normal'));
-    expect(normal.sent[0]?.payload.urgentSound).toBe(false);
+    expect(normal.sent[0]?.payload.sound).toBeUndefined();
+
+    const ask = harness();
+    await ask.router.route({ ...notify('normal'), kind: 'ask' });
+    expect(ask.sent[0]?.payload.sound).toBe('question');
 
     const call = harness();
     await call.router.route({ ...notify('urgent'), kind: 'call', callId: 'call-1' });
-    expect(call.sent[0]?.payload.urgentSound, 'a ring keeps its own sound').toBe(false);
+    expect(call.sent[0]?.payload.sound, 'a ring keeps its own sound').toBeUndefined();
   });
 });
 

@@ -112,7 +112,7 @@ export function Transcript({
               {...(item.branchPoint ? { branchPoint: item.branchPoint } : {})}
             />
             {item.tracks ? <TrackSwitcher chatId={chatId} tracks={item.tracks} /> : null}
-            {item.pager ? (
+            {item.pager && item.entry.seq !== undefined ? (
               <AttemptPager seq={item.entry.seq} pager={item.pager} onAttemptAt={onAttemptAt} />
             ) : null}
           </>

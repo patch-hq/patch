@@ -254,7 +254,10 @@ describe('errors and notices', () => {
   });
 
   it('keep an out-of-band error where it arrived', () => {
-    const { state } = build([user(1), failure(-1, 'no folder', 'folder_not_found')], [reply(2)]);
+    const { state } = build(
+      [user(1), failure(undefined, 'no folder', 'folder_not_found')],
+      [reply(2)],
+    );
     expect(rowsOf(state).map((r) => r.kind === 'entry' && r.entry.kind)).toEqual([
       'message',
       'error',

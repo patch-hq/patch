@@ -72,7 +72,7 @@ back that up. See `spec/11-deployment.md` § Server installation.
 
 ```bash
 pnpm build:desktop   # Mac app (a local, unsigned build)
-pnpm build:android   # APK -> apps/mobile/android/app/build/outputs/apk/release/
+pnpm build:android   # both APKs -> apps/mobile/android/app/build/outputs/apk/{patch,voice}/release/
 ```
 
 `build:android` bakes in the server the app should talk to from

@@ -8,6 +8,9 @@
 
 import { answerDeviceLogRequest, applyDeveloperLogging, devLog } from '../lib/devLog';
 import { helloFrame } from '../lib/hello';
+import { isVoiceApp } from '../lib/appVariant';
+import { voiceFollowIds } from '../voice/follow';
+import { useVoiceStore } from '../stores/voiceStore';
 import { holdRefusalWhileCheckingLink } from '../lib/credentialLink';
 import { ensureDeviceKey, renewCredential } from '../lib/renewCredential';
 import { handlePhoneControl } from '../lib/phoneControl';
@@ -294,9 +297,15 @@ export class PatchWs {
         this.scheduleFollowSync();
     });
     const unsubRecent = subscribe('recent', () => this.scheduleFollowSync());
+    // Patch Voice follows the chat it is calling, so a call starting or ending changes it.
+    const unsubCall = useVoiceStore.subscribe((now, prev) => {
+      if (isVoiceApp() && now.activeSession?.chatId !== prev.activeSession?.chatId)
+        this.scheduleFollowSync();
+    });
     this.storeUnsub = () => {
       unsubStore();
       unsubRecent();
+      unsubCall();
     };
   }
 
@@ -357,11 +366,16 @@ export class PatchWs {
 
   private askHistory(request: HistoryRequest | null): void {
     if (request === null) return;
+    // Patch Voice never asks for history: the server refuses `chat.history_request`
+    // for its credential (spec/07 § Voice-only app), and a call needs only what is
+    // said from here on.
+    if (isVoiceApp()) return;
     this.ws?.send(JSON.stringify({ type: 'chat.history_request', ...request }));
   }
 
   /** The page before the earliest entry held, as the reader scrolls up. */
   loadEarlier(chatId: string): void {
+    if (isVoiceApp()) return;
     if (!this.ws || this.ws.readyState !== 1) return;
     this.askHistory(this.history.earlier(chatId));
   }
@@ -373,6 +387,7 @@ export class PatchWs {
    * re-checked as the list changes.
    */
   private followIds(): Set<string> {
+    if (isVoiceApp()) return voiceFollowIds(useVoiceStore.getState().activeSession?.chatId ?? null);
     const { chats, timelines, activeChatId } = useChatStore.getState();
     const ids = new Set<string>();
     if (activeChatId !== null) ids.add(activeChatId);
@@ -441,6 +456,7 @@ export class PatchWs {
    * the foreground the socket may have lost frames without closing.
    */
   requestHistory(chatId: string, opts?: { force?: boolean }): void {
+    if (isVoiceApp()) return;
     if (!this.ws || this.ws.readyState !== 1) return;
     this.flushStoreQueue();
     const request = this.history.forward(chatId, opts);
@@ -933,7 +949,7 @@ export class PatchWs {
     // chunk, so the loading state ends here rather than sitting there forever.
     if (event.type === 'chat.error' && typeof event.chatId === 'string') {
       useChatStore.getState().setReplaying(event.chatId, false);
-      if (event.seq < 0) this.history.abandon(event.chatId);
+      if (event.seq === undefined) this.history.abandon(event.chatId);
       if (event.chatId === 'pending-spawn') useTasksStore.getState().serverRefused();
     }
     if (event.type === 'auth.ok') {

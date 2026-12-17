@@ -1,0 +1,7 @@
+{ "screens": [
+  { "id": "chats", "name": "Patch Voice: pick a chat", "path": "index.html" },
+  { "id": "call", "name": "Patch Voice: in a call", "path": "call.html" },
+  { "id": "first", "name": "Patch Voice: before setup", "path": "first-run.html" },
+  { "id": "settings", "name": "Patch Voice: settings", "path": "settings.html" },
+  { "id": "setup", "name": "Patch: Settings → Voice calls", "path": "main-settings.html" }
+] }

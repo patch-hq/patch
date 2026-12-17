@@ -9,7 +9,7 @@ import { api, type ComputerUseHost } from '../../api/rest.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { platformLabel } from './hostLabels.js';
 import { Group, Note, Row, SettingsPage } from './ui.js';
-import { errorCopy } from '@patch/wire';
+import { errorCopy, screenPermissionSteps } from '@patch/wire';
 
 /** Fast while something is moving, so the banner and Stop are never stale. */
 const POLL_MS = 2_000;
@@ -113,7 +113,9 @@ function HostCard({
                 ? 'Waiting for permission on the screen'
                 : blocked.permission === 'package'
                   ? 'Not installed'
-                  : 'Needs enabling'}
+                  : blocked.canOpenSettings
+                    ? screenPermissionSteps(blocked.label)
+                    : 'Needs enabling'}
             </span>
           }
           testid="screen-control-blocked"

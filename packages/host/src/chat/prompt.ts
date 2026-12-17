@@ -1,13 +1,7 @@
 import { cutAt } from '../textClean.js';
 import { currentGoal, goalOpen, renderGoal } from './goalSet.js';
-import type { AttachmentRef, ChatMessageEvent } from '@patch/wire';
-import {
-  inboundOf,
-  inboundSource,
-  lineOf,
-  webhookDeliveryLine,
-  type Inbound,
-} from '@patch/wire/rows';
+import type { AttachmentRef, ChatMessageEvent, JobSource } from '@patch/wire';
+import { inboundOf, inboundSource, lineOf, triggerLineOf, type Inbound } from '@patch/wire/rows';
 import { ATTACHMENT_BLOCK_HEADER, attachmentLine } from '../chatAttachments.js';
 import type { ChatState } from '../chatState.js';
 import { prefixKeepingCommandFirst } from '../leadCommand.js';
@@ -217,7 +211,7 @@ export function inboundOfTurn(req: {
   message: string;
   origin?: 'user' | 'machine' | undefined;
   jobTrigger?: boolean | undefined;
-  webhookDelivery?: { sender: string; line: string } | undefined;
+  job?: JobSource | undefined;
   hookTrigger?: ChatMessageEvent['hookTrigger'];
   goalTrigger?: ChatMessageEvent['goalTrigger'];
 }): Inbound | null {
@@ -228,26 +222,17 @@ export function inboundOfTurn(req: {
     req.goalTrigger !== undefined;
   if (!machine) return null;
   const content = splitLeadingNotes(req.message).rest;
-  if (req.webhookDelivery !== undefined) {
-    const { sender, line: subscription } = req.webhookDelivery;
-    return inboundOf({
-      kind: 'message',
+  const line =
+    triggerLineOf(req, content) ??
+    lineOf({
+      type: 'chat.message',
+      chatId: req.chatId,
       role: 'user',
       content,
-      line: webhookDeliveryLine(content, { sender, line: subscription }),
+      seq: 0,
+      origin: 'machine',
+      ...(req.jobTrigger === true ? { jobTrigger: true as const } : {}),
     });
-  }
-  const line = lineOf({
-    type: 'chat.message',
-    chatId: req.chatId,
-    role: 'user',
-    content,
-    seq: 0,
-    origin: 'machine',
-    ...(req.jobTrigger === true ? { jobTrigger: true as const } : {}),
-    ...(req.hookTrigger !== undefined ? { hookTrigger: req.hookTrigger } : {}),
-    ...(req.goalTrigger !== undefined ? { goalTrigger: req.goalTrigger } : {}),
-  });
   return inboundOf({ kind: 'message', role: 'user', content, ...(line ? { line } : {}) });
 }
 
@@ -267,6 +252,27 @@ export function whileWorkingNote(inbound: Inbound | null): string {
 /** What a message the person did not write says in front of itself when the agent is idle; none for the person's own. */
 export function whenIdleNote(inbound: Inbound | null): string | undefined {
   return inbound !== null ? `${automaticLabel(inbound)}:\n\n` : undefined;
+}
+
+/**
+ * What the agent is told around a turn that is not the person's, built from where it came from: in
+ * front of the message (and which of the two depends on whether the agent is working), and after
+ * it. A job's autonomy prompt and the webhook request it carries are said here and nowhere else;
+ * the record's message holds only what the job wrote.
+ */
+export function agentFrame(
+  inbound: Inbound | null,
+  job: JobSource | undefined,
+): { whileWorking: string; whenIdle?: string; after?: string } {
+  const autonomy = job?.autonomy === undefined ? '' : `${job.autonomy}\n\n`;
+  const idle = whenIdleNote(inbound);
+  return {
+    whileWorking: whileWorkingNote(inbound) + autonomy,
+    ...(idle !== undefined ? { whenIdle: idle + autonomy } : {}),
+    ...(job?.event !== undefined
+      ? { after: `\n\nTrigger event:\n\`\`\`json\n${JSON.stringify(job.event, null, 2)}\n\`\`\`` }
+      : {}),
+  };
 }
 
 /** The prompt the agent reads: the typed text, the reminders folded in front of it, and the attachments after. */

@@ -92,7 +92,9 @@ describe('Screen control card (phone)', () => {
     seed([card], false);
     const r = await mount(card);
     expect(textOf(r.root)).toContain('Needs Accessibility');
-    expect(textOf(findHost(r.root, byTestId('screen-control-note')))).toContain('will ask once');
+    expect(textOf(findHost(r.root, byTestId('screen-control-note')))).toContain(
+      'You allow it once on',
+    );
     await actAsync(() => {
       findHost(r.root, byTestId('permission-option-approve')).props['onPress']();
     });

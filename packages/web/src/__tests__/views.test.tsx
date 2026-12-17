@@ -11,7 +11,7 @@ import { useLayoutStore } from '../stores/layoutStore.js';
 import { findTab } from '../model/select.js';
 import { parseUrl, pathOf } from '../layout/tabKinds.js';
 import { chat, single } from './layoutFixtures.js';
-import { ViewCard, viewIdOfArtifact } from '../components/ViewCard.js';
+import { ViewCard } from '../components/ViewCard.js';
 import { ViewPane } from '../components/ViewPane.js';
 
 const view = (over: Partial<ViewJson> = {}): ViewJson => ({
@@ -77,10 +77,6 @@ describe('ViewCard', () => {
     wrap(<ViewCard viewId="v1" title="Which names?" chatId="c1" />);
     expect(await screen.findByTestId('view-card-error')).toHaveTextContent('no view "v1"');
     expect(screen.getByTestId('view-card-open')).toBeDisabled();
-  });
-  it('reads a view id out of a chat.artifact id', () => {
-    expect(viewIdOfArtifact('view-v1')).toBe('v1');
-    expect(viewIdOfArtifact('pad-v1')).toBeNull();
   });
 });
 

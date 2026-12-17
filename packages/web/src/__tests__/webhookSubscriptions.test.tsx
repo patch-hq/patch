@@ -2,32 +2,28 @@ import type { ComponentProps } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import type { Job } from '@patch/wire/jobs';
+import type { WebhookSubscriptionRow } from '@patch/wire/jobs';
 import { api } from '../api/rest.js';
 import { SubscribedRows } from '../chat/SubscribedRows.js';
 import { TimelineEntry } from '../chat/timeline/TimelineEntry.js';
 import { WebhookSubscriptionCard } from '../chat/timeline/WebhookSubscriptionCard.js';
 
-const SUB = {
+const SUB: WebhookSubscriptionRow = {
   id: 'j_sub',
-  name: 'Delivery updates',
-  enabled: true,
-  trigger: { type: 'webhook', group: 'g_p' },
+  description: 'Delivery updates',
   filter: 'payload.app = "Royal Mail"',
-  action: { type: 'message', chatId: 'c1', prompt: 'Delivery updates', includePayload: true },
-  ownerChatId: 'c1',
-  subscription: true,
-  createdAt: 1,
-  updatedAt: 1,
-} as unknown as Job;
+  group: { id: 'g_p', name: 'Personal messages' },
+  pending: false,
+  chatId: 'c1',
+};
 
 function wrap(node: React.ReactNode): void {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(<QueryClientProvider client={qc}>{node}</QueryClientProvider>);
 }
 
-function serve(jobs: Job[] = [SUB]): void {
-  vi.spyOn(api, 'listJobs').mockResolvedValue({ jobs });
+function serve(subscriptions: WebhookSubscriptionRow[] = [SUB]): void {
+  vi.spyOn(api, 'listWebhookSubscriptions').mockResolvedValue({ subscriptions });
   vi.spyOn(api, 'listAddresses').mockResolvedValue({ addresses: [] });
   vi.spyOn(api, 'listWebhookGroups').mockResolvedValue({
     groups: [{ id: 'g_p', name: 'Personal messages', addresses: [], jobCount: 1, createdAt: 1 }],
@@ -55,15 +51,15 @@ describe('the Subscribed row', () => {
   });
 
   it('shows nothing in a chat with no subscription, or for another chat’s', async () => {
-    serve([{ ...SUB, ownerChatId: 'other' } as Job]);
+    serve([{ ...SUB, chatId: 'other' }]);
     wrap(<SubscribedRows chatId="c1" />);
-    await waitFor(() => expect(api.listJobs).toHaveBeenCalled());
+    await waitFor(() => expect(api.listWebhookSubscriptions).toHaveBeenCalled());
     expect(screen.queryByTestId('subscribed')).toBeNull();
   });
 
   it('ends the subscription from its own button', async () => {
     serve();
-    const del = vi.spyOn(api, 'deleteJob').mockResolvedValue({});
+    const del = vi.spyOn(api, 'unsubscribeWebhook').mockResolvedValue({ state: 'gone' });
     wrap(<SubscribedRows chatId="c1" />);
     fireEvent.click(await screen.findByTestId('subscribed-end'));
     await waitFor(() => expect(del).toHaveBeenCalledWith('j_sub'));
@@ -71,38 +67,39 @@ describe('the Subscribed row', () => {
 });
 
 describe('a delivered request', () => {
-  const content =
-    'Work on your own.\n\nDelivery updates\n\nTrigger event:\n```json\n' +
-    JSON.stringify(
-      { payload: { app: 'Royal Mail' }, webhook: { id: 'a', name: 'Phone' } },
-      null,
-      2,
-    ) +
-    '\n```';
   const entry = {
     key: 'k',
     kind: 'message',
     role: 'user',
-    content,
+    content: 'Work on your own.',
     messageAt: Date.UTC(2026, 11, 12, 10, 42),
     line: {
       type: 'trigger',
       source: 'job',
-      detail: 'Work on your own.',
-      webhook: { sender: 'Phone', line: 'Delivery updates' },
-      body: content,
+      detail: 'Delivery updates',
+      event: {
+        payload: {
+          from: '"Royal Mail" &lt;no@rm.com&gt;',
+          subject: 'Out for delivery',
+          app: 'Royal Mail',
+        },
+        webhook: { id: 'a', name: 'Phone' },
+      },
+      body: 'Work on your own.',
     },
   } as never;
 
   const props = { entry, chatId: 'c1', notes: [] };
 
-  it('is the inbound row: webhook name, Automatic, the subscription line, JSON only when opened', async () => {
+  it('is the inbound row: Automatic, the subscription line, who and what about; fields when opened, JSON only on request', async () => {
     wrap(<TimelineEntry {...(props as unknown as ComponentProps<typeof TimelineEntry>)} />);
-    expect(screen.getByTestId('inbound-name')).toHaveTextContent('Phone webhook');
+    expect(screen.getByTestId('inbound-name')).toHaveTextContent('Delivery updates');
     expect(screen.getByTestId('inbound-chip')).toHaveTextContent('Automatic');
-    expect(screen.getByTestId('inbound-row')).toHaveTextContent('Delivery updates');
-    expect(screen.queryByTestId('inbound-payload')).toBeNull();
+    expect(screen.getByTestId('inbound-row')).toHaveTextContent('Royal Mail · Out for delivery');
     fireEvent.click(screen.getByTestId('inbound-toggle'));
+    expect(screen.getByTestId('event-fields')).toHaveTextContent('"Royal Mail" <no@rm.com>');
+    expect(screen.queryByTestId('inbound-payload')).toBeNull();
+    fireEvent.click(screen.getByTestId('event-raw-toggle'));
     expect(screen.getByTestId('inbound-payload').textContent).toContain('"app": "Royal Mail"');
   });
 });

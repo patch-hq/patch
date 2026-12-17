@@ -13,6 +13,7 @@ import { callChatName } from '../lib/chatTitle.js';
 
 const DEVICE_LABEL: Record<string, string> = {
   mobile: 'your phone',
+  'voice-app': 'Patch Voice',
   web: 'another browser',
   desktop: 'another computer',
 };

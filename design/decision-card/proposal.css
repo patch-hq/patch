@@ -91,3 +91,39 @@
 .dc-tick { width: 16px; height: 16px; flex: none; border: 1.5px solid var(--ink-3); border-radius: 3px; display: grid; place-items: center; color: var(--on-accent); }
 .dc-option.multi.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); background: var(--accent-tint); }
 .dc-option.multi.on .dc-tick { background: var(--accent); border-color: var(--accent); }
+
+/* Review round 2: Dismiss tooltip, Nothing to add, key hints, lightbox stepping, what the agent received. */
+.dc-dismiss { position: relative; }
+.dc-tip { position: absolute; top: calc(100% + 6px); right: 0; z-index: 5; white-space: nowrap; display: inline-flex; gap: 8px; align-items: center;
+  padding: 6px 10px; border-radius: var(--radius-sm); background: var(--ink); color: var(--bg-elevated); font-size: var(--text-min); font-weight: 400; }
+.dc-dismiss .dc-tip, .dc-dismiss.hover .dc-tip { color: var(--bg-elevated); }
+.dc-tip .k { opacity: .7; }
+.dc-skip { align-self: flex-end; min-height: 40px; padding: 0 14px; border: 1px solid var(--line-soft); border-radius: var(--radius-sm);
+  background: transparent; color: var(--ink); font: inherit; cursor: pointer; }
+.dc-foot:not(.stacked) { flex-wrap: wrap; }
+.dc-verdict .btn-chord, .dc-option .btn-chord { margin-left: auto; padding-left: 10px; opacity: .55; font-size: var(--text-min); font-weight: 400; }
+.dc-verdict button { position: relative; }
+.dc-verdict button .btn-chord { position: absolute; right: 14px; }
+.lb-nav { position: fixed; top: 50%; transform: translateY(-50%); width: 48px; height: 48px; border-radius: 999px; border: 0;
+  display: grid; place-items: center; background: rgba(0,0,0,.45); color: #fff; cursor: pointer; }
+.lb-nav.prev { left: 24px; } .lb-nav.next { right: 24px; }
+.lb-nav[disabled] { opacity: .3; cursor: default; }
+.lb-pos { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); color: #fff; font-size: var(--text-min);
+  background: rgba(0,0,0,.45); padding: 4px 10px; border-radius: 999px; }
+.dc-record .r-sent { margin-left: auto; color: var(--ink-3); font-size: var(--text-min); }
+.dc-record .r-text { margin: 6px 0 0; white-space: pre-wrap; font: inherit; color: var(--ink-2); line-height: 1.5; }
+.r-sent-fold { margin-top: 6px; }
+.r-sent-fold summary { cursor: pointer; color: var(--ink-3); font-size: var(--text-min); }
+
+/* Round 2b: note row under the options, Pad preview, records folded like system messages, queued records. */
+.dc-note-row { display: flex; gap: 8px; align-items: flex-end; }
+.dc-note-row .dc-note { flex: 1; }
+.dc-pad { align-self: flex-start; display: flex; flex-direction: column; gap: 6px; padding: 0; border: 1px solid var(--line-soft);
+  border-radius: var(--radius); background: var(--bg-elevated); overflow: hidden; cursor: pointer; width: 320px; flex-shrink: 0; }
+.dc-pad img { width: 100%; height: 180px; object-fit: cover; object-position: top; display: block; }
+.dc-pad-name { display: inline-flex; gap: 6px; align-items: center; padding: 0 10px 8px; color: var(--ink-2); font-size: var(--text-min); }
+.r-disc { margin: -6px 0 12px; }
+.r-disc-text { padding: 4px 10px 0; }
+.dc-record.queued { border-style: dashed; }
+.dc-record .r-queued { margin-left: auto; color: var(--ink-3); font-size: var(--text-min); }
+.dc-record .r-cancel { border: 0; background: transparent; color: var(--ink-3); cursor: pointer; display: grid; place-items: center; width: 24px; height: 24px; }

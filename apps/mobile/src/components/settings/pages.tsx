@@ -194,7 +194,7 @@ export const SETTINGS_PAGES: readonly SettingsPageEntry[] = [
     id: 'updates',
     title: 'Updates',
     group: 'App',
-    Page: UpdatesPage,
+    Page: () => <UpdatesPage />,
     intro: "The version you're on, and how updates arrive.",
   },
   {

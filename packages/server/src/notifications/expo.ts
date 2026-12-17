@@ -4,7 +4,7 @@
 // holds it, not this server), so a self-hosted server needs nothing in its
 // own env to wake the phone.
 
-import type { PushPayload } from './policy.js';
+import type { PushPayload, PushSound } from './policy.js';
 import type { PushBackend, PushRejection, PushSendResult } from './router.js';
 
 /**
@@ -16,6 +16,13 @@ import type { PushBackend, PushRejection, PushSendResult } from './router.js';
  */
 export const URGENT_CHANNEL_ID = 'patch_urgent_alert';
 export const URGENT_SOUND = 'patch_urgent';
+export const QUESTION_CHANNEL_ID = 'patch_question';
+export const QUESTION_SOUND = 'patch_question';
+
+const SOUND_CHANNELS: Record<PushSound, string> = {
+  urgent: URGENT_CHANNEL_ID,
+  question: QUESTION_CHANNEL_ID,
+};
 
 /** The app's channel for an ordinary push: heads-up, default sound (`apps/mobile/src/lib/push.ts`). */
 export const MESSAGES_CHANNEL_ID = 'patch_messages';
@@ -101,8 +108,8 @@ export class ExpoPushBackend implements PushBackend {
     // pocket. Every rung therefore goes at 'high'.
     const channelFields: Pick<ExpoPushMessage, 'channelId' | 'sound'> = payload.silent
       ? { channelId: 'patch_quiet', sound: null }
-      : payload.urgentSound
-        ? { channelId: URGENT_CHANNEL_ID, sound: 'default' }
+      : payload.sound
+        ? { channelId: SOUND_CHANNELS[payload.sound], sound: 'default' }
         : { channelId: MESSAGES_CHANNEL_ID };
 
     let delivered = 0;

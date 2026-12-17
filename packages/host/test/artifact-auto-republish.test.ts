@@ -6,10 +6,15 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { WireEvent } from '@patch/wire';
+import type { ArtifactTabRef, WireEvent } from '@patch/wire';
 import { ArtifactAutoRepublisher } from '../src/artifacts.js';
 
-const published = (chatId: string, artifactId: string, path: string): WireEvent =>
+const published = (
+  chatId: string,
+  artifactId: string,
+  path: string,
+  ref: ArtifactTabRef = { kind: 'artifact', chatId, artifactId },
+): WireEvent =>
   ({
     type: 'chat.artifact',
     chatId,
@@ -17,6 +22,7 @@ const published = (chatId: string, artifactId: string, path: string): WireEvent 
     title: 'Page',
     url: 'u',
     path,
+    ref,
     updatedAt: 1,
     seq: 1,
   }) as WireEvent;
@@ -64,11 +70,12 @@ describe('ArtifactAutoRepublisher', () => {
       title: 'Page',
       url: '/new?sig=x',
       path: 'page.html',
+      ref: { kind: 'artifact', chatId: 'c1', artifactId: 'aa' },
     });
   });
 
   it('ignores files that were never published, and Pad cards', async () => {
-    r.observe(published('c1', 'pad-1', 'pad'));
+    r.observe(published('c1', 'pad-1', 'pad', { kind: 'pad', padId: '1' }));
     r.observe(changed('c1', 'other.html'));
     r.observe(changed('c1', 'pad'));
     r.observe(changed('c2', 'page.html'));

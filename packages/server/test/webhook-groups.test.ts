@@ -175,20 +175,18 @@ describe('webhook groups, log, rotation, subscriptions and access', () => {
         expect(refused.status).toBe(400);
         expect(refused.body.error).toMatch(/ordinary/);
         built.jobs.delete(job.id);
-        const sub = built.jobs.create({
-          name: 'watching',
-          trigger: { type: 'webhook', address: address.id },
-          action: { type: 'message', chatId: 'c1', prompt: 'x' },
-          ownerChatId: 'c1',
-          subscription: true,
-        });
+        const sub = built.jobs.subscribe(
+          'c1',
+          { type: 'webhook', address: address.id },
+          { filter: null, line: 'watching' },
+        );
         const ok = await api('DELETE', `/api/addresses/${address.id}`);
         expect(ok.status).toBe(200);
         expect(ok.body.endedSubscriptions).toEqual([{ id: sub.id, chatId: 'c1' }]);
         expect(notices('c1')).toEqual([
           'Your subscription "watching" has ended: the webhook "Phone" was deleted.',
         ]);
-        expect(built.jobs.get(sub.id)).toBeNull();
+        expect(built.jobs.subscriptions.get(sub.id)).toBeUndefined();
         expect(built.jobs.getAddress(address.id)).toBeNull();
         expect((await api('GET', `/api/addresses/${address.id}/requests`)).status).toBe(404);
       } finally {
@@ -197,16 +195,15 @@ describe('webhook groups, log, rotation, subscriptions and access', () => {
     });
 
     it('a subscription on one address is told the sender, and its delivery says who sent it', async () => {
-      const { built, link, send, makeAddress, bearer } = await setup();
+      const { built, link, api, send, makeAddress, bearer } = await setup();
       try {
+        await api('PUT', '/api/webhook-access', { mode: 'list', chatIds: ['c1'] });
         const a = await makeAddress('Phone');
-        const sub = built.jobs.create({
-          name: 'Delivery updates',
-          trigger: { type: 'webhook', address: a.address.id },
-          action: { type: 'message', chatId: 'c1', prompt: 'Delivery updates' },
-          ownerChatId: 'c1',
-          subscription: true,
-        });
+        const sub = built.jobs.subscribe(
+          'c1',
+          { type: 'webhook', address: a.address.id },
+          { filter: null, line: 'Delivery updates' },
+        );
         const r = await send(
           `/api/webhooks/${a.address.id}`,
           { app: 'Royal Mail' },
@@ -218,12 +215,13 @@ describe('webhook groups, log, rotation, subscriptions and access', () => {
           .find((e) => e.type === 'chat.input' && e.chatId === 'c1');
         expect(input).toBeDefined();
         if (input?.type !== 'chat.input') throw new Error('no delivery');
-        expect(input.source).toEqual({
+        expect(input.source).toMatchObject({
           kind: 'job',
           jobId: sub.id,
-          webhook: { sender: 'Phone', line: 'Delivery updates' },
+          name: 'Delivery updates',
+          event: { webhook: { id: a.address.id, name: 'Phone' } },
         });
-        expect(input.message).toMatch(/"webhook":\s*\{\s*"id":\s*"a_[^"]+",\s*"name":\s*"Phone"/);
+        expect(input.message).toBe('Delivery updates');
       } finally {
         await built.app.close();
       }
@@ -274,12 +272,15 @@ describe('webhook groups, log, rotation, subscriptions and access', () => {
         expect(rb.json().results).toEqual([{ jobId: onGroup.id, status: 'filter-rejected' }]);
         const rc = await send(`/api/webhooks/${c.address.id}`, {}, bearer(c.secret));
         expect(rc.json()).toEqual({ results: [] });
-        const prompts = spawns().map((s) => (s.event as { prompt?: string }).prompt ?? '');
-        expect(prompts).toHaveLength(2);
-        const group = prompts.find((p) => p.includes('"webhook"'));
-        expect(group).toMatch(/"webhook":\s*\{\s*"id":\s*"a_[^"]+",\s*"name":\s*"Phone"/);
+        const events = spawns().map(
+          (s) => (s.event as { source?: { event?: Record<string, unknown> } }).source?.event ?? {},
+        );
+        expect(events).toHaveLength(2);
+        expect(events.find((e) => 'webhook' in e)).toMatchObject({
+          webhook: { id: a.address.id, name: 'Phone' },
+        });
         // The job on the address alone is unchanged: its event has no `webhook`.
-        expect(prompts.filter((p) => !p.includes('"webhook"'))).toHaveLength(1);
+        expect(events.filter((e) => !('webhook' in e))).toHaveLength(1);
         // The log says who each request reached.
         const log = (await api<WebhookRequestPage>('GET', `/api/webhook-groups/${g.id}/requests`))
           .body;
@@ -317,17 +318,15 @@ describe('webhook groups, log, rotation, subscriptions and access', () => {
           trigger: { type: 'webhook', group: g2.id },
           action: ACTION,
         });
-        const sub = built.jobs.create({
-          name: 'sub on g2',
-          trigger: { type: 'webhook', group: g2.id },
-          action: { type: 'message', chatId: 'c1', prompt: 'x' },
-          ownerChatId: 'c1',
-          subscription: true,
-        });
+        const sub = built.jobs.subscribe(
+          'c1',
+          { type: 'webhook', group: g2.id },
+          { filter: null, line: 'sub on g2' },
+        );
         const del = await api('DELETE', `/api/webhook-groups/${g2.id}`);
         expect(del.body.endedSubscriptions).toEqual([{ id: sub.id, chatId: 'c1' }]);
         expect(built.jobs.get(job.id)).toBeNull();
-        expect(built.jobs.get(sub.id)).toBeNull();
+        expect(built.jobs.subscriptions.get(sub.id)).toBeUndefined();
         // The address stays, and no longer lists the group.
         expect(built.jobs.getAddress(a.address.id)?.groups).toBeUndefined();
         expect(
@@ -874,14 +873,11 @@ describe('webhook groups, log, rotation, subscriptions and access', () => {
           subscription: { id: string; description: string; pending: boolean };
         };
         expect(res.pending).toBe(false);
-        const job = built.jobs.get(res.subscription.id)!;
+        const job = built.jobs.subscriptions.get(res.subscription.id)!;
         expect(job).toMatchObject({
-          enabled: true,
-          name: 'Parcel delivered',
-          ownerChatId: 'c1',
-          subscription: true,
+          line: 'Parcel delivered',
+          chatId: 'c1',
           filter: "payload.status = 'delivered'",
-          action: { type: 'message', chatId: 'c1', includePayload: true },
         });
         expect(job.expiresAt).toBeUndefined();
         const hit = await send(
@@ -922,9 +918,9 @@ describe('webhook groups, log, rotation, subscriptions and access', () => {
           description: 'Anything',
         });
         expect(upd.result).toMatchObject({ description: 'Anything', filter: 'true' });
-        expect(built.jobs.get(job.id)?.name).toBe('Anything');
+        expect(built.jobs.subscriptions.get(job.id)?.line).toBe('Anything');
         expect((await rpc('c1', 'unsubscribe', { subscription: job.id })).ok).toBe(true);
-        expect(built.jobs.get(job.id)).toBeNull();
+        expect(built.jobs.subscriptions.get(job.id)).toBeUndefined();
         // Bad filters are refused when subscribing.
         expect(
           (await rpc('c1', 'subscribe', { webhook: 'Royal Mail', filter: '(((', description: 'x' }))
@@ -962,7 +958,6 @@ describe('webhook groups, log, rotation, subscriptions and access', () => {
         });
         expect(res.message).toMatch(/asked/);
         const id = res.subscription.id;
-        expect(built.jobs.get(id)?.enabled).toBe(false);
         expect((await api('GET', `/api/webhook-subscriptions/${id}`)).body).toEqual({
           state: 'pending',
           chatId: 'c1',
@@ -979,7 +974,6 @@ describe('webhook groups, log, rotation, subscriptions and access', () => {
           chatId: 'c1',
           access: { mode: 'list', chatIds: ['c1'] },
         });
-        expect(built.jobs.get(id)?.enabled).toBe(true);
         expect((await api('GET', `/api/webhook-subscriptions/${id}`)).body.state).toBe('allowed');
         expect(notices('c1')).toEqual([
           'Your subscription "Deliveries" to the group "Deliveries" is now on: the user allowed this chat to use webhooks.',
@@ -1004,7 +998,7 @@ describe('webhook groups, log, rotation, subscriptions and access', () => {
         expect((await api('POST', `/api/webhook-subscriptions/${id2}/deny`)).body).toEqual({
           state: 'gone',
         });
-        expect(built.jobs.get(id2)).toBeNull();
+        expect(built.jobs.subscriptions.get(id2)).toBeUndefined();
         expect(notices('c2')).toEqual([
           'Your subscription "Me too" to the webhook "Royal Mail" was removed: the user did not allow this chat to subscribe.',
         ]);
@@ -1012,25 +1006,6 @@ describe('webhook groups, log, rotation, subscriptions and access', () => {
         expect((await api('POST', `/api/webhook-subscriptions/${id2}/allow`)).status).toBe(404);
         // The group's own jobs are listed against it.
         expect(built.jobs.getGroup(group.id)?.jobCount).toBe(2);
-      } finally {
-        await built.app.close();
-      }
-    });
-
-    it('goes with its chat when the chat is archived', async () => {
-      const { built, api, rpc, makeAddress } = await setup();
-      try {
-        await api('PUT', '/api/webhook-access', { mode: 'any', chatIds: [] });
-        await makeAddress('Phone');
-        const r = await rpc('c1', 'subscribe', {
-          webhook: 'Phone',
-          filter: 'true',
-          description: 'x',
-        });
-        const id = (r.result as { subscription: { id: string } }).subscription.id;
-        expect(built.jobs.get(id)).not.toBeNull();
-        built.jobs.delete(id);
-        expect(built.jobs.get(id)).toBeNull();
       } finally {
         await built.app.close();
       }

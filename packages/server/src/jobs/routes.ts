@@ -21,7 +21,6 @@ import type { Registry } from '../registry.js';
 import type { ChatRegistry } from '../chat-registry.js';
 import type { HostLink } from '../host-link.js';
 import { checkRegisteredHost, UNKNOWN_HOST_STATUS } from '../host-addressing.js';
-import { upgradeLegacyBody } from './webhook/legacy.js';
 import { ADDRESS_ID_REGEX, type AddressBook } from './webhook/addresses.js';
 import { WebhookAddressPatch } from '@patch/wire/jobs';
 import { JobCreateBody, JobPatchBody, jobFires, type JobsInterface } from './types.js';
@@ -282,7 +281,7 @@ export function registerJobRoutes(app: FastifyInstance, deps: JobRoutesDeps): vo
     '/api/jobs',
     rl,
     authed(deps.registry, async (req, reply) => {
-      const parsed = JobCreateBody.safeParse(upgradeLegacyBody(req.body));
+      const parsed = JobCreateBody.safeParse(req.body);
       if (!parsed.success) {
         return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
       }
@@ -330,7 +329,7 @@ export function registerJobRoutes(app: FastifyInstance, deps: JobRoutesDeps): vo
       if (!deps.jobs.get(req.params.id)) {
         return reply.code(404).send({ error: 'job not found' });
       }
-      const parsed = JobPatchBody.safeParse(upgradeLegacyBody(req.body));
+      const parsed = JobPatchBody.safeParse(req.body);
       if (!parsed.success) {
         return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
       }
@@ -413,7 +412,7 @@ export function registerJobRoutes(app: FastifyInstance, deps: JobRoutesDeps): vo
       let job = saved;
       const rawBody = req.body as { draft?: unknown } | undefined | null;
       if (rawBody && rawBody.draft !== undefined) {
-        const parsed = JobPatchBody.safeParse(upgradeLegacyBody(rawBody.draft));
+        const parsed = JobPatchBody.safeParse(rawBody.draft);
         if (!parsed.success) {
           return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
         }

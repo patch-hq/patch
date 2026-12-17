@@ -6,6 +6,7 @@
 // account's cloud ones through the chat's host — every one behind the same
 // interfaces the web and desktop implement.
 
+import { loggedOf } from '@patch/wire/rows';
 import { recordProblem } from './problemLog';
 import { countCallCompleted, countCallFailed, countCallStarted, countEngine } from './usageStats';
 import { devLog, traceCall } from './devLog';
@@ -380,7 +381,10 @@ let deps: DirectCallDeps = {};
  */
 function followChat(chatId: string, runtime: DirectCall, readFrom?: ReadingAt): () => void {
   const start = useChatStore.getState();
-  const from = replyStartSeq(start.timelines[chatId], isRunning(start.chats[chatId]));
+  const from = replyStartSeq(
+    loggedOf(start.timelines[chatId] ?? []),
+    isRunning(start.chats[chatId]),
+  );
   // Carrying on from another device (or an earlier line): from where it was reading.
   const baseline = readFrom !== undefined ? Math.min(from, readFrom.seq - 1) : from;
   const check = (): void => {
@@ -388,7 +392,7 @@ function followChat(chatId: string, runtime: DirectCall, readFrom?: ReadingAt): 
     const row = s.chats[chatId];
     const running = isRunning(row);
     runtime.setAgentWorking(running, running ? row?.chatStatus?.since : undefined);
-    feedAgentReply(runtime, s.timelines[chatId], baseline);
+    feedAgentReply(runtime, loggedOf(s.timelines[chatId] ?? []), baseline);
   };
   check();
   return useChatStore.subscribe(check);

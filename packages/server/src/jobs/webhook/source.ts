@@ -42,3 +42,19 @@ export function readSource(source: WebhookSource, req: WebhookRequest): string |
   }
   return undefined;
 }
+
+/** Most of a webhook event that follows the prompt; a 25 MB body must not become a 25 MB turn. */
+const EVENT_PROMPT_CAP = 20_000;
+
+/** The webhook request as the agent is shown it, whole unless it is too big for a turn. */
+export function cappedEvent(view: unknown): Record<string, unknown> {
+  const text = JSON.stringify(view);
+  if (text.length > EVENT_PROMPT_CAP) {
+    return {
+      truncated: `${text.slice(0, EVENT_PROMPT_CAP)}\n… ${text.length - EVENT_PROMPT_CAP} more characters not shown`,
+    };
+  }
+  return typeof view === 'object' && view !== null && !Array.isArray(view)
+    ? (view as Record<string, unknown>)
+    : { payload: view };
+}

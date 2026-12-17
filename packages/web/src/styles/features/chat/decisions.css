@@ -155,6 +155,9 @@
   flex: none;
   color: var(--ink-3);
 }
+.dc-ref-problem {
+  color: var(--danger);
+}
 
 .dc-draft {
   border: 1px solid var(--line);
@@ -432,4 +435,118 @@
   .waiting-decisions {
     padding: 12px 16px 0;
   }
+}
+
+/* The deck's wrapper only keeps focus on the deck; it takes no part in the layout. */
+.dc-deck {
+  display: contents;
+}
+/* The note row: the note and the button that sends it, alone or with the picks. */
+.dc-note-row {
+  flex: 1;
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+.dc-skip {
+  min-height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--text-sm);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.dc-skip:hover {
+  border-color: var(--accent);
+}
+.dc-send {
+  white-space: nowrap;
+}
+/* The number key that picks an answer, quiet at the button's far edge. */
+.dc-verdict button {
+  position: relative;
+}
+.dc-verdict button .btn-chord {
+  position: absolute;
+  right: 14px;
+  opacity: 0.55;
+  font-size: var(--text-min);
+  font-weight: 400;
+}
+.dc-option .btn-chord {
+  margin-left: auto;
+  padding-left: 10px;
+  opacity: 0.55;
+  font-size: var(--text-min);
+  font-weight: 400;
+}
+/* A Pad named on the card: its preview, opening in a tab. */
+.dc-pad {
+  align-self: flex-start;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 320px;
+  max-width: 100%;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius);
+  background: var(--bg-elevated);
+  overflow: hidden;
+  color: inherit;
+  text-decoration: none;
+}
+.dc-pad img {
+  display: block;
+  width: 100%;
+  height: 180px;
+  object-fit: cover;
+  object-position: top;
+}
+.dc-pad-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px 8px;
+  color: var(--ink-2);
+  font-size: var(--text-min);
+}
+.dc-ref .dc-pad-name {
+  padding: 0;
+}
+.decision:focus-visible,
+.decision .dc-foot button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+@media (max-width: 640px) {
+  .dc-note-row {
+    flex-wrap: wrap;
+  }
+  .dc-note-row .dc-note {
+    flex-basis: 100%;
+  }
+  .dc-note-row .dc-send,
+  .dc-note-row .dc-skip {
+    flex: 1;
+    justify-content: center;
+  }
+}
+.dc-record-wrap .dc-record {
+  margin-bottom: 0;
+}
+.dc-record-wrap .system-context-group {
+  margin: 2px 0 12px;
+}
+.dc-record.queued {
+  border-style: dashed;
+}
+.dc-record .r-queued {
+  margin-left: auto;
+  color: var(--ink-3);
+  font-size: var(--text-min);
 }

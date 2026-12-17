@@ -17,6 +17,7 @@
 // One socket PER HOST: attaching a second socket for the same host closes the
 // older; a socket for a different host is independent.
 
+import { forHostProtocol } from './legacy-job-source.js';
 import { HOST_PING_INTERVAL_MS, HOST_SILENCE_TIMEOUT_MS } from './host-away.js';
 import type WebSocket from 'ws';
 import type { Logger } from 'pino';
@@ -25,7 +26,6 @@ import {
   encode,
   isInboxEvent,
   isOutboxEvent,
-  OUT_OF_BAND_SEQ,
   type ChatForkRequestEvent,
   type ChatInputEvent,
   type ChatSideRequestEvent,
@@ -475,7 +475,6 @@ export class InboundHostLink implements HostLink {
             code: 'record_refused',
             message: said,
           },
-          seq: OUT_OF_BAND_SEQ,
         };
         fanOut(this.eventHandlers, notice, null, (err) =>
           this.opts.logger.error({ err: err.message, type: notice.type }, 'event handler threw'),
@@ -707,7 +706,6 @@ export class InboundHostLink implements HostLink {
             ? "This chat's host is not known to the server. Message not sent."
             : `This chat's host is not known to the server (${names.join(' or ')} offline). Message not sent.`,
       },
-      seq: OUT_OF_BAND_SEQ,
       forSurfaceId: surfaceId,
     };
     fanOut(this.eventHandlers, notice, null, (err) =>
@@ -733,6 +731,7 @@ export class InboundHostLink implements HostLink {
     event: WireEvent,
     opts?: { direct?: boolean },
   ): boolean {
+    event = forHostProtocol(event, this.hostProtocol(hostId));
     if (
       (event.type === 'chat.input' ||
         event.type === 'chat.fork_request' ||

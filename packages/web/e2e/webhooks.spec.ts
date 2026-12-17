@@ -130,17 +130,13 @@ type Fake = ReturnType<typeof seed>;
 const json = (route: Route, body: unknown, status = 200) =>
   route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
 
-const SUB_JOB = {
+const SUB_ROW = {
   id: 'j_sub',
-  name: 'Delivery updates from Royal Mail, Evri and DPD',
-  enabled: true,
-  trigger: { type: 'webhook', group: 'g_p' },
+  description: 'Delivery updates from Royal Mail, Evri and DPD',
   filter: 'payload.app in ["Royal Mail","Evri","DPD"]',
-  action: { type: 'message', chatId: 'chat_webhook_sub', prompt: 'x', includePayload: true },
-  ownerChatId: 'chat_webhook_sub',
-  subscription: true,
-  createdAt: 1,
-  updatedAt: 1,
+  group: { id: 'g_p', name: 'Personal messages' },
+  pending: false,
+  chatId: 'chat_webhook_sub',
 };
 
 async function serve(page: Page, f: Fake, opts: { subscribed?: boolean } = {}): Promise<void> {
@@ -153,8 +149,9 @@ async function serve(page: Page, f: Fake, opts: { subscribed?: boolean } = {}): 
     const view = (a: Address) => ({ ...a });
     if (method !== 'GET') f.writes.push({ method, path, body });
 
-    if (path === '/api/jobs' && method === 'GET') {
-      return json(route, { jobs: opts.subscribed === false ? [] : [SUB_JOB] });
+    if (path === '/api/jobs' && method === 'GET') return json(route, { jobs: [] });
+    if (path === '/api/webhook-subscriptions' && method === 'GET') {
+      return json(route, { subscriptions: opts.subscribed === false ? [] : [SUB_ROW] });
     }
     if (path === '/api/addresses' && method === 'GET')
       return json(route, { addresses: f.addresses.map(view) });
@@ -246,12 +243,12 @@ async function serve(page: Page, f: Fake, opts: { subscribed?: boolean } = {}): 
       return json(route, f.access);
     }
     m = /^\/api\/webhook-subscriptions\/([^/]+)(?:\/(allow|deny))?$/.exec(path);
+    if (m && method === 'DELETE') return json(route, { state: 'gone' });
     if (m) {
       if (m[2] === 'allow') f.sub.state = 'allowed';
       if (m[2] === 'deny') f.sub.state = 'gone';
       return json(route, { state: f.sub.state, chatId: 'chat_webhook_sub' });
     }
-    if (path.startsWith('/api/jobs/') && method === 'DELETE') return json(route, {});
     return route.fallback();
   });
 }
@@ -517,19 +514,32 @@ test.describe('in a chat', () => {
     await page.screenshot({ path: `${SHOTS}/chat-open-1400.png` });
   });
 
-  test('a delivered request is an Automatic webhook row with the JSON only when opened', async ({
+  test('a delivered request is an Automatic row naming the subscription: fields when opened, the request on demand', async ({
     page,
   }) => {
     await serve(page, seed());
     await page.goto(CHAT);
     const row = page.getByTestId('inbound-row');
-    await expect(page.getByTestId('inbound-name')).toHaveText('Phone webhook', { timeout: 15_000 });
+    await expect(page.getByTestId('inbound-name')).toHaveText(
+      'Delivery updates from Royal Mail, Evri and DPD',
+      { timeout: 15_000 },
+    );
     await expect(page.getByTestId('inbound-chip')).toHaveText('Automatic');
-    await expect(row).toContainText('Delivery updates from Royal Mail, Evri and DPD');
-    await expect(page.getByTestId('inbound-payload')).toHaveCount(0);
+    await expect(row).toContainText('Royal Mail · Out for delivery');
+    await expect(page.getByTestId('event-fields')).toHaveCount(0);
     await page.screenshot({ path: `${SHOTS}/chat-1400.png` });
     await page.getByTestId('inbound-toggle').click();
-    await expect(page.getByTestId('inbound-payload')).toContainText('"title": "Out for delivery"');
+    await expect(page.getByTestId('event-fields')).toContainText(
+      '"Royal Mail" <noreply@royalmail.com>',
+    );
+    await expect(page.getByTestId('event-fields')).toContainText(
+      'Your parcel from Lakeland is out for delivery',
+    );
+    await expect(page.getByTestId('inbound-payload')).toHaveCount(0);
+    await page.getByTestId('event-raw-toggle').click();
+    await expect(page.getByTestId('inbound-payload')).toContainText(
+      '"subject": "Out for delivery"',
+    );
     await expect(page.getByTestId('inbound-payload')).not.toContainText('"headers"');
   });
 });

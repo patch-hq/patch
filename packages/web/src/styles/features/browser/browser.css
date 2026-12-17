@@ -511,3 +511,9 @@
   background: var(--ink-2);
   color: var(--bg-elevated);
 }
+
+/* Waiting on a system permission: the steps are the point, so they wrap rather than cut off. */
+.browser-bar-what.wraps {
+  white-space: normal;
+  overflow: visible;
+}

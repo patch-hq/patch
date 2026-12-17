@@ -50,6 +50,7 @@ import {
 } from '../lib/voiceCall';
 import { useExperimental } from '../stores/settingsStore';
 import { callVideoSupport, flipCallCamera, startCallCamera, stopCallVideo } from '../lib/callVideo';
+import { callChatHref, onCallScreen } from '../lib/appVariant';
 import { callChatName, formatElapsed } from '../lib/callStatus';
 import { useCurrentRoute } from '../lib/currentRoute';
 import { fonts, radii, useTheme, type ThemeColors } from '../lib/theme';
@@ -136,7 +137,7 @@ export function CallStrip(): React.ReactElement | null {
   if (!session) return null;
 
   const failed = error !== null;
-  const onCallChat = pathname === `/chats/${encodeURIComponent(session.chatId)}`;
+  const onCallChat = onCallScreen(pathname, session.chatId);
   const view = callBarView({
     connecting: phase === 'connecting',
     reconnecting: reconnectingSince !== null && !failed,
@@ -187,7 +188,7 @@ export function CallStrip(): React.ReactElement | null {
         ) : (
           <Pressable
             testID="call-title"
-            onPress={() => router.navigate(`/chats/${session.chatId}`)}
+            onPress={() => router.navigate(callChatHref(session.chatId))}
             accessibilityRole="link"
             accessibilityLabel={`Go to ${title}`}
             style={{ flex: 1, minWidth: 0 }}

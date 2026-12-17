@@ -65,6 +65,7 @@ const KIND_LABEL: Record<string, string> = {
   web: 'Web',
   desktop: 'Desktop',
   mobile: 'Android',
+  'voice-app': 'Patch Voice',
   terminal: 'Terminal',
   'voice-device': 'Voice device',
   screen: 'Screen',

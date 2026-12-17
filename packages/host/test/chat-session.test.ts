@@ -311,6 +311,16 @@ describe('ChatSession', () => {
     expect(session.state).toBe('busy');
   });
 
+  it('says what a message is in front of it and after it, keeping a leading command first, without changing what the ledger holds', async () => {
+    const { session, procs, ledger } = harness();
+    await session.send({ localId: 'a', content: '/triage\n\ngo' }, 'normal', {
+      whenIdle: 'Automatic:\n\n',
+      after: '\n\nEvent',
+    });
+    expect(procs[0]!.sent.map((m) => m.content)).toEqual(['/triage Automatic:\n\ngo\n\nEvent']);
+    expect(ledger.in('handed')[0]?.content).toBe('/triage\n\ngo');
+  });
+
   it('re-acks a localId it already holds without running it again', async () => {
     const { session, procs } = harness();
     expect(await session.send({ localId: 'a', content: '1' })).toBe('accepted');

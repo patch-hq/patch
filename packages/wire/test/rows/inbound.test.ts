@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import type { WireEvent } from '../../src/index.js';
-import { describeLine } from '../../src/rows/describeLine.js';
 import {
   inboundChip,
   inboundItems,
@@ -8,6 +7,7 @@ import {
   inboundOf,
   inboundSource,
   inboundSummary,
+  lineOf,
   rowsOf,
   type EntryRow,
 } from '../../src/rows/index.js';
@@ -140,63 +140,90 @@ describe('inboundNames', () => {
   });
 });
 
-describe('a subscription delivery', () => {
+describe('a webhook delivery', () => {
   const event = {
-    payload: { app: 'Royal Mail', text: 'Out for delivery' },
+    payload: {
+      from: '"Amazon.co.uk" &lt;auto-confirm@amazon.co.uk&gt;',
+      subject: 'Ordered: &#8216;Toy Poodle&#8217; &amp; 1 more',
+      snippet: 'Arriving Friday',
+    },
     headers: {},
     webhook: { id: 'a_phone', name: 'Phone' },
   };
-  const content = `Work on your own.\n\nDelivery updates\n\nTrigger event:\n\`\`\`json\n${JSON.stringify(event, null, 2)}\n\`\`\``;
   const delivery = {
     line: {
       type: 'trigger' as const,
       source: 'job' as const,
-      detail: 'Work on your own.',
-      webhook: { sender: 'Phone', line: 'Delivery updates' },
-      body: content,
+      detail: 'Gift deliveries',
+      event,
+      body: 'Work on your own.',
     },
   };
 
-  it('is an Automatic webhook row naming the sender, with the subscription line as its summary', () => {
+  it('is an Automatic row named by the subscription, summarised by who sent it and what about', () => {
     const i = inboundOf(delivery);
-    expect(i).toMatchObject({ kind: 'automatic', webhook: true, what: 'Phone webhook' });
+    expect(i).toMatchObject({ kind: 'automatic', what: 'Gift deliveries' });
     expect(inboundChip(i!)).toBe('Automatic');
-    expect(inboundSummary(i!)).toBe('Delivery updates');
+    expect(inboundSummary(i!)).toBe('Amazon.co.uk · Ordered: ‘Toy Poodle’ & 1 more');
   });
 
-  it('opens to the request payload and nothing else', () => {
+  it('opens to the fields, decoded, and the request body whole', () => {
     const i = inboundOf(delivery);
-    expect(i?.kind === 'automatic' && JSON.parse(i.body)).toEqual(event.payload);
-  });
-
-  it('is still the delivery once the chat has unsubscribed: the line says what it was', () => {
-    // Nothing else is passed in: the row never looks at the chat's subscriptions.
-    expect(inboundOf(delivery)).toMatchObject({
-      what: 'Phone webhook',
-      detail: 'Delivery updates',
+    expect(i?.kind === 'automatic' && i.event).toMatchObject({
+      sender: 'Phone',
+      from: '"Amazon.co.uk" <auto-confirm@amazon.co.uk>',
+      preview: 'Arriving Friday',
     });
+    expect(i?.kind === 'automatic' && JSON.parse(i.event!.raw)).toEqual(event.payload);
   });
 
-  it('keeps a body that is not whole JSON as it came', () => {
-    const cut = {
-      line: { ...delivery.line, body: 'x\n\nTrigger event:\n```json\n{"payload": {"a"' },
-    };
-    expect(inboundOf(cut)).toMatchObject({ body: '{"payload": {"a"' });
+  it('is told to the agent as the webhook that sent it', () => {
+    expect(inboundSource(inboundOf(delivery)!)).toBe('Phone webhook');
   });
 
-  it('is described as the same row on a surface that draws the line', () => {
-    expect(
-      describeLine(delivery.line, { clock: String, reset: String, approval: String }),
-    ).toMatchObject({
-      icon: 'eye',
-      label: 'Phone webhook',
-      detail: 'Delivery updates',
-    });
+  it('shows no fields for a request that has none to show', () => {
+    const i = inboundOf({ line: { ...delivery.line, event: { payload: { n: 1 } } } });
+    expect(i).toMatchObject({ what: 'Gift deliveries', event: { raw: '{\n  "n": 1\n}' } });
+    expect(i).not.toHaveProperty('detail');
   });
 
   it('leaves a plain job fire as it was', () => {
-    const i = inboundOf({ line: { type: 'trigger', source: 'job', detail: 'x', body: content } });
+    const { event: _, ...plain } = delivery.line;
+    const i = inboundOf({ line: { ...plain, detail: 'x' } });
     expect(i).toMatchObject({ kind: 'automatic', what: 'Job fired' });
-    expect(i).not.toHaveProperty('webhook');
+    expect(i).not.toHaveProperty('event');
+  });
+});
+
+describe('a webhook delivery stored before the line carried its event', () => {
+  const request = { payload: { subject: 'Hi' }, webhook: { id: 'a_phone', name: 'Phone' } };
+  const stored = (body: string) =>
+    lineOf({
+      type: 'chat.message',
+      chatId: 'c1',
+      role: 'user',
+      content: body,
+      seq: 1,
+      line: {
+        type: 'trigger',
+        source: 'job',
+        detail: 'Work on your own.',
+        webhook: { sender: 'Phone', line: 'Delivery updates' },
+        body,
+      },
+    });
+
+  it('is read from the request in its text', () => {
+    const body = `Work on your own.\n\nTrigger event:\n\`\`\`json\n${JSON.stringify(request, null, 2)}\n\`\`\``;
+    expect(inboundOf({ line: stored(body)! })).toMatchObject({
+      what: 'Delivery updates',
+      detail: 'Hi',
+      event: { sender: 'Phone', subject: 'Hi' },
+    });
+  });
+
+  it('keeps only the sender when the request was cut', () => {
+    const cut = 'x\n\nTrigger event:\n```json\n{"payload": {"a"';
+    expect(inboundOf({ line: stored(cut)! })).toMatchObject({ event: { sender: 'Phone' } });
   });
 });

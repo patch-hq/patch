@@ -18,6 +18,7 @@ import {
 } from './call-model.js';
 import { z } from 'zod';
 import { openEnum } from './openEnum.js';
+import { isVoiceAppAddress } from './voice-app-allowed.js';
 import { DecisionAction, DecisionView } from './decisions.js';
 import {
   HostMemorySyncEvent,
@@ -396,15 +397,11 @@ export const ChatInFlight = z
 export type ChatInFlight = z.infer<typeof ChatInFlight>;
 
 /**
- * Sentinel `seq` for an out-of-band `chat.error` — one emitted by the host
- * outside any known chat context (e.g. a spawn-time `folder_not_found`, where
- * the chat was never registered because folder validation failed). Negative so
- * surfaces never mistake it for a replayable per-chat stream event (those are
- * always `>= 0`). This is the ONLY case where a wire `seq` may be negative; all
- * real stream events use the per-chat monotonic counter. See
- * `02-host.md` / `12-error-and-offline.md` (out-of-band control errors).
+ * Peers below protocol 14 write and require `seq: -1` on a `chat.error` that is
+ * not part of a chat's stream. Read as absent and written back as -1; delete
+ * with the protocol minimums that are below 14.
  */
-export const OUT_OF_BAND_SEQ = -1;
+export const UNREPLAYABLE_SEQ = -1;
 
 /**
  * Discriminator for `chat.error` payloads. The codes are stable and
@@ -462,6 +459,10 @@ export const ChatErrorCode = openEnum([
   // message names the offending field and value, because a frame silently
   // dropped at the ingress is indistinguishable from an edit that did not save.
   'invalid_frame',
+  // The server could not decode a frame this surface sent; the message names the field.
+  'bad_client_frame',
+  // spec/07 § Voice-only app — a voice-only app's credential sent something it is not given.
+  'forbidden',
   // spec/02 § Optional components — a component operation named a component
   // that host does not offer. Named, never ignored.
   'component_not_offered',
@@ -1472,6 +1473,18 @@ export type BlobImageSource = {
 // `patch.artifact.publish_response`), and then stamps this SLIM event into the
 // chat's stream. The event never carries the page body — surfaces fetch the
 // published URL — so replay stays cheap.
+/** The tab a `chat.artifact` card opens; the same shape as the web's tab refs. */
+export const ArtifactTabRef = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('artifact'),
+    chatId: z.string().min(1),
+    artifactId: z.string().min(1),
+  }),
+  z.object({ kind: z.literal('pad'), padId: z.string().min(1) }),
+  z.object({ kind: z.literal('view'), chatId: z.string().min(1), viewId: z.string().min(1) }),
+]);
+export type ArtifactTabRef = z.infer<typeof ArtifactTabRef>;
+
 export const ChatArtifactEvent = z
   .object({
     type: z.literal('chat.artifact'),
@@ -1483,6 +1496,8 @@ export const ChatArtifactEvent = z
     url: z.string().min(1),
     /** Source file (chat-folder-relative) the artifact was published from. */
     path: z.string().min(1),
+    /** The tab the card opens. Absent on cards an older host stamped; `artifactRefOf` reads those from `url`. */
+    ref: ArtifactTabRef.optional(),
     updatedAt: z.number().int().nonnegative(),
     seq: z.number().int().nonnegative(),
     ...nativeRefField,
@@ -2653,13 +2668,12 @@ export const ChatErrorEvent = z
         provider: ProviderError.optional(),
       })
       .strict(),
-    /**
-     * Per-chat monotonic seq for replayable errors, OR `OUT_OF_BAND_SEQ` (-1)
-     * for a spawn-time / no-chat-context control error that surfaces must not
-     * treat as a replayable stream event. `chat.error` is the only event whose
-     * seq may be negative — see `OUT_OF_BAND_SEQ`.
-     */
-    seq: z.number().int().gte(OUT_OF_BAND_SEQ),
+    /** The error's place in the chat's replayable stream; absent for one raised outside any chat's stream. */
+    seq: z
+      .number()
+      .int()
+      .min(UNREPLAYABLE_SEQ)
+      .transform((v) => (v === UNREPLAYABLE_SEQ ? undefined : v)),
     /**
      * The canonical seq of the persisted `chat.message` (role user) this
      * error terminates, when the host knows it (an in-flight turn always
@@ -3061,6 +3075,11 @@ export const SharedSettings = z
     managerPrompt: z.string().min(1).default(DEFAULT_MANAGER_PROMPT),
     /** The absolute folder on the home host the Manager works in; `''` is the default `~/.patch/threads/manager`. */
     managerFolder: z.string().default(''),
+    /** The address Patch Voice reaches this server at (spec/07 § Voice-only app): an https URL, or loopback http for a local stack. `''` is unset, and the pairing code's address is used. */
+    voiceAppAddress: z
+      .string()
+      .refine(isVoiceAppAddress, 'The Voice-only app address must be an https URL')
+      .default(''),
     /** The Manager's own bounded context window (spec/06 § Bounded context): a fresh session after this many messages, carrying half. */
     managerContextWindow: z.number().int().positive(),
     /**
@@ -3597,6 +3616,7 @@ export const DEFAULT_SHARED_SETTINGS: SharedSettings = {
   managerWakeIntervalMinutes: 30,
   managerPrompt: DEFAULT_MANAGER_PROMPT,
   managerFolder: '',
+  voiceAppAddress: '',
   managerContextWindow: 80,
   sweepEnabled: false,
   sweepIntervalMinutes: 30,
@@ -5006,7 +5026,13 @@ export const ChatInputSource = z.discriminatedUnion('kind', [
     .object({
       kind: z.literal('job'),
       jobId: z.string().min(1),
-      /** Set when the fire is a subscription or watch delivering a webhook request. */
+      /** The job's name, or the line a chat's subscription gave: what the row says started the turn. */
+      name: z.string().optional(),
+      /** The job's autonomy prompt. The host puts it in front of the message the agent reads; the record's message does not carry it. */
+      autonomy: z.string().optional(),
+      /** The webhook request that fired it, whole. The host shows it to the agent after the message. */
+      event: z.record(z.string(), z.unknown()).optional(),
+      /** Sent to a host below protocol 14, which draws the row from it; nothing newer reads it. */
       webhook: WebhookDelivery.optional(),
     })
     .strict(),
@@ -5034,6 +5060,8 @@ export const ChatInputSource = z.discriminatedUnion('kind', [
     .strict(),
 ]);
 export type ChatInputSource = z.infer<typeof ChatInputSource>;
+/** A job's fire into a chat, as the server's dispatcher stamped it. */
+export type JobSource = Extract<ChatInputSource, { kind: 'job' }>;
 
 export const ChatInputEvent = z
   .object({
@@ -5310,6 +5338,8 @@ export const ChatSpawnRequestEvent = z
     ...hostIdField,
     folder: z.string().min(1),
     prompt: z.string().optional(),
+    /** What sent the first message, when it was not a person: the server's job dispatcher. */
+    source: ChatInputSource.optional(),
     parentChatId: z.string().min(1).optional(),
     name: z.string().optional(),
     /**

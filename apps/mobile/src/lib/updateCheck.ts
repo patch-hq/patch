@@ -14,6 +14,7 @@
 
 import * as Updates from 'expo-updates';
 import { apiUrl } from '../config';
+import { apkSidecar } from './appVariant';
 import { mobileBuildInfo } from './buildInfo';
 import { store } from './credential';
 import { updateSource, updateSourceProblem } from './updateSource';
@@ -32,7 +33,7 @@ export function recordUpdateCheck(nowIso: string): void {
   store().set(LAST_CHECKED_KEY, nowIso);
 }
 
-/** The APK the box currently publishes (~/.patch-server/downloads/android-latest.json). */
+/** The APK the box currently publishes for this app (android-latest.json, or android-voice-latest.json for Patch Voice). */
 export interface PublishedApk {
   version: string;
   gitSha: string;
@@ -78,9 +79,10 @@ export interface PublishedApk {
  * "up to date".
  */
 export async function fetchPublishedApk(): Promise<PublishedApk | null> {
-  const res = await fetch(apiUrl('/api/download/android-latest.json'));
+  const { sidecar: sidecarName } = apkSidecar();
+  const res = await fetch(apiUrl(`/api/download/${sidecarName}`));
   if (res.status === 404) return null;
-  if (!res.ok) throw new Error(`android-latest.json returned HTTP ${res.status}`);
+  if (!res.ok) throw new Error(`${sidecarName} returned HTTP ${res.status}`);
   const sidecar = (await res.json()) as {
     version: string;
     gitSha: string;
