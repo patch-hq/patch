@@ -99,6 +99,14 @@ export function limitAudioError(limit: HostVoiceLimit, sessionId?: string): Audi
   return audioErrorFor(new ProviderLimitError(limit), 'voice_provider_limit', '', sessionId);
 }
 
+/**
+ * How loudly a new limit is told. Urgent only when a call has just been refused for it, which is a
+ * person blocked now; a limit read from the provider's plan blocks nothing yet.
+ */
+export function limitNoticePriority(callChatId: string | undefined): 'urgent' | 'normal' {
+  return callChatId !== undefined ? 'urgent' : 'normal';
+}
+
 /** How long a limit with no stated reset is believed before the provider is tried again. */
 export const UNKNOWN_RESET_RECHECK_MS = 15 * 60_000;
 
