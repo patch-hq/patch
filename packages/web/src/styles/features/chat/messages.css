@@ -25,10 +25,9 @@
      slack, padding back in by the same, leaving the content where it was. */
   margin-inline: calc(-1 * var(--measure-slack, 0px));
   padding-inline: var(--measure-slack, 0px);
-  /* The same goes for the top edge: the Send now hover outlines a queued
-     bubble 3px outside it, which containment cut off on the first one. */
-  margin-top: -4px;
-  padding-top: 4px;
+  /* Room for outlines drawn outside a bubble (the Send now hover is 3px out),
+     which containment cut off. Unlike padding, it leaves the turn's height alone. */
+  overflow-clip-margin: 4px;
   /* Turn separation must clearly beat the block separation INSIDE a turn
      (spec/14 § Breathing room). Assistant replies carry no bubble and no label,
      so when the two gaps are comparable, consecutive turns read as one wall of
