@@ -13,7 +13,8 @@ import { prompts } from '../promptStore.js';
 import { readTrack } from '../readTrack.js';
 import type { ChatPart } from './context.js';
 import type { RemoteHost } from '../link/remoteHost.js';
-import { count } from '@patch/wire';
+import { count, spokenTime } from '@patch/wire';
+import { accountTimeZone } from '../accountTime.js';
 
 /** Longest stretch of one message a handover note carries. */
 const HANDOVER_MESSAGE_CHARS = 4_000;
@@ -47,18 +48,33 @@ function chatLabel(chat: { name: string; folder: string }): string {
   return chat.name.trim() || basename(chat.folder) || chat.folder;
 }
 
-/** The note that tells the Manager a chat finished: where it is, and its last reply. */
+/** What a finished chat last said, and when it and the user last spoke, as its record has them. */
+export interface FinishedReply {
+  text: string;
+  /** When the reply was sent; null when the record has no time for it. */
+  at: number | null;
+  /** When the user last sent the chat a message; null when the server does not say. */
+  userAt: number | null;
+}
+
+/** The note that tells the Manager a chat finished: where it is, when it and the user last spoke, and its last reply. */
 export function managerFinishedNote(
   chat: { name: string; folder: string; chatId: string; hostName?: string | null; hostId: string },
-  reply: string,
+  reply: string | FinishedReply,
+  now: number = Date.now(),
 ): string {
+  const r = typeof reply === 'string' ? { text: reply, at: null, userAt: null } : reply;
+  const when = (at: number | null): string =>
+    at === null ? '(not in its record)' : spokenTime(at, now, accountTimeZone());
   return noteFor(
     'note.manager-finished',
     {
       chat: chat.chatId,
       host: chat.hostName ?? chat.hostId,
       folder: chat.folder,
-      reply,
+      replied: when(r.at),
+      wrote: when(r.userAt),
+      reply: r.text,
     },
     chatLabel(chat).replace(/[\]\n]/g, ' '),
   );
@@ -303,17 +319,22 @@ export class SpecialThread {
     if (state.disabled === true) return result(0, 'the Manager is disabled');
     const notes = await Promise.all(
       req.chats.map(async (chat) => {
-        let reply: string;
+        let reply: FinishedReply;
         try {
-          reply = (await this.lastAssistantText(chat, peek)) || '(no reply in its record)';
+          const last = await this.lastAssistantText(chat, peek);
+          reply = { ...last, text: last.text || '(no reply in its record)' };
         } catch (err) {
           host.logger.warn(
             { chatId: chat.chatId, err: (err as Error).message },
             'manager-finished: could not read the chat’s last reply',
           );
-          reply = `(its last reply could not be read: ${(err as Error).message})`;
+          reply = {
+            text: `(its last reply could not be read: ${(err as Error).message})`,
+            at: null,
+            userAt: null,
+          };
         }
-        return managerFinishedNote(chat, reply);
+        return managerFinishedNote(chat, reply, host.now());
       }),
     );
     try {
@@ -423,16 +444,28 @@ export class SpecialThread {
   private async lastAssistantText(
     chat: ManagerFinishedChat,
     peekFromServer: RemoteHost['peekFromServer'],
-  ): Promise<string> {
+  ): Promise<FinishedReply> {
     const peek = await peekFromServer({
       sourceChatId: SPECIAL_THREAD_IDS.manager,
       targetChatId: chat.chatId,
       limit: 1,
     });
-    const state = peek.chat_state as { lastMessages?: unknown; lastMessage?: unknown } | null;
+    const state = peek.chat_state as {
+      lastMessages?: unknown;
+      lastMessage?: unknown;
+      lastUserActivity?: unknown;
+    } | null;
     if (!state || !Array.isArray(state.lastMessages)) {
       throw new Error('the Patch server did not say what the chat last said; update the server');
     }
-    return typeof state.lastMessage === 'string' ? state.lastMessage : '';
+    const replies = (state.lastMessages as { role?: unknown; ts?: unknown }[]).filter(
+      (m) => m.role === 'assistant',
+    );
+    const ts = replies[replies.length - 1]?.ts;
+    return {
+      text: typeof state.lastMessage === 'string' ? state.lastMessage : '',
+      at: typeof ts === 'number' ? ts : null,
+      userAt: typeof state.lastUserActivity === 'number' ? state.lastUserActivity : null,
+    };
   }
 }
