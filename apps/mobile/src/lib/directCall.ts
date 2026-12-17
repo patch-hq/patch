@@ -559,7 +559,10 @@ function failLine(title: Parameters<typeof errorCopy.title>[0], detail: string):
     stage: title === 'micFailed' ? 'microphone' : 'connect',
     detail,
   });
-  if (call) call.failed = true;
+  if (call) {
+    call.failed = true;
+    useVoiceStore.getState().setCallProblem({ chatId: call.chatId, detail });
+  }
   void playCallSound('failed');
   useUiStore.getState().pushError(errorCopy.title(title), { detail });
   callSurface.endHeld();

@@ -12,6 +12,7 @@ import { AppUpdateBanner } from '../components/AppUpdateBanner';
 import { deriveChatTitle } from '../lib/labels';
 import { radii, space, TAP_TARGET, typography, useTheme } from '../lib/theme';
 import { useChatStore } from '../stores/chatStore';
+import { useRosterVersion } from '../stores/rosterIndex';
 import { useHostNames } from '../stores/presenceStore';
 import { isRunning, type ChatRow } from '../stores/types';
 import { chatSubtitle, voiceChatList } from './chatList';
@@ -179,7 +180,15 @@ export function VoiceChats(): React.ReactElement {
   const colors = useTheme();
   const router = useRouter();
   const call = useCall();
-  const chats = useChatStore((s) => s.chats);
+  // `chats` is one object the store writes to in place, so selecting it never re-renders:
+  // take a copy whenever the roster's structure, names or status move (stores/rosterIndex.ts).
+  const structure = useRosterVersion('structure');
+  const titles = useRosterVersion('titles');
+  const status = useRosterVersion('status');
+  const chats = React.useMemo(
+    () => ({ ...useChatStore.getState().chats }),
+    [structure, titles, status],
+  );
   const hostNames = useHostNames();
   const manager = chats[SPECIAL_THREAD_IDS.manager];
   const rows = React.useMemo(() => voiceChatList(chats), [chats]);

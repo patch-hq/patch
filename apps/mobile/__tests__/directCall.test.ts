@@ -279,6 +279,11 @@ describe('direct call refusals and pause', () => {
     expect(pushError).toHaveBeenCalledWith(expect.anything(), {
       detail: 'Patch has no permission to use the microphone.',
     });
+    // The reason outlives the call, so the call screen can still show it.
+    expect(useVoiceStore.getState().callProblem).toEqual({
+      chatId: 'c1',
+      detail: 'Patch has no permission to use the microphone.',
+    });
   });
 
   it('a phone with no engine and no keys has No speech engine', async () => {
