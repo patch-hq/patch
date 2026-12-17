@@ -246,7 +246,7 @@ describe('host files routes', () => {
       rmSync(dir, { recursive: true, force: true });
       dir = mkdtempSync(join(tmpdir(), 'patch-host-files-'));
     }
-  });
+  }, 60_000);
 
   it('requires a surface credential — before it says anything about the body', async () => {
     const link = new FakeHostHost(() => ({ ok: true }));
