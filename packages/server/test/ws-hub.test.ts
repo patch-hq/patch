@@ -19,6 +19,7 @@ import { turnStarted } from './support/turn-facts.js';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
+import type { TurnRecord } from '../src/record-store.js';
 import type { Job } from '../src/jobs/types.js';
 
 interface Harness {
@@ -776,15 +777,17 @@ describe('WS hub relay', () => {
         // Following the chat, so its live stream reaches this surface.
         watcher.history('chat-1');
         await new Promise((r) => setTimeout(r, 50));
-        for (const e of boundaries('chat-1')) h.hostLink.emit(e as never);
+        for (const e of boundaries('chat-1')) await h.hostLink.emit(e as never);
         await new Promise((r) => setTimeout(r, 50));
         expect(seen.map((e) => e['type'])).toEqual(['chat.message']);
         expect(seen[0]).not.toHaveProperty('nativeRef');
 
-        const store = h.built.chatLogStore;
-        expect(store.nativeRef('chat-1', 0)).toEqual(ref);
-        expect(store.read('chat-1', -1)[0]).not.toHaveProperty('nativeRef');
-        const turns = store.turns('chat-1');
+        const store = h.built.store.records;
+        expect(await store.nativeRef('chat-1', 0)).toEqual(ref);
+        expect((await store.page('chat-1', { limit: 10 })).entries[0]).not.toHaveProperty(
+          'nativeRef',
+        );
+        const { turns } = await store.turns('chat-1', { limit: 10 });
         expect(turns).toHaveLength(1);
         expect(turns[0]).toMatchObject({
           turnId: 't1',
@@ -810,10 +813,14 @@ describe('WS hub relay', () => {
           done: true,
         });
         await new Promise((r) => setTimeout(r, 50));
-        const store = h.built.chatLogStore;
-        expect(store.read('unseen', -1).map((e) => e.type)).toEqual(['chat.message']);
-        expect(store.nativeRef('unseen', 0)).toEqual(ref);
-        expect(store.turns('unseen')[0]?.ended?.outcome).toBe('completed');
+        const store = h.built.store.records;
+        expect((await store.page('unseen', { limit: 10 })).entries.map((e) => e.type)).toEqual([
+          'chat.message',
+        ]);
+        expect(await store.nativeRef('unseen', 0)).toEqual(ref);
+        expect(
+          ((await store.turns('unseen', { limit: 10 })).turns[0] as TurnRecord).ended?.outcome,
+        ).toBe('completed');
         expect(h.hostLink.sent.map((s) => s.event)).toContainEqual({
           type: 'host.record_import_ack',
           chatId: 'unseen',
@@ -846,7 +853,7 @@ describe('WS hub relay', () => {
           hostId: 'd1',
           folder: '/w',
         });
-        for (let seq = 0; seq < 10; seq++) h.hostLink.emit(say(seq));
+        for (let seq = 0; seq < 10; seq++) await h.hostLink.emit(say(seq));
         const c = await makeAuthedClient(h, user, 'srf-hist');
         const pages: Array<{ seqs: number[]; more: boolean; through: number }> = [];
         c.on('chat.history', (e) =>
@@ -897,7 +904,7 @@ describe('WS hub relay', () => {
           hostId: 'd1',
           folder: '/w',
         });
-        for (let seq = 0; seq < 3; seq++) h.hostLink.emit(say(seq));
+        for (let seq = 0; seq < 3; seq++) await h.hostLink.emit(say(seq));
         const first = await makeAuthedClient(h, user, 'srf-feed-1');
         const states: Array<{ chatId: string; feedPos?: number }> = [];
         first.on('chat.state', (e) =>
@@ -1004,7 +1011,7 @@ describe('WS hub relay', () => {
           hostId: 'd1',
           folder: '/w',
         });
-        for (let seq = 0; seq < 250; seq++) h.hostLink.emit(say(seq));
+        for (let seq = 0; seq < 250; seq++) await h.hostLink.emit(say(seq));
         const c = await makeAuthedClient(h, user, 'srf-last');
         const got: Array<{ requestId: string; first: number; last: number; more: boolean }> = [];
         c.on('chat.history', (e) => {
@@ -1167,7 +1174,7 @@ describe('WS hub relay', () => {
         createdAt: 1,
         updatedAt: 1,
       };
-      const result = h.built.jobDispatcher.dispatch(job, {}, 'cron');
+      const result = await h.built.jobDispatcher.dispatch(job, {}, 'cron');
       const chatId = result.event.chatId;
 
       const spawnedP = client.waitFor('chat.spawned');
