@@ -14,7 +14,7 @@ import { NativeEventEmitter, NativeModules, Platform } from 'react-native';
 import { useMicLevelStore } from '../stores/micLevelStore';
 
 interface PatchVoiceMicModule {
-  start: () => Promise<void>;
+  start: (takesFocus: boolean) => Promise<void>;
   stop: () => Promise<void>;
   addListener: (event: string) => void;
   removeListeners: (count: number) => void;
@@ -110,12 +110,15 @@ function serial<T>(op: () => Promise<T>): Promise<T> {
  * delivers a frame, calls `onError` (the caller ends the call and surfaces it —
  * NO FALLBACK). Audio stopping under the capture without it failing — another
  * app taking the focus, a headset coming or going — goes to `onAudioStopped`,
- * for a call's log. No-op on non-Android.
+ * for a call's log. Outside a call the capture holds audio focus, so music
+ * pauses while the user talks; `inCall` leaves the focus to Android's call.
+ * No-op on non-Android.
  */
 export function startMicCapture(
   onFrame: (pcm: Int16Array) => void,
   onError: (message: string) => void,
   onAudioStopped?: (reason: 'audio_focus_taken' | 'output_device_changed', detail: string) => void,
+  { inCall = false }: { inCall?: boolean } = {},
 ): Promise<void> {
   return serial(async () => {
     const m = getModule();
@@ -145,7 +148,7 @@ export function startMicCapture(
     });
     _sub = mine;
     try {
-      await m.start();
+      await m.start(!inCall);
     } catch (e) {
       // Nothing is capturing, so nobody will call stop: drop the subscription now
       // — this attempt's own, not a newer capture's that has replaced it since.

@@ -33,7 +33,7 @@ const EAS_PROJECT_ID = '07ef948a-199a-4689-ad8b-24d6b87300c4';
 const config: ExpoConfig = {
   name: 'Patch',
   slug: 'patch',
-  version: '0.3.9',
+  version: '0.3.10',
   icon: './assets/icon.png',
   orientation: 'portrait',
   scheme: 'patch',
@@ -225,7 +225,11 @@ const config: ExpoConfig = {
   // or takes focus), the JS reads the call's outputs from a new bridge event and
   // method, and minSdk is 29 (Android 10, matching Chrome); it must not reach a
   // 0.3.8 APK.
-  runtimeVersion: '0.3.9',
+  //
+  // 0.3.10: the microphone takes audio focus per start, and a direct call starts
+  // it without (Telecom owns the call's focus); PatchVoiceMic.start takes that
+  // flag, so this JS must not reach a 0.3.9 APK.
+  runtimeVersion: '0.3.10',
   updates: {
     // Never contacted. The app points the updater at ITS server once paired
     // (src/lib/otaUpdates.ts), and nothing checks before that: there is no
