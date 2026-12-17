@@ -18,7 +18,8 @@ import type {
   WireEvent,
 } from '@patch/wire';
 import { goalSetOpen, SPECIAL_THREAD_IDS } from '@patch/wire';
-import type { ChatRegistry } from './chat-registry.js';
+import type { ChatState } from './chat-state.js';
+import { isSnoozedAt } from './roster.js';
 import type { AccountSettings } from './settings.js';
 import { turnPhase, type TurnPhase } from './chat-status.js';
 
@@ -65,7 +66,7 @@ export type SendFinishedOutcome =
   | { outcome: 'refused'; reason: string };
 
 export interface ManagerFinishedDeps {
-  chats: ChatRegistry;
+  chats: Pick<ChatState, 'open' | 'held'>;
   settings: () => AccountSettings;
   /** The Manager's home host when it is online, else undefined. */
   managerHostId: () => string | undefined;
@@ -183,7 +184,7 @@ export class ManagerFinishedCollector {
   private isOff(): boolean {
     return (
       this.deps.settings().managerWake === 'off' ||
-      this.deps.chats.get(SPECIAL_THREAD_IDS.manager)?.disabled === true
+      this.deps.chats.held(SPECIAL_THREAD_IDS.manager)?.disabled === true
     );
   }
 
@@ -210,9 +211,15 @@ export class ManagerFinishedCollector {
     this.save();
   }
 
+  /** The Manager thread's row and the chats waiting are opened, so what is read of them next is read from their rows. */
+  private async openChats(extra: readonly string[] = []): Promise<void> {
+    const ids = [SPECIAL_THREAD_IDS.manager, ...this.pending, ...extra];
+    await Promise.all(ids.map((id) => this.deps.chats.open(id)));
+  }
+
   observe(event: WireEvent): void {
     if (event.type !== 'chat.state') return;
-    this.observeState(event);
+    void this.openChats([event.chatId]).then(() => this.observeState(event));
   }
 
   private observeState(event: ChatStateEvent): void {
@@ -251,13 +258,13 @@ export class ManagerFinishedCollector {
    */
   private eligible(chatId: string): boolean {
     if (SPECIAL_IDS.has(chatId)) return false;
-    const chat = this.deps.chats.get(chatId);
+    const chat = this.deps.chats.held(chatId);
     if (!chat) return false;
     if (chat.status !== 'active') return false;
     // As the host last said: the registry's own activity is the server's verdict.
     const activity = this.lastActivity.get(chatId);
     if (activity === 'running' || activity === 'permission') return false;
-    if (this.deps.chats.isSnoozed(chat)) return false;
+    if (isSnoozedAt(chat, this.now())) return false;
     if (chat.hidden) return false;
     // A goal keeps the chat working on its own; it is not finished yet.
     if (goalSetOpen(chat.goalSet)) return false;
@@ -266,7 +273,7 @@ export class ManagerFinishedCollector {
 
   private toChat(chatId: string): ManagerFinishedChat | undefined {
     if (!this.eligible(chatId)) return undefined;
-    const chat = this.deps.chats.get(chatId)!;
+    const chat = this.deps.chats.held(chatId)!;
     const hostName = this.deps.hostName?.(chat.hostId);
     return {
       chatId,
@@ -392,7 +399,8 @@ export class ManagerFinishedCollector {
    * something finished. Each one: retries chats held back by a delivery in
    * flight, a failed one or an offline home host.
    */
-  tick(): boolean {
+  async tick(): Promise<boolean> {
+    await this.openChats();
     if (this.isOff()) {
       this.clearPending();
       return false;
@@ -411,12 +419,14 @@ export class ManagerFinishedCollector {
   }
 
   /** Deliver what has finished so far, now (`patch threads send-finished`). */
-  sendNow(): SendFinishedOutcome {
+  async sendNow(): Promise<SendFinishedOutcome> {
+    await this.openChats();
     return this.attempt(true);
   }
 
   /** What is waiting and when the last delivery went (Settings → Manager, `patch threads finished`). */
-  status(): ManagerFinishedStatus {
+  async status(): Promise<ManagerFinishedStatus> {
+    await this.openChats();
     const waiting = this.pending.size;
     const held = waiting > 0 && !this.isOff() ? this.heldBy(false) : undefined;
     return {
@@ -428,6 +438,12 @@ export class ManagerFinishedCollector {
   }
 
   onResult(
+    event: Pick<ManagerFinishedResultEvent, 'runId' | 'delivered' | 'error' | 'recorded'>,
+  ): void {
+    void this.openChats().then(() => this.applyResult(event));
+  }
+
+  private applyResult(
     event: Pick<ManagerFinishedResultEvent, 'runId' | 'delivered' | 'error' | 'recorded'>,
   ): void {
     if (this.inFlight?.runId !== event.runId) {

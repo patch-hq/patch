@@ -21,7 +21,7 @@
 import type { Logger } from 'pino';
 import type { NotifyActions, WireEvent } from '@patch/wire';
 import { isReservedSpecialThread } from '@patch/wire';
-import type { ChatRegistry } from '../chat-registry.js';
+import type { ChatState } from '../chat-state.js';
 import type { NotificationRouter } from './router.js';
 import { turnPhase, type TurnPhase } from '../chat-status.js';
 
@@ -29,7 +29,8 @@ import { turnPhase, type TurnPhase } from '../chat-status.js';
 const ASK_USER_QUESTION = 'AskUserQuestion';
 
 export interface AwaitingPermissionNotifierDeps {
-  chats: ChatRegistry;
+  /** The chat of the frame being observed, which ingest has just opened. */
+  chats: Pick<ChatState, 'held'>;
   router: NotificationRouter;
   logger: Pick<Logger, 'info' | 'warn' | 'error'>;
 }
@@ -168,7 +169,7 @@ export class AwaitingPermissionNotifier {
     // The special threads each reach the user through their own channel.
     if (isReservedSpecialThread(chatId)) return;
 
-    const chat = this.deps.chats.get(chatId);
+    const chat = this.deps.chats.held(chatId);
     // NOTE the ordering this depends on. dd6f113 makes a chat that reaches
     // `awaiting-permission` unarchive itself, and it does so BEFORE emitting
     // the state frame (`unarchiveForNotify` then `emitState`, and

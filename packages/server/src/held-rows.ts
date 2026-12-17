@@ -1,5 +1,5 @@
 // The rows of the chats in use, and the writes that keep the roster behind them. A row is held while it is
-// recent, pinned, or has something going on; one dropped is already in the roster, or its write is in the
+// recent or has something going on; one dropped is already in the roster, or its write is in the
 // queue, which a later `open` waits for.
 
 import type { Logger } from 'pino';
@@ -17,7 +17,6 @@ export interface Held {
 
 export class HeldRows {
   private readonly rows = new Map<string, Held>();
-  private readonly pins = new Set<string>();
   /** The last write of each chat still being written, so the next waits for it. */
   private readonly tails = new Map<string, Promise<unknown>>();
   private readonly inflight = new Set<Promise<unknown>>();
@@ -51,7 +50,7 @@ export class HeldRows {
     this.rows.set(chatId, held);
     for (const oldest of this.rows.keys()) {
       if (this.rows.size <= HELD_ROWS) break;
-      if (!this.inUse(oldest) && !this.pins.has(oldest) && !this.tails.has(oldest)) {
+      if (!this.inUse(oldest) && !this.tails.has(oldest)) {
         this.rows.delete(oldest);
       }
     }
@@ -60,16 +59,6 @@ export class HeldRows {
 
   release(chatId: string): void {
     this.rows.delete(chatId);
-  }
-
-  /** Keeps a chat's row held, for the work that must answer for it without waiting, until `unpin`. */
-  pin(chatId: string): Promise<ChatSummary | undefined> {
-    this.pins.add(chatId);
-    return this.open(chatId);
-  }
-
-  unpin(chatId: string): void {
-    this.pins.delete(chatId);
   }
 
   /** Runs a write of the chat after the ones before it. */

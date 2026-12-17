@@ -66,6 +66,7 @@ export function buildChatsArea(
   );
   registerReadMarkRoutes(app, {
     registry,
+    roster: core.store.roster,
     chatState,
     chatLogStore,
     readMarks: core.readMarks,

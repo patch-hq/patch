@@ -32,7 +32,7 @@ export interface ChatRoutesDeps {
   chatState: ChatState;
   records: RecordStore;
   /** Continue a failed chat: the one gate every surface's Continue goes through (`WsHub.forwardContinue`). */
-  continueChat: (chatId: string, surfaceId: string) => boolean;
+  continueChat: (chatId: string, surfaceId: string) => Promise<boolean>;
   /** A deleted chat's composer draft and its still-draft attachments go with it. */
   composerDrafts: ComposerDraftStore;
   composerAttachments: DraftAttachmentStore;

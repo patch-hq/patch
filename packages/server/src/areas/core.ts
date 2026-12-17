@@ -115,12 +115,14 @@ export async function buildCoreArea(app: FastifyInstance, opts: BuildOptions): P
   const readMarks = new ReadMarkStore({
     dataDir: accountDir,
     logger: log.child({ component: 'read-marks' }),
-    source: { lastMessageSeq: (chatId) => chatState.held(chatId)?.lastMessageSeq },
+    onUnreadable: (message) => notificationLog.add({ message, importance: 'normal' }),
   });
   chatState.connect({}, readMarks);
   // What an agent sent is new activity in its chat, so the chat is unread again.
   notificationLog.onAdd((entry) => {
-    if (entry.chatId) readMarks.markUnread([entry.chatId]);
+    if (entry.chatId) {
+      void chatState.open(entry.chatId).then((chat) => chat && readMarks.markUnread([chat]));
+    }
   });
   const chatLogStore = new ChatLogStore({
     dataDir: accountDir,

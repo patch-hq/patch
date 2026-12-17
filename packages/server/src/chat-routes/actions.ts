@@ -79,7 +79,7 @@ export function registerActionRoutes(app: FastifyInstance, deps: ChatRoutesDeps)
       if (!(await knownChat(deps, reply, req.params.id))) return reply;
       return reply
         .code(200)
-        .send({ ok: true, continued: deps.continueChat(req.params.id, auth.surfaceId) });
+        .send({ ok: true, continued: await deps.continueChat(req.params.id, auth.surfaceId) });
     }),
   );
 

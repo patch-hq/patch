@@ -18,11 +18,11 @@ import type { Job } from '../src/jobs/types.js';
 
 describe('dispatcher Mustache setup', () => {
   let dir: string | undefined;
-  afterEach(() => {
+  afterEach(async () => {
     if (dir) rmSync(dir, { recursive: true, force: true });
   });
 
-  it('keys the first fire after a restart the same as every later one, and leaves the shared module alone', () => {
+  it('keys the first fire after a restart the same as every later one, and leaves the shared module alone', async () => {
     dir = mkdtempSync(join(tmpdir(), 'patch-mustache-'));
     const link = new InProcessHostLink();
     const disp = new JobDispatcher({
@@ -42,7 +42,7 @@ describe('dispatcher Mustache setup', () => {
       createdAt: 1,
       updatedAt: 1,
     };
-    disp.dispatch(job, { task: 'Fix A/B & C' }, 'webhook');
+    await disp.dispatch(job, { task: 'Fix A/B & C' }, 'webhook');
     const spawn = link.sent.find((s) => s.event.type === 'chat.spawn_request')?.event;
     expect(spawn?.type).toBe('chat.spawn_request');
     const chatId = spawn && spawn.type === 'chat.spawn_request' ? spawn.chatId : '';

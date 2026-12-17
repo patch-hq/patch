@@ -16,10 +16,10 @@ const silentLogger = pino({ level: 'silent' });
 
 describe('CronScheduler', () => {
   let dir: string;
-  beforeEach(() => {
+  beforeEach(async () => {
     dir = mkdtempSync(join(tmpdir(), 'patch-cron-'));
   });
-  afterEach(() => {
+  afterEach(async () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
@@ -410,7 +410,7 @@ describe('CronScheduler', () => {
     await jobs.close();
   });
 
-  it('a dispatcher.dispatch() throw inside fire() is caught, logged, and recorded as dispatch-error', async () => {
+  it('a await dispatcher.dispatch() throw inside fire() is caught, logged, and recorded as dispatch-error', async () => {
     const jobs = new JobStore({ dataDir: dir, logger: silentLogger, watch: false });
     const link = new InProcessHostLink();
     const dispatcher = new JobDispatcher({

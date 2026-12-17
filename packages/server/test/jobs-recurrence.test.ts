@@ -21,7 +21,7 @@ import { hostConfirms } from './host-answer.js';
 const silentLogger = pino({ level: 'silent' });
 
 describe('nextOccurrence', () => {
-  it('answers an hourly rule at once instead of enumerating every hour since 2000', () => {
+  it('answers an hourly rule at once instead of enumerating every hour since 2000', async () => {
     const started = Date.now();
     const next = nextOccurrence(
       'FREQ=HOURLY;BYMINUTE=0',
@@ -32,7 +32,7 @@ describe('nextOccurrence', () => {
     expect(Date.now() - started).toBeLessThan(2_000);
   }, 20_000);
 
-  it('keeps the phase of a sub-daily INTERVAL (every 5th hour counted from the 2000 anchor)', () => {
+  it('keeps the phase of a sub-daily INTERVAL (every 5th hour counted from the 2000 anchor)', async () => {
     const next = nextOccurrence(
       'FREQ=HOURLY;INTERVAL=5;BYMINUTE=0',
       'UTC',
@@ -45,7 +45,7 @@ describe('nextOccurrence', () => {
     expect((next as Date).getTime()).toBeLessThanOrEqual(Date.parse('2026-10-11T05:00:00Z'));
   }, 20_000);
 
-  it('computes "every 3rd Sunday, May through August at 9am" correctly', () => {
+  it('computes "every 3rd Sunday, May through August at 9am" correctly', async () => {
     const rrule = 'FREQ=MONTHLY;BYDAY=SU;BYSETPOS=3;BYMONTH=5,6,7,8;BYHOUR=9;BYMINUTE=0';
     const after = new Date('2026-09-18T12:00:00Z');
     const next = nextOccurrence(rrule, 'Europe/London', after);
@@ -54,7 +54,7 @@ describe('nextOccurrence', () => {
     expect(next?.toISOString()).toBe('2027-05-16T08:00:00.000Z');
   });
 
-  it('tracks a DST spring-forward transition (Europe/London, 29 Mar 2026)', () => {
+  it('tracks a DST spring-forward transition (Europe/London, 29 Mar 2026)', async () => {
     const rrule = 'FREQ=WEEKLY;BYDAY=SU;BYHOUR=9;BYMINUTE=0';
     // The Sunday immediately before the transition.
     const beforeTransition = nextOccurrence(
@@ -73,20 +73,20 @@ describe('nextOccurrence', () => {
     expect(afterTransition?.toISOString()).toBe('2026-03-29T08:00:00.000Z'); // now BST (UTC+1)
   });
 
-  it('fires once on the day clocks go back, never at an instant that is not after `after`', () => {
+  it('fires once on the day clocks go back, never at an instant that is not after `after`', async () => {
     // 25 Oct 2026: 01:30 happens twice in London (00:30Z as BST, 01:30Z as GMT).
     const rrule = 'FREQ=DAILY;BYHOUR=1;BYMINUTE=30';
     const next = nextOccurrence(rrule, 'Europe/London', new Date('2026-10-25T00:45:00Z'));
     expect(next?.toISOString()).toBe('2026-10-26T01:30:00.000Z');
   });
 
-  it('returns null when the rule has no future occurrences (UNTIL in the past)', () => {
+  it('returns null when the rule has no future occurrences (UNTIL in the past)', async () => {
     const rrule = 'FREQ=WEEKLY;BYDAY=SU;BYHOUR=9;BYMINUTE=0;UNTIL=20200201T000000Z';
     const next = nextOccurrence(rrule, 'Europe/London', new Date('2026-09-18T12:00:00Z'));
     expect(next).toBeNull();
   });
 
-  it('throws InvalidRecurrenceError for a rule rrule cannot parse', () => {
+  it('throws InvalidRecurrenceError for a rule rrule cannot parse', async () => {
     expect(() =>
       nextOccurrence('FREQ=BOGUS', 'Europe/London', new Date('2026-09-18T12:00:00Z')),
     ).toThrow(InvalidRecurrenceError);
@@ -109,10 +109,10 @@ function recurrenceTrigger(
 
 describe('RecurrenceScheduler', () => {
   let dir: string;
-  beforeEach(() => {
+  beforeEach(async () => {
     dir = mkdtempSync(join(tmpdir(), 'patch-recurrence-'));
   });
-  afterEach(() => {
+  afterEach(async () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
@@ -324,7 +324,7 @@ describe('RecurrenceScheduler', () => {
     await jobs.close();
   });
 
-  it('a dispatcher.dispatch() throw is caught, logged as dispatch-error, and still re-arms', async () => {
+  it('a await dispatcher.dispatch() throw is caught, logged as dispatch-error, and still re-arms', async () => {
     const jobs = new JobStore({ dataDir: dir, logger: silentLogger, watch: false });
     const link = new InProcessHostLink();
     const dispatcher = new JobDispatcher({

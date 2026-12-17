@@ -159,6 +159,15 @@ describe('ChatState', () => {
     expect((await roster.get('old'))?.chatStatus?.state).toBe('idle');
   });
 
+  it('reads an old idle chat as host-away the moment something opens it', async () => {
+    const { state, roster } = await build();
+    await spawn(state, 'old');
+    await state.observe(chatState('old', { lastUpdated: 5 }));
+    const { state: later } = await build(roster);
+    later.connect({ awayOf: () => ({ kind: 'offline', since: NOW, hostName: 'Mac' }) });
+    expect((await later.open('old'))?.chatStatus?.state).toBe('host_offline');
+  });
+
   it('keeps a held message that expired failing, across a restart', async () => {
     const { state, roster } = await build();
     await spawn(state, 'a');

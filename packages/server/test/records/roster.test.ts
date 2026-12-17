@@ -282,14 +282,6 @@ describe('Roster', () => {
       expect(recent[0]).toBe('c449');
       expect(recent.at(-1)).toBe('c400');
     });
-
-    it('lists the newest chats a job spawned', async () => {
-      const roster = new Roster(await openDb(), () => NOW);
-      for (let i = 0; i < 5; i++)
-        await roster.upsert(row(`j${i}`, { jobId: 'job', lastUpdated: i }));
-      await roster.upsert(row('free'));
-      expect((await roster.newestOfJob('job', 2)).map((c) => c.chatId)).toEqual(['j4', 'j3']);
-    });
   });
 
   it('uses the same "never ends" snooze as the wire', () => {

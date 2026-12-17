@@ -28,7 +28,7 @@ import {
   type DeviceControlOutbound,
 } from '@patch/wire/device-control';
 import type { Registry } from './registry.js';
-import type { ChatRegistry } from './chat-registry.js';
+import type { ChatState } from './chat-state.js';
 import { mintVoiceToken } from './voice/token.js';
 import { DIAG_CLIP_MAX_BYTES, DeviceDiag, DiagError } from './device-diag.js';
 import type { Timer } from '@patch/wire';
@@ -77,7 +77,7 @@ const DEVICE_SILENCE_TIMEOUT_MS = 30_000;
 export interface DeviceControlDeps {
   logger: Logger;
   registry: Registry;
-  chatRegistry: ChatRegistry;
+  chatState: Pick<ChatState, 'open'>;
   internalToken: string;
   isHostOnline: (hostId: string) => boolean;
   recordSessionHost: (sessionId: string, hostId: string) => void;
@@ -141,7 +141,7 @@ export interface DeviceControlHandle {
   /** Devices connected right now. */
   list(): DevicePresence[];
   /** Speak an announcement on the right device(s). Returns how many it went to (0: none reachable). */
-  announce(a: Announcement): number;
+  announce(a: Announcement): Promise<number>;
   /** Tell every connected device the timers as they now stand. */
   syncTimers(timers: Timer[]): void;
   /** Tell a screen what it now shows. */
@@ -257,14 +257,14 @@ export function registerDeviceControlRoute(
     };
   };
 
-  const openSession = (
+  const openSession = async (
     socket: Socket,
     deviceId: string,
     accountId: string,
     opts: { chatId: string; conversational: boolean; speak?: string },
-  ): boolean => {
+  ): Promise<boolean> => {
     const { chatId } = opts;
-    const chat = deps.chatRegistry.get(chatId);
+    const chat = await deps.chatState.open(chatId);
     if (!chat || !deps.isHostOnline(chat.hostId)) {
       deps.logger.warn({ deviceId, chatId }, 'device-control: no online host owns the target chat');
       if (opts.conversational)
@@ -422,7 +422,7 @@ export function registerDeviceControlRoute(
                 }
                 const entry = live.get(deviceId);
                 if (entry) entry.presence.lastUsedAt = now();
-                openSession(socket, deviceId, accountId, {
+                void openSession(socket, deviceId, accountId, {
                   chatId: target(),
                   conversational: true,
                 });
@@ -597,7 +597,7 @@ export function registerDeviceControlRoute(
     }),
   );
 
-  const announce = (a: Announcement): number => {
+  const announce = async (a: Announcement): Promise<number> => {
     const reachable = [...live.values()].filter(
       (e) => e.presence.kind === 'voice-device' && !e.presence.muted,
     );
@@ -614,7 +614,7 @@ export function registerDeviceControlRoute(
     }
     let spoken = 0;
     for (const e of chosen) {
-      const ok = openSession(e.socket, e.presence.deviceId, e.accountId, {
+      const ok = await openSession(e.socket, e.presence.deviceId, e.accountId, {
         chatId: a.chatId,
         conversational: false,
         speak: a.message,

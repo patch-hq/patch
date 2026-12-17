@@ -15,14 +15,15 @@
 import type { Logger } from 'pino';
 import type { WireEvent } from '@patch/wire';
 import { BATCH_NOTIFY_CHAT_ID, isReservedSpecialThread } from '@patch/wire';
-import type { ChatRegistry } from '../chat-registry.js';
+import type { ChatState } from '../chat-state.js';
+import { isSnoozedAt } from '../roster.js';
 import type { BatchStore } from '../batch/store.js';
 import type { NotificationRouter } from './router.js';
 import { turnPhase } from '../chat-status.js';
 
 export interface BatchNotifierDeps {
   store: BatchStore;
-  chats: ChatRegistry;
+  chats: Pick<ChatState, 'open' | 'held'>;
   router: NotificationRouter;
   logger: Pick<Logger, 'info' | 'warn'>;
   now?: () => number;
@@ -55,6 +56,12 @@ export class BatchNotifier {
     this.recomputeTriggers();
   }
 
+  /** The members' chats are opened, so what is read of them next is read from their rows. */
+  private async open(extra: readonly string[] = []): Promise<void> {
+    const members = this.deps.store.current()?.members ?? [];
+    await Promise.all([...members, ...extra].map((id) => this.deps.chats.open(id)));
+  }
+
   private arm(): void {
     const batch = this.deps.store.current();
     if (!batch || batch.checkedIn) {
@@ -78,7 +85,7 @@ export class BatchNotifier {
   }
 
   private isReady(chatId: string): boolean {
-    const chat = this.deps.chats.get(chatId);
+    const chat = this.deps.chats.held(chatId);
     // A member whose chat has gone (deleted) is not something still to wait
     // on — it cannot block a check-in or an ending.
     if (!chat) return true;
@@ -88,13 +95,13 @@ export class BatchNotifier {
   /** An archived, deleted, hidden or snoozed chat is out of sight, so it can neither be
    *  waited on nor opened, and never belongs to a batch (spec/14 § Batch mode). */
   private isGone(chatId: string): boolean {
-    const chat = this.deps.chats.get(chatId);
+    const chat = this.deps.chats.held(chatId);
     if (!chat) return false;
     return (
       chat.status === 'archived' ||
       chat.status === 'deleted' ||
       chat.hidden ||
-      this.deps.chats.isSnoozed(chat)
+      isSnoozedAt(chat, this.now())
     );
   }
 
@@ -111,8 +118,10 @@ export class BatchNotifier {
   /** Observe the host's wire stream: auto-join, and recompute both triggers. */
   observe(event: WireEvent): void {
     if (event.type === 'chat.state') {
-      this.observeAutoJoin(event);
-      this.recomputeTriggers();
+      void this.open([event.chatId]).then(() => {
+        this.observeAutoJoin(event);
+        this.evaluate();
+      });
     }
   }
 
@@ -137,6 +146,10 @@ export class BatchNotifier {
    *  every relevant chat.state AND after a REST mutation (remove/opened) that
    *  could complete either. */
   recomputeTriggers(): void {
+    void this.open().then(() => this.evaluate());
+  }
+
+  private evaluate(): void {
     if (!this.deps.store.isEnabled()) {
       this.deps.store.stop();
       this.clearTimer();

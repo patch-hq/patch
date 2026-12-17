@@ -235,10 +235,15 @@ export interface DispatcherOptions {
   idGenerator?: () => string;
   pendingCapPerJob?: number;
   /**
-   * Does a chat with this id already exist on the server (per the ChatRegistry
-   * mirror)? Used by the `ensure` (upsert) action to decide spawn-vs-message.
-   * Defaults to "never exists" — callers without a registry get spawn-only
-   * behaviour, which is safe for the first fire.
+   * Settles what the four lookups below answer for these chats: after it resolves a chat the roster holds
+   * is answered from its row, and one it does not hold is answered as missing. Awaited before every
+   * decision that reads them, so "unknown" always means "not in the roster".
+   */
+  chatsReady?: (chatIds: readonly string[]) => Promise<void>;
+  /**
+   * Does a chat with this id already exist on the server? Used by the `ensure` (upsert) action to decide
+   * spawn-vs-message. Defaults to "never exists" — callers without a roster get spawn-only behaviour,
+   * which is safe for the first fire.
    */
   chatExists?: (chatId: string) => boolean;
   /**
@@ -618,6 +623,7 @@ export class JobDispatcher {
   private readonly logger: Logger;
   private readonly hostLink: HostLink;
   private readonly idGenerator: () => string;
+  private readonly chatsReady: (chatIds: readonly string[]) => Promise<void>;
   private readonly chatExists: (chatId: string) => boolean;
   /**
    * `ensure` chat ids we've already issued a spawn for this process. Guards the
@@ -670,7 +676,9 @@ export class JobDispatcher {
    */
   private readonly goneChats = new Set<string>();
   /** Re-runs the latest `continue` fire for a chat, to redo it once that chat turns out gone. */
-  private readonly refireEnsure = new Map<string, () => DispatchResult>();
+  private readonly refireEnsure = new Map<string, () => Promise<DispatchResult>>();
+  /** What waits on the roster, one thing at a time, so what it decides is decided in order. */
+  private settling: Promise<unknown> = Promise.resolve();
   /** Cap on `lastEnsureEntry`, which would otherwise grow with every chat. */
   private static readonly MAX_RETAINED_ENSURE = 500;
   private statusUnsub: (() => void) | null = null;
@@ -750,6 +758,7 @@ export class JobDispatcher {
     // queued and buffered fires are replayed in id order within a timestamp.
     this.idGenerator = opts.idGenerator ?? monotonicFactory();
     this.slotTimeoutMs = opts.slotTimeoutMs ?? DEFAULT_SLOT_TIMEOUT_MS;
+    this.chatsReady = opts.chatsReady ?? ((): Promise<void> => Promise.resolve());
     this.chatExists = opts.chatExists ?? ((): boolean => false);
     this.chatHost = opts.chatHost ?? ((): string | null => null);
     this.chatModel = opts.chatModel ?? ((): string | null => null);
@@ -777,10 +786,7 @@ export class JobDispatcher {
       lateAfterMs: opts.lateAfterMs ?? DEFAULT_LATE_AFTER_MS,
       onLate: opts.onLate,
       onHostBack: opts.onHostBack,
-      pump: () => {
-        this.flush();
-        this.drainAll();
-      },
+      pump: () => this.resume(false),
       resent: (entry) => this.releaseSlot(entry.chatId, entry.localId),
       gaveUp: (entry, error) => {
         this.writeRun(entry, { status: 'dispatch-error', error });
@@ -804,9 +810,7 @@ export class JobDispatcher {
         // Reconcile BEFORE releasing anything: the chat index is only current
         // once a host is back, so this is the first moment the server can tell
         // which of its restored slots are real.
-        this.reconcileSlots();
-        this.flush();
-        this.drainAll();
+        this.resume(true);
       }
     });
     // The run entry for every fire comes from what the host says back.
@@ -817,15 +821,13 @@ export class JobDispatcher {
     if (this.hostLink.status() === 'online') {
       // Defer to next tick so callers wiring this up have a chance to attach.
       queueMicrotask(() => {
-        this.reconcileSlots();
-        this.flush();
-        this.drainAll();
+        this.resume(true);
       });
     }
     // Held fires wait on the clock, not on a host event, so something has to
     // look at the clock. Once a minute is finer than the window's HH:MM edges.
     this.heldTimer = setInterval(() => {
-      this.releaseHeld();
+      void this.releaseHeld();
       this.outbox.checkLate();
     }, HELD_CHECK_MS);
     this.heldTimer.unref();
@@ -867,9 +869,7 @@ export class JobDispatcher {
         // The host has now said what state its chats are in, which may differ
         // from what the mirror restored from disk: settle any restored slot
         // whose chat turns out to have finished.
-        this.reconcileSlots();
-        this.flush();
-        this.drainAll();
+        this.resume(true);
       });
       return;
     }
@@ -1005,7 +1005,7 @@ export class JobDispatcher {
       { jobId: entry.jobId, chatId: entry.chatId },
       'jobs: ensure chat is gone on its host, deciding the fire again',
     );
-    refire();
+    void refire();
   }
 
   /**
@@ -1102,11 +1102,16 @@ export class JobDispatcher {
       // count one fire twice against the job's concurrency.
       // Narrowed, not cast: only `chat.input` fires are retained (see `send`),
       // and it is the one event in the union that carries a `localId`.
-      if (retry.event.type === 'chat.input') {
+      const { event } = retry;
+      if (event.type === 'chat.input') {
         const localId = `${retry.localId}-r`;
-        this.send(
-          { ...retry, localId, event: { ...retry.event, localId } },
-          { takeSlot: false, isRetry: true },
+        this.whenReady(
+          () => [chatId],
+          () =>
+            this.send(
+              { ...retry, localId, event: { ...event, localId } },
+              { takeSlot: false, isRetry: true },
+            ),
         );
       }
     }
@@ -1284,7 +1289,7 @@ export class JobDispatcher {
         this.logs.appendRun({ ...base, status: 'filter-rejected' });
         return;
       }
-      this.dispatch(follower, payload, trigger);
+      await this.dispatch(follower, payload, trigger);
     } catch (err) {
       const message = (err as Error).message;
       this.logger.error({ jobId: follower.id, err: message }, 'jobs: follower dispatch failed');
@@ -1361,16 +1366,12 @@ export class JobDispatcher {
    * wins. Null if none; `ambiguous` when different jobs tie on the highest
    * generation (no guessing).
    */
-  private sharedKeyChat(
-    keySlug: string,
-    ownJobId: string,
-  ): { chatId: string } | { ambiguous: string[] } | null {
-    const ids = this.chatLinks?.chatIds?.() ?? [];
+  /** The other jobs' chats of a subject, as [id, generation]: what `sharedKeyChat` picks among. */
+  private sharedKeyOwners(keySlug: string, ownJobId: string): Array<[string, number]> {
     const prefix = 'jobchat-j_';
     const base = `-${keySlug}`;
-    let best = -1;
-    let bestIds: string[] = [];
-    for (const id of ids) {
+    const found: Array<[string, number]> = [];
+    for (const id of this.chatLinks?.chatIds?.() ?? []) {
       if (!id.startsWith(prefix)) continue;
       const gen = /-g(\d+)$/.exec(id);
       // A slug may itself end in `-g<N>`; the generation reading is tried first,
@@ -1383,13 +1384,30 @@ export class JobDispatcher {
       for (const [owner, generation] of candidates) {
         const jobId = owner.slice('jobchat-'.length);
         if (jobId.includes('-') || jobId === ownJobId) continue;
-        if (!this.chatLive(id)) continue;
-        if (generation > best) {
-          best = generation;
-          bestIds = [id];
-        } else if (generation === best) bestIds.push(id);
+        found.push([id, generation]);
         break;
       }
+    }
+    return found;
+  }
+
+  private sharedKeyCandidates(keySlug: string, ownJobId: string): string[] {
+    return this.sharedKeyOwners(keySlug, ownJobId).map(([id]) => id);
+  }
+
+  private sharedKeyChat(
+    keySlug: string,
+    ownJobId: string,
+  ): { chatId: string } | { ambiguous: string[] } | null {
+    const prefix = 'jobchat-j_';
+    let best = -1;
+    let bestIds: string[] = [];
+    for (const [id, generation] of this.sharedKeyOwners(keySlug, ownJobId)) {
+      if (!this.chatLive(id)) continue;
+      if (generation > best) {
+        best = generation;
+        bestIds = [id];
+      } else if (generation === best) bestIds.push(id);
     }
     if (bestIds.length === 0) return null;
     const owners = new Set(bestIds.map((id) => id.slice(prefix.length - 2).split(/-/)[0]));
@@ -1406,13 +1424,30 @@ export class JobDispatcher {
     map.set(chatId, value);
   }
 
+  private appendFile(job: Job, keySlug: string | undefined): string {
+    return join(this.appendDir, `${ensureChatId(job.id, keySlug)}.json`);
+  }
+
+  private readAppendState(job: Job, keySlug: string | undefined): AppendState | undefined {
+    const file = this.appendFile(job, keySlug);
+    return existsSync(file)
+      ? (parsePersisted(readFileSync(file, 'utf8')) as AppendState)
+      : undefined;
+  }
+
+  /** The generation an append job is on now, before this fire may move it to the next. */
+  private storedGeneration(job: Job, keySlug: string | undefined): number {
+    return job.queueing?.mode === 'append'
+      ? (this.readAppendState(job, keySlug)?.generation ?? 0)
+      : 0;
+  }
+
   private appendGeneration(job: Job, keySlug: string | undefined): number {
     const q = job.queueing;
     if (q?.mode !== 'append') return 0;
     const now = this.nowMs();
-    const file = join(this.appendDir, `${ensureChatId(job.id, keySlug)}.json`);
-    let state: AppendState | undefined;
-    if (existsSync(file)) state = parsePersisted(readFileSync(file, 'utf8')) as AppendState;
+    const file = this.appendFile(job, keySlug);
+    let state = this.readAppendState(job, keySlug);
     if (
       state === undefined ||
       (q.idleTimeoutMs !== undefined && now - state.lastFireAt >= q.idleTimeoutMs) ||
@@ -1645,6 +1680,39 @@ export class JobDispatcher {
     }
   }
 
+  /** Resolves once the settling that has been asked for, and what it asks for in turn, has run. */
+  async settled(): Promise<void> {
+    let seen: Promise<unknown>;
+    do {
+      seen = this.settling;
+      await seen;
+    } while (seen !== this.settling);
+  }
+
+  /** Runs `work` once the roster has answered for the chats it reads, after what was asked before it. */
+  private whenReady(chatIds: () => readonly string[], work: () => void): void {
+    this.settling = this.settling
+      .then(() => this.chatsReady(chatIds()))
+      .then(work)
+      .catch((err) => this.logger.error({ err: (err as Error).message }, 'jobs: could not settle'));
+  }
+
+  /** A host is back or has reported: buffered fires and queues are read again, and restored slots when asked. */
+  private resume(reconcile: boolean): void {
+    this.whenReady(
+      () => [
+        ...this.slots.keys(),
+        ...this.outbox.list().map((e) => e.chatId),
+        ...this.listQueued().map((e) => e.chatId),
+      ],
+      () => {
+        if (reconcile) this.reconcileSlots();
+        this.flush();
+        this.drainAllNow();
+      },
+    );
+  }
+
   /**
    * Check restored slots against the chat index. Run when a host comes back:
    * a chat still working keeps its slot, a chat the index says has finished
@@ -1737,6 +1805,13 @@ export class JobDispatcher {
    * and the reconnect picks it up.
    */
   private drain(scope: string): void {
+    this.whenReady(
+      () => this.listQueuedForJob(scope).map((e) => e.chatId),
+      () => this.drainNow(scope),
+    );
+  }
+
+  private drainNow(scope: string): void {
     // No limit means nothing holds the queue back: the limit was removed from
     // the job while fires waited behind it, so they all go.
     const limit = this.limits.get(scope) ?? Number.POSITIVE_INFINITY;
@@ -1752,9 +1827,9 @@ export class JobDispatcher {
     }
   }
 
-  private drainAll(): void {
+  private drainAllNow(): void {
     const scopes = new Set(this.listQueued().map((e) => scopeOf(e)));
-    for (const scope of scopes) this.drain(scope);
+    for (const scope of scopes) this.drainNow(scope);
   }
 
   /**
@@ -1874,7 +1949,7 @@ export class JobDispatcher {
    * spec/08 ## Action, spec/12). `ok` / `dispatch-error` are written later,
    * from what that host reports back (## Execution model step 6).
    */
-  dispatch(job: Job, payload: unknown, trigger: RunTrigger): DispatchResult {
+  async dispatch(job: Job, payload: unknown, trigger: RunTrigger): Promise<DispatchResult> {
     // The run window comes before even the gate (spec/08 § Run window): a fire
     // outside it costs nothing but a file. A manual run is a person asking for
     // it now, so it is not held.
@@ -1886,7 +1961,42 @@ export class JobDispatcher {
     // buffered pending record — because a held fire must cost exactly one cheap
     // command and leave nothing behind.
     if (job.gate) return this.runGate(job.gate, job, payload, trigger);
-    return this.dispatchAction(job, payload, trigger);
+    return this.fire(job, payload, trigger);
+  }
+
+  /** An action's fire, once the roster has answered for the chats it may decide on. */
+  private async fire(
+    job: Job,
+    payload: unknown,
+    trigger: RunTrigger,
+    gated?: GatePassed,
+  ): Promise<DispatchResult> {
+    await this.chatsReady(this.fireChats(job, payload, gated));
+    return this.dispatchAction(job, payload, trigger, gated);
+  }
+
+  /** The chats the fire reads: its target, and for a keyed ensure the chats its subject may already have. */
+  private fireChats(job: Job, payload: unknown, gated?: GatePassed): string[] {
+    const action = job.action;
+    if (action.type === 'message') return [action.chatId];
+    if (action.type !== 'continue') return [];
+    const slug = this.keySlugOf(action.key, payload, gated);
+    if (slug === null) return [];
+    const generation = this.storedGeneration(job, slug);
+    const ids = [generation, generation + 1].map((g) => ensureChatId(job.id, slug, g));
+    return action.shareKey === true && slug !== undefined
+      ? [...ids, ...this.sharedKeyCandidates(slug, job.id)]
+      : ids;
+  }
+
+  /** The subject an ensure's key names: undefined with no key, null when the key renders empty. */
+  private keySlugOf(
+    key: string | undefined,
+    payload: unknown,
+    gated: GatePassed | undefined,
+  ): string | null | undefined {
+    if (key === undefined) return undefined;
+    return ensureChatKeySlug(Mustache.render(key, renderView(payload, gated), {}, NO_ESCAPE));
   }
 
   // -------------------------------------------------------------------------
@@ -1927,7 +2037,7 @@ export class JobDispatcher {
    * first. A fire whose job was deleted or disabled while it waited is dropped
    * with an error log — nobody asked for it to run any more.
    */
-  releaseHeld(): { released: number } {
+  async releaseHeld(): Promise<{ released: number }> {
     let released = 0;
     for (const { name, entry } of this.held.list()) {
       if (!this.jobs) throw new Error('run windows need the dispatcher to be given `jobs`');
@@ -1943,7 +2053,7 @@ export class JobDispatcher {
       if (job.window && !inRunWindow(job.window, this.nowMs())) continue;
       if (!this.held.remove(name)) continue;
       try {
-        this.dispatch(job, entry.payload, entry.trigger);
+        await this.dispatch(job, entry.payload, entry.trigger);
       } catch (err) {
         // The timer that calls this has nobody above it to catch a throw (a
         // template that will not render, say): the fire is already off the
@@ -2035,7 +2145,10 @@ export class JobDispatcher {
       // on the row the ACTION writes, so one fire is still one row — and into
       // the action's prompt as `{{gate.stdout}}` (`renderView`), so the work the
       // gate already did is not work the model has to repeat.
-      this.dispatchAction(job, payload, trigger, { gateOutput: output, gateStdout: stdout });
+      void this.fire(job, payload, trigger, { gateOutput: output, gateStdout: stdout }).catch(
+        (err) =>
+          this.logger.error({ jobId: job.id, err: (err as Error).message }, 'jobs: could not fire'),
+      );
       return;
     }
     this.logs.appendRun({
@@ -2183,10 +2296,8 @@ export class JobDispatcher {
         // The same view the prompt renders against, so a gated `continue` can
         // name its subject from what the gate found (`renderView`) rather than
         // only from what the trigger happened to carry.
-        const slug = ensureChatKeySlug(
-          Mustache.render(action.key, renderView(payload, gated), {}, NO_ESCAPE),
-        );
-        if (slug === null) {
+        const slug = this.keySlugOf(action.key, payload, gated);
+        if (slug === null || slug === undefined) {
           // NO FALLBACK (spec/08 ## Action). Collapsing onto the unkeyed chat
           // would merge unrelated subjects into one conversation — precisely
           // what the key exists to prevent — so the fire is refused and said
@@ -2223,9 +2334,7 @@ export class JobDispatcher {
         if (shared !== null) chatId = shared.chatId;
       }
       targetChatId = chatId;
-      this.retain(this.refireEnsure, chatId, () =>
-        this.dispatchAction(job, payload, trigger, gated),
-      );
+      this.retain(this.refireEnsure, chatId, () => this.fire(job, payload, trigger, gated));
       // Tagged for `▸ Automations` exactly as a spawn's chat is (spec/08 ##
       // Action, spec/14 § Sidebar). Recorded unconditionally rather than only
       // on the creating fire: `record` is idempotent on (chatId, jobId), and a
@@ -2343,7 +2452,7 @@ export class JobDispatcher {
       // ahead of this fire, so the FIFO order holds.
       for (const queuedScope of new Set(this.listQueuedForJob(job.id, true).map(scopeOf))) {
         this.limits.delete(queuedScope);
-        this.drain(queuedScope);
+        this.drainNow(queuedScope);
       }
     } else {
       this.limits.set(fireScope, limit);

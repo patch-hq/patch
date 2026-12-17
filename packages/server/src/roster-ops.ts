@@ -36,8 +36,6 @@ const S = defineStatements('roster', {
   busyOnHost: `SELECT row_json FROM chats
     WHERE host_id = :hostId AND chat_state IS NOT 'idle' AND chat_id > :after
     ORDER BY chat_id LIMIT :n`,
-  newestOfJob: `SELECT row_json FROM chats WHERE job_id = :jobId
-    ORDER BY last_updated DESC, chat_id LIMIT :n`,
   recentOnHost: `SELECT row_json, last_updated FROM chats
     WHERE host_id = :hostId AND last_updated >= :since AND last_updated <= :at
       AND NOT (last_updated = :at AND chat_id <= :after)
@@ -240,10 +238,6 @@ export const ROSTER = defineOps('roster', {
     const found = tx.get(S.bySpawnLocalId, p);
     return found === undefined ? null : readRow(found.row_json);
   },
-
-  /** The chats a job spawned that were updated last. */
-  newestOfJob: (tx, p: { jobId: string; limit: number }): Row[] =>
-    tx.all(S.newestOfJob, { jobId: p.jobId, n: p.limit }).map((r) => readRow(r.row_json)),
 
   /** A page of a host's chats that are doing something (any status but idle), by chat id. */
   busyOnHost: (tx, p: { hostId: string; after: string; limit: number }): Row[] =>

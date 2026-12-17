@@ -258,7 +258,7 @@ export function buildHostsArea(
     registry,
     hostLink,
     hostFiles,
-    chatRegistry: core.chatRegistry,
+    roster: core.store.roster,
   });
   app.addHook('onClose', async () => detachHostLog());
   registerMcpAppRoutes(app, {

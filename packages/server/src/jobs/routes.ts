@@ -18,7 +18,7 @@ import { describeRecurrence } from '@patch/wire';
 import { jobTargetsChat, type ChatJobTick } from '@patch/wire/jobs';
 import type { WireEvent } from '@patch/wire';
 import type { Registry } from '../registry.js';
-import type { ChatRegistry } from '../chat-registry.js';
+import type { Roster } from '../roster.js';
 import type { HostLink } from '../host-link.js';
 import { checkRegisteredHost, UNKNOWN_HOST_STATUS } from '../host-addressing.js';
 import { ADDRESS_ID_REGEX, type AddressBook } from './webhook/addresses.js';
@@ -40,7 +40,7 @@ export interface JobRoutesDeps {
   /** The addresses webhook jobs listen on; absent in wiring with no job store. */
   addresses?: AddressBook;
   /** Used to validate `action.message.chatId` at create/patch time (DX-M3). */
-  chatRegistry?: ChatRegistry;
+  roster: Roster;
   /** Used by /api/jobs/:id/runs and /webhooks (DX-M4). */
   jobLogs?: JobLogs;
   /** Failed runs awaiting dismissal; absent = the alert routes are not served. */
@@ -124,48 +124,25 @@ function asListEntry(
   };
 }
 
-/** Validate action.message.chatId against the in-process ChatRegistry (DX-M3). */
-function validateActionChatId(
+/** A `message` action must name a chat the roster has. */
+async function validateActionChatId(
   data: { action?: unknown },
-  registry: ChatRegistry | undefined,
-):
-  | { ok: true }
-  | { ok: false; transient: true }
-  | { ok: false; transient: false; issue: z.ZodIssue } {
+  roster: Pick<Roster, 'get'>,
+): Promise<{ ok: true } | { ok: false; issue: z.ZodIssue }> {
   const action = data.action as { type?: string; chatId?: string } | undefined;
   if (!action || action.type !== 'message') return { ok: true };
-  // Defensive: every call site passes zod-validated JobCreateBody/
-  // JobPatchBody data, where a `message` action's `chatId` is already
-  // required to be a non-empty string — this only guards the `unknown`
-  // cast above, not a real runtime possibility.
+  // A `message` action's `chatId` is already required to be a non-empty string by the body schema.
   /* v8 ignore next */
   if (typeof action.chatId !== 'string') return { ok: true };
-  // If we don't have a registry to consult (test wiring), skip — the BLOCKER
-  // path always wires one through buildAll.
-  if (!registry) return { ok: true };
-  // If the registry hasn't been seeded yet AND has zero entries, refuse to
-  // validate — better to fail closed than silently accept a typo. This is
-  // the MAJOR-M3 race-window note: the host-link seeds chats on first
-  // connect; until that completes, action.chatId must reject. Once it
-  // contains anything we trust the gate.
-  if (registry.size() === 0) {
-    // Transient, not a client error: the host-link seeds chats on first
-    // connect. Callers map this to a retryable 503 rather than a 400 — the
-    // request isn't malformed, the server just isn't ready yet.
-    return { ok: false, transient: true };
-  }
-  if (!registry.get(action.chatId)) {
-    return {
-      ok: false,
-      transient: false,
-      issue: {
-        code: z.ZodIssueCode.custom,
-        path: ['action', 'chatId'],
-        message: `action.chatId not found: ${action.chatId}`,
-      },
-    };
-  }
-  return { ok: true };
+  if (await roster.get(action.chatId)) return { ok: true };
+  return {
+    ok: false,
+    issue: {
+      code: z.ZodIssueCode.custom,
+      path: ['action', 'chatId'],
+      message: `action.chatId not found: ${action.chatId}`,
+    },
+  };
 }
 
 export function registerJobRoutes(app: FastifyInstance, deps: JobRoutesDeps): void {
@@ -285,13 +262,8 @@ export function registerJobRoutes(app: FastifyInstance, deps: JobRoutesDeps): vo
       if (!parsed.success) {
         return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
       }
-      const chatGate = validateActionChatId(parsed.data, deps.chatRegistry);
+      const chatGate = await validateActionChatId(parsed.data, deps.roster);
       if (!chatGate.ok) {
-        if (chatGate.transient) {
-          return reply.code(503).header('retry-after', '2').send({
-            error: 'chat registry not seeded yet — the host link is still coming up; retry shortly',
-          });
-        }
         return reply.code(400).send({ error: 'invalid body', issues: [chatGate.issue] });
       }
       let job;
@@ -333,13 +305,8 @@ export function registerJobRoutes(app: FastifyInstance, deps: JobRoutesDeps): vo
       if (!parsed.success) {
         return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
       }
-      const chatGate = validateActionChatId(parsed.data, deps.chatRegistry);
+      const chatGate = await validateActionChatId(parsed.data, deps.roster);
       if (!chatGate.ok) {
-        if (chatGate.transient) {
-          return reply.code(503).header('retry-after', '2').send({
-            error: 'chat registry not seeded yet — the host link is still coming up; retry shortly',
-          });
-        }
         return reply.code(400).send({ error: 'invalid body', issues: [chatGate.issue] });
       }
       let job;
@@ -416,11 +383,11 @@ export function registerJobRoutes(app: FastifyInstance, deps: JobRoutesDeps): vo
         if (!parsed.success) {
           return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
         }
-        const chatGate = validateActionChatId(parsed.data, deps.chatRegistry);
+        const chatGate = await validateActionChatId(parsed.data, deps.roster);
         if (!chatGate.ok) {
-          return reply.code(chatGate.transient ? 503 : 400).send({
-            error: chatGate.transient ? 'chat registry not seeded yet' : 'invalid body',
-            ...(chatGate.transient ? {} : { issues: [chatGate.issue] }),
+          return reply.code(400).send({
+            error: 'invalid body',
+            issues: [chatGate.issue],
           });
         }
         try {
@@ -446,7 +413,7 @@ export function registerJobRoutes(app: FastifyInstance, deps: JobRoutesDeps): vo
       const nowMs = deps.nowMs ?? ((): number => Date.now());
       const payload = { payload: { firedAt: new Date(nowMs()).toISOString() } };
       try {
-        const result = deps.dispatcher.dispatch(job, payload, 'manual');
+        const result = await deps.dispatcher.dispatch(job, payload, 'manual');
         return reply.code(200).send({ status: result.status, fireId: result.id });
       } catch (err) {
         deps.logger.error(

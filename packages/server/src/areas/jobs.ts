@@ -34,7 +34,6 @@ import { promptTextFrom } from '../prompt-text.js';
 import type { SharedSettingsService } from '../shared-settings.js';
 import type { WsHub } from '../ws-hub.js';
 import type { CoreArea } from './core.js';
-import { holdJobChats } from './job-chats.js';
 import type { NotificationsArea } from './notifications.js';
 
 /**
@@ -127,6 +126,8 @@ export function buildJobsArea(
     onHostBack: outageNotices.onHostBack,
     timeZone: () => accountZone(settings.current()),
     // `ensure` actions spawn or message by whether their persistent chat is in the mirror.
+    chatsReady: async (chatIds) =>
+      void (await Promise.all(chatIds.map((id) => chatState.open(id)))),
     chatExists: (chatId) => chatState.held(chatId) !== undefined,
     // A `message` action's host is the one its target chat lives on.
     chatHost: (chatId) => chatState.held(chatId)?.hostId ?? null,
@@ -158,9 +159,9 @@ export function buildJobsArea(
     hostLink,
     logger: log.child({ component: 'host-waker' }),
     nextRun: (jobId) => cronScheduler.nextRun(jobId),
-    hostFor: (job) =>
+    hostFor: async (job) =>
       job.action.type === 'message'
-        ? (chatState.held(job.action.chatId)?.hostId ?? null)
+        ? ((await chatState.open(job.action.chatId))?.hostId ?? null)
         : job.action.hostId,
     onFailure: ({ job, hostId, error }) => {
       void notifications.router
@@ -184,12 +185,7 @@ export function buildJobsArea(
       }
     }
   });
-  const unholdJobChats = holdJobChats({
-    chatState,
-    roster: core.store.roster,
-    jobs,
-    logger: log.child({ component: 'job-chats' }),
-  });
+
   const recurrenceScheduler = new RecurrenceScheduler({
     jobs,
     dispatcher: jobDispatcher,
@@ -226,7 +222,7 @@ export function buildJobsArea(
     registry,
     jobs: legacyJobs,
     addresses: jobs,
-    chatState,
+    roster: core.store.roster,
     jobLogs,
     jobAlerts,
     jobCounts: (jobId) => jobDispatcher.counts(jobId),
@@ -289,7 +285,7 @@ export function buildJobsArea(
     dir: join(accountDir, 'subscription-outbox'),
     hostLink,
     logger: log.child({ component: 'subscription-delivery' }),
-    chatHost: (chatId) => chatState.held(chatId)?.hostId ?? null,
+    chatHost: async (chatId) => (await chatState.open(chatId))?.hostId ?? null,
     timeZone: () => accountZone(settings.current()),
   });
   registerWebhookRoutes(app, {
@@ -333,7 +329,6 @@ export function buildJobsArea(
 
   app.addHook('onClose', async () => {
     unwatchSections();
-    unholdJobChats();
     hostWaker.stop();
     delivery.close();
     cronScheduler.stop();

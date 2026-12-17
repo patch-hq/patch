@@ -3,7 +3,7 @@
 
 import type { WireEvent } from '@patch/wire';
 import { QUESTION_TOOL, type ChatLogStore } from './chat-log-store.js';
-import type { ChatRegistry } from './chat-registry.js';
+import type { ChatSummary } from './chat-summary.js';
 
 /**
  * The requests on a chat still open for `branchId` (the active branch when
@@ -13,7 +13,7 @@ import type { ChatRegistry } from './chat-registry.js';
 export function pendingRequests(
   store: Pick<ChatLogStore, 'openRequests'>,
   chatId: string,
-  row: ReturnType<ChatRegistry['get']>,
+  row: ChatSummary | undefined,
   branchId?: string,
 ): WireEvent[] {
   const activeBranchId = row?.activeBranchId ?? undefined;

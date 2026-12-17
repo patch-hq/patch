@@ -46,14 +46,14 @@ function runs(dir: string): Array<Record<string, unknown>> {
 
 describe('script action', () => {
   let dir: string;
-  beforeEach(() => {
+  beforeEach(async () => {
     dir = mkdtempSync(join(tmpdir(), 'patch-script-'));
   });
-  afterEach(() => {
+  afterEach(async () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  it('fires as a job.exec_request carrying the command and the default timeout', () => {
+  it('fires as a job.exec_request carrying the command and the default timeout', async () => {
     const link = new InProcessHostLink();
     const disp = new JobDispatcher({
       dataDir: dir,
@@ -62,7 +62,7 @@ describe('script action', () => {
       logger: silentLogger,
       idGenerator: () => 'fire1',
     });
-    const result = disp.dispatch(scriptJob(), { firedAt: '2026-01-01' }, 'cron');
+    const result = await disp.dispatch(scriptJob(), { firedAt: '2026-01-01' }, 'cron');
     expect(result.status).toBe('sent');
     const sent = link.sent.find((s) => s.event.type === 'job.exec_request');
     expect(sent).toBeDefined();
@@ -78,8 +78,8 @@ describe('script action', () => {
     disp.close();
   });
 
-  it('carries the trigger event to a host that takes it, and not to one that does not', () => {
-    const fire = (takes: boolean) => {
+  it('carries the trigger event to a host that takes it, and not to one that does not', async () => {
+    const fire = async (takes: boolean) => {
       const link = new InProcessHostLink();
       const disp = new JobDispatcher({
         dataDir: dir,
@@ -89,18 +89,18 @@ describe('script action', () => {
         idGenerator: () => `fire-${String(takes)}`,
         hostTakesPayload: (hostId) => takes && hostId === 'd1',
       });
-      disp.dispatch(scriptJob(), { payload: { action: 'opened' }, now: 'x' }, 'webhook');
+      await disp.dispatch(scriptJob(), { payload: { action: 'opened' }, now: 'x' }, 'webhook');
       const sent = link.sent.find((s) => s.event.type === 'job.exec_request');
       disp.close();
       return sent?.event.type === 'job.exec_request' ? sent.event : undefined;
     };
-    expect(fire(true)?.payload).toEqual({ payload: { action: 'opened' }, now: 'x' });
+    expect((await fire(true))?.payload).toEqual({ payload: { action: 'opened' }, now: 'x' });
     // An older host's strict schema would refuse the whole request over the field.
-    expect(fire(false)).toBeDefined();
-    expect('payload' in (fire(false) ?? {})).toBe(false);
+    expect(await fire(false)).toBeDefined();
+    expect('payload' in ((await fire(false)) ?? {})).toBe(false);
   });
 
-  it('a result event settles the run with the exit code and output, and no chatId', () => {
+  it('a result event settles the run with the exit code and output, and no chatId', async () => {
     const link = new InProcessHostLink();
     const disp = new JobDispatcher({
       dataDir: dir,
@@ -109,7 +109,7 @@ describe('script action', () => {
       logger: silentLogger,
       idGenerator: () => 'fire1',
     });
-    disp.dispatch(scriptJob(), {}, 'cron');
+    await disp.dispatch(scriptJob(), {}, 'cron');
     link.emit({
       type: 'job.exec_result',
       jobId: JOB_ID,
@@ -132,7 +132,7 @@ describe('script action', () => {
     disp.close();
   });
 
-  it('a failing command is a dispatch-error carrying stderr, not a silent ok', () => {
+  it('a failing command is a dispatch-error carrying stderr, not a silent ok', async () => {
     const link = new InProcessHostLink();
     const disp = new JobDispatcher({
       dataDir: dir,
@@ -141,7 +141,7 @@ describe('script action', () => {
       logger: silentLogger,
       idGenerator: () => 'fire1',
     });
-    disp.dispatch(scriptJob(), {}, 'cron');
+    await disp.dispatch(scriptJob(), {}, 'cron');
     link.emit({
       type: 'job.exec_result',
       jobId: JOB_ID,
@@ -165,7 +165,7 @@ describe('script action', () => {
     disp.close();
   });
 
-  it('frees its concurrency slot on the result, so the next tick is not blocked', () => {
+  it('frees its concurrency slot on the result, so the next tick is not blocked', async () => {
     const link = new InProcessHostLink();
     const disp = new JobDispatcher({
       dataDir: dir,
@@ -178,7 +178,7 @@ describe('script action', () => {
       })(),
     });
     const job = scriptJob({ concurrency: 1 });
-    disp.dispatch(job, {}, 'cron');
+    await disp.dispatch(job, {}, 'cron');
     expect(disp.counts(JOB_ID).inFlight).toBe(1);
     link.emit({
       type: 'job.exec_result',
@@ -191,7 +191,7 @@ describe('script action', () => {
       stderr: '',
     });
     expect(disp.counts(JOB_ID).inFlight).toBe(0);
-    const second = disp.dispatch(job, {}, 'cron');
+    const second = await disp.dispatch(job, {}, 'cron');
     expect(second.status).toBe('sent');
     disp.close();
   });
@@ -229,7 +229,7 @@ describe('script action', () => {
         ackTimeoutMs: 10,
       });
       const job = scriptJob();
-      disp.dispatch(
+      await disp.dispatch(
         { ...job, action: { ...(job.action as object), timeoutMs: 10 } as Job['action'] },
         {},
         'cron',
@@ -279,7 +279,7 @@ describe('script action', () => {
       disp.close();
     });
 
-    it('is still recorded after a server restart lost the wait', () => {
+    it('is still recorded after a server restart lost the wait', async () => {
       const link = new InProcessHostLink();
       const first = new JobDispatcher({
         dataDir: dir,
@@ -288,7 +288,7 @@ describe('script action', () => {
         logger: silentLogger,
         idGenerator: () => 'fire1',
       });
-      first.dispatch(scriptJob(), {}, 'cron');
+      await first.dispatch(scriptJob(), {}, 'cron');
       first.close();
 
       const again = new InProcessHostLink();
@@ -327,7 +327,7 @@ describe('script action', () => {
   // record of the fires that SPENT money — the expensive half of the job was
   // invisible from the job page. Printing the id is how the command says so.
   describe('the chat a gate announces on stdout', () => {
-    function settle(stdout: string, ok = true): Record<string, unknown> {
+    async function settle(stdout: string, ok = true): Promise<Record<string, unknown>> {
       const link = new InProcessHostLink();
       const disp = new JobDispatcher({
         dataDir: dir,
@@ -336,7 +336,7 @@ describe('script action', () => {
         logger: silentLogger,
         idGenerator: () => 'fire1',
       });
-      disp.dispatch(scriptJob(), {}, 'cron');
+      await disp.dispatch(scriptJob(), {}, 'cron');
       link.emit({
         type: 'job.exec_result',
         jobId: JOB_ID,
@@ -353,22 +353,22 @@ describe('script action', () => {
       return entry.action;
     }
 
-    it('lands on the run entry so the row links into it', () => {
-      const action = settle('4 waiting\npatch:chat 01M2ABCDEF\n4 new -> spawned\n');
+    it('lands on the run entry so the row links into it', async () => {
+      const action = await settle('4 waiting\npatch:chat 01M2ABCDEF\n4 new -> spawned\n');
       expect(action['chatId']).toBe('01M2ABCDEF');
       // The tail is kept whole — the marker is part of what the command said.
       expect(action['output']).toContain('patch:chat 01M2ABCDEF');
     });
 
-    it('a fire that spawned and THEN failed still links its chat', () => {
+    it('a fire that spawned and THEN failed still links its chat', async () => {
       // The chat exists and is probably where the failure is explained, so the
       // link matters most here. Hence it is not gated on `ok`.
-      const action = settle('patch:chat 01M2BROKE\nspawned, then fell over\n', false);
+      const action = await settle('patch:chat 01M2BROKE\nspawned, then fell over\n', false);
       expect(action['chatId']).toBe('01M2BROKE');
     });
 
-    it('a held fire claims no chat', () => {
-      const action = settle('not due (next wake in 420s) — holding\n');
+    it('a held fire claims no chat', async () => {
+      const action = await settle('not due (next wake in 420s) — holding\n');
       expect(action['chatId']).toBeUndefined();
     });
   });

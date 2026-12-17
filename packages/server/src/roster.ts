@@ -96,11 +96,6 @@ export class Roster {
     return (await this.read<ChatSummary | null>(ROSTER.bySpawnLocalId, { localId })) ?? undefined;
   }
 
-  /** The chats a job spawned that were updated last. */
-  newestOfJob(jobId: string, limit: number): Promise<ChatSummary[]> {
-    return this.read(ROSTER.newestOfJob, { jobId, limit });
-  }
-
   /** The host's chats that are doing something (their status is not idle), a page at a time. */
   async *busyOnHost(hostId: string): AsyncGenerator<ChatSummary[]> {
     for (let after = ''; ; ) {

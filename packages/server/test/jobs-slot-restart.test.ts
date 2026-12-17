@@ -10,7 +10,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
-import { ChatRegistry } from '../src/chat-registry.js';
+import { Database } from '../src/db/database.js';
+import { LiveChatState } from '../src/live-chat-state.js';
+import { RECORD_MODULES } from '../src/record-modules.js';
+import { Roster } from '../src/roster.js';
+import { migratedDb } from './db/helpers.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
 import { JobLogs } from '../src/jobs/logs.js';
 import { JobDispatcher } from '../src/jobs/dispatcher.js';
@@ -66,7 +70,8 @@ const spawnRequests = (link: InProcessHostLink): string[] =>
 
 describe('a job slot across a server restart', () => {
   let dir: string;
-  let registryPath: string;
+  let dbPath: string;
+  const open: Database[] = [];
   /** The host reports facts (a turn started, a turn ended); the server decides. */
   let hostFacts = createHostFacts();
   const emitHost = (link: InProcessHostLink, e: WireEvent): void => {
@@ -76,65 +81,85 @@ describe('a job slot across a server restart', () => {
   beforeEach(() => {
     hostFacts = createHostFacts();
     dir = mkdtempSync(join(tmpdir(), 'patch-slotrestart-'));
-    registryPath = join(dir, 'chat-registry.json');
+    dbPath = join(dir, 'patch.db');
   });
-  afterEach(() => {
+  afterEach(async () => {
+    await Promise.all(open.splice(0).map((d) => d.close()));
     rmSync(dir, { recursive: true, force: true });
   });
 
-  /** One server process: a registry, a dispatcher and the link between them, wired as app.ts does. */
-  function boot() {
+  /** One server process: the roster on disk, a chat state, a dispatcher and the link between them, wired as app.ts does. */
+  async function boot() {
+    migratedDb(dbPath).close();
+    const db = await Database.open({
+      path: dbPath,
+      modules: RECORD_MODULES,
+      onFatal: (e) => {
+        throw e;
+      },
+    });
+    open.push(db);
     const link = new InProcessHostLink();
-    const registry = new ChatRegistry({
+    const chats = new LiveChatState({
+      roster: new Roster(db),
       logger,
-      persistPath: registryPath,
       jobChatLinks: { get: () => JOB_ID },
     });
-    // As app.ts: the registry's gate applies each host frame's facts first.
-    link.setEventGate((e) => registry.gate(e));
-    link.onEvent((e) => registry.observe(e));
+    link.setEventGate((e) => chats.gate(e));
+    link.onEvent((e) => void chats.observe(e));
     const dispatcher = new JobDispatcher({
       dataDir: dir,
       logs: new JobLogs(dir),
       hostLink: link,
       logger,
       idGenerator: seqIds(),
-      chatPhase: (chatId) => turnPhase(registry.get(chatId)?.chatStatus) ?? null,
+      chatsReady: async (ids) => void (await Promise.all(ids.map((id) => chats.open(id)))),
+      chatPhase: (chatId) => turnPhase(chats.held(chatId)?.chatStatus) ?? null,
     });
-    return { link, registry, dispatcher };
+    const settle = async (): Promise<void> => {
+      await chats.settled();
+      await dispatcher.settled();
+    };
+    return { link, chats, dispatcher, db, settle };
   }
 
   /** The state a first process leaves behind: a fire running in a chat, one more waiting. */
   async function firstProcess(
     lastKnown: 'running' | 'idle' | 'errored' | 'never-ran',
   ): Promise<string> {
-    const p = boot();
-    expect(p.dispatcher.dispatch(job, { n: 1 }, 'webhook').status).toBe('sent');
-    expect(p.dispatcher.dispatch(job, { n: 2 }, 'webhook').status).toBe('queued');
+    const p = await boot();
+    expect((await p.dispatcher.dispatch(job, { n: 1 }, 'webhook')).status).toBe('sent');
+    expect((await p.dispatcher.dispatch(job, { n: 2 }, 'webhook')).status).toBe('queued');
     const chatId = spawnRequests(p.link)[0] as string;
     emitHost(p.link, spawned(chatId));
+    await p.settle();
+    await p.settle();
     // A chat that has only been announced reports idle, before its first turn.
     if (lastKnown !== 'never-ran') emitHost(p.link, state(chatId, 'running'));
-    // What the registry last knew. The dispatcher goes down before it sees the
+    await p.settle();
+    // What the roster last knew. The dispatcher goes down before it sees the
     // chat finish, which is how a slot is left behind for a chat that is done.
     if (lastKnown !== 'running' && lastKnown !== 'never-ran') {
-      for (const f of hostFacts(state(chatId, lastKnown))) p.registry.observe(f);
+      for (const f of hostFacts(state(chatId, lastKnown))) await p.chats.observe(f);
     }
-    p.registry.flush();
+    await p.settle();
     // A dispatcher acts once on startup, a tick after it is built. Let that happen
     // before this process "stops", or it would run against the next one's files.
     await Promise.resolve();
     p.dispatcher.close();
+    await p.db.close();
+    open.length = 0;
     return chatId;
   }
 
   it('a chat last known to have finished gives its slot back at once, without waiting for the timeout', async () => {
     await firstProcess('idle');
-    const p = boot();
+    const p = await boot();
     expect(p.dispatcher.counts(JOB_ID)).toEqual({ inFlight: 1, queued: 1 });
 
     p.link.setStatus('offline');
     p.link.setStatus('online'); // the host comes back: slots are checked against what the server knew
+    await p.settle();
 
     expect(spawnRequests(p.link)).toHaveLength(1); // the waiting fire went out
     expect(p.dispatcher.counts(JOB_ID)).toEqual({ inFlight: 1, queued: 0 });
@@ -143,23 +168,26 @@ describe('a job slot across a server restart', () => {
 
   it('a chat last known to have errored gives its slot back too', async () => {
     await firstProcess('errored');
-    const p = boot();
+    const p = await boot();
     p.link.setStatus('offline');
     p.link.setStatus('online');
+    await p.settle();
     expect(spawnRequests(p.link)).toHaveLength(1);
     p.dispatcher.close();
   });
 
   it('a chat last known to be working keeps its slot, and frees it when it finishes', async () => {
     const chatId = await firstProcess('running');
-    const p = boot();
+    const p = await boot();
     p.link.setStatus('offline');
     p.link.setStatus('online');
+    await p.settle();
     expect(spawnRequests(p.link)).toHaveLength(0);
     expect(p.dispatcher.counts(JOB_ID)).toEqual({ inFlight: 1, queued: 1 });
 
     // The host reports it finished: the slot goes, once.
     emitHost(p.link, state(chatId, 'idle'));
+    await p.settle();
     expect(spawnRequests(p.link)).toHaveLength(1);
     expect(p.dispatcher.counts(JOB_ID)).toEqual({ inFlight: 1, queued: 0 });
     p.dispatcher.close();
@@ -167,11 +195,13 @@ describe('a job slot across a server restart', () => {
 
   it('a chat the server knows nothing about keeps its slot, and the host closing its list does not free it', async () => {
     await firstProcess('idle');
-    rmSync(registryPath); // nothing was saved: the server really does not know this chat
-    const p = boot();
+    rmSync(dbPath); // nothing was saved: the server really does not know this chat
+    const p = await boot();
     p.link.setStatus('offline');
     p.link.setStatus('online');
+    await p.settle();
     emitHost(p.link, foldersList()); // the host reports, and does not mention that chat
+    await p.settle();
     await Promise.resolve();
     expect(spawnRequests(p.link)).toHaveLength(0);
     expect(p.dispatcher.counts(JOB_ID)).toEqual({ inFlight: 1, queued: 1 });
@@ -180,16 +210,18 @@ describe('a job slot across a server restart', () => {
 
   it('with nothing saved, the host telling the server the chat is idle frees the slot as soon as its list closes', async () => {
     const chatId = await firstProcess('idle');
-    rmSync(registryPath); // the first start after this change, or a lost file
-    const p = boot();
+    rmSync(dbPath); // the first start after this change, or a lost file
+    const p = await boot();
     p.link.setStatus('offline');
     p.link.setStatus('online');
+    await p.settle();
     expect(spawnRequests(p.link)).toHaveLength(0); // unknown for now
 
     // The host re-announces: the chat exists and is idle, then its list closes.
     emitHost(p.link, spawned(chatId));
     emitHost(p.link, finishedReport(chatId));
     emitHost(p.link, foldersList());
+    await p.settle();
     await Promise.resolve();
 
     expect(spawnRequests(p.link)).toHaveLength(1);
@@ -199,13 +231,15 @@ describe('a job slot across a server restart', () => {
 
   it('with nothing saved, a chat the host reports as still working keeps its slot', async () => {
     const chatId = await firstProcess('idle');
-    rmSync(registryPath);
-    const p = boot();
+    rmSync(dbPath);
+    const p = await boot();
     p.link.setStatus('offline');
     p.link.setStatus('online');
+    await p.settle();
     emitHost(p.link, spawned(chatId));
     emitHost(p.link, state(chatId, 'running'));
     emitHost(p.link, foldersList());
+    await p.settle();
     await Promise.resolve();
     expect(spawnRequests(p.link)).toHaveLength(0);
     expect(p.dispatcher.counts(JOB_ID)).toEqual({ inFlight: 1, queued: 1 });

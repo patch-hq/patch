@@ -58,7 +58,7 @@ describe('job gate', () => {
   let link: InProcessHostLink;
   let disp: JobDispatcher;
 
-  beforeEach(() => {
+  beforeEach(async () => {
     dir = mkdtempSync(join(tmpdir(), 'patch-gate-'));
     link = new InProcessHostLink();
     let n = 0;
@@ -73,7 +73,7 @@ describe('job gate', () => {
     });
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     disp.close();
     rmSync(dir, { recursive: true, force: true });
   });
@@ -95,8 +95,8 @@ describe('job gate', () => {
     });
   }
 
-  it('asks the gate before anything else, and spawns nothing until it answers', () => {
-    const result = disp.dispatch(gatedJob(), { firedAt: 'now' }, 'cron');
+  it('asks the gate before anything else, and spawns nothing until it answers', async () => {
+    const result = await disp.dispatch(gatedJob(), { firedAt: 'now' }, 'cron');
     // `gating`, not `sent`: nothing has been sent anywhere yet.
     expect(result.status).toBe('gating');
     const exec = link.sent.find((s) => s.event.type === 'job.exec_request');
@@ -112,10 +112,11 @@ describe('job gate', () => {
     expect(runs(dir)).toHaveLength(0);
   });
 
-  it('exit 0 runs the action, and the gate’s words land on that ONE row', () => {
-    disp.dispatch(gatedJob(), {}, 'cron');
+  it('exit 0 runs the action, and the gate’s words land on that ONE row', async () => {
+    await disp.dispatch(gatedJob(), {}, 'cron');
     answer({ exitCode: 0, stdout: 'due (desktop 40s ago) -> run\n' });
 
+    await disp.settled();
     const spawn = link.sent.find((s) => s.event.type === 'chat.spawn_request');
     expect(spawn).toBeDefined();
     // Still nothing written: the fire settles when the host confirms the chat,
@@ -141,8 +142,8 @@ describe('job gate', () => {
     expect(entry.action['output']).toBe('due (desktop 40s ago) -> run\n');
   });
 
-  it('exit 1 with a reason is a hold: no action, and the reason is the record', () => {
-    disp.dispatch(gatedJob(), {}, 'cron');
+  it('exit 1 with a reason is a hold: no action, and the reason is the record', async () => {
+    await disp.dispatch(gatedJob(), {}, 'cron');
     answer({ exitCode: 1, stdout: 'not due (next wake in 420s) — holding\n' });
 
     expect(link.sent.some((s) => s.event.type === 'chat.spawn_request')).toBe(false);
@@ -162,8 +163,8 @@ describe('job gate', () => {
   // gate dies with — curl that cannot connect, a failing `[ ]`, a traceback —
   // so a bare 1 must not read as "all quiet". Accidents print to stderr or
   // print nothing; deliberate holds print their reason.
-  it('exit 1 with NOTHING to say is a fault, not a hold', () => {
-    disp.dispatch(gatedJob(), {}, 'cron');
+  it('exit 1 with NOTHING to say is a fault, not a hold', async () => {
+    await disp.dispatch(gatedJob(), {}, 'cron');
     answer({ exitCode: 1, stderr: 'curl: (7) Failed to connect to 127.0.0.1 port 3422\n' });
 
     const entry = runs(dir)[0] as {
@@ -178,16 +179,16 @@ describe('job gate', () => {
     expect(link.sent.some((s) => s.event.type === 'chat.spawn_request')).toBe(false);
   });
 
-  it('any other exit code is a fault', () => {
-    disp.dispatch(gatedJob(), {}, 'cron');
+  it('any other exit code is a fault', async () => {
+    await disp.dispatch(gatedJob(), {}, 'cron');
     answer({ exitCode: 2, stdout: 'observer unreachable\n' });
     const entry = runs(dir)[0] as { status: string; action: Record<string, unknown> };
     expect(entry.status).toBe('gate-error');
     expect(entry.action['exitCode']).toBe(2);
   });
 
-  it('a killed gate is a fault — it never answered', () => {
-    disp.dispatch(gatedJob(), {}, 'cron');
+  it('a killed gate is a fault — it never answered', async () => {
+    await disp.dispatch(gatedJob(), {}, 'cron');
     // No exit code at all is what the host reports for a command it had to
     // kill on its timeout.
     answer({ exitCode: null, stdout: 'still deciding' });
@@ -196,7 +197,7 @@ describe('job gate', () => {
     expect(entry.error).toBeTruthy();
   });
 
-  it('an offline gate host is a fault, never a silent hold and never a run', () => {
+  it('an offline gate host is a fault, never a silent hold and never a run', async () => {
     const offline = new InProcessHostLink();
     const d = new JobDispatcher({
       dataDir: dir,
@@ -206,7 +207,7 @@ describe('job gate', () => {
       idGenerator: () => 'id1',
       // A host the link has never heard of is offline.
     });
-    const result = d.dispatch(
+    const result = await d.dispatch(
       gatedJob({ gate: { hostId: 'ghost', folder: '/work', command: 'true' } }),
       {},
       'cron',
@@ -220,15 +221,16 @@ describe('job gate', () => {
     d.close();
   });
 
-  it('a gate composes with a `continue` action, not just `spawn`', () => {
+  it('a gate composes with a `continue` action, not just `spawn`', async () => {
     // The reason a gate is a sibling of `filter` rather than part of the action:
     // it has to work for all of them.
-    disp.dispatch(
+    await disp.dispatch(
       gatedJob({ action: { type: 'continue', hostId: 'd1', folder: '/work', skill: 'foreman' } }),
       {},
       'cron',
     );
     answer({ exitCode: 0, stdout: 'due -> run\n' });
+    await disp.settled();
     const spawned = link.sent.find((s) => s.event.type === 'chat.spawn_request');
     expect(spawned).toBeDefined();
     if (spawned && spawned.event.type === 'chat.spawn_request') {
@@ -237,10 +239,10 @@ describe('job gate', () => {
     }
   });
 
-  it('an ungated job is untouched — no gate fire, straight to the action', () => {
+  it('an ungated job is untouched — no gate fire, straight to the action', async () => {
     const job = gatedJob();
     delete job.gate;
-    const result = disp.dispatch(job, {}, 'cron');
+    const result = await disp.dispatch(job, {}, 'cron');
     expect(result.status).toBe('sent');
     expect(link.sent.some((s) => s.event.type === 'job.exec_request')).toBe(false);
     expect(link.sent.some((s) => s.event.type === 'chat.spawn_request')).toBe(true);
@@ -257,7 +259,7 @@ describe('job gate', () => {
       return spawn.event.prompt ?? '';
     }
 
-    it('renders {{gate.stdout}} and {{gate.verdict}} beside the trigger payload', () => {
+    it('renders {{gate.stdout}} and {{gate.verdict}} beside the trigger payload', async () => {
       const job = gatedJob({
         action: {
           type: 'spawn',
@@ -266,11 +268,12 @@ describe('job gate', () => {
           prompt: 'At {{payload.firedAt}} the gate said:\n{{gate.stdout}}\n---\n{{gate.verdict}}',
         },
       });
-      disp.dispatch(job, { payload: { firedAt: '2026-09-13T08:00:00Z' } }, 'cron');
+      await disp.dispatch(job, { payload: { firedAt: '2026-09-13T08:00:00Z' } }, 'cron');
       answer({
         exitCode: 0,
         stdout: '11 new since 07:12\nScrewfix £61.40 is over its threshold\n',
       });
+      await disp.settled();
 
       const prompt = spawnedPrompt();
       expect(prompt).toContain('At 2026-09-13T08:00:00Z');
@@ -280,24 +283,26 @@ describe('job gate', () => {
       expect(prompt).toContain('---\nScrewfix £61.40 is over its threshold');
     });
 
-    it('feeds stdout only — a gate’s accidents go to stderr and stay there', () => {
+    it('feeds stdout only — a gate’s accidents go to stderr and stay there', async () => {
       const job = gatedJob({
         action: { type: 'spawn', hostId: 'd1', folder: '/work', prompt: '[{{gate.stdout}}]' },
       });
-      disp.dispatch(job, {}, 'cron');
+      await disp.dispatch(job, {}, 'cron');
       answer({
         exitCode: 0,
         stdout: 'there is work\n',
         stderr: 'Traceback (most recent call last): KeyError: totals',
       });
+      await disp.settled();
       // A traceback read as a briefing is worse than no briefing: it is a
       // confidently wrong agent.
       expect(spawnedPrompt()).toBe('[there is work]');
     });
 
-    it('a skill-only action is handed the gate inside its JSON, with no template written', () => {
-      disp.dispatch(gatedJob(), { payload: { firedAt: 'now' } }, 'cron');
+    it('a skill-only action is handed the gate inside its JSON, with no template written', async () => {
+      await disp.dispatch(gatedJob(), { payload: { firedAt: 'now' } }, 'cron');
       answer({ exitCode: 0, stdout: 'due (desktop 40s ago) — starting the coach\n' });
+      await disp.settled();
 
       const prompt = spawnedPrompt();
       expect(prompt.startsWith('/foreman')).toBe(true);
@@ -309,10 +314,10 @@ describe('job gate', () => {
       expect(body.gate.verdict).toBe('due (desktop 40s ago) — starting the coach');
     });
 
-    it('an UNGATED job’s view gains nothing — no empty gate to read as a real one', () => {
+    it('an UNGATED job’s view gains nothing — no empty gate to read as a real one', async () => {
       const job = gatedJob();
       delete job.gate;
-      disp.dispatch(job, { payload: { firedAt: 'now' } }, 'cron');
+      await disp.dispatch(job, { payload: { firedAt: 'now' } }, 'cron');
       const prompt = spawnedPrompt();
       const body = JSON.parse(prompt.slice(prompt.indexOf('{'))) as Record<string, unknown>;
       // Not `gate: {stdout: ''}`: a job with no gate must serialise exactly as
@@ -322,10 +327,10 @@ describe('job gate', () => {
     });
   });
 
-  it('a held fire leaves no slot held, so the limit is not consumed by holding', () => {
+  it('a held fire leaves no slot held, so the limit is not consumed by holding', async () => {
     // A gate runs before the concurrency machinery and takes nothing from it:
     // holding 287 times a day must not look like a job that is busy.
-    disp.dispatch(gatedJob({ concurrency: 1 }), {}, 'cron');
+    await disp.dispatch(gatedJob({ concurrency: 1 }), {}, 'cron');
     answer({ exitCode: 1, stdout: 'holding\n' });
     expect(disp.queue(JOB_ID).inFlight).toHaveLength(0);
     expect(disp.queue(JOB_ID).queued).toHaveLength(0);

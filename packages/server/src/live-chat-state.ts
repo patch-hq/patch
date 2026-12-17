@@ -5,7 +5,7 @@
 import { hostAwayPhrase, type ChatStateEvent, type WireEvent } from '@patch/wire';
 import type { Logger } from 'pino';
 import type { ChatState, ReadMarkLookup } from './chat-state.js';
-import { rowOnState, spawnedRow, stateEventOf, lifecycleStamps } from './chat-row.js';
+import { stateEventOf } from './chat-row.js';
 import {
   factsOfRow,
   isAtRest,
@@ -19,6 +19,8 @@ import type { ChatSummary } from './chat-summary.js';
 import { HostGroup } from './host-group.js';
 import type { Roster } from './roster.js';
 import { HeldRows } from './held-rows.js';
+import { ChatFrames } from './chat-frames.js';
+import { ServerEdits } from './server-edits.js';
 import { SectionMoves } from './section-moves.js';
 
 export interface ChatStateOptions {
@@ -29,18 +31,15 @@ export interface ChatStateOptions {
   jobChatLinks?: { get(chatId: string): string | null };
 }
 
-/** A host's own word that a chat never came to exist. */
-const SPAWN_TIME_ERROR_CODES: ReadonlySet<string> = new Set(['folder_not_found']);
-
 export class LiveChatState implements ChatState {
   private readonly rows: HeldRows;
   private readonly moves: SectionMoves;
   /** What each chat with something going on is doing: the facts its status is read from. */
   private readonly facts = new Map<string, { hostId: string; facts: ChatStatusFacts }>();
-  private readonly rowListeners = new Set<(row: ChatSummary) => void>();
-  private readonly applied = new WeakSet<object>();
+  private readonly frames: ChatFrames;
   private readonly statusListeners = new Set<(event: ChatStateEvent) => void>();
   private readonly hosts: HostGroup;
+  private readonly edits: ServerEdits;
   private look: StatusLookups = NO_LOOKUPS;
   private readMarks: ReadMarkLookup | null = null;
   private readonly now: () => number;
@@ -49,10 +48,31 @@ export class LiveChatState implements ChatState {
     this.now = o.now ?? Date.now;
     this.rows = new HeldRows(o.roster, o.logger, (id) => this.facts.has(id));
     this.moves = new SectionMoves(this.now);
+    this.edits = new ServerEdits({
+      open: (id) => this.open(id),
+      put: (next) => this.put(next),
+      eventOf: (row) => this.eventOf(row),
+      rehomed: (id, hostId) => {
+        const entry = this.facts.get(id);
+        if (entry) entry.hostId = hostId;
+      },
+      now: this.now,
+    });
+    this.frames = new ChatFrames({
+      hosts: () => this.hosts,
+      held: (id) => this.held(id),
+      put: (next, turn) => this.put(next, turn),
+      remove: (id) => this.remove(id),
+      factsOf: (id) => this.factsOf(id),
+      look: () => this.look,
+      now: this.now,
+      logger: o.logger,
+      jobChatLinks: o.jobChatLinks,
+    });
     this.hosts = new HostGroup({
       roster: o.roster,
       now: this.now,
-      open: (id) => this.open(id),
+      open: (id) => this.rows.open(id),
       refresh: (id, facts, opts) => this.refresh(id, facts, opts),
       held: (id) => this.held(id),
       factsOf: (id) => this.factsOf(id),
@@ -71,16 +91,12 @@ export class LiveChatState implements ChatState {
 
   // Rows
 
-  open(chatId: string): Promise<ChatSummary | undefined> {
-    return this.rows.open(chatId);
-  }
-
-  pin(chatId: string): Promise<ChatSummary | undefined> {
-    return this.rows.pin(chatId);
-  }
-
-  unpin(chatId: string): void {
-    this.rows.unpin(chatId);
+  /** The chat's row; one on a host that is away reads that way from the moment anything opens it. */
+  async open(chatId: string): Promise<ChatSummary | undefined> {
+    const row = await this.rows.open(chatId);
+    if (row === undefined || this.look.awayOf(row.hostId) === null) return row;
+    await this.refresh(chatId, this.factsOf(chatId), { tell: true, own: true });
+    return this.held(chatId);
   }
 
   release(chatId: string): void {
@@ -89,12 +105,6 @@ export class LiveChatState implements ChatState {
 
   held(chatId: string): ChatSummary | undefined {
     return this.rows.get(chatId)?.row;
-  }
-
-  /** Hear each row as it is made, before it is written. */
-  onRow(listener: (row: ChatSummary) => void): () => void {
-    this.rowListeners.add(listener);
-    return () => this.rowListeners.delete(listener);
   }
 
   onSectionsMoved(listener: (moved: readonly ChatSummary[]) => void): () => void {
@@ -106,7 +116,6 @@ export class LiveChatState implements ChatState {
     const was = this.rows.get(next.chatId);
     this.moves.note(was?.row, next);
     this.rows.hold(next.chatId, { row: next, turn: turn ?? was?.turn });
-    for (const listener of this.rowListeners) listener(next);
     return this.rows.write(next);
   }
 
@@ -118,92 +127,16 @@ export class LiveChatState implements ChatState {
   // What hosts report
 
   observe(event: WireEvent): Promise<void> {
-    if (this.applied.has(event)) return Promise.resolve();
-    this.applied.add(event);
-    switch (event.type) {
-      case 'folders.list':
-        this.hosts.synced(event.hostId);
-        return Promise.resolve();
-      case 'host.chat_facts':
-        return this.hosts.snapshot(event.hostId, event.chats, event.complete === true);
-      case 'chat.spawned':
-        return this.spawned(event);
-      case 'chat.branches':
-        return this.changeHeld(event, (row) => ({
-          ...row,
-          branches: event.branches,
-          activeBranchId: event.activeBranchId,
-        }));
-      case 'chat.state':
-        return this.stateOf(event);
-      case 'chat.error':
-        return SPAWN_TIME_ERROR_CODES.has(event.error.code)
-          ? this.remove(event.chatId)
-          : Promise.resolve();
-      default:
-        return Promise.resolve();
-    }
+    return this.frames.observe(event);
   }
 
   /** A frame another stage passed on in a changed form: already applied, so `observe` leaves it. */
   markApplied(event: WireEvent): void {
-    this.applied.add(event);
+    this.frames.markApplied(event);
   }
 
   gate(event: WireEvent): WireEvent {
-    void this.observe(event);
-    let out = event;
-    const row = event.type === 'chat.state' ? this.held(event.chatId) : undefined;
-    if (event.type === 'chat.state' && row) {
-      // Whatever a host put in these is not the server's word, so it goes.
-      const { chatStatus: _status, feedPos: _pos, ...facts } = event;
-      void _status;
-      void _pos;
-      out = {
-        ...facts,
-        ...(row.chatStatus ? { chatStatus: row.chatStatus } : {}),
-        ...(row.feedPos !== undefined ? { feedPos: row.feedPos } : {}),
-      };
-    }
-    this.applied.add(out);
-    return out;
-  }
-
-  private async spawned(event: Extract<WireEvent, { type: 'chat.spawned' }>): Promise<void> {
-    if (this.held(event.chatId)) return;
-    const row = spawnedRow(event, this.o.jobChatLinks?.get(event.chatId) ?? null, this.now());
-    await this.put(row);
-  }
-
-  private async changeHeld(
-    event: { chatId: string; type: string },
-    change: (row: ChatSummary) => ChatSummary,
-  ): Promise<void> {
-    const row = this.held(event.chatId);
-    if (!row) return;
-    await this.put(change(row));
-  }
-
-  private async stateOf(event: Extract<WireEvent, { type: 'chat.state' }>): Promise<void> {
-    const was = this.held(event.chatId);
-    if (!was) {
-      this.o.logger.warn(
-        { chatId: event.chatId, type: 'chat.state' },
-        'chat-state: ignoring chat.state for a chat with no row',
-      );
-      return;
-    }
-    const row = rowOnState(was, event, this.now());
-    const next = withStatus(row, this.factsOf(event.chatId), this.look, this.now(), {
-      own: false,
-      logger: this.o.logger,
-    });
-    const turn: TurnDetails = {
-      ...(event.turnOrigin !== undefined ? { turnOrigin: event.turnOrigin } : {}),
-      ...(event.stoppedBy !== undefined ? { stoppedBy: event.stoppedBy } : {}),
-      ...(event.turnSummary !== undefined ? { turnSummary: event.turnSummary } : {}),
-    };
-    await this.put(next, turn);
+    return this.frames.gate(event);
   }
 
   private async remove(chatId: string): Promise<void> {
@@ -299,44 +232,24 @@ export class LiveChatState implements ChatState {
 
   // What the server itself changes
 
-  async rehome(chatId: string, hostId: string, folder: string): Promise<ChatStateEvent | null> {
-    const row = await this.open(chatId);
-    if (!row) return null;
-    const entry = this.facts.get(chatId);
-    if (entry) entry.hostId = hostId;
-    return this.eventOf(await this.put({ ...row, hostId, folder }));
+  rehome(chatId: string, hostId: string, folder: string): Promise<ChatStateEvent | null> {
+    return this.edits.rehome(chatId, hostId, folder);
   }
 
-  async setDeleted(chatId: string, deleted: boolean): Promise<void> {
-    const row = await this.open(chatId);
-    if (!row) return;
-    const status = deleted ? 'deleted' : 'active';
-    const { archivedAt: _a, deletedAt: _d, ...rest } = row;
-    void _a;
-    void _d;
-    await this.put({ ...rest, status, ...lifecycleStamps(row, status, this.now()) });
+  setDeleted(chatId: string, deleted: boolean): Promise<void> {
+    return this.edits.setDeleted(chatId, deleted);
   }
 
-  async setMessageCount(chatId: string, count: number): Promise<void> {
-    const row = await this.open(chatId);
-    if (row && row.messageCount !== count) await this.put({ ...row, messageCount: count });
+  setMessageCount(chatId: string, count: number): Promise<void> {
+    return this.edits.setMessageCount(chatId, count);
   }
 
-  async linkContinuation(newChatId: string, oldChatId: string): Promise<ChatStateEvent[]> {
-    const [fresh, old] = await Promise.all([this.open(newChatId), this.open(oldChatId)]);
-    if (!fresh) throw new Error(`linkContinuation: unknown chat ${newChatId}`);
-    if (!old) throw new Error(`linkContinuation: unknown chat ${oldChatId}`);
-    const stored = await Promise.all([
-      this.put({ ...fresh, continuedFrom: oldChatId }),
-      this.put({ ...old, continuedIn: newChatId }),
-    ]);
-    return stored.map((row) => this.eventOf(row));
+  linkContinuation(newChatId: string, oldChatId: string): Promise<ChatStateEvent[]> {
+    return this.edits.linkContinuation(newChatId, oldChatId);
   }
 
-  async recordSpawnLocalId(chatId: string, localId: string): Promise<void> {
-    const row = await this.open(chatId);
-    if (!row) throw new Error(`recordSpawnLocalId: unknown chat ${chatId}`);
-    await this.put({ ...row, spawnLocalId: localId });
+  recordSpawnLocalId(chatId: string, localId: string): Promise<void> {
+    return this.edits.recordSpawnLocalId(chatId, localId);
   }
 
   // What surfaces are sent

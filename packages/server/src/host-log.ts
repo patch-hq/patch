@@ -3,7 +3,7 @@
 
 import type { Logger } from 'pino';
 import { pickHost, type ChatErrorCode, type WireEvent } from '@patch/wire';
-import type { ChatRegistry } from './chat-registry.js';
+import type { Roster } from './roster.js';
 import type { HostFilesClient } from './host-files-routes.js';
 import type { HostLink } from './host-link.js';
 import type { Registry } from './registry.js';
@@ -64,7 +64,7 @@ export async function readHostLog(
 export interface HostLogRelayDeps extends HostLogDeps {
   logger: Logger;
   hostLink: Pick<HostLink, 'isOnline' | 'onEvent' | 'sendTo'>;
-  chatRegistry: Pick<ChatRegistry, 'get'>;
+  roster: Pick<Roster, 'get'>;
 }
 
 /** Answers `patch.host_log.request`: the host is named, or found as the owner of a chat. */
@@ -77,7 +77,7 @@ export function attachHostLogRelay(deps: HostLogRelayDeps): () => void {
     }
     let hostId: string;
     if (request.chatId !== undefined) {
-      const row = deps.chatRegistry.get(request.chatId);
+      const row = await deps.roster.get(request.chatId);
       if (!row) return fail('chat_not_found', `no such chat: ${request.chatId}`);
       hostId = row.hostId;
     } else {

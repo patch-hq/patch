@@ -17,10 +17,10 @@ const ACTION = { type: 'spawn', hostId: 'd1', folder: '/work', prompt: 'go' } as
 
 describe('follows trigger', () => {
   let dir: string;
-  beforeEach(() => {
+  beforeEach(async () => {
     dir = mkdtempSync(join(tmpdir(), 'patch-follows-'));
   });
-  afterEach(() => {
+  afterEach(async () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
@@ -105,7 +105,8 @@ describe('follows trigger', () => {
         trigger: { type: 'follows', jobId: lead.id, on: 'any' },
         action: ACTION,
       });
-      const fireLead = (): string => disp.dispatch(lead, {}, 'cron').event.chatId as string;
+      const fireLead = async (): Promise<string> =>
+        (await disp.dispatch(lead, {}, 'cron')).event.chatId as string;
       // Each fire sends one spawn_request; the request's prompt carries no job id,
       // so count them: 1 is the lead, every follower fired adds one.
       const spawns = (): number =>
@@ -117,7 +118,7 @@ describe('follows trigger', () => {
     it('a run settling ok fires both followers', async () => {
       const s = setup();
       try {
-        const chatId = s.fireLead();
+        const chatId = await s.fireLead();
         s.link.emit({ type: 'chat.spawned', chatId, hostId: 'd1', folder: '/work' });
         await tick();
         expect(s.spawns()).toBe(3);
@@ -130,7 +131,7 @@ describe('follows trigger', () => {
     it('a failed run fires only the follower that asked for any outcome', async () => {
       const s = setup();
       try {
-        const chatId = s.fireLead();
+        const chatId = await s.fireLead();
         s.link.emit({
           type: 'chat.error',
           chatId,
@@ -149,7 +150,7 @@ describe('follows trigger', () => {
       const s = setup();
       try {
         s.store.disable(s.okOnly.id);
-        const chatId = s.fireLead();
+        const chatId = await s.fireLead();
         s.link.emit({ type: 'chat.spawned', chatId, hostId: 'd1', folder: '/work' });
         await tick();
         expect(s.spawns()).toBe(2);

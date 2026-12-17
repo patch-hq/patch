@@ -32,8 +32,7 @@ export function buildManagerArea(
   core: CoreArea,
   deps: { settings: SharedSettingsService; notifications: NotificationsArea; hub: WsHub },
 ): ManagerArea {
-  const { log, registry, accountDir, now, idGenerator, chatRegistry, chatLogStore, hostLink } =
-    core;
+  const { log, registry, accountDir, now, idGenerator, chatState, chatLogStore, hostLink } = core;
   const { settings, notifications, hub } = deps;
   const specialThreadHost = (): string | null => registry.managerHostId();
 
@@ -45,10 +44,11 @@ export function buildManagerArea(
     registeredHostIds: () => registry.registeredHostIds(),
     onChanged: () => hub.republishAllHosts(),
     rehomeThread: (chatId, hostId) => {
-      const row = chatRegistry.get(chatId);
-      if (!row) return;
-      const state = chatRegistry.rehome(chatId, hostId, row.folder);
-      if (state) hub.broadcastChatState(state);
+      void chatState.open(chatId).then(async (row) => {
+        if (!row) return;
+        const state = await chatState.rehome(chatId, hostId, row.folder);
+        if (state) hub.broadcastChatState(state);
+      });
     },
     currentFolder: () => settings.current().managerFolder,
     resetFolder: () => settings.update({ managerFolder: '' }),
@@ -109,7 +109,7 @@ export function buildManagerArea(
   );
 
   const managerFinished = new ManagerFinishedCollector({
-    chats: chatRegistry,
+    chats: chatState,
     settings: () => settings.current(),
     managerHostId: () => {
       const id = specialThreadHost();
@@ -144,12 +144,12 @@ export function buildManagerArea(
     managerFinished.observe(event);
     if (event.type === 'manager.finished_result') managerFinished.onResult(event);
   });
-  const finishedTick = setInterval(() => managerFinished.tick(), MANAGER_FINISHED_TICK_MS);
+  const finishedTick = setInterval(() => void managerFinished.tick(), MANAGER_FINISHED_TICK_MS);
   finishedTick.unref();
   registerManagerFinishedRoutes(app, { registry, collector: managerFinished });
 
   const threadRotator = new ThreadRotator({
-    chats: chatRegistry,
+    chats: chatState,
     settings: () => settings.current(),
     rotate: (chatId) => hostLink.send('thread-rotation', { type: 'chat.rotate_request', chatId }),
     logger: log.child({ component: 'thread-rotation' }),

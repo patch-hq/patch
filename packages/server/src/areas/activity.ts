@@ -26,9 +26,9 @@ export interface ActivityArea {
  * messages and sessions, and whether an agent is driving a host's browser.
  */
 export function buildActivityArea(app: FastifyInstance, core: CoreArea): ActivityArea {
-  const { registry, accountDir, hostLink, chatLogStore, chatRegistry } = core;
+  const { registry, accountDir, hostLink, chatLogStore, chatState } = core;
   const activityLog = new ActivityLog(accountDir);
-  const reader = createActivityReader({ chatLogStore, chatRegistry, log: activityLog });
+  const reader = createActivityReader({ chatLogStore, chatState, log: activityLog });
   const browserUse = createBrowserUseReader({
     hostLink,
     hostName: (id) => registry.hostName(id),
