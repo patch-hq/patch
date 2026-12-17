@@ -51,6 +51,8 @@ export interface SliderControl extends ControlBase {
   high?: string;
   /** Shown after the value: `0.95×`. */
   suffix?: string;
+  /** Shown instead of the value at the minimum: `Off`. */
+  minLabel?: string;
 }
 export interface ChoiceControl extends ControlBase {
   kind: 'choice';
