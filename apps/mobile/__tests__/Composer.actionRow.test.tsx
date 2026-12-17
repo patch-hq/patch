@@ -69,6 +69,7 @@ import { useComposerDraftStore } from '../src/lib/composerDraft';
 import { CONFIRM_TIMEOUT_MS, SEND_CONFIRM_TIMEOUT_MS } from '@patch/wire/pending-confirm';
 import { useModelSwitchStore } from '../src/stores/modelSwitchStore';
 import { Composer } from '../src/components/Composer';
+import { useDictationSessionStore } from '../src/lib/dictationSession';
 import { __getLastAlert, __clearLastAlert } from './stubs/react-native';
 import { toastText } from './helpers/errorTitle';
 
@@ -79,6 +80,7 @@ beforeEach(() => {
   seedDictation('whisper');
   __clearAllMmkv();
   useComposerDraftStore.getState()._reset();
+  useDictationSessionStore.getState()._reset();
   vi.clearAllMocks();
   usePresenceStore.setState({
     connection: 'connected',

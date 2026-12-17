@@ -24,7 +24,7 @@ import { store } from '../lib/credential';
 import { getWs } from '../api/ws';
 import { useUiStore } from './uiStore';
 import { errorCopy } from '@patch/wire';
-import { useDictationSessionStore } from './dictationSessionStore';
+import { useDictationSessionStore } from '../lib/dictationSession';
 
 /** How long after the last local edit we wait before telling the server. */
 export const DRAFT_SEND_DEBOUNCE_MS = 400;

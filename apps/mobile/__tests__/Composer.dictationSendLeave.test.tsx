@@ -26,7 +26,7 @@ vi.mock('../src/lib/hookGate', () => ({ checkHeld: checked }));
 
 import { Composer } from '../src/components/Composer';
 import { getComposerDraft, useComposerDraftStore } from '../src/lib/composerDraft';
-import { useDictationSessionStore } from '../src/stores/dictationSessionStore';
+import { useDictationSessionStore } from '../src/lib/dictationSession';
 
 function deferredFactory() {
   let resolve!: (o: DictationOutcome) => void;

@@ -62,6 +62,7 @@ vi.mock('../src/lib/voiceMic', () => ({
 import { Composer } from '../src/components/Composer';
 import { __resetDictationAudio } from '../src/lib/dictation';
 import { useComposerDraftStore } from '../src/lib/composerDraft';
+import { useDictationSessionStore } from '../src/lib/dictationSession';
 import { toastText } from './helpers/errorTitle';
 
 /** One native PatchVoiceMic frame: 640 samples of PCM16 @ 16 kHz = 40ms. */
@@ -88,6 +89,7 @@ beforeEach(() => {
   // file — without this each test starts holding the previous one's draft.
   __clearAllMmkv();
   useComposerDraftStore.getState()._reset();
+  useDictationSessionStore.getState()._reset();
   installFakeWebSocket();
   vi.clearAllMocks();
   micOnFrame = undefined;

@@ -9,7 +9,7 @@
 // exactly as Composer.voice.test.tsx does.
 
 import React from 'react';
-import { useDictationSessionStore } from '../src/stores/dictationSessionStore';
+import { useDictationSessionStore } from '../src/lib/dictationSession';
 import { Keyboard, __setWindowDimensions } from 'react-native';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
@@ -64,6 +64,7 @@ beforeEach(() => {
   vi.setSystemTime(T0);
   __clearAllMmkv();
   useComposerDraftStore.getState()._reset();
+  useDictationSessionStore.getState()._reset();
   usePresenceStore.setState({
     connection: 'connected',
     daemon: 'online',
