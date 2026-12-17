@@ -299,7 +299,7 @@ describe('script action', () => {
         hostLink: again,
         logger: silentLogger,
       });
-      again.emit(late(true));
+      await again.emit(late(true));
       expect(logs.readRuns(JOB_ID)).toEqual([
         expect.objectContaining({ status: 'ok', fireId: 'fire1', late: true, trigger: 'cron' }),
       ]);

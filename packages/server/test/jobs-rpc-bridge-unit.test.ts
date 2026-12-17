@@ -480,7 +480,7 @@ describe('attachJobsRpcBridge — every op branch', () => {
     expect(resp.error?.message).toMatch(/unknown op: time-travel/);
   });
 
-  it('a non-JobValidationError thrown by the underlying JobsInterface is reported as an internal error', () => {
+  it('a non-JobValidationError thrown by the underlying JobsInterface is reported as an internal error', async () => {
     const throwingJobs: JobsInterface = {
       list: () => {
         throw new Error('boom: unexpected internal failure');
@@ -504,7 +504,7 @@ describe('attachJobsRpcBridge — every op branch', () => {
       logger: silentLogger,
     });
     try {
-      throwingLink.emit({ type: 'patch.jobs.request', requestId: 'r-internal', op: 'list' });
+      await throwingLink.emit({ type: 'patch.jobs.request', requestId: 'r-internal', op: 'list' });
       const resp = findResponse(throwingLink, 'r-internal');
       expect(resp.ok).toBe(false);
       expect(resp.error?.code).toBe('internal');

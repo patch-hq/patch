@@ -161,7 +161,7 @@ describe('RecurrenceScheduler', () => {
     const sent = link.sent.find((s) => s.event.type === 'chat.spawn_request');
     expect(sent).toBeDefined();
 
-    hostConfirms(link);
+    await hostConfirms(link);
     const runsLog = readFileSync(join(dir, 'runs', `${job.id}.jsonl`), 'utf8').trim();
     const entry = JSON.parse(runsLog.split('\n')[0]!);
     expect(entry.status).toBe('ok');
@@ -353,7 +353,7 @@ describe('RecurrenceScheduler', () => {
       action: { type: 'spawn', hostId: 'd1', folder: '/work', prompt: '{{#unclosed}}oops' },
     });
     await tasks.get(job.id)!();
-    hostConfirms(link);
+    await hostConfirms(link);
     const log = readFileSync(join(dir, 'runs', `${job.id}.jsonl`), 'utf8').trim();
     const entry = JSON.parse(log);
     expect(entry.status).toBe('dispatch-error');
@@ -575,7 +575,7 @@ describe('RecurrenceScheduler', () => {
     expect(tasks.has(job.id)).toBe(true);
     now = Date.UTC(2000, 0, 1, 0, 0, 1);
     await tasks.get(job.id)!();
-    hostConfirms(link);
+    await hostConfirms(link);
     const entries = readFileSync(join(dir, 'runs', `${job.id}.jsonl`), 'utf8')
       .trim()
       .split('\n')

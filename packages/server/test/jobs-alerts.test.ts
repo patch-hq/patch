@@ -220,7 +220,7 @@ describe('job alerts through a running server', () => {
       const before = hostLink.sent.length;
       await built.cronScheduler.fireForTesting(jobId);
       expect(hostLink.sent.length).toBeGreaterThan(before);
-      hostConfirms(hostLink);
+      await hostConfirms(hostLink);
       expect((await call('GET', '/api/job-alerts')).json.alerts).toEqual([]);
 
       // Fail again, dismiss by hand.

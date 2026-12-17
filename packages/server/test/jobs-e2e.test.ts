@@ -255,7 +255,7 @@ describe('jobs E2E [running server]', () => {
 
     // The run is written from the host's own answer (spec/08 step 6).
 
-    hostConfirms(h.hostLink);
+    await hostConfirms(h.hostLink);
 
     const runs = readJsonl(join(dir, 'runs', `${jobId}.jsonl`));
     expect(runs.at(-1)).toMatchObject({ jobId, status: 'ok', trigger: 'cron' });
@@ -289,7 +289,7 @@ describe('jobs E2E [running server]', () => {
     const spawn = h.hostLink.sent.slice(before).find((s) => s.event.type === 'chat.spawn_request');
     expect(spawn).toBeDefined();
     expect((spawn!.event as any).permissionMode).toBe('plan');
-    hostConfirms(h.hostLink);
+    await hostConfirms(h.hostLink);
   });
 
   it('permission mode: a job that stores none fires under auto, not the host default', async () => {
@@ -307,7 +307,7 @@ describe('jobs E2E [running server]', () => {
     // Sent explicitly. An ABSENT field would resolve through whatever default
     // that host carries, which is the thing a job must never do.
     expect((spawn!.event as any).permissionMode).toBe('auto');
-    hostConfirms(h.hostLink);
+    await hostConfirms(h.hostLink);
   });
 
   it('permission mode: a mode outside the enum is refused at the API', async () => {
@@ -354,7 +354,7 @@ describe('jobs E2E [running server]', () => {
     // confirms (spec/08 § Action: "Recorded now, not once the host
     // confirms") — so the row is already tagged the instant the mirror
     // creates it off the host's own `chat.spawned` answer.
-    hostConfirms(h.hostLink);
+    await hostConfirms(h.hostLink);
 
     const automations = await api(h, 'GET', '/api/chats?automations=only');
     expect(automations.status).toBe(200);
@@ -645,7 +645,7 @@ describe('jobs E2E [running server]', () => {
 
     // The run is written from the host's own answer (spec/08 step 6).
 
-    hostConfirms(h.hostLink);
+    await hostConfirms(h.hostLink);
 
     const runs = readJsonl(join(dir, 'runs', `${jobId}.jsonl`));
     expect(runs.some((x) => x.status === 'ok')).toBe(true);
@@ -669,7 +669,7 @@ describe('jobs E2E [running server]', () => {
     expect(res.json.status).toBe('filter-error');
     expect(h.hostLink.sent.length).toBe(before); // no dispatch
     // The run is written from the host's own answer (spec/08 step 6).
-    hostConfirms(h.hostLink);
+    await hostConfirms(h.hostLink);
     const runs = readJsonl(join(dir, 'runs', `${jobId}.jsonl`));
     expect(runs.some((x) => x.status === 'filter-error')).toBe(true);
   });
@@ -771,7 +771,7 @@ describe('jobs E2E [running server]', () => {
     const jobId = created.json.id;
     await postWebhook(h, `/api/webhooks/${addr(h, jobId)}`, JSON.stringify({ a: 1 }));
     // The run is written from the host's own answer (spec/08 step 6).
-    hostConfirms(h.hostLink);
+    await hostConfirms(h.hostLink);
     const runs = readJsonl(join(dir, 'runs', `${jobId}.jsonl`));
     const last = runs.at(-1);
     expect(last).toMatchObject({ jobId, status: 'ok', trigger: 'webhook' });
@@ -868,7 +868,7 @@ describe('jobs E2E [running server]', () => {
     expect(pendingFiles.length).toBe(1);
     // Run logged as buffered.
     // The run is written from the host's own answer (spec/08 step 6).
-    hostConfirms(h.hostLink);
+    await hostConfirms(h.hostLink);
     const runs = readJsonl(join(dir, 'runs', `${jobId}.jsonl`));
     expect(runs.at(-1).status).toBe('buffered');
 
@@ -935,7 +935,7 @@ describe('jobs E2E [running server]', () => {
     expect(ev.prompt).toMatch(/tick \d{4}-\d{2}-\d{2}T/);
     expect(ev.hidden).toBe(false);
     // The run is written from the host's own answer (spec/08 step 6).
-    hostConfirms(h.hostLink);
+    await hostConfirms(h.hostLink);
     const runs = readJsonl(join(dir, 'runs', `${jobId}.jsonl`));
     expect(runs.at(-1)).toMatchObject({ jobId, status: 'ok', trigger: 'cron' });
   }, 70_000);

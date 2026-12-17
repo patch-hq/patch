@@ -284,7 +284,10 @@ describe('job autonomy prompt', () => {
       const job = makeJob();
       const first = await fire([job], () => account);
       account = 'Second rule.';
-      expect([...first, ...fire([job], () => account)]).toEqual(['First rule.', 'Second rule.']);
+      expect([...first, ...(await fire([job], () => account))]).toEqual([
+        'First rule.',
+        'Second rule.',
+      ]);
     });
   });
 });

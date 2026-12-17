@@ -74,8 +74,8 @@ describe('a job slot across a server restart', () => {
   const open: Database[] = [];
   /** The host reports facts (a turn started, a turn ended); the server decides. */
   let hostFacts = createHostFacts();
-  const emitHost = (link: InProcessHostLink, e: WireEvent): void => {
-    for (const f of hostFacts(e)) link.emit(f);
+  const emitHost = async (link: InProcessHostLink, e: WireEvent): Promise<void> => {
+    for (const f of hostFacts(e)) await link.emit(f);
   };
 
   beforeEach(() => {
@@ -131,11 +131,11 @@ describe('a job slot across a server restart', () => {
     expect((await p.dispatcher.dispatch(job, { n: 1 }, 'webhook')).status).toBe('sent');
     expect((await p.dispatcher.dispatch(job, { n: 2 }, 'webhook')).status).toBe('queued');
     const chatId = spawnRequests(p.link)[0] as string;
-    emitHost(p.link, spawned(chatId));
+    await emitHost(p.link, spawned(chatId));
     await p.settle();
     await p.settle();
     // A chat that has only been announced reports idle, before its first turn.
-    if (lastKnown !== 'never-ran') emitHost(p.link, state(chatId, 'running'));
+    if (lastKnown !== 'never-ran') await emitHost(p.link, state(chatId, 'running'));
     await p.settle();
     // What the roster last knew. The dispatcher goes down before it sees the
     // chat finish, which is how a slot is left behind for a chat that is done.
@@ -186,7 +186,7 @@ describe('a job slot across a server restart', () => {
     expect(p.dispatcher.counts(JOB_ID)).toEqual({ inFlight: 1, queued: 1 });
 
     // The host reports it finished: the slot goes, once.
-    emitHost(p.link, state(chatId, 'idle'));
+    await emitHost(p.link, state(chatId, 'idle'));
     await p.settle();
     expect(spawnRequests(p.link)).toHaveLength(1);
     expect(p.dispatcher.counts(JOB_ID)).toEqual({ inFlight: 1, queued: 0 });
@@ -200,7 +200,7 @@ describe('a job slot across a server restart', () => {
     p.link.setStatus('offline');
     p.link.setStatus('online');
     await p.settle();
-    emitHost(p.link, foldersList()); // the host reports, and does not mention that chat
+    await emitHost(p.link, foldersList()); // the host reports, and does not mention that chat
     await p.settle();
     await Promise.resolve();
     expect(spawnRequests(p.link)).toHaveLength(0);
@@ -218,9 +218,9 @@ describe('a job slot across a server restart', () => {
     expect(spawnRequests(p.link)).toHaveLength(0); // unknown for now
 
     // The host re-announces: the chat exists and is idle, then its list closes.
-    emitHost(p.link, spawned(chatId));
-    emitHost(p.link, finishedReport(chatId));
-    emitHost(p.link, foldersList());
+    await emitHost(p.link, spawned(chatId));
+    await emitHost(p.link, finishedReport(chatId));
+    await emitHost(p.link, foldersList());
     await p.settle();
     await Promise.resolve();
 
@@ -236,9 +236,9 @@ describe('a job slot across a server restart', () => {
     p.link.setStatus('offline');
     p.link.setStatus('online');
     await p.settle();
-    emitHost(p.link, spawned(chatId));
-    emitHost(p.link, state(chatId, 'running'));
-    emitHost(p.link, foldersList());
+    await emitHost(p.link, spawned(chatId));
+    await emitHost(p.link, state(chatId, 'running'));
+    await emitHost(p.link, foldersList());
     await p.settle();
     await Promise.resolve();
     expect(spawnRequests(p.link)).toHaveLength(0);
