@@ -18,7 +18,7 @@
     "test:integration": "pnpm --filter @patch/web test:integration",
     "mock-check": "node scripts/mock-check.mjs",
     "test:scripts": "node --test scripts/*.test.mjs",
-    "// smoke:android": "The SURFACE layer (spec/19-testing.md). Drives the shipped APK on a headless emulator through every tab and the whole new-chat flow, asserting each destination painted and that logcat reports no render loop, crash or ANR. Needs a paired surface JWT: PATCH_SMOKE_CREDENTIAL=$(cat ~/.patch/credential.jwt) pnpm smoke:android --apk <path> --sha <gitSha> --avd Pixel_7",
+    "// smoke:android": "The SURFACE layer (spec/19-testing.md). Drives the shipped APK on a headless emulator through every tab and the whole new-chat flow, asserting each destination painted and that logcat reports no render loop, crash or ANR. Needs a paired surface JWT: PATCH_SMOKE_CREDENTIAL=$(cat ~/.patch/credential.jwt) pnpm smoke:android --apk <path> --sha <gitSha> --avd Pixel_7. Add --voice-apk <path|url> --server <origin> for the Patch Voice journey (pairs, walks Chats, Settings and a Manager call, then revokes what it paired).",
     "smoke:android": "node scripts/mobile-surface-smoke.mjs",
     "// verify": "THE gate (spec/19-testing.md § Verification) — every test layer that runs unattended, in one command. `pnpm test` stays the fast inner loop; this is what has to be green to release, and the release workflow runs it first.",
     "verify": "node scripts/verify.mjs",
