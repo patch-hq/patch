@@ -24,7 +24,7 @@ const call = (chatId: string, seq: number, extra = {}) =>
     chatId,
     callId: `k${seq}`,
     seq,
-    name: 't',
+    tool: 't',
     args: {},
     ...extra,
   }) as WireEvent;
