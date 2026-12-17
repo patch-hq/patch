@@ -99,7 +99,7 @@ interface VoiceState {
    * outlives the host's record: it is not reset with the rest of the call.
    */
   callOutputs: CallOutputs | null;
-  /** An output the call has been asked to move to and Android has not yet reported on. */
+  /** An output the call has been asked to move to and Android has not yet answered (or reported on). */
   callOutputPending: string | null;
   /** Live (interim) STT transcript for the in-flight call utterance. */
   /**
