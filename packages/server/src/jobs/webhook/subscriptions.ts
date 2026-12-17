@@ -29,8 +29,6 @@ export interface SubscriptionStoreOptions {
   dir: string;
   logger: Logger;
   nowMs: () => number;
-  /** The mirrored status of a chat; undefined when the registry has no row for it. */
-  chatStatus: (chatId: string) => ChatStatus | undefined;
 }
 
 export class SubscriptionStore {
@@ -84,26 +82,23 @@ export class SubscriptionStore {
     return true;
   }
 
-  /**
-   * Ends what its chat or its time has ended. A chat the registry does not know at all is NOT read
-   * as gone: right after a restart the mirror is empty until each host re-announces its chats, and
-   * ending every subscription then would be the worse failure.
-   */
-  sweep(): void {
+  /** Ends what its time has ended. */
+  private sweep(): void {
     const now = this.o.nowMs();
     for (const sub of this.list()) {
-      const status = this.o.chatStatus(sub.chatId);
-      const why =
-        sub.expiresAt !== undefined && sub.expiresAt <= now
-          ? 'expired'
-          : status === 'archived' || status === 'deleted'
-            ? `chat ${status}`
-            : null;
-      if (why === null) continue;
+      if (sub.expiresAt === undefined || sub.expiresAt > now) continue;
       this.remove(sub.id);
-      this.o.logger.info({ id: sub.id, chatId: sub.chatId, why }, 'subscription: ended');
+      this.o.logger.info({ id: sub.id, chatId: sub.chatId, why: 'expired' }, 'subscription: ended');
     }
     this.arm();
+  }
+
+  /** Ends what its chat has ended: the chat was archived or deleted. */
+  chatEnded(chatId: string, status: 'archived' | 'deleted'): void {
+    for (const sub of this.ofChat(chatId)) {
+      this.remove(sub.id);
+      this.o.logger.info({ id: sub.id, chatId, why: `chat ${status}` }, 'subscription: ended');
+    }
   }
 
   private arm(): void {

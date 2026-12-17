@@ -17,7 +17,7 @@ export function buildSettingsArea(
   opts: BuildOptions,
   core: CoreArea,
 ): SharedSettingsService {
-  const { log, registry, accountDir, hostLink, connections, presence, chatRegistry } = core;
+  const { log, registry, accountDir, hostLink, connections, presence, chatState } = core;
   const settings = new SharedSettingsService({
     dataDir: accountDir,
     keyStore: platformKeyStore({ accountDir, keysDir: defaultKeysDir() }),
@@ -25,7 +25,7 @@ export function buildSettingsArea(
     onlineHostIds: () => hostLink.onlineHostIds(),
     broadcast: (event) => void connections.sendToAll(event),
     hostName: (hostId) => registry.hostLabel(hostId),
-    hostGone: (hostId) => chatRegistry.hostGonePhrase(hostId, registry.hostLabel(hostId)),
+    hostGone: (hostId) => chatState.hostGonePhrase(hostId, registry.hostLabel(hostId)),
     ...(opts.validateClaudeToken ? { validateClaude: opts.validateClaudeToken } : {}),
     ...(opts.validateOpenAIKey ? { validateOpenAIKey: opts.validateOpenAIKey } : {}),
     ...(opts.keyCheckFetch ? { keyCheckFetch: opts.keyCheckFetch } : {}),
@@ -33,8 +33,8 @@ export function buildSettingsArea(
   });
   presence.readSendToPhoneAfterFrom(() => settings.current().sendToPhoneAfter);
   // A chat stopped on a limit or a sign-in takes its status from the account it ran on.
-  chatRegistry.setAccounts({ state: (accountId) => settings.accountState(accountId) });
-  settings.onAccountStates(() => chatRegistry.accountStatesChanged());
+  chatState.connect({ accountState: (accountId) => settings.accountState(accountId) });
+  settings.onAccountStates(() => chatState.accountStatesChanged());
   settings.startCredentialRefresh();
 
   hostLink.onEvent((event) => settings.handleHostEvent(event));

@@ -35,7 +35,7 @@ export interface WsPieces {
 
 export function assembleWsHub(deps: WsHubDeps, ports: WsHubPorts): WsPieces {
   const { connections, networks } = ports;
-  const { logger, registry, presence, hostLink, chatRegistry } = deps;
+  const { logger, registry, presence, hostLink, chatState } = deps;
 
   const reports = new HostReports({
     registry,
@@ -49,19 +49,19 @@ export function assembleWsHub(deps: WsHubDeps, ports: WsHubPorts): WsPieces {
     sendToKinds: (kinds, event) => connections.sendToKinds(kinds, event),
     onMissed: (record) => deps.onCallMissed?.(record),
     sendToHost: (hostId, surfaceId, event) => hostLink.sendTo(hostId, surfaceId, event),
-    hostOfChat: (chatId) => chatRegistry.get(chatId)?.hostId,
+    hostOfChat: (chatId) => chatState.held(chatId)?.hostId,
     onRecordsChanged: () => connections.surfaceCalls.recordsChanged(),
   });
   connections.surfaceCalls.readRecordsFrom(() => calls.records());
   const terminals = new TerminalRoutes({ connections, lossWindowMs: deps.terminalLossWindowMs });
   const history = new ChatHistory({
-    chatRegistry,
+    chatState,
     chatLogStore: deps.chatLogStore,
     queueTracker: deps.queueTracker,
   });
-  const chatState = new ChatStateRelay({
+  const chatRelay = new ChatStateRelay({
     logger,
-    chatRegistry,
+    chatState,
     hostLink,
     connections,
   });
@@ -69,12 +69,12 @@ export function assembleWsHub(deps: WsHubDeps, ports: WsHubPorts): WsPieces {
     logger,
     registry,
     hostLink,
-    chatRegistry,
+    chatState,
     connections,
     reports,
     terminals,
     history,
-    chatState,
+    chatRelay,
     calls,
     hostAway: deps.hostAway,
     hostOfflineReason: deps.hostOfflineReason,
@@ -84,7 +84,7 @@ export function assembleWsHub(deps: WsHubDeps, ports: WsHubPorts): WsPieces {
   const hostFrames = new HostFrames({
     logger,
     connections,
-    chatRegistry,
+    chatState,
     ingest: deps.ingest,
     presence: hostPresence,
     calls,
@@ -101,14 +101,14 @@ export function assembleWsHub(deps: WsHubDeps, ports: WsHubPorts): WsPieces {
     speechEngines: deps.speechEngines,
     onHostSleep: deps.onHostSleep,
     hostLink,
-    chatRegistry,
+    chatState,
     chatLogStore: deps.chatLogStore,
     composerDrafts: deps.composerDrafts,
     onUserInput: deps.onUserInput,
     serverQueue: deps.serverQueue,
     connections,
     hostPresence,
-    chatState,
+    chatRelay,
     idGenerator: deps.idGenerator,
     history,
     viewPosition: deps.viewPosition,
@@ -181,7 +181,7 @@ export function assembleWsHub(deps: WsHubDeps, ports: WsHubPorts): WsPieces {
     );
 
   const unsubs = [
-    chatRegistry.onStatusChange((event) => chatState.broadcast(event)),
+    chatState.onStatus((event) => chatRelay.broadcast(event)),
     hostLink.onEvent(hostFrames.handle),
     fanOutStoreChanges({ ...deps, connections }),
     // A call that begins after Patch Voice asked to follow its chat takes the follow up.
@@ -196,7 +196,7 @@ export function assembleWsHub(deps: WsHubDeps, ports: WsHubPorts): WsPieces {
     reports,
     calls,
     hostPresence,
-    chatState,
+    chatRelay,
     hostHello,
     connect,
     forgetRoutesOn: (hostId) => {

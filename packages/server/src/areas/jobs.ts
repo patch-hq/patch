@@ -34,6 +34,7 @@ import { promptTextFrom } from '../prompt-text.js';
 import type { SharedSettingsService } from '../shared-settings.js';
 import type { WsHub } from '../ws-hub.js';
 import type { CoreArea } from './core.js';
+import { holdJobChats } from './job-chats.js';
 import type { NotificationsArea } from './notifications.js';
 
 /**
@@ -55,7 +56,6 @@ export function openJobStore(
     watch: opts.jobsWatch ?? opts.dataDir !== undefined,
     // A job saved with the old single goal is read in under the account's goal strictness.
     goalStrictness: () => strictnessFromSetting(settings.current().goalStringency),
-    chatStatus: (chatId) => core.chatRegistry.get(chatId)?.status,
   });
   app.addHook('onClose', async () => store.close());
   return store;
@@ -89,7 +89,7 @@ export function buildJobsArea(
     idGenerator,
     notificationLog,
     jobChatLinks,
-    chatRegistry,
+    chatState,
     hostLink,
   } = core;
   const { jobs, settings, notifications, hub } = deps;
@@ -127,15 +127,15 @@ export function buildJobsArea(
     onHostBack: outageNotices.onHostBack,
     timeZone: () => accountZone(settings.current()),
     // `ensure` actions spawn or message by whether their persistent chat is in the mirror.
-    chatExists: (chatId) => chatRegistry.get(chatId) !== undefined,
+    chatExists: (chatId) => chatState.held(chatId) !== undefined,
     // A `message` action's host is the one its target chat lives on.
-    chatHost: (chatId) => chatRegistry.get(chatId)?.hostId ?? null,
-    chatModel: (chatId) => chatRegistry.get(chatId)?.model ?? null,
+    chatHost: (chatId) => chatState.held(chatId)?.hostId ?? null,
+    chatModel: (chatId) => chatState.held(chatId)?.model ?? null,
     // After a restart the mirror is empty until each host re-announces its chats: a miss before that is "unknown", not "missing".
-    hostReported: (hostId) => chatRegistry.hasSynced(hostId),
+    hostReported: (hostId) => chatState.hasSynced(hostId),
     hostTakesPayload: (hostId) => hub.takesScriptPayload(hostId),
     // The concurrency gate holds a slot until its chat stops working.
-    chatPhase: (chatId) => turnPhase(chatRegistry.get(chatId)?.chatStatus) ?? null,
+    chatPhase: (chatId) => turnPhase(chatState.held(chatId)?.chatStatus) ?? null,
     // Recorded when a `spawn` allocates its chatId, so the sidebar can tag the chat before the host confirms.
     chatLinks: jobChatLinks,
     // Read per fire so a change in Settings reaches the next one.
@@ -160,7 +160,7 @@ export function buildJobsArea(
     nextRun: (jobId) => cronScheduler.nextRun(jobId),
     hostFor: (job) =>
       job.action.type === 'message'
-        ? (chatRegistry.get(job.action.chatId)?.hostId ?? null)
+        ? (chatState.held(job.action.chatId)?.hostId ?? null)
         : job.action.hostId,
     onFailure: ({ job, hostId, error }) => {
       void notifications.router
@@ -176,8 +176,20 @@ export function buildJobsArea(
     },
   });
   hostWaker.start();
-  // A subscription goes with its chat: the registry says when chats move, and the store reads where they are.
-  chatRegistry.onSectionsMoved(() => jobs.subscriptions.sweep());
+  // A subscription goes with its chat.
+  const unwatchSections = chatState.onSectionsMoved((moved) => {
+    for (const row of moved) {
+      if (row.status === 'archived' || row.status === 'deleted') {
+        jobs.subscriptions.chatEnded(row.chatId, row.status);
+      }
+    }
+  });
+  const unholdJobChats = holdJobChats({
+    chatState,
+    roster: core.store.roster,
+    jobs,
+    logger: log.child({ component: 'job-chats' }),
+  });
   const recurrenceScheduler = new RecurrenceScheduler({
     jobs,
     dispatcher: jobDispatcher,
@@ -214,7 +226,7 @@ export function buildJobsArea(
     registry,
     jobs: legacyJobs,
     addresses: jobs,
-    chatRegistry,
+    chatState,
     jobLogs,
     jobAlerts,
     jobCounts: (jobId) => jobDispatcher.counts(jobId),
@@ -258,17 +270,18 @@ export function buildJobsArea(
     last: (addressId) => jobLogs.readLast(addressId),
     // The chat hears it as it hears a subscription's own message: an input to its host, held while the host is away.
     notifyChat: (chatId, text) => {
-      const hostId = chatRegistry.get(chatId)?.hostId ?? null;
-      if (hostId === null) {
-        log.error({ chatId, text }, 'webhooks: could not tell a chat, its host is not known');
-        return;
-      }
-      hostLink.sendTo(hostId, 'webhooks-notice', {
-        type: 'chat.input',
-        chatId,
-        message: text,
-        localId: `webhook-note-${idGenerator()}`,
-        origin: 'machine',
+      void chatState.open(chatId).then((chat) => {
+        if (!chat) {
+          log.error({ chatId, text }, 'webhooks: could not tell a chat, its host is not known');
+          return;
+        }
+        hostLink.sendTo(chat.hostId, 'webhooks-notice', {
+          type: 'chat.input',
+          chatId,
+          message: text,
+          localId: `webhook-note-${idGenerator()}`,
+          origin: 'machine',
+        });
       });
     },
   });
@@ -276,7 +289,7 @@ export function buildJobsArea(
     dir: join(accountDir, 'subscription-outbox'),
     hostLink,
     logger: log.child({ component: 'subscription-delivery' }),
-    chatHost: (chatId) => chatRegistry.get(chatId)?.hostId ?? null,
+    chatHost: (chatId) => chatState.held(chatId)?.hostId ?? null,
     timeZone: () => accountZone(settings.current()),
   });
   registerWebhookRoutes(app, {
@@ -314,11 +327,13 @@ export function buildJobsArea(
     logger: log.child({ component: 'hooks-routes' }),
     registry,
     hooks,
-    chatRegistry,
+    chatState,
     runner: hookRunner,
   });
 
   app.addHook('onClose', async () => {
+    unwatchSections();
+    unholdJobChats();
     hostWaker.stop();
     delivery.close();
     cronScheduler.stop();

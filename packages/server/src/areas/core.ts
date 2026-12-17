@@ -1,4 +1,3 @@
-import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import type { Logger } from 'pino';
 import { ulid } from 'ulid';
@@ -6,8 +5,7 @@ import type { BuildOptions } from '../app.js';
 import { prepareAccountData } from '../account-data.js';
 import { ChatLogStore } from '../chat-log-store.js';
 import { attachRecordImport } from '../chat-record-import.js';
-import { backfillMessageCounts } from '../message-count-backfill.js';
-import { ChatRegistry } from '../chat-registry.js';
+import { LiveChatState } from '../live-chat-state.js';
 import { HostIngest } from '../host-ingest.js';
 import { HostInbox } from '../host-inbox.js';
 import { type HostLink, InboundHostLink } from '../host-link.js';
@@ -46,7 +44,8 @@ export interface CoreArea {
   /** What agents sent, with read state (the bell). The host link reports what it set aside here. */
   notificationLog: NotificationLog;
   jobChatLinks: JobChatLinks;
-  chatRegistry: ChatRegistry;
+  /** What is live in each chat, and the one thing that changes a chat's row. */
+  chatState: LiveChatState;
   /** The account's read mark per chat; one source of unread for every surface. */
   readMarks: ReadMarkStore;
   chatLogStore: ChatLogStore;
@@ -106,23 +105,19 @@ export async function buildCoreArea(app: FastifyInstance, opts: BuildOptions): P
     dataDir: accountDir,
     logger: log.child({ component: 'job-chat-links' }),
   });
-  // The server owns what it last knew about each chat, so a restart begins from that.
-  const chatRegistry = new ChatRegistry({
-    logger: log.child({ component: 'chat-registry' }),
+  const chatState = new LiveChatState({
+    roster: store.roster,
+    logger: log.child({ component: 'chat-state' }),
+    now,
     jobChatLinks,
-    persistPath: join(accountDir, 'chat-index.jsonl'),
-    legacyPath: join(accountDir, 'chat-registry.json'),
   });
-  app.addHook('onClose', async () => chatRegistry.flush());
+  app.addHook('onClose', async () => chatState.settled());
   const readMarks = new ReadMarkStore({
     dataDir: accountDir,
     logger: log.child({ component: 'read-marks' }),
-    source: {
-      chatIds: () => chatRegistry.ids(),
-      lastMessageSeq: (chatId) => chatRegistry.get(chatId)?.lastMessageSeq,
-    },
+    source: { lastMessageSeq: (chatId) => chatState.held(chatId)?.lastMessageSeq },
   });
-  chatRegistry.setReadMarks(readMarks);
+  chatState.connect({}, readMarks);
   // What an agent sent is new activity in its chat, so the chat is unread again.
   notificationLog.onAdd((entry) => {
     if (entry.chatId) readMarks.markUnread([entry.chatId]);
@@ -134,7 +129,7 @@ export async function buildCoreArea(app: FastifyInstance, opts: BuildOptions): P
   // Built before the link: its ingest decides, per host frame, what the record keeps.
   const hostIngest = new HostIngest({
     chatLogStore,
-    chatRegistry,
+    chatState,
     logger: log.child({ component: 'host-ingest' }),
     dataDir: accountDir,
     managerHostId: () => registry.managerHostId(),
@@ -149,7 +144,7 @@ export async function buildCoreArea(app: FastifyInstance, opts: BuildOptions): P
       logger: log.child({ component: 'host-link' }),
       inbox: hostInbox,
       ingest: hostIngest,
-      resolveChatHost: (chatId: string) => chatRegistry.get(chatId)?.hostId ?? null,
+      resolveChatHost: (chatId: string) => chatState.held(chatId)?.hostId ?? null,
       onRefused: ({ chatId, message }) =>
         notificationLog.add({
           message,
@@ -163,20 +158,9 @@ export async function buildCoreArea(app: FastifyInstance, opts: BuildOptions): P
   app.addHook('onClose', async () => hostLink.close());
 
   // First, so every later observer reads the state this event just wrote.
-  hostLink.onEvent((event) => chatRegistry.observe(event));
-  attachRecordImport(hostLink, chatLogStore, chatRegistry, log);
+  hostLink.onEvent((event) => void chatState.observe(event));
+  attachRecordImport(hostLink, chatLogStore, chatState, log);
   app.addHook('onClose', async () => chatLogStore.search.close());
-  void chatLogStore.search
-    .catchUp(
-      chatRegistry
-        .list({ section: ['all', 'deleted'] })
-        .sort((a, b) => b.lastUpdated - a.lastUpdated)
-        .map((c) => c.chatId),
-    )
-    .catch((err) => log.error({ err }, 'search index: catch-up failed'));
-  void backfillMessageCounts(chatRegistry, chatLogStore, log).catch((err) =>
-    log.error({ err }, 'message count: backfill failed'),
-  );
 
   return {
     log,
@@ -192,7 +176,7 @@ export async function buildCoreArea(app: FastifyInstance, opts: BuildOptions): P
     push,
     notificationLog,
     jobChatLinks,
-    chatRegistry,
+    chatState,
     readMarks,
     chatLogStore,
     store,

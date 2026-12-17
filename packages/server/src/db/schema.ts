@@ -164,6 +164,20 @@ const IMPORT = `
   CREATE TABLE import_state (name TEXT PRIMARY KEY, value INTEGER NOT NULL) WITHOUT ROWID;
 `;
 
+/**
+ * What the account feed and the chats of a host are read by: the position a row last changed at, the spawning
+ * surface's own id, and the chats of a host that are doing something or were used lately.
+ */
+const CHAT_LOOKUPS = `
+  ALTER TABLE chats ADD COLUMN feed_pos INTEGER GENERATED ALWAYS AS (json_extract(row_json, '$.feedPos')) VIRTUAL;
+  ALTER TABLE chats ADD COLUMN spawn_local_id TEXT GENERATED ALWAYS AS (json_extract(row_json, '$.spawnLocalId')) VIRTUAL;
+  CREATE INDEX chats_by_feed ON chats (feed_pos) WHERE feed_pos IS NOT NULL;
+  CREATE UNIQUE INDEX chats_by_spawn_local_id ON chats (spawn_local_id) WHERE spawn_local_id IS NOT NULL;
+  CREATE INDEX chats_busy_on_host ON chats (host_id, chat_id) WHERE chat_state IS NOT 'idle';
+  CREATE INDEX chats_by_host_updated ON chats (host_id, last_updated DESC, chat_id);
+`;
+
 export const MIGRATIONS: Migration[] = [
   { version: 1, up: (db) => db.exec(CHATS + CHATS_FTS + EVENTS + MESSAGES + IMPORT) },
+  { version: 2, up: (db) => db.exec(CHAT_LOOKUPS) },
 ];

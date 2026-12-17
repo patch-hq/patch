@@ -13,7 +13,7 @@ import { migrateJobGoal } from './migrate.js';
 import { AddressStore, type NewAddress } from './webhook/addresses.js';
 import { GroupStore } from './webhook/groups.js';
 import { subscriptionOfJob } from './webhook/migrate-subscriptions.js';
-import { SubscriptionStore, type ChatStatus, type Subscription } from './webhook/subscriptions.js';
+import { SubscriptionStore, type Subscription } from './webhook/subscriptions.js';
 import type { WebhookAddressPatch, WebhookAddressView, WebhookGroupView } from '@patch/wire/jobs';
 import {
   closeSync,
@@ -61,8 +61,6 @@ export interface JobStoreOptions {
   watch?: boolean;
   /** The account's goal strictness, used to read a job stored with a legacy goal string. */
   goalStrictness?: () => GoalStrictness;
-  /** The mirrored status of a chat, so a subscription ends with its chat. */
-  chatStatus?: (chatId: string) => ChatStatus | undefined;
 }
 
 /** The address a webhook job listens on. */
@@ -117,7 +115,6 @@ export class JobStore implements JobsInterface {
       dir: join(opts.dataDir, 'subscriptions'),
       logger: opts.logger,
       nowMs: this.nowMs,
-      chatStatus: opts.chatStatus ?? (() => undefined),
     });
     this.loadAll();
     this.watcherReady = new Promise<void>((resolve) => {

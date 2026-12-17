@@ -1,0 +1,73 @@
+// What the server knows of a chat beyond its row, and how the row's status reads it. Only a chat with
+// something going on has facts held; any other is at rest, and says so by holding none.
+
+import type { ChatStateEvent, ChatStatusInfo } from '@patch/wire';
+import type { Logger } from 'pino';
+import {
+  AT_REST,
+  deriveStatus,
+  emptyFacts,
+  isAllowedTransition,
+  nextStatus,
+  type AccountStateLookup,
+  type AwayHost,
+  type ChatStatusFacts,
+} from './chat-status.js';
+import type { ChatSummary } from './chat-summary.js';
+
+/** Where the status reads the world outside the row: the queue, the accounts and whether a host is away. */
+export interface StatusLookups {
+  owed: (chatId: string) => boolean;
+  accountState: AccountStateLookup;
+  awayOf: (hostId: string) => AwayHost | null;
+}
+
+export const NO_LOOKUPS: StatusLookups = {
+  owed: () => false,
+  accountState: () => undefined,
+  awayOf: () => null,
+};
+
+const AT_REST_HOST = JSON.stringify(AT_REST);
+
+/** True when the facts say nothing is going on, so none need keeping. */
+export function isAtRest(facts: ChatStatusFacts): boolean {
+  return facts.heldExpired === null && JSON.stringify(facts.host) === AT_REST_HOST;
+}
+
+/** A chat's facts when none are held: the host's are at rest, and a held message that expired is read from the status it caused. */
+export function factsOfRow(row: ChatSummary | undefined): ChatStatusFacts {
+  const status = row?.chatStatus;
+  if (status?.state !== 'failed' || status.reason !== 'held_message_expired') return emptyFacts();
+  return { ...emptyFacts(), heldExpired: status.message ?? '' };
+}
+
+/**
+ * The row with the status its facts give. The same row object comes back when nothing moved. A change
+ * outside the allowed transitions is applied and logged as a fault, unless it is the server's own.
+ */
+export function withStatus(
+  row: ChatSummary,
+  facts: ChatStatusFacts,
+  look: StatusLookups,
+  now: number,
+  opts: { own: boolean; logger: Pick<Logger, 'warn'> },
+): ChatSummary {
+  const target = deriveStatus(
+    facts,
+    look.owed(row.chatId),
+    look.accountState,
+    row.hostId !== undefined ? look.awayOf(row.hostId) : null,
+  );
+  const prev = row.chatStatus;
+  if (prev && !opts.own && !isAllowedTransition(prev.state, target.state)) {
+    opts.logger.warn(
+      { chatId: row.chatId, from: prev.state, to: target.state },
+      'chat-state: a status change outside the allowed transitions',
+    );
+  }
+  const chatStatus: ChatStatusInfo = nextStatus(prev ?? null, target, now);
+  return JSON.stringify(prev) === JSON.stringify(chatStatus) ? row : { ...row, chatStatus };
+}
+
+export type TurnDetails = Pick<ChatStateEvent, 'turnOrigin' | 'stoppedBy' | 'turnSummary'>;

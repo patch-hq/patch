@@ -28,6 +28,20 @@ const S = defineStatements('roster', {
   put: `INSERT INTO chats (chat_id, row_json) VALUES (:chatId, :json)
     ON CONFLICT (chat_id) DO UPDATE SET row_json = excluded.row_json`,
   remove: 'DELETE FROM chats WHERE chat_id = :chatId',
+  nextFeed: 'SELECT coalesce(max(feed_pos), 0) + 1 AS n FROM chats WHERE feed_pos IS NOT NULL',
+  feedHead: 'SELECT coalesce(max(feed_pos), 0) AS n FROM chats WHERE feed_pos IS NOT NULL',
+  changed: `SELECT row_json FROM chats WHERE feed_pos IS NOT NULL AND feed_pos > :after
+    ORDER BY feed_pos LIMIT :n`,
+  bySpawnLocalId: 'SELECT row_json FROM chats WHERE spawn_local_id = :localId',
+  busyOnHost: `SELECT row_json FROM chats
+    WHERE host_id = :hostId AND chat_state IS NOT 'idle' AND chat_id > :after
+    ORDER BY chat_id LIMIT :n`,
+  newestOfJob: `SELECT row_json FROM chats WHERE job_id = :jobId
+    ORDER BY last_updated DESC, chat_id LIMIT :n`,
+  recentOnHost: `SELECT row_json, last_updated FROM chats
+    WHERE host_id = :hostId AND last_updated >= :since AND last_updated <= :at
+      AND NOT (last_updated = :at AND chat_id <= :after)
+    ORDER BY last_updated DESC, chat_id LIMIT :n`,
   nextFolder: 'SELECT folder FROM chats WHERE folder > :after ORDER BY folder LIMIT 1',
   newestIn: `SELECT host_id, last_updated FROM chats
     WHERE folder = :folder AND state = :state ORDER BY last_updated DESC LIMIT 1`,
@@ -182,19 +196,28 @@ function phaseRows(
     .slice(0, need);
 }
 
+/** Writes the row at the next position of the account feed and returns it as stored. */
+function put(tx: Tx, row: Row): Row {
+  const feedPos = tx.get(S.nextFeed, {})!.n as number;
+  const json = stored({ ...row, feedPos });
+  tx.run(S.put, { chatId: row.chatId, json });
+  return readRow(json);
+}
+
+export interface HostPage {
+  rows: Row[];
+  /** Where the next page starts; null on the last. */
+  next: { at: number; after: string } | null;
+}
+
 export const ROSTER = defineOps('roster', {
-  upsert: (tx, p: { row: Row }) => {
-    tx.run(S.put, { chatId: p.row.chatId, json: stored(p.row) });
-  },
+  upsert: (tx, p: { row: Row }): Row => put(tx, p.row),
 
   /** Shallow-merges `partial` into the row and returns it; null when there is no such chat. */
   patch: (tx, p: { chatId: string; partial: Partial<Row> }): Row | null => {
     const held = tx.get(S.get, { chatId: p.chatId });
     if (held === undefined) return null;
-    const row = { ...readRow(held.row_json), ...p.partial } as Row;
-    const json = stored(row);
-    tx.run(S.put, { chatId: p.chatId, json });
-    return readRow(json);
+    return put(tx, { ...readRow(held.row_json), ...p.partial } as Row);
   },
 
   remove: (tx, p: { chatId: string }) => {
@@ -204,6 +227,51 @@ export const ROSTER = defineOps('roster', {
   get: (tx, p: { chatId: string }): Row | null => {
     const held = tx.get(S.get, p);
     return held === undefined ? null : readRow(held.row_json);
+  },
+
+  /** Where the account feed has got to: the position the newest change was written at. */
+  feedHead: (tx): number => tx.get(S.feedHead, {})!.n as number,
+
+  /** The rows that changed after a feed position, oldest change first. */
+  changedSince: (tx, p: { after: number; limit: number }): Row[] =>
+    tx.all(S.changed, { after: p.after, n: p.limit }).map((r) => readRow(r.row_json)),
+
+  bySpawnLocalId: (tx, p: { localId: string }): Row | null => {
+    const found = tx.get(S.bySpawnLocalId, p);
+    return found === undefined ? null : readRow(found.row_json);
+  },
+
+  /** The chats a job spawned that were updated last. */
+  newestOfJob: (tx, p: { jobId: string; limit: number }): Row[] =>
+    tx.all(S.newestOfJob, { jobId: p.jobId, n: p.limit }).map((r) => readRow(r.row_json)),
+
+  /** A page of a host's chats that are doing something (any status but idle), by chat id. */
+  busyOnHost: (tx, p: { hostId: string; after: string; limit: number }): Row[] =>
+    tx
+      .all(S.busyOnHost, { hostId: p.hostId, after: p.after, n: p.limit })
+      .map((r) => readRow(r.row_json)),
+
+  /** A page of a host's chats updated at or after `since`, newest first. */
+  recentOnHost: (
+    tx,
+    p: { hostId: string; since: number; at: number; after: string; limit: number },
+  ): HostPage => {
+    const found = tx.all(S.recentOnHost, {
+      hostId: p.hostId,
+      since: p.since,
+      at: p.at,
+      after: p.after,
+      n: p.limit + 1,
+    });
+    const page = found.slice(0, p.limit);
+    const last = page.at(-1);
+    return {
+      rows: page.map((r) => readRow(r.row_json)),
+      next:
+        found.length > p.limit && last
+          ? { at: last.last_updated as number, after: readRow(last.row_json).chatId }
+          : null,
+    };
   },
 
   list: (tx, ask: ListAsk): ListPage => {

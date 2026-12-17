@@ -224,18 +224,72 @@ describe('Roster', () => {
     expect(await roster.get(first!.chatId)).toBeUndefined();
   });
 
-  it('holds only open rows, at most its capacity, and keeps them current', async () => {
-    const db = await openDb();
-    const roster = new Roster(db, () => NOW, 2);
-    const [a, b, c] = makeRows(4).slice(1);
-    for (const row of [a!, b!, c!]) await roster.upsert(row);
-    expect(await roster.open(a!.chatId)).toMatchObject({ chatId: a!.chatId });
-    await roster.open(b!.chatId);
-    await roster.open(c!.chatId);
-    await roster.patch(c!.chatId, { name: 'held' });
-    expect((await roster.get(c!.chatId))?.name).toBe('held');
-    roster.release(c!.chatId);
-    expect((await roster.get(c!.chatId))?.name).toBe('held');
+  describe('what live chats are read by', () => {
+    const row = (chatId: string, over: Partial<ChatSummary> = {}): ChatSummary =>
+      ({
+        ...makeRows(2)[1]!,
+        chatId,
+        hostId: 'h1',
+        jobId: null,
+        chatStatus: { state: 'idle' },
+        ...over,
+      }) as ChatSummary;
+
+    it('writes each change at the next place in the account feed, across restarts of the reader', async () => {
+      const db = await openDb();
+      const roster = new Roster(db, () => NOW);
+      expect(await roster.feedPosition()).toBe(0);
+      const a = await roster.upsert(row('a'));
+      const b = await roster.upsert(row('b'));
+      const patched = await roster.patch('a', { name: 'x' });
+      expect([a.feedPos, b.feedPos, patched?.feedPos]).toEqual([1, 2, 3]);
+      expect(await roster.feedPosition()).toBe(3);
+      expect((await roster.changedSince(1, 10)).map((c) => c.chatId)).toEqual(['b', 'a']);
+      expect(await roster.changedSince(3, 10)).toEqual([]);
+      expect(await roster.changedSince(0, 1)).toHaveLength(1);
+    });
+
+    it('finds the chat a spawn named', async () => {
+      const roster = new Roster(await openDb(), () => NOW);
+      await roster.upsert(row('a', { spawnLocalId: 'local-1' }));
+      await roster.upsert(row('b'));
+      expect((await roster.bySpawnLocalId('local-1'))?.chatId).toBe('a');
+      expect(await roster.bySpawnLocalId('nope')).toBeUndefined();
+    });
+
+    it("pages a host's busy chats and its recent ones", async () => {
+      const roster = new Roster(await openDb(), () => NOW);
+      for (let i = 0; i < 450; i++) {
+        await roster.upsert(
+          row(`c${String(i).padStart(3, '0')}`, {
+            lastUpdated: i,
+            chatStatus: { state: i % 3 === 0 ? 'running' : 'idle' } as ChatSummary['chatStatus'],
+          }),
+        );
+      }
+      await roster.upsert(
+        row('other', { hostId: 'h2', chatStatus: { state: 'running' } as never }),
+      );
+      const busy: string[] = [];
+      for await (const page of roster.busyOnHost('h1')) busy.push(...page.map((c) => c.chatId));
+      expect(busy).toHaveLength(150);
+      expect(busy).toEqual([...busy].sort());
+      const recent: string[] = [];
+      for await (const page of roster.recentOnHost('h1', 400)) {
+        recent.push(...page.map((c) => c.chatId));
+      }
+      expect(recent).toHaveLength(50);
+      expect(recent[0]).toBe('c449');
+      expect(recent.at(-1)).toBe('c400');
+    });
+
+    it('lists the newest chats a job spawned', async () => {
+      const roster = new Roster(await openDb(), () => NOW);
+      for (let i = 0; i < 5; i++)
+        await roster.upsert(row(`j${i}`, { jobId: 'job', lastUpdated: i }));
+      await roster.upsert(row('free'));
+      expect((await roster.newestOfJob('job', 2)).map((c) => c.chatId)).toEqual(['j4', 'j3']);
+    });
   });
 
   it('uses the same "never ends" snooze as the wire', () => {

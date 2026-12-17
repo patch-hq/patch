@@ -1,0 +1,187 @@
+// How a host's frames change a chat's row. Pure: the row before, the frame and the time in; the row after out.
+
+import type { ChatStateEvent, WireEvent } from '@patch/wire';
+import type { ChatSummary } from './chat-summary.js';
+
+type Spawned = Extract<WireEvent, { type: 'chat.spawned' }>;
+
+/** The row of a chat only `chat.spawned` has reported: nothing but where it lives. */
+export function spawnedRow(event: Spawned, jobId: string | null, now: number): ChatSummary {
+  return {
+    chatId: event.chatId,
+    name: null,
+    preview: null,
+    goalSet: null,
+    reminder: null,
+    statusSummary: null,
+    statusKind: null,
+    statusDeclared: null,
+    statusItems: [],
+    pendingWake: null,
+    todos: [],
+    decisions: [],
+    hostId: event.hostId,
+    permissionMode: 'auto',
+    folder: event.folder,
+    status: 'active',
+    pinned: false,
+    pinnedAt: null,
+    disabled: false,
+    snoozedUntil: null,
+    snoozeRecords: [],
+    runningSince: null,
+    hidden: false,
+    lastUpdated: 0,
+    lastUserActivity: 0,
+    jobId,
+    model: event.model ?? null,
+    effort: null,
+    // Nothing has reported on this chat's background work yet: unknown, which is not none.
+    backgroundTasks: null,
+    runningAgents: null,
+    context: null,
+    branches: [],
+    activeBranchId: null,
+    chatStatus: { state: 'idle', since: now },
+  };
+}
+
+/**
+ * `archivedAt` and `deletedAt` for a row that takes `status`: stamped now when a chat the server already held
+ * enters the status, kept while it stays, absent otherwise. A row that only `chat.spawned` made (`lastUpdated`
+ * 0) has reported no status yet, so the first it reports is how the server finds the chat, not a change.
+ */
+export function lifecycleStamps(
+  existing: ChatSummary,
+  status: ChatSummary['status'],
+  now: number,
+): Pick<ChatSummary, 'archivedAt' | 'deletedAt'> {
+  const stamp = (kind: 'archived' | 'deleted', held: number | undefined): number | undefined => {
+    if (status !== kind || existing.lastUpdated === 0) return undefined;
+    return existing.status === kind ? held : now;
+  };
+  const archivedAt = stamp('archived', existing.archivedAt);
+  const deletedAt = stamp('deleted', existing.deletedAt);
+  return {
+    ...(archivedAt !== undefined ? { archivedAt } : {}),
+    ...(deletedAt !== undefined ? { deletedAt } : {}),
+  };
+}
+
+type State = Extract<WireEvent, { type: 'chat.state' }>;
+
+/**
+ * The row a host's `chat.state` makes of the one before. A field the frame leaves out is unchanged; one it
+ * carries as `null` is cleared. Server-owned fields (links, job, status, feed position) are never the host's.
+ */
+export function rowOnState(was: ChatSummary, e: State, now: number): ChatSummary {
+  const status = e.status ?? was.status;
+  const lastMessageSeq = Math.max(was.lastMessageSeq ?? -1, e.lastMessageSeq ?? -1);
+  const lastActivityAt = e.lastActivityAt ?? was.lastActivityAt;
+  const createdAt = e.createdAt ?? was.createdAt;
+  const { archivedAt: _archived, deletedAt: _deleted, ...kept } = was;
+  void _archived;
+  void _deleted;
+  return {
+    ...kept,
+    name: e.name ?? was.name,
+    preview: e.preview ?? was.preview,
+    lastMessagePreview:
+      e.lastMessagePreview !== undefined ? e.lastMessagePreview : (was.lastMessagePreview ?? null),
+    lastSeq: Math.max(was.lastSeq ?? 0, e.lastSeq ?? 0),
+    ...(lastMessageSeq >= 0 ? { lastMessageSeq } : {}),
+    goalSet: e.goalSet !== undefined ? e.goalSet : was.goalSet,
+    reminder: e.reminder !== undefined ? e.reminder : was.reminder,
+    statusSummary: e.statusSummary !== undefined ? e.statusSummary : was.statusSummary,
+    statusKind: e.statusKind !== undefined ? e.statusKind : was.statusKind,
+    statusDeclared: e.statusDeclared !== undefined ? e.statusDeclared : was.statusDeclared,
+    // The items belong to the summary they came with: a new summary replaces them.
+    statusItems: e.statusSummary !== undefined ? (e.statusItems ?? []) : was.statusItems,
+    pendingWake: e.pendingWake !== undefined ? e.pendingWake : was.pendingWake,
+    todos: e.todos ?? was.todos,
+    decisions: e.decisions ?? was.decisions,
+    hostId: was.hostId || (e.hostId ?? ''),
+    permissionMode: e.permissionMode,
+    folder: e.folder ?? was.folder,
+    status,
+    ...lifecycleStamps(was, status, now),
+    pinned: e.pinned ?? was.pinned,
+    pinnedAt: e.pinnedAt !== undefined ? e.pinnedAt : was.pinnedAt,
+    disabled: e.disabled ?? was.disabled,
+    snoozedUntil: e.snoozedUntil !== undefined ? e.snoozedUntil : was.snoozedUntil,
+    snoozeRecords: e.snoozeRecords ?? was.snoozeRecords,
+    snoozeShown: e.snoozeShown ?? was.snoozeShown ?? false,
+    runningSince: e.runningSince !== undefined ? e.runningSince : was.runningSince,
+    hidden: e.hidden ?? was.hidden,
+    lastUpdated: e.lastUpdated,
+    ...(lastActivityAt !== undefined ? { lastActivityAt } : {}),
+    // The spawned row seeds this at 0, which is never a real time: `||` lets the first real frame replace it.
+    lastUserActivity: e.lastUserActivity || was.lastUserActivity || e.lastUpdated,
+    ...(createdAt !== undefined ? { createdAt } : {}),
+    model: e.model !== undefined ? e.model : was.model,
+    effort: e.effort !== undefined ? e.effort : was.effort,
+    // `0` is meaningful (the last task finished); only an absent field keeps what was known.
+    backgroundTasks: e.backgroundTasks !== undefined ? e.backgroundTasks : was.backgroundTasks,
+    runningAgents: e.runningAgents !== undefined ? e.runningAgents : was.runningAgents,
+    context: e.context !== undefined ? e.context : was.context,
+    ...(e.session !== undefined ? { session: e.session } : {}),
+  };
+}
+
+/** The `chat.state` a surface needs to draw this row as the server holds it. */
+export function stateEventOf(
+  row: ChatSummary,
+  turn: Pick<ChatStateEvent, 'turnOrigin' | 'stoppedBy' | 'turnSummary'> | undefined,
+  readSeq: number | undefined,
+): ChatStateEvent {
+  return {
+    ...(turn ?? {}),
+    type: 'chat.state',
+    chatId: row.chatId,
+    hostId: row.hostId,
+    permissionMode: row.permissionMode,
+    status: row.status,
+    lastUpdated: row.lastUpdated,
+    ...(row.lastActivityAt !== undefined ? { lastActivityAt: row.lastActivityAt } : {}),
+    name: row.name,
+    preview: row.preview,
+    ...(row.lastMessagePreview !== undefined ? { lastMessagePreview: row.lastMessagePreview } : {}),
+    ...((row.lastSeq ?? 0) > 0 ? { lastSeq: row.lastSeq } : {}),
+    ...(row.lastMessageSeq !== undefined ? { lastMessageSeq: row.lastMessageSeq } : {}),
+    ...(readSeq !== undefined ? { readSeq } : {}),
+    // `folder` on the wire is min(1), so an empty one is left out rather than rejected by decode.
+    ...(row.folder ? { folder: row.folder } : {}),
+    pinned: row.pinned,
+    pinnedAt: row.pinnedAt,
+    snoozedUntil: row.snoozedUntil,
+    snoozeRecords: row.snoozeRecords,
+    ...(row.snoozeShown !== undefined ? { snoozeShown: row.snoozeShown } : {}),
+    runningSince: row.runningSince,
+    hidden: row.hidden,
+    ...(row.chatStatus ? { chatStatus: row.chatStatus } : {}),
+    ...(row.feedPos !== undefined ? { feedPos: row.feedPos } : {}),
+    goalSet: row.goalSet,
+    reminder: row.reminder,
+    statusSummary: row.statusSummary,
+    statusKind: row.statusKind,
+    statusDeclared: row.statusDeclared,
+    statusItems: row.statusItems,
+    todos: row.todos,
+    decisions: row.decisions,
+    pendingWake: row.pendingWake,
+    ...(row.model ? { model: row.model } : {}),
+    effort: row.effort,
+    ...(typeof row.backgroundTasks === 'number' ? { backgroundTasks: row.backgroundTasks } : {}),
+    ...(typeof row.runningAgents === 'number' ? { runningAgents: row.runningAgents } : {}),
+    context: row.context,
+    ...(row.session !== undefined ? { session: row.session } : {}),
+    disabled: row.disabled,
+    lastUserActivity: row.lastUserActivity,
+    ...(row.createdAt !== undefined ? { createdAt: row.createdAt } : {}),
+    ...(row.continuedFrom !== undefined ? { continuedFrom: row.continuedFrom } : {}),
+    ...(row.continuedIn !== undefined ? { continuedIn: row.continuedIn } : {}),
+    ...(row.archivedAt !== undefined ? { archivedAt: row.archivedAt } : {}),
+    ...(row.deletedAt !== undefined ? { deletedAt: row.deletedAt } : {}),
+    ...(row.messageCount !== undefined ? { messageCount: row.messageCount } : {}),
+  };
+}

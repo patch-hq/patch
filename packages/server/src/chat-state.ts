@@ -7,6 +7,8 @@
 // count or find chats: that is `Roster`, which holds the same rows durably.
 
 import type { ChatStateEvent, WireEvent } from '@patch/wire';
+import type { StatusLookups } from './chat-facts.js';
+import type { ChatStatusFacts } from './chat-status.js';
 import type { ChatSummary } from './chat-summary.js';
 
 export interface ReadMarkLookup {
@@ -17,7 +19,8 @@ export interface ReadMarkLookup {
 export interface ChatState {
   /**
    * Holds the chat's row so the sync calls below can answer for it. Await it for the chat of a frame before
-   * `observe`; a chat with no row resolves undefined. Released when the chat is no longer live or open.
+   * `observe`; a chat with no row resolves undefined. Rows are held while recent and dropped as newer ones
+   * come, so a held row is never a promise that it stays.
    */
   open(chatId: string): Promise<ChatSummary | undefined>;
   release(chatId: string): void;
@@ -26,14 +29,21 @@ export interface ChatState {
   /** The row with this server's read mark applied; for what a surface is sent. */
   withReadSeq(row: ChatSummary): ChatSummary & { readSeq?: number };
 
-  /** Applies one host event to the held row and writes the result through `Roster`. Sync on held state. */
-  observe(event: WireEvent): void;
-  /** Resolves once every row `observe` has written is in the database. Shutdown and tests wait on it. */
+  /**
+   * Applies one host event to the held row. Sync on held state, so the next event sees it; resolves once the
+   * roster holds the result, and the row then carries its place in the account feed. Applying an event twice
+   * does nothing the second time.
+   */
+  observe(event: WireEvent): Promise<void>;
+  /** `observe`, then the frame as surfaces are sent it: the status the server decided, never a host's. */
+  gate(event: WireEvent): WireEvent;
+  /** Resolves once every write made so far is in the database. Shutdown and tests wait on it. */
   settled(): Promise<void>;
 
   /** Server-owned changes of a row. Each resolves once the roster holds it. */
   rehome(chatId: string, hostId: string, folder: string): Promise<ChatStateEvent | null>;
   setDeleted(chatId: string, deleted: boolean): Promise<void>;
+  setMessageCount(chatId: string, count: number): Promise<void>;
   linkContinuation(newChatId: string, oldChatId: string): Promise<ChatStateEvent[]>;
   recordSpawnLocalId(chatId: string, localId: string): Promise<void>;
   markHeldExpired(chatId: string, message: string): Promise<ChatStateEvent | null>;
@@ -42,15 +52,24 @@ export interface ChatState {
   recompute(chatId: string): void;
   accountStatesChanged(): void;
   readMarkChanged(chatIds: readonly string[]): void;
-  /** The chats a host's outage touched, and the ones a restart caught mid-turn, for the away notice. */
-  hostAwayChanged(hostId: string): ChatStateEvent[];
+  /** Reads every chat of the host again against where the host is now; resolves to those that changed. */
+  hostAwayChanged(hostId: string): Promise<ChatStateEvent[]>;
+  /** The chats a host's outage mattered to: a turn in flight, a message held, or used since `activeSince`. */
   chatsTouchedByOutage(hostId: string, activeSince: number): Promise<string[]>;
-  midTurnChatIds(hostId: string): Promise<string[]>;
+  midTurnChatIds(hostId: string): string[];
   hostGonePhrase(hostId: string, hostName: string): string;
+  isHostAway(hostId: string): boolean;
   /** The host's full chat list has been seen, so an unknown chat is not on it. */
   hasSynced(hostId: string): boolean;
+  /** Where status reads the queue, the accounts and the hosts; set once those exist. */
+  connect(look: Partial<StatusLookups>, readMarks?: ReadMarkLookup): void;
+  /** What the status of a chat is read from. */
+  factsOf(chatId: string): ChatStatusFacts;
 
   stateEventFor(chatId: string): ChatStateEvent | null;
+  /** Hear every status change a fact made on its own: no host frame carries those, so surfaces are sent this one. */
   onStatus(listener: (event: ChatStateEvent) => void): () => void;
+  /** Hear each tick's chats that changed section (archived, hidden, snoozed, deleted, in or out of a job). */
+  onSectionsMoved(listener: (moved: readonly ChatSummary[]) => void): () => void;
   onHostFacts(listener: (chatId: string, hostId: string) => void): void;
 }

@@ -33,7 +33,7 @@ import type { Registry } from './registry.js';
 import type { PresenceTracker } from './presence.js';
 import type { HostLink } from './host-link.js';
 import type { WsHub } from './ws-hub.js';
-import type { ChatRegistry } from './chat-registry.js';
+import type { ChatState } from './chat-state.js';
 import type { ServerQueue } from './server-queue.js';
 import type { ComposerDraftStore } from './composer-drafts.js';
 import type { ReadMarkStore } from './read-marks.js';
@@ -153,7 +153,7 @@ export interface BuiltApp {
   hostLink: HostLink;
   wsHub: WsHub;
   connections: SurfaceConnections;
-  chatRegistry: ChatRegistry;
+  chatState: ChatState;
   readMarks: ReadMarkStore;
   serverQueue: ServerQueue;
   composerDrafts: ComposerDraftStore;
@@ -254,7 +254,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     hostLink: core.hostLink,
     wsHub: hub,
     connections: core.connections,
-    chatRegistry: core.chatRegistry,
+    chatState: core.chatState,
     readMarks: core.readMarks,
     serverQueue,
     composerDrafts: drafts.composerDrafts,

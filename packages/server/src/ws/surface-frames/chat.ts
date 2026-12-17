@@ -36,7 +36,7 @@ export interface ChatFrameDeps {
   activity?: Pick<ActivityLog, 'recordFocus'>;
   connections: Pick<SurfaceConnections, 'sendToSurface'>;
   hostPresence: Pick<HostPresence, 'noteUnanswered'>;
-  chatState: Pick<ChatStateRelay, 'forwardContinue'>;
+  chatRelay: Pick<ChatStateRelay, 'forwardContinue'>;
   idGenerator: () => string;
   tasks?: Pick<TaskStore, 'apply'>;
 }
@@ -220,7 +220,7 @@ export function chatFrames(deps: ChatFrameDeps): FrameTable {
     }),
     'chat.permission_response': (event, conn, log) => relayToHost(conn, event, log),
     'chat.continue_request': (event, conn) => {
-      deps.chatState.forwardContinue(event.chatId, conn.surfaceId);
+      void deps.chatRelay.forwardContinue(event.chatId, conn.surfaceId);
     },
     'chat.stop_request': (event, conn) => {
       // A person's Stop ends the turn they were watching; what an agent or the host

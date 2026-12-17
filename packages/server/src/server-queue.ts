@@ -31,7 +31,8 @@ import {
   type ChatEditQueuedRequestEvent,
   type WireEvent,
 } from '@patch/wire';
-import type { ChatRegistry } from './chat-registry.js';
+import type { ChatSummary } from './chat-summary.js';
+import type { ChatStatusFacts } from './chat-status.js';
 import { hostBusy, takesMessage } from './chat-status.js';
 import { pullWaiting, releaseOneAtATime, type LegacyQueueView } from './server-queue-legacy.js';
 
@@ -70,7 +71,11 @@ interface Persisted {
 }
 
 export interface ServerQueueDeps {
-  chats: Pick<ChatRegistry, 'get' | 'factsOf' | 'isHostAway'>;
+  chats: {
+    get(chatId: string): ChatSummary | undefined;
+    factsOf(chatId: string): ChatStatusFacts;
+    isHostAway(hostId: string): boolean;
+  };
   /** Send a frame to one host (buffered by the link while it is offline). */
   sendTo: (hostId: string, surfaceId: string, event: WireEvent) => void;
   isOnline: (hostId: string) => boolean;

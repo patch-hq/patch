@@ -22,7 +22,6 @@ export interface ReadMarkChange {
 }
 
 export interface ReadMarkSource {
-  chatIds(): Iterable<string>;
   /** The seq of the chat's newest agent message, or undefined while it has none. */
   lastMessageSeq(chatId: string): number | undefined;
 }
@@ -38,14 +37,7 @@ export class ReadMarkStore {
     this.path = opts.dataDir ? join(opts.dataDir, 'read-marks.json') : null;
     this.logger = opts.logger;
     this.source = opts.source;
-    if (!this.load()) {
-      // First run: every chat there is counts as read, so nothing opens as a wall of unread.
-      for (const id of opts.source.chatIds()) {
-        const last = opts.source.lastMessageSeq(id);
-        if (last !== undefined) this.marks.set(id, last);
-      }
-      this.save();
-    }
+    this.load();
   }
 
   /** Whether a file was read; false for none, or one that could not be. */
@@ -60,7 +52,7 @@ export class ReadMarkStore {
     } catch (err) {
       this.logger.warn(
         { path: this.path, err: (err as Error).message },
-        'read-marks: unreadable file; marking every chat read again',
+        'read-marks: unreadable file; starting with no marks',
       );
       return false;
     }

@@ -1,13 +1,11 @@
 // The chats the server knows, as the roster shows them: one row each, read and written by key. A section, a
-// filter or a sort is an indexed query that returns a page, never the whole roster. Only chats that are open
-// or live are held in memory, a few hundred at most; a row evicted from there is already on the disk.
+// filter or a sort is an indexed query that returns a page, never the whole roster. Nothing is cached here:
+// the rows of chats that are open or live are held by `ChatState`, which is what changes them.
 
 import { folderName, type ChatQuery } from '@patch/wire';
 import type { Database } from './db/database.js';
 import type { ChatSummary } from './chat-summary.js';
 import { ROSTER, type Cursor, type ListPage } from './roster-ops.js';
-
-export const HELD_ROWS = 500;
 
 export interface RosterPage {
   chats: ChatSummary[];
@@ -29,56 +27,38 @@ const encode = (cursor: Cursor): string =>
 const decode = (text: string): Cursor =>
   JSON.parse(Buffer.from(text, 'base64url').toString()) as Cursor;
 
-export class Roster {
-  private readonly held = new Map<string, ChatSummary>();
+/** A snoozed chat is out of sight while its snooze runs, unless it is archived or shown anyway. */
+export function isSnoozedAt(chat: ChatSummary, now: number): boolean {
+  return (
+    chat.snoozedUntil !== null &&
+    chat.snoozedUntil > now &&
+    chat.status === 'active' &&
+    chat.snoozeShown !== true
+  );
+}
 
+const HOST_PAGE = 200;
+
+export class Roster {
   constructor(
     private readonly db: Database,
     private readonly now: () => number = Date.now,
-    private readonly capacity = HELD_ROWS,
   ) {}
 
   private async read<R>(op: Parameters<Database['read']>[0], args: unknown): Promise<R> {
     return JSON.parse(await this.db.read(op as never, args as never)) as R;
   }
 
-  private keep(row: ChatSummary): void {
-    if (!this.held.has(row.chatId)) return;
-    this.hold(row);
-  }
-
-  private hold(row: ChatSummary): void {
-    this.held.delete(row.chatId);
-    this.held.set(row.chatId, row);
-    for (const oldest of this.held.keys()) {
-      if (this.held.size <= this.capacity) break;
-      this.held.delete(oldest);
-    }
-  }
-
-  /** A chat's row, from memory when it is held, otherwise from the database. */
+  /** A chat's row, or undefined when there is no such chat. */
   async get(chatId: string): Promise<ChatSummary | undefined> {
-    const held = this.held.get(chatId);
-    if (held) return held;
     return (await this.read<ChatSummary | null>(ROSTER.get, { chatId })) ?? undefined;
   }
 
-  /** Marks the chat open or live, so its row is held until released or pushed out by newer ones. */
-  async open(chatId: string): Promise<ChatSummary | undefined> {
-    const row = await this.get(chatId);
-    if (row) this.hold(row);
-    return row;
-  }
-
-  release(chatId: string): void {
-    this.held.delete(chatId);
-  }
-
-  async upsert(row: ChatSummary): Promise<void> {
-    await this.db.write(ROSTER.upsert, {
+  /** Writes the row at the next position of the account feed; resolves to the row as stored. */
+  async upsert(row: ChatSummary): Promise<ChatSummary> {
+    return (await this.db.write(ROSTER.upsert, {
       row: { ...row, projectKey: projectKey(row.folder) } as never,
-    });
-    this.keep(row);
+    })) as unknown as ChatSummary;
   }
 
   /** Merges `partial` into the row; resolves to the row, or undefined when there is no such chat. */
@@ -89,14 +69,65 @@ export class Roster {
         ? partial
         : { ...partial, projectKey: projectKey(partial.folder) }) as never,
     })) as ChatSummary | null;
-    if (!row) return undefined;
-    this.keep(row);
-    return row;
+    return row ?? undefined;
   }
 
   async remove(chatId: string): Promise<void> {
     await this.db.write(ROSTER.remove, { chatId });
-    this.held.delete(chatId);
+  }
+
+  async isSnoozed(chatId: string): Promise<boolean> {
+    const row = await this.get(chatId);
+    return row !== undefined && isSnoozedAt(row, this.now());
+  }
+
+  /** The newest position of the account feed; 0 before any chat has been written. */
+  feedPosition(): Promise<number> {
+    return this.read(ROSTER.feedHead, {});
+  }
+
+  /** The chats that changed after a feed position, oldest change first, at most `limit`. */
+  changedSince(after: number, limit: number): Promise<ChatSummary[]> {
+    return this.read(ROSTER.changedSince, { after, limit });
+  }
+
+  /** The chat a spawn naming `localId` made. */
+  async bySpawnLocalId(localId: string): Promise<ChatSummary | undefined> {
+    return (await this.read<ChatSummary | null>(ROSTER.bySpawnLocalId, { localId })) ?? undefined;
+  }
+
+  /** The chats a job spawned that were updated last. */
+  newestOfJob(jobId: string, limit: number): Promise<ChatSummary[]> {
+    return this.read(ROSTER.newestOfJob, { jobId, limit });
+  }
+
+  /** The host's chats that are doing something (their status is not idle), a page at a time. */
+  async *busyOnHost(hostId: string): AsyncGenerator<ChatSummary[]> {
+    for (let after = ''; ; ) {
+      const rows = await this.read<ChatSummary[]>(ROSTER.busyOnHost, {
+        hostId,
+        after,
+        limit: HOST_PAGE,
+      });
+      if (rows.length === 0) return;
+      yield rows;
+      after = rows.at(-1)!.chatId;
+    }
+  }
+
+  /** The host's chats updated at or after `since`, newest first, a page at a time. */
+  async *recentOnHost(hostId: string, since: number): AsyncGenerator<ChatSummary[]> {
+    let at = Number.MAX_SAFE_INTEGER;
+    let after = '';
+    for (;;) {
+      const page = await this.read<{
+        rows: ChatSummary[];
+        next: { at: number; after: string } | null;
+      }>(ROSTER.recentOnHost, { hostId, since, at, after, limit: HOST_PAGE });
+      if (page.rows.length > 0) yield page.rows;
+      if (page.next === null) return;
+      ({ at, after } = page.next);
+    }
   }
 
   /** One page of the chat query. A text query is the search's: `chatIds` restricts the query to the chats it found. */

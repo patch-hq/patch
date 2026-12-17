@@ -30,7 +30,7 @@ export function buildChatsArea(
     artifacts: ArtifactsArea;
   },
 ): void {
-  const { log, registry, accountDir, idGenerator, chatRegistry, chatLogStore, hostLink } = core;
+  const { log, registry, accountDir, idGenerator, chatState, chatLogStore, hostLink } = core;
   const { hub, settings, drafts, artifacts } = deps;
   registerChatRoutes(app, {
     artifactsDir: artifacts.artifactsDir,
@@ -38,7 +38,7 @@ export function buildChatsArea(
     logger: log.child({ component: 'chat-routes' }),
     registry,
     hostLink,
-    chatRegistry,
+    chatState,
     composerDrafts: drafts.composerDrafts,
     composerAttachments: drafts.composerAttachments,
     attachmentsDir: drafts.attachmentsDir,
@@ -54,16 +54,18 @@ export function buildChatsArea(
   registerChatQueryRoutes(app, {
     registry,
     hostLink,
-    chatRegistry,
+    chatState,
     chatLogStore,
     composerDrafts: drafts.composerDrafts,
     composerAttachments: drafts.composerAttachments,
     attachmentsDir: drafts.attachmentsDir,
   });
-  chatRegistry.onSectionsMoved((count) => void hub.sendToAll({ type: 'chats.moved', count }));
+  chatState.onSectionsMoved(
+    (moved) => void hub.sendToAll({ type: 'chats.moved', count: moved.length }),
+  );
   registerReadMarkRoutes(app, {
     registry,
-    chatRegistry,
+    chatState,
     chatLogStore,
     readMarks: core.readMarks,
     notificationLog: core.notificationLog,
@@ -82,13 +84,13 @@ export function buildChatsArea(
   registerChatSearchRoutes(app, {
     registry,
     hostLink,
-    chatRegistry,
+    chatState,
     chatLogStore,
   });
   // Where a tool-output body comes from once a reader opens that row of a replay.
   const blobDeps = {
     logger: log.child({ component: 'blob-routes' }),
-    chatRegistry,
+    chatState,
     hostLink,
     chatLogStore,
     idGenerator,
@@ -98,7 +100,7 @@ export function buildChatsArea(
   // What a chat's agent was handed, and the text of the files in it, relayed from the host.
   registerContextRoutes(app, {
     registry,
-    chatRegistry,
+    chatState,
     chatLogStore,
     hostLink,
     relay: hostBlobs,
@@ -109,7 +111,7 @@ export function buildChatsArea(
     accountDir,
     registry,
     hostLink,
-    chatRegistry,
+    chatState,
     chatLogStore,
     newChatDrafts: drafts.newChatDrafts,
     idGenerator,
