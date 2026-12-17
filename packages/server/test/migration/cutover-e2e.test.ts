@@ -16,6 +16,7 @@ const chat = (chatId: string, name: string) => ({
   folder: '/p/a',
   hostId: 'h',
   status: 'active',
+  lastUpdated: 1,
 });
 
 function plantOldStore(accountDir: string): void {

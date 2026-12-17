@@ -206,7 +206,7 @@ describe('InboundHostLink', () => {
     });
     inproc.onEvent((e) => seen.push(e));
     expect(() => inproc.injectHostEvent({ type: 'host.online', hostId: 'd1' })).not.toThrow();
-    expect(() => inproc.emit({ type: 'host.online', hostId: 'd1' })).not.toThrow();
+    await inproc.emit({ type: 'host.online', hostId: 'd1' });
     expect(seen).toHaveLength(2);
   });
 
