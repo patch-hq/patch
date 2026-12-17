@@ -40,7 +40,7 @@ for (const [label, width, inGutter] of [
     } as unknown as WireEvent);
 
     const msg = page.getByTestId('msg').filter({ hasText: 'here is the answer' });
-    await msg.hover();
+    await msg.locator('.content').hover();
     const meta = msg.getByTestId('msg-meta');
     await expect(meta).toHaveCSS('opacity', '1');
     const m = await meta.boundingBox();
