@@ -353,7 +353,7 @@ describe('audio relay: tunnelled over the host link (no audioRelayHost declared)
     hostLink = new InProcessHostLink();
     hostLink.setHostId(HOST_ID);
 
-    const { app, audioCalls: calls } = await buildAll({
+    const { app, calls } = await buildAll({
       registry,
       presence: new PresenceTracker(),
       logger: false,

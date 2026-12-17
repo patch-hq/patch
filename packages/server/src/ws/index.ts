@@ -51,6 +51,7 @@ export function assembleWsHub(deps: WsHubDeps, ports: WsHubPorts): WsPieces {
     sendToHost: (hostId, surfaceId, event) => hostLink.sendTo(hostId, surfaceId, event),
     hostOfChat: (chatId) => chatRegistry.get(chatId)?.hostId,
     onRecordsChanged: () => connections.surfaceCalls.recordsChanged(),
+    ...(deps.callsPath !== undefined ? { path: deps.callsPath } : {}),
   });
   connections.surfaceCalls.readRecordsFrom(() => calls.records());
   const terminals = new TerminalRoutes({ connections, lossWindowMs: deps.terminalLossWindowMs });

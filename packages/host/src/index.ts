@@ -251,7 +251,8 @@ async function startHost(
     version: VERSION,
     target: BUILD_TARGET,
     autoUpdateHosts: () => settings.autoUpdateHosts,
-    activeCalls: () => audioServer?.activeCount() ?? 0,
+    // A direct call's line runs on its device, so only its record says it is open.
+    activeCalls: () => (audioServer?.activeCount() ?? 0) + calls.snapshot().length,
     announce: () => emit(describeHost()),
     logger,
     lifecycle,
@@ -638,7 +639,10 @@ async function startHost(
     store: new CallStore(join(config.patchHome, 'calls.json'), logger),
     logger: logger.child({ component: 'calls' }),
     emit,
-    changed: (prev, next) => chatVoice.callRecordChanged(prev, next),
+    changed: (prev, next) => {
+      chatVoice.callRecordChanged(prev, next);
+      if (next.state === 'ended') selfUpdate.callsEnded();
+    },
     lines: {
       close: (sessionId, reason) => audioServer?.closeLine(sessionId, reason),
       unspoken: (sessionId) => audioServer?.sessionById(sessionId)?.unspoken() ?? '',
