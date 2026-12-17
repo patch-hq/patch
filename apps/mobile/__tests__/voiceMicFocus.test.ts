@@ -32,10 +32,12 @@ const transport = readFileSync(resolve(root, 'plugins/native/CallTransport.kt'),
 describe('PatchVoiceMic audio focus', () => {
   it('requests transient-exclusive focus before recording starts', () => {
     expect(focus).toContain('AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE');
-    expect(plugin.indexOf('focus?.acquire()\n      rec.startRecording()')).toBeGreaterThan(-1);
+    expect(
+      plugin.indexOf('if (takesFocus) focus.acquire()\n      rec.startRecording()'),
+    ).toBeGreaterThan(-1);
   });
   it('gives focus back and stops watching devices on stop; a failed start stops', () => {
-    expect(body('stop')).toContain('focus?.release()');
+    expect(body('stop')).toContain('focus.release()');
     expect(body('stop')).toContain('unwatchDevices()');
     expect(body('start')).toMatch(/catch \(e: Throwable\) \{\s*stop\(\)/);
   });
@@ -45,10 +47,11 @@ describe('PatchVoiceMic audio focus', () => {
     expect(plugin).toContain('audioStopped("output_device_changed"');
   });
   it('takes no focus inside a call, where Telecom owns it', () => {
-    expect(plugin).toContain('takesFocus: Boolean = true');
+    expect(body('start')).toContain('fun start(takesFocus: Boolean)');
     expect(read('PcmPlayer.kt')).toContain('takesFocus: Boolean = true');
     expect(transport).toContain('PcmPlayer(ctx, takesFocus = false)');
-    expect(transport).toMatch(/MicCapture\([\s\S]*?takesFocus = false,\s*\)/);
+    expect(transport).toContain('mic.start(takesFocus = false)');
+    expect(micModule).toContain('capture.start(takesFocus)');
   });
   it('the JS-facing module releases the microphone on stop and teardown', () => {
     expect(micModule.match(/capture\.stop\(\)/g)!.length).toBe(2);

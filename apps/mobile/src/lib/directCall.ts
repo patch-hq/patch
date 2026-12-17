@@ -544,7 +544,11 @@ async function openLine(spec: Spec, holdAudio: HoldAudio): Promise<void> {
   runtime.setMuted(useVoiceStore.getState().callMuted);
   const mine = { runtime, unsubscribe: followChat(chatId, runtime, spec.readFrom) };
   active = mine;
-  const mic = deps.mic ?? { start: startMicCapture, stop: stopMicCapture };
+  const mic = deps.mic ?? {
+    start: (onFrame: (pcm: Int16Array) => void, onError: (m: string) => void) =>
+      startMicCapture(onFrame, onError, undefined, { inCall: true }),
+    stop: stopMicCapture,
+  };
   try {
     await holdAudio(chatId);
     // The microphone opens on the output the call will keep, so ready means

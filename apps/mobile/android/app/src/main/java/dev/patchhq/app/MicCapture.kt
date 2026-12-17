@@ -20,8 +20,8 @@ import android.os.Looper
  * its socket, and [PatchVoiceMicModule] hands frames to JS for dictation, voice
  * notes and direct calls.
  *
- * Unless it is part of a call it holds transient-exclusive audio focus (so music
- * pauses while the user talks) and reports, through [Listener.onAudioStopped],
+ * Started outside a call it holds transient-exclusive audio focus (so music
+ * pauses while the user talks); in a call Telecom owns the focus. It reports, through [Listener.onAudioStopped],
  * the two things that stop audio without failing the capture: another app taking
  * the focus, and an audio device coming or going (spec/07 § Call logs).
  *
@@ -31,8 +31,6 @@ import android.os.Looper
 class MicCapture(
   private val ctx: Context,
   private val listener: Listener,
-  /** False inside a call, where Telecom owns the audio focus. */
-  takesFocus: Boolean = true,
 ) {
   interface Listener {
     /** One whole frame, [FRAME_BYTES] long, owned by the callee. On the read thread. */
@@ -63,9 +61,7 @@ class MicCapture(
   val isRunning: Boolean
     get() = running
 
-  private val focus =
-    if (takesFocus) TransientFocus(ctx, TAG) { what -> if (running) audioStopped("audio_focus_taken", what) }
-    else null
+  private val focus = TransientFocus(ctx, TAG) { what -> if (running) audioStopped("audio_focus_taken", what) }
 
   // Registering reports every device already present; only changes after that count.
   private val deviceCallback =
@@ -93,9 +89,9 @@ class MicCapture(
     listener.onAudioStopped(reason, detail)
   }
 
-  /** Open the microphone and start reading. Throws when it cannot be opened. */
+  /** Open the microphone and start reading; [takesFocus] is false in a call. Throws when it cannot be opened. */
   @Synchronized
-  fun start() {
+  fun start(takesFocus: Boolean) {
     if (running) return
     val minBuf =
       AudioRecord.getMinBufferSize(SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
@@ -142,7 +138,7 @@ class MicCapture(
       record = rec
       running = true
       watchDevices()
-      focus?.acquire()
+      if (takesFocus) focus.acquire()
       rec.startRecording()
     } catch (e: Throwable) {
       stop()
@@ -227,7 +223,7 @@ class MicCapture(
     echo = null
     noise = null
     gain = null
-    focus?.release()
+    focus.release()
     unwatchDevices()
   }
 

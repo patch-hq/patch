@@ -92,7 +92,6 @@ class CallTransport(
           if (!closed) events.onAudioStopped(id, reason, detail)
         }
       },
-      takesFocus = false,
     )
 
   private val micWatchdog = Runnable {
@@ -154,7 +153,7 @@ class CallTransport(
         webSocket.send(startFrame)
         events.onOpen(id)
         try {
-          mic.start()
+          mic.start(takesFocus = false)
           main.postDelayed(micWatchdog, MIC_FIRST_FRAME_TIMEOUT_MS)
         } catch (e: Throwable) {
           events.onMicError(id, "mic unavailable: ${e.message}")

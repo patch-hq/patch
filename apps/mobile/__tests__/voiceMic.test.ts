@@ -190,6 +190,23 @@ describe('voiceMic — Android, module present', () => {
     // Idempotent — a second stop with no subscription left must not throw.
     await expect(stopMicCapture()).resolves.toBeUndefined();
   });
+
+  it('takes audio focus outside a call and leaves it to Android in one', async () => {
+    Platform.OS = 'android';
+    const start = vi.fn(async (_takesFocus: boolean) => undefined);
+    NativeModules['PatchVoiceMic'] = {
+      start,
+      stop: vi.fn(async () => undefined),
+      addListener: vi.fn(),
+      removeListeners: vi.fn(),
+    };
+    const { startMicCapture, stopMicCapture } = await import('../src/lib/voiceMic');
+    await startMicCapture(vi.fn(), vi.fn());
+    await stopMicCapture();
+    await startMicCapture(vi.fn(), vi.fn(), undefined, { inCall: true });
+    await stopMicCapture();
+    expect(start.mock.calls.map(([takesFocus]) => takesFocus)).toEqual([true, false]);
+  });
 });
 
 describe('voiceMic — the frame subscription never outlives its capture', () => {
