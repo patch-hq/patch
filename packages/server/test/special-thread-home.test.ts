@@ -24,6 +24,9 @@ const frame = (chatId: string): Buffer =>
     } as WireEvent),
   );
 
+/** The link takes each frame in turn, so what it did with one is seen a moment later. */
+const flush = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 20));
+
 describe('special threads come only from the Manager host', () => {
   function setup(home: string | null) {
     const link = newLink({ managerHostId: () => home });
@@ -37,26 +40,31 @@ describe('special threads come only from the Manager host', () => {
     return { heard, sockets };
   }
 
-  it('passes on the Manager from the Manager host only', () => {
+  it('passes on the Manager from the Manager host only', async () => {
     const { heard, sockets } = setup('home');
     sockets.home.emit('message', frame('thread_manager'));
+    await flush();
     sockets.other.emit('message', frame('thread_manager'));
+    await flush();
     expect(heard).toEqual([['thread_manager', 'home']]);
   });
 
-  it('still passes on every ordinary chat from any host', () => {
+  it('still passes on every ordinary chat from any host', async () => {
     const { heard, sockets } = setup('home');
     sockets.other.emit('message', frame('chat-1'));
+    await flush();
     sockets.home.emit('message', frame('chat-2'));
+    await flush();
     expect(heard).toEqual([
       ['chat-1', 'other'],
       ['chat-2', 'home'],
     ]);
   });
 
-  it('drops nothing while no Manager host is known', () => {
+  it('drops nothing while no Manager host is known', async () => {
     const { heard, sockets } = setup(null);
     sockets.other.emit('message', frame('thread_manager'));
+    await flush();
     expect(heard).toEqual([['thread_manager', 'other']]);
   });
 });

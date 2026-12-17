@@ -73,8 +73,8 @@ const state = (chatId: string, over: Record<string, unknown>): WireEvent =>
 
 /** What the host sends for a state change: its status facts first, then the state frame that carries `snoozeShown`. */
 const hostFacts = createHostFacts('d1');
-const emitState = (link: InProcessHostLink, event: WireEvent): void => {
-  for (const frame of hostFacts(event)) link.emit(frame);
+const emitState = async (link: InProcessHostLink, event: WireEvent): Promise<void> => {
+  for (const frame of hostFacts(event)) await link.emit(frame);
 };
 
 const permission = (chatId: string): WireEvent =>
@@ -96,13 +96,13 @@ describe('a snoozed chat that needs the user', () => {
     try {
       const until = Date.now() + 3_600_000;
       await link.emit(spawned('c1'));
-      emitState(
+      await emitState(
         link,
         state('c1', { activity: 'running', snoozedUntil: until, snoozeShown: false }),
       );
       // The host's order: the request, then the state frame that carries the edge and `snoozeShown` together.
       await link.emit(permission('c1'));
-      emitState(
+      await emitState(
         link,
         state('c1', { activity: 'awaiting-permission', snoozedUntil: until, snoozeShown: true }),
       );
@@ -124,11 +124,11 @@ describe('a snoozed chat that needs the user', () => {
       });
       expect(counts.json().snoozed).toBe(0);
 
-      emitState(
+      await emitState(
         link,
         state('c1', { activity: 'running', snoozedUntil: until, snoozeShown: false }),
       );
-      emitState(
+      await emitState(
         link,
         state('c1', {
           activity: 'idle',
@@ -163,7 +163,10 @@ describe('a snoozed chat that needs the user', () => {
     try {
       const until = Date.now() + 3_600_000;
       await link.emit(spawned('c1'));
-      emitState(link, state('c1', { activity: 'idle', snoozedUntil: until, snoozeShown: true }));
+      await emitState(
+        link,
+        state('c1', { activity: 'idle', snoozedUntil: until, snoozeShown: true }),
+      );
       const row = await built.app.inject({ method: 'GET', url: '/api/chats/c1', headers: auth });
       expect(row.json().snoozeShown).toBe(true);
       const hits = await built.app.inject({
@@ -183,9 +186,12 @@ describe('a snoozed chat that needs the user', () => {
     const { built, link, sent } = await harness();
     try {
       await link.emit(spawned('c1'));
-      emitState(link, state('c1', { activity: 'running', snoozedUntil: Date.now() + 3_600_000 }));
+      await emitState(
+        link,
+        state('c1', { activity: 'running', snoozedUntil: Date.now() + 3_600_000 }),
+      );
       await link.emit(permission('c1'));
-      emitState(
+      await emitState(
         link,
         state('c1', { activity: 'awaiting-permission', snoozedUntil: Date.now() + 3_600_000 }),
       );

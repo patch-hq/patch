@@ -56,7 +56,7 @@ export function buildNotificationsArea(
   } = core;
 
   const isChatSnoozed = async (chatId: string): Promise<boolean> => {
-    const row = await core.store.roster.get(chatId);
+    const row = await chatState.open(chatId);
     return row !== undefined && core.store.roster.isSnoozed(row);
   };
   const router = new NotificationRouter({
