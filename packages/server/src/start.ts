@@ -289,7 +289,7 @@ export async function startServer(
   };
   gate.stopOnSignals(exit, (msg) => bootLog.info({}, msg));
   const gatePort = await listenGate(gate, config, bootLog);
-  const { app, issueFiler, audioCalls, checkVoiceFirmware } = await buildAll({
+  const { app, issueFiler, calls, checkVoiceFirmware } = await buildAll({
     boot: gate,
     ...(config.socketPath && dirname(config.socketPath) === config.dataDir
       ? { keepInDataDir: [basename(config.socketPath)] }
@@ -374,7 +374,7 @@ export async function startServer(
             home,
             downloadsDir,
             running,
-            busy: () => audioCalls.active() > 0,
+            busy: () => calls.active() > 0,
             migrating: () => localMigration(config, port),
             log: (msg) => app.log.info(msg),
             logError: (msg) => app.log.error(msg),

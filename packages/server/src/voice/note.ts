@@ -488,9 +488,13 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
       });
     }
     const code = result.error?.code ?? 'internal';
-    return reply
-      .code(code === 'key_missing' ? 409 : DIRECT_FAILED_STATUS)
-      .send({ error: code, message: result.error?.message ?? `${what} failed` });
+    return reply.code(code === 'key_missing' ? 409 : DIRECT_FAILED_STATUS).send({
+      error: code,
+      message: result.error?.message ?? `${what} failed`,
+      ...(result.error?.retryAfterMs !== undefined
+        ? { retryAfterMs: result.error.retryAfterMs }
+        : {}),
+    });
   }
 
   const TranscribeBody = z

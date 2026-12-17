@@ -57,6 +57,7 @@ import {
 import { VoiceAgentCall, type DeclaredTool } from './voiceAgentCall.js';
 import type { VoiceToolbox } from './voiceTools.js';
 import { audioErrorFor, limitAudioError, ProviderLimitError } from './providerLimits.js';
+import { ProviderRefusal } from './providerRefusal.js';
 import { extractSentences, stripMarkdownForSpeech } from './speechText.js';
 import { ChatLookupError } from './chatLookup.js';
 import {
@@ -405,7 +406,12 @@ export class CascadeSession implements VoiceSessionLike {
     if (stage) code = stage.code;
     const message = (err as Error).message;
     this.d.logger.error(
-      { sessionId: this.init.sessionId, err: message, code },
+      {
+        sessionId: this.init.sessionId,
+        err: message,
+        code,
+        ...(err instanceof ProviderRefusal ? { said: err.said } : {}),
+      },
       'cascade: stage failed',
     );
     if (err instanceof ProviderLimitError) {

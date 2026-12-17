@@ -139,6 +139,7 @@ describe('Direct calls', () => {
       'Text to speech',
       'How the agent answers on a call',
       'Pause when quiet for',
+      'Call sounds',
     ]);
     expect(screen.getByTestId('direct-tts-device')).toHaveAttribute('aria-pressed', 'false');
     expect(screen.getByTestId('direct-agent')).toHaveTextContent("The chat's own agent");

@@ -333,7 +333,7 @@ describe('direct call', () => {
     mic.speak(800, false);
     await flush();
     expect(screen.getByTestId('voice-bar-failure')).toHaveTextContent(
-      'Groq Whisper failed — The account has no Groq key',
+      'Groq Whisper — The account has no Groq key',
     );
     expect(directLine()).not.toBeNull();
   });
@@ -366,7 +366,7 @@ describe('direct call', () => {
     mic.speak(800, false);
     await flush();
     expect(useVoiceStore.getState().call?.direct?.status.failure).toMatch(
-      /^Smart Turn failed — .*pinned checksum/,
+      /^Smart Turn — .*pinned checksum/,
     );
     mic.speak(5000, false);
     await flush();
@@ -417,7 +417,7 @@ describe('direct call speech detection', () => {
     mic.speak(3000, false);
     await flush();
     expect(useVoiceStore.getState().call?.direct?.status.failure).toMatch(
-      /^Silero VAD failed — .*pinned checksum/,
+      /^Silero VAD — .*pinned checksum/,
     );
     expect(sent).toEqual([]);
   });

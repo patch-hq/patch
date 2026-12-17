@@ -56,6 +56,7 @@ import { AccountPage } from './settings/AccountPage.js';
 import { JobsPage } from './settings/JobsPage.js';
 import { PromptsPage } from './settings/PromptsPage.js';
 import { BugReportsPage } from './settings/BugReportsPage.js';
+import { ReportProblemPage } from './settings/ReportProblemPage.js';
 
 const PAGE_COMPONENTS: Record<SettingsPageId, () => JSX.Element> = {
   chats: ChatsPage,
@@ -83,6 +84,7 @@ const PAGE_COMPONENTS: Record<SettingsPageId, () => JSX.Element> = {
   experimental: ExperimentalPage,
   updates: UpdatesPage,
   bugs: BugReportsPage,
+  report: ReportProblemPage,
   account: AccountPage,
 };
 

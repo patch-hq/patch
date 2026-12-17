@@ -33,7 +33,75 @@ traced across phone, host and server with one grep.
 `patch logs pull --device <name> [--since 2h]` asks a paired phone or desktop
 to upload its developer log for that window to the host it is talking to, saved
 under `~/.patch/logs/devices/<device>/`. It is refused while `developerLogging`
-is off. Agents use the same path through the `patch_device_log` tool.
+is off. This CLI is the only way agents read a developer log; there is no
+Patch tool for it.
+
+## Report a problem
+
+How a stranger tells the maintainer something is wrong, after VS Code's Help →
+Report Issue. It opens a GitHub issue that the reporter files themselves, from
+their own GitHub account; Patch never files it for them and sends nothing until
+they open it.
+
+Where: Settings → Report a problem on web, desktop and phone, and Help →
+Report a problem… in the desktop menu. Settings → Bug reports links to it; its
+automatic filing (server errors and crashes, filed by the server's own token)
+is separate and unchanged.
+
+The screen has a title, "What happened", and an Include list with a tick box
+per item, each with Preview:
+
+- App and system versions: the Patch version of the server, each host and
+  every linked phone, desktop app and browser the server has heard from since
+  it started (and the installed app's version on the phone and desktop), and
+  the OS of the device reporting. The desktop app connects as a web surface;
+  reporting an installed app version is what makes it the Desktop. The server knows no other
+  device's OS. In the issue and the zip, devices are named by kind and number
+  ("Android phone 2", "Desktop", "Host"), never by their own names; the
+  reporter's screen shows their own names beside the kind.
+- One developer log per connected phone and desktop, for the window chosen in
+  "Logs from the last" (1, 2, 6 or 24 hours; default 2). These need developer
+  logging; while it is off the rows are disabled and the screen gives the CLI
+  command, which stays the only way to turn it on. A device that is not
+  connected is listed and disabled.
+- The host log (`daemon.log`) of each host for the same window. It is always
+  available while the host is online.
+
+Ticking a log collects it straight away, so Preview is ready; a device that
+fails or does not answer shows why on its row and is unticked. Versions start
+ticked; logs start unticked. The server collects every item
+(`GET /api/problem-report` lists them, `POST /api/problem-report/log` collects
+one), using the same pull as `patch logs pull`. Each log is scrubbed: fields
+that carry names or content (hostname, chat name, text, prompt, folder and the
+like) are dropped; chat, call and other ids become short pseudonyms salted per
+report, so one call can still be followed across files but not linked to
+another report; the account's own host and device names, local hostnames, any
+hostname under the domain of the server's public address, paths
+below the home folder, emails, URLs, IP addresses and credentials are removed.
+Preview shows exactly the scrubbed text that will be sent, with Leave out. Each
+log is capped at its newest 4 MB.
+
+Open on GitHub:
+
+1. Builds the issue text: the description, a versions table when ticked, and
+   a Logs line naming the zip and the files in it.
+2. When any log is ticked, saves `patch-report-<date>.zip` holding one file per
+   log (`desktop.log`, `android-phone.log`, `host.log`). Desktop saves to
+   Downloads (Show the zip reveals it); a browser downloads it; the phone saves
+   it into the folder the reporter picks, and nothing opens if they cancel.
+3. Opens `https://github.com/<repo>/issues/new?title=…&body=…` in the browser.
+   `<repo>` is the server's issue repository (`PATCH_ISSUE_REPO`, default
+   `patch-hq/patch`). A body too long for a link goes on the clipboard instead,
+   and the issue asks for it to be pasted.
+
+The screen then says to drag the zip into the issue (on the phone: pick it
+with GitHub's add-files button), with Show the zip (desktop), Open the issue
+again and Done. A new-issue link cannot carry files, so attaching the
+zip is the reporter's one manual step.
+
+Rules: the screen says the issue is public. Nothing is collected until the
+reporter opens the screen and ticks an item; nothing leaves the account until
+they open the issue; chat text, prompts and transcripts are never items.
 
 ## Telemetry
 

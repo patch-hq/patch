@@ -36,6 +36,18 @@ export async function readHostLog(
   lines: number,
   surfaceId = SURFACE_ID,
 ): Promise<HostLogOutcome> {
+  const out = await readHostLogTail(deps, hostId, lines * BYTES_PER_LINE, surfaceId);
+  if (!out.ok) return out;
+  return { ok: true, result: { ...out.result, lines: out.result.lines.slice(-lines) } };
+}
+
+/** The whole lines in the last `tailBytes` bytes of a registered host's daemon log. */
+export async function readHostLogTail(
+  deps: HostLogDeps,
+  hostId: string,
+  tailBytes: number,
+  surfaceId = SURFACE_ID,
+): Promise<HostLogOutcome> {
   if (!deps.registry.isRegisteredHost(hostId)) {
     return fail('host_not_registered', `no host registered with hostId: ${hostId}`);
   }
@@ -49,16 +61,12 @@ export async function readHostLog(
     return fail('sdk_error', home.error?.message ?? `${label} did not say where its home is`);
   }
   const path = `${home.path.replace(/\/$/, '')}/${DAEMON_LOG}`;
-  const read = await deps.hostFiles.request(hostId, surfaceId, {
-    op: 'read',
-    path,
-    tailBytes: lines * BYTES_PER_LINE,
-  });
+  const read = await deps.hostFiles.request(hostId, surfaceId, { op: 'read', path, tailBytes });
   if (read === 'timeout') return fail('daemon_unavailable', `${label} did not answer in time`);
   if (!read.ok) return fail('sdk_error', read.error?.message ?? `${label} could not read its log`);
   const all = (read.content ?? '').split('\n');
   if (all[all.length - 1] === '') all.pop();
-  return { ok: true, result: { hostId, path, lines: all.slice(-lines) } };
+  return { ok: true, result: { hostId, path, lines: all } };
 }
 
 export interface HostLogRelayDeps extends HostLogDeps {

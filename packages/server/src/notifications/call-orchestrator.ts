@@ -196,7 +196,8 @@ export class CallOrchestrator {
         chatId: record.chatId,
         channel: 'push',
         message: record.message ?? 'Missed call from Patch',
-        priority: 'urgent',
+        // The ring was the alert; what is left is a record, so no sound.
+        priority: 'silent',
       });
     } catch (err) {
       this.deps.logger.warn(

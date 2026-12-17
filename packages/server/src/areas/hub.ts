@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { heldMessageExpiredText, SESSION_HOST_PROTOCOL } from '@patch/wire';
 import type { BuildOptions } from '../app.js';
@@ -166,6 +167,7 @@ export function buildHubArea(
       hostOfflineReason: (hostId) => hostHealth.offlineReason(hostId),
       onHostSleep: (hostId, asleep) => hostHealth.noteAsleep(hostId, asleep),
       logger: log.child({ component: 'ws-hub' }),
+      callsPath: join(accountDir, 'calls.json'),
       onChatLinkLost: (chatId) => notifications.chatCompletionNotifier.hostLinkLost(chatId),
       sharedSettings: () => settings.changedEvent(),
       timersSnapshot: () => ({ type: 'timers.changed', timers: devices.timers.list() }),

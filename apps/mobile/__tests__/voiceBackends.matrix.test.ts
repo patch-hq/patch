@@ -55,13 +55,11 @@ vi.mock('../src/api/rest', () => ({
   api: { me: meMock, voiceToken: voiceTokenMock, voiceTranscribe: voiceTranscribeMock },
 }));
 
-vi.mock('../src/lib/voiceAudioService', () => ({
-  startVoiceAudioService: vi.fn(async () => undefined),
+vi.mock('../src/lib/voiceAudioService', async () => ({
+  ...(await import('./testUtils/callOutputs')).voiceAudioServiceFake,
   stopVoiceAudioService: vi.fn(async () => undefined),
   updateVoiceAudioService: vi.fn(async () => undefined),
   onVoiceServiceAction: vi.fn(() => () => undefined),
-  currentCallRoute: vi.fn(async () => 'earpiece' as const),
-  setCallSpeaker: vi.fn(async () => undefined),
 }));
 
 let micOnFrame: ((pcm: Int16Array) => void) | undefined;

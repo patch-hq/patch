@@ -10,6 +10,7 @@ import {
   PLAY_MARGIN_MS,
   type PreparedSpeech,
   type ReadingAt,
+  EngineError,
 } from '../src/direct-call-runtime.js';
 
 const RATE = 16000;
@@ -250,22 +251,33 @@ describe('direct call runtime', () => {
 
   it('a failed engine shows naming it, the call stays open, and its next success clears it', async () => {
     let fail = true;
-    const h = harness({
-      stt: {
-        label: 'Groq Whisper',
-        transcribe: async () => {
-          if (fail) throw new Error('HTTP 429 — rate limited');
-          return 'it worked this time';
+    const said: string[] = [];
+    const h = harness(
+      {
+        stt: {
+          label: 'Groq Whisper',
+          transcribe: async () => {
+            if (fail) throw new EngineError('rate limited', 864_000);
+            return 'it worked this time';
+          },
         },
       },
-    });
+      { onProblem: (s) => said.push(s) },
+    );
     h.quiet(200);
     h.say(1200);
     h.quiet(800);
     await flush();
     await flush();
-    expect(h.call.status().failure).toBe('Groq Whisper failed — HTTP 429 — rate limited');
+    expect(h.call.status().failure).toBe('Groq Whisper — rate limited · back in 14 minutes');
+    expect(said).toEqual(['I didn’t catch that. Groq Whisper: rate limited, back in 14 minutes.']);
     expect(h.sent).toEqual([]);
+    // Each utterance lost to it is said, so the person knows to stop talking.
+    h.say(1200);
+    h.quiet(800);
+    await flush();
+    await flush();
+    expect(said).toHaveLength(2);
     fail = false;
     h.say(1200);
     h.quiet(800);
@@ -273,6 +285,58 @@ describe('direct call runtime', () => {
     await flush();
     expect(h.sent).toEqual(['it worked this time']);
     expect(h.call.status().failure).toBeNull();
+  });
+
+  it('a short rate limit holds the words and asks again, saying so once', async () => {
+    vi.useFakeTimers();
+    try {
+      let refusals = 2;
+      const said: string[] = [];
+      const h = harness(
+        {
+          stt: {
+            label: 'Groq Whisper',
+            transcribe: async () => {
+              if (refusals-- > 0) throw new EngineError('rate limited', 6000);
+              return 'held and sent';
+            },
+          },
+        },
+        { onProblem: (s) => said.push(s) },
+      );
+      h.quiet(200);
+      h.say(1200);
+      h.quiet(800);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(h.call.status().failure).toBe('Groq Whisper — rate limited · trying again');
+      expect(said).toEqual(['Groq Whisper: rate limited, trying again.']);
+      await vi.advanceTimersByTimeAsync(12_000);
+      expect(h.sent).toEqual(['held and sent']);
+      expect(h.call.status().failure).toBeNull();
+      expect(said).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('an engine failing over and over is said once', async () => {
+    const said: string[] = [];
+    const h = harness(
+      {
+        vad: {
+          label: 'Silero VAD',
+          probability: async () => {
+            throw new Error('the model did not load');
+          },
+          reset() {},
+        },
+      },
+      { onProblem: (s) => said.push(s) },
+    );
+    h.say(400);
+    await flush();
+    await flush();
+    expect(said).toEqual(['Silero VAD: the model did not load.']);
   });
 
   it('the agent working shows on the line until the reply, which is read aloud piece by piece', async () => {
@@ -420,7 +484,7 @@ describe('direct call runtime', () => {
         expect(h.call.status().failure).toBeNull();
         expect(h.call.status().line).toBe('speaking');
         await vi.advanceTimersByTimeAsync(1);
-        expect(h.call.status().failure).toMatch(/^Kokoro failed — playback did not finish/);
+        expect(h.call.status().failure).toMatch(/^Kokoro — playback did not finish/);
         expect(h.call.status().line).toBe('listening');
         expect(piece.stop).toHaveBeenCalled();
       } finally {
@@ -556,9 +620,7 @@ describe('direct call runtime', () => {
     h.call.agentText(1, 'Done.', true);
     await flush();
     await flush();
-    expect(h.call.status().failure).toBe(
-      'ElevenLabs failed — no ElevenLabs key is set on this host',
-    );
+    expect(h.call.status().failure).toBe('ElevenLabs — no ElevenLabs key is set on this host');
   });
 
   it('loud noise the model does not call speech is never read or sent', async () => {
@@ -583,7 +645,7 @@ describe('direct call runtime', () => {
     h.say(1500);
     h.quiet(4000);
     await flush();
-    expect(h.call.status().failure).toBe('Silero VAD failed — the server has no Silero VAD model');
+    expect(h.call.status().failure).toBe('Silero VAD — the server has no Silero VAD model');
     expect(h.engines.stt.transcribe).not.toHaveBeenCalled();
   });
 
@@ -1097,7 +1159,7 @@ describe('cloud speech streamed to the device', () => {
     await flush();
     await flush();
     expect(bodies[0]).toMatchObject({ stream: true, engine: 'openai', text: 'Hello there.' });
-    expect(h.statuses.at(-1)?.failure).toMatch(/^OpenAI failed — the audio stream ended/);
+    expect(h.statuses.at(-1)?.failure).toMatch(/^OpenAI — the audio stream ended/);
   });
 
   it('reports a streamed piece’s time to first audio and then to all of it', async () => {

@@ -8,7 +8,7 @@ export interface DeviceLogDeps {
   deviceLogs: DeviceLogPuller;
 }
 
-/** `patch logs pull` and `patch_device_log`: a paired device's developer log, saved on this host. */
+/** `patch logs pull`: a paired device's developer log, saved on this host. */
 export function registerDeviceLog(app: FastifyInstance, kit: RouteKit, deps: DeviceLogDeps): void {
   kit.route(app, deviceLog, async ({ body }) => {
     try {

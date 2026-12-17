@@ -73,15 +73,6 @@ export class ProviderLimitError extends Error {
   }
 }
 
-/**
- * Throw the limit error when `failure` is one; otherwise return, and the
- * caller raises its own error. For the sites that read an HTTP refusal.
- */
-export function throwIfProviderLimit(provider: LimitedProvider, failure: ProviderFailure): void {
-  const limit = providerLimitFrom(provider, failure);
-  if (limit !== null) throw new ProviderLimitError(limit);
-}
-
 /** The `audio.error` for a failure: the limit sentence when it is one, else `fallback`'s code and words. */
 export function audioErrorFor(
   err: unknown,
@@ -106,6 +97,14 @@ export function audioErrorFor(
 /** The `audio.error` for a limit the host already knows (a refusal before any dial). */
 export function limitAudioError(limit: HostVoiceLimit, sessionId?: string): AudioErrorEvent {
   return audioErrorFor(new ProviderLimitError(limit), 'voice_provider_limit', '', sessionId);
+}
+
+/**
+ * How loudly a new limit is told. Urgent only when a call has just been refused for it, which is a
+ * person blocked now; a limit read from the provider's plan blocks nothing yet.
+ */
+export function limitNoticePriority(callChatId: string | undefined): 'urgent' | 'normal' {
+  return callChatId !== undefined ? 'urgent' : 'normal';
 }
 
 /** How long a limit with no stated reset is believed before the provider is tried again. */

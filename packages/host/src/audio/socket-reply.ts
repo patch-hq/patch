@@ -14,13 +14,15 @@
 // (ordering, billing once, cancel, failure) is here, the same for every engine.
 //
 // NO FALLBACK: a refused connection, an error message, or a socket that closes
-// before the reply is spoken fails the reply with the engine's own words, an
-// out-of-credits refusal as the shared ProviderLimitError.
+// before the reply is spoken fails the reply: a refused connection as every
+// provider's refusal is (providerRefusal.ts), an error message in the engine's
+// own words, out of credits as the shared ProviderLimitError.
 
 import WebSocket from 'ws';
 import type { Logger } from 'pino';
 import type { LimitedProvider } from '@patch/wire';
 import { providerLimitFrom, ProviderLimitError } from './providerLimits.js';
+import { refusalFrom } from './providerRefusal.js';
 import type { TtsChunk, TtsReply } from './tts.js';
 
 /** What one message from the engine meant. */
@@ -48,8 +50,6 @@ export interface SocketEngine {
   close?: object;
   /** What a message from the engine means. */
   read(data: Buffer, isBinary: boolean): SocketEvent;
-  /** The engine's own explanation of a refused connection. */
-  refusal(status: number, body: string): string;
   makeError(message: string): Error;
   /** What was sent is billed once, whether it was heard, cut off or failed. Not called when nothing was sent. */
   bill(characters: number): void;
@@ -139,9 +139,15 @@ export function socketReply(engine: SocketEngine): TtsReply {
     let body = '';
     res.on('data', (d: Buffer) => (body += d.toString()));
     res.on('end', () => {
-      const status = res.statusCode ?? 0;
-      const why = engine.refusal(status, body);
-      fail(limitOr(status, why, engine.makeError(`${engine.label} refused speech: ${why}`)));
+      const after = res.headers['retry-after'];
+      fail(
+        refusalFrom(
+          engine.label,
+          res.statusCode ?? 0,
+          body,
+          Array.isArray(after) ? after[0] : after,
+        ),
+      );
     });
   });
   ws.on('message', (data: Buffer, isBinary: boolean) => {

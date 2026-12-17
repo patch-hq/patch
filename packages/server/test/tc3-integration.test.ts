@@ -406,7 +406,8 @@ describe('TC3 [test-runner] patch_call — the host rings, the first accept wins
       await timeout;
       await waitUntil(() => h.push.sent.some((p) => p.payload.body === 'urgent reason text'));
       const fb = h.push.sent.find((p) => p.payload.body === 'urgent reason text');
-      expect(fb?.payload.urgent).toBe(true);
+      // The ring was the alert; the fallback is a quiet record that opens the chat.
+      expect(fb?.payload.urgent).toBe(false);
     } finally {
       await mobile.close();
       await h.close();

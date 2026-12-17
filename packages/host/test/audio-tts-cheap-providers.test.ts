@@ -9,7 +9,7 @@ import { TtsBackendId, TTS_BACKEND_PROVIDER, TTS_VOICE_SETTING } from '@patch/wi
 import { createDeepInfraTts, DEEPINFRA_MODELS } from '../src/audio/deepinfra-tts.js';
 import { createCartesiaTts, CARTESIA_MODEL, CARTESIA_VERSION } from '../src/audio/cartesia-tts.js';
 import { createGoogleTts, languageOfVoice } from '../src/audio/google-tts.js';
-import { refusalText, wavToPcm16 } from '../src/audio/http-tts.js';
+import { wavToPcm16 } from '../src/audio/http-tts.js';
 import { ProviderLimitError } from '../src/audio/providerLimits.js';
 import {
   cascadeSpeechUsd,
@@ -209,7 +209,7 @@ describe('DeepInfraTtsBackend', () => {
         ),
     });
     await expect(bad.synthesize('x', 'zz')).rejects.toThrow(
-      /DeepInfra refused speech: HTTP 422: unknown voice/,
+      'DeepInfra: refused the request (HTTP 422)',
     );
   });
 
@@ -356,9 +356,7 @@ describe('CartesiaTtsBackend', () => {
     await expect(noKey.synthesize('x', 'v')).rejects.toThrow(/no Cartesia key/);
     const b = createCartesiaTts({ apiKey: KEY, logger, fetchImpl });
     await expect(b.synthesize('x')).rejects.toThrow(/no voice is chosen/);
-    await expect(b.synthesize('x', 'v')).rejects.toThrow(
-      /Cartesia refused speech: HTTP 402: Credits exhausted/,
-    );
+    await expect(b.synthesize('x', 'v')).rejects.toThrow('Cartesia: out of credit');
   });
 });
 
@@ -439,7 +437,7 @@ describe('GoogleTtsBackend', () => {
     );
     const b = createGoogleTts({ id: 'google-neural2', apiKey: KEY, logger, fetchImpl });
     await expect(b.synthesize('x', 'en-GB-Neural2-A')).rejects.toThrow(
-      /Google refused speech: HTTP 403: PERMISSION_DENIED API has not been enabled/,
+      'Google: the key was refused',
     );
     await expect(b.synthesize('x')).rejects.toThrow(/no voice is chosen/);
     const noKey = createGoogleTts({ id: 'google-neural2', apiKey: undefined, logger, fetchImpl });
@@ -469,11 +467,6 @@ describe('GoogleTtsBackend', () => {
 });
 
 describe('shared helpers', () => {
-  test('refusalText reads the shapes providers use, else the raw text', () => {
-    expect(refusalText(400, JSON.stringify({ error: 'bad' }))).toBe('HTTP 400: bad');
-    expect(refusalText(500, 'plain')).toBe('HTTP 500: plain');
-    expect(refusalText(404, '')).toBe('HTTP 404');
-  });
   test('wavToPcm16 refuses stereo and reads a streamed (zero-size) data chunk to the end', () => {
     const fail = (m: string): Error => new Error(m);
     expect(() => wavToPcm16(wav([1, 2], 24_000, 2), 24_000, 'X', fail)).toThrow(/not PCM16 mono/);

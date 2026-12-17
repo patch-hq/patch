@@ -186,8 +186,8 @@ export interface BuiltApp {
   issueFiler: IssueFiler;
   /** Ask every connected voice device to check for new firmware now; resolves with how many took it. */
   checkVoiceFirmware: () => Promise<number>;
-  /** Voice calls open right now. */
-  audioCalls: { active(): number };
+  /** Calls open right now: a host's records, and audio relayed for a host that predates them. */
+  calls: { active(): number };
 }
 
 export async function build(opts: BuildOptions = {}): Promise<FastifyInstance> {
@@ -241,7 +241,11 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   const voice = buildVoiceArea(app, opts, core, { hub, devices, managerHome: manager.managerHome });
   buildChatsArea(app, opts, core, { hub, settings, drafts, artifacts });
   buildAccountsArea(app, opts, core, { settings });
-  const issueFiler = buildSupportArea(app, core, logging);
+  const issueFiler = buildSupportArea(app, core, logging, {
+    deviceLogs: notifications.deviceLogs,
+    hostFiles: hosts.hostFiles,
+    hub,
+  });
   buildAuthArea(app, opts, core, {
     hub,
     settings,
@@ -286,6 +290,6 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     hostInbox: core.hostInbox,
     issueFiler,
     checkVoiceFirmware: () => devices.control.checkFirmware(),
-    audioCalls: voice.audioCalls,
+    calls: { active: () => hub.callsUp() + voice.audioCalls.active() },
   };
 }

@@ -76,9 +76,9 @@ class PatchVoiceMicModule(private val ctx: ReactApplicationContext) :
   }
 
   @ReactMethod
-  fun start(promise: Promise) {
+  fun start(takesFocus: Boolean, promise: Promise) {
     try {
-      capture.start()
+      capture.start(takesFocus)
       // Resolves when audio is flowing, so the call is "ready" only once it can hear.
       capture.awaitFirstFrame(3000)
       promise.resolve(null)

@@ -96,7 +96,14 @@ export function ComposerField({
   }, [d.body, d.cursorPos]);
 
   return (
-    <View testID="composer-input-row" style={{ position: 'relative' }}>
+    <View
+      testID="composer-input-row"
+      style={{
+        position: 'relative',
+        backgroundColor: colors.paperRaised,
+        borderRadius: FIELD_RADIUS,
+      }}
+    >
       <TextInput
         ref={inputRef}
         onLayout={() => setLaidOut(true)}
@@ -130,20 +137,19 @@ export function ComposerField({
         placeholderTextColor={colors.ink3}
         style={{
           // Grows upward between these bounds, so the bottom edge stays put. While
-          // dictating it fills the in-flow mirror instead, so its height is the mirror's.
+          // dictating the mirror is the only text drawn and the input lies invisible
+          // under it. Transparent ink is not enough: Android goes on drawing the old
+          // text and its spellcheck underlines out of step with the mirror.
           ...(livePreviewOn
-            ? { position: 'absolute' as const, left: 0, right: 0, top: 0, bottom: 0 }
+            ? { position: 'absolute' as const, left: 0, right: 0, top: 0, bottom: 0, opacity: 0 }
             : { minHeight: COMPOSER_MIN_HEIGHT, maxHeight }),
           paddingLeft: padLeft,
           paddingRight: FIELD_PAD_SIDE,
           paddingVertical: space.sm,
-          backgroundColor: colors.paperRaised,
-          borderRadius: FIELD_RADIUS,
-          color: livePreviewOn || showChips ? 'transparent' : colors.ink,
+          color: showChips ? 'transparent' : colors.ink,
           ...FIELD_TEXT,
         }}
       />
-      {/* Drawn after the input: its opaque background would paint over an earlier mirror. */}
       {livePreviewOn ? (
         <DictationMirror
           {...split}

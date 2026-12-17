@@ -38,6 +38,10 @@ const ALLOWED: Record<string, [number, string]> = {
     'the shell command of a background process the chat left running',
   ],
   'app/hosts/[hostId]/edit.tsx': [1, 'the file editor'],
+  'src/components/settings/ReportProblemSection.tsx': [
+    1,
+    'a log line, previewed exactly as Report a problem will send it',
+  ],
   'app/chats/[chatId]/doc.tsx': [1, 'the document editor text area, which shows the file verbatim'],
   'src/components/DocToolsPanel.tsx': [1, "a document version's preview in History"],
   'app/hosts/[hostId]/terminal.tsx': [1, 'terminal key buttons (Esc, Tab, ^C)'],

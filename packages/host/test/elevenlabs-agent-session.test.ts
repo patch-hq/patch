@@ -386,7 +386,7 @@ describe('ElevenLabsAgentSession — provisioning', () => {
     expect(last.ws).toBeUndefined();
     const err = events.find((e) => e.type === 'audio.error') as { code: string; message: string };
     expect(err.code).toBe('elevenlabs_unavailable');
-    expect(err.message).toContain('HTTP 429');
+    expect(err.message).toContain('ElevenLabs: rate limited');
   });
 
   test('a conversation in the wrong audio format is fatal', async () => {

@@ -155,6 +155,22 @@ describe('CallOrchestrator.missed — a call that rang unanswered', () => {
     ]);
   });
 
+  it('posts the missed-call push silently, for the calling chat', async () => {
+    const router = makeRouter(tmpDir());
+    const routeSpy = vi.spyOn(router, 'route').mockResolvedValue();
+    const orch = new CallOrchestrator({
+      logger: silent,
+      ...wired(makeFakeWsHub()),
+      router,
+    });
+    await orch.missed(record('pick up'));
+    expect(routeSpy.mock.calls[0]?.[0]).toMatchObject({
+      channel: 'push',
+      chatId: 'c1',
+      priority: 'silent',
+    });
+  });
+
   it('does not throw when the push rejects', async () => {
     const router = makeRouter(tmpDir());
     vi.spyOn(router, 'route').mockRejectedValue(new Error('no push backend configured'));

@@ -9,7 +9,7 @@ import {
   type WireEvent,
 } from '@patch/wire';
 import type { SurfaceKind } from '@patch/auth';
-import type { ServerMoveRecord } from '@patch/wire';
+import { lineUp, type ServerMoveRecord } from '@patch/wire';
 import type { SurfaceConnections } from './areas/connections.js';
 import type { ActivityLog } from './activity-log.js';
 import type { RecordStore } from './record-store.js';
@@ -38,6 +38,8 @@ import { clientIp } from './client-ip.js';
 
 export interface WsHubDeps {
   logger: Logger;
+  /** Where the call records are kept across a restart (`CallRelay`). */
+  callsPath?: string;
   /** The shared settings as a surface may see them, sent in every greeting. */
   sharedSettings?: () => WireEvent;
   /** Every live timer, sent in every greeting so a surface that reconnects is current. */
@@ -172,6 +174,11 @@ export class WsHub {
       /* v8 ignore next */
       this.parts.connect(socket, req.id ?? 'unknown', clientIp(req));
     });
+  }
+
+  /** Calls whose line is up, by the hosts' records: direct calls included, whose audio never passes through here. */
+  callsUp(): number {
+    return this.parts.calls.records().filter(lineUp).length;
   }
 
   /** Drop all upstream subscriptions (test cleanup). */

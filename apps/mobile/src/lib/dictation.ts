@@ -19,7 +19,6 @@ export {
   type DictationHandle,
   type DictationOutcome,
 } from './dictationCapture';
-export { LIVE_RESTART_REDIAL_INTERVAL_MS, LIVE_RESTART_REDIAL_MS } from './dictationStream';
 export { transcribeClip } from './dictationWhisper';
 
 /**

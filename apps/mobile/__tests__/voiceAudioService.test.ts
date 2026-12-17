@@ -13,7 +13,6 @@ const NOTIF_STATE = {
   mode: 'call' as const,
   muted: false,
   paused: false,
-  transientFocus: false,
   cost: null,
 };
 
@@ -62,7 +61,6 @@ describe('voiceAudioService — Android, module present', () => {
       mode: 'hands-free',
       muted: false,
       paused: false,
-      transientFocus: false,
       cost: null,
     });
     // The notification names the chat as the caller and counts from the call's start;
@@ -74,28 +72,8 @@ describe('voiceAudioService — Android, module present', () => {
       mode: 'hands-free',
       muted: false,
       paused: false,
-      transientFocus: false,
       cost: null,
     });
-  });
-
-  it('start carries transient focus for a call answered on its own', async () => {
-    Platform.OS = 'android';
-    const start = vi.fn(async () => undefined);
-    NativeModules['PatchVoiceAudioService'] = { start, stop: vi.fn(async () => undefined) };
-    const { startVoiceAudioService } = await import('../src/lib/voiceAudioService');
-    await startVoiceAudioService('c1', {
-      title: null,
-      startedAt: 0,
-      mode: 'call',
-      muted: false,
-      paused: false,
-      transientFocus: true,
-      cost: null,
-    });
-    expect(start).toHaveBeenCalledWith(
-      expect.objectContaining({ chatId: 'c1', transientFocus: true }),
-    );
   });
 
   it('update re-renders the notification for a session already running', async () => {
@@ -113,7 +91,6 @@ describe('voiceAudioService — Android, module present', () => {
       mode: 'call',
       muted: true,
       paused: false,
-      transientFocus: false,
       cost: '≈ $0.02',
     });
     // The notification prints the cost beside the call.
@@ -124,12 +101,11 @@ describe('voiceAudioService — Android, module present', () => {
       mode: 'call',
       muted: true,
       paused: false,
-      transientFocus: false,
       cost: '≈ $0.02',
     });
   });
 
-  it('update carries a pause to the service, which releases the audio', async () => {
+  it('update carries a pause to the service, which holds the Telecom call', async () => {
     Platform.OS = 'android';
     const update = vi.fn(async () => undefined);
     NativeModules['PatchVoiceAudioService'] = {
@@ -144,7 +120,6 @@ describe('voiceAudioService — Android, module present', () => {
       mode: 'hands-free',
       muted: false,
       paused: true,
-      transientFocus: true,
       cost: null,
     });
     expect(update).toHaveBeenCalledWith(
@@ -192,5 +167,22 @@ describe('voiceAudioService — stopping waits for the last call sound', () => {
       vi.useRealTimers();
       delete NativeModules['PatchCallSounds'];
     }
+  });
+});
+
+describe('voiceAudioService — the call’s outputs', () => {
+  it('selectOutput asks the native module to move the call to that output', async () => {
+    Platform.OS = 'android';
+    const selectOutput = vi.fn(async () => undefined);
+    NativeModules['PatchVoiceAudioService'] = { selectOutput };
+    const { selectOutput: select } = await import('../src/lib/voiceAudioService');
+    await select('endpoint-7');
+    expect(selectOutput).toHaveBeenCalledWith('endpoint-7');
+  });
+
+  it('selectOutput throws when the native module is not registered (NO FALLBACK)', async () => {
+    Platform.OS = 'android';
+    const { selectOutput: select } = await import('../src/lib/voiceAudioService');
+    await expect(select('e')).rejects.toThrow(/native module missing/);
   });
 });

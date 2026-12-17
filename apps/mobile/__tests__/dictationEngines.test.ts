@@ -121,10 +121,20 @@ describe('stream engine — a failure is reported by exactly one path', () => {
     );
     return { handle, onError, ws };
   }
+  // A dropped socket is redialled, so the failure here is the host's own.
+  const hostFails = (ws: FakeWebSocket): void =>
+    ws.emitMessage(
+      encodeAudio({
+        type: 'audio.error',
+        code: 'deepgram_unavailable',
+        message: 'boom',
+        sessionId: 'sess',
+      }),
+    );
 
   it('before finish: onError says it, and finish has nothing more to say', async () => {
     const { handle, onError, ws } = await start();
-    ws.emitClose(1011, 'boom');
+    hostFails(ws);
     expect(onError).toHaveBeenCalledTimes(1);
     expect(await handle.finish(true)).toEqual({ kind: 'discarded' });
     expect(onError).toHaveBeenCalledTimes(1);
@@ -134,7 +144,7 @@ describe('stream engine — a failure is reported by exactly one path', () => {
     const { handle, onError, ws } = await start();
     const done = handle.finish(true);
     await flush();
-    ws.emitClose(1011, 'boom');
+    hostFails(ws);
     expect(await done).toMatchObject({ kind: 'partial', text: 'buy oat' });
     expect(onError).not.toHaveBeenCalled();
   });
@@ -147,12 +157,12 @@ describe('stream engine — a failure is reported by exactly one path', () => {
     );
     const done = handle.finish(true);
     await flush();
-    ws.emitClose(1011, 'boom');
+    hostFails(ws);
     stopped();
     expect(await done).toMatchObject({
       kind: 'partial',
       text: 'buy oat',
-      reason: expect.stringContaining('1011'),
+      reason: expect.stringContaining('boom'),
     });
     expect(onError).not.toHaveBeenCalled();
   });

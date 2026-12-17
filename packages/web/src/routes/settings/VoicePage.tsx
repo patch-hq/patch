@@ -18,6 +18,7 @@ import {
   VoiceInstructionsRow,
   VoiceRelayRows,
 } from './VoiceAgentGroup.js';
+import { CallSoundVolumeRow } from './CallSoundVolumeRow.js';
 import { DirectCallReplyRow, DirectCallRows, FineTuning } from './DirectCallsGroup.js';
 import { Disclosure, Group, Pills, Row, SettingsPage } from './ui.js';
 import {
@@ -126,6 +127,7 @@ function CallGroup(): JSX.Element {
           }
         />
       </Row>
+      <CallSoundVolumeRow />
     </Group>
   );
 }

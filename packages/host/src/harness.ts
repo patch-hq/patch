@@ -6,7 +6,7 @@ import type { Logger } from 'pino';
 import { VoiceToolbox } from './audio/voiceTools.js';
 import type { Daemon } from './chatRunner.js';
 import type { HostSettings } from './hostSettings.js';
-import { setMcpRejectionListener } from './mcpClient.js';
+import { setMcpRejectionListener, setMcpRejectionStore } from './mcpClient.js';
 import { enabledMcpServers } from './mcpServers.js';
 
 export interface HarnessDeps {
@@ -15,6 +15,8 @@ export interface HarnessDeps {
   daemon: () => Pick<Daemon, 'setHarnessConfig'>;
   /** The host's description changed. */
   announce: () => void;
+  /** Where refused MCP credentials are kept across restarts. */
+  rejectionsPath: string;
   /** A server refused its credentials: told once, until a new credential is refused again. */
   onMcpRejected: (message: string) => void;
 }
@@ -24,6 +26,7 @@ export function createHarness(deps: HarnessDeps) {
   let mcpTools: Record<string, McpServerTools> = {};
   let claudeMdOffLogged = false;
 
+  setMcpRejectionStore(deps.rejectionsPath);
   setMcpRejectionListener((_spec, message) => deps.onMcpRejected(message));
 
   const toolbox = new VoiceToolbox({

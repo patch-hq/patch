@@ -11,6 +11,8 @@ function icon(name: string): (props: Record<string, unknown>) => React.ReactElem
 }
 
 export const AlarmClock = icon('AlarmClock');
+export const Cable = icon('Cable');
+export const Headphones = icon('Headphones');
 export const AlarmClockOff = icon('AlarmClockOff');
 export const CalendarClock = icon('CalendarClock');
 export const Zap = icon('Zap');

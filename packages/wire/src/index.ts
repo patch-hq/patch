@@ -225,6 +225,7 @@ export * from './delay.js';
 export * from './not-reached.js';
 export * from './until-answered.js';
 export * from './events.js';
+export * from './call-sound-volume.js';
 export * from './decisions.js';
 export * from './screen-control.js';
 export * from './credential-verdict.js';
