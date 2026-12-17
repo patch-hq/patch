@@ -7,7 +7,6 @@
 // A failure is reported exactly once: through `onError` if `finish` has not been
 // called, otherwise through `finish`'s outcome — never both.
 
-import { CLOSE_SERVER_RESTARTING } from '@patch/wire';
 import {
   LIVE_FINISH_TIMEOUT_MS,
   createCapture,
@@ -16,9 +15,9 @@ import {
 } from './dictationCapture';
 import { openNoteSocket, socketLost, type NoteFailure, type NoteSocket } from './dictationSocket';
 
-/** A server update restart drops the live socket (close 4503); redial for this long, then fail. */
-export const LIVE_RESTART_REDIAL_MS = 30_000;
-export const LIVE_RESTART_REDIAL_INTERVAL_MS = 1_000;
+/** A live socket that drops (a network blip, a server restart) is redialled for this long, then the dictation fails. */
+export const LIVE_REDIAL_MS = 30_000;
+export const LIVE_REDIAL_INTERVAL_MS = 1_000;
 
 export function startStreamDictation(
   chatId: string,
@@ -51,21 +50,19 @@ export function startStreamDictation(
     if (f.kind !== 'mint') return f.message;
     return redialUntil === null
       ? `live dictation could not start: ${f.message}`
-      : `live dictation could not reconnect after the server restarted: ${f.message}`;
+      : `live dictation lost its connection and could not reconnect: ${f.message}`;
   }
 
-  // A going-away close means the server is restarting: a new session replays
-  // everything captured so far, so no words are lost. A socket that fails
-  // inside that window is simply tried again.
-  function redials(f: NoteFailure): boolean {
-    const inWindow = redialUntil !== null && !socket.opened && Date.now() < redialUntil;
-    if (!inWindow) {
-      if (f.code !== CLOSE_SERVER_RESTARTING) return false;
-      redialUntil = Date.now() + LIVE_RESTART_REDIAL_MS;
-    }
+  // A socket that had opened and then dropped is dialled again: the new session
+  // replays everything captured so far, so no words are lost. Dials that fail
+  // are retried until the window from the drop runs out. A socket that never
+  // opened at all is a dictation that could not start.
+  function redials(): boolean {
+    if (socket.opened) redialUntil = Date.now() + LIVE_REDIAL_MS;
+    else if (redialUntil === null || Date.now() >= redialUntil) return false;
     setTimeout(() => {
       if (!over) dial();
-    }, LIVE_RESTART_REDIAL_INTERVAL_MS);
+    }, LIVE_REDIAL_INTERVAL_MS);
     return true;
   }
 
@@ -79,7 +76,7 @@ export function startStreamDictation(
       },
       onFail: (f) => {
         if (f.code === 'whisper_unavailable') onPreviewError(f.message);
-        else if (!(socketLost(f) && redials(f))) fail(describe(f));
+        else if (!(socketLost(f) && redials())) fail(describe(f));
       },
     });
     capture.attach((pcm) => socket.send(pcm));
