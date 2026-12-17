@@ -47,6 +47,11 @@ class FakeBlobHost extends InProcessHostLink {
   }
 }
 
+/** The route looks the chat up before it asks, so the clock only starts once the host has been asked. */
+async function untilAsked(link: FakeBlobHost): Promise<void> {
+  while (link.asked.length === 0) await new Promise((resolve) => setImmediate(resolve));
+}
+
 describe('blob routes', () => {
   let dir: string;
   beforeEach(() => {
@@ -218,10 +223,11 @@ describe('blob routes', () => {
   });
 
   it('a host that never answers is a 504, not a hung request', async () => {
-    vi.useFakeTimers();
     const link = new FakeBlobHost(() => null);
     const built = await boot(link);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const pending = built.app.inject({ method: 'GET', url: `/api/chats/c1/blob/${SHA}` });
+    await untilAsked(link);
     await vi.advanceTimersByTimeAsync(BLOB_TIMEOUT_MS + 1);
     const res = await pending;
     expect(res.statusCode).toBe(504);
@@ -229,10 +235,11 @@ describe('blob routes', () => {
   });
 
   it('ignores an answer from a host that was not asked', async () => {
-    vi.useFakeTimers();
     const link = new FakeBlobHost(() => ({ ok: true, data: 'AA==' }), 'someone-else');
     const built = await boot(link);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const pending = built.app.inject({ method: 'GET', url: `/api/chats/c1/blob/${SHA}` });
+    await untilAsked(link);
     await vi.advanceTimersByTimeAsync(BLOB_TIMEOUT_MS + 1);
     const res = await pending;
     expect(res.statusCode).toBe(504);
@@ -242,7 +249,7 @@ describe('blob routes', () => {
     const link = new FakeBlobHost(() => null);
     const built = await boot(link);
     try {
-      const body = [{ type: 'text', text: 'y'.repeat(9_000) }];
+      const body = [{ type: 'text', text: 'y'.repeat(70_000) }];
       await link.emit({
         type: 'chat.tool_result',
         chatId: 'c1',
