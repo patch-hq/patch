@@ -52,8 +52,10 @@ The screen has a title, "What happened", and an Include list with a tick box
 per item, each with Preview:
 
 - App and system versions: the Patch version of the server, each host and
-  every linked phone, desktop and browser (and the installed app's version on
-  the phone), and the OS of the device reporting. The server knows no other
+  every linked phone, desktop app and browser the server has heard from since
+  it started (and the installed app's version on the phone and desktop), and
+  the OS of the device reporting. The desktop app connects as a web surface;
+  reporting an installed app version is what makes it the Desktop. The server knows no other
   device's OS. In the issue and the zip, devices are named by kind and number
   ("Android phone 2", "Desktop", "Host"), never by their own names; the
   reporter's screen shows their own names beside the kind.

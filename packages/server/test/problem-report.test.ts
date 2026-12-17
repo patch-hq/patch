@@ -115,6 +115,11 @@ async function setup(opts: { developerLogging: boolean; hostOnline?: boolean }) 
     issuedAt: 3,
   });
   registry.upsertSurface({ surfaceId: 'tv', surfaceKind: 'tv', label: 'Lounge', issuedAt: 4 });
+  // The desktop app connects as a web surface; its installed app version tells it from a browser.
+  registry.upsertSurface({ surfaceId: 'app', surfaceKind: 'web', label: 'Work Mac', issuedAt: 5 });
+  registry.upsertSurface({ surfaceId: 'chrome', surfaceKind: 'web', label: 'Chrome', issuedAt: 6 });
+  // Linked long ago and not heard from since the server started: left out.
+  registry.upsertSurface({ surfaceId: 'old', surfaceKind: 'mobile', label: 'Nokia', issuedAt: 7 });
   const desktop = await mintSurfaceCredential({
     userPrivateKey: ACCOUNT.privateKey,
     surfaceId: 'mac',
@@ -130,6 +135,10 @@ async function setup(opts: { developerLogging: boolean; hostOnline?: boolean }) 
   const presence = new PresenceTracker();
   presence.online(accountId, 'mac', 'desktop', NOW, { version: '1.1.10' });
   presence.online(accountId, 'p1', 'mobile', NOW, { version: '1.1.10', nativeVersion: '1.1.7' });
+  presence.online(accountId, 'p2', 'mobile', NOW, { version: '1.1.8' });
+  presence.offline(accountId, 'p2');
+  presence.online(accountId, 'app', 'web', NOW, { version: '1.1.10', nativeVersion: '1.1.9' });
+  presence.online(accountId, 'chrome', 'web', NOW, { version: '1.1.10' });
   const sent: { surfaceId: string; event: WireEvent }[] = [];
   const app = Fastify();
   const deviceLogs = registerDeviceLogRoutes(app, {
@@ -201,7 +210,9 @@ describe('GET /api/problem-report', () => {
       { label: 'Host', version: '1.1.9', nativeVersion: null },
       { label: 'Desktop', version: '1.1.10', nativeVersion: null },
       { label: 'Android phone', version: '1.1.10', nativeVersion: '1.1.7' },
-      { label: 'Android phone 2', version: null, nativeVersion: null },
+      { label: 'Android phone 2', version: '1.1.8', nativeVersion: null },
+      { label: 'Desktop 2', version: '1.1.10', nativeVersion: '1.1.9' },
+      { label: 'Browser', version: '1.1.10', nativeVersion: null },
     ]);
     expect(
       info.sources.map((s: Record<string, unknown>) => [
@@ -221,6 +232,7 @@ describe('GET /api/problem-report', () => {
         false,
         'Not connected',
       ],
+      ['Developer log · Desktop 2', 'Work Mac', 'desktop-2.log', false, undefined],
       ['Host log · Host', 'studio-host', 'host.log', false, undefined],
     ]);
   });
@@ -231,6 +243,7 @@ describe('GET /api/problem-report', () => {
     expect(info.developerLogging).toBe(false);
     const byKind = info.sources.map((s: Record<string, unknown>) => [s.kind, s.unavailable]);
     expect(byKind).toEqual([
+      ['device', 'Developer logging is off'],
       ['device', 'Developer logging is off'],
       ['device', 'Developer logging is off'],
       ['device', 'Developer logging is off'],
