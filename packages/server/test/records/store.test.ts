@@ -170,6 +170,31 @@ describe('RecordStore.page', () => {
     expect(await types({ before: 2, limit: 10 })).toEqual(['chat.message:0']);
   });
 
+  it("fixes an unnamed question's branch when it is written, so a read never looks for it", async () => {
+    const { store } = await openStore();
+    const ask = {
+      type: 'chat.permission_request',
+      chatId: 'c',
+      requestId: 'q',
+      seq: 2,
+      request: { tool: 'AskUserQuestion' },
+    };
+    await store.append([message('c', 0), message('c', 1, { branchId: 'edit' }), ask as never]);
+    await store.append([
+      { type: 'chat.permission_response', chatId: 'c', requestId: 'q' } as never,
+    ]);
+    const branches = [
+      { branchId: 'main', parentBranchId: null, forkFromSeq: null },
+      { branchId: 'edit', parentBranchId: 'main', forkFromSeq: 1 },
+    ];
+    const kinds = async (branchId: string) =>
+      (await store.page('c', { limit: 10, track: { branches, branchId } })).entries.map(
+        (e) => e.type,
+      );
+    expect(await kinds('edit')).toContain('chat.permission_request');
+    expect(await kinds('main')).not.toContain('chat.permission_request');
+  });
+
   it('reports the turns a person ended inside the page, on the track asked for', async () => {
     const { store } = await openStore();
     await store.append([

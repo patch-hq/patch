@@ -40,6 +40,7 @@ const S = defineStatements('record', {
     VALUES (:chatId, :seq, :branch, :type, :ts, 1, :body, :blobSha)`,
   deleteEvent: 'DELETE FROM events WHERE chat_id = :chatId AND seq = :seq',
   setBranch: 'UPDATE events SET branch = :branch WHERE chat_id = :chatId AND seq = :seq',
+  previousBranch: `SELECT branch FROM events WHERE chat_id = :chatId AND seq < :seq ORDER BY seq DESC LIMIT 1`,
   maxSeq: 'SELECT seq FROM events WHERE chat_id = :chatId ORDER BY seq DESC LIMIT 1',
   getSide: 'SELECT json FROM side WHERE chat_id = :chatId AND kind = :kind AND key = :key',
   putSide: `INSERT INTO side (chat_id, kind, key, json) VALUES (:chatId, :kind, :key, :json)
@@ -177,10 +178,15 @@ function applyQuestion(tx: Tx, row: Extract<Row, { kind: 'question' }>): Outcome
   const { chatId, request } = row;
   const held = sideGet<Question>(tx, chatId, 'q', request.requestId);
   if (held && JSON.stringify(held.request) === JSON.stringify(request)) return 'duplicate';
-  const branchId = row.branchId ?? held?.branchId;
+  const seq = (request as { seq?: unknown }).seq;
+  // A question that names no branch is on the one the entry before it is: fixed now, so a read never looks.
+  const before =
+    typeof seq === 'number'
+      ? (tx.get(S.previousBranch, { chatId, seq }) as { branch: string } | undefined)?.branch
+      : undefined;
+  const branchId = row.branchId ?? held?.branchId ?? (before === '' ? undefined : before);
   const next: Question = { ...held, request, ...(branchId !== undefined ? { branchId } : {}) };
   sidePut(tx, chatId, 'q', request.requestId, next);
-  const seq = (request as { seq?: unknown }).seq;
   if (typeof seq === 'number') {
     sidePut(tx, chatId, 'qpos', `${pad(seq)}:${request.requestId}`, {
       requestId: request.requestId,

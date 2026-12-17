@@ -1,0 +1,102 @@
+// Runs snapshots on the schedule the settings give and says so, loudly, when one fails. Settings are read each
+// time the timer fires, so a change takes effect without a restart.
+
+import { join } from 'node:path';
+import type { Logger } from 'pino';
+import type { BackupSettings, NotifyEvent } from '@patch/wire';
+import { backupRoot } from './location.js';
+import { pruneSnapshots } from './retention.js';
+import { takeSnapshot, type SnapshotTarget } from './snapshot.js';
+import { readState, writeState } from './state.js';
+
+const HOUR_MS = 3_600_000;
+
+export interface BackupServiceDeps {
+  settings(): BackupSettings;
+  dataDir: string;
+  databasePath: string;
+  blobsPath: string;
+  stateFile: string;
+  log: Pick<Logger, 'info' | 'error'>;
+  notify(event: NotifyEvent): Promise<void>;
+  now?(): Date;
+}
+
+export class BackupService {
+  private timer: NodeJS.Timeout | null = null;
+  private running = false;
+
+  constructor(private readonly deps: BackupServiceDeps) {}
+
+  private now(): Date {
+    return this.deps.now?.() ?? new Date();
+  }
+
+  start(): void {
+    this.tick();
+  }
+
+  stop(): void {
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = null;
+  }
+
+  private tick(): void {
+    const settings = this.deps.settings();
+    const wait = this.dueAt(settings) - this.now().getTime();
+    if (settings.enabled && wait <= 0) {
+      // `run` has already recorded and announced a failure; nothing more to do with it here.
+      void this.run()
+        .catch(() => undefined)
+        .then(() => this.arm(HOUR_MS * settings.everyHours));
+    } else {
+      this.arm(Math.min(Math.max(wait, 0), HOUR_MS));
+    }
+  }
+
+  private arm(ms: number): void {
+    this.timer = setTimeout(() => this.tick(), ms);
+    this.timer.unref();
+  }
+
+  private dueAt(settings: BackupSettings): number {
+    const last = readState(this.deps.stateFile, this.deps.log).lastSuccessAt;
+    return last === undefined ? 0 : Date.parse(last) + settings.everyHours * HOUR_MS;
+  }
+
+  /** One snapshot now. A failure is recorded, announced and rethrown; it is never swallowed. */
+  async run(): Promise<void> {
+    if (this.running) throw new Error('a backup is already running');
+    this.running = true;
+    const { deps } = this;
+    const settings = deps.settings();
+    const target: SnapshotTarget = {
+      root: backupRoot(settings, deps.dataDir),
+      dataDir: deps.dataDir,
+      databasePath: deps.databasePath,
+      blobsPath: deps.blobsPath,
+    };
+    try {
+      const manifest = await takeSnapshot(target, this.now());
+      const removed = pruneSnapshots(join(target.root, 'snapshots'), settings.keep);
+      writeState(deps.stateFile, { lastSuccessAt: manifest.createdAt });
+      deps.log.info({ snapshot: manifest.id, removed }, 'backup finished');
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      writeState(deps.stateFile, {
+        ...readState(deps.stateFile, deps.log),
+        lastFailure: { at: this.now().toISOString(), message },
+      });
+      deps.log.error({ err: error }, 'backup failed');
+      await deps.notify({
+        type: 'notify',
+        chatId: 'backup',
+        priority: 'urgent',
+        message: `Backup failed: ${message}`,
+      });
+      throw error;
+    } finally {
+      this.running = false;
+    }
+  }
+}

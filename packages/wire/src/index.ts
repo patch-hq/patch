@@ -148,6 +148,18 @@ export interface ServerInfo {
   machine: string;
   dataDir: string;
   dataBytes?: number;
+  backup?: BackupStatus;
+}
+
+/** Where scheduled backups go and how the last ones fared (Settings → Server). */
+export interface BackupStatus {
+  enabled: boolean;
+  directory: string;
+  /** The backups sit inside the data folder, so they do not survive losing that disk. */
+  onDataDisk: boolean;
+  /** ISO instant of the last verified snapshot; absent before the first. */
+  lastSuccessAt?: string;
+  lastFailure?: { at: string; message: string };
 }
 
 export interface VersionReport {

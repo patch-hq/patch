@@ -2,12 +2,21 @@
 // bounded, batched backfill. It never rewrites a table: `migrate` refuses one that does.
 
 import { RESERVED_SPECIAL_THREAD_IDS } from '@patch/wire';
+import { INDEXED_SORTS, primary } from '../roster-keys.js';
 import type { Sqlite } from './sqlite.js';
 
 export interface Migration {
   version: number;
   up(db: Sqlite): void;
 }
+
+/** An index for each way a roster section is sorted, so any page of any section is a read of the index in order. */
+const SORT_INDEXES = INDEXED_SORTS.flatMap((by) =>
+  (['desc', 'asc'] as const).map((dir) => {
+    const keys = primary(by, dir).map((k) => `${k.sql} ${k.dir.toUpperCase()}`);
+    return `CREATE INDEX chats_by_${by}_${dir} ON chats (state, ${keys.join(', ')}, chat_id);`;
+  }),
+).join('\n  ');
 
 const CHATS = `
   CREATE TABLE chats (
@@ -44,10 +53,8 @@ const CHATS = `
   CREATE INDEX chats_by_host ON chats (host_id, last_user_activity);
   CREATE INDEX chats_by_job ON chats (job_id, last_updated DESC, chat_id);
   CREATE INDEX chats_by_job_activity ON chats (job_id, last_user_activity DESC, chat_id);
-  CREATE INDEX chats_by_state_updated ON chats (state, last_updated DESC, chat_id);
-  CREATE INDEX chats_by_state_updated_asc ON chats (state, last_updated, chat_id);
-  CREATE INDEX chats_by_state_activity ON chats (state, last_user_activity DESC, chat_id);
-  CREATE INDEX chats_by_state_activity_asc ON chats (state, last_user_activity, chat_id);
+  CREATE INDEX chats_by_folder_state ON chats (folder, state, last_updated DESC);
+  ${SORT_INDEXES}
   CREATE INDEX chats_pinned ON chats (state, pinned_at DESC) WHERE pinned = 1;
 `;
 

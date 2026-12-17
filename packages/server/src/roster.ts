@@ -99,13 +99,14 @@ export class Roster {
     this.held.delete(chatId);
   }
 
-  /** One page of the chat query. A text query is the search's: it hands the roster the matching chats. */
+  /** One page of the chat query. A text query is the search's: `chatIds` restricts the query to the chats it found. */
   async list(
     query: Omit<ChatQuery, 'text'>,
-    at: { limit: number; cursor?: string },
+    at: { limit: number; cursor?: string; chatIds?: string[] },
   ): Promise<RosterPage> {
     const page = await this.read<ListPage>(ROSTER.list, {
       query,
+      chatIds: at.chatIds ?? null,
       limit: at.limit,
       cursor: at.cursor === undefined ? null : decode(at.cursor),
       now: this.now(),
@@ -117,7 +118,12 @@ export class Roster {
   }
 
   /** How many chats the query matches, up to a cap; a section is never counted whole. */
-  count(query: Omit<ChatQuery, 'text'>): Promise<Count> {
-    return this.read<Count>(ROSTER.count, { query, now: this.now() });
+  count(query: Omit<ChatQuery, 'text'>, chatIds?: string[]): Promise<Count> {
+    return this.read<Count>(ROSTER.count, { query, chatIds: chatIds ?? null, now: this.now() });
+  }
+
+  /** The project picker's folders: one per folder with a live chat, newest first (spec/04 § Folder roster). */
+  folders(): Promise<Array<{ folder: string; hostId: string; lastUpdated: number }>> {
+    return this.read(ROSTER.folders, {});
   }
 }

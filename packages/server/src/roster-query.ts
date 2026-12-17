@@ -5,15 +5,22 @@
 // A section is a few `Part`s, each one state of a chat (see `chats.state`) with what else must hold. A sort is a
 // list of key parts, and a cursor is the key of the last row sent; the next page is the rows after that key.
 
-import type { ChatQuery, ChatSection, ChatSortKey } from '@patch/wire';
+import type { ChatQuery, ChatSection } from '@patch/wire';
 import { defineStatements } from './db/registry.js';
+import {
+  LEAD_SORTS,
+  SORTS,
+  primary,
+  type Dir,
+  type Key,
+  type SortBy,
+  type Value,
+} from './roster-keys.js';
 
-/** `SNOOZE_UNTIL_COMPLETE` in the wire package, repeated so a worker thread need not load the wire schemas; a test holds them equal. */
-export const SNOOZE_COMPLETE = 8_640_000_000_000_000;
+export { SNOOZE_COMPLETE, type SortBy, type Value } from './roster-keys.js';
 
-export type Value = number | string | null;
 export type Phase = 'pinned' | 'rest' | 'any';
-export type Lead = 'state' | 'folder' | 'job';
+export type Lead = 'state' | 'folder' | 'job' | 'ids';
 
 /** A set of chats in one state: whether they are snoozed (0 either, 1 yes, 2 no), only pinned, only job runs. */
 export interface Part {
@@ -55,53 +62,14 @@ export function partsOf(query: Pick<ChatQuery, 'section'>): Part[] {
   return [...seen.values()];
 }
 
-interface Key {
-  sql: string;
-  dir: 'asc' | 'desc';
-  /** Chats with no value come last, whichever way the key runs. */
-  nullable: boolean;
-}
-
-const key = (sql: string, dir: Key['dir'], nullable = false): Key => ({ sql, dir, nullable });
-const ACTIVITY = key('last_user_activity', 'desc');
-
-export type SortBy = Exclude<ChatSortKey, 'relevance'>;
-
-function primary(by: SortBy, dir: Key['dir']): Key[] {
-  switch (by) {
-    case 'archivedAt':
-      return [key('archived_at', dir, true), ACTIVITY];
-    case 'deletedAt':
-      return [key('deleted_at', dir, true), ACTIVITY];
-    case 'snoozedUntil':
-      return [
-        key(
-          `CASE WHEN snoozed_until IS NULL OR snoozed_until = ${SNOOZE_COMPLETE} THEN NULL ELSE snoozed_until END`,
-          dir,
-          true,
-        ),
-      ];
-    case 'lastActivity':
-      return [key('last_user_activity', dir)];
-    case 'created':
-      return [key('created_at', dir, true), ACTIVITY];
-    case 'name':
-      return [key('name_key', dir, true)];
-    case 'messages':
-      return [key('message_count', dir, true)];
-    case 'project':
-      return [key('project_key', dir), key('last_updated', 'desc')];
-    case 'updated':
-      return [key('last_updated', dir)];
-  }
-}
-
 /** The key a phase orders by, ending in the chat id that makes it total. */
-export function keysOf(phase: Phase, by: SortBy, dir: Key['dir']): Key[] {
+export function keysOf(phase: Phase, by: SortBy, dir: Dir): Key[] {
   return [
-    ...(phase === 'pinned' ? [key('pinned_at', 'desc', true)] : []),
+    ...(phase === 'pinned'
+      ? [{ sql: 'coalesce(pinned_at, -1)', dir: 'desc', kind: 'number' } as Key]
+      : []),
     ...primary(by, dir),
-    key('chat_id', 'asc'),
+    { sql: 'chat_id', dir: 'asc', kind: 'text' },
   ];
 }
 
@@ -111,31 +79,14 @@ export function compareKeys(keys: Key[], a: Value[], b: Value[]): number {
     const x = a[i]!;
     const y = b[i]!;
     if (x === y) continue;
-    if (x === null) return 1;
-    if (y === null) return -1;
     const order = x < y ? -1 : 1;
     return keys[i]!.dir === 'asc' ? order : -order;
   }
   return 0;
 }
 
-const SORTS = [
-  'archivedAt',
-  'deletedAt',
-  'snoozedUntil',
-  'lastActivity',
-  'created',
-  'name',
-  'messages',
-  'project',
-  'updated',
-] as const satisfies readonly SortBy[];
-
-/** The two sorts with an index to read in order; a folder or a job leads only for these, newest first. */
-const INDEXED: ReadonlySet<SortBy> = new Set(['updated', 'lastActivity']);
-
-export function leadsFor(by: SortBy, dir: Key['dir'], phase: Phase): boolean {
-  return INDEXED.has(by) && dir === 'desc' && phase !== 'pinned';
+export function leadsFor(by: SortBy, dir: Dir, phase: Phase): boolean {
+  return LEAD_SORTS.has(by) && dir === 'desc' && phase !== 'pinned';
 }
 
 const SNOOZED = `coalesce(snoozed_until > :now AND status = 'active' AND coalesce(snooze_shown, 0) = 0, 0)`;
@@ -167,6 +118,15 @@ const LEAD: Record<Lead, string> = {
   state: '1',
   folder: 'folder = :folder',
   job: 'job_id = :job',
+  ids: 'chat_id IN (SELECT value FROM json_each(:ids))',
+};
+
+/** The chats a search found are read by id, and only then ordered: however long the section, it is not walked. */
+const FROM: Record<Lead, string> = {
+  state: 'chats',
+  folder: 'chats',
+  job: 'chats',
+  ids: 'chats INDEXED BY sqlite_autoindex_chats_1',
 };
 
 const PHASE: Record<Phase, string> = {
@@ -175,40 +135,34 @@ const PHASE: Record<Phase, string> = {
   any: '1',
 };
 
-/** The rows strictly after the cursor's key. Nulls are last, so after a value come smaller values and nulls. */
+/** The rows strictly after the cursor's key. */
 function after(keys: Key[]): string {
   const terms = keys.map((k, i) => {
-    const equal = keys.slice(0, i).map((e, j) => `${e.sql} IS :k${j}`);
-    const beyond = k.dir === 'desc' ? `${k.sql} < :k${i}` : `${k.sql} > :k${i}`;
-    const past = k.nullable ? `(${beyond} OR ${k.sql} IS NULL)` : beyond;
-    return `(${[...equal, `(:k${i} IS NOT NULL AND ${past})`].join(' AND ')})`;
+    const equal = keys.slice(0, i).map((e, j) => `${e.sql} = :k${j}`);
+    return `(${[...equal, `${k.sql} ${k.dir === 'desc' ? '<' : '>'} :k${i}`].join(' AND ')})`;
   });
   return `(:hasCursor = 0 OR ${terms.join(' OR ')})`;
 }
 
-const order = (k: Key): string =>
-  k.nullable ? `${k.sql} IS NULL, ${k.sql} ${k.dir}` : `${k.sql} ${k.dir}`;
-
-function listSql(phase: Phase, lead: Lead, by: SortBy, dir: Key['dir']): string {
+function listSql(phase: Phase, lead: Lead, by: SortBy, dir: Dir): string {
   const keys = keysOf(phase, by, dir);
   const first = keys[0]!;
   // An index can seek to the cursor on a plain bound; the keyset test below is what makes the page exact.
-  const seek =
-    INDEXED.has(by) && phase !== 'pinned'
-      ? `AND ${first.sql} ${dir === 'desc' ? '<=' : '>='} :k0`
-      : '';
-  return `SELECT row_json, ${keys.map((k, i) => `${k.sql} AS k${i}`).join(', ')} FROM chats
+  const seek = phase === 'pinned' ? '' : `AND ${first.sql} ${dir === 'desc' ? '<=' : '>='} :k0`;
+  return `SELECT row_json, ${keys.map((k, i) => `${k.sql} AS k${i}`).join(', ')} FROM ${FROM[lead]}
     WHERE ${LEAD[lead]} AND ${WHERE} AND ${PHASE[phase]} ${seek} AND ${after(keys)}
-    ORDER BY ${keys.map(order).join(', ')} LIMIT :n`;
+    ORDER BY ${keys.map((k) => `${k.sql} ${k.dir}`).join(', ')} LIMIT :n`;
 }
 
 const statements: Record<string, string> = {
   count: `SELECT chat_id FROM chats WHERE ${LEAD.state} AND ${WHERE} LIMIT :n`,
+  countIds: `SELECT chat_id FROM ${FROM.ids} WHERE ${LEAD.ids} AND ${WHERE} LIMIT :n`,
 };
 for (const by of SORTS) {
   for (const dir of ['desc', 'asc'] as const) {
     for (const phase of ['pinned', 'rest', 'any'] as const) {
       statements[`${phase}.state.${by}.${dir}`] = listSql(phase, 'state', by, dir);
+      statements[`${phase}.ids.${by}.${dir}`] = listSql(phase, 'ids', by, dir);
       if (!leadsFor(by, dir, phase)) continue;
       statements[`${phase}.folder.${by}.${dir}`] = listSql(phase, 'folder', by, dir);
       statements[`${phase}.job.${by}.${dir}`] = listSql(phase, 'job', by, dir);
@@ -218,8 +172,9 @@ for (const by of SORTS) {
 
 export const Q = defineStatements('roster.query', statements);
 
-export function listStatement(phase: Phase, lead: Lead, by: SortBy, dir: Key['dir']): string {
+export function listStatement(phase: Phase, lead: Lead, by: SortBy, dir: Dir): string {
   return Q[`${phase}.${lead}.${by}.${dir}`]!;
 }
 
 export const COUNT_STATEMENT = Q.count!;
+export const COUNT_IDS_STATEMENT = Q.countIds!;

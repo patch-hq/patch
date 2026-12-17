@@ -22,7 +22,7 @@ export interface TrackWhere {
 }
 
 /** `:segs` null is no filter. An entry that names no branch (`''`) is on the root. */
-const IN_TRACK = `(:segs IS NULL OR EXISTS (
+export const IN_TRACK = `(:segs IS NULL OR EXISTS (
   SELECT 1 FROM json_each(:segs) t
   WHERE json_extract(t.value, '$.b') = CASE WHEN events.branch = '' THEN :root ELSE events.branch END
     AND (json_extract(t.value, '$.u') IS NULL OR events.seq <= json_extract(t.value, '$.u'))))`;
@@ -34,8 +34,6 @@ const S = defineStatements('record.read', {
     WHERE chat_id = :chatId AND seq < :before AND ${IN_TRACK} ORDER BY seq DESC LIMIT :n`,
   ofType: `SELECT seq, body FROM events WHERE chat_id = :chatId AND type = :type ORDER BY seq DESC LIMIT :n`,
   branchAt: 'SELECT branch FROM events WHERE chat_id = :chatId AND seq = :seq',
-  branchBefore: `SELECT branch FROM events
-    WHERE chat_id = :chatId AND seq < :seq AND branch <> '' ORDER BY seq DESC LIMIT 1`,
   sideRange: `SELECT key, json FROM side
     WHERE chat_id = :chatId AND kind = :kind AND key >= :lo AND key <= :hi ORDER BY key`,
   sideAfter: `SELECT key, json FROM side
@@ -56,12 +54,16 @@ interface Question {
 
 type Entry = Record<string, unknown>;
 
-const params = (track: TrackWhere | null) => ({
+export const params = (track: TrackWhere | null) => ({
   segs: track ? JSON.stringify(track.segs) : null,
   root: track?.root ?? null,
 });
 
-function inTrack(track: TrackWhere | null, seq: number, branch: string | undefined): boolean {
+export function inTrack(
+  track: TrackWhere | null,
+  seq: number,
+  branch: string | undefined,
+): boolean {
   if (track === null) return true;
   const on = branch === undefined || branch === '' ? track.root : branch;
   const seg = track.segs.find((s) => s.b === on);
@@ -112,10 +114,7 @@ function answeredIn(tx: Tx, chatId: string, lo: number, hi: number, track: Track
     const { requestId } = JSON.parse(place.json as string) as { requestId: string };
     const q = sideGet<Question>(tx, chatId, 'q', requestId)!;
     const seq = (q.request as unknown as { seq: number }).seq;
-    const branch =
-      q.branchId ??
-      (tx.get(S.branchBefore, { chatId, seq }) as { branch: string } | undefined)?.branch;
-    if (q.response !== undefined && inTrack(track, seq, branch)) {
+    if (q.response !== undefined && inTrack(track, seq, q.branchId)) {
       found.push({ seq, request: q.request, response: q.response });
     }
   }

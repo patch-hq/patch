@@ -2,11 +2,20 @@
 // to the readers and cost what the answer costs. A write resolves once it is committed and on the disk, so its
 // acknowledgement can be trusted by a host that then trims its own copy.
 
-import { branchChain, type StoppedBy, type TrackBranch, type WireEvent } from '@patch/wire';
+import {
+  branchChain,
+  forkPointIndex,
+  type BranchEntry,
+  type ForkPoint,
+  type StoppedBy,
+  type TrackBranch,
+  type WireEvent,
+} from '@patch/wire';
 import type { Logger } from 'pino';
 import type { Database } from './db/database.js';
 import { LiveTail, type TailEntry } from './live-tail.js';
 import { RECORD_WRITE } from './record-apply.js';
+import { RECORD_FORK, type ForkContext } from './record-fork.js';
 import { RECORD_READ, type PageAsk, type TrackWhere } from './record-read.js';
 import type { UserMessageRow } from './record-activity.js';
 import { toRow, type Outcome, type Row, type RowContext } from './record-rows.js';
@@ -206,6 +215,45 @@ export class RecordStore {
       rows: [{ kind: 'parent', chatId, parent: parentChatId }],
       blobDir: this.blobDir,
     });
+  }
+
+  /**
+   * Where a fork off `seq` on a track resumes the provider's session (spec/04 § Forking), from the record
+   * alone: the same rule the surfaces offer the action by. Null when there is no such point and the request is
+   * refused.
+   */
+  async forkPoint(
+    chatId: string,
+    track: TrackAsk | undefined,
+    seq: number,
+    kind: 'edit' | 'side',
+    model: string | null | undefined,
+  ): Promise<ForkPoint | null> {
+    const c = await this.read<ForkContext>(RECORD_FORK.context, {
+      chatId,
+      seq,
+      track: trackOf(track),
+    });
+    // A first turn stopped before anything was kept may be shown at seq 0 though the record has nothing yet:
+    // it is the one turn that forks from an empty context.
+    if (c.target === null) {
+      return kind === 'edit' && seq === 0 && !c.anyEntry ? { throughNativeId: null } : null;
+    }
+    // The entries the rule reads, nearest last: any answer, the nearest entry with an id, the target.
+    const entries: BranchEntry[] = [
+      ...(c.hadOutput ? [{ type: 'chat.tool_call' }] : []),
+      ...(c.nearest ? [{ type: 'chat.message', branchable: true }] : []),
+      {
+        type: c.target.type,
+        ...(c.target.role !== undefined ? { role: c.target.role } : {}),
+        ...(c.target.ref ? { branchable: true } : {}),
+      },
+    ];
+    const at = forkPointIndex(kind, entries, entries.length - 1, model);
+    if (at === null) return null;
+    if (at === 'empty') return { throughNativeId: null };
+    const ref = at === entries.length - 1 ? c.target.ref! : c.nearest!;
+    return { throughNativeId: ref.id, fromSessionId: ref.sessionId };
   }
 
   /** The chat has no live surface or turn: its memory goes. Its record is untouched. */
