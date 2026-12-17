@@ -2,12 +2,12 @@ import pino from 'pino';
 import { vi } from 'vitest';
 import type { WireEvent } from '@patch/wire';
 import { registerCrossHostBridge } from '../../src/cross-host.js';
-import type { QueryDeps } from '../../src/chat-query-run.js';
+import type { Store } from '../../src/store.js';
 import type { HostLink } from '../../src/host-link.js';
 import type { Registry } from '../../src/registry.js';
 
 /** The cross-host bridge over `deps`, with a host that asks and a record of what it was answered. */
-export function bridge(deps: QueryDeps) {
+export function bridge(deps: { store: Pick<Store, 'roster' | 'search' | 'records'> }) {
   const sent: Array<{ hostId: string; event: WireEvent }> = [];
   let handler: ((e: WireEvent, from: string | null) => unknown) | undefined;
   const hostLink = {

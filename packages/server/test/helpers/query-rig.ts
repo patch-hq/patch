@@ -1,7 +1,9 @@
+import { join } from 'node:path';
 import { afterEach } from 'vitest';
-import type { QueryDeps } from '../../src/chat-query-run.js';
+import type { Store } from '../../src/store.js';
 import type { ChatSummary } from '../../src/chat-summary.js';
 import { Database } from '../../src/db/database.js';
+import { RecordStore } from '../../src/record-store.js';
 import { Roster } from '../../src/roster.js';
 import { Search } from '../../src/search.js';
 import { STORE_MODULES } from '../../src/store.js';
@@ -22,7 +24,10 @@ export interface Said {
 }
 
 /** A roster and a search over one fresh database that holds `rows` and what was `said` in them. */
-export async function queryRig(rows: ChatSummary[], said: Said[] = []): Promise<QueryDeps> {
+export async function queryRig(
+  rows: ChatSummary[],
+  said: Said[] = [],
+): Promise<{ store: Pick<Store, 'roster' | 'search' | 'records'> }> {
   const seed = migratedDb(dir.file());
   const insert = seed.prepare('INSERT INTO chats (chat_id, row_json) VALUES (?, ?)');
   for (const r of rows) {
@@ -43,5 +48,15 @@ export async function queryRig(rows: ChatSummary[], said: Said[] = []): Promise<
     },
   });
   open.push(db);
-  return { store: { roster: new Roster(db, () => NOW), search: new Search(db) } };
+  return {
+    store: {
+      roster: new Roster(db, () => NOW),
+      search: new Search(db),
+      records: new RecordStore({
+        db,
+        blobDir: join(dir.path, 'blobs'),
+        logger: { warn: () => undefined },
+      }),
+    },
+  };
 }

@@ -30,8 +30,11 @@ const CHAT_STATE = {
   lastUpdated: 1700000000,
 };
 
+/** The link takes each frame in turn, so what it did with one is seen a moment later. */
+const flush = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 20));
+
 describe('a host newer than the server', () => {
-  it('has its chat.state taken, with the field the server does not know ignored', () => {
+  it('has its chat.state taken, with the field the server does not know ignored', async () => {
     const refused: string[] = [];
     const link = newLink({ onRefused: (r) => void refused.push(r.message) });
     const fs = new FakeSocket();
@@ -41,6 +44,7 @@ describe('a host newer than the server', () => {
 
     for (let i = 0; i < 3; i++) {
       fs.emit('message', Buffer.from(JSON.stringify({ ...CHAT_STATE, turnStoppedLater: true })));
+      await flush();
     }
 
     expect(received.map((e) => e.type)).toEqual(['chat.state', 'chat.state', 'chat.state']);
@@ -49,7 +53,7 @@ describe('a host newer than the server', () => {
     void link.close();
   });
 
-  it('skips an event type the server does not know, without a refusal', () => {
+  it('skips an event type the server does not know, without a refusal', async () => {
     const refused: string[] = [];
     const link = newLink({ onRefused: (r) => void refused.push(r.message) });
     const fs = new FakeSocket();
@@ -59,12 +63,14 @@ describe('a host newer than the server', () => {
 
     fs.emit('message', Buffer.from(JSON.stringify({ type: 'chat.from_the_future', chatId: 'c1' })));
 
+    await flush();
+
     expect(received).toEqual([]);
     expect(refused).toEqual([]);
     void link.close();
   });
 
-  it('still refuses a frame that is actually wrong, and tells the user once, not per frame', () => {
+  it('still refuses a frame that is actually wrong, and tells the user once, not per frame', async () => {
     const refused: string[] = [];
     const link = newLink({ onRefused: (r) => void refused.push(r.message) });
     const fs = new FakeSocket();
@@ -74,6 +80,7 @@ describe('a host newer than the server', () => {
 
     const broken = JSON.stringify({ ...CHAT_STATE, permissionMode: 42 });
     for (let i = 0; i < 5; i++) fs.emit('message', Buffer.from(broken));
+    await flush();
 
     expect(received).toEqual([]);
     expect(refused).toHaveLength(1);

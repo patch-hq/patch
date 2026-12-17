@@ -24,10 +24,10 @@ const silent = pino({ level: 'silent' });
 const HOST_ID = 'outbox-host';
 const CHAT = 'c-outbox';
 
-async function waitFor(pred: () => boolean, timeoutMs = 5000): Promise<void> {
+async function waitFor(pred: () => boolean | Promise<boolean>, timeoutMs = 5000): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    if (pred()) return;
+    if (await pred()) return;
     await new Promise((r) => setTimeout(r, 10));
   }
   throw new Error('waitFor: timed out');
@@ -94,8 +94,10 @@ describe('host outbox delivery', () => {
     return { link: l, outbox };
   }
 
-  const recorded = (built: BuiltApp): number[] =>
-    built.chatLogStore.read(CHAT, -1).map((e) => (e as { seq: number }).seq);
+  const recorded = async (built: BuiltApp): Promise<number[]> =>
+    (await built.store.records.page(CHAT, { limit: 100 })).entries.map(
+      (e) => (e as { seq: number }).seq,
+    );
 
   it('keeps what a host logged while offline across a host restart, and delivers it once', async () => {
     const built = await startServer();
@@ -110,7 +112,7 @@ describe('host outbox delivery', () => {
     expect(second.outbox.pending().map((p) => p.position)).toEqual([0, 1, 2]);
     second.link.start();
     await waitFor(() => second.outbox.pending().length === 0);
-    expect(recorded(built)).toEqual([0, 1, 2]);
+    expect(await recorded(built)).toEqual([0, 1, 2]);
     // Acknowledged on the host's disk too: a third start owes nothing.
     await second.link.close();
     expect(startHost().outbox.pending()).toEqual([]);
@@ -133,7 +135,7 @@ describe('host outbox delivery', () => {
 
     const back = await startServer();
     await waitFor(() => host.outbox.pending().length === 0);
-    expect(recorded(back)).toEqual([0, 1, 2]);
+    expect(await recorded(back)).toEqual([0, 1, 2]);
   });
 
   it('a resend of what the server committed before it restarted is kept once, and acknowledged', async () => {
@@ -162,7 +164,7 @@ describe('host outbox delivery', () => {
     expect(again.outbox.pending()).toHaveLength(2);
     again.link.start();
     await waitFor(() => again.outbox.pending().length === 0);
-    expect(recorded(back)).toEqual([0, 1]);
+    expect(await recorded(back)).toEqual([0, 1]);
   });
 
   /** A host that says hello and then takes frames without ever answering: a half-open socket. */
@@ -191,7 +193,7 @@ describe('host outbox delivery', () => {
     ws.send(JSON.stringify({ type: 'chat.spawned', hostId: HOST_ID, chatId: CHAT, folder: '/w' }));
     ws.send(JSON.stringify(say(0)));
     await new Promise((r) => setTimeout(r, 300));
-    expect(built.chatLogStore.has(CHAT)).toBe(false);
+    expect((await built.store.records.page(CHAT, { limit: 1 })).entries).toEqual([]);
     expect(ws.readyState).toBe(WebSocket.OPEN);
     expect(frames.some((f) => f.type === 'host.outbox_ack')).toBe(false);
   });
@@ -203,7 +205,7 @@ describe('host outbox delivery', () => {
     await waitFor(() => host.link.isOnline());
     host.link.send(say(0));
     await waitFor(() => host.outbox.pending().length === 0);
-    expect(recorded(built)).toEqual([0]);
+    expect(await recorded(built)).toEqual([0]);
 
     // The same seq with a different kind of entry: the record will not take it.
     host.link.send({
@@ -217,7 +219,7 @@ describe('host outbox delivery', () => {
     // A good entry behind it still goes.
     host.link.send(say(1));
     await waitFor(() => host.outbox.pending().length === 0);
-    expect(recorded(built)).toEqual([0, 1]);
+    expect(await recorded(built)).toEqual([0, 1]);
     expect(host.link.isOnline()).toBe(true);
     const letters = readFileSync(join(dataDir, 'host-dead-letter', `${HOST_ID}.jsonl`), 'utf8')
       .trim()
@@ -257,14 +259,14 @@ describe('host outbox delivery', () => {
     host.link.send(say(0));
     host.link.send(say(1));
     // Taken and on the server's disk, but the acknowledgement (100ms) has not gone.
-    await waitFor(() => recorded(built).length === 2);
+    await waitFor(async () => (await recorded(built)).length === 2);
     expect(host.outbox.pending()).toHaveLength(2);
     await server!.app.close();
     server = null;
 
     const back = await startServer();
     await waitFor(() => host.outbox.pending().length === 0);
-    expect(recorded(back)).toEqual([0, 1]);
+    expect(await recorded(back)).toEqual([0, 1]);
   });
 
   it('a message sent to a host that never answers is still delivered once a real host takes the inbox after a server restart, exactly once', async () => {
