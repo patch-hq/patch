@@ -26,6 +26,35 @@ beforeEach(() => {
 });
 
 describe('initPush — happy path', () => {
+  it('the main app on Android says it rings an agent call natively; Patch Voice does not', async () => {
+    const rn = await import('react-native');
+    rn.Platform.OS = 'android';
+    try {
+      const { api } = await import('../src/api/rest');
+      const { initPush } = await import('../src/lib/push');
+      await initPush();
+      expect(api.pushRegister).toHaveBeenLastCalledWith(
+        'ExponentPushToken[test-token]',
+        false,
+        true,
+      );
+      vi.resetModules();
+      vi.doMock('../src/lib/appVariant', () => ({ isVoiceApp: () => true }));
+      const voice = await import('../src/api/rest');
+      const { initPush: initVoice } = await import('../src/lib/push');
+      await initVoice();
+      expect(voice.api.pushRegister).toHaveBeenLastCalledWith(
+        'ExponentPushToken[test-token]',
+        false,
+        false,
+      );
+    } finally {
+      vi.doUnmock('../src/lib/appVariant');
+      rn.Platform.OS = 'test';
+      vi.clearAllMocks();
+    }
+  });
+
   it('sets up channels, requests permission, registers the device token, is idempotent', async () => {
     const Notifications = await import('./stubs/expo-notifications');
     const { api } = await import('../src/api/rest');
@@ -43,7 +72,7 @@ describe('initPush — happy path', () => {
       sound: 'patch_question.wav',
     });
     expect(Notifications.__getChannel('patch_urgent')).toBeUndefined();
-    expect(api.pushRegister).toHaveBeenCalledWith('ExponentPushToken[test-token]', false);
+    expect(api.pushRegister).toHaveBeenCalledWith('ExponentPushToken[test-token]', false, false);
     // Second call is a no-op (already registered).
     await initPush();
     expect(api.pushRegister).toHaveBeenCalledTimes(1);
@@ -335,7 +364,7 @@ describe('initPush — listeners', () => {
     Notifications.__emitPushToken({ data: 'native-rotated-token' });
     await Promise.resolve();
     await Promise.resolve();
-    expect(api.pushRegister).toHaveBeenCalledWith('ExponentPushToken[rotated]', false);
+    expect(api.pushRegister).toHaveBeenCalledWith('ExponentPushToken[rotated]', false, false);
   });
 
   it('a token-rotation event that re-derives an empty Expo token does nothing', async () => {

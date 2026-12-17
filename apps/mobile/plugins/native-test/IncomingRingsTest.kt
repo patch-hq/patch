@@ -102,6 +102,16 @@ class IncomingRingsTest {
   }
 
   @Test
+  fun aDataOnlyRingIsReadWrappedOrFlat() {
+    val flat =
+      PushData.of(mapOf("kind" to "call", "callId" to "c1", "chatId" to "chat", "callerName" to "Deploy", "reason" to "Done"))!!
+    assertEquals(Ring("c1", "chat", "Deploy", "Done"), flat.ring())
+    val wrapped =
+      PushData.of(mapOf("body" to """{"kind":"call","callId":"c1","chatId":"chat","title":"Patch is calling","reason":"Done"}"""))!!
+    assertEquals(Ring("c1", "chat", "Patch is calling", "Done"), wrapped.ring())
+  }
+
+  @Test
   fun aPushWithNoDataIsNotOurs() {
     assertNull(PushData.of(mapOf("title" to "hi")))
   }

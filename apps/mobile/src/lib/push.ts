@@ -14,7 +14,8 @@
 
 import * as Notifications from 'expo-notifications';
 import Constants from 'expo-constants';
-import { AppState } from 'react-native';
+import { AppState, Platform } from 'react-native';
+import { isVoiceApp } from './appVariant';
 import { NotifyPriority, shouldShowNotification } from '@patch/wire';
 import { api, type ApiError } from '../api/rest';
 import { useChatStore } from '../stores/chatStore';
@@ -102,7 +103,9 @@ async function mintAndRegister(fresh = false): Promise<void> {
   if (!tok.data) {
     throw new Error('initPush: empty Expo push token');
   }
-  await api.pushRegister(tok.data, fresh);
+  // The main app on Android rings an agent's call natively from a data-only push
+  // (PatchMessagingService); Patch Voice never rings (spec/07 § Voice-only app).
+  await api.pushRegister(tok.data, fresh, Platform.OS === 'android' && !isVoiceApp());
 }
 
 /**

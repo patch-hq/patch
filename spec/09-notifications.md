@@ -164,6 +164,8 @@ Declining on any device ends the ring on every device (the surface sends `call.c
 
 Either way the calling chat is told, as a turn of its own that starts `[call]`, so an agent that rang does not wait on an answer that is not coming: `[call] The user declined your call.` or `[call] Nobody answered your call.`, each followed by the reason it rang with. The turn is the machine's (`origin: 'machine'`), like a self-wake, so it does not ring the doorbell when it ends. A call that was answered tells the chat nothing extra: the call itself is in the chat.
 
+A phone that rings an agent's call natively says so when it registers its push token (`ringsNatively: true` on `POST /api/auth/push/register`), and the server sends it the call's push as data only, carrying the title and reason the visible push would show: Android draws a push that has a notification itself, so only a data-only push reaches the phone's own receiver while the app is closed. A call answered on its own, and every phone that predates this, keeps the visible push.
+
 When a ring ends for any reason (answered, declined, unanswered), the server sends every phone a silent data push `{ kind: 'call_ended', callId }` so a phone that rang from a push stops ringing without its app running.
 
 ### Offering a feature that is off

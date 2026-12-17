@@ -11,6 +11,9 @@ import expo.modules.notifications.service.ExpoFirebaseMessagingService
 class PatchMessagingService : ExpoFirebaseMessagingService() {
   override fun onMessageReceived(remoteMessage: RemoteMessage) {
     val data = PushData.of(remoteMessage.data)
+    if (data?.kind == "call" || data?.kind == "call_ended") {
+      PatchLog.i("PatchRing", "${data.kind} push: keys ${remoteMessage.data.keys.sorted()}, notification ${remoteMessage.notification != null}")
+    }
     when (data?.kind) {
       "call" -> {
         val ring = data.ring()

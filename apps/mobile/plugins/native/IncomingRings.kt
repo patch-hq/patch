@@ -53,11 +53,17 @@ class RingBook(private val keep: Int = 50) {
   }
 }
 
-/** What an Expo push carries on Android: the title, the body text as `message`, and the data as JSON in `body`. */
+/**
+ * What an Expo push carries on Android. A push with a notification has its title,
+ * its body text as `message`, and its data as JSON in `body`; a data-only push
+ * (how an agent's call reaches a phone that rings natively, spec/09) may carry
+ * its data that way or flat, so both are read.
+ */
 class PushData private constructor(private val title: String?, private val message: String?, private val body: JSONObject) {
   companion object {
     fun of(raw: Map<String, String>): PushData? {
-      val body = raw["body"]?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return null
+      val wrapped = raw["body"]?.let { runCatching { JSONObject(it) }.getOrNull() }
+      val body = wrapped ?: raw.takeIf { it.containsKey("kind") }?.let { JSONObject(it) } ?: return null
       return PushData(raw["title"], raw["message"], body)
     }
   }
@@ -74,8 +80,8 @@ class PushData private constructor(private val title: String?, private val messa
     return Ring(
       callId = callId,
       chatId = chatId,
-      title = field("callerName") ?: title ?: "Patch",
-      reason = message?.takeIf { it.isNotBlank() },
+      title = field("callerName") ?: title ?: field("title") ?: "Patch",
+      reason = (message ?: field("reason"))?.takeIf { it.isNotBlank() },
     )
   }
 }

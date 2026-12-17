@@ -1058,10 +1058,15 @@ export const api = {
   /** Report a caught crash to the server (`POST /api/client-crashes`). */
   reportCrash: (report: CrashReport) =>
     request<{ ok: true }>('/api/client-crashes', { method: 'POST', body: report }),
-  pushRegister: (token: string, fresh = false) =>
+  pushRegister: (token: string, fresh = false, ringsNatively = false) =>
     request<unknown>('/api/auth/push/register', {
       method: 'POST',
-      body: { token, platform: 'android-expo', ...(fresh ? { fresh } : {}) },
+      body: {
+        token,
+        platform: 'android-expo',
+        ...(fresh ? { fresh } : {}),
+        ...(ringsNatively ? { ringsNatively } : {}),
+      },
     }),
   /** Report a problem (spec/21): what a report can include. */
   problemReport: () => request<ProblemReportInfo>('/api/problem-report'),
