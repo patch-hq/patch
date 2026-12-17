@@ -114,7 +114,7 @@ describe('turn-end push, end to end (spec/09 § Chat completion)', () => {
   it('pushes to the registered phone when a user turn ends', async () => {
     const { app, link, push } = await harness();
     try {
-      link.emit(spawned('c1'));
+      await link.emit(spawned('c1'));
       runTurn(link, 'c1', { name: 'bed planner', turnOrigin: 'user' });
       await settle();
 
@@ -130,7 +130,7 @@ describe('turn-end push, end to end (spec/09 § Chat completion)', () => {
   it('carries the chat id so tapping the push opens that chat', async () => {
     const { app, link, push } = await harness();
     try {
-      link.emit(spawned('c1'));
+      await link.emit(spawned('c1'));
       runTurn(link, 'c1', { name: 'bed planner', turnOrigin: 'user' });
       await settle();
 
@@ -145,7 +145,7 @@ describe('turn-end push, end to end (spec/09 § Chat completion)', () => {
   it('stays silent for a machine turn — the watcher loop does not ring', async () => {
     const { app, link, push } = await harness();
     try {
-      link.emit(spawned('c1'));
+      await link.emit(spawned('c1'));
       for (let i = 0; i < 5; i++) {
         runTurn(link, 'c1', { name: 'site watcher', turnOrigin: 'machine' });
       }
@@ -160,7 +160,7 @@ describe('turn-end push, end to end (spec/09 § Chat completion)', () => {
   it('stays silent for an archived chat — the hidden job spawn case', async () => {
     const { app, link, push } = await harness();
     try {
-      link.emit(spawned('c1'));
+      await link.emit(spawned('c1'));
       runTurn(link, 'c1', { name: 'nightly job', turnOrigin: 'user', status: 'archived' });
       await settle();
 
@@ -173,7 +173,7 @@ describe('turn-end push, end to end (spec/09 § Chat completion)', () => {
   it('a user turn in the same chat still pushes after a run of silent ones', async () => {
     const { app, link, push } = await harness();
     try {
-      link.emit(spawned('c1'));
+      await link.emit(spawned('c1'));
       runTurn(link, 'c1', { name: 'site watcher', turnOrigin: 'machine' });
       runTurn(link, 'c1', { name: 'site watcher', turnOrigin: 'machine' });
       runTurn(link, 'c1', { name: 'site watcher', turnOrigin: 'user' });
@@ -205,7 +205,7 @@ describe('turn-end push, end to end (spec/09 § Chat completion)', () => {
 
       // And a host that predates the field still notifies, rather than
       // silently going quiet.
-      link.emit(spawned('c2'));
+      await link.emit(spawned('c2'));
       runTurn(link, 'c2', { name: 'old host chat' });
       await settle();
       expect(push.sent).toHaveLength(1);

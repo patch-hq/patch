@@ -119,7 +119,7 @@ describe('follows trigger', () => {
       const s = setup();
       try {
         const chatId = await s.fireLead();
-        s.link.emit({ type: 'chat.spawned', chatId, hostId: 'd1', folder: '/work' });
+        await s.link.emit({ type: 'chat.spawned', chatId, hostId: 'd1', folder: '/work' });
         await tick();
         expect(s.spawns()).toBe(3);
       } finally {
@@ -132,7 +132,7 @@ describe('follows trigger', () => {
       const s = setup();
       try {
         const chatId = await s.fireLead();
-        s.link.emit({
+        await s.link.emit({
           type: 'chat.error',
           chatId,
           error: { code: 'folder_not_found', message: 'no such folder' },
@@ -151,7 +151,7 @@ describe('follows trigger', () => {
       try {
         s.store.disable(s.okOnly.id);
         const chatId = await s.fireLead();
-        s.link.emit({ type: 'chat.spawned', chatId, hostId: 'd1', folder: '/work' });
+        await s.link.emit({ type: 'chat.spawned', chatId, hostId: 'd1', folder: '/work' });
         await tick();
         expect(s.spawns()).toBe(2);
       } finally {

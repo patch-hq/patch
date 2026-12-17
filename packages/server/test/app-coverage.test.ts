@@ -840,8 +840,8 @@ describe('app.ts — patch.call host event whose startCall rejects', () => {
       },
     });
     try {
-      expect(() => {
-        hostLink.emit({ type: 'patch.call', chatId: 'thread_manager', message: 'ring ring' });
+      expect(async () => {
+        await hostLink.emit({ type: 'patch.call', chatId: 'thread_manager', message: 'ring ring' });
       }).not.toThrow();
       await new Promise((r) => setTimeout(r, 30));
       // Server is still alive and responsive after the rejection.

@@ -44,13 +44,13 @@ describe('e2e: a parked chat across a host restart', () => {
     });
     expect(res.statusCode).toBe(202);
     const chatId = (res.json() as { chatId: string }).chatId;
-    const status = () => h!.built.chatRegistry.get(chatId)?.chatStatus?.state;
+    const status = async () => (await h!.built.chatState.open(chatId))?.chatStatus?.state;
     for (let k = 0; k < 50 && !h.daemon.chatState.get(chatId); k++) {
       await new Promise((r) => setTimeout(r, 20));
     }
     await h.daemon.pump.sendInput({ chatId, message: 'the owed turn' });
-    await until(() => status() === 'paused', 5000, 'paused');
-    expect(h.built.chatRegistry.get(chatId)?.chatStatus?.resetsAt).toBe(resetsAt);
+    await until(async () => (await status()) === 'paused', 5000, 'paused');
+    expect((await h.built.chatState.open(chatId))?.chatStatus?.resetsAt).toBe(resetsAt);
 
     // What every surface is told about the chat from here on.
     client.send({ type: 'chat.focus_change', chatId });
@@ -71,8 +71,8 @@ describe('e2e: a parked chat across a host restart', () => {
     await h.restartHost();
     // The new host announces the chat with the same hold.
     await new Promise((r) => setTimeout(r, 500));
-    expect(status()).toBe('paused');
-    expect(h.built.chatRegistry.get(chatId)?.chatStatus?.resetsAt).toBe(resetsAt);
+    expect(await status()).toBe('paused');
+    expect((await h.built.chatState.open(chatId))?.chatStatus?.resetsAt).toBe(resetsAt);
     expect(
       told().slice(before),
       `frames told: ${told().join(',')} (restart at ${before})`,
@@ -86,7 +86,7 @@ describe('e2e: a parked chat across a host restart', () => {
     h.daemon.parks.armReset(chatId, 0);
     await until(() => provider.ran.length > 0, 5000, 'the owed turn runs');
     expect(provider.ran).toEqual(['the owed turn']);
-    await until(() => status() === 'idle', 5000, 'the turn finishes');
+    await until(async () => (await status()) === 'idle', 5000, 'the turn finishes');
     await client.close();
   }, 40_000);
 });

@@ -7,6 +7,7 @@ import { runBulk, type BulkDeps } from '../src/chat-bulk.js';
 import { chatApp } from './helpers/chat-app.js';
 import { seedChat } from './helpers/seed-chats.js';
 import { turnStarted } from './support/turn-facts.js';
+import { observe } from './helpers/observe.js';
 
 type App = Awaited<ReturnType<typeof chatApp>>;
 let app: App;
@@ -58,7 +59,7 @@ describe('POST /api/chats/query', () => {
     expect(
       (res.json() as { chats: { chatId: string }[] }).chats.map((c) => c.chatId).sort(),
     ).toEqual(['h2', 'x1']);
-    a.chatRegistry.observe({
+    await observe(a.chatState, {
       type: 'chat.state',
       permissionMode: 'auto',
       chatId: 'a2',
@@ -214,8 +215,8 @@ describe('POST /api/chats/bulk', () => {
       target: { query: { section: 'hidden' }, except: ['h2'], expectedTotal: 2 },
     });
     expect(res.json()).toEqual({ done: 1, skipped: [] });
-    expect(a.chatRegistry.get('h1')?.status).toBe('deleted');
-    expect(a.chatRegistry.get('h2')?.status).toBe('active');
+    expect((await a.chatState.open('h1'))?.status).toBe('deleted');
+    expect((await a.chatState.open('h2'))?.status).toBe('active');
   });
 
   it('refuses with the current total when the query no longer matches what the user saw', async () => {
@@ -227,7 +228,7 @@ describe('POST /api/chats/bulk', () => {
     expect(res.statusCode).toBe(409);
     expect(res.json()).toEqual({ error: 'total_changed', total: 2 });
     expect(a.sent('chat.delete_request')).toEqual([]);
-    expect(a.chatRegistry.get('h1')?.status).toBe('active');
+    expect((await a.chatState.open('h1'))?.status).toBe('active');
   });
 
   it('stops a chat before it deletes it, and restores what was deleted', async () => {
@@ -241,7 +242,7 @@ describe('POST /api/chats/bulk', () => {
       target: { query: { section: 'deleted' }, expectedTotal: 2 },
     });
     expect(back.json()).toEqual({ done: 2, skipped: [] });
-    expect(a.chatRegistry.get('a1')?.status).toBe('active');
+    expect((await a.chatState.open('a1'))?.status).toBe('active');
   });
 
   it('refuses a body it cannot read', async () => {
@@ -335,7 +336,7 @@ describe('chats.moved hints', () => {
   it('fires for a move the host reports, once per tick, and not for a plain active chat', async () => {
     const a = await seeded();
     const moved: number[] = [];
-    a.chatRegistry.onSectionsMoved((n) => void moved.push(n));
+    a.chatState.onSectionsMoved((n) => void moved.push(n));
     seedChat(a.chatRegistry, 'fresh');
     seedChat(a.chatRegistry, 'a1', { status: 'archived' });
     seedChat(a.chatRegistry, 'a2', { status: 'archived' });

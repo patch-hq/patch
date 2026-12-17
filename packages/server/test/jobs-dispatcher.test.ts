@@ -1587,7 +1587,7 @@ describe('JobDispatcher', () => {
       const { link, logs, disp } = setup();
       const result = await disp.dispatch(makeJob({ id: JOB_ID }), {}, 'webhook');
       const chatId = result.event.chatId as string;
-      link.emit({ type: 'chat.spawned', chatId, hostId: 'd1', folder: '/work' });
+      await link.emit({ type: 'chat.spawned', chatId, hostId: 'd1', folder: '/work' });
       const runs = logs.readRuns(JOB_ID);
       expect(runs).toHaveLength(1);
       expect(runs[0]?.status).toBe('ok');
@@ -1600,7 +1600,7 @@ describe('JobDispatcher', () => {
       const { link, logs, disp } = setup();
       const result = await disp.dispatch(makeJob({ id: JOB_ID }), {}, 'webhook');
       const chatId = result.event.chatId as string;
-      link.emit({
+      await link.emit({
         type: 'chat.error',
         chatId,
         error: { code: 'folder_not_found', message: 'folder does not exist: /work' },
@@ -1645,7 +1645,7 @@ describe('JobDispatcher', () => {
         // Nothing is recorded as failed while a resend is still to come.
         expect(logs.readRuns(JOB_ID)).toHaveLength(0);
         expect(link.sent.length).toBeGreaterThanOrEqual(2);
-        link.emit({ type: 'chat.spawned', chatId, hostId: 'd1', folder: '/work' });
+        await link.emit({ type: 'chat.spawned', chatId, hostId: 'd1', folder: '/work' });
         const runs = logs.readRuns(JOB_ID);
         expect(runs).toHaveLength(1);
         expect(runs[0]?.status).toBe('ok');
@@ -1712,7 +1712,7 @@ describe('JobDispatcher', () => {
       disp.flush();
       expect(sent()).toHaveLength(2);
       // One answer frees exactly one place.
-      link.emit({
+      await link.emit({
         type: 'chat.spawned',
         chatId: sent()[0]?.chatId as string,
         hostId: 'd1',
@@ -1722,7 +1722,7 @@ describe('JobDispatcher', () => {
       expect(sent()).toHaveLength(3);
       let answered = 1;
       while (answered < 5) {
-        link.emit({
+        await link.emit({
           type: 'chat.spawned',
           chatId: sent()[answered]?.chatId as string,
           hostId: 'd1',
@@ -1754,7 +1754,7 @@ describe('JobDispatcher', () => {
       // First fire creates the durable chat.
       const first = await disp.dispatch(job, {}, 'webhook');
       const chatId = first.event.chatId as string;
-      link.emit({ type: 'chat.spawned', chatId, hostId: 'd1', folder: '/work' });
+      await link.emit({ type: 'chat.spawned', chatId, hostId: 'd1', folder: '/work' });
       // Second fire appends to it — this is the one that can hit the guard.
       const second = await disp.dispatch(job, {}, 'webhook');
       const inputsBefore = link.sent.filter((x) => x.event.type === 'chat.input').length;
@@ -1762,13 +1762,13 @@ describe('JobDispatcher', () => {
       // The host ACCEPTS the input, so the fire settles `ok`. The session is
       // only found missing when the turn actually runs, a moment later — which
       // is why this arrives as a chat error and not as the fire's own failure.
-      link.emit({
+      await link.emit({
         type: 'chat.input_ack',
         chatId,
         localId: (second.event as { localId: string }).localId,
       });
 
-      link.emit({
+      await link.emit({
         type: 'chat.error',
         chatId,
         error: {
@@ -1803,16 +1803,16 @@ describe('JobDispatcher', () => {
       });
       const first = await disp.dispatch(job, {}, 'webhook');
       const chatId = first.event.chatId as string;
-      link.emit({ type: 'chat.spawned', chatId, hostId: 'd1', folder: '/work' });
+      await link.emit({ type: 'chat.spawned', chatId, hostId: 'd1', folder: '/work' });
       const second = await disp.dispatch(job, {}, 'webhook');
-      link.emit({
+      await link.emit({
         type: 'chat.input_ack',
         chatId,
         localId: (second.event as { localId: string }).localId,
       });
 
-      const fail = (): void =>
-        link.emit({
+      const fail = async (): Promise<void> =>
+        await link.emit({
           type: 'chat.error',
           chatId,
           error: { code: 'claude_session_missing', message: 'no session' },
@@ -1836,11 +1836,11 @@ describe('JobDispatcher', () => {
       });
       await disp.dispatch(job, {}, 'webhook');
       const chatId = (link.sent[0]?.event as { chatId: string }).chatId;
-      link.emit({ type: 'chat.spawned', chatId, hostId: 'd1', folder: '/work' });
+      await link.emit({ type: 'chat.spawned', chatId, hostId: 'd1', folder: '/work' });
       await disp.dispatch(job, {}, 'webhook');
       expect(link.sent.at(-1)?.event.type).toBe('chat.input');
 
-      link.emit({
+      await link.emit({
         type: 'chat.error',
         chatId,
         error: { code: 'chat_not_found', message: `no such chat: ${chatId}` },
@@ -1858,8 +1858,8 @@ describe('JobDispatcher', () => {
       const { link, disp } = setup();
       const result = await disp.dispatch(makeJob({ id: JOB_ID }), {}, 'webhook');
       const chatId = result.event.chatId as string;
-      link.emit({ type: 'chat.spawned', chatId, hostId: 'd1', folder: '/work' });
-      link.emit({
+      await link.emit({ type: 'chat.spawned', chatId, hostId: 'd1', folder: '/work' });
+      await link.emit({
         type: 'chat.error',
         chatId,
         error: { code: 'claude_session_missing', message: 'no session' },
@@ -1888,7 +1888,7 @@ describe('JobDispatcher', () => {
       });
       const a = await disp.dispatch(job, { id: 'A' }, 'webhook');
       expect(a.status).toBe('sent');
-      link.emit({
+      await link.emit({
         type: 'chat.spawned',
         chatId: a.event.chatId as string,
         hostId: 'd1',
@@ -1908,11 +1908,11 @@ describe('JobDispatcher', () => {
       const { link, logs, disp } = setup();
       const result = await disp.dispatch(makeJob({ id: JOB_ID, concurrency: 1 }), {}, 'webhook');
       const chatId = result.event.chatId as string;
-      link.emit({ type: 'chat.spawned', chatId, hostId: 'd1', folder: '/work' });
+      await link.emit({ type: 'chat.spawned', chatId, hostId: 'd1', folder: '/work' });
       expect(logs.readRuns(JOB_ID)).toHaveLength(1);
 
       // Same chat, later: its first turn throws.
-      link.emit({
+      await link.emit({
         type: 'chat.error',
         chatId,
         error: { code: 'sdk_error', message: "You've hit your limit \u00b7 resets 5pm (UTC)" },
@@ -1950,8 +1950,8 @@ describe('JobDispatcher', () => {
       });
       const result = await disp.dispatch(makeJob({ id: JOB_ID }), {}, 'webhook');
       const chatId = result.event.chatId as string;
-      link.emit({ type: 'chat.spawned', chatId, hostId: 'd1', folder: '/work' });
-      link.emit({
+      await link.emit({ type: 'chat.spawned', chatId, hostId: 'd1', folder: '/work' });
+      await link.emit({
         type: 'chat.error',
         chatId,
         error: { code: 'sdk_error', message: 'socket hang up' },
@@ -1983,8 +1983,8 @@ describe('JobDispatcher', () => {
       });
       const result = await disp.dispatch(makeJob({ id: JOB_ID }), {}, 'cron');
       const chatId = result.event.chatId as string;
-      link.emit({ type: 'chat.spawned', chatId, hostId: 'd1', folder: '/work' });
-      link.emit({
+      await link.emit({ type: 'chat.spawned', chatId, hostId: 'd1', folder: '/work' });
+      await link.emit({
         type: 'chat.error',
         chatId,
         error: { code: 'sdk_error', message: 'socket hang up' },
@@ -2005,7 +2005,7 @@ describe('JobDispatcher', () => {
         {},
         'webhook',
       );
-      link.emit({ type: 'chat.input_ack', chatId: 'c_abc', localId: `job-${JOB_ID}-fire1` });
+      await link.emit({ type: 'chat.input_ack', chatId: 'c_abc', localId: `job-${JOB_ID}-fire1` });
       const runs = logs.readRuns(JOB_ID);
       expect(runs).toHaveLength(1);
       expect(runs[0]?.status).toBe('ok');
@@ -2311,7 +2311,7 @@ describe('JobDispatcher — ensure before its host has reported', () => {
     // The host re-announces its chats; the durable one is among them.
     state.reported = true;
     state.exists = true;
-    link.emit({ type: 'folders.list', hostId: 'd1', roots: [], recent: [] });
+    await link.emit({ type: 'folders.list', hostId: 'd1', roots: [], recent: [] });
     await tick();
     expect(types()).toEqual(['chat.input']);
     const input = link.sent[0]!.event;
@@ -2327,7 +2327,7 @@ describe('JobDispatcher — ensure before its host has reported', () => {
     expect(types()).toEqual([]);
 
     state.reported = true;
-    link.emit({ type: 'folders.list', hostId: 'd1', roots: [], recent: [] });
+    await link.emit({ type: 'folders.list', hostId: 'd1', roots: [], recent: [] });
     await tick();
     // The first held fire creates the chat; the second goes into it.
     expect(types()).toEqual(['chat.spawn_request', 'chat.input']);
@@ -2338,7 +2338,7 @@ describe('JobDispatcher — ensure before its host has reported', () => {
     const state = { reported: false, exists: false };
     const { link, disp, types } = setup(state);
     await disp.dispatch(job, {}, 'cron');
-    link.emit({ type: 'folders.list', hostId: 'd2', roots: [], recent: [] });
+    await link.emit({ type: 'folders.list', hostId: 'd2', roots: [], recent: [] });
     await tick();
     expect(types()).toEqual([]);
     disp.close();
@@ -2366,7 +2366,7 @@ describe('JobDispatcher — ensure before its host has reported', () => {
     const second = setup(state);
     state.reported = true;
     state.exists = true;
-    second.link.emit({ type: 'folders.list', hostId: 'd1', roots: [], recent: [] });
+    await second.link.emit({ type: 'folders.list', hostId: 'd1', roots: [], recent: [] });
     await tick();
     expect(second.types()).toEqual(['chat.input']);
     second.disp.close();

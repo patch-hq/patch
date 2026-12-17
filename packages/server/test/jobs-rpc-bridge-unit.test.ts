@@ -52,39 +52,39 @@ describe('attachJobsRpcBridge — every op branch', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  it('ignores non-"patch.jobs.request" events entirely (no response sent)', () => {
-    link.emit({ type: 'chat.input', chatId: 'c1', message: 'hi', localId: 'x' });
+  it('ignores non-"patch.jobs.request" events entirely (no response sent)', async () => {
+    await link.emit({ type: 'chat.input', chatId: 'c1', message: 'hi', localId: 'x' });
     expect(link.sent).toHaveLength(0);
   });
 
-  it('unsub() detaches the handler — no further responses after calling it', () => {
+  it('unsub() detaches the handler — no further responses after calling it', async () => {
     unsub();
-    link.emit({ type: 'patch.jobs.request', requestId: 'r-detached', op: 'list' });
+    await link.emit({ type: 'patch.jobs.request', requestId: 'r-detached', op: 'list' });
     expect(link.sent).toHaveLength(0);
   });
 
-  it('op=list returns every job', () => {
+  it('op=list returns every job', async () => {
     const job = jobs.create({
       name: 'listed',
       trigger: { type: 'cron', expression: '0 9 * * *' },
       action: { type: 'spawn', hostId: 'd1', folder: '/x', prompt: 'x' },
     });
-    link.emit({ type: 'patch.jobs.request', requestId: 'r-list', op: 'list' });
+    await link.emit({ type: 'patch.jobs.request', requestId: 'r-list', op: 'list' });
     const resp = findResponse(link, 'r-list');
     expect(resp.ok).toBe(true);
     expect((resp.result as Array<{ id: string }>).map((j) => j.id)).toEqual([job.id]);
   });
 
-  it('op=get with no jobId -> invalid_input', () => {
-    link.emit({ type: 'patch.jobs.request', requestId: 'r-get-missing', op: 'get' });
+  it('op=get with no jobId -> invalid_input', async () => {
+    await link.emit({ type: 'patch.jobs.request', requestId: 'r-get-missing', op: 'get' });
     const resp = findResponse(link, 'r-get-missing');
     expect(resp.ok).toBe(false);
     expect(resp.error?.code).toBe('invalid_input');
     expect(resp.error?.message).toMatch(/missing jobId/);
   });
 
-  it('op=get with an unknown jobId -> ok:true, result:null', () => {
-    link.emit({
+  it('op=get with an unknown jobId -> ok:true, result:null', async () => {
+    await link.emit({
       type: 'patch.jobs.request',
       requestId: 'r-get-unknown',
       op: 'get',
@@ -95,20 +95,25 @@ describe('attachJobsRpcBridge — every op branch', () => {
     expect(resp.result).toBeNull();
   });
 
-  it('op=get with a known jobId -> the job', () => {
+  it('op=get with a known jobId -> the job', async () => {
     const job = jobs.create({
       name: 'gettable',
       trigger: { type: 'cron', expression: '0 9 * * *' },
       action: { type: 'spawn', hostId: 'd1', folder: '/x', prompt: 'x' },
     });
-    link.emit({ type: 'patch.jobs.request', requestId: 'r-get-known', op: 'get', jobId: job.id });
+    await link.emit({
+      type: 'patch.jobs.request',
+      requestId: 'r-get-known',
+      op: 'get',
+      jobId: job.id,
+    });
     const resp = findResponse(link, 'r-get-known');
     expect(resp.ok).toBe(true);
     expect((resp.result as { id: string }).id).toBe(job.id);
   });
 
-  it('op=create with a malformed body -> invalid_input, nothing persisted', () => {
-    link.emit({
+  it('op=create with a malformed body -> invalid_input, nothing persisted', async () => {
+    await link.emit({
       type: 'patch.jobs.request',
       requestId: 'r-create-bad',
       op: 'create',
@@ -120,8 +125,8 @@ describe('attachJobsRpcBridge — every op branch', () => {
     expect(jobs.list()).toHaveLength(0);
   });
 
-  it('op=create with a valid body -> ok, persisted', () => {
-    link.emit({
+  it('op=create with a valid body -> ok, persisted', async () => {
+    await link.emit({
       type: 'patch.jobs.request',
       requestId: 'r-create-ok',
       op: 'create',
@@ -136,21 +141,26 @@ describe('attachJobsRpcBridge — every op branch', () => {
     expect(jobs.list()).toHaveLength(1);
   });
 
-  it('op=patch with no jobId -> invalid_input', () => {
-    link.emit({ type: 'patch.jobs.request', requestId: 'r-patch-missing', op: 'patch', body: {} });
+  it('op=patch with no jobId -> invalid_input', async () => {
+    await link.emit({
+      type: 'patch.jobs.request',
+      requestId: 'r-patch-missing',
+      op: 'patch',
+      body: {},
+    });
     const resp = findResponse(link, 'r-patch-missing');
     expect(resp.ok).toBe(false);
     expect(resp.error?.code).toBe('invalid_input');
     expect(resp.error?.message).toMatch(/missing jobId/);
   });
 
-  it('op=patch with a malformed body -> invalid_input', () => {
+  it('op=patch with a malformed body -> invalid_input', async () => {
     const job = jobs.create({
       name: 'patch-target',
       trigger: { type: 'cron', expression: '0 9 * * *' },
       action: { type: 'spawn', hostId: 'd1', folder: '/x', prompt: 'x' },
     });
-    link.emit({
+    await link.emit({
       type: 'patch.jobs.request',
       requestId: 'r-patch-bad-body',
       op: 'patch',
@@ -162,8 +172,8 @@ describe('attachJobsRpcBridge — every op branch', () => {
     expect(resp.error?.code).toBe('invalid_input');
   });
 
-  it('op=patch with an unknown jobId -> not_found', () => {
-    link.emit({
+  it('op=patch with an unknown jobId -> not_found', async () => {
+    await link.emit({
       type: 'patch.jobs.request',
       requestId: 'r-patch-404',
       op: 'patch',
@@ -176,13 +186,13 @@ describe('attachJobsRpcBridge — every op branch', () => {
     expect(resp.error?.message).toMatch(/job not found/);
   });
 
-  it('op=patch with a valid body on a known job -> ok, applied', () => {
+  it('op=patch with a valid body on a known job -> ok, applied', async () => {
     const job = jobs.create({
       name: 'patch-target-2',
       trigger: { type: 'cron', expression: '0 9 * * *' },
       action: { type: 'spawn', hostId: 'd1', folder: '/x', prompt: 'x' },
     });
-    link.emit({
+    await link.emit({
       type: 'patch.jobs.request',
       requestId: 'r-patch-ok',
       op: 'patch',
@@ -194,13 +204,13 @@ describe('attachJobsRpcBridge — every op branch', () => {
     expect((resp.result as { name: string }).name).toBe('renamed-via-rpc');
   });
 
-  it('op=patch surfaces a JobValidationError (bad cron) as invalid_input, not internal', () => {
+  it('op=patch surfaces a JobValidationError (bad cron) as invalid_input, not internal', async () => {
     const job = jobs.create({
       name: 'patch-bad-cron',
       trigger: { type: 'cron', expression: '0 9 * * *' },
       action: { type: 'spawn', hostId: 'd1', folder: '/x', prompt: 'x' },
     });
-    link.emit({
+    await link.emit({
       type: 'patch.jobs.request',
       requestId: 'r-patch-bad-cron',
       op: 'patch',
@@ -213,15 +223,15 @@ describe('attachJobsRpcBridge — every op branch', () => {
     expect(resp.error?.message).toMatch(/invalid cron/);
   });
 
-  it('op=delete with no jobId -> invalid_input', () => {
-    link.emit({ type: 'patch.jobs.request', requestId: 'r-delete-missing', op: 'delete' });
+  it('op=delete with no jobId -> invalid_input', async () => {
+    await link.emit({ type: 'patch.jobs.request', requestId: 'r-delete-missing', op: 'delete' });
     const resp = findResponse(link, 'r-delete-missing');
     expect(resp.ok).toBe(false);
     expect(resp.error?.code).toBe('invalid_input');
   });
 
-  it('op=delete with an unknown jobId -> not_found', () => {
-    link.emit({
+  it('op=delete with an unknown jobId -> not_found', async () => {
+    await link.emit({
       type: 'patch.jobs.request',
       requestId: 'r-delete-404',
       op: 'delete',
@@ -232,13 +242,13 @@ describe('attachJobsRpcBridge — every op branch', () => {
     expect(resp.error?.code).toBe('not_found');
   });
 
-  it('op=delete on a known jobId -> ok:true, gone from the store', () => {
+  it('op=delete on a known jobId -> ok:true, gone from the store', async () => {
     const job = jobs.create({
       name: 'delete-target',
       trigger: { type: 'cron', expression: '0 9 * * *' },
       action: { type: 'spawn', hostId: 'd1', folder: '/x', prompt: 'x' },
     });
-    link.emit({
+    await link.emit({
       type: 'patch.jobs.request',
       requestId: 'r-delete-ok',
       op: 'delete',
@@ -250,15 +260,15 @@ describe('attachJobsRpcBridge — every op branch', () => {
     expect(jobs.get(job.id)).toBeNull();
   });
 
-  it('op=enable with no jobId -> invalid_input', () => {
-    link.emit({ type: 'patch.jobs.request', requestId: 'r-enable-missing', op: 'enable' });
+  it('op=enable with no jobId -> invalid_input', async () => {
+    await link.emit({ type: 'patch.jobs.request', requestId: 'r-enable-missing', op: 'enable' });
     const resp = findResponse(link, 'r-enable-missing');
     expect(resp.ok).toBe(false);
     expect(resp.error?.code).toBe('invalid_input');
   });
 
-  it('op=enable with an unknown jobId -> not_found', () => {
-    link.emit({
+  it('op=enable with an unknown jobId -> not_found', async () => {
+    await link.emit({
       type: 'patch.jobs.request',
       requestId: 'r-enable-404',
       op: 'enable',
@@ -269,14 +279,14 @@ describe('attachJobsRpcBridge — every op branch', () => {
     expect(resp.error?.code).toBe('not_found');
   });
 
-  it('op=enable on a known jobId -> ok, enabled:true', () => {
+  it('op=enable on a known jobId -> ok, enabled:true', async () => {
     const job = jobs.create({
       name: 'enable-target',
       trigger: { type: 'cron', expression: '0 9 * * *' },
       enabled: false,
       action: { type: 'spawn', hostId: 'd1', folder: '/x', prompt: 'x' },
     });
-    link.emit({
+    await link.emit({
       type: 'patch.jobs.request',
       requestId: 'r-enable-ok',
       op: 'enable',
@@ -287,15 +297,15 @@ describe('attachJobsRpcBridge — every op branch', () => {
     expect((resp.result as { enabled: boolean }).enabled).toBe(true);
   });
 
-  it('op=disable with no jobId -> invalid_input', () => {
-    link.emit({ type: 'patch.jobs.request', requestId: 'r-disable-missing', op: 'disable' });
+  it('op=disable with no jobId -> invalid_input', async () => {
+    await link.emit({ type: 'patch.jobs.request', requestId: 'r-disable-missing', op: 'disable' });
     const resp = findResponse(link, 'r-disable-missing');
     expect(resp.ok).toBe(false);
     expect(resp.error?.code).toBe('invalid_input');
   });
 
-  it('op=disable with an unknown jobId -> not_found', () => {
-    link.emit({
+  it('op=disable with an unknown jobId -> not_found', async () => {
+    await link.emit({
       type: 'patch.jobs.request',
       requestId: 'r-disable-404',
       op: 'disable',
@@ -306,13 +316,13 @@ describe('attachJobsRpcBridge — every op branch', () => {
     expect(resp.error?.code).toBe('not_found');
   });
 
-  it('op=disable on a known jobId -> ok, enabled:false', () => {
+  it('op=disable on a known jobId -> ok, enabled:false', async () => {
     const job = jobs.create({
       name: 'disable-target',
       trigger: { type: 'cron', expression: '0 9 * * *' },
       action: { type: 'spawn', hostId: 'd1', folder: '/x', prompt: 'x' },
     });
-    link.emit({
+    await link.emit({
       type: 'patch.jobs.request',
       requestId: 'r-disable-ok',
       op: 'disable',
@@ -323,16 +333,16 @@ describe('attachJobsRpcBridge — every op branch', () => {
     expect((resp.result as { enabled: boolean }).enabled).toBe(false);
   });
 
-  it('op=runs with no jobId -> invalid_input', () => {
-    link.emit({ type: 'patch.jobs.request', requestId: 'r-runs-missing', op: 'runs' });
+  it('op=runs with no jobId -> invalid_input', async () => {
+    await link.emit({ type: 'patch.jobs.request', requestId: 'r-runs-missing', op: 'runs' });
     const resp = findResponse(link, 'r-runs-missing');
     expect(resp.ok).toBe(false);
     expect(resp.error?.code).toBe('invalid_input');
     expect(resp.error?.message).toMatch(/invalid jobId/);
   });
 
-  it('op=runs with a malformed jobId (fails JOB_ID_REGEX) -> invalid_input', () => {
-    link.emit({
+  it('op=runs with a malformed jobId (fails JOB_ID_REGEX) -> invalid_input', async () => {
+    await link.emit({
       type: 'patch.jobs.request',
       requestId: 'r-runs-bad-id',
       op: 'runs',
@@ -343,7 +353,7 @@ describe('attachJobsRpcBridge — every op branch', () => {
     expect(resp.error?.code).toBe('invalid_input');
   });
 
-  it('op=runs with a valid jobId -> the run log entries, honoring a custom limit', () => {
+  it('op=runs with a valid jobId -> the run log entries, honoring a custom limit', async () => {
     const job = jobs.create({
       name: 'runs-target',
       trigger: { type: 'cron', expression: '0 9 * * *' },
@@ -351,7 +361,7 @@ describe('attachJobsRpcBridge — every op branch', () => {
     });
     logs.appendRun({ ts: 1, jobId: job.id, status: 'ok', trigger: 'cron' });
     logs.appendRun({ ts: 2, jobId: job.id, status: 'ok', trigger: 'cron' });
-    link.emit({
+    await link.emit({
       type: 'patch.jobs.request',
       requestId: 'r-runs-ok',
       op: 'runs',
@@ -363,14 +373,14 @@ describe('attachJobsRpcBridge — every op branch', () => {
     expect(resp.result).toHaveLength(1);
   });
 
-  it('op=runs without a limit defaults to 50', () => {
+  it('op=runs without a limit defaults to 50', async () => {
     const job = jobs.create({
       name: 'runs-default-limit',
       trigger: { type: 'cron', expression: '0 9 * * *' },
       action: { type: 'spawn', hostId: 'd1', folder: '/x', prompt: 'x' },
     });
     logs.appendRun({ ts: 1, jobId: job.id, status: 'ok', trigger: 'cron' });
-    link.emit({
+    await link.emit({
       type: 'patch.jobs.request',
       requestId: 'r-runs-default',
       op: 'runs',
@@ -381,15 +391,19 @@ describe('attachJobsRpcBridge — every op branch', () => {
     expect(resp.result).toHaveLength(1);
   });
 
-  it('op=webhooks with no jobId -> invalid_input', () => {
-    link.emit({ type: 'patch.jobs.request', requestId: 'r-webhooks-missing', op: 'webhooks' });
+  it('op=webhooks with no jobId -> invalid_input', async () => {
+    await link.emit({
+      type: 'patch.jobs.request',
+      requestId: 'r-webhooks-missing',
+      op: 'webhooks',
+    });
     const resp = findResponse(link, 'r-webhooks-missing');
     expect(resp.ok).toBe(false);
     expect(resp.error?.code).toBe('invalid_input');
   });
 
-  it('op=webhooks with a malformed jobId -> invalid_input', () => {
-    link.emit({
+  it('op=webhooks with a malformed jobId -> invalid_input', async () => {
+    await link.emit({
       type: 'patch.jobs.request',
       requestId: 'r-webhooks-bad-id',
       op: 'webhooks',
@@ -400,7 +414,7 @@ describe('attachJobsRpcBridge — every op branch', () => {
     expect(resp.error?.code).toBe('invalid_input');
   });
 
-  it('op=webhooks with a valid jobId -> the webhook log entries, honoring a custom limit', () => {
+  it('op=webhooks with a valid jobId -> the webhook log entries, honoring a custom limit', async () => {
     const job = jobs.create({
       name: 'webhooks-target',
       trigger: { type: 'cron', expression: '0 9 * * *' },
@@ -414,7 +428,7 @@ describe('attachJobsRpcBridge — every op branch', () => {
       filter: 'pass',
       status: 200,
     });
-    link.emit({
+    await link.emit({
       type: 'patch.jobs.request',
       requestId: 'r-webhooks-ok',
       op: 'webhooks',
@@ -426,7 +440,7 @@ describe('attachJobsRpcBridge — every op branch', () => {
     expect(resp.result).toHaveLength(1);
   });
 
-  it('op=webhooks without a limit defaults to 50', () => {
+  it('op=webhooks without a limit defaults to 50', async () => {
     const job = jobs.create({
       name: 'webhooks-default-limit',
       trigger: { type: 'cron', expression: '0 9 * * *' },
@@ -440,7 +454,7 @@ describe('attachJobsRpcBridge — every op branch', () => {
       filter: 'pass',
       status: 200,
     });
-    link.emit({
+    await link.emit({
       type: 'patch.jobs.request',
       requestId: 'r-webhooks-default',
       op: 'webhooks',
@@ -451,11 +465,11 @@ describe('attachJobsRpcBridge — every op branch', () => {
     expect(resp.result).toHaveLength(1);
   });
 
-  it('an unknown op falls through the exhaustiveness switch to invalid_input', () => {
+  it('an unknown op falls through the exhaustiveness switch to invalid_input', async () => {
     // Bypasses PatchJobsOp's type — simulates a future host sending an op
     // this server build doesn't know about yet (schema-side skew between
     // host and server versions).
-    link.emit({
+    await link.emit({
       type: 'patch.jobs.request',
       requestId: 'r-unknown-op',
       op: 'time-travel',
@@ -505,28 +519,28 @@ describe('attachJobsRpcBridge — every op branch', () => {
   // account's HOME host. Every request originating anywhere else was
   // answered to the wrong host and hung until the caller's 10s timeout. The
   // reply must be addressed to the requester.
-  it('replies to the REQUESTING host, not the account default host', () => {
+  it('replies to the REQUESTING host, not the account default host', async () => {
     // The link's own (home) host is `d1`; the request comes from `d2`.
     expect(link.hostId()).toBe('d1');
-    link.emit({ type: 'patch.jobs.request', requestId: 'r-from-d2', op: 'list' }, 'd2');
+    await link.emit({ type: 'patch.jobs.request', requestId: 'r-from-d2', op: 'list' }, 'd2');
     const reply = link.sent.find(
       (s) => s.event.type === 'patch.jobs.response' && s.event.requestId === 'r-from-d2',
     );
     expect(reply?.hostId).toBe('d2');
   });
 
-  it('replies to each requester independently when two hosts ask at once', () => {
-    link.emit({ type: 'patch.jobs.request', requestId: 'r-a', op: 'list' }, 'host-a');
-    link.emit({ type: 'patch.jobs.request', requestId: 'r-b', op: 'list' }, 'host-b');
+  it('replies to each requester independently when two hosts ask at once', async () => {
+    await link.emit({ type: 'patch.jobs.request', requestId: 'r-a', op: 'list' }, 'host-a');
+    await link.emit({ type: 'patch.jobs.request', requestId: 'r-b', op: 'list' }, 'host-b');
     const byId = (id: string) =>
       link.sent.find((s) => s.event.type === 'patch.jobs.response' && s.event.requestId === id);
     expect(byId('r-a')?.hostId).toBe('host-a');
     expect(byId('r-b')?.hostId).toBe('host-b');
   });
 
-  it('drops a request with no originating host — a reply could not be routed', () => {
+  it('drops a request with no originating host — a reply could not be routed', async () => {
     link.setHostId(null);
-    link.emit({ type: 'patch.jobs.request', requestId: 'r-orphan', op: 'list' }, undefined);
+    await link.emit({ type: 'patch.jobs.request', requestId: 'r-orphan', op: 'list' }, undefined);
     expect(
       link.sent.filter(
         (s) => s.event.type === 'patch.jobs.response' && s.event.requestId === 'r-orphan',

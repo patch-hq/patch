@@ -59,7 +59,7 @@ describe('tts routes', () => {
       label: 'cli',
     });
     const built = await buildAll({ logger: false, registry, hostLink: link });
-    link.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/tmp/chat' });
+    await link.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/tmp/chat' });
     return { built, headers: { authorization: `Bearer ${jwt}` } };
   }
 

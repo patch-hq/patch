@@ -244,9 +244,9 @@ describe('job concurrency gate', () => {
 
     // The first works and then stops, which frees its slot and drains the
     // second into it.
-    link.emit(spawnedEvent(first));
-    link.emit(stateEvent(first, 'running'));
-    link.emit(stateEvent(first, 'idle'));
+    await link.emit(spawnedEvent(first));
+    await link.emit(stateEvent(first, 'running'));
+    await link.emit(stateEvent(first, 'idle'));
 
     await disp.settled();
     const view = disp.queue(JOB_ID);
@@ -311,11 +311,11 @@ describe('job concurrency gate', () => {
     await disp.dispatch(job, { n: 2 }, 'webhook');
     const first = spawnedChatIds(link)[0] as string;
 
-    link.emit(spawnedEvent(first));
-    link.emit(stateEvent(first, 'running'));
+    await link.emit(spawnedEvent(first));
+    await link.emit(stateEvent(first, 'running'));
     expect(spawnedChatIds(link)).toHaveLength(1); // still held
 
-    link.emit(stateEvent(first, 'idle'));
+    await link.emit(stateEvent(first, 'idle'));
     await disp.settled();
     expect(spawnedChatIds(link)).toHaveLength(2); // drained
     expect(disp.counts(JOB_ID)).toEqual({ inFlight: 1, queued: 0 });
@@ -338,9 +338,9 @@ describe('job concurrency gate', () => {
 
     // The mirror seeds a freshly-spawned chat as idle. If that released the
     // slot, the limit would never hold anything back.
-    link.emit(spawnedEvent(first));
-    link.emit(stateEvent(first, 'idle'));
-    link.emit(stateEvent(first, 'idle'));
+    await link.emit(spawnedEvent(first));
+    await link.emit(stateEvent(first, 'idle'));
+    await link.emit(stateEvent(first, 'idle'));
 
     expect(spawnedChatIds(link)).toHaveLength(1);
     expect(disp.counts(JOB_ID)).toEqual({ inFlight: 1, queued: 1 });
@@ -369,9 +369,9 @@ describe('job concurrency gate', () => {
     for (let i = 0; i < 4; i++) {
       const current = spawnedChatIds(link)[i] as string;
       order.push(current);
-      link.emit(spawnedEvent(current));
-      link.emit(stateEvent(current, 'running'));
-      link.emit(stateEvent(current, 'idle'));
+      await link.emit(spawnedEvent(current));
+      await link.emit(stateEvent(current, 'running'));
+      await link.emit(stateEvent(current, 'idle'));
       await disp.settled();
     }
     // Ids are allocated in fire order, so a FIFO drain sends them in that order.
@@ -405,8 +405,8 @@ describe('job concurrency gate', () => {
     await disp.dispatch(job, { n: 2 }, 'webhook');
     // The chat starts working and then dies without ever reporting idle.
     const first = spawnedChatIds(link)[0] as string;
-    link.emit(spawnedEvent(first));
-    link.emit(stateEvent(first, 'running'));
+    await link.emit(spawnedEvent(first));
+    await link.emit(stateEvent(first, 'running'));
 
     vi.advanceTimersByTime(60_001);
     await disp.settled();
@@ -439,8 +439,8 @@ describe('job concurrency gate', () => {
     await disp.dispatch(job, { n: 1 }, 'webhook');
     await disp.dispatch(job, { n: 2 }, 'webhook');
     const first = spawnedChatIds(link)[0] as string;
-    link.emit(spawnedEvent(first));
-    link.emit(stateEvent(first, 'running'));
+    await link.emit(spawnedEvent(first));
+    await link.emit(stateEvent(first, 'running'));
 
     vi.advanceTimersByTime(10 * 60_000 - 1);
     expect(spawnedChatIds(link)).toHaveLength(1);
@@ -743,8 +743,8 @@ describe('job concurrency gate', () => {
     await disp.dispatch(job, { n: 1 }, 'webhook');
     await disp.dispatch(job, { n: 2 }, 'webhook');
     const first = spawnedChatIds(link)[0] as string;
-    link.emit(spawnedEvent(first));
-    link.emit(stateEvent(first, 'errored'));
+    await link.emit(spawnedEvent(first));
+    await link.emit(stateEvent(first, 'errored'));
     await disp.settled();
     expect(spawnedChatIds(link)).toHaveLength(2);
     disp.close();
@@ -763,18 +763,18 @@ describe('job concurrency gate', () => {
     await disp.dispatch(job, { n: 1 }, 'webhook');
     await disp.dispatch(job, { n: 2 }, 'webhook');
     const first = spawnedChatIds(link)[0] as string;
-    link.emit(spawnedEvent(first));
-    link.emit(stateEvent(first, 'running'));
+    await link.emit(spawnedEvent(first));
+    await link.emit(stateEvent(first, 'running'));
 
     // A usage limit ends the active turn, but Patch has promised to retry it.
     // That is a pause in the same run, not completion of the job.
-    link.emit(parkedStateEvent(first, 'errored', Date.now() + 60_000));
+    await link.emit(parkedStateEvent(first, 'errored', Date.now() + 60_000));
     expect(spawnedChatIds(link)).toHaveLength(1);
     expect(disp.counts(JOB_ID)).toEqual({ inFlight: 1, queued: 1 });
 
     // The retry starts, then genuinely completes with no further resume armed.
-    link.emit(stateEvent(first, 'running'));
-    link.emit(stateEvent(first, 'idle'));
+    await link.emit(stateEvent(first, 'running'));
+    await link.emit(stateEvent(first, 'idle'));
     await disp.settled();
     expect(spawnedChatIds(link)).toHaveLength(2);
     disp.close();
@@ -793,7 +793,7 @@ describe('job concurrency gate', () => {
     await disp.dispatch(job, { n: 1 }, 'webhook');
     await disp.dispatch(job, { n: 2 }, 'webhook');
     const first = spawnedChatIds(link)[0] as string;
-    link.emit({
+    await link.emit({
       type: 'chat.error',
       chatId: first,
       error: { code: 'folder_not_found', message: 'nope' },

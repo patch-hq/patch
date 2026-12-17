@@ -136,8 +136,13 @@ async function postWebhook(
 }
 
 /** Seed the chat-registry with a chatId so message-action validation passes. */
-function seedChat(h: Harness, chatId: string): void {
-  h.hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId, folder: '/seed' } as WireEvent);
+async function seedChat(h: Harness, chatId: string): Promise<void> {
+  await h.hostLink.emit({
+    type: 'chat.spawned',
+    hostId: 'd1',
+    chatId,
+    folder: '/seed',
+  } as WireEvent);
 }
 
 /**
@@ -152,7 +157,7 @@ async function jobsRpc(
   payload: { jobId?: string; body?: unknown; limit?: number } = {},
 ): Promise<{ ok: boolean; result?: any; error?: any }> {
   const requestId = `rpc-${Math.random().toString(36).slice(2)}`;
-  h.hostLink.emit({
+  await h.hostLink.emit({
     type: 'patch.jobs.request',
     requestId,
     op,
@@ -333,7 +338,7 @@ describe('jobs E2E [running server]', () => {
     const jobId = created.json.id;
 
     // A chat the user started, untouched by any job — must NOT show up.
-    h.hostLink.emit({
+    await h.hostLink.emit({
       type: 'chat.spawned',
       hostId: 'd1',
       chatId: 'user-chat-1',
@@ -361,7 +366,7 @@ describe('jobs E2E [running server]', () => {
 
     // The host reports the hidden state it actually applied via its next
     // chat.state (chat.spawned itself carries no status — spec/03 § Control).
-    h.hostLink.emit({
+    await h.hostLink.emit({
       type: 'chat.state',
       chatId: spawnedChatId,
       permissionMode: 'bypassPermissions',
@@ -485,14 +490,14 @@ describe('jobs E2E [running server]', () => {
     });
 
     // The chat is genuinely working when the server goes down.
-    h.hostLink.emit({
+    await h.hostLink.emit({
       type: 'chat.spawned',
       hostId: 'd1',
       chatId: heldChat,
       folder: '/work',
     } as WireEvent);
-    h.hostLink.emit(turnStarted(heldChat));
-    h.hostLink.emit({
+    await h.hostLink.emit(turnStarted(heldChat));
+    await h.hostLink.emit({
       type: 'chat.state',
       chatId: heldChat,
       lastUpdated: 1,
@@ -510,14 +515,14 @@ describe('jobs E2E [running server]', () => {
     expect(h.hostLink.sent.filter((s) => s.event.type === 'chat.spawn_request')).toHaveLength(0);
 
     // The queue moves only when that chat actually finishes.
-    h.hostLink.emit({
+    await h.hostLink.emit({
       type: 'chat.state',
       chatId: heldChat,
       lastUpdated: 2,
       permissionMode: 'bypassPermissions',
     } as WireEvent);
-    h.hostLink.emit(turnEnded(heldChat));
-    h.hostLink.emit({
+    await h.hostLink.emit(turnEnded(heldChat));
+    await h.hostLink.emit({
       type: 'chat.state',
       chatId: heldChat,
       lastUpdated: 3,

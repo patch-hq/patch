@@ -11,7 +11,6 @@ import { join } from 'node:path';
 import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
-import { mirrorToRoster } from './helpers/roster-rows.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
 
 type State = Extract<WireEvent, { type: 'chat.state' }>;
@@ -70,16 +69,14 @@ async function rig() {
     built.app.inject({ method: 'POST', url, headers, payload });
   const get = (url: string) => built.app.inject({ method: 'GET', url, headers });
   /** A chat the host announced with `lastMessageSeq`, as the host sends it. */
-  const emit = (chatId: string, lastMessageSeq: number) => {
-    hostLink.emit({ type: 'chat.spawned', hostId: 'h1', chatId, folder: '/p' } as WireEvent);
-    hostLink.emit(state(chatId, { lastMessageSeq }));
+  const emit = async (chatId: string, lastMessageSeq: number) => {
+    await hostLink.emit({ type: 'chat.spawned', hostId: 'h1', chatId, folder: '/p' } as WireEvent);
+    await hostLink.emit(state(chatId, { lastMessageSeq }));
   };
-  const mirror = () => mirrorToRoster(built.chatRegistry, built.store.roster);
   const announce = async (chatId: string, lastMessageSeq: number) => {
-    emit(chatId, lastMessageSeq);
-    await mirror();
+    await emit(chatId, lastMessageSeq);
   };
-  return { built, hostLink, surface, post, get, announce, emit, mirror };
+  return { built, hostLink, surface, post, get, announce, emit };
 }
 
 /** Run `act`, and return the first `chat.state` for the chat that satisfies `ok` from then on. */
@@ -214,7 +211,11 @@ describe('read marks', () => {
     const r = await rig();
     await r.announce('c1', 4);
     await r.post('/api/chats/read', { target: { ids: ['c1'] } });
-    r.built.chatRegistry.remove('c1');
+    await observe(r.built.chatState, {
+      type: 'chat.error',
+      chatId: 'c1',
+      error: { code: 'folder_not_found', message: 'no such folder' },
+    });
     expect(r.built.readMarks.get('c1')).toBe(-1);
   });
 
@@ -228,7 +229,7 @@ describe('read marks', () => {
     const r = await rig();
     await r.announce('c1', 4);
     await r.announce('c2', 4);
-    const before = r.built.chatRegistry.feedPosition();
+    const before = r.built.chatState.feedPosition();
     await r.post('/api/chats/read', { target: { ids: ['c1'] } });
     const late = await r.surface('late');
     const s = await afterAct(
@@ -273,9 +274,8 @@ describe('read marks', () => {
     const web = await r.surface('web-1');
     const ids = Array.from({ length: 300 }, (_, i) => `bulk${i}`);
     for (const id of ids) r.emit(id, 2);
-    await r.mirror();
     const reset = web.waitFor('feed.reset');
     await r.post('/api/chats/read', { target: { ids } });
-    expect((await reset).feedPos).toBe(r.built.chatRegistry.feedPosition());
+    expect((await reset).feedPos).toBe(r.built.chatState.feedPosition());
   });
 });

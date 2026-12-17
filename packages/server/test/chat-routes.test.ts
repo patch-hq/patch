@@ -11,6 +11,7 @@ import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
 import { goalSet } from './support/goal-set.js';
+import { observe } from './helpers/observe.js';
 
 async function makeApp(opts: {
   registry: Registry;
@@ -30,7 +31,7 @@ async function makeApp(opts: {
     ...(opts.idGenerator ? { idGenerator: opts.idGenerator } : {}),
   });
   if (opts.synced !== false) {
-    opts.hostLink.emit({ type: 'folders.list', hostId: 'd1', roots: [], recent: [] });
+    await opts.hostLink.emit({ type: 'folders.list', hostId: 'd1', roots: [], recent: [] });
   }
   return built;
 }
@@ -71,10 +72,10 @@ describe('chat REST routes', () => {
     const { registry, jwt } = await bootstrap();
     const hostLink = new InProcessHostLink();
     const origSend = hostLink.send.bind(hostLink);
-    hostLink.send = (surfaceId, event): void => {
+    hostLink.send = async (surfaceId, event): Promise<void> => {
       origSend(surfaceId, event);
       if (event.type === 'chat.spawn_request') {
-        hostLink.emit({
+        await hostLink.emit({
           type: 'chat.spawned',
           hostId: event.hostId,
           chatId: event.chatId,
@@ -144,11 +145,9 @@ describe('chat REST routes', () => {
     const built = await makeApp({ registry, hostLink });
     try {
       hostLink.setStatus('offline');
-      built.chatRegistry.setHostAway((hostId) => ({
-        kind: 'restarting',
-        since: 1,
-        hostName: hostId,
-      }));
+      built.chatState.connect({
+        awayOf: (hostId) => ({ kind: 'restarting', since: 1, hostName: hostId }),
+      });
       const res = await built.app.inject({
         method: 'POST',
         url: '/api/chats',
@@ -190,7 +189,7 @@ describe('chat REST routes', () => {
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink, synced: false });
     try {
-      hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/a' });
+      await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/a' });
       const res = await built.app.inject({
         method: 'GET',
         url: '/api/chats/c1',
@@ -206,10 +205,10 @@ describe('chat REST routes', () => {
     const { registry, jwt } = await bootstrap();
     const hostLink = new InProcessHostLink();
     const origSend = hostLink.send.bind(hostLink);
-    hostLink.send = (surfaceId, event): void => {
+    hostLink.send = async (surfaceId, event): Promise<void> => {
       origSend(surfaceId, event);
       if (event.type === 'patch.models.request') {
-        hostLink.emit({
+        await hostLink.emit({
           type: 'patch.models.response',
           requestId: event.requestId,
           hostId: 'd1',
@@ -221,7 +220,7 @@ describe('chat REST routes', () => {
         });
       }
       if (event.type === 'chat.spawn_request') {
-        hostLink.emit({
+        await hostLink.emit({
           type: 'chat.spawned',
           hostId: event.hostId,
           chatId: event.chatId,
@@ -231,8 +230,8 @@ describe('chat REST routes', () => {
     };
     const built = await makeApp({ registry, hostLink });
     try {
-      const account = (backendId: string, usage?: object) =>
-        hostLink.emit({
+      const account = async (backendId: string, usage?: object) =>
+        await hostLink.emit({
           type: 'host.account',
           hostId: 'd1',
           backendId,
@@ -278,8 +277,8 @@ describe('chat REST routes', () => {
     const built = await makeApp({ registry, hostLink });
     try {
       // Host emits chat.spawned + chat.state.
-      hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/a' });
-      hostLink.emit({
+      await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/a' });
+      await hostLink.emit({
         type: 'chat.state',
         permissionMode: 'bypassPermissions',
         chatId: 'c1',
@@ -289,8 +288,8 @@ describe('chat REST routes', () => {
         name: null,
         folder: '/a',
       });
-      hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c2', folder: '/b' });
-      hostLink.emit({
+      await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c2', folder: '/b' });
+      await hostLink.emit({
         type: 'chat.state',
         permissionMode: 'bypassPermissions',
         chatId: 'c2',
@@ -318,8 +317,8 @@ describe('chat REST routes', () => {
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
     try {
-      hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'a1', folder: '/x' });
-      hostLink.emit({
+      await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'a1', folder: '/x' });
+      await hostLink.emit({
         type: 'chat.state',
         permissionMode: 'bypassPermissions',
         chatId: 'a1',
@@ -328,8 +327,8 @@ describe('chat REST routes', () => {
         pinned: false,
         folder: '/x',
       });
-      hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'b1', folder: '/y' });
-      hostLink.emit({
+      await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'b1', folder: '/y' });
+      await hostLink.emit({
         type: 'chat.state',
         permissionMode: 'bypassPermissions',
         chatId: 'b1',
@@ -358,9 +357,9 @@ describe('chat REST routes', () => {
     const { registry, jwt } = await bootstrap();
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
-    const seedArchived = (chatId: string, lastUpdated: number) => {
-      hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId, folder: '/x' });
-      hostLink.emit({
+    const seedArchived = async (chatId: string, lastUpdated: number) => {
+      await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId, folder: '/x' });
+      await hostLink.emit({
         type: 'chat.state',
         permissionMode: 'bypassPermissions',
         chatId,
@@ -415,9 +414,9 @@ describe('chat REST routes', () => {
     const { registry, jwt } = await bootstrap();
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
-    const seed = (chatId: string, lastUpdated: number, status: 'active' | 'archived') => {
-      hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId, folder: '/x' });
-      hostLink.emit({
+    const seed = async (chatId: string, lastUpdated: number, status: 'active' | 'archived') => {
+      await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId, folder: '/x' });
+      await hostLink.emit({
         type: 'chat.state',
         permissionMode: 'bypassPermissions',
         chatId,
@@ -501,9 +500,9 @@ describe('chat REST routes', () => {
     const { registry, jwt } = await bootstrap();
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
-    const seedHidden = (chatId: string, lastUpdated: number) => {
-      hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId, folder: '/x' });
-      hostLink.emit({
+    const seedHidden = async (chatId: string, lastUpdated: number) => {
+      await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId, folder: '/x' });
+      await hostLink.emit({
         type: 'chat.state',
         permissionMode: 'bypassPermissions',
         chatId,
@@ -540,9 +539,9 @@ describe('chat REST routes', () => {
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
     const now = Date.now();
-    const seed = (chatId: string, patch: Record<string, unknown>) => {
-      hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId, folder: '/x' });
-      hostLink.emit({
+    const seed = async (chatId: string, patch: Record<string, unknown>) => {
+      await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId, folder: '/x' });
+      await hostLink.emit({
         type: 'chat.state',
         permissionMode: 'bypassPermissions',
         chatId,
@@ -624,8 +623,8 @@ describe('chat REST routes', () => {
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
     try {
-      hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'd1', folder: '/x' });
-      hostLink.emit({
+      await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'd1', folder: '/x' });
+      await hostLink.emit({
         type: 'chat.state',
         permissionMode: 'bypassPermissions',
         chatId: 'd1',
@@ -634,8 +633,8 @@ describe('chat REST routes', () => {
         pinned: false,
         folder: '/x',
       });
-      hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'e1', folder: '/y' });
-      hostLink.emit({
+      await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'e1', folder: '/y' });
+      await hostLink.emit({
         type: 'chat.state',
         permissionMode: 'bypassPermissions',
         chatId: 'e1',
@@ -668,8 +667,8 @@ describe('chat REST routes', () => {
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
     try {
-      hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'a1', folder: '/x' });
-      hostLink.emit({
+      await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'a1', folder: '/x' });
+      await hostLink.emit({
         type: 'chat.state',
         permissionMode: 'bypassPermissions',
         chatId: 'a1',
@@ -678,8 +677,8 @@ describe('chat REST routes', () => {
         pinned: false,
         folder: '/x',
       });
-      hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'b1', folder: '/y' });
-      hostLink.emit({
+      await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'b1', folder: '/y' });
+      await hostLink.emit({
         type: 'chat.state',
         permissionMode: 'bypassPermissions',
         chatId: 'b1',
@@ -720,9 +719,14 @@ describe('chat REST routes', () => {
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
     try {
-      hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c-off', folder: '/work/o' });
+      await hostLink.emit({
+        type: 'chat.spawned',
+        hostId: 'd1',
+        chatId: 'c-off',
+        folder: '/work/o',
+      });
       for (const seq of [1, 2, 3]) {
-        hostLink.emit({
+        await hostLink.emit({
           type: 'chat.message',
           chatId: 'c-off',
           role: 'assistant',
@@ -750,9 +754,14 @@ describe('chat REST routes', () => {
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
     try {
-      hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c-art', folder: '/work/a' });
-      const art = (artifactId: string, seq: number, title: string) =>
-        hostLink.emit({
+      await hostLink.emit({
+        type: 'chat.spawned',
+        hostId: 'd1',
+        chatId: 'c-art',
+        folder: '/work/a',
+      });
+      const art = async (artifactId: string, seq: number, title: string) =>
+        await hostLink.emit({
           type: 'chat.artifact',
           chatId: 'c-art',
           artifactId,
@@ -786,8 +795,13 @@ describe('chat REST routes', () => {
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
     try {
-      hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c-one', folder: '/work/a' });
-      hostLink.emit({
+      await hostLink.emit({
+        type: 'chat.spawned',
+        hostId: 'd1',
+        chatId: 'c-one',
+        folder: '/work/a',
+      });
+      await hostLink.emit({
         type: 'chat.artifact',
         chatId: 'c-one',
         artifactId: 'a-1',
@@ -823,9 +837,14 @@ describe('chat REST routes', () => {
     const built = await makeApp({ registry, hostLink });
     const auth = { authorization: `Bearer ${jwt}` };
     try {
-      hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c-arch', folder: '/work/a' });
-      const art = (artifactId: string, seq: number, updatedAt: number) =>
-        hostLink.emit({
+      await hostLink.emit({
+        type: 'chat.spawned',
+        hostId: 'd1',
+        chatId: 'c-arch',
+        folder: '/work/a',
+      });
+      const art = async (artifactId: string, seq: number, updatedAt: number) =>
+        await hostLink.emit({
           type: 'chat.artifact',
           chatId: 'c-arch',
           artifactId,
@@ -883,10 +902,15 @@ describe('chat REST routes', () => {
     const built = await makeApp({ registry, hostLink });
     const auth = { authorization: `Bearer ${jwt}` };
     try {
-      hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c-skew', folder: '/work/a' });
+      await hostLink.emit({
+        type: 'chat.spawned',
+        hostId: 'd1',
+        chatId: 'c-skew',
+        folder: '/work/a',
+      });
       const ahead = Date.now() + 10 * 60_000;
-      const art = (seq: number, updatedAt: number) =>
-        hostLink.emit({
+      const art = async (seq: number, updatedAt: number) =>
+        await hostLink.emit({
           type: 'chat.artifact',
           chatId: 'c-skew',
           artifactId: 'aa',
@@ -928,9 +952,14 @@ describe('chat REST routes', () => {
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
     try {
-      hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c-all', folder: '/work/a' });
+      await hostLink.emit({
+        type: 'chat.spawned',
+        hostId: 'd1',
+        chatId: 'c-all',
+        folder: '/work/a',
+      });
       for (const seq of [0, 1, 2, 3]) {
-        hostLink.emit({
+        await hostLink.emit({
           type: 'chat.message',
           chatId: 'c-all',
           role: 'assistant',
@@ -969,8 +998,13 @@ describe('chat REST routes', () => {
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
     try {
-      hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c-br', folder: '/work/h' });
-      hostLink.emit({
+      await hostLink.emit({
+        type: 'chat.spawned',
+        hostId: 'd1',
+        chatId: 'c-br',
+        folder: '/work/h',
+      });
+      await hostLink.emit({
         type: 'chat.branches',
         chatId: 'c-br',
         activeBranchId: 'main',
@@ -1000,9 +1034,9 @@ describe('chat REST routes', () => {
         seq,
         branchId,
       });
-      hostLink.emit(say(0, 'main'));
-      hostLink.emit(say(1, 'side'));
-      hostLink.emit(say(2, 'main'));
+      await hostLink.emit(say(0, 'main'));
+      await hostLink.emit(say(1, 'side'));
+      await hostLink.emit(say(2, 'main'));
       const asked: string[] = [];
       const originalSend = hostLink.sendTo.bind(hostLink);
       hostLink.sendTo = (hostId, surfaceId, event) => {
@@ -1040,7 +1074,12 @@ describe('chat REST routes', () => {
       const built = await makeApp({ registry, hostLink });
       // The PARENT is a real, known chat; the subagent is never in the
       // registry (spec/02 § Native subagent dispatch).
-      hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'parent-1', folder: '/work/p' });
+      await hostLink.emit({
+        type: 'chat.spawned',
+        hostId: 'd1',
+        chatId: 'parent-1',
+        folder: '/work/p',
+      });
       const get = (url: string) =>
         built.app.inject({ method: 'GET', url, headers: { authorization: `Bearer ${jwt}` } });
       return { built, hostLink, get };
@@ -1049,12 +1088,12 @@ describe('chat REST routes', () => {
     it('serves a subagent’s messages from the record, with its parent’s host offline, never asking a host', async () => {
       const { built, hostLink, get } = await world();
       try {
-        hostLink.emit({
+        await hostLink.emit({
           type: 'host.delegate_entry',
           parentChatId: 'parent-1',
           event: msg(0, 'user'),
         });
-        hostLink.emit({
+        await hostLink.emit({
           type: 'host.delegate_entry',
           parentChatId: 'parent-1',
           event: {
@@ -1066,7 +1105,11 @@ describe('chat REST routes', () => {
             seq: 1,
           },
         });
-        hostLink.emit({ type: 'host.delegate_entry', parentChatId: 'parent-1', event: msg(2) });
+        await hostLink.emit({
+          type: 'host.delegate_entry',
+          parentChatId: 'parent-1',
+          event: msg(2),
+        });
         hostLink.setStatus('offline');
         const res = await get('/api/chats/parent-1/delegates/sub-1/history');
         expect(res.statusCode).toBe(200);
@@ -1078,7 +1121,7 @@ describe('chat REST routes', () => {
           2,
         ]);
         // Never listed, never broadcast as a chat of its own.
-        expect(built.chatRegistry.get('sub-1')).toBeUndefined();
+        expect(await built.chatState.open('sub-1')).toBeUndefined();
         expect(hostLink.sent.filter((x) => x.event.type.startsWith('patch.chat_history'))).toEqual(
           [],
         );
@@ -1090,13 +1133,17 @@ describe('chat REST routes', () => {
     it('refuses a subagent of another chat, and an unknown parent', async () => {
       const { built, hostLink, get } = await world();
       try {
-        hostLink.emit({
+        await hostLink.emit({
           type: 'chat.spawned',
           hostId: 'd1',
           chatId: 'parent-2',
           folder: '/work/p',
         });
-        hostLink.emit({ type: 'host.delegate_entry', parentChatId: 'parent-1', event: msg(0) });
+        await hostLink.emit({
+          type: 'host.delegate_entry',
+          parentChatId: 'parent-1',
+          event: msg(0),
+        });
         const wrong = await get('/api/chats/parent-2/delegates/sub-1/history');
         expect(wrong.statusCode).toBe(404);
         expect((wrong.json() as { error: string }).error).toBe('not_a_delegate');
@@ -1112,7 +1159,7 @@ describe('chat REST routes', () => {
     it('reads an existing subagent backfilled through the record import', async () => {
       const { built, hostLink, get } = await world();
       try {
-        hostLink.emit({
+        await hostLink.emit({
           type: 'host.record_import',
           chatId: 'sub-1',
           parentChatId: 'parent-1',
@@ -1132,7 +1179,11 @@ describe('chat REST routes', () => {
       const { built, hostLink, get } = await world();
       try {
         for (let seq = 0; seq < 60; seq++) {
-          hostLink.emit({ type: 'host.delegate_entry', parentChatId: 'parent-1', event: msg(seq) });
+          await hostLink.emit({
+            type: 'host.delegate_entry',
+            parentChatId: 'parent-1',
+            event: msg(seq),
+          });
         }
         const first = (await get('/api/chats/parent-1/delegates/sub-1/history')).json() as {
           events: unknown[];
@@ -1173,13 +1224,13 @@ describe('chat REST routes', () => {
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
     try {
-      hostLink.emit({
+      await hostLink.emit({
         type: 'chat.spawned',
         hostId: 'd1',
         chatId: 'parent-2',
         folder: '/work/p',
       });
-      hostLink.emit({
+      await hostLink.emit({
         type: 'chat.state',
         permissionMode: 'bypassPermissions',
         chatId: 'parent-2',
@@ -1192,8 +1243,8 @@ describe('chat REST routes', () => {
       hostLink.sendTo = (hostId, surfaceId, event) => {
         originalSend(hostId, surfaceId, event);
         if (event.type === 'patch.chat_history.request') {
-          setImmediate(() => {
-            hostLink.emit({
+          setImmediate(async () => {
+            await hostLink.emit({
               type: 'patch.chat_history.response',
               requestId: event.requestId,
               ok: false,
@@ -1235,8 +1286,8 @@ describe('chat REST routes', () => {
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
     try {
-      hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c-bad', folder: '/w' });
-      hostLink.emit({
+      await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c-bad', folder: '/w' });
+      await hostLink.emit({
         type: 'chat.state',
         permissionMode: 'bypassPermissions',
         chatId: 'c-bad',
@@ -1284,10 +1335,10 @@ describe('chat REST routes', () => {
     try {
       // When the server forwards the spawn, simulate the host rejecting it.
       const origSend = hostLink.send.bind(hostLink);
-      hostLink.send = (surfaceId, ev): void => {
+      hostLink.send = async (surfaceId, ev): Promise<void> => {
         origSend(surfaceId, ev);
         if (ev.type === 'chat.spawn_request') {
-          hostLink.emit({
+          await hostLink.emit({
             type: 'chat.error',
             chatId: ev.chatId ?? 'pending-spawn',
             error: { code: 'folder_not_found', message: `no such folder: ${ev.folder}` },
@@ -1330,13 +1381,13 @@ describe('chat REST routes', () => {
     try {
       let forwardedChatId: string | undefined;
       const origSend = hostLink.send.bind(hostLink);
-      hostLink.send = (surfaceId, ev): void => {
+      hostLink.send = async (surfaceId, ev): Promise<void> => {
         origSend(surfaceId, ev);
         if (ev.type === 'chat.spawn_request') {
           forwardedChatId = ev.chatId;
           // The reported repro: a spawn naming no model on a host that has
           // never read a catalogue. The host refuses under the supplied id.
-          hostLink.emit({
+          await hostLink.emit({
             type: 'chat.error',
             chatId: ev.chatId ?? 'pending-spawn',
             error: { code: 'no_model_catalogue', message: 'no last-used model on d1' },
@@ -1385,10 +1436,10 @@ describe('chat REST routes', () => {
     });
     try {
       const origSend = hostLink.send.bind(hostLink);
-      hostLink.send = (surfaceId, ev): void => {
+      hostLink.send = async (surfaceId, ev): Promise<void> => {
         origSend(surfaceId, ev);
         if (ev.type === 'chat.spawn_request') {
-          hostLink.emit({
+          await hostLink.emit({
             type: 'chat.error',
             chatId: 'pending-spawn',
             error: { code: 'folder_not_found', message: 'no such folder' },
@@ -1422,10 +1473,10 @@ describe('chat REST routes', () => {
     });
     try {
       const origSend = hostLink.send.bind(hostLink);
-      hostLink.send = (surfaceId, ev): void => {
+      hostLink.send = async (surfaceId, ev): Promise<void> => {
         origSend(surfaceId, ev);
         if (ev.type === 'chat.spawn_request') {
-          hostLink.emit({
+          await hostLink.emit({
             type: 'chat.spawned',
             hostId: 'd1',
             chatId: ev.chatId ?? 'pending-spawn',
@@ -1471,7 +1522,7 @@ describe('chat REST routes', () => {
     try {
       // The chat must exist in the registry first (H1-d3): send-to an unknown
       // chatId is rejected 404.
-      hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/x' });
+      await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/x' });
       const res = await built.app.inject({
         method: 'POST',
         url: '/api/chats/c1/send-to',
@@ -1535,7 +1586,7 @@ describe('chat REST routes', () => {
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
     try {
-      hostLink.emit({
+      await hostLink.emit({
         type: 'chat.spawned',
         hostId: 'd1',
         chatId: 'thread_manager',
@@ -1578,8 +1629,13 @@ describe('chat REST routes', () => {
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
     try {
-      hostLink.emit(hostReport(false));
-      hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'thread_manager', folder: '/m' });
+      await hostLink.emit(hostReport(false));
+      await hostLink.emit({
+        type: 'chat.spawned',
+        hostId: 'd1',
+        chatId: 'thread_manager',
+        folder: '/m',
+      });
       const res = await built.app.inject({
         method: 'POST',
         url: '/api/chats/thread_manager/rotate',
@@ -1606,8 +1662,13 @@ describe('chat REST routes', () => {
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
     try {
-      hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'thread_manager', folder: '/m' });
-      hostLink.emit(hostReport(true));
+      await hostLink.emit({
+        type: 'chat.spawned',
+        hostId: 'd1',
+        chatId: 'thread_manager',
+        folder: '/m',
+      });
+      await hostLink.emit(hostReport(true));
       const res = await built.app.inject({
         method: 'POST',
         url: '/api/chats/thread_manager/rotate',
@@ -1634,8 +1695,13 @@ describe('chat REST routes', () => {
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
     try {
-      hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'thread_manager', folder: '/m' });
-      hostLink.emit(turnStarted('thread_manager'));
+      await hostLink.emit({
+        type: 'chat.spawned',
+        hostId: 'd1',
+        chatId: 'thread_manager',
+        folder: '/m',
+      });
+      await hostLink.emit(turnStarted('thread_manager'));
       const res = await built.app.inject({
         method: 'POST',
         url: '/api/chats/thread_manager/rotate',
@@ -1658,7 +1724,12 @@ describe('chat REST routes', () => {
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
     try {
-      hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c-ordinary', folder: '/x' });
+      await hostLink.emit({
+        type: 'chat.spawned',
+        hostId: 'd1',
+        chatId: 'c-ordinary',
+        folder: '/x',
+      });
       const res = await built.app.inject({
         method: 'POST',
         url: '/api/chats/c-ordinary/rotate',
@@ -1698,7 +1769,7 @@ describe('chat REST routes', () => {
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
     try {
-      hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/x' });
+      await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/x' });
       const res = await built.app.inject({
         method: 'POST',
         url: '/api/chats/c1/archive',
@@ -1722,8 +1793,8 @@ describe('chat REST routes', () => {
       const { registry, jwt } = await bootstrap();
       const hostLink = new InProcessHostLink();
       const built = await makeApp({ registry, hostLink });
-      hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/x' });
-      hostLink.emit({
+      await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/x' });
+      await hostLink.emit({
         type: 'chat.state',
         permissionMode: 'bypassPermissions',
         chatId: 'c1',
@@ -1734,7 +1805,7 @@ describe('chat REST routes', () => {
         folder: '/x',
         ...state,
       } as never);
-      if (running) built.chatRegistry.observe(turnStarted('c1'));
+      if (running) await observe(built.chatState, turnStarted('c1'));
       const res = await built.app.inject({
         method: 'POST',
         url: '/api/chats/c1/archive',
@@ -1794,7 +1865,7 @@ describe('chat REST routes', () => {
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
     try {
-      hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/x' });
+      await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/x' });
       const post = (payload: object) =>
         built.app.inject({
           method: 'POST',
@@ -1814,7 +1885,7 @@ describe('chat REST routes', () => {
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
     try {
-      hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/x' });
+      await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/x' });
       const res = await built.app.inject({
         method: 'POST',
         url: '/api/chats/c1/pin',
@@ -1853,7 +1924,7 @@ describe('chat REST routes', () => {
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
     try {
-      hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/x' });
+      await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/x' });
       const post = (payload: unknown) =>
         built.app.inject({
           method: 'POST',
@@ -1885,7 +1956,7 @@ describe('chat REST routes', () => {
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
     try {
-      hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/x' });
+      await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/x' });
       const list = async () => {
         const res = await built.app.inject({
           method: 'GET',
@@ -1895,7 +1966,7 @@ describe('chat REST routes', () => {
         const body = res.json() as { chats: Array<Record<string, unknown>> };
         return body.chats.find((c) => c['chatId'] === 'c1');
       };
-      hostLink.emit({
+      await hostLink.emit({
         type: 'chat.state',
         hostId: 'd1',
         chatId: 'c1',
@@ -1907,9 +1978,14 @@ describe('chat REST routes', () => {
         goalSet: goalSet(),
         statusItems: ['main or dev'],
       });
-      hostLink.emit({ type: 'chat.state', hostId: 'd1', chatId: 'c1', lastUpdated: 1 } as never);
+      await hostLink.emit({
+        type: 'chat.state',
+        hostId: 'd1',
+        chatId: 'c1',
+        lastUpdated: 1,
+      } as never);
       expect(await list()).toMatchObject({ goalSet: goalSet() });
-      hostLink.emit({
+      await hostLink.emit({
         type: 'chat.state',
         hostId: 'd1',
         chatId: 'c1',
@@ -1927,7 +2003,7 @@ describe('chat REST routes', () => {
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
     try {
-      hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/x' });
+      await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/x' });
       const res = await built.app.inject({
         method: 'POST',
         url: '/api/chats/c1/goal',
@@ -1965,7 +2041,7 @@ describe('chat REST routes', () => {
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
     try {
-      hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/x' });
+      await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/x' });
       const res = await built.app.inject({
         method: 'POST',
         url: '/api/chats/c1/loop',
@@ -1989,7 +2065,7 @@ describe('chat REST routes', () => {
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
     try {
-      hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/x' });
+      await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/x' });
       const ok = await built.app.inject({
         method: 'POST',
         url: '/api/chats/c1/loop',
@@ -2034,7 +2110,7 @@ describe('chat REST routes', () => {
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
     try {
-      hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/x' });
+      await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/x' });
       for (const loop of [
         { message: 'x', every: 'banana' },
         { message: 'x', every: '5x' },
@@ -2060,7 +2136,7 @@ describe('chat REST routes', () => {
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
     try {
-      hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/x' });
+      await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/x' });
       const res = await built.app.inject({
         method: 'POST',
         url: '/api/chats/c1/loop',
@@ -2098,7 +2174,7 @@ describe('chat REST routes', () => {
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
     try {
-      hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/x' });
+      await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/x' });
       const res = await built.app.inject({
         method: 'POST',
         url: '/api/chats/c1/loop',
@@ -2117,7 +2193,7 @@ describe('chat REST routes', () => {
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
     try {
-      hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/x' });
+      await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/x' });
       const res = await built.app.inject({
         method: 'POST',
         url: '/api/chats/c1/todos',
@@ -2149,8 +2225,8 @@ describe('chat REST routes', () => {
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
     try {
-      hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/x' });
-      hostLink.emit({
+      await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/x' });
+      await hostLink.emit({
         type: 'chat.state',
         permissionMode: 'auto',
         chatId: 'c1',
@@ -2161,7 +2237,7 @@ describe('chat REST routes', () => {
         folder: '/x',
         decisions: [{ id: 'd1', kind: 'yesno', title: 'Send this to Mum?', createdAt: 1 }],
       });
-      expect(built.chatRegistry.get('c1')?.decisions.map((d) => d.id)).toEqual(['d1']);
+      expect((await built.chatState.open('c1'))?.decisions.map((d) => d.id)).toEqual(['d1']);
       const post = (decisionId: string, payload: Record<string, unknown>) =>
         built.app.inject({
           method: 'POST',
@@ -2199,7 +2275,7 @@ describe('chat REST routes', () => {
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
     try {
-      hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/x' });
+      await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/x' });
       const res = await built.app.inject({
         method: 'POST',
         url: '/api/chats/c1/todos',
@@ -2219,7 +2295,7 @@ describe('chat REST routes', () => {
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
     try {
-      hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/x' });
+      await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/x' });
       const res = await built.app.inject({
         method: 'POST',
         url: '/api/chats/c1/todos',
@@ -2256,8 +2332,8 @@ describe('chat REST routes', () => {
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
     try {
-      hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/x' });
-      hostLink.emit({
+      await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/x' });
+      await hostLink.emit({
         type: 'chat.state',
         chatId: 'c1',
         todos: [{ text: 'rebuild the index', status: 'in_progress' }],
@@ -2282,7 +2358,7 @@ describe('chat REST routes', () => {
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
     try {
-      hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/x' });
+      await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/x' });
       const res = await built.app.inject({
         method: 'POST',
         url: '/api/chats/c1/rename',
@@ -2306,7 +2382,7 @@ describe('chat REST routes', () => {
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
     try {
-      hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/x' });
+      await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/x' });
       const res = await built.app.inject({
         method: 'POST',
         url: '/api/chats/c1/rename',
@@ -2344,7 +2420,7 @@ describe('chat REST routes', () => {
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
     try {
-      hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/x' });
+      await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/x' });
       const res = await built.app.inject({
         method: 'POST',
         url: '/api/chats/c1/rename',
@@ -2363,7 +2439,7 @@ describe('chat REST routes', () => {
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
     try {
-      hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/x' });
+      await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/x' });
       const res = await built.app.inject({
         method: 'POST',
         url: '/api/chats/c1/rename',
@@ -2381,7 +2457,7 @@ describe('chat REST routes', () => {
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
     try {
-      hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/x' });
+      await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/x' });
       const res = await built.app.inject({
         method: 'POST',
         url: '/api/chats/c1/reminder',
@@ -2405,7 +2481,7 @@ describe('chat REST routes', () => {
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
     try {
-      hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/x' });
+      await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/x' });
       const ok = await built.app.inject({
         method: 'POST',
         url: '/api/chats/c1/reminder',
@@ -2432,7 +2508,7 @@ describe('chat REST routes', () => {
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
     try {
-      hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/x' });
+      await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/x' });
       const res = await built.app.inject({
         method: 'POST',
         url: '/api/chats/c1/reminder',
@@ -2519,13 +2595,13 @@ describe('chat REST routes', () => {
     });
     try {
       // Seed a chat in the registry.
-      hostLink.emit({
+      await hostLink.emit({
         type: 'chat.spawned',
         hostId: 'd1',
         chatId: 'c-files',
         folder: '/work/x',
       });
-      hostLink.emit({
+      await hostLink.emit({
         type: 'chat.state',
         permissionMode: 'bypassPermissions',
         chatId: 'c-files',
@@ -2541,8 +2617,8 @@ describe('chat REST routes', () => {
       hostLink.send = (surfaceId, event) => {
         originalSend(surfaceId, event);
         if (event.type === 'patch.files.request') {
-          setImmediate(() => {
-            hostLink.emit({
+          setImmediate(async () => {
+            await hostLink.emit({
               type: 'patch.files.response',
               requestId: event.requestId,
               ok: true,
@@ -2582,8 +2658,13 @@ describe('chat REST routes', () => {
       idGenerator: () => `01HFILES${String(Date.now()).padStart(20, '0')}`,
     });
     try {
-      hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c-esc', folder: '/work/y' });
-      hostLink.emit({
+      await hostLink.emit({
+        type: 'chat.spawned',
+        hostId: 'd1',
+        chatId: 'c-esc',
+        folder: '/work/y',
+      });
+      await hostLink.emit({
         type: 'chat.state',
         permissionMode: 'bypassPermissions',
         chatId: 'c-esc',
@@ -2596,8 +2677,8 @@ describe('chat REST routes', () => {
       hostLink.send = (surfaceId, event) => {
         originalSend(surfaceId, event);
         if (event.type === 'patch.files.request') {
-          setImmediate(() => {
-            hostLink.emit({
+          setImmediate(async () => {
+            await hostLink.emit({
               type: 'patch.files.response',
               requestId: event.requestId,
               ok: false,
@@ -2639,8 +2720,8 @@ describe('chat REST routes', () => {
       hostLink,
       idGenerator: () => `01HFILES${String(++nextId).padStart(18, '0')}`,
     });
-    hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId, folder });
-    hostLink.emit({
+    await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId, folder });
+    await hostLink.emit({
       type: 'chat.state',
       permissionMode: 'bypassPermissions',
       chatId,
@@ -2655,8 +2736,8 @@ describe('chat REST routes', () => {
       if (event.type === 'patch.files.request') {
         const r = respond(event);
         if (r === null) return; // simulate host never responding (timeout)
-        setImmediate(() => {
-          hostLink.emit({
+        setImmediate(async () => {
+          await hostLink.emit({
             type: 'patch.files.response',
             requestId: event.requestId,
             ...r,
@@ -2840,8 +2921,8 @@ describe('chat REST routes', () => {
     try {
       // Bootstrap the two reserved special threads into the registry mirror.
       for (const id of ['thread_manager']) {
-        hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: id, folder: `/${id}` });
-        hostLink.emit({
+        await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: id, folder: `/${id}` });
+        await hostLink.emit({
           type: 'chat.state',
           permissionMode: 'bypassPermissions',
           chatId: id,
@@ -2898,13 +2979,13 @@ describe('chat REST routes', () => {
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
     try {
-      hostLink.emit({
+      await hostLink.emit({
         type: 'chat.spawned',
         hostId: 'd1',
         chatId: 'c-ordinary',
         folder: '/work',
       });
-      hostLink.emit({
+      await hostLink.emit({
         type: 'chat.state',
         permissionMode: 'bypassPermissions',
         chatId: 'c-ordinary',
@@ -3051,13 +3132,13 @@ describe('chat REST routes', () => {
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
     try {
-      hostLink.emit({
+      await hostLink.emit({
         type: 'chat.spawned',
         hostId: 'd1',
         chatId: 'c-solo',
         folder: '/work/solo',
       });
-      hostLink.emit({
+      await hostLink.emit({
         type: 'chat.state',
         permissionMode: 'bypassPermissions',
         chatId: 'c-solo',
@@ -3114,10 +3195,10 @@ describe('chat REST routes', () => {
     const { registry, jwt } = await bootstrap();
     const hostLink = new InProcessHostLink();
     const origSend = hostLink.send.bind(hostLink);
-    hostLink.send = (surfaceId, event): void => {
+    hostLink.send = async (surfaceId, event): Promise<void> => {
       origSend(surfaceId, event);
       if (event.type === 'chat.spawn_request') {
-        hostLink.emit({
+        await hostLink.emit({
           type: 'chat.spawned',
           hostId: event.hostId,
           chatId: event.chatId,
@@ -3178,7 +3259,7 @@ describe('chat REST routes', () => {
         const { event } = spawnRequests()[before]! as unknown as {
           event: { hostId: string; chatId: string; folder: string };
         };
-        hostLink.emit({
+        await hostLink.emit({
           type: 'chat.spawned',
           hostId: event.hostId,
           chatId: event.chatId,
@@ -3213,10 +3294,10 @@ describe('chat REST routes', () => {
     });
     try {
       const origSend = hostLink.send.bind(hostLink);
-      hostLink.send = (surfaceId, ev): void => {
+      hostLink.send = async (surfaceId, ev): Promise<void> => {
         origSend(surfaceId, ev);
         if (ev.type === 'chat.spawn_request') {
-          hostLink.emit({
+          await hostLink.emit({
             type: 'chat.error',
             chatId: 'pending-spawn',
             error: { code: 'folder_not_found', message: 'no such folder' },
@@ -3247,13 +3328,13 @@ describe('chat REST routes', () => {
       idGenerator: () => `01HLIMIT${String(++nextId).padStart(19, '0')}`,
     });
     try {
-      hostLink.emit({
+      await hostLink.emit({
         type: 'chat.spawned',
         hostId: 'd1',
         chatId: 'c-limit',
         folder: '/work/l',
       });
-      hostLink.emit({
+      await hostLink.emit({
         type: 'chat.state',
         permissionMode: 'bypassPermissions',
         chatId: 'c-limit',
@@ -3299,7 +3380,7 @@ describe('chat REST routes', () => {
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
     try {
-      hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/x' });
+      await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/x' });
       // `message` is required by the schema.
       const res = await built.app.inject({
         method: 'POST',
@@ -3318,7 +3399,7 @@ describe('chat REST routes', () => {
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
     try {
-      hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/x' });
+      await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/x' });
       const res = await built.app.inject({
         method: 'POST',
         url: '/api/chats/c1/send-to',
@@ -3359,13 +3440,13 @@ describe('chat REST routes', () => {
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
     try {
-      hostLink.emit({
+      await hostLink.emit({
         type: 'chat.spawned',
         hostId: 'd1',
         chatId: 'c-esc2',
         folder: '/work/z',
       });
-      hostLink.emit({
+      await hostLink.emit({
         type: 'chat.state',
         permissionMode: 'bypassPermissions',
         chatId: 'c-esc2',
@@ -3405,8 +3486,13 @@ describe('chat REST routes', () => {
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
     try {
-      hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c-bad', folder: '/work/z' });
-      hostLink.emit({
+      await hostLink.emit({
+        type: 'chat.spawned',
+        hostId: 'd1',
+        chatId: 'c-bad',
+        folder: '/work/z',
+      });
+      await hostLink.emit({
         type: 'chat.state',
         permissionMode: 'bypassPermissions',
         chatId: 'c-bad',
@@ -3440,13 +3526,13 @@ describe('chat REST routes', () => {
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
     try {
-      hostLink.emit({
+      await hostLink.emit({
         type: 'chat.spawned',
         hostId: 'd1',
         chatId: 'c-content',
         folder: '/work/c',
       });
-      hostLink.emit({
+      await hostLink.emit({
         type: 'chat.state',
         permissionMode: 'bypassPermissions',
         chatId: 'c-content',
@@ -3463,8 +3549,8 @@ describe('chat REST routes', () => {
         if (event.type === 'patch.files.request') {
           seenRecursive = event.recursive === true;
           seenMaxEntries = event.maxEntries;
-          setImmediate(() => {
-            hostLink.emit({
+          setImmediate(async () => {
+            await hostLink.emit({
               type: 'patch.files.response',
               requestId: event.requestId,
               ok: true,
@@ -3496,13 +3582,13 @@ describe('chat REST routes', () => {
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
     try {
-      hostLink.emit({
+      await hostLink.emit({
         type: 'chat.spawned',
         hostId: 'd1',
         chatId: 'c-codes',
         folder: '/work/codes',
       });
-      hostLink.emit({
+      await hostLink.emit({
         type: 'chat.state',
         permissionMode: 'bypassPermissions',
         chatId: 'c-codes',
@@ -3516,8 +3602,8 @@ describe('chat REST routes', () => {
       hostLink.send = (surfaceId, event) => {
         origSend(surfaceId, event);
         if (event.type === 'patch.files.request') {
-          setImmediate(() => {
-            hostLink.emit({
+          setImmediate(async () => {
+            await hostLink.emit({
               type: 'patch.files.response',
               requestId: event.requestId,
               ok: false,
@@ -3550,13 +3636,13 @@ describe('chat REST routes', () => {
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
     try {
-      hostLink.emit({
+      await hostLink.emit({
         type: 'chat.spawned',
         hostId: 'd1',
         chatId: 'c-fto',
         folder: '/work/fto',
       });
-      hostLink.emit({
+      await hostLink.emit({
         type: 'chat.state',
         permissionMode: 'bypassPermissions',
         chatId: 'c-fto',
@@ -3580,9 +3666,9 @@ describe('chat REST routes', () => {
   // The background task bar's readout (spec/14 § Main chat panel — Background
   // task bar), relayed to the chat's own host. The rule under every one of
   // these is that an unmeasured task is ABSENT, never a zero.
-  function seedStatsChat(hostLink: InProcessHostLink, chatId: string): void {
-    hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId, folder: '/work/bg' });
-    hostLink.emit({
+  async function seedStatsChat(hostLink: InProcessHostLink, chatId: string): Promise<void> {
+    await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId, folder: '/work/bg' });
+    await hostLink.emit({
       type: 'chat.state',
       permissionMode: 'bypassPermissions',
       chatId,
@@ -3605,8 +3691,8 @@ describe('chat REST routes', () => {
         origSend(surfaceId, event);
         if (event.type === 'patch.background_task_stats.request') {
           asked = event.taskIds;
-          setImmediate(() => {
-            hostLink.emit({
+          setImmediate(async () => {
+            await hostLink.emit({
               type: 'patch.background_task_stats.response',
               requestId: event.requestId,
               ok: true,
@@ -3646,8 +3732,8 @@ describe('chat REST routes', () => {
       hostLink.send = (surfaceId, event) => {
         origSend(surfaceId, event);
         if (event.type === 'patch.background_task_stats.request') {
-          setImmediate(() => {
-            hostLink.emit({
+          setImmediate(async () => {
+            await hostLink.emit({
               type: 'patch.background_task_stats.response',
               requestId: event.requestId,
               ok: true,
@@ -3756,8 +3842,8 @@ describe('chat REST routes', () => {
       hostLink.send = (surfaceId, event) => {
         origSend(surfaceId, event);
         if (event.type === 'patch.background_task_stats.request') {
-          setImmediate(() => {
-            hostLink.emit({
+          setImmediate(async () => {
+            await hostLink.emit({
               type: 'patch.background_task_stats.response',
               requestId: event.requestId,
               ok: false,
@@ -3811,7 +3897,7 @@ describe('chat REST routes', () => {
     const built = await makeApp({ registry, hostLink });
     try {
       seedStatsChat(hostLink, 'c-bgstray');
-      hostLink.emit({
+      await hostLink.emit({
         type: 'patch.background_task_stats.response',
         requestId: 'never-asked',
         ok: true,
@@ -3821,8 +3907,8 @@ describe('chat REST routes', () => {
       hostLink.send = (surfaceId, event) => {
         origSend(surfaceId, event);
         if (event.type === 'patch.background_task_stats.request') {
-          setImmediate(() => {
-            hostLink.emit({
+          setImmediate(async () => {
+            await hostLink.emit({
               type: 'patch.background_task_stats.response',
               requestId: event.requestId,
               ok: true,
@@ -3856,8 +3942,8 @@ describe('chat REST routes', () => {
         if (event.type === 'patch.skills.request') {
           seenFolder = event.folder;
           seenHostId = event.hostId;
-          setImmediate(() => {
-            hostLink.emit({
+          setImmediate(async () => {
+            await hostLink.emit({
               type: 'patch.skills.response',
               requestId: event.requestId,
               ok: true,
@@ -3909,8 +3995,8 @@ describe('chat REST routes', () => {
       hostLink.send = (surfaceId, event) => {
         origSend(surfaceId, event);
         if (event.type === 'patch.skills.request') {
-          setImmediate(() => {
-            hostLink.emit({
+          setImmediate(async () => {
+            await hostLink.emit({
               type: 'patch.skills.response',
               requestId: event.requestId,
               ok: true,
@@ -3961,8 +4047,8 @@ describe('chat REST routes', () => {
       hostLink.send = (surfaceId, event) => {
         origSend(surfaceId, event);
         if (event.type === 'patch.skills.request') {
-          setImmediate(() => {
-            hostLink.emit({
+          setImmediate(async () => {
+            await hostLink.emit({
               type: 'patch.skills.response',
               requestId: event.requestId,
               ok: true,
@@ -4015,8 +4101,8 @@ describe('chat REST routes', () => {
       hostLink.send = (surfaceId, event) => {
         origSend(surfaceId, event);
         if (event.type === 'patch.skills.request') {
-          setImmediate(() => {
-            hostLink.emit({
+          setImmediate(async () => {
+            await hostLink.emit({
               type: 'patch.skills.response',
               requestId: event.requestId,
               ok: true,
@@ -4088,8 +4174,8 @@ describe('chat REST routes', () => {
       hostLink.send = (surfaceId, event) => {
         origSend(surfaceId, event);
         if (event.type === 'patch.backends.request') {
-          setImmediate(() => {
-            hostLink.emit({
+          setImmediate(async () => {
+            await hostLink.emit({
               type: 'patch.backends.response',
               hostId: 'd1',
               requestId: event.requestId,
@@ -4130,8 +4216,8 @@ describe('chat REST routes', () => {
       hostLink.send = (surfaceId, event) => {
         origSend(surfaceId, event);
         if (event.type === 'patch.models.request') {
-          setImmediate(() => {
-            hostLink.emit(
+          setImmediate(async () => {
+            await hostLink.emit(
               ok
                 ? {
                     type: 'patch.models.response',
@@ -4196,8 +4282,8 @@ describe('chat REST routes', () => {
       hostLink.send = (surfaceId, event) => {
         origSend(surfaceId, event);
         if (event.type === 'patch.models.request') {
-          setImmediate(() => {
-            hostLink.emit({
+          setImmediate(async () => {
+            await hostLink.emit({
               type: 'patch.models.response',
               hostId: 'd1',
               requestId: event.requestId,
@@ -4260,8 +4346,8 @@ describe('chat REST routes', () => {
       hostLink.send = (surfaceId, event) => {
         origSend(surfaceId, event);
         if (event.type === 'patch.skills.request') {
-          setImmediate(() => {
-            hostLink.emit({
+          setImmediate(async () => {
+            await hostLink.emit({
               type: 'patch.skills.response',
               requestId: event.requestId,
               ok: false,
@@ -4309,7 +4395,7 @@ describe('chat REST routes', () => {
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
     try {
-      hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c-stop', folder: '/x' });
+      await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c-stop', folder: '/x' });
       const res = await built.app.inject({
         method: 'POST',
         url: '/api/chats/c-stop/stop',
@@ -4329,7 +4415,7 @@ describe('chat REST routes', () => {
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
     try {
-      hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c-rn', folder: '/x' });
+      await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c-rn', folder: '/x' });
       const res = await built.app.inject({
         method: 'POST',
         url: '/api/chats/c-rn/resume-now',
@@ -4370,7 +4456,7 @@ describe('chat REST routes', () => {
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
     try {
-      hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/x' });
+      await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/x' });
       const res = await built.app.inject({
         method: 'POST',
         url: '/api/chats/c1/archive',
@@ -4388,7 +4474,7 @@ describe('chat REST routes', () => {
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
     try {
-      hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/x' });
+      await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/x' });
       const res = await built.app.inject({
         method: 'POST',
         url: '/api/chats/c1/pin',
@@ -4466,10 +4552,10 @@ describe('chat REST routes', () => {
     const { registry, jwt } = await bootstrap();
     const hostLink = new InProcessHostLink();
     const origSend = hostLink.send.bind(hostLink);
-    hostLink.send = (surfaceId, ev): void => {
+    hostLink.send = async (surfaceId, ev): Promise<void> => {
       origSend(surfaceId, ev);
       if (ev.type === 'chat.spawn_request') {
-        hostLink.emit({
+        await hostLink.emit({
           type: 'chat.spawned',
           hostId: 'd1',
           chatId: ev.chatId ?? 'x',
@@ -4506,7 +4592,7 @@ describe('chat REST routes', () => {
       idGenerator: () => `01HUNMATCHED${String(++nextId).padStart(15, '0')}`,
     });
     try {
-      hostLink.emit({
+      await hostLink.emit({
         type: 'chat.error',
         chatId: 'nobody-is-waiting-on-this-chat-id',
         error: { code: 'internal', message: 'irrelevant' },
@@ -4532,20 +4618,20 @@ describe('chat REST routes', () => {
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
     try {
-      hostLink.emit({
+      await hostLink.emit({
         type: 'patch.chat_history.response',
         requestId: 'no-such-request-id',
         ok: true,
         events: [],
       });
-      hostLink.emit({
+      await hostLink.emit({
         type: 'patch.files.response',
         requestId: 'no-such-request-id',
         ok: true,
         path: '',
         entries: [],
       });
-      hostLink.emit({
+      await hostLink.emit({
         type: 'patch.skills.response',
         requestId: 'no-such-request-id',
         ok: true,
@@ -4564,13 +4650,13 @@ describe('chat REST routes', () => {
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
     try {
-      hostLink.emit({
+      await hostLink.emit({
         type: 'chat.spawned',
         hostId: 'd1',
         chatId: 'c-defaults',
         folder: '/work/d',
       });
-      hostLink.emit({
+      await hostLink.emit({
         type: 'chat.state',
         permissionMode: 'bypassPermissions',
         chatId: 'c-defaults',
@@ -4583,8 +4669,8 @@ describe('chat REST routes', () => {
       const origSendTo = hostLink.sendTo.bind(hostLink);
       const intercept = (event: WireEvent): void => {
         if (event.type === 'patch.chat_history.request') {
-          setImmediate(() => {
-            hostLink.emit({
+          setImmediate(async () => {
+            await hostLink.emit({
               type: 'patch.chat_history.response',
               requestId: event.requestId,
               ok: true,
@@ -4592,8 +4678,8 @@ describe('chat REST routes', () => {
             });
           });
         } else if (event.type === 'patch.files.request') {
-          setImmediate(() => {
-            hostLink.emit({
+          setImmediate(async () => {
+            await hostLink.emit({
               type: 'patch.files.response',
               requestId: event.requestId,
               ok: true,
@@ -4601,8 +4687,8 @@ describe('chat REST routes', () => {
             });
           });
         } else if (event.type === 'patch.skills.request') {
-          setImmediate(() => {
-            hostLink.emit({
+          setImmediate(async () => {
+            await hostLink.emit({
               type: 'patch.skills.response',
               requestId: event.requestId,
               ok: true,
@@ -4657,13 +4743,13 @@ describe('chat REST routes', () => {
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
     try {
-      hostLink.emit({
+      await hostLink.emit({
         type: 'chat.spawned',
         hostId: 'd1',
         chatId: 'c-nocontent',
         folder: '/work/nc',
       });
-      hostLink.emit({
+      await hostLink.emit({
         type: 'chat.state',
         permissionMode: 'bypassPermissions',
         chatId: 'c-nocontent',
@@ -4676,8 +4762,8 @@ describe('chat REST routes', () => {
       hostLink.send = (surfaceId, event) => {
         origSend(surfaceId, event);
         if (event.type === 'patch.files.request') {
-          setImmediate(() => {
-            hostLink.emit({
+          setImmediate(async () => {
+            await hostLink.emit({
               type: 'patch.files.response',
               requestId: event.requestId,
               ok: true,
@@ -4706,13 +4792,13 @@ describe('chat REST routes', () => {
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
     try {
-      hostLink.emit({
+      await hostLink.emit({
         type: 'chat.spawned',
         hostId: 'd1',
         chatId: 'c-weird',
         folder: '/work/w',
       });
-      hostLink.emit({
+      await hostLink.emit({
         type: 'chat.state',
         permissionMode: 'bypassPermissions',
         chatId: 'c-weird',
@@ -4725,8 +4811,8 @@ describe('chat REST routes', () => {
       hostLink.send = (surfaceId, event) => {
         origSend(surfaceId, event);
         if (event.type === 'patch.files.request') {
-          setImmediate(() => {
-            hostLink.emit({
+          setImmediate(async () => {
+            await hostLink.emit({
               type: 'patch.files.response',
               requestId: event.requestId,
               ok: false,
@@ -4753,13 +4839,13 @@ describe('chat REST routes', () => {
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
     try {
-      hostLink.emit({
+      await hostLink.emit({
         type: 'chat.spawned',
         hostId: 'd1',
         chatId: 'c-noerr',
         folder: '/work/ne',
       });
-      hostLink.emit({
+      await hostLink.emit({
         type: 'chat.state',
         permissionMode: 'bypassPermissions',
         chatId: 'c-noerr',
@@ -4772,8 +4858,8 @@ describe('chat REST routes', () => {
       const origSendTo = hostLink.sendTo.bind(hostLink);
       const intercept = (event: WireEvent): void => {
         if (event.type === 'patch.files.request') {
-          setImmediate(() => {
-            hostLink.emit({
+          setImmediate(async () => {
+            await hostLink.emit({
               type: 'patch.files.response',
               requestId: event.requestId,
               ok: false,
@@ -4781,8 +4867,8 @@ describe('chat REST routes', () => {
             });
           });
         } else if (event.type === 'patch.skills.request') {
-          setImmediate(() => {
-            hostLink.emit({
+          setImmediate(async () => {
+            await hostLink.emit({
               type: 'patch.skills.response',
               requestId: event.requestId,
               ok: false,
@@ -4831,8 +4917,8 @@ describe('chat REST routes', () => {
     const built = await makeApp({ registry, hostLink });
     try {
       // /arch's only chat is archived — the exact repro from the bug report.
-      hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'a1', folder: '/arch' });
-      hostLink.emit({
+      await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'a1', folder: '/arch' });
+      await hostLink.emit({
         type: 'chat.state',
         permissionMode: 'bypassPermissions',
         chatId: 'a1',
@@ -4841,8 +4927,8 @@ describe('chat REST routes', () => {
         pinned: false,
         folder: '/arch',
       });
-      hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'b1', folder: '/live' });
-      hostLink.emit({
+      await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'b1', folder: '/live' });
+      await hostLink.emit({
         type: 'chat.state',
         permissionMode: 'bypassPermissions',
         chatId: 'b1',
@@ -4876,14 +4962,14 @@ describe('chat REST routes', () => {
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
     try {
-      const seed = (
+      const seed = async (
         chatId: string,
         folder: string,
         lastUpdated: number,
         status: 'active' | 'archived' | 'deleted',
-      ): void => {
-        hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId, folder });
-        hostLink.emit({
+      ): Promise<void> => {
+        await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId, folder });
+        await hostLink.emit({
           type: 'chat.state',
           permissionMode: 'bypassPermissions',
           chatId,

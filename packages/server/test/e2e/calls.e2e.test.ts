@@ -45,7 +45,11 @@ async function setup(opts: Parameters<typeof startHarness>[0] = {}) {
   const a = await h.connectSurface('srf-call-a');
   const b = await h.connectSurface('srf-call-b');
   const chatId = await spawn(h, jwt);
-  await until(() => h!.built.chatRegistry.get(chatId) !== undefined, 3000, 'chat known');
+  await until(
+    async () => (await h!.built.chatState.open(chatId)) !== undefined,
+    3000,
+    'chat known',
+  );
   let n = 0;
   const command = (client: WireTestClient, c: Record<string, unknown>): void =>
     client.send({ type: 'call.command', requestId: `r${++n}`, ...c } as never);

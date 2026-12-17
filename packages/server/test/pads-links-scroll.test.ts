@@ -31,7 +31,7 @@ describe('pad: a tall screen scrolls and its links leave the frame', () => {
     registry.bootstrapAccount({ keypair: user });
     link = new InProcessHostLink();
     built = await buildAll({ logger: false, registry, hostLink: link });
-    link.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/tmp/chat' });
+    await link.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/tmp/chat' });
     await built.app.listen({ port: 0, host: '127.0.0.1' });
     base = `http://127.0.0.1:${(built.app.server.address() as AddressInfo).port}`;
     pw = await import('playwright');
@@ -55,7 +55,7 @@ describe('pad: a tall screen scrolls and its links leave the frame', () => {
           JSON.stringify({ screens: [{ name: 'Tall', path: 'index.html', width }] }),
         ).toString('base64'),
       });
-    link.emit({
+    await link.emit({
       type: 'patch.pad.request',
       requestId,
       chatId: 'c1',

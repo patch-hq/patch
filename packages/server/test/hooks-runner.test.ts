@@ -86,7 +86,7 @@ describe('HookRunner', () => {
     for (const sent of link.sent) {
       const req = sent.event as { type: string; requestId: string; hookId: string };
       expect(req.type).toBe('hook.check_request');
-      link.emit({
+      await link.emit({
         type: 'hook.check_result',
         requestId: req.requestId,
         hookId: req.hookId,
@@ -109,7 +109,7 @@ describe('HookRunner', () => {
     await vi_waitForSentCount(link, 2);
     for (const sent of link.sent) {
       const req = sent.event as { requestId: string; hookId: string };
-      link.emit({
+      await link.emit({
         type: 'hook.check_result',
         requestId: req.requestId,
         hookId: req.hookId,
@@ -179,7 +179,7 @@ describe('HookRunner.checkAgentResponse', () => {
     expect(req.hookId).toBe('hook_ar');
     expect(req.context.message).toBe('the agent reply');
     expect(req.context.toolCallsSummary).toBe('Ran 1 command');
-    link.emit({
+    await link.emit({
       type: 'hook.check_result',
       requestId: req.requestId,
       hookId: req.hookId,
@@ -223,7 +223,7 @@ describe('HookRunner — hook.agent_response_check_request handling', () => {
     const hooks = new FakeHooksStore([hook('hook_ar', { when: 'agent_response' })]);
     new HookRunner({ hooks, hostLink: link, logger: silentLogger });
 
-    link.emit({
+    await link.emit({
       type: 'hook.agent_response_check_request',
       hostId: 'd1',
       chatId: 'c_abc',
@@ -236,7 +236,7 @@ describe('HookRunner — hook.agent_response_check_request handling', () => {
 
     await vi_waitForSentCount(link, 1);
     const checkReq = link.sent[0]!.event as { requestId: string; hookId: string };
-    link.emit({
+    await link.emit({
       type: 'hook.check_result',
       requestId: checkReq.requestId,
       hookId: checkReq.hookId,

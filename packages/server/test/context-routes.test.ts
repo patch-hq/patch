@@ -88,9 +88,9 @@ describe('context routes', () => {
     });
     const link = new FakeContextHost();
     const built = await buildAll({ logger: false, registry, hostLink: link });
-    link.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/tmp/chat' });
-    const capture = (seq: number, m: ContextManifest) =>
-      link.emit({
+    await link.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/tmp/chat' });
+    const capture = async (seq: number, m: ContextManifest) =>
+      await link.emit({
         type: 'chat.context',
         chatId: 'c1',
         seq,
@@ -132,7 +132,7 @@ describe('context routes', () => {
 
   it('lists the goal judge rulings, and relays the text a ruling names', async () => {
     const { built, link, auth } = await boot();
-    link.emit({
+    await link.emit({
       type: 'chat.judge_ruling',
       chatId: 'c1',
       seq: 6,

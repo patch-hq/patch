@@ -26,8 +26,9 @@ export function accountFolder(): string {
 /** The account's store as the server opens it, with one reader thread; closed after the test. */
 export async function testStore(
   accountDir = accountFolder(),
+  now?: () => number,
 ): Promise<Store & { accountDir: string }> {
-  const store = await openStore({ accountDir, logger: quiet, readers: 1 });
+  const store = await openStore({ accountDir, logger: quiet, readers: 1, ...(now ? { now } : {}) });
   opened.push(store);
   return Object.assign(store, { accountDir });
 }

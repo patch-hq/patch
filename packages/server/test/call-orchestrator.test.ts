@@ -58,7 +58,7 @@ function wired(hub: FakeWsHub) {
   return {
     connections: hub,
     hostLink: { sendTo: (_hostId: string, _from: string, ev: WireEvent) => hub.ringCall(ev) },
-    chatRegistry: { get: () => ({ hostId: 'host-1' }) as never },
+    chats: { open: async () => ({ hostId: 'host-1' }) as never },
   };
 }
 

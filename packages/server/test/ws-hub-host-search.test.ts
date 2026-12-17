@@ -14,7 +14,6 @@ import pino from 'pino';
 import { decode, type WireEvent } from '@patch/wire';
 import { Registry } from '../src/registry.js';
 import { PresenceTracker } from '../src/presence.js';
-import { ChatRegistry } from '../src/chat-registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
 import type { ConnectedSurface } from '../src/areas/connections.js';
 import { newPieces } from './helpers/new-hub.js';
@@ -43,7 +42,6 @@ function makeHub(): { pieces: ReturnType<typeof newPieces>; link: InProcessHostL
     registry,
     presence: new PresenceTracker(),
     hostLink: link,
-    chatRegistry: new ChatRegistry(),
     idGenerator: () => 'id-1',
     helloTimeoutMs: 60_000,
   });
@@ -97,20 +95,20 @@ describe('WsHub — host search frames', () => {
     expect(link.sent).toHaveLength(0);
   });
 
-  it('routes results and done back to the one surface that searched', () => {
+  it('routes results and done back to the one surface that searched', async () => {
     const { pieces, link } = makeHub();
     const a = new FakeSocket();
     const b = new FakeSocket();
     pieces.connections.addConn(conn('srf-A', a) as never);
     pieces.connections.addConn(conn('srf-B', b) as never);
 
-    link.emit({
+    await link.emit({
       type: 'patch.host_search.result',
       searchId: 'srch1',
       matches: [{ path: 'a.ts', line: 1, column: 1, preview: 'needle' }],
       forSurfaceId: 'srf-A',
     });
-    link.emit({
+    await link.emit({
       type: 'patch.host_search.done',
       searchId: 'srch1',
       ok: true,
@@ -126,7 +124,7 @@ describe('WsHub — host search frames', () => {
     expect(b.sent).toHaveLength(0);
   });
 
-  it('a cancel after done is dropped — the session table was already cleared', () => {
+  it('a cancel after done is dropped — the session table was already cleared', async () => {
     const { pieces, link } = makeHub();
     const socket = new FakeSocket();
     pieces.surfaceFrames.handle(
@@ -140,7 +138,7 @@ describe('WsHub — host search frames', () => {
       },
       silentLogger,
     );
-    link.emit({
+    await link.emit({
       type: 'patch.host_search.done',
       searchId: 'srch1',
       ok: true,

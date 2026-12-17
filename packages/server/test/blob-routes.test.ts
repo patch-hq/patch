@@ -66,7 +66,7 @@ describe('blob routes', () => {
     registry.setDaemonKey({ hostId: 'd1', publicKey: user.publicKey, issuedAt: 1 });
     const built = await buildAll({ logger: false, registry, hostLink: link });
     if (opts.withChat !== false) {
-      link.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/tmp/chat' });
+      await link.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/tmp/chat' });
       await built.chatState.settled();
     }
     return built;
@@ -243,7 +243,7 @@ describe('blob routes', () => {
     const built = await boot(link);
     try {
       const body = [{ type: 'text', text: 'y'.repeat(9_000) }];
-      link.emit({
+      await link.emit({
         type: 'chat.tool_result',
         chatId: 'c1',
         callId: 'k1',

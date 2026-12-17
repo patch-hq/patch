@@ -381,7 +381,7 @@ describe('host files routes', () => {
     try {
       const sent: string[] = [];
       built.wsHub.onBroadcast((event) => sent.push(JSON.stringify(event)));
-      link.emit({
+      await link.emit({
         type: 'patch.host_files.response',
         requestId: 'orphan',
         hostId: 'd1',

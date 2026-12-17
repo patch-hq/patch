@@ -143,7 +143,7 @@ describe("audio relay: /audio/:sessionId routes to the session's own host", () =
     // is what actually listens for these; emitting earlier is emitting to no
     // one, since `InProcessHostLink.emit` delivers synchronously to
     // whatever is subscribed at the moment it is called.
-    hostLink.emit({
+    await hostLink.emit({
       type: 'host.host',
       voiceLocal: { whisper: false, parakeet: false, kokoro: false },
       voiceCatalog: {},
@@ -160,7 +160,7 @@ describe("audio relay: /audio/:sessionId routes to the session's own host", () =
       backends: [],
       components: [],
     } as unknown as WireEvent);
-    hostLink.emit({
+    await hostLink.emit({
       type: 'chat.spawned',
       chatId: CHAT_ID,
       hostId: HOST_ID,
@@ -365,7 +365,7 @@ describe('audio relay: tunnelled over the host link (no audioRelayHost declared)
 
     // This host reports NO audioRelayHost at all — the real-world default for
     // any host that isn't co-located with the server (config.ts).
-    hostLink.emit({
+    await hostLink.emit({
       type: 'host.host',
       voiceLocal: { whisper: false, parakeet: false, kokoro: false },
       voiceCatalog: {},
@@ -381,7 +381,7 @@ describe('audio relay: tunnelled over the host link (no audioRelayHost declared)
       backends: [],
       components: [],
     } as unknown as WireEvent);
-    hostLink.emit({
+    await hostLink.emit({
       type: 'chat.spawned',
       chatId: CHAT_ID,
       hostId: HOST_ID,
@@ -445,7 +445,7 @@ describe('audio relay: tunnelled over the host link (no audioRelayHost declared)
     // Down leg: the "daemon" (simulated) tunnels a binary PCM frame back; the
     // surface receives it as a real binary WS frame, not the JSON envelope.
     const pcm = Buffer.from(new Int16Array([1, 2, 3, -1]).buffer);
-    hostLink.emit(
+    await hostLink.emit(
       {
         type: 'patch.audio_relay.frame',
         sessionId,
@@ -467,7 +467,7 @@ describe('audio relay: tunnelled over the host link (no audioRelayHost declared)
     const clientLog = new MessageLog(client);
     const closePromise = waitClose(client);
     await waitOpen(client);
-    hostLink.emit(
+    await hostLink.emit(
       {
         type: 'patch.audio_relay.error',
         sessionId,
@@ -526,7 +526,10 @@ describe('audio relay: tunnelled over the host link (no audioRelayHost declared)
     const client = new WebSocket(`${serverUrl}${audioUrl}`);
     const clientLog = new MessageLog(client);
     await waitOpen(client);
-    hostLink.emit({ type: 'patch.audio_relay.ready', sessionId } as unknown as WireEvent, HOST_ID);
+    await hostLink.emit(
+      { type: 'patch.audio_relay.ready', sessionId } as unknown as WireEvent,
+      HOST_ID,
+    );
     await new Promise((r) => setTimeout(r, AUDIO_RELAY_READY_TIMEOUT_MS + 500));
     expect(client.readyState).toBe(WebSocket.OPEN);
     await expect(clientLog.next(200)).rejects.toThrow('timeout');
@@ -565,7 +568,7 @@ describe('audio relay: tunnelled over the host link (no audioRelayHost declared)
     const client = new WebSocket(`${serverUrl}${audioUrl}`);
     const closePromise = waitCloseFrame(client);
     await waitOpen(client);
-    hostLink.emit(
+    await hostLink.emit(
       {
         type: 'patch.audio_relay.close',
         sessionId,
@@ -583,7 +586,7 @@ describe('audio relay: tunnelled over the host link (no audioRelayHost declared)
     const client = new WebSocket(`${serverUrl}${audioUrl}`);
     const closePromise = waitCloseFrame(client);
     await waitOpen(client);
-    hostLink.emit(
+    await hostLink.emit(
       {
         type: 'patch.audio_relay.close',
         sessionId,

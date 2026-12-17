@@ -161,8 +161,8 @@ async function setup() {
     put: { id?: string; file: string; text: string }[],
     del: string[] = [],
   ) => hostLink.emit({ type: 'host.memory_up', hostId, project, put, del } as WireEvent, hostId);
-  const sync = (hostId: string, since: number, scope?: string) =>
-    hostLink.emit(
+  const sync = async (hostId: string, since: number, scope?: string) =>
+    await hostLink.emit(
       { type: 'host.memory_sync', hostId, since, ...(scope ? { scope } : {}) } as WireEvent,
       hostId,
     );

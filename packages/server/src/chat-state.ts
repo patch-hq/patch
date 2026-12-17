@@ -49,7 +49,7 @@ export interface ChatState {
   markHeldExpired(chatId: string, message: string): Promise<ChatStateEvent | null>;
 
   /** Re-derives status after something it reads changed. */
-  recompute(chatId: string): void;
+  recompute(chatId: string): Promise<void>;
   accountStatesChanged(): void;
   readMarkChanged(chatIds: readonly string[]): void;
   /** Reads every chat of the host again against where the host is now; resolves to those that changed. */

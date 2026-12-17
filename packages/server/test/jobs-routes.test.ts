@@ -15,6 +15,7 @@ import { JobStore } from '../src/jobs/store.js';
 import { JobLogs, JOB_LOG_MAX_LIMIT } from '../src/jobs/logs.js';
 import { JobListEntry, JobWithCounts } from '../src/jobs/types.js';
 import type { JobsInterface, Job, JobCreateBody, JobPatchBody } from '../src/jobs/types.js';
+import { observe } from './helpers/observe.js';
 
 const silentLogger = pino({ level: 'silent' });
 
@@ -296,7 +297,7 @@ describe('jobs REST routes', () => {
     const { built, jwt } = await bootstrap();
     try {
       // Seed the registry with a known chat so the gate is "warm".
-      built.chatRegistry.observe({
+      await observe(built.chatState, {
         type: 'chat.spawned',
         hostId: 'd1',
         chatId: 'real',
@@ -609,7 +610,7 @@ describe('jobs REST routes', () => {
         ),
       ).toBe(true);
 
-      built.chatRegistry.observe({
+      await observe(built.chatState, {
         type: 'chat.spawned',
         hostId: 'd1',
         chatId: 'real',
@@ -690,7 +691,7 @@ describe('jobs REST routes', () => {
   it('accepts a message action whose chatId IS present in a warm chat registry', async () => {
     const { built, jwt } = await bootstrap();
     try {
-      built.chatRegistry.observe({
+      await observe(built.chatState, {
         type: 'chat.spawned',
         hostId: 'd1',
         chatId: 'real',
@@ -841,7 +842,7 @@ describe('jobs REST routes', () => {
   it('POST + PATCH with action.message.chatId while the chat registry is still empty -> 503 transient', async () => {
     const { built, jwt } = await bootstrap();
     try {
-      // No `built.chatRegistry.observe(...)` call — the registry is still
+      // No `await observe(built.chatState, ...)` call — the registry is still
       // empty ("not seeded yet"), which is the TRANSIENT (retryable) gate,
       // distinct from a chatId that's simply unknown once the registry has
       // entries.
@@ -880,7 +881,7 @@ describe('jobs REST routes', () => {
   it('PATCH rejects action.message.chatId that is not in a WARM chat registry (400, not 503)', async () => {
     const { built, jwt } = await bootstrap();
     try {
-      built.chatRegistry.observe({
+      await observe(built.chatState, {
         type: 'chat.spawned',
         hostId: 'd1',
         chatId: 'real',
@@ -1174,7 +1175,7 @@ describe('jobs REST routes', () => {
     }
   });
 
-  describe('a bare registerJobRoutes harness (no chatRegistry / no jobLogs / a throwing JobsInterface)', () => {
+  describe('a bare registerJobRoutes harness (no jobLogs / a throwing JobsInterface)', () => {
     function fakeThrowingJobs(existing?: Job): JobsInterface {
       return {
         list: () => (existing ? [existing] : []),
@@ -1198,10 +1199,7 @@ describe('jobs REST routes', () => {
       };
     }
 
-    async function rawApp(
-      jobs: JobsInterface,
-      opts: { withChatRegistry?: boolean; withJobLogs?: boolean } = {},
-    ) {
+    async function rawApp(jobs: JobsInterface, opts: { withJobLogs?: boolean } = {}) {
       const registry = Registry.load(dir);
       const user = generateUserKeypair(() => new Uint8Array(32).fill(22));
       registry.bootstrapAccount({ keypair: user });
@@ -1218,43 +1216,17 @@ describe('jobs REST routes', () => {
         label: 'cli',
       });
       const app = Fastify();
-      const { ChatRegistry } = await import('../src/chat-registry.js');
       const { JobLogs } = await import('../src/jobs/logs.js');
       registerJobRoutes(app, {
         logger: silentLogger,
         registry,
         jobs,
-        ...(opts.withChatRegistry
-          ? { chatRegistry: new ChatRegistry({ logger: silentLogger }) }
-          : {}),
+        roster: { get: async () => undefined } as never,
         ...(opts.withJobLogs ? { jobLogs: new JobLogs(dir) } : {}),
       });
       await app.ready();
       return { app, jwt };
     }
-
-    it('without a chatRegistry dependency, action.message.chatId validation is skipped entirely', async () => {
-      const { app, jwt } = await rawApp(fakeThrowingJobs());
-      try {
-        // create() on this fake jobs interface always throws, but the point
-        // of this test is that we get PAST the chat-gate (no 503/400 from
-        // validateActionChatId) and reach the create() call at all — proven
-        // by the 500 (rethrown non-JobValidationError) rather than 503/400.
-        const res = await app.inject({
-          method: 'POST',
-          url: '/api/jobs',
-          headers: { authorization: `Bearer ${jwt}` },
-          payload: {
-            name: 'no-registry',
-            trigger: { type: 'cron', expression: '0 9 * * *' },
-            action: { type: 'message', chatId: 'anything-at-all', prompt: 'x' },
-          },
-        });
-        expect(res.statusCode).toBe(500);
-      } finally {
-        await app.close();
-      }
-    });
 
     it('POST: a non-JobValidationError thrown by jobs.create() is rethrown (500), not swallowed as a 400', async () => {
       const { app, jwt } = await rawApp(fakeThrowingJobs());

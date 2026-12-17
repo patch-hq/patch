@@ -69,20 +69,20 @@ describe("the inbound link's event gate", () => {
 });
 
 describe("the in-process link's event gate", () => {
-  it('passes a frame on, changed, and tells the gate the sender', () => {
+  it('passes a frame on, changed, and tells the gate the sender', async () => {
     const link = new InProcessHostLink();
     const heard: string[] = [];
     link.onEvent((e) => {
       if (e.type === 'chat.message') heard.push(e.content);
     });
-    link.emit(say('before any gate'));
+    await link.emit(say('before any gate'));
     const from: Array<string | null> = [];
     link.setEventGate((e, f) => {
       from.push(f);
       if (e.type !== 'chat.message') return e;
       return { ...e, content: `${e.content}!` };
     });
-    link.emit(say('hello'), 'd7');
+    await link.emit(say('hello'), 'd7');
     expect(heard).toEqual(['before any gate', 'hello!']);
     expect(from).toEqual(['d7']);
   });

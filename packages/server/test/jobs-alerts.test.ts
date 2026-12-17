@@ -201,7 +201,7 @@ describe('job alerts through a running server', () => {
       // The host refuses the fire.
       await built.cronScheduler.fireForTesting(jobId);
       const spawn = hostLink.sent.find((s) => s.event.type === 'chat.spawn_request')!.event as any;
-      hostLink.emit({
+      await hostLink.emit({
         type: 'chat.error',
         chatId: spawn.chatId,
         error: { code: 'chatgpt_login_required', message: 'sign in' },
@@ -227,7 +227,7 @@ describe('job alerts through a running server', () => {
       await built.cronScheduler.fireForTesting(jobId);
       const spawn2 = hostLink.sent.filter((s) => s.event.type === 'chat.spawn_request').at(-1)!
         .event as any;
-      hostLink.emit({
+      await hostLink.emit({
         type: 'chat.error',
         chatId: spawn2.chatId,
         error: { code: 'folder_not_found', message: 'nope' },

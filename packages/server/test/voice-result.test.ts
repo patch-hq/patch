@@ -105,8 +105,8 @@ describe('voice.result through the assembled server', () => {
   it('reaches the phone as a notification that opens the chat', async () => {
     const { built, link, sent } = await harness();
     try {
-      link.emit(spawned('c1'));
-      link.emit({
+      await link.emit(spawned('c1'));
+      await link.emit({
         type: 'voice.result',
         chatId: 'c1',
         message: 'Milk is on the list',
@@ -123,8 +123,8 @@ describe('voice.result through the assembled server', () => {
   it('a snoozed chat is silent, as it is for every other interrupt', async () => {
     const { built, link, sent } = await harness();
     try {
-      link.emit(spawned('c2'));
-      link.emit({
+      await link.emit(spawned('c2'));
+      await link.emit({
         type: 'chat.state',
         chatId: 'c2',
         hostId: 'd1',
@@ -138,7 +138,7 @@ describe('voice.result through the assembled server', () => {
         turnOrigin: 'user',
         snoozedUntil: Date.now() + 3_600_000,
       } as WireEvent);
-      link.emit({
+      await link.emit({
         type: 'voice.result',
         chatId: 'c2',
         message: 'Milk is on the list',

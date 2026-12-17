@@ -99,7 +99,7 @@ export function buildHubArea(
     },
     userWaiting: (chatId) => notifications.chatCompletionNotifier.userWaiting(chatId),
     inject: (event) => hostLink.injectHostEvent(event),
-    onOwedChange: (chatId) => chatState.recompute(chatId),
+    onOwedChange: (chatId) => void chatState.recompute(chatId),
     // A message nobody picked up in time is said in its chat now, and in the
     // host's own record when it is back: never dropped in silence.
     expired: (chatId, event, heldAt) => {
@@ -135,7 +135,9 @@ export function buildHubArea(
   // The server alone decides a chat's status: the registry applies each host
   // frame's facts before anything else sees it, so every reader downstream gets
   // the server's status, never a host's.
-  hostLink.setEventGate?.((event) => {
+  hostLink.setEventGate?.(async (event) => {
+    const chatId = (event as { chatId?: unknown }).chatId;
+    if (typeof chatId === 'string') await chatState.open(chatId);
     const gated = chatState.gate(event);
     const out = serverQueue.gate(gated);
     chatState.markApplied(gated, out);

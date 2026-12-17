@@ -23,7 +23,11 @@ describe('e2e goal draft over the real server↔host path', () => {
       payload: { hostId: h.hostId, folder: h.folder },
     });
     const chatId = (spawned.json() as { chatId: string }).chatId;
-    await until(() => h!.built.chatRegistry.get(chatId) !== undefined, 5000, 'chat registered');
+    await until(
+      async () => (await h!.built.chatState.open(chatId)) !== undefined,
+      5000,
+      'chat registered',
+    );
 
     const res = await h.built.app.inject({
       method: 'POST',
@@ -33,7 +37,7 @@ describe('e2e goal draft over the real server↔host path', () => {
     });
     expect(res.statusCode).toBe(502);
     expect((res.json() as { error: string }).error).toMatch(/no conversation/);
-    expect(h.built.chatRegistry.get(chatId)?.snoozedUntil ?? null).toBeNull();
+    expect((await h.built.chatState.open(chatId))?.snoozedUntil ?? null).toBeNull();
   });
 
   it('404s an unknown chat', async () => {

@@ -11,8 +11,7 @@ import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
-import { listChats } from './helpers/list-chats.js';
-import { ChatRegistry } from '../src/chat-registry.js';
+import { stateRig, type StateRig } from './helpers/chat-state-rig.js';
 
 const T0 = 1_700_000_000_000;
 
@@ -20,11 +19,11 @@ function silentLogger() {
   return { warn: () => undefined };
 }
 
-function seeded(now: () => number): ChatRegistry {
-  const reg = new ChatRegistry({ logger: silentLogger(), now });
-  reg.observe({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/x' });
-  reg.observe({ type: 'chat.spawned', hostId: 'd1', chatId: 'c2', folder: '/y' });
-  reg.observe({
+async function seeded(now: () => number): Promise<StateRig> {
+  const reg = await stateRig({ now });
+  await reg.observe({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/x' });
+  await reg.observe({ type: 'chat.spawned', hostId: 'd1', chatId: 'c2', folder: '/y' });
+  await reg.observe({
     type: 'chat.state',
     permissionMode: 'bypassPermissions',
     chatId: 'c2',
@@ -36,10 +35,10 @@ function seeded(now: () => number): ChatRegistry {
   return reg;
 }
 
-describe('ChatRegistry snooze filtering', () => {
-  it('hides a chat snoozed into the future and lists it under snoozedOnly', () => {
-    const reg = seeded(() => T0);
-    reg.observe({
+describe('StateRig snooze filtering', () => {
+  it('hides a chat snoozed into the future and lists it under snoozedOnly', async () => {
+    const reg = await seeded(() => T0);
+    await reg.observe({
       type: 'chat.state',
       permissionMode: 'bypassPermissions',
       chatId: 'c1',
@@ -50,14 +49,14 @@ describe('ChatRegistry snooze filtering', () => {
       snoozedUntil: T0 + 60_000,
     });
     expect(reg.get('c1')?.snoozedUntil).toBe(T0 + 60_000);
-    expect(listChats(reg).map((c) => c.chatId)).toEqual(['c2']);
-    expect(listChats(reg, { section: 'snoozed' }).map((c) => c.chatId)).toEqual(['c1']);
+    expect((await reg.list()).map((c) => c.chatId)).toEqual(['c2']);
+    expect((await reg.list({ section: 'snoozed' })).map((c) => c.chatId)).toEqual(['c1']);
   });
 
-  it('a snooze that has LAPSED is listed as active again, with no event needed', () => {
+  it('a snooze that has LAPSED is listed as active again, with no event needed', async () => {
     let now = T0;
-    const reg = seeded(() => now);
-    reg.observe({
+    const reg = await seeded(() => now);
+    await reg.observe({
       type: 'chat.state',
       permissionMode: 'bypassPermissions',
       chatId: 'c1',
@@ -67,15 +66,15 @@ describe('ChatRegistry snooze filtering', () => {
       folder: '/x',
       snoozedUntil: T0 + 60_000,
     });
-    expect(listChats(reg).map((c) => c.chatId)).toEqual(['c2']);
+    expect((await reg.list()).map((c) => c.chatId)).toEqual(['c2']);
     now = T0 + 60_001;
-    expect(listChats(reg).map((c) => c.chatId)).toContain('c1');
-    expect(listChats(reg, { section: 'snoozed' })).toEqual([]);
+    expect((await reg.list()).map((c) => c.chatId)).toContain('c1');
+    expect(await reg.list({ section: 'snoozed' })).toEqual([]);
   });
 
-  it('a null snoozedUntil on a later chat.state clears the snooze', () => {
-    const reg = seeded(() => T0);
-    reg.observe({
+  it('a null snoozedUntil on a later chat.state clears the snooze', async () => {
+    const reg = await seeded(() => T0);
+    await reg.observe({
       type: 'chat.state',
       permissionMode: 'bypassPermissions',
       chatId: 'c1',
@@ -85,7 +84,7 @@ describe('ChatRegistry snooze filtering', () => {
       folder: '/x',
       snoozedUntil: T0 + 60_000,
     });
-    reg.observe({
+    await reg.observe({
       type: 'chat.state',
       permissionMode: 'bypassPermissions',
       chatId: 'c1',
@@ -96,12 +95,12 @@ describe('ChatRegistry snooze filtering', () => {
       snoozedUntil: null,
     });
     expect(reg.get('c1')?.snoozedUntil).toBe(null);
-    expect(listChats(reg).map((c) => c.chatId)).toContain('c1');
+    expect((await reg.list()).map((c) => c.chatId)).toContain('c1');
   });
 
-  it('an ABSENT snoozedUntil field never wipes a known snooze (back-compat)', () => {
-    const reg = seeded(() => T0);
-    reg.observe({
+  it('an ABSENT snoozedUntil field never wipes a known snooze (back-compat)', async () => {
+    const reg = await seeded(() => T0);
+    await reg.observe({
       type: 'chat.state',
       permissionMode: 'bypassPermissions',
       chatId: 'c1',
@@ -111,7 +110,7 @@ describe('ChatRegistry snooze filtering', () => {
       folder: '/x',
       snoozedUntil: T0 + 60_000,
     });
-    reg.observe({
+    await reg.observe({
       type: 'chat.state',
       permissionMode: 'bypassPermissions',
       chatId: 'c1',
@@ -163,7 +162,7 @@ describe('POST /api/chats/:id/snooze', () => {
     const hostLink = new InProcessHostLink();
     const built = await buildAll({ logger: false, registry, hostLink, spawnErrorWaitMs: 50 });
     try {
-      hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/x' });
+      await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/x' });
       await fn({ app: built.app, hostLink, jwt });
     } finally {
       await built.app.close();
@@ -227,7 +226,7 @@ describe('POST /api/chats/:id/snooze', () => {
   it('GET /api/chats?snoozed=only returns only snoozed chats; a bogus value is 400', async () => {
     await withApp(async ({ app, hostLink, jwt }) => {
       const until = Date.now() + 60_000;
-      hostLink.emit({
+      await hostLink.emit({
         type: 'chat.state',
         permissionMode: 'bypassPermissions',
         chatId: 'c1',
@@ -237,7 +236,7 @@ describe('POST /api/chats/:id/snooze', () => {
         folder: '/x',
         snoozedUntil: until,
       });
-      hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c2', folder: '/y' });
+      await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c2', folder: '/y' });
       const only = await app.inject({
         method: 'GET',
         url: '/api/chats?snoozed=only',
@@ -270,7 +269,7 @@ describe('POST /api/chats/:id/snooze', () => {
   it('GET /api/chats?snoozed=include returns active + snoozed, each carrying snoozedUntil', async () => {
     await withApp(async ({ app, hostLink, jwt }) => {
       const until = Date.now() + 60_000;
-      hostLink.emit({
+      await hostLink.emit({
         type: 'chat.state',
         permissionMode: 'bypassPermissions',
         chatId: 'c1',
@@ -280,7 +279,7 @@ describe('POST /api/chats/:id/snooze', () => {
         folder: '/x',
         snoozedUntil: until,
       });
-      hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c2', folder: '/y' });
+      await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c2', folder: '/y' });
 
       const res = await app.inject({
         method: 'GET',

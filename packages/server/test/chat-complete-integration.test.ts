@@ -192,8 +192,11 @@ describe('chat completion — real server, real desktop socket', () => {
    * `settle` is merged into the settling frame, so a test can send the turn's
    * own closing text the way a host does (spec/09 § What the message says).
    */
-  function completeATurn(chatId: string, settle: Record<string, unknown> = {}): void {
-    link.emit({
+  async function completeATurn(
+    chatId: string,
+    settle: Record<string, unknown> = {},
+  ): Promise<void> {
+    await link.emit({
       type: 'chat.spawned',
       chatId,
       hostId: 'd1',

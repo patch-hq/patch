@@ -37,7 +37,7 @@ describe('jobs RPC bridge', () => {
           action: { type: 'spawn', hostId: 'd1', folder: '/work', prompt: 'check' },
         },
       };
-      link.emit(request);
+      await link.emit(request);
       // Server should have replied via link.send.
       const reply = link.sent.find(
         (s) => s.event.type === 'patch.jobs.response' && s.event.requestId === 'r-1',
@@ -59,7 +59,7 @@ describe('jobs RPC bridge', () => {
     const link = new InProcessHostLink();
     const built = await buildAll({ logger: false, registry, hostLink: link });
     try {
-      link.emit({
+      await link.emit({
         type: 'patch.jobs.request',
         requestId: 'r-2',
         op: 'get',
@@ -87,7 +87,7 @@ describe('jobs RPC bridge', () => {
     const link = new InProcessHostLink();
     const built = await buildAll({ logger: false, registry, hostLink: link });
     try {
-      link.emit({
+      await link.emit({
         type: 'patch.jobs.request',
         requestId: 'r-cron',
         op: 'create',
@@ -116,7 +116,7 @@ describe('jobs RPC bridge', () => {
     const link = new InProcessHostLink();
     const built = await buildAll({ logger: false, registry, hostLink: link });
     try {
-      link.emit({
+      await link.emit({
         type: 'patch.jobs.request',
         requestId: 'r-jsonata',
         op: 'create',
@@ -145,7 +145,7 @@ describe('jobs RPC bridge', () => {
     const link = new InProcessHostLink();
     const built = await buildAll({ logger: false, registry, hostLink: link });
     try {
-      link.emit({
+      await link.emit({
         type: 'patch.jobs.request',
         requestId: 'r-3',
         op: 'create',

@@ -1,7 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { ChatLogStore } from '../../src/chat-log-store.js';
 import { RECORD_WRITE } from '../../src/record-apply.js';
 import { toRow } from '../../src/record-rows.js';
 import { exportJsonl } from '../../src/migration/export.js';
@@ -34,12 +33,16 @@ describe('the rollback export', () => {
     const first = await exportJsonl(db, logDir());
     expect(first).toMatchObject({ chats: 2, events: 3 });
 
-    const old = new ChatLogStore({ dataDir: account(), logger: { warn: () => undefined } });
-    const events = old.read('a', -1) as Array<{ seq: number; content?: string }>;
-    expect(events.map((e) => e.seq)).toEqual([0, 1, 2, 3]);
-    expect(events.find((e) => e.seq === 1)?.content).toBe('rewritten');
-    expect(old.parentOf('a')).toBe('p');
-    expect(old.read('fresh', -1)).toHaveLength(1);
+    const lines = (chatId: string) =>
+      readFileSync(join(logDir(), `${chatId}.jsonl`), 'utf8')
+        .split('\n')
+        .filter(Boolean)
+        .map((l) => JSON.parse(l) as { seq?: number; content?: string; parent?: string });
+    const bySeq = new Map(lines('a').flatMap((l) => (l.seq === undefined ? [] : [[l.seq, l]])));
+    expect([...bySeq.keys()].sort()).toEqual([0, 1, 2, 3]);
+    expect(bySeq.get(1)?.content).toBe('rewritten');
+    expect(lines('a').some((l) => l.parent === 'p')).toBe(true);
+    expect(lines('fresh')).toHaveLength(1);
     expect(readFileSync(join(logDir(), 'fresh.jsonl'), 'utf8')).toContain('message 0 of fresh');
   });
 

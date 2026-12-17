@@ -46,7 +46,10 @@ export type HostEventHandler = (
 ) => HostFrameVerdict | Promise<HostFrameVerdict>;
 
 /** The gate sees every frame a host sends before any handler and returns what to pass on. */
-export type HostEventGate = (event: WireEvent, fromHostId: string | null) => WireEvent;
+export type HostEventGate = (
+  event: WireEvent,
+  fromHostId: string | null,
+) => WireEvent | Promise<WireEvent>;
 
 export interface HostLink {
   /**
@@ -650,7 +653,7 @@ export class InboundHostLink implements HostLink {
       // about one is not recorded.
       return { why: 'a thread this host does not run', done: null };
     }
-    const gated = this.eventGate ? this.eventGate(event, hostId) : event;
+    const gated = this.eventGate ? await this.eventGate(event, hostId) : event;
     await this.opts.ingest.prepare(gated);
     const { refused, pending } = fanOut(this.eventHandlers, gated, hostId, (err) =>
       this.opts.logger.error(

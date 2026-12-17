@@ -4,6 +4,7 @@
 // archives its chats through their hosts; a spawn naming a task files the new
 // chat under it and never shows the host the field.
 
+import { observe } from './helpers/observe.js';
 import { describe, it, expect } from 'vitest';
 import {
   mkdirSync,
@@ -82,15 +83,15 @@ async function setUp(): Promise<TestCtx> {
   return { dir, user, registry, hostLink, built, url, clientFor, restJwt };
 }
 
-function seedChat(
+async function seedChat(
   ctx: TestCtx,
   chatId: string,
   status: 'active' | 'archived' | 'deleted',
   activity: 'idle' | 'running' = 'idle',
-): void {
-  const reg = ctx.built.chatRegistry;
-  reg.observe({ type: 'chat.spawned', hostId: 'd1', chatId, folder: '/x' });
-  reg.observe({
+): Promise<void> {
+  const reg = { observe: (e: object) => observe(ctx.built.chatState, e) };
+  await reg.observe({ type: 'chat.spawned', hostId: 'd1', chatId, folder: '/x' });
+  await reg.observe({
     type: 'chat.state',
     permissionMode: 'bypassPermissions',
     chatId,
@@ -387,8 +388,8 @@ describe('tasks — surface → server → every surface', () => {
     try {
       ctx.built.tasks.apply({ kind: 'area.create', id: 'a1', name: 'Home' });
       ctx.built.tasks.apply({ kind: 'task.create', id: 't1', areaId: 'a1', name: 'Veg patch' });
-      seedChat(ctx, 'c1', 'active');
-      seedChat(ctx, 'c2', 'active');
+      await seedChat(ctx, 'c1', 'active');
+      await seedChat(ctx, 'c2', 'active');
       ctx.built.tasks.apply({ kind: 'chat.assign', chatId: 'c1', taskId: 't1' });
       ctx.built.tasks.apply({ kind: 'chat.assign', chatId: 'c2', taskId: 't1' });
       const a = await ctx.clientFor('srf-a');
@@ -416,10 +417,10 @@ describe('tasks — surface → server → every surface', () => {
     try {
       ctx.built.tasks.apply({ kind: 'area.create', id: 'a1', name: 'Home' });
       ctx.built.tasks.apply({ kind: 'task.create', id: 't1', areaId: 'a1', name: 'Veg patch' });
-      seedChat(ctx, 'live', 'active');
-      seedChat(ctx, 'busy', 'active', 'running');
-      seedChat(ctx, 'binned', 'deleted');
-      seedChat(ctx, 'old', 'archived');
+      await seedChat(ctx, 'live', 'active');
+      await seedChat(ctx, 'busy', 'active', 'running');
+      await seedChat(ctx, 'binned', 'deleted');
+      await seedChat(ctx, 'old', 'archived');
       for (const chatId of ['live', 'busy', 'binned', 'old', 'ghost']) {
         ctx.built.tasks.apply({ kind: 'chat.assign', chatId, taskId: 't1' });
       }

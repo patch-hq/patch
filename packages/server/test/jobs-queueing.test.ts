@@ -120,11 +120,11 @@ describe('job queueing modes', () => {
     await disp.dispatch(job, { id: 'b' }, 'webhook');
     await disp.dispatch(job, { id: 'a' }, 'webhook');
     const [chatA, chatB] = spawned() as [string, string];
-    link.emit(stateEvent(chatB, 'running'));
-    link.emit(stateEvent(chatB, 'idle'));
+    await link.emit(stateEvent(chatB, 'running'));
+    await link.emit(stateEvent(chatB, 'idle'));
     expect(spawned()).toHaveLength(2); // b finishing frees nothing for a
-    link.emit(stateEvent(chatA, 'running'));
-    link.emit(stateEvent(chatA, 'idle'));
+    await link.emit(stateEvent(chatA, 'running'));
+    await link.emit(stateEvent(chatA, 'idle'));
     await disp.settled();
     expect(spawned()).toHaveLength(3);
   });

@@ -37,7 +37,6 @@ import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
 import pino from 'pino';
 import { PresenceTracker } from '../src/presence.js';
-import { ChatRegistry } from '../src/chat-registry.js';
 import { newPieces } from './helpers/new-hub.js';
 
 interface Harness {
@@ -207,7 +206,6 @@ describe('WS hub — plain-forward event types (pin/archive/stop/etc.)', () => {
       registry,
       presence: new PresenceTracker(),
       hostLink,
-      chatRegistry: new ChatRegistry(),
       idGenerator: () => 'id-1',
     });
     expect(() => {
@@ -377,7 +375,7 @@ describe('WS hub — lastClaudeAccount replay on late-joining surfaces', () => {
     const h = await startServer({ registry });
     try {
       // Emit BEFORE any surface connects.
-      h.hostLink.emit({
+      await h.hostLink.emit({
         type: 'host.account',
         hostId: 'd1',
         backendId: 'claude-code',
@@ -436,10 +434,13 @@ describe('WS hub — a host gone silent mid-turn (spec/12 § Chat status)', () =
   });
 
   /** A spawned chat with a turn open, as a host reports it. */
-  const runningChat = (h: { hostLink: { emit(e: WireEvent): void } }, chatId: string): void => {
-    h.hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId, folder: '/work' });
-    h.hostLink.emit(turnStarted(chatId));
-    h.hostLink.emit({
+  const runningChat = async (
+    h: { hostLink: { emit(e: WireEvent): void } },
+    chatId: string,
+  ): Promise<void> => {
+    await h.hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId, folder: '/work' });
+    await h.hostLink.emit(turnStarted(chatId));
+    await h.hostLink.emit({
       type: 'chat.state',
       permissionMode: 'bypassPermissions',
       chatId,
@@ -521,7 +522,7 @@ describe('WS hub — a host gone silent mid-turn (spec/12 § Chat status)', () =
       expect(states.map((s) => s.chatStatus?.state)).toEqual(['host_offline']);
       // The host comes back and speaks for the chat: its turn is still open.
       h.hostLink.setStatus('online');
-      h.hostLink.emit(turnStarted('chat-g'));
+      await h.hostLink.emit(turnStarted('chat-g'));
       await new Promise((r) => setTimeout(r, 30));
       expect(states.at(-1)?.chatStatus?.state).toBe('running');
       await c.close();
@@ -564,8 +565,8 @@ describe('WS hub — onHostEvent edge cases', () => {
     registry.bootstrapAccount({ keypair: user });
     const h = await startServer({ registry });
     try {
-      expect(() => {
-        h.hostLink.emit({
+      expect(async () => {
+        await h.hostLink.emit({
           type: 'chat.input_ack',
           chatId: 'chat-ghost',
           localId: 'L1',
@@ -590,7 +591,7 @@ describe('WS hub — onHostEvent edge cases', () => {
       const bSeen: unknown[] = [];
       a.on('host.account', (e) => aSeen.push(e));
       b.on('host.account', (e) => bSeen.push(e));
-      h.hostLink.emit({
+      await h.hostLink.emit({
         type: 'host.account',
         hostId: 'd1',
         backendId: 'claude-code',
@@ -722,7 +723,6 @@ describe('WS hub — introspection + direct send helpers', () => {
       registry,
       presence: new PresenceTracker(),
       hostLink,
-      chatRegistry: new ChatRegistry(),
       idGenerator: () => 'id-1',
     });
     const throwingSocket = {

@@ -11,7 +11,6 @@ import { DEFAULT_VOICE_AGENT } from '@patch/wire/audio';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
-import { ChatRegistry } from '../src/chat-registry.js';
 import {
   mintVoiceToken,
   verifyVoiceToken,
@@ -33,6 +32,13 @@ function signRawClaims(secret: string, claimsBytes: Buffer): string {
   const sig = createHmac('sha256', secret).update(claimsB64).digest();
   return `${claimsB64}.${b64url(sig)}`;
 }
+
+/** A roster that holds the chats named, each on host d1. */
+const knownChats = (...ids: string[]) =>
+  ({
+    get: async (chatId: string) =>
+      ids.includes(chatId) ? { chatId, hostId: 'd1', folder: `/tmp/${chatId}` } : undefined,
+  }) as never;
 
 describe('mintVoiceToken / verifyVoiceToken', () => {
   it('round-trips a freshly minted token', () => {
@@ -181,7 +187,7 @@ describe('POST /api/voice/token', () => {
     });
     // Seed a real chat into the in-process ChatRegistry so the mint route
     // (E1-d1) sees 'c1' as an existing chat. Without this, every mint 404s.
-    hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/tmp/c1' });
+    await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/tmp/c1' });
     const credential = await mintSurfaceCredential({
       userPrivateKey: user.privateKey,
       surfaceId: 'srf-web-1',
@@ -394,13 +400,12 @@ describe('POST /api/voice/token', () => {
     const user = generateUserKeypair(() => new Uint8Array(32).fill(78));
     const registry = Registry.load(dir);
     registry.bootstrapAccount({ keypair: user });
-    const chatRegistry = new ChatRegistry();
-    chatRegistry.observe({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/tmp/c1' });
+    const roster = knownChats('c1');
     const app = Fastify({ logger: false });
     registerVoiceTokenRoute(app, {
       logger: { warn: () => undefined, info: () => undefined } as unknown as import('pino').Logger,
       registry,
-      chatRegistry,
+      roster,
       internalToken: SECRET,
       isHostOnline: () => true,
       recordSessionHost: () => undefined,
@@ -510,7 +515,7 @@ describe('POST /api/voice/token', () => {
     registerVoiceTokenRoute(app, {
       logger: { warn: () => undefined, info: () => undefined } as unknown as import('pino').Logger,
       registry: stubRegistry,
-      chatRegistry: new ChatRegistry(),
+      roster: knownChats(),
       internalToken: SECRET,
       isHostOnline: () => true,
       recordSessionHost: () => undefined,
@@ -542,13 +547,12 @@ describe('POST /api/voice/token', () => {
       label: 'browser',
       issuedAt: 1,
     });
-    const chatRegistry = new ChatRegistry();
-    chatRegistry.observe({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/tmp/c1' });
+    const roster = knownChats('c1');
     const app = Fastify({ logger: false });
     registerVoiceTokenRoute(app, {
       logger: { warn: () => undefined, info: () => undefined } as unknown as import('pino').Logger,
       registry,
-      chatRegistry,
+      roster,
       internalToken: SECRET,
       isHostOnline: () => true,
       recordSessionHost: () => undefined,

@@ -116,7 +116,7 @@ describe('notification REST', () => {
       expect(
         (await built.app.inject({ method: 'GET', url: '/api/notifications' })).statusCode,
       ).toBe(401);
-      hostLink.emit({
+      await hostLink.emit({
         type: 'notify',
         chatId: 'chat-a',
         message: 'washing done',
@@ -124,7 +124,7 @@ describe('notification REST', () => {
         deepLink: 'x://y',
         channel: 'speakers',
       });
-      hostLink.emit({
+      await hostLink.emit({
         type: 'notify',
         chatId: 'chat-a',
         message: 'ring',
@@ -173,7 +173,7 @@ describe('notification REST', () => {
   it('tells the user when a phone.control command finds no phone connected', async () => {
     const { jwt, built, hostLink } = await boot();
     try {
-      hostLink.emit({
+      await hostLink.emit({
         type: 'phone.control',
         chatId: 'chat-a',
         command: { kind: 'media', action: 'pause' },

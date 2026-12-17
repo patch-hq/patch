@@ -77,11 +77,11 @@ describe('composer attachments', () => {
     const storeRequests: Extract<WireEvent, { type: 'patch.attachment.store_request' }>[] = [];
     // Simulate the host: respond to every store_request the server sends.
     const origSend = hostLink.send.bind(hostLink);
-    hostLink.send = (surfaceId: string, event: WireEvent): void => {
+    hostLink.send = async (surfaceId: string, event: WireEvent): Promise<void> => {
       origSend(surfaceId, event);
       if (event.type === 'patch.attachment.store_request') storeRequests.push(event);
       if (event.type === 'patch.attachment.store_request' && hostReply) {
-        hostLink.emit(
+        await hostLink.emit(
           hostOk
             ? {
                 type: 'patch.attachment.store_response',
@@ -100,7 +100,7 @@ describe('composer attachments', () => {
     };
     const built = await buildAll({ logger: opts.logger ?? false, registry, hostLink });
     // Seed a chat so the route sees it as existing.
-    hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/tmp/chat' });
+    await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/tmp/chat' });
     const credential = await mintSurfaceCredential({
       userPrivateKey: user.privateKey,
       surfaceId: 'srf-web-1',
@@ -724,7 +724,7 @@ describe('composer attachments', () => {
   it('ignores a patch.attachment.store_response frame with an unmatched requestId', async () => {
     const { built, hostLink } = await makeApp();
     try {
-      hostLink.emit({
+      await hostLink.emit({
         type: 'patch.attachment.store_response',
         requestId: 'no-such-request-id',
         ok: true,
@@ -743,10 +743,10 @@ describe('composer attachments', () => {
     registry.bootstrapAccount({ keypair: user });
     const hostLink = new InProcessHostLink();
     const origSend = hostLink.send.bind(hostLink);
-    hostLink.send = (surfaceId: string, event: WireEvent): void => {
+    hostLink.send = async (surfaceId: string, event: WireEvent): Promise<void> => {
       origSend(surfaceId, event);
       if (event.type === 'patch.attachment.store_request') {
-        hostLink.emit({
+        await hostLink.emit({
           type: 'patch.attachment.store_response',
           requestId: event.requestId,
           ok: false,
@@ -755,7 +755,7 @@ describe('composer attachments', () => {
       }
     };
     const built = await buildAll({ logger: false, registry, hostLink });
-    hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/tmp/chat' });
+    await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/tmp/chat' });
     const credential = await mintSurfaceCredential({
       userPrivateKey: user.privateKey,
       surfaceId: 'srf-web-1',
@@ -785,10 +785,10 @@ describe('composer attachments', () => {
     registry.bootstrapAccount({ keypair: user });
     const hostLink = new InProcessHostLink();
     const origSend = hostLink.send.bind(hostLink);
-    hostLink.send = (surfaceId: string, event: WireEvent): void => {
+    hostLink.send = async (surfaceId: string, event: WireEvent): Promise<void> => {
       origSend(surfaceId, event);
       if (event.type === 'patch.attachment.store_request') {
-        hostLink.emit({
+        await hostLink.emit({
           type: 'patch.attachment.store_response',
           requestId: event.requestId,
           ok: false,
@@ -797,7 +797,7 @@ describe('composer attachments', () => {
       }
     };
     const built = await buildAll({ logger: false, registry, hostLink });
-    hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/tmp/chat' });
+    await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/tmp/chat' });
     const credential = await mintSurfaceCredential({
       userPrivateKey: user.privateKey,
       surfaceId: 'srf-web-1',

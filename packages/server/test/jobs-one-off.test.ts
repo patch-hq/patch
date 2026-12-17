@@ -201,7 +201,7 @@ describe('one-off jobs', () => {
         const chatId = await dispatchOnce();
         expect(store.get(jobId)?.expiredAt).toBeUndefined();
 
-        link.emit({ type: 'chat.spawned', chatId, hostId: 'd1', folder: '/work' });
+        await link.emit({ type: 'chat.spawned', chatId, hostId: 'd1', folder: '/work' });
 
         const after = store.get(jobId);
         expect(after?.enabled).toBe(false);
@@ -218,7 +218,7 @@ describe('one-off jobs', () => {
         const jobId = store.list()[0]!.id;
         const chatId = await dispatchOnce();
 
-        link.emit({
+        await link.emit({
           type: 'chat.error',
           chatId,
           error: { code: 'folder_not_found', message: 'no such folder: /work' },
@@ -239,7 +239,7 @@ describe('one-off jobs', () => {
       try {
         const jobId = store.list()[0]!.id;
         const chatId = await dispatchOnce();
-        link.emit({ type: 'chat.spawned', chatId, hostId: 'd1', folder: '/work' });
+        await link.emit({ type: 'chat.spawned', chatId, hostId: 'd1', folder: '/work' });
 
         const after = store.get(jobId);
         expect(after?.enabled).toBe(true);
@@ -260,13 +260,13 @@ describe('one-off jobs', () => {
         const chatB = await dispatchOnce();
         expect(chatA).not.toBe(chatB);
 
-        link.emit({ type: 'chat.spawned', chatId: chatA, hostId: 'd1', folder: '/work' });
+        await link.emit({ type: 'chat.spawned', chatId: chatA, hostId: 'd1', folder: '/work' });
         const firstStamp = store.get(jobId)?.expiredAt;
         expect(firstStamp).toBe(now);
 
         // Time moves on; the second settle must not re-stamp.
         now += 60_000;
-        link.emit({ type: 'chat.spawned', chatId: chatB, hostId: 'd1', folder: '/work' });
+        await link.emit({ type: 'chat.spawned', chatId: chatB, hostId: 'd1', folder: '/work' });
 
         expect(store.get(jobId)?.expiredAt).toBe(firstStamp);
         expect(store.get(jobId)?.enabled).toBe(false);
@@ -283,8 +283,8 @@ describe('one-off jobs', () => {
         const jobId = store.list()[0]!.id;
         const chatA = await dispatchOnce();
         const chatB = await dispatchOnce();
-        link.emit({ type: 'chat.spawned', chatId: chatA, hostId: 'd1', folder: '/work' });
-        link.emit({ type: 'chat.spawned', chatId: chatB, hostId: 'd1', folder: '/work' });
+        await link.emit({ type: 'chat.spawned', chatId: chatA, hostId: 'd1', folder: '/work' });
+        await link.emit({ type: 'chat.spawned', chatId: chatB, hostId: 'd1', folder: '/work' });
 
         const runs = logs.readRuns(jobId);
         expect(runs).toHaveLength(2);

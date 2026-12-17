@@ -44,16 +44,21 @@ describe('fork points come from the server record', () => {
     const client = new WireTestClient({ url, auth: jwt });
     await client.connect();
     await client.waitFor('host.online');
-    link.emit({ type: 'chat.spawned', chatId: 'c1', hostId: 'd1', folder: '/w' } as WireEvent);
+    await link.emit({
+      type: 'chat.spawned',
+      chatId: 'c1',
+      hostId: 'd1',
+      folder: '/w',
+    } as WireEvent);
     // The record: a user turn, the provider's reply (with its own id), a second user turn.
-    link.emit({
+    await link.emit({
       type: 'chat.message',
       chatId: 'c1',
       role: 'user',
       content: 'one',
       seq: 0,
     } as WireEvent);
-    link.emit({
+    await link.emit({
       type: 'chat.message',
       chatId: 'c1',
       role: 'assistant',
@@ -61,7 +66,7 @@ describe('fork points come from the server record', () => {
       seq: 1,
       nativeRef: ref('msg-1'),
     } as WireEvent);
-    link.emit({
+    await link.emit({
       type: 'chat.message',
       chatId: 'c1',
       role: 'user',

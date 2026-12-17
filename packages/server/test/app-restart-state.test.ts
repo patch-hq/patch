@@ -81,7 +81,7 @@ describe('the app after a restart', () => {
     const slot = leaveBehind({ activity: 'idle', workedAt: ACQUIRED + 5_000 });
     const { built, link } = await boot();
     try {
-      expect(built.chatRegistry.get('c1')?.chatStatus?.state).toBe('idle');
+      expect((await built.chatState.open('c1'))?.chatStatus?.state).toBe('idle');
       link.setStatus('offline');
       link.setStatus('online');
       expect(existsSync(slot)).toBe(false);
@@ -104,11 +104,11 @@ describe('the app after a restart', () => {
 
   it('writes the mirror out when it shuts down', async () => {
     const { built, link } = await boot();
-    link.emit({ type: 'chat.spawned', chatId: 'c9', hostId: 'd1', folder: '/w' });
+    await link.emit({ type: 'chat.spawned', chatId: 'c9', hostId: 'd1', folder: '/w' });
     await built.app.close();
     const again = await boot(false);
     try {
-      expect(again.built.chatRegistry.get('c9')).toBeDefined();
+      expect(await again.built.chatState.open('c9')).toBeDefined();
     } finally {
       await again.built.app.close();
     }

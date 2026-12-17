@@ -73,10 +73,14 @@ const state = (chatId: string, over: Record<string, unknown>): WireEvent =>
   }) as WireEvent;
 
 /** Every way a chat can try to reach the user, in the order a host emits them. */
-function everything(link: InProcessHostLink, chatId: string, over: Record<string, unknown>): void {
+async function everything(
+  link: InProcessHostLink,
+  chatId: string,
+  over: Record<string, unknown>,
+): Promise<void> {
   // Permission block.
-  link.emit(state(chatId, { activity: 'running', ...over }));
-  link.emit({
+  await link.emit(state(chatId, { activity: 'running', ...over }));
+  await link.emit({
     type: 'chat.permission_request',
     chatId,
     requestId: `req-${chatId}`,
@@ -84,13 +88,13 @@ function everything(link: InProcessHostLink, chatId: string, over: Record<string
     seq: 3,
     ts: 0,
   } as WireEvent);
-  link.emit(state(chatId, { activity: 'awaiting-permission', ...over }));
+  await link.emit(state(chatId, { activity: 'awaiting-permission', ...over }));
   // Finish.
-  link.emit(state(chatId, { activity: 'running', ...over }));
-  link.emit(state(chatId, { activity: 'idle', turnSummary: 'all done', ...over }));
+  await link.emit(state(chatId, { activity: 'running', ...over }));
+  await link.emit(state(chatId, { activity: 'idle', turnSummary: 'all done', ...over }));
   // Error.
-  link.emit(state(chatId, { activity: 'running', ...over }));
-  link.emit(
+  await link.emit(state(chatId, { activity: 'running', ...over }));
+  await link.emit(
     state(chatId, {
       activity: 'errored',
       lastError: { code: 'unknown', message: 'API Error: 500', at: 1 },
@@ -98,16 +102,16 @@ function everything(link: InProcessHostLink, chatId: string, over: Record<string
     }),
   );
   // patch_surface. (patch_notify / patch_ask_human are delivered: see below.)
-  link.emit({ type: 'notify', chatId, kind: 'report', message: 'report' });
+  await link.emit({ type: 'notify', chatId, kind: 'report', message: 'report' });
   // patch_call.
-  link.emit({ type: 'patch.call', chatId, message: 'ring ring' } as WireEvent);
+  await link.emit({ type: 'patch.call', chatId, message: 'ring ring' } as WireEvent);
 }
 
 describe('snoozed chats are silent, end to end', () => {
   it('control: the same frames for a chat that is NOT snoozed do notify', async () => {
     const { built, link, sent, auth } = await harness();
     try {
-      link.emit(spawned('c0'));
+      await link.emit(spawned('c0'));
       everything(link, 'c0', {});
       await settle();
       expect(sent.length).toBeGreaterThan(0);
@@ -126,7 +130,7 @@ describe('snoozed chats are silent, end to end', () => {
     const { built, link, sent, auth } = await harness();
     try {
       const until = Date.now() + 3_600_000;
-      link.emit(spawned('c1'));
+      await link.emit(spawned('c1'));
       everything(link, 'c1', { snoozedUntil: until });
       await settle();
 
@@ -147,16 +151,16 @@ describe('snoozed chats are silent, end to end', () => {
   it('what the agent itself sends from a snoozed chat is delivered', async () => {
     const { built, link, sent } = await harness();
     try {
-      link.emit(spawned('c1'));
-      link.emit(state('c1', { activity: 'running', snoozedUntil: Date.now() + 3_600_000 }));
-      link.emit({
+      await link.emit(spawned('c1'));
+      await link.emit(state('c1', { activity: 'running', snoozedUntil: Date.now() + 3_600_000 }));
+      await link.emit({
         type: 'notify',
         chatId: 'c1',
         channel: 'push',
         priority: 'normal',
         message: 'look',
       });
-      link.emit({
+      await link.emit({
         type: 'notify',
         chatId: 'c1',
         channel: 'push',
@@ -173,9 +177,15 @@ describe('snoozed chats are silent, end to end', () => {
   it('a snooze that has lapsed is audible again', async () => {
     const { built, link, sent } = await harness();
     try {
-      link.emit(spawned('c1'));
-      link.emit(state('c1', { activity: 'running', snoozedUntil: Date.now() - 1000 }));
-      link.emit({ type: 'notify', chatId: 'c1', channel: 'push', kind: 'ask', message: 'hi' });
+      await link.emit(spawned('c1'));
+      await link.emit(state('c1', { activity: 'running', snoozedUntil: Date.now() - 1000 }));
+      await link.emit({
+        type: 'notify',
+        chatId: 'c1',
+        channel: 'push',
+        kind: 'ask',
+        message: 'hi',
+      });
       await settle();
       expect(sent.length).toBe(1);
     } finally {
@@ -195,10 +205,10 @@ describe('snoozed chats are silent, end to end', () => {
         outcome: { kind: 'none' },
         backCleared: false,
       };
-      link.emit(spawned('c1'));
-      link.emit(state('c1', { snoozeRecords: [rec], snoozedUntil: rec.until }));
+      await link.emit(spawned('c1'));
+      await link.emit(state('c1', { snoozeRecords: [rec], snoozedUntil: rec.until }));
       await settle();
-      expect(built.chatRegistry.get('c1')?.snoozeRecords).toEqual([rec]);
+      expect((await built.chatState.open('c1'))?.snoozeRecords).toEqual([rec]);
     } finally {
       await built.app.close();
     }

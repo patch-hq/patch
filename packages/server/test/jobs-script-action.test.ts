@@ -110,7 +110,7 @@ describe('script action', () => {
       idGenerator: () => 'fire1',
     });
     await disp.dispatch(scriptJob(), {}, 'cron');
-    link.emit({
+    await link.emit({
       type: 'job.exec_result',
       jobId: JOB_ID,
       fireId: 'fire1',
@@ -142,7 +142,7 @@ describe('script action', () => {
       idGenerator: () => 'fire1',
     });
     await disp.dispatch(scriptJob(), {}, 'cron');
-    link.emit({
+    await link.emit({
       type: 'job.exec_result',
       jobId: JOB_ID,
       fireId: 'fire1',
@@ -180,7 +180,7 @@ describe('script action', () => {
     const job = scriptJob({ concurrency: 1 });
     await disp.dispatch(job, {}, 'cron');
     expect(disp.counts(JOB_ID).inFlight).toBe(1);
-    link.emit({
+    await link.emit({
       type: 'job.exec_result',
       jobId: JOB_ID,
       fireId: 'fire1',
@@ -242,7 +242,7 @@ describe('script action', () => {
 
     it('is recorded against the same fire and shown in place of "no answer from host"', async () => {
       const { link, logs, disp } = await timedOut();
-      link.emit(late(true));
+      await link.emit(late(true));
       const raw = runs(dir);
       expect(raw).toHaveLength(2);
       expect(raw[1]).toMatchObject({
@@ -260,14 +260,14 @@ describe('script action', () => {
       expect(shown[0]).toMatchObject({ status: 'ok', late: true });
       expect(logs.readLatestRun(JOB_ID)).toMatchObject({ status: 'ok', late: true });
       // A second copy of the same result changes nothing.
-      link.emit(late(true));
+      await link.emit(late(true));
       expect(runs(dir)).toHaveLength(2);
       disp.close();
     });
 
     it("records an interrupted command as failed, with the host's reason", async () => {
       const { link, logs, disp } = await timedOut();
-      link.emit(late(false, { error: 'interrupted: the machine restarted while it ran' }));
+      await link.emit(late(false, { error: 'interrupted: the machine restarted while it ran' }));
       const shown = logs.readRuns(JOB_ID);
       expect(shown).toHaveLength(1);
       expect(shown[0]).toMatchObject({
@@ -315,7 +315,7 @@ describe('script action', () => {
         trigger: 'cron' as const,
       };
       logs.appendRun(newer);
-      link.emit(late(true));
+      await link.emit(late(true));
       expect(logs.readLatestRun(JOB_ID)).toMatchObject({ ts: newer.ts, status: 'ok' });
       expect(logs.readLatestRun(JOB_ID)?.late).toBeUndefined();
       disp.close();
@@ -337,7 +337,7 @@ describe('script action', () => {
         idGenerator: () => 'fire1',
       });
       await disp.dispatch(scriptJob(), {}, 'cron');
-      link.emit({
+      await link.emit({
         type: 'job.exec_result',
         jobId: JOB_ID,
         fireId: 'fire1',

@@ -174,10 +174,10 @@ export class LiveChatState implements ChatState {
     return event;
   }
 
-  recompute(chatId: string): void {
-    void this.open(chatId).then((row) =>
-      row ? this.refresh(chatId, this.factsOf(chatId), { tell: true, own: true }) : null,
-    );
+  async recompute(chatId: string): Promise<void> {
+    if (await this.open(chatId)) {
+      await this.refresh(chatId, this.factsOf(chatId), { tell: true, own: true });
+    }
   }
 
   accountStatesChanged(): void {

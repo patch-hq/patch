@@ -15,6 +15,7 @@ import { decode, encode, type WireEvent, WIRE_PROTOCOL_VERSION } from '@patch/wi
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { PresenceTracker } from '../src/presence.js';
+import { observe } from './helpers/observe.js';
 
 class FrameLog {
   readonly frames: WireEvent[] = [];
@@ -413,19 +414,19 @@ describe('after a server restart', () => {
       issuedAt: Math.floor(Date.now() / 1000),
     });
     const first = await buildAll({ registry, dataDir, logger: false, hostAway: { graceMs: 0 } });
-    first.chatRegistry.observe({
+    await observe(first.chatState, {
       type: 'chat.spawned',
       hostId: 'daemon-1',
       chatId: 'quiet',
       folder: '/p',
     });
-    first.chatRegistry.observe({
+    await observe(first.chatState, {
       type: 'chat.spawned',
       hostId: 'daemon-1',
       chatId: 'busy',
       folder: '/p',
     });
-    first.chatRegistry.observe({
+    await observe(first.chatState, {
       type: 'host.chat_facts',
       hostId: 'daemon-1',
       chats: [
@@ -443,7 +444,7 @@ describe('after a server restart', () => {
         },
       ],
     } as WireEvent);
-    first.chatRegistry.flush();
+    await first.chatState.settled();
     await first.app.close();
 
     const second = await buildAll({
@@ -453,8 +454,8 @@ describe('after a server restart', () => {
       hostAway: { graceMs: 0, restartWindowMs: 300 },
     });
     try {
-      const status = (id: string): string | undefined =>
-        second.chatRegistry.get(id)?.chatStatus?.state;
+      const status = async (id: string): Promise<string | undefined> =>
+        (await second.chatState.open(id))?.chatStatus?.state;
       // Inside the window: the host may still be on its way back, whatever each chat was doing.
       expect(status('quiet')).toBe('host_restarting');
       expect(status('busy')).toBe('host_restarting');

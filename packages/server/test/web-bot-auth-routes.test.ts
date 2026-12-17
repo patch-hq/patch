@@ -94,7 +94,7 @@ describe('Web Bot Auth public routes', () => {
         .event as Extract<WireEvent, { type: 'settings.snapshot' }>;
       expect(snapshot?.secrets).not.toHaveProperty('webBotAuthKey');
 
-      hostLink.emit({
+      await hostLink.emit({
         type: 'web_bot_auth.sign_request',
         hostId: 'd1',
         requestId: 'sign-1',
@@ -140,7 +140,7 @@ describe('Web Bot Auth public routes', () => {
     const hostLink = new InProcessHostLink();
     const app = await build({ logger: false, dataDir: dir, hostLink });
     try {
-      hostLink.emit(
+      await hostLink.emit(
         {
           type: 'web_bot_auth.sign_request',
           hostId: 'another-host',

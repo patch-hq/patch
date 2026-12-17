@@ -79,10 +79,14 @@ describe('job gate', () => {
   });
 
   /** Answer the gate's outstanding command. */
-  function answer(opts: { exitCode: number | null; stdout?: string; stderr?: string }): void {
+  async function answer(opts: {
+    exitCode: number | null;
+    stdout?: string;
+    stderr?: string;
+  }): Promise<void> {
     const sent = link.sent.find((s) => s.event.type === 'job.exec_request');
     if (!sent || sent.event.type !== 'job.exec_request') throw new Error('no gate fire was sent');
-    link.emit({
+    await link.emit({
       type: 'job.exec_result',
       jobId: JOB_ID,
       fireId: sent.event.fireId,
@@ -123,7 +127,7 @@ describe('job gate', () => {
     // exactly as an ungated one does.
     expect(runs(dir)).toHaveLength(0);
     if (spawn && spawn.event.type === 'chat.spawn_request') {
-      link.emit({
+      await link.emit({
         type: 'chat.spawned',
         chatId: spawn.event.chatId,
         folder: '/work',

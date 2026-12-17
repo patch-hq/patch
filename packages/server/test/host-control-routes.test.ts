@@ -76,7 +76,7 @@ describe('host control routes', () => {
     const { app, link, headers } = await boot();
     try {
       link.addOnlineHost('host-b');
-      link.emit(
+      await link.emit(
         {
           type: 'host.host',
           voiceLocal: { whisper: false, parakeet: false, kokoro: false },

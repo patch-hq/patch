@@ -65,11 +65,11 @@ describe('HostWaker', () => {
     expect(a.link.sent.length + b.link.sent.length + c.link.sent.length).toBe(0);
   });
 
-  it('raises a failure when the host reports it could not schedule', () => {
+  it('raises a failure when the host reports it could not schedule', async () => {
     const { link, waker, failures } = setup([job()]);
     link.setHostId('d1');
     waker.start();
-    link.emit({
+    await link.emit({
       type: 'host.wake_result',
       jobId: 'j1',
       at: NEXT - 60_000,
@@ -80,11 +80,11 @@ describe('HostWaker', () => {
     waker.stop();
   });
 
-  it('stays quiet on a successful result', () => {
+  it('stays quiet on a successful result', async () => {
     const { link, waker, failures } = setup([job()]);
     link.setHostId('d1');
     waker.start();
-    link.emit({ type: 'host.wake_result', jobId: 'j1', at: NEXT - 60_000, ok: true });
+    await link.emit({ type: 'host.wake_result', jobId: 'j1', at: NEXT - 60_000, ok: true });
     expect(failures).toHaveLength(0);
     waker.stop();
   });

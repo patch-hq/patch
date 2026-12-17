@@ -107,13 +107,13 @@ async function archivedChat(harness: E2EHarness): Promise<string> {
   setup.sendInput({ chatId, message: 'before archiving', localId: 'L0' });
   await expectReply(setup, chatId, 'first turn');
   await until(
-    () => harness.built.chatRegistry.get(chatId)?.chatStatus?.state === 'idle',
+    async () => (await harness.built.chatState.open(chatId))?.chatStatus?.state === 'idle',
     5000,
     'first turn settled',
   );
   setup.send({ type: 'chat.archive_request', chatId, archived: true } as WireEvent);
   await until(
-    () => harness.built.chatRegistry.get(chatId)?.status === 'archived',
+    async () => (await harness.built.chatState.open(chatId))?.status === 'archived',
     5000,
     'archived',
   );

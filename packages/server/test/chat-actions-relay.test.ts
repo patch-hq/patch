@@ -7,7 +7,7 @@ import { describe, it, expect, vi } from 'vitest';
 import pino from 'pino';
 import { SPECIAL_THREAD_IDS, type WireEvent } from '@patch/wire';
 import { registerChatActionRelay } from '../src/chat-actions-relay.js';
-import type { ChatRegistry } from '../src/chat-registry.js';
+import type { ChatState } from '../src/chat-state.js';
 import type { HostLink } from '../src/host-link.js';
 import type { Registry } from '../src/registry.js';
 
@@ -38,12 +38,12 @@ function harness(
       };
     },
   } as unknown as HostLink;
-  const chatRegistry = {
-    get: (chatId: string) => {
+  const chatState = {
+    open: async (chatId: string) => {
       const chat = chats[chatId];
       return chat ? { chatId, status: 'active', ...chat } : undefined;
     },
-  } as unknown as ChatRegistry;
+  } as unknown as ChatState;
   const registry = {
     isRegisteredHost: (id: string) => !(opts.removed ?? []).includes(id),
     hostLabel: (id: string) => (id === 'host-b' ? 'Studio Mac' : id),
@@ -52,7 +52,7 @@ function harness(
   const dispose = registerChatActionRelay({
     logger: pino({ level: 'silent' }),
     hostLink,
-    chatRegistry,
+    chatState,
     registry,
   });
   return {

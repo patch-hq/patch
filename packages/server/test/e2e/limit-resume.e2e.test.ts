@@ -62,14 +62,18 @@ describe('e2e: released turns after a limit', () => {
       expect(res.statusCode).toBe(202);
       ids.push((res.json() as { chatId: string }).chatId);
     }
-    const status = (id: string) => h!.built.chatRegistry.get(id)?.chatStatus?.state;
+    const status = async (id: string) => (await h!.built.chatState.open(id))?.chatStatus?.state;
     for (const [i, id] of ids.entries()) {
       for (let k = 0; k < 50 && !h.daemon.chatState.get(id); k++) {
         await new Promise((r) => setTimeout(r, 20));
       }
       await h.daemon.pump.sendInput({ chatId: id, message: `chat-${i}` });
     }
-    await until(() => ids.every((id) => status(id) === 'paused'), 5000, 'all three paused');
+    await until(
+      async () => (await Promise.all(ids.map(status))).every((state) => state === 'paused'),
+      5000,
+      'all three paused',
+    );
 
     // The stated reset arrives for all three. Each released turn runs for a long time.
     let finish!: () => void;
@@ -78,13 +82,21 @@ describe('e2e: released turns after a limit', () => {
     started.length = 0;
     const t0 = Date.now();
     for (const id of ids) h.daemon.parks.armReset(id, 0);
-    await until(() => ids.every((id) => status(id) === 'running'), 5000, 'all three running');
+    await until(
+      async () => (await Promise.all(ids.map(status))).every((state) => state === 'running'),
+      5000,
+      'all three running',
+    );
     expect(Date.now() - t0).toBeLessThan(5000);
     expect(started).toEqual(['chat-0', 'chat-1', 'chat-2']);
     // None waited for the turn in front of it to finish: all three are in their turns at once.
     expect(ids.map(status)).toEqual(['running', 'running', 'running']);
 
     finish();
-    await until(() => ids.every((id) => status(id) === 'idle'), 5000, 'the turns finish');
+    await until(
+      async () => (await Promise.all(ids.map(status))).every((state) => state === 'idle'),
+      5000,
+      'the turns finish',
+    );
   }, 40_000);
 });

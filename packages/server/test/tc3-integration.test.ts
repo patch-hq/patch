@@ -25,6 +25,7 @@ import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
 import type { PushBackend } from '../src/notifications/router.js';
+import { observe } from './helpers/observe.js';
 
 // One account keypair shared by the server account + every surface credential
 // (single-account system; the WS auth gate verifies surface creds against the
@@ -152,7 +153,7 @@ describe('TC3 [test-runner] push channel — suppression / urgent override (runn
         channel: 'push',
         message: 'build done',
       };
-      h.hostLink.emit(notify);
+      await h.hostLink.emit(notify);
       await waitUntil(() => h.push.sent.length === 1);
       expect(h.push.sent[0]?.payload.body).toBe('build done');
     } finally {
@@ -171,7 +172,7 @@ describe('TC3 [test-runner] push channel — suppression / urgent override (runn
     h.presenceOnline('web-surface');
     h.app.presence.setFocus(ACCOUNT_PUBKEY, 'web-surface', 'c');
     try {
-      h.hostLink.emit({
+      await h.hostLink.emit({
         type: 'notify',
         chatId: 'c',
         channel: 'push',
@@ -193,7 +194,7 @@ describe('TC3 [test-runner] push channel — suppression / urgent override (runn
       registeredAt: Date.now(),
     });
     try {
-      h.hostLink.emit({ type: 'notify', chatId: 'c', channel: 'push', message: 'oops' });
+      await h.hostLink.emit({ type: 'notify', chatId: 'c', channel: 'push', message: 'oops' });
       const path = join(h.dataDir, 'undelivered.jsonl');
       await waitUntil(() => existsSync(path) && readFileSync(path, 'utf8').includes('oops'));
       const entry = JSON.parse(readFileSync(path, 'utf8').trim().split('\n').pop() as string);
@@ -235,7 +236,7 @@ describe('TC3 [test-runner] push channel — suppression / urgent override (runn
     const path = join(h.dataDir, 'undelivered.jsonl');
     try {
       // First urgent push: dead token rejected + logged + pruned.
-      h.hostLink.emit({
+      await h.hostLink.emit({
         type: 'notify',
         chatId: 'c',
         channel: 'push',
@@ -252,7 +253,7 @@ describe('TC3 [test-runner] push channel — suppression / urgent override (runn
 
       // Second urgent push: must NOT re-attempt the dead token and must NOT
       // append another 'Expo push rejected' line for it.
-      h.hostLink.emit({
+      await h.hostLink.emit({
         type: 'notify',
         chatId: 'c',
         channel: 'push',
@@ -278,7 +279,7 @@ describe('TC3 [test-runner] desktop channel — always fires (running server + r
     h.presenceOnline('phone-surface');
     try {
       const got = desktop.waitFor('notify', undefined, 3000);
-      h.hostLink.emit({
+      await h.hostLink.emit({
         type: 'notify',
         chatId: 'chat-x',
         channel: 'desktop',
@@ -297,7 +298,7 @@ describe('TC3 [test-runner] speakers channel server fanout — undelivered on no
   it('B6 speakers notify with no voice device falls through to push (logged when push cannot deliver)', async () => {
     const h = await startServer({ dir });
     try {
-      h.hostLink.emit({ type: 'notify', chatId: 'c', channel: 'speakers', message: 'spoke' });
+      await h.hostLink.emit({ type: 'notify', chatId: 'c', channel: 'speakers', message: 'spoke' });
       const path = join(h.dataDir, 'undelivered.jsonl');
       await waitUntil(() => existsSync(path) && readFileSync(path, 'utf8').includes('spoke'));
       const entry = JSON.parse(readFileSync(path, 'utf8').trim().split('\n').pop() as string);
@@ -336,7 +337,7 @@ describe('TC3 [test-runner] patch_call — the host rings, the first accept wins
       token: 'expo-token-aaa',
       registeredAt: Date.now(),
     });
-    h.app.chatRegistry.observe({
+    await observe(h.app.chatState, {
       type: 'chat.spawned',
       chatId: 'project-chat',
       hostId: 'd1',
@@ -348,7 +349,7 @@ describe('TC3 [test-runner] patch_call — the host rings, the first accept wins
         chatId: 'project-chat',
         message: 'I need a decision',
       };
-      h.hostLink.emit(call);
+      await h.hostLink.emit(call);
       await waitUntil(() => h.hostLink.sent.some((f) => f.event.type === 'chat.call_request'));
       expect(
         h.hostLink.sent.find((f) => f.event.type === 'chat.call_request')?.event,
@@ -367,7 +368,7 @@ describe('TC3 [test-runner] patch_call — the host rings, the first accept wins
     const mobile = await connectSurface(h.url, h.registry, 'phone-srf', 'mobile');
     try {
       const ring = mobile.waitFor('chat.call_request', undefined, 3000);
-      h.hostLink.emit(ringing());
+      await h.hostLink.emit(ringing());
       expect(await ring).toMatchObject({ callId: 'call-1', chatId: 'c', message: 'pick up' });
       const resp: ChatCallResponseEvent = {
         type: 'chat.call_response',
@@ -377,7 +378,7 @@ describe('TC3 [test-runner] patch_call — the host rings, the first accept wins
       const winner = mobile.waitFor('chat.call_winner', undefined, 3000);
       mobile.send(resp);
       await waitUntil(() => h.hostLink.sent.some((f) => f.event.type === 'call.command'));
-      h.hostLink.emit(
+      await h.hostLink.emit(
         ringing({ rev: 2, state: 'connecting', surfaceId: 'phone-srf', surfaceKind: 'mobile' }),
       );
       expect(await winner).toMatchObject({ callId: 'call-1', acceptedSurfaceId: 'phone-srf' });
@@ -397,9 +398,9 @@ describe('TC3 [test-runner] patch_call — the host rings, the first accept wins
     });
     const mobile = await connectSurface(h.url, h.registry, 'phone-srf', 'mobile');
     try {
-      h.hostLink.emit(ringing({ message: 'urgent reason text' }));
+      await h.hostLink.emit(ringing({ message: 'urgent reason text' }));
       const timeout = mobile.waitFor('chat.call_timeout', undefined, 3000);
-      h.hostLink.emit(
+      await h.hostLink.emit(
         ringing({ message: 'urgent reason text', rev: 2, state: 'ended', endReason: 'unanswered' }),
       );
       await timeout;

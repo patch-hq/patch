@@ -49,7 +49,7 @@ describe('server-run queue through the hub', () => {
     await client.waitFor('host.online');
 
     // The host announces itself, and a chat.
-    hostLink.emit({
+    await hostLink.emit({
       type: 'host.host',
       voiceLocal: { whisper: false, parakeet: false, kokoro: false },
       voiceCatalog: {},
@@ -65,10 +65,10 @@ describe('server-run queue through the hub', () => {
       backends: [],
       components: [],
     } as never);
-    hostLink.emit({ type: 'chat.spawned', chatId: 'c1', hostId: 'd1', folder: '/w' });
+    await hostLink.emit({ type: 'chat.spawned', chatId: 'c1', hostId: 'd1', folder: '/w' });
     // The host reports facts (a turn started, a turn ended); the server decides.
     const facts = createHostFacts();
-    const state = (activity: string): void => {
+    const state = async (activity: string): Promise<void> => {
       for (const f of facts({
         type: 'chat.state',
         chatId: 'c1',
@@ -78,7 +78,7 @@ describe('server-run queue through the hub', () => {
         folder: '/w',
         lastUpdated: 1,
       } as never)) {
-        hostLink.emit(f);
+        await hostLink.emit(f);
       }
     };
     return { built, hostLink, client, state };
@@ -166,7 +166,7 @@ describe('server-run queue through the hub', () => {
       t.client.sendInput({ chatId: 'c1', message: 'two', localId: 'L2' });
       await wait();
 
-      t.hostLink.emit({ type: 'patch.queue_pull.request', requestId: 'r1', chatId: 'c1' });
+      await t.hostLink.emit({ type: 'patch.queue_pull.request', requestId: 'r1', chatId: 'c1' });
       await wait();
       const reply = t.hostLink.sent.find((s) => s.event.type === 'patch.queue_pull.response')!;
       expect(reply.hostId).toBe('d1');
