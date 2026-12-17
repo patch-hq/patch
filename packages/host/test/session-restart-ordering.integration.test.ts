@@ -207,7 +207,9 @@ describe('a host restart while the agent is working', () => {
     expect(r.attached[1]).toBe(true);
     expect(processesStarted(r)).toBe(1);
     release(r, 'running');
-    // Flaky in CI only (12 and 13 Dec): what the chat and its agent were doing is in the error.
+    // The carried message is delivered once the running job ends and waits for its own release, or the chat never settles.
+    release(r, 'sent');
+    // Flaky in CI only (12 and 13 Dec; failed twice on 17 Dec): what the chat and its agent were doing is in the error.
     await until(
       () => next.chatState.get(chatId)?.activity === 'idle',
       'the carried message to settle',
