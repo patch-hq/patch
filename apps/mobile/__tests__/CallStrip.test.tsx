@@ -11,6 +11,7 @@ import {
   byLabel,
   byTestId,
   findHost,
+  hasText,
   queryHost,
   renderRN as renderRNRaw,
   textOf,
@@ -306,36 +307,79 @@ describe('CallStrip', () => {
     );
   });
 
-  describe('output buttons', () => {
+  describe('output picker', () => {
     const outputs = {
       outputs: [
         { id: 'e', name: 'Earpiece', kind: 'earpiece' as const },
         { id: 's', name: 'Speaker', kind: 'speaker' as const },
-        { id: 'b', name: 'Buds', kind: 'bluetooth' as const },
+        { id: 'b', name: 'Pixel Buds Pro 2', kind: 'bluetooth' as const },
       ],
       current: 'e',
     };
+    const open = (r: ReturnType<typeof renderRN>) =>
+      actSync(() => findHost(r.root, byTestId('call-output')).props['onPress']());
 
-    it('shows every output Android offers, lit on the one it reports in use, and moves the call on a press', () => {
+    it('is hidden until Android has reported where the call is', () => {
+      call({ callOutputs: null });
+      const r = renderRN(<CallStrip />);
+      expect(queryHost(r.root, byTestId('call-output'))).toBeNull();
+    });
+
+    it('shows the current output on its button, from what Android reports', () => {
       call({ callOutputs: outputs });
       const r = renderRN(<CallStrip />);
-      for (const kind of ['earpiece', 'speaker', 'bluetooth'])
-        expect(findHost(r.root, byTestId(`call-output-${kind}`))).toBeDefined();
-      expect(
-        findHost(r.root, byTestId('call-output-earpiece')).props['accessibilityState'],
-      ).toEqual({ selected: true });
-      findHost(r.root, byTestId('call-output-speaker')).props['onPress']();
-      expect(selectOutputSpy).toHaveBeenCalledWith('s');
-      actSync(() => useVoiceStore.getState().setCallOutputs({ ...outputs, current: 's' }));
-      expect(findHost(r.root, byTestId('call-output-speaker')).props['accessibilityState']).toEqual(
-        { selected: true },
+      expect(findHost(r.root, byTestId('call-output')).props['accessibilityLabel']).toBe(
+        'Audio output: Phone',
+      );
+      actSync(() => useVoiceStore.getState().setCallOutputs({ ...outputs, current: 'b' }));
+      expect(findHost(r.root, byTestId('call-output')).props['accessibilityLabel']).toBe(
+        'Audio output: Pixel Buds Pro 2',
       );
     });
 
-    it('offers none before Android has said', () => {
-      call({ callOutputs: null });
+    it('lists every output under the button, ticks the current one, and moves the call on a pick', () => {
+      call({ callOutputs: outputs });
       const r = renderRN(<CallStrip />);
-      expect(queryHost(r.root, byTestId('call-output-earpiece'))).toBeNull();
+      expect(queryHost(r.root, byTestId('anchored-menu-card'))).toBeNull();
+      open(r);
+      const card = findHost(r.root, byTestId('anchored-menu-card'));
+      // Fixed test window rect for the button: x 16, y 300, 200 x 40.
+      expect(card.props.style.top).toBe(300 + 40 + 8);
+      for (const label of ['Phone', 'Speaker', 'Pixel Buds Pro 2'])
+        expect(hasText(card, label)).toBe(true);
+      const row = (id: string) => findHost(r.root, byTestId(`call-output-option-${id}`));
+      expect(row('e').props['accessibilityState']).toEqual({ disabled: false, selected: true });
+      expect(row('s').props['accessibilityState']).toEqual({ disabled: false, selected: false });
+      actSync(() => row('b').props['onPress']());
+      expect(selectOutputSpy).toHaveBeenCalledWith('b');
+      expect(queryHost(r.root, byTestId('anchored-menu-card'))).toBeNull();
+    });
+
+    it('keeps the tick where Android has it when a change is not made', () => {
+      call({ callOutputs: outputs });
+      const r = renderRN(<CallStrip />);
+      open(r);
+      actSync(() => findHost(r.root, byTestId('call-output-option-s')).props['onPress']());
+      // selectCallOutput is mocked: Android reported nothing, so the call is still on the phone.
+      open(r);
+      expect(
+        findHost(r.root, byTestId('call-output-option-e')).props['accessibilityState'],
+      ).toEqual({ disabled: false, selected: true });
+    });
+
+    it('lists any number of outputs', () => {
+      const many = {
+        outputs: Array.from({ length: 200 }, (_, i) => ({
+          id: `h${i}`,
+          name: `Headset ${i}`,
+          kind: 'bluetooth' as const,
+        })),
+        current: 'h0',
+      };
+      call({ callOutputs: many });
+      const r = renderRN(<CallStrip />);
+      open(r);
+      expect(findHost(r.root, byTestId('call-output-option-h199'))).toBeDefined();
     });
   });
 

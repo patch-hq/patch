@@ -46,12 +46,21 @@ export type AnchoredMenuEntry =
   | { heading: string }
   | { row: AnchoredMenuItem[] };
 
+/** A control's rectangle in window coordinates (`measureInWindow`): the card drops from under it. */
+export interface MenuAnchor {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 export function AnchoredMenu({
   visible,
   items,
   onSelect,
   onDismiss,
   placement = 'top',
+  anchorTo,
   nonModal = false,
 }: {
   visible: boolean;
@@ -64,6 +73,12 @@ export function AnchoredMenu({
    * (the permission padlock). Either way it is anchored to the right edge.
    */
   placement?: 'top' | 'bottom';
+  /**
+   * Drop from under this control instead of the screen's edge, right-aligned
+   * with it (the call strip's output button, which sits mid-row). Overrides
+   * `placement`; modal only.
+   */
+  anchorTo?: MenuAnchor;
   /**
    * Skip react-native's <Modal>. On Android, Modal always clears
    * FLAG_NOT_FOCUSABLE right after showing (it has to, to receive touches),
@@ -80,7 +95,7 @@ export function AnchoredMenu({
 }): React.ReactElement | null {
   const insets = useSafeAreaInsets();
   const colors = useTheme();
-  const { height: windowHeight } = useWindowDimensions();
+  const { height: windowHeight, width: windowWidth } = useWindowDimensions();
 
   React.useEffect(() => {
     if (!visible) return undefined;
@@ -149,19 +164,24 @@ export function AnchoredMenu({
     );
   };
 
-  const anchor = placement === 'top' ? insets.top + 52 : insets.bottom + space.xxxl + space.md;
+  const below = anchorTo !== undefined || placement === 'top';
+  const anchor = anchorTo
+    ? anchorTo.y + anchorTo.height + space.sm
+    : placement === 'top'
+      ? insets.top + 52
+      : insets.bottom + space.xxxl + space.md;
+  const right = anchorTo ? Math.max(space.md, windowWidth - anchorTo.x - anchorTo.width) : space.md;
   // The card stops short of the opposite edge of the window and scrolls, so a
   // long menu never runs off the screen.
-  const maxHeight =
-    windowHeight - anchor - (placement === 'top' ? insets.bottom : insets.top) - space.md;
+  const maxHeight = windowHeight - anchor - (below ? insets.bottom : insets.top) - space.md;
   const card = (
     <View
       testID="anchored-menu-card"
       style={{
         position: 'absolute',
-        ...(placement === 'top' ? { top: anchor } : { bottom: anchor }),
+        ...(below ? { top: anchor } : { bottom: anchor }),
         maxHeight,
-        right: space.md,
+        right,
         minWidth: 180,
         maxWidth: 300,
         backgroundColor: colors.paperRaised,

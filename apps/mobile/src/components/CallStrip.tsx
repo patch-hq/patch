@@ -1,10 +1,11 @@
 // Call strip (spec/15 § Voice states — Voice call). While a call runs, one
 // strip is pinned to the top of EVERY screen:
 //
-//   [status] Chat title  1:23   [mute] [speaker] [hands-free] [camera] [pause] [end]
+//   [status] Chat title  1:23   [mute] [output] [hands-free] [camera] [pause] [end]
 //
 // Hands-free (experimental Voice calls switch) flips the open call between its
-// two modes; the chat's ⋯ menu only starts a call.
+// two modes; the chat's ⋯ menu only starts a call. The output button shows where
+// Android has the call's audio and drops a menu of every output it offers.
 //
 // The status icon says what the line is doing and the tint says whether it is
 // up; the chat title returns to the call's chat. Tapping the timer shows the
@@ -12,10 +13,12 @@
 // transcript, so nothing else is said here unless something is wrong.
 
 import React from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, Text, View, type ViewInstance } from 'react-native';
 import { useRouter } from 'expo-router';
 import {
-  Hand,
+  Cable,
+  Ear,
+  Headphones,
   Mic,
   MicOff,
   Pause,
@@ -23,6 +26,7 @@ import {
   Play,
   RotateCw,
   SwitchCamera,
+  Smartphone,
   Video,
   Volume2,
   type LucideIcon,
@@ -36,7 +40,8 @@ import {
 } from '@patch/wire/call-bar';
 import { callElapsedMs } from '@patch/wire/audio';
 import { errorCopy } from '@patch/wire';
-import { useVoiceStore } from '../stores/voiceStore';
+import { useVoiceStore, type CallOutput } from '../stores/voiceStore';
+import { AnchoredMenu, type MenuAnchor } from './AnchoredMenu';
 import { useChatStore } from '../stores/chatStore';
 import { useUiStore } from '../stores/uiStore';
 import {
@@ -56,9 +61,22 @@ import { useCurrentRoute } from '../lib/currentRoute';
 import { fonts, radii, useTheme, type ThemeColors } from '../lib/theme';
 import { StatusIcon, useNow } from './CallParts';
 
-const BUTTON = 36;
+const BUTTON = 32;
 
-type Look = 'plain' | 'on' | 'muted' | 'end';
+type Look = 'plain' | 'on' | 'open' | 'muted' | 'end';
+
+const OUTPUT_ICON: Record<CallOutput['kind'], LucideIcon> = {
+  earpiece: Smartphone,
+  speaker: Volume2,
+  bluetooth: Headphones,
+  wired: Cable,
+  other: Volume2,
+};
+
+/** What the output is called in the menu: the phone's own two by role, any other by the name Android gives it. */
+function outputLabel(o: CallOutput): string {
+  return o.kind === 'earpiece' ? 'Phone' : o.kind === 'speaker' ? 'Speaker' : o.name;
+}
 
 function Round({
   testID,
@@ -66,22 +84,27 @@ function Round({
   icon: Icon,
   look = 'plain',
   onPress,
+  buttonRef,
 }: {
   testID?: string;
   label: string;
   icon: LucideIcon;
   look?: Look;
   onPress: () => void;
+  /** For a control something drops from (the output menu). */
+  buttonRef?: React.Ref<ViewInstance>;
 }): React.ReactElement {
   const colors = useTheme();
   const { background, color } = {
     plain: { background: 'transparent', color: colors.ink2 },
     on: { background: colors.leaf, color: colors.onAccent },
+    open: { background: colors.accentSoft, color: colors.ink2 },
     muted: { background: colors.dangerTint, color: colors.red },
     end: { background: colors.red, color: colors.onAccent },
   }[look];
   return (
     <Pressable
+      ref={buttonRef}
       testID={testID}
       onPress={onPress}
       accessibilityRole="button"
@@ -94,7 +117,7 @@ function Round({
         borderRadius: BUTTON / 2,
         alignItems: 'center',
         justifyContent: 'center',
-        marginLeft: look === 'end' ? 4 : 0,
+        marginLeft: look === 'end' ? 2 : 0,
         backgroundColor: background,
       }}
     >
@@ -117,6 +140,8 @@ export function CallStrip(): React.ReactElement | null {
   const session = useVoiceStore((s) => s.activeSession);
   const muted = useVoiceStore((s) => s.callMuted);
   const outputs = useVoiceStore((s) => s.callOutputs);
+  const outputButton = React.useRef<ViewInstance>(null);
+  const [outputMenu, setOutputMenu] = React.useState<MenuAnchor | null>(null);
   const phase = useVoiceStore((s) => s.callPhase);
   const mode = useVoiceStore((s) => s.callMode);
   const error = useVoiceStore((s) => s.callError);
@@ -153,6 +178,7 @@ export function CallStrip(): React.ReactElement | null {
   const warningText = warning === null ? null : costWarningText(warning);
   const textStyle = { fontFamily: fonts.bodyMedium, fontSize: 15 } as const;
   const camera = video !== null || callVideoSupport().supported;
+  const current = outputs?.outputs.find((o) => o.id === outputs.current) ?? null;
 
   return (
     <View
@@ -169,10 +195,10 @@ export function CallStrip(): React.ReactElement | null {
         style={{
           flexDirection: 'row',
           alignItems: 'center',
-          gap: 10,
+          gap: 8,
           minHeight: 52,
-          paddingLeft: 14,
-          paddingRight: 6,
+          paddingLeft: 12,
+          paddingRight: 4,
           paddingVertical: 6,
         }}
       >
@@ -180,7 +206,6 @@ export function CallStrip(): React.ReactElement | null {
         {onCallChat ? (
           <Text
             testID="call-title"
-            numberOfLines={1}
             style={{ ...textStyle, flex: 1, minWidth: 0, color: colors.ink2 }}
           >
             {title}
@@ -193,9 +218,7 @@ export function CallStrip(): React.ReactElement | null {
             accessibilityLabel={`Go to ${title}`}
             style={{ flex: 1, minWidth: 0 }}
           >
-            <Text numberOfLines={1} style={{ ...textStyle, color: colors.ink }}>
-              {title}
-            </Text>
+            <Text style={{ ...textStyle, color: colors.ink }}>{title}</Text>
           </Pressable>
         )}
         {connectedAt !== null ? (
@@ -261,21 +284,25 @@ export function CallStrip(): React.ReactElement | null {
                 look={muted ? 'muted' : 'plain'}
                 onPress={() => setCallMuted(!muted)}
               />
-              {outputs?.outputs.map((o) => (
+              {current !== null ? (
                 <Round
-                  key={o.id}
-                  testID={`call-output-${o.kind}`}
-                  label={o.name}
-                  icon={Volume2}
-                  look={o.id === outputs.current ? 'on' : 'plain'}
-                  onPress={() => selectCallOutput(o.id)}
+                  buttonRef={outputButton}
+                  testID="call-output"
+                  label={`Audio output: ${outputLabel(current)}`}
+                  icon={OUTPUT_ICON[current.kind]}
+                  look={outputMenu !== null ? 'open' : 'plain'}
+                  onPress={() =>
+                    outputButton.current?.measureInWindow((x, y, width, height) =>
+                      setOutputMenu({ x, y, width, height }),
+                    )
+                  }
                 />
-              ))}
+              ) : null}
               {experimental ? (
                 <Round
                   testID="call-hands-free"
                   label={mode === 'hands-free' ? 'Hands-free off' : 'Hands-free on'}
-                  icon={Hand}
+                  icon={Ear}
                   look={mode === 'hands-free' ? 'on' : 'plain'}
                   onPress={() => setCallMode(mode === 'hands-free' ? 'call' : 'hands-free')}
                 />
@@ -351,6 +378,21 @@ export function CallStrip(): React.ReactElement | null {
         >
           {warningText}
         </Text>
+      ) : null}
+      {outputs !== null && outputMenu !== null ? (
+        <AnchoredMenu
+          visible
+          anchorTo={outputMenu}
+          onDismiss={() => setOutputMenu(null)}
+          onSelect={selectCallOutput}
+          items={outputs.outputs.map((o) => ({
+            id: o.id,
+            label: outputLabel(o),
+            icon: OUTPUT_ICON[o.kind],
+            selected: o.id === outputs.current,
+            testID: `call-output-option-${o.id}`,
+          }))}
+        />
       ) : null}
       {detailOpen ? (
         <View

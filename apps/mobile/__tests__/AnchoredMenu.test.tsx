@@ -67,6 +67,40 @@ describe('AnchoredMenu — positioning', () => {
   });
 });
 
+describe('AnchoredMenu — anchored to a control', () => {
+  it('drops from under the control, right-aligned with it, and is capped from there', () => {
+    __setSafeAreaInsets({ top: 40, bottom: 20 });
+    __setWindowDimensions({ width: 400, height: 800 });
+    const r = renderRN(
+      <AnchoredMenu
+        visible
+        anchorTo={{ x: 200, y: 60, width: 32, height: 32 }}
+        items={items}
+        onSelect={() => {}}
+        onDismiss={() => {}}
+      />,
+    );
+    const card = findHost(r.root, byTestId('anchored-menu-card'));
+    expect(card.props.style.top).toBe(60 + 32 + 8);
+    expect(card.props.style.right).toBe(400 - 200 - 32);
+    expect(card.props.style.maxHeight).toBe(800 - 100 - 20 - 12);
+  });
+
+  it('never runs off the screen edge for a control at the far right', () => {
+    __setWindowDimensions({ width: 400 });
+    const r = renderRN(
+      <AnchoredMenu
+        visible
+        anchorTo={{ x: 380, y: 60, width: 32, height: 32 }}
+        items={items}
+        onSelect={() => {}}
+        onDismiss={() => {}}
+      />,
+    );
+    expect(findHost(r.root, byTestId('anchored-menu-card')).props.style.right).toBe(12);
+  });
+});
+
 describe('AnchoredMenu — long menus', () => {
   it('caps the card at the window minus its anchor and the far inset, and scrolls its items', () => {
     __setSafeAreaInsets({ top: 40, bottom: 20 });
