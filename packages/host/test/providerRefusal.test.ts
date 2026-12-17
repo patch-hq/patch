@@ -34,7 +34,7 @@ describe('a provider refusal', () => {
   });
 
   it('says how long until asking again is worth it, in seconds or as a date', () => {
-    expect(refusalFrom('Acme', 429, '', '30').retryAfterMs).toBe(30_000);
+    expect((refusalFrom('Acme', 429, '', '30') as ProviderRefusal).retryAfterMs).toBe(30_000);
     const at = new Date(Date.now() + 60_000).toUTCString();
     expect((refusalFrom('Acme', 429, '', at) as ProviderRefusal).retryAfterMs).toBeGreaterThan(
       50_000,
