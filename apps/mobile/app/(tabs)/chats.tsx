@@ -25,7 +25,7 @@ import { useHeldAttention } from '../../src/lib/attentionHold';
 import { buildList, entryKey, type Grouping, type ListEntry } from '../../src/lib/chatList';
 import { searchableQuery } from '../../src/lib/chatSearch';
 import { applySidebarView } from '../../src/lib/sidebarView';
-import { useTheme } from '../../src/lib/theme';
+import { listBottomInset, useTheme } from '../../src/lib/theme';
 import { useBatchStore, useBatchView } from '../../src/stores/batchStore';
 import { useChatStore } from '../../src/stores/chatStore';
 import { useHostNames } from '../../src/stores/presenceStore';
@@ -161,6 +161,7 @@ export default function ChatsScreen(): React.ReactElement {
           <FlatList
             data={entries}
             keyboardShouldPersistTaps="handled"
+            contentContainerStyle={listBottomInset}
             keyExtractor={entryKey}
             renderItem={renderItem}
             {...dragLayer.listProps}

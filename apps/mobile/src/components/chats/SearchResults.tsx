@@ -8,7 +8,7 @@ import { MessageCircle } from 'lucide-react-native';
 import type { ChatSearchFilter, ChatSearchHit } from '@patch/wire';
 import { CHATS_SEARCHING, CHATS_SEARCH_INDEXING, chatSearchFailed } from '../../lib/labels';
 import { EMPTY_STATES } from '../../lib/emptyStates';
-import { space, typography, useTheme } from '../../lib/theme';
+import { listBottomInset, space, typography, useTheme } from '../../lib/theme';
 import { useChatSearch } from '../../lib/useChatSearch';
 import { EmptyState } from '../EmptyState';
 import { SearchChips } from './SearchChips';
@@ -55,6 +55,7 @@ export function SearchResults({
           data={response.hits}
           style={{ opacity: pending ? 0.5 : 1 }}
           keyboardShouldPersistTaps="handled"
+          contentContainerStyle={listBottomInset}
           keyExtractor={keyOf}
           renderItem={renderHit}
           ListEmptyComponent={
