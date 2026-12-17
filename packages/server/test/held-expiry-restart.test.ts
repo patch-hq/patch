@@ -3,7 +3,7 @@
 // Host-offline UX): the chat is not left queued, and nothing is shown only by a
 // surface that happens to be connected.
 
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -38,7 +38,7 @@ describe('a held message that aged out while the server was down', () => {
       });
     };
     built = await boot();
-    built.hostLink.injectHostEvent({
+    await built.hostLink.injectHostEvent({
       type: 'chat.spawned',
       hostId: HOST,
       chatId: CHAT,
@@ -50,6 +50,7 @@ describe('a held message that aged out while the server was down', () => {
       message: 'never picked up',
       localId: 'L1',
     });
+    await built.chatState.settled();
     await built.app.close();
 
     const file = join(dir, 'server-queue.json');
@@ -57,8 +58,10 @@ describe('a held message that aged out while the server was down', () => {
     writeFileSync(file, readFileSync(file, 'utf8').replace(/"queuedAt":\d+/g, `"queuedAt":${old}`));
 
     built = await boot();
-    const row = await built.chatState.open(CHAT);
-    expect(row?.chatStatus?.state).toBe('failed');
-    expect(row?.chatStatus).toMatchObject({ reason: 'held_message_expired' });
+    await vi.waitFor(async () => {
+      const row = await built!.chatState.open(CHAT);
+      expect(row?.chatStatus?.state).toBe('failed');
+      expect(row?.chatStatus).toMatchObject({ reason: 'held_message_expired' });
+    });
   });
 });

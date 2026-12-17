@@ -103,25 +103,28 @@ export function buildHubArea(
     // A message nobody picked up in time is said in its chat now, and in the
     // host's own record when it is back: never dropped in silence.
     expired: (chatId, event, heldAt) => {
-      const hostId = chatState.held(chatId)?.hostId;
-      if (hostId === undefined) return;
-      const hostName = registry.hostLabel(hostId);
-      hostLink.sendTo(hostId, '_server', {
-        type: 'chat.held_input_expired',
-        chatId,
-        text: event.message,
-        heldAt,
-        hostName,
-      });
-      const text = heldMessageExpiredText(hostName, event.message);
-      void chatState.markHeldExpired(chatId, text).then((state) => {
+      void (async () => {
+        const hostId = (await chatState.open(chatId))?.hostId;
+        if (hostId === undefined) return;
+        const hostName = registry.hostLabel(hostId);
+        hostLink.sendTo(hostId, '_server', {
+          type: 'chat.held_input_expired',
+          chatId,
+          text: event.message,
+          heldAt,
+          hostName,
+        });
+        const text = heldMessageExpiredText(hostName, event.message);
+        const state = await chatState.markHeldExpired(chatId, text);
         if (state) hub.broadcastChatState(state);
-        hostLink.injectHostEvent({
+        await hostLink.injectHostEvent({
           type: 'chat.error',
           chatId,
           error: { code: 'held_message_expired', message: text },
         });
-      });
+      })().catch((err) =>
+        log.error({ err, chatId }, 'a held message expired but its chat could not be told'),
+      );
     },
     dataDir: accountDir,
     logger: log.child({ component: 'server-queue' }),
