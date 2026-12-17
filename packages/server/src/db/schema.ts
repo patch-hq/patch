@@ -3,22 +3,11 @@
 
 import { RESERVED_SPECIAL_THREAD_IDS } from '@patch/wire';
 import { INDEXED_SORTS, primary } from '../roster-keys.js';
-import { MAX_INDEXED_CHARS } from '../record-message.js';
 import type { Sqlite } from './sqlite.js';
 
 export interface Migration {
   version: number;
   up(db: Sqlite): void;
-}
-
-/** Each pass halves a run of spaces, so five passes collapse any run of up to 32. */
-const COLLAPSE_PASSES = 5;
-
-/** SQL for `expr` with every whitespace character a space and runs of spaces shortened, trimmed. */
-function collapsed(expr: string): string {
-  let sql = `replace(replace(replace(${expr}, char(10), ' '), char(13), ' '), char(9), ' ')`;
-  for (let pass = 0; pass < COLLAPSE_PASSES; pass++) sql = `replace(${sql}, '  ', ' ')`;
-  return `trim(${sql})`;
 }
 
 /** An index for each way a roster section is sorted, so any page of any section is a read of the index in order. */
@@ -67,13 +56,16 @@ const CHATS = `
   CREATE INDEX chats_by_folder_state ON chats (folder, state, last_updated DESC);
   ${SORT_INDEXES}
   CREATE INDEX chats_pinned ON chats (state, pinned_at DESC) WHERE pinned = 1;
+`;
 
+const CHATS_FTS = `
   CREATE VIRTUAL TABLE chats_fts USING fts5(
-    name, preview, status_summary, content = '', contentless_delete = 1, tokenize = 'trigram'
+    chat_id, name, preview, status_summary, content = '', contentless_delete = 1, tokenize = 'trigram'
   );
   CREATE TRIGGER chats_fts_insert AFTER INSERT ON chats BEGIN
-    INSERT INTO chats_fts (rowid, name, preview, status_summary) VALUES (
+    INSERT INTO chats_fts (rowid, chat_id, name, preview, status_summary) VALUES (
       new.rowid,
+      new.chat_id,
       json_extract(new.row_json, '$.name'),
       json_extract(new.row_json, '$.preview'),
       json_extract(new.row_json, '$.statusSummary')
@@ -81,8 +73,9 @@ const CHATS = `
   END;
   CREATE TRIGGER chats_fts_update AFTER UPDATE OF row_json ON chats BEGIN
     DELETE FROM chats_fts WHERE rowid = old.rowid;
-    INSERT INTO chats_fts (rowid, name, preview, status_summary) VALUES (
+    INSERT INTO chats_fts (rowid, chat_id, name, preview, status_summary) VALUES (
       new.rowid,
+      new.chat_id,
       json_extract(new.row_json, '$.name'),
       json_extract(new.row_json, '$.preview'),
       json_extract(new.row_json, '$.statusSummary')
@@ -117,7 +110,28 @@ const EVENTS = `
   ) WITHOUT ROWID;
 `;
 
-/** The text is stored once, in `events.body`; the index keeps trigrams and `msg_key` says whose they are. */
+/**
+ * The text is stored once, in `events.body`; the index keeps trigrams and `msg_key` says whose they are.
+ * `patch_indexed_text` is registered on every writing connection (`openWriter`).
+ */
+const INDEXED_TEXT = "patch_indexed_text(json_extract(new.body, '$.content'))";
+
+const IS_MESSAGE = `new.type = 'chat.message'
+      AND json_extract(new.body, '$.role') IN ('user', 'assistant')
+      AND json_type(new.body, '$.content') = 'text'`;
+
+const INDEX_MESSAGE = `
+    INSERT INTO msg_key (chat_id, seq, role, ts)
+      SELECT new.chat_id, new.seq, json_extract(new.body, '$.role'), new.ts
+      WHERE ${IS_MESSAGE} AND length(${INDEXED_TEXT}) > 0;
+    INSERT INTO msg_fts (rowid, text)
+      SELECT rowid, ${INDEXED_TEXT} FROM msg_key
+      WHERE chat_id = new.chat_id AND seq = new.seq AND ${IS_MESSAGE};`;
+
+const UNINDEX_MESSAGE = `
+    DELETE FROM msg_fts WHERE rowid IN (SELECT rowid FROM msg_key WHERE chat_id = old.chat_id AND seq = old.seq);
+    DELETE FROM msg_key WHERE chat_id = old.chat_id AND seq = old.seq;`;
+
 const MESSAGES = `
   CREATE TABLE msg_key (
     rowid INTEGER PRIMARY KEY,
@@ -127,26 +141,17 @@ const MESSAGES = `
     ts INTEGER
   );
   CREATE UNIQUE INDEX msg_key_by_event ON msg_key (chat_id, seq);
+  CREATE INDEX msg_key_by_role_ts ON msg_key (role, ts);
   CREATE VIRTUAL TABLE msg_fts USING fts5(text, content = '', contentless_delete = 1, tokenize = 'trigram');
 
-  CREATE TRIGGER msg_index AFTER INSERT ON events
-  WHEN new.type = 'chat.message'
-    AND json_extract(new.body, '$.role') IN ('user', 'assistant')
-    AND json_type(new.body, '$.content') = 'text'
-  BEGIN
-    INSERT INTO msg_key (chat_id, seq, role, ts)
-      SELECT new.chat_id, new.seq, json_extract(new.body, '$.role'), new.ts
-      WHERE length(${collapsed("json_extract(new.body, '$.content')")}) > 0;
-    INSERT INTO msg_fts (rowid, text)
-      SELECT rowid, substr(${collapsed("json_extract(new.body, '$.content')")}, 1, ${MAX_INDEXED_CHARS})
-      FROM msg_key WHERE chat_id = new.chat_id AND seq = new.seq;
+  CREATE TRIGGER msg_index AFTER INSERT ON events BEGIN${INDEX_MESSAGE}
   END;
-  CREATE TRIGGER msg_unindex AFTER DELETE ON events BEGIN
-    DELETE FROM msg_fts WHERE rowid IN (SELECT rowid FROM msg_key WHERE chat_id = old.chat_id AND seq = old.seq);
-    DELETE FROM msg_key WHERE chat_id = old.chat_id AND seq = old.seq;
+  CREATE TRIGGER msg_reindex AFTER UPDATE OF type, body, ts ON events BEGIN${UNINDEX_MESSAGE}${INDEX_MESSAGE}
+  END;
+  CREATE TRIGGER msg_unindex AFTER DELETE ON events BEGIN${UNINDEX_MESSAGE}
   END;
 `;
 
 export const MIGRATIONS: Migration[] = [
-  { version: 1, up: (db) => db.exec(CHATS + EVENTS + MESSAGES) },
+  { version: 1, up: (db) => db.exec(CHATS + CHATS_FTS + EVENTS + MESSAGES) },
 ];

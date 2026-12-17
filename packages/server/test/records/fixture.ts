@@ -16,7 +16,6 @@ afterEach(async () => {
  */
 export async function openDb(): Promise<Database> {
   const seed = migratedDb(dir.file());
-  seed.exec('CREATE INDEX IF NOT EXISTS msg_key_by_role_ts ON msg_key (role, ts)');
   seed.close();
   const db = await Database.open({
     path: dir.file(),
