@@ -119,6 +119,11 @@ export class LiveChatState implements ChatState {
     return this.rows.write(next);
   }
 
+  /** The server is stopping: no write starts from here, and `settled` waits for those already begun. */
+  stop(): void {
+    this.rows.stop();
+  }
+
   async settled(): Promise<void> {
     await this.rows.settled();
     await this.hosts.idle();

@@ -20,6 +20,8 @@ export class HeldRows {
   /** The last write of each chat still being written, so the next waits for it. */
   private readonly tails = new Map<string, Promise<unknown>>();
   private readonly inflight = new Set<Promise<unknown>>();
+  private stopped = false;
+  private dropped = 0;
 
   constructor(
     private readonly roster: Roster,
@@ -59,8 +61,20 @@ export class HeldRows {
     this.rows.delete(chatId);
   }
 
+  /**
+   * From here no write starts: the database is about to close, so a write that arrives now (a host frame or a
+   * host's link dropping while the server stops) cannot land. It never settles, and the count is logged by `settled`.
+   */
+  stop(): void {
+    this.stopped = true;
+  }
+
   /** Runs a write of the chat after the ones before it. */
   enqueue<T>(chatId: string, work: () => Promise<T>): Promise<T> {
+    if (this.stopped) {
+      this.dropped += 1;
+      return new Promise<T>(() => undefined);
+    }
     const result = (this.tails.get(chatId) ?? Promise.resolve()).then(work);
     const tail = result.then(
       () => undefined,
@@ -88,5 +102,12 @@ export class HeldRows {
 
   async settled(): Promise<void> {
     while (this.inflight.size > 0) await Promise.all([...this.inflight]);
+    if (this.dropped > 0) {
+      this.logger.error(
+        { writes: this.dropped },
+        'chat-state: writes that came after the server began stopping were dropped',
+      );
+      this.dropped = 0;
+    }
   }
 }

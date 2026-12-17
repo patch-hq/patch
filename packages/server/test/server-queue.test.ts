@@ -107,7 +107,9 @@ describe('ServerQueue', () => {
     online = true;
     await observe(chats, spawned());
   });
-  afterEach(() => {
+  afterEach(async () => {
+    // A write a test did not wait for must land before the database closes.
+    await chats.settled();
     rmSync(dir, { recursive: true, force: true });
   });
 

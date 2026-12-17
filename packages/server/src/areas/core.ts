@@ -123,7 +123,10 @@ export async function buildCoreArea(app: FastifyInstance, opts: BuildOptions): P
     now,
     jobChatLinks,
   });
-  app.addHook('onClose', async () => chatState.settled());
+  app.addHook('onClose', async () => {
+    chatState.stop();
+    await chatState.settled();
+  });
   const readMarks = new ReadMarkStore({
     dataDir: accountDir,
     logger: log.child({ component: 'read-marks' }),

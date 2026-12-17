@@ -4,13 +4,15 @@
 import { join } from 'node:path';
 import type { Logger } from 'pino';
 import { Database, exitOnFatal } from './db/database.js';
+import { moduleUrls } from './db/module-url.js';
 import { MIGRATION_MODULES } from './migration/modules.js';
 import { RecordStore } from './record-store.js';
 import { Roster } from './roster.js';
 import { Search } from './search.js';
 
-const ext = import.meta.url.slice(import.meta.url.lastIndexOf('.'));
-const SEARCH_MODULE = new URL(`./db/search-ops${ext}`, import.meta.url).href;
+const SEARCH_MODULE = moduleUrls(join(import.meta.dirname, 'db'), import.meta.filename, [
+  'search-ops',
+])[0]!;
 
 /** Every module a worker of the account database loads. */
 export const STORE_MODULES = [...MIGRATION_MODULES, SEARCH_MODULE];

@@ -37,6 +37,8 @@ export interface ChatState {
   observe(event: WireEvent): Promise<void>;
   /** `observe`, then the frame as surfaces are sent it: the status the server decided, never a host's. */
   gate(event: WireEvent): WireEvent;
+  /** The server is stopping: no write starts from here (see `settled`). */
+  stop(): void;
   /** Resolves once every write made so far is in the database. Shutdown and tests wait on it. */
   settled(): Promise<void>;
 

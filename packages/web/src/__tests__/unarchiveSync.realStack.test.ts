@@ -48,10 +48,12 @@ interface E2EHarness {
         payload?: unknown;
       }): Promise<{ json(): unknown }>;
     };
-    chatRegistry: {
-      get(chatId: string): { status?: string; chatStatus?: { state: string } } | undefined;
+    chatState: {
+      held(chatId: string): { status?: string; chatStatus?: { state: string } } | undefined;
     };
-    chatLogStore: { read(chatId: string, from: number): WireEvent[] };
+    store: {
+      records: { page(chatId: string, ask: { limit: number }): Promise<{ entries: WireEvent[] }> };
+    };
     connections: { connsFor(surfaceId: string): { followedChats?: Set<string> }[] };
   };
   mintSurface(surfaceId: string): Promise<string>;
@@ -61,7 +63,7 @@ interface E2EHarness {
 interface HarnessModule {
   startHarness(): Promise<E2EHarness>;
   expectReply(client: TestClient, chatId: string, label: string): Promise<unknown>;
-  until(pred: () => boolean, timeoutMs: number, label: string): Promise<void>;
+  until(pred: () => boolean | Promise<boolean>, timeoutMs: number, label: string): Promise<void>;
 }
 const harnessPath = '../../../server/test/e2e/harness.js';
 const { startHarness, expectReply, until } = (await import(
@@ -91,16 +93,12 @@ async function archivedChat(harness: E2EHarness): Promise<string> {
   setup.sendInput({ chatId, message: 'before archiving', localId: 'L0' });
   await expectReply(setup, chatId, 'first turn');
   await until(
-    () => harness.built.chatRegistry.get(chatId)?.chatStatus?.state === 'idle',
+    () => harness.built.chatState.held(chatId)?.chatStatus?.state === 'idle',
     5000,
     'settled',
   );
   setup.send({ type: 'chat.archive_request', chatId, archived: true } as WireEvent);
-  await until(
-    () => harness.built.chatRegistry.get(chatId)?.status === 'archived',
-    5000,
-    'archived',
-  );
+  await until(() => harness.built.chatState.held(chatId)?.status === 'archived', 5000, 'archived');
   await setup.close();
   return chatId;
 }
@@ -133,11 +131,11 @@ const seqs = (chatId: string): number[] =>
     .map((e) => e.seq)
     .sort((a, b) => a - b);
 
-const recordSeqs = (harness: E2EHarness, chatId: string): number[] =>
-  harness.built.chatLogStore
-    .read(chatId, -1)
-    .filter((e) => e.type === 'chat.message')
-    .map((e) => (e as { seq: number }).seq);
+/** The seqs of the chat's messages in the server's record. */
+async function recordSeqs(harness: E2EHarness, chatId: string): Promise<number[]> {
+  const { entries } = await harness.built.store.records.page(chatId, { limit: 1000 });
+  return entries.filter((e) => e.type === 'chat.message').map((e) => (e as { seq: number }).seq);
+}
 
 describe('the web app while the phone unarchives a chat and chats in it', () => {
   it('lists the chat again and shows the message and reply live, without the chat being opened', async () => {
@@ -161,11 +159,11 @@ describe('the web app while the phone unarchives a chat and chats in it', () => 
     );
     // The whole chat, live, though the web never opened it.
     await until(
-      () => seqs(chatId).length === recordSeqs(h!, chatId).length,
+      async () => seqs(chatId).length === (await recordSeqs(h!, chatId)).length,
       5000,
       'web holds the chat',
     );
-    expect(seqs(chatId)).toEqual(recordSeqs(h, chatId));
+    expect(seqs(chatId)).toEqual(await recordSeqs(h, chatId));
 
     // A reconnect resumes from what the web holds: nothing lost, nothing twice.
     const before = seqs(chatId);
@@ -208,14 +206,20 @@ describe('the web app while the phone unarchives a chat and chats in it', () => 
     web!.send({ type: 'chat.input', chatId, message: 'from the desk', localId: 'W1' } as WireEvent);
 
     await until(
-      () =>
-        seqs(chatId).length === recordSeqs(h!, chatId).length && recordSeqs(h!, chatId).length >= 4,
+      async () => {
+        const record = await recordSeqs(h!, chatId);
+        return seqs(chatId).length === record.length && record.length >= 4;
+      },
       8000,
       'web holds the whole chat',
     );
-    expect(seqs(chatId)).toEqual(recordSeqs(h, chatId));
-    await until(() => phoneSeen.size === recordSeqs(h!, chatId).length, 5000, 'phone has it all');
-    expect([...phoneSeen.keys()].sort((a, b) => a - b)).toEqual(recordSeqs(h, chatId));
+    expect(seqs(chatId)).toEqual(await recordSeqs(h, chatId));
+    await until(
+      async () => phoneSeen.size === (await recordSeqs(h!, chatId)).length,
+      5000,
+      'phone has it all',
+    );
+    expect([...phoneSeen.keys()].sort((a, b) => a - b)).toEqual(await recordSeqs(h, chatId));
     await phone.close();
   });
 });

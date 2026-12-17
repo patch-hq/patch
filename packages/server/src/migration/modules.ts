@@ -1,10 +1,9 @@
 // The modules a database's workers load to run the import, its verification and the export.
 
+import { moduleUrls } from '../db/module-url.js';
 import { RECORD_MODULES } from '../record-modules.js';
-
-const ext = import.meta.url.slice(import.meta.url.lastIndexOf('.'));
 
 export const MIGRATION_MODULES = [
   ...RECORD_MODULES,
-  ...['ops', 'read-ops'].map((name) => new URL(`./${name}${ext}`, import.meta.url).href),
+  ...moduleUrls(import.meta.dirname, import.meta.filename, ['ops', 'read-ops']),
 ];

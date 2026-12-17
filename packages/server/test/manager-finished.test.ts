@@ -507,88 +507,88 @@ describe('ManagerFinishedCollector', () => {
   });
 
   describe('moved on: the user writes to a chat the Manager was told finished', () => {
-    function tellManagerAbout(chatId: string): void {
+    async function tellManagerAbout(chatId: string): Promise<void> {
       settings = { ...settings, managerWake: 'each', timezone: 'Europe/London' };
-      finish(chatId, { name: 'WhatsApp bridge' });
-      collector.onResult({ runId: 'run-0', delivered: 1 });
+      await finish(chatId, { name: 'WhatsApp bridge' });
+      await collector.onResult({ runId: 'run-0', delivered: 1 });
     }
 
-    test('the Manager is sent one visible turn naming the chat and when the user wrote', () => {
-      tellManagerAbout('c1');
+    test('the Manager is sent one visible turn naming the chat and when the user wrote', async () => {
+      await tellManagerAbout('c1');
       nowMs += 12 * 60_000;
-      emit(state('c1', { activity: 'running', lastUserActivity: nowMs }));
+      await emit(state('c1', { activity: 'running', lastUserActivity: nowMs }));
       expect(told).toEqual([]);
-      collector.tick();
+      await collector.tick();
       expect(told).toHaveLength(1);
       expect(told[0]!.message).toContain('Moved on · "WhatsApp bridge"');
       expect(told[0]!.message).toContain('the user wrote to it at');
       expect(told[0]!.message).toContain('(chat c1)');
-      emit(state('c1', { activity: 'idle', lastUserActivity: nowMs + 1 }));
-      collector.tick();
+      await emit(state('c1', { activity: 'idle', lastUserActivity: nowMs + 1 }));
+      await collector.tick();
       expect(told).toHaveLength(1);
     });
 
-    test('a chat run again by something other than the user is not news', () => {
-      tellManagerAbout('c1');
+    test('a chat run again by something other than the user is not news', async () => {
+      await tellManagerAbout('c1');
       const before = nowMs - 60_000;
       nowMs += 5 * 60_000;
-      emit(state('c1', { activity: 'running', lastUserActivity: before }));
-      collector.tick();
+      await emit(state('c1', { activity: 'running', lastUserActivity: before }));
+      await collector.tick();
       expect(told).toEqual([]);
     });
 
-    test('a host that does not say when the user last wrote sends nothing', () => {
-      tellManagerAbout('c1');
+    test('a host that does not say when the user last wrote sends nothing', async () => {
+      await tellManagerAbout('c1');
       nowMs += 5 * 60_000;
-      emit(state('c1', { activity: 'running', lastUpdated: nowMs }));
-      collector.tick();
+      await emit(state('c1', { activity: 'running', lastUpdated: nowMs }));
+      await collector.tick();
       expect(told).toEqual([]);
     });
 
-    test('a chat never delivered is not watched', () => {
-      emit(spawned('c2'));
-      emit(state('c2', { activity: 'running', lastUserActivity: nowMs + 1 }));
-      collector.tick();
+    test('a chat never delivered is not watched', async () => {
+      await emit(spawned('c2'));
+      await emit(state('c2', { activity: 'running', lastUserActivity: nowMs + 1 }));
+      await collector.tick();
       expect(told).toEqual([]);
     });
 
-    test('kept while the home host is offline, sent when it is back', () => {
-      tellManagerAbout('c1');
+    test('kept while the home host is offline, sent when it is back', async () => {
+      await tellManagerAbout('c1');
       hostOnline = false;
       nowMs += 60_000;
-      emit(state('c1', { activity: 'running', lastUserActivity: nowMs }));
-      collector.tick();
+      await emit(state('c1', { activity: 'running', lastUserActivity: nowMs }));
+      await collector.tick();
       expect(told).toEqual([]);
       hostOnline = true;
-      collector.tick();
+      await collector.tick();
       expect(told).toHaveLength(1);
     });
 
-    test('what the Manager was told survives a restart', () => {
+    test('what the Manager was told survives a restart', async () => {
       const dir = mkdtempSync(join(tmpdir(), 'mf-told-'));
       const path = join(dir, 'manager-finished.json');
       collector = make({ path });
-      tellManagerAbout('c1');
+      await tellManagerAbout('c1');
       collector = make({ path });
       nowMs += 60_000;
-      emit(state('c1', { activity: 'running', lastUserActivity: nowMs }));
-      collector.tick();
+      await emit(state('c1', { activity: 'running', lastUserActivity: nowMs }));
+      await collector.tick();
       expect(told).toHaveLength(1);
     });
 
-    test('no account time zone: kept and said in the log, the tick does not throw', () => {
-      tellManagerAbout('c1');
+    test('no account time zone: kept and said in the log, the tick does not throw', async () => {
+      await tellManagerAbout('c1');
       settings = { ...settings, timezone: '' };
       nowMs += 60_000;
-      emit(state('c1', { activity: 'running', lastUserActivity: nowMs }));
-      expect(() => collector.tick()).not.toThrow();
+      await emit(state('c1', { activity: 'running', lastUserActivity: nowMs }));
+      await expect(collector.tick()).resolves.toBeDefined();
       expect(told).toEqual([]);
       settings = { ...settings, timezone: 'Europe/London' };
-      collector.tick();
+      await collector.tick();
       expect(told).toHaveLength(1);
     });
 
-    test('a version 2 file still loads', () => {
+    test('a version 2 file still loads', async () => {
       const dir = mkdtempSync(join(tmpdir(), 'mf-v2-'));
       const path = join(dir, 'manager-finished.json');
       writeFileSync(
