@@ -2,14 +2,15 @@
 // arrive behind a running turn wait on the server, which decides when each one
 // reaches the agent.
 
-import { markAway } from './helpers/hostAway.js';
 import { describe, test, expect, beforeEach, afterEach } from 'vitest';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
 import { HELD_INPUT_MAX_AGE_MS, type ChatInputEvent, type WireEvent } from '@patch/wire';
-import { ChatRegistry } from '../src/chat-registry.js';
+import type { ChatState } from '../src/chat-state.js';
+import { markAway, stateRig } from './helpers/chat-state-rig.js';
+import { observe } from './helpers/observe.js';
 import { ServerQueue, type ServerQueueDeps } from '../src/server-queue.js';
 import { QueueTracker } from '../src/queue-tracker.js';
 import { createHostFacts, hostSnapshot } from './support/turn-facts.js';
@@ -44,7 +45,7 @@ const state = (activity: string, over: Record<string, unknown> = {}): WireEvent 
 
 describe('ServerQueue', () => {
   let dir: string;
-  let chats: ChatRegistry;
+  let chats: ChatState;
   let injected: WireEvent[];
   let sent: Array<{ hostId: string; surfaceId: string; event: WireEvent }>;
   let held: WireEvent[];
@@ -59,13 +60,13 @@ describe('ServerQueue', () => {
       },
       isOnline: () => online,
       inject: (e) => injected.push(e),
-      onOwedChange: (chatId) => chats.recompute(chatId),
+      onOwedChange: (chatId) => void chats.recompute(chatId),
       dataDir: dir,
       logger,
       ...extra,
     });
     chats.onHostFacts((chatId, hostId) => queue.hostSnapshot(chatId, hostId));
-    chats.setOwedWork((chatId) => queue.owes(chatId));
+    chats.connect({ owed: (chatId) => queue.owes(chatId) });
     return queue;
   };
 
@@ -84,15 +85,15 @@ describe('ServerQueue', () => {
   const goesAway = (queue: ServerQueue): WireEvent | null =>
     queue.gate({ type: 'host.offline', hostId: 'd1' } as WireEvent);
 
-  beforeEach(() => {
+  beforeEach(async () => {
     dir = mkdtempSync(join(tmpdir(), 'patch-sq-'));
-    chats = new ChatRegistry({ logger });
+    chats = (await stateRig({ logger })).state;
     hostFacts = createHostFacts('d1');
     injected = [];
     sent = [];
     held = [];
     online = true;
-    chats.observe(spawned());
+    await observe(chats, spawned());
   });
   afterEach(() => {
     rmSync(dir, { recursive: true, force: true });
@@ -111,7 +112,7 @@ describe('ServerQueue', () => {
     expect(injected.filter((e) => e.type === 'chat.queued')).toEqual([]);
     // In flight: the chat reads running from the queue's own fact, with no idle gap.
     expect(q.owes('c1')).toBe(true);
-    expect(chats.get('c1')?.chatStatus?.state).toBe('running');
+    expect(chats.held('c1')?.chatStatus?.state).toBe('running');
     ack(q, 'L1');
     expect(q.owes('c1')).toBe(false);
   });
@@ -262,7 +263,7 @@ describe('ServerQueue', () => {
   describe('a host that is away', () => {
     const expiredWith = (): Array<[string, string, number]> => [];
 
-    test('takes the message and holds it, acknowledged to the surface and shown as waiting', () => {
+    test('takes the message and holds it, acknowledged to the surface and shown as waiting', async () => {
       const q = make();
       hostFrame(q, state('idle'));
       online = false;
@@ -270,37 +271,40 @@ describe('ServerQueue', () => {
       expect(ids()).toEqual([]);
       expect(q.hasWaiting('c1')).toBe(true);
       expect(injected.map((e) => e.type)).toEqual(['chat.input_ack', 'chat.queued']);
-      markAway(chats, 'd1', 'offline');
-      expect(chats.get('c1')?.chatStatus).toMatchObject({ state: 'queued_offline' });
+      await markAway(chats, 'd1', 'offline');
+      expect(chats.held('c1')?.chatStatus).toMatchObject({ state: 'queued_offline' });
     });
 
-    test('an updating host holds the message the same way and says updating', () => {
+    test('an updating host holds the message the same way and says updating', async () => {
       const q = make();
       hostFrame(q, state('idle'));
       online = false;
       expect(q.enqueue('srf-1', input('L1'))).toBe(true);
-      markAway(chats, 'd1', 'restarting');
-      expect(chats.get('c1')?.chatStatus).toMatchObject({
+      await markAway(chats, 'd1', 'restarting');
+      expect(chats.held('c1')?.chatStatus).toMatchObject({
         state: 'queued_offline',
         away: 'restarting',
       });
       expect(q.hasWaiting('c1')).toBe(true);
     });
 
-    test('hands it over when the host is back and speaks for the chat', () => {
+    test('hands it over when the host is back and speaks for the chat', async () => {
       const q = make();
       hostFrame(q, state('idle'));
       online = false;
       q.enqueue('srf-1', input('L1'));
       q.enqueue('srf-1', input('L2'));
       online = true;
-      chats.observe(hostSnapshot('c1', {}, 'd1'));
+      await observe(chats, hostSnapshot('c1', {}, 'd1'));
       expect(ids()).toEqual(['L1']);
       // The host holds it as a turn before it acknowledges: the next one waits for that turn.
-      chats.observe(hostSnapshot('c1', { turns: [{ turnId: 't', branchId: 'main' }] }, 'd1'));
+      await observe(
+        chats,
+        hostSnapshot('c1', { turns: [{ turnId: 't', branchId: 'main' }] }, 'd1'),
+      );
       ack(q, 'L1');
       expect(ids()).toEqual(['L1']);
-      chats.observe(hostSnapshot('c1', {}, 'd1'));
+      await observe(chats, hostSnapshot('c1', {}, 'd1'));
       expect(ids()).toEqual(['L1', 'L2']);
     });
 
@@ -358,7 +362,7 @@ describe('ServerQueue', () => {
       expect(q.hasWaiting('c1')).toBe(true);
     });
 
-    test('holds an edit or a side thread for the host and sends it when the host is back', () => {
+    test('holds an edit or a side thread for the host and sends it when the host is back', async () => {
       const q = make();
       hostFrame(q, state('idle'));
       online = false;
@@ -371,10 +375,10 @@ describe('ServerQueue', () => {
       } as never;
       expect(q.enqueue('srf-1', fork)).toBe(true);
       expect(q.owes('c1')).toBe(true);
-      markAway(chats, 'd1', 'offline');
-      expect(chats.get('c1')?.chatStatus).toMatchObject({ state: 'queued_offline' });
+      await markAway(chats, 'd1', 'offline');
+      expect(chats.held('c1')?.chatStatus).toMatchObject({ state: 'queued_offline' });
       online = true;
-      chats.observe(hostSnapshot('c1', {}, 'd1'));
+      await observe(chats, hostSnapshot('c1', {}, 'd1'));
       expect(sent.map((x) => x.event.type)).toEqual(['chat.fork_request']);
       expect(q.owes('c1')).toBe(false);
     });
@@ -415,21 +419,21 @@ describe('ServerQueue', () => {
     });
   });
 
-  test('a message the host neither acknowledged nor holds is taken back and sent again', () => {
+  test('a message the host neither acknowledged nor holds is taken back and sent again', async () => {
     const q = make();
     hostFrame(q, state('idle'));
     q.enqueue('srf-1', input('L1'));
     expect(ids()).toEqual(['L1']);
     // The host speaks for the chat and holds nothing: it dropped the message.
-    chats.observe(hostSnapshot('c1', {}, 'd1'));
+    await observe(chats, hostSnapshot('c1', {}, 'd1'));
     expect(ids()).toEqual(['L1', 'L1']);
   });
 
-  test('a message the host holds as a turn or owed stays in flight', () => {
+  test('a message the host holds as a turn or owed stays in flight', async () => {
     const q = make();
     hostFrame(q, state('idle'));
     q.enqueue('srf-1', input('L1'));
-    chats.observe(hostSnapshot('c1', { pending: 1 }, 'd1'));
+    await observe(chats, hostSnapshot('c1', { pending: 1 }, 'd1'));
     expect(ids()).toEqual(['L1']);
   });
 
@@ -460,7 +464,7 @@ describe('ServerQueue', () => {
     injected.length = 0;
 
     hostFrame(q, state('idle'));
-    expect(chats.get('c1')?.chatStatus?.state).toBe('running');
+    expect(chats.held('c1')?.chatStatus?.state).toBe('running');
     expect(ids()).toEqual(['L1']);
     expect(sent[0]).toMatchObject({ hostId: 'd1', surfaceId: 'srf-1' });
     expect(injected).toEqual([
@@ -480,7 +484,7 @@ describe('ServerQueue', () => {
     hostFrame(q, state('running'));
     ack(q, 'L2');
     hostFrame(q, state('idle'));
-    expect(chats.get('c1')?.chatStatus?.state).toBe('idle');
+    expect(chats.held('c1')?.chatStatus?.state).toBe('idle');
   });
 
   test('a message the host refuses is no longer in flight', () => {
@@ -824,7 +828,7 @@ describe('ServerQueue', () => {
       const q = make();
       facts(q, {});
       online = false;
-      chats.setHostAway(() => ({ kind: 'offline', since: 1, hostName: 'Mac' }));
+      chats.connect({ awayOf: () => ({ kind: 'offline', since: 1, hostName: 'Mac' }) });
       q.enqueue('srf-1', input('L1'));
       q.gate({ type: 'host.offline', hostId: 'd1' } as WireEvent);
       expect(lastQueued('L1')?.delivery).toMatchObject({ when: 'held', reason: 'host_away' });
@@ -841,9 +845,9 @@ describe('ServerQueue', () => {
       expect(ids()).toEqual(['L1']);
     });
 
-    test('a provider that cannot take input mid-turn waits for the turn', () => {
+    test('a provider that cannot take input mid-turn waits for the turn', async () => {
       const q = make();
-      chats.observe({ ...spawned('c1', 'd1'), model: 'gemini-2.5-pro' } as WireEvent);
+      await observe(chats, { ...spawned('c1', 'd1'), model: 'gemini-2.5-pro' } as WireEvent);
       facts(q, { turns: [turn] });
       q.enqueue('srf-1', input('L1'));
       const when = lastQueued('L1')?.delivery?.when;

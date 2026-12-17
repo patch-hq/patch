@@ -5,7 +5,9 @@ import { describe, test, expect, beforeEach } from 'vitest';
 import pino from 'pino';
 import type { NotifyEvent, WireEvent } from '@patch/wire';
 import { SPECIAL_THREAD_IDS } from '@patch/wire';
-import { ChatRegistry } from '../src/chat-registry.js';
+import type { ChatState } from '../src/chat-state.js';
+import { markAway, stateRig } from './helpers/chat-state-rig.js';
+import { observe } from './helpers/observe.js';
 import { AwaitingPermissionNotifier } from '../src/notifications/awaiting-permission.js';
 import type { NotificationRouter, RouteOptions } from '../src/notifications/router.js';
 import { withStatus } from './support/turn-facts.js';
@@ -75,13 +77,13 @@ interface Routed {
 }
 
 describe('AwaitingPermissionNotifier', () => {
-  let chats: ChatRegistry;
+  let chats: ChatState;
   let routed: Routed[];
   let notifier: AwaitingPermissionNotifier;
   let failRouter: boolean;
 
-  beforeEach(() => {
-    chats = new ChatRegistry({ logger });
+  beforeEach(async () => {
+    chats = (await stateRig({ logger })).state;
     routed = [];
     failRouter = false;
     const router = {
@@ -93,27 +95,27 @@ describe('AwaitingPermissionNotifier', () => {
     notifier = new AwaitingPermissionNotifier({ chats, router, logger });
   });
 
-  function feed(event: WireEvent): void {
-    chats.observe(event);
+  async function feed(event: WireEvent): Promise<void> {
+    await observe(chats, event);
     notifier.observe(event);
   }
 
-  function seedRunning(chatId: string, over: Record<string, unknown> = {}): void {
-    feed(spawned(chatId));
-    feed(state(chatId, { activity: 'running', ...over }));
+  async function seedRunning(chatId: string, over: Record<string, unknown> = {}): Promise<void> {
+    await feed(spawned(chatId));
+    await feed(state(chatId, { activity: 'running', ...over }));
   }
 
   /**
    * The host's real emit order for a block (chatRunner.ts
    * `ChatPermissions.raise`): the request frame, then the state frame.
    */
-  function blockOn(
+  async function blockOn(
     chatId: string,
     request: { tool: string; args?: unknown; description?: string },
     over: Record<string, unknown> = {},
-  ): void {
-    feed(permissionRequest(chatId, request));
-    feed(state(chatId, { activity: 'awaiting-permission', ...over }));
+  ): Promise<void> {
+    await feed(permissionRequest(chatId, request));
+    await feed(state(chatId, { activity: 'awaiting-permission', ...over }));
   }
 
   test('a chat blocking on a permission decision notifies desktop and push', () => {
@@ -132,23 +134,23 @@ describe('AwaitingPermissionNotifier', () => {
 
   // --- What it says -------------------------------------------------------
 
-  test('a tool approval names the chat and what is being approved', () => {
-    feed(spawned('c1'));
-    feed(state('c1', { activity: 'running', name: 'bed planner' }));
+  test('a tool approval names the chat and what is being approved', async () => {
+    await feed(spawned('c1'));
+    await feed(state('c1', { activity: 'running', name: 'bed planner' }));
     blockOn('c1', { tool: 'Bash', description: 'Run: rm -rf build' });
     expect(routed[0]?.event.message).toBe('bed planner needs permission: Run: rm -rf build');
   });
 
-  test('a tool approval with no description names the tool', () => {
-    feed(spawned('c1'));
-    feed(state('c1', { activity: 'running', name: 'bed planner' }));
+  test('a tool approval with no description names the tool', async () => {
+    await feed(spawned('c1'));
+    await feed(state('c1', { activity: 'running', name: 'bed planner' }));
     blockOn('c1', { tool: 'WebFetch' });
     expect(routed[0]?.event.message).toBe('bed planner needs permission: WebFetch');
   });
 
-  test('an AskUserQuestion reads as the question itself, not as a tool approval', () => {
-    feed(spawned('c1'));
-    feed(state('c1', { activity: 'running', name: 'bed planner' }));
+  test('an AskUserQuestion reads as the question itself, not as a tool approval', async () => {
+    await feed(spawned('c1'));
+    await feed(state('c1', { activity: 'running', name: 'bed planner' }));
     blockOn('c1', {
       tool: 'AskUserQuestion',
       args: questionArgs('Which bed should the beans go in?'),
@@ -166,16 +168,16 @@ describe('AwaitingPermissionNotifier', () => {
     ['a non-object question', { questions: ['why?'] }],
     ['a question with no text', { questions: [{ header: 'Beds' }] }],
     ['a question with empty text', { questions: [{ header: 'Beds', question: '' }] }],
-  ])('an AskUserQuestion carrying %s still says a question is waiting', (_label, args) => {
-    feed(spawned('c1'));
-    feed(state('c1', { activity: 'running', name: 'bed planner' }));
+  ])('an AskUserQuestion carrying %s still says a question is waiting', async (_label, args) => {
+    await feed(spawned('c1'));
+    await feed(state('c1', { activity: 'running', name: 'bed planner' }));
     blockOn('c1', { tool: 'AskUserQuestion', args });
     expect(routed[0]?.event.message).toBe('bed planner has a question for you');
   });
 
-  test('an unnamed chat falls back to its preview, then to a placeholder', () => {
-    feed(spawned('c1'));
-    feed(state('c1', { activity: 'running', preview: 'plan the veg beds' }));
+  test('an unnamed chat falls back to its preview, then to a placeholder', async () => {
+    await feed(spawned('c1'));
+    await feed(state('c1', { activity: 'running', preview: 'plan the veg beds' }));
     blockOn('c1', { tool: 'WebFetch' });
     expect(routed[0]?.event.message).toBe('plan the veg beds needs permission: WebFetch');
 
@@ -185,71 +187,71 @@ describe('AwaitingPermissionNotifier', () => {
     expect(routed[0]?.event.message).toBe('unnamed chat needs permission: WebFetch');
   });
 
-  test('a block with nothing to say sends nothing, rather than a bare "waiting on you"', () => {
-    feed(spawned('c1'));
-    feed(state('c1', { activity: 'running', name: 'bed planner' }));
-    feed(state('c1', { activity: 'awaiting-permission' }));
+  test('a block with nothing to say sends nothing, rather than a bare "waiting on you"', async () => {
+    await feed(spawned('c1'));
+    await feed(state('c1', { activity: 'running', name: 'bed planner' }));
+    await feed(state('c1', { activity: 'awaiting-permission' }));
     expect(routed).toHaveLength(0);
   });
 
-  test('a question left open when a turn ended is still described when the next turn blocks on it', () => {
+  test('a question left open when a turn ended is still described when the next turn blocks on it', async () => {
     seedRunning('c1', { name: 'bed planner' });
-    feed(
+    await feed(
       permissionRequest('c1', { tool: 'AskUserQuestion', args: questionArgs('OAuth or API key?') }),
     );
     // The turn ends with the question still open: the chat reads idle.
-    feed(state('c1', { activity: 'idle' }));
+    await feed(state('c1', { activity: 'idle' }));
     // The user writes again; the open question holds the new turn.
-    feed(state('c1', { activity: 'running' }));
-    feed(state('c1', { activity: 'awaiting-permission' }));
+    await feed(state('c1', { activity: 'running' }));
+    await feed(state('c1', { activity: 'awaiting-permission' }));
     expect(routed).toHaveLength(1);
     expect(routed[0]?.event.message).toBe('bed planner asks: OAuth or API key?');
   });
 
   // --- The edge -----------------------------------------------------------
 
-  test('a repeated awaiting-permission state does not notify again', () => {
+  test('a repeated awaiting-permission state does not notify again', async () => {
     seedRunning('c1');
     blockOn('c1', { tool: 'Bash', description: 'Run: echo hi' });
     expect(routed).toHaveLength(1);
     // The run loop re-asserts the state when the turn's iterator returns with
     // the request still outstanding.
-    feed(state('c1', { activity: 'awaiting-permission' }));
+    await feed(state('c1', { activity: 'awaiting-permission' }));
     expect(routed).toHaveLength(1);
   });
 
-  test('resolving the permission and running on again does not notify', () => {
+  test('resolving the permission and running on again does not notify', async () => {
     seedRunning('c1');
     blockOn('c1', { tool: 'Bash', description: 'Run: echo hi' });
     routed.length = 0;
-    feed(state('c1', { activity: 'running' }));
-    feed(state('c1', { activity: 'idle' }));
+    await feed(state('c1', { activity: 'running' }));
+    await feed(state('c1', { activity: 'idle' }));
     expect(routed).toEqual([]);
   });
 
-  test('a second question inside one turn notifies again', () => {
+  test('a second question inside one turn notifies again', async () => {
     seedRunning('c1');
     blockOn('c1', { tool: 'Bash', description: 'Run: echo hi' });
-    feed(state('c1', { activity: 'running' }));
+    await feed(state('c1', { activity: 'running' }));
     blockOn('c1', { tool: 'Bash', description: 'Run: echo bye' });
     expect(routed).toHaveLength(2);
     expect(routed[1]?.event.message).toBe('unnamed chat needs permission: Run: echo bye');
   });
 
-  test('a chat already parked when the server starts does not re-ring', () => {
+  test('a chat already parked when the server starts does not re-ring', async () => {
     // No `running` frame was ever seen — this is a replay of held state after a
     // restart or reconnect, not a fresh question.
-    feed(spawned('c1'));
-    feed(permissionRequest('c1', { tool: 'Bash' }));
-    feed(state('c1', { activity: 'awaiting-permission' }));
+    await feed(spawned('c1'));
+    await feed(permissionRequest('c1', { tool: 'Bash' }));
+    await feed(state('c1', { activity: 'awaiting-permission' }));
     expect(routed).toEqual([]);
   });
 
-  test('a settled or errored turn is not a block', () => {
+  test('a settled or errored turn is not a block', async () => {
     seedRunning('c1');
-    feed(state('c1', { activity: 'idle' }));
+    await feed(state('c1', { activity: 'idle' }));
     seedRunning('c2');
-    feed(state('c2', { activity: 'errored' }));
+    await feed(state('c2', { activity: 'errored' }));
     expect(routed).toEqual([]);
   });
 
@@ -302,9 +304,9 @@ describe('AwaitingPermissionNotifier', () => {
   // emitting the state frame, so the frame carrying this edge already says
   // `active` — the status filter must not eat the notification that commit
   // exists to make visible. This test is the guard on that ordering.
-  test("a hidden job's archived chat notifies, because the block unarchived it first", () => {
-    feed(spawned('c1'));
-    feed(state('c1', { activity: 'running', status: 'archived', turnOrigin: 'machine' }));
+  test("a hidden job's archived chat notifies, because the block unarchived it first", async () => {
+    await feed(spawned('c1'));
+    await feed(state('c1', { activity: 'running', status: 'archived', turnOrigin: 'machine' }));
     blockOn(
       'c1',
       { tool: 'AskUserQuestion', args: questionArgs('Ship it?') },
@@ -323,15 +325,15 @@ describe('AwaitingPermissionNotifier', () => {
     expect(routed).toHaveLength(1);
   });
 
-  test('an answered request is not reused to describe a later block', () => {
+  test('an answered request is not reused to describe a later block', async () => {
     seedRunning('c1');
     blockOn('c1', { tool: 'Bash', description: 'Run: echo hi' });
-    feed(state('c1', { activity: 'running' }));
-    feed(state('c1', { activity: 'idle' }));
+    await feed(state('c1', { activity: 'running' }));
+    await feed(state('c1', { activity: 'idle' }));
     routed.length = 0;
     // A new turn blocks with no request frame reaching the server.
-    feed(state('c1', { activity: 'running' }));
-    feed(state('c1', { activity: 'awaiting-permission' }));
+    await feed(state('c1', { activity: 'running' }));
+    await feed(state('c1', { activity: 'awaiting-permission' }));
     expect(routed, 'the answered request is not reused, and nothing generic is sent').toHaveLength(
       0,
     );
@@ -442,16 +444,16 @@ describe('AwaitingPermissionNotifier', () => {
     expect(routed[0]?.event.actions).toBeUndefined();
   });
 
-  test('a block with no correlated request carries no actions', () => {
-    feed(spawned('c1'));
-    feed(state('c1', { activity: 'running', name: 'bed planner' }));
-    feed(state('c1', { activity: 'awaiting-permission' }));
+  test('a block with no correlated request carries no actions', async () => {
+    await feed(spawned('c1'));
+    await feed(state('c1', { activity: 'running', name: 'bed planner' }));
+    await feed(state('c1', { activity: 'awaiting-permission' }));
     expect(routed[0]?.event.actions).toBeUndefined();
   });
 
-  test('a blocking browser hand-off rings, saying what the user has to do', () => {
+  test('a blocking browser hand-off rings, saying what the user has to do', async () => {
     seedRunning('c1', { name: 'bed planner' });
-    feed({
+    await feed({
       type: 'patch.browser_handoff.state',
       chatId: 'c1',
       handoffId: 'h1',
@@ -460,16 +462,16 @@ describe('AwaitingPermissionNotifier', () => {
       reason: 'Sign in to Google',
       startedAt: 0,
     } as WireEvent);
-    feed(state('c1', { activity: 'awaiting-permission' }));
+    await feed(state('c1', { activity: 'awaiting-permission' }));
     expect(routed).toHaveLength(1);
     expect(routed[0]?.event.message).toBe(
       'bed planner needs you in the browser: Sign in to Google',
     );
   });
 
-  test('a shared browser view does not ring', () => {
+  test('a shared browser view does not ring', async () => {
     seedRunning('c1');
-    feed({
+    await feed({
       type: 'patch.browser_handoff.state',
       chatId: 'c1',
       handoffId: 'h1',
@@ -479,7 +481,7 @@ describe('AwaitingPermissionNotifier', () => {
       startedAt: 0,
       shared: true,
     } as WireEvent);
-    feed(state('c1', { activity: 'running' }));
+    await feed(state('c1', { activity: 'running' }));
     expect(routed).toEqual([]);
   });
 

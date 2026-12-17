@@ -16,12 +16,12 @@ afterEach(async () => app?.close());
 async function seeded(): Promise<App> {
   app = await chatApp();
   const reg = app.chatRegistry;
-  for (let i = 1; i <= 6; i++) seedChat(reg, `a${i}`, { folder: '/p/one', lastUpdated: i });
-  seedChat(reg, 'h1', { folder: '/p/one', hidden: true, lastUpdated: 1 });
-  seedChat(reg, 'h2', { folder: '/p/two', hidden: true, lastUpdated: 2 });
-  seedChat(reg, 'x1', { folder: '/p/two', status: 'archived', lastUpdated: 3 });
-  seedChat(reg, 'd1', { status: 'deleted', lastUpdated: 4 });
-  seedChat(reg, 'thread_manager', { folder: '/p/one' });
+  for (let i = 1; i <= 6; i++) await seedChat(reg, `a${i}`, { folder: '/p/one', lastUpdated: i });
+  await seedChat(reg, 'h1', { folder: '/p/one', hidden: true, lastUpdated: 1 });
+  await seedChat(reg, 'h2', { folder: '/p/two', hidden: true, lastUpdated: 2 });
+  await seedChat(reg, 'x1', { folder: '/p/two', status: 'archived', lastUpdated: 3 });
+  await seedChat(reg, 'd1', { status: 'deleted', lastUpdated: 4 });
+  await seedChat(reg, 'thread_manager', { folder: '/p/one' });
   await app.mirror();
   return app;
 }
@@ -258,12 +258,12 @@ describe('POST /api/chats/bulk', () => {
 });
 
 describe('bulk actions as the server runs them', () => {
-  function rig() {
+  async function rig() {
     const sent: WireEvent[] = [];
     const moved: number[] = [];
     const chatRegistry = new ChatRegistry({ logger: { warn: () => undefined } });
-    for (const id of ['r1', 'r2', 'r3']) seedChat(chatRegistry, id);
-    seedChat(chatRegistry, 'thread_manager');
+    for (const id of ['r1', 'r2', 'r3']) await seedChat(chatRegistry, id);
+    await seedChat(chatRegistry, 'thread_manager');
     chatRegistry.onSectionsMoved((n) => void moved.push(n));
     const deps = {
       chatRegistry,
@@ -289,7 +289,7 @@ describe('bulk actions as the server runs them', () => {
 
   it('asks the host to hide and show, refusing a special thread and an archived chat as the route does', async () => {
     const { deps, sent, chatRegistry } = rig();
-    seedChat(chatRegistry, 'old', { status: 'archived' });
+    await seedChat(chatRegistry, 'old', { status: 'archived' });
     const hide = await runBulk(deps, 's1', bulk('hide', ['r1', 'old', 'thread_manager', 'ghost']));
     expect(hide.body).toMatchObject({ done: 1 });
     expect((hide.body as { skipped: unknown[] }).skipped).toEqual([
@@ -300,7 +300,7 @@ describe('bulk actions as the server runs them', () => {
     expect(sent.filter((e) => e.type === 'chat.hide_request')).toEqual([
       { type: 'chat.hide_request', chatId: 'r1', hidden: true },
     ]);
-    seedChat(chatRegistry, 'h', { hidden: true });
+    await seedChat(chatRegistry, 'h', { hidden: true });
     await runBulk(deps, 's1', bulk('show', ['h', 'r2']));
     expect(sent.filter((e) => e.type === 'chat.hide_request').at(-1)).toEqual({
       type: 'chat.hide_request',
@@ -337,10 +337,10 @@ describe('chats.moved hints', () => {
     const a = await seeded();
     const moved: number[] = [];
     a.chatState.onSectionsMoved((n) => void moved.push(n));
-    seedChat(a.chatRegistry, 'fresh');
-    seedChat(a.chatRegistry, 'a1', { status: 'archived' });
-    seedChat(a.chatRegistry, 'a2', { status: 'archived' });
-    seedChat(a.chatRegistry, 'a2', { status: 'archived', name: 'renamed' });
+    await seedChat(a.chatRegistry, 'fresh');
+    await seedChat(a.chatRegistry, 'a1', { status: 'archived' });
+    await seedChat(a.chatRegistry, 'a2', { status: 'archived' });
+    await seedChat(a.chatRegistry, 'a2', { status: 'archived', name: 'renamed' });
     await Promise.resolve();
     expect(moved).toEqual([2]);
   });

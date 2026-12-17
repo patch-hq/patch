@@ -676,7 +676,7 @@ describe('jobs E2E [running server]', () => {
 
   // --- Four action combinations --------------------------------------------
   it('all four action combos produce the correct first user turn', async () => {
-    seedChat(h, 'c_existing');
+    await seedChat(h, 'c_existing');
     const mkHook = async (action: unknown): Promise<string> => {
       const c = await api(h, 'POST', '/api/jobs', {
         name: 'combo',

@@ -112,7 +112,7 @@ describe('snoozed chats are silent, end to end', () => {
     const { built, link, sent, auth } = await harness();
     try {
       await link.emit(spawned('c0'));
-      everything(link, 'c0', {});
+      await everything(link, 'c0', {});
       await settle();
       expect(sent.length).toBeGreaterThan(0);
       const bell = await built.app.inject({
@@ -131,7 +131,7 @@ describe('snoozed chats are silent, end to end', () => {
     try {
       const until = Date.now() + 3_600_000;
       await link.emit(spawned('c1'));
-      everything(link, 'c1', { snoozedUntil: until });
+      await everything(link, 'c1', { snoozedUntil: until });
       await settle();
 
       expect(sent).toEqual([]);

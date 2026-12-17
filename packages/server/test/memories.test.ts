@@ -195,11 +195,11 @@ describe('memories over the host link and REST', () => {
       up('d1', 'p/x', [{ file: 'a.md', text: file('project', '1', 'a') }]);
       const after = changesTo('h2')[0]!.seq;
       up('d1', 'p/x', [{ file: 'b.md', text: file('project', '2', 'b') }]);
-      sync('h2', after);
+      await sync('h2', after);
       const reply = changesTo('h2').at(-1)!;
       expect(reply.entries.map((e) => e.file)).toEqual(['b.md']);
       expect(reply.done).toBe(true);
-      sync('h2', 0, 'p/x');
+      await sync('h2', 0, 'p/x');
       expect(changesTo('h2').at(-1)).toMatchObject({ scope: 'p/x', done: true });
       expect(changesTo('h2').at(-1)!.entries).toHaveLength(2);
     } finally {

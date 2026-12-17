@@ -5,7 +5,9 @@
 import { describe, test, expect, beforeEach } from 'vitest';
 import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
-import { ChatRegistry } from '../src/chat-registry.js';
+import type { ChatState } from '../src/chat-state.js';
+import { markAway, stateRig } from './helpers/chat-state-rig.js';
+import { observe } from './helpers/observe.js';
 import { QueueTracker } from '../src/queue-tracker.js';
 
 const logger = pino({ level: 'silent' });
@@ -14,28 +16,28 @@ const queued = (chatId: string, localId: string, queueSeq: number, message = loc
   ({ type: 'chat.queued', chatId, localId, message, queueSeq }) as WireEvent;
 
 describe('QueueTracker', () => {
-  let chats: ChatRegistry;
+  let chats: ChatState;
   let tracker: QueueTracker;
 
-  beforeEach(() => {
-    chats = new ChatRegistry({ logger });
-    tracker = new QueueTracker(chats);
+  beforeEach(async () => {
+    chats = (await stateRig({ logger })).state;
+    tracker = new QueueTracker({ get: (chatId) => chats.held(chatId) });
   });
 
-  const observe = (e: WireEvent): void => {
-    chats.observe(e);
+  const feed = async (e: WireEvent): Promise<void> => {
+    await observe(chats, e);
     tracker.observe(e);
   };
 
-  test('holds waiting messages in queue order', () => {
-    observe(queued('c1', 'b', 2));
-    observe(queued('c1', 'a', 1));
+  test('holds waiting messages in queue order', async () => {
+    await feed(queued('c1', 'b', 2));
+    await feed(queued('c1', 'a', 1));
     expect(tracker.snapshot('c1').map((q) => q.localId)).toEqual(['a', 'b']);
   });
 
-  test('an edited message keeps its place and takes the new text', () => {
-    observe(queued('c1', 'a', 1, 'first'));
-    observe(queued('c1', 'a', 1, 'edited'));
+  test('an edited message keeps its place and takes the new text', async () => {
+    await feed(queued('c1', 'a', 1, 'first'));
+    await feed(queued('c1', 'a', 1, 'edited'));
     expect(tracker.snapshot('c1')).toEqual([
       { type: 'chat.queued', chatId: 'c1', localId: 'a', message: 'edited', queueSeq: 1 },
     ]);
@@ -43,17 +45,17 @@ describe('QueueTracker', () => {
 
   test.each(['running', 'cancelled'] as const)(
     'a message dequeued as %s is no longer waiting',
-    (reason) => {
-      observe(queued('c1', 'a', 1));
-      observe(queued('c1', 'b', 2));
-      observe({ type: 'chat.dequeued', chatId: 'c1', localId: 'a', reason } as WireEvent);
+    async (reason) => {
+      await feed(queued('c1', 'a', 1));
+      await feed(queued('c1', 'b', 2));
+      await feed({ type: 'chat.dequeued', chatId: 'c1', localId: 'a', reason } as WireEvent);
       expect(tracker.snapshot('c1').map((q) => q.localId)).toEqual(['b']);
     },
   );
 
-  test('the persisted copy of the message releases it even if the dequeue was missed', () => {
-    observe(queued('c1', 'a', 1));
-    observe({
+  test('the persisted copy of the message releases it even if the dequeue was missed', async () => {
+    await feed(queued('c1', 'a', 1));
+    await feed({
       type: 'chat.message',
       chatId: 'c1',
       role: 'user',
@@ -64,9 +66,9 @@ describe('QueueTracker', () => {
     expect(tracker.snapshot('c1')).toEqual([]);
   });
 
-  test('an agent message does not release a waiting one', () => {
-    observe(queued('c1', 'a', 1));
-    observe({
+  test('an agent message does not release a waiting one', async () => {
+    await feed(queued('c1', 'a', 1));
+    await feed({
       type: 'chat.message',
       chatId: 'c1',
       role: 'assistant',
@@ -77,9 +79,9 @@ describe('QueueTracker', () => {
     expect(tracker.snapshot('c1')).toHaveLength(1);
   });
 
-  test('a chat that goes idle holds nothing', () => {
-    observe(queued('c1', 'a', 1));
-    observe({
+  test('a chat that goes idle holds nothing', async () => {
+    await feed(queued('c1', 'a', 1));
+    await feed({
       type: 'chat.state',
       chatId: 'c1',
       hostId: 'd1',
@@ -93,8 +95,8 @@ describe('QueueTracker', () => {
     expect(tracker.snapshot('c1')).toEqual([]);
   });
 
-  test("a host going offline drops only that host's queues", () => {
-    observe({
+  test("a host going offline drops only that host's queues", async () => {
+    await feed({
       type: 'chat.spawned',
       chatId: 'c1',
       hostId: 'd1',
@@ -102,7 +104,7 @@ describe('QueueTracker', () => {
       seq: 1,
       ts: 0,
     } as WireEvent);
-    observe({
+    await feed({
       type: 'chat.spawned',
       chatId: 'c2',
       hostId: 'd2',
@@ -110,9 +112,9 @@ describe('QueueTracker', () => {
       seq: 1,
       ts: 0,
     } as WireEvent);
-    observe(queued('c1', 'a', 1));
-    observe(queued('c2', 'b', 1));
-    observe({ type: 'host.offline', hostId: 'd1' } as WireEvent);
+    await feed(queued('c1', 'a', 1));
+    await feed(queued('c2', 'b', 1));
+    await feed({ type: 'host.offline', hostId: 'd1' } as WireEvent);
     expect(tracker.snapshot('c1')).toEqual([]);
     expect(tracker.snapshot('c2')).toHaveLength(1);
   });

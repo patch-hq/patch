@@ -456,7 +456,7 @@ describe('WS hub — a host gone silent mid-turn (spec/12 § Chat status)', () =
     const h = await startServer({ registry });
     try {
       const c = await makeAuthedClient(h, user, 'srf-inflight');
-      runningChat(h, 'chat-running');
+      await runningChat(h, 'chat-running');
       await new Promise((r) => setTimeout(r, 30));
 
       const errors: unknown[] = [];
@@ -484,7 +484,7 @@ describe('WS hub — a host gone silent mid-turn (spec/12 § Chat status)', () =
     const h = await startServer({ registry, hostOfflineGraceMs: 150 });
     try {
       const c = await makeAuthedClient(h, user, 'srf-blip');
-      runningChat(h, 'chat-blip');
+      await runningChat(h, 'chat-blip');
       await new Promise((r) => setTimeout(r, 30));
       const errors: unknown[] = [];
       const states: State[] = [];
@@ -511,7 +511,7 @@ describe('WS hub — a host gone silent mid-turn (spec/12 § Chat status)', () =
     const h = await startServer({ registry, hostOfflineGraceMs: 80 });
     try {
       const c = await makeAuthedClient(h, user, 'srf-grace');
-      runningChat(h, 'chat-g');
+      await runningChat(h, 'chat-g');
       await new Promise((r) => setTimeout(r, 30));
       const states: State[] = [];
       c.on('chat.state', (e) => states.push(e as State));

@@ -113,8 +113,8 @@ describe('context routes', () => {
 
   it('answers the capture in force at a turn, and lists them all', async () => {
     const { built, capture, auth } = await boot();
-    capture(2, manifest(100));
-    capture(9, manifest(200, SHA));
+    await capture(2, manifest(100));
+    await capture(9, manifest(200, SHA));
     const get = (q = '') =>
       built.app.inject({ method: 'GET', url: `/api/chats/c1/context${q}`, headers: auth });
 
@@ -178,7 +178,7 @@ describe('context routes', () => {
 
   it('relays the text of a file a capture names, asking the owning host with the context kind', async () => {
     const { built, link, capture, auth } = await boot();
-    capture(3, manifest(100, SHA));
+    await capture(3, manifest(100, SHA));
     const res = await built.app.inject({
       method: 'GET',
       url: `/api/chats/c1/context/blob/${SHA}`,
@@ -194,7 +194,7 @@ describe('context routes', () => {
 
   it('refuses a hash no capture of the chat names, without asking the host', async () => {
     const { built, link, capture, auth } = await boot();
-    capture(3, manifest(100, SHA));
+    await capture(3, manifest(100, SHA));
     const res = await built.app.inject({
       method: 'GET',
       url: `/api/chats/c1/context/blob/${OTHER}`,
@@ -213,7 +213,7 @@ describe('context routes', () => {
 
   it('says so when the owning host is offline', async () => {
     const { built, link, capture, auth } = await boot();
-    capture(3, manifest(100, SHA));
+    await capture(3, manifest(100, SHA));
     link.setStatus('offline');
     const res = await built.app.inject({
       method: 'GET',

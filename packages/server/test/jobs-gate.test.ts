@@ -118,7 +118,7 @@ describe('job gate', () => {
 
   it('exit 0 runs the action, and the gate’s words land on that ONE row', async () => {
     await disp.dispatch(gatedJob(), {}, 'cron');
-    answer({ exitCode: 0, stdout: 'due (desktop 40s ago) -> run\n' });
+    await answer({ exitCode: 0, stdout: 'due (desktop 40s ago) -> run\n' });
 
     await disp.settled();
     const spawn = link.sent.find((s) => s.event.type === 'chat.spawn_request');
@@ -148,7 +148,7 @@ describe('job gate', () => {
 
   it('exit 1 with a reason is a hold: no action, and the reason is the record', async () => {
     await disp.dispatch(gatedJob(), {}, 'cron');
-    answer({ exitCode: 1, stdout: 'not due (next wake in 420s) — holding\n' });
+    await answer({ exitCode: 1, stdout: 'not due (next wake in 420s) — holding\n' });
 
     expect(link.sent.some((s) => s.event.type === 'chat.spawn_request')).toBe(false);
     const entry = runs(dir)[0] as {
@@ -169,7 +169,7 @@ describe('job gate', () => {
   // print nothing; deliberate holds print their reason.
   it('exit 1 with NOTHING to say is a fault, not a hold', async () => {
     await disp.dispatch(gatedJob(), {}, 'cron');
-    answer({ exitCode: 1, stderr: 'curl: (7) Failed to connect to 127.0.0.1 port 3422\n' });
+    await answer({ exitCode: 1, stderr: 'curl: (7) Failed to connect to 127.0.0.1 port 3422\n' });
 
     const entry = runs(dir)[0] as {
       status: string;
@@ -185,7 +185,7 @@ describe('job gate', () => {
 
   it('any other exit code is a fault', async () => {
     await disp.dispatch(gatedJob(), {}, 'cron');
-    answer({ exitCode: 2, stdout: 'observer unreachable\n' });
+    await answer({ exitCode: 2, stdout: 'observer unreachable\n' });
     const entry = runs(dir)[0] as { status: string; action: Record<string, unknown> };
     expect(entry.status).toBe('gate-error');
     expect(entry.action['exitCode']).toBe(2);
@@ -195,7 +195,7 @@ describe('job gate', () => {
     await disp.dispatch(gatedJob(), {}, 'cron');
     // No exit code at all is what the host reports for a command it had to
     // kill on its timeout.
-    answer({ exitCode: null, stdout: 'still deciding' });
+    await answer({ exitCode: null, stdout: 'still deciding' });
     const entry = runs(dir)[0] as { status: string; error: string };
     expect(entry.status).toBe('gate-error');
     expect(entry.error).toBeTruthy();
@@ -233,7 +233,7 @@ describe('job gate', () => {
       {},
       'cron',
     );
-    answer({ exitCode: 0, stdout: 'due -> run\n' });
+    await answer({ exitCode: 0, stdout: 'due -> run\n' });
     await disp.settled();
     const spawned = link.sent.find((s) => s.event.type === 'chat.spawn_request');
     expect(spawned).toBeDefined();
@@ -273,7 +273,7 @@ describe('job gate', () => {
         },
       });
       await disp.dispatch(job, { payload: { firedAt: '2026-09-13T08:00:00Z' } }, 'cron');
-      answer({
+      await answer({
         exitCode: 0,
         stdout: '11 new since 07:12\nScrewfix £61.40 is over its threshold\n',
       });
@@ -292,7 +292,7 @@ describe('job gate', () => {
         action: { type: 'spawn', hostId: 'd1', folder: '/work', prompt: '[{{gate.stdout}}]' },
       });
       await disp.dispatch(job, {}, 'cron');
-      answer({
+      await answer({
         exitCode: 0,
         stdout: 'there is work\n',
         stderr: 'Traceback (most recent call last): KeyError: totals',
@@ -305,7 +305,7 @@ describe('job gate', () => {
 
     it('a skill-only action is handed the gate inside its JSON, with no template written', async () => {
       await disp.dispatch(gatedJob(), { payload: { firedAt: 'now' } }, 'cron');
-      answer({ exitCode: 0, stdout: 'due (desktop 40s ago) — starting the coach\n' });
+      await answer({ exitCode: 0, stdout: 'due (desktop 40s ago) — starting the coach\n' });
       await disp.settled();
 
       const prompt = spawnedPrompt();
@@ -335,7 +335,7 @@ describe('job gate', () => {
     // A gate runs before the concurrency machinery and takes nothing from it:
     // holding 287 times a day must not look like a job that is busy.
     await disp.dispatch(gatedJob({ concurrency: 1 }), {}, 'cron');
-    answer({ exitCode: 1, stdout: 'holding\n' });
+    await answer({ exitCode: 1, stdout: 'holding\n' });
     expect(disp.queue(JOB_ID).inFlight).toHaveLength(0);
     expect(disp.queue(JOB_ID).queued).toHaveLength(0);
   });

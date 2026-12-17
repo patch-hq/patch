@@ -238,10 +238,10 @@ describe('chat REST routes', () => {
           connected: true,
           accounts: [{ id: 'a1', label: 'A', connected: true, ...(usage ? { usage } : {}) }],
         } as WireEvent);
-      account('claude-code', {
+      await account('claude-code', {
         session: { status: 'rejected', resetsAt: Date.now() + 3_600_000 },
       });
-      account('codex');
+      await account('codex');
       const res = await built.app.inject({
         method: 'POST',
         url: '/api/chats',
@@ -372,9 +372,9 @@ describe('chat REST routes', () => {
     try {
       // Most-recent-first is the default sort, so ids land in this order:
       // c3 (30), c2 (20), c1 (10).
-      seedArchived('c1', 10);
-      seedArchived('c2', 20);
-      seedArchived('c3', 30);
+      await seedArchived('c1', 10);
+      await seedArchived('c2', 20);
+      await seedArchived('c3', 30);
       const get = async (url: string) => {
         const res = await built.app.inject({
           method: 'GET',
@@ -437,11 +437,11 @@ describe('chat REST routes', () => {
     };
     try {
       // Same lastUpdated for b1/b2: the chatId tiebreak keeps them in one order.
-      seed('a5', 50, 'archived');
-      seed('a4', 40, 'archived');
-      seed('b2', 30, 'archived');
-      seed('b1', 30, 'archived');
-      seed('a1', 10, 'archived');
+      await seed('a5', 50, 'archived');
+      await seed('a4', 40, 'archived');
+      await seed('b2', 30, 'archived');
+      await seed('b1', 30, 'archived');
+      await seed('a1', 10, 'archived');
 
       const page1 = await get('/api/chats?archived=only&limit=2');
       expect(page1.body.chats.map((c) => c.chatId)).toEqual(['a5', 'a4']);
@@ -449,8 +449,8 @@ describe('chat REST routes', () => {
 
       // Between pages: a new chat lands at the top and a5 leaves the list.
       // An offset of 2 would now repeat a4 and skip b1; the cursor does neither.
-      seed('a9', 90, 'archived');
-      seed('a5', 51, 'active');
+      await seed('a9', 90, 'archived');
+      await seed('a5', 51, 'active');
 
       const page2 = await get(
         `/api/chats?archived=only&limit=2&cursor=${encodeURIComponent(page1.body.nextCursor!)}`,
@@ -514,8 +514,8 @@ describe('chat REST routes', () => {
       });
     };
     try {
-      seedHidden('c1', 10);
-      seedHidden('c2', 20);
+      await seedHidden('c1', 10);
+      await seedHidden('c2', 20);
       const res = await built.app.inject({
         method: 'GET',
         url: '/api/chats?hidden=only&order=asc',
@@ -555,14 +555,14 @@ describe('chat REST routes', () => {
       // Two archived, one deleted, three snoozed into the future, two plain
       // active — deliberately different totals so a count wired to the wrong
       // section cannot pass by coincidence.
-      seed('arch-1', { status: 'archived' });
-      seed('arch-2', { status: 'archived' });
-      seed('del-1', { status: 'deleted' });
-      seed('snz-1', { status: 'active', snoozedUntil: now + 60_000 });
-      seed('snz-2', { status: 'active', snoozedUntil: now + 60_000 });
-      seed('snz-3', { status: 'active', snoozedUntil: now + 60_000 });
-      seed('act-1', { status: 'active' });
-      seed('act-2', { status: 'active' });
+      await seed('arch-1', { status: 'archived' });
+      await seed('arch-2', { status: 'archived' });
+      await seed('del-1', { status: 'deleted' });
+      await seed('snz-1', { status: 'active', snoozedUntil: now + 60_000 });
+      await seed('snz-2', { status: 'active', snoozedUntil: now + 60_000 });
+      await seed('snz-3', { status: 'active', snoozedUntil: now + 60_000 });
+      await seed('act-1', { status: 'active' });
+      await seed('act-2', { status: 'active' });
 
       const get = async (url: string) => {
         const res = await built.app.inject({
@@ -771,9 +771,9 @@ describe('chat REST routes', () => {
           updatedAt: seq * 10,
           seq,
         });
-      art('pad-1', 1, 'First');
-      art('pad-2', 2, 'Second');
-      art('pad-1', 3, 'First v2');
+      await art('pad-1', 1, 'First');
+      await art('pad-2', 2, 'Second');
+      await art('pad-1', 3, 'First v2');
       const res = await built.app.inject({
         method: 'GET',
         url: '/api/chats/c-art/artifacts',
@@ -854,8 +854,8 @@ describe('chat REST routes', () => {
           updatedAt,
           seq,
         });
-      art('aa', 1, 10);
-      art('bb', 2, 20);
+      await art('aa', 1, 10);
+      await art('bb', 2, 20);
       const list = async (q = '') =>
         (
           (
@@ -882,7 +882,7 @@ describe('chat REST routes', () => {
       expect(unknown.statusCode).toBe(404);
 
       // Republished after archiving: back in the list.
-      art('aa', 3, Date.now() + 60_000);
+      await art('aa', 3, Date.now() + 60_000);
       expect(await list()).toEqual(['aa', 'bb']);
 
       expect((await archive({ artifactIds: ['bb'] })).statusCode).toBe(200);
@@ -920,7 +920,7 @@ describe('chat REST routes', () => {
           updatedAt,
           seq,
         });
-      art(1, ahead);
+      await art(1, ahead);
       const list = async () =>
         (
           (
@@ -939,7 +939,7 @@ describe('chat REST routes', () => {
       });
       expect(res.statusCode).toBe(200);
       expect(await list()).toEqual([]);
-      art(2, ahead + 1);
+      await art(2, ahead + 1);
       expect(await list()).toEqual(['aa']);
     } finally {
       delete process.env['PATCH_ARTIFACTS_DIR'];
@@ -3684,7 +3684,7 @@ describe('chat REST routes', () => {
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
     try {
-      seedStatsChat(hostLink, 'c-bgstats');
+      await seedStatsChat(hostLink, 'c-bgstats');
       let asked: string[] | undefined;
       const origSend = hostLink.send.bind(hostLink);
       hostLink.send = (surfaceId, event) => {
@@ -3727,7 +3727,7 @@ describe('chat REST routes', () => {
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
     try {
-      seedStatsChat(hostLink, 'c-bgnone');
+      await seedStatsChat(hostLink, 'c-bgnone');
       const origSend = hostLink.send.bind(hostLink);
       hostLink.send = (surfaceId, event) => {
         origSend(surfaceId, event);
@@ -3759,7 +3759,7 @@ describe('chat REST routes', () => {
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
     try {
-      seedStatsChat(hostLink, 'c-bgempty');
+      await seedStatsChat(hostLink, 'c-bgempty');
       let hostHit = false;
       const origSend = hostLink.send.bind(hostLink);
       hostLink.send = (surfaceId, event) => {
@@ -3790,7 +3790,7 @@ describe('chat REST routes', () => {
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
     try {
-      seedStatsChat(hostLink, 'c-bgbad');
+      await seedStatsChat(hostLink, 'c-bgbad');
       let hostHit = false;
       const origSend = hostLink.send.bind(hostLink);
       hostLink.send = (surfaceId, event) => {
@@ -3836,7 +3836,7 @@ describe('chat REST routes', () => {
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
     try {
-      seedStatsChat(hostLink, 'c-bgcodes');
+      await seedStatsChat(hostLink, 'c-bgcodes');
       let code: 'chat_not_found' | 'no_process_table' | 'internal' = 'chat_not_found';
       const origSend = hostLink.send.bind(hostLink);
       hostLink.send = (surfaceId, event) => {
@@ -3878,7 +3878,7 @@ describe('chat REST routes', () => {
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
     try {
-      seedStatsChat(hostLink, 'c-bgto');
+      await seedStatsChat(hostLink, 'c-bgto');
       const res = await built.app.inject({
         method: 'GET',
         url: '/api/chats/c-bgto/background-task-stats?taskIds=baiw888mq',
@@ -3896,7 +3896,7 @@ describe('chat REST routes', () => {
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
     try {
-      seedStatsChat(hostLink, 'c-bgstray');
+      await seedStatsChat(hostLink, 'c-bgstray');
       await hostLink.emit({
         type: 'patch.background_task_stats.response',
         requestId: 'never-asked',
@@ -4981,11 +4981,11 @@ describe('chat REST routes', () => {
       };
       // Two chats in /shared — the folder collapses to ONE row carrying the
       // newer chat's timestamp.
-      seed('s1', '/shared', 5, 'archived');
-      seed('s2', '/shared', 30, 'active');
+      await seed('s1', '/shared', 5, 'archived');
+      await seed('s2', '/shared', 30, 'active');
       // A folder whose every chat is soft-deleted is gone for good: it must not
       // linger in Recent projects (chatGroups.ts treats `deleted` the same way).
-      seed('g1', '/gone', 40, 'deleted');
+      await seed('g1', '/gone', 40, 'deleted');
 
       const res = await built.app.inject({
         method: 'GET',

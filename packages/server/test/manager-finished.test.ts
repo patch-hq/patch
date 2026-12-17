@@ -8,7 +8,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
 import { SPECIAL_THREAD_IDS, type WireEvent } from '@patch/wire';
-import { ChatRegistry } from '../src/chat-registry.js';
+import type { ChatState } from '../src/chat-state.js';
+import { markAway, stateRig } from './helpers/chat-state-rig.js';
+import { observe } from './helpers/observe.js';
 import {
   ManagerFinishedCollector,
   IN_FLIGHT_STALE_MS,
@@ -39,7 +41,7 @@ function state(chatId: string, over: Partial<Record<string, unknown>> = {}): Wir
 }
 
 describe('ManagerFinishedCollector', () => {
-  let chats: ChatRegistry;
+  let chats: ChatState;
   let settings: AccountSettings;
   let delivered: {
     runId: string;
@@ -69,21 +71,24 @@ describe('ManagerFinishedCollector', () => {
   }
 
   // Production feeds the same event stream to the registry first, then here.
-  function emit(event: WireEvent): void {
-    chats.observe(event);
+  async function emit(event: WireEvent): Promise<void> {
+    await observe(chats, event);
     collector.observe(event);
   }
 
-  function finish(chatId: string, over: Partial<Record<string, unknown>> = {}): void {
-    emit(spawned(chatId));
-    emit(state(chatId, { activity: 'running' }));
-    emit(state(chatId, { activity: 'idle', ...over }));
+  async function finish(
+    chatId: string,
+    over: Partial<Record<string, unknown>> = {},
+  ): Promise<void> {
+    await emit(spawned(chatId));
+    await emit(state(chatId, { activity: 'running' }));
+    await emit(state(chatId, { activity: 'idle', ...over }));
   }
 
   const ids = (i: number): string[] => delivered[i]!.chats.map((c) => c.chatId);
 
-  beforeEach(() => {
-    chats = new ChatRegistry({ logger, now: () => nowMs });
+  beforeEach(async () => {
+    chats = (await stateRig({ logger, now: () => nowMs })).state;
     delivered = [];
     hostOnline = true;
     hostTakes = true;
@@ -117,9 +122,9 @@ describe('ManagerFinishedCollector', () => {
     expect(delivered[0]!.chats[0]).toMatchObject({ hostId: 'd1', folder: '/work/c1' });
   });
 
-  test('batched: nothing finished is no delivery', () => {
-    emit(spawned('c1'));
-    emit(state('c1'));
+  test('batched: nothing finished is no delivery', async () => {
+    await emit(spawned('c1'));
+    await emit(state('c1'));
     nowMs += 60 * 60_000;
     expect(collector.tick()).toBe(false);
     expect(delivered).toEqual([]);
@@ -158,10 +163,10 @@ describe('ManagerFinishedCollector', () => {
     expect(ids(1)).toEqual(['c1', 'c2']);
   });
 
-  test('a chat running again when a failed delivery is retried is left out of the retry', () => {
+  test('a chat running again when a failed delivery is retried is left out of the retry', async () => {
     settings = { ...settings, managerWake: 'each' };
     finish('c1');
-    emit(state('c1', { activity: 'running' }));
+    await emit(state('c1', { activity: 'running' }));
     collector.onResult({ runId: 'run-0', delivered: 0, error: 'boom', recorded: true });
     expect(collector.pendingChats()).toEqual(['c1']);
     nowMs += RETRY_AFTER_FAILURE_MS;
@@ -218,11 +223,11 @@ describe('ManagerFinishedCollector', () => {
     expect(reported[0]).toContain('the Manager has no home host');
   });
 
-  test('a failed delivery to a Manager disabled meanwhile is not kept', () => {
+  test('a failed delivery to a Manager disabled meanwhile is not kept', async () => {
     settings = { ...settings, managerWake: 'each' };
     finish('c1');
-    emit(spawned(SPECIAL_THREAD_IDS.manager));
-    emit(state(SPECIAL_THREAD_IDS.manager, { disabled: true }));
+    await emit(spawned(SPECIAL_THREAD_IDS.manager));
+    await emit(state(SPECIAL_THREAD_IDS.manager, { disabled: true }));
     collector.onResult({ runId: 'run-0', delivered: 0, error: 'the Manager is disabled' });
     expect(collector.pendingChats()).toEqual([]);
     expect(reported).toEqual([]);
@@ -248,44 +253,44 @@ describe('ManagerFinishedCollector', () => {
     expect(collector.pendingChats()).toEqual([]);
   });
 
-  test('a chat that starts running again before the delivery is dropped', () => {
+  test('a chat that starts running again before the delivery is dropped', async () => {
     finish('c1');
-    emit(state('c1', { activity: 'running' }));
+    await emit(state('c1', { activity: 'running' }));
     nowMs += 31 * 60_000;
     expect(collector.tick()).toBe(false);
   });
 
-  test('an idle chat whose goals are met, given up or cleared counts as finished', () => {
+  test('an idle chat whose goals are met, given up or cleared counts as finished', async () => {
     for (const [id, ended] of [
       ['g1', goalSet('met')],
       ['g2', goalSet('impossible')],
       ['g3', null],
     ] as const) {
-      emit(spawned(id));
-      emit(state(id, { activity: 'running', goalSet: goalSet() }));
-      emit(state(id, { activity: 'idle', goalSet: goalSet() }));
+      await emit(spawned(id));
+      await emit(state(id, { activity: 'running', goalSet: goalSet() }));
+      await emit(state(id, { activity: 'idle', goalSet: goalSet() }));
       expect(collector.pendingChats()).not.toContain(id);
       // The host ends the goals in a later frame, the chat already idle.
-      emit(state(id, { activity: 'idle', goalSet: ended }));
+      await emit(state(id, { activity: 'idle', goalSet: ended }));
       expect(collector.pendingChats()).toContain(id);
     }
     // Goals cleared while the chat is still running do not finish it.
-    emit(spawned('g4'));
-    emit(state('g4', { activity: 'running', goalSet: goalSet() }));
-    emit(state('g4', { activity: 'running', goalSet: null }));
+    await emit(spawned('g4'));
+    await emit(state('g4', { activity: 'running', goalSet: goalSet() }));
+    await emit(state('g4', { activity: 'running', goalSet: null }));
     expect(collector.pendingChats()).not.toContain('g4');
   });
 
-  test('at delivery every check is run again: snoozed, hidden, archived, deleted, running, goal', () => {
+  test('at delivery every check is run again: snoozed, hidden, archived, deleted, running, goal', async () => {
     for (const id of ['ok', 'snoozed', 'hidden', 'archived', 'deleted', 'running', 'goal']) {
       finish(id);
     }
-    emit(state('snoozed', { snoozedUntil: nowMs + 60 * 60_000 }));
-    emit(state('hidden', { hidden: true }));
-    emit(state('archived', { status: 'archived' }));
-    emit(state('deleted', { status: 'deleted' }));
-    emit(state('running', { activity: 'running' }));
-    emit(state('goal', { goalSet: goalSet() }));
+    await emit(state('snoozed', { snoozedUntil: nowMs + 60 * 60_000 }));
+    await emit(state('hidden', { hidden: true }));
+    await emit(state('archived', { status: 'archived' }));
+    await emit(state('deleted', { status: 'deleted' }));
+    await emit(state('running', { activity: 'running' }));
+    await emit(state('goal', { goalSet: goalSet() }));
     nowMs += 31 * 60_000;
     collector.tick();
     expect(ids(0)).toEqual(['ok']);
@@ -330,18 +335,18 @@ describe('ManagerFinishedCollector', () => {
     expect(JSON.parse(readFileSync(path, 'utf8')).pending).toEqual(['c1']);
   });
 
-  test('a chat given a goal after it finished is dropped at delivery', () => {
+  test('a chat given a goal after it finished is dropped at delivery', async () => {
     finish('c1');
     finish('c2');
-    emit(state('c1', { activity: 'idle', goalSet: goalSet() }));
+    await emit(state('c1', { activity: 'idle', goalSet: goalSet() }));
     nowMs += 31 * 60_000;
     collector.tick();
     expect(ids(0)).toEqual(['c2']);
   });
 
-  test('a disabled Manager is sent nothing and nothing is kept', () => {
-    emit(spawned(SPECIAL_THREAD_IDS.manager));
-    emit(state(SPECIAL_THREAD_IDS.manager, { disabled: true }));
+  test('a disabled Manager is sent nothing and nothing is kept', async () => {
+    await emit(spawned(SPECIAL_THREAD_IDS.manager));
+    await emit(state(SPECIAL_THREAD_IDS.manager, { disabled: true }));
     finish('c1');
     nowMs += 31 * 60_000;
     expect(collector.tick()).toBe(false);
@@ -390,11 +395,11 @@ describe('ManagerFinishedCollector', () => {
     expect(ids(1)).toEqual(['c2', 'c3']);
   });
 
-  test('the window closes when the batch empties: a chat that ran again does not keep it open', () => {
+  test('the window closes when the batch empties: a chat that ran again does not keep it open', async () => {
     finish('c1');
-    emit(state('c1', { activity: 'running' }));
+    await emit(state('c1', { activity: 'running' }));
     nowMs += 40 * 60_000;
-    emit(state('c1', { activity: 'idle' }));
+    await emit(state('c1', { activity: 'idle' }));
     expect(collector.tick()).toBe(false);
     nowMs += 30 * 60_000;
     expect(collector.tick()).toBe(true);
@@ -416,9 +421,9 @@ describe('ManagerFinishedCollector', () => {
     });
   });
 
-  test('a file from the first release loads: its chats and their clock are kept', () => {
+  test('a file from the first release loads: its chats and their clock are kept', async () => {
     const path = join(mkdtempSync(join(tmpdir(), 'mf-')), 'manager-finished.json');
-    emit(spawned('c1'));
+    await emit(spawned('c1'));
     writeFileSync(
       path,
       JSON.stringify({ version: 1, pending: ['c1'], lastDeliveryAt: nowMs - 25 * 60_000 }),

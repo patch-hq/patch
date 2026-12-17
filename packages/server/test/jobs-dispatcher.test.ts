@@ -1818,9 +1818,9 @@ describe('JobDispatcher', () => {
           error: { code: 'claude_session_missing', message: 'no session' },
           seq: 4,
         });
-      fail();
-      fail();
-      fail();
+      await fail();
+      await fail();
+      await fail();
       await disp.settled();
       // Exactly one retry: the original delivery plus one resend. A chat that
       // is broken for some other reason must not be hammered forever.

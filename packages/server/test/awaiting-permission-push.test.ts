@@ -136,7 +136,7 @@ describe('blocked-on-the-user push, end to end (spec/09 § Waiting on you)', () 
     const { app, link, push } = await harness();
     try {
       await link.emit(spawned('c1'));
-      blockTurn(
+      await blockTurn(
         link,
         'c1',
         { tool: 'Bash', description: 'Run: rm -rf build' },
@@ -157,7 +157,7 @@ describe('blocked-on-the-user push, end to end (spec/09 § Waiting on you)', () 
     const { app, link, push } = await harness();
     try {
       await link.emit(spawned('c1'));
-      blockTurn(
+      await blockTurn(
         link,
         'c1',
         {
@@ -195,7 +195,7 @@ describe('blocked-on-the-user push, end to end (spec/09 § Waiting on you)', () 
     const { app, link, push } = await harness();
     try {
       await link.emit(spawned('c1'));
-      blockTurn(
+      await blockTurn(
         link,
         'c1',
         { tool: 'Bash', description: 'Run: git push' },
@@ -214,7 +214,7 @@ describe('blocked-on-the-user push, end to end (spec/09 § Waiting on you)', () 
     const { app, link, push } = await harness();
     try {
       await link.emit(spawned('c1'));
-      blockTurn(
+      await blockTurn(
         link,
         'c1',
         { tool: 'Bash', description: 'Run: git push' },
@@ -238,7 +238,7 @@ describe('blocked-on-the-user push, end to end (spec/09 § Waiting on you)', () 
     const { app, link, push } = await harness();
     try {
       await link.emit(spawned('c1'));
-      blockTurn(
+      await blockTurn(
         link,
         'c1',
         { tool: 'Bash', description: 'Run: git push' },
@@ -258,7 +258,7 @@ describe('blocked-on-the-user push, end to end (spec/09 § Waiting on you)', () 
     const { app, link, push } = await harness();
     try {
       await link.emit(spawned('c1'));
-      blockTurn(
+      await blockTurn(
         link,
         'c1',
         { tool: 'Bash', description: 'Run: git push' },
