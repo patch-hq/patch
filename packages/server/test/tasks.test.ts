@@ -5,7 +5,9 @@
 // chat under it and never shows the host the field.
 
 import { observe } from './helpers/observe.js';
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
+import type { WireEvent } from '@patch/wire';
+import { turnStarted } from './support/turn-facts.js';
 import {
   mkdirSync,
   mkdtempSync,
@@ -101,7 +103,7 @@ async function seedChat(
     lastUpdated: 1,
   });
   if (activity === 'running') {
-    reg.seed([{ ...reg.get(chatId)!, chatStatus: { state: 'running', since: 1 } }]);
+    await reg.observe(turnStarted(chatId, undefined, 'd1'));
   }
 }
 
@@ -397,10 +399,12 @@ describe('tasks — surface → server → every surface', () => {
         const gone = a.waitFor('tasks.state', (e) => e.tasks.length === 0);
         a.send({ type: 'tasks.op', op: { kind: 'task.complete', id: 't1' } });
         await gone;
-        const archived = ctx.hostLink.sent
-          .filter((s) => s.event.type === 'chat.archive_request')
-          .map((s) => s.event);
-        expect(archived).toEqual([
+        const archived = (): WireEvent[] =>
+          ctx.hostLink.sent
+            .filter((s) => s.event.type === 'chat.archive_request')
+            .map((s) => s.event);
+        await vi.waitFor(() => expect(archived()).toHaveLength(2));
+        expect(archived()).toEqual([
           { type: 'chat.archive_request', chatId: 'c1', archived: true },
           { type: 'chat.archive_request', chatId: 'c2', archived: true },
         ]);
@@ -429,10 +433,12 @@ describe('tasks — surface → server → every surface', () => {
         const gone = a.waitFor('tasks.state', (e) => e.tasks.length === 0);
         a.send({ type: 'tasks.op', op: { kind: 'task.complete', id: 't1' } });
         await gone;
-        const sent = ctx.hostLink.sent
-          .map((s) => s.event)
-          .filter((e) => e.type === 'chat.archive_request' || e.type === 'chat.stop_request');
-        expect(sent).toEqual([
+        const sent = (): WireEvent[] =>
+          ctx.hostLink.sent
+            .map((s) => s.event)
+            .filter((e) => e.type === 'chat.archive_request' || e.type === 'chat.stop_request');
+        await vi.waitFor(() => expect(sent()).toHaveLength(3));
+        expect(sent()).toEqual([
           { type: 'chat.archive_request', chatId: 'live', archived: true },
           { type: 'chat.stop_request', chatId: 'busy' },
           { type: 'chat.archive_request', chatId: 'busy', archived: true },
