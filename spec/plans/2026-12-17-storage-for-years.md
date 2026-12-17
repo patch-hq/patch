@@ -31,6 +31,24 @@ Earlier fixes put an index beside the jsonl: the host's sparse index, SQLite sea
 
 Every query has a `LIMIT` or a key range, and a test fails any query plan that scans a table.
 
+### Keeping the event loop free
+
+`node:sqlite` is synchronous, so a long write, checkpoint or index merge on the main thread would bring the freezes straight back. All database work happens in workers: one writer, which batches transactions and runs checkpoints, and readers for queries. The main thread only coordinates.
+
+### What goes where
+
+- Any event body over one size threshold goes to the blob store, with a reference left in the row. That applies to every event type, not only tool output.
+- Search indexes messages, titles and summaries, not raw tool output. Indexing tool output would make the search index the biggest and slowest part of the database.
+- Each event carries a format version, so old events are read as they are and never rewritten. Schema changes are versioned, and none may rewrite a whole table on a live database.
+
+### Durability
+
+The order is fixed: the blob is stored, then the event is committed durably, then the server acknowledges it, and only then does the host trim its copy. Crash tests cover each step. A host that cannot reach the server keeps writing to its outbox. The outbox has a stated ceiling and fails loudly when it reaches it. That host can still resume its own chats from the provider's session files.
+
+### Backup
+
+A consistent snapshot of the database (SQLite online backup) and the blobs together, an integrity check, and a restore that is tested. A product whose promise is to keep everything has to be able to give it back.
+
 ### Blobs
 
 Large tool outputs go to one content-addressed blob store on the server (`blobs/ab/cdef…`), referenced from `events`. The host uploads a blob once and deletes its own copy when the server acknowledges it.
@@ -55,7 +73,7 @@ About 30–45 GB a year before compression, so a few hundred GB after 10 years. 
 
 ## Migration
 
-A one-off import streams each `chat-logs/*.jsonl` and `chat-index.jsonl` into `patch.db` in a worker thread, chat by chat, while the old store keeps serving. The server switches to the new store when the import finishes. The old files are kept until a verification run passes, then deleted. The host trims its outbox on its first run of the new version.
+A one-off import streams each `chat-logs/*.jsonl` and `chat-index.jsonl` into `patch.db` in a worker thread, chat by chat, while the old store keeps serving. Chats written during the import are caught up before the switch. The server switches to the new store when the import finishes. The old files are kept until a verification run passes, then deleted. Until then, switching back is possible. The host trims its outbox on its first run of the new version.
 
 ## What this replaces
 
