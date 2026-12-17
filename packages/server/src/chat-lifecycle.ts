@@ -3,6 +3,8 @@
 // refused for the same reasons whichever way it was asked for.
 import { isReservedSpecialThread } from '@patch/wire';
 import type { ChatRoutesDeps } from './chat-routes/index.js';
+import type { HostLink } from './host-link.js';
+import type { Roster } from './roster.js';
 import { discardComposerDraftAttachments } from './attachments.js';
 
 export type LifecycleDeps = Pick<
@@ -22,7 +24,7 @@ export type Refusal =
  * a host-side refusal would still read as success. A chat that is running is stopped as it is archived.
  */
 export async function archiveChat(
-  deps: Pick<LifecycleDeps, 'hostLink' | 'roster'>,
+  deps: { hostLink: Pick<HostLink, 'send'>; roster: Pick<Roster, 'get'> },
   surfaceId: string,
   chatId: string,
   archived: boolean,

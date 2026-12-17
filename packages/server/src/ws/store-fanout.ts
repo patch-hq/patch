@@ -1,4 +1,6 @@
-import type { ChatRegistry } from '../chat-registry.js';
+import type { Logger } from 'pino';
+import type { ChatState } from '../chat-state.js';
+import type { Roster } from '../roster.js';
 import type { SurfaceConnections } from '../areas/connections.js';
 import type { ComposerDraftStore } from '../composer-drafts.js';
 import type { DraftAttachmentStore } from '../draft-attachments.js';
@@ -15,7 +17,9 @@ export interface StoreFanoutDeps {
   composerDrafts?: Pick<ComposerDraftStore, 'onChange'>;
   viewPosition?: Pick<ViewPositionStore, 'onChange'>;
   readMarks?: Pick<ReadMarkStore, 'onChange'>;
-  chatRegistry?: Pick<ChatRegistry, 'readMarkChanged' | 'stateEventFor' | 'feedPosition'>;
+  logger: Logger;
+  chatState?: Pick<ChatState, 'open' | 'readMarkChanged' | 'stateEventFor' | 'settled'>;
+  roster?: Pick<Roster, 'feedPosition'>;
   newChatDrafts?: Pick<NewChatDraftStore, 'onChange'>;
   tasks?: Pick<TaskStore, 'onChange' | 'state'>;
   composerAttachments?: Pick<DraftAttachmentStore, 'onChange'>;
@@ -53,17 +57,23 @@ export function fanOutStoreChanges(deps: StoreFanoutDeps): () => void {
     ),
     deps.viewPosition?.onChange((p) => send({ type: 'view_position.updated', ...p })),
     deps.readMarks?.onChange(({ chatIds }) => {
-      const registry = deps.chatRegistry;
-      if (!registry) return;
-      registry.readMarkChanged(chatIds);
-      if (chatIds.length > READ_MARK_FANOUT_MAX) {
-        send({ type: 'feed.reset', feedPos: registry.feedPosition() });
-        return;
-      }
-      for (const chatId of chatIds) {
-        const state = registry.stateEventFor(chatId);
-        if (state) send(state);
-      }
+      const { chatState, roster } = deps;
+      if (!chatState || !roster) return;
+      void (async () => {
+        chatState.readMarkChanged(chatIds);
+        if (chatIds.length > READ_MARK_FANOUT_MAX) {
+          await chatState.settled();
+          send({ type: 'feed.reset', feedPos: await roster.feedPosition() });
+          return;
+        }
+        for (const chatId of chatIds) {
+          await chatState.open(chatId);
+          const state = chatState.stateEventFor(chatId);
+          if (state) send(state);
+        }
+      })().catch((err: unknown) =>
+        deps.logger.error({ err }, 'read mark: could not tell surfaces'),
+      );
     }),
     deps.newChatDrafts?.onChange((change) => {
       if (change.type === 'set') {

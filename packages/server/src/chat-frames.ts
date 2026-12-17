@@ -24,13 +24,20 @@ export interface FrameTarget {
 }
 
 export class ChatFrames {
-  private readonly applied = new WeakSet<object>();
+  private readonly applied = new WeakMap<object, Promise<void>>();
 
   constructor(private readonly t: FrameTarget) {}
 
+  /** Resolves once the row holds the frame; the same promise to whoever asks again, so a late caller can wait on it. */
   observe(event: WireEvent): Promise<void> {
-    if (this.applied.has(event)) return Promise.resolve();
-    this.applied.add(event);
+    const done = this.applied.get(event);
+    if (done) return done;
+    const written = this.apply(event);
+    this.applied.set(event, written);
+    return written;
+  }
+
+  private apply(event: WireEvent): Promise<void> {
     switch (event.type) {
       case 'folders.list':
         this.t.hosts().synced(event.hostId);
@@ -56,13 +63,14 @@ export class ChatFrames {
     }
   }
 
-  /** A frame another stage passed on in a changed form: already applied, so `observe` leaves it. */
-  markApplied(event: WireEvent): void {
-    this.applied.add(event);
+  /** A frame another stage passed on in a changed form: the write made for `from` is the one `to` waits on. */
+  markApplied(from: WireEvent, to: WireEvent): void {
+    const done = this.applied.get(from);
+    if (done) this.applied.set(to, done);
   }
 
   gate(event: WireEvent): WireEvent {
-    void this.observe(event);
+    const written = this.observe(event);
     let out = event;
     const row = event.type === 'chat.state' ? this.t.held(event.chatId) : undefined;
     if (event.type === 'chat.state' && row) {
@@ -76,7 +84,7 @@ export class ChatFrames {
         ...(row.feedPos !== undefined ? { feedPos: row.feedPos } : {}),
       };
     }
-    this.applied.add(out);
+    this.applied.set(out, written);
     return out;
   }
 

@@ -20,7 +20,6 @@
 import type { Logger } from 'pino';
 import type { WireEvent } from '@patch/wire';
 import type { HostLink } from './host-link.js';
-import type { ChatRegistry } from './chat-registry.js';
 import type { Registry } from './registry.js';
 import type { ActivityReader } from './activity.js';
 import type { ChatState } from './chat-state.js';
@@ -38,7 +37,6 @@ import type { TvService } from './tv.js';
 export interface CrossHostBridgeDeps {
   logger: Logger;
   hostLink: HostLink;
-  chatRegistry: ChatRegistry;
   registry: Registry;
   activity: ActivityReader;
   records: RecordStore;
@@ -58,7 +56,6 @@ export function registerCrossHostBridge(deps: CrossHostBridgeDeps): () => void {
   const {
     logger,
     hostLink,
-    chatRegistry,
     registry,
     activity,
     records,
@@ -69,7 +66,7 @@ export function registerCrossHostBridge(deps: CrossHostBridgeDeps): () => void {
     experimentalScreens,
   } = deps;
 
-  const unrelay = registerChatActionRelay({ logger, hostLink, chatRegistry, registry });
+  const unrelay = registerChatActionRelay({ logger, hostLink, chatState, registry });
 
   /**
    * requestId → a `patch.reply.request` whose turn has not ended yet. Checked

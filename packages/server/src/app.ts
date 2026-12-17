@@ -55,7 +55,6 @@ import type { CallOrchestrator } from './notifications/call-orchestrator.js';
 import type { BatchStore } from './batch/store.js';
 import type { BatchNotifier } from './notifications/batch.js';
 import type { ManagerFinishedCollector } from './manager-finished.js';
-import type { ChatLogStore } from './chat-log-store.js';
 import type { Store } from './store.js';
 import type { HostInbox } from './host-inbox.js';
 import type { IssueFiler } from './issue-filer.js';
@@ -176,7 +175,6 @@ export interface BuiltApp {
   batchNotifier: BatchNotifier;
   managerFinished: ManagerFinishedCollector;
   /** The server's log of each chat's transcript. */
-  chatLogStore: ChatLogStore;
   store: Store;
   /** What is owed to each host: messages not yet acknowledged. */
   hostInbox: HostInbox;
@@ -276,7 +274,6 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     batchStore: notifications.batchStore,
     batchNotifier: notifications.batchNotifier,
     managerFinished: manager.managerFinished,
-    chatLogStore: core.chatLogStore,
     store: core.store,
     hostInbox: core.hostInbox,
     issueFiler,

@@ -130,9 +130,8 @@ export class LiveChatState implements ChatState {
     return this.frames.observe(event);
   }
 
-  /** A frame another stage passed on in a changed form: already applied, so `observe` leaves it. */
-  markApplied(event: WireEvent): void {
-    this.frames.markApplied(event);
+  markApplied(from: WireEvent, to: WireEvent): void {
+    this.frames.markApplied(from, to);
   }
 
   gate(event: WireEvent): WireEvent {

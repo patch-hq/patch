@@ -25,7 +25,7 @@ type Shape<T extends FrameType> = (event: Extract<WireEvent, { type: T }>) => Wi
 type ShapeTable = { [T in FrameType]?: Shape<T> };
 
 export interface HostFramesDeps extends FanOutDeps {
-  chatState: Pick<ChatState, 'held' | 'withReadSeq'>;
+  chatState: Pick<ChatState, 'held' | 'withReadSeq' | 'observe'>;
   ingest?: Pick<HostIngest, 'record'>;
   presence: Pick<HostPresence, 'heardFrom' | 'recordReturn' | 'restarting'>;
   calls: Pick<CallRelay, 'fromHost'>;
@@ -158,10 +158,13 @@ export class HostFrames {
       | undefined;
     if (intake?.(event, fromHostId) === 'consumed') return;
     if (!deps.ingest) return this.show(event);
-    return deps.ingest.record(event).then((result) => {
-      if (result.verdict === 'refused') return 'refused';
-      if (result.broadcast) this.show(event);
-    });
+    // The row's write gives it its place in the feed, which a `chat.state` is shown with.
+    return Promise.all([deps.ingest.record(event), deps.chatState.observe(event)]).then(
+      ([result]) => {
+        if (result.verdict === 'refused') return 'refused';
+        if (result.broadcast) this.show(event);
+      },
+    );
   };
 
   private show(event: WireEvent): void {

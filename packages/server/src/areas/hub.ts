@@ -136,8 +136,9 @@ export function buildHubArea(
   // frame's facts before anything else sees it, so every reader downstream gets
   // the server's status, never a host's.
   hostLink.setEventGate?.((event) => {
-    const out = serverQueue.gate(chatState.gate(event));
-    chatState.markApplied(out);
+    const gated = chatState.gate(event);
+    const out = serverQueue.gate(gated);
+    chatState.markApplied(gated, out);
     return out;
   });
   // Every message for a host goes through the queue, whoever sends it.
@@ -222,7 +223,6 @@ export function buildHubArea(
     experimentalScreens: () => settings.current().experimentalScreens,
     hostLink,
     chatState,
-    roster: core.store.roster,
     registry,
     activity: activity.reader,
     records: core.store.records,

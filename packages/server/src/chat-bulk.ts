@@ -61,7 +61,7 @@ function act(
   action: BulkAction,
   surfaceId: string,
   chatId: string,
-): Refusal | null {
+): Promise<Refusal | null> {
   switch (action) {
     case 'archive':
       return archiveChat(deps, surfaceId, chatId, true);

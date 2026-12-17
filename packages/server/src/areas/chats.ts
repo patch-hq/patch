@@ -30,7 +30,7 @@ export function buildChatsArea(
     artifacts: ArtifactsArea;
   },
 ): void {
-  const { log, registry, accountDir, idGenerator, chatState, chatLogStore, hostLink } = core;
+  const { log, registry, accountDir, idGenerator, chatState, hostLink } = core;
   const { hub, settings, drafts, artifacts } = deps;
   registerChatRoutes(app, {
     artifactsDir: artifacts.artifactsDir,
@@ -56,6 +56,7 @@ export function buildChatsArea(
     registry,
     hostLink,
     chatState,
+    roster: core.store.roster,
     store: core.store,
     composerDrafts: drafts.composerDrafts,
     composerAttachments: drafts.composerAttachments,

@@ -192,7 +192,7 @@ export interface InboundHostLinkOptions {
    */
   onRefused?: (refused: { hostId: string; chatId?: string; message: string }) => void;
   /**
-   * Which host a chat lives on (the server's ChatRegistry). A frame that names
+   * Which host a chat lives on (the server's ChatState). A frame that names
    * no host but names a chat belongs to that chat's host — routing it to
    * "whichever host is attached" is the exact bug host addressing exists to
    * prevent. Absent before the registry is wired.

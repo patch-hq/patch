@@ -247,7 +247,7 @@ export interface DispatcherOptions {
    */
   chatExists?: (chatId: string) => boolean;
   /**
-   * Which host a `message` action's target chat lives on (ChatRegistry mirror).
+   * Which host a `message` action's target chat lives on (ChatState).
    * A chat's host decides whether that fire can land right now or has to wait
    * in that host's pending queue — "whichever host happens to be attached" is
    * the exact substitution host addressing exists to prevent. Null when the
@@ -255,7 +255,7 @@ export interface DispatcherOptions {
    */
   chatHost?: (chatId: string) => string | null;
   /**
-   * The model a chat is running on right now (ChatRegistry mirror), null when
+   * The model a chat is running on right now (ChatState), null when
    * unknown. A `continue` fire into an existing chat compares it with the
    * job's stored model and switches the chat when they differ (spec/08 ##
    * Action). Defaults to "unknown".
@@ -263,7 +263,7 @@ export interface DispatcherOptions {
   chatModel?: (chatId: string) => string | null;
   /**
    * Has this host re-announced its chats since the server started
-   * (ChatRegistry.hasSynced)? Until it has, `chatExists` answering false for a
+   * (ChatState.hasSynced)? Until it has, `chatExists` answering false for a
    * chat on it means "not known yet", not "missing": the mirror is in memory
    * and starts empty. An `ensure` fire for such a chat waits for the host to
    * report rather than spawning its durable chat a second time. Defaults to
@@ -313,7 +313,7 @@ export interface DispatcherOptions {
   /** Held-slot timeout override (tests). */
   slotTimeoutMs?: number;
   /**
-   * What a chat is currently doing, per the ChatRegistry mirror; null when the
+   * What a chat is currently doing, per the ChatState; null when the
    * mirror has never heard of it. Used ONLY to reconcile slots that outlived a
    * server restart: a chat still working keeps its slot, anything else gives it
    * back. Defaults to "unknown", which frees the slot — a restart must not
@@ -861,7 +861,7 @@ export class JobDispatcher {
 
   private onHostEvent(event: WireEvent, fromHostId: string | null): void {
     // A host's folders.list closes its chat re-announcement: any `ensure` held
-    // for it can now be decided. Deferred a tick so the ChatRegistry, which
+    // for it can now be decided. Deferred a tick so the ChatState, which
     // observes the same frame, has marked the host reported whatever order the
     // two listeners run in.
     if (event.type === 'folders.list') {
@@ -874,7 +874,7 @@ export class JobDispatcher {
       return;
     }
     // A held slot lasts until its chat stops working (spec/08 ## Concurrency).
-    // This is the same stream the ChatRegistry mirrors, so the gate sees a
+    // This is the same stream the ChatStates, so the gate sees a
     // chat's activity at the moment the registry does.
     // The status is the server's own, put on by the registry's gate.
     if (event.type === 'chat.state') {

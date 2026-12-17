@@ -3,6 +3,7 @@ import type { Logger } from 'pino';
 import type { ConnectedSurface } from '../../areas/connections.js';
 import type { ComposerDraftStore } from '../../composer-drafts.js';
 import type { ChatState } from '../../chat-state.js';
+import type { Roster } from '../../roster.js';
 import { archiveChat } from '../../chat-lifecycle.js';
 import type { HostLink } from '../../host-link.js';
 import type { NewChatDraftStore } from '../../new-chat-drafts.js';
@@ -17,6 +18,7 @@ export interface StoreFrameDeps {
   tasks?: Pick<TaskStore, 'apply'>;
   hostLink: Pick<HostLink, 'send'>;
   chatState: Pick<ChatState, 'open'>;
+  roster: Pick<Roster, 'get'>;
 }
 
 /** Apply a task change for a surface; a change the store refuses is told to that surface and yields null. */

@@ -3,7 +3,7 @@
 // `GET /api/folders` serves the host-owned folder list for cold-start: a
 // surface that connects after the host published its `folders.list` snapshot
 // reads the current list here rather than waiting for the next push. Mirrors
-// how `GET /api/chats` exposes the ChatRegistry mirror. Live updates still
+// how `GET /api/chats` exposes the ChatState. Live updates still
 // arrive over the WS (`folders.list` / `folders.updated` fan-out).
 //
 // Same surface-JWT gate as the sibling `/api/chats` / `/api/settings` routes.

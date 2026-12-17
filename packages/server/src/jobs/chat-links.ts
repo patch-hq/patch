@@ -11,7 +11,7 @@
 // payload without the host's involvement — instead the SERVER records the
 // link itself, at the moment `JobDispatcher.dispatch()` allocates the
 // spawn's chatId (before the host has even confirmed the spawn), and reads
-// it back independently in `ChatRegistry` (REST cold-start) and `WsHub`
+// it back independently in `ChatState` (REST cold-start) and `WsHub`
 // (live WS relay). One file: `<dataDir>/job-chat-links.json` — NOT inside
 // `<dataDir>/jobs/`, which `JobStore` scans for job DEFINITIONS.
 //
