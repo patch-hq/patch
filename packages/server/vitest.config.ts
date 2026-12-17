@@ -22,6 +22,7 @@ export default defineConfig({
         'dist/**',
         'src/scripts/**' /* one-shot operator CLIs, not runtime */,
         'src/index.ts' /* process bootstrap: real listeners/signal handlers, not unit-testable */,
+        'src/db/*-worker.ts' /* one-line wiring that runs in a worker thread; the logic is in writer.ts and reader.ts */,
       ],
       thresholds: { statements: 100, branches: 100, functions: 100, lines: 100 },
     },
