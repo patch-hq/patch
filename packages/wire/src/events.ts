@@ -10538,6 +10538,8 @@ export const ChatSearchResponse = z
     hits: z.array(ChatSearchHit),
     /** Hits across every host that answered. */
     total: z.number().int().nonnegative(),
+    /** The search found more than `total`: older matches exist that were not counted. */
+    totalCapped: z.boolean().optional(),
     /** The `offset` of the next page, or `null` when this is the last. */
     nextOffset: z.number().int().nonnegative().nullable(),
     /** Matches in each filter group, counted before `exclude` is applied. */

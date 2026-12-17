@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
+import { mirrorToRoster } from './helpers/roster-rows.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
 
 type State = Extract<WireEvent, { type: 'chat.state' }>;
@@ -69,11 +70,16 @@ async function rig() {
     built.app.inject({ method: 'POST', url, headers, payload });
   const get = (url: string) => built.app.inject({ method: 'GET', url, headers });
   /** A chat the host announced with `lastMessageSeq`, as the host sends it. */
-  const announce = (chatId: string, lastMessageSeq: number) => {
+  const emit = (chatId: string, lastMessageSeq: number) => {
     hostLink.emit({ type: 'chat.spawned', hostId: 'h1', chatId, folder: '/p' } as WireEvent);
     hostLink.emit(state(chatId, { lastMessageSeq }));
   };
-  return { built, hostLink, surface, post, get, announce };
+  const mirror = () => mirrorToRoster(built.chatRegistry, built.store.roster);
+  const announce = async (chatId: string, lastMessageSeq: number) => {
+    emit(chatId, lastMessageSeq);
+    await mirror();
+  };
+  return { built, hostLink, surface, post, get, announce, emit, mirror };
 }
 
 /** Run `act`, and return the first `chat.state` for the chat that satisfies `ok` from then on. */
@@ -118,7 +124,7 @@ describe('read marks', () => {
   it('marks unread one below the newest message', async () => {
     const r = await rig();
     const web = await r.surface('web-1');
-    r.announce('c1', 4);
+    await r.announce('c1', 4);
     await r.post('/api/chats/read', { target: { ids: ['c1'] } });
     const s = await afterAct(
       web,
@@ -131,8 +137,8 @@ describe('read marks', () => {
 
   it('carries the mark on every REST row, so a cold start is right', async () => {
     const r = await rig();
-    r.announce('c1', 4);
-    r.announce('c2', 2);
+    await r.announce('c1', 4);
+    await r.announce('c2', 2);
     await r.post('/api/chats/read', { target: { ids: ['c1'] } });
     expect(((await r.get('/api/chats/c1')).json() as { readSeq: number }).readSeq).toBe(4);
     const list = (await r.get('/api/chats')).json() as {
@@ -151,7 +157,7 @@ describe('read marks', () => {
   it('is not undone by a host’s chat.state, which never knows the mark', async () => {
     const r = await rig();
     const web = await r.surface('web-1');
-    r.announce('c1', 4);
+    await r.announce('c1', 4);
     await r.post('/api/chats/read', { target: { ids: ['c1'] } });
 
     const renamed = await afterAct(
@@ -174,7 +180,7 @@ describe('read marks', () => {
   it('a new agent message after a read is unread again', async () => {
     const r = await rig();
     const web = await r.surface('web-1');
-    r.announce('c1', 4);
+    await r.announce('c1', 4);
     await r.post('/api/chats/read', { target: { ids: ['c1'] } });
     const s = await afterAct(
       web,
@@ -188,7 +194,7 @@ describe('read marks', () => {
   it('a notification for the chat marks it unread, and reading the chat reads its entries', async () => {
     const r = await rig();
     const web = await r.surface('web-1');
-    r.announce('c1', 4);
+    await r.announce('c1', 4);
     await r.post('/api/chats/read', { target: { ids: ['c1'] } });
 
     const s = await afterAct(
@@ -206,7 +212,7 @@ describe('read marks', () => {
 
   it('forgets the mark of a chat removed for good', async () => {
     const r = await rig();
-    r.announce('c1', 4);
+    await r.announce('c1', 4);
     await r.post('/api/chats/read', { target: { ids: ['c1'] } });
     r.built.chatRegistry.remove('c1');
     expect(r.built.readMarks.get('c1')).toBe(-1);
@@ -220,8 +226,8 @@ describe('read marks', () => {
 
   it('a surface that was away catches up on a read from the account feed', async () => {
     const r = await rig();
-    r.announce('c1', 4);
-    r.announce('c2', 4);
+    await r.announce('c1', 4);
+    await r.announce('c2', 4);
     const before = r.built.chatRegistry.feedPosition();
     await r.post('/api/chats/read', { target: { ids: ['c1'] } });
     const late = await r.surface('late');
@@ -236,8 +242,8 @@ describe('read marks', () => {
 
   it('names a query target, refusing it when the total has changed', async () => {
     const r = await rig();
-    r.announce('c1', 4);
-    r.announce('c2', 2);
+    await r.announce('c1', 4);
+    await r.announce('c2', 2);
     const query = { section: 'active' as const };
     const stale = await r.post('/api/chats/read', { target: { query, expectedTotal: 5 } });
     expect(stale.statusCode).toBe(409);
@@ -251,7 +257,7 @@ describe('read marks', () => {
 
   it('reports an unknown chat, treats an already read chat as nothing to do, and refuses a bad body', async () => {
     const r = await rig();
-    r.announce('c1', 4);
+    await r.announce('c1', 4);
     await r.post('/api/chats/read', { target: { ids: ['c1'] } });
     const again = await r.post('/api/chats/read', { target: { ids: ['c1', 'nope'] } });
     expect(again.json()).toEqual({
@@ -266,7 +272,8 @@ describe('read marks', () => {
     const r = await rig();
     const web = await r.surface('web-1');
     const ids = Array.from({ length: 300 }, (_, i) => `bulk${i}`);
-    for (const id of ids) r.announce(id, 2);
+    for (const id of ids) r.emit(id, 2);
+    await r.mirror();
     const reset = web.waitFor('feed.reset');
     await r.post('/api/chats/read', { target: { ids } });
     expect((await reset).feedPos).toBe(r.built.chatRegistry.feedPosition());

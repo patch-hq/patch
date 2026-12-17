@@ -55,7 +55,8 @@ export function buildChatsArea(
     registry,
     hostLink,
     chatRegistry,
-    chatLogStore,
+    chatState: chatRegistry,
+    store: core.store,
     composerDrafts: drafts.composerDrafts,
     composerAttachments: drafts.composerAttachments,
     attachmentsDir: drafts.attachmentsDir,
@@ -63,8 +64,7 @@ export function buildChatsArea(
   chatRegistry.onSectionsMoved((count) => void hub.sendToAll({ type: 'chats.moved', count }));
   registerReadMarkRoutes(app, {
     registry,
-    chatRegistry,
-    chatLogStore,
+    store: core.store,
     readMarks: core.readMarks,
     notificationLog: core.notificationLog,
   });
@@ -79,12 +79,7 @@ export function buildChatsArea(
     logger: log.child({ component: 'read-marks' }),
   });
   app.addHook('onClose', async () => stopReadMarkPush());
-  registerChatSearchRoutes(app, {
-    registry,
-    hostLink,
-    chatRegistry,
-    chatLogStore,
-  });
+  registerChatSearchRoutes(app, { registry, hostLink, store: core.store });
   // Where a tool-output body comes from once a reader opens that row of a replay.
   const blobDeps = {
     logger: log.child({ component: 'blob-routes' }),

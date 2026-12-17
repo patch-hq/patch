@@ -218,6 +218,7 @@ export function buildHubArea(
     registry,
     activity: activity.reader,
     chatLogStore,
+    store: core.store,
   });
 
   // A host's own CLI manages patch through the link, with no paired credential,

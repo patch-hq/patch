@@ -42,11 +42,14 @@ export interface SearchPage {
 
 export class InvalidCursor extends Error {}
 
-function encode(key: SearchKey): string {
-  return Buffer.from(JSON.stringify(key)).toString('base64url');
+export { compareKeys } from './db/search-ops.js';
+
+/** The cursor for the page after `hit`. */
+export function cursorOf({ nameMatch, lastUpdated, chatId }: SearchKey): string {
+  return Buffer.from(JSON.stringify({ nameMatch, lastUpdated, chatId })).toString('base64url');
 }
 
-function decode(cursor: string): SearchKey {
+export function keyOfCursor(cursor: string): SearchKey {
   try {
     const key = JSON.parse(Buffer.from(cursor, 'base64url').toString()) as SearchKey;
     if (
@@ -74,7 +77,7 @@ export class Search {
       id: /^[a-z0-9_-]+$/.test(lowered) ? lowered : null,
       chatIds: opts.chatIds === undefined ? null : [...opts.chatIds],
       limit: opts.limit,
-      after: opts.cursor === undefined ? null : decode(opts.cursor),
+      after: opts.cursor === undefined ? null : keyOfCursor(opts.cursor),
     };
     const page = JSON.parse(await this.db.read(searchOps.search, params)) as RawPage;
     const hits = page.hits.map(({ message, ...hit }): SearchHit => {
@@ -92,6 +95,6 @@ export class Search {
       };
     });
     const last = hits.at(-1);
-    return { hits, nextCursor: page.more && last ? encode(last) : null, capped: page.capped };
+    return { hits, nextCursor: page.more && last ? cursorOf(last) : null, capped: page.capped };
   }
 }

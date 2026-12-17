@@ -2,82 +2,35 @@
 // by name covers every chat that is not deleted, hidden and snoozed included.
 
 import { describe, it, expect } from 'vitest';
-import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
-import { ChatRegistry } from '../src/chat-registry.js';
-import { registerCrossHostBridge } from '../src/cross-host.js';
 import { searchChats } from '../src/chat-search.js';
-import type { HostLink } from '../src/host-link.js';
-import type { Registry } from '../src/registry.js';
-import type { ActivityReader } from '../src/activity.js';
-import { searchStore } from './helpers/search-store.js';
+import { bridge } from './helpers/bridge-rig.js';
+import { NOW, queryRig } from './helpers/query-rig.js';
+import { chatRow } from './helpers/roster-rows.js';
 
-const logger = pino({ level: 'silent' });
-const NOW = 1_000_000;
-
-function world() {
-  const chatRegistry = new ChatRegistry({ logger, now: () => NOW });
-  const add = (chatId: string, extra: Record<string, unknown>) => {
-    chatRegistry.observe({
-      type: 'chat.spawned',
-      chatId,
-      hostId: 'host-b',
-      folder: '/w',
-    } as WireEvent);
-    chatRegistry.observe({
-      type: 'chat.state',
-      permissionMode: 'bypassPermissions',
-      chatId,
-      name: `Chat ${chatId}`,
-      lastUpdated: 1,
-      folder: '/w',
-      ...extra,
-    } as WireEvent);
-  };
-  add('active', {});
-  add('hidden', { hidden: true });
-  add('snoozed', { snoozedUntil: NOW + 60_000 });
-  add('archived', { status: 'archived' });
-  add('deleted', { status: 'deleted' });
-  return { chatRegistry, chatLogStore: searchStore() };
-}
-
-function ask(scope?: 'archived' | 'all') {
-  const w = world();
-  const sent: WireEvent[] = [];
-  let handler: ((e: WireEvent, from: string | null) => void) | undefined;
-  const hostLink = {
-    sendTo: (_h: string, _s: string, e: WireEvent) => sent.push(e),
-    isOnline: () => true,
-    onHostStatus: () => () => {},
-    onEvent: (h: typeof handler) => {
-      handler = h;
-      return () => undefined;
-    },
-  } as unknown as HostLink;
-  registerCrossHostBridge({
-    logger,
-    hostLink,
-    chatRegistry: w.chatRegistry,
-    registry: { isRegisteredHost: () => true } as unknown as Registry,
-    activity: {} as ActivityReader,
-    chatLogStore: w.chatLogStore,
-  });
-  handler!(
-    {
-      type: 'patch.list_chats.request',
-      sourceChatId: 'x',
-      ...(scope ? { scope } : {}),
-    } as WireEvent,
-    'host-a',
+const world = () =>
+  queryRig(
+    [
+      chatRow('active', { name: 'Chat active' }),
+      chatRow('hidden', { name: 'Chat hidden', hidden: true }),
+      chatRow('snoozed', { name: 'Chat snoozed', snoozedUntil: NOW + 60_000 }),
+      chatRow('archived', { name: 'Chat archived', status: 'archived' }),
+      chatRow('deleted', { name: 'Chat deleted', status: 'deleted' }),
+    ].map((r) => ({ ...r, hostId: 'host-b' })),
   );
-  const res = sent[0] as Extract<WireEvent, { type: 'patch.list_chats.response' }>;
+
+async function ask(scope?: 'archived' | 'all') {
+  const w = await world();
+  const res = (await bridge(w).ask({
+    type: 'patch.list_chats.request',
+    ...(scope ? { scope } : {}),
+  })) as Extract<WireEvent, { type: 'patch.list_chats.response' }>;
   return { w, chats: res.chats };
 }
 
 describe('patch.list_chats.request scope', () => {
-  it('scope all returns active, hidden, snoozed and archived, never deleted, each labelled', () => {
-    const { chats } = ask('all');
+  it('scope all returns active, hidden, snoozed and archived, never deleted, each labelled', async () => {
+    const { chats } = await ask('all');
     expect(chats.map((c) => c.chatId).sort()).toEqual(['active', 'archived', 'hidden', 'snoozed']);
     const by = (id: string) => chats.find((c) => c.chatId === id)!;
     expect(by('hidden')).toMatchObject({ hidden: true, snoozed: false, status: 'active' });
@@ -86,14 +39,17 @@ describe('patch.list_chats.request scope', () => {
     expect(by('active')).toMatchObject({ hidden: false, snoozed: false });
   });
 
-  it('no scope lists current chats only; scope archived lists archived only', () => {
-    expect(ask().chats.map((c) => c.chatId)).toEqual(['active']);
-    expect(ask('archived').chats.map((c) => c.chatId)).toEqual(['archived']);
+  it('no scope lists current chats only', async () => {
+    expect((await ask()).chats.map((c) => c.chatId)).toEqual(['active']);
   });
 
-  it('search covers hidden and snoozed chats and labels them', () => {
-    const { w } = ask();
-    const { results } = searchChats(w, 'chat');
+  it('scope archived lists archived only', async () => {
+    expect((await ask('archived')).chats.map((c) => c.chatId)).toEqual(['archived']);
+  });
+
+  it('search covers hidden and snoozed chats and labels them', async () => {
+    const { w } = await ask();
+    const { results } = await searchChats(w, 'chat');
     expect(results.map((r) => r.chatId).sort()).toEqual([
       'active',
       'archived',

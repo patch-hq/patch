@@ -1,23 +1,30 @@
 // Reading and acting on chats by query (spec/01 § Endpoints, spec/04 § Chat query).
 //
-//   POST /api/chats/query  {query, limit, cursor?} → {chats, total, nextCursor}
+//   POST /api/chats/query  {query, limit, cursor?} → {chats, total, totalCapped, nextCursor}
 //   POST /api/chats/bulk   {action, target}        → {done, skipped[]} | 409 {total}
 //   GET  /api/chats/counts                         → the section totals
 //   GET  /api/chats?…                              → the query the old params mean
 //
-// `limit: 0` is a count. A page's `nextCursor` is valid only with the same
-// `query`; another is a 400. Every route answers from the server's index (and
-// its record, for `text`); no host is asked.
+// `limit: 0` is a count; `GET /api/chats` without a limit is one page of the most a limit allows, and an
+// offset reaches no deeper than QUERY_DEPTH. A count is exact up to a cap, and `totalCapped` says when it is
+// not. A page's `nextCursor` is valid only with the same `query`; another is a 400. Every route answers from
+// the database; no host is asked.
 import type { FastifyInstance } from 'fastify';
-import { BulkRequest, ChatQueryRequest, voiceAppChatRow, type ChatSection } from '@patch/wire';
+import {
+  BulkRequest,
+  CHAT_QUERY_MAX_LIMIT,
+  ChatQueryRequest,
+  voiceAppChatRow,
+  type ChatSection,
+} from '@patch/wire';
 import type { ChatSummary } from './chat-summary.js';
 import type { Registry } from './registry.js';
 import { authed } from './http/authed.js';
 import { runBulk, type BulkDeps } from './chat-bulk.js';
 import { parseListParams } from './chat-list-params.js';
-import { pageOf, resolveQuery, type QueryDeps } from './chat-query-run.js';
+import { QUERY_DEPTH, runQuery } from './chat-query-run.js';
 
-export type ChatQueryRoutesDeps = BulkDeps & QueryDeps & { registry: Registry };
+export type ChatQueryRoutesDeps = BulkDeps & { registry: Registry };
 
 /** The sections a collapsed sidebar row carries a number for. */
 const COUNTED_SECTIONS = [
@@ -29,7 +36,7 @@ const COUNTED_SECTIONS = [
 ] as const satisfies readonly ChatSection[];
 
 export function registerChatQueryRoutes(app: FastifyInstance, deps: ChatQueryRoutesDeps): void {
-  const withMark = (row: ChatSummary): ChatSummary => deps.chatRegistry.withReadSeq(row);
+  const withMark = (row: ChatSummary): ChatSummary => deps.chatState.withReadSeq(row);
   app.post(
     '/api/chats/query',
     authed(deps.registry, async (req, reply) => {
@@ -38,12 +45,10 @@ export function registerChatQueryRoutes(app: FastifyInstance, deps: ChatQueryRou
         return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
       }
       const { query, limit, cursor } = parsed.data;
-      const page = pageOf(resolveQuery(deps, query), query, {
-        limit,
-        ...(cursor !== undefined ? { cursor } : {}),
-      });
+      const page = await runQuery(deps, query, { limit, ...(cursor ? { cursor } : {}) });
       if ('error' in page) return reply.code(400).send({ error: page.error });
-      return reply.code(200).send({ ...page, chats: page.chats.map(withMark) });
+      const { chats, total, totalCapped, nextCursor } = page;
+      return reply.code(200).send({ chats: chats.map(withMark), total, totalCapped, nextCursor });
     }),
   );
 
@@ -63,10 +68,13 @@ export function registerChatQueryRoutes(app: FastifyInstance, deps: ChatQueryRou
   app.get(
     '/api/chats/counts',
     authed(deps.registry, async (_req, reply) => {
-      const totals = Object.fromEntries(
-        COUNTED_SECTIONS.map((section) => [section, deps.chatRegistry.list({ section }).length]),
+      const counts = await Promise.all(
+        COUNTED_SECTIONS.map(async (section) => [
+          section,
+          (await deps.store.roster.count({ section })).count,
+        ]),
       );
-      return reply.code(200).send(totals);
+      return reply.code(200).send(Object.fromEntries(counts));
     }),
   );
 
@@ -75,16 +83,21 @@ export function registerChatQueryRoutes(app: FastifyInstance, deps: ChatQueryRou
     authed(deps.registry, async (req, reply, auth) => {
       const params = parseListParams(new URL(req.url, 'http://_').searchParams);
       if ('error' in params) return reply.code(400).send(params);
-      const { query, limit, cursor, offset } = params;
-      const page = pageOf(resolveQuery(deps, query), query, {
+      const { query, cursor, offset } = params;
+      const limit = params.limit ?? CHAT_QUERY_MAX_LIMIT;
+      const skip = offset ?? 0;
+      if (skip + limit > QUERY_DEPTH) {
+        return reply.code(400).send({ error: `offset + limit must be at most ${QUERY_DEPTH}` });
+      }
+      const page = await runQuery(deps, query, {
         limit,
+        skip,
         ...(cursor !== undefined ? { cursor } : {}),
-        ...(offset !== undefined ? { offset } : {}),
       });
       if ('error' in page) return reply.code(400).send({ error: page.error });
       const { chats, nextCursor } = page;
       // `nextOffset` is for clients that page by offset.
-      const nextOffset = nextCursor === null ? null : (offset ?? 0) + chats.length;
+      const nextOffset = nextCursor === null ? null : skip + chats.length;
       // A voice-only app is shown what its chat list draws and no more (spec/07 § What its credential can do).
       const shown =
         auth.surfaceKind === 'voice-app' ? chats.map(voiceAppChatRow) : chats.map(withMark);

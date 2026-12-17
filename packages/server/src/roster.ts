@@ -56,6 +56,16 @@ export class Roster {
     }
   }
 
+  /** Whether a snooze is in force on the chat now: a snoozed chat that needs the user is shown, not snoozed. */
+  isSnoozed(chat: ChatSummary): boolean {
+    return (
+      chat.snoozedUntil !== null &&
+      chat.snoozedUntil > this.now() &&
+      chat.status === 'active' &&
+      chat.snoozeShown !== true
+    );
+  }
+
   /** A chat's row, from memory when it is held, otherwise from the database. */
   async get(chatId: string): Promise<ChatSummary | undefined> {
     const held = this.held.get(chatId);

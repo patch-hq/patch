@@ -32,7 +32,11 @@ export function registerReadMarkRoutes(app: FastifyInstance, deps: ReadMarkRoute
         }
         const resolved = await resolveTarget(deps, parsed.data.target);
         if ('mismatch' in resolved) return reply.code(409).send(resolved.mismatch);
-        const known = resolved.ids.filter((id) => deps.chatRegistry.get(id) !== undefined);
+        if ('tooMany' in resolved) return reply.code(400).send(resolved.tooMany);
+        const exists = await Promise.all(
+          resolved.ids.map(async (id) => (await deps.store.roster.get(id)) !== undefined),
+        );
+        const known = resolved.ids.filter((_, i) => exists[i]);
         const moved = read
           ? deps.readMarks.markRead(known, auth.surfaceId)
           : deps.readMarks.markUnread(known, auth.surfaceId);
@@ -40,7 +44,7 @@ export function registerReadMarkRoutes(app: FastifyInstance, deps: ReadMarkRoute
         const body: BulkResponse = {
           done: moved.length,
           skipped: resolved.ids
-            .filter((id) => deps.chatRegistry.get(id) === undefined)
+            .filter((_, i) => !exists[i])
             .map((chatId) => ({ chatId, reason: 'unknown_chat' as const })),
         };
         return reply.code(200).send(body);
