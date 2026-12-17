@@ -33,7 +33,7 @@ const EAS_PROJECT_ID = '07ef948a-199a-4689-ad8b-24d6b87300c4';
 const config: ExpoConfig = {
   name: 'Patch',
   slug: 'patch',
-  version: '0.3.11',
+  version: '0.3.12',
   icon: './assets/icon.png',
   orientation: 'portrait',
   scheme: 'patch',
@@ -234,7 +234,10 @@ const config: ExpoConfig = {
   // 0.3.11: a call starts on the speaker and follows the proximity sensor (new
   // CallProximity in the native call code); no JS depends on it, but the native
   // code changed.
-  runtimeVersion: '0.3.11',
+  //
+  // 0.3.12: PatchCallSounds.setVolume (the call sound volume setting); this JS
+  // calls it, so it must not reach a 0.3.11 APK.
+  runtimeVersion: '0.3.12',
   updates: {
     // Never contacted. The app points the updater at ITS server once paired
     // (src/lib/otaUpdates.ts), and nothing checks before that: there is no
