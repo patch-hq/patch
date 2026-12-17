@@ -1,0 +1,20 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Call sound volume</title>
+<link rel="stylesheet" href="real.css">
+<style>
+body{padding:24px;display:flex;flex-direction:column;gap:28px;max-width:640px}
+.cap{font:500 14px/20px 'Figtree Variable',Inter,system-ui,sans-serif;color:var(--ink-faint);margin:0 0 8px}
+.set-slider input[type=range]{width:160px}
+</style></head><body>
+<div><p class="cap">Settings → Voice calls → Call (default: today's level)</p>
+<section class="set-group"><h2 class="set-label">Call</h2>
+<div class="set-row"><div class="set-row-text"><span class="set-row-title">Pause when quiet for</span></div><div class="set-row-ctrl"><span>10 min</span></div></div>
+<div class="set-row"><div class="set-row-text"><span class="set-row-title">Call sounds</span><span class="set-sub">Connecting, agent thinking, agent working and the rest. Release the slider to hear it.</span></div>
+<div class="set-row-ctrl"><span class="set-slider"><input type="range" min="0" max="100" value="33" aria-label="Call sounds volume"><span class="set-unit">33%</span></span></div></div>
+</section></div>
+<div><p class="cap">Turned up</p>
+<section class="set-group"><div class="set-row"><div class="set-row-text"><span class="set-row-title">Call sounds</span><span class="set-sub">Connecting, agent thinking, agent working and the rest. Release the slider to hear it.</span></div>
+<div class="set-row-ctrl"><span class="set-slider"><input type="range" min="0" max="100" value="85" aria-label="Call sounds volume"><span class="set-unit">85%</span></span></div></div></section></div>
+<div><p class="cap">Off (call sounds silent; the agent's voice is unaffected)</p>
+<section class="set-group"><div class="set-row"><div class="set-row-text"><span class="set-row-title">Call sounds</span><span class="set-sub">Connecting, agent thinking, agent working and the rest. Release the slider to hear it.</span></div>
+<div class="set-row-ctrl"><span class="set-slider"><input type="range" min="0" max="100" value="0" aria-label="Call sounds volume"><span class="set-unit">Off</span></span></div></div></section></div>
+</body></html>

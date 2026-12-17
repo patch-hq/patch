@@ -33,6 +33,7 @@ import {
 import { api } from '../src/api/rest';
 import { __getLastAlert, __clearLastAlert } from './stubs/react-native';
 import { useSettingsStore } from '../src/stores/settingsStore';
+import { playCallSound } from '../src/lib/callSounds';
 import { addressWordOrNull, handsFreeFollowUpSeconds } from '../src/lib/preferences';
 import {
   reportHost,
@@ -44,6 +45,7 @@ import {
 
 const send = vi.fn();
 vi.mock('../src/api/ws', () => ({ getWs: () => ({ send }) }));
+vi.mock('../src/lib/callSounds', () => ({ playCallSound: vi.fn(async () => undefined) }));
 vi.mock('../src/api/rest', () => ({
   api: {
     settings: vi.fn(),
@@ -652,6 +654,20 @@ describe('Voice calls: agents calling you and calls', () => {
       await flush();
     });
     expect(api.setPreferences).toHaveBeenLastCalledWith({ pauseWhenQuietMinutes: 5 });
+  });
+
+  it('Call sounds: 33% by default, writes the volume and plays a sample', async () => {
+    seedSettings();
+    const r = renderRN(<VoicePage />);
+    expect(textOf(findHost(r.root, byTestId('call-sound-volume-value')))).toBe('33%');
+    await actAsync(async () => {
+      findHost(r.root, byTestId('call-sound-volume')).props.onAccessibilityAction({
+        nativeEvent: { actionName: 'increment' },
+      });
+      await flush();
+    });
+    expect(api.setPreferences).toHaveBeenLastCalledWith({ callSoundVolume: 34 });
+    expect(playCallSound).toHaveBeenCalledWith('connected');
   });
 });
 
