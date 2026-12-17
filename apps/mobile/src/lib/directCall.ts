@@ -61,7 +61,7 @@ import { useUiStore } from '../stores/uiStore';
 import { useVoiceStore } from '../stores/voiceStore';
 import type { CallRecord } from '@patch/wire/call-model';
 import { callInTheWay, callSurface, mySurfaceId } from './callSurface';
-import { playCallSound } from './callSounds';
+import { callSoundsQuiet, playCallSound } from './callSounds';
 import { waitForCallOutputs } from './callOutputs';
 import { useReadAloud } from './readAloud';
 import { startMicCapture, stopMicCapture } from './voiceMic';
@@ -471,6 +471,31 @@ function recordTiming(chatId: string, callId: string, line: string): void {
   trace.record(chatId, callId, line);
 }
 
+/**
+ * Say a call problem after the error tone, in the phone's own voice: it needs
+ * no network and no engine that may be the one that failed.
+ */
+function sayProblem(
+  mod: PatchDirectCallModule,
+  resolved: ResolvedDirectCall,
+): (said: string) => void {
+  const voice = async (): Promise<string | undefined> => {
+    if (resolved.tts.engine === 'android') return resolved.tts.voice;
+    const { voices } = await mod.deviceEngines();
+    return voices.find((v) => v.toLowerCase().startsWith('en-gb')) ?? voices[0];
+  };
+  return (said) => {
+    devLog('call', 'problem', { said }, 'warn');
+    void playCallSound('failed');
+    void (async () => {
+      const v = await voice();
+      if (v === undefined) throw new Error('this phone has no voice to say it in');
+      await callSoundsQuiet();
+      await mod.speak(said, v, `problem-${++speechId}`);
+    })().catch((e: Error) => devLog('call', 'problem not said', { message: e.message }, 'error'));
+  };
+}
+
 async function openLine(spec: Spec, holdAudio: HoldAudio): Promise<void> {
   const { chatId, resolved } = spec;
   // The call service promotes itself to a microphone foreground service, and
@@ -507,6 +532,7 @@ async function openLine(spec: Spec, holdAudio: HoldAudio): Promise<void> {
         onTiming: (t) => recordTiming(chatId, spec.callId, t),
         ...(spec.readFrom !== undefined ? { readFrom: spec.readFrom } : {}),
         onReading: (at) => reportReading(spec, at),
+        onProblem: sayProblem(mod, resolved),
         ...speechSettings(prefs),
       },
       (status) => useVoiceStore.getState().setDirectStatus(status),

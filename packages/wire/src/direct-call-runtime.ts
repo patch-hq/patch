@@ -13,7 +13,8 @@
 // the cloud through the chat's host; nothing here knows which.
 //
 // NO FALLBACK: an engine that fails is reported naming it, the call stays open,
-// and nothing is answered by another engine.
+// and nothing is answered by another engine. The person may not be looking at
+// the screen, so every failure is also handed to the surface to be said.
 
 import { createVadSegmenter, type Utterance } from './vad-segmenter.js';
 import {
@@ -38,6 +39,19 @@ import type { LiveCallCost } from './audio.js';
 import { TURN_COMPLETE } from './smart-turn.js';
 
 export const DIRECT_CALL_SAMPLE_RATE = 16000;
+
+/** A cloud engine's refusal in a few plain words, and how long until asking again is worth it. */
+export class EngineError extends Error {
+  constructor(
+    message: string,
+    readonly retryAfterMs?: number,
+  ) {
+    super(message);
+  }
+}
+
+/** An utterance whose engine says to ask again within this long is held and asked again. */
+export const RETRY_WITHIN_MS = 20_000;
 
 /** Reads one finished utterance (16 kHz mono PCM16). */
 export interface DirectSpeechToText {
@@ -135,6 +149,11 @@ export interface DirectCallOptions {
    * For finding where a slow call spends its time.
    */
   onTiming?: (line: string) => void;
+  /**
+   * A failure the person should hear, as a sentence to say: a new failure, and
+   * each utterance lost to one. The surface sounds its error tone and says it.
+   */
+  onProblem?: (said: string) => void;
 }
 
 /** What the line is doing now, for the call bar. */
@@ -142,7 +161,7 @@ export interface DirectCallStatus {
   line: 'listening' | 'hearing' | 'sending' | 'working' | 'speaking';
   /** When the chat agent started working, while it is. */
   workingSince: number | null;
-  /** The last engine failure, naming the engine; cleared by that engine's next success. */
+  /** The last engine failure, naming the engine and what happens next; cleared by that engine's next success. */
   failure: string | null;
   /** Interim: utterances read or being sent, not yet delivered. */
   pending: number;
@@ -172,6 +191,17 @@ export interface DirectCall {
   end(): void;
 }
 
+/** A wait as it is said: `40 seconds`, `14 minutes`, `2 hours`. */
+function spoken(ms: number): string {
+  const [n, unit] =
+    ms < 90_000
+      ? [Math.max(1, Math.round(ms / 1000)), 'second']
+      : ms < 90 * 60_000
+        ? [Math.round(ms / 60_000), 'minute']
+        : [Math.round(ms / 3_600_000), 'hour'];
+  return `${n} ${unit}${n === 1 ? '' : 's'}`;
+}
+
 /** The loudest sample of `pcm` in dBFS, so near-silence on the microphone shows in the trace. */
 function peakDb(pcm: Int16Array): string {
   let peak = 0;
@@ -189,7 +219,7 @@ export function startDirectCall(
   let muted = false;
   let pending = 0;
   let workingSince: number | null = null;
-  let failure: { engine: string; message: string } | null = null;
+  let failure: { engine: string; message: string; next: string | null } | null = null;
   let speaking = false;
   let sendChain: Promise<void> = Promise.resolve();
   const timing = opts.onTiming ?? ((): void => undefined);
@@ -258,7 +288,9 @@ export function startDirectCall(
     return {
       line,
       workingSince,
-      failure: failure ? `${failure.engine} failed — ${failure.message}` : null,
+      failure: failure
+        ? `${failure.engine} — ${failure.message}${failure.next ? ` · ${failure.next}` : ''}`
+        : null,
       pending,
     };
   }
@@ -279,10 +311,20 @@ export function startDirectCall(
     last = key;
     onStatus(s);
   }
-  function fail(engine: string, e: Error): void {
+  /** `lost`: the person's words went with it. `retrying`: they are held and asked for again. */
+  function fail(engine: string, e: Error, what?: 'lost' | 'retrying'): void {
     if (ended) return;
-    failure = { engine, message: e.message };
+    const wait = e instanceof EngineError ? e.retryAfterMs : undefined;
+    const next =
+      what === 'retrying' ? 'trying again' : wait !== undefined ? `back in ${spoken(wait)}` : null;
+    const fresh = failure?.engine !== engine || failure.message !== e.message;
+    failure = { engine, message: e.message, next };
     emit();
+    if (fresh || what === 'lost') {
+      opts.onProblem?.(
+        `${what === 'lost' ? 'I didn’t catch that. ' : ''}${engine}: ${e.message.replace(/\.$/, '')}${next ? `, ${next}` : ''}.`,
+      );
+    }
   }
   function succeeded(engine: string): void {
     if (failure?.engine === engine) {
@@ -296,7 +338,7 @@ export function startDirectCall(
     pending++;
     emit();
     const cutAt = now();
-    const read = engines.stt.transcribe(pcm).then(
+    const read = transcribe(pcm).then(
       (t) => {
         timing(
           `transcribe ${now() - cutAt}ms for ${(pcm.length / DIRECT_CALL_SAMPLE_RATE).toFixed(1)}s of audio, peak ${peakDb(pcm)}dBFS${t.trim() === '' ? ', no words' : ''}`,
@@ -305,7 +347,7 @@ export function startDirectCall(
         return t.trim();
       },
       (e: Error) => {
-        fail(engines.stt.label, e);
+        fail(engines.stt.label, e, 'lost');
         return '';
       },
     );
@@ -320,12 +362,27 @@ export function startDirectCall(
         timing(`send ${sentAt - sendAt}ms; ${sentAt - cutAt}ms from the end of speech`);
         succeeded('Sending');
       } catch (e) {
-        fail('Sending', e as Error);
+        fail('Sending', e as Error, 'lost');
       } finally {
         pending--;
         emit();
       }
     });
+  }
+
+  /** Asked again while the engine says it will answer shortly; anything longer is a failure. */
+  async function transcribe(pcm: Int16Array): Promise<string> {
+    for (;;) {
+      try {
+        return await engines.stt.transcribe(pcm);
+      } catch (e) {
+        const wait = e instanceof EngineError ? e.retryAfterMs : undefined;
+        if (ended || wait === undefined || wait > RETRY_WITHIN_MS) throw e;
+        fail(engines.stt.label, e as Error, 'retrying');
+        await new Promise((r) => setTimeout(r, wait));
+        if (ended) return '';
+      }
+    }
   }
 
   // ---- speech out: the reply's sentences, made as they complete and played in order ----
@@ -605,8 +662,16 @@ export function startDirectCall(
 
 // ---- Cloud engines, reached through the chat's host (the same on every surface) ----
 
-/** The surface's authenticated JSON POST; rejects with the server's message on a non-2xx. */
+/** The surface's authenticated JSON POST; rejects with `engineErrorOf` the body on a non-2xx. */
 export type DirectCallPost = <T>(path: string, body: object) => Promise<T>;
+
+/** The server's refusal of a direct-call request (`{message, retryAfterMs?}`), or null when the body is not one. */
+export function engineErrorOf(body: unknown): EngineError | null {
+  if (typeof body !== 'object' || body === null) return null;
+  const { message, retryAfterMs } = body as { message?: unknown; retryAfterMs?: unknown };
+  if (typeof message !== 'string') return null;
+  return new EngineError(message, typeof retryAfterMs === 'number' ? retryAfterMs : undefined);
+}
 
 /** 16 kHz mono PCM16 as a WAV file. */
 export function pcm16ToWav(pcm: Int16Array, sampleRate = DIRECT_CALL_SAMPLE_RATE): Uint8Array {

@@ -14,7 +14,7 @@ import {
   type SignInContext,
   type TimerRequest,
 } from '@patch/wire';
-import { ndjsonLines } from '@patch/wire/direct-call-runtime';
+import { engineErrorOf, ndjsonLines } from '@patch/wire/direct-call-runtime';
 import { multipartBody } from '../lib/multipart';
 import type {
   SnoozeRecord,
@@ -922,17 +922,13 @@ export const api = {
    * runs Smart Turn on the clip so far. Any non-2xx throws with its reason.
    */
   // POST /api/voice/direct/* — a direct call's cloud speech and its turns
-  // (spec/07 § Direct calls). Rejects with the server's own sentence, which
+  // (spec/07 § Direct calls). Rejects with the server’s refusal as an EngineError, which
   // the call strip shows after the engine's name.
   voiceDirect: async <T>(path: string, body: object): Promise<T> => {
     try {
       return await request<T>(path, { method: 'POST', body });
     } catch (e) {
-      const b = e instanceof ApiError ? e.body : null;
-      if (b && typeof b === 'object' && typeof (b as { message?: unknown }).message === 'string') {
-        throw new Error((b as { message: string }).message);
-      }
-      throw e;
+      throw (e instanceof ApiError && engineErrorOf(e.body)) || e;
     }
   },
   // POST /api/voice/direct/speak with `stream` — the reply's audio as newline-delimited
