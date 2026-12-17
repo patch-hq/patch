@@ -4,7 +4,8 @@
 import { applyRows } from '../record-apply.js';
 import { pad } from '../record-keys.js';
 import { defineOps, defineStatements } from '../db/registry.js';
-import { readChunks, rowsOf } from './lines.js';
+import { DROP_MESSAGE_TRIGGERS, INDEX_ALL_MESSAGES, MESSAGE_TRIGGERS } from '../db/schema.js';
+import { digestOf, readChunks, rowsOf, summaryOf, type Summary } from './lines.js';
 
 const S = defineStatements('import', {
   getFile: `SELECT offset, skipped, replaced, verified_offset AS verifiedOffset
@@ -20,6 +21,10 @@ const S = defineStatements('import', {
     ON CONFLICT (name) DO UPDATE SET value = excluded.value`,
   dropEvent: 'DELETE FROM events WHERE chat_id = :chatId AND seq = :seq',
   dropRef: "DELETE FROM side WHERE chat_id = :chatId AND kind = 'ref' AND key = :key",
+  putBaseline: `INSERT INTO export_baseline (chat_id, count, top, hash, side_hash)
+    VALUES (:chatId, :count, :top, :hash, :sideHash)
+    ON CONFLICT (chat_id) DO UPDATE SET count = excluded.count, top = excluded.top,
+      hash = excluded.hash, side_hash = excluded.side_hash`,
   clearChats: `DELETE FROM chats WHERE chat_id IN (SELECT chat_id FROM chats ORDER BY chat_id LIMIT :n)`,
 });
 
@@ -40,6 +45,12 @@ export interface Imported {
   replaced: number;
   /** Bytes past the last newline up to `upTo`: a line still being written, or torn by a crash. */
   torn: number;
+  /**
+   * What the file held as it was read, for an import that began at its start: the count, highest seq and content
+   * hash of every event, the last line for a seq winning. Verification compares it with the database's own
+   * reading of the same chat. Null when the import began part way in, and the file has to be read again.
+   */
+  summary: Summary | null;
 }
 
 export const IMPORT = defineOps('import', {
@@ -52,10 +63,12 @@ export const IMPORT = defineOps('import', {
     let end = from;
     let skipped = 0;
     let replaced = 0;
+    const digests = from === 0 ? new Map<number, string>() : null;
     for (const chunk of readChunks(p.path, from, p.upTo)) {
       const read = rowsOf(chunk.text, p.chatId);
       skipped += read.skipped;
       for (const row of read.rows) {
+        if (digests !== null && row.kind === 'event') digests.set(row.seq, digestOf(row.body));
         if (applyRows(tx, [row], p.blobDir).outcomes[0] !== 'conflict') continue;
         const seq = (row as { seq: number }).seq;
         tx.run(S.dropEvent, { chatId: row.chatId, seq });
@@ -66,11 +79,60 @@ export const IMPORT = defineOps('import', {
       end = chunk.end;
     }
     tx.run(S.putFile, { file: p.file, offset: end, skipped, replaced });
-    return { moved: end - from, skipped, replaced, torn: p.upTo - end };
+    return {
+      moved: end - from,
+      skipped,
+      replaced,
+      torn: p.upTo - end,
+      summary: digests === null ? null : summaryOf(digests),
+    };
   },
 
-  verified: (tx, p: { file: string; offset: number }) => {
-    tx.run(S.verified, p);
+  /** The file is verified up to `offset`; notes what the chat's record held then, for the rollback export. */
+  verified: (
+    tx,
+    p: {
+      file: string;
+      offset: number;
+      chatId: string;
+      count: number;
+      top: number;
+      hash: string;
+      sideHash: string;
+    },
+  ) => {
+    tx.run(S.verified, { file: p.file, offset: p.offset });
+    tx.run(S.putBaseline, {
+      chatId: p.chatId,
+      count: p.count,
+      top: p.top,
+      hash: p.hash,
+      sideHash: p.sideHash,
+    });
+  },
+
+  /** The rollback export has written the chat's changes into its file: the files now match what it holds. */
+  baseline: (
+    tx,
+    p: { chatId: string; count: number; top: number; hash: string; sideHash: string },
+  ) => {
+    tx.run(S.putBaseline, p);
+  },
+
+  /**
+   * Takes the message triggers off, so the import writes events without indexing each one. The index is built in
+   * one pass by `buildIndex` before anything reads it. The database serves nothing until the cutover, and both
+   * steps are single transactions: a crash leaves either no index and no triggers, or both whole.
+   */
+  deferIndex: (tx) => {
+    tx.db.exec(DROP_MESSAGE_TRIGGERS);
+    tx.run(S.putState, { name: 'messageIndex', value: 0 });
+  },
+
+  buildIndex: (tx) => {
+    tx.db.exec(INDEX_ALL_MESSAGES);
+    tx.db.exec(MESSAGE_TRIGGERS);
+    tx.run(S.putState, { name: 'messageIndex', value: 1 });
   },
 
   setState: (tx, p: { name: string; value: number }) => {

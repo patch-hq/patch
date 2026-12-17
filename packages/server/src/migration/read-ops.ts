@@ -4,6 +4,7 @@
 import { defineOps, defineStatements } from '../db/registry.js';
 import { sideGet } from '../record-apply.js';
 import { pad } from '../record-keys.js';
+import { createHash } from 'node:crypto';
 import { digestOf, fileDigests, SummaryBuilder, summaryOf, type Summary } from './lines.js';
 
 const PAGE = 2000;
@@ -14,8 +15,10 @@ const S = defineStatements('importRead', {
   nextChat: 'SELECT chat_id FROM events WHERE chat_id > :after ORDER BY chat_id LIMIT 1',
   chatIds: 'SELECT chat_id FROM chats WHERE chat_id > :after ORDER BY chat_id LIMIT :n',
   side: `SELECT kind, key, json FROM side
-    WHERE chat_id = :chatId AND kind IN ('turn', 'q', 'reach', 'parent')`,
+    WHERE chat_id = :chatId AND kind IN ('turn', 'q', 'reach', 'parent') ORDER BY kind, key`,
   integrity: 'PRAGMA integrity_check',
+  baseline:
+    'SELECT count, top, hash, side_hash AS sideHash FROM export_baseline WHERE chat_id = :chatId',
 });
 
 export interface ExportedEvent {
@@ -66,6 +69,26 @@ export const IMPORT_VERIFY = defineOps('importVerify', {
       ref: sideGet(tx, p.chatId, 'ref', pad(r.seq as number)) ?? null,
     })),
 
+  /** A hash of the side records the old files hold lines for, in key order. */
+  sideHash: (tx, p: { chatId: string }): string => {
+    const hash = createHash('sha256');
+    for (const r of tx.all(S.side, p)) hash.update(`${r.kind}\0${r.key}\0${r.json}\n`);
+    return hash.digest('hex');
+  },
+
+  /** What the chat held when the old files last matched it, or null if nothing was noted. */
+  baseline: (tx, p: { chatId: string }): Baseline | null => {
+    const r = tx.get(S.baseline, p);
+    return r === undefined
+      ? null
+      : {
+          count: r.count as number,
+          top: r.top as number,
+          hash: r.hash as string,
+          sideHash: r.sideHash as string,
+        };
+  },
+
   /** The side records a chat's old file holds lines for. */
   side: (tx, p: { chatId: string }): ExportedSide[] =>
     tx.all(S.side, p).map((r) => ({
@@ -74,5 +97,9 @@ export const IMPORT_VERIFY = defineOps('importVerify', {
       value: JSON.parse(r.json as string),
     })),
 });
+
+export interface Baseline extends Summary {
+  sideHash: string;
+}
 
 export const EXPORT_PAGE = PAGE;

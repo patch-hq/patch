@@ -132,7 +132,7 @@ const UNINDEX_MESSAGE = `
     DELETE FROM msg_fts WHERE rowid IN (SELECT rowid FROM msg_key WHERE chat_id = old.chat_id AND seq = old.seq);
     DELETE FROM msg_key WHERE chat_id = old.chat_id AND seq = old.seq;`;
 
-const MESSAGES = `
+const MESSAGE_TABLES = `
   CREATE TABLE msg_key (
     rowid INTEGER PRIMARY KEY,
     chat_id TEXT NOT NULL,
@@ -143,7 +143,10 @@ const MESSAGES = `
   CREATE UNIQUE INDEX msg_key_by_event ON msg_key (chat_id, seq);
   CREATE INDEX msg_key_by_role_ts ON msg_key (role, ts);
   CREATE VIRTUAL TABLE msg_fts USING fts5(text, content = '', contentless_delete = 1, tokenize = 'trigram');
+`;
 
+/** The triggers that keep `msg_key` and `msg_fts` in step with `events`. The import drops and recreates them. */
+export const MESSAGE_TRIGGERS = `
   CREATE TRIGGER msg_index AFTER INSERT ON events BEGIN${INDEX_MESSAGE}
   END;
   CREATE TRIGGER msg_reindex AFTER UPDATE OF type, body, ts ON events BEGIN${UNINDEX_MESSAGE}${INDEX_MESSAGE}
@@ -151,6 +154,26 @@ const MESSAGES = `
   CREATE TRIGGER msg_unindex AFTER DELETE ON events BEGIN${UNINDEX_MESSAGE}
   END;
 `;
+
+export const DROP_MESSAGE_TRIGGERS = `
+  DROP TRIGGER IF EXISTS msg_index;
+  DROP TRIGGER IF EXISTS msg_reindex;
+  DROP TRIGGER IF EXISTS msg_unindex;
+`;
+
+/** The index of every message already in `events`, in one pass: what the triggers would have built row by row. */
+export const INDEX_ALL_MESSAGES = `
+  INSERT INTO msg_key (chat_id, seq, role, ts)
+    SELECT chat_id, seq, json_extract(body, '$.role'), ts FROM events AS new
+    WHERE ${IS_MESSAGE} AND length(${INDEXED_TEXT}) > 0
+    ORDER BY chat_id, seq;
+  INSERT INTO msg_fts (rowid, text)
+    SELECT k.rowid, patch_indexed_text(json_extract(new.body, '$.content'))
+    FROM msg_key AS k JOIN events AS new ON new.chat_id = k.chat_id AND new.seq = k.seq
+    ORDER BY k.rowid;
+`;
+
+const MESSAGES = MESSAGE_TABLES + MESSAGE_TRIGGERS;
 
 /** Where the one-off import from the old jsonl store has got to, so it can resume and so step 3 knows it finished. */
 const IMPORT = `
@@ -177,7 +200,19 @@ const CHAT_LOOKUPS = `
   CREATE INDEX chats_by_host_updated ON chats (host_id, last_updated DESC, chat_id);
 `;
 
+/** What each chat's record held when it moved over, so the rollback export can tell what has changed since. */
+const EXPORT_BASELINE = `
+  CREATE TABLE export_baseline (
+    chat_id TEXT PRIMARY KEY,
+    count INTEGER NOT NULL,
+    top INTEGER NOT NULL,
+    hash TEXT NOT NULL,
+    side_hash TEXT NOT NULL
+  ) WITHOUT ROWID;
+`;
+
 export const MIGRATIONS: Migration[] = [
   { version: 1, up: (db) => db.exec(CHATS + CHATS_FTS + EVENTS + MESSAGES + IMPORT) },
   { version: 2, up: (db) => db.exec(CHAT_LOOKUPS) },
+  { version: 3, up: (db) => db.exec(EXPORT_BASELINE) },
 ];

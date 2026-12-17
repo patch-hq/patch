@@ -16,12 +16,13 @@ export const account = () => dir.file('account');
 export const logDir = () => join(account(), 'chat-logs');
 export const dbPath = () => join(account(), 'patch.db');
 
-export async function openAccountDb(): Promise<Database> {
+export async function openAccountDb(onBatch?: (size: number) => void): Promise<Database> {
   mkdirSync(logDir(), { recursive: true });
   migratedDb(dbPath()).close();
   const db = await Database.open({
     path: dbPath(),
     modules: MIGRATION_MODULES,
+    ...(onBatch ? { onBatch } : {}),
     onFatal: (e) => {
       throw e;
     },

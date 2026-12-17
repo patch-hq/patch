@@ -5,6 +5,7 @@ import { openWriter } from '../../src/db/sqlite.js';
 import { Roster } from '../../src/roster.js';
 import { IMPORT_VERIFY } from '../../src/migration/read-ops.js';
 import { isCutOver } from '../../src/migration/migration.js';
+import { IMPORT } from '../../src/migration/ops.js';
 import {
   account,
   chatFile,
@@ -58,11 +59,58 @@ describe('the migration', () => {
       .map(([fields]) => (fields as { phase: string; ms: number }).phase);
     expect(phases).toEqual([
       'import',
+      'message index',
       'verify',
       'integrity_check',
       'final catch-up',
       'final roster and verify',
     ]);
+  });
+
+  it('indexes messages in one pass, and leaves the index kept up to date for what follows', async () => {
+    const db = await openAccountDb();
+    chatFile('a', ...messages('a', 12));
+    chatFile('b', ...messages('b', 4), event('b', 2, { content: 'edited later' }));
+    expect((await migration(db, hooks()).run()).phase).toBe('done');
+    const raw = openWriter(dbPath());
+    const count = (sql: string) => Number((raw.prepare(sql).get() as { n: number }).n);
+    expect(count('SELECT count(*) AS n FROM msg_key')).toBe(16);
+    expect(count("SELECT count(*) AS n FROM msg_fts WHERE msg_fts MATCH 'essage'")).toBe(15);
+    expect(count("SELECT count(*) AS n FROM msg_fts WHERE msg_fts MATCH 'edited later'")).toBe(1);
+    expect(
+      count("SELECT count(*) AS n FROM sqlite_schema WHERE type = 'trigger' AND name LIKE 'msg_%'"),
+    ).toBe(3);
+    raw.exec(
+      `INSERT INTO events (chat_id, seq, branch, type, ts, fmt, body) VALUES ('a', 99, '', 'chat.message', 1, 1,
+        '{"type":"chat.message","role":"user","content":"after the cutover"}')`,
+    );
+    expect(count("SELECT count(*) AS n FROM msg_fts WHERE msg_fts MATCH 'after the cutover'")).toBe(
+      1,
+    );
+    raw.close();
+  });
+
+  it('indexes on resume when a run stopped with the index still deferred', async () => {
+    const db = await openAccountDb();
+    await db.write(IMPORT.deferIndex, {});
+    chatFile('a', ...messages('a', 6));
+    expect((await migration(db, hooks()).run()).phase).toBe('done');
+    const raw = openWriter(dbPath());
+    expect(
+      Number((raw.prepare('SELECT count(*) AS n FROM msg_key').get() as { n: number }).n),
+    ).toBe(6);
+    raw.close();
+  });
+
+  it('commits many small files together rather than one by one', async () => {
+    const sizes: number[] = [];
+    const db = await openAccountDb((size) => sizes.push(size));
+    for (let i = 0; i < 60; i++) chatFile(`c${i}`, ...messages(`c${i}`, 3));
+    expect((await migration(db, hooks()).run()).phase).toBe('done');
+    // The import's commits are the ones with several files in them; verification writes one file at a time.
+    const shared = sizes.filter((n) => n > 1);
+    expect(shared.reduce((a, n) => a + n, 0)).toBeGreaterThanOrEqual(55);
+    expect(shared.length).toBeLessThanOrEqual(3);
   });
 
   it('picks up bytes written while it ran, under the pause', async () => {

@@ -13,7 +13,11 @@ import type { Summary } from './lines.js';
 
 /** A catch-up pass that moves less than this is quiet enough to pause for: the pause's own pass is exact. */
 const CONVERGED_BYTES = 1_000_000;
-const WRITE_JOBS = 4;
+/**
+ * Files are handed to the writer until this many bytes are waiting, and the writer commits what has queued
+ * together. Many small chat files cost one commit between them, not one each; a large file is on its own.
+ */
+const WRITE_BATCH_BYTES = 16 * 1024 * 1024;
 const READ_JOBS = 2;
 const FILES_PAGE = 1000;
 const REPORTED_PROBLEMS = 20;
@@ -60,6 +64,40 @@ async function inParallel<T>(items: T[], jobs: number, work: (item: T) => Promis
   await Promise.all(Array.from({ length: Math.min(jobs, items.length) }, worker));
 }
 
+/** Runs `work` on each item with as many in flight as fit in `budget` by `weight`, and always at least one. */
+async function withinBudget<T>(
+  items: T[],
+  budget: number,
+  weight: (item: T) => number,
+  work: (item: T) => Promise<void>,
+) {
+  let next = 0;
+  let waiting = 0;
+  let inFlight = 0;
+  let wake: (() => void) | null = null;
+  const running = new Set<Promise<void>>();
+  while (next < items.length) {
+    const item = items[next]!;
+    const w = weight(item);
+    if (inFlight > 0 && waiting + w > budget) {
+      await new Promise<void>((resolve) => (wake = resolve));
+      continue;
+    }
+    next++;
+    waiting += w;
+    inFlight++;
+    const job = work(item).finally(() => {
+      waiting -= w;
+      inFlight--;
+      running.delete(job);
+      wake?.();
+      wake = null;
+    });
+    running.add(job);
+  }
+  await Promise.all(running);
+}
+
 /** True once a migration has verified and switched; the new store is then the only one. */
 export async function isCutOver(db: Database): Promise<boolean> {
   const value = await db.read(IMPORT_PROGRESS.state, { name: 'cutover' });
@@ -83,6 +121,8 @@ export class Migration {
   private readonly blobDir: string;
   private readonly offsets = new Map<string, number>();
   private readonly failed = new Map<string, string>();
+  /** What each file held as it was imported, to verify against the database without reading the file again. */
+  private readonly read = new Map<string, { offset: number; summary: Summary }>();
   private readonly state: MigrationProgress = {
     phase: 'idle',
     chatsDone: 0,
@@ -109,10 +149,17 @@ export class Migration {
     try {
       this.state.phase = 'importing';
       await this.loadOffsets();
+      // Messages are indexed in one pass once the events are in, not event by event as they arrive.
+      const indexed = JSON.parse(await db.read(IMPORT_PROGRESS.state, { name: 'messageIndex' }));
+      if (indexed === null) await db.write(IMPORT.deferIndex, {});
       let passes = 0;
       do passes++;
       while ((await this.importPass()) >= CONVERGED_BYTES);
       timer.done('import', { passes });
+      if (indexed !== 1) {
+        await db.write(IMPORT.buildIndex, {});
+        timer.done('message index');
+      }
       this.state.phase = 'verifying';
       const fileProblems = await this.verifyFiles(this.list());
       timer.done('verify');
@@ -218,16 +265,21 @@ export class Migration {
     this.state.bytesTotal = files.reduce((sum, f) => sum + f.size, 0);
     this.state.bytesDone = files.reduce((sum, f) => sum + (this.offsets.get(f.name) ?? 0), 0);
     let moved = 0;
-    await inParallel(todo, WRITE_JOBS, async (file) => {
-      try {
-        const done = await this.importFile(file);
-        moved += done.moved;
-        this.state.bytesDone += done.moved;
-      } catch (error) {
-        this.failed.set(file.name, error instanceof Error ? error.message : String(error));
-      }
-      this.state.chatsDone++;
-    });
+    await withinBudget(
+      todo,
+      WRITE_BATCH_BYTES,
+      (f) => f.size - (this.offsets.get(f.name) ?? 0),
+      async (file) => {
+        try {
+          const done = await this.importFile(file);
+          moved += done.moved;
+          this.state.bytesDone += done.moved;
+        } catch (error) {
+          this.failed.set(file.name, error instanceof Error ? error.message : String(error));
+        }
+        this.state.chatsDone++;
+      },
+    );
     return moved;
   }
 
@@ -240,6 +292,9 @@ export class Migration {
       blobDir: this.blobDir,
     })) as Imported;
     this.offsets.set(file.name, file.size - done.torn);
+    if (done.summary)
+      this.read.set(file.name, { offset: file.size - done.torn, summary: done.summary });
+    else this.read.delete(file.name);
     if (done.replaced > 0)
       this.opts.logger.warn(
         { file: file.name, events: done.replaced },
@@ -269,12 +324,18 @@ export class Migration {
       await db.read(IMPORT_PROGRESS.fileState, { file: file.name }),
     ) as FileState;
     if (held.verifiedOffset === held.offset) return [];
+    // The file side is what the import read, when it read this file from its start up to this offset. A file
+    // that grew since, or was imported in more than one run, is read again. The database side is always read
+    // from the database, so a row that did not land, or landed changed, is found either way.
+    const read = this.read.get(file.name);
     const [inFile, inDb] = (await Promise.all([
-      db.read(IMPORT_VERIFY.scanFile, {
-        path: join(this.logDir, file.name),
-        chatId: file.chatId,
-        upTo: held.offset,
-      }),
+      read !== undefined && read.offset === held.offset
+        ? JSON.stringify(read.summary)
+        : db.read(IMPORT_VERIFY.scanFile, {
+            path: join(this.logDir, file.name),
+            chatId: file.chatId,
+            upTo: held.offset,
+          }),
       db.read(IMPORT_VERIFY.summary, { chatId: file.chatId }),
     ]).then((both) => both.map((json) => JSON.parse(json)))) as [Summary, Summary];
     if (inFile.count !== inDb.count || inFile.top !== inDb.top || inFile.hash !== inDb.hash) {
@@ -282,7 +343,16 @@ export class Migration {
         `${file.chatId}: the file holds ${inFile.count} events up to seq ${inFile.top}, the database ${inDb.count} up to ${inDb.top}${inFile.hash === inDb.hash ? '' : ' (content differs)'}`,
       ];
     }
-    await db.write(IMPORT.verified, { file: file.name, offset: held.offset });
+    const sideHash = JSON.parse(await db.read(IMPORT_VERIFY.sideHash, { chatId: file.chatId }));
+    await db.write(IMPORT.verified, {
+      file: file.name,
+      offset: held.offset,
+      chatId: file.chatId,
+      count: inDb.count,
+      top: inDb.top,
+      hash: inDb.hash,
+      sideHash,
+    });
     return [];
   }
 }
