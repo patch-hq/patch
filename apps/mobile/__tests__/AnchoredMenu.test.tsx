@@ -99,6 +99,24 @@ describe('AnchoredMenu — anchored to a control', () => {
     );
     expect(findHost(r.root, byTestId('anchored-menu-card')).props.style.right).toBe(12);
   });
+
+  it('is as wide as its longest label needs, up to the screen edge, and a label stays on one line', () => {
+    __setWindowDimensions({ width: 400 });
+    const r = renderRN(
+      <AnchoredMenu
+        visible
+        anchorTo={{ x: 200, y: 60, width: 32, height: 32 }}
+        items={items}
+        onSelect={() => {}}
+        onDismiss={() => {}}
+      />,
+    );
+    const card = findHost(r.root, byTestId('anchored-menu-card'));
+    expect(card.props.style.maxWidth).toBe(400 - (400 - 200 - 32) - 12);
+    expect(card.props.style.width).toBeUndefined();
+    const labels = r.root.findAll((i) => i.type === 'Text' && i.props.numberOfLines === 1);
+    expect(labels.length).toBeGreaterThan(0);
+  });
 });
 
 describe('AnchoredMenu — long menus', () => {

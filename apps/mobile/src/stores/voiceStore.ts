@@ -99,6 +99,8 @@ interface VoiceState {
    * outlives the host's record: it is not reset with the rest of the call.
    */
   callOutputs: CallOutputs | null;
+  /** An output the call has been asked to move to and Android has not yet reported on. */
+  callOutputPending: string | null;
   /** Live (interim) STT transcript for the in-flight call utterance. */
   /**
    * Mode of the open session (spec/07 § Session modes). `hands-free` is the
@@ -195,6 +197,7 @@ interface VoiceState {
   setError(msg: string | null): void;
   setCallPhase(p: CallPhase): void;
   setCallOutputs(outputs: CallOutputs | null): void;
+  setCallOutputPending(id: string | null): void;
   setCallMode(t: AudioSessionMode): void;
   setCallUnaddressed(t: string | null): void;
   setCallLive(t: string): void;
@@ -290,6 +293,7 @@ export const useVoiceStore = create<VoiceState>((set) => ({
   callError: null,
   callPhase: 'connecting',
   callOutputs: null,
+  callOutputPending: null,
   callMode: 'call',
   callUnaddressed: null,
   callLive: '',
@@ -366,7 +370,10 @@ export const useVoiceStore = create<VoiceState>((set) => ({
     set({ callError: msg });
   },
   setCallOutputs(outputs) {
-    set({ callOutputs: outputs });
+    set({ callOutputs: outputs, callOutputPending: null });
+  },
+  setCallOutputPending(id) {
+    set({ callOutputPending: id });
   },
   setCallPhase(p) {
     set((st) => ({

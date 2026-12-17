@@ -13,7 +13,7 @@
 // transcript, so nothing else is said here unless something is wrong.
 
 import React from 'react';
-import { Pressable, Text, View, type ViewInstance } from 'react-native';
+import { ActivityIndicator, Pressable, Text, View, type ViewInstance } from 'react-native';
 import { useRouter } from 'expo-router';
 import {
   Cable,
@@ -83,6 +83,7 @@ function Round({
   label,
   icon: Icon,
   look = 'plain',
+  busy = false,
   onPress,
   buttonRef,
 }: {
@@ -90,6 +91,8 @@ function Round({
   label: string;
   icon: LucideIcon;
   look?: Look;
+  /** A change is under way: a spinner stands in for the icon. */
+  busy?: boolean;
   onPress: () => void;
   /** For a control something drops from (the output menu). */
   buttonRef?: React.Ref<ViewInstance>;
@@ -121,7 +124,7 @@ function Round({
         backgroundColor: background,
       }}
     >
-      <Icon size={18} color={color} />
+      {busy ? <ActivityIndicator size="small" color={color} /> : <Icon size={18} color={color} />}
     </Pressable>
   );
 }
@@ -140,6 +143,7 @@ export function CallStrip(): React.ReactElement | null {
   const session = useVoiceStore((s) => s.activeSession);
   const muted = useVoiceStore((s) => s.callMuted);
   const outputs = useVoiceStore((s) => s.callOutputs);
+  const outputPending = useVoiceStore((s) => s.callOutputPending) !== null;
   const outputButton = React.useRef<ViewInstance>(null);
   const [outputMenu, setOutputMenu] = React.useState<MenuAnchor | null>(null);
   const phase = useVoiceStore((s) => s.callPhase);
@@ -206,6 +210,7 @@ export function CallStrip(): React.ReactElement | null {
         {onCallChat ? (
           <Text
             testID="call-title"
+            numberOfLines={1}
             style={{ ...textStyle, flex: 1, minWidth: 0, color: colors.ink2 }}
           >
             {title}
@@ -218,7 +223,9 @@ export function CallStrip(): React.ReactElement | null {
             accessibilityLabel={`Go to ${title}`}
             style={{ flex: 1, minWidth: 0 }}
           >
-            <Text style={{ ...textStyle, color: colors.ink }}>{title}</Text>
+            <Text numberOfLines={1} style={{ ...textStyle, color: colors.ink }}>
+              {title}
+            </Text>
           </Pressable>
         )}
         {connectedAt !== null ? (
@@ -288,8 +295,13 @@ export function CallStrip(): React.ReactElement | null {
                 <Round
                   buttonRef={outputButton}
                   testID="call-output"
-                  label={`Audio output: ${outputLabel(current)}`}
+                  label={
+                    outputPending
+                      ? 'Audio output: changing'
+                      : `Audio output: ${outputLabel(current)}`
+                  }
                   icon={OUTPUT_ICON[current.kind]}
+                  busy={outputPending}
                   look={outputMenu !== null ? 'open' : 'plain'}
                   onPress={() =>
                     outputButton.current?.measureInWindow((x, y, width, height) =>

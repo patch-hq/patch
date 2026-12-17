@@ -25,6 +25,24 @@ describe('selectCallOutput', () => {
     expect(selectOutput).toHaveBeenCalledWith('bt-1');
   });
 
+  it('is pending until Android reports an output, and not when the call is already on it', () => {
+    seedCall('c');
+    const outputs = {
+      outputs: [
+        { id: 'a', name: 'A', kind: 'speaker' as const },
+        { id: 'b', name: 'B', kind: 'bluetooth' as const },
+      ],
+      current: 'a',
+    };
+    useVoiceStore.getState().setCallOutputs(outputs);
+    selectCallOutput('a');
+    expect(selectOutput).not.toHaveBeenCalled();
+    selectCallOutput('b');
+    expect(useVoiceStore.getState().callOutputPending).toBe('b');
+    useVoiceStore.getState().setCallOutputs({ ...outputs, current: 'b' });
+    expect(useVoiceStore.getState().callOutputPending).toBeNull();
+  });
+
   it('does nothing with no call', () => {
     expect(useVoiceStore.getState().activeSession).toBeNull();
     selectCallOutput('bt-1');
@@ -41,5 +59,6 @@ describe('selectCallOutput', () => {
     expect(errors).toHaveLength(1);
     expect(JSON.stringify(errors[0])).toContain('Android refused to move the call');
     expect(toastText(errors[0]!)).toBeTruthy();
+    expect(useVoiceStore.getState().callOutputPending).toBeNull();
   });
 });

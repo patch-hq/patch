@@ -124,6 +124,16 @@ describe('CallStrip', () => {
     expect(renderRN(<CallStrip />).toJSON()).toBeNull();
   });
 
+  it.each(['/', '/chats/thread_manager'])('keeps the chat title to one line on %s', (pathname) => {
+    route.pathname = pathname;
+    call();
+    const r = renderRN(<CallStrip />);
+    const title = findHost(r.root, byTestId('call-title'));
+    const single = (i: { props: Record<string, unknown> }) => i.props['numberOfLines'] === 1;
+    expect(single(title) || title.findAll(single).length > 0).toBe(true);
+    route.pathname = '/';
+  });
+
   it('listening shows the waveform icon, the chat name and a timer that counts', () => {
     useChatStore.setState({
       chats: { thread_manager: { chatId: 'thread_manager', name: null, folder: '/x' } as never },
@@ -353,6 +363,16 @@ describe('CallStrip', () => {
       actSync(() => row('b').props['onPress']());
       expect(selectOutputSpy).toHaveBeenCalledWith('b');
       expect(queryHost(r.root, byTestId('anchored-menu-card'))).toBeNull();
+    });
+
+    it('shows the button as changing until Android reports the output, never the one asked for', () => {
+      call({ callOutputs: outputs, callOutputPending: 'b' });
+      const r = renderRN(<CallStrip />);
+      const button = () => findHost(r.root, byTestId('call-output'));
+      expect(button().props['accessibilityLabel']).toBe('Audio output: changing');
+      expect(queryHost(button(), (i) => i.type === 'ActivityIndicator')).not.toBeNull();
+      actSync(() => useVoiceStore.getState().setCallOutputs({ ...outputs, current: 's' }));
+      expect(button().props['accessibilityLabel']).toBe('Audio output: Speaker');
     });
 
     it('keeps the tick where Android has it when a change is not made', () => {

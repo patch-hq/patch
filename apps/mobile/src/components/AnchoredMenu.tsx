@@ -148,8 +148,11 @@ export function AnchoredMenu({
       >
         {Icon && !item.iconAfter ? icon : null}
         {!Icon && hasLeadingIcon && !half ? <View style={{ width: 18 }} /> : null}
-        <View style={half ? undefined : { flex: 1 }}>
-          <Text style={{ color: ink, fontSize: 15, fontFamily: fonts.bodyMedium }}>
+        <View style={half ? undefined : { flexGrow: 1, flexShrink: 1 }}>
+          <Text
+            numberOfLines={1}
+            style={{ color: ink, fontSize: 15, fontFamily: fonts.bodyMedium }}
+          >
             {item.label}
           </Text>
           {item.detail ? (
@@ -183,7 +186,7 @@ export function AnchoredMenu({
         maxHeight,
         right,
         minWidth: 180,
-        maxWidth: 300,
+        maxWidth: windowWidth - right - space.md,
         backgroundColor: colors.paperRaised,
         borderRadius: radii.md,
         borderWidth: 1,
