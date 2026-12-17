@@ -287,7 +287,7 @@ describe('voice-app scope', () => {
       follow: ids.map((chatId) => ({ chatId, after: -1 })),
     });
 
-    it('keeps only the chat of a call it holds, for follow and resume, and logs the rest', () => {
+    it('keeps only the chat of a call it holds, for follow and resume, and logs the rest', async () => {
       const { table, follow } = setup(['called']);
       const conn = fakeConn('voice-app');
       table['feed.follow']!(ask('other', 'called'), conn, log);
@@ -298,7 +298,7 @@ describe('voice-app scope', () => {
         expect.stringContaining('voice-only app refused'),
       );
       const conn2 = fakeConn('voice-app');
-      table['feed.resume']!({ type: 'feed.resume', follow: ask('other').follow }, conn2, log);
+      await table['feed.resume']!({ type: 'feed.resume', follow: ask('other').follow }, conn2, log);
       expect([...conn2.followedChats!]).toEqual([]);
     });
 

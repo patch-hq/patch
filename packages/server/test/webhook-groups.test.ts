@@ -2,7 +2,7 @@
 // and the chat's webhook tools (spec/08), through the real server: REST for the
 // user, the host-link bridge for a chat.
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -184,9 +184,11 @@ describe('webhook groups, log, rotation, subscriptions and access', () => {
         const ok = await api('DELETE', `/api/addresses/${address.id}`);
         expect(ok.status).toBe(200);
         expect(ok.body.endedSubscriptions).toEqual([{ id: sub.id, chatId: 'c1' }]);
-        expect(notices('c1')).toEqual([
-          'Your subscription "watching" has ended: the webhook "Phone" was deleted.',
-        ]);
+        await vi.waitFor(() =>
+          expect(notices('c1')).toEqual([
+            'Your subscription "watching" has ended: the webhook "Phone" was deleted.',
+          ]),
+        );
         expect(built.jobs.subscriptions.get(sub.id)).toBeUndefined();
         expect(built.jobs.getAddress(address.id)).toBeNull();
         expect((await api('GET', `/api/addresses/${address.id}/requests`)).status).toBe(404);
