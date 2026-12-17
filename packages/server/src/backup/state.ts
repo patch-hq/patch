@@ -9,6 +9,8 @@ import { backupRoot, isInside } from './location.js';
 
 const State = z
   .object({
+    /** When the schedule started: the first backup is due one interval after it, not at once. */
+    firstSeenAt: z.string().optional(),
     lastSuccessAt: z.string().optional(),
     lastFailure: z.object({ at: z.string(), message: z.string() }).optional(),
   })
@@ -38,10 +40,11 @@ export function backupStatus(
   log: Pick<Logger, 'error'>,
 ): BackupStatus {
   const directory = backupRoot(settings, dataDir);
+  const { firstSeenAt: _scheduleStart, ...state } = readState(stateFile, log);
   return {
     enabled: settings.enabled,
     directory,
     onDataDisk: isInside(directory, dataDir),
-    ...readState(stateFile, log),
+    ...state,
   };
 }

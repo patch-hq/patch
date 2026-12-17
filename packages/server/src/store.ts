@@ -31,6 +31,8 @@ export interface StoreOptions {
   accountDir: string;
   logger: Logger;
   now?: () => number;
+  /** Reader threads; the database's own default when absent. */
+  readers?: number;
 }
 
 /** Opens the account's database, creating or upgrading it. A worker that dies stops the process. */
@@ -38,6 +40,7 @@ export async function openStore(opts: StoreOptions): Promise<Store> {
   const db = await Database.open({
     path: join(opts.accountDir, DATABASE_FILE),
     modules: STORE_MODULES,
+    ...(opts.readers !== undefined ? { readers: opts.readers } : {}),
     onFatal: exitOnFatal(opts.logger),
   });
   return {
