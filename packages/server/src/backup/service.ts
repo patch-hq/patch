@@ -7,7 +7,7 @@ import type { BackupSettings, NotifyEvent } from '@patch/wire';
 import { backupRoot } from './location.js';
 import { pruneSnapshots } from './retention.js';
 import { takeSnapshot, type SnapshotTarget } from './snapshot.js';
-import { readState, writeState } from './state.js';
+import { readState, writeState, type BackupState } from './state.js';
 
 const HOUR_MS = 3_600_000;
 
@@ -65,8 +65,15 @@ export class BackupService {
   }
 
   private dueAt(settings: BackupSettings): number {
-    const last = readState(this.deps.stateFile, this.deps.log).lastSuccessAt;
-    return last === undefined ? 0 : Date.parse(last) + settings.everyHours * HOUR_MS;
+    const state = readState(this.deps.stateFile, this.deps.log);
+    const from = state.lastSuccessAt ?? state.firstSeenAt ?? this.startSchedule(state);
+    return Date.parse(from) + settings.everyHours * HOUR_MS;
+  }
+
+  private startSchedule(state: BackupState): string {
+    const firstSeenAt = this.now().toISOString();
+    writeState(this.deps.stateFile, { ...state, firstSeenAt });
+    return firstSeenAt;
   }
 
   /** One snapshot now. A failure is recorded, announced and rethrown; it is never swallowed. */

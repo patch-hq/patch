@@ -203,4 +203,45 @@ describe('service', () => {
     expect(readState(stateFile, quiet).lastFailure?.message).toContain('ENOENT');
     expect(notify).toHaveBeenCalledWith(expect.objectContaining({ chatId: 'backup' }));
   });
+
+  describe('schedule', () => {
+    const everyMs = DEFAULT_BACKUP_SETTINGS.everyHours * 3_600_000;
+    const started = (data: string, clock: { t: number }) => {
+      const made = service(data);
+      const svc = new BackupService({
+        settings: () => ({ ...DEFAULT_BACKUP_SETTINGS, directory: join(dir.path, 'backup') }),
+        dataDir: data,
+        databasePath: 'patch.db',
+        blobsPath: 'chat-logs/blobs',
+        stateFile: made.stateFile,
+        log: quiet,
+        notify: made.notify,
+        now: () => new Date(clock.t),
+      });
+      svc.start();
+      return { svc, stateFile: made.stateFile };
+    };
+
+    it('does not snapshot a new account at boot, and records when the schedule began', async () => {
+      const { data } = layout();
+      await openAt(data);
+      const clock = { t: Date.UTC(2026, 0, 1) };
+      const { svc, stateFile } = started(data, clock);
+      await svc.stop();
+      const state = readState(stateFile, quiet);
+      expect(state.lastSuccessAt).toBeUndefined();
+      expect(state.firstSeenAt).toBe(new Date(clock.t).toISOString());
+    });
+
+    it('snapshots once an interval has passed since the schedule began', async () => {
+      const { data } = layout();
+      await openAt(data);
+      const clock = { t: Date.UTC(2026, 0, 1) };
+      await started(data, clock).svc.stop();
+      clock.t += everyMs;
+      const { svc, stateFile } = started(data, clock);
+      await svc.stop();
+      expect(readState(stateFile, quiet).lastSuccessAt).toBeTruthy();
+    });
+  });
 });

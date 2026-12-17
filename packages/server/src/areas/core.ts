@@ -78,7 +78,13 @@ export async function buildCoreArea(app: FastifyInstance, opts: BuildOptions): P
   const secret =
     opts.internalToken && opts.internalToken.length >= 16 ? opts.internalToken : undefined;
 
-  const store = await openStore({ accountDir, logger: log, now });
+  const readers = Number(process.env['PATCH_DB_READERS']);
+  const store = await openStore({
+    accountDir,
+    logger: log,
+    now,
+    ...(readers > 0 ? { readers } : {}),
+  });
   app.addHook('onClose', async () => store.close());
   await settleCutover(store, { accountDir, logger: log });
 

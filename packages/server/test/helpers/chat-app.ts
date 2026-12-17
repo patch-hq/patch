@@ -7,7 +7,7 @@ import { Registry } from '../../src/registry.js';
 import { InProcessHostLink } from './in-process-host-link.js';
 
 /** A built server with one signed-in surface and a stand-in host link, for route tests. */
-export async function chatApp() {
+export async function chatApp(seed?: (accountDir: string) => void) {
   const dir = mkdtempSync(join(tmpdir(), 'patch-chat-app-'));
   const user = generateUserKeypair(() => new Uint8Array(32).fill(23));
   const registry = Registry.load(dir);
@@ -24,6 +24,7 @@ export async function chatApp() {
     surfaceKind: 'terminal',
     label: 'cli',
   });
+  seed?.(dir);
   const hostLink = new InProcessHostLink();
   const built = await buildAll({ logger: false, registry, hostLink, spawnErrorWaitMs: 50 });
   const headers = { authorization: `Bearer ${jwt}` };
@@ -31,6 +32,7 @@ export async function chatApp() {
     app: built.app,
     hostLink,
     chatRegistry: built.chatRegistry,
+    store: built.store,
     readMarks: built.readMarks,
     notificationLog: built.notificationLog,
     connections: built.connections,
