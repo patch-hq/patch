@@ -44,9 +44,10 @@ export function setCallMode(next: AudioSessionMode): void {
 
 /**
  * Move the call to one of the outputs Android offers it (spec/07 § The call is a
- * phone call). The strip shows the change as pending until Android reports the
- * new output; what it shows is what Android reports, never what was asked, so a
- * refusal leaves it as it was and says so.
+ * phone call). The strip shows the change as pending until Android answers the
+ * request; what it shows is what Android reports, never what was asked, so a
+ * refusal leaves it as it was and says so. A build that predates the module
+ * waiting for Android's answer settles at once, so it shows no pending state.
  */
 export function selectCallOutput(id: string): void {
   const store = useVoiceStore.getState();
@@ -56,9 +57,9 @@ export function selectCallOutput(id: string): void {
   selectOutput(id)
     .then(() => devLog('call', 'output requested', { id }))
     .catch((e: Error) => {
-      store.setCallOutputPending(null);
       useUiStore.getState().pushError(errorCopy.title('callNotStarted'), { detail: e });
-    });
+    })
+    .finally(() => store.setCallOutputPending(null));
 }
 
 /**

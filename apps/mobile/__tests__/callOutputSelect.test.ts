@@ -43,6 +43,13 @@ describe('selectCallOutput', () => {
     expect(useVoiceStore.getState().callOutputPending).toBeNull();
   });
 
+  it('is no longer pending once Android has answered the request', async () => {
+    seedCall('c');
+    selectCallOutput('bt-1');
+    expect(useVoiceStore.getState().callOutputPending).toBe('bt-1');
+    await vi.waitFor(() => expect(useVoiceStore.getState().callOutputPending).toBeNull());
+  });
+
   it('does nothing with no call', () => {
     expect(useVoiceStore.getState().activeSession).toBeNull();
     selectCallOutput('bt-1');
@@ -53,8 +60,7 @@ describe('selectCallOutput', () => {
     seedCall('c');
     selectOutput.mockRejectedValueOnce(new Error('Android refused to move the call (4)'));
     selectCallOutput('bt-1');
-    await Promise.resolve();
-    await Promise.resolve();
+    await vi.waitFor(() => expect(useVoiceStore.getState().callOutputPending).toBeNull());
     const errors = useUiStore.getState().errors;
     expect(errors).toHaveLength(1);
     expect(JSON.stringify(errors[0])).toContain('Android refused to move the call');
