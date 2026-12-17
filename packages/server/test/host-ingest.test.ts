@@ -23,7 +23,11 @@ describe('host ingest', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  const chatState = { open: async () => undefined, held: () => undefined };
+  const chatState = {
+    open: async () => undefined,
+    held: () => undefined,
+    setMessageCount: () => undefined,
+  };
 
   async function make(managerHostId?: () => string | null) {
     const { store: records } = await openStore();

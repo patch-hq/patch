@@ -76,7 +76,11 @@ type Fields = Partial<
 };
 
 /** A chat the rig holds, as a host announced it (`chat.spawned`, then `chat.state`). */
-export async function seedChat(rig: StateRig, chatId: string, f: Fields = {}): Promise<void> {
+export async function seedChat(
+  rig: Pick<StateRig, 'observe'>,
+  chatId: string,
+  f: Fields = {},
+): Promise<void> {
   const { folder = '/proj/a', hostId = 'h1', ...state } = f;
   await rig.observe({ type: 'chat.spawned', hostId, chatId, folder });
   await rig.observe({

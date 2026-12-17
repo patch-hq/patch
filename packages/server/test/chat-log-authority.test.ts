@@ -70,18 +70,18 @@ describe('the server as the log of record', () => {
   it('commits an event before the surface sees it', async () => {
     const t = await start();
     try {
-      const heldWhenSeen: boolean[] = [];
+      const heldWhenSeen: Promise<boolean>[] = [];
       t.client.on('chat.message', (e) =>
         heldWhenSeen.push(
-          t.built.chatLogStore
-            .read('c1', e.seq - 1)
-            .some((h) => (h as { seq: number }).seq === e.seq),
+          t.built.store.records
+            .page('c1', { limit: 10 })
+            .then((page) => page.entries.some((h) => (h as { seq: number }).seq === e.seq)),
         ),
       );
       await t.link.emit(t.say(1));
       await t.link.emit(t.say(2));
       await wait();
-      expect(heldWhenSeen).toEqual([true, true]);
+      expect(await Promise.all(heldWhenSeen)).toEqual([true, true]);
     } finally {
       await t.client.close();
       await t.built.app.close();
@@ -120,7 +120,7 @@ describe('the server as the log of record', () => {
       } as WireEvent);
       await wait();
       expect(seen).toEqual([]);
-      expect(t.built.chatLogStore.read('c1', -1)).toHaveLength(1);
+      expect((await t.built.store.records.page('c1', { limit: 10 })).entries).toHaveLength(1);
     } finally {
       await t.client.close();
       await t.built.app.close();
@@ -135,7 +135,11 @@ describe('the server as the log of record', () => {
       await t.link.emit({ ...t.say(7), forSurfaceId: 'srf-1' } as WireEvent);
       await wait();
       expect(got).toEqual([7]);
-      expect(t.built.chatLogStore.highWater('c1')).toBe(7);
+      expect(
+        (await t.built.store.records.page('c1', { limit: 10 })).entries.map(
+          (h) => (h as { seq: number }).seq,
+        ),
+      ).toEqual([7]);
     } finally {
       await t.client.close();
       await t.built.app.close();
@@ -191,7 +195,7 @@ describe('the server as the log of record', () => {
       } as WireEvent);
       await wait();
       expect(deltas).toEqual(['hel', 'lo']);
-      expect(t.built.chatLogStore.has('c1')).toBe(false);
+      expect((await t.built.store.records.page('c1', { limit: 10 })).entries).toEqual([]);
     } finally {
       await t.client.close();
       await t.built.app.close();
