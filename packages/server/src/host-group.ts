@@ -23,7 +23,7 @@ export interface HostScope {
   refresh: (
     chatId: string,
     facts: ChatStatusFacts,
-    opts: { tell: boolean; own: boolean },
+    opts: { tell: boolean; own: boolean; away?: AwayHost | null },
   ) => Promise<ChatStateEvent | null>;
   held: (chatId: string) => ChatSummary | undefined;
   factsOf: (chatId: string) => ChatStatusFacts;
@@ -86,7 +86,7 @@ export class HostGroup {
   }
 
   /** Every chat of the host that is doing something or was used lately reads its status again. */
-  async awayChanged(hostId: string): Promise<ChatStateEvent[]> {
+  async awayChanged(hostId: string, away?: AwayHost | null): Promise<ChatStateEvent[]> {
     const events: ChatStateEvent[] = [];
     const visited = new Set<string>();
     const visit = async (rows: ChatSummary[]): Promise<void> => {
@@ -96,6 +96,7 @@ export class HostGroup {
         const event = await this.s.refresh(chatId, this.s.factsOf(chatId), {
           tell: false,
           own: true,
+          ...(away !== undefined ? { away } : {}),
         });
         if (event) events.push(event);
       }

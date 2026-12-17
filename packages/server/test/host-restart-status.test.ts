@@ -176,12 +176,19 @@ describe('host restart statuses', () => {
   /** A host back with nothing in flight: it names no chat. */
   const attached = (...chats: Record<string, unknown>[]): string => snapshot(chats, true);
   const send = (ws: WebSocket, frames: string[]): void => frames.forEach((f) => ws.send(f));
+  /** A host announcing a chat, and the state that puts it in the lists. */
+  const spawn = (ws: WebSocket, chatId: string): void => {
+    ws.send(encode({ type: 'chat.spawned', hostId: 'daemon-1', chatId, folder: '/p' }));
+    ws.send(
+      encode({ type: 'chat.state', permissionMode: 'auto', chatId, lastUpdated: Date.now() }),
+    );
+  };
 
   it('an announced restart shows Host restarting with no error, and the host reporting the turn live clears it', async () => {
     const s = await surface();
     const h = await host();
     await s.log.until(() => s.log.has('host.online'), 'host.online');
-    h.ws.send(encode({ type: 'chat.spawned', hostId: 'daemon-1', chatId: 'c1', folder: '/p' }));
+    spawn(h.ws, 'c1');
     send(h.ws, running('c1'));
     await s.log.until(() => s.log.statuses('c1').includes('running'), 'running');
 
@@ -214,7 +221,7 @@ describe('host restart statuses', () => {
     const s = await surface();
     const h = await host();
     await s.log.until(() => s.log.has('host.online'), 'host.online');
-    h.ws.send(encode({ type: 'chat.spawned', hostId: 'daemon-1', chatId: 'c1', folder: '/p' }));
+    spawn(h.ws, 'c1');
     send(h.ws, running('c1'));
     await s.log.until(() => s.log.statuses('c1').includes('running'), 'running');
     h.ws.send(encode({ type: 'host.restarting', hostId: 'daemon-1', reason: 'update' }));
@@ -232,7 +239,7 @@ describe('host restart statuses', () => {
     const s = await surface();
     const h = await host();
     await s.log.until(() => s.log.has('host.online'), 'host.online');
-    h.ws.send(encode({ type: 'chat.spawned', hostId: 'daemon-1', chatId: 'c1', folder: '/p' }));
+    spawn(h.ws, 'c1');
     send(h.ws, running('c1'));
     await s.log.until(() => s.log.statuses('c1').includes('running'), 'running');
     h.ws.close();
@@ -246,7 +253,7 @@ describe('host restart statuses', () => {
     const s = await surface();
     const h = await host();
     await s.log.until(() => s.log.has('host.online'), 'host.online');
-    h.ws.send(encode({ type: 'chat.spawned', hostId: 'daemon-1', chatId: 'quiet', folder: '/p' }));
+    spawn(h.ws, 'quiet');
     await new Promise((r) => setTimeout(r, 50));
     h.ws.send(encode({ type: 'host.restarting', hostId: 'daemon-1' }));
     await s.log.until(() => s.log.statuses('quiet').includes('host_restarting'), 'restarting');
@@ -268,8 +275,8 @@ describe('host restart statuses', () => {
     const s = await surface();
     const h = await host();
     await s.log.until(() => s.log.has('host.online'), 'host.online');
-    h.ws.send(encode({ type: 'chat.spawned', hostId: 'daemon-1', chatId: 'quiet', folder: '/p' }));
-    h.ws.send(encode({ type: 'chat.spawned', hostId: 'daemon-1', chatId: 'busy', folder: '/p' }));
+    spawn(h.ws, 'quiet');
+    spawn(h.ws, 'busy');
     send(h.ws, running('busy'));
     await s.log.until(() => s.log.statuses('busy').includes('running'), 'running');
     h.ws.close();
@@ -295,7 +302,7 @@ describe('host restart statuses', () => {
     const s = await surface();
     const h = await host();
     await s.log.until(() => s.log.has('host.online'), 'host.online');
-    h.ws.send(encode({ type: 'chat.spawned', hostId: 'daemon-1', chatId: 'busy', folder: '/p' }));
+    spawn(h.ws, 'busy');
     h.ws.send(encode({ type: 'chat.spawned', hostId: 'daemon-1', chatId: 'quiet', folder: '/p' }));
     send(h.ws, running('busy'));
     await s.log.until(() => s.log.statuses('busy').includes('running'), 'running');
@@ -325,7 +332,7 @@ describe('host restart statuses', () => {
     const s = await surface();
     const h = await host();
     await s.log.until(() => s.log.has('host.online'), 'host.online');
-    h.ws.send(encode({ type: 'chat.spawned', hostId: 'daemon-1', chatId: 'busy', folder: '/p' }));
+    spawn(h.ws, 'busy');
     send(h.ws, running('busy'));
     await s.log.until(() => s.log.statuses('busy').includes('running'), 'running');
     h.ws.send(encode({ type: 'host.restarting', hostId: 'daemon-1' }));
@@ -342,7 +349,7 @@ describe('host restart statuses', () => {
     const s = await surface();
     const h = await host();
     await s.log.until(() => s.log.has('host.online'), 'host.online');
-    h.ws.send(encode({ type: 'chat.spawned', hostId: 'daemon-1', chatId: 'c1', folder: '/p' }));
+    spawn(h.ws, 'c1');
     send(h.ws, running('c1'));
     await s.log.until(() => s.log.statuses('c1').includes('running'), 'running');
     h.ws.close();
@@ -368,7 +375,7 @@ describe('host restart statuses', () => {
     const s = await surface();
     const h = await host();
     await s.log.until(() => s.log.has('host.online'), 'host.online');
-    h.ws.send(encode({ type: 'chat.spawned', hostId: 'daemon-1', chatId: 'c1', folder: '/p' }));
+    spawn(h.ws, 'c1');
     send(h.ws, stopped('c1'));
     await s.log.until(() => s.log.statuses('c1').at(-1) === 'failed', 'failed');
     s.ws.send(encode({ type: 'chat.continue_request', chatId: 'c1' }));
@@ -384,7 +391,7 @@ describe('host restart statuses', () => {
     const s = await surface();
     const h = await host();
     await s.log.until(() => s.log.has('host.online'), 'host.online');
-    h.ws.send(encode({ type: 'chat.spawned', hostId: 'daemon-1', chatId: 'c1', folder: '/p' }));
+    spawn(h.ws, 'c1');
     send(h.ws, running('c1'));
     await s.log.until(() => s.log.statuses('c1').includes('running'), 'running');
     s.ws.send(encode({ type: 'chat.continue_request', chatId: 'c1' }));
@@ -421,10 +428,22 @@ describe('after a server restart', () => {
       folder: '/p',
     });
     await observe(first.chatState, {
+      type: 'chat.state',
+      permissionMode: 'auto',
+      chatId: 'quiet',
+      lastUpdated: Date.now(),
+    });
+    await observe(first.chatState, {
       type: 'chat.spawned',
       hostId: 'daemon-1',
       chatId: 'busy',
       folder: '/p',
+    });
+    await observe(first.chatState, {
+      type: 'chat.state',
+      permissionMode: 'auto',
+      chatId: 'busy',
+      lastUpdated: Date.now(),
     });
     await observe(first.chatState, {
       type: 'host.chat_facts',
@@ -457,11 +476,11 @@ describe('after a server restart', () => {
       const status = async (id: string): Promise<string | undefined> =>
         (await second.chatState.open(id))?.chatStatus?.state;
       // Inside the window: the host may still be on its way back, whatever each chat was doing.
-      expect(status('quiet')).toBe('host_restarting');
-      expect(status('busy')).toBe('host_restarting');
+      expect(await status('quiet')).toBe('host_restarting');
+      expect(await status('busy')).toBe('host_restarting');
       await new Promise((r) => setTimeout(r, 500));
-      expect(status('quiet')).toBe('host_offline');
-      expect(status('busy')).toBe('host_offline');
+      expect(await status('quiet')).toBe('host_offline');
+      expect(await status('busy')).toBe('host_offline');
     } finally {
       await second.app.close();
     }

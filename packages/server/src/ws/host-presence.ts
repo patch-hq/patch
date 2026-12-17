@@ -11,6 +11,7 @@ import {
 import type { HostLink } from '../host-link.js';
 import type { Registry } from '../registry.js';
 import type { CallRelay } from './call-relay.js';
+import type { AwayHost } from '../chat-status.js';
 import { OUTAGE_RELEVANCE_MS } from '../host-group.js';
 import type { ChatStateRelay } from './chat-state.js';
 import type { ChatHistory } from './history.js';
@@ -76,20 +77,21 @@ export class HostPresence {
       announce: (hostId, status, reason) => this.announce(hostId, status, reason),
       lost: (hostId) => this.resolveLost(hostId),
       away: (hostId, kind) =>
-        void this.markChatsAway(hostId, kind).catch((err) =>
+        void this.markChatsAway(hostId, kind, this.awayNow(hostId)).catch((err) =>
           deps.logger.error({ err, hostId }, 'host presence: could not mark the host chats away'),
         ),
     });
   }
 
+  /** How the host stands now, as a chat's status reads it. */
+  private awayNow(hostId: string): AwayHost | null {
+    const away = this.away.awayOf(hostId);
+    return away && { ...away, hostName: this.deps.registry.hostLabel(hostId) };
+  }
+
   start(): void {
     const { deps } = this;
-    deps.chatState.connect({
-      awayOf: (hostId) => {
-        const away = this.away.awayOf(hostId);
-        return away && { ...away, hostName: deps.registry.hostLabel(hostId) };
-      },
-    });
+    deps.chatState.connect({ awayOf: (hostId) => this.awayNow(hostId) });
     this.away.start();
     this.unsubscribe = deps.hostLink.onHostStatus((hostId, status) => {
       if (status === 'online') {
@@ -182,10 +184,14 @@ export class HostPresence {
   }
 
   /** The chats of an away host read Host restarting or Host offline (spec/12 § Chat status). */
-  private async markChatsAway(hostId: string, kind: HostAwayKind): Promise<void> {
+  private async markChatsAway(
+    hostId: string,
+    kind: HostAwayKind,
+    away: AwayHost | null,
+  ): Promise<void> {
     const { deps } = this;
     if (kind === 'restarting') {
-      for (const event of await deps.chatState.hostAwayChanged(hostId))
+      for (const event of await deps.chatState.hostAwayChanged(hostId, away))
         deps.chatRelay.broadcast(event);
       return;
     }
@@ -199,7 +205,7 @@ export class HostPresence {
     )) {
       touched.add(chatId);
     }
-    const changed = await deps.chatState.hostAwayChanged(hostId);
+    const changed = await deps.chatState.hostAwayChanged(hostId, away);
     for (const event of changed) deps.chatRelay.broadcast(event);
     if (changed.length > 0) {
       deps.logger.warn(
