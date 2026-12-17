@@ -19,7 +19,7 @@
 // 4xx: the server rejected the report itself, so resending can never succeed —
 // it is surfaced once and removed from the queue.
 
-import { countCrash } from './usageStats';
+import { emitAppEvent } from './appEvents';
 import { NativeModules, Platform } from 'react-native';
 import { CLIENT_CRASH_LIMITS } from '@patch/wire';
 import { api, ApiError, type CrashReport } from '../api/rest';
@@ -100,7 +100,7 @@ export function recordCrash(
   };
   // A native crash is the previous run's: it must not mark this session as crashed.
   if (report.source !== 'native') noteCrashed();
-  countCrash();
+  emitAppEvent({ type: 'crash' });
   logExit('crash', `${report.source}: ${report.message}`.slice(0, 300), report.occurredAt);
   if (!telemetryEnabled()) return Promise.resolve();
   writePending([...readPending(), report]);

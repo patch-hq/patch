@@ -53,8 +53,7 @@
 // "A sustained session is not ended by silence… only a gesture ever ends the
 // session."
 
-import { recordProblem } from './problemLog';
-import { countDictation } from './usageStats';
+import { emitAppEvent } from './appEvents';
 import { devLog } from './devLog';
 import { getRecordingPermissionsAsync } from 'expo-audio';
 import { ensurePermission } from './permissionGate';
@@ -242,11 +241,10 @@ export function startDictation(
   options: DictationOptions = {},
 ): DictationHandle {
   devLog('dictation', 'start', { engine: options.engine ?? 'whisper' });
-  countDictation('started');
+  emitAppEvent({ type: 'dictation.started', engine: options.engine ?? 'whisper' });
   const logged = (message: string): void => {
     devLog('dictation', 'failed', { message }, 'error');
-    recordProblem('dictation', message);
-    countDictation('failed');
+    emitAppEvent({ type: 'dictation.failed', detail: message });
     onError(message);
   };
   if (options.engine === 'stream')
