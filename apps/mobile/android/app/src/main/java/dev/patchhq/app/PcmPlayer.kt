@@ -2,11 +2,8 @@ package dev.patchhq.app
 
 import android.content.Context
 import android.media.AudioAttributes
-import android.media.AudioFocusRequest
 import android.media.AudioFormat
-import android.media.AudioManager
 import android.media.AudioTrack
-import android.os.Build
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 
@@ -17,15 +14,19 @@ import java.util.concurrent.TimeUnit
  * for a call's transport ([CallTransport]) and a spoken alert
  * ([PatchVoiceTtsModule]).
  *
- * It holds transient-exclusive audio focus while it runs, so a podcast pauses
- * for the speech and resumes by itself afterwards. [flush] drops queued and
+ * Unless it is part of a call it holds transient-exclusive audio focus while it
+ * runs, so a podcast pauses for the speech and resumes by itself afterwards. [flush] drops queued and
  * in-flight audio at once, for barge-in. Audio that starts from an empty track
  * is held for a short lead-in first ([PlaybackLeadIn]), so a chunk arriving a
  * little late does not leave a gap.
  *
  * NO FALLBACK: a track that cannot initialise throws from [start].
  */
-class PcmPlayer(private val ctx: Context) {
+class PcmPlayer(
+  ctx: Context,
+  /** False inside a call, where Telecom owns the audio focus. */
+  takesFocus: Boolean = true,
+) {
   companion object {
     const val SAMPLE_RATE = 24000
     const val TAG = "patch-voice"
@@ -37,8 +38,7 @@ class PcmPlayer(private val ctx: Context) {
   @Volatile private var running = false
   private var writer: Thread? = null
   private val queue = LinkedBlockingQueue<ByteArray>()
-  private var focusRequest: AudioFocusRequest? = null
-  private var focusGranted = false
+  private val focus = if (takesFocus) TransientFocus(ctx, TAG) else null
   /** Frames written to the track since it started or was last flushed. */
   @Volatile private var writtenFrames = 0L
   private var lastUnderruns = 0
@@ -79,7 +79,7 @@ class PcmPlayer(private val ctx: Context) {
     writtenFrames = 0L
     lastUnderruns = 0
     queue.clear()
-    requestFocus()
+    focus?.acquire()
     t.play()
     PatchLog.i(TAG, "player: AudioTrack started (24kHz mono PCM16, MODE_STREAM, VOICE_COMMUNICATION)")
     val w = Thread({ writeLoop(t) }, "patch-voice-player")
@@ -141,7 +141,6 @@ class PcmPlayer(private val ctx: Context) {
 
   /** How often the track ran dry mid-audio since the last report: the gaps a listener hears. */
   private fun logUnderruns(t: AudioTrack) {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return
     val count = t.underrunCount
     if (count != lastUnderruns) {
       PatchLog.i(TAG, "player: track ran dry ${count - lastUnderruns} time(s) (total $count)")
@@ -192,52 +191,6 @@ class PcmPlayer(private val ctx: Context) {
     }
     track?.release()
     track = null
-    abandonFocus()
-  }
-
-  private fun requestFocus() {
-    if (focusGranted) return
-    val manager = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-    val result: Int
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-      val request =
-        AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
-          .setAudioAttributes(
-            AudioAttributes.Builder()
-              .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
-              .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-              .build(),
-          )
-          .setWillPauseWhenDucked(false)
-          .build()
-      result = manager.requestAudioFocus(request)
-      if (result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) focusRequest = request
-    } else {
-      @Suppress("DEPRECATION")
-      result =
-        manager.requestAudioFocus(
-          null,
-          AudioManager.STREAM_VOICE_CALL,
-          AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE,
-        )
-    }
-    if (result != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
-      PatchLog.w(TAG, "player: audio focus not granted (result=$result)")
-      return
-    }
-    focusGranted = true
-  }
-
-  private fun abandonFocus() {
-    if (!focusGranted) return
-    focusGranted = false
-    val manager = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-    val request = focusRequest
-    focusRequest = null
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && request != null) {
-      manager.abandonAudioFocusRequest(request)
-    } else {
-      @Suppress("DEPRECATION") manager.abandonAudioFocus(null)
-    }
+    focus?.release()
   }
 }

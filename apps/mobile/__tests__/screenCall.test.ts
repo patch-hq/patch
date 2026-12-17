@@ -61,7 +61,6 @@ describe('a call on a screen', () => {
       mode: 'call',
       muted: false,
       paused: false,
-      transientFocus: false,
       cost: null,
       line: null,
     });
@@ -87,7 +86,7 @@ describe('a call on a screen', () => {
     expect(deps.stop).toHaveBeenCalledTimes(1);
   });
 
-  it('hands the notification’s buttons to the page; headphone events are not the page’s', () => {
+  it('hands the notification’s buttons to the page; what Android does to the call is not the page’s', () => {
     const h = new ScreenCallHolder(deps);
     h.onMessage(report(CALL));
     press!('stop');
@@ -97,7 +96,7 @@ describe('a call on a screen', () => {
     press!('mute');
     expect(deps.inject).toHaveBeenLastCalledWith(expect.stringContaining('"mute"'));
     deps.inject.mockClear();
-    press!('headset_removed');
+    press!('hold');
     expect(deps.inject).not.toHaveBeenCalled();
   });
 

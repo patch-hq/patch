@@ -33,7 +33,7 @@ const EAS_PROJECT_ID = '07ef948a-199a-4689-ad8b-24d6b87300c4';
 const config: ExpoConfig = {
   name: 'Patch',
   slug: 'patch',
-  version: '0.3.8',
+  version: '0.3.9',
   icon: './assets/icon.png',
   orientation: 'portrait',
   scheme: 'patch',
@@ -220,7 +220,12 @@ const config: ExpoConfig = {
   // (plugins/withVoiceFlavor.js): the project's tasks, outputs and manifest change
   // shape, and the JS that shows the voice-only screens reads the application id,
   // so it must not reach a 0.3.7 APK.
-  runtimeVersion: '0.3.8',
+  //
+  // 0.3.9: the call's audio is Telecom's alone (the voice service no longer routes
+  // or takes focus), the JS reads the call's outputs from a new bridge event and
+  // method, and minSdk is 29 (Android 10, matching Chrome); it must not reach a
+  // 0.3.8 APK.
+  runtimeVersion: '0.3.9',
   updates: {
     // Never contacted. The app points the updater at ITS server once paired
     // (src/lib/otaUpdates.ts), and nothing checks before that: there is no
@@ -309,7 +314,7 @@ const config: ExpoConfig = {
       'expo-build-properties',
       // R8 stays off for this jump (callkeep, onnxruntime and Core-Telecom need keep
       // rules before it can be turned on); the SDK 58 template turns it on.
-      { android: { enableMinifyInReleaseBuilds: false } },
+      { android: { enableMinifyInReleaseBuilds: false, minSdkVersion: 29 } },
     ],
     [
       'expo-camera',

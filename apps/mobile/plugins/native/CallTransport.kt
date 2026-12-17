@@ -72,7 +72,7 @@ class CallTransport(
   }
 
   private val main = Handler(Looper.getMainLooper())
-  private val player = PcmPlayer(ctx)
+  private val player = PcmPlayer(ctx, takesFocus = false)
   @Volatile private var ws: WebSocket? = null
   @Volatile private var closed = false
   @Volatile private var micFrames = 0L
@@ -92,6 +92,7 @@ class CallTransport(
           if (!closed) events.onAudioStopped(id, reason, detail)
         }
       },
+      takesFocus = false,
     )
 
   private val micWatchdog = Runnable {

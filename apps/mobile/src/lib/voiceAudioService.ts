@@ -13,53 +13,38 @@
 import { NativeEventEmitter, NativeModules, Platform } from 'react-native';
 import type { AudioSessionMode } from '@patch/wire/audio';
 import { callSoundsQuiet } from './callSounds';
-import type { CallRoute } from '../stores/voiceStore';
+import type { CallOutputs } from '../stores/voiceStore';
 
-/**
- * What the notification's buttons ask JS to do, and the headphones coming and
- * going (spec/07 § Pause), which JS turns into a pause or a resume.
- */
+/** What the notification's buttons ask JS to do, and what Android does to the call. */
 export type VoiceServiceAction =
   | 'mute'
   | 'mode'
   | 'stop'
   | 'resume'
-  | 'headset_removed'
-  | 'headset_added'
   /** Android put the call on hold (another call took over) and took it off again. */
   | 'hold'
   | 'unhold'
   /** Android would not register the call, so its audio is not Android's to route. */
-  | 'telecom_failed'
-  /** Android reports where the call's audio now is. */
-  | 'route:earpiece'
-  | 'route:speaker'
-  | 'route:headset';
+  | 'telecom_failed';
 
 const ACTIONS: ReadonlySet<string> = new Set<VoiceServiceAction>([
   'mute',
   'mode',
   'stop',
   'resume',
-  'headset_removed',
-  'headset_added',
   'hold',
   'unhold',
   'telecom_failed',
-  'route:earpiece',
-  'route:speaker',
-  'route:headset',
 ]);
 
 interface PatchVoiceAudioServiceModule {
   start: (state: VoiceServiceNative) => Promise<void>;
   update: (state: VoiceServiceNative) => Promise<void>;
   stop: () => Promise<void>;
-  currentRoute: () => Promise<CallRoute | null>;
-  setSpeaker: (on: boolean) => Promise<void>;
+  selectOutput: (id: string) => Promise<void>;
 }
 
-/** How the session holds audio and what the call notification shows, as the service is told on every start and update. */
+/** How the session holds the call and what the call notification shows, as the service is told on every start and update. */
 export interface VoiceServiceState {
   /** The chat's title: the caller the notification names. */
   title: string | null;
@@ -67,13 +52,8 @@ export interface VoiceServiceState {
   startedAt: number;
   mode: AudioSessionMode;
   muted: boolean;
-  /** Paused (spec/07 § Pause): audio focus and the headset route are released. */
+  /** Paused (spec/07 § Pause): the Telecom call is held, which hands the audio back. */
   paused: boolean;
-  /**
-   * AUDIOFOCUS_GAIN_TRANSIENT rather than GAIN: a call answered on its own for
-   * an agent, so other playback pauses and resumes when it ends.
-   */
-  transientFocus: boolean;
   /** What the call has cost so far, as the notification prints it (`$0.02`, `≈ $0.02`); null until known. */
   cost: string | null;
   /** What the line is doing when it is not simply live (`Connecting…`, `Lost contact`); null when it is. */
@@ -114,29 +94,18 @@ export async function updateVoiceAudioService(
   await m.update({ chatId, ...state });
 }
 
-/**
- * Where the running call's audio is now, or null if Android has not said. The
- * `route:` event can land before the listener is attached, so a call asks once
- * after subscribing.
- */
-export async function currentCallRoute(): Promise<CallRoute | null> {
-  const m = getModule();
-  if (!m) return null;
-  return m.currentRoute();
-}
-
-/** The speakerphone button: ask Android to move the call to the speaker or back to the earpiece. */
-export async function setCallSpeaker(on: boolean): Promise<void> {
+/** Move the call to one of the outputs Android offers it. The new current output comes back as an event. */
+export async function selectOutput(id: string): Promise<void> {
   const m = getModule();
   if (!m) throw new Error('the voice service is not available');
-  await m.setSpeaker(on);
+  await m.selectOutput(id);
 }
 
 /** Bumped by every start and stop, so a stop still waiting can tell a newer call has begun. */
 let serviceGen = 0;
 
 /**
- * Stop the service, which releases the headset route, once the call's last
+ * Stop the service, which ends the Telecom call and so lets go of the audio, once the call's last
  * sound (the hang-up tone) has finished: see `callSoundsQuiet`. A call started
  * while it waits keeps its service.
  */
@@ -161,5 +130,15 @@ export function onVoiceServiceAction(handler: (action: VoiceServiceAction) => vo
   const sub = emitter.addListener('PatchVoiceAudioAction', (action: string) => {
     if (ACTIONS.has(action)) handler(action as VoiceServiceAction);
   });
+  return () => sub.remove();
+}
+
+/** Subscribe to the call's outputs as Android reports them. Returns an unsubscribe. */
+export function onCallOutputs(handler: (outputs: CallOutputs) => void): () => void {
+  if (Platform.OS !== 'android') return () => {};
+  const mod = (NativeModules as Record<string, unknown>)['PatchVoiceAudioService'];
+  if (!mod) return () => {};
+  const emitter = new NativeEventEmitter<{ PatchVoiceOutputs: [CallOutputs] }>(mod as never);
+  const sub = emitter.addListener('PatchVoiceOutputs', handler);
   return () => sub.remove();
 }

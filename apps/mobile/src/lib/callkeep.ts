@@ -70,7 +70,6 @@ export async function initCallKeep(): Promise<void> {
     startVoiceCall(call.chatId, auto ? 'hands-free' : 'call', {
       answers: call.callId,
       ...(call.message !== undefined ? { callReason: call.message } : {}),
-      ...(auto ? { transientFocus: true } : {}),
     });
   });
 

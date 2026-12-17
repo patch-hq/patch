@@ -8,6 +8,9 @@ import { FakeCallTransport } from './testUtils/fakeCallTransport';
 import { useVoiceStore } from '../src/stores/voiceStore';
 import { useUiStore } from '../src/stores/uiStore';
 import type { VoiceServiceAction } from '../src/lib/voiceAudioService';
+import { android, EARPIECE } from './testUtils/callOutputs';
+
+const BUDS = { id: 'b', name: 'Buds', kind: 'bluetooth' as const };
 
 const prefs = vi.hoisted(() => ({ quiet: 0 }));
 vi.mock('../src/lib/preferences', () => ({
@@ -39,7 +42,7 @@ const voiceTokenMock = vi.fn(async () => ({
 }));
 vi.mock('../src/api/rest', () => ({ api: { me: meMock, voiceToken: voiceTokenMock } }));
 
-const startVoiceAudioServiceMock = vi.fn(async () => undefined);
+const startVoiceAudioServiceMock = vi.fn(async () => android.report());
 const stopVoiceAudioServiceMock = vi.fn(async () => undefined);
 const updateVoiceAudioServiceMock = vi.fn(async () => undefined);
 // The notification's buttons come back through this; capture the handler so a
@@ -52,13 +55,12 @@ const onVoiceServiceActionMock = vi.fn((h: (action: VoiceServiceAction) => void)
     serviceActionHandler = undefined;
   };
 });
-vi.mock('../src/lib/voiceAudioService', () => ({
+vi.mock('../src/lib/voiceAudioService', async () => ({
+  ...(await import('./testUtils/callOutputs')).voiceAudioServiceFake,
   startVoiceAudioService: startVoiceAudioServiceMock,
   stopVoiceAudioService: stopVoiceAudioServiceMock,
   updateVoiceAudioService: updateVoiceAudioServiceMock,
   onVoiceServiceAction: onVoiceServiceActionMock,
-  currentCallRoute: vi.fn(async () => 'earpiece' as const),
-  setCallSpeaker: vi.fn(async () => undefined),
 }));
 
 vi.mock('../src/lib/callTransport', async () =>
@@ -202,13 +204,16 @@ describe('pause', () => {
   });
 });
 
+const withBuds = { ...EARPIECE, outputs: [...EARPIECE.outputs, BUDS] };
+
 describe('headphones', () => {
   it('out pauses the call; back in resumes it', async () => {
     await live();
-    serviceActionHandler!('headset_removed');
+    android.report(withBuds);
+    android.report(EARPIECE);
     expect(useVoiceStore.getState().callPaused).toBe('headphones');
     const before = FakeCallTransport.instances.length;
-    serviceActionHandler!('headset_added');
+    android.report(withBuds);
     await flush();
     expect(FakeCallTransport.instances.length).toBe(before + 1);
     expect(useVoiceStore.getState().callPaused).toBeNull();
@@ -219,7 +224,8 @@ describe('headphones', () => {
     const { pauseVoiceCall } = await import('../src/lib/voiceCall');
     pauseVoiceCall();
     const before = FakeCallTransport.instances.length;
-    serviceActionHandler!('headset_added');
+    android.report(EARPIECE);
+    android.report(withBuds);
     await flush();
     expect(FakeCallTransport.instances.length).toBe(before);
     expect(useVoiceStore.getState().callPaused).toBe('button');
@@ -285,11 +291,11 @@ describe("an agent's call", () => {
     expect(start['callReason']).toBeUndefined();
   });
 
-  it('answered on its own, it holds transient focus for the whole call — across a pause', async () => {
-    await live({ transientFocus: true }, 'hands-free');
+  it('answered on its own, the service is told it is hands-free, across a pause', async () => {
+    await live({}, 'hands-free');
     expect(startVoiceAudioServiceMock).toHaveBeenCalledWith(
       'c1',
-      expect.objectContaining({ transientFocus: true, mode: 'hands-free' }),
+      expect.objectContaining({ mode: 'hands-free' }),
     );
     const { pauseVoiceCall, resumeVoiceCall } = await import('../src/lib/voiceCall');
     pauseVoiceCall();
@@ -297,7 +303,7 @@ describe("an agent's call", () => {
     await flush();
     expect(updateVoiceAudioServiceMock).toHaveBeenLastCalledWith(
       'c1',
-      expect.objectContaining({ transientFocus: true, paused: false }),
+      expect.objectContaining({ mode: 'hands-free', paused: false }),
     );
   });
 });

@@ -117,7 +117,7 @@ describe('agent calls', () => {
     });
   });
 
-  it('answer automatically: answered at once, in hands-free, holding transient focus', () => {
+  it('answer automatically: answered at once, in hands-free', () => {
     const display = vi.spyOn(RNCallKeep, 'displayIncomingCall');
     const answer = vi.spyOn(RNCallKeep, 'answerIncomingCall').mockImplementation((uuid) => {
       __emitCallKeepEvent('answerCall', { callUUID: uuid });
@@ -128,7 +128,6 @@ describe('agent calls', () => {
     expect(startVoiceCall).toHaveBeenCalledWith('chat1', 'hands-free', {
       answers: 'call1',
       callReason: 'Quick question',
-      transientFocus: true,
     });
     answer.mockRestore();
   });

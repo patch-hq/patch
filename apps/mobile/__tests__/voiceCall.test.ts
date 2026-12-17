@@ -29,6 +29,7 @@ const voiceTokenMock = vi.fn(async () => ({
 import { toastText } from './helpers/errorTitle';
 import { callCommands } from '../src/lib/callCommands';
 import { clearCalls, fakeHost, reviseCall } from './testUtils/calls';
+import { android } from './testUtils/callOutputs';
 
 const theCall = () => Object.values(useVoiceStore.getState().calls.calls)[0]!;
 
@@ -37,7 +38,7 @@ const { wsSend } = vi.hoisted(() => ({ wsSend: vi.fn() }));
 vi.mock('../src/api/ws', () => ({ getWs: () => ({ send: wsSend }) }));
 vi.mock('../src/api/rest', () => ({ api: { me: meMock, voiceToken: voiceTokenMock } }));
 
-const startVoiceAudioServiceMock = vi.fn(async () => undefined);
+const startVoiceAudioServiceMock = vi.fn(async () => android.report());
 const stopVoiceAudioServiceMock = vi.fn(async () => undefined);
 const updateVoiceAudioServiceMock = vi.fn(async () => undefined);
 // The notification's buttons come back through this; capture the handler so a
@@ -50,13 +51,12 @@ const onVoiceServiceActionMock = vi.fn((h: (action: 'mute' | 'mode' | 'stop') =>
     serviceActionHandler = undefined;
   };
 });
-vi.mock('../src/lib/voiceAudioService', () => ({
+vi.mock('../src/lib/voiceAudioService', async () => ({
+  ...(await import('./testUtils/callOutputs')).voiceAudioServiceFake,
   startVoiceAudioService: startVoiceAudioServiceMock,
   stopVoiceAudioService: stopVoiceAudioServiceMock,
   updateVoiceAudioService: updateVoiceAudioServiceMock,
   onVoiceServiceAction: onVoiceServiceActionMock,
-  currentCallRoute: vi.fn(async () => 'earpiece' as const),
-  setCallSpeaker: vi.fn(async () => undefined),
 }));
 
 const playCallSoundMock = vi.fn(async () => undefined);
@@ -129,7 +129,7 @@ describe('startCall follows the account call mode', () => {
     await withMode('direct');
     const { startCall } = await import('../src/lib/voiceCall');
     await startCall('c1');
-    expect(startDirectCallMock).toHaveBeenCalledWith('c1');
+    expect(startDirectCallMock).toHaveBeenCalledWith('c1', expect.any(Object));
     expect(voiceTokenMock).not.toHaveBeenCalled();
   });
 
@@ -246,7 +246,6 @@ describe('startVoiceCall — happy path', () => {
       mode: 'call',
       muted: false,
       paused: false,
-      transientFocus: false,
       cost: null,
       // The service comes up while the line is still connecting, and says so.
       line: 'Connecting…',
@@ -819,7 +818,6 @@ describe('session modes + the notification as a control surface', () => {
       mode: 'hands-free',
       muted: false,
       paused: false,
-      transientFocus: false,
       cost: null,
       // The service comes up while the line is still connecting, and says so.
       line: 'Connecting…',
@@ -849,7 +847,6 @@ describe('session modes + the notification as a control surface', () => {
       mode: 'hands-free',
       muted: false,
       paused: false,
-      transientFocus: false,
       cost: null,
       // The service comes up while the line is still connecting, and says so.
       line: 'Connecting…',
@@ -897,7 +894,6 @@ describe('session modes + the notification as a control surface', () => {
       mode: 'call',
       muted: true,
       paused: false,
-      transientFocus: false,
       cost: null,
       // The service comes up while the line is still connecting, and says so.
       line: 'Connecting…',

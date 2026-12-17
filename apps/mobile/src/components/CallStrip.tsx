@@ -46,7 +46,7 @@ import {
   retryVoiceCall,
   setCallMode,
   setCallMuted,
-  toggleCallSpeaker,
+  selectCallOutput,
 } from '../lib/voiceCall';
 import { useExperimental } from '../stores/settingsStore';
 import { callVideoSupport, flipCallCamera, startCallCamera, stopCallVideo } from '../lib/callVideo';
@@ -116,7 +116,7 @@ export function CallStrip(): React.ReactElement | null {
   const { pathname } = useCurrentRoute();
   const session = useVoiceStore((s) => s.activeSession);
   const muted = useVoiceStore((s) => s.callMuted);
-  const route = useVoiceStore((s) => s.callRoute);
+  const outputs = useVoiceStore((s) => s.callOutputs);
   const phase = useVoiceStore((s) => s.callPhase);
   const mode = useVoiceStore((s) => s.callMode);
   const error = useVoiceStore((s) => s.callError);
@@ -261,15 +261,16 @@ export function CallStrip(): React.ReactElement | null {
                 look={muted ? 'muted' : 'plain'}
                 onPress={() => setCallMuted(!muted)}
               />
-              {route === 'earpiece' || route === 'speaker' ? (
+              {outputs?.outputs.map((o) => (
                 <Round
-                  testID="call-speaker"
-                  label={route === 'speaker' ? 'Speaker off' : 'Speaker on'}
+                  key={o.id}
+                  testID={`call-output-${o.kind}`}
+                  label={o.name}
                   icon={Volume2}
-                  look={route === 'speaker' ? 'on' : 'plain'}
-                  onPress={toggleCallSpeaker}
+                  look={o.id === outputs.current ? 'on' : 'plain'}
+                  onPress={() => selectCallOutput(o.id)}
                 />
-              ) : null}
+              ))}
               {experimental ? (
                 <Round
                   testID="call-hands-free"
