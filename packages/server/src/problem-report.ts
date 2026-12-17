@@ -123,8 +123,13 @@ export function scrubLog(content: string, opts: ScrubOptions): string {
     .join('\n');
 }
 
-/** A JSON log line's time in epoch ms: host lines say `time`, the phone's `t`. */
+/**
+ * A log line's time in epoch ms: host lines say `time`, the phone's `t`, and the
+ * desktop's ui.log is plain text that starts with an ISO timestamp.
+ */
 export function lineTime(line: string): number | null {
+  const lead = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z)\s/.exec(line);
+  if (lead) return Date.parse(lead[1]!);
   const m = /"(?:time|t|ts)":\s*(?:(\d{10,})|"([^"]+)")/.exec(line);
   if (!m) return null;
   if (m[1] !== undefined) return Number(m[1]);
