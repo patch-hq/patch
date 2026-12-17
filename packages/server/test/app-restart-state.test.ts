@@ -9,6 +9,8 @@ import { join } from 'node:path';
 import { generateUserKeypair } from '@patch/auth';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
+import type { WireEvent } from '@patch/wire';
+import { turnStarted } from './support/turn-facts.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
 
 const JOB_ID = 'j_00000000000000000000000012';
@@ -25,8 +27,21 @@ describe('the app after a restart', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  /** What a previous process left on disk: a held slot, and what the mirror last knew. */
-  function leaveBehind(opts: { activity: string; workedAt?: number }): string {
+  /** What a previous process left on disk: a held slot, and the chat as the server last knew it. */
+  async function leaveBehind(opts: { activity: string }): Promise<string> {
+    const { built, link } = await boot();
+    await link.emit({ type: 'chat.spawned', chatId: 'c1', hostId: 'd1', folder: '/w' });
+    if (opts.activity === 'running') await link.emit(turnStarted('c1', undefined, 'd1'));
+    await link.emit({
+      type: 'chat.state',
+      chatId: 'c1',
+      hostId: 'd1',
+      folder: '/w',
+      permissionMode: 'auto',
+      lastUpdated: ACQUIRED + 1,
+    } as WireEvent);
+    await built.chatState.settled();
+    await built.app.close();
     mkdirSync(join(dir, 'inflight'), { recursive: true });
     const file = join(dir, 'inflight', `${JOB_ID}-fire1.json`);
     writeFileSync(
@@ -42,29 +57,6 @@ describe('the app after a restart', () => {
         hostId: 'd1',
       }),
     );
-    writeFileSync(
-      join(dir, 'chat-registry.json'),
-      JSON.stringify({
-        version: 1,
-        chats: [
-          {
-            chatId: 'c1',
-            name: null,
-            preview: null,
-            hostId: 'd1',
-            folder: '/w',
-            chatStatus: {
-              state: opts.activity === 'running' ? 'running' : 'idle',
-              since: ACQUIRED,
-            },
-            status: 'active',
-            lastUpdated: ACQUIRED + 1,
-            jobId: JOB_ID,
-          },
-        ],
-        worked: opts.workedAt === undefined ? {} : { c1: opts.workedAt },
-      }),
-    );
     return file;
   }
 
@@ -78,8 +70,8 @@ describe('the app after a restart', () => {
   }
 
   it('releases a slot at once for a chat last known idle that had been seen working', async () => {
-    const slot = leaveBehind({ activity: 'idle', workedAt: ACQUIRED + 5_000 });
-    const { built, link } = await boot();
+    const slot = await leaveBehind({ activity: 'idle' });
+    const { built, link } = await boot(false);
     try {
       expect((await built.chatState.open('c1'))?.chatStatus?.state).toBe('idle');
       link.setStatus('offline');
@@ -91,8 +83,8 @@ describe('the app after a restart', () => {
   });
 
   it('keeps the slot for a chat last known to be working', async () => {
-    const slot = leaveBehind({ activity: 'running', workedAt: ACQUIRED + 5_000 });
-    const { built, link } = await boot();
+    const slot = await leaveBehind({ activity: 'running' });
+    const { built, link } = await boot(false);
     try {
       link.setStatus('offline');
       link.setStatus('online');
