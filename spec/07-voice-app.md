@@ -741,6 +741,8 @@ The device plays each sound itself; none comes from the provider or costs anythi
 | Switched over (provider session limit)                            | Two soft notes, a rising fourth                        |
 | Failed (the call cannot go on, or a direct call cannot be placed) | A low falling triple                                   |
 
+How loud they play is one setting for all of them, Call sounds (Settings → Voice calls → Call): 0 to 100, Off at 0, shared by every device. The sounds are rendered at their loudest, about three times the level they had before the setting, and played through that volume; the default, 33, is the old level. Letting go of the slider plays a sample at the new level.
+
 On the phone every call sound plays on whatever output the call is on, and follows the call when it moves: Patch pins no sound to a device. The connecting sound starts once Android has reported the call's output, which the call registered for on the press, before the host has told the device of the call, and keeps repeating until the call is ready, and only then does the connected sound play. Ready means the user can speak and be heard: the microphone is delivering audio on the output the call will keep (it is not opened before Android has reported the output, and a direct call counts as ready only once its first audio has arrived), and, for a voice agent call, the host's session is live. There is no minimum ring time. This applies to direct calls and voice agent calls alike.
 
 #### Session modes

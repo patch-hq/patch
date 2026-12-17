@@ -178,8 +178,16 @@ export const CALL_SOUNDS: Record<CallSoundName, CallSoundSpec> = {
 export const CALL_SOUND_NAMES = Object.keys(CALL_SOUNDS) as CallSoundName[];
 
 /**
- * Render one sound (one cycle of a looping one) to samples. The length is
- * exactly the sound's own, so a looped buffer repeats at the design's spacing.
+ * How much louder every sound is rendered than it is drawn: the loudest the
+ * volume setting can play them. At the default volume (a third) they sound as
+ * they did before there was a setting.
+ */
+export const CALL_SOUND_RENDER_GAIN = 3;
+
+/**
+ * Render one sound (one cycle of a looping one) to samples, at the loudest the
+ * volume setting allows. The length is exactly the sound's own, so a looped
+ * buffer repeats at the design's spacing.
  */
 export async function renderCallSound(
   name: CallSoundName,
@@ -192,5 +200,8 @@ export async function renderCallSound(
   const seconds = spec.draw(probe, 0);
   const ctx = new Offline(1, Math.ceil(seconds * sampleRate), sampleRate);
   spec.draw(ctx, 0);
-  return ctx.startRendering();
+  const buffer = await ctx.startRendering();
+  const samples = buffer.getChannelData(0);
+  for (let i = 0; i < samples.length; i++) samples[i]! *= CALL_SOUND_RENDER_GAIN;
+  return buffer;
 }

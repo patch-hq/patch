@@ -77,7 +77,8 @@ import {
   WithSettings,
 } from './ui';
 import { Row } from '../ui/Row';
-import { plural } from '@patch/wire';
+import { CALL_SOUND_VOLUME_SLIDER, plural } from '@patch/wire';
+import { playCallSound } from '../../lib/callSounds';
 
 /** The lists Settings shows for a provider, from whichever host read them. */
 export function useVoiceCatalog(provider: CatalogProvider): VoiceCatalogView {
@@ -167,6 +168,7 @@ function CatalogPicker({
 
 /** A slider's value as Settings shows it: `0.7`, `0.95×`. */
 function sliderText(c: SliderControl, n: number): string {
+  if (n === c.min && c.minLabel !== undefined) return c.minLabel;
   return `${Math.round(n * 100) / 100}${c.suffix ?? ''}`;
 }
 
@@ -834,6 +836,19 @@ export function CallSection(): React.ReactElement {
                 onSelect={(o) =>
                   void patchShared('Pause when quiet', {
                     pauseWhenQuietMinutes: Number(o) as (typeof PAUSE_WHEN_QUIET_CHOICES)[number],
+                  })
+                }
+              />
+            </Row>
+            <Row title={CALL_SOUND_VOLUME_SLIDER.label} testID="call-sound-volume-row" stack>
+              <SoundSlider
+                control={CALL_SOUND_VOLUME_SLIDER}
+                value={data.preferences.callSoundVolume}
+                disabled={false}
+                testID="call-sound-volume"
+                onCommit={(n) =>
+                  void patchShared('Call sound volume', { callSoundVolume: n }).then((saved) => {
+                    if (saved) void playCallSound('connected');
                   })
                 }
               />

@@ -33,7 +33,7 @@ const EAS_PROJECT_ID = '07ef948a-199a-4689-ad8b-24d6b87300c4';
 const config: ExpoConfig = {
   name: 'Patch',
   slug: 'patch',
-  version: '0.3.12',
+  version: '0.3.13',
   icon: './assets/icon.png',
   orientation: 'portrait',
   scheme: 'patch',
@@ -235,9 +235,12 @@ const config: ExpoConfig = {
   // CallProximity in the native call code); no JS depends on it, but the native
   // code changed.
   //
-  // 0.3.12: an agent's call rings natively (push receiver, ringing screen, incoming Telecom
-  // call, new bridge methods) and react-native-callkeep is gone; it must not reach a 0.3.11 APK.
-  runtimeVersion: '0.3.12',
+  // 0.3.12: PatchCallSounds.setVolume (the call sound volume setting); this JS
+  // calls it, so it must not reach a 0.3.11 APK.
+  //
+  // 0.3.13: an agent's call rings natively (push receiver, ringing screen, incoming Telecom
+  // call, new bridge methods) and react-native-callkeep is gone; it must not reach a 0.3.12 APK.
+  runtimeVersion: '0.3.13',
   updates: {
     // Never contacted. The app points the updater at ITS server once paired
     // (src/lib/otaUpdates.ts), and nothing checks before that: there is no

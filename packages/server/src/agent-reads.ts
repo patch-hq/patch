@@ -147,6 +147,8 @@ export function peekChat(
     snoozeShown: row.snoozeShown === true,
     model: row.model,
     lastUpdated: row.lastUpdated,
+    // When the user last sent it a message (chat creation if never).
+    lastUserActivity: row.lastUserActivity,
     lastMessages,
     // The latest thing the chat's agent said.
     lastMessage,

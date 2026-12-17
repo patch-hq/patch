@@ -8,6 +8,8 @@
 // audio clock until it is stopped, which keeps time in a background tab where
 // page timers are throttled.
 
+import { CALL_SOUND_VOLUME_MAX } from '@patch/wire';
+import { usePreferencesStore } from '../stores/preferencesStore.js';
 import {
   CALL_SOUNDS,
   CALL_SOUND_NAMES,
@@ -20,6 +22,8 @@ export type LoopingSound = 'connecting' | 'reconnecting' | 'agent-calling' | 'ag
 export type CallCue = Exclude<CallSoundName, LoopingSound>;
 
 let ctx: AudioContext | null = null;
+/** Every sound plays through this, so the volume setting is one value for all of them, looping or not. */
+let master: GainNode | null = null;
 const buffers = new Map<CallSoundName, AudioBuffer>();
 /** The app-start render, while it runs: a press in that moment plays as soon as it lands. */
 let warming: Promise<void> | null = null;
@@ -32,9 +36,19 @@ function audio(what: string): AudioContext {
     if (Ctx === undefined)
       throw new Error(`call sound (${what}): this browser has no AudioContext`);
     ctx = new Ctx();
+    master = ctx.createGain();
+    master.gain.value = volume();
+    master.connect(ctx.destination);
   }
   return ctx;
 }
+
+const volume = (): number =>
+  usePreferencesStore.getState().preferences.callSoundVolume / CALL_SOUND_VOLUME_MAX;
+
+usePreferencesStore.subscribe(() => {
+  if (master !== null) master.gain.value = volume();
+});
 
 /**
  * Render every call sound once, at app start, so a press never waits for one:
@@ -72,7 +86,7 @@ function play(name: CallSoundName): AudioBufferSourceNode | null {
   const source = c.createBufferSource();
   source.buffer = buffer;
   source.loop = CALL_SOUNDS[name].loop;
-  source.connect(c.destination);
+  source.connect(master!);
   source.start();
   return source;
 }
@@ -124,4 +138,5 @@ export function __resetCallSoundForTests(): void {
   pendingLoops.clear();
   warming = null;
   ctx = null;
+  master = null;
 }

@@ -570,7 +570,12 @@ export function buildPromptGoldens(): Goldens {
   g['note.mcp-restored.many'] = restoredNotice(['github', 'linear']);
   g['note.manager-finished'] = managerFinishedNote(
     { name: 'Release', folder: '/work/app', chatId: 'chat-9', hostName: 'studio', hostId: 'h1' },
-    'Tests pass; the changelog is written.',
+    {
+      text: 'Tests pass; the changelog is written.',
+      at: Date.UTC(2026, 11, 17, 15, 10),
+      userAt: Date.UTC(2026, 11, 17, 15, 2),
+    },
+    Date.UTC(2026, 11, 17, 15, 31),
   );
   g['note.handoff'] = handoffNote('Manager', 2, ['User: how is it going', 'Manager: well']);
   g['note.open-chats'] = openChatsNote('- Release (chat-9) in /work/app');

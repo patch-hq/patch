@@ -39,6 +39,9 @@ class PatchCallSoundsModule(private val ctx: ReactApplicationContext) :
 
   private val players = HashMap<String, MediaPlayer>()
 
+  /** The call sound volume setting, 0 to 1: what every sound, loop or not, plays at. */
+  @Volatile private var volume = 1f
+
   override fun getName(): String = "PatchCallSounds"
 
   /**
@@ -63,6 +66,7 @@ class PatchCallSoundsModule(private val ctx: ReactApplicationContext) :
       )
       p.setDataSource(ctx, source(uri))
       p.isLooping = loop
+      p.setVolume(volume, volume)
       p.prepare()
     } catch (e: Throwable) {
       p.release()
@@ -82,6 +86,14 @@ class PatchCallSoundsModule(private val ctx: ReactApplicationContext) :
       PatchLog.e(TAG, "call sound: $name preload failed: ${e.message}")
       promise.reject("call_sound_failed", e.message, e)
     }
+  }
+
+  /** Play every sound at `volume` (0 to 1) from now on, including one already sounding. */
+  @ReactMethod
+  fun setVolume(volume: Double, promise: Promise) {
+    this.volume = volume.toFloat()
+    synchronized(players) { for (p in players.values) p.setVolume(this.volume, this.volume) }
+    promise.resolve(null)
   }
 
   private fun ready(name: String): MediaPlayer =

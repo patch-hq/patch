@@ -19,6 +19,11 @@ import {
 import { z } from 'zod';
 import { openEnum } from './openEnum.js';
 import { isVoiceAppAddress } from './voice-app-allowed.js';
+import {
+  CALL_SOUND_VOLUME_DEFAULT,
+  CALL_SOUND_VOLUME_MAX,
+  CALL_SOUND_VOLUME_MIN,
+} from './call-sound-volume.js';
 import { DecisionAction, DecisionView } from './decisions.js';
 import {
   HostMemorySyncEvent,
@@ -3483,6 +3488,13 @@ export const SharedSettings = z
      * either side after which a call pauses. 0 is off.
      */
     pauseWhenQuietMinutes: PauseWhenQuietMinutes.default(0),
+    /** Call sound volume (spec/07 § Call sounds): 0 is silent, 100 the loudest. */
+    callSoundVolume: z
+      .number()
+      .int()
+      .min(CALL_SOUND_VOLUME_MIN)
+      .max(CALL_SOUND_VOLUME_MAX)
+      .default(CALL_SOUND_VOLUME_DEFAULT),
     /**
      * Hands-free follow-up window (spec/07 § Session modes): seconds after Patch
      * stops speaking in which an utterance counts as addressed without the
@@ -3720,6 +3732,7 @@ export const DEFAULT_SHARED_SETTINGS: SharedSettings = {
   agentsCanCall: true,
   agentCallAutoAnswer: false,
   pauseWhenQuietMinutes: 0,
+  callSoundVolume: CALL_SOUND_VOLUME_DEFAULT,
   handsFreeFollowUpSeconds: 30,
 };
 
