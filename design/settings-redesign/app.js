@@ -86,7 +86,6 @@ The requirement is that no content sits under the bar: pad past useSafeAreaInset
     <div class="phead"><h3>Manager</h3></div>
     ${group('Manager',
       row('Enabled','',tog(true))+
-      row('Quiet hours','',`<input type="time" value="22:30"> – <input type="time" value="07:30">`)+
       row('Address word','',`<input type="text" value="Patch" style="width:120px">`))}
     ${group('Manager and Speakers threads',
       row('Model','',sel('Sonnet 5'))+

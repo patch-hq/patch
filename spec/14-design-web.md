@@ -1497,7 +1497,7 @@ One strip under the top of every screen from `updateNotice` (`03-wire-protocol.m
   (`06-threads-manager-speakers.md` § Bounded context); and Start fresh after
   N messages (`managerContextWindow`, default 80), whose unit says how many
   are kept: "messages, keeping the last N/2".
-- Manager — the quiet hours, and the address word
+- Manager — the address word
   that makes a spoken utterance a turn while a session is in `hands-free`
   (`07-voice-app.md` § Session modes), defaulting to `patch`.
 - Manager & Speakers — the model those two threads run on

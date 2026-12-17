@@ -3128,8 +3128,8 @@ export const SharedSettings = z
     goalStringency: z.union([z.literal(1), z.literal(2), z.literal(3)]),
     /**
      * The account's IANA time zone (spec/01 § Settings): what every time an
-     * agent or the voice is shown is told in, and what quiet hours and the
-     * rotation time are read in. Empty until the first surface sets it.
+     * agent or the voice is shown is told in, and what the rotation time and
+     * the TV bedtime are read in. Empty until the first surface sets it.
      */
     timezone: z.string().refine(
       (tz) => tz === '' || isValidTimeZone(tz),
@@ -3137,7 +3137,9 @@ export const SharedSettings = z
         message: `invalid IANA timezone: "${tz}"`,
       }),
     ),
+    /** Retired: nothing reads it. Kept so builds on protocol 11-14 still parse the settings. */
     quietHoursStart: TimeOfDay,
+    /** Retired, as `quietHoursStart`. */
     quietHoursEnd: TimeOfDay,
     addressWord: z.string().min(1).max(32),
     /** Every surface and host logs everything (spec/21). Set only from the CLI; absent is off. */

@@ -1,6 +1,6 @@
 // Settings → Manager, Settings → Dictation and Settings → Voice (design/settings-redesign).
 //
-// Manager — the Manager's own switches (Enabled, Quiet hours, Address word),
+// Manager — the Manager's own switches (Enabled, Address word),
 // then the model the Manager thread run on and their daily
 // fresh session. Account-wide (`GET`/`PATCH /api/settings`): the loops that
 // act on them run on the server. Each write settles on the server's answer; a
@@ -84,7 +84,6 @@ import {
   Chips,
   Disclosure,
   Field,
-  Muted,
   RowValue,
   SettingsButton,
   ToggleRow,
@@ -165,7 +164,6 @@ export function ManagerOptions(): React.ReactElement {
             <ContextWindowRow value={data.preferences.managerContextWindow} />
           </SettingsSection>
           <SettingsSection title="Manager" testID="settings-manager">
-            <QuietHoursRow preferences={data.preferences} />
             <ModelChoice
               label="Model"
               testID="special-thread-model"
@@ -204,31 +202,6 @@ export function ManagerPage(): React.ReactElement {
     <SettingsPage title="Manager" testID="settings-page-manager">
       <ManagerOptions />
     </SettingsPage>
-  );
-}
-
-function QuietHoursRow({ preferences }: { preferences: AccountPreferences }): React.ReactElement {
-  return (
-    <Row
-      title="Quiet hours"
-      right={
-        <>
-          <TimeField
-            testID="manager-quiet-start"
-            label="Quiet hours start"
-            value={preferences.quietHoursStart}
-            onCommit={(v) => writePreferences({ quietHoursStart: v })}
-          />
-          <Muted>–</Muted>
-          <TimeField
-            testID="manager-quiet-end"
-            label="Quiet hours end"
-            value={preferences.quietHoursEnd}
-            onCommit={(v) => writePreferences({ quietHoursEnd: v })}
-          />
-        </>
-      }
-    />
   );
 }
 
