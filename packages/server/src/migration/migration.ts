@@ -41,7 +41,14 @@ export interface CutoverHooks {
   abort(): Promise<void>;
 }
 
-export type Phase = 'idle' | 'importing' | 'verifying' | 'cutting-over' | 'done' | 'failed';
+export type Phase =
+  | 'idle'
+  | 'importing'
+  | 'indexing'
+  | 'verifying'
+  | 'cutting-over'
+  | 'done'
+  | 'failed';
 
 /** What Settings → Server shows as "Migrating records · N of M chats". */
 export interface MigrationProgress {
@@ -50,6 +57,8 @@ export interface MigrationProgress {
   chatsTotal: number;
   bytesDone: number;
   bytesTotal: number;
+  /** Goes up with every unit of work finished, in any phase: a reader that sees it stand still sees a stall. */
+  tick: number;
   problems: string[];
 }
 
@@ -139,6 +148,7 @@ export class Migration {
     chatsTotal: 0,
     bytesDone: 0,
     bytesTotal: 0,
+    tick: 0,
     problems: [],
   };
 
@@ -167,6 +177,7 @@ export class Migration {
       while ((await this.importPass()) >= CONVERGED_BYTES);
       timer.done('import', { passes });
       if (indexed !== 1) {
+        this.state.phase = 'indexing';
         await this.buildIndex();
         timer.done('message index');
       }
@@ -297,10 +308,14 @@ export class Migration {
   private async buildIndex(): Promise<void> {
     const { db } = this.opts;
     await db.write(IMPORT.clearIndex, {});
+    this.state.chatsDone = 0;
+    this.state.tick++;
     for (let after = ''; ; ) {
-      const last = await db.write(IMPORT.buildIndex, { after, n: INDEX_CHATS_PER_WRITE });
-      if (last === null) break;
-      after = last;
+      const range = await db.write(IMPORT.buildIndex, { after, n: INDEX_CHATS_PER_WRITE });
+      if (range.last === null) break;
+      after = range.last;
+      this.state.chatsDone += range.chats;
+      this.state.tick++;
     }
     await db.write(IMPORT.finishIndex, {});
   }
@@ -334,6 +349,8 @@ export class Migration {
   private async verifyFiles(files: OldFile[]): Promise<string[]> {
     const problems: string[] = [];
     let marks: VerifiedMark[] = [];
+    this.state.chatsDone = 0;
+    this.state.chatsTotal = files.length;
     const flush = async () => {
       const batch = marks;
       marks = [];
@@ -341,6 +358,8 @@ export class Migration {
     };
     await inParallel(files, VERIFY_JOBS, async (file) => {
       const verdict = await this.verifyFile(file);
+      this.state.chatsDone++;
+      this.state.tick++;
       problems.push(...verdict.problems);
       if (verdict.mark) marks.push(verdict.mark);
       if (marks.length >= MARKS_PER_WRITE) await flush();

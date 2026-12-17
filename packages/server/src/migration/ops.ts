@@ -149,17 +149,17 @@ export const IMPORT = defineOps('import', {
    * Indexes the messages of the next `n` chats with events after `after`; returns the last chat it covered, or
    * null when there are none left.
    */
-  buildIndex: (tx, p: { after: string; n: number }): string | null => {
-    const last = tx.db
+  buildIndex: (tx, p: { after: string; n: number }): { last: string | null; chats: number } => {
+    const ids = tx.db
       .prepare(
         'SELECT chat_id FROM events WHERE chat_id > :after GROUP BY chat_id ORDER BY chat_id LIMIT :n',
       )
-      .all({ after: p.after, n: p.n })
-      .at(-1)?.chat_id as string | undefined;
-    if (last === undefined) return null;
+      .all({ after: p.after, n: p.n });
+    const last = ids.at(-1)?.chat_id as string | undefined;
+    if (last === undefined) return { last: null, chats: 0 };
     for (const sql of INDEX_MESSAGES_IN_RANGE)
       tx.db.prepare(sql).run({ after: p.after, upTo: last });
-    return last;
+    return { last, chats: ids.length };
   },
 
   /** The index is whole: the triggers keep it so from here. */

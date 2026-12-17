@@ -66,7 +66,11 @@ export async function buildCoreArea(app: FastifyInstance, opts: BuildOptions): P
   const serverDir = opts.dataDir ?? registry.dataDir;
   // A data folder still in the old flat layout is moved over before anything opens a file.
   const accountDir = opts.dataDir
-    ? prepareAccountData(opts.dataDir, log.child({ component: 'account-data' }))
+    ? prepareAccountData(
+        opts.dataDir,
+        log.child({ component: 'account-data' }),
+        opts.keepInDataDir ?? [],
+      )
     : registry.dataDir;
   if (!accountDir)
     throw new Error('build(): dataDir required for jobs and every other file of the account');
@@ -83,7 +87,11 @@ export async function buildCoreArea(app: FastifyInstance, opts: BuildOptions): P
     ...(readers > 0 ? { readers } : {}),
   });
   app.addHook('onClose', async () => store.close());
-  await settleCutover(store, { accountDir, logger: log });
+  await settleCutover(store, {
+    accountDir,
+    logger: log,
+    ...(opts.boot ? { onProgress: (p) => opts.boot!.setProgress(p) } : {}),
+  });
 
   const presence = new PresenceTracker();
   // Nothing else ages a silent surface to `stale`, so /api/presence would call it online forever.

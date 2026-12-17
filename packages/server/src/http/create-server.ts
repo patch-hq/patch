@@ -17,6 +17,8 @@ export interface ServerOptions {
   logger?: boolean | object;
   /** The version this server is about to restart into, told to every socket it closes. */
   restartTarget?: () => string | null;
+  /** The server the gate is listening for (boot-gate.ts); absent, Fastify makes and listens on its own. */
+  serverFactory?: (handler: import('node:http').RequestListener) => import('node:http').Server;
 }
 
 /** The bare Fastify instance: logging, error envelope, WebSocket and upload plugins, restart-aware close. */
@@ -29,6 +31,7 @@ export async function createServer(
     logger: logging.option,
     trustProxy: 'loopback',
     forceCloseConnections: true,
+    ...(opts.serverFactory ? { serverFactory: opts.serverFactory } : {}),
   });
   registerDesktopAppCors(app);
   registerErrorEnvelope(app);

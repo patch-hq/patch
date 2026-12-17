@@ -60,10 +60,15 @@ import type { HostInbox } from './host-inbox.js';
 import type { IssueFiler } from './issue-filer.js';
 import type { GeoResult } from './ip-geo.js';
 import type { RelayService } from './relay-service.js';
+import type { BootGate } from './boot-gate.js';
 import type { MoveService } from './server-move/service.js';
 
 export interface BuildOptions {
   logger?: boolean | object;
+  /** Listening already, answering "migrating" while the account moves onto the database (boot-gate.ts). */
+  boot?: BootGate;
+  /** Names at the top of the data folder the server itself holds open, such as its listening socket. */
+  keepInDataDir?: string[];
   /** Where an address is, for sign-in requests (`ip-geo.ts` when unset). Tests inject. */
   locateIp?: (ip: string) => Promise<GeoResult>;
   webDistDir?: string;
@@ -198,7 +203,10 @@ export { SCREEN_PAGE_CSP } from './areas/web.js';
  * order: each area registers its own `onClose` as it is built.
  */
 export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
-  const { app, logging } = await createServer(opts);
+  const { app, logging } = await createServer({
+    ...opts,
+    ...(opts.boot ? { serverFactory: opts.boot.serverFactory } : {}),
+  });
 
   const core = await buildCoreArea(app, opts);
   const settings = buildSettingsArea(app, opts, core);

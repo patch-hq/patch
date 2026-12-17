@@ -119,7 +119,7 @@ describe('the migration', () => {
     expect(count()).toBe(0);
     const covered: string[] = [];
     for (let after = ''; ; ) {
-      const last = await db.write(IMPORT.buildIndex, { after, n: 2 });
+      const { last } = await db.write(IMPORT.buildIndex, { after, n: 2 });
       if (last === null) break;
       covered.push(last);
       after = last;

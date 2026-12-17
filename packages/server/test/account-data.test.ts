@@ -152,6 +152,15 @@ describe('account data folders', () => {
     expect(prepareAccountData(dir)).toBe(first);
   });
 
+  it('leaves a name the running server holds open (its socket) where it is', () => {
+    writeFileSync(join(dir, 'p.sock'), '');
+    writeFileSync(join(dir, 'chat-index.jsonl'), '');
+    const account = prepareAccountData(dir, undefined, ['p.sock']);
+    expect(existsSync(join(dir, 'p.sock'))).toBe(true);
+    expect(existsSync(join(account, 'p.sock'))).toBe(false);
+    expect(existsSync(join(account, 'chat-index.jsonl'))).toBe(true);
+  });
+
   it('records the account once the registry has one', () => {
     prepareAccountData(dir);
     write(dir, SERVER_FILES);
