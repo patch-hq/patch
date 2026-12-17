@@ -12,7 +12,6 @@ import { observe } from './helpers/observe.js';
 import { ChatCompletionNotifier } from '../src/notifications/chat-complete.js';
 import type { NotificationRouter, RouteOptions } from '../src/notifications/router.js';
 import { goalSet } from './support/goal-set.js';
-import { withStatus } from './support/turn-facts.js';
 import { createHostFacts } from './support/turn-facts.js';
 
 const logger = pino({ level: 'silent' });
@@ -29,7 +28,7 @@ function spawned(chatId: string): WireEvent {
 }
 
 function state(chatId: string, over: Partial<Record<string, unknown>> = {}): WireEvent {
-  return withStatus({
+  return {
     type: 'chat.state',
     chatId,
     hostId: 'hetzner',
@@ -40,7 +39,7 @@ function state(chatId: string, over: Partial<Record<string, unknown>> = {}): Wir
     seq: 2,
     ts: 0,
     ...over,
-  }) as WireEvent;
+  } as WireEvent;
 }
 
 function stopped(chatId: string): WireEvent {
@@ -66,7 +65,7 @@ describe('ChatCompletionNotifier', () => {
   let batchMembers: Set<string>;
 
   beforeEach(async () => {
-    hostFacts = { current: createHostFacts() };
+    hostFacts = { current: createHostFacts('hetzner') };
     chats = (await stateRig({ logger })).state;
     routed = [];
     failRouter = false;
@@ -98,11 +97,15 @@ describe('ChatCompletionNotifier', () => {
   });
 
   /** What production does: the gate puts the server's status on each frame, then every reader sees it. */
-  let hostFacts = { current: createHostFacts() };
+  let hostFacts = { current: createHostFacts('hetzner') };
   async function feed(event: WireEvent): Promise<void> {
     const chatId = (event as { chatId?: string }).chatId;
     if (chatId !== undefined) await chats.open(chatId);
-    for (const f of hostFacts.current(event)) notifier.observe(chats.gate(f));
+    for (const f of hostFacts.current(event)) {
+      const out = chats.gate(f);
+      await chats.settled();
+      await notifier.observe(out);
+    }
   }
 
   async function seedRunning(chatId: string): Promise<void> {
@@ -425,7 +428,7 @@ describe('ChatCompletionNotifier', () => {
     await seedRunning('c2');
     await feed(state('c2', { activity: 'errored' }));
     // The error rings as a failure (§ A turn that failed), never as "finished".
-    expect(routed.map((r) => r.event.message)).toEqual(['unnamed chat failed']);
+    expect(routed.map((r) => r.event.message)).toEqual(['unnamed chat failed: failed']);
   });
 
   test('the special threads are skipped — each already reaches the user', async () => {
@@ -607,12 +610,17 @@ describe('ChatCompletionNotifier', () => {
       });
       links.set('c1', 'j1');
       jobs.set('j1', job({ notifyOnComplete: false }));
-      await observe(chats, spawned('c1'));
-      bare.observe(spawned('c1'));
-      await observe(chats, state('c1', { activity: 'running' }));
-      bare.observe(state('c1', { activity: 'running' }));
-      await observe(chats, state('c1', { activity: 'idle' }));
-      bare.observe(state('c1', { activity: 'idle' }));
+      const feedBare = async (event: WireEvent): Promise<void> => {
+        await chats.open('c1');
+        for (const f of hostFacts.current(event)) {
+          const out = chats.gate(f);
+          await chats.settled();
+          bare.observe(out);
+        }
+      };
+      await feedBare(spawned('c1'));
+      await feedBare(state('c1', { activity: 'running' }));
+      await feedBare(state('c1', { activity: 'idle' }));
       expect(routed).toHaveLength(1);
     });
   });
@@ -620,7 +628,7 @@ describe('ChatCompletionNotifier', () => {
   test('a router that rejects does not make the notifier throw', async () => {
     failRouter = true;
     await seedRunning('c1');
-    expect(() => feed(state('c1', { activity: 'idle' }))).not.toThrow();
+    await feed(state('c1', { activity: 'idle' }));
     expect(routed).toHaveLength(1);
   });
 

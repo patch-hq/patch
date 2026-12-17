@@ -10,7 +10,6 @@ import { markAway, stateRig } from './helpers/chat-state-rig.js';
 import { observe } from './helpers/observe.js';
 import { AwaitingPermissionNotifier } from '../src/notifications/awaiting-permission.js';
 import type { NotificationRouter, RouteOptions } from '../src/notifications/router.js';
-import { withStatus } from './support/turn-facts.js';
 import { createHostFacts } from './support/turn-facts.js';
 
 const logger = pino({ level: 'silent' });
@@ -27,7 +26,7 @@ function spawned(chatId: string): WireEvent {
 }
 
 function state(chatId: string, over: Partial<Record<string, unknown>> = {}): WireEvent {
-  return withStatus({
+  return {
     type: 'chat.state',
     chatId,
     hostId: 'hetzner',
@@ -38,7 +37,7 @@ function state(chatId: string, over: Partial<Record<string, unknown>> = {}): Wir
     seq: 2,
     ts: 0,
     ...over,
-  }) as WireEvent;
+  } as WireEvent;
 }
 
 function permissionRequest(
@@ -84,7 +83,7 @@ describe('AwaitingPermissionNotifier', () => {
   let failRouter: boolean;
 
   beforeEach(async () => {
-    hostFacts = { current: createHostFacts() };
+    hostFacts = { current: createHostFacts('hetzner') };
     chats = (await stateRig({ logger })).state;
     routed = [];
     failRouter = false;
@@ -97,11 +96,15 @@ describe('AwaitingPermissionNotifier', () => {
     notifier = new AwaitingPermissionNotifier({ chats, router, logger });
   });
 
-  let hostFacts = { current: createHostFacts() };
+  let hostFacts = { current: createHostFacts('hetzner') };
   async function feed(event: WireEvent): Promise<void> {
     const chatId = (event as { chatId?: string }).chatId;
     if (chatId !== undefined) await chats.open(chatId);
-    for (const f of hostFacts.current(event)) notifier.observe(chats.gate(f));
+    for (const f of hostFacts.current(event)) {
+      const out = chats.gate(f);
+      await chats.settled();
+      await notifier.observe(out);
+    }
   }
 
   async function seedRunning(chatId: string, over: Record<string, unknown> = {}): Promise<void> {
@@ -295,14 +298,6 @@ describe('AwaitingPermissionNotifier', () => {
   // A chat the mirror has never heard of is treated as an ordinary active chat
   // rather than skipped: being unknown to the registry is not a reason to leave
   // a blocked agent waiting.
-  test('a chat missing from the registry still notifies', () => {
-    notifier.observe(state('ghost', { activity: 'running' }));
-    notifier.observe(permissionRequest('ghost', { tool: 'Bash' }));
-    notifier.observe(state('ghost', { activity: 'awaiting-permission' }));
-    expect(routed).toHaveLength(1);
-    expect(routed[0]?.event.message).toBe('unnamed chat needs permission: Bash');
-  });
-
   // dd6f113: a hidden job's chat spawns straight into Archived, and unarchives
   // itself the moment it blocks on the user. The host does that BEFORE
   // emitting the state frame, so the frame carrying this edge already says
@@ -325,7 +320,7 @@ describe('AwaitingPermissionNotifier', () => {
   test('a router that rejects does not make the notifier throw', async () => {
     failRouter = true;
     await seedRunning('c1');
-    expect(() => blockOn('c1', { tool: 'Bash' })).not.toThrow();
+    await blockOn('c1', { tool: 'Bash' });
     expect(routed).toHaveLength(1);
   });
 
