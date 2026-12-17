@@ -260,6 +260,20 @@ describe('Composer — dictation shown inside the input', () => {
     expect(input.position).toBe('absolute');
   });
 
+  it('draws only the mirror while dictating: the input under it is hidden, then shown again', async () => {
+    const { factory, finish, partial } = makeFactory();
+    const r = renderRN(<Composer chatId="c1" dictationFactory={factory} />);
+    const inputStyle = () =>
+      findHost(r.root, byType('TextInput')).props['style'] as { opacity?: number; color: string };
+    await actAsync(() => mic(r)['onPress']!());
+    await actAsync(() => partial('and more'));
+    expect(inputStyle().opacity).toBe(0);
+    finish.mockResolvedValueOnce({ kind: 'text', text: 'and more' });
+    await actAsync(() => mic(r)['onPress']!());
+    expect(inputStyle().opacity).toBeUndefined();
+    expect(inputStyle().color).not.toBe('transparent');
+  });
+
   it('hides nothing while dictating: + and the model switch stay', async () => {
     const { factory } = makeFactory();
     const r = renderRN(<Composer chatId="c1" dictationFactory={factory} />);
