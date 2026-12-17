@@ -287,7 +287,11 @@ class PatchVoiceAudioServiceModule(private val ctx: ReactApplicationContext) :
     }
   }
 
-  /** Move the call to the output `id` (one of those reported). The new current output comes back as an event. */
+  /**
+   * Move the call to the output `id` (one of those reported). Settles when Android has answered the
+   * request: resolved once it has moved the call, rejected if it refused. The new current output
+   * comes back as an event.
+   */
   @ReactMethod
   fun selectOutput(id: String, promise: Promise) {
     val call = VoiceAudioService.telecom
@@ -295,8 +299,9 @@ class PatchVoiceAudioServiceModule(private val ctx: ReactApplicationContext) :
       promise.reject("no_call", "there is no call to move")
       return
     }
-    call.selectEndpoint(id)
-    promise.resolve(null)
+    call.selectEndpoint(id) { refusal ->
+      if (refusal == null) promise.resolve(null) else promise.reject("output_refused", refusal)
+    }
   }
 
   @ReactMethod

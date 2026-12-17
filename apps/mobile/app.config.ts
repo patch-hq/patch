@@ -228,7 +228,8 @@ const config: ExpoConfig = {
   //
   // 0.3.10: the microphone takes audio focus per start, and a direct call starts
   // it without (Telecom owns the call's focus); PatchVoiceMic.start takes that
-  // flag, so this JS must not reach a 0.3.9 APK.
+  // flag, so this JS must not reach a 0.3.9 APK. PatchVoiceAudioService.selectOutput
+  // settles on Android's answer to the route change (it rejected nothing before).
   runtimeVersion: '0.3.10',
   updates: {
     // Never contacted. The app points the updater at ITS server once paired

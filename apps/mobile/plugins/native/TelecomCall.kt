@@ -238,21 +238,26 @@ class TelecomCall(
     }
   }
 
-  /** Move the call to the output the user picked; the new current endpoint comes back through [CallAudio]. */
-  fun selectEndpoint(id: String) {
+  /**
+   * Move the call to the output the user picked; the new current endpoint comes back through
+   * [CallAudio]. [done] is told Android's answer to the request: null when it moved the call, else
+   * why it did not.
+   */
+  fun selectEndpoint(id: String, done: (String?) -> Unit) {
     scope.launch {
       val c = control
       val endpoint = endpoints.firstOrNull { idOf(it) == id }
       if (c == null || endpoint == null) {
-        onError("The call has no audio output $id to move to")
+        done("The call has no audio output $id to move to")
         return@launch
       }
       val r = c.requestEndpointChange(endpoint)
       if (r is CallControlResult.Error) {
         PatchLog.e(TAG, "route change refused: ${r.errorCode}")
-        onError("Android refused to move the call to ${describe(endpoint)} (${r.errorCode})")
+        done("Android refused to move the call to ${describe(endpoint)} (${r.errorCode})")
       } else {
         PatchLog.i(TAG, "route change to ${describe(endpoint)} requested")
+        done(null)
       }
     }
   }
