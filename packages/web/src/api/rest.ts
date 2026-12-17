@@ -3,6 +3,11 @@
 // React Query's error path) can show a red banner.
 
 import type {
+  ProblemReportInfo,
+  ProblemReportLog,
+  ProblemReportLogRequest,
+} from '@patch/wire/problem-report';
+import type {
   ReminderEvery,
   SnoozeRecord,
   AccountStrategy,
@@ -396,17 +401,6 @@ export interface FiledIssue {
   at: number | null;
 }
 
-export interface ManualIssueReport {
-  title: string;
-  description: string;
-  surface: string;
-  route: string;
-  build: string;
-  platform: string;
-  model: string;
-  recentErrors: string[];
-}
-
 export interface WebBotAuthStatus {
   ready: boolean;
   issue: string | null;
@@ -518,8 +512,6 @@ export const api = {
   }) => request<{ id: string }>('/api/captures', { method: 'POST', body }),
   setIssueReporting: (enabled: boolean) =>
     request<IssueReportingStatus>('/api/issue-reporting', { method: 'PUT', body: { enabled } }),
-  reportBug: (report: ManualIssueReport) =>
-    request<{ ok: true; url: string }>('/api/issue-reports', { method: 'POST', body: report }),
   webBotAuthStatus: () => request<WebBotAuthStatus>('/api/web-bot-auth'),
   listPads: () => request<{ pads: PadView[] }>('/api/pads'),
   padLibrary: () =>
@@ -1281,6 +1273,11 @@ export const api = {
       method: 'POST',
       body: { token, platform },
     }),
+  /** Report a problem (spec/21): what a report can include. */
+  problemReport: () => request<ProblemReportInfo>('/api/problem-report'),
+  /** One log for a report, windowed and scrubbed exactly as it will be sent. */
+  problemReportLog: (body: ProblemReportLogRequest) =>
+    request<ProblemReportLog>('/api/problem-report/log', { method: 'POST', body }),
   /** Answer a `device.log_request` with the developer log, or with why it could not be read. */
   deviceLogUpload: (requestId: string, body: { content: string } | { error: string }) =>
     request<{ ok: true }>(`/api/devices/log-upload/${encodeURIComponent(requestId)}`, {

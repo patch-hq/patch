@@ -176,6 +176,11 @@
       "types": "./dist/speakable.d.ts",
       "import": "./dist/speakable.js",
       "default": "./dist/speakable.js"
+    },
+    "./problem-report": {
+      "types": "./dist/problem-report.d.ts",
+      "import": "./dist/problem-report.js",
+      "default": "./dist/problem-report.js"
     }
   },
   "scripts": {
@@ -188,6 +193,7 @@
     "contract:rebaseline": "WIRE_CONTRACT=rebaseline vitest run test/compat-contract.test.ts"
   },
   "dependencies": {
+    "fflate": "^0.8.4",
     "zod": "^3.23.8"
   },
   "peerDependencies": {

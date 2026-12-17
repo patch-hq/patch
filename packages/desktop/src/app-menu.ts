@@ -34,6 +34,8 @@ export interface AppMenuDeps {
   webUrl?: string;
   /** App menu → Switch Server…: forget which server this app uses and ask again. */
   switchServer(): void;
+  /** Help → Report a problem…: open Settings → Report a problem (spec/21). */
+  reportProblem(): void;
 }
 
 export function buildAppMenuTemplate(
@@ -115,10 +117,12 @@ export function buildAppMenuTemplate(
   const webUrl = deps.webUrl;
   template.push({
     role: 'help',
-    submenu:
-      webUrl === undefined
+    submenu: [
+      { label: 'Report a problem…', click: () => deps.reportProblem() },
+      ...(webUrl === undefined
         ? []
-        : [{ label: 'Patch on the web', click: () => deps.openExternal(webUrl) }],
+        : [{ label: 'Patch on the web', click: () => deps.openExternal(webUrl) }]),
+    ],
   });
 
   return template;

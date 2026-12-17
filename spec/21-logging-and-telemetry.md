@@ -33,7 +33,65 @@ traced across phone, host and server with one grep.
 `patch logs pull --device <name> [--since 2h]` asks a paired phone or desktop
 to upload its developer log for that window to the host it is talking to, saved
 under `~/.patch/logs/devices/<device>/`. It is refused while `developerLogging`
-is off. Agents use the same path through the `patch_device_log` tool.
+is off. This CLI is the only way agents read a developer log; there is no
+Patch tool for it.
+
+## Report a problem
+
+How a stranger tells the maintainer something is wrong, after VS Code's Help →
+Report Issue. It opens a GitHub issue that the reporter files themselves, from
+their own GitHub account; Patch never files it for them and sends nothing until
+they open it.
+
+Where: Settings → Report a problem on web, desktop and phone, and Help →
+Report a problem… in the desktop menu. Settings → Bug reports links to it; its
+automatic filing (server errors and crashes, filed by the server's own token)
+is separate and unchanged.
+
+The screen has a title, "What happened", and an Include list with a tick box
+per item, each with Preview:
+
+- App and system versions: Patch version (and native version on the phone) and
+  OS of every linked phone and desktop, each host and the server. Devices are
+  named by kind ("Android phone", "Desktop", "Host · <host name>"), never by
+  their device name.
+- One developer log per connected phone and desktop, for the window chosen in
+  "Logs from the last" (1, 2, 6 or 24 hours; default 2). These need developer
+  logging; while it is off the rows are disabled and the screen gives the CLI
+  command, which stays the only way to turn it on. A device that is not
+  connected is listed and disabled.
+- The host log (`daemon.log`) of each host for the same window. It is always
+  available.
+
+Ticking a log collects it straight away, so Preview is ready; a device that
+fails or does not answer shows why on its row and is unticked. Versions start
+ticked; logs start unticked. The server collects every item
+(`POST /api/problem-report/collect`), using the same pull as
+`patch logs pull`, and runs each log through the issue scrubber (paths below
+the home folder, emails, URLs, IP addresses, credentials and long ids
+removed). Preview shows exactly the scrubbed text that will be sent, with Leave
+out. Each log is capped at its newest 4 MB.
+
+Open on GitHub:
+
+1. Builds the issue text: the description, a versions table when ticked, and
+   a Logs line naming the zip and the files in it.
+2. When any log is ticked, saves `patch-report-<date>.zip` holding one file per
+   log (`desktop.log`, `android-phone.log`, `host-<name>.log`). Desktop saves
+   to Downloads and shows it in Finder or Explorer; a browser downloads it; the
+   phone saves it to Downloads.
+3. Opens `https://github.com/<repo>/issues/new?title=…&body=…` in the browser.
+   `<repo>` is the server's issue repository (`PATCH_ISSUE_REPO`, default
+   `patch-hq/patch`), returned by the collect call.
+
+The screen then says to drag the zip into the issue (on the phone: pick it
+with GitHub's add-files button), with Show the zip (Share on the phone), Open
+the issue again and Done. A new-issue link cannot carry files, so attaching the
+zip is the reporter's one manual step.
+
+Rules: the screen says the issue is public. Nothing is collected until the
+reporter opens the screen and ticks an item; nothing leaves the account until
+they open the issue; chat text, prompts and transcripts are never items.
 
 ## Telemetry
 

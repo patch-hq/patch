@@ -53,6 +53,7 @@ const PAGE_TESTID: Record<string, string> = {
   updates: 'settings-version',
   account: 'settings-account',
   bugs: 'settings-bugs',
+  report: 'settings-report',
 };
 
 const errors = (): string[] => useUiStore.getState().errors.map(toastText);
@@ -101,6 +102,7 @@ describe('Settings shell — one pane tab, pages as internal state', () => {
       'Updates',
       'Experimental features',
       'Bug reports',
+      'Report a problem',
       'Account',
     ];
     expect(buttons.map((a) => a.textContent)).toEqual(collapsed);
@@ -124,13 +126,19 @@ describe('Settings shell — one pane tab, pages as internal state', () => {
     );
   });
 
-  it('every page says what it is for in one line, but Voice calls, Dictation and Server', async () => {
+  it('every page says what it is for in one line, but Voice calls, Dictation, Server and Report a problem', async () => {
     vi.stubGlobal('fetch', makeFetch());
     for (const p of SETTINGS_PAGES) {
       const view = renderSettings(`/settings/${p.id}`);
       await waitFor(() => expect(screen.getByTestId(PAGE_TESTID[p.id]!)).toBeInTheDocument());
-      // Voice calls, Dictation, Server and Prompts say nothing about themselves: titles and labels only.
-      if (p.id === 'voice' || p.id === 'dictation' || p.id === 'server' || p.id === 'prompts') {
+      // Voice calls, Dictation, Server, Prompts and Report a problem say nothing about themselves: titles and labels only.
+      if (
+        p.id === 'voice' ||
+        p.id === 'dictation' ||
+        p.id === 'server' ||
+        p.id === 'prompts' ||
+        p.id === 'report'
+      ) {
         expect(screen.queryByTestId('settings-intro')).toBeNull();
       } else {
         expect(screen.getByTestId('settings-intro').textContent?.length).toBeGreaterThan(10);

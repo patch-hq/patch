@@ -1,0 +1,10 @@
+{ "screens": [
+  { "id": "form", "name": "Report a problem", "path": "index.html" },
+  { "id": "preview", "name": "Preview a log", "path": "preview.html" },
+  { "id": "versions", "name": "Preview versions", "path": "preview-versions.html" },
+  { "id": "opened", "name": "Finish on GitHub", "path": "opened.html" },
+  { "id": "issue", "name": "What GitHub receives", "path": "issue.html" },
+  { "id": "off", "name": "Developer logging off", "path": "logging-off.html" },
+  { "id": "phone", "name": "Phone", "path": "phone.html" },
+  { "id": "phone-opened", "name": "Phone: finish on GitHub", "path": "phone-opened.html" }
+] }

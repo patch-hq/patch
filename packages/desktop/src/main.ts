@@ -74,6 +74,7 @@ import {
 import { boundedStop } from './bounded';
 import { buildContextMenuTemplate } from './context-menu';
 import { buildAppMenuTemplate } from './app-menu';
+import { saveDownload } from './downloads-save';
 import { InAppBrowser } from './in-app-browser';
 import { AgentBrowser, agentBrowserEndpointFile } from './agent-browser';
 import { blurPasswordFocus } from './secure-input-guard';
@@ -1905,6 +1906,13 @@ function registerSystemIpc(): void {
   });
   // `patch logs pull`: this window's developer log since a time, for the server to hand on.
   ipcMain.handle('patch:ui-log:read', (_e, sinceMs: number) => readUiLog(sinceMs));
+  // Report a problem's zip (spec/21): into Downloads, never over a file already there.
+  ipcMain.handle('patch:download:save', (_e, name: unknown, bytes: unknown) => {
+    if (typeof name !== 'string' || !(bytes instanceof Uint8Array)) {
+      throw new Error('save-download: expected a file name and bytes');
+    }
+    return saveDownload(app.getPath('downloads'), name, bytes);
+  });
   // Meeting mode, opt-in: raw lanes saved to userData/meeting-recordings/<time>/
   // so the system-audio level and the echo canceller can be checked.
   let recorder: MeetingRecorder | null = null;
@@ -2511,6 +2519,12 @@ export function bootstrap(): void {
         buildAppMenuTemplate(app.getName(), {
           openExternal: (url) => void shell.openExternal(url),
           switchServer: () => void switchServer(),
+          reportProblem: () => {
+            if (!mainWindow) mainWindow = createMainWindow();
+            mainWindow.show();
+            mainWindow.focus();
+            sendWhenReady(mainWindow, 'patch:navigate', { path: '/settings/report' });
+          },
           ...(webUrlForHelp() ? { webUrl: webUrlForHelp() as string } : {}),
         }),
       ),
