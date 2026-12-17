@@ -172,6 +172,9 @@ export const space = {
   xxxl: 48,
 } as const;
 
+/** Content style for a tab's list: room under the last row so the raised New chat button, which overlaps the list by 16, never covers it. */
+export const listBottomInset = { paddingBottom: space.xxl } as const;
+
 /**
  * Minimum text size, mirroring web's `--text-min` (spec/14 § Legibility). NO UI
  * string renders smaller than this on any surface, however secondary — the
