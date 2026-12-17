@@ -26,17 +26,17 @@
 import type { FastifyInstance } from 'fastify';
 import type { Logger } from 'pino';
 import type { WireEvent } from '@patch/wire';
-import type { ChatRegistry } from './chat-registry.js';
 import type { HostLink } from './host-link.js';
-import type { ChatLogStore } from './chat-log-store.js';
+import type { RecordStore } from './record-store.js';
+import type { Roster } from './roster.js';
 import { isResizable, parseThumbWidth, resizeImage } from './image-thumb.js';
 
 export interface BlobRoutesDeps {
   logger: Logger;
-  chatRegistry: ChatRegistry;
+  roster: Pick<Roster, 'get'>;
   hostLink: HostLink;
   /** The server's own log: a big result it stored is served from here, with no host involved. */
-  chatLogStore?: Pick<ChatLogStore, 'readBlob'>;
+  records: Pick<RecordStore, 'readBlob'>;
   idGenerator: () => string;
 }
 
@@ -138,19 +138,19 @@ export function registerBlobRoutes(
         thumb.width !== undefined && isResizable(mime)
           ? resizeImage(bytes, mime, thumb.width)
           : bytes;
-      const chat = deps.chatRegistry.get(chatId);
+      const chat = await deps.roster.get(chatId);
       if (!chat) {
         return reply
           .code(404)
           .send({ error: 'chat_not_found', message: `chat not found: ${chatId}` });
       }
       // A result the server kept itself needs no host at all, online or not.
-      const held = deps.chatLogStore?.readBlob(sha);
+      const held = await deps.records.readBlob(sha);
       if (held) {
-        const out = await send(held.bytes, held.mime);
+        const out = await send(held, 'application/json');
         return reply
           .code(200)
-          .header('content-type', held.mime)
+          .header('content-type', 'application/json')
           .header('content-length', String(out.byteLength))
           .header('cache-control', 'public, max-age=31536000, immutable')
           .send(out);

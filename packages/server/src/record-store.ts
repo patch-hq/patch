@@ -11,6 +11,8 @@ import {
   type TrackBranch,
   type WireEvent,
 } from '@patch/wire';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import type { Logger } from 'pino';
 import type { Database } from './db/database.js';
 import { LiveTail, type TailEntry } from './live-tail.js';
@@ -44,6 +46,12 @@ export interface TurnEnd {
   cause: 'stopped' | 'interrupted';
   stoppedBy?: StoppedBy;
   seq: number;
+}
+
+export interface TurnRecord {
+  turnId: string;
+  started?: { seq: number };
+  ended?: { seq: number; outcome?: string; error?: { message: string } };
 }
 
 export interface Page {
@@ -80,17 +88,26 @@ function trackOf(track: TrackAsk | undefined): TrackWhere | null {
   return { segs, root };
 }
 
+const changes = (outcome: Outcome): boolean => outcome === 'new' || outcome === 'updated';
+
 export class RecordStore {
   private readonly db: Database;
   private readonly blobDir: string;
   private readonly logger: Pick<Logger, 'warn'>;
   readonly tail: LiveTail;
+  private readonly committed = new Set<(chatIds: string[]) => void>();
 
   constructor(opts: RecordStoreOptions) {
     this.db = opts.db;
     this.blobDir = opts.blobDir;
     this.logger = opts.logger;
     this.tail = opts.tail ?? new LiveTail();
+  }
+
+  /** Told, after a write is on the disk, which chats it added to or changed. */
+  onCommit(listener: (chatIds: string[]) => void): () => void {
+    this.committed.add(listener);
+    return () => this.committed.delete(listener);
   }
 
   private async read<T>(op: Parameters<Database['read']>[0], args: unknown): Promise<T> {
@@ -101,11 +118,19 @@ export class RecordStore {
    * Takes events into the record. Resolves after the commit is durable; rejects, and keeps nothing, if it
    * could not be. The caller broadcasts only what came back `new` or `updated`.
    */
-  async append(events: WireEvent[], ctx: RowContext = {}): Promise<AppendResult> {
+  async append(
+    events: WireEvent[],
+    contextOf: (event: WireEvent) => RowContext = () => ({}),
+  ): Promise<AppendResult> {
     const rows = events.map((e) =>
-      toRow(e as unknown as Record<string, unknown>, (e as { chatId?: string }).chatId ?? '', ctx),
+      toRow(
+        e as unknown as Record<string, unknown>,
+        (e as { chatId?: string }).chatId ?? '',
+        contextOf(e),
+      ),
     );
     const sent = rows.filter((r): r is Row => r !== null && r.chatId !== '');
+    if (sent.length === 0) return { outcomes: rows.map(() => 'ignored'), acks: [] };
     const { outcomes: applied, before } = await this.db.write(RECORD_WRITE.apply, {
       rows: sent,
       blobDir: this.blobDir,
@@ -127,6 +152,10 @@ export class RecordStore {
       this.noteLive(row, outcome, acks, fresh);
     }
     for (const [chatId, entries] of fresh) this.tail.record(chatId, before[chatId]!, entries);
+    const changed = [
+      ...new Set(rows.flatMap((r, i) => (r && changes(outcomes[i]!) ? [r.chatId] : []))),
+    ];
+    if (changed.length > 0) for (const listener of this.committed) listener(changed);
     return { outcomes, acks: [...acks].map(([chatId, throughSeq]) => ({ chatId, throughSeq })) };
   }
 
@@ -136,7 +165,6 @@ export class RecordStore {
     acks: Map<string, number>,
     fresh: Map<string, TailEntry[]>,
   ): void {
-    if (row.kind === 'question') this.tail.asked(row.request as never);
     if (row.kind === 'answer') this.tail.answered(row.chatId, row.response.requestId);
     const seq = row.kind === 'event' ? row.seq : row.kind === 'turn' ? row.boundary.seq : -1;
     if (outcome !== 'conflict' && outcome !== 'ignored' && seq >= 0) {
@@ -170,6 +198,15 @@ export class RecordStore {
     return this.read(RECORD_READ.latest, { chatId, ...opts });
   }
 
+  /** The last `limit` messages with text on the track, oldest first. */
+  lastMessages(
+    chatId: string,
+    limit: number,
+    track?: TrackAsk,
+  ): Promise<Array<Extract<WireEvent, { type: 'chat.message' }>>> {
+    return this.read(RECORD_READ.lastMessages, { chatId, limit, track: trackOf(track) });
+  }
+
   /** The events above `seq`, from memory when the live tail covers it, so catching up costs nothing. */
   async since(
     chatId: string,
@@ -179,6 +216,10 @@ export class RecordStore {
     const held = this.tail.since(chatId, seq, limit);
     if (held) return held as unknown as { entries: WireEvent[]; more: boolean };
     return this.read(RECORD_READ.since, { chatId, after: seq, limit });
+  }
+
+  messageCount(chatId: string): Promise<number> {
+    return this.read(RECORD_READ.messageCount, { chatId });
   }
 
   facts(chatId: string): Promise<Facts> {
@@ -192,6 +233,32 @@ export class RecordStore {
       after: at.after ?? '',
       limit: at.limit,
     });
+  }
+
+  /** Every request on the chat still waiting for an answer: its questions, and the approvals live now. */
+  async openRequests(chatId: string): Promise<WireEvent[]> {
+    const questions = await this.read<WireEvent[]>(RECORD_READ.openQuestions, { chatId });
+    return [...questions, ...this.tail.openRequests(chatId)];
+  }
+
+  /** A request the record keeps nothing of, held while it waits: an approval is live state, not history. */
+  noteRequest(request: WireEvent & { chatId: string; requestId: string }): void {
+    this.tail.asked(request);
+  }
+
+  /** The first turn that has not ended or ended at or after `seq`; null when there is none. */
+  turnFrom(chatId: string, seq: number): Promise<TurnRecord | null> {
+    return this.read(RECORD_READ.turnFrom, { chatId, seq });
+  }
+
+  /** The body a blob reference stands for, or null when the server holds none by this hash. */
+  async readBlob(sha: string): Promise<Buffer | null> {
+    try {
+      return await readFile(join(this.blobDir, sha.slice(0, 2), sha.slice(2)));
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null;
+      throw err;
+    }
   }
 
   /** The provider's own id for the entry at `seq`, when the host sent one. */

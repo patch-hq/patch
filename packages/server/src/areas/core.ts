@@ -3,7 +3,6 @@ import type { Logger } from 'pino';
 import { ulid } from 'ulid';
 import type { BuildOptions } from '../app.js';
 import { prepareAccountData } from '../account-data.js';
-import { ChatLogStore } from '../chat-log-store.js';
 import { attachRecordImport } from '../chat-record-import.js';
 import { LiveChatState } from '../live-chat-state.js';
 import { HostIngest } from '../host-ingest.js';
@@ -48,7 +47,6 @@ export interface CoreArea {
   chatState: LiveChatState;
   /** The account's read mark per chat; one source of unread for every surface. */
   readMarks: ReadMarkStore;
-  chatLogStore: ChatLogStore;
   /** The account's database: the record, the roster and search. */
   store: Store;
   hostIngest: HostIngest;
@@ -124,13 +122,9 @@ export async function buildCoreArea(app: FastifyInstance, opts: BuildOptions): P
       void chatState.open(entry.chatId).then((chat) => chat && readMarks.markUnread([chat]));
     }
   });
-  const chatLogStore = new ChatLogStore({
-    dataDir: accountDir,
-    logger: log.child({ component: 'chat-log-store' }),
-  });
   // Built before the link: its ingest decides, per host frame, what the record keeps.
   const hostIngest = new HostIngest({
-    chatLogStore,
+    records: store.records,
     chatState,
     logger: log.child({ component: 'host-ingest' }),
     dataDir: accountDir,
@@ -160,9 +154,8 @@ export async function buildCoreArea(app: FastifyInstance, opts: BuildOptions): P
   app.addHook('onClose', async () => hostLink.close());
 
   // First, so every later observer reads the state this event just wrote.
-  hostLink.onEvent((event) => void chatState.observe(event));
-  attachRecordImport(hostLink, chatLogStore, chatState, log);
-  app.addHook('onClose', async () => chatLogStore.search.close());
+  hostLink.onEvent((event) => chatState.observe(event));
+  attachRecordImport(hostLink, store.records, chatState, log);
 
   return {
     log,
@@ -180,7 +173,6 @@ export async function buildCoreArea(app: FastifyInstance, opts: BuildOptions): P
     jobChatLinks,
     chatState,
     readMarks,
-    chatLogStore,
     store,
     hostIngest,
     hostInbox,

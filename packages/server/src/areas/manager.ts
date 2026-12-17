@@ -32,23 +32,22 @@ export function buildManagerArea(
   core: CoreArea,
   deps: { settings: SharedSettingsService; notifications: NotificationsArea; hub: WsHub },
 ): ManagerArea {
-  const { log, registry, accountDir, now, idGenerator, chatState, chatLogStore, hostLink } = core;
+  const { log, registry, accountDir, now, idGenerator, chatState, store, hostLink } = core;
   const { settings, notifications, hub } = deps;
   const specialThreadHost = (): string | null => registry.managerHostId();
 
   const managerHome = new ManagerHome({
     registry,
-    log: chatLogStore,
+    records: store.records,
     contextWindow: () => DEFAULT_SHARED_SETTINGS.managerContextWindow,
     sendTo: (hostId, surfaceId, event) => hostLink.sendTo(hostId, surfaceId, event),
     registeredHostIds: () => registry.registeredHostIds(),
     onChanged: () => hub.republishAllHosts(),
-    rehomeThread: (chatId, hostId) => {
-      void chatState.open(chatId).then(async (row) => {
-        if (!row) return;
-        const state = await chatState.rehome(chatId, hostId, row.folder);
-        if (state) hub.broadcastChatState(state);
-      });
+    rehomeThread: async (chatId, hostId) => {
+      const row = await chatState.open(chatId);
+      if (!row) return;
+      const state = await chatState.rehome(chatId, hostId, row.folder);
+      if (state) hub.broadcastChatState(state);
     },
     currentFolder: () => settings.current().managerFolder,
     resetFolder: () => settings.update({ managerFolder: '' }),
@@ -78,7 +77,7 @@ export function buildManagerArea(
         return reply.code(400).send({ error: 'hostId is required' });
       }
       try {
-        return { message: managerHome.draft(hostId) };
+        return { message: await managerHome.draft(hostId) };
       } catch (e) {
         if (e instanceof ManagerHomeError)
           return reply.code(409).send({ error: e.code, message: e.message });
@@ -97,7 +96,7 @@ export function buildManagerArea(
         return reply.code(400).send({ error: 'message is required (empty to send none)' });
       }
       try {
-        managerHome.change(body.hostId, body.message);
+        await managerHome.change(body.hostId, body.message);
       } catch (e) {
         if (e instanceof ManagerHomeError)
           return reply.code(409).send({ error: e.code, message: e.message });
@@ -154,7 +153,13 @@ export function buildManagerArea(
     rotate: (chatId) => hostLink.send('thread-rotation', { type: 'chat.rotate_request', chatId }),
     logger: log.child({ component: 'thread-rotation' }),
   });
-  const rotationTick = setInterval(() => threadRotator.tick(), THREAD_ROTATION_TICK_MS);
+  const rotationTick = setInterval(
+    () =>
+      void threadRotator
+        .tick()
+        .catch((err: Error) => log.error({ err: err.message }, 'thread rotation: tick failed')),
+    THREAD_ROTATION_TICK_MS,
+  );
   rotationTick.unref();
   app.addHook('onClose', async () => {
     clearInterval(finishedTick);

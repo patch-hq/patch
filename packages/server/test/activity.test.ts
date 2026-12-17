@@ -61,13 +61,14 @@ async function setup() {
     ['c-a', 'host-a'],
     ['c-b', 'host-b'],
   ] as const) {
-    built.chatRegistry.observe({
+    built.chatState.observe({
       type: 'chat.spawned',
       chatId,
       hostId,
       folder: `/work/${chatId}`,
     } as never);
   }
+  await built.chatState.settled();
   const get = (qs: string) =>
     built.app.inject({
       method: 'GET',
@@ -76,7 +77,7 @@ async function setup() {
     });
   const seqs = new Map<string, number>();
   /** Put user messages into the server's record, as each host's outbox would. */
-  const seed = (
+  const seed = async (
     rows: Array<{
       chatId: string;
       text: string;
@@ -84,10 +85,10 @@ async function setup() {
       extra?: Record<string, unknown>;
     }>,
   ) => {
-    for (const r of rows) {
+    const events = rows.map((r) => {
       const seq = seqs.get(r.chatId) ?? 0;
       seqs.set(r.chatId, seq + 1);
-      built.chatLogStore.commit({
+      return {
         type: 'chat.message',
         chatId: r.chatId,
         seq,
@@ -95,8 +96,9 @@ async function setup() {
         content: r.text,
         createdAt: r.ts,
         ...r.extra,
-      } as WireEvent);
-    }
+      } as WireEvent;
+    });
+    await built.store.records.append(events);
   };
   return { built, hostLink, get, seed };
 }
@@ -105,7 +107,7 @@ describe('GET /api/activity', () => {
   it('reads every chat’s user messages from the record, oldest first, enriched from the index, with no chatSessions', async () => {
     const { built, hostLink, get, seed } = await setup();
     try {
-      seed([
+      await seed([
         { chatId: 'c-a', text: 'second', ts: 3000 },
         { chatId: 'c-b', text: 'first', ts: 2000 },
       ]);
@@ -143,7 +145,7 @@ describe('GET /api/activity', () => {
   it('only counts user messages, and says what produced the ones no person typed', async () => {
     const { built, get, seed } = await setup();
     try {
-      seed([
+      await seed([
         { chatId: 'c-b', text: 'typed by hand', ts: 2000 },
         { chatId: 'c-a', text: 'a nudge', ts: 3000, extra: { origin: 'machine' } },
         { chatId: 'c-a', text: 'job fire', ts: 3100, extra: { jobTrigger: true } },
@@ -167,21 +169,23 @@ describe('GET /api/activity', () => {
   it('marks a turn re-sent after a restart note as machine-made', async () => {
     const { built, get, seed } = await setup();
     try {
-      seed([{ chatId: 'c-a', text: 'start', ts: 1000 }]);
-      built.chatLogStore.commit({
-        type: 'chat.note',
-        chatId: 'c-a',
-        seq: 1,
-        label: 'Turn interrupted by restart',
-      } as WireEvent);
-      built.chatLogStore.commit({
-        type: 'chat.message',
-        chatId: 'c-a',
-        seq: 2,
-        role: 'user',
-        content: 'Carry on',
-        createdAt: 2000,
-      } as WireEvent);
+      await seed([{ chatId: 'c-a', text: 'start', ts: 1000 }]);
+      await built.store.records.append([
+        {
+          type: 'chat.note',
+          chatId: 'c-a',
+          seq: 1,
+          label: 'Turn interrupted by restart',
+        } as WireEvent,
+        {
+          type: 'chat.message',
+          chatId: 'c-a',
+          seq: 2,
+          role: 'user',
+          content: 'Carry on',
+          createdAt: 2000,
+        } as WireEvent,
+      ]);
       const res = await get('since=0&until=9000');
       expect(res.json().messages.map((m: { kind?: string }) => m.kind ?? 'person')).toEqual([
         'person',
@@ -195,7 +199,7 @@ describe('GET /api/activity', () => {
   it('truncates at limit and resumes from the cursor; drops chats the index does not know', async () => {
     const { built, get, seed } = await setup();
     try {
-      seed([
+      await seed([
         { chatId: 'c-a', text: 'one', ts: 1000 },
         { chatId: 'gone', text: 'ghost', ts: 1500 },
         { chatId: 'c-a', text: 'three', ts: 3000 },
@@ -222,7 +226,7 @@ describe('GET /api/activity', () => {
   it('never ends a page inside a run of equal timestamps, so the next page loses none of it', async () => {
     const { built, get, seed } = await setup();
     try {
-      seed([
+      await seed([
         { chatId: 'c-a', text: 'one', ts: 1000 },
         { chatId: 'c-a', text: 'two-a', ts: 2000 },
         { chatId: 'c-b', text: 'two-b', ts: 2000 },
@@ -244,7 +248,7 @@ describe('GET /api/activity', () => {
   it('returns the whole run when equal timestamps fill the page, then moves past it', async () => {
     const { built, get, seed } = await setup();
     try {
-      seed([
+      await seed([
         { chatId: 'c-a', text: 'a', ts: 2000 },
         { chatId: 'c-b', text: 'b', ts: 2000 },
       ]);
@@ -265,7 +269,7 @@ describe('GET /api/activity', () => {
     const { built, get, seed } = await setup();
     try {
       const until = Date.now();
-      seed([
+      await seed([
         { chatId: 'c-a', text: 'too old', ts: until - 31 * 24 * 60 * 60 * 1000 },
         { chatId: 'c-a', text: 'recent', ts: until - 1000 },
       ]);
@@ -292,7 +296,7 @@ describe('patch.activity.request (a host’s patch_activity)', () => {
   it('answers the asking host with a patch.activity.response', async () => {
     const { built, hostLink, seed } = await setup();
     try {
-      seed([{ chatId: 'c-a', text: 'hi', ts: 2000 }]);
+      await seed([{ chatId: 'c-a', text: 'hi', ts: 2000 }]);
       hostLink.injectHostEvent({
         type: 'patch.activity.request',
         sourceChatId: 'caller',
@@ -423,12 +427,7 @@ describe('chat dwell sessions (opt-in)', () => {
 
   it('asking for sessions with no log fails rather than returning an empty list', async () => {
     const { createActivityReader } = await import('../src/activity.js');
-    const { ChatRegistry } = await import('../src/chat-registry.js');
-    const { ChatLogStore } = await import('../src/chat-log-store.js');
-    const reader = createActivityReader({
-      chatLogStore: new ChatLogStore({ logger: { warn: () => undefined } }),
-      chatRegistry: new ChatRegistry(),
-    });
+    const reader = createActivityReader({ records: {} as never, roster: {} as never });
     await expect(reader.query({ since: 0, until: 10, includeSessions: true })).rejects.toThrow(
       /sessions are not recorded/,
     );

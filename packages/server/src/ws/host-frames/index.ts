@@ -1,6 +1,6 @@
 import type { WireEvent } from '@patch/wire';
-import type { ChatRegistry } from '../../chat-registry.js';
-import { forSurfaces } from '../../chat-log-store.js';
+import type { ChatState } from '../../chat-state.js';
+import { forSurfaces } from '../../surface-entry.js';
 import type { HostFrameVerdict } from '../../host-link.js';
 import type { HostIngest } from '../../host-ingest.js';
 import type { ChatHistory } from '../history.js';
@@ -25,13 +25,13 @@ type Shape<T extends FrameType> = (event: Extract<WireEvent, { type: T }>) => Wi
 type ShapeTable = { [T in FrameType]?: Shape<T> };
 
 export interface HostFramesDeps extends FanOutDeps {
-  chatRegistry: Pick<ChatRegistry, 'get' | 'withReadSeq'>;
+  chatState: Pick<ChatState, 'held' | 'withReadSeq'>;
   ingest?: Pick<HostIngest, 'record'>;
   presence: Pick<HostPresence, 'heardFrom' | 'recordReturn' | 'restarting'>;
   calls: Pick<CallRelay, 'fromHost'>;
   reports: Pick<HostReports, 'noteHost' | 'noteFolders' | 'noteAccount'>;
   terminals: Pick<TerminalRoutes, 'closeSession' | 'takeSearch'>;
-  history: Pick<ChatHistory, 'noteRunning' | 'noteDelta' | 'noteRecorded'>;
+  history: Pick<ChatHistory, 'noteRunning' | 'noteDelta' | 'noteRecorded' | 'divert'>;
 }
 
 /** Every frame a host sends, in the order it is dealt with: intake, the record, shaping, delivery. */
@@ -40,7 +40,7 @@ export class HostFrames {
   private readonly shape: ShapeTable;
 
   constructor(private readonly deps: HostFramesDeps) {
-    const { presence, calls, reports, terminals, history, chatRegistry, logger } = deps;
+    const { presence, calls, reports, terminals, history, chatState, logger } = deps;
     const relayCalls = (
       event: Extract<WireEvent, { type: 'call.record' | 'call.set' }>,
       from: string | null,
@@ -95,7 +95,7 @@ export class HostFrames {
       },
       // The status is the server's (spec/12 § Chat status): the mirror already derived it from this frame.
       'chat.state': (event) => {
-        const row = chatRegistry.get(event.chatId);
+        const row = chatState.held(event.chatId);
         const chatStatus = row?.chatStatus;
         let shaped = event;
         if (chatStatus) shaped = { ...shaped, chatStatus };
@@ -103,7 +103,7 @@ export class HostFrames {
         // A host never knows the read mark: the server's replaces anything it sent.
         const { readSeq: _fromHost, ...rest } = shaped;
         void _fromHost;
-        const readSeq = row ? chatRegistry.withReadSeq(row).readSeq : undefined;
+        const readSeq = row ? chatState.withReadSeq(row).readSeq : undefined;
         shaped = { ...rest, ...(readSeq !== undefined ? { readSeq } : {}) };
         if (row?.continuedFrom !== undefined)
           shaped = { ...shaped, continuedFrom: row.continuedFrom };
@@ -128,7 +128,7 @@ export class HostFrames {
       },
       // The mirror observes the host link before this runs, so it already holds the link a job made.
       'chat.spawned': (event) => {
-        const row = chatRegistry.get(event.chatId);
+        const row = chatState.held(event.chatId);
         let shaped = event;
         if (row?.feedPos !== undefined) shaped = { ...shaped, feedPos: row.feedPos };
         if (row?.jobId) shaped = { ...shaped, jobId: row.jobId };
@@ -145,23 +145,29 @@ export class HostFrames {
    * The server is the log of record (spec/01 § Message log): a finished event is
    * written before anything is broadcast. A resend the record holds is not
    * broadcast again, and one that contradicts it is refused, which the link
-   * answers by not acknowledging it.
+   * answers by not acknowledging it. Settles when the record has answered.
    */
-  readonly handle = (event: WireEvent, fromHostId: string | null): HostFrameVerdict => {
+  readonly handle = (
+    event: WireEvent,
+    fromHostId: string | null,
+  ): HostFrameVerdict | Promise<HostFrameVerdict> => {
     const { deps } = this;
     if (fromHostId !== null) deps.presence.heardFrom(fromHostId);
     const intake = this.intake[event.type] as
       | ((e: WireEvent, from: string | null) => 'consumed' | void)
       | undefined;
     if (intake?.(event, fromHostId) === 'consumed') return;
-    if (deps.ingest) {
-      const result = deps.ingest.record(event);
+    if (!deps.ingest) return this.show(event);
+    return deps.ingest.record(event).then((result) => {
       if (result.verdict === 'refused') return 'refused';
-      if (!result.broadcast) return;
-    }
+      if (result.broadcast) this.show(event);
+    });
+  };
+
+  private show(event: WireEvent): void {
     const surfaceEvent = forSurfaces(event);
     if (NEVER_RELAYED.has(surfaceEvent.type)) return;
     const shape = this.shape[surfaceEvent.type] as ((e: WireEvent) => WireEvent) | undefined;
-    fanOut(deps, shape ? shape(surfaceEvent) : surfaceEvent);
-  };
+    fanOut(this.deps, shape ? shape(surfaceEvent) : surfaceEvent);
+  }
 }

@@ -8,7 +8,7 @@ export type Handler<T extends FrameType = FrameType> = (
   event: Extract<WireEvent, { type: T }>,
   conn: ConnectedSurface,
   log: Logger,
-) => void;
+) => void | Promise<void>;
 
 /** Frame type to handler. A type with no entry is not valid surface→server. */
 export type FrameTable = { [T in FrameType]?: Handler<T> };

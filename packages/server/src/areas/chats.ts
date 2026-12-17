@@ -92,9 +92,9 @@ export function buildChatsArea(
   // Where a tool-output body comes from once a reader opens that row of a replay.
   const blobDeps = {
     logger: log.child({ component: 'blob-routes' }),
-    chatState,
+    roster: core.store.roster,
     hostLink,
-    chatLogStore,
+    records: core.store.records,
     idGenerator,
   };
   const hostBlobs = createHostBlobRelay(blobDeps);

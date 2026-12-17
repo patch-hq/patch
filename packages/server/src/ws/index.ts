@@ -55,8 +55,9 @@ export function assembleWsHub(deps: WsHubDeps, ports: WsHubPorts): WsPieces {
   connections.surfaceCalls.readRecordsFrom(() => calls.records());
   const terminals = new TerminalRoutes({ connections, lossWindowMs: deps.terminalLossWindowMs });
   const history = new ChatHistory({
+    logger,
     chatState,
-    chatLogStore: deps.chatLogStore,
+    records: deps.records,
     queueTracker: deps.queueTracker,
   });
   const chatRelay = new ChatStateRelay({
@@ -102,7 +103,8 @@ export function assembleWsHub(deps: WsHubDeps, ports: WsHubPorts): WsPieces {
     onHostSleep: deps.onHostSleep,
     hostLink,
     chatState,
-    chatLogStore: deps.chatLogStore,
+    records: deps.records,
+    roster: deps.roster,
     composerDrafts: deps.composerDrafts,
     onUserInput: deps.onUserInput,
     serverQueue: deps.serverQueue,
@@ -162,7 +164,7 @@ export function assembleWsHub(deps: WsHubDeps, ports: WsHubPorts): WsPieces {
               newChatDrafts: deps.newChatDrafts,
               tasks: deps.tasks,
               newChatAttachments: deps.newChatAttachments,
-              accountFeed: deps.chatLogStore !== undefined,
+              accountFeed: true,
               getAppVersion: deps.getAppVersion,
               serverVersion: deps.serverVersion,
               sharedSettings: deps.sharedSettings,

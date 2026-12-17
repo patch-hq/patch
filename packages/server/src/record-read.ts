@@ -33,11 +33,20 @@ const S = defineStatements('record.read', {
   before: `SELECT seq, branch, body FROM events
     WHERE chat_id = :chatId AND seq < :before AND ${IN_TRACK} ORDER BY seq DESC LIMIT :n`,
   ofType: `SELECT seq, body FROM events WHERE chat_id = :chatId AND type = :type AND seq < :before ORDER BY seq DESC LIMIT :n`,
+  lastMessages: `SELECT seq, body FROM events
+    WHERE chat_id = :chatId AND type = 'chat.message'
+      AND json_extract(body, '$.role') IN ('user', 'assistant')
+      AND json_type(body, '$.content') = 'text' AND json_extract(body, '$.content') <> ''
+      AND ${IN_TRACK} ORDER BY seq DESC LIMIT :n`,
+  messageCount: 'SELECT COUNT(*) AS n FROM msg_key WHERE chat_id = :chatId',
   branchAt: 'SELECT branch FROM events WHERE chat_id = :chatId AND seq = :seq',
   sideRange: `SELECT key, json FROM side
     WHERE chat_id = :chatId AND kind = :kind AND key >= :lo AND key <= :hi ORDER BY key`,
   sideAfter: `SELECT key, json FROM side
     WHERE chat_id = :chatId AND kind = :kind AND key > :after ORDER BY key LIMIT :n`,
+  sideBefore: `SELECT key, json FROM side
+    WHERE chat_id = :chatId AND kind = :kind AND key < :before ORDER BY key DESC LIMIT 1`,
+  sideKeys: 'SELECT key FROM side WHERE chat_id = :chatId AND kind = :kind ORDER BY key',
   sideLast: `SELECT json FROM side WHERE chat_id = :chatId AND kind = :kind ORDER BY key DESC LIMIT 1`,
   userMessages: `SELECT k.chat_id, k.seq, k.ts, k.rowid AS row, e.body FROM msg_key k
     JOIN events e ON e.chat_id = k.chat_id AND e.seq = k.seq
@@ -189,6 +198,15 @@ export const RECORD_READ = defineOps('record.read', {
     return marked(tx, p.chatId, rows.slice(0, p.limit).reverse());
   },
 
+  /** How many messages the chat has: the ones search lists, a person's and the agent's with text. */
+  messageCount: (tx, p: { chatId: string }) => tx.get(S.messageCount, p)!.n as number,
+
+  /** The last `limit` messages of a person or the agent with text, oldest first. */
+  lastMessages: (tx, p: { chatId: string; limit: number; track: TrackWhere | null }) =>
+    eventRows(tx, S.lastMessages, { chatId: p.chatId, n: p.limit, ...params(p.track) })
+      .reverse()
+      .map((r) => JSON.parse(r.body) as WireEvent),
+
   since: (tx, p: { chatId: string; after: number; limit: number }) => {
     const rows = eventRows(tx, S.after, {
       chatId: p.chatId,
@@ -227,6 +245,28 @@ export const RECORD_READ = defineOps('record.read', {
       ),
       next: rows.length > p.limit ? (page.at(-1)!.key as string) : null,
     };
+  },
+
+  /** Every question on the chat that has no answer yet. */
+  openQuestions: (tx, p: { chatId: string }) =>
+    tx.all(S.sideKeys, { chatId: p.chatId, kind: 'openq' }).map((r) => {
+      const q = sideGet<Question>(tx, p.chatId, 'q', r.key as string)!;
+      return { ...q.request, ...(q.branchId !== undefined ? { branchId: q.branchId } : {}) };
+    }),
+
+  /** The first turn, in the order they began, that has not ended or ended at or after `seq`. */
+  turnFrom: (tx, p: { chatId: string; seq: number }) => {
+    let found: unknown = null;
+    let before = '\uffff';
+    for (;;) {
+      const at = tx.get(S.sideBefore, { chatId: p.chatId, kind: 'tpos', before });
+      if (at === undefined) return found;
+      const turnId = (JSON.parse(at.json as string) as { turnId: string }).turnId;
+      const turn = sideGet<{ ended?: { seq: number } }>(tx, p.chatId, 'turn', turnId)!;
+      if (turn.ended !== undefined && turn.ended.seq < p.seq) return found;
+      found = turn;
+      before = at.key as string;
+    }
   },
 
   nativeRef: (tx, p: { chatId: string; seq: number }) =>

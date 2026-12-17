@@ -8,6 +8,7 @@
 //   turns    ''                       how many turns there are
 //   q        requestId                a question, and its answer when it has one
 //   qpos     seq:requestId            where the question sits in the record
+//   openq    requestId                a question with no answer yet
 //   reach    ''                       how far the host's log reaches with events kept nowhere here
 //   parent   ''                       the chat this one is a subagent of
 
@@ -187,6 +188,7 @@ function applyQuestion(tx: Tx, row: Extract<Row, { kind: 'question' }>): Outcome
   const branchId = row.branchId ?? held?.branchId ?? (before === '' ? undefined : before);
   const next: Question = { ...held, request, ...(branchId !== undefined ? { branchId } : {}) };
   sidePut(tx, chatId, 'q', request.requestId, next);
+  if (next.response === undefined) sidePut(tx, chatId, 'openq', request.requestId, {});
   if (typeof seq === 'number') {
     sidePut(tx, chatId, 'qpos', `${pad(seq)}:${request.requestId}`, {
       requestId: request.requestId,
@@ -201,6 +203,7 @@ function applyAnswer(tx: Tx, row: Extract<Row, { kind: 'answer' }>): Outcome {
   if (!held) return 'ignored';
   if (JSON.stringify(held.response) === JSON.stringify(response)) return 'duplicate';
   sidePut(tx, chatId, 'q', response.requestId, { ...held, response });
+  sideDel(tx, chatId, 'openq', response.requestId);
   return 'updated';
 }
 

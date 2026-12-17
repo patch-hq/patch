@@ -12,7 +12,8 @@ import type { SurfaceKind } from '@patch/auth';
 import type { ServerMoveRecord } from '@patch/wire';
 import type { SurfaceConnections } from './areas/connections.js';
 import type { ActivityLog } from './activity-log.js';
-import type { ChatLogStore } from './chat-log-store.js';
+import type { RecordStore } from './record-store.js';
+import type { Roster } from './roster.js';
 import type { ChatState } from './chat-state.js';
 import type { ComposerDraftStore } from './composer-drafts.js';
 import type { DraftAttachmentStore } from './draft-attachments.js';
@@ -95,7 +96,8 @@ export interface WsHubDeps {
    * The chat record (spec/01 § Chat record), which answers every history request
    * whether or not the chat's host is online.
    */
-  chatLogStore?: ChatLogStore;
+  records: RecordStore;
+  roster: Roster;
   /** Decides what each host frame becomes in the record (spec/01 § Host outbox). */
   ingest?: HostIngest;
   /** Server-owned new-chat drafts (spec/14 § New chat drafts). */

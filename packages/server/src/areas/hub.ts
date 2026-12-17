@@ -59,7 +59,6 @@ export function buildHubArea(
     connections,
     networks,
     chatState,
-    chatLogStore,
     hostIngest,
     hostLink,
   } = core;
@@ -173,7 +172,8 @@ export function buildHubArea(
         : {}),
       queueTracker,
       serverQueue,
-      chatLogStore,
+      records: core.store.records,
+      roster: core.store.roster,
       ingest: hostIngest,
       composerDrafts: drafts.composerDrafts,
       onUserInput: artifacts.sendPendingPads,
@@ -225,7 +225,7 @@ export function buildHubArea(
     roster: core.store.roster,
     registry,
     activity: activity.reader,
-    chatLogStore,
+    records: core.store.records,
   });
 
   // A host's own CLI manages patch through the link, with no paired credential,

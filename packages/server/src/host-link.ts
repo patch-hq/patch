@@ -39,7 +39,11 @@ import type { HostInbox, InboxEntry } from './host-inbox.js';
 export type RoutedMessage = ChatInputEvent | ChatForkRequestEvent | ChatSideRequestEvent;
 
 export type HostFrameVerdict = 'refused' | void;
-export type HostEventHandler = (event: WireEvent, fromHostId: string | null) => HostFrameVerdict;
+/** A handler that must wait for the record answers with a promise; one that rejects means the record is not durable. */
+export type HostEventHandler = (
+  event: WireEvent,
+  fromHostId: string | null,
+) => HostFrameVerdict | Promise<HostFrameVerdict>;
 
 /** The gate sees every frame a host sends before any handler and returns what to pass on. */
 export type HostEventGate = (event: WireEvent, fromHostId: string | null) => WireEvent;
@@ -155,17 +159,24 @@ export function fanOut(
   event: WireEvent,
   from: string | null,
   log: (err: Error) => void,
-): { refused: boolean } {
+): { refused: boolean; pending: Promise<boolean> | null } {
   let refused = false;
+  const waiting: Array<Promise<HostFrameVerdict>> = [];
   for (const h of handlers) {
     try {
-      if (h(event, from) === 'refused') refused = true;
+      const verdict = h(event, from);
+      if (verdict instanceof Promise) waiting.push(verdict);
+      else if (verdict === 'refused') refused = true;
     } catch (err) {
       refused = true;
       log(err instanceof Error ? err : new Error(String(err)));
     }
   }
-  return { refused };
+  const pending =
+    waiting.length === 0
+      ? null
+      : Promise.all(waiting).then((verdicts) => verdicts.includes('refused'));
+  return { refused, pending };
 }
 
 export interface InboundHostLinkOptions {
@@ -476,9 +487,7 @@ export class InboundHostLink implements HostLink {
             message: said,
           },
         };
-        fanOut(this.eventHandlers, notice, null, (err) =>
-          this.opts.logger.error({ err: err.message, type: notice.type }, 'event handler threw'),
-        );
+        this.inject(notice, null);
       }
       noteRecorded(position);
     };
@@ -492,10 +501,33 @@ export class InboundHostLink implements HostLink {
     // The host can be newer than this server (spec/03 § Forward compatibility):
     // what it added is read past, and said once per link rather than per frame.
     const reader = new IngressReader(this.opts.logger, { hostId });
-    socket.on('message', (raw: WebSocket.RawData) => {
-      lastAlive = Date.now();
-      if (link.socket !== socket || broken) return;
-      const buf = Array.isArray(raw) ? Buffer.concat(raw) : (raw as Buffer);
+    // Frames are dealt with one after another, so each is dispatched in the order the host sent it. What the
+    // record answers later is settled in that order too: an acknowledgement covers every position below it.
+    let frames: Promise<void> = Promise.resolve();
+    let settled: Promise<void> = Promise.resolve();
+    const fail = (err: unknown): void => {
+      if (broken) return;
+      this.opts.logger.error(
+        { err: (err as Error).message, hostId },
+        'host frame: the record could not take it; not acknowledging, dropping the link so the host resends',
+      );
+      broken = true;
+      socket.close(1011, 'record write failed');
+    };
+    const settle = (
+      done: Promise<boolean> | null,
+      sooner: string | null,
+      finish: (refusedWhy: string | null) => void,
+    ): void => {
+      settled = settled
+        .then(async () => {
+          if (broken) return;
+          const late = done === null ? false : await done;
+          finish(sooner ?? (late ? 'the record would not take it' : null));
+        })
+        .catch(fail);
+    };
+    const onFrame = async (buf: Buffer): Promise<void> => {
       let event: WireEvent;
       let outboxPosition: number | null = null;
       let rawInner: unknown = null;
@@ -522,32 +554,26 @@ export class InboundHostLink implements HostLink {
         return;
       }
       if (outboxPosition !== null) {
+        const position = outboxPosition;
         // The wrapped event is a frame in its own right: validated as one.
+        const unreadable = (why: string): void =>
+          settle(null, null, () => {
+            if (this.opts.ingest.alreadyTaken(hostId, position)) noteRecorded(position);
+            else setAside(why, position, rawInner, null);
+          });
         try {
           const inner = reader.read(JSON.stringify(rawInner));
           if (inner === null) {
             // An entry type this server does not know: the host is newer. It is
             // kept whole in the dead-letter file rather than dropped, and said.
-            if (this.opts.ingest.alreadyTaken(hostId, outboxPosition)) noteRecorded(outboxPosition);
-            else
-              setAside(
-                'an entry type this server does not know yet; the host is newer than the server',
-                outboxPosition,
-                rawInner,
-                null,
-              );
+            unreadable(
+              'an entry type this server does not know yet; the host is newer than the server',
+            );
             return;
           }
           event = inner;
         } catch (err) {
-          if (this.opts.ingest.alreadyTaken(hostId, outboxPosition)) noteRecorded(outboxPosition);
-          else
-            setAside(
-              `not a valid frame: ${(err as Error).message}`,
-              outboxPosition,
-              rawInner,
-              null,
-            );
+          unreadable(`not a valid frame: ${(err as Error).message}`);
           return;
         }
       }
@@ -566,21 +592,29 @@ export class InboundHostLink implements HostLink {
           );
           return;
         }
-        this.handleHostFrame(event, hostId);
+        const bare = await this.handleHostFrame(event, hostId);
+        settle(bare.done, null, () => undefined);
         return;
       }
-      if (this.opts.ingest.alreadyTaken(hostId, outboxPosition)) {
+      const position = outboxPosition;
+      if (this.opts.ingest.alreadyTaken(hostId, position)) {
         // A resend of a position already recorded: the host just did not hear
         // the acknowledgement. Say it again.
-        noteRecorded(outboxPosition);
+        settle(null, null, () => noteRecorded(position));
         return;
       }
-      const verdict = this.handleHostFrame(event, hostId);
-      if (verdict !== 'taken') {
-        setAside(verdict, outboxPosition, event, event);
-        return;
-      }
-      noteRecorded(outboxPosition);
+      const handled = await this.handleHostFrame(event, hostId);
+      const framed = event;
+      settle(handled.done, handled.why, (why) => {
+        if (why === null) noteRecorded(position);
+        else setAside(why, position, framed, framed);
+      });
+    };
+    socket.on('message', (raw: WebSocket.RawData) => {
+      lastAlive = Date.now();
+      if (link.socket !== socket || broken) return;
+      const buf = Array.isArray(raw) ? Buffer.concat(raw) : (raw as Buffer);
+      frames = frames.then(() => onFrame(buf)).catch(fail);
     });
 
     socket.on('close', (code: number, reason: Buffer) => {
@@ -601,26 +635,30 @@ export class InboundHostLink implements HostLink {
   }
 
   /**
-   * Run one host frame through the gate and the handlers. `taken` when every
-   * handler took it; otherwise why not, which for a frame from the outbox means
-   * it is not acknowledged.
+   * Run one host frame through the gate and the handlers, once its chat is held. `why` says at once that a
+   * handler would not take it; `done` settles when the handlers that wait for the record have, true if one
+   * refused. A frame from the outbox is not acknowledged unless every handler took it.
    */
-  private handleHostFrame(event: WireEvent, hostId: string): 'taken' | string {
+  private async handleHostFrame(
+    event: WireEvent,
+    hostId: string,
+  ): Promise<{ why: string | null; done: Promise<boolean> | null }> {
     if (this.opts.ingest.isForeignSpecialThread(event, hostId)) {
       // The Manager thread are the account's, and live on the host
       // running the Manager (spec/06 § Where special threads run). A copy a
       // different host still carries is not the account's thread: what it says
       // about one is not recorded.
-      return 'a thread this host does not run';
+      return { why: 'a thread this host does not run', done: null };
     }
     const gated = this.eventGate ? this.eventGate(event, hostId) : event;
-    const { refused } = fanOut(this.eventHandlers, gated, hostId, (err) =>
+    await this.opts.ingest.prepare(gated);
+    const { refused, pending } = fanOut(this.eventHandlers, gated, hostId, (err) =>
       this.opts.logger.error(
         { err: err.message, hostId, type: gated.type },
         'host event handler threw',
       ),
     );
-    return refused ? 'the record would not take it' : 'taken';
+    return { why: refused ? 'the record would not take it' : null, done: pending };
   }
 
   /** Put everything the inbox owes `hostId` on its socket (all of it, or what is overdue). */
@@ -708,9 +746,7 @@ export class InboundHostLink implements HostLink {
       },
       forSurfaceId: surfaceId,
     };
-    fanOut(this.eventHandlers, notice, null, (err) =>
-      this.opts.logger.error({ err: err.message, type: notice.type }, 'event handler threw'),
-    );
+    this.inject(notice, null);
   }
 
   /**
@@ -796,8 +832,16 @@ export class InboundHostLink implements HostLink {
   }
 
   injectHostEvent(event: WireEvent): void {
-    fanOut(this.eventHandlers, event, this.hostId(), (err) =>
+    this.inject(event, this.hostId());
+  }
+
+  /** An event the server makes, shown to the handlers as a host's would be. Nobody acknowledges it. */
+  private inject(event: WireEvent, from: string | null): void {
+    const { pending } = fanOut(this.eventHandlers, event, from, (err) =>
       this.opts.logger.error({ err: err.message, type: event.type }, 'event handler threw'),
+    );
+    pending?.catch((err: Error) =>
+      this.opts.logger.error({ err: err.message, type: event.type }, 'event handler failed'),
     );
   }
 
