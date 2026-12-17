@@ -1,6 +1,5 @@
 import { z } from 'zod';
 import * as contract from '@patch/wire/control';
-import { DEVICE_LOG_SINCE } from '@patch/wire/control';
 import { CHAT_ID_PARAM, definedOnly, flag, type ToolCtx } from './ctx.js';
 
 export function registerChatReads(ctx: ToolCtx): void {
@@ -117,19 +116,6 @@ export function registerChatReads(ctx: ToolCtx): void {
     },
     async (args) =>
       run(contract.hostLog, { query: definedOnly({ callerChatId: caller.chatId, ...args }) }),
-  );
-
-  server.registerTool(
-    'patch_device_log',
-    {
-      description:
-        "Pull a paired phone or desktop's developer log onto this computer, for working out what happened on the device itself (microphone, call route, speech detection, link, updates). Pass the device's name as shown in Settings → Linked devices, and `since` such as 30m, 2h or 7d (default: everything kept, about a week). Returns { device, path, lines }: the path is a JSON-lines file under ~/.patch/logs/devices/. Works only while developer logging is on (a person turns it on with `patch settings set developer-logging on`); otherwise, or when the device is offline, the call says so.",
-      inputSchema: {
-        device: z.string().min(1),
-        since: z.string().regex(DEVICE_LOG_SINCE).optional(),
-      },
-    },
-    async (args) => run(contract.deviceLog, { body: definedOnly(args) }),
   );
 
   server.registerTool(
