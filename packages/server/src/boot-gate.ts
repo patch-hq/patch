@@ -5,18 +5,11 @@
 
 import http from 'node:http';
 import type { Duplex } from 'node:stream';
+import type { MigratingStatus } from '@patch/wire';
 import type { MigrationProgress } from './migration/migration.js';
 import { GIT_SHA, VERSION } from './version.js';
 
-/** What a migrating server reports, on /api/healthz and /api/migration. */
-export interface MigratingStatus {
-  phase: MigrationProgress['phase'];
-  chatsDone: number;
-  chatsTotal: number;
-  bytesDone: number;
-  bytesTotal: number;
-  tick: number;
-}
+export type { MigratingStatus };
 
 export function migratingStatus(p: MigrationProgress): MigratingStatus {
   return {

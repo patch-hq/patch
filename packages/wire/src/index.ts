@@ -539,3 +539,4 @@ export * from './tts.js';
 export * from './autoJobs.js';
 export * from './history-ledger.js';
 export * from './voice-app-allowed.js';
+export * from './migration-status.js';

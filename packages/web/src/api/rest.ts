@@ -37,7 +37,8 @@ import type {
   GoalSetInput,
   GoalSetView,
 } from '@patch/wire';
-import { untilAnswered } from '@patch/wire';
+import { migrationRetryMs, readMigrating, untilAnswered } from '@patch/wire';
+import { useMigrationStore } from '../stores/migrationStore.js';
 import type {
   ChatJudgeRulingEvent,
   ContextManifest,
@@ -174,10 +175,13 @@ export class ApiError extends Error {
   override readonly name = 'ApiError';
   readonly status: number;
   readonly body: unknown;
-  constructor(status: number, message: string, body: unknown) {
+  /** The `Retry-After` header, when the server sent one. */
+  readonly retryAfter: string | null;
+  constructor(status: number, message: string, body: unknown, retryAfter: string | null = null) {
     super(message);
     this.status = status;
     this.body = body;
+    this.retryAfter = retryAfter;
   }
 }
 
@@ -259,7 +263,23 @@ async function request<T>(path: string, init: RequestInit2 = {}): Promise<T> {
   });
 }
 
+/** A server migrating its records answers everything `503 migrating`; the request waits as told and goes again. */
 async function requestOnce<T>(path: string, init: RequestInit2): Promise<T> {
+  for (;;) {
+    try {
+      const out = await requestOnceRaw<T>(path, init);
+      if (useMigrationStore.getState().status !== null) useMigrationStore.getState().set(null);
+      return out;
+    } catch (e) {
+      const status = e instanceof ApiError && e.status === 503 ? readMigrating(e.body) : undefined;
+      if (!(e instanceof ApiError) || !status) throw e;
+      useMigrationStore.getState().set(status);
+      await new Promise((r) => setTimeout(r, migrationRetryMs(e.retryAfter)));
+    }
+  }
+}
+
+async function requestOnceRaw<T>(path: string, init: RequestInit2): Promise<T> {
   const headers = new Headers(init.headers);
   const cred = loadCredential();
   if (cred) headers.set('authorization', `Bearer ${cred}`);
@@ -287,7 +307,7 @@ async function requestOnce<T>(path: string, init: RequestInit2): Promise<T> {
     // (`verdictOfClose`, spec/10 § Renewal): a REST 401 cannot tell a revoked
     // credential from an expired one on a server too old to name it, and that
     // server keeps the pairing.
-    throw new ApiError(res.status, errMsg, parsed);
+    throw new ApiError(res.status, errMsg, parsed, res.headers.get('retry-after'));
   }
   return parsed as T;
 }

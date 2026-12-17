@@ -520,3 +520,41 @@ describe('moveChat / continueChat — draft a linked chat (spec/04 § Provider s
     expect(bodies()).toEqual([{ model: 'openai/gpt-5' }]);
   });
 });
+
+describe('request() while the server migrates', () => {
+  it('waits for Retry-After and asks again instead of throwing', async () => {
+    vi.useFakeTimers();
+    try {
+      const migrating = {
+        error: 'migrating',
+        message: 'Migrating records',
+        migrating: {
+          phase: 'importing',
+          chatsDone: 10,
+          chatsTotal: 20,
+          bytesDone: 0,
+          bytesTotal: 0,
+          tick: 1,
+        },
+      };
+      fetchMock
+        .mockResolvedValueOnce(
+          new Response(JSON.stringify(migrating), { status: 503, headers: { 'retry-after': '3' } }),
+        )
+        .mockResolvedValueOnce(jsonResponse({ ok: true, version: '1', gitSha: 'x' }));
+      const done = api.healthz();
+      await vi.advanceTimersByTimeAsync(2_900);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(200);
+      await expect(done).resolves.toMatchObject({ ok: true });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('still throws any other 503', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ error: 'host_unavailable' }, 503));
+    await expect(api.healthz()).rejects.toBeInstanceOf(ApiError);
+  });
+});

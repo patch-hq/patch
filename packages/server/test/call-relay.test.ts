@@ -26,7 +26,7 @@ function relay(path: string) {
     sendToKinds: () => 0,
     onMissed: () => undefined,
     sendToHost: () => true,
-    hostOfChat: () => 'host-1',
+    hostOfChat: async () => 'host-1',
     path,
   });
   return { r, sent, error };
