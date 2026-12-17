@@ -3,6 +3,8 @@ Chat: chat-9
 Host: studio
 Folder: /work/app
 Link: patch://chats/chat-9
+Last reply sent: 15:10 GMT, 21 min ago
+The user last wrote to it: 15:02 GMT, 29 min ago
 
 Last reply:
 Tests pass; the changelog is written.

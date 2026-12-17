@@ -133,6 +133,8 @@ Keep working towards it.`,
 Host: {host}
 Folder: {folder}
 Link: patch://chats/{chat}
+Last reply sent: {replied}
+The user last wrote to it: {wrote}
 
 Last reply:
 {reply}`,
@@ -140,6 +142,8 @@ Last reply:
       { name: 'chat', meaning: 'the chat id', required: true },
       { name: 'host', meaning: 'the host it runs on', required: true },
       { name: 'folder', meaning: 'its working folder', required: true },
+      { name: 'replied', meaning: 'when its last reply was sent, spoken', required: true },
+      { name: 'wrote', meaning: 'when the user last sent it a message, spoken', required: true },
       { name: 'reply', meaning: 'its last reply', required: true },
     ],
   }),
