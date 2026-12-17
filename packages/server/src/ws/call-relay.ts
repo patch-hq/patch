@@ -35,6 +35,8 @@ export interface CallRelayDeps {
   sendToHost(hostId: string, surfaceId: string, event: WireEvent): boolean;
   /** The host a chat lives on. */
   hostOfChat(chatId: string): string | undefined;
+  /** The set of call records changed. */
+  onRecordsChanged?(): void;
 }
 
 /**
@@ -49,7 +51,8 @@ export class CallRelay {
 
   constructor(private readonly d: CallRelayDeps) {}
 
-  private records(): CallRecord[] {
+  /** Every call record the hosts hold. */
+  records(): CallRecord[] {
     return [...this.sets.values()].flatMap((set) => Object.values(set.calls));
   }
 
@@ -65,10 +68,12 @@ export class CallRelay {
     if (event.type === 'call.set') {
       this.sets.set(hostId, replaceCallSet(known, event.records));
       for (const e of this.snapshot()) this.d.sendToAll(e);
+      this.d.onRecordsChanged?.();
       return;
     }
     const before = known.calls[event.record.callId];
     this.sets.set(hostId, applyCallRecord(known, event.record));
+    this.d.onRecordsChanged?.();
     this.d.sendToAll(event);
     const legacy = legacyCall(event.record);
     if (legacy !== null) this.d.sendToAll(legacy);
@@ -113,12 +118,14 @@ export class CallRelay {
       ),
     );
     for (const e of this.snapshot()) this.d.sendToAll(e);
+    this.d.onRecordsChanged?.();
   }
 
   /** The host is gone for good: its calls go with it. */
   forget(hostId: string): void {
     if (!this.sets.delete(hostId)) return;
     for (const e of this.snapshot()) this.d.sendToAll(e);
+    this.d.onRecordsChanged?.();
   }
 
   private hostOf(

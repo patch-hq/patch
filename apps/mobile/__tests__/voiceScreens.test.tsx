@@ -383,6 +383,7 @@ describe('VoiceFirstRun', () => {
     const r = renderRN(<VoiceFirstRun />);
     expect(hasText(r.root, 'Patch Voice')).toBe(true);
     for (const step of FIRST_RUN_STEPS) expect(hasText(r.root, step)).toBe(true);
+    expect(hasText(r.root, 'Scan a code needs a code made for Patch Voice’s address.')).toBe(true);
     await actAsync(async () => findHost(r.root, byTestId('voice-scan')).props.onPress());
     expect(routerMock.push).toHaveBeenCalledWith('/pair');
   });

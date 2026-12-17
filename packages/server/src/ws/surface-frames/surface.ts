@@ -33,12 +33,15 @@ export function surfaceFrames(deps: SurfaceFrameDeps): FrameTable {
       }
     },
     'surface.input': (event, conn) => {
-      if (event.machineHostId !== undefined) {
+      // A voice-only app is no host's machine and reports no away state (spec/07 § What its
+      // credential can do): the host-sleep report and `away` are ignored, the idle time is kept.
+      const voiceApp = conn.surfaceKind === 'voice-app';
+      if (!voiceApp && event.machineHostId !== undefined) {
         deps.onHostSleep?.(event.machineHostId, event.away === 'asleep');
       }
       deps.presence.input(conn.accountId, conn.surfaceId, event.idleMs, Date.now(), {
         scope: event.scope,
-        ...(event.away ? { away: event.away } : {}),
+        ...(!voiceApp && event.away ? { away: event.away } : {}),
       });
     },
     'surface.speech_engines': (event, conn) => {

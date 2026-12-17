@@ -1,8 +1,15 @@
 import type { Logger } from 'pino';
 import type WebSocket from 'ws';
 import type { SurfaceKind } from '@patch/auth';
-import { CLOSE_AUTH_FAILED, encode, type WireEvent } from '@patch/wire';
+import {
+  CLOSE_AUTH_FAILED,
+  encode,
+  voiceAppView,
+  type FeedFollow,
+  type WireEvent,
+} from '@patch/wire';
 import type { PresenceTracker } from '../presence.js';
+import { SurfaceCalls } from '../voice/surface-calls.js';
 
 export interface ConnectedSurface {
   socket: WebSocket;
@@ -27,6 +34,12 @@ export interface ConnectedSurface {
    * the feed.
    */
   followedChats?: Set<string>;
+  /**
+   * What a voice-app surface last asked to follow, before the server cut it to the
+   * chats it holds a call on, so a follow asked for just ahead of its call is taken
+   * up when the call appears.
+   */
+  wantedFollow?: readonly FeedFollow[];
 }
 
 /** Sockets this server closed itself, so a close it hears about can say which side ended it. */
@@ -57,18 +70,58 @@ export class SurfaceConnections {
    */
   private readonly bySurface = new Map<string, Set<ConnectedSurface>>();
   private readonly taps = new Set<(event: WireEvent) => void>();
+  /** Which calls each surface holds, for holding a call-only credential to them. */
+  readonly surfaceCalls = new SurfaceCalls({ now: () => Date.now() });
 
   constructor(
     private readonly deps: { logger: Logger; presence: Pick<PresenceTracker, 'offline'> },
   ) {}
 
   addConn(conn: ConnectedSurface): void {
+    if (conn.surfaceKind === 'voice-app') this.limitToVoiceApp(conn);
     let conns = this.bySurface.get(conn.surfaceId);
     if (!conns) {
       conns = new Set();
       this.bySurface.set(conn.surfaceId, conns);
     }
     conns.add(conn);
+  }
+
+  /**
+   * Patch Voice's socket carries calls and the chat list and nothing else
+   * (spec/07 § What its credential can do). Every send to it, from the fan-out,
+   * the greeting, a history page or a handler writing to the socket itself,
+   * passes `voiceAppView` here, so a path that bypasses the methods below is
+   * still held to the same list.
+   */
+  private limitToVoiceApp(conn: ConnectedSurface): void {
+    const socket = conn.socket;
+    const send = socket.send.bind(socket) as (...args: unknown[]) => void;
+    const logger = this.deps.logger;
+    (socket as { send: unknown }).send = (data: unknown, ...rest: unknown[]): void => {
+      let out: string | null = null;
+      let type = 'binary';
+      if (typeof data === 'string') {
+        try {
+          const event = JSON.parse(data) as Record<string, unknown>;
+          type = String(event['type']);
+          const view = voiceAppView(event, conn.followedChats);
+          out = view === null ? null : view === event ? data : JSON.stringify(view);
+        } catch {
+          out = null;
+        }
+      }
+      if (out === null) {
+        logger.debug(
+          { type, surfaceId: conn.surfaceId },
+          'voice-only app: event not sent to its socket',
+        );
+        const done = rest.find((a) => typeof a === 'function') as (() => void) | undefined;
+        done?.();
+        return;
+      }
+      send(out, ...rest);
+    };
   }
 
   /** Remove one socket. Returns true when it was the surface's LAST one. */
