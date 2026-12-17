@@ -309,8 +309,11 @@ test.describe('Tasks grouping', () => {
 
   test('a task with no chats has its + reachable by keyboard', async ({ page }) => {
     await openTasks(page);
-    // :focus-within only matches in a page the browser counts as focused; CI runs shards headless.
+    // :focus-within only matches in a page the browser counts as focused; CI runs shards headless,
+    // where bringToFront alone is not enough, so make Chrome treat the page as focused.
     await page.bringToFront();
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true });
     await page.getByTestId('task-tick-task-timesheet').focus();
     await page.keyboard.press('Tab');
     const add = page.getByTestId('task-new-chat-task-timesheet');
