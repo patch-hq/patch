@@ -18,17 +18,32 @@ import type { DeviceLogPuller } from './device-log-routes.js';
 import { authed } from './http/authed.js';
 import { readHostLogTail, type HostLogDeps } from './host-log.js';
 import { scrubUncut } from './issue-scrub.js';
-import type { PresenceTracker } from './presence.js';
+import type { ClientBuildInfo, PresenceTracker } from './presence.js';
 import type { Registry, SurfaceRecord } from './registry.js';
 
-/** The surface kinds a report names, and what it calls them. */
-const KIND_LABEL: Partial<Record<SurfaceRecord['surfaceKind'], string>> = {
-  mobile: 'Android phone',
-  desktop: 'Desktop',
-  web: 'Browser',
-};
-/** Of those, the ones that keep a developer log to pull. */
-const KEEPS_LOG = new Set<SurfaceRecord['surfaceKind']>(['mobile', 'desktop']);
+/**
+ * What a report calls a surface, or null for one it leaves out. The desktop app
+ * connects as a web surface; what tells it from a browser is that it reports
+ * its installed app's version.
+ */
+function kindOf(s: SurfaceRecord, build: ClientBuildInfo | undefined): string | null {
+  if (s.surfaceKind === 'mobile') return 'Android phone';
+  if (s.surfaceKind === 'desktop') return 'Desktop';
+  if (s.surfaceKind === 'web') return build?.nativeVersion ? 'Desktop' : 'Browser';
+  return null;
+}
+
+/** Phones and the desktop app keep a developer log to pull; a browser keeps none. */
+function keepsLog(kind: string): boolean {
+  return kind === 'Android phone' || kind === 'Desktop';
+}
+
+interface ReportDevice {
+  item: SurfaceRecord;
+  label: string;
+  build: ClientBuildInfo | undefined;
+  keepsLog: boolean;
+}
 
 /** Fields that carry names or content rather than what happened; dropped from every JSON log line. */
 const DROP_KEYS = new Set([
@@ -186,12 +201,28 @@ export interface ProblemReportDeps {
 export function registerProblemReportRoutes(app: FastifyInstance, deps: ProblemReportDeps): void {
   const now = deps.now ?? Date.now;
 
-  function surfaces(): { item: SurfaceRecord; label: string }[] {
+  /**
+   * The linked devices the server has heard from since it started, by kind. One
+   * linked long ago and never seen since says nothing a report can use.
+   */
+  function surfaces(): ReportDevice[] {
+    const seen = new Map(deps.presence.snapshot().map((p) => [p.surfaceId, p] as const));
     const linked = deps.registry
       .listSurfaces()
-      .filter((s) => s.revoked !== true && KIND_LABEL[s.surfaceKind] !== undefined)
-      .sort((a, b) => a.issuedAt - b.issuedAt);
-    return numbered(linked, (s) => KIND_LABEL[s.surfaceKind]!);
+      .filter((s) => s.revoked !== true && seen.has(s.surfaceId))
+      .map((s) => ({ s, build: seen.get(s.surfaceId)!.build }))
+      .map(({ s, build }) => ({ s, build, kind: kindOf(s, build) }))
+      .filter(
+        (d): d is { s: SurfaceRecord; build: ClientBuildInfo | undefined; kind: string } =>
+          d.kind !== null,
+      )
+      .sort((a, b) => a.s.issuedAt - b.s.issuedAt);
+    return numbered(linked, (d) => d.kind).map(({ item, label }) => ({
+      item: item.s,
+      label,
+      build: item.build,
+      keepsLog: keepsLog(item.kind),
+    }));
   }
 
   function hosts(): { item: HostRow; label: string }[] {
@@ -209,7 +240,6 @@ export function registerProblemReportRoutes(app: FastifyInstance, deps: ProblemR
   app.get(
     '/api/problem-report',
     authed(deps.registry, async (_req, reply, auth) => {
-      const builds = new Map(deps.presence.snapshot().map((p) => [p.surfaceId, p.build] as const));
       const loggingOn = deps.deviceLogs.enabled();
       const devices = surfaces();
       const hostRows = hosts();
@@ -220,14 +250,15 @@ export function registerProblemReportRoutes(app: FastifyInstance, deps: ProblemR
           version: item.version,
           nativeVersion: null,
         })),
-        ...devices.map(({ item, label }) => {
-          const b = builds.get(item.surfaceId);
-          return { label, version: b?.version ?? null, nativeVersion: b?.nativeVersion ?? null };
-        }),
+        ...devices.map(({ label, build }) => ({
+          label,
+          version: build?.version ?? null,
+          nativeVersion: build?.nativeVersion ?? null,
+        })),
       ];
       const sources: ReportSource[] = [
         ...devices
-          .filter(({ item }) => KEEPS_LOG.has(item.surfaceKind))
+          .filter((d) => d.keepsLog)
           .map(({ item, label }) => {
             const unavailable = !loggingOn
               ? 'Developer logging is off'
@@ -278,9 +309,7 @@ export function registerProblemReportRoutes(app: FastifyInstance, deps: ProblemR
       let file: string;
       if (source.startsWith('device:')) {
         const surfaceId = source.slice('device:'.length);
-        const found = surfaces().find(
-          ({ item }) => item.surfaceId === surfaceId && KEEPS_LOG.has(item.surfaceKind),
-        );
+        const found = surfaces().find((d) => d.item.surfaceId === surfaceId && d.keepsLog);
         if (!found)
           return reply.code(404).send({ error: 'no_such_source', message: 'no such device' });
         if (!deps.deviceLogs.live(auth.accountId, surfaceId)) {
