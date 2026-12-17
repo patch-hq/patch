@@ -11,6 +11,7 @@ import { __forgetUsageStats, setUsageStatsEnabled, usageStatsEnabled } from '../
 import { store } from '../src/lib/credential';
 
 afterEach(() => {
+  delete process.env['EXPO_PUBLIC_PATCH_TELEMETRY_URL'];
   stopAppEventSinks();
   clearProblems();
   store().remove('patch.usageStats.v1');
@@ -50,6 +51,7 @@ describe('app events', () => {
   });
 
   it('events are counted once stats are on', () => {
+    process.env['EXPO_PUBLIC_PATCH_TELEMETRY_URL'] = 'https://collector.example';
     startAppEventSinks();
     setUsageStatsEnabled(true);
     emitAppEvent({ type: 'dictation.started', engine: 'whisper' });
