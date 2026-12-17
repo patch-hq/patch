@@ -10,6 +10,7 @@ import {
   leadsFor,
   listStatement,
   partsOf,
+  COUNT_IDS_STATEMENT,
   COUNT_STATEMENT,
   type Lead,
   type Part,
@@ -17,6 +18,7 @@ import {
   type SortBy,
   type Value,
 } from './roster-query.js';
+import { BEYOND, type Key } from './roster-keys.js';
 
 /** A section is counted up to this many chats; past it the answer is "this many or more". */
 export const COUNT_CAP = 10_000;
@@ -26,6 +28,9 @@ const S = defineStatements('roster', {
   put: `INSERT INTO chats (chat_id, row_json) VALUES (:chatId, :json)
     ON CONFLICT (chat_id) DO UPDATE SET row_json = excluded.row_json`,
   remove: 'DELETE FROM chats WHERE chat_id = :chatId',
+  nextFolder: 'SELECT folder FROM chats WHERE folder > :after ORDER BY folder LIMIT 1',
+  newestIn: `SELECT host_id, last_updated FROM chats
+    WHERE folder = :folder AND state = :state ORDER BY last_updated DESC LIMIT 1`,
 });
 
 type Row = Record<string, unknown> & { chatId: string };
@@ -49,6 +54,8 @@ export interface Cursor {
 
 export interface ListAsk {
   query: Pick<ChatQuery, 'section' | 'filters' | 'sort'>;
+  /** Only these chats: what the search found. */
+  chatIds: string[] | null;
   limit: number;
   cursor: Cursor | null;
   now: number;
@@ -115,14 +122,12 @@ function sortOf(sort: ChatSort | undefined): {
   return { by: s.by, dir: s.dir ?? 'desc', pinnedFirst: s.pinnedFirst === true };
 }
 
-/** The sentinel a first key is bounded by when there is no cursor, so the seek bound never excludes a row. */
-const UNBOUNDED = { desc: Number.MAX_SAFE_INTEGER, asc: Number.MIN_SAFE_INTEGER };
-
-function cursorParams(phase: Phase, dir: 'asc' | 'desc', cursor: Cursor | null): Params {
+/** With no cursor the first key is bounded by what lies beyond every value, so the seek never excludes a row. */
+function cursorParams(keys: Key[], cursor: Cursor | null): Params {
   const params: Params = { hasCursor: cursor ? 1 : 0 };
-  const width = 8;
-  for (let i = 0; i < width; i++) params[`k${i}`] = cursor?.key[i] ?? null;
-  if (!cursor) params.k0 = phase === 'pinned' ? null : UNBOUNDED[dir];
+  keys.forEach((k, i) => {
+    params[`k${i}`] = cursor?.key[i] ?? (i === 0 ? BEYOND[k.kind][k.dir] : null);
+  });
   return params;
 }
 
@@ -133,6 +138,7 @@ function leadsOf(
   phase: Phase,
 ): Array<[Lead, Params]> {
   const f = ask.query.filters;
+  if (ask.chatIds) return [['ids', { ids: JSON.stringify(ask.chatIds) }]];
   if (!leadsFor(by, dir, phase)) return [['state', {}]];
   if (f?.folders) return f.folders.map((folder): [Lead, Params] => ['folder', { folder }]);
   if (typeof f?.automation === 'object') {
@@ -161,7 +167,7 @@ function phaseRows(
       const params = {
         ...filterParams(ask.query.filters),
         ...partParams(part, ask.now),
-        ...cursorParams(phase, dir, cursor),
+        ...cursorParams(keys, cursor),
         ...leadParams,
         n: need,
       };
@@ -225,17 +231,48 @@ export const ROSTER = defineOps('roster', {
   },
 
   /** The chats the query matches, counted up to the cap. */
-  count: (tx, ask: Pick<ListAsk, 'query' | 'now'>): { count: number; capped: boolean } => {
+  count: (
+    tx,
+    ask: Pick<ListAsk, 'query' | 'chatIds' | 'now'>,
+  ): { count: number; capped: boolean } => {
     const ids = new Set<unknown>();
+    const statement = ask.chatIds ? COUNT_IDS_STATEMENT : COUNT_STATEMENT;
     for (const part of partsOf(ask.query)) {
       const params = {
         ...filterParams(ask.query.filters),
         ...partParams(part, ask.now),
+        ids: ask.chatIds ? JSON.stringify(ask.chatIds) : null,
         n: COUNT_CAP + 1,
       };
-      for (const r of tx.all(COUNT_STATEMENT, bind(sqlOf(COUNT_STATEMENT), params)))
-        ids.add(r.chat_id);
+      for (const r of tx.all(statement, bind(sqlOf(statement), params))) ids.add(r.chat_id);
     }
     return { count: Math.min(ids.size, COUNT_CAP), capped: ids.size > COUNT_CAP };
+  },
+
+  /**
+   * One row per folder that holds a chat that is not deleted or a special thread, with its newest chat's time
+   * and host, newest first. It steps from folder to folder through an index, so it costs the folders there
+   * are, however many chats they hold.
+   */
+  folders: (tx): Array<{ folder: string; hostId: string; lastUpdated: number }> => {
+    const found: Array<{ folder: string; hostId: string; lastUpdated: number }> = [];
+    for (let after = ''; ; ) {
+      const next = tx.get(S.nextFolder, { after });
+      if (next === undefined) break;
+      const folder = next.folder as string;
+      after = folder;
+      const newest = (['normal', 'hidden', 'archived'] as const)
+        .map((state) => tx.get(S.newestIn, { folder, state }))
+        .filter((r) => r !== undefined)
+        .sort((a, b) => (b.last_updated as number) - (a.last_updated as number))[0];
+      if (newest) {
+        found.push({
+          folder,
+          hostId: newest.host_id as string,
+          lastUpdated: newest.last_updated as number,
+        });
+      }
+    }
+    return found.sort((a, b) => b.lastUpdated - a.lastUpdated || a.folder.localeCompare(b.folder));
   },
 });

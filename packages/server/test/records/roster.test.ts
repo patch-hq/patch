@@ -162,6 +162,49 @@ describe('Roster', () => {
     }
   });
 
+  it('restricts a query to the chats a search found, in the order the query asks for', async () => {
+    const { roster, rows } = await seeded();
+    const found = rows.filter((_, i) => i % 7 === 0).map((c) => c.chatId);
+    for (const query of [
+      { section: 'all' },
+      { section: 'archived', sort: { by: 'name', dir: 'asc' } },
+      { section: ['active', 'hidden'], sort: { by: 'updated', pinnedFirst: true } },
+    ] as ChatQuery[]) {
+      const want = expected(rows, query).filter((id) => found.includes(id));
+      const got: string[] = [];
+      let cursor: string | undefined;
+      do {
+        const page = await roster.list(query, {
+          limit: 6,
+          chatIds: found,
+          ...(cursor ? { cursor } : {}),
+        });
+        got.push(...page.chats.map((c) => c.chatId));
+        cursor = page.next ?? undefined;
+      } while (cursor);
+      expect(got, JSON.stringify(query)).toEqual(want);
+      expect((await roster.count(query, found)).count).toBe(want.length);
+    }
+  });
+
+  it('lists the folders that hold a live chat, newest first, as the registry did', async () => {
+    const { roster, rows } = await seeded();
+    const live = rows.filter((c) => c.status !== 'deleted' && c.chatId !== special);
+    const newest = new Map<string, number>();
+    for (const c of live) newest.set(c.folder, Math.max(newest.get(c.folder) ?? -1, c.lastUpdated));
+    const folders = await roster.folders();
+    expect(folders.map((f) => [f.folder, f.lastUpdated])).toEqual(
+      [...newest].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])),
+    );
+    for (const f of folders) {
+      expect(
+        live.some(
+          (c) => c.folder === f.folder && c.lastUpdated === f.lastUpdated && c.hostId === f.hostId,
+        ),
+      ).toBe(true);
+    }
+  });
+
   it('refuses a sort by relevance, which belongs to the search', async () => {
     const { roster } = await seeded();
     await expect(
