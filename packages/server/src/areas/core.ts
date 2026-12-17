@@ -21,6 +21,8 @@ import { Registry } from '../registry.js';
 import { DeviceNetworks } from '../device-networks.js';
 import { lookupIp } from '../ip-geo.js';
 import { registerVoiceAppGuard } from '../http/voice-app-guard.js';
+import { settleCutover } from '../storage-boot.js';
+import { openStore, type Store } from '../store.js';
 import { SurfaceConnections } from './connections.js';
 
 const PRESENCE_SWEEP_INTERVAL_MS = 5_000;
@@ -48,13 +50,15 @@ export interface CoreArea {
   /** The account's read mark per chat; one source of unread for every surface. */
   readMarks: ReadMarkStore;
   chatLogStore: ChatLogStore;
+  /** The account's database: the record, the roster and search. */
+  store: Store;
   hostIngest: HostIngest;
   hostInbox: HostInbox;
   hostLink: HostLink;
 }
 
 /** What every other area stands on: identity, the account's data folder, the surfaces and the host link. */
-export function buildCoreArea(app: FastifyInstance, opts: BuildOptions): CoreArea {
+export async function buildCoreArea(app: FastifyInstance, opts: BuildOptions): Promise<CoreArea> {
   const log = app.log as unknown as Logger;
   const registry = opts.registry ?? (opts.dataDir ? Registry.load(opts.dataDir) : null);
   if (!registry) throw new Error('build(): either registry or dataDir is required');
@@ -73,6 +77,10 @@ export function buildCoreArea(app: FastifyInstance, opts: BuildOptions): CoreAre
   const idGenerator = opts.idGenerator ?? ((): string => ulid());
   const secret =
     opts.internalToken && opts.internalToken.length >= 16 ? opts.internalToken : undefined;
+
+  const store = await openStore({ accountDir, logger: log, now });
+  app.addHook('onClose', async () => store.close());
+  await settleCutover(store, { accountDir, logger: log });
 
   const presence = new PresenceTracker();
   // Nothing else ages a silent surface to `stale`, so /api/presence would call it online forever.
@@ -187,6 +195,7 @@ export function buildCoreArea(app: FastifyInstance, opts: BuildOptions): CoreAre
     chatRegistry,
     readMarks,
     chatLogStore,
+    store,
     hostIngest,
     hostInbox,
     hostLink,

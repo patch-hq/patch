@@ -7794,6 +7794,10 @@ export const PatchHostLogResponseEvent = z
   .strict();
 export type PatchHostLogResponseEvent = z.infer<typeof PatchHostLogResponseEvent>;
 
+/** A listing is a page: a request that names no `limit` gets this many chats and no way to ask for more. */
+export const LIST_CHATS_DEFAULT_LIMIT = 200;
+export const LIST_CHATS_MAX_LIMIT = 500;
+
 export const PatchListChatsRequestEvent = z
   .object({
     type: z.literal('patch.list_chats.request'),
@@ -7806,6 +7810,10 @@ export const PatchListChatsRequestEvent = z
      * included (the roster a call or the Manager starts with).
      */
     scope: z.enum(['archived', 'all', 'open']).optional(),
+    /** Chats per page, up to `LIST_CHATS_MAX_LIMIT`. Omitted: one page of `LIST_CHATS_DEFAULT_LIMIT`, and no `next`. */
+    limit: z.number().int().min(1).max(LIST_CHATS_MAX_LIMIT).optional(),
+    /** The `next` of the previous page. */
+    cursor: z.string().min(1).optional(),
   })
   .strict();
 export type PatchListChatsRequestEvent = z.infer<typeof PatchListChatsRequestEvent>;
@@ -7815,6 +7823,8 @@ export const PatchListChatsResponseEvent = z
     type: z.literal('patch.list_chats.response'),
     sourceChatId: z.string().min(1),
     chatCount: z.number().int().nonnegative(),
+    /** Pass as `cursor` for the page after this one. Only sent to a request that gave `limit`; absent on the last page. */
+    next: z.string().min(1).optional(),
     /**
      * Every listed chat names the host it lives on. Without this the caller
      * gets a flat list of ids it cannot address: `patch_send_to` and

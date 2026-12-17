@@ -10,7 +10,7 @@
 // its record, for `text`); no host is asked.
 import type { FastifyInstance } from 'fastify';
 import { BulkRequest, ChatQueryRequest, voiceAppChatRow, type ChatSection } from '@patch/wire';
-import type { ChatSummary } from './chat-registry.js';
+import type { ChatSummary } from './chat-summary.js';
 import type { Registry } from './registry.js';
 import { authed } from './http/authed.js';
 import { runBulk, type BulkDeps } from './chat-bulk.js';

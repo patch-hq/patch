@@ -3,7 +3,8 @@
 // returned for every combination a client could ask for.
 import { describe, it, expect } from 'vitest';
 import { isReservedSpecialThread, SNOOZE_UNTIL_COMPLETE, type ChatQuery } from '@patch/wire';
-import { ChatRegistry, type ChatSummary } from '../src/chat-registry.js';
+import { ChatRegistry } from '../src/chat-registry.js';
+import type { ChatSummary } from '../src/chat-summary.js';
 import { ordered, rankOf, rankRows } from '../src/chat-query.js';
 import { parseListParams } from '../src/chat-list-params.js';
 import { listChats } from './helpers/list-chats.js';

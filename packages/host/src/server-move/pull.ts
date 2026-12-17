@@ -85,9 +85,9 @@ async function pullFile(o: PullOptions, e: ServerMoveManifestEntry, attempt = 1)
       hash.update(chunk as Buffer);
   }
   const fh = await open(part, offset > 0 ? 'r+' : 'w', 0o600);
+  const inflight: Array<Promise<Buffer>> = [];
   try {
     const ahead = o.readAhead ?? 4;
-    const inflight: Array<Promise<Buffer>> = [];
     let next = offset;
     const fill = (): void => {
       while (inflight.length < ahead && next < e.size) {
@@ -106,6 +106,8 @@ async function pullFile(o: PullOptions, e: ServerMoveManifestEntry, attempt = 1)
     }
     await fh.sync();
   } finally {
+    // The chunks still on their way are not wanted once one has failed; their own failures are not news.
+    for (const pending of inflight) pending.catch(() => undefined);
     await fh.close();
   }
   if (hash.digest('hex') !== e.sha256) {

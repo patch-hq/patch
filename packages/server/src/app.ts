@@ -22,6 +22,7 @@ import { buildMoveArea } from './areas/move.js';
 import { buildNotificationsArea } from './areas/notifications.js';
 import { buildSettingsArea } from './areas/settings.js';
 import { buildSupportArea } from './areas/support.js';
+import { buildBackupArea } from './areas/backup.js';
 import { buildServerInfoArea } from './areas/server-info.js';
 import { buildUpdatesArea } from './areas/updates.js';
 import { buildVoiceArea } from './areas/voice.js';
@@ -55,6 +56,7 @@ import type { BatchStore } from './batch/store.js';
 import type { BatchNotifier } from './notifications/batch.js';
 import type { ManagerFinishedCollector } from './manager-finished.js';
 import type { ChatLogStore } from './chat-log-store.js';
+import type { Store } from './store.js';
 import type { HostInbox } from './host-inbox.js';
 import type { IssueFiler } from './issue-filer.js';
 import type { GeoResult } from './ip-geo.js';
@@ -175,6 +177,7 @@ export interface BuiltApp {
   managerFinished: ManagerFinishedCollector;
   /** The server's log of each chat's transcript. */
   chatLogStore: ChatLogStore;
+  store: Store;
   /** What is owed to each host: messages not yet acknowledged. */
   hostInbox: HostInbox;
   issueFiler: IssueFiler;
@@ -199,7 +202,7 @@ export { SCREEN_PAGE_CSP } from './areas/web.js';
 export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   const { app, logging } = await createServer(opts);
 
-  const core = buildCoreArea(app, opts);
+  const core = await buildCoreArea(app, opts);
   const settings = buildSettingsArea(app, opts, core);
   const web = await buildWebArea(app, opts);
   const drafts = buildDraftsArea(app, opts, core, settings);
@@ -228,7 +231,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   });
   buildMoveArea(app, opts, core, { hub });
   buildUpdatesArea(app, core, { hub, downloads, web });
-  buildServerInfoArea(app, core);
+  buildServerInfoArea(app, core, buildBackupArea(app, core, settings, notifications.notify));
   const voice = buildVoiceArea(app, opts, core, { hub, devices, managerHome: manager.managerHome });
   buildChatsArea(app, opts, core, { hub, settings, drafts, artifacts });
   buildAccountsArea(app, opts, core, { settings });
@@ -274,6 +277,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     batchNotifier: notifications.batchNotifier,
     managerFinished: manager.managerFinished,
     chatLogStore: core.chatLogStore,
+    store: core.store,
     hostInbox: core.hostInbox,
     issueFiler,
     checkVoiceFirmware: () => devices.control.checkFirmware(),

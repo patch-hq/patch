@@ -2,7 +2,7 @@
 // registry's chat map is a `SectionWatchedMap`: every write, from whichever
 // path, is compared with the row it replaces, so the answer to "did a chat
 // change section" has one owner and no writer can forget to ask it.
-import type { ChatSummary } from './chat-registry.js';
+import type { ChatSummary } from './chat-summary.js';
 import { inSection, type QueryClock } from './chat-query.js';
 
 const COLD_SECTIONS = ['deleted', 'archived', 'hidden', 'snoozed'] as const;

@@ -2,7 +2,8 @@
 // cost of a page at the size of a real account (spec/04 § Chat query).
 import { describe, it, expect } from 'vitest';
 import type { ChatQuery } from '@patch/wire';
-import { ChatRegistry, type ChatSummary } from '../src/chat-registry.js';
+import { ChatRegistry } from '../src/chat-registry.js';
+import type { ChatSummary } from '../src/chat-summary.js';
 import type { ChatLogStore } from '../src/chat-log-store.js';
 import { searchStore } from './helpers/search-store.js';
 import { pageOf, resolveQuery, type QueryDeps } from '../src/chat-query-run.js';

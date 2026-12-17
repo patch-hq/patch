@@ -12,7 +12,8 @@ import {
   type ChatSearchSection,
 } from '@patch/wire';
 import type { ChatLogStore } from './chat-log-store.js';
-import type { ChatRegistry, ChatSummary } from './chat-registry.js';
+import type { ChatRegistry } from './chat-registry.js';
+import type { ChatSummary } from './chat-summary.js';
 import { inSection } from './chat-query.js';
 import { matchText, parseText } from './chat-text-match.js';
 

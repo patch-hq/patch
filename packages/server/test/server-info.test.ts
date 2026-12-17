@@ -53,6 +53,14 @@ describe('/api/server', () => {
     expect(body.machine).not.toBe('');
     expect(body.dataBytes).toBeGreaterThan(0);
   });
+
+  it('reports the backup: on, with no snapshot yet', async () => {
+    const { app, auth } = await boot();
+    const { backup } = (
+      await app.inject({ method: 'GET', url: '/api/server', headers: auth })
+    ).json();
+    expect(backup).toMatchObject({ enabled: true, onDataDisk: true });
+  });
 });
 
 describe('directoryBytes', () => {

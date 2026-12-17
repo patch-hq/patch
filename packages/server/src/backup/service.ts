@@ -24,7 +24,8 @@ export interface BackupServiceDeps {
 
 export class BackupService {
   private timer: NodeJS.Timeout | null = null;
-  private running = false;
+  private running: Promise<void> | null = null;
+  private stopped = false;
 
   constructor(private readonly deps: BackupServiceDeps) {}
 
@@ -36,9 +37,12 @@ export class BackupService {
     this.tick();
   }
 
-  stop(): void {
+  /** Resolves once a snapshot under way has finished, so nothing is left half written when the server closes. */
+  async stop(): Promise<void> {
+    this.stopped = true;
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
+    await this.running?.catch(() => undefined);
   }
 
   private tick(): void {
@@ -55,6 +59,7 @@ export class BackupService {
   }
 
   private arm(ms: number): void {
+    if (this.stopped) return;
     this.timer = setTimeout(() => this.tick(), ms);
     this.timer.unref();
   }
@@ -65,9 +70,16 @@ export class BackupService {
   }
 
   /** One snapshot now. A failure is recorded, announced and rethrown; it is never swallowed. */
-  async run(): Promise<void> {
-    if (this.running) throw new Error('a backup is already running');
-    this.running = true;
+  run(): Promise<void> {
+    if (this.running) return Promise.reject(new Error('a backup is already running'));
+    const done = this.snapshot().finally(() => {
+      this.running = null;
+    });
+    this.running = done;
+    return done;
+  }
+
+  private async snapshot(): Promise<void> {
     const { deps } = this;
     const settings = deps.settings();
     const target: SnapshotTarget = {
@@ -95,8 +107,6 @@ export class BackupService {
         message: `Backup failed: ${message}`,
       });
       throw error;
-    } finally {
-      this.running = false;
     }
   }
 }

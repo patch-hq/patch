@@ -2,7 +2,7 @@
 // pasted chat id, or a message said in it. Structured filters narrow the
 // candidates first (`chat-query.ts`).
 import { parseSearchQuery } from '@patch/wire';
-import type { ChatSummary } from './chat-registry.js';
+import type { ChatSummary } from './chat-summary.js';
 import type { ChatMessageMatches, ChatSearchIndex } from './chat-search-index.js';
 
 export interface TextMatch {

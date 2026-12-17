@@ -6,7 +6,8 @@
 import { parseText, matchText } from './chat-text-match.js';
 import type { ChatQuery } from '@patch/wire';
 import type { ChatLogStore } from './chat-log-store.js';
-import type { ChatRegistry, ChatSummary } from './chat-registry.js';
+import type { ChatRegistry } from './chat-registry.js';
+import type { ChatSummary } from './chat-summary.js';
 import { rankOf, rankRows, type Relevance } from './chat-query.js';
 import { decodeCursor, encodeCursor } from './chat-query-cursor.js';
 

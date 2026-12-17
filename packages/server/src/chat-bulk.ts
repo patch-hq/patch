@@ -10,7 +10,7 @@ import type {
   BulkTarget,
   BulkTotalMismatch,
 } from '@patch/wire';
-import type { ChatSummary } from './chat-registry.js';
+import type { ChatSummary } from './chat-summary.js';
 import {
   archiveChat,
   deleteChat,

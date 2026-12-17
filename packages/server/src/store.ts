@@ -1,0 +1,54 @@
+// What the server keeps for an account: the record, the roster and search, over one database. Callers hold the
+// Store and never a database, a worker or a file.
+
+import { join } from 'node:path';
+import type { Logger } from 'pino';
+import { Database, exitOnFatal } from './db/database.js';
+import { MIGRATION_MODULES } from './migration/modules.js';
+import { RecordStore } from './record-store.js';
+import { Roster } from './roster.js';
+import { Search } from './search.js';
+
+const ext = import.meta.url.slice(import.meta.url.lastIndexOf('.'));
+const SEARCH_MODULE = new URL(`./db/search-ops${ext}`, import.meta.url).href;
+
+/** Every module a worker of the account database loads. */
+export const STORE_MODULES = [...MIGRATION_MODULES, SEARCH_MODULE];
+
+export const DATABASE_FILE = 'patch.db';
+/** Where blob bodies live, under the account folder. The migration and the backup read the same place. */
+export const BLOBS_DIR = join('chat-logs', 'blobs');
+
+export interface Store {
+  readonly db: Database;
+  readonly records: RecordStore;
+  readonly roster: Roster;
+  readonly search: Search;
+  close(): Promise<void>;
+}
+
+export interface StoreOptions {
+  accountDir: string;
+  logger: Logger;
+  now?: () => number;
+}
+
+/** Opens the account's database, creating or upgrading it. A worker that dies stops the process. */
+export async function openStore(opts: StoreOptions): Promise<Store> {
+  const db = await Database.open({
+    path: join(opts.accountDir, DATABASE_FILE),
+    modules: STORE_MODULES,
+    onFatal: exitOnFatal(opts.logger),
+  });
+  return {
+    db,
+    records: new RecordStore({
+      db,
+      blobDir: join(opts.accountDir, BLOBS_DIR),
+      logger: opts.logger.child({ component: 'records' }),
+    }),
+    roster: new Roster(db, opts.now),
+    search: new Search(db),
+    close: () => db.close(),
+  };
+}

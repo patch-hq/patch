@@ -8,7 +8,8 @@ import { markAway } from './helpers/hostAway.js';
 import { listChats } from './helpers/list-chats.js';
 import { describe, it, expect } from 'vitest';
 import type { WireEvent } from '@patch/wire';
-import { ChatRegistry, type ChatSummary } from '../src/chat-registry.js';
+import { ChatRegistry } from '../src/chat-registry.js';
+import type { ChatSummary } from '../src/chat-summary.js';
 import { hostSnapshot, turnEnded, turnStarted } from './support/turn-facts.js';
 
 function silentLogger() {

@@ -23,6 +23,8 @@ export interface NotificationsArea {
   chatCompletionNotifier: ChatCompletionNotifier;
   batchStore: BatchStore;
   batchNotifier: BatchNotifier;
+  /** Raises something the server itself has to say, on the bell and to the devices that should hear it. */
+  notify(event: NotifyEvent): void;
 }
 
 /**
@@ -227,5 +229,12 @@ export function buildNotificationsArea(
     });
   }
 
-  return { router, callOrchestrator, chatCompletionNotifier, batchStore, batchNotifier };
+  return {
+    router,
+    callOrchestrator,
+    chatCompletionNotifier,
+    batchStore,
+    batchNotifier,
+    notify: (event) => routeNotify(event, false),
+  };
 }
