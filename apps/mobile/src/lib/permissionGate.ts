@@ -10,9 +10,11 @@ import { getRecordingPermissionsAsync, requestRecordingPermissionsAsync } from '
 import * as Notifications from 'expo-notifications';
 import { Camera } from 'expo-camera';
 import * as ImagePicker from 'expo-image-picker';
+import { AppState } from 'react-native';
 import { create } from 'zustand';
+import { canRingFullScreen, openFullScreenSettings } from './ringModule';
 
-type PermissionKind = 'microphone' | 'camera' | 'notifications' | 'photos';
+type PermissionKind = 'microphone' | 'camera' | 'notifications' | 'photos' | 'fullScreen';
 
 export const PERMISSION_EXPLAINERS: Record<PermissionKind, { title: string; body: string }> = {
   microphone: {
@@ -30,6 +32,11 @@ export const PERMISSION_EXPLAINERS: Record<PermissionKind, { title: string; body
   notifications: {
     title: 'Notifications',
     body: 'Patch sends a notification when a chat needs you or has finished, so you can leave it running.',
+  },
+  // spec/15 § Ringing full screen: asked when agent calls are turned on.
+  fullScreen: {
+    title: 'Turn on agent calls',
+    body: 'Android needs to let Patch ring full screen, like a phone call.',
   },
 };
 
@@ -55,7 +62,29 @@ async function isGranted(kind: PermissionKind): Promise<boolean> {
       return (await Notifications.getPermissionsAsync()).granted;
     case 'photos':
       return (await ImagePicker.getMediaLibraryPermissionsAsync()).granted;
+    case 'fullScreen':
+      return canRingFullScreen();
   }
+}
+
+/**
+ * Android has no dialog for ringing full screen: it is a switch on a settings
+ * page. Open it, and read the answer when the user comes back to Patch.
+ */
+async function askFullScreen(): Promise<boolean> {
+  const back = new Promise<void>((resolve) => {
+    let left = false;
+    const sub = AppState.addEventListener('change', (s) => {
+      if (s !== 'active') left = true;
+      else if (left) {
+        sub.remove();
+        resolve();
+      }
+    });
+  });
+  await openFullScreenSettings();
+  await back;
+  return canRingFullScreen();
 }
 
 async function requestOs(kind: PermissionKind): Promise<boolean> {
@@ -68,6 +97,8 @@ async function requestOs(kind: PermissionKind): Promise<boolean> {
       return (await Notifications.requestPermissionsAsync()).granted;
     case 'photos':
       return (await ImagePicker.requestMediaLibraryPermissionsAsync()).granted;
+    case 'fullScreen':
+      return askFullScreen();
   }
 }
 

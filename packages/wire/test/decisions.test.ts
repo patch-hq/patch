@@ -9,6 +9,11 @@ import {
   parseDecisionTurn,
   ChatStateEvent,
   ChatDecisionRequestEvent,
+  DecisionView,
+  FEATURE_OFFERS,
+  FEATURE_OFFER_KEYS,
+  OFFER_LABELS,
+  offerAccepted,
 } from '../src/index.js';
 
 describe('DecisionCardInput', () => {
@@ -281,5 +286,31 @@ describe('wire events', () => {
         action: 'maybe',
       }).success,
     ).toBe(false);
+  });
+});
+
+describe('feature offers (spec/09 § Offering a feature that is off)', () => {
+  const card = { offer: 'agentCalls', labels: OFFER_LABELS } as const;
+
+  it('Turn on accepts the offer; Not now, a dismissal or a plain card do not', () => {
+    expect(offerAccepted(card, { action: 'answer', picks: ['Turn on'] })).toBe(true);
+    expect(offerAccepted(card, { action: 'answer', picks: ['Not now'] })).toBe(false);
+    expect(offerAccepted(card, { action: 'dismiss' })).toBe(false);
+    expect(offerAccepted({ labels: OFFER_LABELS }, { action: 'answer', picks: ['Turn on'] })).toBe(
+      false,
+    );
+  });
+
+  it('every offer names an account setting and a question', () => {
+    for (const key of FEATURE_OFFER_KEYS) {
+      expect(FEATURE_OFFERS[key].setting).toBeTruthy();
+      expect(FEATURE_OFFERS[key].title).toMatch(/\?$/);
+    }
+  });
+
+  it('a card carries its offer, and one without it is still a card', () => {
+    const base = { id: 'd1', kind: 'yesno', title: 'Let agents call you?', createdAt: 1 };
+    expect(DecisionView.parse({ ...base, offer: 'agentCalls' }).offer).toBe('agentCalls');
+    expect(DecisionView.parse(base).offer).toBeUndefined();
   });
 });

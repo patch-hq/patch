@@ -1,0 +1,35 @@
+.sysbar { display:flex; justify-content:space-between; padding:8px 18px; font-size:13px; color:inherit; }
+/* 1 · locked: Patch's own full-screen ringing screen */
+.lock { height:100%; display:flex; flex-direction:column; background:#14130f; color:#efede9; max-width:480px; margin:0 auto; }
+.lock .who { flex:1; display:flex; flex-direction:column; align-items:center; padding:64px 28px 0; text-align:center; }
+.lock .ico { width:84px; height:84px; border-radius:24px; background:#46802f; display:grid; place-items:center; font:600 38px/1 Fraunces, Georgia, serif; color:#fff; }
+.lock .name { margin-top:22px; font:500 30px/1.2 Fraunces, Georgia, serif; }
+.lock .sub { margin-top:6px; font-size:15px; color:#928d84; }
+.lock .why { margin-top:28px; font-size:17px; line-height:1.45; color:#c6c2ba; max-width:340px; }
+.lock .btns { display:flex; justify-content:space-around; padding:0 40px 72px; }
+.lock .b { display:flex; flex-direction:column; align-items:center; gap:10px; font-size:14px; color:#c6c2ba; }
+.lock .c { width:72px; height:72px; border-radius:50%; display:grid; place-items:center; }
+.lock .dec { background:#c8432c; } .lock .ans { background:#3f8f3a; }
+/* 2 · in use: Android's CallStyle heads-up over whatever is open */
+.under { height:100%; max-width:480px; margin:0 auto; background:#e9e6f2; position:relative; overflow:hidden; }
+.under .fake { padding:70px 18px; display:flex; flex-direction:column; gap:14px; opacity:.55; }
+.under .fake div { height:56px; border-radius:14px; background:#d7d2e6; }
+.hu { position:absolute; top:34px; left:10px; right:10px; background:#fdfbff; color:#1b1b1f; border-radius:26px; padding:16px 16px 14px; box-shadow:0 6px 24px rgba(0,0,0,.18); }
+.hu .top { display:flex; gap:12px; align-items:center; }
+.hu .ico { width:40px; height:40px; border-radius:50%; background:#46802f; color:#fff; display:grid; place-items:center; font:600 18px/1 Fraunces, Georgia, serif; }
+.hu .app { font-size:12px; color:#5d5e66; }
+.hu .t { font-size:16px; font-weight:600; }
+.hu .x { font-size:14px; color:#46464f; margin-top:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.hu .acts { display:flex; gap:10px; margin-top:14px; }
+.hu .acts span { flex:1; text-align:center; padding:11px 0; border-radius:999px; color:#fff; font-weight:600; font-size:14px; }
+.hu .acts .d { background:#c8432c; } .hu .acts .a { background:#3f8f3a; }
+/* 3 · permission */
+.dlg-scrim { position:absolute; inset:0; background:rgba(0,0,0,.38); display:grid; place-items:center; padding:24px; }
+.dlg { background:var(--paper-raised); border-radius:24px; padding:22px 22px 14px; max-width:340px; }
+.dlg h2 { margin:0 0 10px; font:500 21px/1.25 Fraunces, Georgia, serif; }
+.dlg p { margin:0; color:var(--ink2); font-size:15px; }
+.dlg .row { display:flex; justify-content:flex-end; gap:8px; margin-top:18px; }
+.dlg .row span { padding:10px 14px; border-radius:999px; font-weight:500; color:var(--leaf); }
+.dlg .row span.pri { background:var(--leaf); color:var(--on-accent); }
+.allow { padding:6px 12px; border-radius:999px; background:var(--leaf); color:var(--on-accent); font-size:14px; font-weight:500; }
+.warn { font-size:13px; color:var(--red); margin-top:2px; }

@@ -334,14 +334,13 @@ describe('connecting → failed after the timeout', () => {
     expect(playCueMock.mock.calls).toEqual([['reconnected']]);
   });
 
-  it('an agent calling rings until the call is answered or dismissed', () => {
+  it('an agent calling does not ring in the app: the phone rings it natively (incomingRing.ts)', () => {
     loopMock.mockClear();
     useVoiceStore
       .getState()
       .setIncoming({ callId: 'k1', chatId: 'c1', message: undefined, receivedAt: 0 });
-    expect(looping('agent-calling')).toBe(true);
-    useVoiceStore.getState().setIncoming(null);
     expect(looping('agent-calling')).toBe(false);
+    useVoiceStore.getState().setIncoming(null);
   });
 
   it('a setup failure already on screen is not overwritten by the timeout', async () => {

@@ -6,6 +6,7 @@ import pino from 'pino';
 import type { CallCommandEvent, CallRecord } from '@patch/wire';
 import { CallRegistry, type CallLines } from '../src/calls/callRegistry.js';
 import { CallStore } from '../src/calls/callStore.js';
+import { ringOutcomeTurn } from '../src/calls/ringOutcome.js';
 
 const logger = pino({ level: 'silent' });
 const WINDOW = 1_000;
@@ -404,6 +405,40 @@ describe('ringing', () => {
       endReason: 'unanswered',
     });
     expect(calls.snapshot()).toEqual([]);
+  });
+
+  test('ended while it rings, it is declined: from any device, the phone with no app running included', () => {
+    const { calls, emitted } = build();
+    ring(calls);
+    calls.command(cmd({ op: 'end', callId: 'ring-1', surfaceId: 'phone', surfaceKind: 'mobile' }));
+    expect(emitted.at(-1)).toMatchObject({
+      callId: 'ring-1',
+      state: 'ended',
+      endReason: 'declined',
+    });
+    expect(calls.snapshot()).toEqual([]);
+  });
+
+  test('the calling chat is told when its ring is declined or rung out, with what it rang to say', () => {
+    const { calls, changes } = build();
+    ring(calls);
+    calls.command(cmd({ op: 'end', callId: 'ring-1' }));
+    ring(calls, { callId: 'ring-2', message: undefined });
+    vi.advanceTimersByTime(30_000);
+    expect(changes.map(([p, n]) => ringOutcomeTurn(p, n)).filter((t) => t !== null)).toEqual([
+      '[call] The user declined your call. You rang to say: pick up',
+      '[call] Nobody answered your call.',
+    ]);
+  });
+
+  test('an answered call tells the calling chat nothing extra', () => {
+    const { calls, changes } = build();
+    ring(calls);
+    calls.command(cmd({ op: 'accept', callId: 'ring-1' }));
+    calls.command(cmd({ op: 'end', callId: 'ring-1' }));
+    expect(changes.length).toBeGreaterThan(0);
+    expect(changes.every(([p, n]) => ringOutcomeTurn(p, n) === null)).toBe(true);
+    expect(calls.get('ring-1')).toBeUndefined();
   });
 
   test('answered, it is not missed afterwards', () => {

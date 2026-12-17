@@ -20,6 +20,12 @@ export interface PushPayload {
   silent?: boolean;
   /** The sound it plays instead of the ordinary one. */
   sound?: PushSound;
+  /**
+   * Nothing for the OS to draw: the data alone, so the app's own receiver runs
+   * even when the app is not. An agent's call goes this way to a phone that
+   * rings it natively (spec/09 § `patch_call`).
+   */
+  dataOnly?: boolean;
 }
 
 /** Whether a notification is about something that needs the user, not just news. */
@@ -68,12 +74,32 @@ function categoryIdForActions(actions: NotifyActions): string {
  * travels as one JSON string; `priority` lets the phone apply its own on-screen
  * rule (urgent always shows).
  */
+/**
+ * The ring for a phone that rings an agent's call natively: data only, so its
+ * push receiver rings with the app closed, carrying the title and reason the
+ * visible push would have shown.
+ */
+export function nativeRingPayload(event: NotifyEvent): PushPayload {
+  const shown = pushPayload(event);
+  return {
+    ...shown,
+    data: { ...shown.data, title: shown.title, reason: shown.body },
+    dataOnly: true,
+  };
+}
+
+/** Whether a push rings natively on a phone that can: an agent's call it is not answering on its own. */
+export function ringsNatively(event: NotifyEvent): boolean {
+  return event.kind === 'call' && event.autoAnswer !== true;
+}
+
 export function pushPayload(event: NotifyEvent): PushPayload {
   const data: Record<string, string> = { chatId: event.chatId };
   if (event.kind) data['kind'] = event.kind;
   if (event.priority) data['priority'] = event.priority;
   if (event.callId) data['callId'] = event.callId;
   if (event.autoAnswer === true) data['autoAnswer'] = 'true';
+  if (event.callerName) data['callerName'] = event.callerName;
   if (event.deepLink) data['deepLink'] = event.deepLink;
   if (event.hostId) data['hostId'] = event.hostId;
   if (event.actions) {

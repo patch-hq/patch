@@ -95,7 +95,7 @@ android {
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 1
-        versionName "0.3.12"
+        versionName "0.3.13"
 
         buildConfigField "String", "REACT_NATIVE_RELEASE_LEVEL", "\"${findProperty('reactNativeReleaseLevel') ?: 'stable'}\""
     }
@@ -176,6 +176,9 @@ android {
 dependencies {
     // The version of react-native is set by the React Native Gradle Plugin
     implementation("com.facebook.react:react-android")
+
+    // An agent call rings from its push (spec/15 § Incoming call).
+    implementation("com.google.firebase:firebase-messaging:25.0.1")
 
     // A Patch call is a phone call to Android (spec/07 § The call is a phone call).
     implementation("androidx.core:core-telecom:1.1.0")

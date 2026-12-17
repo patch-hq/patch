@@ -21,10 +21,12 @@ import {
   decisionAnswerProblem,
   decisionLabels,
   DECISION_NOTHING_TO_ADD,
+  offerAccepted,
   type DecisionAction,
   type DecisionView,
 } from '@patch/wire';
 import { api } from '../../api/rest';
+import { ensurePermission } from '../../lib/permissionGate';
 import { apiUrl } from '../../config';
 import { useChatStore } from '../../stores/chatStore';
 import { fonts, radii, space, textMin, typography, useTheme } from '../../lib/theme';
@@ -215,6 +217,16 @@ function DecisionCard({
     setError(null);
     setBusy(true);
     try {
+      // Turning agent calls on from an offer asks to ring full screen first, and
+      // leaves the card unanswered if that is refused (spec/09 § Offering a feature).
+      if (
+        card.offer === 'agentCalls' &&
+        offerAccepted(card, action) &&
+        !(await ensurePermission('fullScreen'))
+      ) {
+        setError('Patch can’t ring this phone full screen, so agent calls stay off');
+        return;
+      }
       await api.settleDecision(chatId, card.id, action);
       useDecisionPending.getState().clear(key);
     } catch (e) {
