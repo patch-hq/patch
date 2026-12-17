@@ -2,6 +2,13 @@
 // Drive the SHIPPED Android app on a real Android runtime and assert it works.
 //
 //   node scripts/mobile-surface-smoke.mjs --apk <path> --sha <gitSha> [--avd Pixel_7]
+//   node scripts/mobile-surface-smoke.mjs --voice-apk <path|url> --sha <version|gitSha> [--server <origin>] [--avd Pixel_7]
+//
+// `--voice-apk` adds (or, alone, is) the Patch Voice journey (spec/07 § Voice-only
+// app): install, first run, pair through `patch-voice://pair`, Chats, Settings, a
+// Manager call and End — then it revokes the surface it paired, pass or fail.
+// For it `--sha` is whatever the Settings page stamps for the build under test
+// (the bundle version, e.g. 1.1.3724, or a git sha when the build stamps one).
 //
 // Why this exists.
 //
@@ -142,7 +149,17 @@ export function versionPageIntent(pkg) {
 
 /** `am start` args that cold-start the app on the tab root (where the tab bar is), not on the last open chat. */
 export function homeIntent(pkg) {
-  return ['shell', 'am', 'start', '-S', '-a', 'android.intent.action.VIEW', '-d', 'patch://home', pkg];
+  return [
+    'shell',
+    'am',
+    'start',
+    '-S',
+    '-a',
+    'android.intent.action.VIEW',
+    '-d',
+    'patch://home',
+    pkg,
+  ];
 }
 
 /**
@@ -413,10 +430,200 @@ function summarise(texts) {
   return `[${uniq.slice(0, 12).join(', ')}${uniq.length > 12 ? ', …' : ''}]`;
 }
 
+// ------------------------------------------------- Patch Voice journey (pure)
+
+/**
+ * Patch Voice (spec/07 § Voice-only app): the voice-only build of the phone app,
+ * its own applicationId. The journey drives it the way a person sets it up.
+ */
+export const VOICE_PKG = 'dev.patchhq.voice';
+
+/**
+ * The pairing code (spec/05 § Canonical QR payload) for a server reached
+ * directly: `patch-pair://<host>?nonce=<nonce>[&s=http]`, the form
+ * `encodePairingUri` in @patch/wire writes. Built from the server address the
+ * run was given, never from one baked in here.
+ */
+export function pairingUriFor(server, nonce) {
+  if (typeof nonce !== 'string' || nonce.length === 0) {
+    throw new Error('the server opened a pairing window without a nonce');
+  }
+  const url = new URL(server);
+  const q = new URLSearchParams({ nonce });
+  if (url.protocol === 'http:') q.set('s', 'http');
+  return `patch-pair://${url.host}?${q.toString()}`;
+}
+
+/** `patch-voice://pair?code=<patch-pair:// code, URL-encoded>` — apps/mobile/src/lib/voiceLink.ts. */
+export function voicePairLink(pairingUri) {
+  if (!pairingUri.startsWith('patch-pair://') || !pairingUri.includes('nonce=')) {
+    throw new Error('not a pairing code: expected patch-pair://<host>?nonce=…');
+  }
+  return `patch-voice://pair?code=${encodeURIComponent(pairingUri)}`;
+}
+
+/**
+ * The name Patch Voice pairs under: the phone's `device_name` setting, else its
+ * model (`Device.deviceName ?? Device.modelName` in the app). `settingsOut` is
+ * what `settings get global device_name` printed, which is "null" when unset.
+ */
+export function deviceNameFrom(settingsOut, model) {
+  const name = settingsOut.trim();
+  return name.length > 0 && name !== 'null' ? name : model.trim();
+}
+
+/**
+ * Which paired surfaces are this run's to revoke: voice-app surfaces carrying
+ * the emulator's device name that were not there before it paired. Matches left
+ * from earlier runs are reported, not touched — they are not this run's.
+ */
+export function voiceSurfacesToRevoke({ devices, before, label }) {
+  const mine = devices.filter((d) => d.surfaceKind === 'voice-app' && d.label === label);
+  return {
+    revoke: mine.filter((d) => !before.has(d.surfaceId)).map((d) => d.surfaceId),
+    leftover: mine.filter((d) => before.has(d.surfaceId)).map((d) => d.surfaceId),
+  };
+}
+
+/** The resource ids (React Native testIDs) a `uiautomator dump` shows, without any package prefix. */
+export function resourceIds(xml) {
+  return [...xml.matchAll(/resource-id="([^"]+)"/g)].map((m) => m[1].replace(/^.*\//, ''));
+}
+
+const anyText = (texts, needle) => texts.some((t) => t.includes(needle));
+
+function missing(texts, needles, { ignoreCase = false } = {}) {
+  const fold = (t) => (ignoreCase ? t.toLowerCase() : t);
+  return needles.filter((n) => !texts.some((t) => fold(t).includes(fold(n))));
+}
+
+/**
+ * The bundle version on Patch Voice's Settings: the value beside the "This phone"
+ * row. Read by position, because that row exposes no resource id to find it by.
+ */
+export function voiceBundleVersion(xml) {
+  const texts = visibleText(xml);
+  const at = texts.findIndex((t) => t.trim() === 'This phone');
+  if (at < 0) return null;
+  return (
+    texts
+      .slice(at + 1)
+      .find((t) => /^\d+\.\d+\.\d+$/.test(t.trim()))
+      ?.trim() ?? null
+  );
+}
+
+/** What the app said when it refused to place a call: its "Can’t call…" / "Couldn’t start call" line. */
+export function callRefusal(texts) {
+  return texts.find((t) => /^(?:Can’t call|Couldn’t start call)/.test(t.trim())) ?? null;
+}
+
+/** First run: its name and the way in. */
+export function judgeVoiceFirstRun(xml) {
+  const gone = missing(visibleText(xml), ['Patch Voice', 'Scan a code']);
+  if (gone.length === 0) return { ok: true };
+  return {
+    ok: false,
+    why: `the first-run screen did not paint ${gone.map((g) => `"${g}"`).join(' or ')} — saw ${summarise(visibleText(xml))}`,
+  };
+}
+
+/** Chats: the Manager card (Call, Hands-free) and at least one chat row. */
+export function judgeVoiceChats(xml) {
+  const texts = visibleText(xml);
+  const gone = missing(texts, ['Call', 'Hands-free']);
+  const rows = resourceIds(xml).filter((id) => /^voice-chat-(?!running-)/.test(id));
+  const problems = [];
+  if (gone.length > 0) problems.push(`no Manager card (missing ${gone.join(', ')})`);
+  if (rows.length === 0) problems.push('no chat row');
+  if (problems.length === 0) return { ok: true, rows: rows.length };
+  return { ok: false, why: `Chats painted ${problems.join(' and ')} — saw ${summarise(texts)}` };
+}
+
+/** Settings: Updates, its Check now button, and the server it uses. */
+export function judgeVoiceSettings(xml) {
+  // Section headings are drawn upper-case ("UPDATES", "ACCOUNT"), so case is not the point.
+  const gone = missing(visibleText(xml), ['Updates', 'Check now', 'Server'], { ignoreCase: true });
+  if (gone.length === 0) return { ok: true };
+  return {
+    ok: false,
+    why: `Settings did not paint ${gone.map((g) => `"${g}"`).join(', ')} — saw ${summarise(visibleText(xml))}`,
+  };
+}
+
+/**
+ * The call panel. Live controls (Mute) or the failed state (Retry) both count: an
+ * emulator without an acoustic echo canceller cannot hold a call and says so. End
+ * is in every state. A panel with only End is still connecting, which is not yet
+ * a verdict, so the caller keeps looking.
+ */
+export function judgeVoiceCall(xml) {
+  const texts = visibleText(xml);
+  if (!anyText(texts, 'End')) {
+    const refusal = callRefusal(texts);
+    return {
+      ok: false,
+      why: refusal
+        ? `no call panel: the app refused to place the call and said "${refusal}"`
+        : `no call panel (no End control) — saw ${summarise(texts)}`,
+    };
+  }
+  if (anyText(texts, 'Retry')) return { ok: true, state: 'failed' };
+  if (anyText(texts, 'Mute')) return { ok: true, state: 'live' };
+  return {
+    ok: false,
+    why: `the call panel shows End but neither live controls nor Retry — saw ${summarise(texts)}`,
+  };
+}
+
+/**
+ * Keep reading the screen until `judge` accepts it or `timeoutMs` of waiting has
+ * passed. Counts its own waits rather than reading a clock, so it is testable.
+ */
+export async function waitForScreen({ read, judge, timeoutMs, intervalMs = 2000, wait }) {
+  let waited = 0;
+  for (;;) {
+    const xml = await read();
+    const verdict = judge(xml);
+    if (verdict.ok) return { ...verdict, xml };
+    if (waited >= timeoutMs) return { ...verdict, xml };
+    await wait(intervalMs);
+    waited += intervalMs;
+  }
+}
+
+/**
+ * Logcat for ONE app. The whole log carries every other process on the emulator,
+ * and a crash in one of those is not a verdict on this build. The app's process
+ * ids are read from the log itself (its `Start proc` and crash headers), so a
+ * restart under the run is still covered; lines that name the package count too.
+ */
+export function logForPackage(log, pkg) {
+  const esc = pkg.replace(/\./g, '\\.');
+  const pids = new Set();
+  for (const re of [
+    new RegExp(`Start proc (\\d+):${esc}[/ ]`, 'g'),
+    new RegExp(`Process: ${esc}, PID: (\\d+)`, 'g'),
+  ]) {
+    for (const m of log.matchAll(re)) pids.add(m[1]);
+  }
+  return log
+    .split('\n')
+    .filter((line) => {
+      if (line.includes(pkg)) return true;
+      const pid = /^\S+\s+\S+\s+(\d+)\s+\d+\s+[VDIWEFA]\s/.exec(line)?.[1];
+      return pid !== undefined && pids.has(pid);
+    })
+    .join('\n');
+}
+
 // -------------------------------------------------------------- the driver
 
-const PKG = 'dev.patchhq.app';
-const ACTIVITY = `${PKG}/.MainActivity`;
+const PKG_MAIN = 'dev.patchhq.app';
+const ACTIVITY = `${PKG_MAIN}/.MainActivity`;
+
+/** The package every driver below is about. The voice journey points it at Patch Voice. */
+let PKG = PKG_MAIN;
 
 /**
  * The device every adb call in this file is addressed to.
@@ -887,7 +1094,7 @@ async function resolveApk(apk, credential, fetchImpl = fetch) {
  * not paired to a server yet"). Derived from the APK's own URL — the box that
  * published it is the box under test — or given explicitly for a local file.
  */
-export function pairingLink(credential, apk, server) {
+export function serverOrigin(apk, server) {
   let origin = server;
   if (origin === undefined) {
     try {
@@ -896,11 +1103,15 @@ export function pairingLink(credential, apk, server) {
       throw new Error(`no server to pair against: ${apk} is not a URL — pass --server <origin>`);
     }
   }
-  const bare = origin.replace(/\/$/, '');
+  return origin.replace(/\/$/, '');
+}
+
+export function pairingLink(credential, apk, server) {
+  const bare = serverOrigin(apk, server);
   return `patch://pair?credential=${credential}&server=${encodeURIComponent(bare)}`;
 }
 
-async function run({ apk, sha, avd, credential, server }) {
+async function run({ apk, sha, credential, server }) {
   const apkPath = await resolveApk(apk, credential);
   // A downloaded APK sits in its own mkdtemp dir. Every deploy's smoke used to
   // leave one behind (~96 MB each, in the Mac's $TMPDIR); it goes when the run
@@ -910,7 +1121,6 @@ async function run({ apk, sha, avd, credential, server }) {
     return await drive({
       apkPath,
       sha,
-      avd,
       credential,
       link: pairingLink(credential, apk, server),
     });
@@ -919,9 +1129,8 @@ async function run({ apk, sha, avd, credential, server }) {
   }
 }
 
-async function drive({ apkPath, sha, avd, link }) {
-  const emu = await device(avd);
-  try {
+async function drive({ apkPath, sha, link }) {
+  {
     say(`==> installing ${apkPath}`);
     await uninstall();
     adb('install', '-r', apkPath);
@@ -1093,14 +1302,245 @@ async function drive({ apkPath, sha, avd, link }) {
       failures.push(`${v.why} (${v.count}×): ${v.example}${v.detail ? `\n${v.detail}` : ''}`);
     }
     return failures;
-  } finally {
-    if (emu) {
+  }
+}
+
+// ------------------------------------------------------ Patch Voice journey
+
+async function api(server, credential, method, path, body) {
+  const res = await fetch(`${server}${path}`, {
+    method,
+    headers: {
+      authorization: `Bearer ${credential}`,
+      ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+    },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  if (!res.ok) throw new Error(`${method} ${path}: HTTP ${res.status} ${await res.text()}`);
+  return res.json();
+}
+
+const listDevices = async (server, credential) =>
+  (await api(server, credential, 'GET', '/api/settings')).devices ?? [];
+
+/**
+ * Cold-start Patch Voice at its launcher activity, which the package manager
+ * names (the activity's class lives in the app's namespace, not its applicationId).
+ */
+const launchVoice = () => {
+  const lines = shell(`cmd package resolve-activity --brief ${PKG}`).trim().split('\n');
+  const component = lines.at(-1)?.trim() ?? '';
+  if (!component.startsWith(`${PKG}/`)) {
+    throw new Error(
+      `the package manager names no launcher activity for ${PKG}: ${lines.join(' | ')}`,
+    );
+  }
+  adb('shell', 'am', 'start', '-S', '-n', component);
+};
+
+/** Revoke what this run paired, whatever happened; returns the failures. */
+async function revokeVoiceSurfaces({ server, credential, before, label }) {
+  const failures = [];
+  try {
+    const { revoke, leftover } = voiceSurfacesToRevoke({
+      devices: await listDevices(server, credential),
+      before,
+      label,
+    });
+    if (leftover.length > 0) {
+      say(
+        `==> leaving ${leftover.length} voice-app surface(s) named "${label}" from earlier runs alone`,
+      );
+    }
+    for (const id of revoke) {
+      await api(server, credential, 'POST', '/api/auth/revoke', { id });
+      say(`==> revoked the voice-app surface this run paired (${id})`);
+    }
+    const stillThere = voiceSurfacesToRevoke({
+      devices: await listDevices(server, credential),
+      before,
+      label,
+    }).revoke;
+    if (stillThere.length > 0) {
+      failures.push(
+        `the voice-app surface(s) this run paired are still on the account: ${stillThere.join(', ')}`,
+      );
+    }
+  } catch (err) {
+    failures.push(
+      `could not revoke the voice-app surface this run paired — revoke it by hand: ${err.message}`,
+    );
+  }
+  return failures;
+}
+
+async function driveVoice({ apkPath, sha, credential, server }) {
+  PKG = VOICE_PKG;
+  const failures = [];
+  let before = null;
+  let label = null;
+  try {
+    // Everything below needs the account's surface list, so a server that will
+    // not give it up fails the run before anything is paired.
+    before = new Set((await listDevices(server, credential)).map((d) => d.surfaceId));
+    label = deviceNameFrom(
+      shell('settings get global device_name'),
+      shell('getprop ro.product.model'),
+    );
+
+    const read = () => screen();
+    const wait = ({ judge, timeoutMs }) => waitForScreen({ read, judge, timeoutMs, wait: sleep });
+    const stillThere = () => {
+      const front = foregroundPackage(shell('dumpsys window'));
+      if (front !== PKG) {
+        throw new Error(`${front ?? 'something else'} is in the foreground, not ${PKG}`);
+      }
+    };
+    const press = async (target) => {
+      const why = await tap(await screen(), target);
+      if (why !== null) throw new Error(why);
+    };
+    const need = (verdict, what) => {
+      if (!verdict.ok) throw new Error(`${what}: ${verdict.why}`);
+      return verdict;
+    };
+
+    const steps = [
+      [
+        'first run',
+        async () => {
+          say('==> installing Patch Voice');
+          adb('install', '-r', apkPath);
+          shell(`pm clear ${PKG}`);
+          for (const p of ['RECORD_AUDIO', 'POST_NOTIFICATIONS']) {
+            shell(`pm grant ${PKG} android.permission.${p}`);
+          }
+          adb('logcat', '-c');
+          launchVoice();
+          need(await wait({ judge: judgeVoiceFirstRun, timeoutMs: 60_000 }), 'first run');
+          stillThere();
+        },
+      ],
+      [
+        'pairing',
+        async () => {
+          say('==> pairing');
+          const started = await api(server, credential, 'POST', '/api/auth/pair/start', {});
+          const link = voicePairLink(pairingUriFor(server, started.nonce));
+          adb(
+            'shell',
+            'am',
+            'start',
+            '-a',
+            'android.intent.action.VIEW',
+            '-d',
+            deviceArg(link),
+            PKG,
+          );
+          const chats = need(await wait({ judge: judgeVoiceChats, timeoutMs: 90_000 }), 'Chats');
+          say(`    Chats painted the Manager card and ${chats.rows} chat row(s)`);
+          stillThere();
+        },
+      ],
+      [
+        'settings',
+        async () => {
+          say('==> settings');
+          const versions = [];
+          // The app OTAs on launch and applies on the NEXT one, so the first run
+          // is the APK's own bundle. Give the update the relaunch it is waiting
+          // for, twice, before believing the version it reports.
+          for (let launch = 0; launch < 3; launch++) {
+            if (launch > 0) {
+              launchVoice();
+              need(
+                await wait({ judge: judgeVoiceChats, timeoutMs: 60_000 }),
+                'Chats after relaunch',
+              );
+            }
+            await press('Settings');
+            const page = need(
+              await wait({ judge: judgeVoiceSettings, timeoutMs: 20_000 }),
+              'Settings',
+            );
+            const version = voiceBundleVersion(page.xml);
+            if (version !== null) versions.push(version);
+            if (version?.includes(sha)) break;
+            if (launch < 2) {
+              say(
+                '    (the running build is not the one under test yet — relaunching for the OTA)',
+              );
+              continue;
+            }
+          }
+          const identity = judgeBuildIdentity({ sha, versions });
+          if (!identity.confirmed) failures.push(identity.failure);
+          adb('shell', 'input', 'keyevent', 'KEYCODE_BACK');
+          need(await wait({ judge: judgeVoiceChats, timeoutMs: 20_000 }), 'Chats after Settings');
+          stillThere();
+        },
+      ],
+      [
+        'call',
+        async () => {
+          say('==> Manager call');
+          // The refusal is a notice that goes away on its own, so tap and read at
+          // once, and keep what was said even if it is gone by the next read.
+          const at = findTap(await screen(), 'Call Manager');
+          if (at === null) throw new Error('no tappable "Call Manager" on Chats');
+          adb('shell', 'input', 'tap', String(at.x), String(at.y));
+          const judge = (xml) => {
+            const refusal = callRefusal(visibleText(xml));
+            if (refusal !== null) {
+              // Nothing will open after this: say so now rather than wait it out.
+              throw new Error(
+                `no call panel: the app refused to place the call and said "${refusal}"`,
+              );
+            }
+            return judgeVoiceCall(xml);
+          };
+          const call = need(await wait({ judge, timeoutMs: 45_000 }), 'call');
+          say(`    the call panel painted (${call.state})`);
+          await press('End call');
+          await sleep(3000);
+          stillThere();
+          const after = judgeScreen('after the call', visibleText(await screen()));
+          if (!after.ok) throw new Error(after.why);
+        },
+      ],
+    ];
+    for (const [name, step] of steps) {
       try {
-        adb('emu', 'kill');
-      } catch {
-        /* already gone */
+        await step();
+      } catch (err) {
+        failures.push(`${name}: ${err.message}`);
+        break; // each step starts where the last one ended
       }
     }
+
+    const violations = scanLog(logForPackage(adb('logcat', '-d'), PKG));
+    for (const v of violations) {
+      failures.push(`${v.why} (${v.count}×): ${v.example}${v.detail ? `\n${v.detail}` : ''}`);
+    }
+  } catch (err) {
+    failures.push(err.message);
+  } finally {
+    if (before !== null) {
+      failures.push(...(await revokeVoiceSurfaces({ server, credential, before, label })));
+    }
+    PKG = PKG_MAIN;
+  }
+  return failures;
+}
+
+async function runVoice({ apk, sha, credential, server }) {
+  const origin = serverOrigin(apk, server);
+  const apkPath = await resolveApk(apk, credential);
+  const tempDir = apkPath === apk ? null : dirname(apkPath);
+  try {
+    return await driveVoice({ apkPath, sha, credential, server: origin });
+  } finally {
+    if (tempDir) rmSync(tempDir, { recursive: true, force: true });
   }
 }
 
@@ -1110,13 +1550,14 @@ if (isMain(import.meta.url)) {
     return i < 0 ? undefined : process.argv[i + 1];
   };
   const apk = arg('apk');
+  const voiceApk = arg('voice-apk');
   const sha = arg('sha');
   // NO FALLBACK: without a credential the app sits on the pairing camera and
   // every step below fails for a reason that has nothing to do with the build.
   const credential = process.env['PATCH_SMOKE_CREDENTIAL'];
-  if (!apk || !sha || !credential) {
+  if ((!apk && !voiceApk) || !sha || !credential) {
     process.stderr.write(
-      'usage: PATCH_SMOKE_CREDENTIAL=<surface jwt> mobile-surface-smoke.mjs --apk <path|url> --sha <gitSha> [--avd <name>] [--server <origin>]\n',
+      'usage: PATCH_SMOKE_CREDENTIAL=<surface jwt> mobile-surface-smoke.mjs [--apk <path|url>] [--voice-apk <path|url>] --sha <gitSha> [--avd <name>] [--server <origin>]\n',
     );
     process.exit(2);
   }
@@ -1125,19 +1566,32 @@ if (isMain(import.meta.url)) {
     process.stderr.write(`mobile-surface-smoke: ${chosen.why}\n`);
     process.exit(2);
   }
-  const failures = await run({
-    apk,
-    sha,
-    avd: chosen.avd,
-    credential,
-    server: arg('server') ?? process.env['PATCH_SMOKE_SERVER'],
-  });
+  const server = arg('server') ?? process.env['PATCH_SMOKE_SERVER'];
+  const failures = [];
+  const emu = await device(chosen.avd);
+  try {
+    if (apk) failures.push(...(await run({ apk, sha, credential, server })));
+    if (voiceApk) {
+      say('==> Patch Voice');
+      failures.push(...(await runVoice({ apk: voiceApk, sha, credential, server })));
+    }
+  } finally {
+    if (emu) {
+      try {
+        adb('emu', 'kill');
+      } catch {
+        /* already gone */
+      }
+    }
+  }
   if (failures.length > 0) {
     process.stderr.write(`\nmobile surface smoke FAILED (${failures.length}):\n`);
     for (const f of failures) process.stderr.write(`  - ${f}\n`);
     process.exit(1);
   }
   process.stdout.write(
-    '\nmobile surface smoke: every destination the app offers painted, no invariant violated\n',
+    voiceApk && !apk
+      ? '\nmobile surface smoke: Patch Voice paired, painted every screen it offers and called, no invariant violated\n'
+      : '\nmobile surface smoke: every destination the app offers painted, no invariant violated\n',
   );
 }
