@@ -27,6 +27,7 @@ function fakeAudio() {
   const gains: Array<{ gain: { value: number } }> = [];
   const sources: Array<{
     loop: boolean;
+    connect: ReturnType<typeof vi.fn>;
     start: ReturnType<typeof vi.fn>;
     stop: ReturnType<typeof vi.fn>;
   }> = [];
