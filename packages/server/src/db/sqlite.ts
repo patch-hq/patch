@@ -6,6 +6,8 @@ export const { DatabaseSync } = process.getBuiltinModule(
 ) as typeof import('node:sqlite');
 export type Sqlite = InstanceType<typeof DatabaseSync>;
 
+import { indexedText } from './search-text.js';
+
 /** The write-ahead log is cut back to this size after a checkpoint, so one burst never leaves it large. */
 const JOURNAL_SIZE_LIMIT = 64 * 1024 * 1024;
 const BUSY_TIMEOUT_MS = 5000;
@@ -23,6 +25,9 @@ export function openWriter(path: string): Sqlite {
     PRAGMA journal_size_limit = ${JOURNAL_SIZE_LIMIT};
     PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS};
   `);
+  db.function('patch_indexed_text', { deterministic: true }, (content) =>
+    indexedText(String(content)),
+  );
   return db;
 }
 
