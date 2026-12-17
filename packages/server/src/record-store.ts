@@ -1,0 +1,215 @@
+// The record of every chat, as the rest of the server sees it: one async interface over the database. Reads go
+// to the readers and cost what the answer costs. A write resolves once it is committed and on the disk, so its
+// acknowledgement can be trusted by a host that then trims its own copy.
+
+import { branchChain, type StoppedBy, type TrackBranch, type WireEvent } from '@patch/wire';
+import type { Logger } from 'pino';
+import type { Database } from './db/database.js';
+import { LiveTail, type TailEntry } from './live-tail.js';
+import { RECORD_WRITE } from './record-apply.js';
+import { RECORD_READ, type PageAsk, type TrackWhere } from './record-read.js';
+import type { UserMessageRow } from './record-activity.js';
+import { toRow, type Outcome, type Row, type RowContext } from './record-rows.js';
+
+/** Which branch's track a history read is for (spec/04 § Branching). */
+export interface TrackAsk {
+  /** The chat's branch graph; empty for a chat that has only ever had one track. */
+  branches: readonly TrackBranch[];
+  branchId: string;
+}
+
+export interface Ack {
+  chatId: string;
+  /** The highest seq of this chat that is now durable. */
+  throughSeq: number;
+}
+
+export interface AppendResult {
+  /** One per event, in order. */
+  outcomes: Outcome[];
+  acks: Ack[];
+}
+
+export interface TurnEnd {
+  turnId: string;
+  cause: 'stopped' | 'interrupted';
+  stoppedBy?: StoppedBy;
+  seq: number;
+}
+
+export interface Page {
+  entries: WireEvent[];
+  more: boolean;
+  through: number;
+  turnEnds: TurnEnd[];
+}
+
+export interface Facts {
+  /** The highest seq the server holds, or knows the host's log reaches; -1 when it holds none. */
+  highWater: number;
+  parent: string | null;
+  turnCount: number;
+  /** The latest turn that started and has not ended. */
+  openTurn: unknown;
+}
+
+export interface RecordStoreOptions {
+  db: Database;
+  /** Where blob bodies are stored, by hash. */
+  blobDir: string;
+  logger: Pick<Logger, 'warn'>;
+  tail?: LiveTail;
+}
+
+function trackOf(track: TrackAsk | undefined): TrackWhere | null {
+  if (track === undefined || track.branches.length === 0) return null;
+  const root = track.branches.find((b) => b.parentBranchId === null)?.branchId ?? null;
+  const segs = branchChain(track.branches, track.branchId).map((s) => ({
+    b: s.branchId,
+    u: Number.isFinite(s.upperBound) ? s.upperBound : null,
+  }));
+  return { segs, root };
+}
+
+export class RecordStore {
+  private readonly db: Database;
+  private readonly blobDir: string;
+  private readonly logger: Pick<Logger, 'warn'>;
+  readonly tail: LiveTail;
+
+  constructor(opts: RecordStoreOptions) {
+    this.db = opts.db;
+    this.blobDir = opts.blobDir;
+    this.logger = opts.logger;
+    this.tail = opts.tail ?? new LiveTail();
+  }
+
+  private async read<T>(op: Parameters<Database['read']>[0], args: unknown): Promise<T> {
+    return JSON.parse(await this.db.read(op as never, args as never)) as T;
+  }
+
+  /**
+   * Takes events into the record. Resolves after the commit is durable; rejects, and keeps nothing, if it
+   * could not be. The caller broadcasts only what came back `new` or `updated`.
+   */
+  async append(events: WireEvent[], ctx: RowContext = {}): Promise<AppendResult> {
+    const rows = events.map((e) =>
+      toRow(e as unknown as Record<string, unknown>, (e as { chatId?: string }).chatId ?? '', ctx),
+    );
+    const sent = rows.filter((r): r is Row => r !== null && r.chatId !== '');
+    const { outcomes: applied, before } = await this.db.write(RECORD_WRITE.apply, {
+      rows: sent,
+      blobDir: this.blobDir,
+    });
+    const outcomes: Outcome[] = [];
+    const acks = new Map<string, number>();
+    const fresh = new Map<string, TailEntry[]>();
+    let next = 0;
+    for (const row of rows) {
+      const outcome = row === null || row.chatId === '' ? 'ignored' : applied[next++]!;
+      outcomes.push(outcome);
+      if (row === null || row.chatId === '') continue;
+      if (outcome === 'conflict') {
+        this.logger.warn(
+          { chatId: row.chatId, seq: row.kind === 'event' ? row.seq : undefined },
+          'a different event already holds this seq; not committed',
+        );
+      }
+      this.noteLive(row, outcome, acks, fresh);
+    }
+    for (const [chatId, entries] of fresh) this.tail.record(chatId, before[chatId]!, entries);
+    return { outcomes, acks: [...acks].map(([chatId, throughSeq]) => ({ chatId, throughSeq })) };
+  }
+
+  private noteLive(
+    row: Row,
+    outcome: Outcome,
+    acks: Map<string, number>,
+    fresh: Map<string, TailEntry[]>,
+  ): void {
+    if (row.kind === 'question') this.tail.asked(row.request as never);
+    if (row.kind === 'answer') this.tail.answered(row.chatId, row.response.requestId);
+    const seq = row.kind === 'event' ? row.seq : row.kind === 'turn' ? row.boundary.seq : -1;
+    if (outcome !== 'conflict' && outcome !== 'ignored' && seq >= 0) {
+      acks.set(row.chatId, Math.max(acks.get(row.chatId) ?? -1, seq));
+    }
+    if (row.kind === 'event' && (outcome === 'new' || outcome === 'updated')) {
+      const entry = {
+        ...JSON.parse(row.body),
+        ...(row.ref ? { branchable: true } : {}),
+      } as TailEntry;
+      fresh.set(row.chatId, [...(fresh.get(row.chatId) ?? []), entry]);
+    }
+  }
+
+  /** A person-readable page of the record (spec/03 § Chat history): after a seq, before one, or the last. */
+  page(
+    chatId: string,
+    at: { after?: number; before?: number; limit: number; track?: TrackAsk },
+  ): Promise<Page> {
+    const ask: PageAsk = { chatId, limit: at.limit, track: trackOf(at.track) };
+    if (at.after !== undefined) ask.after = at.after;
+    if (at.before !== undefined) ask.before = at.before;
+    return this.read(RECORD_READ.page, ask);
+  }
+
+  /** The chat's last `limit` events of these types, oldest first. */
+  latest(chatId: string, opts: { types: string[]; limit: number }): Promise<WireEvent[]> {
+    return this.read(RECORD_READ.latest, { chatId, ...opts });
+  }
+
+  /** The events above `seq`, from memory when the live tail covers it, so catching up costs nothing. */
+  async since(
+    chatId: string,
+    seq: number,
+    limit: number,
+  ): Promise<{ entries: WireEvent[]; more: boolean }> {
+    const held = this.tail.since(chatId, seq, limit);
+    if (held) return held as unknown as { entries: WireEvent[]; more: boolean };
+    return this.read(RECORD_READ.since, { chatId, after: seq, limit });
+  }
+
+  facts(chatId: string): Promise<Facts> {
+    return this.read(RECORD_READ.facts, { chatId });
+  }
+
+  /** The chat's turns in the order they began, a page at a time; `next` is the cursor for the page after. */
+  turns(chatId: string, at: { after?: string; limit: number }) {
+    return this.read<{ turns: unknown[]; next: string | null }>(RECORD_READ.turns, {
+      chatId,
+      after: at.after ?? '',
+      limit: at.limit,
+    });
+  }
+
+  /** The provider's own id for the entry at `seq`, when the host sent one. */
+  nativeRef(chatId: string, seq: number): Promise<unknown> {
+    return this.read(RECORD_READ.nativeRef, { chatId, seq });
+  }
+
+  /** Every user message with `since <= createdAt <= until` in every chat, oldest first, a page at a time. */
+  userMessages(range: {
+    since: number;
+    until: number;
+    limit: number;
+    after?: { ts: number; row: number };
+  }) {
+    return this.read<{ rows: UserMessageRow[]; next: { ts: number; row: number } | null }>(
+      RECORD_READ.userMessages,
+      { ...range, after: range.after ?? null },
+    );
+  }
+
+  /** Says the chat is a subagent of `parentChatId`, so its transcript stays readable through its parent. */
+  async noteParent(chatId: string, parentChatId: string): Promise<void> {
+    await this.db.write(RECORD_WRITE.apply, {
+      rows: [{ kind: 'parent', chatId, parent: parentChatId }],
+      blobDir: this.blobDir,
+    });
+  }
+
+  /** The chat has no live surface or turn: its memory goes. Its record is untouched. */
+  release(chatId: string): void {
+    this.tail.release(chatId);
+  }
+}

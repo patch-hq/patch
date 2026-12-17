@@ -1,6 +1,7 @@
 // The database's schema, as ordered migrations. A migration adds tables, columns and indexes, and may run a
 // bounded, batched backfill. It never rewrites a table: `migrate` refuses one that does.
 
+import { RESERVED_SPECIAL_THREAD_IDS } from '@patch/wire';
 import { MAX_INDEXED_CHARS } from '../record-message.js';
 import type { Sqlite } from './sqlite.js';
 
@@ -28,15 +29,37 @@ const CHATS = `
     status TEXT GENERATED ALWAYS AS (json_extract(row_json, '$.status')) VIRTUAL,
     hidden INTEGER GENERATED ALWAYS AS (json_extract(row_json, '$.hidden')) VIRTUAL,
     pinned INTEGER GENERATED ALWAYS AS (json_extract(row_json, '$.pinned')) VIRTUAL,
+    pinned_at INTEGER GENERATED ALWAYS AS (json_extract(row_json, '$.pinnedAt')) VIRTUAL,
     last_updated INTEGER GENERATED ALWAYS AS (json_extract(row_json, '$.lastUpdated')) VIRTUAL,
     last_user_activity INTEGER GENERATED ALWAYS AS (json_extract(row_json, '$.lastUserActivity')) VIRTUAL,
     snoozed_until INTEGER GENERATED ALWAYS AS (json_extract(row_json, '$.snoozedUntil')) VIRTUAL,
-    job_id TEXT GENERATED ALWAYS AS (json_extract(row_json, '$.jobId')) VIRTUAL
+    snooze_shown INTEGER GENERATED ALWAYS AS (json_extract(row_json, '$.snoozeShown')) VIRTUAL,
+    job_id TEXT GENERATED ALWAYS AS (json_extract(row_json, '$.jobId')) VIRTUAL,
+    created_at INTEGER GENERATED ALWAYS AS (json_extract(row_json, '$.createdAt')) VIRTUAL,
+    archived_at INTEGER GENERATED ALWAYS AS (json_extract(row_json, '$.archivedAt')) VIRTUAL,
+    deleted_at INTEGER GENERATED ALWAYS AS (json_extract(row_json, '$.deletedAt')) VIRTUAL,
+    message_count INTEGER GENERATED ALWAYS AS (json_extract(row_json, '$.messageCount')) VIRTUAL,
+    name_key TEXT GENERATED ALWAYS AS (lower(json_extract(row_json, '$.name'))) VIRTUAL,
+    project_key TEXT GENERATED ALWAYS AS (json_extract(row_json, '$.projectKey')) VIRTUAL,
+    chat_state TEXT GENERATED ALWAYS AS (json_extract(row_json, '$.chatStatus.state')) VIRTUAL,
+    state TEXT GENERATED ALWAYS AS (CASE
+      WHEN chat_id IN (${[...RESERVED_SPECIAL_THREAD_IDS].map((id) => `'${id}'`).join(', ')}) THEN 'special'
+      WHEN json_extract(row_json, '$.status') = 'deleted' THEN 'deleted'
+      WHEN json_extract(row_json, '$.status') = 'archived' THEN 'archived'
+      WHEN json_extract(row_json, '$.hidden') AND json_extract(row_json, '$.status') = 'active' THEN 'hidden'
+      ELSE 'normal' END) VIRTUAL
   );
   CREATE INDEX chats_by_activity ON chats (hidden, last_user_activity);
-  CREATE INDEX chats_by_folder ON chats (folder, last_user_activity);
+  CREATE INDEX chats_by_folder ON chats (folder, last_user_activity DESC, chat_id);
+  CREATE INDEX chats_by_folder_updated ON chats (folder, last_updated DESC, chat_id);
   CREATE INDEX chats_by_host ON chats (host_id, last_user_activity);
-  CREATE INDEX chats_by_job ON chats (job_id, last_updated);
+  CREATE INDEX chats_by_job ON chats (job_id, last_updated DESC, chat_id);
+  CREATE INDEX chats_by_job_activity ON chats (job_id, last_user_activity DESC, chat_id);
+  CREATE INDEX chats_by_state_updated ON chats (state, last_updated DESC, chat_id);
+  CREATE INDEX chats_by_state_updated_asc ON chats (state, last_updated, chat_id);
+  CREATE INDEX chats_by_state_activity ON chats (state, last_user_activity DESC, chat_id);
+  CREATE INDEX chats_by_state_activity_asc ON chats (state, last_user_activity, chat_id);
+  CREATE INDEX chats_pinned ON chats (state, pinned_at DESC) WHERE pinned = 1;
 
   CREATE VIRTUAL TABLE chats_fts USING fts5(
     name, preview, status_summary, content = '', contentless_delete = 1, tokenize = 'trigram'

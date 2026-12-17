@@ -1,0 +1,276 @@
+// The read half of the record, run on a reader's snapshot. Every statement is a key range or has a LIMIT, so
+// what a read costs follows the size of the answer, not the size of the chat.
+
+import type { StoppedBy, WireEvent } from '@patch/wire';
+import { defineOps, defineStatements } from './db/registry.js';
+import type { Tx } from './db/tx.js';
+import { maxSeq, sideGet } from './record-apply.js';
+import { UserMessageCollector, type UserMessageRow } from './record-activity.js';
+import { pad } from './record-keys.js';
+import type { PermissionRequest, PermissionResponse } from './record-rows.js';
+
+/** One branch of a track, and the highest seq of it that belongs (`null`: all of it). */
+export interface Segment {
+  b: string;
+  u: number | null;
+}
+
+/** Which entries make up a track: its segments, and the root branch an entry that names none is on. */
+export interface TrackWhere {
+  segs: Segment[];
+  root: string | null;
+}
+
+/** `:segs` null is no filter. An entry that names no branch (`''`) is on the root. */
+const IN_TRACK = `(:segs IS NULL OR EXISTS (
+  SELECT 1 FROM json_each(:segs) t
+  WHERE json_extract(t.value, '$.b') = CASE WHEN events.branch = '' THEN :root ELSE events.branch END
+    AND (json_extract(t.value, '$.u') IS NULL OR events.seq <= json_extract(t.value, '$.u'))))`;
+
+const S = defineStatements('record.read', {
+  after: `SELECT seq, branch, body FROM events
+    WHERE chat_id = :chatId AND seq > :after AND ${IN_TRACK} ORDER BY seq LIMIT :n`,
+  before: `SELECT seq, branch, body FROM events
+    WHERE chat_id = :chatId AND seq < :before AND ${IN_TRACK} ORDER BY seq DESC LIMIT :n`,
+  ofType: `SELECT seq, body FROM events WHERE chat_id = :chatId AND type = :type ORDER BY seq DESC LIMIT :n`,
+  branchAt: 'SELECT branch FROM events WHERE chat_id = :chatId AND seq = :seq',
+  branchBefore: `SELECT branch FROM events
+    WHERE chat_id = :chatId AND seq < :seq AND branch <> '' ORDER BY seq DESC LIMIT 1`,
+  sideRange: `SELECT key, json FROM side
+    WHERE chat_id = :chatId AND kind = :kind AND key >= :lo AND key <= :hi ORDER BY key`,
+  sideAfter: `SELECT key, json FROM side
+    WHERE chat_id = :chatId AND kind = :kind AND key > :after ORDER BY key LIMIT :n`,
+  sideLast: `SELECT json FROM side WHERE chat_id = :chatId AND kind = :kind ORDER BY key DESC LIMIT 1`,
+  userMessages: `SELECT k.chat_id, k.seq, k.ts, k.rowid AS row, e.body FROM msg_key k
+    JOIN events e ON e.chat_id = k.chat_id AND e.seq = k.seq
+    WHERE k.role = 'user' AND k.ts >= :since AND k.ts <= :until
+      AND (k.ts > :afterTs OR (k.ts = :afterTs AND k.rowid > :afterRow))
+    ORDER BY k.ts, k.rowid LIMIT :n`,
+});
+
+interface Question {
+  request: PermissionRequest;
+  response?: PermissionResponse;
+  branchId?: string;
+}
+
+type Entry = Record<string, unknown>;
+
+const params = (track: TrackWhere | null) => ({
+  segs: track ? JSON.stringify(track.segs) : null,
+  root: track?.root ?? null,
+});
+
+function inTrack(track: TrackWhere | null, seq: number, branch: string | undefined): boolean {
+  if (track === null) return true;
+  const on = branch === undefined || branch === '' ? track.root : branch;
+  const seg = track.segs.find((s) => s.b === on);
+  return seg !== undefined && (seg.u === null || seq <= seg.u);
+}
+
+const LAST_SEQ = 10 ** 12 - 2;
+
+interface EventRow {
+  seq: number;
+  body: string;
+}
+
+function eventRows(
+  tx: Tx,
+  statement: string,
+  args: Record<string, string | number | null>,
+): EventRow[] {
+  return tx.all(statement, args) as unknown as EventRow[];
+}
+
+function highWater(tx: Tx, chatId: string): number {
+  const top = maxSeq(tx, chatId);
+  return top < 0 ? -1 : Math.max(top, sideGet<number>(tx, chatId, 'reach', '') ?? -1);
+}
+
+/** Entries with the provider-id mark a surface forks by. */
+function marked(tx: Tx, chatId: string, rows: EventRow[]): Entry[] {
+  if (rows.length === 0) return [];
+  const lo = pad(Math.min(...rows.map((r) => r.seq)));
+  const hi = pad(Math.max(...rows.map((r) => r.seq)));
+  const refs = new Set(tx.all(S.sideRange, { chatId, kind: 'ref', lo, hi }).map((r) => r.key));
+  return rows.map((r) => {
+    const entry = JSON.parse(r.body) as Entry;
+    return refs.has(pad(r.seq)) ? { ...entry, branchable: true } : entry;
+  });
+}
+
+/** Answered questions whose place falls in `lo..hi`, each ahead of the first entry at or after its seq. */
+function answeredIn(tx: Tx, chatId: string, lo: number, hi: number, track: TrackWhere | null) {
+  const found: Array<{ seq: number; request: WireEvent; response: WireEvent }> = [];
+  for (const place of tx.all(S.sideRange, {
+    chatId,
+    kind: 'qpos',
+    lo: pad(lo),
+    hi: `${pad(hi)}~`,
+  })) {
+    const { requestId } = JSON.parse(place.json as string) as { requestId: string };
+    const q = sideGet<Question>(tx, chatId, 'q', requestId)!;
+    const seq = (q.request as unknown as { seq: number }).seq;
+    const branch =
+      q.branchId ??
+      (tx.get(S.branchBefore, { chatId, seq }) as { branch: string } | undefined)?.branch;
+    if (q.response !== undefined && inTrack(track, seq, branch)) {
+      found.push({ seq, request: q.request, response: q.response });
+    }
+  }
+  return found;
+}
+
+function turnEndsIn(tx: Tx, chatId: string, lo: number, hi: number, track: TrackWhere | null) {
+  const ends = tx.all(S.sideRange, { chatId, kind: 'turnend', lo: pad(lo), hi: `${pad(hi)}~` });
+  return ends
+    .map((r) => JSON.parse(r.json as string) as { seq: number; stoppedBy?: StoppedBy })
+    .filter((e) => {
+      const at = tx.get(S.branchAt, { chatId, seq: e.seq }) as { branch: string } | undefined;
+      return inTrack(track, e.seq, at?.branch);
+    });
+}
+
+export interface PageAsk {
+  chatId: string;
+  after?: number;
+  before?: number;
+  limit: number;
+  track: TrackWhere | null;
+}
+
+export const RECORD_READ = defineOps('record.read', {
+  page: (tx, p: PageAsk) => {
+    const base = { chatId: p.chatId, n: p.limit + 1, ...params(p.track) };
+    const forward = p.after !== undefined;
+    const found = eventRows(
+      tx,
+      forward ? S.after : S.before,
+      forward ? { ...base, after: p.after! } : { ...base, before: p.before ?? LAST_SEQ },
+    );
+    const more = found.length > p.limit;
+    // Backwards, the extra row is the entry just before the page: where the page's own questions begin.
+    const previous = !forward && more ? found[p.limit]!.seq : -1;
+    const rows = forward ? found.slice(0, p.limit) : found.slice(0, p.limit).reverse();
+    const reachesEnd = forward ? !more : p.before === undefined;
+    const asked = answeredIn(
+      tx,
+      p.chatId,
+      forward ? p.after! + 1 : previous + 1,
+      reachesEnd ? LAST_SEQ : (rows.at(-1)?.seq ?? -1),
+      p.track,
+    );
+    const entries: Entry[] = [];
+    for (const e of marked(tx, p.chatId, rows)) {
+      while (asked.length > 0 && asked[0]!.seq <= (e.seq as number)) {
+        const q = asked.shift()!;
+        entries.push(q.request as never, q.response as never);
+      }
+      entries.push(e);
+    }
+    for (const q of asked) entries.push(q.request as never, q.response as never);
+    const seqs = rows.map((r) => r.seq);
+    return {
+      entries,
+      more,
+      through: highWater(tx, p.chatId),
+      turnEnds:
+        seqs.length === 0
+          ? []
+          : turnEndsIn(tx, p.chatId, Math.min(...seqs), Math.max(...seqs), p.track),
+    };
+  },
+
+  latest: (tx, p: { chatId: string; types: string[]; limit: number }) => {
+    const rows = p.types.flatMap((type) =>
+      eventRows(tx, S.ofType, { chatId: p.chatId, type, n: p.limit }),
+    );
+    rows.sort((a, b) => b.seq - a.seq);
+    return marked(tx, p.chatId, rows.slice(0, p.limit).reverse());
+  },
+
+  since: (tx, p: { chatId: string; after: number; limit: number }) => {
+    const rows = eventRows(tx, S.after, {
+      chatId: p.chatId,
+      after: p.after,
+      n: p.limit + 1,
+      ...params(null),
+    });
+    return { entries: marked(tx, p.chatId, rows.slice(0, p.limit)), more: rows.length > p.limit };
+  },
+
+  facts: (tx, p: { chatId: string }) => ({
+    highWater: highWater(tx, p.chatId),
+    parent: sideGet<string>(tx, p.chatId, 'parent', '') ?? null,
+    turnCount: sideGet<number>(tx, p.chatId, 'turns', '') ?? 0,
+    openTurn: (() => {
+      const last = tx.get(S.sideLast, { chatId: p.chatId, kind: 'open' });
+      const id =
+        last === undefined
+          ? undefined
+          : (JSON.parse(last.json as string) as { turnId: string }).turnId;
+      return id === undefined ? null : sideGet(tx, p.chatId, 'turn', id);
+    })(),
+  }),
+
+  turns: (tx, p: { chatId: string; after: string; limit: number }) => {
+    const rows = tx.all(S.sideAfter, {
+      chatId: p.chatId,
+      kind: 'tpos',
+      after: p.after,
+      n: p.limit + 1,
+    });
+    const page = rows.slice(0, p.limit);
+    return {
+      turns: page.map((r) =>
+        sideGet(tx, p.chatId, 'turn', (JSON.parse(r.json as string) as { turnId: string }).turnId),
+      ),
+      next: rows.length > p.limit ? (page.at(-1)!.key as string) : null,
+    };
+  },
+
+  nativeRef: (tx, p: { chatId: string; seq: number }) =>
+    sideGet(tx, p.chatId, 'ref', pad(p.seq)) ?? null,
+
+  /** Pages by (ts, row): `after` is the last row of the page before. */
+  userMessages: (
+    tx,
+    p: { since: number; until: number; after: { ts: number; row: number } | null; limit: number },
+  ) => {
+    const rows = tx.all(S.userMessages, {
+      since: p.since,
+      until: p.until,
+      afterTs: p.after?.ts ?? -1,
+      afterRow: p.after?.row ?? -1,
+      n: p.limit + 1,
+    });
+    const page = rows.slice(0, p.limit);
+    const collected: UserMessageRow[] = [];
+    const collectors = new Map<string, UserMessageCollector>();
+    for (const r of page) {
+      const chatId = r.chat_id as string;
+      let collector = collectors.get(chatId);
+      if (!collector) {
+        collector = new UserMessageCollector(p.since, p.until, collected);
+        collectors.set(chatId, collector);
+      }
+      // A note ahead of the message can mark it as the host's own doing.
+      const before = eventRows(tx, S.before, {
+        chatId,
+        before: r.seq as number,
+        n: 1,
+        ...params(null),
+      })[0];
+      const note = before && (JSON.parse(before.body) as WireEvent);
+      if (note?.type === 'chat.note') collector.take(note);
+      collector.take(JSON.parse(r.body as string) as WireEvent);
+    }
+    const last = page.at(-1);
+    return {
+      rows: collected,
+      next:
+        rows.length > p.limit && last ? { ts: last.ts as number, row: last.row as number } : null,
+    };
+  },
+});
