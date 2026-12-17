@@ -11,8 +11,8 @@
 
 import WebSocket from 'ws';
 import { anthropicKeyHeaders } from '@patch/wire';
-import { chatModel, CascadeModelError } from './cascade-model.js';
-import { ProviderLimitError } from './providerLimits.js';
+import { chatModel } from './cascade-model.js';
+import { ProviderRefusal, providerFetch, refusalFrom, wordsOf } from './providerRefusal.js';
 import {
   CATALOG_PROVIDER_LABEL,
   CatalogProvider,
@@ -52,14 +52,9 @@ async function getJson(
   fetchImpl: CatalogFetch,
   url: string,
   headers: Record<string, string>,
-  what: string,
+  provider: string,
 ): Promise<unknown> {
-  const res = await fetchImpl(url, { headers });
-  if (!res.ok) {
-    const text = (await res.text().catch(() => '')).slice(0, 300);
-    throw new Error(`${what}: HTTP ${res.status}${text ? ` — ${text}` : ''}`);
-  }
-  return res.json();
+  return (await providerFetch(provider, fetchImpl, url, { headers })).json();
 }
 
 const byLabel = (a: CatalogItem, b: CatalogItem): number => a.label.localeCompare(b.label);
@@ -122,12 +117,7 @@ async function geminiModels(
   let pageToken: string | undefined;
   do {
     const url = `${base}/v1beta/models?pageSize=1000${pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ''}`;
-    const body = (await getJson(
-      fetchImpl,
-      url,
-      { 'x-goog-api-key': key },
-      'Gemini model list failed',
-    )) as {
+    const body = (await getJson(fetchImpl, url, { 'x-goog-api-key': key }, 'Gemini')) as {
       models?: {
         name?: string;
         displayName?: string;
@@ -166,7 +156,7 @@ async function openaiModels(
     fetchImpl,
     `${base}/v1/models`,
     { authorization: `Bearer ${key}` },
-    'OpenAI model list failed',
+    'OpenAI',
   )) as { data?: { id?: string }[] };
   if (!Array.isArray(body.data)) throw new Error('OpenAI model list failed: no data');
   const ids = body.data.flatMap((m) => (m.id ? [m.id] : []));
@@ -199,7 +189,7 @@ async function groqModels(
     fetchImpl,
     `${base}/openai/v1/models`,
     { authorization: `Bearer ${key}` },
-    'Groq model list failed',
+    'Groq',
   )) as { data?: { id?: string; active?: boolean }[] };
   if (!Array.isArray(body.data)) throw new Error('Groq model list failed: no data');
   const active = body.data.flatMap((m) => (m.id && m.active !== false ? [m.id] : []));
@@ -229,7 +219,7 @@ async function anthropicLocalModels(
       fetchImpl,
       `${base}/v1/models?limit=1000${after ? `&after_id=${encodeURIComponent(after)}` : ''}`,
       anthropicKeyHeaders(key, workspaceId),
-      'Anthropic model list failed',
+      'Anthropic',
     )) as {
       data?: { id?: string; display_name?: string }[];
       has_more?: boolean;
@@ -282,13 +272,9 @@ export function elevenLabsStreamProbe(base: string): SpeechStreamProbe {
           ws.terminate();
           const status = res.statusCode ?? 0;
           if (status >= 400 && status < 500 && status !== 401 && status !== 429) {
-            resolve(streamRefusal(body) ?? `HTTP ${status}`);
+            resolve(wordsOf(body) || `HTTP ${status}`);
           } else {
-            reject(
-              new Error(
-                `ElevenLabs speech stream check for ${model} failed: HTTP ${status} ${body.slice(0, 200)}`,
-              ),
-            );
+            reject(refusalFrom('ElevenLabs', status, body));
           }
         });
       });
@@ -300,17 +286,6 @@ export function elevenLabsStreamProbe(base: string): SpeechStreamProbe {
 }
 
 /** The provider's own words for a refused model, from its JSON error body. */
-function streamRefusal(body: string): string | null {
-  try {
-    const parsed = JSON.parse(body) as { detail?: { message?: string } | string };
-    const detail = parsed.detail;
-    if (typeof detail === 'string') return detail;
-    return detail?.message ?? null;
-  } catch {
-    return body.trim() === '' ? null : body.trim().slice(0, 300);
-  }
-}
-
 /** ElevenLabs Agents' LLMs, its voices (every page) and its speech models. */
 async function elevenLabsCatalog(
   fetchImpl: CatalogFetch,
@@ -342,7 +317,7 @@ async function elevenLabsCatalog(
       fetchImpl,
       `${base}/v2/voices?page_size=100${pageToken ? `&next_page_token=${encodeURIComponent(pageToken)}` : ''}`,
       headers,
-      'ElevenLabs voice list failed',
+      'ElevenLabs',
     )) as {
       voices?: { voice_id?: string; name?: string; category?: string }[];
       has_more?: boolean;
@@ -363,12 +338,11 @@ async function elevenLabsCatalog(
     pageToken = body.has_more && body.next_page_token ? body.next_page_token : undefined;
   } while (pageToken);
 
-  const tts = (await getJson(
-    fetchImpl,
-    `${base}/v1/models`,
-    headers,
-    'ElevenLabs speech model list failed',
-  )) as { model_id?: string; name?: string; can_do_text_to_speech?: boolean }[];
+  const tts = (await getJson(fetchImpl, `${base}/v1/models`, headers, 'ElevenLabs')) as {
+    model_id?: string;
+    name?: string;
+    can_do_text_to_speech?: boolean;
+  }[];
   if (!Array.isArray(tts)) throw new Error('ElevenLabs speech model list failed: not a list');
   const listed = tts.flatMap((m) =>
     m.model_id && m.can_do_text_to_speech ? [{ id: m.model_id, label: m.name || m.model_id }] : [],
@@ -407,12 +381,10 @@ const documented = (names: readonly string[]): CatalogItem[] =>
  * account's plan none of it (`limit: 0`).
  */
 export function permanentRefusal(err: unknown): string | null {
-  if (err instanceof ProviderLimitError || !(err instanceof CascadeModelError)) return null;
-  const r = err.refusal;
-  if (r === undefined) return null;
-  const said = r.said || `HTTP ${r.status}`;
-  if (r.status === 400 || r.status === 403 || r.status === 404) return said;
-  if (r.status === 429 && /\blimit: 0\b/.test(r.said)) {
+  if (!(err instanceof ProviderRefusal) || err.status === undefined) return null;
+  const said = err.said || `HTTP ${err.status}`;
+  if (err.status === 400 || err.status === 403 || err.status === 404) return said;
+  if (err.status === 429 && /\blimit: 0\b/.test(said)) {
     return `This account's plan includes none of it. ${said.split('\n')[0]}`;
   }
   return null;

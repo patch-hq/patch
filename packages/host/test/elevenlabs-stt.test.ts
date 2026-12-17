@@ -250,7 +250,7 @@ describe('ElevenLabs clip backend', () => {
       apiKey: 'k',
       fetchImpl: async () => new Response('quota', { status: 429 }),
     });
-    await expect(b.transcribeClip(wav, 'wav')).rejects.toThrow(/HTTP 429/);
+    await expect(b.transcribeClip(wav, 'wav')).rejects.toThrow('ElevenLabs: rate limited');
   });
 
   test('a quota_exceeded refusal is the out-of-credits error', async () => {

@@ -5,7 +5,6 @@ import {
   UNKNOWN_RESET_RECHECK_MS,
   audioErrorFor,
   providerLimitFrom,
-  throwIfProviderLimit,
 } from '../src/audio/providerLimits.js';
 
 describe('providerLimitFrom — one mapping for every provider', () => {
@@ -83,12 +82,6 @@ describe('providerLimitFrom — one mapping for every provider', () => {
 });
 
 describe('the error a limit becomes', () => {
-  test('throwIfProviderLimit throws the sentence; any other refusal returns', () => {
-    expect(() => throwIfProviderLimit('elevenlabs', { text: 'quota_exceeded' })).toThrow(
-      'ElevenLabs is out of credits. Switch provider in Settings → Voice calls.',
-    );
-    expect(() => throwIfProviderLimit('elevenlabs', { status: 500, text: 'boom' })).not.toThrow();
-  });
   test('names when credits return, in UTC', () => {
     const err = new ProviderLimitError({
       provider: 'elevenlabs',

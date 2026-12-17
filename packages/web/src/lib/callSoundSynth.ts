@@ -162,16 +162,15 @@ export const CALL_SOUNDS: Record<CallSoundName, CallSoundSpec> = {
       return 0.5;
     },
   },
-  // A call that failed for good: a low falling triple. Not one of the designed
-  // state sounds — a failure is not a state the call carries on in — but the
-  // same on every surface all the same.
+  // Something went wrong: two soft notes falling a minor third (D5, B4), a
+  // gentle "oh-oh" rather than an alarm. Not one of the designed state sounds,
+  // but the same on every surface all the same.
   failed: {
     loop: false,
     draw: (c, t) => {
-      [330, 330, 247].forEach((f, i) =>
-        note(c, t + i * 0.09, f, 0.09, { gain: 0.1, attack: 0.01 }),
-      );
-      return 0.3;
+      note(c, t, 587.33, 0.24, { gain: 0.09, attack: 0.03 });
+      note(c, t + 0.2, 493.88, 0.45, { gain: 0.09, attack: 0.03 });
+      return 0.7;
     },
   },
 };
