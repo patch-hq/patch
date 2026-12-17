@@ -1137,6 +1137,18 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
           devices: [],
           push: { tokenCount: 0 },
           preferences: voiceAppSettings(deps.accountSettings?.current() ?? DEFAULT_SETTINGS),
+          // Which provider keys the account holds, and nothing else of them: a direct call
+          // picks its cloud speech engines by the keys that are set (spec/07 § Direct calls).
+          ...(deps.accountSettings
+            ? (({ version, secrets }) => ({
+                shared: {
+                  version,
+                  secrets: {
+                    providerKeys: secrets.providerKeys.map((k) => ({ id: k.id, set: k.set })),
+                  },
+                },
+              }))(deps.accountSettings.changedEvent())
+            : {}),
         });
       }
       const account = deps.registry.getAccount();

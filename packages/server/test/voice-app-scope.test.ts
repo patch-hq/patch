@@ -552,7 +552,19 @@ describe('voice-app scope', () => {
       expect(body.preferences).not.toHaveProperty('managerPrompt');
       expect(body.preferences).not.toHaveProperty('harnessSystemPrompt');
       expect(body.devices).toEqual([]);
-      expect(body.shared).toBeUndefined();
+      // Which provider keys are set, so a direct call can pick its cloud engines;
+      // nothing else of the account's secrets (no last four, no accounts, no checks).
+      const sharedBlock = body.shared as {
+        version: number;
+        secrets: Record<string, unknown> & { providerKeys: Record<string, unknown>[] };
+      };
+      expect(typeof sharedBlock.version).toBe('number');
+      expect(Object.keys(sharedBlock).sort()).toEqual(['secrets', 'version']);
+      expect(Object.keys(sharedBlock.secrets)).toEqual(['providerKeys']);
+      expect(sharedBlock.secrets.providerKeys.length).toBeGreaterThan(0);
+      for (const k of sharedBlock.secrets.providerKeys) {
+        expect(Object.keys(k).sort()).toEqual(['id', 'set']);
+      }
       expect(body).not.toHaveProperty('account');
       expect(body).not.toHaveProperty('projectFolders');
 
