@@ -106,6 +106,13 @@ interface VoiceState {
    * so far; empty between utterances. Shown by Patch Voice's call screen as the live line.
    */
   callLive: string;
+  /**
+   * Why the last call on `chatId` could not be carried on, kept after the call is gone so
+   * Patch Voice's call screen can still say so. Cleared when the next call starts or the
+   * screen dismisses it.
+   */
+  callProblem: { chatId: string; detail: string } | null;
+  setCallProblem(problem: { chatId: string; detail: string } | null): void;
   /** When the hands-free follow-up window closes (ms since the epoch), while it is open (`audio.follow_up`). */
   callFollowUpUntil: number | null;
   /**
@@ -240,7 +247,7 @@ function viewOf(st: VoiceState, calls: CallSet, surfaceId: string | null): Parti
       audioUrl: fresh ? '' : prev.audioUrl,
       startedAt: held.startedAt,
     },
-    ...(fresh ? PER_CALL : {}),
+    ...(fresh ? { ...PER_CALL, callProblem: null } : {}),
     callPhase: facts.connecting ? 'connecting' : base.callPhase,
     callReconnectingSince: facts.reconnecting ? (base.callReconnectingSince ?? Date.now()) : null,
     callPaused: paused,
@@ -276,6 +283,7 @@ export const useVoiceStore = create<VoiceState>((set) => ({
   callMode: 'call',
   callUnaddressed: null,
   callLive: '',
+  callProblem: null,
   callFollowUpUntil: null,
   callConnectedAt: null,
   callReconnectingSince: null,
@@ -393,6 +401,9 @@ export const useVoiceStore = create<VoiceState>((set) => ({
   },
   setCallUnaddressed(t) {
     set({ callUnaddressed: t });
+  },
+  setCallProblem(problem) {
+    set({ callProblem: problem });
   },
   setCallLive(t) {
     set({ callLive: t });

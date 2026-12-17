@@ -5,7 +5,7 @@
 
 import React from 'react';
 import { Pressable, Text, View } from 'react-native';
-import { Mic, MicOff, PhoneOff, Play, RotateCw } from 'lucide-react-native';
+import { Mic, MicOff, Phone, PhoneOff, Play, RotateCw } from 'lucide-react-native';
 import { callActivity, callBarView } from '@patch/wire/call-bar';
 import { callElapsedMs } from '@patch/wire/audio';
 import {
@@ -18,6 +18,7 @@ import {
 import { formatElapsed } from '../lib/callStatus';
 import { fonts, useTheme } from '../lib/theme';
 import { useVoiceStore } from '../stores/voiceStore';
+import { placeCall } from './placeCall';
 import { Waveform, useNow } from '../components/CallParts';
 
 function Seg({
@@ -58,7 +59,122 @@ function Seg({
   );
 }
 
-export function CallPanel(): React.ReactElement | null {
+/** The panel's frame: the tinted strip at the foot of the screen. */
+function PanelFrame({
+  testID,
+  label,
+  children,
+}: {
+  testID: string;
+  label: string;
+  children: React.ReactNode;
+}): React.ReactElement {
+  const colors = useTheme();
+  return (
+    <View
+      testID={testID}
+      accessibilityLabel={label}
+      style={{
+        backgroundColor: colors.accentTint,
+        borderTopWidth: 1,
+        borderTopColor: colors.divider,
+        paddingTop: 10,
+        paddingHorizontal: 12,
+        paddingBottom: 12,
+        gap: 10,
+      }}
+    >
+      {children}
+    </View>
+  );
+}
+
+/** Red dot, "Call problem", and why: how the phone's call UI shows a call that went wrong. */
+function ProblemHead({
+  detail,
+  timer,
+}: {
+  detail: string;
+  timer: string | null;
+}): React.ReactElement {
+  const colors = useTheme();
+  return (
+    <View style={{ gap: 4 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+        <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: colors.red }} />
+        <Text
+          testID="call-problem"
+          style={{ flex: 1, fontFamily: fonts.bodyMedium, fontSize: 17, color: colors.red }}
+        >
+          Call problem
+        </Text>
+        {timer === null ? null : (
+          <Text style={{ fontFamily: fonts.body, fontSize: 15, color: colors.ink2 }}>{timer}</Text>
+        )}
+      </View>
+      <Text testID="call-note" style={{ fontFamily: fonts.body, fontSize: 15, color: colors.red }}>
+        {detail}
+      </Text>
+    </View>
+  );
+}
+
+/**
+ * What is at the foot of a call screen when no call is on its chat: the problem the last call
+ * ended with (Retry places it again; End puts the problem away) or, once a call has simply
+ * ended, a Call button to ring the chat again.
+ */
+function IdlePanel({ chatId }: { chatId: string }): React.ReactElement | null {
+  const colors = useTheme();
+  const problem = useVoiceStore((s) => s.callProblem);
+  const placing = useVoiceStore((s) => s.callPlacing);
+  if (placing) return null;
+  if (problem !== null && problem.chatId === chatId) {
+    return (
+      <PanelFrame testID="call-panel" label="problem">
+        <ProblemHead detail={problem.detail} timer={null} />
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <Pressable
+            testID="call-retry"
+            onPress={() => void placeCall(chatId, 'call')}
+            accessibilityRole="button"
+            accessibilityLabel="Retry call"
+            style={buttonStyle(colors.leaf)}
+          >
+            <RotateCw size={18} color={colors.onAccent} />
+            <Text style={labelStyle(colors.onAccent)}>Retry</Text>
+          </Pressable>
+          <Pressable
+            testID="call-end"
+            onPress={() => useVoiceStore.getState().setCallProblem(null)}
+            accessibilityRole="button"
+            accessibilityLabel="End call"
+            style={{ ...buttonStyle(colors.red), marginLeft: 'auto' }}
+          >
+            <PhoneOff size={18} color={colors.onAccent} />
+            <Text style={labelStyle(colors.onAccent)}>End</Text>
+          </Pressable>
+        </View>
+      </PanelFrame>
+    );
+  }
+  return (
+    <PanelFrame testID="call-panel-idle" label="ended">
+      <Pressable
+        testID="call-again"
+        onPress={() => void placeCall(chatId, 'call')}
+        accessibilityRole="button"
+        accessibilityLabel="Call"
+        style={{ ...buttonStyle(colors.leaf), justifyContent: 'center' }}
+      >
+        <Phone size={18} color={colors.onAccent} />
+        <Text style={labelStyle(colors.onAccent)}>Call</Text>
+      </Pressable>
+    </PanelFrame>
+  );
+}
+
+export function CallPanel({ chatId }: { chatId: string }): React.ReactElement | null {
   const colors = useTheme();
   const session = useVoiceStore((s) => s.activeSession);
   const muted = useVoiceStore((s) => s.callMuted);
@@ -73,7 +189,8 @@ export function CallPanel(): React.ReactElement | null {
   const direct = useVoiceStore((s) => s.callDirect);
   const now = useNow(session !== null && connectedAt !== null);
 
-  if (!session) return null;
+  if (!session) return <IdlePanel chatId={chatId} />;
+  if (session.chatId !== chatId) return null;
   const failed = error !== null;
   const view = callBarView({
     connecting: phase === 'connecting',
@@ -84,8 +201,50 @@ export function CallPanel(): React.ReactElement | null {
     muted,
     onCallChat: true,
   });
+  if (failed) {
+    return (
+      <PanelFrame testID="call-panel" label="problem">
+        <ProblemHead
+          detail={direct?.status.failure ?? error}
+          timer={
+            connectedAt === null
+              ? null
+              : formatElapsed(
+                  callElapsedMs({
+                    startedAt: connectedAt,
+                    now: reconnectingSince ?? now,
+                    pausedAt,
+                    pausedMs,
+                  }),
+                )
+          }
+        />
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <Pressable
+            testID="call-retry"
+            onPress={() => void retryVoiceCall()}
+            accessibilityRole="button"
+            accessibilityLabel="Retry call"
+            style={buttonStyle(colors.leaf)}
+          >
+            <RotateCw size={18} color={colors.onAccent} />
+            <Text style={labelStyle(colors.onAccent)}>Retry</Text>
+          </Pressable>
+          <Pressable
+            testID="call-end"
+            onPress={() => void endVoiceCall()}
+            accessibilityRole="button"
+            accessibilityLabel="End call"
+            style={{ ...buttonStyle(colors.red), marginLeft: 'auto' }}
+          >
+            <PhoneOff size={18} color={colors.onAccent} />
+            <Text style={labelStyle(colors.onAccent)}>End</Text>
+          </Pressable>
+        </View>
+      </PanelFrame>
+    );
+  }
   const live = view.tint === 'live';
-  const note = direct?.status.failure ?? null;
 
   return (
     <View
@@ -109,7 +268,7 @@ export function CallPanel(): React.ReactElement | null {
             style={{
               fontFamily: fonts.body,
               fontSize: 14,
-              color: view.tint === 'lost' ? colors.red : colors.amber,
+              color: colors.amber,
             }}
           >
             {view.word}
@@ -136,28 +295,8 @@ export function CallPanel(): React.ReactElement | null {
           </Text>
         ) : null}
       </View>
-      {note !== null ? (
-        <Text
-          testID="call-note"
-          numberOfLines={3}
-          style={{ fontFamily: fonts.body, fontSize: 14, color: colors.red }}
-        >
-          {note}
-        </Text>
-      ) : null}
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-        {failed ? (
-          <Pressable
-            testID="call-retry"
-            onPress={() => void retryVoiceCall()}
-            accessibilityRole="button"
-            accessibilityLabel="Retry call"
-            style={buttonStyle(colors.paper)}
-          >
-            <RotateCw size={18} color={colors.ink2} />
-            <Text style={labelStyle(colors.ink2)}>Retry</Text>
-          </Pressable>
-        ) : paused ? (
+        {paused ? (
           <Pressable
             testID="call-resume"
             onPress={() => void resumeVoiceCall()}
