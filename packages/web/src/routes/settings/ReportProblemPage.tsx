@@ -12,6 +12,7 @@ import {
   issueBody,
   newIssueUrl,
   reportZip,
+  sourceTitle,
   versionsMarkdown,
   zipName,
   type ProblemReportLog,
@@ -185,10 +186,10 @@ export function ReportProblemPage(): JSX.Element {
     setOpened(null);
   }
 
-  function sourceSub(s: ReportSource): JSX.Element | string {
+  function sourceSub(s: ReportSource): JSX.Element | string | undefined {
     if (s.unavailable) return s.unavailable;
     const c = collected[s.id];
-    if (!ticked.includes(s.id)) return c?.state === 'failed' ? c.message : s.name;
+    if (!ticked.includes(s.id)) return c?.state === 'failed' ? c.message : undefined;
     if (!c || c.state === 'collecting') return 'Collecting…';
     if (c.state === 'failed') return c.message;
     return (
@@ -359,7 +360,7 @@ export function ReportProblemPage(): JSX.Element {
           {sources.map((s) => (
             <Row
               key={s.id}
-              title={`${s.label}${s.current ? ' (this one)' : ''}`}
+              title={`${sourceTitle(s)}${s.current ? ' (this one)' : ''}`}
               sub={sourceSub(s)}
               className={s.unavailable ? 'set-row-off' : undefined}
               testid={`report-item-${s.file}`}
@@ -410,7 +411,11 @@ export function ReportProblemPage(): JSX.Element {
             data-testid="report-preview"
           >
             <h2 className="modal-title">
-              {preview === 'versions' ? 'App and system versions' : (previewSource?.label ?? '')}
+              {preview === 'versions'
+                ? 'App and system versions'
+                : previewSource
+                  ? sourceTitle(previewSource)
+                  : ''}
             </h2>
             <p className="modal-message">
               {preview === 'versions'

@@ -48,8 +48,8 @@ describe = (
 
 window = (
     '<div class="set-row"><div class="set-row-text"><span class="set-row-title">Logs from the last</span></div>'
-    '<div class="set-row-ctrl"><select class="set-input rp-select"><option>1 hour</option><option selected>2 hours</option>'
-    '<option>6 hours</option><option>24 hours</option></select></div></div>'
+    '<div class="set-row-ctrl"><div class="set-pills"><button type="button">1 hour</button><button type="button" class="on">2 hours</button>'
+    '<button type="button">6 hours</button><button type="button">24 hours</button></div></div></div>'
 )
 
 def include(rows):
@@ -58,12 +58,12 @@ def include(rows):
         + rows + '</div></section>'
     )
 
-versions = item('App and system versions', f'Patch 1.1.3729 on each device, macOS 26.3, Android 16 · {PREVIEW}')
-mac = item('Developer log · Desktop (this Mac)', f'2,140 lines · 412 KB · {PREVIEW}')
-phone_collecting = item('Developer log · Android phone', 'Collecting…', state='')
-phone_done = item('Developer log · Android phone', f'5,902 lines · 1.3 MB · {PREVIEW}')
+versions = item('App and system versions', f'Each device · {PREVIEW}')
+mac = item('Developer log · Studio (this one)', f'2,140 lines · 412 KB · {PREVIEW}')
+phone_collecting = item('Developer log · Pixel 10', 'Collecting…', state='')
+phone_done = item('Developer log · Pixel 10', f'5,902 lines · 1.3 MB · {PREVIEW}')
 host = item('Host log · Mac mini', f'880 lines · 96 KB · {PREVIEW}')
-tablet_off = item('Developer log · Android phone (2)', 'Not connected', checked=False, disabled=True)
+tablet_off = item('Developer log · Fairphone', 'Not connected', checked=False, disabled=True)
 
 public = (
     '<p class="set-note rp-public">The issue is public on GitHub. Paths, emails, addresses, keys and ids are removed from the logs; '
@@ -71,7 +71,7 @@ public = (
 )
 
 actions = (
-    '<section class="set-group"><div class="set-actions"><button type="button" class="btn">Cancel</button>'
+    '<section class="set-group"><div class="set-actions">'
     '<button type="button" class="btn btn-primary">Open on GitHub</button></div></section>'
 )
 
@@ -88,7 +88,7 @@ dialog_text = '''{"time":"2026-12-17T10:58:02.114Z","level":"info","area":"call"
 …'''
 preview_modal = (
     '<div class="modal-overlay"><div class="modal-backdrop"></div><div class="modal-card rp-preview">'
-    '<h2 class="modal-title">Developer log · Android phone</h2>'
+    '<h2 class="modal-title">Developer log · Pixel 10</h2>'
     '<p class="modal-message">Exactly what goes in the zip: 5,902 lines from 08:59 to 10:59, after scrubbing.</p>'
     f'<pre class="rp-pre">{H.escape(dialog_text)}</pre>'
     '<div class="modal-actions"><button type="button" class="btn">Leave out</button><button type="button" class="btn btn-primary">Done</button></div>'
@@ -96,12 +96,15 @@ preview_modal = (
 )
 screens['preview.html'] = page('Preview', describe + include(versions + window + mac + phone_done + host + tablet_off) + public + actions, preview_modal)
 
-versions_text = '''| Device | App | System |
-| --- | --- | --- |
-| Desktop (this Mac) | 1.1.3729 | macOS 26.3 |
-| Android phone | 1.1.3729 (native 1.1.3702) | Android 16 |
-| Host · Mac mini | 1.1.3729 | macOS 26.3 |
-| Server | 1.1.3729 | |'''
+versions_text = '''| Device | Patch |
+| --- | --- |
+| Server | 1.1.3729 |
+| Host | 1.1.3729 |
+| Desktop | 1.1.3729 |
+| Android phone | 1.1.3729 (app 1.1.3702) |
+| Android phone 2 | not connected |
+
+Reported from: Desktop, macOS 26.3'''
 versions_modal = (
     '<div class="modal-overlay"><div class="modal-backdrop"></div><div class="modal-card rp-preview">'
     '<h2 class="modal-title">App and system versions</h2>'
@@ -130,7 +133,7 @@ logging_off = (
 )
 screens['logging-off.html'] = page(
     'Developer logging off',
-    describe + include(versions + logging_off + off_row('Developer log · Desktop (this Mac)') + off_row('Developer log · Android phone') + host) + public + actions,
+    describe + include(versions + logging_off + off_row('Developer log · Studio (this one)') + off_row('Developer log · Pixel 10') + host) + public + actions,
 )
 
 issue_md = '''Call drops after about a minute on the phone
@@ -141,19 +144,21 @@ time since yesterday.
 
 ### Versions
 
-| Device | App | System |
-| --- | --- | --- |
-| Desktop (this Mac) | 1.1.3729 | macOS 26.3 |
-| Android phone | 1.1.3729 (native 1.1.3702) | Android 16 |
-| Host · Mac mini | 1.1.3729 | macOS 26.3 |
-| Server | 1.1.3729 | |
+| Device | Patch |
+| --- | --- |
+| Server | 1.1.3729 |
+| Host | 1.1.3729 |
+| Desktop | 1.1.3729 |
+| Android phone | 1.1.3729 (app 1.1.3702) |
+| Android phone 2 | not connected |
+
+Reported from: Desktop, macOS 26.3
 
 ### Logs
 
-patch-report-2026-12-17.zip, last 2 hours, scrubbed:
-desktop.log, android-phone.log, host-mac-mini.log
+patch-report-2026-12-17.zip, the last 2 hours, scrubbed: desktop.log, android-phone.log, host.log
 
-<!-- Drag patch-report-2026-12-17.zip here before submitting. -->'''
+<!-- Drag patch-report-2026-12-17.zip into this box before submitting. -->'''
 screens['issue.html'] = (
     '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
     '<title>The issue GitHub receives</title><link rel="stylesheet" href="real.css"><link rel="stylesheet" href="proposal.css"></head>'
@@ -176,7 +181,7 @@ def phone(title, body, extra=''):
 def prow(t, sub, checked=True, disabled=False):
     return (
         f'<div class="p-row inline{" rp-off" if disabled else ""}"><div><div class="rt">{t}</div><div class="rp-psub">{sub}</div></div>'
-        f'<input type="checkbox" class="rp-check"{" checked" if checked else ""}{" disabled" if disabled else ""}></div>'
+        f'<span class="p-switch{" on" if checked else ""}"></span></div>'
     )
 
 PP = '<u>Preview</u>'
@@ -186,19 +191,19 @@ p_form = (
     'After roughly a minute the call strip disappears and the agent stops answering.</textarea></div></div>'
     '<div class="p-label">Include</div><div class="p-card">'
     + prow('App and system versions', f'Each device · {PP}')
-    + '<div class="p-row inline"><div class="rt">Logs from the last</div><span class="rp-psel">2 hours ▾</span></div>'
-    + prow('Developer log · this phone', f'5,902 lines · 1.3 MB · {PP}')
-    + prow('Developer log · Desktop', f'2,140 lines · 412 KB · {PP}')
+    + '<div class="p-row"><div class="rt">Logs from the last</div><div class="p-pills"><span>1 hour</span><span class="on">2 hours</span><span>6 hours</span><span>24 hours</span></div></div>'
+    + prow('Developer log · Pixel 10 (this phone)', f'5,902 lines · 1.3 MB · {PP}')
+    + prow('Developer log · Studio', f'2,140 lines · 412 KB · {PP}')
     + prow('Host log · Mac mini', f'880 lines · 96 KB · {PP}')
     + '</div><p class="rp-pnote">The issue is public on GitHub. Paths, emails, addresses, keys and ids are removed from the logs; check each one with Preview.</p>'
-    '<div class="p-acts"><span>Cancel</span><span class="pri">Open on GitHub</span></div>'
+    '<div class="p-acts"><span class="pri">Open on GitHub</span></div>'
 )
 screens['phone.html'] = phone('Report a problem · phone', p_form)
 
 p_opened = (
     '<div class="p-label">Finish on GitHub</div><div class="p-card"><div class="p-row"><div class="rt">The issue is open in your browser</div>'
-    '<div class="rp-psub">patch-report-2026-12-17.zip is in Downloads. On the issue, tap “Paste, drop, or click to add files” and pick it.</div></div>'
-    '<div class="p-row"><div class="p-acts rp-pstart"><span>Share the zip</span><span>Open the issue again</span><span class="pri">Done</span></div></div></div>'
+    '<div class="rp-psub">patch-report-2026-12-17.zip is saved where you chose. On the issue, tap “Paste, drop, or click to add files” and pick it.</div></div>'
+    '<div class="p-row"><div class="p-acts rp-pstart"><span>Open the issue again</span><span>Done</span></div></div></div>'
 )
 screens['phone-opened.html'] = phone('Finish on GitHub · phone', p_opened)
 
