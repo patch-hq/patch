@@ -89,7 +89,13 @@ describe('createSelfUpdater', () => {
     );
   }
 
-  function updater(over: { now?: () => number; busy?: () => boolean } = {}) {
+  function updater(
+    over: {
+      now?: () => number;
+      busy?: () => boolean;
+      migrating?: () => Promise<string | null>;
+    } = {},
+  ) {
     const launches: { installer: string; home: string; unit: string }[] = [];
     const logs: string[] = [];
     const errors: string[] = [];
