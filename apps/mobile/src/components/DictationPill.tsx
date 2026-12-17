@@ -14,7 +14,7 @@ import { useRouter } from 'expo-router';
 import { Mic, X } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFollowEnd } from '../lib/followEnd';
-import { useDictationSessionStore } from '../stores/dictationSessionStore';
+import { dictationSession, useDictationSessionStore } from '../lib/dictationSession';
 import { useLinkWait } from '../lib/useLinkWait';
 import { openDictationTarget } from '../lib/dictationTarget';
 import { fixed, fonts, radii, space, textMin } from '../lib/theme';
@@ -31,6 +31,9 @@ export function splitLiveWords(text: string): { settled: string; fresh: string }
 
 export function DictationPill(): React.ReactElement | null {
   const session = useDictationSessionStore((s) => s.session);
+  const covered = useDictationSessionStore(
+    (s) => s.session !== null && (s.shown[s.session.target.key] ?? 0) === 0,
+  );
   const waiting = useLinkWait();
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -39,7 +42,7 @@ export function DictationPill(): React.ReactElement | null {
   const drag = React.useRef({ startX: 0, startY: 0, baseX: 0, baseY: 0 });
   const scroll = React.useRef<ScrollViewInstance>(null);
   const follow = useFollowEnd(scroll);
-  if (!session || session.targetVisible) return null;
+  if (!session || !covered) return null;
 
   const listening = session.phase === 'listening';
   const { settled, fresh } = splitLiveWords(session.partial);
@@ -144,7 +147,7 @@ export function DictationPill(): React.ReactElement | null {
           accessibilityRole="button"
           accessibilityLabel="Cancel dictation"
           hitSlop={8}
-          onPress={() => session.controls.cancel()}
+          onPress={dictationSession.cancel}
           style={{
             width: 40,
             height: 40,

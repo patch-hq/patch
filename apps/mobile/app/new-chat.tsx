@@ -48,7 +48,7 @@ import { Composer, type NewChatSetup } from '../src/components/Composer';
 import { FirstRunIntro } from '../src/components/FirstRunIntro';
 import { useExperimental, useSettingsStore } from '../src/stores/settingsStore';
 import { useChatStore } from '../src/stores/chatStore';
-import { adoptNewChatDictation } from '../src/stores/dictationSessionStore';
+import { dictationSession } from '../src/lib/dictationSession';
 import { deriveChatTitle } from '../src/lib/labels';
 import { useFolderStore } from '../src/stores/folderStore';
 import { useUiStore } from '../src/stores/uiStore';
@@ -355,7 +355,7 @@ export default function NewChat(): React.ReactElement {
   // goes into that chat's input (spec/07 § When the input is off screen).
   const adoptDictation = (chatId: string): void => {
     const row = useChatStore.getState().chats[chatId];
-    adoptNewChatDictation(draftId, chatId, row ? deriveChatTitle(row) : 'New chat');
+    dictationSession.retarget(draftId, chatId, row ? deriveChatTitle(row) : 'New chat');
   };
 
   // A requested call starts on the pair the screen opened on, once the host

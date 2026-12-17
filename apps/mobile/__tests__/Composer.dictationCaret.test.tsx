@@ -18,7 +18,7 @@ vi.mock('../src/api/rest', () => ({
 
 import { Composer } from '../src/components/Composer';
 import { useComposerDraftStore } from '../src/lib/composerDraft';
-import { useDictationSessionStore } from '../src/stores/dictationSessionStore';
+import { useDictationSessionStore } from '../src/lib/dictationSession';
 import { landDictatedWords } from '../src/lib/dictationWords';
 
 function factoryFor(outcome: DictationOutcome): typeof dictationModule.startDictation {

@@ -1,0 +1,324 @@
+// The dictation session as a state machine: every way it can end goes through
+// one settle, applied only while that dictation is still the current one.
+
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { useChatStore } from '../src/stores/chatStore';
+import { useUiStore } from '../src/stores/uiStore';
+import { __clearAllMmkv } from './stubs/mmkv';
+import type { DictationOutcome } from '../src/lib/dictation';
+import type * as dictationModule from '../src/lib/dictation';
+
+const sent = vi.hoisted(() => vi.fn());
+const transcribe = vi.hoisted(() => vi.fn());
+vi.mock('../src/lib/outbox', () => ({ outbox: { discard: vi.fn() }, sendMessage: sent }));
+vi.mock('../src/lib/hookGate', () => ({ checkHeld: vi.fn().mockResolvedValue(undefined) }));
+vi.mock('../src/lib/dictation', async (orig) => ({
+  ...(await orig<typeof dictationModule>()),
+  transcribeClip: transcribe,
+}));
+
+import { dictationSession, useDictationSessionStore } from '../src/lib/dictationSession';
+import {
+  getComposerDraft,
+  setComposerDraft,
+  useComposerDraftStore,
+} from '../src/lib/composerDraft';
+import { registerWordSink } from '../src/lib/dictationWords';
+
+const session = () => useDictationSessionStore.getState().session;
+const toasts = () => useUiStore.getState().errors.length;
+
+interface Run {
+  partial: (t: string) => void;
+  error: (m: string) => void;
+  finish: ReturnType<typeof vi.fn>;
+  settleWith: (o: DictationOutcome) => void;
+}
+
+/** Start a dictation whose finish() resolves when the test says so. */
+function begin(key = 'c1', draft = false): Run {
+  const run = {} as Run;
+  let resolve!: (o: DictationOutcome) => void;
+  const done = new Promise<DictationOutcome>((r) => (resolve = r));
+  run.finish = vi.fn(() => done);
+  run.settleWith = (o) => resolve(o);
+  dictationSession.start({
+    target: { key, draft, label: 'Chat' },
+    chatId: key,
+    engine: 'whisper',
+    tidy: false,
+    editor: false,
+    factory: ((_c: string, onPartial: Run['partial'], onError: Run['error']) => {
+      run.partial = onPartial;
+      run.error = onError;
+      return { finish: run.finish };
+    }) as unknown as typeof dictationModule.startDictation,
+  });
+  return run;
+}
+
+const flush = () => new Promise((r) => setTimeout(r, 0));
+const rows = (id: string) =>
+  (useChatStore.getState().timelines[id] ?? []).filter((e) => e.transcribing);
+
+beforeEach(() => {
+  __clearAllMmkv();
+  useDictationSessionStore.getState()._reset();
+  useComposerDraftStore.getState()._reset();
+  useChatStore.getState()._reset();
+  useUiStore.setState({ errors: [] });
+  sent.mockReset().mockResolvedValue('m1');
+  transcribe.mockReset();
+});
+
+describe('dictation session — ending', () => {
+  it('stop lands the words in the draft and ends the session', async () => {
+    setComposerDraft('c1', 'typed');
+    const run = begin();
+    expect(session()?.phase).toBe('listening');
+    const stopping = dictationSession.stop();
+    expect(session()?.phase).toBe('transcribing');
+    run.settleWith({ kind: 'text', text: 'hello' });
+    await stopping;
+    expect(getComposerDraft('c1')).toBe('typed hello');
+    expect(session()).toBeNull();
+  });
+
+  it('cancel during transcribing lands nothing, discards the recording and takes the row away', async () => {
+    const run = begin();
+    dictationSession.requestSend();
+    expect(rows('c1')).toHaveLength(1);
+    dictationSession.cancel();
+    expect(run.finish).toHaveBeenLastCalledWith(false);
+    expect(rows('c1')).toHaveLength(0);
+    expect(session()).toBeNull();
+  });
+
+  it('a result arriving after cancel lands nowhere and leaves the next dictation alone', async () => {
+    const first = begin();
+    const stopping = dictationSession.stop();
+    dictationSession.cancel();
+    const second = begin();
+    first.settleWith({ kind: 'text', text: 'too late' });
+    await stopping;
+    expect(getComposerDraft('c1')).toBe('');
+    expect(session()?.phase).toBe('listening');
+    expect(session()?.id).not.toBeUndefined();
+    second.partial('still here');
+    expect(session()?.partial).toBe('still here');
+  });
+
+  it('starting a dictation gives way to the one before it', () => {
+    const first = begin('c1');
+    begin('c2');
+    expect(first.finish).toHaveBeenCalledWith(false);
+    expect(session()?.target.key).toBe('c2');
+  });
+
+  it.each([
+    ['no-audio', { kind: 'no-audio' }],
+    ['too-short', { kind: 'too-short', ms: 100 }],
+    ['no-speech', { kind: 'no-speech' }],
+  ] as [string, DictationOutcome][])('%s names its cause and lands nothing', async (_n, o) => {
+    const run = begin();
+    const stopping = dictationSession.stop();
+    run.settleWith(o);
+    await stopping;
+    expect(toasts()).toBe(1);
+    expect(getComposerDraft('c1')).toBe('');
+    expect(session()).toBeNull();
+  });
+
+  it('a finish that throws says so and ends the session', async () => {
+    const run = begin();
+    run.finish.mockRejectedValueOnce(new Error('groq 500'));
+    await dictationSession.stop();
+    expect(toasts()).toBe(1);
+    expect(session()).toBeNull();
+  });
+});
+
+describe('dictation session — one settle', () => {
+  it('an engine error lands the words already heard, once, and says so', async () => {
+    const run = begin();
+    run.partial('half a thought');
+    run.error('the recogniser died');
+    expect(getComposerDraft('c1')).toBe('half a thought');
+    expect(toasts()).toBe(1);
+    expect(session()).toBeNull();
+  });
+
+  it('the engine error and finish() reporting the same words land them once', async () => {
+    const run = begin();
+    run.partial('same words');
+    const stopping = dictationSession.stop();
+    run.error('died while finishing');
+    run.settleWith({ kind: 'partial', text: 'same words', reason: 'died while finishing' });
+    await stopping;
+    expect(getComposerDraft('c1')).toBe('same words');
+    expect(toasts()).toBe(1);
+  });
+
+  it('finish() settling first leaves the engine’s later error with nothing to do', async () => {
+    const run = begin();
+    run.partial('same words');
+    const stopping = dictationSession.stop();
+    run.settleWith({ kind: 'partial', text: 'same words', reason: 'died' });
+    await stopping;
+    run.error('died');
+    expect(getComposerDraft('c1')).toBe('same words');
+    expect(toasts()).toBe(1);
+  });
+});
+
+describe('dictation session — send pressed mid-dictation', () => {
+  it('with a composer on screen, lands through it and has it send', async () => {
+    const take = vi.fn();
+    const submit = vi.fn();
+    const unregister = registerWordSink('c1', { take, submit });
+    const run = begin();
+    dictationSession.requestSend();
+    run.settleWith({ kind: 'text', text: 'hello' });
+    await flush();
+    expect(take).toHaveBeenCalledWith('hello', 'caret');
+    expect(submit).toHaveBeenCalledOnce();
+    expect(sent).not.toHaveBeenCalled();
+    unregister();
+  });
+
+  it('with none, lands in the draft and sends it, the row going first', async () => {
+    const run = begin();
+    dictationSession.requestSend();
+    expect(rows('c1')).toHaveLength(1);
+    run.settleWith({ kind: 'text', text: 'hello' });
+    await flush();
+    expect(rows('c1')).toHaveLength(0);
+    expect(sent).toHaveBeenCalledWith('c1', 'hello', [], { held: true });
+  });
+
+  it('a retargeted dictation lands and sends under the same, new key', async () => {
+    const run = begin('draft-1', true);
+    dictationSession.requestSend();
+    dictationSession.retarget('draft-1', 'chat-9', 'Brand new');
+    run.settleWith({ kind: 'text', text: 'for the new chat' });
+    await flush();
+    expect(sent).toHaveBeenCalledWith('chat-9', 'for the new chat', [], { held: true });
+  });
+
+  it('a no-text outcome still sends what was typed', async () => {
+    setComposerDraft('c1', 'typed');
+    const run = begin();
+    dictationSession.requestSend();
+    run.settleWith({ kind: 'no-speech' });
+    await flush();
+    expect(sent).toHaveBeenCalledWith('c1', 'typed', [], { held: true });
+  });
+
+  it.each([
+    ['a failed read', { kind: 'failed', uri: 'file:///c.wav', reason: 'timeout' }],
+    ['a cut-off transcript', { kind: 'partial', text: 'half', reason: 'died' }],
+  ] as [string, DictationOutcome][])('%s is never sent', async (_n, o) => {
+    setComposerDraft('c1', 'typed');
+    const run = begin();
+    dictationSession.requestSend();
+    run.settleWith(o);
+    await flush();
+    expect(sent).not.toHaveBeenCalled();
+    expect(rows('c1')).toHaveLength(0);
+  });
+
+  it('a message editor shows no transcribing row', () => {
+    dictationSession.start({
+      target: { key: 'edit:c1', draft: false, label: 'Chat' },
+      chatId: 'c1',
+      engine: 'whisper',
+      tidy: false,
+      editor: true,
+      factory: (() => ({
+        finish: () => new Promise(() => {}),
+      })) as unknown as typeof dictationModule.startDictation,
+    });
+    dictationSession.requestSend();
+    expect(rows('edit:c1')).toHaveLength(0);
+    expect(session()?.sendAfter).toBe(true);
+  });
+});
+
+describe('dictation session — retarget', () => {
+  it('moves a draft’s dictation to the chat created from it, and leaves others alone', () => {
+    begin('c1');
+    dictationSession.retarget('draft-1', 'chat-9', 'X');
+    expect(session()?.target.key).toBe('c1');
+    dictationSession.cancel();
+    begin('draft-1', true);
+    dictationSession.retarget('draft-1', 'chat-9', 'Brand new');
+    expect(session()?.target).toEqual({ key: 'chat-9', draft: false, label: 'Brand new' });
+  });
+});
+
+describe('dictation session — a kept recording', () => {
+  async function failed(): Promise<void> {
+    const run = begin();
+    const stopping = dictationSession.stop();
+    run.settleWith({ kind: 'failed', uri: 'file:///c.wav', reason: 'timeout' });
+    await stopping;
+  }
+
+  it('stays as an error with its clip, and Try again lands the words', async () => {
+    await failed();
+    expect(session()).toMatchObject({ phase: 'error', clip: 'file:///c.wav', error: 'timeout' });
+    transcribe.mockResolvedValue('second try');
+    await dictationSession.retry();
+    expect(transcribe).toHaveBeenCalledWith('file:///c.wav');
+    expect(getComposerDraft('c1')).toBe('second try');
+    expect(session()).toBeNull();
+  });
+
+  it('a read that finds no speech, or fails again, keeps it and says why', async () => {
+    await failed();
+    transcribe.mockResolvedValueOnce('');
+    await dictationSession.retry();
+    expect(session()).toMatchObject({ phase: 'error', clip: 'file:///c.wav' });
+    transcribe.mockRejectedValueOnce(new Error('down'));
+    await dictationSession.retry();
+    expect(session()?.error).toContain('down');
+    expect(toasts()).toBe(3);
+  });
+
+  it('discarding it ends the session without landing anything', async () => {
+    await failed();
+    dictationSession.cancel();
+    expect(session()).toBeNull();
+    expect(getComposerDraft('c1')).toBe('');
+  });
+
+  it('clearing during Try again drops the result', async () => {
+    await failed();
+    let resolve!: (t: string) => void;
+    transcribe.mockReturnValue(new Promise<string>((r) => (resolve = r)));
+    const retrying = dictationSession.retry();
+    dictationSession.cancel();
+    resolve('late');
+    await retrying;
+    expect(getComposerDraft('c1')).toBe('');
+  });
+});
+
+describe('dictation session — which composers are showing', () => {
+  it('counts them per key and forgets a key once none is left', () => {
+    const a = dictationSession.composerShown('c1');
+    const b = dictationSession.composerShown('c1');
+    a();
+    expect(useDictationSessionStore.getState().shown).toEqual({ c1: 1 });
+    b();
+    expect(useDictationSessionStore.getState().shown).toEqual({});
+  });
+
+  it('release ends only the dictation into that key', () => {
+    begin('c1');
+    dictationSession.release('c2');
+    expect(session()).not.toBeNull();
+    dictationSession.release('c1');
+    expect(session()).toBeNull();
+  });
+});
