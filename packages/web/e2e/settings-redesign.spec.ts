@@ -188,6 +188,7 @@ test.describe('Settings — desktop', () => {
       'Updates',
       'Experimental features',
       'Bug reports',
+      'Report a problem',
       'Account',
     ]);
   });
