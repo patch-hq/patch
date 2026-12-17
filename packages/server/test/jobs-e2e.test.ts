@@ -884,7 +884,7 @@ describe('jobs E2E [running server]', () => {
       );
     const before = work().length;
     h.hostLink.setStatus('online');
-    // flush is synchronous in JobDispatcher.onStatus handler.
+    await h.built.jobDispatcher.settled();
     expect(work().length).toBe(before + 1);
     const flushed = work().at(-1)!.event as any;
     expect(flushed.type).toBe('chat.spawn_request');

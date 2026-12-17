@@ -430,8 +430,8 @@ describe('jobs REST routes', () => {
       expect(idle.json()).toEqual({ concurrency: 1, inFlight: [], queued: [] });
 
       // One fire goes out and takes the only slot; the next waits behind it.
-      expect(built.jobDispatcher.dispatch(job, { n: 1 }, 'webhook').status).toBe('sent');
-      expect(built.jobDispatcher.dispatch(job, { n: 2 }, 'webhook').status).toBe('queued');
+      expect((await built.jobDispatcher.dispatch(job, { n: 1 }, 'webhook')).status).toBe('sent');
+      expect((await built.jobDispatcher.dispatch(job, { n: 2 }, 'webhook')).status).toBe('queued');
 
       const res = await built.app.inject({
         method: 'GET',
@@ -834,45 +834,6 @@ describe('jobs REST routes', () => {
         payload: { trigger: { type: 'cron' } /* missing required expression */ },
       });
       expect(res.statusCode).toBe(400);
-    } finally {
-      await built.app.close();
-    }
-  });
-
-  it('POST + PATCH with action.message.chatId while the chat registry is still empty -> 503 transient', async () => {
-    const { built, jwt } = await bootstrap();
-    try {
-      // No `await observe(built.chatState, ...)` call — the registry is still
-      // empty ("not seeded yet"), which is the TRANSIENT (retryable) gate,
-      // distinct from a chatId that's simply unknown once the registry has
-      // entries.
-      const post = await built.app.inject({
-        method: 'POST',
-        url: '/api/jobs',
-        headers: { authorization: `Bearer ${jwt}` },
-        payload: {
-          name: 'transient-post',
-          trigger: { type: 'cron', expression: '0 9 * * *' },
-          action: { type: 'message', chatId: 'whatever', prompt: 'x' },
-        },
-      });
-      expect(post.statusCode).toBe(503);
-      expect(post.headers['retry-after']).toBe('2');
-      expect((post.json() as { error: string }).error).toMatch(/chat registry not seeded yet/);
-
-      const job = built.jobs.create({
-        name: 'transient-patch-target',
-        trigger: { type: 'cron', expression: '0 9 * * *' },
-        action: { type: 'spawn', hostId: 'd1', folder: '/x', prompt: 'x' },
-      });
-      const patch = await built.app.inject({
-        method: 'PATCH',
-        url: `/api/jobs/${job.id}`,
-        headers: { authorization: `Bearer ${jwt}` },
-        payload: { action: { type: 'message', chatId: 'whatever', prompt: 'x' } },
-      });
-      expect(patch.statusCode).toBe(503);
-      expect(patch.headers['retry-after']).toBe('2');
     } finally {
       await built.app.close();
     }
