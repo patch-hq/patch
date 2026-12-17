@@ -15,10 +15,8 @@ import { directCallModule, nativeVad } from './directCall';
 import { api } from '../api/rest';
 import { startMicCapture, stopMicCapture } from './voiceMic';
 import { startDictationPreview, type DictationPreview } from './dictationPreview';
-import { encodePcm16Wav, encodeBase64 } from './pcmWav';
+import { writeWav } from './dictationCapture';
 import { TURN_CHECK_PAUSE_MS, TURN_COMPLETE } from '@patch/wire/smart-turn';
-
-const SAMPLE_RATE = 16000;
 
 interface DictationModeCallbacks {
   /** A finished utterance's text, non-empty and trimmed. */
@@ -141,16 +139,6 @@ export function startDictationMode(
     preview.stop();
     preview = null;
     cb.onPartial?.('');
-  }
-
-  async function writeWav(pcm: Int16Array, name: string): Promise<string> {
-    const dir = FileSystem.cacheDirectory;
-    if (!dir) throw new Error('no cache directory available');
-    const uri = `${dir}${name}-${Date.now()}.wav`;
-    await FileSystem.writeAsStringAsync(uri, encodeBase64(encodePcm16Wav(pcm, SAMPLE_RATE)), {
-      encoding: FileSystem.EncodingType.Base64,
-    });
-    return uri;
   }
 
   async function transcribe(pcm: Int16Array): Promise<string> {
