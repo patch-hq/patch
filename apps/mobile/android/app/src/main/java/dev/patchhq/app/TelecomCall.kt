@@ -33,7 +33,9 @@ import kotlinx.coroutines.launch
  * The call starts on [CallAudio.chooseStarting] of the endpoints Android offers
  * before it exists. After that Patch makes no route choice: the outputs on offer
  * and the one in use are whatever Android reports, published to [CallAudio], and
- * [selectEndpoint] moves the call to one the user picked.
+ * [selectEndpoint] moves the call to one the user picked. A call on the phone's own outputs
+ * starts on the speaker and follows [CallProximity]: the earpiece, with the screen off, while
+ * the phone is at the ear, the speaker when it comes away.
  *
  * What the system does to the call comes back as [onEvent]: "stop" (hung up
  * from a car, a headset or the system), "hold" (another call took over) and
@@ -71,6 +73,7 @@ class TelecomCall(
   private var endpoints: List<CallEndpointCompat> = emptyList()
   /** The call's mute as the app has it, to tell a system mute from an echo of ours. */
   @Volatile var muted: Boolean = false
+  private val proximity = CallProximity(context) { near -> followProximity(near) }
   /** Watching for the call that took over to end, while the system holds this one. */
   private var heldBySystem: Job? = null
 
@@ -119,6 +122,7 @@ class TelecomCall(
         ) {
           control = this
           PatchLog.i(TAG, "call registered with Telecom")
+          proximity.start()
           launch { apply(if (wantActive) "setActive" else "setInactive") }
           launch {
             availableEndpoints.collect { offered ->
@@ -132,7 +136,10 @@ class TelecomCall(
           launch {
             currentCallEndpoint.collect {
               PatchLog.i(TAG, "current endpoint: ${describe(it)}")
-              if (!ended) CallAudio.using(idOf(it))
+              if (!ended) {
+                CallAudio.using(idOf(it))
+                proximity.screenOffWhenNear(CallAudio.phoneOutputFor(false, kindOf(it)) != null)
+              }
             }
           }
           launch {
@@ -177,6 +184,7 @@ class TelecomCall(
 
   /** Hang up and let go of everything; the call's route and focus go with it. */
   fun end() {
+    proximity.stop()
     stopWatchingHold()
     if (ended) {
       scope.cancel()
@@ -260,6 +268,13 @@ class TelecomCall(
         done(null)
       }
     }
+  }
+
+  private fun followProximity(near: Boolean) {
+    val kind = CallAudio.phoneOutputFor(near, CallAudio.currentKind()) ?: return
+    if (kind == CallAudio.currentKind()) return
+    val target = endpoints.firstOrNull { kindOf(it) == kind } ?: return
+    selectEndpoint(idOf(target)) { why -> why?.let { onError(it) } }
   }
 
   private fun idOf(e: CallEndpointCompat): String = e.identifier.toString()

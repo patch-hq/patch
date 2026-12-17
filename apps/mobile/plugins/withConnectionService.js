@@ -167,6 +167,7 @@ const CALL_KT = [
   'PatchCallSoundsModule.kt',
   'TelecomCall.kt',
   'CallAudio.kt',
+  'CallProximity.kt',
   'CallNotification.kt',
   'CallNotificationText.kt',
   'TransientFocus.kt',
