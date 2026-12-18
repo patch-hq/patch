@@ -221,8 +221,19 @@ const EXPORT_BASELINE = `
   ) WITHOUT ROWID;
 `;
 
+/** The chats that need the user and when each is next reminded; re-derived from the chats' own status when an entry is missing. */
+const NEEDS_YOU = `
+  CREATE TABLE needs_you (
+    chat_id TEXT PRIMARY KEY,
+    asks TEXT NOT NULL,
+    step INTEGER NOT NULL,
+    due_at INTEGER NOT NULL
+  ) WITHOUT ROWID;
+`;
+
 export const MIGRATIONS: Migration[] = [
   { version: 1, up: (db) => db.exec(CHATS + CHATS_FTS + EVENTS + MESSAGES + IMPORT) },
   { version: 2, up: (db) => db.exec(CHAT_LOOKUPS) },
   { version: 3, up: (db) => db.exec(EXPORT_BASELINE) },
+  { version: 4, up: (db) => db.exec(NEEDS_YOU) },
 ];

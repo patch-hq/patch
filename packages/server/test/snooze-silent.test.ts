@@ -101,7 +101,7 @@ async function everything(
       ...over,
     }),
   );
-  // patch_surface. (patch_notify / patch_ask_human are delivered: see below.)
+  // patch_surface. (patch_notify is delivered: see below.)
   await link.emit({ type: 'notify', chatId, kind: 'report', message: 'report' });
   // patch_call.
   await link.emit({ type: 'patch.call', chatId, message: 'ring ring' } as WireEvent);
@@ -164,7 +164,7 @@ describe('snoozed chats are silent, end to end', () => {
         type: 'notify',
         chatId: 'c1',
         channel: 'push',
-        kind: 'ask',
+        kind: 'message',
         message: 'needs you',
       });
       await settle();
@@ -183,7 +183,6 @@ describe('snoozed chats are silent, end to end', () => {
         type: 'notify',
         chatId: 'c1',
         channel: 'push',
-        kind: 'ask',
         message: 'hi',
       });
       await settle();

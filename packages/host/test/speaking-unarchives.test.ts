@@ -148,7 +148,7 @@ describe('a chat that reaches for the user leaves Archived', () => {
     }
   });
 
-  it('patch_ask_human un-archives and pushes what it needs done', async () => {
+  it('patch_ask_human un-archives and declares what it needs done', async () => {
     const { daemon, app, chatId, events } = await setup();
     try {
       const res = await app.inject({
@@ -163,17 +163,9 @@ describe('a chat that reaches for the user leaves Archived', () => {
       });
       expect(res.statusCode).toBe(200);
       expect(daemon.chatState.get(chatId)?.status).toBe('active');
-      const notify = events.find((e) => e.type === 'notify');
-      expect(notify, 'blocked on a human must leave the host').toBeDefined();
-      expect(notify).toMatchObject({ kind: 'ask', priority: 'normal' });
-      // No channel: the server puts it where the user is, not on the phone alone.
-      expect(notify).not.toHaveProperty('channel');
-      expect((notify as { message: string }).message).toContain(
-        'grant Screen Recording to Foreman Observer',
-      );
-      // And the task OUTLIVES the push. This is the half that did not exist:
-      // the request lived only inside a notification that had already gone, so
-      // missing it lost the ask entirely and the row read as merely finished.
+      // The server pushes from the chat's status; the host sends no push of its own.
+      expect(events.find((e) => e.type === 'notify')).toBeUndefined();
+      // The task stays on the chat's status, which is what the server reads to push it.
       const state = daemon.chatState.get(chatId);
       expect(state?.statusKind).toBe('question');
       expect(state?.statusSummary).toBe('grant Screen Recording to Foreman Observer');

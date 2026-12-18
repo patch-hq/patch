@@ -48,4 +48,10 @@ describe('query plans', () => {
     expect(allPlanProblems(db, 'record')).toEqual([]);
     expect(allPlanProblems(db, 'roster')).toEqual([]);
   });
+
+  it('reads no whole table in the reminder schedule', async () => {
+    await import('../../src/notifications/needs-you-ops.js');
+    const db = migratedDb(dir.file());
+    expect(allPlanProblems(db, 'needsYou')).toEqual([]);
+  });
 });

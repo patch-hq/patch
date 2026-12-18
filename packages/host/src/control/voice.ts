@@ -120,13 +120,6 @@ export function registerVoice(app: FastifyInstance, kit: RouteKit, deps: VoiceDe
         ownedByGoal: true,
       });
     }
-    emitWire({
-      type: 'notify',
-      chatId: callerChatId,
-      kind: 'ask',
-      message: `${state.name ?? 'A chat'} needs you to: ${task}${why ? ` (${why})` : ''}`,
-      priority: 'normal',
-    });
     app.log.info({ chatId: callerChatId, task, why }, 'patch_ask_human: blocked on the user');
     return alertAnswer(state);
   });

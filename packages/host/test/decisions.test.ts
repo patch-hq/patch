@@ -79,12 +79,8 @@ describe('patch_decide', () => {
       expect(view.decisions?.[0]?.images?.[0]?.url).toMatch(/^\/api\/chats\/.+\/artifact\//);
       expect(view.decisions?.[0]).not.toHaveProperty('status');
 
-      const pushes = t.wire.filter((e) => e.type === 'notify');
-      expect(pushes).toHaveLength(1);
-      expect(pushes[0]).toMatchObject({
-        kind: 'ask',
-        message: expect.stringContaining('Which layout? and 1 more'),
-      });
+      // The server pushes from the chat's status; the host sends no push of its own.
+      expect(t.wire.filter((e) => e.type === 'notify')).toHaveLength(0);
       // Open cards hold the chat as needing the user.
       expect(t.daemon.stateEvent.needsUser(t.chatId)).toBe(true);
     } finally {

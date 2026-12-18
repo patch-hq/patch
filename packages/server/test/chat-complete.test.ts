@@ -843,6 +843,17 @@ describe('ChatCompletionNotifier', () => {
       expect(routed).toHaveLength(1);
     });
 
+    test('rings when the goal is ruled impossible, though no further turn runs', async () => {
+      await seedRunning('c1');
+      await feed(state('c1', { activity: 'idle', turnOrigin: 'user', goalSet: goalSet() }));
+      expect(routed).toEqual([]);
+
+      await feed(
+        state('c1', { activity: 'idle', turnOrigin: 'machine', goalSet: goalSet('impossible') }),
+      );
+      expect(routed).toHaveLength(1);
+    });
+
     test('rings only once', async () => {
       await seedRunning('c1');
       await feed(state('c1', { activity: 'idle', turnOrigin: 'user', backgroundTasks: 1 }));

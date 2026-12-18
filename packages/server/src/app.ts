@@ -79,6 +79,8 @@ export interface BuildOptions {
   /** Timings of a host going away and returning (tests shorten them). */
   hostAway?: Partial<HostAwayTimers>;
   terminalLossWindowMs?: number;
+  /** The waits between reminders of a chat that needs the user; the last repeats. */
+  needsYouGapsMs?: readonly number[];
   /** Inject a registry directly (tests); otherwise loaded from dataDir. */
   registry?: Registry;
   /** Inject the host link (tests). Production uses InboundHostLink. */
@@ -216,7 +218,14 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   buildMemoriesArea(app, core);
   const devices = buildDevicesArea(app, opts, core, settings);
   const jobs = openJobStore(app, opts, core, settings);
-  const notifications = buildNotificationsArea(app, core, settings, devices, jobs);
+  const notifications = buildNotificationsArea(
+    app,
+    core,
+    settings,
+    devices,
+    jobs,
+    opts.needsYouGapsMs,
+  );
   const downloads = buildDownloadsArea(app, opts, core, settings, notifications);
   const artifacts = buildArtifactsArea(app, core, settings);
   const { hub, serverQueue } = buildHubArea(app, opts, core, {

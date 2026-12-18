@@ -28,6 +28,7 @@ export interface ChatFrameDeps {
   records: Pick<RecordStore, 'forkPoint'>;
   composerDrafts?: Pick<ComposerDraftStore, 'get' | 'clear'>;
   onUserInput?: (chatId: string) => Promise<void>;
+  onChatOpened?: (chatId: string) => void;
   serverQueue?: Pick<
     ServerQueue,
     'enqueue' | 'dropMachine' | 'unqueue' | 'edit' | 'promote' | 'refuse' | 'passToHost'
@@ -139,7 +140,10 @@ export function chatFrames(deps: ChatFrameDeps): FrameTable {
       }
       // Stamped with the originating surface so the host can re-target that surface's open voice session.
       deps.hostLink.send(conn.surfaceId, { ...event, forSurfaceId: conn.surfaceId });
-      if (event.chatId !== null) await tellHeldExpired(conn, event.chatId);
+      if (event.chatId !== null) {
+        deps.onChatOpened?.(event.chatId);
+        await tellHeldExpired(conn, event.chatId);
+      }
     },
     'chat.input': (event, conn, log) => {
       // A focus signal too: the surface clearly cares about this chat.

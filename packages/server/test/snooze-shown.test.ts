@@ -182,7 +182,7 @@ describe('a snoozed chat that needs the user', () => {
     }
   });
 
-  it('an old host that never sends snoozeShown leaves the chat snoozed and silent', async () => {
+  it('an old host that never sends snoozeShown leaves the chat snoozed, and its ask is still pushed', async () => {
     const { built, link, sent } = await harness();
     try {
       await link.emit(spawned('c1'));
@@ -196,7 +196,7 @@ describe('a snoozed chat that needs the user', () => {
         state('c1', { activity: 'awaiting-permission', snoozedUntil: Date.now() + 3_600_000 }),
       );
       await settle();
-      expect(sent).toEqual([]);
+      expect(sent).toHaveLength(1);
     } finally {
       await built.app.close();
     }
