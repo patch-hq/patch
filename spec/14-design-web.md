@@ -220,6 +220,7 @@ Moving a chat into a task: the row context menu (§ Row context menu) gains `Mov
 Every row in the Tasks view can be dragged; the grip that shows on hover at the left of a task or area marks it. The grip sits inside the sidebar column, never past its left edge, so it is not clipped.
 
 - **A chat** drops into a task anywhere on the task: its name or its chats. The whole task lights up (accent tint and outline) and a dashed slot with the chat's name opens at the end of its chats. Dropped on Unsorted, it leaves its task. Over its own task nothing lights up.
+  Dragging a row that is part of a multi-selection (§ Selecting multiple rows) takes the whole selection: every selected row fades, the slot reads `N chats`, and the drop files each of them that is not already there (or takes each out of its task on Unsorted), then clears the selection. Dragging a row outside the selection moves that row alone.
 - **A task** drops between tasks, in its own area or another: a dashed slot with its name opens where it will land, before a task when the pointer is over the top half of that task's name row and after it otherwise. Over an area header it goes first in that area; over the area's `New task` line, last. Sends `task.place`.
 - **An area** drops between areas. While one is dragged every area folds to its header, so the targets are short. Sends `area.place`.
 - What is being dragged leaves a faded, dashed hole in its place. A drop that would change nothing draws no slot and sends nothing.
@@ -1333,6 +1334,7 @@ The Voice calls page has no introduction: titles and labels only. It reads top t
   - Voice agent also shows `Messages the voice starts with` (a whole number, default 10), with no helper text (`07-voice-app.md` § Keeping voice and text as one conversation).
   - `Thinking model` is one dropdown, like the page's other choices, showing the chosen model and its provider. Its list has a search field and is grouped by provider (OpenAI, Gemini, Anthropic, Groq, Claude subscription), each provider's recommended models first and then the rest of its own list. Only providers the account can use are listed (a key, or for the subscription a signed-in Claude account); the stored choice stays listed, marked unavailable, when it cannot run. Each provider the account cannot use is a single line under the dropdown, `Add a <Provider> key in Connected services`, that opens Connected services, so what is possible is never silently absent. The Claude subscription has no model list to read, so its models are Patch's own list of current Claude models (Haiku 5.5, Sonnet 5.5, Opus 5.5, Fable 5.2).
   - `Pause when quiet for`: Off, 2, 5, 10 or 30 minutes (`07-voice-app.md` § Pause).
+  - `Call sounds`: a slider from Off to 100%, 33% by default, with a sample on release (`07-voice-app.md` § Call sounds).
 - Speech detection — `Speech sensitivity threshold`, `Shortest speech that counts`, `Finished-speaking threshold`, `No-speech confidence`: one section under Call, the same on web, desktop and Android, because they apply to direct calls, hands-free, dictation and meeting capture alike (`07-voice-app.md` § Direct calls). Under Call → Chat's agent stay `Speech needed to interrupt` and `Wait before replying`, which only a direct call uses.
 - Video — `Video sharpness` (Low · High, text is readable) (`07-voice-app.md` § Video on a call).
 - Cost — `Warn when a call costs` (US dollars, default $1) and `End a call at a cost` (off; with an amount, default $5), for every call (`07-voice-app.md` § Spend guards).
@@ -1496,7 +1498,7 @@ One strip under the top of every screen from `updateNotice` (`03-wire-protocol.m
   (`06-threads-manager-speakers.md` § Bounded context); and Start fresh after
   N messages (`managerContextWindow`, default 80), whose unit says how many
   are kept: "messages, keeping the last N/2".
-- Manager — the quiet hours, and the address word
+- Manager — the address word
   that makes a spoken utterance a turn while a session is in `hands-free`
   (`07-voice-app.md` § Session modes), defaulting to `patch`.
 - Manager & Speakers — the model those two threads run on
@@ -1796,13 +1798,13 @@ The app ships light and dark palettes and follows the OS by default.
 
 ## Incoming call
 
-Desktop equivalent of Android `ConnectionService`. When an agent calls (per `07-voice-app.md` § Agent-initiated voice) — the Manager or any other chat:
+Desktop equivalent of the phone's incoming call (`15-design-mobile.md` § Incoming call). When an agent calls (per `07-voice-app.md` § Agent-initiated voice) — the Manager or any other chat:
 
 - App window raises to foreground if backgrounded or minimised.
 - The agent-calling sound, repeated while it rings (`07-voice-app.md` § Call sounds).
 - Banner overlay over the chat panel: red header strip "<CHAT> IS CALLING", a green-ringed avatar with the chat name and the reason, and two big buttons: Dismiss | Accept.
 - Accept → opens the voice bar on the calling chat (see `07-voice-app.md` § 2. Voice call).
-- Dismiss → events fall through to the in-app inbox.
+- Dismiss declines the call: it stops ringing on every device and the calling agent is told (`09-notifications.md` § `patch_call`).
 
 Desktop OS does not auto-pause media — Spotify, podcasts, browser tabs keep playing while voice plays. User has to manage their own audio. Worth a one-time tooltip on first-call: "playing other audio? it won't auto-pause."
 

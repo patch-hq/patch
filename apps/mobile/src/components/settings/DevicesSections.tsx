@@ -606,7 +606,7 @@ export function TvSection(): React.ReactElement {
   const fail = (e: Error): void => setError(e.message);
   const saveBedtime = (): void => {
     setError(null);
-    // An end left at the account's quiet hours stays following them.
+    // An end left at the default stays the default.
     const follows = tv?.bedtimeEndIsDefault === true && end === tv.bedtimeEnd;
     api
       .setTvBedtime(start, follows ? null : end)

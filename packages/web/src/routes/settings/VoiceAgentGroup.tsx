@@ -265,6 +265,7 @@ export function SoundSlider({
 
 /** A slider's value as Settings shows it: `0.7`, `0.95×`. */
 export function sliderText(c: SliderControl, n: number): string {
+  if (n === c.min && c.minLabel !== undefined) return c.minLabel;
   return `${Math.round(n * 100) / 100}${c.suffix ?? ''}`;
 }
 

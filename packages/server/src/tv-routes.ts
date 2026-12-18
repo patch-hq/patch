@@ -11,7 +11,7 @@ import { authed } from './http/authed.js';
 const BedtimeBody = z
   .object({
     start: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
-    /** Null: the account's quiet hours end. */
+    /** Null: the default end. */
     end: z
       .string()
       .regex(/^([01]\d|2[0-3]):[0-5]\d$/)

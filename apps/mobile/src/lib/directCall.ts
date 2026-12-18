@@ -7,8 +7,7 @@
 // interfaces the web and desktop implement.
 
 import { loggedOf } from '@patch/wire/rows';
-import { recordProblem } from './problemLog';
-import { countCallCompleted, countCallFailed, countCallStarted, countEngine } from './usageStats';
+import { emitAppEvent } from './appEvents';
 import { devLog, traceCall } from './devLog';
 import { NativeModules, Platform } from 'react-native';
 import { router, type Href } from 'expo-router';
@@ -62,8 +61,8 @@ import { useUiStore } from '../stores/uiStore';
 import { useVoiceStore } from '../stores/voiceStore';
 import type { CallRecord } from '@patch/wire/call-model';
 import { callInTheWay, callSurface, mySurfaceId } from './callSurface';
-import { playCallSound } from './callSounds';
-import { waitForCallRoute } from './callRoute';
+import { callSoundsQuiet, playCallSound } from './callSounds';
+import { waitForCallOutputs } from './callOutputs';
 import { useReadAloud } from './readAloud';
 import { startMicCapture, stopMicCapture } from './voiceMic';
 import { ensurePermission } from './permissionGate';
@@ -347,6 +346,8 @@ interface DirectCallDeps {
   openSetup?: () => void;
   /** Ask for the microphone (tests stub it). */
   micPermission?: () => Promise<boolean>;
+  /** The call is being placed: register it with Android now (callService.ts; it cannot be imported here). */
+  onPlaced?: (chatId: string) => void;
 }
 
 interface Spec {
@@ -417,6 +418,7 @@ export async function startDirectCall(chatId: string, d: DirectCallDeps = {}): P
   deps = d;
   store.setCallMode('call');
   store.setCallPlacing(true);
+  d.onPlaced?.(chatId);
   store.setCallCost({ usd: 0, estimate: false });
   store.setCallDirect({
     engines: directCallEngines(resolved),
@@ -469,6 +471,31 @@ function recordTiming(chatId: string, callId: string, line: string): void {
   trace.record(chatId, callId, line);
 }
 
+/**
+ * Say a call problem after the error tone, in the phone's own voice: it needs
+ * no network and no engine that may be the one that failed.
+ */
+function sayProblem(
+  mod: PatchDirectCallModule,
+  resolved: ResolvedDirectCall,
+): (said: string) => void {
+  const voice = async (): Promise<string | undefined> => {
+    if (resolved.tts.engine === 'android') return resolved.tts.voice;
+    const { voices } = await mod.deviceEngines();
+    return voices.find((v) => v.toLowerCase().startsWith('en-gb')) ?? voices[0];
+  };
+  return (said) => {
+    devLog('call', 'problem', { said }, 'warn');
+    void playCallSound('failed');
+    void (async () => {
+      const v = await voice();
+      if (v === undefined) throw new Error('this phone has no voice to say it in');
+      await callSoundsQuiet();
+      await mod.speak(said, v, `problem-${++speechId}`);
+    })().catch((e: Error) => devLog('call', 'problem not said', { message: e.message }, 'error'));
+  };
+}
+
 async function openLine(spec: Spec, holdAudio: HoldAudio): Promise<void> {
   const { chatId, resolved } = spec;
   // The call service promotes itself to a microphone foreground service, and
@@ -505,6 +532,7 @@ async function openLine(spec: Spec, holdAudio: HoldAudio): Promise<void> {
         onTiming: (t) => recordTiming(chatId, spec.callId, t),
         ...(spec.readFrom !== undefined ? { readFrom: spec.readFrom } : {}),
         onReading: (at) => reportReading(spec, at),
+        onProblem: sayProblem(mod, resolved),
         ...speechSettings(prefs),
       },
       (status) => useVoiceStore.getState().setDirectStatus(status),
@@ -516,12 +544,16 @@ async function openLine(spec: Spec, holdAudio: HoldAudio): Promise<void> {
   runtime.setMuted(useVoiceStore.getState().callMuted);
   const mine = { runtime, unsubscribe: followChat(chatId, runtime, spec.readFrom) };
   active = mine;
-  const mic = deps.mic ?? { start: startMicCapture, stop: stopMicCapture };
+  const mic = deps.mic ?? {
+    start: (onFrame: (pcm: Int16Array) => void, onError: (m: string) => void) =>
+      startMicCapture(onFrame, onError, undefined, { inCall: true }),
+    stop: stopMicCapture,
+  };
   try {
     await holdAudio(chatId);
-    // The microphone opens on the route the call will keep, so ready means
+    // The microphone opens on the output the call will keep, so ready means
     // heard (spec/07 § Call sounds): wait for Android to say where that is.
-    if (useVoiceStore.getState().callRoute === null) await waitForCallRoute();
+    if (useVoiceStore.getState().callOutputs === null) await waitForCallOutputs();
     if (active !== mine) return;
     await mic.start(
       (pcm) => mine.runtime.pushPcm(pcm),
@@ -534,7 +566,7 @@ async function openLine(spec: Spec, holdAudio: HoldAudio): Promise<void> {
     failLine('micFailed', (e as Error).message);
     return;
   }
-  devLog('call', 'listening', { route: useVoiceStore.getState().callRoute });
+  devLog('call', 'listening', { output: useVoiceStore.getState().callOutputs?.current });
   useVoiceStore.getState().setCallPhase('listening');
   void playCallSound('connected');
 }
@@ -555,9 +587,15 @@ async function closeLine(): Promise<void> {
 /** The call could not be carried on here: said, and ended. */
 function failLine(title: Parameters<typeof errorCopy.title>[0], detail: string): void {
   devLog('call', 'line failed', { title, detail }, 'error');
-  recordProblem('call', detail);
-  countCallFailed(title === 'micFailed' ? 'microphone' : 'connect');
-  if (call) call.failed = true;
+  emitAppEvent({
+    type: 'call.failed',
+    stage: title === 'micFailed' ? 'microphone' : 'connect',
+    detail,
+  });
+  if (call) {
+    call.failed = true;
+    useVoiceStore.getState().setCallProblem({ chatId: call.chatId, detail });
+  }
   void playCallSound('failed');
   useUiStore.getState().pushError(errorCopy.title(title), { detail });
   callSurface.endHeld();
@@ -617,9 +655,7 @@ export async function dialDirect(record: CallRecord, holdAudio: HoldAudio): Prom
   traceCall(spec.chatId, spec.callId);
   const engines = directCallEngines(spec.resolved);
   devLog('call', 'dial', { engines });
-  countCallStarted();
-  countEngine(engines.hearing);
-  countEngine(engines.voice);
+  emitAppEvent({ type: 'call.started', engines: [engines.hearing, engines.voice] });
   await announce(spec);
   // Hung up while the host was being told.
   if (line?.callId === record.callId) await openLine(spec, holdAudio);
@@ -662,7 +698,8 @@ export function hangUpDirect(): void {
   if (held) return;
   const ended = call;
   call = null;
-  if (!ended.failed) countCallCompleted(Date.now() - ended.startedAt);
+  if (!ended.failed)
+    emitAppEvent({ type: 'call.completed', lengthMs: Date.now() - ended.startedAt });
   reportDirectCallEnd({
     post: deps.post ?? api.voiceDirect,
     chatId: ended.chatId,

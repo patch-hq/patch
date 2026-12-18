@@ -30,6 +30,10 @@ import {
   syncCallSoundLoop,
 } from '../src/lib/callSounds';
 import { useUiStore } from '../src/stores/uiStore';
+import { useSettingsStore } from '../src/stores/settingsStore';
+
+const withVolume = (callSoundVolume: number): void =>
+  useSettingsStore.setState({ data: { preferences: { callSoundVolume } } } as never);
 
 const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
 
@@ -37,6 +41,7 @@ const native = {
   preload: vi.fn(async (_name: string, _uri: string, _loop: boolean) => undefined),
   start: vi.fn(async (_name: string) => undefined),
   stop: vi.fn(async (_name: string) => undefined),
+  setVolume: vi.fn(async (_volume: number) => undefined),
 };
 
 async function flush(): Promise<void> {
@@ -63,6 +68,14 @@ describe('call sounds', () => {
     expect(native.preload).toHaveBeenCalledWith('connecting', 'call_sound_1', true);
     expect(native.preload).toHaveBeenCalledWith('agent-working', 'call_sound_9', true);
     expect(native.preload).toHaveBeenCalledWith('switched', 'call_sound_11', false);
+  });
+
+  it('holds the native player at the call sound volume setting, now and when it changes', async () => {
+    withVolume(50);
+    await preloadCallSounds();
+    expect(native.setVolume).toHaveBeenLastCalledWith(0.5);
+    withVolume(0);
+    expect(native.setVolume).toHaveBeenLastCalledWith(0);
   });
 
   it('starting the connecting loop reaches the native player in the same tick', () => {

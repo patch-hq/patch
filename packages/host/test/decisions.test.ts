@@ -10,6 +10,7 @@ import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { buildControl } from '../src/control/app.js';
+import { offerSwitch } from '../src/control/decisions.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
@@ -21,7 +22,7 @@ const PNG_1X1 = Buffer.from(
   'base64',
 );
 
-async function setup() {
+async function setup(over: { agentsCanCall?: () => boolean } = {}) {
   const home = mkdtempSync(join(tmpdir(), 'patch-decide-'));
   const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-decide-f-')));
   const events: WireEvent[] = [];
@@ -42,6 +43,7 @@ async function setup() {
       localKey: 'local-secret',
       daemon,
       emitWire: (e: WireEvent) => wire.push(e),
+      ...over,
       publishArtifact: async (req: { chatId: string; artifactId: string; path: string }) => {
         published.push(req.path);
         return { url: `/api/chats/${req.chatId}/artifact/${req.artifactId}` };
@@ -277,5 +279,91 @@ describe('settling a decision', () => {
       await t.app.close();
       t.daemon.shutdown();
     }
+  });
+});
+
+describe('offering a feature that is off (spec/09 § Offering a feature that is off)', () => {
+  const offer = (t: Awaited<ReturnType<typeof setup>>) =>
+    t.app.inject({
+      method: 'POST',
+      url: '/internal/offer_feature',
+      headers: AUTH,
+      payload: {
+        callerChatId: t.chatId,
+        feature: 'agentCalls',
+        reason: 'To tell you when the build is done',
+      },
+    });
+
+  it('posts a Turn on / Not now card that carries the feature, and Turn on switches it on before the agent hears', async () => {
+    const t = await setup({ agentsCanCall: () => false });
+    try {
+      const res = await offer(t);
+      expect(res.statusCode).toBe(200);
+      const { id } = res.json() as { id: string };
+      const card = t.daemon.stateEvent.build(t.chatId)!.decisions![0]!;
+      expect(card).toMatchObject({
+        id,
+        kind: 'yesno',
+        title: 'Let agents call you?',
+        labels: ['Turn on', 'Not now'],
+        offer: 'agentCalls',
+      });
+      const order: string[] = [];
+      const switchOn = vi.fn(async () => {
+        order.push('switch');
+      });
+      t.daemon.decisions.setOfferSwitch(switchOn);
+      vi.spyOn(t.daemon.pump, 'sendInput').mockImplementation(async () => {
+        order.push('turn');
+        return undefined as never;
+      });
+      await t.daemon.decisions.settle(t.chatId, id, { action: 'answer', picks: ['Turn on'] });
+      expect(switchOn).toHaveBeenCalledWith('agentCalls');
+      expect(order).toEqual(['switch', 'turn']);
+    } finally {
+      await t.app.close();
+      t.daemon.shutdown();
+    }
+  });
+
+  it('Not now switches nothing on', async () => {
+    const t = await setup({ agentsCanCall: () => false });
+    try {
+      const { id } = (await offer(t)).json() as { id: string };
+      const switchOn = vi.fn(async () => undefined);
+      t.daemon.decisions.setOfferSwitch(switchOn);
+      vi.spyOn(t.daemon.pump, 'sendInput').mockResolvedValue(undefined as never);
+      await t.daemon.decisions.settle(t.chatId, id, { action: 'answer', picks: ['Not now'] });
+      expect(switchOn).not.toHaveBeenCalled();
+    } finally {
+      await t.app.close();
+      t.daemon.shutdown();
+    }
+  });
+
+  it('a feature already on posts no card and says so', async () => {
+    const t = await setup({ agentsCanCall: () => true });
+    try {
+      expect((await offer(t)).json()).toEqual({ ok: true, alreadyOn: true });
+      expect(t.daemon.stateEvent.build(t.chatId)!.decisions).toEqual([]);
+    } finally {
+      await t.app.close();
+      t.daemon.shutdown();
+    }
+  });
+
+  it('the switch writes the account setting on the server, and a refusal is an error, not silence', async () => {
+    const serverApi = vi.fn(async () => ({ status: 200, body: {} }));
+    await offerSwitch(serverApi as never)('agentCalls');
+    expect(serverApi).toHaveBeenCalledWith({
+      method: 'PATCH',
+      path: '/api/settings/shared',
+      body: { agentsCanCall: true },
+    });
+    const refused = vi.fn(async () => ({ status: 403, body: {} }));
+    await expect(offerSwitch(refused as never)('agentCalls')).rejects.toThrow(
+      /server answered 403/,
+    );
   });
 });

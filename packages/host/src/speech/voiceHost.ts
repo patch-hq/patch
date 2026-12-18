@@ -13,7 +13,7 @@ import { fetchPlanCredits, type PlanCredits } from '../audio/elevenlabs-usage.js
 import { createGeminiTts } from '../audio/gemini-tts.js';
 import { createGoogleTts } from '../audio/google-tts.js';
 import { createOpenAiTts } from '../audio/openai-tts.js';
-import { ProviderLimits } from '../audio/providerLimits.js';
+import { limitNoticePriority, ProviderLimits } from '../audio/providerLimits.js';
 import { createSmartTurnDetector, type TurnDetector } from '../audio/smartTurn.js';
 import { provisionSidecarRuntime, resolveUv } from '../audio/sidecarRuntime.js';
 import { RecentVoices, SpeakerId, speakerModelPath } from '../audio/speakerId.js';
@@ -155,7 +155,7 @@ export function createVoiceHost(d: VoiceHostDeps) {
         type: 'notify',
         chatId: chatId ?? 'thread_manager',
         message: providerLimitMessage(limit),
-        priority: 'urgent',
+        priority: limitNoticePriority(chatId),
         needsYou: true,
       });
       // ElevenLabs states when credits renew; the others do not.

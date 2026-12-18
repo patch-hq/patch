@@ -57,6 +57,8 @@ export function buildVoiceArea(
     mintVoice,
     isHostOnline: (hostId) => hostLink.isOnline(hostId),
     recordSessionHost: (sessionId, hostId) => devices.audioSessions.record(sessionId, hostId),
+    noteSession: (surfaceId, chatId) =>
+      core.connections.surfaceCalls.noteSession(surfaceId, chatId),
     nowMs: now,
   });
 
@@ -68,6 +70,7 @@ export function buildVoiceArea(
     chatRegistry,
     hostLink,
     idGenerator,
+    surfaceCalls: core.connections.surfaceCalls,
     ...(opts.voiceNoteTimeoutMs !== undefined
       ? { transcribeTimeoutMs: opts.voiceNoteTimeoutMs }
       : {}),

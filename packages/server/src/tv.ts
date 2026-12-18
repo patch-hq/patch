@@ -15,7 +15,12 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import { dirname } from 'node:path';
 import { z } from 'zod';
 import type { Logger } from 'pino';
-import { bedtimeState, DEFAULT_BEDTIME_START, type ScreensRequestEvent } from '@patch/wire';
+import {
+  bedtimeState,
+  DEFAULT_BEDTIME_END,
+  DEFAULT_BEDTIME_START,
+  type ScreensRequestEvent,
+} from '@patch/wire';
 import type { DeviceTvCommandFrame, DeviceTvConfigFrame } from '@patch/wire/device-control';
 import type { ScreenInfo, ScreenOutcome, ScreenService } from './screens.js';
 
@@ -27,7 +32,7 @@ export const TV_COMMAND_TIMEOUT_MS = 15_000;
 const StoreFile = z
   .object({
     bedtimeStart: z.string().regex(TIME),
-    /** Null: the account's quiet hours end. */
+    /** Null: `DEFAULT_BEDTIME_END`. */
     bedtimeEnd: z.string().regex(TIME).nullable(),
     pin: z.object({ salt: z.string(), hash: z.string() }).strict().nullable(),
     unlockedNight: z.string().nullable(),
@@ -45,8 +50,6 @@ export interface TvDeps {
   file?: string;
   /** The account's time zone; throws while none is set. */
   timeZone: () => string;
-  /** The account's quiet hours end: where bedtime ends unless set. */
-  quietHoursEnd: () => string;
   tvs: () => ScreenInfo[];
   isOnline: (tvId: string) => boolean;
   /** Send a frame to a TV that is connected; false when it is not. */
@@ -81,7 +84,7 @@ export class TvService {
   bedtime(): { start: string; end: string; endIsDefault: boolean } {
     return {
       start: this.store.bedtimeStart,
-      end: this.store.bedtimeEnd ?? this.deps.quietHoursEnd(),
+      end: this.store.bedtimeEnd ?? DEFAULT_BEDTIME_END,
       endIsDefault: this.store.bedtimeEnd === null,
     };
   }
@@ -110,12 +113,12 @@ export class TvService {
     for (const tv of this.deps.tvs()) this.deps.send(tv.id, frame);
   }
 
-  /** Change the bedtime. `end` null puts it back to the account's quiet hours end. */
+  /** Change the bedtime. `end` null puts it back to the default end. */
   setBedtime(start: string, end: string | null): void {
     if (!TIME.test(start) || (end !== null && !TIME.test(end))) {
       throw new Error('A bedtime is a time like 22:00.');
     }
-    if (start === (end ?? this.deps.quietHoursEnd())) {
+    if (start === (end ?? DEFAULT_BEDTIME_END)) {
       throw new Error('Bedtime cannot start and end at the same time.');
     }
     this.store = { ...this.store, bedtimeStart: start, bedtimeEnd: end };
@@ -199,7 +202,7 @@ export class TvService {
       ? ''
       : ' No PIN is set yet: set one in Settings, or the lock cannot be opened.';
     return done(
-      `Bedtime is ${b.start} to ${b.end}${b.endIsDefault ? " (the account's quiet hours end)" : ''}. At bedtime the TV goes to standby, and waking it asks for the PIN.${pin}`,
+      `Bedtime is ${b.start} to ${b.end}${b.endIsDefault ? ' (the default)' : ''}. At bedtime the TV goes to standby, and waking it asks for the PIN.${pin}`,
     );
   }
 

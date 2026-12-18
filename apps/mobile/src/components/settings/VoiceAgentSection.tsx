@@ -6,7 +6,7 @@
 
 import React from 'react';
 import { SetupLine } from './SetupLine';
-import { PanResponder, Text, View, type LayoutChangeEvent } from 'react-native';
+import { AppState, PanResponder, Text, View, type LayoutChangeEvent } from 'react-native';
 import {
   CATALOG_PROVIDER_LABEL,
   VOICE_AGENT_ENGINES,
@@ -57,6 +57,8 @@ import { space, typography, useTheme } from '../../lib/theme';
 import { usePresenceStore } from '../../stores/presenceStore';
 import { useUiStore } from '../../stores/uiStore';
 import { useSettingsStore } from '../../stores/settingsStore';
+import { ensurePermission } from '../../lib/permissionGate';
+import { canRingFullScreen } from '../../lib/ringModule';
 import { OptionPicker } from '../OptionPicker';
 import { ThinkingModelPicker } from './ThinkingModelPicker';
 import { DirectCallRows, FineTuning } from './DirectCallsSection';
@@ -75,7 +77,8 @@ import {
   WithSettings,
 } from './ui';
 import { Row } from '../ui/Row';
-import { plural } from '@patch/wire';
+import { CALL_SOUND_VOLUME_SLIDER, plural } from '@patch/wire';
+import { playCallSound } from '../../lib/callSounds';
 
 /** The lists Settings shows for a provider, from whichever host read them. */
 export function useVoiceCatalog(provider: CatalogProvider): VoiceCatalogView {
@@ -165,6 +168,7 @@ function CatalogPicker({
 
 /** A slider's value as Settings shows it: `0.7`, `0.95×`. */
 function sliderText(c: SliderControl, n: number): string {
+  if (n === c.min && c.minLabel !== undefined) return c.minLabel;
   return `${Math.round(n * 100) / 100}${c.suffix ?? ''}`;
 }
 
@@ -692,29 +696,86 @@ export function InstructionsRows(): React.ReactElement {
 }
 
 /** Agents calling you (spec/07 § Agent-initiated voice). */
+/**
+ * Whether this phone may ring full screen (spec/15 § Ringing full screen),
+ * read again each time Patch comes back to the front: it is changed on
+ * Android's settings page.
+ */
+function useCanRingFullScreen(): boolean | null {
+  const [can, setCan] = React.useState<boolean | null>(null);
+  React.useEffect(() => {
+    let live = true;
+    const read = (): void => {
+      canRingFullScreen().then(
+        (v) => live && setCan(v),
+        (e: unknown) => console.error('full-screen ringing:', (e as Error).message),
+      );
+    };
+    read();
+    const sub = AppState.addEventListener('change', (st) => st === 'active' && read());
+    return () => {
+      live = false;
+      sub.remove();
+    };
+  }, []);
+  return can;
+}
+
+/**
+ * Agents calling you (spec/07 § Agent-initiated voice). Turning it on from the
+ * phone first asks to ring full screen, and stays off if that is refused; on
+ * with the leave missing, the row says so with Allow (spec/15 § Ringing full
+ * screen).
+ */
 export function AgentsCallingRows({
   preferences,
 }: {
   preferences: AccountPreferences;
 }): React.ReactElement {
+  const colors = useTheme();
+  const canRing = useCanRingFullScreen();
+  const on = preferences.agentsCanCall;
+  const turn = async (next: boolean): Promise<void> => {
+    if (next && !(await ensurePermission('fullScreen'))) return;
+    await patchShared('Agents can call you', { agentsCanCall: next });
+  };
   return (
     <Disclosure
       title="Agents calling you"
-      summary={preferences.agentsCanCall ? 'On' : 'Off'}
+      summary={on ? 'On' : 'Off'}
       testID="settings-agents-calling"
     >
-      <ToggleRow
-        label="Agents can call you"
-        testID="agents-can-call"
-        value={preferences.agentsCanCall}
-        onChange={(on) => void patchShared('Agents can call you', { agentsCanCall: on })}
-      />
-      {preferences.agentsCanCall ? (
+      {on && canRing === false ? (
+        <Row
+          title="Agents can call you"
+          subtitle={
+            <Text style={{ ...typography.meta, color: colors.red }}>
+              Can’t ring this phone full screen
+            </Text>
+          }
+          subtitleTestID="agents-can-call-full-screen"
+          right={
+            <SettingsButton
+              label="Allow"
+              testID="agents-can-call-allow"
+              onPress={() => void ensurePermission('fullScreen')}
+            />
+          }
+        />
+      ) : (
+        <ToggleRow
+          label="Agents can call you"
+          testID="agents-can-call"
+          value={on}
+          onChange={(next) => void turn(next)}
+        />
+      )}
+      {on ? (
         <ToggleRow
           label="Answer automatically in hands-free"
           testID="agent-call-auto-answer"
           value={preferences.agentCallAutoAnswer}
-          onChange={(on) => void patchShared('Answer automatically', { agentCallAutoAnswer: on })}
+          onChange={(v) => void patchShared('Answer automatically', { agentCallAutoAnswer: v })}
         />
       ) : null}
     </Disclosure>
@@ -775,6 +836,19 @@ export function CallSection(): React.ReactElement {
                 onSelect={(o) =>
                   void patchShared('Pause when quiet', {
                     pauseWhenQuietMinutes: Number(o) as (typeof PAUSE_WHEN_QUIET_CHOICES)[number],
+                  })
+                }
+              />
+            </Row>
+            <Row title={CALL_SOUND_VOLUME_SLIDER.label} testID="call-sound-volume-row" stack>
+              <SoundSlider
+                control={CALL_SOUND_VOLUME_SLIDER}
+                value={data.preferences.callSoundVolume}
+                disabled={false}
+                testID="call-sound-volume"
+                onCommit={(n) =>
+                  void patchShared('Call sound volume', { callSoundVolume: n }).then((saved) => {
+                    if (saved) void playCallSound('connected');
                   })
                 }
               />

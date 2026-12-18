@@ -13,11 +13,11 @@
 // that dies part-way, or that opens with a WAV header, all throw with the
 // provider's own words.
 
+import { providerFetch } from './providerRefusal.js';
 import type { Logger } from 'pino';
 import type { TtsBackendId, TtsVoice } from '@patch/wire';
-import { rawPcmOnly, refusalText, wavFramesToPcm } from './http-tts.js';
+import { rawPcmOnly, wavFramesToPcm } from './http-tts.js';
 import { readKey, type KeySource } from './keySource.js';
-import { throwIfProviderLimit } from './providerLimits.js';
 import {
   bodyBytes,
   sentenceReply,
@@ -173,19 +173,9 @@ export class DeepInfraTtsBackend implements TtsBackend {
     const named = this.opts.model.voices;
     if (named !== undefined) return named.map((id) => ({ id, name: id }));
     const key = this.key();
-    let res: Response;
-    try {
-      res = await this.fetchImpl(`${this.apiUrl}/v1/voices`, {
-        headers: { authorization: `Bearer ${key}` },
-      });
-    } catch (err) {
-      throw new DeepInfraTtsError(`DeepInfra voice list failed: ${(err as Error).message}`);
-    }
-    if (!res.ok) {
-      throw new DeepInfraTtsError(
-        `DeepInfra voice list refused: ${refusalText(res.status, await res.text().catch(() => ''))}`,
-      );
-    }
+    const res = await providerFetch('DeepInfra', this.fetchImpl, `${this.apiUrl}/v1/voices`, {
+      headers: { authorization: `Bearer ${key}` },
+    });
     const body = (await res.json()) as { voices?: { voice_id: string; name: string }[] };
     if (!Array.isArray(body.voices)) {
       throw new DeepInfraTtsError('DeepInfra voice list had no voices');
@@ -204,27 +194,17 @@ export class DeepInfraTtsBackend implements TtsBackend {
       );
     }
     const abort = new AbortController();
-    let res: Response;
-    try {
-      res = await this.fetchImpl(`${this.apiUrl}/v1/audio/speech`, {
-        method: 'POST',
-        headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
-        body: JSON.stringify({
-          model: this.opts.model.model,
-          input: text,
-          ...(voice === DEEPINFRA_NO_VOICE ? {} : { voice }),
-          response_format: 'pcm',
-        }),
-        signal: abort.signal,
-      });
-    } catch (err) {
-      throw new DeepInfraTtsError(`DeepInfra request failed: ${(err as Error).message}`);
-    }
-    if (!res.ok) {
-      const why = refusalText(res.status, await res.text().catch(() => ''));
-      throwIfProviderLimit('deepinfra', { status: res.status, text: why });
-      throw new DeepInfraTtsError(`DeepInfra refused speech: ${why}`);
-    }
+    const res = await providerFetch('DeepInfra', this.fetchImpl, `${this.apiUrl}/v1/audio/speech`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        model: this.opts.model.model,
+        input: text,
+        ...(voice === DEEPINFRA_NO_VOICE ? {} : { voice }),
+        response_format: 'pcm',
+      }),
+      signal: abort.signal,
+    });
     if (res.body === null) throw new DeepInfraTtsError('DeepInfra returned no audio stream');
     this.opts.logger.info(
       { model: this.opts.model.model, characters: text.length },

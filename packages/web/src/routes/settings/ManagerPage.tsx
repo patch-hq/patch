@@ -197,26 +197,6 @@ export function ManagerOptions(): JSX.Element {
       </Group>
 
       <Group label="Manager" testid="settings-manager">
-        <Row title="Quiet hours">
-          <input
-            id="quiet-start"
-            type="time"
-            aria-label="Quiet hours start"
-            value={preferences.quietHoursStart}
-            disabled={!loaded}
-            data-testid="manager-quiet-start"
-            onChange={(e) => write({ quietHoursStart: e.target.value })}
-          />
-          <span className="set-unit">–</span>
-          <input
-            type="time"
-            aria-label="Quiet hours end"
-            value={preferences.quietHoursEnd}
-            disabled={!loaded}
-            data-testid="manager-quiet-end"
-            onChange={(e) => write({ quietHoursEnd: e.target.value })}
-          />
-        </Row>
         <Row
           title="Model"
           sub={

@@ -96,7 +96,7 @@ describe('OpenAiTtsBackend', () => {
       );
     const b = createOpenAiTts({ apiKey: KEY, logger, fetchImpl });
     await expect(b.synthesize('x', 'nope')).rejects.toThrow(
-      /OpenAI refused speech: HTTP 400: bad voice/,
+      'OpenAI: refused the request (HTTP 400)',
     );
   });
 

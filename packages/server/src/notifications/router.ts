@@ -25,7 +25,14 @@ import type { NotificationLevel, NotifyChannel, NotifyEvent, WireEvent } from '@
 import type { PresenceTracker } from '../presence.js';
 import type { Registry } from '../registry.js';
 import type { SurfaceConnections } from '../areas/connections.js';
-import { deviceAllows, pushPayload, reachesEveryDevice, type PushPayload } from './policy.js';
+import {
+  deviceAllows,
+  nativeRingPayload,
+  pushPayload,
+  reachesEveryDevice,
+  ringsNatively,
+  type PushPayload,
+} from './policy.js';
 
 export interface NotificationRouterDeps {
   logger: Logger;
@@ -194,9 +201,8 @@ export class NotificationRouter {
       throw new Error('push: no push backend configured (inject pushBackend)');
     }
     const records = this.deps.registry.listPushTokenRecords(account.accountId);
-    const tokens = [
-      ...new Set(records.filter((r) => this.allows(r.surfaceId, event)).map((r) => r.token)),
-    ];
+    const allowed = records.filter((r) => this.allows(r.surfaceId, event));
+    const tokens = [...new Set(allowed.map((r) => r.token))];
     if (tokens.length === 0) {
       if (records.length > 0) {
         this.deps.logger.info(
@@ -208,8 +214,23 @@ export class NotificationRouter {
       }
       return;
     }
-    const payload = pushPayload(event);
-    const result = await this.deps.pushBackend.send(tokens, payload);
+    // An agent's call rings natively on a phone that can, from a data-only push its
+    // receiver runs on with the app closed; any other phone gets the visible push.
+    const native = ringsNatively(event)
+      ? new Set(allowed.filter((r) => r.ringsNatively === true).map((r) => r.token))
+      : new Set<string>();
+    const visible = tokens.filter((t) => !native.has(t));
+    if (native.size > 0) await this.sendPush(event, [...native], nativeRingPayload(event), records);
+    if (visible.length > 0) await this.sendPush(event, visible, pushPayload(event), records);
+  }
+
+  private async sendPush(
+    event: NotifyEvent,
+    tokens: string[],
+    payload: PushPayload,
+    records: { surfaceId: string; token: string }[],
+  ): Promise<void> {
+    const result = await this.deps.pushBackend!.send(tokens, payload);
     if (result.delivered > 0) {
       this.deps.logger.info(
         {

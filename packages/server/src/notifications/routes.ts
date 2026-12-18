@@ -44,6 +44,8 @@ const PushRegisterBody = z
     platform: z.string().min(1).max(64).optional(),
     /** The device deleted its native token and minted this one afresh: accept it even if it is the token marked dead. */
     fresh: z.boolean().optional(),
+    /** The phone rings an agent's call natively, so its ring is sent data only (spec/09 § `patch_call`). */
+    ringsNatively: z.boolean().optional(),
   })
   .strict();
 
@@ -83,6 +85,7 @@ export function registerNotificationRoutes(
           token: parsed.data.token,
           registeredAt: now(),
           fresh: parsed.data.fresh === true,
+          ringsNatively: parsed.data.ringsNatively === true,
         });
       } catch (e) {
         if (!(e instanceof PushTokenDeadError)) throw e;

@@ -208,9 +208,14 @@ export class CallSurface {
     return ring !== undefined;
   }
 
-  /** Declining is this surface's own: the call keeps ringing elsewhere until it is answered or missed. */
+  /**
+   * Decline the ringing call: it stops ringing on every device and the host tells the calling
+   * agent (spec/09 § `patch_call`). An `end` on a ringing call is a decline, which hosts
+   * that predate it also end.
+   */
   decline(callId: string): void {
     this.declined.add(callId);
+    this.request({ op: 'end', callId });
     this.syncIncoming();
   }
 }

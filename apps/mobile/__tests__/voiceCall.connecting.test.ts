@@ -12,7 +12,6 @@ import { __emitAppStateChange } from './stubs/react-native';
 import { callCommands } from '../src/lib/callCommands';
 import { useVoiceStore } from '../src/stores/voiceStore';
 import { useUiStore } from '../src/stores/uiStore';
-import { api } from '../src/api/rest';
 
 const { wsSend } = vi.hoisted(() => ({ wsSend: vi.fn() }));
 vi.mock('../src/api/ws', () => ({ getWs: () => ({ send: wsSend }) }));
@@ -34,13 +33,11 @@ const { stopVoiceAudioServiceMock, prefs } = vi.hoisted(() => ({
   stopVoiceAudioServiceMock: vi.fn(async () => undefined),
   prefs: { addressWord: 'patch' as string | null, pauseWhenQuietMinutes: 0 },
 }));
-vi.mock('../src/lib/voiceAudioService', () => ({
-  startVoiceAudioService: vi.fn(async () => undefined),
+vi.mock('../src/lib/voiceAudioService', async () => ({
+  ...(await import('./testUtils/callOutputs')).voiceAudioServiceFake,
   stopVoiceAudioService: stopVoiceAudioServiceMock,
   updateVoiceAudioService: vi.fn(async () => undefined),
   onVoiceServiceAction: vi.fn(() => () => undefined),
-  currentCallRoute: vi.fn(async () => 'earpiece' as const),
-  setCallSpeaker: vi.fn(async () => undefined),
 }));
 // The call's session and clock are native (callTransport.ts); the fake's clock
 // is the JS one, so fake timers drive the line.
@@ -80,6 +77,7 @@ import {
   startVoiceCall,
 } from '../src/lib/voiceCall';
 import { onVoiceServiceAction, startVoiceAudioService } from '../src/lib/voiceAudioService';
+import { android } from './testUtils/callOutputs';
 import { toastText } from './helpers/errorTitle';
 import { callRecord, clearCalls, fakeHost, SELF } from './testUtils/calls';
 
@@ -183,30 +181,27 @@ describe('connecting → failed after the timeout', () => {
     expect(useVoiceStore.getState().callError).toBeNull();
   });
 
-  it("requests the connecting sound in the tap's own tick, before any call setup", () => {
-    // No await has run: nothing of the call's setup (token, permission, service,
-    // socket) has been touched yet, but the loop is already requested.
-    vi.mocked(api.me).mockClear();
-    startVoiceCall('c1');
-    expect(looping('connecting')).toBe(true);
-    const loopAt =
-      loopMock.mock.invocationCallOrder[
-        loopMock.mock.calls.findIndex((c) => c[0] === 'connecting' && c[1] === true)
-      ]!;
-    // The setup's first network call (the identity fetch) comes after it.
-    const meAt = vi.mocked(api.me).mock.invocationCallOrder.at(-1);
-    expect(meAt).toBeDefined();
-    expect(loopAt).toBeLessThan(meAt!);
-  });
-
-  it('rings from the tap while the host has not yet told the phone of the call, and stops if it ends it unstarted', () => {
+  it('registers the call with Android on the tap and rings once Android has said where it is, before the host has answered', async () => {
     vi.mocked(callCommands.request).mockImplementation(() => undefined);
     startVoiceCall('c1');
+    // Nothing is playing until Android reports the call's output.
+    expect(looping('connecting')).toBe(false);
+    await flush();
+    expect(startVoiceAudioService).toHaveBeenCalledTimes(1);
     expect(useVoiceStore.getState().activeSession).toBeNull();
+    expect(looping('connecting')).toBe(true);
+  });
+
+  it('stops ringing, and lets go of Android, if the call is ended before the host answered', async () => {
+    vi.mocked(callCommands.request).mockImplementation(() => undefined);
+    startVoiceCall('c1');
+    await flush();
     expect(looping('connecting')).toBe(true);
     useVoiceStore.getState().applyCallRecord(callRecord('c1', { state: 'ended' }), SELF);
     expect(useVoiceStore.getState().callPlacing).toBe(false);
     expect(looping('connecting')).toBe(false);
+    expect(stopVoiceAudioServiceMock).toHaveBeenCalled();
+    expect(useVoiceStore.getState().callOutputs).toBeNull();
   });
 
   it('rings while connecting and stops when the line goes live', async () => {
@@ -220,12 +215,11 @@ describe('connecting → failed after the timeout', () => {
     expect(looping('connecting')).toBe(false);
   });
 
-  it('connecting plays from the tap until the provider is ready, then the connected sound', async () => {
+  it('connecting plays until the provider is ready, then the connected sound', async () => {
     playCueMock.mockClear();
     startVoiceCall('c1');
-    // From the tap, before anything has been minted or dialled.
-    expect(looping('connecting')).toBe(true);
     await flush();
+    expect(looping('connecting')).toBe(true);
     const sock = FakeCallTransport.last();
     sock.emitOpen();
     // The host holds the session in `connecting` while the provider sets up
@@ -241,15 +235,14 @@ describe('connecting → failed after the timeout', () => {
     expect(playCueMock.mock.calls).toEqual([['connected']]);
   });
 
-  it('keeps ringing, and does not open the microphone, until Android has said where the call is', async () => {
-    const { currentCallRoute } = await import('../src/lib/voiceAudioService');
-    vi.mocked(currentCallRoute).mockResolvedValueOnce(null);
+  it('neither rings nor opens the microphone until Android has said where the call is', async () => {
+    vi.mocked(startVoiceAudioService).mockImplementationOnce(async () => undefined);
     playCueMock.mockClear();
     startVoiceCall('c1');
     await flush();
     expect(FakeCallTransport.instances.length).toBe(0);
-    expect(looping('connecting')).toBe(true);
-    useVoiceStore.getState().setCallRoute('earpiece');
+    expect(looping('connecting')).toBe(false);
+    android.report();
     await flush();
     const sock = FakeCallTransport.last();
     sock.emitOpen();
@@ -341,14 +334,13 @@ describe('connecting → failed after the timeout', () => {
     expect(playCueMock.mock.calls).toEqual([['reconnected']]);
   });
 
-  it('an agent calling rings until the call is answered or dismissed', () => {
+  it('an agent calling does not ring in the app: the phone rings it natively (incomingRing.ts)', () => {
     loopMock.mockClear();
     useVoiceStore
       .getState()
       .setIncoming({ callId: 'k1', chatId: 'c1', message: undefined, receivedAt: 0 });
-    expect(looping('agent-calling')).toBe(true);
-    useVoiceStore.getState().setIncoming(null);
     expect(looping('agent-calling')).toBe(false);
+    useVoiceStore.getState().setIncoming(null);
   });
 
   it('a setup failure already on screen is not overwritten by the timeout', async () => {
@@ -678,7 +670,7 @@ describe('switching mode while the call is still connecting', () => {
 });
 
 describe('a call that timed out while still minting its token', () => {
-  it('stays failed when the token finally arrives: no socket, no audio service, no mic', async () => {
+  it('stays failed when the token finally arrives: no socket, no mic, no second registration with Android', async () => {
     const { api } = await import('../src/api/rest');
     let resolveToken!: (v: Awaited<ReturnType<typeof api.voiceToken>>) => void;
     vi.mocked(api.voiceToken).mockImplementationOnce(
@@ -697,7 +689,7 @@ describe('a call that timed out while still minting its token', () => {
     await flush(20);
 
     expect(FakeCallTransport.instances).toHaveLength(0);
-    expect(startVoiceAudioService).not.toHaveBeenCalled();
+    expect(startVoiceAudioService).toHaveBeenCalledTimes(1);
     // Still failed, with its error showing for Retry.
     expect(useVoiceStore.getState().callError).toMatch(/no answer from the host/);
     expect(useVoiceStore.getState().activeSession).not.toBeNull();

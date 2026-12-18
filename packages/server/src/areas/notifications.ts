@@ -10,7 +10,7 @@ import { CallOrchestrator } from '../notifications/call-orchestrator.js';
 import { ChatCompletionNotifier } from '../notifications/chat-complete.js';
 import { registerNotificationLogRoutes } from '../notifications/log-routes.js';
 import { NotificationRouter } from '../notifications/router.js';
-import { registerDeviceLogRoutes } from '../device-log-routes.js';
+import { registerDeviceLogRoutes, type DeviceLogPuller } from '../device-log-routes.js';
 import { registerNotificationRoutes } from '../notifications/routes.js';
 import { deliverVoiceResult } from '../notifications/voice-result.js';
 import type { SharedSettingsService } from '../shared-settings.js';
@@ -23,6 +23,8 @@ export interface NotificationsArea {
   chatCompletionNotifier: ChatCompletionNotifier;
   batchStore: BatchStore;
   batchNotifier: BatchNotifier;
+  /** Pulls a connected phone's or desktop's developer log (spec/21). */
+  deviceLogs: DeviceLogPuller;
 }
 
 /**
@@ -196,7 +198,7 @@ export function buildNotificationsArea(
   });
 
   registerNotificationLogRoutes(app, { registry, log: notificationLog });
-  registerDeviceLogRoutes(app, {
+  const deviceLogs = registerDeviceLogRoutes(app, {
     logger: log.child({ component: 'device-log' }),
     registry,
     presence,
@@ -227,5 +229,12 @@ export function buildNotificationsArea(
     });
   }
 
-  return { router, callOrchestrator, chatCompletionNotifier, batchStore, batchNotifier };
+  return {
+    router,
+    callOrchestrator,
+    chatCompletionNotifier,
+    batchStore,
+    batchNotifier,
+    deviceLogs,
+  };
 }

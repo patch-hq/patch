@@ -1,4 +1,4 @@
-// App-wide bootstrap: opens the WS, registers push, sets up CallKeep. Called from the root layout AFTER
+// App-wide bootstrap: opens the WS, registers push, starts the native ring for agent calls. Called from the root layout AFTER
 // the user has been paired (by a scanned code or a credential link, src/lib/credentialLink.ts).
 //
 // NO FALLBACK: if any required init step fails, we throw — caller logs to
@@ -20,10 +20,12 @@ import { useChatStore } from '../stores/chatStore';
 import { useFolderStore } from '../stores/folderStore';
 import { api } from '../api/rest';
 import { toChatListRow } from './chatListRow';
-import { useVoiceStore } from '../stores/voiceStore';
-import { showIncomingCall, initCallKeep } from './callkeep';
+import { startIncomingRing } from './incomingRing';
 import { __resetPreferences, loadPreferences } from './preferences';
 import { useSettingsStore } from '../stores/settingsStore';
+import { ensurePermission } from './permissionGate';
+import { canRingFullScreen } from './ringModule';
+import { reaimAtVoiceAddress } from '../voice/reaim';
 import { errorCopy, whenReached } from '@patch/wire';
 
 let _booted = false;
@@ -60,7 +62,7 @@ export async function bootstrap(): Promise<void> {
   }
   await resumeOutbox();
 
-  // CallKeep + push set up the native notification/incoming-call path.
+  // Push sets up the native notification path.
   // Their failure is surfaced LOUDLY as a UI banner (no silent fallback),
   // but it must NOT abort bootstrap: the chat surface and the live WS link
   // are independent of FCM/Telecom and have to come up regardless (e.g. on
@@ -79,24 +81,15 @@ export async function bootstrap(): Promise<void> {
     console.error('push init:', e.message);
   });
 
-  // Initialise CallKeep at launch so the phone-call permission is requested UP
-  // FRONT with the other first-launch permissions (spec/15 § First-launch
-  // permission priming). It is now SELF-MANAGED (see callkeep.ts), so setup()
-  // asks for the runtime grant via the normal permission dialog and does NOT
-  // route the user to the Android "Calling accounts" settings screen. Failure
-  // is surfaced as a banner (no silent fallback) but must not abort bootstrap —
-  // the chat surface is independent of the Telecom path.
-  void initCallKeep().catch((e: Error) => {
-    useUiStore.getState().pushError(errorCopy.title('callFailed'), { detail: e });
-  });
-
   // The account preferences a quiet call needs without a round-trip — the
   // address word it gates utterances on (spec/07 § Session modes). Surfaced on
   // failure but never aborts bootstrap: a call opened before they load simply
   // carries no address word, which the host reports rather than guessing.
-  void whenReached(loadPreferences).catch((e: Error) => {
-    useUiStore.getState().pushError(errorCopy.title('loadSettingsFailed'), { detail: e });
-  });
+  void whenReached(loadPreferences)
+    .then(askToRingFullScreen)
+    .catch((e: Error) => {
+      useUiStore.getState().pushError(errorCopy.title('loadSettingsFailed'), { detail: e });
+    });
 
   // Roster catch-up. This is NOT what paints the Chats tab — the store is
   // already populated from the on-device cache at construction (spec/15 §
@@ -128,32 +121,44 @@ export async function bootstrap(): Promise<void> {
     useUiStore.getState().pushError(errorCopy.title('loadProjectsFailed'), { detail: e as Error });
   }
 
-  // Bridge incoming calls into the native UI. The WS dispatcher writes
-  // them into the voice store; we observe and trigger CallKeep.
+  // An agent's call rings natively (spec/15 § Incoming call): the ring the host's records show
+  // is handed to it, and its Answer and Decline come back here. Started after the chat list,
+  // so the ring names the chat.
   stopCallBridge?.();
-  stopCallBridge = useVoiceStore.subscribe((state, prev) => {
-    if (state.incomingCall && state.incomingCall !== prev.incomingCall) {
-      try {
-        showIncomingCall(state.incomingCall);
-      } catch (e) {
-        useUiStore.getState().pushError(errorCopy.title('callFailed'), { detail: e as Error });
-      }
-    }
-  });
+  try {
+    stopCallBridge = startIncomingRing();
+  } catch (e) {
+    useUiStore.getState().pushError(errorCopy.title('callFailed'), { detail: e as Error });
+  }
 
   _booted = true;
+}
+
+/**
+ * Agent calls are on but this phone may not ring full screen (turned off in
+ * Android's settings, or on before it was asked): ask on open (spec/15 §
+ * Ringing full screen).
+ */
+async function askToRingFullScreen(prefs: { agentsCanCall: boolean }): Promise<void> {
+  if (!prefs.agentsCanCall || (await canRingFullScreen())) return;
+  await ensurePermission('fullScreen');
 }
 
 /** What Patch Voice needs to list chats and place a call: the account's settings, and the chat index. */
 async function bootstrapVoiceApp(): Promise<void> {
   // A call is placed the way the account's `callMode` says, read from the settings store
   // (voiceCall.ts startCall), so the store is loaded here rather than by a Settings screen.
-  void whenReached(async () => {
-    await loadPreferences();
-    await useSettingsStore.getState().load();
-  }).catch((e: Error) => {
-    useUiStore.getState().pushError(errorCopy.title('loadSettingsFailed'), { detail: e });
-  });
+  try {
+    await whenReached(async () => {
+      await loadPreferences();
+      await useSettingsStore.getState().load();
+    });
+    // The account's Voice-only app address, once its settings are in: the chats below
+    // are listed from there, as is everything after.
+    reaimAtVoiceAddress();
+  } catch (e) {
+    useUiStore.getState().pushError(errorCopy.title('loadSettingsFailed'), { detail: e as Error });
+  }
   try {
     const list = await whenReached(() => api.listChats());
     useChatStore.getState().hydrate(list.chats.map(toChatListRow));

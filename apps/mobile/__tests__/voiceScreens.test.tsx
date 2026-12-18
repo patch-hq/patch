@@ -259,12 +259,69 @@ describe('the call panel on the call screen', () => {
     useVoiceStore.setState({ callReconnectingSince: null });
   });
 
-  it('is not there when no call is on the line, or it is lost', () => {
-    useVoiceStore.setState({ activeSession: null });
-    expect(queryHost(renderRN(<VoiceCall />).root, byTestId('call-panel'))).toBeNull();
+  it('shows a failed call as a problem with its reason, Retry and End', () => {
     useVoiceStore.setState({ activeSession: session, callError: 'x', callReconnectingSince: null });
-    expect(queryHost(renderRN(<VoiceCall />).root, byTestId('call-panel'))).not.toBeNull();
+    const r = renderRN(<VoiceCall />);
+    expect(queryHost(r.root, byTestId('call-panel'))).not.toBeNull();
+    expect(hasText(r.root, 'Call problem')).toBe(true);
+    expect(hasText(r.root, 'x')).toBe(true);
+    press(r, 'call-retry');
+    expect(panel.retryVoiceCall).toHaveBeenCalled();
+    press(r, 'call-end');
+    expect(panel.endVoiceCall).toHaveBeenCalled();
     useVoiceStore.setState({ callError: null });
+  });
+
+  it('keeps a call that ended with a problem on the screen: the reason, Retry places it again, End puts it away', async () => {
+    startCall.mockImplementation(() => useVoiceStore.setState({ callPlacing: true }));
+    useVoiceStore.setState({
+      activeSession: null,
+      callPlacing: false,
+      callProblem: { chatId: 'a', detail: 'this device has no acoustic echo canceller' },
+    });
+    const r = renderRN(<VoiceCall />);
+    expect(hasText(r.root, 'Call problem')).toBe(true);
+    expect(hasText(r.root, 'no acoustic echo canceller')).toBe(true);
+    await actAsync(async () => {
+      press(r, 'call-retry');
+      await flush();
+    });
+    expect(startCall).toHaveBeenCalledWith('a');
+    useVoiceStore.setState({ callPlacing: false });
+    press(renderRN(<VoiceCall />), 'call-end');
+    expect(useVoiceStore.getState().callProblem).toBeNull();
+  });
+
+  it('offers a Call button once a call has ended with no problem, and rings this chat', async () => {
+    startCall.mockImplementation(() => useVoiceStore.setState({ callPlacing: true }));
+    useVoiceStore.setState({ activeSession: null, callPlacing: false, callProblem: null });
+    const r = renderRN(<VoiceCall />);
+    expect(queryHost(r.root, byTestId('call-panel'))).toBeNull();
+    expect(hasText(r.root, 'Call problem')).toBe(false);
+    await actAsync(async () => {
+      press(r, 'call-again');
+      await flush();
+    });
+    expect(startCall).toHaveBeenCalledWith('a');
+  });
+
+  it('keeps another chat’s problem off this chat, and shows nothing while a call is being placed or is on another chat', () => {
+    useVoiceStore.setState({
+      activeSession: null,
+      callPlacing: false,
+      callProblem: { chatId: 'zzz', detail: 'not here' },
+    });
+    const r = renderRN(<VoiceCall />);
+    expect(hasText(r.root, 'not here')).toBe(false);
+    expect(queryHost(r.root, byTestId('call-again'))).not.toBeNull();
+    useVoiceStore.setState({ callPlacing: true });
+    expect(queryHost(renderRN(<VoiceCall />).root, byTestId('call-again'))).toBeNull();
+    useVoiceStore.setState({
+      callPlacing: false,
+      activeSession: { ...session, chatId: 'b' },
+    });
+    expect(queryHost(renderRN(<VoiceCall />).root, byTestId('call-again'))).toBeNull();
+    useVoiceStore.setState({ activeSession: null, callProblem: null });
   });
 });
 
@@ -326,6 +383,7 @@ describe('VoiceFirstRun', () => {
     const r = renderRN(<VoiceFirstRun />);
     expect(hasText(r.root, 'Patch Voice')).toBe(true);
     for (const step of FIRST_RUN_STEPS) expect(hasText(r.root, step)).toBe(true);
+    expect(hasText(r.root, 'Scan a code needs a code made for Patch Voice’s address.')).toBe(true);
     await actAsync(async () => findHost(r.root, byTestId('voice-scan')).props.onPress());
     expect(routerMock.push).toHaveBeenCalledWith('/pair');
   });

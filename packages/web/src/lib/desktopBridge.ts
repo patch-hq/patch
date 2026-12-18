@@ -42,6 +42,10 @@ export interface PatchDesktopBridge {
   updateWebBundle?(): Promise<'applied' | 'current'>;
   /** The desktop log since `sinceMs`, one line per event (spec/21). */
   readUiLog?(sinceMs: number): Promise<string>;
+  /** Save a file into Downloads under a free name; resolves with its path. Absent on shells that predate it. */
+  saveDownload?(name: string, bytes: Uint8Array): Promise<string>;
+  /** This computer's OS, e.g. "macOS 26.3". */
+  systemVersion?: string;
   /** The installed desktop app's own version, which a web bundle update does not change. */
   shellVersion?: string;
   /** This computer's fixed id and name, or why the shell could not give them. */

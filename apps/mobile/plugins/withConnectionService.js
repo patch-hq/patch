@@ -1,7 +1,5 @@
-// Expo config plugin: wire react-native-callkeep's Android ConnectionService
-// into the prebuild. Per spec/15 ## Manager incoming-call UX:
-//   - Phone shows the native incoming-call UI via Android ConnectionService.
-//   - Foreground service starts; AUDIOFOCUS_GAIN requested.
+// Expo config plugin: the phone's calls (spec/07 § The call is a phone call) and an
+// agent's call ringing as a native incoming call (spec/15 § Incoming call).
 //
 // Also installs (per spec/15):
 //   - The VoiceAudioService foreground service + its PatchVoiceAudioService
@@ -30,7 +28,7 @@ const PKG = 'dev.patchhq.app';
 const PKG_PATH = PKG.split('.').join('/');
 
 // ---------------------------------------------------------------------------
-// 1. Manifest services (ConnectionService + VoiceAudioService).
+// 1. Manifest services and the ringing screen.
 // ---------------------------------------------------------------------------
 const withManifestNodes = (config) =>
   withAndroidManifest(config, (cfg) => {
@@ -72,31 +70,45 @@ const withManifestNodes = (config) =>
 
     app.service = app.service || [];
 
-    if (
-      !app.service.some(
-        (s) => s.$ && s.$['android:name'] === 'io.wazo.callkeep.VoiceConnectionService',
-      )
-    ) {
-      app.service.push({
-        $: {
-          'android:name': 'io.wazo.callkeep.VoiceConnectionService',
-          'android:label': 'Patch',
-          'android:permission': 'android.permission.BIND_TELECOM_CONNECTION_SERVICE',
-          'android:foregroundServiceType': 'phoneCall|microphone',
-          'android:exported': 'true',
-        },
-        'intent-filter': [
-          { action: [{ $: { 'android:name': 'android.telecom.ConnectionService' } }] },
-        ],
-      });
-    }
-
     if (!app.service.some((s) => s.$ && s.$['android:name'] === `${PKG}.VoiceAudioService`)) {
       app.service.push({
         $: {
           'android:name': `${PKG}.VoiceAudioService`,
-          'android:foregroundServiceType': 'microphone',
+          // A ring is a phone call with no microphone; a call adds the microphone.
+          'android:foregroundServiceType': 'microphone|phoneCall',
           'android:exported': 'false',
+        },
+      });
+    }
+
+    // An agent's call rings natively (spec/15 § Incoming call): the push receiver that rings
+    // without JS (ahead of Expo's own, which sits at priority -1), the task that sends a decline
+    // with no JS running, and the ringing screen shown over the lock screen.
+    if (!app.service.some((s) => s.$ && s.$['android:name'] === `${PKG}.PatchMessagingService`)) {
+      app.service.push({
+        $: { 'android:name': `${PKG}.PatchMessagingService`, 'android:exported': 'false' },
+        'intent-filter': [
+          { action: [{ $: { 'android:name': 'com.google.firebase.MESSAGING_EVENT' } }] },
+        ],
+      });
+    }
+    if (!app.service.some((s) => s.$ && s.$['android:name'] === `${PKG}.CallDeclineTaskService`)) {
+      app.service.push({
+        $: { 'android:name': `${PKG}.CallDeclineTaskService`, 'android:exported': 'false' },
+      });
+    }
+    app.activity = app.activity || [];
+    if (!app.activity.some((a) => a.$ && a.$['android:name'] === `${PKG}.IncomingCallActivity`)) {
+      app.activity.push({
+        $: {
+          'android:name': `${PKG}.IncomingCallActivity`,
+          'android:exported': 'false',
+          'android:showWhenLocked': 'true',
+          'android:turnScreenOn': 'true',
+          'android:launchMode': 'singleTop',
+          'android:excludeFromRecents': 'true',
+          'android:taskAffinity': '',
+          'android:theme': '@android:style/Theme.Material.NoActionBar.Fullscreen',
         },
       });
     }
@@ -166,12 +178,27 @@ const CALL_KT = [
   'PcmPlayer.kt',
   'PatchCallSoundsModule.kt',
   'TelecomCall.kt',
+  'CallAudio.kt',
+  'CallProximity.kt',
+  'CallNotification.kt',
   'CallNotificationText.kt',
+  'TransientFocus.kt',
+  'IncomingRings.kt',
+  'RingNotification.kt',
+  'IncomingCallActivity.kt',
+  'CallDeclineTaskService.kt',
+  'PatchMessagingService.kt',
   'PlaybackLeadIn.kt',
 ].map(
   (file) => [file, fs.readFileSync(path.join(__dirname, 'native', file), 'utf8')],
 );
-const CALL_TESTS_KT = ['CallFramesTest.kt', 'CallNotificationTextTest.kt', 'PlaybackLeadInTest.kt'].map(
+const CALL_TESTS_KT = [
+  'CallAudioTest.kt',
+  'CallFramesTest.kt',
+  'CallNotificationTextTest.kt',
+  'IncomingRingsTest.kt',
+  'PlaybackLeadInTest.kt',
+].map(
   (file) => [file, fs.readFileSync(path.join(__dirname, 'native-test', file), 'utf8')],
 );
 const VOICE_TTS_KT = fs.readFileSync(
@@ -225,6 +252,14 @@ const TELECOM_DEPENDENCY = [
   '    implementation("androidx.core:core-telecom:1.1.0")',
 ].join('\n');
 
+// An agent's call rings from its push with no JS running (PatchMessagingService.kt), which
+// extends expo-notifications' messaging service: it compiles against the same Firebase
+// Messaging, kept at expo-notifications' version.
+const RING_DEPENDENCY = [
+  '    // An agent call rings from its push (spec/15 § Incoming call).',
+  '    implementation("com.google.firebase:firebase-messaging:25.0.1")',
+].join('\n');
+
 const withDirectCallDependencies = (config) =>
   withAppBuildGradle(config, (cfg) => {
     let src = cfg.modResults.contents;
@@ -239,6 +274,9 @@ const withDirectCallDependencies = (config) =>
     }
     if (!src.includes('androidx.core:core-telecom')) {
       src = src.replace(anchor, `${anchor}\n\n${TELECOM_DEPENDENCY}`);
+    }
+    if (!src.includes('com.google.firebase:firebase-messaging')) {
+      src = src.replace(anchor, `${anchor}\n\n${RING_DEPENDENCY}`);
     }
     cfg.modResults.contents = src;
     return cfg;

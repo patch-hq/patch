@@ -20,6 +20,7 @@
 // words, which are already the user's words.
 
 import WebSocket from 'ws';
+import { refusalFrom } from './providerRefusal.js';
 import type { Logger } from 'pino';
 import type { AudioEvent, AudioSessionMode } from '@patch/wire/audio';
 import { DEEPGRAM_MODEL } from './hosted-stt.js';
@@ -136,7 +137,7 @@ export class DeepgramDictationSession implements VoiceSessionLike {
       if (msg.type === 'Results') this.onResult(msg as DeepgramResult);
     });
     ws.on('unexpected-response', (_req, res) => {
-      this.fail(`Deepgram refused the connection (HTTP ${res.statusCode ?? '?'})`);
+      this.fail(refusalFrom('Deepgram', res.statusCode ?? 0, '').message);
     });
     ws.on('error', (err: Error) => this.fail(`Deepgram connection failed: ${err.message}`));
     ws.on('close', (code: number, reason: Buffer) => {

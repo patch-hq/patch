@@ -19,6 +19,11 @@ import {
 import { z } from 'zod';
 import { openEnum } from './openEnum.js';
 import { isVoiceAppAddress } from './voice-app-allowed.js';
+import {
+  CALL_SOUND_VOLUME_DEFAULT,
+  CALL_SOUND_VOLUME_MAX,
+  CALL_SOUND_VOLUME_MIN,
+} from './call-sound-volume.js';
 import { DecisionAction, DecisionView } from './decisions.js';
 import {
   HostMemorySyncEvent,
@@ -3128,8 +3133,8 @@ export const SharedSettings = z
     goalStringency: z.union([z.literal(1), z.literal(2), z.literal(3)]),
     /**
      * The account's IANA time zone (spec/01 § Settings): what every time an
-     * agent or the voice is shown is told in, and what quiet hours and the
-     * rotation time are read in. Empty until the first surface sets it.
+     * agent or the voice is shown is told in, and what the rotation time and
+     * the TV bedtime are read in. Empty until the first surface sets it.
      */
     timezone: z.string().refine(
       (tz) => tz === '' || isValidTimeZone(tz),
@@ -3137,7 +3142,9 @@ export const SharedSettings = z
         message: `invalid IANA timezone: "${tz}"`,
       }),
     ),
+    /** Retired: nothing reads it. Kept so builds on protocol 11-14 still parse the settings. */
     quietHoursStart: TimeOfDay,
+    /** Retired, as `quietHoursStart`. */
     quietHoursEnd: TimeOfDay,
     addressWord: z.string().min(1).max(32),
     /** Every surface and host logs everything (spec/21). Set only from the CLI; absent is off. */
@@ -3481,6 +3488,13 @@ export const SharedSettings = z
      * either side after which a call pauses. 0 is off.
      */
     pauseWhenQuietMinutes: PauseWhenQuietMinutes.default(0),
+    /** Call sound volume (spec/07 § Call sounds): 0 is silent, 100 the loudest. */
+    callSoundVolume: z
+      .number()
+      .int()
+      .min(CALL_SOUND_VOLUME_MIN)
+      .max(CALL_SOUND_VOLUME_MAX)
+      .default(CALL_SOUND_VOLUME_DEFAULT),
     /**
      * Hands-free follow-up window (spec/07 § Session modes): seconds after Patch
      * stops speaking in which an utterance counts as addressed without the
@@ -3718,6 +3732,7 @@ export const DEFAULT_SHARED_SETTINGS: SharedSettings = {
   agentsCanCall: true,
   agentCallAutoAnswer: false,
   pauseWhenQuietMinutes: 0,
+  callSoundVolume: CALL_SOUND_VOLUME_DEFAULT,
   handsFreeFollowUpSeconds: 30,
 };
 
@@ -10926,7 +10941,10 @@ export type PatchVoiceDirectTranscribeRequestEvent = z.infer<
 const DirectSpeechError = z
   .object({
     code: z.enum(['key_missing', 'engine_failed', 'internal']),
+    /** A few plain words, without the engine's name; the provider's own answer stays in the host's log. */
     message: z.string(),
+    /** The provider said when asking again is worth it (a rate limit). */
+    retryAfterMs: z.number().int().nonnegative().optional(),
   })
   .strict();
 
@@ -11504,6 +11522,8 @@ export const NotifyEvent = z
     kind: NotifyKind.optional(),
     /** When kind='call', the active callId so surfaces can correlate. */
     callId: z.string().min(1).optional(),
+    /** A call push: the calling chat's name, which the phone's incoming call shows (spec/15 § Incoming call). */
+    callerName: z.string().min(1).optional(),
     /**
      * When kind='call': the phone answers it on its own in hands-free instead
      * of ringing (Answer automatically in hands-free, spec/07 § Agent-initiated

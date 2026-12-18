@@ -172,6 +172,11 @@ export function callOnChat(set: CallSet, chatId: string): CallRecord | undefined
   return Object.values(set.calls).find((r) => r.chatId === chatId);
 }
 
+/** The call's line is up or being brought back: a restart now would cut it. Paused and ringing calls have none. */
+export function lineUp(r: CallRecord): boolean {
+  return r.state === 'connecting' || r.state === 'live' || r.state === 'lost';
+}
+
 /** The calls `surfaceId` holds the line of. */
 export function heldBy(set: CallSet, surfaceId: string): CallRecord[] {
   return Object.values(set.calls).filter((r) => r.surfaceId === surfaceId);

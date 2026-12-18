@@ -1,5 +1,12 @@
 import React from 'react';
-import { ScrollView, Text, View, type ScrollViewInstance } from 'react-native';
+import {
+  ScrollView,
+  Text,
+  View,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+  type ScrollViewInstance,
+} from 'react-native';
 import {
   COMPOSER_MIN_HEIGHT,
   DICTATION_FADE_BANDS,
@@ -11,8 +18,8 @@ import { FIELD_TEXT } from './metrics';
 
 /**
  * The committed draft in normal ink plus the in-progress transcript in grey
- * italics, laid out in flow so it sizes the box; the transparent input sits
- * over it and keeps the caret and editing. Past the height cap it follows the
+ * italics, laid out in flow so it sizes the box; the input lies invisible
+ * under it. Past the height cap it follows the
  * newest words to the bottom, until the user scrolls up.
  */
 export function DictationMirror({
@@ -36,6 +43,10 @@ export function DictationMirror({
   const heightRef = React.useRef(0);
   const draggingRef = React.useRef(false);
   const follow = useFollowEnd(scrollRef);
+  const settle = (e: NativeSyntheticEvent<NativeScrollEvent>): void => {
+    const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
+    stickRef.current = contentOffset.y + layoutMeasurement.height >= contentSize.height - 24;
+  };
   // Older words fade out at the top once the text outgrows the box.
   const [overflows, setOverflows] = React.useState(false);
   // The interim words are drawn where the final ones will land.
@@ -51,21 +62,15 @@ export function DictationMirror({
         // Only the person's own scroll decides whether to follow: Android also
         // reports scrolls when the text grows, and those must not stop it.
         onScroll={(e) => {
-          if (!draggingRef.current) return;
-          const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
-          stickRef.current = contentOffset.y + layoutMeasurement.height >= contentSize.height - 24;
+          if (draggingRef.current) settle(e);
         }}
         onScrollBeginDrag={() => {
           draggingRef.current = true;
         }}
-        onScrollEndDrag={(e) => {
-          const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
-          stickRef.current = contentOffset.y + layoutMeasurement.height >= contentSize.height - 24;
-        }}
+        onScrollEndDrag={settle}
         onMomentumScrollEnd={(e) => {
           draggingRef.current = false;
-          const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
-          stickRef.current = contentOffset.y + layoutMeasurement.height >= contentSize.height - 24;
+          settle(e);
         }}
         scrollEventThrottle={32}
         onLayout={(e) => {

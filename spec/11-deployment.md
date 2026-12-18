@@ -405,9 +405,12 @@ between versions. A release therefore costs each host one drop, not two:
 - The swap does not wait for running turns: every turn and other piece of
   host work survives a host restart (`02-host.md` § Host restarts).
 - A release never cuts a voice call. The server does not install its own update
-  while any call is relayed through it, and a host does not install one while it
-  holds a call (`02-host.md` § Self-update holds for calls); each installs when
-  its last call ends. Neither waits for a limit and neither installs anyway: a
+  while any call's line is up (connecting, live or being brought back) by the
+  hosts' records — a direct call included, whose audio never passes through it —
+  and a host does not install one while it holds such a call (`02-host.md` §
+  Self-update holds for calls). A paused call has no line to cut and holds
+  nothing: its record survives either restart. Each installs when its last line
+  goes down. Neither waits for a limit and neither installs anyway: a
   server whose update has been deferred for 30 minutes logs an error, and again
   every 30 minutes, and a host shows "Update waits for the call to end" in its
   update status. Servers and hosts then briefly run apart, which the protocol

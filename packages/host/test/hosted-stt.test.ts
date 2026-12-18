@@ -5,7 +5,6 @@ import { describe, test, expect, vi } from 'vitest';
 import pino from 'pino';
 import {
   DeepgramTranscribeBackend,
-  HostedSttError,
   createDictationTranscribers,
   pickDictationTranscriber,
 } from '../src/audio/hosted-stt.js';
@@ -39,7 +38,9 @@ describe('DeepgramTranscribeBackend (the clip path)', () => {
       apiKey: 'k',
       fetchImpl: async () => new Response('nope', { status: 401 }),
     });
-    await expect(http.transcribeClip(Buffer.from('x'), 'wav')).rejects.toThrow('HTTP 401');
+    await expect(http.transcribeClip(Buffer.from('x'), 'wav')).rejects.toThrow(
+      'Deepgram: the key was refused',
+    );
     const net = new DeepgramTranscribeBackend({
       logger,
       apiKey: 'k',
@@ -47,7 +48,9 @@ describe('DeepgramTranscribeBackend (the clip path)', () => {
         throw new Error('ECONNRESET');
       },
     });
-    await expect(net.transcribe(new Int16Array(10))).rejects.toBeInstanceOf(HostedSttError);
+    await expect(net.transcribe(new Int16Array(10))).rejects.toThrow(
+      'Deepgram: could not be reached',
+    );
     const empty = new DeepgramTranscribeBackend({
       logger,
       apiKey: 'k',

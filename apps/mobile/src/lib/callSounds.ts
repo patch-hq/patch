@@ -12,6 +12,8 @@
 // calling, agent working) repeats until it is stopped. A failure to play is
 // surfaced, not swallowed.
 import { Image, NativeModules, Platform } from 'react-native';
+import { CALL_SOUND_VOLUME_DEFAULT, CALL_SOUND_VOLUME_MAX } from '@patch/wire';
+import { useSettingsStore } from '../stores/settingsStore';
 import { CALL_SOUND_ASSETS } from './callSoundAssets';
 
 export type CallSoundName =
@@ -35,6 +37,7 @@ interface PatchCallSoundsNative {
   preload(name: string, uri: string, loop: boolean): Promise<void>;
   start(name: string): Promise<void>;
   stop(name: string): Promise<void>;
+  setVolume(volume: number): Promise<void>;
 }
 
 function native(): PatchCallSoundsNative {
@@ -64,6 +67,21 @@ const LOOPING: ReadonlySet<CallSoundName> = new Set([
   'agent-working',
 ]);
 
+/** Hold the native player at the call sound volume setting, now and whenever it changes. */
+function followVolume(mod: PatchCallSoundsNative): Promise<void> {
+  const volume = (): number =>
+    (useSettingsStore.getState().data?.preferences.callSoundVolume ?? CALL_SOUND_VOLUME_DEFAULT) /
+    CALL_SOUND_VOLUME_MAX;
+  let applied = volume();
+  useSettingsStore.subscribe(() => {
+    const next = volume();
+    if (next === applied) return;
+    applied = next;
+    mod.setVolume(next).catch((e: unknown) => console.error('call sound:', (e as Error).message));
+  });
+  return mod.setVolume(applied);
+}
+
 /**
  * Prepare every sound in the native player, once, at app start: a press then
  * starts the connecting sound with nothing to open or decode first. Anything
@@ -71,6 +89,7 @@ const LOOPING: ReadonlySet<CallSoundName> = new Set([
  */
 export async function preloadCallSounds(): Promise<void> {
   const mod = native();
+  await followVolume(mod);
   await Promise.all(
     (Object.keys(CALL_SOUND_ASSETS) as CallSoundName[]).map((name) =>
       mod.preload(name, uriOf(name), LOOPING.has(name)),
@@ -92,7 +111,7 @@ export const CUE_MS: Readonly<Record<CallCue, number>> = {
   paused: 600,
   ended: 750,
   switched: 500,
-  failed: 300,
+  failed: 700,
 };
 
 /** Slack for the player starting a little after the press. */

@@ -59,6 +59,7 @@ vi.mock('../src/api/rest', () => ({
     memory: vi.fn(() => new Promise(() => {})),
     managerFinished: vi.fn(() => Promise.resolve({ waiting: 0, sending: 0, lastSent: null })),
     getChatSession: vi.fn(() => Promise.resolve({ session: null })),
+    problemReport: vi.fn(() => new Promise(() => {})),
   },
   ApiError: class ApiError extends Error {},
 }));
@@ -147,6 +148,7 @@ describe('Settings tab — the list', () => {
       'Agent identity',
       'Updates',
       'Experimental features',
+      'Report a problem',
       'Account',
     ]);
     const inGroup = (g: string): string[] =>
@@ -164,7 +166,12 @@ describe('Settings tab — the list', () => {
     expect(inGroup('Agents')).toEqual(['Agent', 'Chats', 'Goals', 'Memories', 'Prompts']);
     expect(inGroup('Voice')).toEqual(['Dictation', 'Meetings']);
     expect(inGroup('Advanced')).toEqual(['Tools (MCP)', 'Provider settings', 'Agent identity']);
-    expect(inGroup('App')).toEqual(['Updates', 'Experimental features', 'Account']);
+    expect(inGroup('App')).toEqual([
+      'Updates',
+      'Experimental features',
+      'Report a problem',
+      'Account',
+    ]);
     // Every row says what its page is for, except Prompts, which is titles only.
     expect(textOf(findHost(r.root, byTestId('settings-intro-agent')))).toMatch(/new chat/);
   });
@@ -397,15 +404,15 @@ describe('/settings/[page]', () => {
     expect(findHost(r.root, byTestId('settings-experimental-tag'))).toBeTruthy();
   });
 
-  // A page is pushed above the tabs, so no tab bar clears the system nav bar
-  // for it: its scroll content pads past the bottom inset itself.
-  it('pads its scroll content past the system navigation bar', async () => {
+  // The root frame already pads past the system nav bar (RootFrame.tsx), so the
+  // page counts the bottom inset no second time.
+  it('does not count the system navigation bar again in its scroll content', async () => {
     __setSafeAreaInsets({ bottom: 30 });
     __setLocalSearchParams({ page: 'account' });
     const r = render(<SettingsPageScreen />);
     await flush();
     const scroll = findAllHost(r.root, (i) => i.type === 'ScrollView')[0]!;
-    expect(scroll.props.contentContainerStyle.paddingBottom).toBe(30 + 24);
+    expect(scroll.props.contentContainerStyle.paddingBottom).toBe(24);
     __setSafeAreaInsets({ bottom: 10 });
   });
 

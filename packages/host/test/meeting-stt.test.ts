@@ -56,7 +56,7 @@ describe('DeepgramMeetingBackend', () => {
       apiKey: 'k',
       fetchImpl: async () => new Response('nope', { status: 401 }),
     });
-    await expect(be.transcribeDiarised(wav)).rejects.toThrow(/HTTP 401: nope/);
+    await expect(be.transcribeDiarised(wav)).rejects.toThrow('Deepgram: the key was refused');
   });
 
   test('a body with no utterances is an error, not silence', async () => {

@@ -126,7 +126,6 @@ export function buildDevicesArea(
   const tv = new TvService({
     logger: log.child({ component: 'tv' }),
     timeZone,
-    quietHoursEnd: () => settings.current().quietHoursEnd,
     file: join(accountDir, 'tv.json'),
     tvs,
     isOnline,

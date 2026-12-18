@@ -48,9 +48,13 @@ export function assembleWsHub(deps: WsHubDeps, ports: WsHubPorts): WsPieces {
     sendToAll: (event) => connections.sendToAll(event),
     sendToKinds: (kinds, event) => connections.sendToKinds(kinds, event),
     onMissed: (record) => deps.onCallMissed?.(record),
+    onRingEnded: (record) => deps.onCallRingEnded?.(record),
     sendToHost: (hostId, surfaceId, event) => hostLink.sendTo(hostId, surfaceId, event),
     hostOfChat: (chatId) => chatRegistry.get(chatId)?.hostId,
+    onRecordsChanged: () => connections.surfaceCalls.recordsChanged(),
+    ...(deps.callsPath !== undefined ? { path: deps.callsPath } : {}),
   });
+  connections.surfaceCalls.readRecordsFrom(() => calls.records());
   const terminals = new TerminalRoutes({ connections, lossWindowMs: deps.terminalLossWindowMs });
   const history = new ChatHistory({
     chatRegistry,
@@ -115,6 +119,7 @@ export function assembleWsHub(deps: WsHubDeps, ports: WsHubPorts): WsPieces {
     reports,
     terminals,
     calls,
+    surfaceCalls: connections.surfaceCalls,
   });
 
   const hostHello = new HostHello({
@@ -181,6 +186,10 @@ export function assembleWsHub(deps: WsHubDeps, ports: WsHubPorts): WsPieces {
     chatRegistry.onStatusChange((event) => chatState.broadcast(event)),
     hostLink.onEvent(hostFrames.handle),
     fanOutStoreChanges({ ...deps, connections }),
+    // A call that begins after Patch Voice asked to follow its chat takes the follow up.
+    connections.surfaceCalls.onChange((surfaceId) => {
+      for (const conn of connections.connsFor(surfaceId)) surfaceFrames.refollow(conn);
+    }),
   ];
   hostPresence.start();
 

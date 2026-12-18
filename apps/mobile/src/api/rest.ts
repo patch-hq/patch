@@ -2,6 +2,11 @@ import type { DecisionAction, ScreenMode, ScreenUseStatus } from '@patch/wire';
 // REST client. Mirrors packages/web/src/api/rest.ts surface so screens
 // share the same call shape. NO FALLBACK — any non-2xx is thrown.
 
+import type {
+  ProblemReportInfo,
+  ProblemReportLog,
+  ProblemReportLogRequest,
+} from '@patch/wire/problem-report';
 import {
   assertVersionReport,
   CHAT_SEARCH_MAX_LIMIT,
@@ -14,7 +19,7 @@ import {
   type SignInContext,
   type TimerRequest,
 } from '@patch/wire';
-import { ndjsonLines } from '@patch/wire/direct-call-runtime';
+import { engineErrorOf, ndjsonLines } from '@patch/wire/direct-call-runtime';
 import { multipartBody } from '../lib/multipart';
 import type {
   SnoozeRecord,
@@ -481,6 +486,14 @@ export const api = {
     ),
   /** The voices the devices heard lately, newest first (Settings → Who is speaking). */
   updateAll: () => request<{ ok: true }>('/api/update-all', { method: 'POST' }),
+  /** A call command with no socket open (spec/15 § Incoming call): a decline sent from the background. */
+  callCommand: (req: { requestId: string; op: 'end'; callId: string }) =>
+    retryOnNetworkFailure(() =>
+      request<{ type: 'call.ack'; requestId: string }>('/api/calls/command', {
+        method: 'POST',
+        body: req,
+      }),
+    ),
   recentVoices: () => request<{ recent: RecentVoice[] }>('/api/voice/recent-voices'),
   addScreen: (label: string) =>
     request<{ surfaceId: string; label: string; token: string }>('/api/devices', {
@@ -922,17 +935,13 @@ export const api = {
    * runs Smart Turn on the clip so far. Any non-2xx throws with its reason.
    */
   // POST /api/voice/direct/* — a direct call's cloud speech and its turns
-  // (spec/07 § Direct calls). Rejects with the server's own sentence, which
+  // (spec/07 § Direct calls). Rejects with the server’s refusal as an EngineError, which
   // the call strip shows after the engine's name.
   voiceDirect: async <T>(path: string, body: object): Promise<T> => {
     try {
       return await request<T>(path, { method: 'POST', body });
     } catch (e) {
-      const b = e instanceof ApiError ? e.body : null;
-      if (b && typeof b === 'object' && typeof (b as { message?: unknown }).message === 'string') {
-        throw new Error((b as { message: string }).message);
-      }
-      throw e;
+      throw (e instanceof ApiError && engineErrorOf(e.body)) || e;
     }
   },
   // POST /api/voice/direct/speak with `stream` — the reply's audio as newline-delimited
@@ -1049,11 +1058,21 @@ export const api = {
   /** Report a caught crash to the server (`POST /api/client-crashes`). */
   reportCrash: (report: CrashReport) =>
     request<{ ok: true }>('/api/client-crashes', { method: 'POST', body: report }),
-  pushRegister: (token: string, fresh = false) =>
+  pushRegister: (token: string, fresh = false, ringsNatively = false) =>
     request<unknown>('/api/auth/push/register', {
       method: 'POST',
-      body: { token, platform: 'android-expo', ...(fresh ? { fresh } : {}) },
+      body: {
+        token,
+        platform: 'android-expo',
+        ...(fresh ? { fresh } : {}),
+        ...(ringsNatively ? { ringsNatively } : {}),
+      },
     }),
+  /** Report a problem (spec/21): what a report can include. */
+  problemReport: () => request<ProblemReportInfo>('/api/problem-report'),
+  /** One log for a report, windowed and scrubbed exactly as it will be sent. */
+  problemReportLog: (body: ProblemReportLogRequest) =>
+    request<ProblemReportLog>('/api/problem-report/log', { method: 'POST', body }),
   /** Answer a `device.log_request` with the developer log, or with why it could not be read. */
   deviceLogUpload: (requestId: string, body: { content: string } | { error: string }) =>
     request<{ ok: true }>(`/api/devices/log-upload/${encodeURIComponent(requestId)}`, {

@@ -1,4 +1,5 @@
 import { removeRetiredHostState } from './assemble/retired.js';
+import { randomUUID } from 'node:crypto';
 import { ServerApiClient } from './accountsClient.js';
 import { createDarkWake } from './darkWake.js';
 import { discoverClaudeMcpServers } from './claudeConfigMcp.js';
@@ -15,7 +16,7 @@ import { loadConfig, patchHomeFrom } from './config.js';
 import { assembleControl } from './assemble/control.js';
 import { createServerAsk } from './serverAsk.js';
 import type { LinkPort } from './linkPort.js';
-import { type SandboxState } from '@patch/wire';
+import { lineUp, type SandboxState } from '@patch/wire';
 import { createMetaStore } from './meta.js';
 import type { MeetingManager } from './meeting.js';
 import { createMeetings } from './meetingSetup.js';
@@ -70,6 +71,7 @@ import type { AudioServerHandle } from './audio/server.js';
 import { startAudioHost } from './audioHost.js';
 import { CallRegistry } from './calls/callRegistry.js';
 import { CallStore } from './calls/callStore.js';
+import { ringOutcomeTurn } from './calls/ringOutcome.js';
 import { createVoiceReplyBridge } from './audio/replyBridge.js';
 import { createChatVoiceWiring } from './chatVoiceWiring.js';
 import { ChatLookupError } from './audio/chatLookup.js';
@@ -225,12 +227,14 @@ async function startHost(
     settings,
     daemon: () => daemon,
     announce: () => emit(describeHost()),
+    rejectionsPath: join(config.patchHome, 'mcp-rejections.json'),
+    // Not urgent: it has been so for as long as the credential is wrong, and it blocks nothing now.
     onMcpRejected: (message) =>
       emit({
         type: 'notify',
         chatId: 'thread_manager',
         message,
-        priority: 'urgent',
+        priority: 'normal',
         needsYou: true,
       }),
   });
@@ -250,7 +254,8 @@ async function startHost(
     version: VERSION,
     target: BUILD_TARGET,
     autoUpdateHosts: () => settings.autoUpdateHosts,
-    activeCalls: () => audioServer?.activeCount() ?? 0,
+    // A direct call's line runs on its device, so only its record says it is open.
+    activeCalls: () => (audioServer?.activeCount() ?? 0) + calls.snapshot().filter(lineUp).length,
     announce: () => emit(describeHost()),
     logger,
     lifecycle,
@@ -633,11 +638,32 @@ async function startHost(
     publish: () => publishHost(),
   });
 
+  /** A ring that ended unanswered is told to the chat that rang, as a machine turn like a self-wake. */
+  const tellCallingChat = (chatId: string, message: string): void => {
+    if (!daemon.startup.ensureLoaded(chatId)) {
+      logger.warn({ chatId }, 'calls: the calling chat is gone; not told how its ring ended');
+      return;
+    }
+    daemon.pump
+      .sendInput({ chatId, message, localId: randomUUID(), origin: 'machine' })
+      .catch((err: Error) =>
+        logger.error(
+          { chatId, err: err.message },
+          'calls: could not tell the chat how its ring ended',
+        ),
+      );
+  };
+
   const calls = new CallRegistry({
     store: new CallStore(join(config.patchHome, 'calls.json'), logger),
     logger: logger.child({ component: 'calls' }),
     emit,
-    changed: (prev, next) => chatVoice.callRecordChanged(prev, next),
+    changed: (prev, next) => {
+      chatVoice.callRecordChanged(prev, next);
+      const told = ringOutcomeTurn(prev, next);
+      if (told !== null) tellCallingChat(next.chatId, told);
+      if (prev !== undefined && lineUp(prev) && !lineUp(next)) selfUpdate.callsEnded();
+    },
     lines: {
       close: (sessionId, reason) => audioServer?.closeLine(sessionId, reason),
       unspoken: (sessionId) => audioServer?.sessionById(sessionId)?.unspoken() ?? '',

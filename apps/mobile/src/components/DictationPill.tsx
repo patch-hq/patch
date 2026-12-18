@@ -2,8 +2,9 @@
 // on screen (spec/07 § Dictation into the composer — When the input is off
 // screen; spec/15 § Dictation pill). Modelled on web's dictation pop-up: a dark
 // pill with the live words — settled ones bright, the newest three dimmer —
-// scrolled so the newest are always in sight. Its one button (✕) discards the
-// dictation; tapping anywhere else goes back to the chat or draft the dictation
+// scrolled so the newest are always in sight. ✕ discards the dictation and
+// Send sends it once the words have landed (a new-chat draft has to be opened
+// to send); tapping anywhere else goes back to the chat or draft the dictation
 // started in, whose input takes it over, and it can be dragged anywhere out of
 // the way. It appears only while that input is not showing, and goes the
 // moment it is back.
@@ -11,10 +12,10 @@
 import React from 'react';
 import { Pressable, ScrollView, Text, View, type ScrollViewInstance } from 'react-native';
 import { useRouter } from 'expo-router';
-import { Mic, X } from 'lucide-react-native';
+import { Mic, Send, X, type LucideIcon } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFollowEnd } from '../lib/followEnd';
-import { useDictationSessionStore } from '../stores/dictationSessionStore';
+import { dictationSession, useDictationSessionStore } from '../lib/dictationSession';
 import { useLinkWait } from '../lib/useLinkWait';
 import { openDictationTarget } from '../lib/dictationTarget';
 import { fixed, fonts, radii, space, textMin } from '../lib/theme';
@@ -31,6 +32,9 @@ export function splitLiveWords(text: string): { settled: string; fresh: string }
 
 export function DictationPill(): React.ReactElement | null {
   const session = useDictationSessionStore((s) => s.session);
+  const covered = useDictationSessionStore(
+    (s) => s.session !== null && (s.shown[s.session.target.key] ?? 0) === 0,
+  );
   const waiting = useLinkWait();
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -39,7 +43,7 @@ export function DictationPill(): React.ReactElement | null {
   const drag = React.useRef({ startX: 0, startY: 0, baseX: 0, baseY: 0 });
   const scroll = React.useRef<ScrollViewInstance>(null);
   const follow = useFollowEnd(scroll);
-  if (!session || session.targetVisible) return null;
+  if (!session || !covered) return null;
 
   const listening = session.phase === 'listening';
   const { settled, fresh } = splitLiveWords(session.partial);
@@ -139,25 +143,57 @@ export function DictationPill(): React.ReactElement | null {
             Into {session.target.label}
           </Text>
         </View>
-        <Pressable
+        <PillButton
           testID="dictation-pill-cancel"
-          accessibilityRole="button"
-          accessibilityLabel="Cancel dictation"
-          hitSlop={8}
-          onPress={() => session.controls.cancel()}
-          style={{
-            width: 40,
-            height: 40,
-            borderRadius: 20,
-            alignItems: 'center',
-            justifyContent: 'center',
-            backgroundColor: fixed.stripButton,
-          }}
-        >
-          <X size={20} color={fixed.onShade} />
-        </Pressable>
+          label="Cancel dictation"
+          Icon={X}
+          onPress={dictationSession.cancel}
+        />
+        {session.target.draft || session.phase === 'error' || session.sendAfter ? null : (
+          <PillButton
+            testID="dictation-pill-send"
+            label={`Send to ${session.target.label}`}
+            Icon={Send}
+            onPress={dictationSession.requestSend}
+            accent
+          />
+        )}
       </Pressable>
     </View>
+  );
+}
+
+function PillButton({
+  testID,
+  label,
+  Icon,
+  onPress,
+  accent = false,
+}: {
+  testID: string;
+  label: string;
+  Icon: LucideIcon;
+  onPress: () => void;
+  accent?: boolean;
+}): React.ReactElement {
+  return (
+    <Pressable
+      testID={testID}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      hitSlop={8}
+      onPress={onPress}
+      style={{
+        width: 40,
+        height: 40,
+        borderRadius: 20,
+        alignItems: 'center',
+        justifyContent: 'center',
+        backgroundColor: accent ? fixed.stripAccent : fixed.stripButton,
+      }}
+    >
+      <Icon size={20} color={accent ? fixed.stripGround : fixed.onShade} />
+    </Pressable>
   );
 }
 

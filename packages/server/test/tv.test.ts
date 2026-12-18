@@ -26,7 +26,6 @@ describe('TvService', () => {
       logger,
       file,
       timeZone: () => 'Europe/London',
-      quietHoursEnd: () => '08:00',
       tvs: () => tvs,
       isOnline: () => online,
       send: (_id, frame) => {
@@ -75,21 +74,21 @@ describe('TvService', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  it('defaults bedtime to 22:00 and the account quiet hours end', async () => {
+  it('defaults bedtime to 22:00 to 07:00', async () => {
     const out = await ask(make(), { action: 'tv_limits' });
     expect(out.ok).toBe(true);
-    expect(out.message).toContain('22:00 to 08:00');
+    expect(out.message).toContain('22:00 to 07:00');
     expect(out.message).toContain('No PIN is set');
   });
 
   it('changes the bedtime, keeps it across a restart and tells the TV', async () => {
     const svc = make();
     const out = await ask(svc, { action: 'tv_limits', bedtimeStart: '21:30' });
-    expect(out.message).toContain('21:30 to 08:00');
+    expect(out.message).toContain('21:30 to 07:00');
     expect(sent.at(-1)).toMatchObject({
       type: 'tv_config',
       bedtimeStart: '21:30',
-      bedtimeEnd: '08:00',
+      bedtimeEnd: '07:00',
     });
     expect(make().bedtime().start).toBe('21:30');
   });
@@ -97,7 +96,7 @@ describe('TvService', () => {
   it('refuses a bedtime that is not a time or has no length', async () => {
     const svc = make();
     expect((await ask(svc, { action: 'tv_limits', bedtimeStart: 'late' })).ok).toBe(false);
-    expect((await ask(svc, { action: 'tv_limits', bedtimeStart: '08:00' })).ok).toBe(false);
+    expect((await ask(svc, { action: 'tv_limits', bedtimeStart: '07:00' })).ok).toBe(false);
   });
 
   it('stores the PIN as a salted hash the TV can check', () => {
@@ -135,7 +134,7 @@ describe('TvService', () => {
       ] as const) {
         const out = await ask(svc, req);
         expect(out.ok).toBe(false);
-        expect(out.message).toMatch(/bedtime.*22:00 to 08:00.*PIN/);
+        expect(out.message).toMatch(/bedtime.*22:00 to 07:00.*PIN/);
       }
       expect(sent.filter((f) => f.type === 'tv_command')).toEqual([]);
     });

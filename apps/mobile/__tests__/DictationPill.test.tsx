@@ -14,20 +14,34 @@ import {
 } from './testUtils/render';
 import { routerMock, __resetRouterMock } from './stubs/expo-router';
 import { DictationPill, splitLiveWords } from '../src/components/DictationPill';
-import { useDictationSessionStore } from '../src/stores/dictationSessionStore';
-import { registerReveal } from '../src/lib/dictationWords';
+import { dictationSession, useDictationSessionStore } from '../src/lib/dictationSession';
+import type { DictationOutcome } from '../src/lib/dictation';
+import type * as dictationModule from '../src/lib/dictation';
+import { registerReveal, registerWordSink } from '../src/lib/dictationWords';
 import { dictationTargetRoute } from '../src/lib/dictationTarget';
 
-const calls: string[] = [];
-const controls = {
-  stop: () => calls.push('stop'),
-  cancel: () => calls.push('cancel'),
-  retry: () => calls.push('retry'),
-};
 const st = () => useDictationSessionStore.getState();
+let onPartial: (t: string) => void = () => {};
+let finish = vi.fn<(send: boolean) => Promise<DictationOutcome>>();
+
+// A real session, started the way a composer starts it.
+function begin(key: string, label: string, draft = false): void {
+  finish = vi.fn(async () => ({ kind: 'discarded' }) as DictationOutcome);
+  const factory = ((_chat: string, partial: (t: string) => void) => {
+    onPartial = partial;
+    return { finish };
+  }) as unknown as typeof dictationModule.startDictation;
+  dictationSession.start({
+    target: { key, draft, label },
+    chatId: key,
+    engine: 'whisper',
+    tidy: false,
+    editor: false,
+    factory,
+  });
+}
 
 beforeEach(() => {
-  calls.length = 0;
   st()._reset();
   __resetRouterMock();
 });
@@ -36,48 +50,72 @@ describe('DictationPill', () => {
   it('shows only while the input is not on screen', () => {
     const r = renderRN(<DictationPill />);
     expect(queryHost(r.root, byTestId('dictation-pill'))).toBeNull();
-    const token = st().begin({ key: 'c1', draft: false, label: 'Puppy Care' }, controls);
+    const release = dictationSession.composerShown('c1');
+    actSync(() => begin('c1', 'Puppy Care'));
     expect(queryHost(r.root, byTestId('dictation-pill'))).toBeNull();
-    actSync(() => st().setVisible(token, false));
+    actSync(release);
     expect(textOf(findHost(r.root, byTestId('dictation-pill')))).toContain('Listening…');
     expect(textOf(findHost(r.root, byTestId('dictation-pill')))).toContain('Into Puppy Care');
-    actSync(() => st().setVisible(token, true));
+    actSync(() => void dictationSession.composerShown('c1'));
     expect(queryHost(r.root, byTestId('dictation-pill'))).toBeNull();
   });
 
-  it('shows the live words, then Transcribing, then the failure, with only a cancel button', () => {
+  it('shows the live words, then Transcribing, then the failure, with only a cancel button left', async () => {
     const r = renderRN(<DictationPill />);
-    const token = st().begin({ key: 'c1', draft: false, label: 'Chat' }, controls);
-    actSync(() => {
-      st().setVisible(token, false);
-      st().setPartial(token, 'make the heading bigger please');
-    });
+    actSync(() => begin('c1', 'Chat'));
+    actSync(() => onPartial('make the heading bigger please'));
     expect(textOf(findHost(r.root, byTestId('dictation-pill-text')))).toBe(
       'make the heading bigger please',
     );
     expect(queryHost(r.root, byTestId('dictation-pill-keep'))).toBeNull();
     expect(queryHost(r.root, byTestId('dictation-pill-discard'))).toBeNull();
-    actSync(() => st().setPhase(token, 'transcribing'));
-    actSync(() => st().setPhase(token, 'error', 'timeout'));
+    let fail!: (o: DictationOutcome) => void;
+    finish.mockImplementationOnce(() => new Promise((res) => (fail = res)));
+    actSync(() => void dictationSession.stop());
+    actSync(() => undefined);
+    expect(st().session?.phase).toBe('transcribing');
+    await actAsync(async () => fail({ kind: 'failed', uri: 'file:///c.wav', reason: 'timeout' }));
     expect(textOf(findHost(r.root, byTestId('dictation-pill-text')))).toBe('timeout');
     expect(queryHost(r.root, byTestId('dictation-pill-retry'))).toBeNull();
     expect(queryHost(r.root, byTestId('dictation-pill-cancel'))).not.toBeNull();
-    expect(calls).toEqual([]);
+    expect(queryHost(r.root, byTestId('dictation-pill-send'))).toBeNull();
+  });
+
+  it('its Send ends the dictation and sends once the words have landed, without opening the chat', async () => {
+    const take = vi.fn();
+    const submit = vi.fn();
+    const unregister = registerWordSink('c1', { take, submit });
+    const r = renderRN(<DictationPill />);
+    actSync(() => begin('c1', 'Chat'));
+    finish.mockResolvedValueOnce({ kind: 'text', text: 'ship it' });
+    await actAsync(async () =>
+      findHost(r.root, byTestId('dictation-pill-send')).props['onPress'](),
+    );
+    expect(finish).toHaveBeenCalledWith(true);
+    expect(take).toHaveBeenCalledWith('ship it', 'caret');
+    expect(submit).toHaveBeenCalledTimes(1);
+    expect(routerMock.push).not.toHaveBeenCalled();
+    unregister();
+  });
+
+  it('has no Send for a new-chat draft, which is opened to send', () => {
+    const r = renderRN(<DictationPill />);
+    actSync(() => begin('d1', 'New chat', true));
+    expect(queryHost(r.root, byTestId('dictation-pill-send'))).toBeNull();
   });
 
   it('its ✕ discards the dictation, without opening the chat', () => {
     const r = renderRN(<DictationPill />);
-    const token = st().begin({ key: 'c1', draft: false, label: 'Chat' }, controls);
-    actSync(() => st().setVisible(token, false));
+    actSync(() => begin('c1', 'Chat'));
     findHost(r.root, byTestId('dictation-pill-cancel')).props['onPress']();
-    expect(calls).toEqual(['cancel']);
+    expect(finish).toHaveBeenCalledWith(false);
+    expect(st().session).toBeNull();
     expect(routerMock.push).not.toHaveBeenCalled();
   });
 
   it('can be dragged out of the way, and a tap is not a drag', () => {
     const r = renderRN(<DictationPill />);
-    const token = st().begin({ key: 'c1', draft: false, label: 'Chat' }, controls);
-    actSync(() => st().setVisible(token, false));
+    actSync(() => begin('c1', 'Chat'));
     const drag = () => findHost(r.root, byTestId('dictation-pill-drag'));
     const ev = (pageX: number, pageY: number) => ({ nativeEvent: { pageX, pageY } });
     actSync(() => drag().props['onStartShouldSetResponderCapture'](ev(100, 500)));
@@ -90,16 +128,14 @@ describe('DictationPill', () => {
 
   it('tapping it goes back to the chat the dictation started in', () => {
     const r = renderRN(<DictationPill />);
-    const token = st().begin({ key: 'c1', draft: false, label: 'Chat' }, controls);
-    actSync(() => st().setVisible(token, false));
+    actSync(() => begin('c1', 'Chat'));
     findHost(r.root, byTestId('dictation-pill')).props['onPress']();
     expect(routerMock.push).toHaveBeenCalledWith('/chats/c1');
   });
 
   it('tapping it goes back to the new-chat draft it started in', () => {
     const r = renderRN(<DictationPill />);
-    const token = st().begin({ key: 'd 1', draft: true, label: 'New chat' }, controls);
-    actSync(() => st().setVisible(token, false));
+    actSync(() => begin('d 1', 'New chat', true));
     findHost(r.root, byTestId('dictation-pill')).props['onPress']();
     expect(routerMock.push).toHaveBeenCalledWith('/new-chat?draftId=d%201');
   });
@@ -108,8 +144,7 @@ describe('DictationPill', () => {
     const reveal = vi.fn();
     registerReveal('c1', reveal);
     const r = renderRN(<DictationPill />);
-    const token = st().begin({ key: 'c1', draft: false, label: 'Chat' }, controls);
-    await actAsync(async () => st().setVisible(token, false));
+    await actAsync(async () => begin('c1', 'Chat'));
     findHost(r.root, byTestId('dictation-pill')).props['onPress']();
     expect(reveal).toHaveBeenCalled();
     expect(routerMock.push).not.toHaveBeenCalled();

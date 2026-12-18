@@ -19,8 +19,9 @@ import com.facebook.react.modules.core.DeviceEventManagerModule
  * JS-facing native module (`NativeModules.PatchVoiceAudioService`) that
  * starts / updates / stops the {@link VoiceAudioService} foreground service,
  * and forwards the notification's own button presses back to JS as
- * `PatchVoiceAudioAction` events ("mute" / "mode" / "stop" / "resume"), and
- * headphones coming and going ("headset_removed" / "headset_added").
+ * `PatchVoiceAudioAction` events ("mute" / "mode" / "stop" / "resume", and what
+ * Android does to the call), and reports the call's audio outputs as
+ * `PatchVoiceOutputs` events ([CallAudio]).
  *
  * It also drives the call held by the service (src/lib/callTransport.ts): open
  * an attempt's [CallTransport], send it a control frame, flush its playback,
@@ -83,9 +84,14 @@ class PatchVoiceAudioServiceModule(private val ctx: ReactApplicationContext) :
     }
   }
 
+  /** A ring is up (or answered, waiting for this JS to start its call): the service is its, not a stale call's. */
+  private fun ringUp(): Boolean = VoiceAudioService.rings.current?.let { !it.overCall } == true
+
   override fun initialize() {
     super.initialize()
-    stopService()
+    if (ringUp()) PatchLog.i(TAG, "JS started while a ring is up; the ring keeps the service")
+    else stopService()
+    VoiceAudioService.ringListener = { what, ring -> emit("PatchIncomingCall", ringMap(what, ring)) }
     VoiceAudioService.actionListener = { action ->
       if (ctx.hasActiveReactInstance()) {
         ctx
@@ -93,12 +99,15 @@ class PatchVoiceAudioServiceModule(private val ctx: ReactApplicationContext) :
           .emit("PatchVoiceAudioAction", action)
       }
     }
+    CallAudio.listener = { emit("PatchVoiceOutputs", outputsMap(it)) }
   }
 
   override fun invalidate() {
     VoiceAudioService.actionListener = null
+    VoiceAudioService.ringListener = null
+    CallAudio.listener = null
     VoiceAudioService.closeCall()
-    stopService()
+    if (!ringUp()) stopService()
     clockThread.quitSafely()
     super.invalidate()
   }
@@ -106,6 +115,106 @@ class PatchVoiceAudioServiceModule(private val ctx: ReactApplicationContext) :
   private fun emit(event: String, payload: Any) {
     if (!ctx.hasActiveReactInstance()) return
     ctx.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java).emit(event, payload)
+  }
+
+  private fun ringMap(what: String, r: Ring): WritableMap =
+    Arguments.createMap().apply {
+      putString("action", what)
+      putString("callId", r.callId)
+      putString("chatId", r.chatId)
+      putString("title", r.title)
+      if (r.reason != null) putString("reason", r.reason)
+    }
+
+  /**
+   * Ring for an agent's call (spec/15 § Incoming call): `callId`, `chatId`,
+   * `title` (the chat's name) and `reason`. Resolves false when this call has
+   * rung already, another ring is up, or a live call is on this phone.
+   */
+  @ReactMethod
+  fun ring(call: ReadableMap, promise: Promise) {
+    try {
+      val callId = call.getString("callId") ?: throw IllegalArgumentException("a ring needs its callId")
+      val chatId = call.getString("chatId") ?: throw IllegalArgumentException("a ring needs its chatId")
+      val rang =
+        VoiceAudioService.ring(
+          ctx,
+          Ring(
+            callId = callId,
+            chatId = chatId,
+            title = call.getString("title") ?: ctx.getString(ctx.applicationInfo.labelRes),
+            reason = if (call.hasKey("reason")) call.getString("reason") else null,
+          ),
+        )
+      promise.resolve(rang)
+    } catch (e: Throwable) {
+      promise.reject("ring_failed", e.message, e)
+    }
+  }
+
+  /** The host says this ring is over (answered elsewhere, declined, rung out): stop it here. */
+  @ReactMethod
+  fun endRing(callId: String, promise: Promise) {
+    try {
+      VoiceAudioService.endRing(ctx, callId)
+      promise.resolve(null)
+    } catch (e: Throwable) {
+      promise.reject("ring_end_failed", e.message, e)
+    }
+  }
+
+  /** A ring answered before this JS was listening: the call JS is to start now, or null. */
+  @ReactMethod
+  fun answeredRing(promise: Promise) {
+    val r = VoiceAudioService.rings.current?.takeIf { it.answered && !it.overCall }
+    promise.resolve(r?.let { ringMap("answer", it) })
+  }
+
+  /** Whether Android lets Patch ring full screen (Android 14+ asks the user; below, always). */
+  @ReactMethod
+  fun canRingFullScreen(promise: Promise) {
+    promise.resolve(RingNotification(ctx).canRingFullScreen())
+  }
+
+  /** Open Android's page where the user lets Patch ring full screen. */
+  @ReactMethod
+  fun openFullScreenSettings(promise: Promise) {
+    try {
+      val intent =
+        if (android.os.Build.VERSION.SDK_INT >= 34) {
+          Intent(
+            android.provider.Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
+            android.net.Uri.parse("package:${ctx.packageName}"),
+          )
+        } else {
+          Intent(
+            android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            android.net.Uri.parse("package:${ctx.packageName}"),
+          )
+        }
+      intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      ctx.startActivity(intent)
+      promise.resolve(null)
+    } catch (e: Throwable) {
+      promise.reject("settings_failed", e.message, e)
+    }
+  }
+
+  private fun outputsMap(s: CallAudio.Snapshot): WritableMap {
+    val map = Arguments.createMap()
+    map.putString("current", s.current)
+    val outputs = Arguments.createArray()
+    for (o in s.outputs) {
+      outputs.pushMap(
+        Arguments.createMap().apply {
+          putString("id", o.id)
+          putString("name", o.name)
+          putString("kind", o.kind)
+        }
+      )
+    }
+    map.putArray("outputs", outputs)
+    return map
   }
 
   private fun callEvent(kind: String, id: Int, fill: WritableMap.() -> Unit = {}) {
@@ -218,7 +327,6 @@ class PatchVoiceAudioServiceModule(private val ctx: ReactApplicationContext) :
         putExtra(VoiceAudioService.EXTRA_MODE, state.getString("mode") ?: "call")
         putExtra(VoiceAudioService.EXTRA_MUTED, state.getBoolean("muted"))
         putExtra(VoiceAudioService.EXTRA_PAUSED, state.getBoolean("paused"))
-        putExtra(VoiceAudioService.EXTRA_TRANSIENT_FOCUS, state.getBoolean("transientFocus"))
         putExtra(VoiceAudioService.EXTRA_COST, state.getString("cost"))
         putExtra(VoiceAudioService.EXTRA_LINE, state.getString("line"))
       }
@@ -236,10 +344,9 @@ class PatchVoiceAudioServiceModule(private val ctx: ReactApplicationContext) :
   /**
    * Start the service for a call. `state` is the session as the notification
    * shows it: the chat (`chatId`, and its `title` as the caller), when the call
-   * began (`startedAt`), `mode`, `muted`, `paused`, `cost`, `line` (what the
-   * line is doing when it is not simply live), and `transientFocus`
-   * — AUDIOFOCUS_GAIN_TRANSIENT rather than GAIN, for a call answered on its own
-   * for an agent: other playback pauses for it and resumes when it ends.
+   * began (`startedAt`), `mode`, `muted`, `paused`, `cost` and `line` (what the
+   * line is doing when it is not simply live). Starting it registers the call
+   * with Android, which then reports where the call's audio can go.
    */
   @ReactMethod
   fun start(state: ReadableMap, promise: Promise) {
@@ -256,8 +363,8 @@ class PatchVoiceAudioServiceModule(private val ctx: ReactApplicationContext) :
    * Re-render the notification for a session that is already running — the
    * mode flipped, the mic was muted, the cost moved, or the call paused or
    * resumed. Same START path: the service is already foreground, so this only
-   * rebuilds the notification and, on a pause or resume, releases or retakes
-   * the audio.
+   * rebuilds the notification and, on a pause or resume, holds or resumes the
+   * call with Android.
    */
   @ReactMethod
   fun update(state: ReadableMap, promise: Promise) {
@@ -269,25 +376,20 @@ class PatchVoiceAudioServiceModule(private val ctx: ReactApplicationContext) :
     }
   }
 
-  /** Where the call's audio is ("earpiece", "speaker" or "headset"), or null until Android has said (see the `route:` events). */
+  /**
+   * Move the call to the output `id` (one of those reported). Settles when Android has answered the
+   * request: resolved once it has moved the call, rejected if it refused. The new current output
+   * comes back as an event.
+   */
   @ReactMethod
-  fun currentRoute(promise: Promise) {
-    PatchLog.i("PatchVoiceAudio", "JS asked for the call route: ${VoiceAudioService.route}")
-    promise.resolve(VoiceAudioService.route)
-  }
-
-  /** The speakerphone button: move the call to the speaker, or back to the earpiece. The new route comes back as a `route:` event. */
-  @ReactMethod
-  fun setSpeaker(on: Boolean, promise: Promise) {
-    try {
-      val intent =
-        Intent(ctx, VoiceAudioService::class.java)
-          .setAction(VoiceAudioService.ACTION_SPEAKER)
-          .putExtra(VoiceAudioService.EXTRA_SPEAKER_ON, on)
-      ctx.startService(intent)
-      promise.resolve(null)
-    } catch (e: Throwable) {
-      promise.reject("speaker_failed", e.message, e)
+  fun selectOutput(id: String, promise: Promise) {
+    val call = VoiceAudioService.telecom
+    if (call == null) {
+      promise.reject("no_call", "there is no call to move")
+      return
+    }
+    call.selectEndpoint(id) { refusal ->
+      if (refusal == null) promise.resolve(null) else promise.reject("output_refused", refusal)
     }
   }
 

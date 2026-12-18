@@ -694,3 +694,35 @@ button.set-row-open.prompts-more {
   gap: 6px;
   flex-wrap: wrap;
 }
+/* Settings → Report a problem (spec/21). */
+.set-check {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--accent);
+  flex: none;
+}
+.set-row-off .set-row-title {
+  color: var(--ink-3);
+}
+.set-field textarea {
+  resize: vertical;
+  font: inherit;
+  line-height: 1.5;
+}
+.report-preview {
+  max-width: 760px;
+  width: 92%;
+}
+.report-pre {
+  margin: 0 0 16px;
+  padding: 10px 12px;
+  max-height: 50vh;
+  overflow: auto;
+  font: 12px/1.5 var(--font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--bg-soft);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-md);
+  color: var(--ink-2);
+}

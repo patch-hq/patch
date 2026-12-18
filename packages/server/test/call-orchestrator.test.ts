@@ -155,6 +155,22 @@ describe('CallOrchestrator.missed — a call that rang unanswered', () => {
     ]);
   });
 
+  it('posts the missed-call push silently, for the calling chat', async () => {
+    const router = makeRouter(tmpDir());
+    const routeSpy = vi.spyOn(router, 'route').mockResolvedValue();
+    const orch = new CallOrchestrator({
+      logger: silent,
+      ...wired(makeFakeWsHub()),
+      router,
+    });
+    await orch.missed(record('pick up'));
+    expect(routeSpy.mock.calls[0]?.[0]).toMatchObject({
+      channel: 'push',
+      chatId: 'c1',
+      priority: 'silent',
+    });
+  });
+
   it('does not throw when the push rejects', async () => {
     const router = makeRouter(tmpDir());
     vi.spyOn(router, 'route').mockRejectedValue(new Error('no push backend configured'));
@@ -216,6 +232,21 @@ describe('CallOrchestrator — ringing', () => {
       ['desktop', 'call-ring'],
       ['push', 'call-ring'],
     ]);
+  });
+
+  it('the push names the calling chat, so a phone can ring with no app running', async () => {
+    const router = makeRouter(tmpDir());
+    const routeSpy = vi.spyOn(router, 'route').mockResolvedValue();
+    const orch = new CallOrchestrator({
+      logger: silent,
+      ...wired(makeFakeWsHub()),
+      chatRegistry: { get: () => ({ hostId: 'host-1', name: 'Build watcher' }) as never },
+      router,
+      idGenerator: () => 'call-ring',
+    });
+    await orch.startCall({ type: 'patch.call', chatId: 'c1', message: 'done' });
+    const push = routeSpy.mock.calls.map(([e]) => e).find((e) => e.channel === 'push');
+    expect(push).toMatchObject({ callerName: 'Build watcher' });
   });
 
   it('answered automatically, it rings with the flag, and only the push goes out', async () => {

@@ -162,16 +162,15 @@ export const CALL_SOUNDS: Record<CallSoundName, CallSoundSpec> = {
       return 0.5;
     },
   },
-  // A call that failed for good: a low falling triple. Not one of the designed
-  // state sounds — a failure is not a state the call carries on in — but the
-  // same on every surface all the same.
+  // Something went wrong: two soft notes falling a minor third (D5, B4), a
+  // gentle "oh-oh" rather than an alarm. Not one of the designed state sounds,
+  // but the same on every surface all the same.
   failed: {
     loop: false,
     draw: (c, t) => {
-      [330, 330, 247].forEach((f, i) =>
-        note(c, t + i * 0.09, f, 0.09, { gain: 0.1, attack: 0.01 }),
-      );
-      return 0.3;
+      note(c, t, 587.33, 0.24, { gain: 0.09, attack: 0.03 });
+      note(c, t + 0.2, 493.88, 0.45, { gain: 0.09, attack: 0.03 });
+      return 0.7;
     },
   },
 };
@@ -179,8 +178,16 @@ export const CALL_SOUNDS: Record<CallSoundName, CallSoundSpec> = {
 export const CALL_SOUND_NAMES = Object.keys(CALL_SOUNDS) as CallSoundName[];
 
 /**
- * Render one sound (one cycle of a looping one) to samples. The length is
- * exactly the sound's own, so a looped buffer repeats at the design's spacing.
+ * How much louder every sound is rendered than it is drawn: the loudest the
+ * volume setting can play them. At the default volume (a third) they sound as
+ * they did before there was a setting.
+ */
+export const CALL_SOUND_RENDER_GAIN = 3;
+
+/**
+ * Render one sound (one cycle of a looping one) to samples, at the loudest the
+ * volume setting allows. The length is exactly the sound's own, so a looped
+ * buffer repeats at the design's spacing.
  */
 export async function renderCallSound(
   name: CallSoundName,
@@ -193,5 +200,8 @@ export async function renderCallSound(
   const seconds = spec.draw(probe, 0);
   const ctx = new Offline(1, Math.ceil(seconds * sampleRate), sampleRate);
   spec.draw(ctx, 0);
-  return ctx.startRendering();
+  const buffer = await ctx.startRendering();
+  const samples = buffer.getChannelData(0);
+  for (let i = 0; i < samples.length; i++) samples[i]! *= CALL_SOUND_RENDER_GAIN;
+  return buffer;
 }

@@ -12,13 +12,11 @@ import { reportHost, settingsUrl, stubSettingsApi } from './settingsHarness.js';
 //
 // These assertions are on computed style and geometry deliberately: the bug was
 // invisible to any assertion on text or DOM structure, which is why it shipped.
-// design/settings-redesign puts these fields on two pages: Manager (quiet
-// hours, address word) and Voice (the host's Kokoro voice, chat-name interval).
+// design/settings-redesign puts these fields on two pages: Manager (the
+// address word) and Voice (the host's Kokoro voice, chat-name interval).
 
 /** The controls this spec is about: test id, page, and the narrowest it may be. */
 const FIELDS = [
-  { testid: 'manager-quiet-start', page: 'manager', minWidth: 90 },
-  { testid: 'manager-quiet-end', page: 'manager', minWidth: 90 },
   { testid: 'manager-address-word', page: 'manager', minWidth: 90 },
   { testid: 'tts-voice', page: 'voice', minWidth: 90 },
 ] as const;
@@ -93,7 +91,7 @@ test.describe('Settings rows — label and value are distinct, bordered fields',
   }
 
   for (const [name, labels] of [
-    ['manager', ['Quiet hours', 'Address word']],
+    ['manager', ['Address word']],
     ['voice', ['Call with', 'Voice agent']],
   ] as const) {
     test(`${name}: every label/value pair is separated by a real gap`, async ({ page }) => {

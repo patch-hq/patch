@@ -41,6 +41,20 @@ import {
   runAdb,
   ADB_TIMEOUT_MS,
   judgeJsThread,
+  serverOrigin,
+  VOICE_PKG,
+  pairingUriFor,
+  voicePairLink,
+  deviceNameFrom,
+  voiceSurfacesToRevoke,
+  resourceIds,
+  judgeVoiceFirstRun,
+  judgeVoiceChats,
+  judgeVoiceSettings,
+  judgeVoiceCall,
+  waitForScreen,
+  logForPackage,
+  voiceBundleVersion,
 } from './mobile-surface-smoke.mjs';
 
 const node = (attrs) => `<node ${attrs} />`;
@@ -485,9 +499,7 @@ test('splitDevices on an empty list finds nothing rather than throwing', () => {
 
 test('foregroundPackage names the app owning the focused window', () => {
   assert.equal(
-    foregroundPackage(
-      '  mCurrentFocus=Window{9f0 u0 dev.patchhq.app/com.x.MainActivity}',
-    ),
+    foregroundPackage('  mCurrentFocus=Window{9f0 u0 dev.patchhq.app/com.x.MainActivity}'),
     'dev.patchhq.app',
   );
   // The case that misled a whole deploy: a different app in front.
@@ -651,4 +663,192 @@ test('the walk cold-starts on the tab root, not the last open chat', () => {
   assert.ok(args.includes('-S'));
   assert.equal(args[args.indexOf('-d') + 1], 'patch://home');
   assert.equal(args.at(-1), 'app.pkg');
+});
+
+// ---- Patch Voice journey ---------------------------------------------------
+
+const dump = (...nodes) => `<hierarchy>${nodes.join('')}</hierarchy>`;
+const labelled = (text, id = '') =>
+  node(`text="${text}" resource-id="${id}" content-desc="" bounds="[0,0][10,10]"`);
+
+test('a pairing code names the server it was given, and http when that is the scheme', () => {
+  assert.equal(
+    pairingUriFor('https://patch.example.test', 'abc123'),
+    'patch-pair://patch.example.test?nonce=abc123',
+  );
+  assert.equal(
+    pairingUriFor('http://10.0.2.2:3000', 'n'),
+    'patch-pair://10.0.2.2:3000?nonce=n&s=http',
+  );
+  assert.throws(() => pairingUriFor('https://patch.example.test', ''), /without a nonce/);
+});
+
+test('the voice link carries the whole pairing code, URL-encoded', () => {
+  const link = voicePairLink('patch-pair://patch.example.test?nonce=abc&s=http');
+  assert.equal(
+    link,
+    'patch-voice://pair?code=patch-pair%3A%2F%2Fpatch.example.test%3Fnonce%3Dabc%26s%3Dhttp',
+  );
+  // What the app does with it (apps/mobile/src/lib/voiceLink.ts): read `code` back out.
+  const code = new URLSearchParams(link.slice('patch-voice://pair?'.length)).get('code');
+  assert.equal(code, 'patch-pair://patch.example.test?nonce=abc&s=http');
+  assert.throws(() => voicePairLink('https://patch.example.test'), /not a pairing code/);
+  assert.throws(() => voicePairLink('patch-pair://patch.example.test'), /not a pairing code/);
+});
+
+test('the device name is the phone setting when set, else the model', () => {
+  assert.equal(deviceNameFrom('null\n', 'sdk_gphone64_arm64\n'), 'sdk_gphone64_arm64');
+  assert.equal(deviceNameFrom('', 'sdk_gphone64_arm64'), 'sdk_gphone64_arm64');
+  assert.equal(deviceNameFrom('My Phone\n', 'sdk_gphone64_arm64'), 'My Phone');
+});
+
+test('only voice-app surfaces paired by this run, under this device name, are revoked', () => {
+  const devices = [
+    { surfaceId: 'old', surfaceKind: 'voice-app', label: 'emu' },
+    { surfaceId: 'new', surfaceKind: 'voice-app', label: 'emu' },
+    { surfaceId: 'phone', surfaceKind: 'voice-app', label: 'Pixel 10' },
+    { surfaceId: 'web', surfaceKind: 'web', label: 'emu' },
+  ];
+  assert.deepEqual(
+    voiceSurfacesToRevoke({ devices, before: new Set(['old', 'phone', 'web']), label: 'emu' }),
+    {
+      revoke: ['new'],
+      leftover: ['old'],
+    },
+  );
+  assert.deepEqual(voiceSurfacesToRevoke({ devices: [], before: new Set(), label: 'emu' }), {
+    revoke: [],
+    leftover: [],
+  });
+});
+
+test('resource ids come back without the package prefix', () => {
+  const xml = dump(
+    labelled('a', 'dev.patchhq.voice:id/voice-chat-1'),
+    labelled('b', 'voice-chats'),
+  );
+  assert.deepEqual(resourceIds(xml), ['voice-chat-1', 'voice-chats']);
+});
+
+test('first run needs its name and the way in', () => {
+  assert.equal(judgeVoiceFirstRun(dump(labelled('Patch Voice'), labelled('Scan a code'))).ok, true);
+  const v = judgeVoiceFirstRun(dump(labelled('Patch Voice')));
+  assert.equal(v.ok, false);
+  assert.match(v.why, /"Scan a code"/);
+});
+
+test('Chats needs the Manager card AND a chat row; a running dot is not a row', () => {
+  const card = [labelled('Call'), labelled('Hands-free')];
+  assert.equal(judgeVoiceChats(dump(...card, labelled('x', 'voice-chat-abc'))).ok, true);
+  const noRow = judgeVoiceChats(dump(...card, labelled('', 'voice-chat-running-abc')));
+  assert.equal(noRow.ok, false);
+  assert.match(noRow.why, /no chat row/);
+  const noCard = judgeVoiceChats(dump(labelled('x', 'voice-chat-abc')));
+  assert.equal(noCard.ok, false);
+  assert.match(noCard.why, /no Manager card/);
+});
+
+test('Settings needs Updates, Check now and Server', () => {
+  assert.equal(
+    judgeVoiceSettings(dump(labelled('Updates'), labelled('Check now'), labelled('Server'))).ok,
+    true,
+  );
+  // Section headings are drawn upper-case.
+  assert.equal(
+    judgeVoiceSettings(dump(labelled('UPDATES'), labelled('Check now'), labelled('Server'))).ok,
+    true,
+  );
+  const v = judgeVoiceSettings(dump(labelled('Updates'), labelled('Server')));
+  assert.equal(v.ok, false);
+  assert.match(v.why, /"Check now"/);
+});
+
+test('the call panel is live, failed, still connecting, or absent', () => {
+  assert.deepEqual(
+    { ...judgeVoiceCall(dump(labelled('Mute'), labelled('End'))) },
+    { ok: true, state: 'live' },
+  );
+  assert.equal(judgeVoiceCall(dump(labelled('Retry'), labelled('End'))).state, 'failed');
+  const connecting = judgeVoiceCall(dump(labelled('End')));
+  assert.equal(connecting.ok, false);
+  assert.match(connecting.why, /neither live controls nor Retry/);
+  assert.match(judgeVoiceCall(dump(labelled('Chats'))).why, /no call panel/);
+});
+
+test('waitForScreen keeps reading until the screen is right, then stops', async () => {
+  const reads = ['a', 'a', 'b'];
+  const waits = [];
+  const got = await waitForScreen({
+    read: async () => reads.shift(),
+    judge: (xml) => (xml === 'b' ? { ok: true } : { ok: false, why: 'not yet' }),
+    timeoutMs: 10_000,
+    intervalMs: 1000,
+    wait: async (ms) => waits.push(ms),
+  });
+  assert.equal(got.ok, true);
+  assert.equal(got.xml, 'b');
+  assert.deepEqual(waits, [1000, 1000]);
+});
+
+test('waitForScreen gives up with the last reason once the timeout has passed', async () => {
+  let n = 0;
+  const got = await waitForScreen({
+    read: async () => `read ${++n}`,
+    judge: () => ({ ok: false, why: 'never' }),
+    timeoutMs: 3000,
+    intervalMs: 1000,
+    wait: async () => {},
+  });
+  assert.equal(got.ok, false);
+  assert.equal(got.why, 'never');
+  assert.equal(n, 4);
+});
+
+test('the voice log scan sees this app and its restarts, and not other processes', () => {
+  const log = [
+    '12-17 10:00:00.000   100   100 I ActivityManager: Start proc 4242:dev.patchhq.voice/u0a99 for activity',
+    '12-17 10:00:01.000  4242  4242 E AndroidRuntime: FATAL EXCEPTION: main',
+    '12-17 10:00:01.001  4242  4242 E AndroidRuntime: Process: dev.patchhq.voice, PID: 4242',
+    '12-17 10:00:02.000   100   100 I ActivityManager: Start proc 5151:dev.patchhq.voice/u0a99 for activity',
+    '12-17 10:00:03.000  5151  5151 E ReactNativeJS: Maximum update depth exceeded',
+    '12-17 10:00:04.000  9999  9999 E AndroidRuntime: FATAL EXCEPTION: other',
+    '12-17 10:00:05.000   100   100 E ActivityManager: ANR in dev.patchhq.voice',
+  ].join('\n');
+  const scoped = logForPackage(log, VOICE_PKG);
+  assert.match(scoped, /Maximum update depth/);
+  assert.match(scoped, /ANR in dev\.patchhq\.voice/);
+  assert.doesNotMatch(scoped, /FATAL EXCEPTION: other/);
+  const found = scanLog(scoped).map((v) => v.why);
+  assert.ok(found.some((w) => /render loop/.test(w)));
+  assert.ok(found.some((w) => /native crash/.test(w)));
+});
+
+test('the Settings version is the value beside This phone, not another number on the page', () => {
+  const xml = dump(
+    labelled('Last checked'),
+    labelled('17 Dec 2026, 09:08'),
+    labelled('This phone'),
+    labelled('Patch Voice 0.3.8 · Updated 17 Dec 2026, 09:08'),
+    labelled('1.1.3724'),
+    labelled('Server'),
+  );
+  assert.equal(voiceBundleVersion(xml), '1.1.3724');
+  assert.equal(voiceBundleVersion(dump(labelled('Server'))), null);
+});
+
+test('a refused call is named by what the app said, not reported as an empty screen', () => {
+  const v = judgeVoiceCall(
+    dump(labelled('Chats'), labelled('Can’t call direct'), labelled('Dismiss')),
+  );
+  assert.equal(v.ok, false);
+  assert.match(v.why, /refused to place the call and said "Can’t call direct"/);
+});
+
+test('the server comes from the APK URL, or from --server for a local file', () => {
+  assert.equal(
+    serverOrigin('https://patch.example.test/api/download/x.apk'),
+    'https://patch.example.test',
+  );
+  assert.equal(serverOrigin('/tmp/x.apk', 'https://s.example.test/'), 'https://s.example.test');
+  assert.throws(() => serverOrigin('/tmp/x.apk'), /pass --server/);
 });

@@ -2,7 +2,7 @@
 // (spec/07 § Dictation into the composer — When the input is off screen).
 
 import type { Href } from 'expo-router';
-import type { DictationTarget } from '../stores/dictationSessionStore';
+import type { DictationTarget } from './dictationSession';
 import { revealComposer } from './dictationWords';
 
 /** The screen holding the input a dictation started in. */

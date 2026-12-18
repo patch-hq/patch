@@ -44,7 +44,9 @@ const VOICE_MANIFEST = `<manifest xmlns:android="http://schemas.android.com/apk/
     <receiver android:name="dev.patchhq.app.CallWidgetProvider" tools:node="remove"/>
     <receiver android:name="dev.patchhq.app.UnreadWidgetProvider" tools:node="remove"/>
     <!-- The incoming-call ringing: Patch Voice never rings (spec/07 § Voice-only app). -->
-    <service android:name="io.wazo.callkeep.VoiceConnectionService" tools:node="remove"/>
+    <service android:name="dev.patchhq.app.PatchMessagingService" tools:node="remove"/>
+    <service android:name="dev.patchhq.app.CallDeclineTaskService" tools:node="remove"/>
+    <activity android:name="dev.patchhq.app.IncomingCallActivity" tools:node="remove"/>
     <activity android:name=".MainActivity">
       <meta-data android:name="android.app.shortcuts" tools:node="remove"/>
       <!-- The patch:// scheme: Patch Voice answers patch-voice:// only. -->

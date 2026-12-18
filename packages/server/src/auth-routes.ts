@@ -39,7 +39,12 @@ import { join } from 'node:path';
 import { SignInRequestStore, TooManySignInRequestsError } from './signin-requests.js';
 import { clientIp } from './client-ip.js';
 import type { DeviceNetworks } from './device-networks.js';
-import { signInPrompt, VOICE_APP_FORBIDDEN, type SignInContext } from '@patch/wire';
+import {
+  signInPrompt,
+  VOICE_APP_FORBIDDEN,
+  voiceAppSettings,
+  type SignInContext,
+} from '@patch/wire';
 import { ShortCodeStore } from './short-codes.js';
 import { LOCAL_ADMIN_HEADER, localAdminTokenMatches, localSurfaceId } from './local-admin.js';
 import { DEFAULT_SETTINGS } from './settings.js';
@@ -1119,6 +1124,26 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
   app.get(
     '/api/settings',
     authed(deps.registry, async (req, reply, auth) => {
+      // A voice-only app is shown the preferences a call reads and nothing else of the account (spec/07 § What its credential can do).
+      if (auth.surfaceKind === 'voice-app') {
+        return reply.code(200).send({
+          devices: [],
+          push: { tokenCount: 0 },
+          preferences: voiceAppSettings(deps.accountSettings?.current() ?? DEFAULT_SETTINGS),
+          // Which provider keys the account holds, and nothing else of them: a direct call
+          // picks its cloud speech engines by the keys that are set (spec/07 § Direct calls).
+          ...(deps.accountSettings
+            ? (({ version, secrets }) => ({
+                shared: {
+                  version,
+                  secrets: {
+                    providerKeys: secrets.providerKeys.map((k) => ({ id: k.id, set: k.set })),
+                  },
+                },
+              }))(deps.accountSettings.changedEvent())
+            : {}),
+        });
+      }
       const account = deps.registry.getAccount();
       // Linked devices: non-revoked surfaces joined with their live presence.
       const presenceById = new Map(deps.presence.snapshot().map((p) => [p.surfaceId, p] as const));

@@ -973,6 +973,9 @@ export class PatchWs {
       // renamed, deleted and re-ordered chats need the roster again. The
       // first greeting is covered by bootstrap's cold-start fetch.
       if (this.greeted) void refreshRoster();
+      // Patch Voice is sent no `settings.changed` (it carries the whole account's
+      // settings), so after a reconnect it reads the ones a call needs again.
+      if (this.greeted && isVoiceApp()) void useSettingsStore.getState().load();
       this.greeted = true;
       // A credential not bound to this phone's key (its account's first device,
       // a credential link) binds it now, so it renews when it runs out.

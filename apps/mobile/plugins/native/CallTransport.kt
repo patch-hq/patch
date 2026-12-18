@@ -72,7 +72,7 @@ class CallTransport(
   }
 
   private val main = Handler(Looper.getMainLooper())
-  private val player = PcmPlayer(ctx)
+  private val player = PcmPlayer(ctx, takesFocus = false)
   @Volatile private var ws: WebSocket? = null
   @Volatile private var closed = false
   @Volatile private var micFrames = 0L
@@ -153,7 +153,7 @@ class CallTransport(
         webSocket.send(startFrame)
         events.onOpen(id)
         try {
-          mic.start()
+          mic.start(takesFocus = false)
           main.postDelayed(micWatchdog, MIC_FIRST_FRAME_TIMEOUT_MS)
         } catch (e: Throwable) {
           events.onMicError(id, "mic unavailable: ${e.message}")

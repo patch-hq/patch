@@ -20,7 +20,7 @@ let voiceAgent: VoiceAgentSetting | null = null;
 let callMode: CallMode | null = null;
 let verbosity: AccountPreferences['providerContextVerbosity'] = 'summary';
 
-export async function loadPreferences(): Promise<void> {
+export async function loadPreferences(): Promise<AccountPreferences> {
   const settings = await api.settings();
   if (!settings.preferences) throw new Error('server returned no account preferences');
   addressWord = settings.preferences.addressWord;
@@ -28,6 +28,7 @@ export async function loadPreferences(): Promise<void> {
   voiceAgent = settings.preferences.voiceAgent;
   callMode = settings.preferences.callMode;
   verbosity = settings.preferences.providerContextVerbosity;
+  return settings.preferences;
 }
 
 /**

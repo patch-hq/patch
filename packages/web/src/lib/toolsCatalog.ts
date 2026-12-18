@@ -720,13 +720,6 @@ const PATCH_TOOLS: ToolCatalogEntry[] = [
     params: 'chatId: string, fromSeq?: number, limit?: number',
   },
   {
-    name: patchToolId('patch_device_log'),
-    label: 'patch_device_log',
-    category: 'patch',
-    description: "Pulls a paired phone or desktop's developer log onto this computer.",
-    params: 'device: string, since?: string',
-  },
-  {
     name: patchToolId('patch_host_log'),
     label: 'patch_host_log',
     category: 'patch',
@@ -824,6 +817,14 @@ const PATCH_TOOLS: ToolCatalogEntry[] = [
     description:
       'Lists this chat’s decision cards and how each was settled, or withdraws open ones.',
     params: 'withdraw?: string[]',
+  },
+  {
+    name: patchToolId('patch_offer_feature'),
+    label: 'patch_offer_feature',
+    category: 'patch',
+    description:
+      'Asks the user whether to enable a feature that is off, such as agents calling them, as a card they can accept.',
+    params: 'feature: string, reason: string',
   },
   {
     name: patchToolId('patch_call'),

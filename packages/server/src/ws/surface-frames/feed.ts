@@ -1,11 +1,53 @@
-import { encode } from '@patch/wire';
+import { encode, type FeedFollow } from '@patch/wire';
+import type { Logger } from 'pino';
+import type { ConnectedSurface } from '../../areas/connections.js';
 import type { ChatRegistry } from '../../chat-registry.js';
+import type { SurfaceCalls } from '../../voice/surface-calls.js';
 import type { ChatHistory } from '../history.js';
 import { sendControlError, type FrameTable } from './table.js';
 
 export interface FeedFrameDeps {
   chatRegistry: Pick<ChatRegistry, 'feedPosition' | 'changedSince' | 'stateEventFor'>;
   history: Pick<ChatHistory, 'watch' | 'follow'>;
+  surfaceCalls: Pick<SurfaceCalls, 'chatsHeldBy'>;
+}
+
+/**
+ * What a surface may follow. A voice-app surface follows only the chat of a call
+ * it holds (spec/07 § What its credential can do); any other chat it names is
+ * dropped from the list, and logged. Every other surface follows what it asks.
+ */
+function followable(
+  deps: FeedFrameDeps,
+  conn: ConnectedSurface,
+  asked: readonly FeedFollow[],
+  log: Logger,
+): readonly FeedFollow[] {
+  if (conn.surfaceKind !== 'voice-app') return asked;
+  conn.wantedFollow = asked;
+  const held = deps.surfaceCalls.chatsHeldBy(conn.surfaceId);
+  const dropped = asked.filter((f) => !held.has(f.chatId));
+  if (dropped.length > 0) {
+    log.warn(
+      { surfaceId: conn.surfaceId, chatIds: dropped.map((f) => f.chatId) },
+      'voice-only app refused: follow of a chat it holds no call on',
+    );
+  }
+  return asked.filter((f) => held.has(f.chatId));
+}
+
+/**
+ * A voice-app surface's calls changed: follow the chats it had asked for that it now
+ * holds a call on, from where it said it held them.
+ */
+export function refollowVoiceApp(deps: FeedFrameDeps, conn: ConnectedSurface): void {
+  if (conn.wantedFollow === undefined || conn.followedChats === undefined) return;
+  const held = deps.surfaceCalls.chatsHeldBy(conn.surfaceId);
+  const followed = conn.followedChats;
+  const added = conn.wantedFollow.filter((f) => held.has(f.chatId) && !followed.has(f.chatId));
+  if (added.length === 0) return;
+  for (const f of added) followed.add(f.chatId);
+  deps.history.follow(conn, added);
 }
 
 /** A surface reading chat records and following chats on the account feed (spec/03 § Account feed). */
@@ -23,7 +65,7 @@ export function feedFrames(deps: FeedFrameDeps): FrameTable {
       }
       deps.history.watch(conn, event);
     },
-    'feed.resume': (event, conn) => {
+    'feed.resume': (event, conn, log) => {
       const registry = deps.chatRegistry;
       const latest = registry.feedPosition();
       if (event.after === undefined || event.after > latest) {
@@ -35,12 +77,14 @@ export function feedFrames(deps: FeedFrameDeps): FrameTable {
           if (state) conn.socket.send(encode(state));
         }
       }
-      conn.followedChats = new Set(event.follow.map((f) => f.chatId));
-      deps.history.follow(conn, event.follow);
+      const follow = followable(deps, conn, event.follow, log);
+      conn.followedChats = new Set(follow.map((f) => f.chatId));
+      deps.history.follow(conn, follow);
     },
-    'feed.follow': (event, conn) => {
+    'feed.follow': (event, conn, log) => {
       const before = conn.followedChats ?? new Set<string>();
-      const now = new Set(event.follow.map((f) => f.chatId));
+      const follow = followable(deps, conn, event.follow, log);
+      const now = new Set(follow.map((f) => f.chatId));
       conn.followedChats = now;
       for (const chatId of [...conn.watchedChats])
         if (!now.has(chatId)) conn.watchedChats.delete(chatId);
@@ -49,7 +93,7 @@ export function feedFrames(deps: FeedFrameDeps): FrameTable {
       // next, never what the device has not got.
       deps.history.follow(
         conn,
-        event.follow.filter((f) => !before.has(f.chatId)),
+        follow.filter((f) => !before.has(f.chatId)),
       );
     },
   };

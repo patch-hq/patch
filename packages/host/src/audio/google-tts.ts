@@ -15,9 +15,10 @@
 // NO FALLBACK: no key, no voice, a refusal (bad key, API not enabled, quota) or
 // audio that is not PCM16 mono at 24 kHz all throw with Google's own words.
 
+import { providerFetch } from './providerRefusal.js';
 import type { Logger } from 'pino';
 import type { TtsBackendId, TtsVoice } from '@patch/wire';
-import { refusalText, wavToPcm16 } from './http-tts.js';
+import { wavToPcm16 } from './http-tts.js';
 import { readKey, type KeySource } from './keySource.js';
 import {
   sentenceReply,
@@ -98,19 +99,9 @@ export class GoogleTtsBackend implements TtsBackend {
   async listVoices(): Promise<TtsVoice[]> {
     const key = this.key();
     const family = GOOGLE_VOICE_FAMILY[this.id];
-    let res: Response;
-    try {
-      res = await this.fetchImpl(`${this.apiUrl}/v1/voices`, {
-        headers: { 'x-goog-api-key': key },
-      });
-    } catch (err) {
-      throw new GoogleTtsError(`Google voice list failed: ${(err as Error).message}`);
-    }
-    if (!res.ok) {
-      throw new GoogleTtsError(
-        `Google voice list refused: ${refusalText(res.status, await res.text().catch(() => ''))}`,
-      );
-    }
+    const res = await providerFetch('Google', this.fetchImpl, `${this.apiUrl}/v1/voices`, {
+      headers: { 'x-goog-api-key': key },
+    });
     const body = (await res.json()) as {
       voices?: { name: string; ssmlGender?: string }[];
     };
@@ -137,26 +128,16 @@ export class GoogleTtsBackend implements TtsBackend {
       throw new GoogleTtsError(`Google voice "${voice}" does not name a language (e.g. en-GB-…)`);
     }
     const abort = new AbortController();
-    let res: Response;
-    try {
-      res = await this.fetchImpl(`${this.apiUrl}/v1/text:synthesize`, {
-        method: 'POST',
-        headers: { 'x-goog-api-key': key, 'content-type': 'application/json' },
-        body: JSON.stringify({
-          input: { text },
-          voice: { languageCode, name: voice },
-          audioConfig: { audioEncoding: 'LINEAR16', sampleRateHertz: SAMPLE_RATE },
-        }),
-        signal: abort.signal,
-      });
-    } catch (err) {
-      throw new GoogleTtsError(`Google request failed: ${(err as Error).message}`);
-    }
-    if (!res.ok) {
-      throw new GoogleTtsError(
-        `Google refused speech: ${refusalText(res.status, await res.text().catch(() => ''))}`,
-      );
-    }
+    const res = await providerFetch('Google', this.fetchImpl, `${this.apiUrl}/v1/text:synthesize`, {
+      method: 'POST',
+      headers: { 'x-goog-api-key': key, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        input: { text },
+        voice: { languageCode, name: voice },
+        audioConfig: { audioEncoding: 'LINEAR16', sampleRateHertz: SAMPLE_RATE },
+      }),
+      signal: abort.signal,
+    });
     const fail = (m: string): Error => new GoogleTtsError(m);
     let pcm: Uint8Array;
     try {

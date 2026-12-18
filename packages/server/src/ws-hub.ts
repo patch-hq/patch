@@ -9,7 +9,7 @@ import {
   type WireEvent,
 } from '@patch/wire';
 import type { SurfaceKind } from '@patch/auth';
-import type { ServerMoveRecord } from '@patch/wire';
+import { lineUp, type ServerMoveRecord } from '@patch/wire';
 import type { SurfaceConnections } from './areas/connections.js';
 import type { ActivityLog } from './activity-log.js';
 import type { ChatLogStore } from './chat-log-store.js';
@@ -37,6 +37,8 @@ import { clientIp } from './client-ip.js';
 
 export interface WsHubDeps {
   logger: Logger;
+  /** Where the call records are kept across a restart (`CallRelay`). */
+  callsPath?: string;
   /** The shared settings as a surface may see them, sent in every greeting. */
   sharedSettings?: () => WireEvent;
   /** Every live timer, sent in every greeting so a surface that reconnects is current. */
@@ -126,6 +128,8 @@ export interface WsHubDeps {
   idGenerator: () => string;
   /** A call an agent placed rang unanswered: the user is told by notification. */
   onCallMissed?: (record: import('@patch/wire').CallRecord) => void;
+  /** A ring ended, answered or not (spec/09 § `patch_call`). */
+  onCallRingEnded?: (record: import('@patch/wire').CallRecord) => void;
   /**
    * Content hash of the web bundle this server serves, sent on `auth.ok` so a
    * surface live-reloads after a deploy (spec/14 § Live updates). A getter
@@ -170,6 +174,19 @@ export class WsHub {
       /* v8 ignore next */
       this.parts.connect(socket, req.id ?? 'unknown', clientIp(req));
     });
+  }
+
+  /** A surface's call command sent over REST (`POST /api/calls/command`), as the socket frame would carry it. */
+  commandCall(
+    surface: { surfaceId: string; surfaceKind: string },
+    event: import('@patch/wire').CallCommandEvent,
+  ): import('@patch/wire').CallAckEvent {
+    return this.parts.calls.command(surface, event);
+  }
+
+  /** Calls whose line is up, by the hosts' records: direct calls included, whose audio never passes through here. */
+  callsUp(): number {
+    return this.parts.calls.records().filter(lineUp).length;
   }
 
   /** Drop all upstream subscriptions (test cleanup). */

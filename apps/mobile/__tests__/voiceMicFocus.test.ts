@@ -1,8 +1,9 @@
 // The native microphone (MicCapture, shared by PatchVoiceMic and a call's
-// transport) can't run under Node, so this guards its source: it must take
-// transient-exclusive audio focus when it opens (so other phone audio pauses
-// while the user talks) and give it back on stop, start failure and teardown,
-// and the prebuild copy must match the plugin source.
+// transport) can't run under Node, so this guards its source: outside a call it
+// must take transient-exclusive audio focus when it opens (so other phone audio
+// pauses while the user talks) and give it back on stop, start failure and
+// teardown; inside a call Telecom owns the focus and it takes none. The prebuild
+// copy must match the plugin source.
 
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
@@ -25,25 +26,42 @@ function body(name: string): string {
   return plugin.slice(at, end);
 }
 
+const focus = readFileSync(resolve(root, 'plugins/native/TransientFocus.kt'), 'utf8');
+const transport = readFileSync(resolve(root, 'plugins/native/CallTransport.kt'), 'utf8');
+
 describe('PatchVoiceMic audio focus', () => {
   it('requests transient-exclusive focus before recording starts', () => {
-    expect(plugin).toContain('AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE');
-    expect(plugin.indexOf('requestFocus()\n      rec.startRecording()')).toBeGreaterThan(-1);
+    expect(focus).toContain('AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE');
+    expect(
+      plugin.indexOf('if (takesFocus) focus.acquire()\n      rec.startRecording()'),
+    ).toBeGreaterThan(-1);
   });
   it('gives focus back and stops watching devices on stop; a failed start stops', () => {
-    expect(body('stop')).toContain('abandonFocus()');
+    expect(body('stop')).toContain('focus.release()');
     expect(body('stop')).toContain('unwatchDevices()');
     expect(body('start')).toMatch(/catch \(e: Throwable\) \{\s*stop\(\)/);
   });
   it('reports focus taken and devices coming or going', () => {
-    expect(plugin).toContain('.setOnAudioFocusChangeListener(focusListener)');
+    expect(focus).toContain('.setOnAudioFocusChangeListener(listener)');
     expect(plugin).toContain('audioStopped("audio_focus_taken"');
     expect(plugin).toContain('audioStopped("output_device_changed"');
+  });
+  it('takes no focus inside a call, where Telecom owns it', () => {
+    expect(body('start')).toContain('fun start(takesFocus: Boolean)');
+    expect(read('PcmPlayer.kt')).toContain('takesFocus: Boolean = true');
+    expect(transport).toContain('PcmPlayer(ctx, takesFocus = false)');
+    expect(transport).toContain('mic.start(takesFocus = false)');
+    expect(micModule).toContain('capture.start(takesFocus)');
   });
   it('the JS-facing module releases the microphone on stop and teardown', () => {
     expect(micModule.match(/capture\.stop\(\)/g)!.length).toBe(2);
   });
   it('keeps the android copy identical to the plugin source', () => {
     expect(android).toBe(plugin);
+    expect(read('TransientFocus.kt')).toBe(focus);
   });
 });
+
+function read(file: string): string {
+  return readFileSync(resolve(root, 'plugins/native', file), 'utf8');
+}

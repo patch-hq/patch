@@ -129,12 +129,11 @@ describe('startVoiceCall (overlay-on-gesture)', () => {
         }),
       },
     }));
-    vi.doMock('../src/lib/voiceAudioService', () => ({
-      startVoiceAudioService: async () => undefined,
+    vi.doMock('../src/lib/voiceAudioService', async () => ({
+      ...(await import('./testUtils/callOutputs')).voiceAudioServiceFake,
       stopVoiceAudioService: async () => undefined,
       updateVoiceAudioService: async () => undefined,
       onVoiceServiceAction: () => () => {},
-      currentCallRoute: async () => 'earpiece',
     }));
     const { startVoiceCall } = await import('../src/lib/voiceCall');
     // The host answers a start with its record, which is what brings the bar up.

@@ -25,6 +25,9 @@
      slack, padding back in by the same, leaving the content where it was. */
   margin-inline: calc(-1 * var(--measure-slack, 0px));
   padding-inline: var(--measure-slack, 0px);
+  /* Room for outlines drawn outside a bubble (the Send now hover is 3px out),
+     which containment cut off. Unlike padding, it leaves the turn's height alone. */
+  overflow-clip-margin: 4px;
   /* Turn separation must clearly beat the block separation INSIDE a turn
      (spec/14 § Breathing room). Assistant replies carry no bubble and no label,
      so when the two gaps are comparable, consecutive turns read as one wall of
@@ -670,12 +673,26 @@
    the strip hung on top of its last column on hover (Todoist: "patch big table
    overlaps hover state"). */
 @container (min-width: 1100px) {
-  .msg:not(:has(.md-table-wrap)) .msg-meta {
-    top: 2px;
-    bottom: auto;
-    inset-inline-start: auto;
-    inset-inline-end: auto;
-    left: calc(100% - var(--measure-slack, 0px) + 34px);
+  /* The strip is a grid item spanning every row, not an absolutely positioned
+     box: the turn clips its paint to its own box (content-visibility), so a
+     strip taller than a one-line message was cut off, time and all. As an item
+     it makes the turn at least as tall as the strip. */
+  .msg:not(:has(.md-table-wrap)) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 0;
+  }
+  .msg:not(:has(.md-table-wrap)) > * {
+    grid-column: 1;
+  }
+  .msg-user:not(:has(.md-table-wrap)) {
+    justify-items: end;
+  }
+  .msg:not(:has(.md-table-wrap)) > .msg-meta {
+    position: static;
+    grid-column: 2;
+    grid-row: 1 / span 99;
+    justify-self: start;
+    margin: 2px 0 0 34px;
     width: calc(var(--measure-slack, 0px) - 42px);
     height: auto;
     flex-direction: column;

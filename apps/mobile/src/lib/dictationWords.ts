@@ -1,23 +1,37 @@
 // Where a dictation's words go once the composer that heard them has gone
 // (spec/07 § Dictation into the composer — When the input is off screen).
 //
-// A composer on screen for the key takes late words itself, into the box in
-// front of the user after whatever they have typed since. With none on screen
-// they are appended to the draft the dictation started in — the chat's unsent
-// text, or the new-chat draft's — which the composer shows the next time it is
-// opened. Either way they end up in the input they were dictated into.
+// A composer on screen for the key takes the words itself, into the box in
+// front of the user. With none on screen they are appended to the draft the
+// dictation started in — the chat's unsent text, or the new-chat draft's —
+// which the composer shows the next time it is opened. Either way they end up
+// in the input they were dictated into.
 
 import { getComposerDraft, setComposerDraft } from './composerDraft';
 import { useNewChatDraftStore } from '../stores/newChatDraftStore';
 
-const sinks = new Map<string, (words: string) => void>();
+/** Where in the box words go: at the caret, or after everything (a possibly cut-off transcript). */
+export type WordPlace = 'caret' | 'end';
 
-/** Register the composer on screen for `key` to take late words; returns the unregister. */
-export function registerWordSink(key: string, take: (words: string) => void): () => void {
-  sinks.set(key, take);
+export interface WordSink {
+  take(words: string, where: WordPlace): void;
+  /** Send what is in the box, for a send pressed mid-dictation. */
+  submit?(): void;
+}
+
+const sinks = new Map<string, WordSink>();
+
+/** Register the composer on screen for `key` to take its dictation; returns the unregister. */
+export function registerWordSink(key: string, sink: WordSink): () => void {
+  sinks.set(key, sink);
   return () => {
-    if (sinks.get(key) === take) sinks.delete(key);
+    if (sinks.get(key) === sink) sinks.delete(key);
   };
+}
+
+/** The composer on screen for `key`, if any. */
+export function wordSinkFor(key: string): WordSink | undefined {
+  return sinks.get(key);
 }
 
 /** `words` appended to `text`, one space between. */
@@ -26,10 +40,15 @@ export function appendWords(text: string, words: string): string {
 }
 
 /** Land `words` for the composer keyed `key`: on screen if one is up, else into its draft. */
-export function landDictatedWords(key: string, isDraft: boolean, words: string): void {
+export function landDictatedWords(
+  key: string,
+  isDraft: boolean,
+  words: string,
+  where: WordPlace = 'caret',
+): void {
   const sink = sinks.get(key);
   if (sink) {
-    sink(words);
+    sink.take(words, where);
     return;
   }
   if (isDraft) {

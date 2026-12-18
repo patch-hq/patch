@@ -33,6 +33,8 @@ import {
 import { api } from '../src/api/rest';
 import { __getLastAlert, __clearLastAlert } from './stubs/react-native';
 import { useSettingsStore } from '../src/stores/settingsStore';
+import { answerExplainer, usePermissionGate } from '../src/lib/permissionGate';
+import { playCallSound } from '../src/lib/callSounds';
 import { addressWordOrNull, handsFreeFollowUpSeconds } from '../src/lib/preferences';
 import {
   reportHost,
@@ -42,8 +44,15 @@ import {
   setAccountKeys,
 } from './testUtils/settingsFixtures';
 
+const canRing = vi.hoisted(() => ({ value: true }));
+vi.mock('../src/lib/ringModule', () => ({
+  canRingFullScreen: vi.fn(async () => canRing.value),
+  openFullScreenSettings: vi.fn(async () => undefined),
+}));
+
 const send = vi.fn();
 vi.mock('../src/api/ws', () => ({ getWs: () => ({ send }) }));
+vi.mock('../src/lib/callSounds', () => ({ playCallSound: vi.fn(async () => undefined) }));
 vi.mock('../src/api/rest', () => ({
   api: {
     settings: vi.fn(),
@@ -628,6 +637,58 @@ describe('Voice calls: agents calling you and calls', () => {
     expect(queryHost(off.root, byTestId('agent-call-auto-answer'))).toBeNull();
   });
 
+  it('turning agent calls on asks to ring full screen first, and stays off on Not now', async () => {
+    canRing.value = false;
+    seedSettings({ preferences: { ...settingsFixture().preferences, agentsCanCall: false } });
+    const r = renderRN(<VoicePage />);
+    await open(r, 'settings-agents-calling');
+    await actAsync(async () => {
+      findHost(r.root, byTestId('agents-can-call')).props.onValueChange(true);
+      await flush();
+    });
+    expect(usePermissionGate.getState().pending?.kind).toBe('fullScreen');
+    await actAsync(async () => {
+      answerExplainer(false);
+      await flush();
+    });
+    expect(api.setPreferences).not.toHaveBeenCalledWith({ agentsCanCall: true });
+    canRing.value = true;
+  });
+
+  it('turning agent calls on where the phone may already ring full screen asks nothing', async () => {
+    canRing.value = true;
+    seedSettings({ preferences: { ...settingsFixture().preferences, agentsCanCall: false } });
+    const r = renderRN(<VoicePage />);
+    await open(r, 'settings-agents-calling');
+    await actAsync(async () => {
+      findHost(r.root, byTestId('agents-can-call')).props.onValueChange(true);
+      await flush();
+    });
+    expect(usePermissionGate.getState().pending).toBeNull();
+    expect(api.setPreferences).toHaveBeenLastCalledWith({ agentsCanCall: true });
+  });
+
+  it('on, with full-screen ringing refused, the row says so and offers Allow', async () => {
+    canRing.value = false;
+    seedSettings();
+    const r = renderRN(<VoicePage />);
+    await open(r, 'settings-agents-calling');
+    await actAsync(flush);
+    expect(textOf(findHost(r.root, byTestId('agents-can-call-full-screen')))).toBe(
+      'Can’t ring this phone full screen',
+    );
+    await actAsync(async () => {
+      findHost(r.root, byTestId('agents-can-call-allow')).props.onPress();
+      await flush();
+    });
+    expect(usePermissionGate.getState().pending?.kind).toBe('fullScreen');
+    await actAsync(async () => {
+      answerExplainer(false);
+      await flush();
+    });
+    canRing.value = true;
+  });
+
   it('Call with: Voice agent by default, writes callMode', async () => {
     seedSettings();
     const r = renderRN(<VoicePage />);
@@ -652,6 +713,20 @@ describe('Voice calls: agents calling you and calls', () => {
       await flush();
     });
     expect(api.setPreferences).toHaveBeenLastCalledWith({ pauseWhenQuietMinutes: 5 });
+  });
+
+  it('Call sounds: 33% by default, writes the volume and plays a sample', async () => {
+    seedSettings();
+    const r = renderRN(<VoicePage />);
+    expect(textOf(findHost(r.root, byTestId('call-sound-volume-value')))).toBe('33%');
+    await actAsync(async () => {
+      findHost(r.root, byTestId('call-sound-volume')).props.onAccessibilityAction({
+        nativeEvent: { actionName: 'increment' },
+      });
+      await flush();
+    });
+    expect(api.setPreferences).toHaveBeenLastCalledWith({ callSoundVolume: 34 });
+    expect(playCallSound).toHaveBeenCalledWith('connected');
   });
 });
 
@@ -775,7 +850,7 @@ describe('Manager page', () => {
     expect(textOf(findHost(r.root, byTestId('settings-page-title')))).toBe('Manager');
     const manager = findHost(r.root, byTestId('settings-manager'));
     expect(textOf(manager)).not.toContain('Enabled');
-    expect(textOf(manager)).toContain('Quiet hours');
+    expect(textOf(manager)).not.toContain('Quiet hours');
     expect(textOf(manager)).toContain('Start a fresh session daily');
     expect(textOf(findHost(r.root, byTestId('settings-manager-calls')))).toContain('Address word');
     // No host switcher: nothing here belongs to one host.
@@ -974,36 +1049,6 @@ describe('Manager page', () => {
       await flush();
     });
     expect(__getLastAlert()).toMatchObject({ title: 'Could not clear the session', message });
-  });
-
-  it('quiet hours commit a valid HH:MM on blur, and refuse anything else', async () => {
-    seedSettings();
-    const r = renderRN(<ManagerPage />);
-    const start = (): ReturnType<typeof findHost> =>
-      findHost(r.root, byTestId('manager-quiet-start'));
-    expect(start().props.value).toBe('23:00');
-    await actAsync(() => start().props.onChangeText('22:30'));
-    await actAsync(async () => {
-      start().props.onBlur();
-      await flush();
-    });
-    expect(api.setPreferences).toHaveBeenCalledWith({ quietHoursStart: '22:30' });
-    vi.mocked(api.setPreferences).mockClear();
-    const end = (): ReturnType<typeof findHost> => findHost(r.root, byTestId('manager-quiet-end'));
-    for (const bad of ['25:00', '7:30', '07:60', 'noon']) {
-      __clearLastAlert();
-      await actAsync(() => end().props.onChangeText(bad));
-      await actAsync(() => end().props.onBlur());
-      expect(__getLastAlert()).toEqual({
-        title: 'Invalid time',
-        message: 'Quiet hours end must be a 24-hour time like 07:30.',
-        buttons: undefined,
-      });
-      expect(end().props.value).toBe('07:00');
-    }
-    // An unchanged value is not re-sent.
-    await actAsync(() => end().props.onBlur());
-    expect(api.setPreferences).not.toHaveBeenCalled();
   });
 
   it('address word saves a new word, and an emptied field returns to the saved one', async () => {

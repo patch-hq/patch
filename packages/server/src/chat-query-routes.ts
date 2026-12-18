@@ -9,7 +9,7 @@
 // `query`; another is a 400. Every route answers from the server's index (and
 // its record, for `text`); no host is asked.
 import type { FastifyInstance } from 'fastify';
-import { BulkRequest, ChatQueryRequest, type ChatSection } from '@patch/wire';
+import { BulkRequest, ChatQueryRequest, voiceAppChatRow, type ChatSection } from '@patch/wire';
 import type { ChatSummary } from './chat-registry.js';
 import type { Registry } from './registry.js';
 import { authed } from './http/authed.js';
@@ -72,7 +72,7 @@ export function registerChatQueryRoutes(app: FastifyInstance, deps: ChatQueryRou
 
   app.get(
     '/api/chats',
-    authed(deps.registry, async (req, reply) => {
+    authed(deps.registry, async (req, reply, auth) => {
       const params = parseListParams(new URL(req.url, 'http://_').searchParams);
       if ('error' in params) return reply.code(400).send(params);
       const { query, limit, cursor, offset } = params;
@@ -85,7 +85,10 @@ export function registerChatQueryRoutes(app: FastifyInstance, deps: ChatQueryRou
       const { chats, nextCursor } = page;
       // `nextOffset` is for clients that page by offset.
       const nextOffset = nextCursor === null ? null : (offset ?? 0) + chats.length;
-      return reply.code(200).send({ chats: chats.map(withMark), nextCursor, nextOffset });
+      // A voice-only app is shown what its chat list draws and no more (spec/07 § What its credential can do).
+      const shown =
+        auth.surfaceKind === 'voice-app' ? chats.map(voiceAppChatRow) : chats.map(withMark);
+      return reply.code(200).send({ chats: shown, nextCursor, nextOffset });
     }),
   );
 }

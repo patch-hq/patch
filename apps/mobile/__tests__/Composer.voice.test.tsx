@@ -79,6 +79,7 @@ vi.mock('../src/api/rest', () => ({
 
 import { Composer } from '../src/components/Composer';
 import { useComposerDraftStore } from '../src/lib/composerDraft';
+import { useDictationSessionStore } from '../src/lib/dictationSession';
 import { toastText } from './helpers/errorTitle';
 import { EXPERIMENTAL_ON } from './testUtils/experimentalOn';
 
@@ -122,6 +123,7 @@ beforeEach(() => {
   // file — without this each test starts holding the previous one's draft.
   __clearAllMmkv();
   useComposerDraftStore.getState()._reset();
+  useDictationSessionStore.getState()._reset();
   usePresenceStore.setState({
     connection: 'connected',
     daemon: 'online',

@@ -21,10 +21,7 @@ vi.mock('../src/api/rest', () => ({
 import { Composer } from '../src/components/Composer';
 import { getComposerDraft, useComposerDraftStore } from '../src/lib/composerDraft';
 import { useNewChatDraftStore } from '../src/stores/newChatDraftStore';
-import {
-  adoptNewChatDictation,
-  useDictationSessionStore,
-} from '../src/stores/dictationSessionStore';
+import { dictationSession, useDictationSessionStore } from '../src/lib/dictationSession';
 
 interface Fake {
   onPartial: (t: string) => void;
@@ -52,6 +49,8 @@ function fakeFactory(outcome: DictationOutcome): {
 }
 
 const session = () => useDictationSessionStore.getState().session;
+// The pill shows a session no composer on screen is showing.
+const onScreen = (key: string) => (useDictationSessionStore.getState().shown[key] ?? 0) > 0;
 const startDictating = (r: ReturnType<typeof renderRN>) =>
   actAsync(() => {
     findHost(r.root, byLabel('Dictate into message')).props['onPress']();
@@ -79,11 +78,11 @@ describe('Composer — a dictation outlives the screen it started on', () => {
     const r = renderRN(<Composer chatId="c1" folder="work" dictationFactory={factory} />);
     await startDictating(r);
     expect(session()?.target).toMatchObject({ key: 'c1', draft: false });
-    expect(session()?.targetVisible).toBe(true);
+    expect(onScreen('c1')).toBe(true);
 
     await actAsync(() => r.unmount());
     expect(fakes[0]!.finish).not.toHaveBeenCalled();
-    expect(session()?.targetVisible).toBe(false);
+    expect(onScreen('c1')).toBe(false);
 
     fakes[0]!.onPartial('hello there');
     expect(session()?.partial).toBe('hello there');
@@ -96,7 +95,7 @@ describe('Composer — a dictation outlives the screen it started on', () => {
     await startDictating(r);
     await actAsync(() => r.unmount());
     await actAsync(async () => {
-      session()!.controls.stop();
+      dictationSession.stop();
     });
     expect(getComposerDraft('c1')).toBe('typed before hello there');
     expect(session()).toBeNull();
@@ -126,12 +125,12 @@ describe('Composer — a dictation outlives the screen it started on', () => {
     await startDictating(r);
     await actAsync(() => r.unmount());
     await actAsync(async () => {
-      session()!.controls.stop();
+      dictationSession.stop();
     });
     expect(session()?.phase).toBe('error');
-    expect(session()?.controls.retry).toBeDefined();
+    expect(session()?.clip).toBe('file:///clip.wav');
     await actAsync(async () => {
-      session()!.controls.retry!();
+      dictationSession.retry();
     });
     expect(transcribe).toHaveBeenCalledWith('file:///clip.wav');
     expect(getComposerDraft('c1')).toBe('second try');
@@ -144,7 +143,7 @@ describe('Composer — a dictation outlives the screen it started on', () => {
     await startDictating(r);
     await actAsync(() => r.unmount());
     await actAsync(async () => {
-      session()!.controls.cancel();
+      dictationSession.cancel();
     });
     expect(fakes[0]!.finish).toHaveBeenCalledWith(false);
     expect(getComposerDraft('c1')).toBe('');
@@ -159,7 +158,7 @@ describe('Composer — a dictation outlives the screen it started on', () => {
     useComposerDraftStore.getState().setDraft('c1', 'typed after');
     const back = renderRN(<Composer chatId="c1" folder="work" />);
     await actAsync(async () => {
-      session()!.controls.stop();
+      dictationSession.stop();
     });
     expect(getComposerDraft('c1')).toBe('typed after late words');
     await actAsync(() => back.unmount());
@@ -176,14 +175,14 @@ describe('Composer — coming back to a chat mid-dictation', () => {
     await actAsync(() => {
       fakes[0]!.onPartial('words said while away');
     });
-    expect(session()?.targetVisible).toBe(false);
+    expect(onScreen('c1')).toBe(false);
     const back = renderRN(<Composer chatId="c1" folder="work" />);
     return { fakes, back };
   }
 
   it('the new input takes the dictation over: its live words show there and the pill goes', async () => {
     const { back } = await leaveAndReturn({ kind: 'text', text: 'words said while away' });
-    expect(session()?.targetVisible).toBe(true);
+    expect(onScreen('c1')).toBe(true);
     const live = findHost(back.root, (i) => i.props['testID'] === 'dictation-live-words');
     expect(textOfLive(live)).toBe('words said while away');
     // The elapsed time counts from when the recording began, not from coming back.
@@ -194,7 +193,7 @@ describe('Composer — coming back to a chat mid-dictation', () => {
     expect(wave[0]!.props['since']).toBe(startedAt);
     await actAsync(() => back.unmount());
     // Leaving again hands it back to the pill, still running.
-    expect(session()?.targetVisible).toBe(false);
+    expect(onScreen('c1')).toBe(false);
   });
 
   it('the mic in the new input ends it, and the words land in that input', async () => {
@@ -226,7 +225,7 @@ describe('Composer — coming back to a chat mid-dictation', () => {
     await startDictating(first);
     await actAsync(() => first.unmount());
     const other = renderRN(<Composer chatId="c2" folder="work" />);
-    expect(session()?.targetVisible).toBe(false);
+    expect(onScreen('c1')).toBe(false);
     expect(other.root.findAllByProps({ testID: 'dictation-live-words' })).toHaveLength(0);
     await actAsync(() => other.unmount());
   });
@@ -259,7 +258,7 @@ describe('Composer — dictation started on the new-chat screen', () => {
     expect(session()?.target).toMatchObject({ key: draftId, draft: true });
     await actAsync(() => r.unmount());
     await actAsync(async () => {
-      session()!.controls.stop();
+      dictationSession.stop();
     });
     expect(useNewChatDraftStore.getState().get(draftId)?.text).toBe('start and more');
   });
@@ -294,21 +293,21 @@ describe('Composer — dictation started on the new-chat screen', () => {
     );
     await startDictating(r);
     await actAsync(() => r.unmount());
-    adoptNewChatDictation(draftId, 'chat-9', 'Brand new');
+    dictationSession.retarget(draftId, 'chat-9', 'Brand new');
     expect(session()?.target).toEqual({ key: 'chat-9', draft: false, label: 'Brand new' });
-    expect(session()?.targetVisible).toBe(false);
+    expect(onScreen('chat-9')).toBe(false);
     await actAsync(async () => {
-      session()!.controls.stop();
+      dictationSession.stop();
     });
     expect(getComposerDraft('chat-9')).toBe('for the new chat');
     expect(useNewChatDraftStore.getState().get(draftId)?.text ?? '').toBe('');
   });
 
-  it('adopting leaves a dictation into some other input alone', () => {
-    useDictationSessionStore
-      .getState()
-      .begin({ key: 'c1', draft: false, label: 'Other' }, { stop() {}, cancel() {} });
-    adoptNewChatDictation(draftId, 'chat-9', 'Brand new');
+  it('adopting leaves a dictation into some other input alone', async () => {
+    const { factory } = fakeFactory({ kind: 'text', text: 'x' });
+    const r = renderRN(<Composer chatId="c1" folder="work" dictationFactory={factory} />);
+    await startDictating(r);
+    dictationSession.retarget(draftId, 'chat-9', 'Brand new');
     expect(session()?.target.key).toBe('c1');
   });
 });

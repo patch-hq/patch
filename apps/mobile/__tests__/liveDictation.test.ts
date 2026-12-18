@@ -162,6 +162,32 @@ describe('stream engine (Deepgram)', () => {
     }
   });
 
+  it('a dropped connection (the network aborting it) redials too — the phone drops sockets all the time', async () => {
+    vi.useFakeTimers();
+    try {
+      const { onError, ws } = await start();
+      ws.emitOpen();
+      speak(120);
+      ws.emitError();
+      ws.emitClose(1006, 'Software caused connection abort');
+      await vi.advanceTimersByTimeAsync(1_100);
+      const ws2 = FakeWebSocket.instances[1]!;
+      ws2.emitOpen();
+      expect(sentJson(ws2).filter((m) => m.type === 'audio.pcm16')).toHaveLength(3);
+      expect(onError).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a socket that never opened is a dictation that could not start, said at once', async () => {
+    const { onError, ws } = await start();
+    ws.emitClose(1006, 'connection refused');
+    await flush();
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(FakeWebSocket.instances).toHaveLength(1);
+  });
+
   it('keeps redialing through a down server, then fails loudly once the window passes', async () => {
     vi.useFakeTimers();
     try {
@@ -174,7 +200,7 @@ describe('stream engine (Deepgram)', () => {
       expect(onError).not.toHaveBeenCalled();
       await vi.advanceTimersByTimeAsync(25_000);
       expect(onError).toHaveBeenCalledTimes(1);
-      expect(onError.mock.calls[0]![0]).toMatch(/could not reconnect after the server restarted/);
+      expect(onError.mock.calls[0]![0]).toMatch(/lost its connection and could not reconnect/);
     } finally {
       vi.useRealTimers();
     }

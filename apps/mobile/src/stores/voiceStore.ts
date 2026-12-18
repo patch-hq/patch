@@ -35,8 +35,18 @@ type CallPhase = AudioSessionStateName;
 export type { IncomingCall };
 
 /** Why a call paused: the button, the headphones coming out, or the silence timeout. */
-/** Where the call's audio is, as Android reports it. A headset is a wired or Bluetooth one. */
-export type CallRoute = 'earpiece' | 'speaker' | 'headset';
+/** Where a call's audio can go, as Android names it; a headset is a Bluetooth or wired output. */
+export interface CallOutput {
+  id: string;
+  name: string;
+  kind: 'earpiece' | 'speaker' | 'bluetooth' | 'wired' | 'other';
+}
+
+/** The outputs Android offers the call, and the one it is using (an id from `outputs`). */
+export interface CallOutputs {
+  outputs: CallOutput[];
+  current: string;
+}
 
 export type { PauseReason };
 
@@ -83,11 +93,14 @@ interface VoiceState {
   /** Live call phase driven by the host `audio.state` frames (+ tts_end → listening). */
   callPhase: CallPhase;
   /**
-   * Where Android has the call's audio (spec/07 § The call is a phone call):
-   * earpiece, speaker or a headset; null until Android has said, and the call
-   * is still ringing until then.
+   * Where Android has the call's audio (spec/07 § The call is a phone call); null
+   * until Android has said, and the call is still ringing until then. It belongs
+   * to the call's registration with Android, which opens at the press and so
+   * outlives the host's record: it is not reset with the rest of the call.
    */
-  callRoute: CallRoute | null;
+  callOutputs: CallOutputs | null;
+  /** An output the call has been asked to move to and Android has not yet answered (or reported on). */
+  callOutputPending: string | null;
   /** Live (interim) STT transcript for the in-flight call utterance. */
   /**
    * Mode of the open session (spec/07 § Session modes). `hands-free` is the
@@ -106,6 +119,13 @@ interface VoiceState {
    * so far; empty between utterances. Shown by Patch Voice's call screen as the live line.
    */
   callLive: string;
+  /**
+   * Why the last call on `chatId` could not be carried on, kept after the call is gone so
+   * Patch Voice's call screen can still say so. Cleared when the next call starts or the
+   * screen dismisses it.
+   */
+  callProblem: { chatId: string; detail: string } | null;
+  setCallProblem(problem: { chatId: string; detail: string } | null): void;
   /** When the hands-free follow-up window closes (ms since the epoch), while it is open (`audio.follow_up`). */
   callFollowUpUntil: number | null;
   /**
@@ -176,7 +196,8 @@ interface VoiceState {
   setMuted(m: boolean): void;
   setError(msg: string | null): void;
   setCallPhase(p: CallPhase): void;
-  setCallRoute(route: CallRoute | null): void;
+  setCallOutputs(outputs: CallOutputs | null): void;
+  setCallOutputPending(id: string | null): void;
   setCallMode(t: AudioSessionMode): void;
   setCallUnaddressed(t: string | null): void;
   setCallLive(t: string): void;
@@ -193,7 +214,6 @@ const PER_CALL = {
   callMuted: false,
   callError: null,
   callPhase: 'connecting' as CallPhase,
-  callRoute: null,
   callUnaddressed: null,
   callLive: '',
   callFollowUpUntil: null,
@@ -240,7 +260,7 @@ function viewOf(st: VoiceState, calls: CallSet, surfaceId: string | null): Parti
       audioUrl: fresh ? '' : prev.audioUrl,
       startedAt: held.startedAt,
     },
-    ...(fresh ? PER_CALL : {}),
+    ...(fresh ? { ...PER_CALL, callProblem: null } : {}),
     callPhase: facts.connecting ? 'connecting' : base.callPhase,
     callReconnectingSince: facts.reconnecting ? (base.callReconnectingSince ?? Date.now()) : null,
     callPaused: paused,
@@ -272,10 +292,12 @@ export const useVoiceStore = create<VoiceState>((set) => ({
   callMuted: false,
   callError: null,
   callPhase: 'connecting',
-  callRoute: null,
+  callOutputs: null,
+  callOutputPending: null,
   callMode: 'call',
   callUnaddressed: null,
   callLive: '',
+  callProblem: null,
   callFollowUpUntil: null,
   callConnectedAt: null,
   callReconnectingSince: null,
@@ -347,8 +369,11 @@ export const useVoiceStore = create<VoiceState>((set) => ({
   setError(msg) {
     set({ callError: msg });
   },
-  setCallRoute(route) {
-    set({ callRoute: route });
+  setCallOutputs(outputs) {
+    set({ callOutputs: outputs, callOutputPending: null });
+  },
+  setCallOutputPending(id) {
+    set({ callOutputPending: id });
   },
   setCallPhase(p) {
     set((st) => ({
@@ -393,6 +418,9 @@ export const useVoiceStore = create<VoiceState>((set) => ({
   },
   setCallUnaddressed(t) {
     set({ callUnaddressed: t });
+  },
+  setCallProblem(problem) {
+    set({ callProblem: problem });
   },
   setCallLive(t) {
     set({ callLive: t });

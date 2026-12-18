@@ -18,6 +18,7 @@ import { ContextMenu, useContextMenu, type ContextMenuItem } from './ContextMenu
 import { createTask } from './taskMenu.js';
 import { newTaskId, sendTaskOp, useTasksStore } from '../stores/tasksStore.js';
 import { useUiStore } from '../stores/uiStore.js';
+import { useSelectionStore } from '../stores/selectionStore.js';
 import { choose } from '../stores/choiceStore.js';
 import { newChatForTask } from '../lib/newChat.js';
 import { TaskDrafts } from './SidebarDrafts.js';
@@ -30,7 +31,10 @@ export const CHAT_MIME = 'application/x-patch-chat';
 export const TASK_MIME = 'application/x-patch-task';
 export const AREA_MIME = 'application/x-patch-area';
 
-type Drag = { kind: 'chat' | 'task' | 'area'; id: string; name: string };
+type Drag =
+  | { kind: 'chat'; ids: string[]; name: string }
+  | { kind: 'task' | 'area'; id: string; name: string };
+type TaskOp = Parameters<typeof sendTaskOp>[0];
 /** Where a drop would land. `beforeId: null` is last. */
 export type DropTarget =
   | { kind: 'into-task'; taskId: string }
@@ -152,42 +156,35 @@ export function nearestBlock(
   return best;
 }
 
-/** The op a drop sends, or null when it would change nothing. */
-export function dropOp(
-  drag: Drag,
-  target: DropTarget,
-  view: TasksView,
-): Parameters<typeof sendTaskOp>[0] | null {
+/** The ops a drop sends, none when it would change nothing. */
+export function dropOps(drag: Drag, target: DropTarget, view: TasksView): TaskOp[] {
   if (drag.kind === 'chat') {
-    const inTask = view.areas
-      .flatMap((a) => a.tasks)
-      .find((t) => t.rows.some((r) => r.chatId === drag.id));
-    if (target.kind === 'into-task') {
-      return inTask?.id === target.taskId
-        ? null
-        : { kind: 'chat.assign', chatId: drag.id, taskId: target.taskId };
+    if (target.kind !== 'into-task' && target.kind !== 'unsorted') return [];
+    const taskId = target.kind === 'into-task' ? target.taskId : null;
+    const taskOf = new Map<string, string>();
+    for (const t of view.areas.flatMap((a) => a.tasks)) {
+      for (const r of t.rows) taskOf.set(r.chatId, t.id);
     }
-    if (target.kind === 'unsorted') {
-      return inTask === undefined ? null : { kind: 'chat.assign', chatId: drag.id, taskId: null };
-    }
-    return null;
+    return drag.ids
+      .filter((chatId) => (taskOf.get(chatId) ?? null) !== taskId)
+      .map((chatId) => ({ kind: 'chat.assign', chatId, taskId }));
   }
   if (drag.kind === 'task' && target.kind === 'task-before') {
     const area = view.areas.find((a) => a.tasks.some((t) => t.id === drag.id));
     const ids = area?.tasks.map((t) => t.id) ?? [];
     const next = ids[ids.indexOf(drag.id) + 1] ?? null;
     if (area?.id === target.areaId && (target.beforeId === drag.id || target.beforeId === next)) {
-      return null;
+      return [];
     }
-    return { kind: 'task.place', id: drag.id, areaId: target.areaId, beforeId: target.beforeId };
+    return [{ kind: 'task.place', id: drag.id, areaId: target.areaId, beforeId: target.beforeId }];
   }
   if (drag.kind === 'area' && target.kind === 'area-before') {
     const ids = view.areas.map((a) => a.id);
     const next = ids[ids.indexOf(drag.id) + 1] ?? null;
-    if (target.beforeId === drag.id || target.beforeId === next) return null;
-    return { kind: 'area.place', id: drag.id, beforeId: target.beforeId };
+    if (target.beforeId === drag.id || target.beforeId === next) return [];
+    return [{ kind: 'area.place', id: drag.id, beforeId: target.beforeId }];
   }
-  return null;
+  return [];
 }
 
 /** An input that takes a name in place: ⏎ commits, Esc or a blank ⏎ cancels. */
@@ -254,7 +251,7 @@ function TaskBlock({
       s.drag?.kind === 'chat' &&
       s.target?.kind === 'into-task' &&
       s.target.taskId === task.id &&
-      !task.rows.some((r) => r.chatId === s.drag?.id),
+      s.drag.ids.some((id) => !task.rows.some((r) => r.chatId === id)),
   );
   const lifted = drag?.kind === 'task' && drag.id === task.id;
 
@@ -600,22 +597,34 @@ function AreaBlock({
   );
 }
 
-/** Chats dragged from anywhere in the sidebar: read the id and name off the row. */
+/**
+ * Chats dragged from anywhere in the sidebar. A row inside a multi-selection
+ * takes the whole selection with it; any other row goes alone.
+ */
 function useChatDragWatch(): void {
   useEffect(() => {
-    let source: Element | null = null;
+    let sources: Element[] = [];
     const onStart = (e: globalThis.DragEvent): void => {
       if (!e.dataTransfer?.types.includes(CHAT_MIME)) return;
       const row = (e.target as Element | null)?.closest?.('[data-testid^="chat-row-"]');
       if (!row) return;
       const id = row.getAttribute('data-testid')!.slice('chat-row-'.length);
-      const name = row.getAttribute('title') ?? row.querySelector('.name')?.textContent ?? '';
-      source = row;
-      startDrag({ kind: 'chat', id, name }, () => source?.classList.add('drag-source'));
+      const selected = useSelectionStore.getState().selected;
+      const ids = selected.length > 1 && selected.includes(id) ? selected : [id];
+      const name =
+        ids.length > 1
+          ? `${ids.length} chats`
+          : (row.getAttribute('title') ?? row.querySelector('.name')?.textContent ?? '');
+      sources = ids.flatMap((i) =>
+        Array.from(document.querySelectorAll(`[data-testid="chat-row-${i}"]`)),
+      );
+      startDrag({ kind: 'chat', ids, name }, () =>
+        sources.forEach((el) => el.classList.add('drag-source')),
+      );
     };
     const onEnd = (): void => {
-      source?.classList.remove('drag-source');
-      source = null;
+      sources.forEach((el) => el.classList.remove('drag-source'));
+      sources = [];
       if (live?.kind === 'chat') useTaskDrag.getState().end();
     };
     // Bubble phase: the row's own dragstart (React's, at the root) has set its data by then.
@@ -672,7 +681,7 @@ export function TasksList({
       const near = nearestBlock(e.currentTarget, e.clientY, d);
       if (near !== null) t = dropTargetAt(near.el, near.y, d);
     }
-    if (t === null || dropOp(d, t, view) === null) {
+    if (t === null || dropOps(d, t, view).length === 0) {
       useTaskDrag.getState().aim(null);
       return;
     }
@@ -689,10 +698,11 @@ export function TasksList({
         : (useTaskDrag.getState().target ?? dropTargetAt(e.target as Element, e.clientY, d));
     useTaskDrag.getState().end();
     if (d === null || t === null) return;
-    const op = dropOp(d, t, view);
-    if (op === null) return;
+    const ops = dropOps(d, t, view);
+    if (ops.length === 0) return;
     e.preventDefault();
-    sendTaskOp(op);
+    if (!ops.every(sendTaskOp)) return;
+    if (d.kind === 'chat' && d.ids.length > 1) useSelectionStore.getState().clear();
   };
 
   return (

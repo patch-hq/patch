@@ -123,6 +123,7 @@ export class CallOrchestrator {
     // carries the flag so a phone woken by it answers too. At a computer the
     // call rings as usual.
     const autoAnswer = agentCalls.autoAnswer && this.deps.userAtComputer?.() !== true;
+    const callerName = this.deps.chatRegistry.get(event.chatId)?.name ?? undefined;
     const ring: ChatCallRequestEvent = {
       type: 'chat.call_request',
       callId,
@@ -157,6 +158,7 @@ export class CallOrchestrator {
         priority: 'urgent',
         kind: 'call',
         callId,
+        ...(callerName ? { callerName } : {}),
         ...(autoAnswer ? { autoAnswer: true } : {}),
       },
     ];
@@ -196,7 +198,8 @@ export class CallOrchestrator {
         chatId: record.chatId,
         channel: 'push',
         message: record.message ?? 'Missed call from Patch',
-        priority: 'urgent',
+        // The ring was the alert; what is left is a record, so no sound.
+        priority: 'silent',
       });
     } catch (err) {
       this.deps.logger.warn(

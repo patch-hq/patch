@@ -8,9 +8,10 @@
 // NO FALLBACK: no key, no voice, a refusal (bad key, no credits) or a stream
 // that dies part-way all throw with Cartesia's own words.
 
+import { providerFetch } from './providerRefusal.js';
 import type { Logger } from 'pino';
 import type { TtsVoice } from '@patch/wire';
-import { rawPcmOnly, refusalText } from './http-tts.js';
+import { rawPcmOnly } from './http-tts.js';
 import { readKey, type KeySource } from './keySource.js';
 import {
   bodyBytes,
@@ -95,19 +96,14 @@ export class CartesiaTtsBackend implements TtsBackend {
     for (let page = 0; page < MAX_PAGES; page++) {
       const query = new URLSearchParams({ limit: String(PAGE_SIZE), language: 'en' });
       if (after !== undefined) query.set('starting_after', after);
-      let res: Response;
-      try {
-        res = await this.fetchImpl(`${this.apiUrl}/voices?${query.toString()}`, {
+      const res = await providerFetch(
+        'Cartesia',
+        this.fetchImpl,
+        `${this.apiUrl}/voices?${query.toString()}`,
+        {
           headers: this.headers(key),
-        });
-      } catch (err) {
-        throw new CartesiaTtsError(`Cartesia voice list failed: ${(err as Error).message}`);
-      }
-      if (!res.ok) {
-        throw new CartesiaTtsError(
-          `Cartesia voice list refused: ${refusalText(res.status, await res.text().catch(() => ''))}`,
-        );
-      }
+        },
+      );
       const body = (await res.json()) as {
         data?: CartesiaVoice[];
         has_more?: boolean;
@@ -141,27 +137,17 @@ export class CartesiaTtsBackend implements TtsBackend {
       );
     }
     const abort = new AbortController();
-    let res: Response;
-    try {
-      res = await this.fetchImpl(`${this.apiUrl}/tts/bytes`, {
-        method: 'POST',
-        headers: { ...this.headers(key), 'content-type': 'application/json' },
-        body: JSON.stringify({
-          model_id: CARTESIA_MODEL,
-          transcript: text,
-          voice: { id: voice },
-          output_format: { container: 'raw', encoding: 'pcm_s16le', sample_rate: 24000 },
-        }),
-        signal: abort.signal,
-      });
-    } catch (err) {
-      throw new CartesiaTtsError(`Cartesia request failed: ${(err as Error).message}`);
-    }
-    if (!res.ok) {
-      throw new CartesiaTtsError(
-        `Cartesia refused speech: ${refusalText(res.status, await res.text().catch(() => ''))}`,
-      );
-    }
+    const res = await providerFetch('Cartesia', this.fetchImpl, `${this.apiUrl}/tts/bytes`, {
+      method: 'POST',
+      headers: { ...this.headers(key), 'content-type': 'application/json' },
+      body: JSON.stringify({
+        model_id: CARTESIA_MODEL,
+        transcript: text,
+        voice: { id: voice },
+        output_format: { container: 'raw', encoding: 'pcm_s16le', sample_rate: 24000 },
+      }),
+      signal: abort.signal,
+    });
     if (res.body === null) throw new CartesiaTtsError('Cartesia returned no audio stream');
     this.opts.logger.info(
       { model: CARTESIA_MODEL, characters: text.length },

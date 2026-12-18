@@ -6,11 +6,11 @@
 // NO FALLBACK: no key, no voice, a refusal (bad key, quota spent) or a stream
 // that dies part-way all throw with the provider's own words.
 
+import { providerFetch } from './providerRefusal.js';
 import type { Logger } from 'pino';
 import { GEMINI_VOICES } from '@patch/wire/audio';
 import type { TtsVoice } from '@patch/wire';
 import { readKey, type KeySource } from './keySource.js';
-import { throwIfProviderLimit } from './providerLimits.js';
 import {
   bodyBytes,
   synthesisFromBytes,
@@ -39,19 +39,6 @@ export interface CreateGeminiTtsOptions {
   fetchImpl?: typeof fetch;
   url?: string;
   now?: () => number;
-}
-
-/** Gemini's own explanation of a refusal: its status and message, or the bare HTTP status. */
-async function refusal(res: Response): Promise<string> {
-  const body = await res.text().catch(() => '');
-  let detail = body.slice(0, 300);
-  try {
-    const j = JSON.parse(body) as { error?: { message?: string; status?: string } };
-    if (j.error?.message) detail = `${j.error.status ?? ''} ${j.error.message}`.trim();
-  } catch {
-    // Not JSON: the raw text above stands.
-  }
-  return `HTTP ${res.status}${detail ? `: ${detail}` : ''}`;
 }
 
 /** The audio of each `step.delta` event in an SSE body, as bytes. */
@@ -127,28 +114,18 @@ export class GeminiTtsBackend implements TtsBackend {
       );
     }
     const abort = new AbortController();
-    let res: Response;
-    try {
-      res = await this.fetchImpl(this.url, {
-        method: 'POST',
-        headers: { 'x-goog-api-key': key, 'content-type': 'application/json' },
-        body: JSON.stringify({
-          model: GEMINI_TTS_MODEL,
-          input: [{ type: 'user_input', content: [{ type: 'text', text }] }],
-          response_format: { type: 'audio', mime_type: 'audio/l16', sample_rate: 24000 },
-          generation_config: { speech_config: [{ voice }] },
-          stream: true,
-        }),
-        signal: abort.signal,
-      });
-    } catch (err) {
-      throw new GeminiTtsError(`Gemini request failed: ${(err as Error).message}`);
-    }
-    if (!res.ok) {
-      const why = await refusal(res);
-      throwIfProviderLimit('gemini', { status: res.status, text: why });
-      throw new GeminiTtsError(`Gemini refused speech: ${why}`);
-    }
+    const res = await providerFetch('Gemini', this.fetchImpl, this.url, {
+      method: 'POST',
+      headers: { 'x-goog-api-key': key, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        model: GEMINI_TTS_MODEL,
+        input: [{ type: 'user_input', content: [{ type: 'text', text }] }],
+        response_format: { type: 'audio', mime_type: 'audio/l16', sample_rate: 24000 },
+        generation_config: { speech_config: [{ voice }] },
+        stream: true,
+      }),
+      signal: abort.signal,
+    });
     if (res.body === null) throw new GeminiTtsError('Gemini returned no audio stream');
     this.opts.logger.info(
       { model: GEMINI_TTS_MODEL, characters: text.length },

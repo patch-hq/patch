@@ -179,11 +179,7 @@ export function TvGroup(): JSX.Element {
           )}
           <Row
             title="Bedtime"
-            sub={
-              tv.bedtimeEndIsDefault
-                ? 'The TV goes to standby at the start, and asks for the PIN if woken until the end (which follows your quiet hours).'
-                : 'The TV goes to standby at the start, and asks for the PIN if woken until the end.'
-            }
+            sub="The TV goes to standby at the start, and asks for the PIN if woken until the end."
           >
             <input
               type="time"

@@ -126,7 +126,7 @@ export function VoiceCall(): React.ReactElement {
           </Text>
         ) : null}
       </ScrollView>
-      <CallPanel />
+      <CallPanel chatId={chatId} />
     </View>
   );
 }

@@ -8,7 +8,14 @@ import {
   stopCallSoundLoop,
   warmCallSounds,
 } from '../lib/callSound.js';
-import { CALL_SOUNDS, CALL_SOUND_NAMES, RECONNECTING_EVERY_S } from '../lib/callSoundSynth.js';
+import {
+  CALL_SOUNDS,
+  CALL_SOUND_NAMES,
+  CALL_SOUND_RENDER_GAIN,
+  RECONNECTING_EVERY_S,
+  renderCallSound,
+} from '../lib/callSoundSynth.js';
+import { usePreferencesStore } from '../stores/preferencesStore.js';
 
 vi.unmock('../lib/callSound.js');
 
@@ -17,8 +24,10 @@ vi.unmock('../lib/callSound.js');
 function fakeAudio() {
   const notes: Array<{ hz: number; type: string; at: number }> = [];
   const renders = { count: 0 };
+  const gains: Array<{ gain: { value: number } }> = [];
   const sources: Array<{
     loop: boolean;
+    connect: ReturnType<typeof vi.fn>;
     start: ReturnType<typeof vi.fn>;
     stop: ReturnType<typeof vi.fn>;
   }> = [];
@@ -34,7 +43,9 @@ function fakeAudio() {
     state = 'running';
     destination = {};
     createGain() {
-      return { gain: param(), connect: (n: unknown) => n };
+      const g = { gain: param(), connect: (n: unknown) => n };
+      gains.push(g);
+      return g;
     }
     createOscillator() {
       const o = {
@@ -72,7 +83,11 @@ function fakeAudio() {
     }
     startRendering() {
       renders.count++;
-      return Promise.resolve({ length: this.length } as unknown as AudioBuffer);
+      const samples = new Float32Array(this.length).fill(0.1);
+      return Promise.resolve({
+        length: this.length,
+        getChannelData: () => samples,
+      } as unknown as AudioBuffer);
     }
   }
   return {
@@ -80,11 +95,49 @@ function fakeAudio() {
     FakeOffline,
     notes,
     sources,
+    gains,
     get renders() {
       return renders.count;
     },
   };
 }
+
+describe('call sound volume', () => {
+  afterEach(() => {
+    __resetCallSoundForTests();
+    vi.unstubAllGlobals();
+    usePreferencesStore.setState((s) => ({
+      preferences: { ...s.preferences, callSoundVolume: 33 },
+    }));
+  });
+
+  it('renders every sound at the loudest level the setting allows', async () => {
+    const a = fakeAudio();
+    const buffer = await renderCallSound('connected', 22050, a.FakeOffline as never);
+    expect(
+      buffer.getChannelData(0).every((v) => v === Math.fround(0.1 * CALL_SOUND_RENDER_GAIN)),
+    ).toBe(true);
+  });
+
+  it('plays every sound, looping or not, through one gain that follows the setting', async () => {
+    const a = fakeAudio();
+    vi.stubGlobal('AudioContext', a.FakeCtx);
+    vi.stubGlobal('OfflineAudioContext', a.FakeOffline);
+    usePreferencesStore.setState((s) => ({
+      preferences: { ...s.preferences, callSoundVolume: 50 },
+    }));
+    await warmCallSounds();
+    playCallSound('connected');
+    startCallSoundLoop('connecting');
+    const master = a.gains[0]!;
+    expect(a.sources.every((src) => src.connect.mock.calls[0]![0] === master)).toBe(true);
+    expect(master.gain.value).toBe(0.5);
+    usePreferencesStore.setState((s) => ({
+      preferences: { ...s.preferences, callSoundVolume: 0 },
+    }));
+    expect(master.gain.value).toBe(0);
+  });
+});
 
 describe('call sounds', () => {
   afterEach(() => {
@@ -121,7 +174,7 @@ describe('call sounds', () => {
     expect(notesOf('ended')).toEqual([783.99, 659.25, 523.25]);
     expect(notesOf('passed-to-agent')).toEqual([196]);
     expect(notesOf('paused')).toEqual([659.25, 523.25]);
-    expect(notesOf('failed')).toEqual([330, 330, 247]);
+    expect(notesOf('failed')).toEqual([587.33, 493.88]);
     // A provider's session limit: a soft rising fourth, unlike the connected sound.
     expect(notesOf('switched')).toEqual([440, 587.33]);
   });

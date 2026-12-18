@@ -126,6 +126,8 @@ const PushTokenRecord = z
     accountId: z.string().min(1).optional(),
     token: z.string().min(1),
     registeredAt: z.number().int(),
+    /** The phone rings an agent's call natively from a data-only push (spec/09 § `patch_call`). */
+    ringsNatively: z.boolean().optional(),
   })
   .strict();
 export type PushTokenRecord = z.infer<typeof PushTokenRecord>;
@@ -755,6 +757,8 @@ export class Registry implements RevocationStoreInterface {
     registeredAt: number;
     /** Minted after deleting the native token: Expo keeps the token string, so the dead mark cannot be told apart by it. */
     fresh?: boolean;
+    /** The phone rings an agent's call natively from a data-only push. */
+    ringsNatively?: boolean;
   }): PushTokenRecord {
     const surfaceIdx = this.state.surfaces.findIndex((s) => s.surfaceId === input.surfaceId);
     const surface = this.state.surfaces[surfaceIdx];
@@ -772,6 +776,7 @@ export class Registry implements RevocationStoreInterface {
       accountId: input.accountId,
       token: input.token,
       registeredAt: input.registeredAt,
+      ...(input.ringsNatively === true ? { ringsNatively: true } : {}),
     };
     if (existing >= 0) {
       tokens[existing] = record;
@@ -834,7 +839,9 @@ export class Registry implements RevocationStoreInterface {
   }
 
   /** The same live tokens as `listPushTokens`, with the surface each belongs to. */
-  listPushTokenRecords(accountId: string): { surfaceId: string; token: string }[] {
+  listPushTokenRecords(
+    accountId: string,
+  ): { surfaceId: string; token: string; ringsNatively?: boolean }[] {
     const tokens = this.state.pushTokens ?? [];
     const revoked = new Set(this.state.surfaces.filter((s) => s.revoked).map((s) => s.surfaceId));
     const singletonAccountId = this.state.account?.accountId;
@@ -845,7 +852,11 @@ export class Registry implements RevocationStoreInterface {
         // Legacy record (no accountId): attribute to the singleton account.
         return singletonAccountId === accountId;
       })
-      .map((t) => ({ surfaceId: t.surfaceId, token: t.token }));
+      .map((t) => ({
+        surfaceId: t.surfaceId,
+        token: t.token,
+        ...(t.ringsNatively === true ? { ringsNatively: true } : {}),
+      }));
   }
 
   // --- Project-launch folders (Settings → Project folders) ---

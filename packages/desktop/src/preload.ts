@@ -88,6 +88,22 @@ contextBridge.exposeInMainWorld('patch', {
   logCallAudio(detail: string): void {
     ipcRenderer.send('patch:call-audio', detail);
   },
+  // Report a problem (spec/21): save the zip into Downloads; resolves with its path.
+  async saveDownload(name: string, bytes: Uint8Array): Promise<string> {
+    return (await ipcRenderer.invoke('patch:download:save', name, bytes)) as string;
+  },
+  // This computer's OS as a report names it. Duplicated from downloads-save.ts's
+  // systemVersionLabel for the same reason as overlayTitleBar below: a sandboxed
+  // preload cannot require a relative module.
+  systemVersion: `${
+    process.platform === 'darwin'
+      ? 'macOS'
+      : process.platform === 'win32'
+        ? 'Windows'
+        : process.platform === 'linux'
+          ? 'Linux'
+          : process.platform
+  } ${process.getSystemVersion()}`,
   // The desktop log since `sinceMs` (ui.log), for `patch logs pull`.
   async readUiLog(sinceMs: number): Promise<string> {
     return (await ipcRenderer.invoke('patch:ui-log:read', sinceMs)) as string;

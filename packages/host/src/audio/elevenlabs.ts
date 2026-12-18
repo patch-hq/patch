@@ -18,7 +18,7 @@
 // stream that dies part-way all throw, with the provider's own words. Nothing
 // here ever reaches for Kokoro or another provider instead.
 
-import { throwIfProviderLimit } from './providerLimits.js';
+import { providerFetch } from './providerRefusal.js';
 import type { Logger } from 'pino';
 import { readKey, type KeySource } from './keySource.js';
 import { socketReply, type SocketEvent } from './socket-reply.js';
@@ -81,11 +81,6 @@ export class ElevenLabsError extends Error {
   override readonly name = 'ElevenLabsError';
 }
 
-/** The provider's own explanation of a refusal, or the bare status. */
-async function failureText(res: Response): Promise<string> {
-  return refusalOf(res.status, await res.text().catch(() => ''));
-}
-
 /** Audio arrives base64 in JSON; `isFinal` is the end of the reply; an `error` or bare `message` is a refusal. */
 function readElevenLabs(data: Buffer): SocketEvent {
   let msg: { audio?: string | null; isFinal?: boolean | null; error?: string; message?: string };
@@ -102,19 +97,6 @@ function readElevenLabs(data: Buffer): SocketEvent {
     return { kind: 'error', message: [msg.error, msg.message].filter(Boolean).join(': ') };
   }
   return { kind: 'ignore' };
-}
-
-/** The provider's explanation of a refused connection, from its JSON body. */
-function refusalOf(status: number, body: string): string {
-  let detail = body.slice(0, 300);
-  try {
-    const j = JSON.parse(body) as { detail?: { message?: string; status?: string } | string };
-    if (typeof j.detail === 'string') detail = j.detail;
-    else if (j.detail?.message) detail = `${j.detail.status ?? ''} ${j.detail.message}`.trim();
-  } catch {
-    // Not JSON: the raw text above stands.
-  }
-  return `HTTP ${status}${detail ? `: ${detail}` : ''}`;
 }
 
 const missingKey = (): ElevenLabsError =>
@@ -187,7 +169,6 @@ export class ElevenLabsBackend implements TtsBackend {
       speak: (sentence) => ({ text: `${sentence.trim()} ` }),
       end: { text: '' },
       read: readElevenLabs,
-      refusal: refusalOf,
       makeError: (m) => new ElevenLabsError(m),
       bill: (characters) => this.usage(model, characters),
       logger: this.opts.logger,
@@ -207,12 +188,9 @@ export class ElevenLabsBackend implements TtsBackend {
   async listVoices(): Promise<ElevenLabsVoice[]> {
     const key = readKey(this.opts.apiKey);
     if (key === undefined) throw missingKey();
-    const res = await this.fetchImpl(`${this.baseUrl}/v1/voices`, {
+    const res = await providerFetch('ElevenLabs', this.fetchImpl, `${this.baseUrl}/v1/voices`, {
       headers: { 'xi-api-key': key },
     });
-    if (!res.ok) {
-      throw new ElevenLabsError(`ElevenLabs voice list failed: ${await failureText(res)}`);
-    }
     const body = (await res.json()) as {
       voices?: { voice_id: string; name: string; category?: string }[];
     };
@@ -234,17 +212,20 @@ export class ElevenLabsBackend implements TtsBackend {
   async designVoicePreviews(description: string): Promise<DesignedVoicePreview[]> {
     const key = readKey(this.opts.apiKey);
     if (key === undefined) throw missingKey();
-    const res = await this.fetchImpl(`${this.baseUrl}/v1/text-to-voice/design`, {
-      method: 'POST',
-      headers: { 'xi-api-key': key, 'content-type': 'application/json' },
-      body: JSON.stringify({
-        voice_description: description,
-        model_id: ELEVENLABS_DESIGN_MODEL,
-        auto_generate_text: true,
-      }),
-    });
-    if (!res.ok)
-      throw new ElevenLabsError(`ElevenLabs voice design failed: ${await failureText(res)}`);
+    const res = await providerFetch(
+      'ElevenLabs',
+      this.fetchImpl,
+      `${this.baseUrl}/v1/text-to-voice/design`,
+      {
+        method: 'POST',
+        headers: { 'xi-api-key': key, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          voice_description: description,
+          model_id: ELEVENLABS_DESIGN_MODEL,
+          auto_generate_text: true,
+        }),
+      },
+    );
     const body = (await res.json()) as {
       previews?: { generated_voice_id: string; audio_base_64: string; duration_secs?: number }[];
       text?: string;
@@ -276,17 +257,20 @@ export class ElevenLabsBackend implements TtsBackend {
   }): Promise<ElevenLabsVoice> {
     const key = readKey(this.opts.apiKey);
     if (key === undefined) throw missingKey();
-    const res = await this.fetchImpl(`${this.baseUrl}/v1/text-to-voice`, {
-      method: 'POST',
-      headers: { 'xi-api-key': key, 'content-type': 'application/json' },
-      body: JSON.stringify({
-        voice_name: args.name,
-        voice_description: args.description,
-        generated_voice_id: args.generatedVoiceId,
-      }),
-    });
-    if (!res.ok)
-      throw new ElevenLabsError(`ElevenLabs voice save failed: ${await failureText(res)}`);
+    const res = await providerFetch(
+      'ElevenLabs',
+      this.fetchImpl,
+      `${this.baseUrl}/v1/text-to-voice`,
+      {
+        method: 'POST',
+        headers: { 'xi-api-key': key, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          voice_name: args.name,
+          voice_description: args.description,
+          generated_voice_id: args.generatedVoiceId,
+        }),
+      },
+    );
     const body = (await res.json()) as { voice_id?: string };
     if (typeof body.voice_id !== 'string') {
       throw new ElevenLabsError('ElevenLabs voice save failed: response had no voice_id');
@@ -300,25 +284,17 @@ export class ElevenLabsBackend implements TtsBackend {
     const voiceId = ElevenLabsBackend.voice(voice);
     const model = this.model(opts);
     const abort = new AbortController();
-    let res: Response;
-    try {
-      res = await this.fetchImpl(
-        `${this.baseUrl}/v1/text-to-speech/${encodeURIComponent(voiceId)}/stream?output_format=pcm_24000`,
-        {
-          method: 'POST',
-          headers: { 'xi-api-key': key, 'content-type': 'application/json' },
-          body: JSON.stringify({ text, model_id: model }),
-          signal: abort.signal,
-        },
-      );
-    } catch (err) {
-      throw new ElevenLabsError(`ElevenLabs request failed: ${(err as Error).message}`);
-    }
-    if (!res.ok) {
-      const refusal = await failureText(res);
-      throwIfProviderLimit('elevenlabs', { status: res.status, text: refusal });
-      throw new ElevenLabsError(`ElevenLabs refused speech: ${refusal}`);
-    }
+    const res = await providerFetch(
+      'ElevenLabs',
+      this.fetchImpl,
+      `${this.baseUrl}/v1/text-to-speech/${encodeURIComponent(voiceId)}/stream?output_format=pcm_24000`,
+      {
+        method: 'POST',
+        headers: { 'xi-api-key': key, 'content-type': 'application/json' },
+        body: JSON.stringify({ text, model_id: model }),
+        signal: abort.signal,
+      },
+    );
     if (res.body === null) throw new ElevenLabsError('ElevenLabs returned no audio stream');
 
     this.usage(model, text.length);

@@ -9,7 +9,7 @@
 // exactly as Composer.voice.test.tsx does.
 
 import React from 'react';
-import { useDictationSessionStore } from '../src/stores/dictationSessionStore';
+import { useDictationSessionStore } from '../src/lib/dictationSession';
 import { Keyboard, __setWindowDimensions } from 'react-native';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
@@ -64,6 +64,7 @@ beforeEach(() => {
   vi.setSystemTime(T0);
   __clearAllMmkv();
   useComposerDraftStore.getState()._reset();
+  useDictationSessionStore.getState()._reset();
   usePresenceStore.setState({
     connection: 'connected',
     daemon: 'online',
@@ -257,6 +258,20 @@ describe('Composer — dictation shown inside the input', () => {
     expect(box.position).toBeUndefined();
     const input = findHost(r.root, byType('TextInput')).props['style'] as { position: string };
     expect(input.position).toBe('absolute');
+  });
+
+  it('draws only the mirror while dictating: the input under it is hidden, then shown again', async () => {
+    const { factory, finish, partial } = makeFactory();
+    const r = renderRN(<Composer chatId="c1" dictationFactory={factory} />);
+    const inputStyle = () =>
+      findHost(r.root, byType('TextInput')).props['style'] as { opacity?: number; color: string };
+    await actAsync(() => mic(r)['onPress']!());
+    await actAsync(() => partial('and more'));
+    expect(inputStyle().opacity).toBe(0);
+    finish.mockResolvedValueOnce({ kind: 'text', text: 'and more' });
+    await actAsync(() => mic(r)['onPress']!());
+    expect(inputStyle().opacity).toBeUndefined();
+    expect(inputStyle().color).not.toBe('transparent');
   });
 
   it('hides nothing while dictating: + and the model switch stay', async () => {

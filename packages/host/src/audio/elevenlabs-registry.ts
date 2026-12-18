@@ -22,7 +22,7 @@ import {
 import { createHash } from 'node:crypto';
 import type { Logger } from 'pino';
 import { z } from 'zod';
-import { throwIfProviderLimit } from './providerLimits.js';
+import { providerFetch, ProviderRefusal } from './providerRefusal.js';
 
 export const ELEVENLABS_API_BASE = 'https://api.elevenlabs.io';
 export type ElevenLabsFetch = (url: string, init: RequestInit) => Promise<Response>;
@@ -40,32 +40,22 @@ export async function elevenLabsApi(
   body?: unknown,
 ): Promise<unknown> {
   const doFetch: ElevenLabsFetch = deps.fetchImpl ?? ((u, i) => fetch(u, i));
-  const res = await doFetch(`${deps.apiBase ?? ELEVENLABS_API_BASE}${path}`, {
-    method,
-    headers: {
-      'xi-api-key': deps.apiKey,
-      ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
+  const res = await providerFetch(
+    'ElevenLabs',
+    doFetch,
+    `${deps.apiBase ?? ELEVENLABS_API_BASE}${path}`,
+    {
+      method,
+      headers: {
+        'xi-api-key': deps.apiKey,
+        ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
+      },
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+      signal: AbortSignal.timeout(20_000),
     },
-    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-    signal: AbortSignal.timeout(20_000),
-  });
+  );
   const text = await res.text();
-  if (!res.ok) {
-    throwIfProviderLimit('elevenlabs', { status: res.status, text });
-    throw new ElevenLabsHttpError(method, path, res.status, text);
-  }
   return text === '' ? {} : JSON.parse(text);
-}
-
-export class ElevenLabsHttpError extends Error {
-  constructor(
-    method: string,
-    path: string,
-    readonly status: number,
-    text: string,
-  ) {
-    super(`ElevenLabs ${method} ${path} → HTTP ${status}: ${text.slice(0, 300)}`);
-  }
 }
 
 const StoredAgent = z.object({
@@ -206,13 +196,13 @@ export class ElevenLabsAgentRegistry {
   }
 
   private loud(err: unknown, agentId: string, doing: string): Error {
-    if (err instanceof ElevenLabsHttpError && err.status === 404) {
+    if (err instanceof ProviderRefusal && err.status === 404) {
       return new Error(
         `The permanent ElevenLabs agent ${agentId} is missing (deleted in ElevenLabs?). ` +
           `Patch will not make another quietly: remove its entry from ${this.file} to create a new one. (${err.message})`,
       );
     }
-    if (err instanceof ElevenLabsHttpError) {
+    if (err instanceof ProviderRefusal) {
       return new Error(
         `Could not ${doing} the permanent ElevenLabs agent ${agentId}: ${err.message}`,
       );

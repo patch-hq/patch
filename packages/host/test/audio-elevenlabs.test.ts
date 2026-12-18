@@ -165,7 +165,7 @@ describe('ElevenLabsBackend.synthesize', () => {
   test('a transport failure is an error', async () => {
     const fetchImpl = vi.fn().mockRejectedValue(new Error('socket hang up'));
     const b = createElevenLabs({ apiKey: 'k'.repeat(20), logger, fetchImpl });
-    await expect(b.synthesize('x', 'v')).rejects.toThrow(/socket hang up/);
+    await expect(b.synthesize('x', 'v')).rejects.toThrow('ElevenLabs: could not be reached');
   });
 
   test('cancel stops the stream without an error', async () => {
@@ -200,7 +200,7 @@ describe('ElevenLabsBackend.listVoices', () => {
   test('a refusal throws', async () => {
     const fetchImpl = vi.fn().mockResolvedValue(new Response('nope', { status: 401 }));
     const b = createElevenLabs({ apiKey: 'k'.repeat(20), logger, fetchImpl });
-    await expect(b.listVoices()).rejects.toThrow(/voice list failed: HTTP 401: nope/);
+    await expect(b.listVoices()).rejects.toThrow('ElevenLabs: the key was refused');
   });
 });
 
@@ -341,7 +341,7 @@ describe('ElevenLabsBackend Voice Design', () => {
         json({ detail: { status: 'quota_exceeded', message: 'no credits' } }, 401),
       );
     const b = createElevenLabs({ apiKey: 'k'.repeat(20), logger, fetchImpl });
-    await expect(b.designVoicePreviews('x')).rejects.toThrow(/quota_exceeded no credits/);
+    await expect(b.designVoicePreviews('x')).rejects.toThrow(/ElevenLabs is out of credits/);
   });
 
   test('saveDesignedVoice returns the new voice id', async () => {

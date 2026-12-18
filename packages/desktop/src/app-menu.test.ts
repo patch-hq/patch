@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildAppMenuTemplate } from './app-menu';
 
-const deps = { openExternal: () => {}, switchServer: () => {} };
+const deps = { openExternal: () => {}, switchServer: () => {}, reportProblem: () => {} };
 
 function roles(template: ReturnType<typeof buildAppMenuTemplate>, label: string): string[] {
   const menu = template.find((m) => m.label === label);
@@ -47,14 +47,28 @@ test('the menu needs no electron runtime — the Linux test gate has none', () =
     webUrl: 'https://patch.example.com/app/',
   });
   const help = template.find((m) => m.role === 'help');
-  const item = ((help?.submenu ?? []) as { click?: () => void }[])[0];
+  const item = ((help?.submenu ?? []) as { label?: string; click?: () => void }[]).find(
+    (i) => i.label === 'Patch on the web',
+  );
   item?.click?.();
   assert.deepEqual(opened, ['https://patch.example.com/app/']);
 });
 
 test('no web address is built in: Help offers one only when the server has one', () => {
   const help = buildAppMenuTemplate('Patch', deps).find((m) => m.role === 'help');
-  assert.deepEqual(help?.submenu, []);
+  const labels = ((help?.submenu ?? []) as { label?: string }[]).map((i) => i.label);
+  assert.deepEqual(labels, ['Report a problem…']);
+});
+
+test('Help → Report a problem… asks the shell to open the report screen', () => {
+  let asked = 0;
+  const help = buildAppMenuTemplate('Patch', { ...deps, reportProblem: () => asked++ }).find(
+    (m) => m.role === 'help',
+  );
+  ((help?.submenu ?? []) as { label?: string; click?: () => void }[])
+    .find((i) => i.label === 'Report a problem…')
+    ?.click?.();
+  assert.equal(asked, 1);
 });
 
 test('Switch Server… is in the app menu and asks the shell to switch', () => {

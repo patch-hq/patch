@@ -3,6 +3,11 @@
 // React Query's error path) can show a red banner.
 
 import type {
+  ProblemReportInfo,
+  ProblemReportLog,
+  ProblemReportLogRequest,
+} from '@patch/wire/problem-report';
+import type {
   ReminderEvery,
   SnoozeRecord,
   AccountStrategy,
@@ -63,7 +68,7 @@ import { hookImages } from '../lib/hookImages.js';
 import type { OutgoingFile } from '../lib/outgoingAttachments.js';
 import type { AudioSessionRole } from '@patch/wire/audio';
 import type { SpeechEngineReport } from '@patch/wire/direct-call';
-import { ndjsonLines } from '@patch/wire/direct-call-runtime';
+import { engineErrorOf, ndjsonLines } from '@patch/wire/direct-call-runtime';
 
 /** The backends whose accounts are shared settings. */
 export type SharedBackendId = 'claude-code' | 'codex';
@@ -396,17 +401,6 @@ export interface FiledIssue {
   at: number | null;
 }
 
-export interface ManualIssueReport {
-  title: string;
-  description: string;
-  surface: string;
-  route: string;
-  build: string;
-  platform: string;
-  model: string;
-  recentErrors: string[];
-}
-
 export interface WebBotAuthStatus {
   ready: boolean;
   issue: string | null;
@@ -518,8 +512,6 @@ export const api = {
   }) => request<{ id: string }>('/api/captures', { method: 'POST', body }),
   setIssueReporting: (enabled: boolean) =>
     request<IssueReportingStatus>('/api/issue-reporting', { method: 'PUT', body: { enabled } }),
-  reportBug: (report: ManualIssueReport) =>
-    request<{ ok: true; url: string }>('/api/issue-reports', { method: 'POST', body: report }),
   webBotAuthStatus: () => request<WebBotAuthStatus>('/api/web-bot-auth'),
   listPads: () => request<{ pads: PadView[] }>('/api/pads'),
   padLibrary: () =>
@@ -1202,17 +1194,13 @@ export const api = {
       return parsed as { ok: true; transcript: string };
     }),
   // POST /api/voice/direct/* — a direct call's cloud speech and its turns
-  // (spec/07 § Direct calls). Rejects with the server's own sentence, which
+  // (spec/07 § Direct calls). Rejects with the server’s refusal as an EngineError, which
   // the call bar shows after the engine's name.
   voiceDirect: async <T>(path: string, body: object): Promise<T> => {
     try {
       return await request<T>(path, { method: 'POST', body });
     } catch (e) {
-      const b = e instanceof ApiError ? e.body : null;
-      if (b && typeof b === 'object' && typeof (b as { message?: unknown }).message === 'string') {
-        throw new Error((b as { message: string }).message);
-      }
-      throw e;
+      throw (e instanceof ApiError && engineErrorOf(e.body)) || e;
     }
   },
   // POST /api/voice/direct/speak with `stream` — the reply's audio as newline-delimited
@@ -1285,6 +1273,11 @@ export const api = {
       method: 'POST',
       body: { token, platform },
     }),
+  /** Report a problem (spec/21): what a report can include. */
+  problemReport: () => request<ProblemReportInfo>('/api/problem-report'),
+  /** One log for a report, windowed and scrubbed exactly as it will be sent. */
+  problemReportLog: (body: ProblemReportLogRequest) =>
+    request<ProblemReportLog>('/api/problem-report/log', { method: 'POST', body }),
   /** Answer a `device.log_request` with the developer log, or with why it could not be read. */
   deviceLogUpload: (requestId: string, body: { content: string } | { error: string }) =>
     request<{ ok: true }>(`/api/devices/log-upload/${encodeURIComponent(requestId)}`, {

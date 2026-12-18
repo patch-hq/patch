@@ -13,6 +13,8 @@ import {
   type HostTtsEngine,
 } from '@patch/wire/direct-call';
 import { DEFAULT_LOGPROB_THRESHOLD, DEFAULT_NO_SPEECH_THRESHOLD } from '@patch/wire/silero-vad';
+import { ProviderLimitError } from './providerLimits.js';
+import { providerFetch, ProviderRefusal } from './providerRefusal.js';
 import { speechOf, type VerboseTranscription } from './stt-confidence.js';
 import { withoutSymbols } from './speechText.js';
 import type { TtsBackend } from './tts.js';
@@ -80,20 +82,6 @@ function needKey(deps: DirectSpeechDeps, provider: keyof typeof KEY_NAME): strin
   return k;
 }
 
-/** Messages leave out the engine's name: the surface already names the engine it asked. */
-async function failure(res: Response): Promise<DirectSpeechError> {
-  let detail = '';
-  try {
-    detail = (await res.text()).slice(0, 300);
-  } catch {
-    detail = '';
-  }
-  return new DirectSpeechError(
-    'engine_failed',
-    `HTTP ${res.status}${detail ? ` — ${detail}` : ''}`,
-  );
-}
-
 /** Which call and clip a transcription line is about. */
 function transcribeScope(
   req: Pick<PatchVoiceDirectTranscribeRequestEvent, 'chatId' | 'audioBase64'>,
@@ -129,12 +117,16 @@ export async function directTranscribe(
     const verbose = groq || model === 'whisper-1';
     form.set('model', model);
     form.append('response_format', verbose ? 'verbose_json' : 'json');
-    const res = await f(groq ? GROQ_URL : OPENAI_TRANSCRIBE_URL, {
-      method: 'POST',
-      headers: { authorization: `Bearer ${key}` },
-      body: form,
-    });
-    if (!res.ok) throw await failure(res);
+    const res = await providerFetch(
+      groq ? 'Groq' : 'OpenAI',
+      f,
+      groq ? GROQ_URL : OPENAI_TRANSCRIBE_URL,
+      {
+        method: 'POST',
+        headers: { authorization: `Bearer ${key}` },
+        body: form,
+      },
+    );
     const body = (await res.json()) as VerboseTranscription;
     if (typeof body.text !== 'string') {
       throw new DirectSpeechError('engine_failed', 'the answer had no text');
@@ -168,12 +160,11 @@ export async function directTranscribe(
       language: 'en',
       smart_format: 'true',
     })}`;
-    const res = await f(url, {
+    const res = await providerFetch('Deepgram', f, url, {
       method: 'POST',
       headers: { authorization: `Token ${key}`, 'content-type': 'audio/wav' },
       body: wav,
     });
-    if (!res.ok) throw await failure(res);
     const body = (await res.json()) as {
       results?: { channels?: Array<{ alternatives?: Array<{ transcript?: unknown }> }> };
     };
@@ -185,12 +176,11 @@ export async function directTranscribe(
   }
   const key = needKey(deps, 'elevenlabs');
   form.append('model_id', req.model ?? DEFAULT_SCRIBE_MODEL);
-  const res = await f(`${ELEVENLABS_URL}/v1/speech-to-text`, {
+  const res = await providerFetch('ElevenLabs', f, `${ELEVENLABS_URL}/v1/speech-to-text`, {
     method: 'POST',
     headers: { 'xi-api-key': key },
     body: form,
   });
-  if (!res.ok) throw await failure(res);
   const body = (await res.json()) as { text?: unknown };
   if (typeof body.text !== 'string') {
     throw new DirectSpeechError('engine_failed', 'the answer had no text');
@@ -246,6 +236,7 @@ async function* hostSpeak(
   } catch (err) {
     if (signal.aborted) return;
     await synth.cancel().catch(() => undefined);
+    if (err instanceof ProviderRefusal || err instanceof ProviderLimitError) throw err;
     throw new DirectSpeechError('engine_failed', (err as Error).message);
   } finally {
     signal.removeEventListener('abort', onAbort);
@@ -286,7 +277,9 @@ export async function* directSpeakStream(
     const key = needKey(deps, 'elevenlabs');
     const tags = req.model.startsWith('eleven_v3') ? audioTags(req.sound.tone) : '';
     const settings = elevenLabsVoiceSettings(req.sound);
-    const res = await f(
+    const res = await providerFetch(
+      'ElevenLabs',
+      f,
       `${ELEVENLABS_URL}/v1/text-to-speech/${encodeURIComponent(req.voice)}/stream?output_format=pcm_24000`,
       {
         method: 'POST',
@@ -299,11 +292,10 @@ export async function* directSpeakStream(
         signal,
       },
     );
-    if (!res.ok) throw await failure(res);
     raw = bodyChunks(res);
   } else {
     const key = needKey(deps, 'openai');
-    const res = await f(OPENAI_SPEECH_URL, {
+    const res = await providerFetch('OpenAI', f, OPENAI_SPEECH_URL, {
       method: 'POST',
       headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
       body: JSON.stringify({
@@ -319,7 +311,6 @@ export async function* directSpeakStream(
       }),
       signal,
     });
-    if (!res.ok) throw await failure(res);
     raw = bodyChunks(res);
   }
   // A network read can end mid-sample: carry the odd byte into the next chunk.
@@ -363,9 +354,26 @@ function wavSeconds(audioBase64: string): number {
   return Math.max(0, bytes - 44) / (16_000 * 2);
 }
 
-function errorOf(err: unknown): { code: ErrorCode; message: string } {
-  if (err instanceof DirectSpeechError) return { code: err.code, message: err.message };
-  return { code: 'internal', message: (err as Error).message };
+/** A provider's refusal goes as its plain reason (the surface names the engine); its own words stay in the log. */
+function errorOf(err: unknown): {
+  error: { code: ErrorCode; message: string; retryAfterMs?: number };
+  said?: string;
+} {
+  if (err instanceof ProviderRefusal) {
+    const { reason: message, retryAfterMs, said } = err;
+    return {
+      error: {
+        code: 'engine_failed',
+        message,
+        ...(retryAfterMs !== undefined ? { retryAfterMs } : {}),
+      },
+      ...(said !== undefined ? { said } : {}),
+    };
+  }
+  if (err instanceof DirectSpeechError) return { error: { code: err.code, message: err.message } };
+  if (err instanceof ProviderLimitError)
+    return { error: { code: 'engine_failed', message: err.message } };
+  return { error: { code: 'internal', message: (err as Error).message } };
 }
 
 /** Answer a `patch.voice.direct_transcribe_request`; every failure is answered with its reason. */
@@ -388,9 +396,9 @@ export async function handleDirectTranscribe(
       ),
     });
   } catch (err) {
-    const error = errorOf(err);
+    const { error, said } = errorOf(err);
     deps.logger.warn(
-      { ...transcribeScope(event, deps), ...error, engine: event.engine },
+      { ...transcribeScope(event, deps), ...error, said, engine: event.engine },
       'direct call: transcription failed',
     );
     sender({
@@ -448,9 +456,15 @@ export async function handleDirectSpeak(
     });
   } catch (err) {
     if (abort.signal.aborted) return;
-    const error = errorOf(err);
+    const { error, said } = errorOf(err);
     deps.logger.warn(
-      { chatId: event.chatId, callId: deps.callOn?.(event.chatId), ...error, engine: event.engine },
+      {
+        chatId: event.chatId,
+        callId: deps.callOn?.(event.chatId),
+        ...error,
+        said,
+        engine: event.engine,
+      },
       'direct call: speech failed',
     );
     sender({

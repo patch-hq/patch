@@ -295,7 +295,7 @@ Disabling stops the thread's own automatic work — finished chats are not colle
 
 The top of the Manager chat, on web, desktop and phone, carries one toggle, **Auto manager**. It is the `disabled` flag turned the other way round: on is `disabled: false`. Off stops the sweeps (§ Finished chats delivery and scheduled rotation, § Session rotation); it never stops the chat. Whatever it is set to, the composer, tap-to-talk and calls work, and a user turn runs on the home host as for any chat. The sidebar row does not grey out, and the header menu has no Disable / Enable item for the Manager. The flag is unchanged on the wire, so older clients keep working: they still show Disable / Enable and, while it is off, a read-only composer.
 
-Beside the toggle an **Options** control opens a panel, collapsed by default, holding the same rows as Settings → Manager (home, prompts, finished chats, context, quiet hours, address word, model, rotation). Both places draw the same rows, so a change in one shows in the other.
+Beside the toggle an **Options** control opens a panel, collapsed by default, holding the same rows as Settings → Manager (home, prompts, finished chats, context, address word, model, rotation). Both places draw the same rows, so a change in one shows in the other.
 
 ## Session rotation
 
