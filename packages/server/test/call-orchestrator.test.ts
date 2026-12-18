@@ -240,7 +240,7 @@ describe('CallOrchestrator — ringing', () => {
     const orch = new CallOrchestrator({
       logger: silent,
       ...wired(makeFakeWsHub()),
-      chatRegistry: { get: () => ({ hostId: 'host-1', name: 'Build watcher' }) as never },
+      chats: { open: async () => ({ hostId: 'host-1', name: 'Build watcher' }) as never },
       router,
       idGenerator: () => 'call-ring',
     });
