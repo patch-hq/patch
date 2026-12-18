@@ -34,8 +34,9 @@ let serviceEvents: (() => void) | null = null;
 
 // The looping call sounds follow the call's state (spec/07 § Call sounds):
 // connecting while a call is first placed, reconnecting while a dropped line
-// redials (from the bundled file, so it plays with no signal), and the agent
-// ringing while an incoming call waits. Each stops the moment its state ends.
+// redials (from the bundled file, so it plays with no signal). Each stops the
+// moment its state ends. An agent's call rings natively, on the ringer (spec/15
+// § Incoming call), not here.
 // The call registers with Android on the press, before the host has told this
 // phone of the call, and connecting starts once Android has said where the
 // call's audio is: it plays there, and follows the call from then on.
@@ -55,11 +56,6 @@ useVoiceStore.subscribe((s) => {
     placing &&
       (s.callDirect?.status.workingSince ?? null) !== null &&
       s.callDirect?.status.line !== 'speaking',
-  );
-  // An agent's call rings over a paused call (spec/07 § Pause), never over a live one.
-  syncCallSoundLoop(
-    'agent-calling',
-    s.incomingCall !== null && (s.activeSession === null || s.callPaused !== null),
   );
 });
 

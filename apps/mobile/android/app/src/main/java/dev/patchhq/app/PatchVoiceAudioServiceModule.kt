@@ -84,9 +84,14 @@ class PatchVoiceAudioServiceModule(private val ctx: ReactApplicationContext) :
     }
   }
 
+  /** A ring is up (or answered, waiting for this JS to start its call): the service is its, not a stale call's. */
+  private fun ringUp(): Boolean = VoiceAudioService.rings.current?.let { !it.overCall } == true
+
   override fun initialize() {
     super.initialize()
-    stopService()
+    if (ringUp()) PatchLog.i(TAG, "JS started while a ring is up; the ring keeps the service")
+    else stopService()
+    VoiceAudioService.ringListener = { what, ring -> emit("PatchIncomingCall", ringMap(what, ring)) }
     VoiceAudioService.actionListener = { action ->
       if (ctx.hasActiveReactInstance()) {
         ctx
@@ -99,9 +104,10 @@ class PatchVoiceAudioServiceModule(private val ctx: ReactApplicationContext) :
 
   override fun invalidate() {
     VoiceAudioService.actionListener = null
+    VoiceAudioService.ringListener = null
     CallAudio.listener = null
     VoiceAudioService.closeCall()
-    stopService()
+    if (!ringUp()) stopService()
     clockThread.quitSafely()
     super.invalidate()
   }
@@ -109,6 +115,89 @@ class PatchVoiceAudioServiceModule(private val ctx: ReactApplicationContext) :
   private fun emit(event: String, payload: Any) {
     if (!ctx.hasActiveReactInstance()) return
     ctx.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java).emit(event, payload)
+  }
+
+  private fun ringMap(what: String, r: Ring): WritableMap =
+    Arguments.createMap().apply {
+      putString("action", what)
+      putString("callId", r.callId)
+      putString("chatId", r.chatId)
+      putString("title", r.title)
+      if (r.reason != null) putString("reason", r.reason)
+    }
+
+  /**
+   * Ring for an agent's call (spec/15 § Incoming call): `callId`, `chatId`,
+   * `title` (the chat's name) and `reason`. Resolves false when this call has
+   * rung already, another ring is up, or a live call is on this phone.
+   */
+  @ReactMethod
+  fun ring(call: ReadableMap, promise: Promise) {
+    try {
+      val callId = call.getString("callId") ?: throw IllegalArgumentException("a ring needs its callId")
+      val chatId = call.getString("chatId") ?: throw IllegalArgumentException("a ring needs its chatId")
+      val rang =
+        VoiceAudioService.ring(
+          ctx,
+          Ring(
+            callId = callId,
+            chatId = chatId,
+            title = call.getString("title") ?: ctx.getString(ctx.applicationInfo.labelRes),
+            reason = if (call.hasKey("reason")) call.getString("reason") else null,
+          ),
+        )
+      promise.resolve(rang)
+    } catch (e: Throwable) {
+      promise.reject("ring_failed", e.message, e)
+    }
+  }
+
+  /** The host says this ring is over (answered elsewhere, declined, rung out): stop it here. */
+  @ReactMethod
+  fun endRing(callId: String, promise: Promise) {
+    try {
+      VoiceAudioService.endRing(ctx, callId)
+      promise.resolve(null)
+    } catch (e: Throwable) {
+      promise.reject("ring_end_failed", e.message, e)
+    }
+  }
+
+  /** A ring answered before this JS was listening: the call JS is to start now, or null. */
+  @ReactMethod
+  fun answeredRing(promise: Promise) {
+    val r = VoiceAudioService.rings.current?.takeIf { it.answered && !it.overCall }
+    promise.resolve(r?.let { ringMap("answer", it) })
+  }
+
+  /** Whether Android lets Patch ring full screen (Android 14+ asks the user; below, always). */
+  @ReactMethod
+  fun canRingFullScreen(promise: Promise) {
+    promise.resolve(RingNotification(ctx).canRingFullScreen())
+  }
+
+  /** Open Android's page where the user lets Patch ring full screen. */
+  @ReactMethod
+  fun openFullScreenSettings(promise: Promise) {
+    try {
+      val intent =
+        if (android.os.Build.VERSION.SDK_INT >= 34) {
+          Intent(
+            android.provider.Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
+            android.net.Uri.parse("package:${ctx.packageName}"),
+          )
+        } else {
+          Intent(
+            android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            android.net.Uri.parse("package:${ctx.packageName}"),
+          )
+        }
+      intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      ctx.startActivity(intent)
+      promise.resolve(null)
+    } catch (e: Throwable) {
+      promise.reject("settings_failed", e.message, e)
+    }
   }
 
   private fun outputsMap(s: CallAudio.Snapshot): WritableMap {

@@ -1798,13 +1798,13 @@ The app ships light and dark palettes and follows the OS by default.
 
 ## Incoming call
 
-Desktop equivalent of Android `ConnectionService`. When an agent calls (per `07-voice-app.md` § Agent-initiated voice) — the Manager or any other chat:
+Desktop equivalent of the phone's incoming call (`15-design-mobile.md` § Incoming call). When an agent calls (per `07-voice-app.md` § Agent-initiated voice) — the Manager or any other chat:
 
 - App window raises to foreground if backgrounded or minimised.
 - The agent-calling sound, repeated while it rings (`07-voice-app.md` § Call sounds).
 - Banner overlay over the chat panel: red header strip "<CHAT> IS CALLING", a green-ringed avatar with the chat name and the reason, and two big buttons: Dismiss | Accept.
 - Accept → opens the voice bar on the calling chat (see `07-voice-app.md` § 2. Voice call).
-- Dismiss → events fall through to the in-app inbox.
+- Dismiss declines the call: it stops ringing on every device and the calling agent is told (`09-notifications.md` § `patch_call`).
 
 Desktop OS does not auto-pause media — Spotify, podcasts, browser tabs keep playing while voice plays. User has to manage their own audio. Worth a one-time tooltip on first-call: "playing other audio? it won't auto-pause."
 

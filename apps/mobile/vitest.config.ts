@@ -75,7 +75,6 @@ export default defineConfig({
         '__tests__/stubs/markdown-display.ts',
       ),
       'react-native-svg': path.resolve(__dirname, '__tests__/stubs/svg.ts'),
-      'react-native-callkeep': path.resolve(__dirname, '__tests__/stubs/callkeep.ts'),
       'react-native-webview': path.resolve(__dirname, '__tests__/stubs/webview.ts'),
       'expo-audio': path.resolve(__dirname, '__tests__/stubs/expo-audio.ts'),
       'expo-file-system/legacy': path.resolve(__dirname, '__tests__/stubs/expo-file-system.ts'),

@@ -1,0 +1,7 @@
+{"screens":[
+{"id":"locked","name":"1 · Locked phone — Patch's full-screen ringing screen","path":"index.html"},
+{"id":"headsup","name":"2 · Phone in use — Android's call heads-up","path":"headsup.html"},
+{"id":"offer","name":"3 · Calls off — the agent offers to turn them on","path":"offer.html"},
+{"id":"ask","name":"4 · Turning calls on, on the phone — asks for Android's permission first","path":"ask.html"},
+{"id":"settings","name":"5 · On, but this phone lost the permission","path":"permission.html"}
+]}

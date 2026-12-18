@@ -176,6 +176,7 @@ const EXPECTED_PATCH_TOOLS = [
   'patch_surface',
   'patch_decide',
   'patch_decisions',
+  'patch_offer_feature',
   'patch_meeting_notes',
   'patch_artifact',
   'patch_artifact_archive',

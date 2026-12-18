@@ -131,6 +131,8 @@ export const DecisionView = z.object({
   options: z.array(z.string()).optional(),
   labels: z.tuple([z.string(), z.string()]).optional(),
   images: z.array(DecisionImage).optional(),
+  /** An offer to switch a feature on (spec/09 § Offering a feature that is off): Turn on switches it on. */
+  offer: z.string().optional(),
   createdAt: z.number().int(),
 });
 export type DecisionView = z.infer<typeof DecisionView>;
@@ -300,4 +302,28 @@ export function decisionNoticeText(
     status
   ];
   return `${verb}: ${title}`;
+}
+
+/**
+ * The features an agent may offer to switch on (spec/09 § Offering a feature that is off): the
+ * account setting Turn on writes, and the card the user is shown.
+ */
+export const FEATURE_OFFERS = {
+  agentCalls: { setting: 'agentsCanCall', title: 'Let agents call you?' },
+} as const;
+export type FeatureOffer = keyof typeof FEATURE_OFFERS;
+export const FEATURE_OFFER_KEYS = Object.keys(FEATURE_OFFERS) as [FeatureOffer, ...FeatureOffer[]];
+/** The labels an offer card's two buttons carry. */
+export const OFFER_LABELS: [string, string] = ['Turn on', 'Not now'];
+
+/** Whether settling an offer card with `a` switches its feature on. */
+export function offerAccepted(
+  card: Pick<DecisionView, 'offer' | 'labels'>,
+  a: DecisionAction,
+): boolean {
+  return (
+    card.offer !== undefined &&
+    a.action === 'answer' &&
+    (a.picks ?? [])[0] === decisionLabels(card)[0]
+  );
 }

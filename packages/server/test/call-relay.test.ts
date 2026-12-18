@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import type { CallRecord, WireEvent } from '@patch/wire';
 import { CallRelay } from '../src/ws/call-relay.js';
+import { ringEndedPush } from '../src/notifications/ring-ended-push.js';
 
 const live: CallRecord = {
   callId: 'call-1',
@@ -17,10 +18,11 @@ const live: CallRecord = {
   rev: 4,
 };
 
-function relay(path: string) {
+function relay(path: string, onRingEnded?: (r: CallRecord) => void) {
   const sent: WireEvent[] = [];
   const error = vi.fn();
   const r = new CallRelay({
+    ...(onRingEnded ? { onRingEnded } : {}),
     logger: { error, warn: vi.fn(), info: vi.fn() } as never,
     sendToAll: (e) => sent.push(e),
     sendToKinds: () => 0,
@@ -80,5 +82,49 @@ describe('call records across a server restart', () => {
       expect.objectContaining({ path }),
       'calls: the kept records are unreadable; starting with none',
     );
+  });
+});
+
+describe('a ring that ends stops ringing on every phone (spec/09 § `patch_call`)', () => {
+  const ringing: CallRecord = {
+    ...live,
+    callId: 'ring-1',
+    kind: 'agent',
+    state: 'ringing',
+    surfaceId: null,
+    surfaceKind: null,
+    rev: 1,
+  };
+  const path = () => join(mkdtempSync(join(tmpdir(), 'patch-calls-')), 'calls.json');
+
+  it('is reported once the ring is no longer ringing, however it ended, and not before', () => {
+    const ended = vi.fn();
+    const { r } = relay(path(), ended);
+    r.fromHost('host-1', { type: 'call.record', record: ringing });
+    expect(ended).not.toHaveBeenCalled();
+    r.fromHost('host-1', {
+      type: 'call.record',
+      record: { ...ringing, state: 'ended', endReason: 'declined', rev: 2 },
+    });
+    expect(ended).toHaveBeenCalledWith(
+      expect.objectContaining({ callId: 'ring-1', endReason: 'declined' }),
+    );
+    r.fromHost('host-1', { type: 'call.record', record: { ...live, rev: 5 } });
+    expect(ended).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends each phone one silent push naming the call, and says when it cannot', async () => {
+    const sendData = vi.fn(async () => ({ failed: [] as string[] }));
+    const logger = { info: vi.fn(), warn: vi.fn() };
+    const push = ringEndedPush({
+      phones: () => [{ token: 'a' }, { token: 'a' }, { token: 'b' }],
+      sendData,
+      logger,
+    });
+    await push({ ...ringing, state: 'ended' });
+    expect(sendData).toHaveBeenCalledWith(['a', 'b'], { kind: 'call_ended', callId: 'ring-1' });
+    sendData.mockRejectedValueOnce(new Error('fcm down'));
+    await push({ ...ringing, state: 'ended' });
+    expect(logger.warn).toHaveBeenCalled();
   });
 });

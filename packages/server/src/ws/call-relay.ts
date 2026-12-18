@@ -34,6 +34,8 @@ export interface CallRelayDeps {
   sendToKinds(kinds: ReadonlySet<SurfaceKind>, event: WireEvent): number;
   /** An agent's call rang for 30 seconds and nobody answered. */
   onMissed(record: CallRecord): void;
+  /** A ring has ended, answered or not: phones that rang from a push are told to stop. */
+  onRingEnded?(record: CallRecord): void;
   /** Send to a host as `surfaceId`; false when no link to it is up. */
   sendToHost(hostId: string, surfaceId: string, event: WireEvent): boolean;
   /** The host a chat lives on. */
@@ -142,6 +144,9 @@ export class CallRelay {
       this.d.sendToKinds(ring.autoAnswer === true ? PHONES : RINGERS, ring);
     } else if (ring !== null) {
       this.d.sendToAll(ring);
+    }
+    if (before?.state === 'ringing' && event.record.state !== 'ringing') {
+      this.d.onRingEnded?.(event.record);
     }
     if (before?.state === 'ringing' && event.record.endReason === 'unanswered') {
       this.d.onMissed(event.record);

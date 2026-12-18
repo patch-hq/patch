@@ -5,17 +5,26 @@ import { createHash } from 'node:crypto';
 import { statSync } from 'node:fs';
 import { basename, join, resolve, sep } from 'node:path';
 import type { FastifyInstance } from 'fastify';
-import type { DecisionImage, WireEvent } from '@patch/wire';
-import { decide, decisions } from '@patch/wire/control';
+import {
+  FEATURE_OFFERS,
+  OFFER_LABELS,
+  type DecisionImage,
+  type FeatureOffer,
+  type WireEvent,
+} from '@patch/wire';
+import { decide, decisions, offerFeature } from '@patch/wire/control';
+import type { ServerApiRpc } from '../accountsClient.js';
 import { artifactIdFor, readViewFile, type PublishArtifact } from '../artifacts.js';
 import type { Daemon } from '../chatRunner.js';
-import { refuse } from './errors.js';
+import { linkFailure, refuse } from './errors.js';
 import type { RouteKit } from './kit.js';
 
 export interface DecisionsDeps {
   daemon: Daemon;
   publishArtifact: PublishArtifact;
   emitWire: (event: WireEvent) => void;
+  /** The account's Agents can call you, as this host last heard it. */
+  agentsCanCall: () => boolean;
 }
 
 const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
@@ -26,6 +35,14 @@ const DELIVERED_WHILE_SNOOZED_NOTE =
 export function registerDecisions(app: FastifyInstance, kit: RouteKit, deps: DecisionsDeps): void {
   const { daemon, publishArtifact, emitWire } = deps;
   const { limit } = kit;
+
+  /** Whether an offerable feature is on already, from the settings this host holds. */
+  const featureOn = (feature: FeatureOffer): boolean => {
+    switch (feature) {
+      case 'agentCalls':
+        return deps.agentsCanCall();
+    }
+  };
 
   const chatOrRefuse = (chatId: string) => {
     const state = daemon.chatState.get(chatId);
@@ -126,6 +143,34 @@ export function registerDecisions(app: FastifyInstance, kit: RouteKit, deps: Dec
       : { ok: true, ids };
   });
 
+  kit.route(app, offerFeature, ({ body: { feature, reason, callerChatId } }) => {
+    limit(`offer:${callerChatId}`);
+    const state = chatOrRefuse(callerChatId);
+    if (featureOn(feature)) return { ok: true, alreadyOn: true };
+    const [id] = daemon.decisions.post(callerChatId, [
+      {
+        card: {
+          kind: 'yesno',
+          title: FEATURE_OFFERS[feature].title,
+          context: reason,
+          labels: OFFER_LABELS,
+        },
+        images: [],
+        offer: feature,
+      },
+    ]);
+    emitWire({
+      type: 'notify',
+      chatId: callerChatId,
+      kind: 'ask',
+      message: `${state.name ?? 'A chat'}: ${FEATURE_OFFERS[feature].title}`,
+      priority: 'normal',
+    });
+    app.log.info({ chatId: callerChatId, feature, id }, 'patch_offer_feature: offer posted');
+    const snoozed = state.snoozedUntil != null && state.snoozedUntil > Date.now();
+    return { ok: true, id, ...(snoozed ? { snoozed: true } : {}) };
+  });
+
   kit.route(app, decisions, async ({ body: { withdraw, callerChatId } }) => {
     chatOrRefuse(callerChatId);
     const notOpen = withdraw?.length ? daemon.decisions.withdraw(callerChatId, withdraw) : [];
@@ -143,4 +188,32 @@ export function registerDecisions(app: FastifyInstance, kit: RouteKit, deps: Dec
       }));
     return { decisions: list, ...(notOpen.length > 0 ? { notOpen } : {}) };
   });
+}
+
+/**
+ * spec/09 § Offering a feature that is off: Turn on writes the account setting
+ * on the server. Wired onto the decision store where the host is assembled.
+ */
+export function offerSwitch(serverApi: ServerApiRpc): (feature: string) => Promise<void> {
+  return async (feature) => {
+    const known = FEATURE_OFFERS[feature as FeatureOffer];
+    if (known === undefined) throw new Error(`no feature called ${feature} can be switched on`);
+    let ans;
+    try {
+      ans = await serverApi({
+        method: 'PATCH',
+        path: '/api/settings/shared',
+        body: { [known.setting]: true },
+      });
+    } catch (err) {
+      throw linkFailure(err, 502);
+    }
+    if (ans.status >= 400) {
+      throw refuse(
+        ans.status,
+        'settings_refused',
+        `could not switch ${feature} on: server answered ${ans.status}`,
+      );
+    }
+  };
 }

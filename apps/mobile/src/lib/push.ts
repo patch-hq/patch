@@ -4,7 +4,9 @@
 //
 // Notifications:
 //   - kind: 'message' → standard system notification, tap → focus chat.
-//   - kind: 'call'    → trigger the ConnectionService incoming-call UI.
+//   - kind: 'call'    → rung natively by the app's own push receiver
+//                       (PatchMessagingService.kt, spec/15 § Incoming call); only one
+//                       answered on its own reaches here.
 //
 // Suppression while foregrounded is handled server-side (heartbeat-based).
 // Local UX: when the app is foregrounded, expo-notifications still routes
@@ -12,14 +14,15 @@
 
 import * as Notifications from 'expo-notifications';
 import Constants from 'expo-constants';
-import { AppState } from 'react-native';
+import { AppState, Platform } from 'react-native';
+import { isVoiceApp } from './appVariant';
 import { NotifyPriority, shouldShowNotification } from '@patch/wire';
 import { api, type ApiError } from '../api/rest';
 import { useChatStore } from '../stores/chatStore';
 import { ensurePermission } from './permissionGate';
 import { notificationsOff, persistNotificationsOff } from './notificationsMaster';
-import { showIncomingCall } from './callkeep';
 import { receiveHandoverPush } from './handover';
+import { answerOnItsOwn } from './incomingRing';
 import { syncReadySurfaces } from './ready/readySurfaces';
 import {
   awaitsRepresentation,
@@ -100,7 +103,9 @@ async function mintAndRegister(fresh = false): Promise<void> {
   if (!tok.data) {
     throw new Error('initPush: empty Expo push token');
   }
-  await api.pushRegister(tok.data, fresh);
+  // The main app on Android rings an agent's call natively from a data-only push
+  // (PatchMessagingService); Patch Voice never rings (spec/07 § Voice-only app).
+  await api.pushRegister(tok.data, fresh, Platform.OS === 'android' && !isVoiceApp());
 }
 
 /**
@@ -260,19 +265,14 @@ async function register(): Promise<void> {
       presentWithDynamicCategory(n).catch((e: Error) => {
         console.error('notification buttons:', e.message);
       });
-      if (data['kind'] === 'call') {
+      // A call answered on its own (spec/07 § Agent-initiated voice) is the one call push that
+      // reaches here: every other rings natively (PatchMessagingService.kt).
+      if (data['kind'] === 'call' && data['autoAnswer'] === 'true') {
         const callId = String(data['callId'] ?? '');
         const chatId = String(data['chatId'] ?? '');
+        const reason = n.request.content.body ?? '';
         if (callId && chatId) {
-          // The body is the agent's reason, empty when it gave none.
-          const reason = n.request.content.body ?? '';
-          showIncomingCall({
-            callId,
-            chatId,
-            message: reason === '' ? undefined : reason,
-            receivedAt: Date.now(),
-            ...(data['autoAnswer'] === 'true' ? { autoAnswer: true } : {}),
-          });
+          answerOnItsOwn({ callId, chatId, message: reason === '' ? undefined : reason });
         }
       }
     }),

@@ -47,8 +47,8 @@ const MAX_MESSAGES_PER_REQUEST = 100;
 
 interface ExpoPushMessage {
   to: string;
-  title: string;
-  body: string;
+  title?: string;
+  body?: string;
   data?: Record<string, string>;
   priority?: 'default' | 'high';
   channelId?: string;
@@ -120,26 +120,31 @@ export class ExpoPushBackend implements PushBackend {
 
     for (let i = 0; i < tokens.length; i += MAX_MESSAGES_PER_REQUEST) {
       const chunk = tokens.slice(i, i + MAX_MESSAGES_PER_REQUEST);
-      const messages: ExpoPushMessage[] = chunk.map((to) => ({
-        to,
-        title: payload.title,
-        body: payload.body,
-        // `channelId` also rides in data so the phone can re-present the push on
-        // the same channel when it has to redraw it (dynamic action buttons).
-        ...(payload.data
-          ? {
-              data: {
-                ...payload.data,
-                ...(channelFields.channelId ? { channelId: channelFields.channelId } : {}),
-              },
-            }
-          : {}),
-        // Expo reads the action-button category from the message's own field;
-        // inside `data` it only reaches the app's JS, never the OS's builder.
-        ...(payload.data?.['categoryId'] ? { categoryId: payload.data['categoryId'] } : {}),
-        priority: 'high',
-        ...channelFields,
-      }));
+      const messages: ExpoPushMessage[] = chunk.map((to) =>
+        payload.dataOnly
+          ? // Data only: nothing for the OS to draw, so the app's receiver runs (policy.ts nativeRingPayload).
+            { to, data: payload.data ?? {}, priority: 'high' as const }
+          : {
+              to,
+              title: payload.title,
+              body: payload.body,
+              // `channelId` also rides in data so the phone can re-present the push on
+              // the same channel when it has to redraw it (dynamic action buttons).
+              ...(payload.data
+                ? {
+                    data: {
+                      ...payload.data,
+                      ...(channelFields.channelId ? { channelId: channelFields.channelId } : {}),
+                    },
+                  }
+                : {}),
+              // Expo reads the action-button category from the message's own field;
+              // inside `data` it only reaches the app's JS, never the OS's builder.
+              ...(payload.data?.['categoryId'] ? { categoryId: payload.data['categoryId'] } : {}),
+              priority: 'high',
+              ...channelFields,
+            },
+      );
       const res = await this.fetchImpl(EXPO_PUSH_URL, {
         method: 'POST',
         headers: { 'content-type': 'application/json', accept: 'application/json' },

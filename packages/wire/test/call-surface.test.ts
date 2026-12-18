@@ -102,7 +102,7 @@ describe('CallSurface', () => {
   });
 
   it('reports a call taken from it, and a call that has started ringing for it', () => {
-    const { surface, store } = rig();
+    const { surface, store, sent } = rig();
     expect(surface.apply({ record: record() })).toEqual({ lostCall: false, rang: false });
     expect(surface.apply({ record: record({ surfaceId: 'you', rev: 2 }) }).lostCall).toBe(true);
     const ring = record({ callId: 'r', state: 'ringing', surfaceId: null, surfaceKind: null });
@@ -110,6 +110,8 @@ describe('CallSurface', () => {
     expect(store.incomingCall?.callId).toBe('r');
     surface.decline('r');
     expect(store.incomingCall).toBeNull();
+    // Declined here is declined everywhere: the host ends the ring and tells the agent.
+    expect(sent).toEqual([{ op: 'end', callId: 'r' }]);
     expect(surface.apply({ record: { ...ring, rev: 2 } }).rang).toBe(false);
   });
 });

@@ -34,7 +34,6 @@ import { startVoiceNote } from '../src/lib/voiceNote';
 import { startCall } from '../src/lib/voiceCall';
 import { useBatchWatcher } from '../src/lib/batchNotifier';
 import { VoiceNoteOverlay } from '../src/components/VoiceNoteOverlay';
-import { IncomingCallSheet } from '../src/components/IncomingCallSheet';
 import { SignInApprovalSheet } from '../src/components/SignInApprovalSheet';
 import { ChatLongPressSheet } from '../src/components/ChatLongPressSheet';
 import { TaskSheets } from '../src/components/TaskSheets';
@@ -284,9 +283,9 @@ function RootLayout(): React.ReactElement | null {
 
   // An answered incoming call opens its chat (spec/15 § Manager incoming-call
   // UX): the call lives inside the chat — its stream is the transcript and its
-  // control bar docks there — so answering must land the user on it. Both
-  // answer paths (the in-app sheet and the native ConnectionService UI) start
-  // the call and then clear `incomingCall`; a decline clears it with no call.
+  // control bar docks there — so answering must land the user on it. Answering
+  // the native ring starts the call and then clears `incomingCall`; a decline
+  // clears it with no call.
   React.useEffect(
     () =>
       useVoiceStore.subscribe((state, prev) => {
@@ -399,7 +398,6 @@ function RootLayout(): React.ReactElement | null {
           <DictationPill />
           <ErrorToasts />
           {/* A ringing call goes over the toasts: nothing may cover Accept and Decline. */}
-          <IncomingCallSheet />
           <PermissionExplainerModal />
         </RootFrame>
       </View>

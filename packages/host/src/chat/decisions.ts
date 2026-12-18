@@ -7,6 +7,7 @@ import {
   decisionNoticeText,
   decisionSendsTurn,
   formatDecisionTurn,
+  offerAccepted,
   type DecisionAction,
   type DecisionCardInput,
   type DecisionImage,
@@ -51,21 +52,32 @@ export function decisionViews(s: Pick<ChatState, 'decisions'>): DecisionView[] {
 
 export type ChatDecisionsHost = ChatPart<'pump' | 'lifecycle' | 'hostFacts'>;
 
+/** Switches a feature on for the account when its offer is accepted (spec/09 § Offering a feature that is off). */
+export type OfferSwitch = (feature: string) => Promise<void>;
+
 /** A chat's decision cards (spec/09 § `patch_decide`): posted by the agent, settled by the user. */
 export class ChatDecisions {
+  private switchOn: OfferSwitch | null = null;
+
   constructor(private readonly host: ChatDecisionsHost) {}
+
+  /** Set once the link to the server is assembled: how an accepted offer reaches the account settings. */
+  setOfferSwitch(fn: OfferSwitch): void {
+    this.switchOn = fn;
+  }
 
   /** Store cards the agent posted (already validated, images already published). Returns their ids. */
   post(
     chatId: string,
-    cards: ReadonlyArray<{ card: DecisionCardInput; images: DecisionImage[] }>,
+    cards: ReadonlyArray<{ card: DecisionCardInput; images: DecisionImage[]; offer?: string }>,
   ): string[] {
     const state = this.host.chatState.require(chatId);
     const createdAt = this.host.now();
-    const added: StoredDecision[] = cards.map(({ card, images }) => {
+    const added: StoredDecision[] = cards.map(({ card, images, offer }) => {
       const { images: _paths, ...rest } = card;
       return {
         ...rest,
+        ...(offer !== undefined ? { offer } : {}),
         id: randomUUID(),
         createdAt,
         ...(images.length > 0 ? { images } : {}),
@@ -86,6 +98,17 @@ export class ChatDecisions {
         ? 'this card has no draft to edit'
         : decisionAnswerProblem(card, action);
     if (problem !== null) throw new DecisionError('decision_answer_invalid', problem);
+    // An accepted offer switches its feature on before the agent hears yes, so it can use it at once.
+    // A switch that fails leaves the card open and says why.
+    if (offerAccepted(card, action)) {
+      if (this.switchOn === null) {
+        throw new DecisionError(
+          'decision_answer_invalid',
+          'this host cannot switch features on yet',
+        );
+      }
+      await this.switchOn(card.offer!);
+    }
     const sends = decisionSendsTurn(card, action);
     const status: DecisionStatus =
       action.action === 'dismiss' ? 'dismissed' : sends ? 'answered' : 'acknowledged';

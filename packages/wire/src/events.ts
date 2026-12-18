@@ -11555,6 +11555,8 @@ export const NotifyEvent = z
     kind: NotifyKind.optional(),
     /** When kind='call', the active callId so surfaces can correlate. */
     callId: z.string().min(1).optional(),
+    /** A call push: the calling chat's name, which the phone's incoming call shows (spec/15 § Incoming call). */
+    callerName: z.string().min(1).optional(),
     /**
      * When kind='call': the phone answers it on its own in hands-free instead
      * of ringing (Answer automatically in hands-free, spec/07 § Agent-initiated

@@ -489,13 +489,23 @@ Wherever the pill sits — the new-chat screen's Model row or the composer — i
 
 ## Incoming call
 
-Mobile equivalent of the desktop overlay (`14-design-web.md` § Incoming call), but at the OS level, for a call from any chat's agent:
+Mobile equivalent of the desktop overlay (`14-design-web.md` § Incoming call), but at the OS level, for a call from any chat's agent. An agent's call rings the way a phone call from another calling app does, whether Patch is open, in the background or not running, and there is one way it rings: the phone's own incoming call, never an in-app sheet.
 
-- Phone shows the native incoming-call UI via Android `ConnectionService`. Headphones tap or call-screen button accepts.
-- Foreground service starts; `AUDIOFOCUS_GAIN` is requested so other media (Spotify, podcasts) duck or pause for the call.
-- Accept → opens the calling chat with the call bar docked (§ Voice states).
+- The ring is a Core-Telecom incoming call (`CallsManager.addCall` with `DIRECTION_INCOMING`), held by the voice service, with a `CallStyle.forIncomingCall` notification naming the calling chat, the agent's reason as its text, Decline and Answer. Its channel (`patch_agent_ringing`) plays the agent-calling sound (`07-voice-app.md` § Call sounds) on the ringer, repeating until the ring ends, so it follows the ringer volume, silent mode and Do Not Disturb, and rings in connected earbuds as a phone call does.
+- While the phone is in use the notification is a heads-up over whatever is open, Patch included. While it is locked, its full-screen intent shows Patch's own ringing screen over the lock screen (drawn natively, so it shows before the app has loaded): the app's icon, the chat's name, `Patch call`, the reason, and round Decline and Answer buttons (`design/native-incoming-call/`).
+- A ring reaches a phone where Patch is not running through its push: the app's own push receiver takes a call push and rings natively, without starting the app. A ring that arrives both over the live connection and as a push rings once.
+- Answer — from the heads-up, the ringing screen, or a headset or car that answers calls — answers the same Telecom call, which then is the call's Telecom call (`07-voice-app.md` § The call is a phone call): the call starts on the output Android chose for it, with no second call and no hop between outputs. The app opens on the calling chat with the call bar docked (§ Voice states).
+- Decline ends the ring on every device, and the calling agent is told (`09-notifications.md` § `patch_call`). It works with Patch not running: the decline is sent by a short background task.
+- The ring stops when the call is answered on another device, declined anywhere, or rings out (30 s): the server sends the phones a silent `call_ended` push for it, and the phone also stops by itself shortly after 30 s, so a ring cannot outlive its call.
 - With Answer automatically in hands-free on, nothing rings: the call is answered on its own as `07-voice-app.md` § Agent-initiated voice describes.
-- Decline / 30s timeout → falls through to the in-app inbox; phone push suppressed if any surface has a heartbeat in the last 30s (see `09-notifications.md`).
+
+### Ringing full screen
+
+Android 14 and later let an app show a full-screen intent only with the user's leave (`USE_FULL_SCREEN_INTENT`, Settings → Apps → Special app access → Full screen notifications). Agent calls need it, so on the phone it is part of turning calls on:
+
+- Turning Agents can call you on from the phone, or accepting an agent's offer to turn calls on (`09-notifications.md` § Offering a feature that is off), first asks for it when it is missing: a dialog, `Turn on agent calls` / `Android needs to let Patch ring full screen, like a phone call.`, with Not now and Continue. Continue opens Android's page for it; back in Patch, the switch turns on only if Android granted it. Not now leaves calls off.
+- When calls are on (switched on from another device, say) and this phone lacks the leave, it asks with the same dialog when the app is next opened, and the Agents can call you row reads `Can't ring this phone full screen` with an Allow button that opens Android's page. The switch is not shown as plainly on while this phone cannot ring properly.
+- Below Android 14 the permission is granted at install and none of this shows.
 
 ## Notifications drawer
 
@@ -566,7 +576,7 @@ Nothing is sent. The share lands in the chosen destination's composer — an exi
 - Foreground service while voice is active (OS requires it). Active media-style notification in the system shade with end-call action; user can dismiss/end the session from the notification.
 - Audio focus management: voice agent requests `AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK` (or full `_GAIN` for incoming Manager calls) before speaking. Media apps (Spotify, podcasts) duck/pause for the duration; resume when voice releases focus. Standard Android VoIP pattern.
 - Bluetooth headphone routing: follow OS default; route audio to the active output device.
-- ConnectionService integration for Manager-initiated incoming calls.
+- A Core-Telecom incoming call for an agent calling (§ Incoming call).
 - Expo's push API for push. High-priority data messages for Manager-call wake-ups; normal-priority for routine notifications.
 
 ### App icon (adaptive launcher icon)

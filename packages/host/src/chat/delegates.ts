@@ -47,6 +47,7 @@ const DISALLOWED_PATCH_TOOLS = [
   'mcp__patch__patch_speak',
   'mcp__patch__patch_ask_human',
   'mcp__patch__patch_decide',
+  'mcp__patch__patch_offer_feature',
   'mcp__patch__patch_decisions',
   'mcp__patch__patch_artifact',
   'mcp__patch__patch_pad_create',

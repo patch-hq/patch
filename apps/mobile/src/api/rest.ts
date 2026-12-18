@@ -512,6 +512,14 @@ export const api = {
     ),
   /** The voices the devices heard lately, newest first (Settings → Who is speaking). */
   updateAll: () => request<{ ok: true }>('/api/update-all', { method: 'POST' }),
+  /** A call command with no socket open (spec/15 § Incoming call): a decline sent from the background. */
+  callCommand: (req: { requestId: string; op: 'end'; callId: string }) =>
+    retryOnNetworkFailure(() =>
+      request<{ type: 'call.ack'; requestId: string }>('/api/calls/command', {
+        method: 'POST',
+        body: req,
+      }),
+    ),
   recentVoices: () => request<{ recent: RecentVoice[] }>('/api/voice/recent-voices'),
   addScreen: (label: string) =>
     request<{ surfaceId: string; label: string; token: string }>('/api/devices', {
@@ -1076,10 +1084,15 @@ export const api = {
   /** Report a caught crash to the server (`POST /api/client-crashes`). */
   reportCrash: (report: CrashReport) =>
     request<{ ok: true }>('/api/client-crashes', { method: 'POST', body: report }),
-  pushRegister: (token: string, fresh = false) =>
+  pushRegister: (token: string, fresh = false, ringsNatively = false) =>
     request<unknown>('/api/auth/push/register', {
       method: 'POST',
-      body: { token, platform: 'android-expo', ...(fresh ? { fresh } : {}) },
+      body: {
+        token,
+        platform: 'android-expo',
+        ...(fresh ? { fresh } : {}),
+        ...(ringsNatively ? { ringsNatively } : {}),
+      },
     }),
   /** Report a problem (spec/21): what a report can include. */
   problemReport: () => request<ProblemReportInfo>('/api/problem-report'),

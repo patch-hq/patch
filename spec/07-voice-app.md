@@ -396,7 +396,7 @@ The phone app's Android project builds both apps as two product flavours, `main`
 
 - Web app — voice button in any chat. WSS audio session to host when active.
 - Patch Voice (Android) — the voice-only app (§ Voice-only app).
-- Phone app (Android) — tap-to-talk button. Foreground service while voice is active. WSS audio session to host. Manager-call ringing via ConnectionService.
+- Phone app (Android) — tap-to-talk button. Foreground service while voice is active. WSS audio session to host. An agent's call rings as a native incoming call (`15-design-mobile.md` § Incoming call).
 
 ## Architecture (host speech)
 
@@ -463,7 +463,7 @@ On the phone each call — a voice agent call in either mode, and a direct call 
 
 What Android does to the call reaches it: a hang-up from a car, a headset or the system ends it; switching between calls works as it does between calling apps: while another call rings this one carries on, answering it puts this one on hold (paused as `held`, reading `On hold`), and when that call ends this one resumes by itself — Android does not take a held VoIP call off hold, so the voice service watches for the audio to come free; a headset's mute button toggles the call's mute. A pause holds the Telecom call, which hands the audio back. The call's own sounds play while the call holds the audio, so the route is released only after the last of them has finished. A call Android refuses to register says so in the app and is not run outside Telecom. The voice service sets none of the call's audio mode, focus or route itself: Patch needs Android 10 or later.
 
-An agent's call rings through its own ringing call, which ends as it is answered: the answered call is then the call's Telecom call.
+An agent's call rings as an incoming Telecom call (`15-design-mobile.md` § Incoming call); answering it makes that same call the call's Telecom call, so the call keeps the output Android started it on.
 
 ## A dropped call comes back
 
@@ -592,9 +592,9 @@ The permission round-trip is text-only on the wire, but the user can answer it e
 ### Mechanism
 
 - Every chat's agent, and every job, has the call tool `patch_call({ reason })` (`09-notifications.md` § `patch_call`) and decides for itself when to use it. The call is for the calling chat; it does not go through the Manager thread.
-- With Agents can call you off (Settings → Voice calls), the tool answers that the user has turned calls off and nothing rings.
+- With Agents can call you off (Settings → Voice calls), the tool answers that the user has turned calls off and nothing rings, and says the agent may offer to turn them on (`09-notifications.md` § Offering a feature that is off).
 - A voice session already open → the reason is pushed into it (§ Which surface it reaches).
-- Otherwise it rings every linked device (`09-notifications.md` § `patch_call`), with the agent-calling sound (§ Call sounds). On accept, a voice agent call opens on the calling chat with the reason at the end of its start context, and the voice agent opens with it.
+- Otherwise it rings every linked device (`09-notifications.md` § `patch_call`), with the agent-calling sound (§ Call sounds); on the phone as a native incoming call (`15-design-mobile.md` § Incoming call). Declined anywhere, it stops ringing everywhere; declined or unanswered, the calling chat is told in a turn of its own. On accept, a voice agent call opens on the calling chat with the reason at the end of its start context, and the voice agent opens with it.
 - With Answer automatically in hands-free on, the device answers by itself instead of ringing: other playback pauses, the call opens in `hands-free`, the voice agent says why it called, waits for the answer, then hangs up, and playback resumes. On Android this takes transient audio focus for the call (`AUDIOFOCUS_GAIN_TRANSIENT`, held by the voice service), so the other app pauses rather than ducks and resumes when focus is released. Answering automatically is the phone's, for a user away from a desk: while the user is at a computer (`09-notifications.md` § Presence heuristic) the call rings as usual, because a computer cannot pause another app's playback for it — macOS offers no way to know whether something is playing, and the media key toggles, so it could start music rather than stop it.
 
 Manager initiates a voice call by exercising the same `patch_call` path any chat has.
