@@ -1,0 +1,220 @@
+// What the server holds of a live chat: a host's frames change the row, the status is derived from the facts,
+// and every change is in the roster by the time it is awaited.
+
+import type { WireEvent } from '@patch/wire';
+import { describe, expect, it } from 'vitest';
+import { LiveChatState } from '../src/live-chat-state.js';
+import type { AwayHost } from '../src/chat-status.js';
+import { Roster } from '../src/roster.js';
+import { openDb } from './records/fixture.js';
+
+const NOW = 1_000_000_000;
+const logger = {
+  warn: () => undefined,
+  error: (...a: unknown[]) => {
+    throw new Error(JSON.stringify(a));
+  },
+};
+
+async function build(roster?: Roster) {
+  const r = roster ?? new Roster(await openDb(), () => NOW);
+  const state = new LiveChatState({ roster: r, logger, now: () => NOW });
+  return { roster: r, state };
+}
+
+const spawned = (chatId: string, hostId = 'h1'): WireEvent =>
+  ({ type: 'chat.spawned', chatId, hostId, folder: '/p/a' }) as WireEvent;
+
+const chatState = (chatId: string, over: Record<string, unknown> = {}): WireEvent =>
+  ({
+    type: 'chat.state',
+    chatId,
+    hostId: 'h1',
+    permissionMode: 'auto',
+    lastUpdated: NOW,
+    status: 'active',
+    ...over,
+  }) as WireEvent;
+
+const facts = (chatId: string, turns: unknown[] = []): WireEvent =>
+  ({
+    type: 'host.chat_facts',
+    hostId: 'h1',
+    complete: true,
+    chats: [{ chatId, ...restFacts, turns }],
+  }) as WireEvent;
+
+const restFacts = {
+  turns: [],
+  requests: [],
+  pending: 0,
+  owed: null,
+  retrying: null,
+  declaredQuestion: false,
+  toolSince: null,
+  failed: null,
+  accountId: null,
+};
+
+async function spawn(state: LiveChatState, chatId: string): Promise<void> {
+  await state.open(chatId);
+  await state.observe(spawned(chatId));
+}
+
+describe('ChatState', () => {
+  it('writes a spawned chat and its changes through, each at a later place in the feed', async () => {
+    const { state, roster } = await build();
+    await spawn(state, 'a');
+    const first = (await roster.get('a'))!;
+    expect(first).toMatchObject({ hostId: 'h1', folder: '/p/a', chatStatus: { state: 'idle' } });
+    await state.observe(chatState('a', { name: 'Renamed' }));
+    const second = (await roster.get('a'))!;
+    expect(second.name).toBe('Renamed');
+    expect(second.feedPos!).toBeGreaterThan(first.feedPos!);
+    expect(state.held('a')?.feedPos).toBe(second.feedPos);
+  });
+
+  it('ignores a state frame for a chat with no row, and a frame applied twice', async () => {
+    const { state, roster } = await build();
+    await state.observe(chatState('ghost'));
+    expect(await roster.get('ghost')).toBeUndefined();
+    await spawn(state, 'a');
+    const frame = chatState('a', { name: 'x' });
+    await state.observe(frame);
+    const pos = (await roster.get('a'))!.feedPos;
+    await state.observe(frame);
+    expect((await roster.get('a'))!.feedPos).toBe(pos);
+  });
+
+  it('sees the second of two quick frames on top of the first', async () => {
+    const { state, roster } = await build();
+    await spawn(state, 'a');
+    const writes = [
+      state.observe(chatState('a', { name: 'one', preview: 'p' })),
+      state.observe(chatState('a', { lastUpdated: NOW + 1 })),
+    ];
+    await Promise.all(writes);
+    expect(await roster.get('a')).toMatchObject({
+      name: 'one',
+      preview: 'p',
+      lastUpdated: NOW + 1,
+    });
+  });
+
+  it('derives the status from a host snapshot, and tells the listeners', async () => {
+    const { state, roster } = await build();
+    await spawn(state, 'a');
+    const heard: string[] = [];
+    state.onStatus((e) => heard.push(e.chatStatus?.state ?? ''));
+    await state.observe(facts('a', [{ turnId: 't', since: NOW }]));
+    expect((await roster.get('a'))?.chatStatus?.state).toBe('running');
+    expect(state.midTurnChatIds('h1')).toEqual(['a']);
+    await state.observe(facts('a'));
+    expect((await roster.get('a'))?.chatStatus?.state).toBe('idle');
+    expect(state.midTurnChatIds('h1')).toEqual([]);
+    expect(heard).toEqual(['running', 'idle']);
+  });
+
+  it('puts a chat the host no longer names at rest, even after a restart lost its facts', async () => {
+    const { state, roster } = await build();
+    await spawn(state, 'a');
+    await state.observe(facts('a', [{ turnId: 't', since: NOW }]));
+    await state.settled();
+    const restarted = new LiveChatState({ roster, logger, now: () => NOW });
+    await restarted.observe({
+      type: 'host.chat_facts',
+      hostId: 'h1',
+      complete: true,
+      chats: [],
+    } as WireEvent);
+    expect((await roster.get('a'))?.chatStatus?.state).toBe('idle');
+  });
+
+  it('reads the chats of an away host as away, and back again once the host speaks', async () => {
+    const { state, roster } = await build();
+    let away: AwayHost | null = null;
+    state.connect({ awayOf: () => away });
+    for (const id of ['a', 'b']) await spawn(state, id);
+    for (const id of ['a', 'b']) await state.observe(chatState(id, { lastUpdated: NOW }));
+    away = { kind: 'offline', since: NOW, hostName: 'Mac' };
+    const events = await state.hostAwayChanged('h1');
+    expect(events.map((e) => e.chatId).sort()).toEqual(['a', 'b']);
+    expect((await roster.get('a'))?.chatStatus?.state).toBe('host_offline');
+    away = null;
+    await state.observe({
+      type: 'host.chat_facts',
+      hostId: 'h1',
+      complete: true,
+      chats: [],
+    } as WireEvent);
+    expect((await roster.get('a'))?.chatStatus?.state).toBe('idle');
+  });
+
+  it('leaves a chat nobody has used lately alone when its host goes away', async () => {
+    const { state, roster } = await build();
+    await spawn(state, 'old');
+    await state.observe(chatState('old', { lastUpdated: 5 }));
+    state.connect({ awayOf: () => ({ kind: 'offline', since: NOW, hostName: 'Mac' }) });
+    expect(await state.hostAwayChanged('h1')).toEqual([]);
+    expect((await roster.get('old'))?.chatStatus?.state).toBe('idle');
+  });
+
+  it('reads an old idle chat as host-away the moment something opens it', async () => {
+    const { state, roster } = await build();
+    await spawn(state, 'old');
+    await state.observe(chatState('old', { lastUpdated: 5 }));
+    const { state: later } = await build(roster);
+    later.connect({ awayOf: () => ({ kind: 'offline', since: NOW, hostName: 'Mac' }) });
+    expect((await later.open('old'))?.chatStatus?.state).toBe('host_offline');
+  });
+
+  it('keeps a held message that expired failing, across a restart', async () => {
+    const { state, roster } = await build();
+    await spawn(state, 'a');
+    await state.markHeldExpired('a', 'nobody picked it up');
+    const failed = (await roster.get('a'))!.chatStatus;
+    expect(failed).toMatchObject({ state: 'failed', reason: 'held_message_expired' });
+    const restarted = new LiveChatState({ roster, logger, now: () => NOW });
+    await restarted.observe({
+      type: 'host.chat_facts',
+      hostId: 'h1',
+      complete: true,
+      chats: [],
+    } as WireEvent);
+    expect((await roster.get('a'))?.chatStatus).toMatchObject({ state: 'failed' });
+  });
+
+  it('says once per tick which chats moved section', async () => {
+    const { state } = await build();
+    const ticks: string[][] = [];
+    state.onSectionsMoved((moved) => ticks.push(moved.map((r) => r.chatId)));
+    await spawn(state, 'a');
+    await spawn(state, 'b');
+    await state.setDeleted('a', true);
+    await state.setDeleted('b', true);
+    expect(ticks.flat()).toEqual(['a', 'b']);
+  });
+
+  it('holds at most its capacity of rows but never loses a write', async () => {
+    const { state, roster } = await build();
+    for (let i = 0; i < 520; i++) await spawn(state, `c${i}`);
+    await state.settled();
+    expect(await roster.get('c0')).toBeDefined();
+    expect(state.held('c0')).toBeUndefined();
+    expect((await state.open('c0'))?.chatId).toBe('c0');
+  });
+
+  it('links a continuation, finds a spawn by its local id and rehomes a chat', async () => {
+    const { state, roster } = await build();
+    await spawn(state, 'old');
+    await spawn(state, 'new');
+    await state.linkContinuation('new', 'old');
+    expect(await roster.get('new')).toMatchObject({ continuedFrom: 'old' });
+    expect(await roster.get('old')).toMatchObject({ continuedIn: 'new' });
+    await state.recordSpawnLocalId('new', 'local');
+    expect((await roster.bySpawnLocalId('local'))?.chatId).toBe('new');
+    const event = await state.rehome('new', 'h2', '/p/b');
+    expect(event).toMatchObject({ hostId: 'h2', folder: '/p/b' });
+    expect(await state.rehome('nobody', 'h2', '/x')).toBeNull();
+  });
+});

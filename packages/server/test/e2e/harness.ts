@@ -75,9 +75,13 @@ const unwiredPeek = (): never => {
 };
 
 /** Poll `pred` until true or reject after `timeoutMs`. Deterministic waiter. */
-export async function until(pred: () => boolean, timeoutMs: number, label: string): Promise<void> {
+export async function until(
+  pred: () => boolean | Promise<boolean>,
+  timeoutMs: number,
+  label: string,
+): Promise<void> {
   const start = Date.now();
-  while (!pred()) {
+  while (!(await pred())) {
     if (Date.now() - start > timeoutMs) {
       throw new Error(`until(${label}): condition not met within ${timeoutMs}ms`);
     }

@@ -22,12 +22,15 @@ function setup() {
 const msg = { type: 'host.online', hostId: 'h' } as unknown as WireEvent;
 
 describe('events rpc bridge', () => {
-  it('relays only to a subscribed host, only log event types, until unsubscribed', () => {
+  it('relays only to a subscribed host, only log event types, until unsubscribed', async () => {
     const { link, publish, relayed } = setup();
     publish(msg);
     expect(relayed()).toHaveLength(0);
 
-    link.emit({ type: 'patch.events.subscribe', subscriptionId: 's1' } as WireEvent, 'host-1');
+    await link.emit(
+      { type: 'patch.events.subscribe', subscriptionId: 's1' } as WireEvent,
+      'host-1',
+    );
     publish(msg);
     publish({ type: 'settings.changed' } as unknown as WireEvent);
     expect(relayed()).toHaveLength(1);
@@ -36,14 +39,20 @@ describe('events rpc bridge', () => {
       event: { subscriptionId: 's1', event: { type: 'host.online' } },
     });
 
-    link.emit({ type: 'patch.events.unsubscribe', subscriptionId: 's1' } as WireEvent, 'host-1');
+    await link.emit(
+      { type: 'patch.events.unsubscribe', subscriptionId: 's1' } as WireEvent,
+      'host-1',
+    );
     publish(msg);
     expect(relayed()).toHaveLength(1);
   });
 
-  it('forgets a host whose link drops', () => {
+  it('forgets a host whose link drops', async () => {
     const { link, publish, relayed } = setup();
-    link.emit({ type: 'patch.events.subscribe', subscriptionId: 's1' } as WireEvent, 'host-1');
+    await link.emit(
+      { type: 'patch.events.subscribe', subscriptionId: 's1' } as WireEvent,
+      'host-1',
+    );
     link.dropOnlineHost('host-1');
     link.addOnlineHost('host-1');
     publish(msg);

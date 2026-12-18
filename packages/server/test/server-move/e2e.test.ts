@@ -14,9 +14,6 @@ afterEach(async () => {
   await world.close();
 });
 
-const rootHash = async (dir: string): Promise<string> =>
-  rootOf((await buildManifest(dir, {})).entries, {});
-
 /** The seeded chats, which a running server leaves alone (it does write to its registry and logs). */
 const chatsHash = async (dir: string): Promise<string> =>
   rootOf(
@@ -29,7 +26,7 @@ describe('moving the server', () => {
     world = await makeWorld();
     await world.addHost({ id: 'target', mover: true, installer: fakeInstaller(world) });
     const follower = await world.addHost({ id: 'follower' });
-    const before = await rootHash(world.old.config.dataDir);
+    const before = await chatsHash(world.old.config.dataDir);
 
     const pre = await world.api('/api/server-move/preflight');
     expect(pre.status).toBe(200);
@@ -62,7 +59,7 @@ describe('moving the server', () => {
     expect(done.steps.every((s: { status: string }) => s.status === 'done')).toBe(true);
     expect(done.hosts).toEqual({ expected: 2, reconnected: 2 });
 
-    expect(await rootHash(world.fresh.config.dataDir)).toBe(before);
+    expect(await chatsHash(world.fresh.config.dataDir)).toBe(before);
     expect(world.old.exits.at(-1)).toBe(0);
     expect(world.old.current).toBeNull();
     const marker = JSON.parse(

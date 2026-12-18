@@ -22,8 +22,8 @@ import { join } from 'node:path';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Logger } from 'pino';
 import { isReservedSpecialThread, type WireEvent } from '@patch/wire';
-import type { ChatRegistry } from './chat-registry.js';
-import type { ChatLogStore } from './chat-log-store.js';
+import type { Roster } from './roster.js';
+import type { RecordStore } from './record-store.js';
 import type { HostLink } from './host-link.js';
 import type { Registry } from './registry.js';
 import type { NewChatDraftStore, NewChatDraft } from './new-chat-drafts.js';
@@ -35,9 +35,9 @@ export interface ChatContinueRoutesDeps {
   logger: Logger;
   registry: Registry;
   hostLink: HostLink;
-  chatRegistry: ChatRegistry;
-  /** The server's record of every chat — the source the first message is drafted from. */
-  chatLogStore: ChatLogStore;
+  roster: Roster;
+  /** The source the first message is drafted from. */
+  records: RecordStore;
   newChatDrafts: NewChatDraftStore;
   idGenerator: () => string;
   /** Wait for a host's answer to an owed retire. Injectable for tests. */
@@ -47,6 +47,8 @@ export interface ChatContinueRoutesDeps {
 }
 
 const RETIRE_TIMEOUT_MS = 120_000;
+/** The draft quotes the last request and reply and what is still unanswered: the chat's tail says all of it. */
+const DRAFT_MESSAGES = 50;
 const SERVER_SURFACE = '_server';
 
 type Body = { model?: unknown; hostId?: unknown; folder?: unknown };
@@ -57,12 +59,12 @@ export function registerChatContinueRoutes(
   deps: ChatContinueRoutesDeps,
 ): void {
   /** Draft the linked chat for `chatId`, or say why not. */
-  function draftFor(
+  async function draftFor(
     chatId: string,
     body: Body,
     opts: { requireTarget: boolean },
-  ): Reply | { draft: NewChatDraft } {
-    const chat = deps.chatRegistry.get(chatId);
+  ): Promise<Reply | { draft: NewChatDraft }> {
+    const chat = await deps.roster.get(chatId);
     if (!chat) {
       return { status: 404, body: { error: 'chat_not_found', message: `no chat ${chatId}` } };
     }
@@ -129,7 +131,7 @@ export function registerChatContinueRoutes(
       folder: chat.folder,
       hostName: deps.registry.hostLabel(chat.hostId),
       model: chat.model,
-      events: deps.chatLogStore.read(chatId, -1),
+      events: await deps.records.latest(chatId, { types: ['chat.message'], limit: DRAFT_MESSAGES }),
     });
     const id = `draft-linked-${deps.idGenerator()}`;
     deps.newChatDrafts.set({
@@ -157,8 +159,7 @@ export function registerChatContinueRoutes(
     reply: FastifyReply,
     requireTarget: boolean,
   ): Promise<FastifyReply> {
-    await deps.chatLogStore.warm(req.params.id);
-    const res = draftFor(req.params.id, req.body ?? {}, { requireTarget });
+    const res = await draftFor(req.params.id, req.body ?? {}, { requireTarget });
     if ('draft' in res) return reply.code(201).send({ draft: res.draft });
     return reply.code(res.status).send(res.body);
   }

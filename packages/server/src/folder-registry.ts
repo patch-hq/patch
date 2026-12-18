@@ -5,7 +5,7 @@
 // The ws-hub fans those account-scoped events straight out to every live
 // surface; this mirror caches the latest list so the cold-start REST endpoint
 // (`GET /api/folders`) can serve a surface that connected AFTER the host's
-// snapshot — exactly how `ChatRegistry` backs `GET /api/chats`.
+// snapshot — exactly how `ChatState` backs `GET /api/chats`.
 //
 // Purely in-memory: on server restart the mirror is empty until the host
 // reconnects and re-publishes its `folders.list`. NO FALLBACK — an empty list

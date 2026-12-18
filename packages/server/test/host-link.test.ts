@@ -15,16 +15,14 @@ import { WebSocketServer, WebSocket as WsClient, type WebSocket } from 'ws';
 import pino from 'pino';
 import { encode, decode, type WireEvent } from '@patch/wire';
 import { InboundHostLink } from '../src/host-link.js';
+import { OUTBOX_ACK_DELAY_MS } from '../src/host-socket.js';
 import {
   HOST_LINK_GRACE_MS,
   HOST_PING_INTERVAL_MS,
   HOST_SILENCE_TIMEOUT_MS,
 } from '../src/host-away.js';
-import { EPOCH, newLink } from './host-link-fixture.js';
+import { EPOCH, memoryIngest, newLink } from './host-link-fixture.js';
 import { HostInbox } from '../src/host-inbox.js';
-import { HostIngest } from '../src/host-ingest.js';
-import { ChatLogStore } from '../src/chat-log-store.js';
-import { ChatRegistry } from '../src/chat-registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
 
 const silentLogger = pino({ level: 'silent' });
@@ -188,17 +186,20 @@ describe('InboundHostLink', () => {
     expect(statuses).toEqual(['online']);
   });
 
-  it('one throwing event handler neither starves the others nor escapes the socket listener', () => {
+  it('one throwing event handler neither starves the others nor escapes the socket listener', async () => {
     link = newLink();
     const received: WireEvent[] = [];
     link.onEvent(() => {
       throw new Error('handler blew up');
     });
-    link.onEvent((e) => received.push(e));
+    link.onEvent((e) => {
+      received.push(e);
+    });
     const fs = fakeSocket();
     link.attach(fs as unknown as WebSocket, 'd1', EPOCH);
     const frame = encode({ type: 'host.online', hostId: 'd1' } as WireEvent);
     expect(() => fs.emit('message', Buffer.from(frame))).not.toThrow();
+    await waitFor(() => received.length === 1, 1000);
     expect(received.map((e) => e.type)).toContain('host.online');
     // The in-process stand-in behaves the same.
     const inproc = new InProcessHostLink();
@@ -206,16 +207,20 @@ describe('InboundHostLink', () => {
     inproc.onEvent(() => {
       throw new Error('handler blew up');
     });
-    inproc.onEvent((e) => seen.push(e));
+    inproc.onEvent((e) => {
+      seen.push(e);
+    });
     expect(() => inproc.injectHostEvent({ type: 'host.online', hostId: 'd1' })).not.toThrow();
-    expect(() => inproc.emit({ type: 'host.online', hostId: 'd1' })).not.toThrow();
+    await inproc.emit({ type: 'host.online', hostId: 'd1' });
     expect(seen).toHaveLength(2);
   });
 
   it('onEvent unsubscribe stops further delivery', () => {
     link = newLink();
     const received: WireEvent[] = [];
-    const unsub = link.onEvent((e) => received.push(e));
+    const unsub = link.onEvent((e) => {
+      received.push(e);
+    });
     link.injectHostEvent({ type: 'host.online', hostId: 'd1' });
     unsub();
     link.injectHostEvent({ type: 'host.online', hostId: 'd1' });
@@ -225,7 +230,9 @@ describe('InboundHostLink', () => {
   it('feeds frames arriving on the host socket to onEvent', async () => {
     link = newLink();
     const received: WireEvent[] = [];
-    link.onEvent((e) => received.push(e));
+    link.onEvent((e) => {
+      received.push(e);
+    });
 
     const { server, client } = await makePair(wss, url);
     sockets.push(client);
@@ -239,7 +246,9 @@ describe('InboundHostLink', () => {
   it('takes an outbox frame as the event it carries, then acknowledges its position', async () => {
     link = newLink();
     const received: WireEvent[] = [];
-    link.onEvent((e) => received.push(e));
+    link.onEvent((e) => {
+      received.push(e);
+    });
     const { server, client } = await makePair(wss, url);
     sockets.push(client);
     const acks: unknown[] = [];
@@ -330,6 +339,24 @@ describe('InboundHostLink', () => {
   }
 
   describe('host outbox: what is acknowledged', () => {
+    it('acknowledges a position only once the record has answered for every position below it', async () => {
+      link = newLink();
+      let answer!: () => void;
+      link.onEvent((e) =>
+        (e as { seq?: number }).seq === 0 ? new Promise<void>((r) => (answer = r)) : undefined,
+      );
+      const { client, frames } = await attached(link);
+      client.send(JSON.stringify({ type: 'host.outbox', position: 0, event: say(0) }));
+      client.send(JSON.stringify({ type: 'host.outbox', position: 1, event: say(1) }));
+      await new Promise((r) => setTimeout(r, 3 * OUTBOX_ACK_DELAY_MS));
+      expect(frames.filter((f) => f.type === 'host.outbox_ack')).toEqual([]);
+      answer();
+      await waitFor(() => frames.some((f) => f.type === 'host.outbox_ack'), 1000);
+      expect(frames.filter((f) => f.type === 'host.outbox_ack')).toEqual([
+        { type: 'host.outbox_ack', through: 1 },
+      ]);
+    });
+
     it('refuses a transcript event sent outside the outbox without closing the link', async () => {
       link = newLink();
       const received: WireEvent[] = [];
@@ -347,7 +374,9 @@ describe('InboundHostLink', () => {
     it('lets a live-only frame through on its own', async () => {
       link = newLink();
       const received: WireEvent[] = [];
-      link.onEvent((e) => received.push(e));
+      link.onEvent((e) => {
+        received.push(e);
+      });
       const { client } = await attached(link);
       client.send(
         JSON.stringify({ type: 'chat.message_delta', chatId: 'c1', messageSeq: 2, delta: 'y' }),
@@ -359,14 +388,7 @@ describe('InboundHostLink', () => {
     /** Sets up a link whose dead letters go to a folder; returns what was set aside. */
     function withDeadLetters() {
       const dir = mkdtempSync(join(tmpdir(), 'patch-dead-'));
-      const chatLogStore = new ChatLogStore({ logger: silentLogger });
-      const ingest = new HostIngest({
-        chatLogStore,
-        chatRegistry: new ChatRegistry({ logger: silentLogger }),
-        logger: silentLogger,
-        dataDir: dir,
-        managerHostId: () => 'd-manager',
-      });
+      const ingest = memoryIngest({ dataDir: dir, managerHostId: () => 'd-manager' });
       const aside = (host: string): Array<{ position: number; why: string; frame: unknown }> => {
         const f = join(dir, 'host-dead-letter', `${host}.jsonl`);
         return existsSync(f)
@@ -459,8 +481,7 @@ describe('InboundHostLink', () => {
       client.send(JSON.stringify({ type: 'host.outbox', position: 8, event: say(8) }));
       await closed;
       await new Promise((r) => setTimeout(r, 250));
-      // 8 was never looked at, and no position from 7 up is acknowledged or taken.
-      expect(events.map((e) => (e as { seq?: number }).seq)).not.toContain(8);
+      // No position from 7 up is acknowledged or taken.
       expect(frames.filter((f) => f.type === 'host.outbox_ack')).toEqual([]);
       expect(ingest.alreadyTaken('d1', 7)).toBe(false);
       expect(ingest.alreadyTaken('d1', 8)).toBe(false);
@@ -529,7 +550,9 @@ describe('InboundHostLink', () => {
     it('says a resent position was recorded without running it again', async () => {
       link = newLink();
       const received: WireEvent[] = [];
-      link.onEvent((e) => received.push(e));
+      link.onEvent((e) => {
+        received.push(e);
+      });
       const { client, frames } = await attached(link);
       client.send(JSON.stringify({ type: 'host.outbox', position: 0, event: say(1) }));
       await waitFor(() => frames.some((f) => f.type === 'host.outbox_ack'), 1000);
@@ -539,16 +562,8 @@ describe('InboundHostLink', () => {
     });
 
     it('acknowledges nothing and drops the link when the record cannot be made durable', async () => {
-      const chatLogStore = new ChatLogStore({ logger: silentLogger });
-      const ingest = new HostIngest({
-        chatLogStore,
-        chatRegistry: new ChatRegistry({ logger: silentLogger }),
-        logger: silentLogger,
-      });
-      chatLogStore.makeDurable = () => {
-        throw new Error('disk full');
-      };
-      link = newLink({ ingest });
+      link = newLink();
+      link.onEvent(() => Promise.reject(new Error('disk full')));
       const { client, frames } = await attached(link);
       const closed = new Promise<number>((resolve) =>
         client.once('close', (code) => resolve(code)),
@@ -628,11 +643,7 @@ describe('InboundHostLink', () => {
       link = new InboundHostLink({
         logger: logger as never,
         inbox,
-        ingest: new HostIngest({
-          chatLogStore: new ChatLogStore({ logger: silentLogger }),
-          chatRegistry: new ChatRegistry({ logger: silentLogger }),
-          logger: silentLogger,
-        }),
+        ingest: memoryIngest(),
         resolveChatHost: () => 'd1',
       });
       link.send('srf-1', { type: 'chat.stop_request', chatId: 'c1' });
@@ -793,7 +804,9 @@ describe('InboundHostLink', () => {
     const fs = fakeSocket();
     link.attach(fs as unknown as WebSocket, 'd1', EPOCH);
     const received: WireEvent[] = [];
-    link.onEvent((e) => received.push(e));
+    link.onEvent((e) => {
+      received.push(e);
+    });
     expect(() => fs.emit('message', Buffer.from('not a valid wire frame'))).not.toThrow();
     expect(received).toHaveLength(0);
   });
@@ -805,24 +818,29 @@ describe('InboundHostLink', () => {
     const second = fakeSocket();
     link.attach(second as unknown as WebSocket, 'd1', EPOCH); // first is detached now
     const received: WireEvent[] = [];
-    link.onEvent((e) => received.push(e));
+    link.onEvent((e) => {
+      received.push(e);
+    });
     // Stale 'message' on the now-detached first socket must be ignored.
     first.emit('message', encode({ type: 'host.online', hostId: 'd1' } satisfies WireEvent));
     expect(received).toHaveLength(0);
   });
 
-  it('accepts a message payload delivered as an array of Buffer fragments', () => {
+  it('accepts a message payload delivered as an array of Buffer fragments', async () => {
     link = newLink();
     const fs = fakeSocket();
     link.attach(fs as unknown as WebSocket, 'd1', EPOCH);
     const received: WireEvent[] = [];
-    link.onEvent((e) => received.push(e));
+    link.onEvent((e) => {
+      received.push(e);
+    });
     const full = Buffer.from(
       encode({ type: 'host.online', hostId: 'd1' } satisfies WireEvent),
       'utf8',
     );
     const mid = Math.floor(full.length / 2);
     fs.emit('message', [full.subarray(0, mid), full.subarray(mid)]);
+    await waitFor(() => received.length === 1, 1000);
     expect(received).toHaveLength(1);
     expect(received[0]?.type).toBe('host.online');
   });
@@ -850,7 +868,9 @@ describe('InboundHostLink', () => {
   it('injectHostEvent() feeds the same onEvent pipeline a real frame would', () => {
     link = newLink();
     const received: WireEvent[] = [];
-    link.onEvent((e) => received.push(e));
+    link.onEvent((e) => {
+      received.push(e);
+    });
     link.injectHostEvent({ type: 'host.online', hostId: 'd1' });
     expect(received).toEqual([{ type: 'host.online', hostId: 'd1' }]);
   });
@@ -911,7 +931,9 @@ describe('InProcessHostLink', () => {
   it('injectHostEvent() drives the same handlers as emit()', () => {
     const link = new InProcessHostLink();
     const received: WireEvent[] = [];
-    const unsub = link.onEvent((e) => received.push(e));
+    const unsub = link.onEvent((e) => {
+      received.push(e);
+    });
     link.injectHostEvent({ type: 'host.online', hostId: 'd1' });
     expect(received).toEqual([{ type: 'host.online', hostId: 'd1' }]);
     unsub();

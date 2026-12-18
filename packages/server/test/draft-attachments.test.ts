@@ -63,11 +63,11 @@ describe('draft attachments', () => {
     const storeRequests: Extract<WireEvent, { type: 'patch.attachment.store_request' }>[] = [];
     const deleteRequests: Extract<WireEvent, { type: 'patch.attachment.delete_request' }>[] = [];
     const origSend = hostLink.send.bind(hostLink);
-    hostLink.send = (surfaceId: string, event: WireEvent): void => {
+    hostLink.send = async (surfaceId: string, event: WireEvent): Promise<void> => {
       origSend(surfaceId, event);
       if (event.type === 'patch.attachment.store_request') {
         storeRequests.push(event);
-        hostLink.emit(
+        await hostLink.emit(
           hostOk
             ? {
                 type: 'patch.attachment.store_response',
@@ -85,7 +85,7 @@ describe('draft attachments', () => {
       }
       if (event.type === 'patch.attachment.delete_request') {
         deleteRequests.push(event);
-        hostLink.emit({
+        await hostLink.emit({
           type: 'patch.attachment.delete_response',
           requestId: event.requestId,
           ok: true,
@@ -93,7 +93,7 @@ describe('draft attachments', () => {
       }
     };
     const built = await buildAll({ logger: false, registry, hostLink });
-    hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/tmp/chat' });
+    await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/tmp/chat' });
     const credential = await mintSurfaceCredential({
       userPrivateKey: user.privateKey,
       surfaceId: 'srf-web-1',

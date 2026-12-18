@@ -20,7 +20,7 @@ export function registerManagerFinishedRoutes(
   app.post(
     '/api/manager/finished/send-now',
     authed(deps.registry, async (req, reply) => {
-      const result = deps.collector.sendNow();
+      const result = await deps.collector.sendNow();
       return reply.code(200).send({ sent: result.outcome === 'sent', ...result });
     }),
   );
@@ -29,7 +29,7 @@ export function registerManagerFinishedRoutes(
   app.get(
     '/api/manager/finished',
     authed(deps.registry, async (req, reply) => {
-      return reply.code(200).send(deps.collector.status());
+      return reply.code(200).send(await deps.collector.status());
     }),
   );
 }

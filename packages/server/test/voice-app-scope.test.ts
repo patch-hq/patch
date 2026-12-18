@@ -79,8 +79,8 @@ describe('voice-app scope', () => {
     voice = await mint('voice-1', 'voice-app');
     phone = await mint('phone-1', 'mobile');
     for (const chatId of ['called', 'other']) {
-      hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId, folder: '/work/proj' });
-      hostLink.emit({
+      await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId, folder: '/work/proj' });
+      await hostLink.emit({
         type: 'chat.state',
         chatId,
         hostId: 'd1',
@@ -232,12 +232,12 @@ describe('voice-app scope', () => {
     });
 
     it('takes a call the host holds on the surface, which also follows a move to another chat', async () => {
-      hostLink.emit({ type: 'call.record', record: record({ chatId: 'other' }) });
+      await hostLink.emit({ type: 'call.record', record: record({ chatId: 'other' }) });
       expect(
         (await call(voice, 'POST', '/api/voice/direct/turn', { chatId: 'other', text: 'moved' }))
           .statusCode,
       ).toBe(200);
-      hostLink.emit({
+      await hostLink.emit({
         type: 'call.record',
         record: record({ chatId: 'other', state: 'ended', rev: 2 }),
       });
@@ -272,11 +272,11 @@ describe('voice-app scope', () => {
     function setup(held: string[]) {
       const follow = vi.fn();
       const deps = {
-        chatRegistry: {
-          feedPosition: () => 1,
-          changedSince: () => [],
-          stateEventFor: () => undefined,
+        roster: {
+          feedPosition: async () => 1,
+          changedSince: async () => [],
         },
+        chatState: { open: async () => undefined, stateEventFor: () => undefined },
         history: { watch: vi.fn(), follow },
         surfaceCalls: { chatsHeldBy: () => new Set(held) },
       };
@@ -287,7 +287,7 @@ describe('voice-app scope', () => {
       follow: ids.map((chatId) => ({ chatId, after: -1 })),
     });
 
-    it('keeps only the chat of a call it holds, for follow and resume, and logs the rest', () => {
+    it('keeps only the chat of a call it holds, for follow and resume, and logs the rest', async () => {
       const { table, follow } = setup(['called']);
       const conn = fakeConn('voice-app');
       table['feed.follow']!(ask('other', 'called'), conn, log);
@@ -298,7 +298,7 @@ describe('voice-app scope', () => {
         expect.stringContaining('voice-only app refused'),
       );
       const conn2 = fakeConn('voice-app');
-      table['feed.resume']!({ type: 'feed.resume', follow: ask('other').follow }, conn2, log);
+      await table['feed.resume']!({ type: 'feed.resume', follow: ask('other').follow }, conn2, log);
       expect([...conn2.followedChats!]).toEqual([]);
     });
 
@@ -403,23 +403,23 @@ describe('voice-app scope', () => {
           drafts: [{ chatId: 'other', text: 'secret draft', updatedAt: 1 }],
         });
         built.connections.sendToAll({ type: 'tasks.state', areas: [], tasks: [] });
-        hostLink.emit({
+        await hostLink.emit({
           type: 'host.delegate_entry',
           parentChatId: 'other',
           event: { type: 'chat.message' },
         });
-        hostLink.emit({
+        await hostLink.emit({
           type: 'chat.message',
           chatId: 'other',
           role: 'user',
           content: 'private words',
           seq: 1,
         });
-        hostLink.emit({
+        await hostLink.emit({
           type: 'call.record',
           record: record({ message: 'private reason to call' } as never),
         });
-        hostLink.emit({ type: 'host.online', hostId: 'd1' });
+        await hostLink.emit({ type: 'host.online', hostId: 'd1' });
         await v.settle();
         expect(v.types()).not.toContain('composer_draft.list');
         expect(v.types()).not.toContain('tasks.state');
@@ -441,7 +441,7 @@ describe('voice-app scope', () => {
       const v = await open(voice);
       try {
         v.seen.length = 0;
-        hostLink.emit({
+        await hostLink.emit({
           type: 'chat.state',
           chatId: 'other',
           hostId: 'd1',
@@ -464,7 +464,7 @@ describe('voice-app scope', () => {
         expect(JSON.stringify(state)).not.toContain('private status message');
 
         // A call on `called`, then the follow, which is taken up.
-        hostLink.emit({ type: 'call.record', record: record() });
+        await hostLink.emit({ type: 'call.record', record: record() });
         v.ws.send(
           JSON.stringify({
             type: 'feed.follow',
@@ -476,14 +476,14 @@ describe('voice-app scope', () => {
         );
         await v.settle();
         v.seen.length = 0;
-        hostLink.emit({
+        await hostLink.emit({
           type: 'chat.message',
           chatId: 'called',
           role: 'assistant',
           content: 'called words',
           seq: 5,
         });
-        hostLink.emit({
+        await hostLink.emit({
           type: 'chat.message',
           chatId: 'other',
           role: 'assistant',

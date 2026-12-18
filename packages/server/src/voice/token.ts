@@ -17,7 +17,7 @@ import type { FastifyInstance } from 'fastify';
 import type { Logger } from 'pino';
 import { isDeviceSurfaceKind, verifySurfaceCredential } from '@patch/auth';
 import type { Registry } from '../registry.js';
-import type { ChatRegistry } from '../chat-registry.js';
+import type { Roster } from '../roster.js';
 import { z } from 'zod';
 import { AudioSessionRole, draftDictationHostId } from '@patch/wire/audio';
 import { VoiceAgentSetting } from '@patch/wire/audio';
@@ -169,7 +169,7 @@ export interface VoiceTokenRouteOpts {
    * Minting a usable token for a garbage/foreign chatId is a security hole:
    * the surface could open an audio session bound to a chat it does not own.
    */
-  chatRegistry: ChatRegistry;
+  roster: Roster;
   internalToken: string;
   /** Whether a host is connected — scopes a `draft:<hostId>` dictation preview (no chat yet). */
   isHostOnline: (hostId: string) => boolean;
@@ -251,7 +251,7 @@ export function registerVoiceTokenRoute(app: FastifyInstance, opts: VoiceTokenRo
       return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
     }
     // E1-d1: validate the chat exists (and therefore belongs to this single-
-    // account server) BEFORE minting. The ChatRegistry mirrors the host's
+    // account server) BEFORE minting. The roster mirrors the host's
     // chats; an unknown chatId means there is nothing to bind a voice session
     // to. NO FALLBACK — reject with a specific code rather than handing out a
     // usable token for a garbage id.
@@ -277,7 +277,7 @@ export function registerVoiceTokenRoute(app: FastifyInstance, opts: VoiceTokenRo
         ? parsed.data.role === 'voice-note' && opts.isHostOnline(draftHostId)
           ? { hostId: draftHostId }
           : undefined
-        : opts.chatRegistry.get(parsed.data.chatId);
+        : await opts.roster.get(parsed.data.chatId);
     if (!chat) {
       opts.logger.warn(
         { chatId: parsed.data.chatId, surfaceId: identity.surfaceId },

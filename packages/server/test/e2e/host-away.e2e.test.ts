@@ -43,7 +43,7 @@ describe('e2e: a host going away and coming back', () => {
     client.sendInput({ chatId, message: 'hello', localId: 'L1' });
     await expectReply(client, chatId, 'first turn');
     await until(
-      () => h!.built.chatRegistry.get(chatId)?.chatStatus?.state === 'idle',
+      async () => (await h!.built.chatState.open(chatId))?.chatStatus?.state === 'idle',
       3000,
       'idle',
     );
@@ -55,7 +55,7 @@ describe('e2e: a host going away and coming back', () => {
 
     expect(h.dropHostLink()).toBe(true);
     await until(() => last() === 'host_offline', 3000, 'idle chat reads host offline');
-    expect(h.built.chatRegistry.get(chatId)?.chatStatus?.state).toBe('host_offline');
+    expect((await h.built.chatState.open(chatId))?.chatStatus?.state).toBe('host_offline');
 
     await h.waitHostOnline(5000);
     await until(() => last() === 'idle', 3000, 'idle again once the host is back');

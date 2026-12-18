@@ -250,7 +250,7 @@ describe('composer drafts — surface → server → every other surface', () =>
       const a = await ctx.clientFor('srf-a');
       const b = await ctx.clientFor('srf-b');
       try {
-        ctx.hostLink.emit({
+        await ctx.hostLink.emit({
           type: 'chat.spawned',
           hostId: 'd1',
           chatId: 'c1',

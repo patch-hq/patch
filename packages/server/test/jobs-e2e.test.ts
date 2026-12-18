@@ -136,8 +136,13 @@ async function postWebhook(
 }
 
 /** Seed the chat-registry with a chatId so message-action validation passes. */
-function seedChat(h: Harness, chatId: string): void {
-  h.hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId, folder: '/seed' } as WireEvent);
+async function seedChat(h: Harness, chatId: string): Promise<void> {
+  await h.hostLink.emit({
+    type: 'chat.spawned',
+    hostId: 'd1',
+    chatId,
+    folder: '/seed',
+  } as WireEvent);
 }
 
 /**
@@ -152,7 +157,7 @@ async function jobsRpc(
   payload: { jobId?: string; body?: unknown; limit?: number } = {},
 ): Promise<{ ok: boolean; result?: any; error?: any }> {
   const requestId = `rpc-${Math.random().toString(36).slice(2)}`;
-  h.hostLink.emit({
+  await h.hostLink.emit({
     type: 'patch.jobs.request',
     requestId,
     op,
@@ -250,7 +255,7 @@ describe('jobs E2E [running server]', () => {
 
     // The run is written from the host's own answer (spec/08 step 6).
 
-    hostConfirms(h.hostLink);
+    await hostConfirms(h.hostLink);
 
     const runs = readJsonl(join(dir, 'runs', `${jobId}.jsonl`));
     expect(runs.at(-1)).toMatchObject({ jobId, status: 'ok', trigger: 'cron' });
@@ -284,7 +289,7 @@ describe('jobs E2E [running server]', () => {
     const spawn = h.hostLink.sent.slice(before).find((s) => s.event.type === 'chat.spawn_request');
     expect(spawn).toBeDefined();
     expect((spawn!.event as any).permissionMode).toBe('plan');
-    hostConfirms(h.hostLink);
+    await hostConfirms(h.hostLink);
   });
 
   it('permission mode: a job that stores none fires under auto, not the host default', async () => {
@@ -302,7 +307,7 @@ describe('jobs E2E [running server]', () => {
     // Sent explicitly. An ABSENT field would resolve through whatever default
     // that host carries, which is the thing a job must never do.
     expect((spawn!.event as any).permissionMode).toBe('auto');
-    hostConfirms(h.hostLink);
+    await hostConfirms(h.hostLink);
   });
 
   it('permission mode: a mode outside the enum is refused at the API', async () => {
@@ -333,7 +338,7 @@ describe('jobs E2E [running server]', () => {
     const jobId = created.json.id;
 
     // A chat the user started, untouched by any job — must NOT show up.
-    h.hostLink.emit({
+    await h.hostLink.emit({
       type: 'chat.spawned',
       hostId: 'd1',
       chatId: 'user-chat-1',
@@ -349,7 +354,7 @@ describe('jobs E2E [running server]', () => {
     // confirms (spec/08 § Action: "Recorded now, not once the host
     // confirms") — so the row is already tagged the instant the mirror
     // creates it off the host's own `chat.spawned` answer.
-    hostConfirms(h.hostLink);
+    await hostConfirms(h.hostLink);
 
     const automations = await api(h, 'GET', '/api/chats?automations=only');
     expect(automations.status).toBe(200);
@@ -361,7 +366,7 @@ describe('jobs E2E [running server]', () => {
 
     // The host reports the hidden state it actually applied via its next
     // chat.state (chat.spawned itself carries no status — spec/03 § Control).
-    h.hostLink.emit({
+    await h.hostLink.emit({
       type: 'chat.state',
       chatId: spawnedChatId,
       permissionMode: 'bypassPermissions',
@@ -485,14 +490,14 @@ describe('jobs E2E [running server]', () => {
     });
 
     // The chat is genuinely working when the server goes down.
-    h.hostLink.emit({
+    await h.hostLink.emit({
       type: 'chat.spawned',
       hostId: 'd1',
       chatId: heldChat,
       folder: '/work',
     } as WireEvent);
-    h.hostLink.emit(turnStarted(heldChat));
-    h.hostLink.emit({
+    await h.hostLink.emit(turnStarted(heldChat));
+    await h.hostLink.emit({
       type: 'chat.state',
       chatId: heldChat,
       lastUpdated: 1,
@@ -510,14 +515,14 @@ describe('jobs E2E [running server]', () => {
     expect(h.hostLink.sent.filter((s) => s.event.type === 'chat.spawn_request')).toHaveLength(0);
 
     // The queue moves only when that chat actually finishes.
-    h.hostLink.emit({
+    await h.hostLink.emit({
       type: 'chat.state',
       chatId: heldChat,
       lastUpdated: 2,
       permissionMode: 'bypassPermissions',
     } as WireEvent);
-    h.hostLink.emit(turnEnded(heldChat));
-    h.hostLink.emit({
+    await h.hostLink.emit(turnEnded(heldChat));
+    await h.hostLink.emit({
       type: 'chat.state',
       chatId: heldChat,
       lastUpdated: 3,
@@ -640,7 +645,7 @@ describe('jobs E2E [running server]', () => {
 
     // The run is written from the host's own answer (spec/08 step 6).
 
-    hostConfirms(h.hostLink);
+    await hostConfirms(h.hostLink);
 
     const runs = readJsonl(join(dir, 'runs', `${jobId}.jsonl`));
     expect(runs.some((x) => x.status === 'ok')).toBe(true);
@@ -664,14 +669,14 @@ describe('jobs E2E [running server]', () => {
     expect(res.json.status).toBe('filter-error');
     expect(h.hostLink.sent.length).toBe(before); // no dispatch
     // The run is written from the host's own answer (spec/08 step 6).
-    hostConfirms(h.hostLink);
+    await hostConfirms(h.hostLink);
     const runs = readJsonl(join(dir, 'runs', `${jobId}.jsonl`));
     expect(runs.some((x) => x.status === 'filter-error')).toBe(true);
   });
 
   // --- Four action combinations --------------------------------------------
   it('all four action combos produce the correct first user turn', async () => {
-    seedChat(h, 'c_existing');
+    await seedChat(h, 'c_existing');
     const mkHook = async (action: unknown): Promise<string> => {
       const c = await api(h, 'POST', '/api/jobs', {
         name: 'combo',
@@ -766,7 +771,7 @@ describe('jobs E2E [running server]', () => {
     const jobId = created.json.id;
     await postWebhook(h, `/api/webhooks/${addr(h, jobId)}`, JSON.stringify({ a: 1 }));
     // The run is written from the host's own answer (spec/08 step 6).
-    hostConfirms(h.hostLink);
+    await hostConfirms(h.hostLink);
     const runs = readJsonl(join(dir, 'runs', `${jobId}.jsonl`));
     const last = runs.at(-1);
     expect(last).toMatchObject({ jobId, status: 'ok', trigger: 'webhook' });
@@ -863,7 +868,7 @@ describe('jobs E2E [running server]', () => {
     expect(pendingFiles.length).toBe(1);
     // Run logged as buffered.
     // The run is written from the host's own answer (spec/08 step 6).
-    hostConfirms(h.hostLink);
+    await hostConfirms(h.hostLink);
     const runs = readJsonl(join(dir, 'runs', `${jobId}.jsonl`));
     expect(runs.at(-1).status).toBe('buffered');
 
@@ -879,7 +884,7 @@ describe('jobs E2E [running server]', () => {
       );
     const before = work().length;
     h.hostLink.setStatus('online');
-    // flush is synchronous in JobDispatcher.onStatus handler.
+    await h.built.jobDispatcher.settled();
     expect(work().length).toBe(before + 1);
     const flushed = work().at(-1)!.event as any;
     expect(flushed.type).toBe('chat.spawn_request');
@@ -930,7 +935,7 @@ describe('jobs E2E [running server]', () => {
     expect(ev.prompt).toMatch(/tick \d{4}-\d{2}-\d{2}T/);
     expect(ev.hidden).toBe(false);
     // The run is written from the host's own answer (spec/08 step 6).
-    hostConfirms(h.hostLink);
+    await hostConfirms(h.hostLink);
     const runs = readJsonl(join(dir, 'runs', `${jobId}.jsonl`));
     expect(runs.at(-1)).toMatchObject({ jobId, status: 'ok', trigger: 'cron' });
   }, 70_000);

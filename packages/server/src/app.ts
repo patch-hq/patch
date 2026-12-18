@@ -22,6 +22,7 @@ import { buildMoveArea } from './areas/move.js';
 import { buildNotificationsArea } from './areas/notifications.js';
 import { buildSettingsArea } from './areas/settings.js';
 import { buildSupportArea } from './areas/support.js';
+import { buildBackupArea } from './areas/backup.js';
 import { buildServerInfoArea } from './areas/server-info.js';
 import { buildUpdatesArea } from './areas/updates.js';
 import { buildVoiceArea } from './areas/voice.js';
@@ -32,7 +33,7 @@ import type { Registry } from './registry.js';
 import type { PresenceTracker } from './presence.js';
 import type { HostLink } from './host-link.js';
 import type { WsHub } from './ws-hub.js';
-import type { ChatRegistry } from './chat-registry.js';
+import type { ChatState } from './chat-state.js';
 import type { ServerQueue } from './server-queue.js';
 import type { ComposerDraftStore } from './composer-drafts.js';
 import type { ReadMarkStore } from './read-marks.js';
@@ -54,15 +55,20 @@ import type { CallOrchestrator } from './notifications/call-orchestrator.js';
 import type { BatchStore } from './batch/store.js';
 import type { BatchNotifier } from './notifications/batch.js';
 import type { ManagerFinishedCollector } from './manager-finished.js';
-import type { ChatLogStore } from './chat-log-store.js';
+import type { Store } from './store.js';
 import type { HostInbox } from './host-inbox.js';
 import type { IssueFiler } from './issue-filer.js';
 import type { GeoResult } from './ip-geo.js';
 import type { RelayService } from './relay-service.js';
+import type { BootGate } from './boot-gate.js';
 import type { MoveService } from './server-move/service.js';
 
 export interface BuildOptions {
   logger?: boolean | object;
+  /** Listening already, answering "migrating" while the account moves onto the database (boot-gate.ts). */
+  boot?: BootGate;
+  /** Names at the top of the data folder the server itself holds open, such as its listening socket. */
+  keepInDataDir?: string[];
   /** Where an address is, for sign-in requests (`ip-geo.ts` when unset). Tests inject. */
   locateIp?: (ip: string) => Promise<GeoResult>;
   webDistDir?: string;
@@ -151,7 +157,7 @@ export interface BuiltApp {
   hostLink: HostLink;
   wsHub: WsHub;
   connections: SurfaceConnections;
-  chatRegistry: ChatRegistry;
+  chatState: ChatState;
   readMarks: ReadMarkStore;
   serverQueue: ServerQueue;
   composerDrafts: ComposerDraftStore;
@@ -174,7 +180,7 @@ export interface BuiltApp {
   batchNotifier: BatchNotifier;
   managerFinished: ManagerFinishedCollector;
   /** The server's log of each chat's transcript. */
-  chatLogStore: ChatLogStore;
+  store: Store;
   /** What is owed to each host: messages not yet acknowledged. */
   hostInbox: HostInbox;
   issueFiler: IssueFiler;
@@ -197,9 +203,12 @@ export { SCREEN_PAGE_CSP } from './areas/web.js';
  * order: each area registers its own `onClose` as it is built.
  */
 export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
-  const { app, logging } = await createServer(opts);
+  const { app, logging } = await createServer({
+    ...opts,
+    ...(opts.boot ? { serverFactory: opts.boot.serverFactory } : {}),
+  });
 
-  const core = buildCoreArea(app, opts);
+  const core = await buildCoreArea(app, opts);
   const settings = buildSettingsArea(app, opts, core);
   const web = await buildWebArea(app, opts);
   const drafts = buildDraftsArea(app, opts, core, settings);
@@ -228,7 +237,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   });
   buildMoveArea(app, opts, core, { hub });
   buildUpdatesArea(app, core, { hub, downloads, web });
-  buildServerInfoArea(app, core);
+  buildServerInfoArea(app, core, buildBackupArea(app, core, settings, notifications.notify));
   const voice = buildVoiceArea(app, opts, core, { hub, devices, managerHome: manager.managerHome });
   buildChatsArea(app, opts, core, { hub, settings, drafts, artifacts });
   buildAccountsArea(app, opts, core, { settings });
@@ -255,7 +264,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     hostLink: core.hostLink,
     wsHub: hub,
     connections: core.connections,
-    chatRegistry: core.chatRegistry,
+    chatState: core.chatState,
     readMarks: core.readMarks,
     serverQueue,
     composerDrafts: drafts.composerDrafts,
@@ -277,7 +286,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     batchStore: notifications.batchStore,
     batchNotifier: notifications.batchNotifier,
     managerFinished: manager.managerFinished,
-    chatLogStore: core.chatLogStore,
+    store: core.store,
     hostInbox: core.hostInbox,
     issueFiler,
     checkVoiceFirmware: () => devices.control.checkFirmware(),

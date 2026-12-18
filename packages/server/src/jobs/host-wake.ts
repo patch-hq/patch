@@ -22,7 +22,7 @@ export interface HostWakerOptions {
   /** Next fire of a job's live cron task. */
   nextRun: (jobId: string) => Date | null;
   /** The host a job's fire is addressed to; null when it has none. */
-  hostFor: (job: Job) => string | null;
+  hostFor: (job: Job) => Promise<string | null>;
   /** Called when a host cannot schedule the wake. */
   onFailure: (info: { job: Job; hostId: string | null; at: number; error: string }) => void;
   nowMs?: () => number;
@@ -40,8 +40,8 @@ export class HostWaker {
   }
 
   start(): void {
-    this.tick();
-    this.timer = setInterval(() => this.tick(), TICK_MS);
+    this.run();
+    this.timer = setInterval(() => this.run(), TICK_MS);
     this.timer.unref();
     this.unsubs.push(
       // A reconnected host may have restarted and lost nothing, or been wiped:
@@ -49,13 +49,17 @@ export class HostWaker {
       this.o.hostLink.onStatus((s) => {
         if (s === 'online') {
           this.sent.clear();
-          this.tick();
+          this.run();
         }
       }),
       this.o.hostLink.onEvent((event) => {
-        if (event.type === 'host.wake_result') this.onResult(event);
+        if (event.type === 'host.wake_result') this.run(this.onResult(event));
       }),
     );
+  }
+
+  private run(work: Promise<void> = this.tick()): void {
+    work.catch((err) => this.o.logger.error({ err: (err as Error).message }, 'jobs: wake failed'));
   }
 
   stop(): void {
@@ -65,12 +69,12 @@ export class HostWaker {
     this.unsubs = [];
   }
 
-  tick(): void {
+  async tick(): Promise<void> {
     const now = (this.o.nowMs ?? Date.now)();
     const lead = this.o.leadMs ?? DEFAULT_WAKE_LEAD_MS;
     for (const job of this.o.jobs.list()) {
       if (job.wakeHost !== true || !job.enabled || job.trigger.type !== 'cron') continue;
-      const hostId = this.o.hostFor(job);
+      const hostId = await this.o.hostFor(job);
       if (hostId === null || !this.o.hostLink.isOnline(hostId)) continue;
       const next = this.o.nextRun(job.id);
       if (next === null) continue;
@@ -85,7 +89,7 @@ export class HostWaker {
     }
   }
 
-  private onResult(event: HostWakeResultEvent): void {
+  private async onResult(event: HostWakeResultEvent): Promise<void> {
     if (event.ok) return;
     const job = this.o.jobs.list().find((j) => j.id === event.jobId);
     if (!job) return;
@@ -94,6 +98,6 @@ export class HostWaker {
       { jobId: job.id, at: event.at, error },
       'jobs: host could not schedule wake',
     );
-    this.o.onFailure({ job, hostId: this.o.hostFor(job), at: event.at, error });
+    this.o.onFailure({ job, hostId: await this.o.hostFor(job), at: event.at, error });
   }
 }

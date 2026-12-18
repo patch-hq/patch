@@ -23,6 +23,8 @@ export interface NotificationsArea {
   chatCompletionNotifier: ChatCompletionNotifier;
   batchStore: BatchStore;
   batchNotifier: BatchNotifier;
+  /** Raises something the server itself has to say, on the bell and to the devices that should hear it. */
+  notify(event: NotifyEvent): void;
   /** Pulls a connected phone's or desktop's developer log (spec/21). */
   deviceLogs: DeviceLogPuller;
 }
@@ -51,11 +53,14 @@ export function buildNotificationsArea(
     push,
     notificationLog,
     jobChatLinks,
-    chatRegistry,
+    chatState,
     hostLink,
   } = core;
 
-  const isChatSnoozed = (chatId: string): boolean => chatRegistry.isChatSnoozed(chatId);
+  const isChatSnoozed = async (chatId: string): Promise<boolean> => {
+    const row = await chatState.open(chatId);
+    return row !== undefined && core.store.roster.isSnoozed(row);
+  };
   const router = new NotificationRouter({
     announce: (a) => devices.control.announce(a),
     logger: log.child({ component: 'notification-router' }),
@@ -77,21 +82,21 @@ export function buildNotificationsArea(
   });
   const batchNotifier = new BatchNotifier({
     store: batchStore,
-    chats: chatRegistry,
+    chats: chatState,
     router,
     logger: log.child({ component: 'batch-notifier' }),
     now,
   });
-  hostLink.onEvent((event) => batchNotifier.observe(event));
-  settings.onChanged(() => batchNotifier.recomputeTriggers());
-  batchNotifier.start();
+  hostLink.onEvent((event) => void batchNotifier.observe(event));
+  settings.onChanged(() => void batchNotifier.recomputeTriggers());
+  void batchNotifier.start();
   registerBatchRoutes(app, { registry, store: batchStore, notifier: batchNotifier });
 
   const callOrchestrator = new CallOrchestrator({
     logger: log.child({ component: 'call-orchestrator' }),
     connections,
     hostLink,
-    chatRegistry,
+    chats: chatState,
     router,
     isChatSnoozed,
     idGenerator,
@@ -110,10 +115,10 @@ export function buildNotificationsArea(
     },
   });
 
-  // Subscribed after the chat registry, so the chat it reads has already
+  // Subscribed after the chat state, so the chat it reads has already
   // applied the very `chat.state` being handled.
   const chatCompletionNotifier = new ChatCompletionNotifier({
-    chats: chatRegistry,
+    chats: chatState,
     router,
     logger: log.child({ component: 'chat-complete' }),
     // A job's `notifyOnComplete: false` silences the chats that job creates.
@@ -129,18 +134,18 @@ export function buildNotificationsArea(
   // A turn that stops on a permission decision or a question never reaches
   // `idle`, so the completion notifier never sees it.
   const awaitingPermissionNotifier = new AwaitingPermissionNotifier({
-    chats: chatRegistry,
+    chats: chatState,
     router,
     logger: log.child({ component: 'awaiting-permission' }),
   });
   hostLink.onEvent((event) => awaitingPermissionNotifier.observe(event));
 
   // What an agent or host raised: logged on the bell, then routed.
-  const routeNotify = (event: NotifyEvent, agentSent: boolean): void => {
+  const routeNotify = async (event: NotifyEvent, agentSent: boolean): Promise<void> => {
     // Snoozed chats are silent everywhere, the bell included, except for what
     // the agent chose to alert about: the user is not watching that chat, so
     // that is the only way they hear from it.
-    if (!agentSent && isChatSnoozed(event.chatId)) return;
+    if (!agentSent && (await isChatSnoozed(event.chatId))) return;
     // A call ring is not a message.
     if (event.kind !== 'call') {
       notificationLog.add({
@@ -154,9 +159,13 @@ export function buildNotificationsArea(
       log.warn({ err: (err as Error).message }, 'notify route failed');
     });
   };
+  const notifyUser = (event: NotifyEvent, agentSent: boolean): void =>
+    void routeNotify(event, agentSent).catch((err: unknown) => {
+      log.warn({ err: (err as Error).message }, 'notify failed');
+    });
   hostLink.onEvent((event) => {
     if (event.type === 'notify') {
-      routeNotify(
+      notifyUser(
         event,
         event.kind === undefined || event.kind === 'message' || event.kind === 'ask',
       );
@@ -166,7 +175,7 @@ export function buildNotificationsArea(
     if (event.type === 'voice.result') {
       deliverVoiceResult(event, {
         // A call's answer is not something an agent chose to alert about: a snoozed chat stays silent.
-        notify: (notify) => routeNotify(notify, false),
+        notify: (notify) => notifyUser(notify, false),
         speak: (speak) =>
           void callOrchestrator.startCall(speak).catch((err: unknown) => {
             log.warn({ err: (err as Error).message }, 'voice result: speaking it failed');
@@ -235,6 +244,7 @@ export function buildNotificationsArea(
     chatCompletionNotifier,
     batchStore,
     batchNotifier,
+    notify: (event) => notifyUser(event, false),
     deviceLogs,
   };
 }

@@ -58,7 +58,7 @@ describe('job queueing modes', () => {
   let link: InProcessHostLink;
   let disp: JobDispatcher;
   let activity: Map<string, TurnPhase>;
-  beforeEach(() => {
+  beforeEach(async () => {
     activity = new Map();
     dir = mkdtempSync(join(tmpdir(), 'patch-queueing-'));
     now = 1_000_000;
@@ -74,7 +74,7 @@ describe('job queueing modes', () => {
       chatPhase: (id) => activity.get(id) ?? null,
     });
   });
-  afterEach(() => {
+  afterEach(async () => {
     disp.close();
     rmSync(dir, { recursive: true, force: true });
   });
@@ -84,52 +84,54 @@ describe('job queueing modes', () => {
   const inputs = (): string[] =>
     link.sent.flatMap((s) => (s.event.type === 'chat.input' ? [s.event.chatId] : []));
 
-  it('parallel sends every fire at once', () => {
+  it('parallel sends every fire at once', async () => {
     const job = makeJob({ queueing: { mode: 'parallel' } });
-    for (let i = 0; i < 4; i++) expect(disp.dispatch(job, { i }, 'webhook').status).toBe('sent');
+    for (let i = 0; i < 4; i++)
+      expect((await disp.dispatch(job, { i }, 'webhook')).status).toBe('sent');
     expect(disp.counts(JOB_ID)).toEqual({ inFlight: 0, queued: 0 });
   });
 
-  it('queue defaults to one at a time', () => {
+  it('queue defaults to one at a time', async () => {
     const job = makeJob({ queueing: { mode: 'queue' } });
-    expect(disp.dispatch(job, {}, 'webhook').status).toBe('sent');
-    expect(disp.dispatch(job, {}, 'webhook').status).toBe('queued');
+    expect((await disp.dispatch(job, {}, 'webhook')).status).toBe('sent');
+    expect((await disp.dispatch(job, {}, 'webhook')).status).toBe('queued');
   });
 
-  it('queue honours its concurrency', () => {
+  it('queue honours its concurrency', async () => {
     const job = makeJob({ queueing: { mode: 'queue', concurrency: 2 } });
-    expect(disp.dispatch(job, {}, 'webhook').status).toBe('sent');
-    expect(disp.dispatch(job, {}, 'webhook').status).toBe('sent');
-    expect(disp.dispatch(job, {}, 'webhook').status).toBe('queued');
+    expect((await disp.dispatch(job, {}, 'webhook')).status).toBe('sent');
+    expect((await disp.dispatch(job, {}, 'webhook')).status).toBe('sent');
+    expect((await disp.dispatch(job, {}, 'webhook')).status).toBe('queued');
     expect(disp.queue(JOB_ID).concurrency).toBe(2);
   });
 
-  it('a keyed queue limits per subject: different keys run together, the same key waits', () => {
+  it('a keyed queue limits per subject: different keys run together, the same key waits', async () => {
     const job = makeJob({ queueing: { mode: 'queue', key: '{{id}}' } });
-    expect(disp.dispatch(job, { id: 'a' }, 'webhook').status).toBe('sent');
-    expect(disp.dispatch(job, { id: 'b' }, 'webhook').status).toBe('sent');
-    expect(disp.dispatch(job, { id: 'a' }, 'webhook').status).toBe('queued');
-    expect(disp.dispatch(job, { id: 'b' }, 'webhook').status).toBe('queued');
+    expect((await disp.dispatch(job, { id: 'a' }, 'webhook')).status).toBe('sent');
+    expect((await disp.dispatch(job, { id: 'b' }, 'webhook')).status).toBe('sent');
+    expect((await disp.dispatch(job, { id: 'a' }, 'webhook')).status).toBe('queued');
+    expect((await disp.dispatch(job, { id: 'b' }, 'webhook')).status).toBe('queued');
     expect(disp.counts(JOB_ID)).toEqual({ inFlight: 2, queued: 2 });
   });
 
-  it("a keyed queue releases a subject's waiting fire when that subject's chat finishes, not another's", () => {
+  it("a keyed queue releases a subject's waiting fire when that subject's chat finishes, not another's", async () => {
     const job = makeJob({ queueing: { mode: 'queue', key: '{{id}}' } });
-    disp.dispatch(job, { id: 'a' }, 'webhook');
-    disp.dispatch(job, { id: 'b' }, 'webhook');
-    disp.dispatch(job, { id: 'a' }, 'webhook');
+    await disp.dispatch(job, { id: 'a' }, 'webhook');
+    await disp.dispatch(job, { id: 'b' }, 'webhook');
+    await disp.dispatch(job, { id: 'a' }, 'webhook');
     const [chatA, chatB] = spawned() as [string, string];
-    link.emit(stateEvent(chatB, 'running'));
-    link.emit(stateEvent(chatB, 'idle'));
+    await link.emit(stateEvent(chatB, 'running'));
+    await link.emit(stateEvent(chatB, 'idle'));
     expect(spawned()).toHaveLength(2); // b finishing frees nothing for a
-    link.emit(stateEvent(chatA, 'running'));
-    link.emit(stateEvent(chatA, 'idle'));
+    await link.emit(stateEvent(chatA, 'running'));
+    await link.emit(stateEvent(chatA, 'idle'));
+    await disp.settled();
     expect(spawned()).toHaveLength(3);
   });
 
-  it('a keyed queue refuses a fire whose key renders empty rather than falling back', () => {
+  it('a keyed queue refuses a fire whose key renders empty rather than falling back', async () => {
     const job = makeJob({ queueing: { mode: 'queue', key: '{{id}}' } });
-    expect(disp.dispatch(job, {}, 'webhook').status).toBe('rejected');
+    expect((await disp.dispatch(job, {}, 'webhook')).status).toBe('rejected');
     expect(spawned()).toHaveLength(0);
   });
 
@@ -137,37 +139,37 @@ describe('job queueing modes', () => {
     const base = (q: Extract<NonNullable<Job['queueing']>, { mode: 'append' }>): Job =>
       makeJob({ action: continueAction, queueing: q });
 
-    it('appends into one chat while no reset limit is hit', () => {
+    it('appends into one chat while no reset limit is hit', async () => {
       const job = base({ mode: 'append' });
-      for (let i = 0; i < 3; i++) disp.dispatch(job, {}, 'webhook');
+      for (let i = 0; i < 3; i++) await disp.dispatch(job, {}, 'webhook');
       expect(spawned()).toEqual([`jobchat-${JOB_ID}`]);
       expect(inputs()).toEqual([`jobchat-${JOB_ID}`, `jobchat-${JOB_ID}`]);
     });
 
-    it('starts a fresh chat after the idle timeout', () => {
+    it('starts a fresh chat after the idle timeout', async () => {
       const job = base({ mode: 'append', idleTimeoutMs: 60_000 });
-      disp.dispatch(job, {}, 'webhook');
+      await disp.dispatch(job, {}, 'webhook');
       now += 59_000;
-      disp.dispatch(job, {}, 'webhook');
+      await disp.dispatch(job, {}, 'webhook');
       expect(spawned()).toHaveLength(1);
       now += 60_000;
-      disp.dispatch(job, {}, 'webhook');
+      await disp.dispatch(job, {}, 'webhook');
       expect(spawned()).toEqual([`jobchat-${JOB_ID}`, `jobchat-${JOB_ID}-g1`]);
     });
 
-    it('idle timeout counts from the last fire, reset time from the chat start', () => {
+    it('idle timeout counts from the last fire, reset time from the chat start', async () => {
       const job = base({ mode: 'append', resetAfterMs: 100_000 });
-      disp.dispatch(job, {}, 'webhook');
+      await disp.dispatch(job, {}, 'webhook');
       now += 60_000;
-      disp.dispatch(job, {}, 'webhook');
+      await disp.dispatch(job, {}, 'webhook');
       now += 60_000; // 120s since start, only 60s since last fire
-      disp.dispatch(job, {}, 'webhook');
+      await disp.dispatch(job, {}, 'webhook');
       expect(spawned()).toEqual([`jobchat-${JOB_ID}`, `jobchat-${JOB_ID}-g1`]);
     });
 
-    it('starts a fresh chat after the reset length', () => {
+    it('starts a fresh chat after the reset length', async () => {
       const job = base({ mode: 'append', resetAfterMessages: 2 });
-      for (let i = 0; i < 5; i++) disp.dispatch(job, {}, 'webhook');
+      for (let i = 0; i < 5; i++) await disp.dispatch(job, {}, 'webhook');
       expect(spawned()).toEqual([
         `jobchat-${JOB_ID}`,
         `jobchat-${JOB_ID}-g1`,
@@ -175,55 +177,55 @@ describe('job queueing modes', () => {
       ]);
     });
 
-    it('followActivity appends while the chat is working and starts fresh once it has finished', () => {
+    it('followActivity appends while the chat is working and starts fresh once it has finished', async () => {
       const job = base({ mode: 'append', followActivity: true });
       const g0 = `jobchat-${JOB_ID}`;
-      disp.dispatch(job, {}, 'webhook');
+      await disp.dispatch(job, {}, 'webhook');
       now += 10 * 60_000;
       activity.set(g0, 'running');
-      disp.dispatch(job, {}, 'webhook'); // mid-turn: appended however long it has run
+      await disp.dispatch(job, {}, 'webhook'); // mid-turn: appended however long it has run
       expect(spawned()).toEqual([g0]);
       now += 25 * 60_000;
       activity.set(g0, 'idle'); // finished
-      disp.dispatch(job, {}, 'webhook');
+      await disp.dispatch(job, {}, 'webhook');
       expect(spawned()).toEqual([g0, `${g0}-g1`]);
     });
 
-    it('followActivity treats an idle chat that has only just been fired into as still starting', () => {
+    it('followActivity treats an idle chat that has only just been fired into as still starting', async () => {
       const job = base({ mode: 'append', followActivity: true });
       const g0 = `jobchat-${JOB_ID}`;
-      disp.dispatch(job, {}, 'webhook');
+      await disp.dispatch(job, {}, 'webhook');
       activity.set(g0, 'idle'); // reported idle before its first turn
       now += 5_000;
-      disp.dispatch(job, {}, 'webhook');
+      await disp.dispatch(job, {}, 'webhook');
       expect(spawned()).toEqual([g0]);
     });
 
-    it('followActivity does not reset a chat whose state is unknown', () => {
+    it('followActivity does not reset a chat whose state is unknown', async () => {
       const job = base({ mode: 'append', followActivity: true });
-      disp.dispatch(job, {}, 'webhook');
+      await disp.dispatch(job, {}, 'webhook');
       now += 60 * 60_000;
-      disp.dispatch(job, {}, 'webhook');
+      await disp.dispatch(job, {}, 'webhook');
       expect(spawned()).toEqual([`jobchat-${JOB_ID}`]);
     });
 
-    it('followActivity still honours the other reset limits', () => {
+    it('followActivity still honours the other reset limits', async () => {
       const job = base({ mode: 'append', followActivity: true, resetAfterMessages: 1 });
       const g0 = `jobchat-${JOB_ID}`;
-      disp.dispatch(job, {}, 'webhook');
+      await disp.dispatch(job, {}, 'webhook');
       activity.set(g0, 'running');
-      disp.dispatch(job, {}, 'webhook');
+      await disp.dispatch(job, {}, 'webhook');
       expect(spawned()).toEqual([g0, `${g0}-g1`]);
     });
 
-    it('resets per subject when the action is keyed', () => {
+    it('resets per subject when the action is keyed', async () => {
       const job = makeJob({
         action: { ...continueAction, key: '{{id}}' },
         queueing: { mode: 'append', resetAfterMessages: 1 },
       });
-      disp.dispatch(job, { id: 'a' }, 'webhook');
-      disp.dispatch(job, { id: 'b' }, 'webhook');
-      disp.dispatch(job, { id: 'a' }, 'webhook');
+      await disp.dispatch(job, { id: 'a' }, 'webhook');
+      await disp.dispatch(job, { id: 'b' }, 'webhook');
+      await disp.dispatch(job, { id: 'a' }, 'webhook');
       expect(spawned()).toEqual([
         `jobchat-${JOB_ID}-a`,
         `jobchat-${JOB_ID}-b`,
@@ -231,10 +233,10 @@ describe('job queueing modes', () => {
       ]);
     });
 
-    it('keeps its generation across a restart', () => {
+    it('keeps its generation across a restart', async () => {
       const job = base({ mode: 'append', resetAfterMessages: 1 });
-      disp.dispatch(job, {}, 'webhook');
-      disp.dispatch(job, {}, 'webhook'); // g1
+      await disp.dispatch(job, {}, 'webhook');
+      await disp.dispatch(job, {}, 'webhook'); // g1
       disp.close();
       const link2 = new InProcessHostLink();
       const disp2 = new JobDispatcher({
@@ -246,7 +248,7 @@ describe('job queueing modes', () => {
         nowMs: () => now,
         chatExists: () => true,
       });
-      disp2.dispatch(job, {}, 'webhook'); // g2
+      await disp2.dispatch(job, {}, 'webhook'); // g2
       const ids = link2.sent.flatMap((s) =>
         s.event.type === 'chat.spawn_request' || s.event.type === 'chat.input'
           ? [s.event.chatId]
@@ -260,10 +262,10 @@ describe('job queueing modes', () => {
 
 describe('queueing validation in the store', () => {
   let dir: string;
-  beforeEach(() => {
+  beforeEach(async () => {
     dir = mkdtempSync(join(tmpdir(), 'patch-queueing-store-'));
   });
-  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+  afterEach(async () => rmSync(dir, { recursive: true, force: true }));
 
   const body = {
     name: 'x',
@@ -272,7 +274,7 @@ describe('queueing validation in the store', () => {
   };
   const open = (): JobStore => new JobStore({ dataDir: dir, logger: silentLogger, watch: false });
 
-  it('stores a queueing mode and clears it with null', () => {
+  it('stores a queueing mode and clears it with null', async () => {
     const store = open();
     const job = store.create({ ...body, queueing: { mode: 'queue', concurrency: 3 } });
     expect(store.get(job.id)?.queueing).toEqual({ mode: 'queue', concurrency: 3 });
@@ -280,7 +282,7 @@ describe('queueing validation in the store', () => {
     store.close?.();
   });
 
-  it('refuses queueing together with concurrency', () => {
+  it('refuses queueing together with concurrency', async () => {
     const store = open();
     expect(() => store.create({ ...body, concurrency: 1, queueing: { mode: 'queue' } })).toThrow(
       /both set the job limit/,
@@ -288,7 +290,7 @@ describe('queueing validation in the store', () => {
     store.close?.();
   });
 
-  it('refuses append on a non-continue action, including via a patch of the action', () => {
+  it('refuses append on a non-continue action, including via a patch of the action', async () => {
     const store = open();
     expect(() => store.create({ ...body, queueing: { mode: 'append' } })).toThrow(/continue/);
     const job = store.create({

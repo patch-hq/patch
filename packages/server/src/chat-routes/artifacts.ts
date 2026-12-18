@@ -1,0 +1,110 @@
+// A chat's artifacts (and Pads), read from its record by type: a surface's own transcript is paged, so a long
+// chat's Artifacts row cannot be built from it. Archiving (hiding) is kept beside the artifact files.
+
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import { artifactRefOf, type ChatArtifactEvent } from '@patch/wire';
+import { isArchived, readArchived, setArchived } from '../artifact-archive.js';
+import { authed } from '../http/authed.js';
+import type { RecordStore } from '../record-store.js';
+import { knownChat } from './shared.js';
+import type { ChatRoutesDeps } from './index.js';
+
+const PAGE = 200;
+
+/** The newest `chat.artifact` per artifactId, read back a page at a time. */
+async function latestArtifacts(
+  records: RecordStore,
+  chatId: string,
+): Promise<Map<string, ChatArtifactEvent>> {
+  const latest = new Map<string, ChatArtifactEvent>();
+  let before: number | undefined;
+  for (;;) {
+    const page = (await records.latest(chatId, {
+      types: ['chat.artifact'],
+      limit: PAGE,
+      ...(before !== undefined ? { before } : {}),
+    })) as ChatArtifactEvent[];
+    for (const e of page.reverse()) if (!latest.has(e.artifactId)) latest.set(e.artifactId, e);
+    if (page.length < PAGE) return latest;
+    before = page.at(-1)!.seq;
+  }
+}
+
+const artifactRow = (e: ChatArtifactEvent) => ({
+  artifactId: e.artifactId,
+  title: e.title,
+  url: e.url,
+  ref: artifactRefOf(e),
+  path: e.path,
+  seq: e.seq,
+  updatedAt: e.updatedAt,
+});
+
+const ArchiveBody = z
+  .object({
+    artifactIds: z.array(z.string().min(1)).min(1).max(1000),
+    archived: z.boolean().default(true),
+  })
+  .strict();
+
+export function registerArtifactRoutes(app: FastifyInstance, deps: ChatRoutesDeps): void {
+  app.get(
+    '/api/chats/:id/artifacts',
+    authed<{ Params: { id: string }; Querystring: { archived?: string } }>(
+      deps.registry,
+      async (req, reply) => {
+        if (!(await knownChat(deps, reply, req.params.id))) return reply;
+        const wantArchived = req.query.archived === 'true';
+        const archivedState = readArchived(deps.artifactsDir, req.params.id);
+        const artifacts = [...(await latestArtifacts(deps.records, req.params.id)).values()]
+          .filter((e) => isArchived(archivedState, e.artifactId, e.updatedAt) === wantArchived)
+          .sort((a, b) => b.seq - a.seq)
+          .map(artifactRow);
+        return reply.code(200).send({ artifacts });
+      },
+    ),
+  );
+
+  // One artifact, archived or not: an open artifact tab holds only the ids and asks for the URL here.
+  app.get(
+    '/api/chats/:id/artifacts/:artifactId',
+    authed<{ Params: { id: string; artifactId: string } }>(deps.registry, async (req, reply) => {
+      if (!(await knownChat(deps, reply, req.params.id))) return reply;
+      const found = (await latestArtifacts(deps.records, req.params.id)).get(req.params.artifactId);
+      if (!found) {
+        return reply
+          .code(404)
+          .send({ error: 'artifact_not_found', artifactId: req.params.artifactId });
+      }
+      return reply.code(200).send(artifactRow(found));
+    }),
+  );
+
+  // Hides artifacts from the Artifacts list, or brings them back with `archived: false`; republishing restores one.
+  app.post(
+    '/api/chats/:id/artifacts/archive',
+    authed<{ Params: { id: string } }>(deps.registry, async (req, reply) => {
+      const parsed = ArchiveBody.safeParse(req.body);
+      if (!parsed.success) {
+        return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
+      }
+      if (!(await knownChat(deps, reply, req.params.id))) return reply;
+      const known = await latestArtifacts(deps.records, req.params.id);
+      const unknown = parsed.data.artifactIds.filter((id) => !known.has(id));
+      if (unknown.length > 0) {
+        return reply.code(404).send({ error: 'artifact_not_found', artifactIds: unknown });
+      }
+      setArchived(
+        deps.artifactsDir,
+        req.params.id,
+        parsed.data.artifactIds,
+        parsed.data.archived,
+        (id) => known.get(id)!.updatedAt,
+      );
+      return reply
+        .code(200)
+        .send({ ok: true, artifactIds: parsed.data.artifactIds, archived: parsed.data.archived });
+    }),
+  );
+}

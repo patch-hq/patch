@@ -25,7 +25,6 @@ import { encode, type WireEvent, WIRE_PROTOCOL_VERSION } from '@patch/wire';
 import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
 import { Registry } from '../src/registry.js';
 import { PresenceTracker } from '../src/presence.js';
-import { ChatRegistry } from '../src/chat-registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
 import { connectSocket, newHub, newPieces } from './helpers/new-hub.js';
 
@@ -58,7 +57,6 @@ describe('WsHub — onConnect low-level edge cases', () => {
       registry,
       presence: new PresenceTracker(),
       hostLink: new InProcessHostLink(),
-      chatRegistry: new ChatRegistry(),
       idGenerator: () => 'id-1',
       helloTimeoutMs: 60_000,
     });
@@ -76,7 +74,6 @@ describe('WsHub — onConnect low-level edge cases', () => {
       registry,
       presence: new PresenceTracker(),
       hostLink: new InProcessHostLink(),
-      chatRegistry: new ChatRegistry(),
       idGenerator: () => 'id-1',
       helloTimeoutMs: 60_000,
     });
@@ -93,7 +90,6 @@ describe('WsHub — onConnect low-level edge cases', () => {
       registry,
       presence: new PresenceTracker(),
       hostLink: new InProcessHostLink(),
-      chatRegistry: new ChatRegistry(),
       idGenerator: () => 'id-1',
       helloTimeoutMs: 60_000,
     });
@@ -130,7 +126,6 @@ describe('WsHub — handleHello edge cases needing direct construction', () => {
       registry,
       presence: new PresenceTracker(),
       hostLink: new InProcessHostLink(),
-      chatRegistry: new ChatRegistry(),
       idGenerator: () => 'id-1',
       nowSec: () => {
         calls += 1;
@@ -175,7 +170,6 @@ describe('WsHub — handleHello edge cases needing direct construction', () => {
       registry,
       presence: new PresenceTracker(),
       hostLink: new InProcessHostLink(),
-      chatRegistry: new ChatRegistry(),
       idGenerator: () => 'id-1',
     });
     const stranger = new FakeSocket();
@@ -237,7 +231,6 @@ describe('WsHub — handleHello edge cases needing direct construction', () => {
       registry,
       presence: new PresenceTracker(),
       hostLink: new InProcessHostLink(),
-      chatRegistry: new ChatRegistry(),
       idGenerator: () => 'id-1',
       helloTimeoutMs: 60_000,
     });
@@ -281,7 +274,6 @@ describe('WsHub — handleHello edge cases needing direct construction', () => {
       registry,
       presence,
       hostLink: new InProcessHostLink(),
-      chatRegistry: new ChatRegistry(),
       idGenerator: () => 'id-1',
       helloTimeoutMs: 60_000,
     });
@@ -328,7 +320,6 @@ describe('WsHub — handleHello edge cases needing direct construction', () => {
       registry,
       presence: new PresenceTracker(),
       hostLink: new InProcessHostLink(),
-      chatRegistry: new ChatRegistry(),
       idGenerator: () => 'id-1',
       helloTimeoutMs: 60_000,
     });
@@ -377,7 +368,6 @@ describe('WsHub — fragmented (array) raw message payload on a surface socket',
       registry,
       presence: new PresenceTracker(),
       hostLink,
-      chatRegistry: new ChatRegistry(),
       idGenerator: () => 'id-1',
       helloTimeoutMs: 60_000,
     });
@@ -426,7 +416,6 @@ describe('WsHub — host frame forSurfaceId success path', () => {
       registry,
       presence: new PresenceTracker(),
       hostLink: new InProcessHostLink(),
-      chatRegistry: new ChatRegistry(),
       idGenerator: () => 'id-1',
     });
     const sent: unknown[] = [];
@@ -465,7 +454,6 @@ describe('WsHub — shutdown() defensive catch branch', () => {
       registry,
       presence: new PresenceTracker(),
       hostLink: new InProcessHostLink(),
-      chatRegistry: new ChatRegistry(),
       idGenerator: () => 'id-1',
     });
     const fakeConn = {
@@ -504,7 +492,6 @@ describe('WsHub — drained-buffer loop stops once state leaves authed mid-drain
       registry,
       presence: new PresenceTracker(),
       hostLink,
-      chatRegistry: new ChatRegistry(),
       idGenerator: () => 'id-1',
       helloTimeoutMs: 60_000,
     });
@@ -563,7 +550,6 @@ describe('WsHub — terminateSurface defensive catch branches', () => {
       registry,
       presence,
       hostLink: new InProcessHostLink(),
-      chatRegistry: new ChatRegistry(),
       idGenerator: () => 'id-1',
     });
     const fakeConn = {

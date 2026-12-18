@@ -18,8 +18,8 @@ describe('artifact sign-in page (browser)', () => {
     registry.bootstrapAccount({ keypair: user });
     const hostLink = new InProcessHostLink();
     const built = await buildAll({ logger: false, registry, hostLink });
-    hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/tmp/chat' });
-    hostLink.emit({
+    await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/tmp/chat' });
+    await hostLink.emit({
       type: 'patch.artifact.publish_request',
       requestId: 'r1',
       chatId: 'c1',

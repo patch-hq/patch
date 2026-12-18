@@ -161,8 +161,8 @@ async function setup() {
     put: { id?: string; file: string; text: string }[],
     del: string[] = [],
   ) => hostLink.emit({ type: 'host.memory_up', hostId, project, put, del } as WireEvent, hostId);
-  const sync = (hostId: string, since: number, scope?: string) =>
-    hostLink.emit(
+  const sync = async (hostId: string, since: number, scope?: string) =>
+    await hostLink.emit(
       { type: 'host.memory_sync', hostId, since, ...(scope ? { scope } : {}) } as WireEvent,
       hostId,
     );
@@ -173,7 +173,7 @@ describe('memories over the host link and REST', () => {
   it('writes a file one host found to every linked host, naming where it came from', async () => {
     const { built, call, changesTo, up } = await setup();
     try {
-      up('d1', 'p/x', [{ file: 'a.md', text: file('project', 'hello', 'a') }]);
+      await up('d1', 'p/x', [{ file: 'a.md', text: file('project', 'hello', 'a') }]);
       for (const hostId of ['d1', 'h2']) {
         const [event] = changesTo(hostId);
         expect(event?.entries[0]).toMatchObject({
@@ -192,14 +192,14 @@ describe('memories over the host link and REST', () => {
   it('sends a host only what changed after the position it names, in batches that end', async () => {
     const { built, changesTo, up, sync } = await setup();
     try {
-      up('d1', 'p/x', [{ file: 'a.md', text: file('project', '1', 'a') }]);
+      await up('d1', 'p/x', [{ file: 'a.md', text: file('project', '1', 'a') }]);
       const after = changesTo('h2')[0]!.seq;
-      up('d1', 'p/x', [{ file: 'b.md', text: file('project', '2', 'b') }]);
-      sync('h2', after);
+      await up('d1', 'p/x', [{ file: 'b.md', text: file('project', '2', 'b') }]);
+      await sync('h2', after);
       const reply = changesTo('h2').at(-1)!;
       expect(reply.entries.map((e) => e.file)).toEqual(['b.md']);
       expect(reply.done).toBe(true);
-      sync('h2', 0, 'p/x');
+      await sync('h2', 0, 'p/x');
       expect(changesTo('h2').at(-1)).toMatchObject({ scope: 'p/x', done: true });
       expect(changesTo('h2').at(-1)!.entries).toHaveLength(2);
     } finally {
@@ -210,7 +210,7 @@ describe('memories over the host link and REST', () => {
   it('edits and deletes from a surface, each reaching the hosts', async () => {
     const { built, call, changesTo, up } = await setup();
     try {
-      up('d1', 'p/x', [{ file: 'a.md', text: file('project', 'old', 'a') }]);
+      await up('d1', 'p/x', [{ file: 'a.md', text: file('project', 'old', 'a') }]);
       const id = changesTo('h2')[0]!.entries[0]!.id;
       expect((await call('PUT', `/api/memories/${id}`, { body: 'new' })).statusCode).toBe(200);
       expect(changesTo('h2').at(-1)!.entries[0]!.text).toContain('new');

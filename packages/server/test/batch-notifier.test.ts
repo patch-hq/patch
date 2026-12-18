@@ -7,7 +7,8 @@ import { join } from 'node:path';
 import pino from 'pino';
 import type { NotifyEvent, WireEvent } from '@patch/wire';
 import { BATCH_NOTIFY_CHAT_ID, SPECIAL_THREAD_IDS } from '@patch/wire';
-import { ChatRegistry } from '../src/chat-registry.js';
+import type { ChatState } from '../src/chat-state.js';
+import { stateRig } from './helpers/chat-state-rig.js';
 import { BatchStore } from '../src/batch/store.js';
 import { BatchNotifier } from '../src/notifications/batch.js';
 import type { NotificationRouter, RouteOptions } from '../src/notifications/router.js';
@@ -48,7 +49,7 @@ interface Routed {
 
 describe('BatchNotifier', () => {
   let dir: string;
-  let chats: ChatRegistry;
+  let chats: ChatState;
   let store: BatchStore;
   let notifier: BatchNotifier;
   let routed: Routed[];
@@ -56,10 +57,10 @@ describe('BatchNotifier', () => {
   let enabled: boolean;
   let pendingTimers: { cb: () => void; ms: number }[];
 
-  beforeEach(() => {
+  beforeEach(async () => {
     dir = mkdtempSync(join(tmpdir(), 'patch-batch-notifier-'));
     enabled = true;
-    chats = new ChatRegistry({ logger });
+    chats = (await stateRig({ logger })).state;
     hostFacts = createHostFacts();
     store = new BatchStore({ dataDir: dir, enabled: () => enabled, logger, nowMs: () => now });
     routed = [];
@@ -93,13 +94,19 @@ describe('BatchNotifier', () => {
 
   /** What production does: the registry's gate, then every reader sees the frame. */
   let hostFacts = createHostFacts();
-  function feed(event: WireEvent): void {
-    for (const f of hostFacts(event)) notifier.observe(chats.gate(f));
+  async function feed(event: WireEvent): Promise<void> {
+    const chatId = (event as { chatId?: string }).chatId;
+    if (chatId !== undefined) await chats.open(chatId);
+    for (const f of hostFacts(event)) {
+      const out = chats.gate(f);
+      await chats.settled();
+      await notifier.observe(out);
+    }
   }
 
-  function seedRunning(chatId: string): void {
-    feed(spawned(chatId));
-    feed(state(chatId, { activity: 'running' }));
+  async function seedRunning(chatId: string): Promise<void> {
+    await feed(spawned(chatId));
+    await feed(state(chatId, { activity: 'running' }));
   }
 
   /** Simulate the real timer firing at its scheduled time (the test has
@@ -110,39 +117,39 @@ describe('BatchNotifier', () => {
     due.cb();
   }
 
-  test('a user turn starting while a batch runs auto-joins its chat', () => {
+  test('a user turn starting while a batch runs auto-joins its chat', async () => {
     store.start({ type: 'time', minutes: 20 });
-    notifier.start();
-    seedRunning('c1');
+    await notifier.start();
+    await seedRunning('c1');
     expect(store.current()?.members).toEqual(['c1']);
   });
 
-  test('a machine-originated turn does not auto-join', () => {
+  test('a machine-originated turn does not auto-join', async () => {
     store.start({ type: 'time', minutes: 20 });
-    notifier.start();
-    feed(spawned('c1'));
-    feed(state('c1', { activity: 'running', turnOrigin: 'machine' }));
+    await notifier.start();
+    await feed(spawned('c1'));
+    await feed(state('c1', { activity: 'running', turnOrigin: 'machine' }));
     expect(store.current()?.members).toEqual([]);
   });
 
-  test('special threads never auto-join', () => {
+  test('special threads never auto-join', async () => {
     store.start({ type: 'time', minutes: 20 });
-    notifier.start();
-    feed(spawned(SPECIAL_THREAD_IDS.manager));
-    feed(state(SPECIAL_THREAD_IDS.manager, { activity: 'running' }));
+    await notifier.start();
+    await feed(spawned(SPECIAL_THREAD_IDS.manager));
+    await feed(state(SPECIAL_THREAD_IDS.manager, { activity: 'running' }));
     expect(store.current()?.members).toEqual([]);
   });
 
-  test('with no batch running, chat activity is a no-op', () => {
-    notifier.start();
-    seedRunning('c1');
+  test('with no batch running, chat activity is a no-op', async () => {
+    await notifier.start();
+    await seedRunning('c1');
     expect(store.current()).toBeNull();
   });
 
-  test('a "time" check-in fires the timer and notifies once, wherever the user is', () => {
+  test('a "time" check-in fires the timer and notifies once, wherever the user is', async () => {
     store.start({ type: 'time', minutes: 20 });
-    notifier.start();
-    seedRunning('c1');
+    await notifier.start();
+    await seedRunning('c1');
     now += 20 * 60_000;
     fireDueTimer();
     expect(store.current()?.checkedIn).toBe(true);
@@ -155,23 +162,23 @@ describe('BatchNotifier', () => {
     }
   });
 
-  test('an "all-done" batch checks in the moment every member is ready, without waiting for the timer', () => {
+  test('an "all-done" batch checks in the moment every member is ready, without waiting for the timer', async () => {
     store.start({ type: 'all-done' });
-    notifier.start();
-    seedRunning('c1');
-    seedRunning('c2');
-    feed(state('c1', { activity: 'idle' }));
+    await notifier.start();
+    await seedRunning('c1');
+    await seedRunning('c2');
+    await feed(state('c1', { activity: 'idle' }));
     expect(store.current()?.checkedIn).toBe(false); // c2 still running
-    feed(state('c2', { activity: 'idle' }));
+    await feed(state('c2', { activity: 'idle' }));
     expect(store.current()?.checkedIn).toBe(true);
     expect(routed).toHaveLength(1);
     expect(routed[0]?.event.message).toBe('Batch ready: 2 done, 0 still running');
   });
 
-  test('"when all done" never fires the timer-only path early if members are still running', () => {
+  test('"when all done" never fires the timer-only path early if members are still running', async () => {
     store.start({ type: 'all-done' });
-    notifier.start();
-    seedRunning('c1');
+    await notifier.start();
+    await seedRunning('c1');
     now += 10 * 60_000;
     expect(routed).toEqual([]);
     // Still armed for the 30-min cap.
@@ -200,92 +207,92 @@ describe('BatchNotifier', () => {
     expect(store.current()?.checkedIn).toBe(true);
   });
 
-  test('Check in now (BatchStore.checkIn directly) does not notify', () => {
+  test('Check in now (BatchStore.checkIn directly) does not notify', async () => {
     store.start({ type: 'time', minutes: 20 });
-    notifier.start();
-    seedRunning('c1');
+    await notifier.start();
+    await seedRunning('c1');
     store.checkIn();
-    notifier.recomputeTriggers();
+    await notifier.recomputeTriggers();
     expect(routed).toEqual([]);
     expect(store.current()?.checkedIn).toBe(true);
   });
 
-  test('the batch ends once every ready member has been opened; a still-running one rolls over', () => {
+  test('the batch ends once every ready member has been opened; a still-running one rolls over', async () => {
     store.start({ type: 'time', minutes: 20 });
-    notifier.start();
-    seedRunning('done1');
-    seedRunning('running1');
-    feed(state('done1', { activity: 'idle' }));
+    await notifier.start();
+    await seedRunning('done1');
+    await seedRunning('running1');
+    await feed(state('done1', { activity: 'idle' }));
     store.checkIn();
     store.markOpened('done1');
-    notifier.recomputeTriggers();
+    await notifier.recomputeTriggers();
     expect(store.current()).toBeNull();
     expect(store.carryoverMembers()).toEqual(['running1']);
   });
 
-  test('the batch does not end while a ready member remains unopened', () => {
+  test('the batch does not end while a ready member remains unopened', async () => {
     store.start({ type: 'time', minutes: 20 });
-    notifier.start();
-    seedRunning('c1');
-    feed(state('c1', { activity: 'idle' }));
+    await notifier.start();
+    await seedRunning('c1');
+    await feed(state('c1', { activity: 'idle' }));
     store.checkIn();
-    notifier.recomputeTriggers();
+    await notifier.recomputeTriggers();
     expect(store.current()).not.toBeNull();
   });
-  test('an archived member leaves the batch and no longer blocks the ending', () => {
+  test('an archived member leaves the batch and no longer blocks the ending', async () => {
     store.start({ type: 'time', minutes: 20 });
-    notifier.start();
-    seedRunning('c1');
-    seedRunning('c2');
-    feed(state('c1', { activity: 'idle' }));
-    feed(state('c2', { activity: 'idle' }));
+    await notifier.start();
+    await seedRunning('c1');
+    await seedRunning('c2');
+    await feed(state('c1', { activity: 'idle' }));
+    await feed(state('c2', { activity: 'idle' }));
     store.checkIn();
-    feed(state('c2', { activity: 'idle', status: 'archived' }));
+    await feed(state('c2', { activity: 'idle', status: 'archived' }));
     expect(store.current()?.members).toEqual(['c1']);
     store.markOpened('c1');
-    notifier.recomputeTriggers();
+    await notifier.recomputeTriggers();
     expect(store.current()).toBeNull();
   });
 
-  test('an archived chat does not auto-join the batch', () => {
-    feed(spawned('c3'));
-    feed(state('c3', { status: 'archived' }));
+  test('an archived chat does not auto-join the batch', async () => {
+    await feed(spawned('c3'));
+    await feed(state('c3', { status: 'archived' }));
     store.start({ type: 'time', minutes: 20 });
-    feed(state('c3', { activity: 'running', status: 'archived' }));
+    await feed(state('c3', { activity: 'running', status: 'archived' }));
     expect(store.current()?.members).toEqual([]);
   });
 
-  test('hidden and snoozed chats never join, and one that becomes so leaves', () => {
+  test('hidden and snoozed chats never join, and one that becomes so leaves', async () => {
     store.start({ type: 'time', minutes: 20 });
-    notifier.start();
-    feed(spawned('h'));
-    feed(state('h', { activity: 'running', hidden: true }));
-    feed(spawned('z'));
-    feed(state('z', { activity: 'running', snoozedUntil: Date.now() + 60_000 }));
+    await notifier.start();
+    await feed(spawned('h'));
+    await feed(state('h', { activity: 'running', hidden: true }));
+    await feed(spawned('z'));
+    await feed(state('z', { activity: 'running', snoozedUntil: Date.now() + 60_000 }));
     expect(store.current()?.members).toEqual([]);
 
-    seedRunning('c1');
-    seedRunning('c2');
-    feed(state('c1', { activity: 'running', hidden: true }));
-    feed(state('c2', { activity: 'running', snoozedUntil: Date.now() + 60_000 }));
+    await seedRunning('c1');
+    await seedRunning('c2');
+    await feed(state('c1', { activity: 'running', hidden: true }));
+    await feed(state('c2', { activity: 'running', snoozedUntil: Date.now() + 60_000 }));
     expect(store.current()?.members).toEqual([]);
   });
 
-  test('turning the switch off ends a running batch and drops carry-over', () => {
+  test('turning the switch off ends a running batch and drops carry-over', async () => {
     store.start({ type: 'time', minutes: 20 });
-    notifier.start();
-    seedRunning('c1');
+    await notifier.start();
+    await seedRunning('c1');
     enabled = false;
-    notifier.recomputeTriggers();
+    await notifier.recomputeTriggers();
     expect(store.current()).toBeNull();
     expect(store.carryoverMembers()).toEqual([]);
     expect(pendingTimers).toHaveLength(0);
   });
 
-  test('a batch restored on boot with the switch off is ended', () => {
+  test('a batch restored on boot with the switch off is ended', async () => {
     store.start({ type: 'time', minutes: 20 });
     enabled = false;
-    notifier.start();
+    await notifier.start();
     expect(store.current()).toBeNull();
   });
 });

@@ -17,7 +17,7 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import jsonata from 'jsonata';
-import { decodeTime, ulid } from 'ulid';
+import { decodeTime, monotonicFactory } from 'ulid';
 import type { Logger } from 'pino';
 import {
   WEBHOOK_REQUEST_DEFAULT_LIMIT,
@@ -75,6 +75,8 @@ function payloadOf(r: WebhookRequest): unknown {
 }
 
 export class RequestLog {
+  /** Requests that land in the same millisecond keep their arrival order. */
+  private readonly nextUlid = monotonicFactory();
   private readonly dir: string;
   private timer: NodeJS.Timeout | undefined;
 
@@ -110,7 +112,7 @@ export class RequestLog {
     if (!ADDRESS_ID_REGEX.test(input.addressId)) throw new Error('invalid address id');
     const text = input.raw.toString('utf8');
     const entry: WebhookRequest = {
-      id: `r_${ulid(input.at)}`,
+      id: `r_${this.nextUlid(input.at)}`,
       addressId: input.addressId,
       at: input.at,
       outcome: input.outcome,

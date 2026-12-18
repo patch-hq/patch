@@ -2,15 +2,16 @@
 // named by id or as every chat a query selects. Each chat goes through the
 // same `chat-lifecycle` action the single-chat routes use, so a chat is
 // skipped here for exactly the reasons it is refused there.
-import type {
-  BulkAction,
-  BulkRequest,
-  BulkResponse,
-  BulkSkipReason,
-  BulkTarget,
-  BulkTotalMismatch,
+import {
+  CHAT_QUERY_MAX_LIMIT,
+  type BulkAction,
+  type BulkRequest,
+  type BulkResponse,
+  type BulkSkipReason,
+  type BulkTarget,
+  type BulkTotalMismatch,
 } from '@patch/wire';
-import type { ChatSummary } from './chat-registry.js';
+import type { ChatSummary } from './chat-summary.js';
 import {
   archiveChat,
   deleteChat,
@@ -19,13 +20,23 @@ import {
   type LifecycleDeps,
   type Refusal,
 } from './chat-lifecycle.js';
-import { resolveQuery, type QueryDeps } from './chat-query-run.js';
+import type { ChatState } from './chat-state.js';
+import { runQuery, type QueryDeps } from './chat-query-run.js';
 
-export type BulkDeps = LifecycleDeps & QueryDeps;
+/** The most chats one bulk action acts on; a query that selects more is refused, never half done. */
+export const BULK_MAX = 1000;
+
+export type BulkDeps = LifecycleDeps & QueryDeps & { chatState: Pick<ChatState, 'withReadSeq'> };
 
 export type BulkOutcome =
   | { status: 200; body: BulkResponse }
-  | { status: 409; body: BulkTotalMismatch };
+  | { status: 409; body: BulkTotalMismatch }
+  | { status: 400; body: TooManyChats };
+
+export interface TooManyChats {
+  error: 'too_many_chats';
+  max: number;
+}
 
 /** Whether the action has anything to do for a chat in its current state. */
 function appliesTo(action: BulkAction, c: ChatSummary): boolean {
@@ -50,7 +61,7 @@ function act(
   action: BulkAction,
   surfaceId: string,
   chatId: string,
-): Refusal | null {
+): Promise<Refusal | null> {
   switch (action) {
     case 'archive':
       return archiveChat(deps, surfaceId, chatId, true);
@@ -71,19 +82,34 @@ function act(
  * The chats a target names. A query target acts only if it still selects the
  * number of chats the user was shown (`expectedTotal`, counted before `except`
  * is taken out), so a chat that moved into the section meanwhile is never acted
- * on unseen.
+ * on unseen. A query that selects more than BULK_MAX is refused.
  */
 export async function resolveTarget(
   deps: QueryDeps,
   target: BulkTarget,
-): Promise<{ ids: string[] } | { mismatch: BulkTotalMismatch }> {
+): Promise<{ ids: string[] } | { mismatch: BulkTotalMismatch } | { tooMany: TooManyChats }> {
   if ('ids' in target) return { ids: [...new Set(target.ids)] };
-  const { rows } = resolveQuery(deps, target.query);
-  if (rows.length !== target.expectedTotal) {
-    return { mismatch: { error: 'total_changed', total: rows.length } };
+  const counted = await runQuery(deps, target.query, { limit: 0 });
+  if ('error' in counted) throw new Error(counted.error);
+  if (counted.total !== target.expectedTotal) {
+    return { mismatch: { error: 'total_changed', total: counted.total } };
+  }
+  if (counted.total > BULK_MAX || counted.totalCapped) {
+    return { tooMany: { error: 'too_many_chats', max: BULK_MAX } };
   }
   const except = new Set(target.except);
-  return { ids: rows.map((c) => c.chatId).filter((id) => !except.has(id)) };
+  const ids: string[] = [];
+  let cursor: string | undefined;
+  do {
+    const page = await runQuery(deps, target.query, {
+      limit: CHAT_QUERY_MAX_LIMIT,
+      ...(cursor === undefined ? {} : { cursor }),
+    });
+    if ('error' in page) throw new Error(page.error);
+    ids.push(...page.chats.map((c) => c.chatId).filter((id) => !except.has(id)));
+    cursor = page.nextCursor ?? undefined;
+  } while (cursor !== undefined);
+  return { ids };
 }
 
 export async function runBulk(
@@ -94,6 +120,7 @@ export async function runBulk(
   const { action, target } = request;
   const resolved = await resolveTarget(deps, target);
   if ('mismatch' in resolved) return { status: 409, body: resolved.mismatch };
+  if ('tooMany' in resolved) return { status: 400, body: resolved.tooMany };
   const { ids } = resolved;
   let done = 0;
   const skipped: BulkResponse['skipped'] = [];
@@ -101,13 +128,13 @@ export async function runBulk(
     skipped.push({ chatId, reason });
   };
   for (const chatId of ids) {
-    const row = deps.chatRegistry.get(chatId);
+    const row = await deps.store.roster.get(chatId);
     if (row === undefined) {
       skip(chatId, 'unknown_chat');
     } else if (!appliesTo(action, row)) {
       skip(chatId, 'not_applicable');
     } else {
-      const refusal = act(deps, action, surfaceId, chatId);
+      const refusal = await act(deps, action, surfaceId, chatId);
       if (refusal === null) done += 1;
       else skip(chatId, refusal.reason);
     }

@@ -51,6 +51,69 @@ export function localTarget(env) {
   return { host, port: Number(env.PORT) };
 }
 
+export const MIGRATION_STALL_MS = 600_000;
+
+/** One GET of /api/healthz on the server's own machine: the parsed body, or null when nothing answers. */
+export function readHealth(target) {
+  return new Promise((resolve) => {
+    const req = request(
+      { ...target, path: '/api/healthz', method: 'GET', timeout: 5_000 },
+      (res) => {
+        let s = '';
+        res.on('data', (d) => (s += d));
+        res.on('end', () => {
+          try {
+            resolve(JSON.parse(s));
+          } catch {
+            resolve(null);
+          }
+        });
+      },
+    );
+    req.on('timeout', () => req.destroy());
+    req.on('error', () => resolve(null));
+    req.end();
+  });
+}
+
+/**
+ * Waits while the server is moving its records onto the database (it answers /api/healthz with `migrating` and
+ * nothing else), for as long as its progress advances. Resolves once it is serving; rejects if the progress
+ * stood still for `stallMs`. `health`, `now` and `sleep` are replaced in tests.
+ */
+export async function waitUntilServing(
+  target,
+  {
+    stallMs = MIGRATION_STALL_MS,
+    health = readHealth,
+    now = Date.now,
+    sleep = (ms) => new Promise((r) => setTimeout(r, ms)),
+    log = (m) => console.log(m),
+  } = {},
+) {
+  let last = null;
+  let changedAt = now();
+  for (;;) {
+    const body = await health(target);
+    const m = body?.migrating;
+    if (!m) return;
+    const token = [m.phase, m.chatsDone, m.chatsTotal, m.tick].join(':');
+    if (token !== last) {
+      if (last === null || last.split(':')[0] !== m.phase)
+        log(
+          `open check: waiting for the server to migrate records (${m.phase}: ${m.chatsDone} of ${m.chatsTotal})`,
+        );
+      last = token;
+      changedAt = now();
+    } else if (now() - changedAt >= stallMs) {
+      throw new Error(
+        `the server is migrating records but made no progress for ${Math.round(stallMs / 1000)}s (${token})`,
+      );
+    }
+    await sleep(1_000);
+  }
+}
+
 function mintCredential(target, adminToken) {
   const body = JSON.stringify({ label: CHECK_LABEL });
   return new Promise((resolve, reject) => {
@@ -167,6 +230,14 @@ async function main() {
     cannot(
       'no entrance to load: set PATCH_PUBLIC_URL (and PATCH_OPEN_CHECK_URLS for others) in server.env',
     );
+
+  try {
+    await waitUntilServing(localTarget(process.env), {
+      stallMs: Number(process.env.PATCH_MIGRATION_STALL_SECONDS ?? 600) * 1000,
+    });
+  } catch (e) {
+    return cannot(e.message);
+  }
 
   const tokenFile = join(home, 'data', 'local-admin.token');
   if (!existsSync(tokenFile)) cannot(`${tokenFile} does not exist`);

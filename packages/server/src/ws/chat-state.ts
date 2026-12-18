@@ -1,12 +1,12 @@
 import type { WireEvent } from '@patch/wire';
 import type { Logger } from 'pino';
 import type { SurfaceConnections } from '../areas/connections.js';
-import type { ChatRegistry } from '../chat-registry.js';
+import type { ChatState } from '../chat-state.js';
 import type { HostLink } from '../host-link.js';
 
 export interface ChatStateDeps {
   logger: Logger;
-  chatRegistry: Pick<ChatRegistry, 'get'>;
+  chatState: Pick<ChatState, 'open'>;
   hostLink: Pick<HostLink, 'send'>;
   connections: Pick<SurfaceConnections, 'sendToAll'>;
 }
@@ -21,8 +21,8 @@ export class ChatStateRelay {
   }
 
   /** Relay a Continue to the chat's host, only for a chat the server reads as Failed. The host decides from its own state. */
-  forwardContinue(chatId: string, surfaceId: string): boolean {
-    const state = this.deps.chatRegistry.get(chatId)?.chatStatus?.state;
+  async forwardContinue(chatId: string, surfaceId: string): Promise<boolean> {
+    const state = (await this.deps.chatState.open(chatId))?.chatStatus?.state;
     if (state !== 'failed') {
       this.deps.logger.info({ chatId, state }, 'continue: the chat has not failed; dropped');
       return false;

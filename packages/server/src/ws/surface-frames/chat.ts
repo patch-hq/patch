@@ -2,8 +2,8 @@ import { type WireEvent } from '@patch/wire';
 import type { Logger } from 'pino';
 import type { ConnectedSurface, SurfaceConnections } from '../../areas/connections.js';
 import type { ActivityLog } from '../../activity-log.js';
-import type { ChatLogStore } from '../../chat-log-store.js';
-import type { ChatRegistry } from '../../chat-registry.js';
+import type { ChatState } from '../../chat-state.js';
+import type { RecordStore } from '../../record-store.js';
 import type { ComposerDraftStore } from '../../composer-drafts.js';
 import type { HostLink } from '../../host-link.js';
 import type { PresenceTracker } from '../../presence.js';
@@ -24,8 +24,8 @@ const LIVE_CHAT_REQUESTS: ReadonlySet<string> = new Set([
 
 export interface ChatFrameDeps {
   hostLink: Pick<HostLink, 'send' | 'hostId'>;
-  chatRegistry: Pick<ChatRegistry, 'get' | 'stateEventFor'>;
-  chatLogStore?: Pick<ChatLogStore, 'forkPoint'>;
+  chatState: Pick<ChatState, 'open' | 'stateEventFor'>;
+  records: Pick<RecordStore, 'forkPoint'>;
   composerDrafts?: Pick<ComposerDraftStore, 'get' | 'clear'>;
   onUserInput?: (chatId: string) => Promise<void>;
   serverQueue?: Pick<
@@ -36,7 +36,7 @@ export interface ChatFrameDeps {
   activity?: Pick<ActivityLog, 'recordFocus'>;
   connections: Pick<SurfaceConnections, 'sendToSurface'>;
   hostPresence: Pick<HostPresence, 'noteUnanswered'>;
-  chatState: Pick<ChatStateRelay, 'forwardContinue'>;
+  chatRelay: Pick<ChatStateRelay, 'forwardContinue'>;
   idGenerator: () => string;
   tasks?: Pick<TaskStore, 'apply'>;
 }
@@ -83,10 +83,10 @@ export function chatFrames(deps: ChatFrameDeps): FrameTable {
    * A message held for this chat's host expired while no surface was connected to
    * be told (spec/12 § Host-offline UX): the surface that opens the chat is told now.
    */
-  const tellHeldExpired = (conn: ConnectedSurface, chatId: string): void => {
-    const status = deps.chatRegistry.get(chatId)?.chatStatus;
+  const tellHeldExpired = async (conn: ConnectedSurface, chatId: string): Promise<void> => {
+    const status = (await deps.chatState.open(chatId))?.chatStatus;
     if (status?.state !== 'failed' || status.reason !== 'held_message_expired') return;
-    const state = deps.chatRegistry.stateEventFor(chatId);
+    const state = deps.chatState.stateEventFor(chatId);
     if (state) deps.connections.sendToSurface(conn.surfaceId, state);
     deps.connections.sendToSurface(conn.surfaceId, {
       type: 'chat.error',
@@ -96,12 +96,13 @@ export function chatFrames(deps: ChatFrameDeps): FrameTable {
   };
 
   /** Hand a chat request to its host; a stop or change that did not reach it is said to whoever pressed it. */
-  const relayChatRequest = (
+  const relayChatRequest = async (
     event: Extract<WireEvent, { type: ChatRequestType }>,
     conn: ConnectedSurface,
-  ): void => {
+  ): Promise<void> => {
     if ('chatId' in event && typeof event.chatId === 'string') {
       conn.watchedChats.add(event.chatId);
+      await deps.chatState.open(event.chatId);
     }
     const went = deps.hostLink.send(conn.surfaceId, event);
     if (!('chatId' in event) || typeof event.chatId !== 'string') return;
@@ -120,12 +121,12 @@ export function chatFrames(deps: ChatFrameDeps): FrameTable {
     }
     // Handed to a socket that may be dead: nothing answers a stop, so it is
     // remembered until the host speaks again, or is found to be away.
-    const host = deps.chatRegistry.get(event.chatId)?.hostId ?? deps.hostLink.hostId();
+    const host = (await deps.chatState.open(event.chatId))?.hostId ?? deps.hostLink.hostId();
     if (host !== null) deps.hostPresence.noteUnanswered(host, conn.surfaceId, event.chatId);
   };
 
   return {
-    'chat.focus_change': (event, conn) => {
+    'chat.focus_change': async (event, conn) => {
       deps.presence.setFocus(conn.accountId, conn.surfaceId, event.chatId);
       deps.activity?.recordFocus(conn.surfaceId, event.chatId);
       if (event.chatId === null) {
@@ -135,10 +136,10 @@ export function chatFrames(deps: ChatFrameDeps): FrameTable {
         for (const chatId of conn.followedChats ?? []) conn.watchedChats.add(chatId);
       } else {
         conn.watchedChats.add(event.chatId);
-        tellHeldExpired(conn, event.chatId);
       }
       // Stamped with the originating surface so the host can re-target that surface's open voice session.
       deps.hostLink.send(conn.surfaceId, { ...event, forSurfaceId: conn.surfaceId });
+      if (event.chatId !== null) await tellHeldExpired(conn, event.chatId);
     },
     'chat.input': (event, conn, log) => {
       // A focus signal too: the surface clearly cares about this chat.
@@ -180,24 +181,23 @@ export function chatFrames(deps: ChatFrameDeps): FrameTable {
       conn.watchedChats.add(chatId);
       deps.hostLink.send(conn.surfaceId, { ...forHost, chatId });
     },
-    ...rows(['chat.fork_request', 'chat.side_request'], (event, conn, log) => {
+    ...rows(['chat.fork_request', 'chat.side_request'], async (event, conn, log) => {
       // The fork point comes from the server's record of the chat, never the
       // host's log (spec/04 § Forking); one the surface sent is replaced.
       const { forkPoint: _sent, ...request } = event;
       void _sent;
-      const row = deps.chatRegistry.get(event.chatId);
+      const row = await deps.chatState.open(event.chatId);
       const branchId =
         event.type === 'chat.side_request'
           ? (event.branchId ?? row?.activeBranchId ?? undefined)
           : (row?.activeBranchId ?? undefined);
-      const point =
-        deps.chatLogStore?.forkPoint(
-          event.chatId,
-          branchId !== undefined ? { branches: row?.branches ?? [], branchId } : undefined,
-          event.seq,
-          event.type === 'chat.fork_request' ? 'edit' : 'side',
-          row?.model,
-        ) ?? null;
+      const point = await deps.records.forkPoint(
+        event.chatId,
+        branchId !== undefined ? { branches: row?.branches ?? [], branchId } : undefined,
+        event.seq,
+        event.type === 'chat.fork_request' ? 'edit' : 'side',
+        row?.model,
+      );
       if (point === null) {
         log.warn(
           { chatId: event.chatId, seq: event.seq, type: event.type },
@@ -220,14 +220,14 @@ export function chatFrames(deps: ChatFrameDeps): FrameTable {
     }),
     'chat.permission_response': (event, conn, log) => relayToHost(conn, event, log),
     'chat.continue_request': (event, conn) => {
-      deps.chatState.forwardContinue(event.chatId, conn.surfaceId);
+      void deps.chatRelay.forwardContinue(event.chatId, conn.surfaceId);
     },
     'chat.stop_request': (event, conn) => {
       // A person's Stop ends the turn they were watching; what an agent or the host
       // had queued behind it would start the moment it settles, and Stop would
       // look like it did nothing.
       deps.serverQueue?.dropMachine(event.chatId);
-      relayChatRequest(event, conn);
+      return relayChatRequest(event, conn);
     },
     ...rows(CHAT_REQUEST_TYPES, relayChatRequest),
   };
@@ -275,36 +275,3 @@ const CHAT_REQUEST_TYPES = [
 ] as const;
 
 type ChatRequestType = (typeof CHAT_REQUEST_TYPES)[number] | 'chat.stop_request';
-
-/**
- * The server's queue holds every waiting message (spec/04 § Message queueing) and
- * answers the controls for them itself. One it no longer holds has already been
- * handed to the host, which has no queue to ask.
- */
-export function queueFrames(deps: Pick<ChatFrameDeps, 'serverQueue'>): FrameTable {
-  const queue = deps.serverQueue;
-  if (!queue) return {};
-  return {
-    'chat.unqueue_request': (event, conn) => {
-      if (!queue.unqueue(event.chatId, event.localId) && !queue.passToHost(event, conn.surfaceId)) {
-        queue.refuse('unqueue', event.chatId, event.localId, conn.surfaceId);
-      }
-    },
-    'chat.edit_queued_request': (event, conn) => {
-      if (
-        !queue.edit(event.chatId, event.localId, event.message) &&
-        !queue.passToHost(event, conn.surfaceId)
-      ) {
-        queue.refuse('edit', event.chatId, event.localId, conn.surfaceId);
-      }
-    },
-    'chat.promote_request': (event, conn) => {
-      if (
-        !queue.promote(event.chatId, event.localId, conn.surfaceId) &&
-        !queue.passToHost(event, conn.surfaceId)
-      ) {
-        queue.refuse('promote', event.chatId, event.localId, conn.surfaceId);
-      }
-    },
-  };
-}

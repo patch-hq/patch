@@ -1,7 +1,7 @@
 import { HOST_OUTBOX_EVENT_TYPES, isOutboxEvent, type WireEvent } from '@patch/wire';
 import type { Logger } from 'pino';
-import type { ChatLogStore } from './chat-log-store.js';
-import type { ChatRegistry } from './chat-registry.js';
+import type { ChatState } from './chat-state.js';
+import type { RecordStore } from './record-store.js';
 import type { HostLink } from './host-link.js';
 import { IngressReader } from './wire-ingress.js';
 
@@ -13,45 +13,50 @@ import { IngressReader } from './wire-ingress.js';
  */
 export function attachRecordImport(
   hostLink: Pick<HostLink, 'onEvent' | 'sendTo'>,
-  chatLogStore: ChatLogStore,
-  chatRegistry: Pick<ChatRegistry, 'setMessageCount'>,
+  records: Pick<RecordStore, 'append' | 'noteParent' | 'messageCount'>,
+  chatState: Pick<ChatState, 'setMessageCount'>,
   log: Logger,
 ): void {
   const importReader = new IngressReader(log, { from: 'record import' });
   const delegateReader = new IngressReader(log, { from: 'delegate entry' });
 
-  hostLink.onEvent((event, fromHostId) => {
-    if (event.type !== 'host.record_import') return;
+  /** Settles once the entries are in the record, so a failure to keep them reaches the link. */
+  const importHistory = async (
+    event: Extract<WireEvent, { type: 'host.record_import' }>,
+    fromHostId: string | null,
+  ): Promise<void> => {
     // A subagent's record is kept against its parent, so its transcript reads back through it.
-    if (event.parentChatId !== undefined) chatLogStore.noteParent(event.chatId, event.parentChatId);
+    if (event.parentChatId !== undefined)
+      await records.noteParent(event.chatId, event.parentChatId);
+    const entries: WireEvent[] = [];
     for (const inner of event.events) {
-      let parsed: WireEvent;
       try {
         const read = importReader.read(JSON.stringify(inner));
-        if (read === null) continue;
-        parsed = read;
+        if (read !== null) entries.push(read);
       } catch (err) {
         log.warn(
           { chatId: event.chatId, err: (err as Error).message },
           'record import: an event is not a valid frame; skipped',
         );
-        continue;
       }
-      chatLogStore.observe(parsed);
     }
-    const count = chatLogStore.messageCount(event.chatId);
-    if (count !== null) chatRegistry.setMessageCount(event.chatId, count);
+    await records.append(entries);
+    await chatState.setMessageCount(event.chatId, await records.messageCount(event.chatId));
     if (event.done && fromHostId !== null) {
       hostLink.sendTo(fromHostId, '_server', {
         type: 'host.record_import_ack',
         chatId: event.chatId,
       });
     }
-  });
+  };
+  hostLink.onEvent((event, fromHostId) =>
+    event.type === 'host.record_import' ? importHistory(event, fromHostId) : undefined,
+  );
 
   // The subagent is never listed: no index entry, no status, no search.
-  hostLink.onEvent((event) => {
-    if (event.type !== 'host.delegate_entry') return;
+  const keepDelegateEntry = async (
+    event: Extract<WireEvent, { type: 'host.delegate_entry' }>,
+  ): Promise<void> => {
     let inner: WireEvent;
     try {
       const read = delegateReader.read(JSON.stringify(event.event));
@@ -76,7 +81,10 @@ export function attachRecordImport(
       );
       return;
     }
-    chatLogStore.noteParent(chatId, event.parentChatId);
-    chatLogStore.observe(inner);
-  });
+    await records.noteParent(chatId, event.parentChatId);
+    await records.append([inner]);
+  };
+  hostLink.onEvent((event) =>
+    event.type === 'host.delegate_entry' ? keepDelegateEntry(event) : undefined,
+  );
 }

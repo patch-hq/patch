@@ -18,7 +18,8 @@ import type {
   WireEvent,
 } from '@patch/wire';
 import { goalSetOpen, SPECIAL_THREAD_IDS, spokenClock } from '@patch/wire';
-import type { ChatRegistry } from './chat-registry.js';
+import type { ChatState } from './chat-state.js';
+import { isSnoozedAt } from './roster.js';
 import { accountZone, type AccountSettings } from './settings.js';
 import { turnPhase, type TurnPhase } from './chat-status.js';
 
@@ -88,7 +89,7 @@ export type SendFinishedOutcome =
   | { outcome: 'refused'; reason: string };
 
 export interface ManagerFinishedDeps {
-  chats: ChatRegistry;
+  chats: Pick<ChatState, 'open' | 'held'>;
   settings: () => AccountSettings;
   /** The Manager's home host when it is online, else undefined. */
   managerHostId: () => string | undefined;
@@ -220,7 +221,7 @@ export class ManagerFinishedCollector {
   private isOff(): boolean {
     return (
       this.deps.settings().managerWake === 'off' ||
-      this.deps.chats.get(SPECIAL_THREAD_IDS.manager)?.disabled === true
+      this.deps.chats.held(SPECIAL_THREAD_IDS.manager)?.disabled === true
     );
   }
 
@@ -249,8 +250,15 @@ export class ManagerFinishedCollector {
     this.save();
   }
 
-  observe(event: WireEvent): void {
+  /** The Manager thread's row and the chats waiting are opened, so what is read of them next is read from their rows. */
+  private async openChats(extra: readonly string[] = []): Promise<void> {
+    const ids = [SPECIAL_THREAD_IDS.manager, ...this.pending, ...extra];
+    await Promise.all(ids.map((id) => this.deps.chats.open(id)));
+  }
+
+  async observe(event: WireEvent): Promise<void> {
     if (event.type !== 'chat.state') return;
+    await this.openChats([event.chatId]);
     this.observeState(event);
   }
 
@@ -301,7 +309,7 @@ export class ManagerFinishedCollector {
   }
 
   /** The Manager is told which chats the user has written to since it was told they finished; kept until it can be. */
-  private sendMovedOn(): void {
+  private async sendMovedOn(): Promise<void> {
     if (this.movedOn.size === 0) return;
     if (this.deps.managerHostId() === undefined) return;
     let zone: string;
@@ -315,8 +323,11 @@ export class ManagerFinishedCollector {
       return;
     }
     const now = this.now();
-    const lines = [...this.movedOn].flatMap(([chatId, wrote]) => {
-      const chat = this.deps.chats.get(chatId);
+    const rows = await Promise.all(
+      [...this.movedOn].map(([chatId]) => this.deps.chats.open(chatId)),
+    );
+    const lines = [...this.movedOn].flatMap(([chatId, wrote], i) => {
+      const chat = rows[i];
       if (!chat) return [];
       const name = (chat.name ?? basename(chat.folder)).replace(/\n/g, ' ');
       return [
@@ -344,11 +355,11 @@ export class ManagerFinishedCollector {
   }
 
   /** Told chats that are gone, or were told long ago, are no longer watched. */
-  private pruneTold(): void {
+  private async pruneTold(): Promise<void> {
     const cutoff = this.now() - TOLD_KEPT_MS;
     let changed = false;
-    for (const [chatId, at] of this.told) {
-      if (at < cutoff || this.deps.chats.get(chatId) === undefined) {
+    for (const [chatId, at] of [...this.told]) {
+      if (at < cutoff || (await this.deps.chats.open(chatId)) === undefined) {
         this.told.delete(chatId);
         changed = true;
       }
@@ -363,13 +374,13 @@ export class ManagerFinishedCollector {
    */
   private eligible(chatId: string): boolean {
     if (SPECIAL_IDS.has(chatId)) return false;
-    const chat = this.deps.chats.get(chatId);
+    const chat = this.deps.chats.held(chatId);
     if (!chat) return false;
     if (chat.status !== 'active') return false;
     // As the host last said: the registry's own activity is the server's verdict.
     const activity = this.lastActivity.get(chatId);
     if (activity === 'running' || activity === 'permission') return false;
-    if (this.deps.chats.isSnoozed(chat)) return false;
+    if (isSnoozedAt(chat, this.now())) return false;
     if (chat.hidden) return false;
     // A goal keeps the chat working on its own; it is not finished yet.
     if (goalSetOpen(chat.goalSet)) return false;
@@ -378,7 +389,7 @@ export class ManagerFinishedCollector {
 
   private toChat(chatId: string): ManagerFinishedChat | undefined {
     if (!this.eligible(chatId)) return undefined;
-    const chat = this.deps.chats.get(chatId)!;
+    const chat = this.deps.chats.held(chatId)!;
     const hostName = this.deps.hostName?.(chat.hostId);
     return {
       chatId,
@@ -504,13 +515,14 @@ export class ManagerFinishedCollector {
    * something finished. Each one: retries chats held back by a delivery in
    * flight, a failed one or an offline home host.
    */
-  tick(): boolean {
+  async tick(): Promise<boolean> {
+    await this.openChats();
     if (this.isOff()) {
       this.clearPending();
       return false;
     }
-    this.pruneTold();
-    this.sendMovedOn();
+    await this.pruneTold();
+    await this.sendMovedOn();
     const settings = this.deps.settings();
     // A failed delivery's chats go again when the pause is over, not at the next interval.
     if (
@@ -525,12 +537,14 @@ export class ManagerFinishedCollector {
   }
 
   /** Deliver what has finished so far, now (`patch threads send-finished`). */
-  sendNow(): SendFinishedOutcome {
+  async sendNow(): Promise<SendFinishedOutcome> {
+    await this.openChats();
     return this.attempt(true);
   }
 
   /** What is waiting and when the last delivery went (Settings → Manager, `patch threads finished`). */
-  status(): ManagerFinishedStatus {
+  async status(): Promise<ManagerFinishedStatus> {
+    await this.openChats();
     const waiting = this.pending.size;
     const held = waiting > 0 && !this.isOff() ? this.heldBy(false) : undefined;
     return {
@@ -541,7 +555,14 @@ export class ManagerFinishedCollector {
     };
   }
 
-  onResult(
+  async onResult(
+    event: Pick<ManagerFinishedResultEvent, 'runId' | 'delivered' | 'error' | 'recorded'>,
+  ): Promise<void> {
+    await this.openChats();
+    this.applyResult(event);
+  }
+
+  private applyResult(
     event: Pick<ManagerFinishedResultEvent, 'runId' | 'delivered' | 'error' | 'recorded'>,
   ): void {
     if (this.inFlight?.runId !== event.runId) {

@@ -80,7 +80,7 @@ describe('WS hub — two windows of the same surface', () => {
       expect(hub.connectedSurfaceIds()).toEqual([SURFACE]);
 
       // The ack the composer is waiting on is addressed with `forSurfaceId`.
-      h.hostLink.emit({
+      await h.hostLink.emit({
         type: 'chat.input_ack',
         chatId: 'chat-1',
         localId: 'L1',
@@ -132,7 +132,7 @@ describe('WS hub — two windows of the same surface', () => {
       // this test for a reason that has nothing to do with the hub.
       const onMain = main.waitFor('chat.input_ack');
       const onSidebar = sidebar.waitFor('chat.input_ack');
-      h.hostLink.emit({
+      await h.hostLink.emit({
         type: 'chat.input_ack',
         chatId: 'chat-2',
         localId: 'L2',

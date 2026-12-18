@@ -30,7 +30,7 @@ function setup(jobs: Job[], next: Date | null = new Date(NEXT)) {
     hostLink: link,
     logger: pino({ level: 'silent' }),
     nextRun: () => next,
-    hostFor: (j) => (j.action.type === 'message' ? null : j.action.hostId),
+    hostFor: async (j) => (j.action.type === 'message' ? null : j.action.hostId),
     onFailure: (f) => failures.push({ error: f.error, hostId: f.hostId }),
     nowMs: () => NOW,
   });
@@ -38,11 +38,11 @@ function setup(jobs: Job[], next: Date | null = new Date(NEXT)) {
 }
 
 describe('HostWaker', () => {
-  it('asks the online host to wake a minute before the next fire, once', () => {
+  it('asks the online host to wake a minute before the next fire, once', async () => {
     const { link, waker } = setup([job()]);
     link.setHostId('d1');
-    waker.tick();
-    waker.tick();
+    await waker.tick();
+    await waker.tick();
     expect(link.sent).toHaveLength(1);
     expect(link.sent[0]!.event).toEqual({
       type: 'host.wake_request',
@@ -52,24 +52,24 @@ describe('HostWaker', () => {
     });
   });
 
-  it('ignores jobs without wakeHost, disabled jobs and hosts that are offline', () => {
+  it('ignores jobs without wakeHost, disabled jobs and hosts that are offline', async () => {
     const a = setup([job({ wakeHost: false })]);
     a.link.setHostId('d1');
-    a.waker.tick();
+    await a.waker.tick();
     const b = setup([job({ enabled: false })]);
     b.link.setHostId('d1');
-    b.waker.tick();
+    await b.waker.tick();
     const c = setup([job()]);
     c.link.setHostId('other');
-    c.waker.tick();
+    await c.waker.tick();
     expect(a.link.sent.length + b.link.sent.length + c.link.sent.length).toBe(0);
   });
 
-  it('raises a failure when the host reports it could not schedule', () => {
+  it('raises a failure when the host reports it could not schedule', async () => {
     const { link, waker, failures } = setup([job()]);
     link.setHostId('d1');
     waker.start();
-    link.emit({
+    await link.emit({
       type: 'host.wake_result',
       jobId: 'j1',
       at: NEXT - 60_000,
@@ -80,11 +80,11 @@ describe('HostWaker', () => {
     waker.stop();
   });
 
-  it('stays quiet on a successful result', () => {
+  it('stays quiet on a successful result', async () => {
     const { link, waker, failures } = setup([job()]);
     link.setHostId('d1');
     waker.start();
-    link.emit({ type: 'host.wake_result', jobId: 'j1', at: NEXT - 60_000, ok: true });
+    await link.emit({ type: 'host.wake_result', jobId: 'j1', at: NEXT - 60_000, ok: true });
     expect(failures).toHaveLength(0);
     waker.stop();
   });

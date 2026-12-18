@@ -14,7 +14,6 @@ import pino from 'pino';
 import { decode, type WireEvent } from '@patch/wire';
 import { Registry } from '../src/registry.js';
 import { PresenceTracker } from '../src/presence.js';
-import { ChatRegistry } from '../src/chat-registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
 import type { ConnectedSurface } from '../src/areas/connections.js';
 import { newPieces } from './helpers/new-hub.js';
@@ -50,7 +49,6 @@ function makeHub(extra: { terminalLossWindowMs?: number } = {}): {
     registry,
     presence: new PresenceTracker(),
     hostLink: link,
-    chatRegistry: new ChatRegistry(),
     idGenerator: () => 'id-1',
     helloTimeoutMs: 60_000,
     ...extra,
@@ -96,14 +94,14 @@ describe('WsHub — terminal frames', () => {
     expect(socket.closed).toHaveLength(0);
   });
 
-  it('routes host terminal output to the owning surface only', () => {
+  it('routes host terminal output to the owning surface only', async () => {
     const { pieces, link } = makeHub();
     const a = new FakeSocket();
     const b = new FakeSocket();
     pieces.connections.addConn(conn('srf-A', a) as never);
     pieces.connections.addConn(conn('srf-B', b) as never);
 
-    link.emit({
+    await link.emit({
       type: 'patch.terminal.output',
       sessionId: 't1',
       stream: 'stdout',

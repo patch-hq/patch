@@ -58,7 +58,7 @@ function wired(hub: FakeWsHub) {
   return {
     connections: hub,
     hostLink: { sendTo: (_hostId: string, _from: string, ev: WireEvent) => hub.ringCall(ev) },
-    chatRegistry: { get: () => ({ hostId: 'host-1' }) as never },
+    chats: { open: async () => ({ hostId: 'host-1' }) as never },
   };
 }
 
@@ -199,7 +199,7 @@ describe('CallOrchestrator — not placed', () => {
   };
 
   it('a snoozed chat neither rings nor notifies', async () => {
-    const { wsHub, routeSpy } = await quiet({ isChatSnoozed: () => true });
+    const { wsHub, routeSpy } = await quiet({ isChatSnoozed: async () => true });
     expect(wsHub.rung).toEqual([]);
     expect(routeSpy).not.toHaveBeenCalled();
   });
@@ -240,7 +240,7 @@ describe('CallOrchestrator — ringing', () => {
     const orch = new CallOrchestrator({
       logger: silent,
       ...wired(makeFakeWsHub()),
-      chatRegistry: { get: () => ({ hostId: 'host-1', name: 'Build watcher' }) as never },
+      chats: { open: async () => ({ hostId: 'host-1', name: 'Build watcher' }) as never },
       router,
       idGenerator: () => 'call-ring',
     });

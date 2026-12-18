@@ -144,7 +144,7 @@ export function registerWebhookRoutes(app: FastifyInstance, deps: WebhookIngress
     try {
       // The dispatcher owns the run entry from here: it knows whether the
       // addressed host took the fire.
-      const result = deps.dispatcher.dispatch(job, payload, 'webhook');
+      const result = await deps.dispatcher.dispatch(job, payload, 'webhook');
       deps.logs.appendWebhook({ ...base, filter: 'pass', status: 200 });
       return { outcome: { jobId, status: result.status, fireId: result.id }, handled: 'fired' };
     } catch (err) {
@@ -190,7 +190,7 @@ export function registerWebhookRoutes(app: FastifyInstance, deps: WebhookIngress
     if (!passed)
       return { outcome: { jobId: sub.id, status: 'filter-rejected' }, handled: 'filtered-out' };
     return {
-      outcome: { jobId: sub.id, status: deps.delivery.deliver(sub, payload) },
+      outcome: { jobId: sub.id, status: await deps.delivery.deliver(sub, payload) },
       handled: 'fired',
     };
   }

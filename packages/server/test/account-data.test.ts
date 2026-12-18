@@ -32,6 +32,7 @@ import {
 } from '../src/account-data.js';
 import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
 import { buildAll } from '../src/app.js';
+import { DATABASE_FILE } from '../src/store.js';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
 
@@ -149,6 +150,15 @@ describe('account data folders', () => {
     expect(statSync(first).isDirectory()).toBe(true);
     expect(first.startsWith(join(dir, ACCOUNTS_DIR))).toBe(true);
     expect(prepareAccountData(dir)).toBe(first);
+  });
+
+  it('leaves a name the running server holds open (its socket) where it is', () => {
+    writeFileSync(join(dir, 'p.sock'), '');
+    writeFileSync(join(dir, 'chat-index.jsonl'), '');
+    const account = prepareAccountData(dir, undefined, ['p.sock']);
+    expect(existsSync(join(dir, 'p.sock'))).toBe(true);
+    expect(existsSync(join(account, 'p.sock'))).toBe(false);
+    expect(existsSync(join(account, 'chat-index.jsonl'))).toBe(true);
   });
 
   it('records the account once the registry has one', () => {
@@ -299,8 +309,14 @@ describe('account data folders', () => {
     // A server writes a chat the ordinary way.
     const firstLink = new InProcessHostLink();
     const first = await buildAll({ logger: false, dataDir: dir, hostLink: firstLink });
-    firstLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: CHAT, folder: '/work' });
-    firstLink.emit({ type: 'chat.message', chatId: CHAT, role: 'user', content: 'kept', seq: 0 });
+    await firstLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: CHAT, folder: '/work' });
+    await firstLink.emit({
+      type: 'chat.message',
+      chatId: CHAT,
+      role: 'user',
+      content: 'kept',
+      seq: 0,
+    });
     await first.app.close();
 
     // Put its files back the way a server before per-account folders kept them.
@@ -308,7 +324,7 @@ describe('account data folders', () => {
     for (const name of readdirSync(folder)) renameSync(join(folder, name), join(dir, name));
     rmSync(join(dir, ACCOUNTS_DIR), { recursive: true });
     rmSync(join(dir, ACCOUNTS_FILE));
-    expect(existsSync(join(dir, 'chat-index.jsonl'))).toBe(true);
+    expect(existsSync(join(dir, DATABASE_FILE))).toBe(true);
 
     const second = await buildAll({
       logger: false,
@@ -316,8 +332,8 @@ describe('account data folders', () => {
       hostLink: new InProcessHostLink(),
     });
     try {
-      expect(existsSync(join(accountFolder(dir), 'chat-index.jsonl'))).toBe(true);
-      expect(lstatSync(join(dir, 'chat-index.jsonl')).isSymbolicLink()).toBe(true);
+      expect(existsSync(join(accountFolder(dir), DATABASE_FILE))).toBe(true);
+      expect(lstatSync(join(dir, DATABASE_FILE)).isSymbolicLink()).toBe(true);
       const get = await second.app.inject({ method: 'GET', url: `/api/chats/${CHAT}`, headers });
       expect(get.statusCode).toBe(200);
       expect(get.json()).toMatchObject({ chatId: CHAT, hostId: 'd1' });

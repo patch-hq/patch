@@ -3014,6 +3014,24 @@ export function managerWakeFromSweep(
 /** `SharedSettings.backgroundAccount` when no account is named. */
 export const BACKGROUND_ACCOUNT_AUTO = 'auto';
 
+/** Scheduled backups of the chat database and its blobs. An empty `directory` is `backups` in the data folder. */
+export const BackupSettings = z
+  .object({
+    enabled: z.boolean(),
+    everyHours: z.number().int().min(1).max(720),
+    directory: z.string().trim(),
+    /** How many snapshots to keep; older ones are removed. Blobs are never removed. */
+    keep: z.number().int().min(1).max(1000),
+  })
+  .strict();
+export type BackupSettings = z.infer<typeof BackupSettings>;
+export const DEFAULT_BACKUP_SETTINGS: BackupSettings = {
+  enabled: true,
+  everyHours: 24,
+  directory: '',
+  keep: 14,
+};
+
 export const SharedSettings = z
   .object({
     /** Retired: the single switch that showed every experimental feature. Each feature has its own `experimental*` key now; the server copies a `true` here into all of them once, on load. Kept so older clients still parse snapshots. Nothing reads it. */
@@ -3162,6 +3180,8 @@ export const SharedSettings = z
     specialThreadModel: z.string().min(1),
     rotationEnabled: z.boolean(),
     rotationTime: TimeOfDay,
+    /** Settings → Server. Defaulted so a snapshot from an older server still reads. */
+    backup: BackupSettings.default(DEFAULT_BACKUP_SETTINGS),
     suppressProviderSwitchWarning: z.boolean(),
     providerContextVerbosity: ContextNotesVerbosity,
     /**
@@ -3669,6 +3689,7 @@ export const DEFAULT_SHARED_SETTINGS: SharedSettings = {
   specialThreadModel: 'claude-sonnet-5',
   rotationEnabled: true,
   rotationTime: '02:00',
+  backup: DEFAULT_BACKUP_SETTINGS,
   suppressProviderSwitchWarning: false,
   providerContextVerbosity: 'summary',
   voiceConfig: {
@@ -7786,6 +7807,10 @@ export const PatchHostLogResponseEvent = z
   .strict();
 export type PatchHostLogResponseEvent = z.infer<typeof PatchHostLogResponseEvent>;
 
+/** A listing is a page: a request that names no `limit` gets this many chats and no way to ask for more. */
+export const LIST_CHATS_DEFAULT_LIMIT = 200;
+export const LIST_CHATS_MAX_LIMIT = 500;
+
 export const PatchListChatsRequestEvent = z
   .object({
     type: z.literal('patch.list_chats.request'),
@@ -7798,6 +7823,10 @@ export const PatchListChatsRequestEvent = z
      * included (the roster a call or the Manager starts with).
      */
     scope: z.enum(['archived', 'all', 'open']).optional(),
+    /** Chats per page, up to `LIST_CHATS_MAX_LIMIT`. Omitted: one page of `LIST_CHATS_DEFAULT_LIMIT`, and no `next`. */
+    limit: z.number().int().min(1).max(LIST_CHATS_MAX_LIMIT).optional(),
+    /** The `next` of the previous page. */
+    cursor: z.string().min(1).optional(),
   })
   .strict();
 export type PatchListChatsRequestEvent = z.infer<typeof PatchListChatsRequestEvent>;
@@ -7807,6 +7836,8 @@ export const PatchListChatsResponseEvent = z
     type: z.literal('patch.list_chats.response'),
     sourceChatId: z.string().min(1),
     chatCount: z.number().int().nonnegative(),
+    /** Pass as `cursor` for the page after this one. Only sent to a request that gave `limit`; absent on the last page. */
+    next: z.string().min(1).optional(),
     /**
      * Every listed chat names the host it lives on. Without this the caller
      * gets a flat list of ids it cannot address: `patch_send_to` and
@@ -10520,6 +10551,8 @@ export const ChatSearchResponse = z
     hits: z.array(ChatSearchHit),
     /** Hits across every host that answered. */
     total: z.number().int().nonnegative(),
+    /** The search found more than `total`: older matches exist that were not counted. */
+    totalCapped: z.boolean().optional(),
     /** The `offset` of the next page, or `null` when this is the last. */
     nextOffset: z.number().int().nonnegative().nullable(),
     /** Matches in each filter group, counted before `exclude` is applied. */

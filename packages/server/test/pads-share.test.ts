@@ -27,7 +27,7 @@ describe('pad sharing', () => {
     registry.bootstrapAccount({ keypair: user });
     const hostLink = new InProcessHostLink();
     const built = await buildAll({ logger: false, registry, hostLink });
-    hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/tmp/chat' });
+    await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/tmp/chat' });
     const bearer = await mintSurfaceCredential({
       userPrivateKey: user.privateKey,
       surfaceId: 'srf-test',
@@ -35,7 +35,7 @@ describe('pad sharing', () => {
       label: 'test',
     });
     const auth = { authorization: `Bearer ${bearer}` };
-    hostLink.emit({
+    await hostLink.emit({
       type: 'patch.pad.request',
       requestId: 'r1',
       chatId: 'c1',

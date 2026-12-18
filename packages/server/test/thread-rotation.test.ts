@@ -9,57 +9,39 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
-import type { WireEvent } from '@patch/wire';
 import { SPECIAL_THREAD_IDS } from '@patch/wire';
-import { ChatRegistry } from '../src/chat-registry.js';
 import { ThreadRotator } from '../src/thread-rotation.js';
 import { DEFAULT_SETTINGS, type AccountSettings } from '../src/settings.js';
 import { SharedSettingsService } from '../src/shared-settings.js';
 import { memoryKeyStore } from './helpers/key-store.js';
-import { turnEnded, turnStarted } from './support/turn-facts.js';
 
 const logger = pino({ level: 'silent' });
 
-function spawned(chatId: string): WireEvent {
-  return {
-    type: 'chat.spawned',
-    chatId,
-    hostId: 'hetzner',
-    folder: '/home/tom/.patch/threads/manager',
-    seq: 1,
-    ts: 0,
-  } as WireEvent;
-}
+type Row = { chatId: string; disabled: boolean; chatStatus: { state: string } };
 
-function state(chatId: string, over: Partial<Record<string, unknown>> = {}): WireEvent {
-  return {
-    type: 'chat.state',
-    chatId,
-    hostId: 'hetzner',
-    activity: 'idle',
-    permissionMode: 'auto',
-    folder: '/home/tom/.patch/threads/manager',
-    lastUpdated: 0,
-    seq: 2,
-    ts: 0,
-    ...over,
-  } as WireEvent;
+/** The rows the rotator may open: what the server holds of the special threads. */
+function heldRows() {
+  const rows = new Map<string, Row>();
+  const seed = (chatId: string, over: Partial<Row> = {}): void => {
+    rows.set(chatId, { chatId, disabled: false, chatStatus: { state: 'idle' }, ...over });
+  };
+  return { rows, seed, chats: { open: async (id: string) => rows.get(id) as never } };
 }
 
 describe('ThreadRotator', () => {
-  let chats: ChatRegistry;
+  let held: ReturnType<typeof heldRows>;
   let rotated: string[];
   let settings: AccountSettings;
   let rotator: ThreadRotator;
   let clockDate: Date;
 
   beforeEach(() => {
-    chats = new ChatRegistry({ logger });
+    held = heldRows();
     rotated = [];
     settings = { ...DEFAULT_SETTINGS, rotationTime: '02:00', timezone: 'UTC' };
     clockDate = new Date('2026-08-24T02:00:00Z');
     rotator = new ThreadRotator({
-      chats,
+      chats: held.chats,
       settings: () => settings,
       rotate: (chatId) => rotated.push(chatId),
       logger,
@@ -67,86 +49,83 @@ describe('ThreadRotator', () => {
     });
   });
 
-  function seed(chatId: string, over: Partial<Record<string, unknown>> = {}): void {
-    chats.observe(spawned(chatId));
-    chats.observe(state(chatId, over));
-  }
+  const seed = (chatId: string, over: Partial<Row> = {}): void => held.seed(chatId, over);
 
-  test('does nothing outside the configured minute', () => {
+  test('does nothing outside the configured minute', async () => {
     seed(SPECIAL_THREAD_IDS.manager);
     clockDate = new Date('2026-08-24T02:01:00Z');
-    expect(rotator.tick()).toBe(false);
+    expect(await rotator.tick()).toBe(false);
     expect(rotated).toEqual([]);
   });
 
-  test("reads rotationTime in the account zone, not the clock's own", () => {
+  test("reads rotationTime in the account zone, not the clock's own", async () => {
     seed(SPECIAL_THREAD_IDS.manager);
     settings = { ...settings, timezone: 'Europe/London' };
     // 02:00Z in August is 03:00 in London (BST): not the minute.
-    expect(rotator.tick()).toBe(false);
+    expect(await rotator.tick()).toBe(false);
     // 01:00Z is 02:00 BST.
     clockDate = new Date('2026-08-24T01:00:00Z');
-    expect(rotator.tick()).toBe(true);
+    expect(await rotator.tick()).toBe(true);
   });
 
-  test('with no account zone it does not rotate', () => {
+  test('with no account zone it does not rotate', async () => {
     seed(SPECIAL_THREAD_IDS.manager);
     settings = { ...settings, timezone: '' };
-    expect(rotator.tick()).toBe(false);
+    expect(await rotator.tick()).toBe(false);
     expect(rotated).toEqual([]);
   });
 
-  test('rotates the registered special thread at the configured minute', () => {
+  test('rotates the registered special thread at the configured minute', async () => {
     seed(SPECIAL_THREAD_IDS.manager);
-    expect(rotator.tick()).toBe(true);
+    expect(await rotator.tick()).toBe(true);
     expect(rotated).toEqual([SPECIAL_THREAD_IDS.manager]);
   });
 
-  test('skips a thread that has not been registered yet', () => {
+  test('skips a thread that has not been registered yet', async () => {
     // Nothing seeded at all — a fresh install whose host hasn't
     // bootstrapped the special threads.
-    expect(rotator.tick()).toBe(false);
+    expect(await rotator.tick()).toBe(false);
     expect(rotated).toEqual([]);
   });
 
-  test('skips a disabled thread — nothing accumulating to rotate away from', () => {
+  test('skips a disabled thread — nothing accumulating to rotate away from', async () => {
     seed(SPECIAL_THREAD_IDS.manager, { disabled: true });
-    expect(rotator.tick()).toBe(false);
+    expect(await rotator.tick()).toBe(false);
     expect(rotated).toEqual([]);
   });
 
-  test('skips a thread mid-turn, and does not retry it later the same day', () => {
+  test('skips a thread mid-turn, and does not retry it later the same day', async () => {
     seed(SPECIAL_THREAD_IDS.manager);
-    chats.observe(turnStarted(SPECIAL_THREAD_IDS.manager));
-    expect(rotator.tick()).toBe(false);
+    held.rows.get(SPECIAL_THREAD_IDS.manager)!.chatStatus = { state: 'running' };
+    expect(await rotator.tick()).toBe(false);
     expect(rotated).toEqual([]);
     // Same minute, chat finishes its turn — still not retried today; the
     // day-key was already consumed at the first attempt.
-    chats.observe(turnEnded(SPECIAL_THREAD_IDS.manager));
-    expect(rotator.tick()).toBe(false);
+    held.rows.get(SPECIAL_THREAD_IDS.manager)!.chatStatus = { state: 'idle' };
+    expect(await rotator.tick()).toBe(false);
     expect(rotated).toEqual([]);
   });
 
-  test('fires at most once per thread per day, even ticked repeatedly through the minute', () => {
+  test('fires at most once per thread per day, even ticked repeatedly through the minute', async () => {
     seed(SPECIAL_THREAD_IDS.manager);
-    expect(rotator.tick()).toBe(true);
-    expect(rotator.tick()).toBe(false);
-    expect(rotator.tick()).toBe(false);
+    expect(await rotator.tick()).toBe(true);
+    expect(await rotator.tick()).toBe(false);
+    expect(await rotator.tick()).toBe(false);
     expect(rotated).toEqual([SPECIAL_THREAD_IDS.manager]);
   });
 
-  test('rotates again the next day at the same minute', () => {
+  test('rotates again the next day at the same minute', async () => {
     seed(SPECIAL_THREAD_IDS.manager);
-    expect(rotator.tick()).toBe(true);
+    expect(await rotator.tick()).toBe(true);
     clockDate = new Date('2026-08-25T02:00:00Z');
-    expect(rotator.tick()).toBe(true);
+    expect(await rotator.tick()).toBe(true);
     expect(rotated).toEqual([SPECIAL_THREAD_IDS.manager, SPECIAL_THREAD_IDS.manager]);
   });
 
-  test('rotationEnabled: false suppresses every rotation', () => {
+  test('rotationEnabled: false suppresses every rotation', async () => {
     seed(SPECIAL_THREAD_IDS.manager);
     settings = { ...settings, rotationEnabled: false };
-    expect(rotator.tick()).toBe(false);
+    expect(await rotator.tick()).toBe(false);
     expect(rotated).toEqual([]);
   });
 });
@@ -175,11 +154,10 @@ describe('ThreadRotator against the real settings store', () => {
     });
 
   function rotatorOver(service: SharedSettingsService, rotated: string[]): ThreadRotator {
-    const chats = new ChatRegistry({ logger });
-    chats.observe(spawned(SPECIAL_THREAD_IDS.manager));
-    chats.observe(state(SPECIAL_THREAD_IDS.manager));
+    const held = heldRows();
+    held.seed(SPECIAL_THREAD_IDS.manager);
     return new ThreadRotator({
-      chats,
+      chats: held.chats,
       settings: () => ({ ...service.current(), timezone: 'UTC' }),
       rotate: (chatId) => rotated.push(chatId),
       logger,
@@ -187,19 +165,19 @@ describe('ThreadRotator against the real settings store', () => {
     });
   }
 
-  test('rotationEnabled: false survives a restart and still suppresses rotation', () => {
+  test('rotationEnabled: false survives a restart and still suppresses rotation', async () => {
     makeService().update({ rotationEnabled: false });
     const rotated: string[] = [];
-    expect(rotatorOver(makeService(), rotated).tick()).toBe(false);
+    expect(await rotatorOver(makeService(), rotated).tick()).toBe(false);
     expect(rotated).toEqual([]);
   });
 
-  test('turning it back on rotates at the scheduled minute', () => {
+  test('turning it back on rotates at the scheduled minute', async () => {
     const service = makeService();
     service.update({ rotationEnabled: false });
     service.update({ rotationEnabled: true });
     const rotated: string[] = [];
-    expect(rotatorOver(makeService(), rotated).tick()).toBe(true);
+    expect(await rotatorOver(makeService(), rotated).tick()).toBe(true);
     expect(rotated).toEqual([SPECIAL_THREAD_IDS.manager]);
   });
 });

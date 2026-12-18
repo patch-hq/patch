@@ -2,7 +2,8 @@ import type { TaskOp } from '@patch/wire';
 import type { Logger } from 'pino';
 import type { ConnectedSurface } from '../../areas/connections.js';
 import type { ComposerDraftStore } from '../../composer-drafts.js';
-import type { ChatRegistry } from '../../chat-registry.js';
+import type { ChatState } from '../../chat-state.js';
+import type { Roster } from '../../roster.js';
 import { archiveChat } from '../../chat-lifecycle.js';
 import type { HostLink } from '../../host-link.js';
 import type { NewChatDraftStore } from '../../new-chat-drafts.js';
@@ -16,7 +17,8 @@ export interface StoreFrameDeps {
   newChatDrafts?: Pick<NewChatDraftStore, 'set' | 'remove'>;
   tasks?: Pick<TaskStore, 'apply'>;
   hostLink: Pick<HostLink, 'send'>;
-  chatRegistry: Pick<ChatRegistry, 'get'>;
+  chatState: Pick<ChatState, 'open'>;
+  roster: Pick<Roster, 'get'>;
 }
 
 /** Apply a task change for a surface; a change the store refuses is told to that surface and yields null. */
@@ -67,14 +69,14 @@ export function storeFrames(deps: StoreFrameDeps): FrameTable {
     'tasks.place': (event, conn) => {
       applyTaskOp(deps.tasks, conn, event.op);
     },
-    'tasks.op': (event, conn, log: Logger) => {
+    'tasks.op': async (event, conn, log: Logger) => {
       const applied = applyTaskOp(deps.tasks, conn, event.op);
       // Ticking a task off archives its ACTIVE chats exactly as archiving each by hand
       // (spec/04 § Tasks): a deleted, already archived or unknown chat is left alone,
       // and a running one is stopped first.
       for (const chatId of applied?.archive ?? []) {
-        if (deps.chatRegistry.get(chatId)?.status !== 'active') continue;
-        const refusal = archiveChat(deps, conn.surfaceId, chatId, true);
+        if ((await deps.chatState.open(chatId))?.status !== 'active') continue;
+        const refusal = await archiveChat(deps, conn.surfaceId, chatId, true);
         if (refusal)
           log.warn(
             { chatId, reason: refusal.reason },

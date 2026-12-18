@@ -30,7 +30,12 @@ describe('browser hand-off through the hub', () => {
       const built = await buildAll({ logger: false, registry, hostLink });
       await built.app.listen({ port: 0, host: '127.0.0.1' });
       const addr = built.app.server.address() as AddressInfo;
-      hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/tmp/chat' });
+      await hostLink.emit({
+        type: 'chat.spawned',
+        hostId: 'd1',
+        chatId: 'c1',
+        folder: '/tmp/chat',
+      });
 
       const connect = async (surfaceId: string): Promise<WireTestClient> => {
         const jwt = await mintSurfaceCredential({
@@ -85,9 +90,9 @@ describe('browser hand-off through the hub', () => {
         const gotStatus = watching.waitFor('patch.browser_view.status');
         const gotFrame = watching.waitFor('patch.browser_view.frame');
         const gotState = watching.waitFor('patch.browser_handoff.state');
-        hostLink.emit(status);
-        hostLink.emit(frame);
-        hostLink.emit(state);
+        await hostLink.emit(status);
+        await hostLink.emit(frame);
+        await hostLink.emit(state);
         expect(await gotStatus).toEqual(status);
         expect(await gotFrame).toEqual(frame);
         expect(await gotState).toEqual(state);

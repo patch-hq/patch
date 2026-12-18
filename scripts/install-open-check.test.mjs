@@ -114,3 +114,79 @@ test('a first install that does not open has nothing to roll back to and fails',
   assert.notEqual(r.status, 0);
   assert.match(r.stderr, /no previous release to put back/);
 });
+
+// A server that is moving its records onto the database answers /api/healthz with `migrating` and progress.
+// The stub curl does that for its first `migratingCalls` answers (progress advancing, or standing still), then
+// answers as a restart would.
+function migratingStubs(root, home, { migratingCalls, advancing }) {
+  const bin = join(root, 'bin');
+  const count = join(root, 'curl-count');
+  const w = (name, body) => {
+    writeFileSync(join(bin, name), `#!/bin/sh\n${body}\n`);
+    chmodSync(join(bin, name), 0o755);
+  };
+  writeFileSync(count, '0');
+  w(
+    'curl',
+    `n=$(cat "${count}"); n=$((n + 1)); echo $n > "${count}"
+if [ "$n" -le ${migratingCalls} ]; then
+  d=${advancing ? '$n' : '1'}
+  printf '{"gitSha":"x","migrating":{"phase":"importing","chatsDone":%s,"chatsTotal":10,"tick":%s}}' "$d" "$d"
+  exit 0
+fi
+sha=$(sed -n 's/.*"gitSha":"\\([^"]*\\)".*/\\1/p' "${home}/current/build-info.json")
+printf '{"gitSha":"%s"}' "$sha"`,
+  );
+  w('systemctl', `echo "$* at $(cat "${count}")" >> "${join(root, 'systemctl.log')}"; exit 0`);
+}
+
+function installWith(root, home, rel, extraEnv) {
+  return spawnSync('sh', [join(rel, 'install'), '--home', home], {
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      ...extraEnv,
+      PATH: `${join(root, 'bin')}:${process.env.PATH}`,
+      XDG_CONFIG_HOME: join(root, 'config'),
+    },
+  });
+}
+
+test('a server that is migrating is waited for while its progress advances, then checked', () => {
+  const { root, home } = setup();
+  migratingStubs(root, home, { migratingCalls: 5, advancing: true });
+  const r = installWith(root, home, fakeRelease(root, '1.0.1', 0), {
+    PATCH_MIGRATION_STALL_SECONDS: '3',
+  });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /server is migrating records \(importing\)/);
+  assert.match(r.stdout, /is up on .* serving sha101/);
+  assert.match(r.stdout, /open check for 1\.0\.1/);
+});
+
+test('a migration whose progress stands still fails the install after the bound', () => {
+  const { root, home } = setup();
+  migratingStubs(root, home, { migratingCalls: 1000, advancing: false });
+  const r = installWith(root, home, fakeRelease(root, '1.0.1', 0), {
+    PATCH_MIGRATION_STALL_SECONDS: '2',
+  });
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /migrating records but made no progress for 2s/);
+  assert.doesNotMatch(r.stdout, /open check for/);
+});
+
+test('an install does not restart a server that is migrating until it has finished', () => {
+  const { root, home } = setup();
+  migratingStubs(root, home, { migratingCalls: 4, advancing: true });
+  const r = installWith(root, home, fakeRelease(root, '1.0.1', 0), {
+    PATCH_MIGRATION_STALL_SECONDS: '5',
+  });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /running server is migrating records; waiting for it before restarting/);
+  const restart = readFileSync(join(root, 'systemctl.log'), 'utf8')
+    .split('\n')
+    .find((l) => l.startsWith('--user restart patch-server at'));
+  assert.ok(restart, 'the unit was restarted');
+  // Restarted only once the stub had stopped reporting a migration (its fifth answer or later).
+  assert.ok(Number(restart.split(' at ')[1]) >= 4, restart);
+});

@@ -21,7 +21,7 @@ const PENDING_SPEECH_TTL_MS = 5 * 60_000;
 /** What a server with no voice-device secret answers: no device is ever connected. */
 const NO_DEVICES: DeviceControlHandle = {
   list: () => [],
-  announce: () => 0,
+  announce: async () => 0,
   syncTimers: () => undefined,
   syncScreen: () => undefined,
   syncScreens: () => undefined,
@@ -55,8 +55,7 @@ export function buildDevicesArea(
   core: CoreArea,
   settings: SharedSettingsService,
 ): DevicesArea {
-  const { log, registry, accountDir, now, secret, push, connections, chatRegistry, hostLink } =
-    core;
+  const { log, registry, accountDir, now, secret, push, connections, chatState, hostLink } = core;
 
   const speechEngines = new SpeechEngineStore({
     dataDir: accountDir,
@@ -164,7 +163,7 @@ export function buildDevicesArea(
             setTimeout(() => pendingSpeech.delete(sessionId), PENDING_SPEECH_TTL_MS).unref();
           },
           registry,
-          chatRegistry,
+          chatState,
           internalToken: secret,
           isHostOnline: (hostId) => hostLink.isOnline(hostId),
           recordSessionHost: (sessionId, hostId) => audioSessions.record(sessionId, hostId),

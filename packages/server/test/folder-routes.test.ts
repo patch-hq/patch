@@ -72,7 +72,7 @@ describe('folder routes + relay', () => {
     const built = await buildAll({ logger: false, registry, hostLink });
     try {
       // Host connects and publishes its snapshot.
-      hostLink.emit({
+      await hostLink.emit({
         type: 'folders.list',
         hostId: 'd1',
         roots: ['/proj/one'],
@@ -89,7 +89,7 @@ describe('folder routes + relay', () => {
       });
 
       // A later folders.updated push replaces the mirror.
-      hostLink.emit({
+      await hostLink.emit({
         type: 'folders.updated',
         hostId: 'd1',
         roots: ['/proj/three'],
@@ -132,7 +132,7 @@ describe('folder routes + relay', () => {
       await client.connect();
       await client.waitFor('host.online');
       const received = client.waitFor('folders.updated');
-      hostLink.emit({
+      await hostLink.emit({
         type: 'folders.updated',
         hostId: 'd1',
         roots: ['/proj/live'],
@@ -435,7 +435,7 @@ describe('GET /api/folders/browse', () => {
     const hostLink = new FakeBrowseHost(() => ({ ok: true, entries: [] }));
     const built = await buildAll({ logger: false, registry, hostLink });
     try {
-      hostLink.emit({
+      await hostLink.emit({
         type: 'patch.folders.browse.response',
         hostId: 'd1',
         requestId: 'never-requested',

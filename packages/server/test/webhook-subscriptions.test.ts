@@ -9,18 +9,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { JobStore } from '../src/jobs/store.js';
 import { withSubscriptionJobs } from '../src/jobs/legacy-subscription-jobs.js';
 import { SubscriptionDelivery } from '../src/jobs/webhook/delivery.js';
-import type { ChatStatus } from '../src/jobs/webhook/subscriptions.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
 
 const logger = pino({ level: 'silent' });
 
 describe('subscriptions', () => {
   let dir: string;
-  let status: Record<string, ChatStatus | undefined>;
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), 'patch-subs-'));
     mkdirSync(join(dir, 'jobs'));
-    status = {};
   });
   afterEach(() => {
     vi.useRealTimers();
@@ -28,7 +25,7 @@ describe('subscriptions', () => {
   });
 
   const open = (now = () => Date.now()) =>
-    new JobStore({ dataDir: dir, logger, watch: false, nowMs: now, chatStatus: (c) => status[c] });
+    new JobStore({ dataDir: dir, logger, watch: false, nowMs: now });
   const hook = (store: JobStore) =>
     store.createStandaloneAddress({
       id: 'a1',
@@ -54,14 +51,13 @@ describe('subscriptions', () => {
     });
   });
 
-  it('ends with its chat, but a chat the registry does not know yet is not read as gone', () => {
+  it('ends with its chat, and only that chat’s', () => {
     const store = open();
     hook(store);
-    const [known, unknown] = [subscribe(store, 'c1'), subscribe(store, 'c2')];
-    status['c1'] = 'archived';
-    store.subscriptions.sweep();
-    expect(store.subscriptions.get(known.id)).toBeUndefined();
-    expect(store.subscriptions.get(unknown.id)).toBeDefined();
+    const [ended, other] = [subscribe(store, 'c1'), subscribe(store, 'c2')];
+    store.subscriptions.chatEnded('c1', 'archived');
+    expect(store.subscriptions.get(ended.id)).toBeUndefined();
+    expect(store.subscriptions.get(other.id)).toBeDefined();
   });
 
   it('ends at its end time without anything polling for it', () => {
@@ -162,18 +158,18 @@ describe('delivering to a subscribed chat', () => {
       dir: join(dir, 'outbox'),
       hostLink: link,
       logger,
-      chatHost: () => chatHost,
+      chatHost: async () => chatHost,
       timeZone: () => 'UTC',
     });
     const inputs = () => link.sent.filter((s) => s.event.type === 'chat.input');
     return { link, delivery, inputs };
   }
 
-  it('sends the chat one input carrying the request as a typed source, and nothing else', () => {
+  it('sends the chat one input carrying the request as a typed source, and nothing else', async () => {
     const { delivery, inputs } = setup();
-    expect(delivery.deliver(sub, { payload: { n: 1 }, webhook: { id: 'a1', name: 'Phone' } })).toBe(
-      'sent',
-    );
+    expect(
+      await delivery.deliver(sub, { payload: { n: 1 }, webhook: { id: 'a1', name: 'Phone' } }),
+    ).toBe('sent');
     expect(inputs()).toHaveLength(1);
     expect(inputs()[0]?.event).toMatchObject({
       type: 'chat.input',
@@ -184,10 +180,10 @@ describe('delivering to a subscribed chat', () => {
     expect(inputs()[0]?.event).not.toHaveProperty('source.autonomy');
   });
 
-  it('holds an input for a host that is away, and sends it when the host is back', () => {
+  it('holds an input for a host that is away, and sends it when the host is back', async () => {
     const { link, delivery, inputs } = setup();
     link.setStatus('offline');
-    expect(delivery.deliver(sub, { payload: {} })).toBe('buffered');
+    expect(await delivery.deliver(sub, { payload: {} })).toBe('buffered');
     expect(inputs()).toHaveLength(0);
     link.setStatus('online');
     expect(inputs()).toHaveLength(1);
@@ -195,9 +191,9 @@ describe('delivering to a subscribed chat', () => {
     expect(inputs()).toHaveLength(1);
   });
 
-  it('says so when no host knows the chat, rather than dropping it quietly', () => {
+  it('says so when no host knows the chat, rather than dropping it quietly', async () => {
     const { delivery, inputs } = setup(null);
-    expect(delivery.deliver(sub, { payload: {} })).toBe('undeliverable');
+    expect(await delivery.deliver(sub, { payload: {} })).toBe('undeliverable');
     expect(inputs()).toHaveLength(0);
   });
 });

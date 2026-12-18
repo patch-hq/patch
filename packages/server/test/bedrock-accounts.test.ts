@@ -491,17 +491,18 @@ describe('Bedrock account routes', () => {
       link.sendTo = (hostId, surfaceId, event) => {
         original(hostId, surfaceId, event);
         if (event.type === 'patch.aws_profile_check.request') {
-          queueMicrotask(() =>
-            link.emit(
-              {
-                type: 'patch.aws_profile_check.response',
-                requestId: event.requestId,
+          queueMicrotask(
+            async () =>
+              await link.emit(
+                {
+                  type: 'patch.aws_profile_check.response',
+                  requestId: event.requestId,
+                  hostId,
+                  exists: event.awsProfile === 'work',
+                  signedIn: null,
+                },
                 hostId,
-                exists: event.awsProfile === 'work',
-                signedIn: null,
-              },
-              hostId,
-            ),
+              ),
           );
         }
       };
@@ -523,7 +524,7 @@ describe('Bedrock account routes', () => {
 
       link.addOnlineHost('d1');
       await new Promise((r) => setTimeout(r, 20));
-      link.emit(hostInfo('d1', [{ name: 'work', region: 'eu-west-2' }]), 'd1');
+      await link.emit(hostInfo('d1', [{ name: 'work', region: 'eu-west-2' }]), 'd1');
 
       const missing = await post(body('gone'));
       expect(missing.statusCode).toBe(400);

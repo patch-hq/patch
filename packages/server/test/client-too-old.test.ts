@@ -12,7 +12,6 @@ import type WebSocket from 'ws';
 import { CLOSE_CLIENT_TOO_OLD, CLIENT_TOO_OLD_REASON } from '@patch/wire';
 import { Registry } from '../src/registry.js';
 import { PresenceTracker } from '../src/presence.js';
-import { ChatRegistry } from '../src/chat-registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
 import { connectSocket, newHub } from './helpers/new-hub.js';
 
@@ -41,7 +40,6 @@ describe('client too old', () => {
       registry,
       presence: new PresenceTracker(),
       hostLink: new InProcessHostLink(),
-      chatRegistry: new ChatRegistry(),
       idGenerator: () => 'id-1',
       helloTimeoutMs: 60_000,
     });

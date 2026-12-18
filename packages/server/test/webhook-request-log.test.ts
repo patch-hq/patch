@@ -34,6 +34,12 @@ describe('request log', () => {
       reached: [],
     });
 
+  it('keeps arrival order for requests that land in the same millisecond', () => {
+    const log = new RequestLog(dir, logger, () => 1_000_000, 30);
+    const ids = Array.from({ length: 50 }, () => add(log, 1_000_000).id);
+    expect([...ids].sort()).toEqual(ids);
+  });
+
   it('sweeps what is older than the retention and keeps the rest, by line', async () => {
     const now = Date.UTC(2026, 5, 30, 12, 0, 0);
     const log = new RequestLog(dir, logger, () => now, 30);

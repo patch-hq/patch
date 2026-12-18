@@ -6,7 +6,7 @@
 // provider session only as an ordinary message the user has seen and approved.
 
 import { headCodePoints, tailCodePoints, SPECIAL_THREAD_IDS, type WireEvent } from '@patch/wire';
-import type { ChatLogStore } from './chat-log-store.js';
+import type { RecordStore } from './record-store.js';
 import type { Registry } from './registry.js';
 import { ManagerHomeError } from './manager-home-error.js';
 
@@ -21,7 +21,7 @@ export interface ManagerHomeDeps {
     Registry,
     'managerHostId' | 'isRegisteredHost' | 'hostLabel' | 'changeManagerHome' | 'managerHandover'
   >;
-  log: Pick<ChatLogStore, 'read' | 'highWater'>;
+  records: Pick<RecordStore, 'lastMessages' | 'facts'>;
   /** How many messages of the conversation the draft carries. */
   contextWindow: () => number;
   sendTo: (hostId: string, surfaceId: string, event: WireEvent) => void;
@@ -32,7 +32,7 @@ export interface ManagerHomeDeps {
    * Put a special thread's chat row on its new home: the row's host is what
    * routes calls, voice devices and messages to the thread, and what lists show.
    */
-  rehomeThread: (chatId: string, hostId: string) => void;
+  rehomeThread: (chatId: string, hostId: string) => Promise<void>;
   /** The Manager folder (`''` is the default). */
   currentFolder?: () => string;
   /** Put the Manager folder back to the default: a folder is a path on one host. */
@@ -47,14 +47,13 @@ export class ManagerHome {
   }
 
   /** The summary the user is shown, and may edit or clear, before the change. */
-  draft(toHostId: string): string {
+  async draft(toHostId: string): Promise<string> {
     this.check(toHostId);
-    const lines: string[] = [];
-    for (const e of this.deps.log.read(SPECIAL_THREAD_IDS.manager, -1)) {
-      if (e.type !== 'chat.message' || e.role === 'system') continue;
-      lines.push(`${e.role}: ${headCodePoints(e.content, MESSAGE_CHARS)}`);
-    }
-    const recent = lines.slice(-this.deps.contextWindow());
+    const messages = await this.deps.records.lastMessages(
+      SPECIAL_THREAD_IDS.manager,
+      this.deps.contextWindow(),
+    );
+    const recent = messages.map((e) => `${e.role}: ${headCodePoints(e.content, MESSAGE_CHARS)}`);
     if (recent.length === 0) return '';
     const body = tailCodePoints(recent.join('\n\n'), SUMMARY_CHARS);
     return (
@@ -64,11 +63,11 @@ export class ManagerHome {
   }
 
   /** Make `toHostId` the home, with the user's approved `message` (empty to send none). */
-  change(toHostId: string, message: string): void {
+  async change(toHostId: string, message: string): Promise<void> {
     const from = this.check(toHostId);
     const nextSeqs: Record<string, number> = {};
     for (const chatId of Object.values(SPECIAL_THREAD_IDS)) {
-      nextSeqs[chatId] = this.deps.log.highWater(chatId) + 1;
+      nextSeqs[chatId] = (await this.deps.records.facts(chatId)).highWater + 1;
     }
     const folder = this.deps.currentFolder?.() ?? '';
     this.deps.registry.changeManagerHome(toHostId, {
@@ -78,8 +77,9 @@ export class ManagerHome {
       message,
       ...(folder !== '' ? { folderReset: folder } : {}),
     });
-    for (const chatId of Object.values(SPECIAL_THREAD_IDS))
-      this.deps.rehomeThread(chatId, toHostId);
+    for (const chatId of Object.values(SPECIAL_THREAD_IDS)) {
+      await this.deps.rehomeThread(chatId, toHostId);
+    }
     const setManager: WireEvent = { type: 'host.set_manager', hostId: toHostId };
     // The old home stops running the Manager before the folder goes back to
     // the default, so it never moves its copy on the way out; the new home

@@ -17,10 +17,12 @@
     "lint": "eslint src test",
     "test": "vitest run",
     "test:e2e": "vitest run test/e2e",
+    "test:scale": "vitest run --config vitest.scale.config.ts",
     "test:realstack": "vitest run --config vitest.realstack.config.ts",
     "fixtures:mint-surface-jwt": "tsx src/scripts/mint-surface-jwt.ts",
     "fixtures:mint-daemon-key": "tsx src/scripts/mint-daemon-key.ts",
-    "migrate:account-key": "tsx src/scripts/migrate-account-key.ts"
+    "migrate:account-key": "tsx src/scripts/migrate-account-key.ts",
+    "restore:backup": "tsx src/scripts/restore-backup.ts"
   },
   "dependencies": {
     "@doist/todoist-api-typescript": "^7.10.0",

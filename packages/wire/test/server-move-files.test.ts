@@ -18,6 +18,17 @@ const put = (rel: string, body: string, mode = 0o644): void => {
 };
 
 describe('the manifest of a data folder', () => {
+  it("leaves an account's own backups behind, and carries a folder of that name anywhere else", async () => {
+    put('accounts/a/backups/snapshots/s1/patch.db', 'copy');
+    put('accounts/a/chats/backups/x', 'kept');
+    put('accounts/a/chat.log', 'one');
+    const m = await buildManifest(dir, {});
+    expect(m.entries.map((e) => e.path)).toEqual([
+      'accounts/a/chat.log',
+      'accounts/a/chats/backups/x',
+    ]);
+  });
+
   it('lists files in path order with size, mode and sha256', async () => {
     put('b.json', 'two');
     put('accounts/a/chat.log', 'one', 0o600);

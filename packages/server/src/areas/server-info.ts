@@ -1,7 +1,7 @@
 import { lstat, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
-import type { ServerInfo } from '@patch/wire';
+import type { BackupStatus, ServerInfo } from '@patch/wire';
 import { machineName } from '@patch/wire/machine-name';
 import { authed } from '../http/authed.js';
 import { VERSION } from '../version.js';
@@ -64,14 +64,23 @@ export function cachedBytes(
 }
 
 /** What this server is and where it keeps its data (spec/03 § Server info). */
-export function buildServerInfoArea(app: FastifyInstance, core: CoreArea): void {
+export function buildServerInfoArea(
+  app: FastifyInstance,
+  core: CoreArea,
+  backup?: () => BackupStatus,
+): void {
   const { log, registry, serverDir } = core;
   const machine = machineName();
   const dataBytes = cachedBytes(() => directoryBytes(serverDir));
   app.get(
     '/api/server',
     authed(registry, async (_req, reply) => {
-      const info: ServerInfo = { version: VERSION, machine, dataDir: serverDir };
+      const info: ServerInfo = {
+        version: VERSION,
+        machine,
+        dataDir: serverDir,
+        ...(backup ? { backup: backup() } : {}),
+      };
       try {
         info.dataBytes = await dataBytes();
       } catch (err) {

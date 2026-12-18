@@ -36,7 +36,7 @@ async function spawnChat(harness: E2EHarness, jwt: string, folder: string): Prom
   const chatId = (res.json() as { chatId: string }).chatId;
   // The host emits chat.spawned over the link; wait until the server's
   // ChatRegistry admits it (the /files route 404s otherwise).
-  await until(() => harness.built.chatRegistry.get(chatId) !== undefined, 5000);
+  await until(async () => (await harness.built.chatState.open(chatId)) !== undefined, 5000);
   return chatId;
 }
 

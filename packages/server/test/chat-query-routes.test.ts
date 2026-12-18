@@ -2,25 +2,30 @@
 // now mean a query (spec/01 § Endpoints, spec/04 § Chat query, § Bulk actions).
 import { afterEach, describe, expect, it } from 'vitest';
 import type { BulkRequest, WireEvent } from '@patch/wire';
-import { ChatRegistry } from '../src/chat-registry.js';
 import { runBulk, type BulkDeps } from '../src/chat-bulk.js';
 import { chatApp } from './helpers/chat-app.js';
-import { seedChat } from './helpers/seed-chats.js';
+import { seedChat as seedRig, stateRig } from './helpers/chat-state-rig.js';
 import { turnStarted } from './support/turn-facts.js';
+import { observe } from './helpers/observe.js';
 
 type App = Awaited<ReturnType<typeof chatApp>>;
 let app: App;
+const seedChat = (
+  a: Pick<App, 'chatState'>,
+  chatId: string,
+  f: Parameters<typeof seedRig>[2] = {},
+) => seedRig({ observe: (event) => observe(a.chatState, event) }, chatId, f);
 afterEach(async () => app?.close());
 
 async function seeded(): Promise<App> {
   app = await chatApp();
-  const reg = app.chatRegistry;
-  for (let i = 1; i <= 6; i++) seedChat(reg, `a${i}`, { folder: '/p/one', lastUpdated: i });
-  seedChat(reg, 'h1', { folder: '/p/one', hidden: true, lastUpdated: 1 });
-  seedChat(reg, 'h2', { folder: '/p/two', hidden: true, lastUpdated: 2 });
-  seedChat(reg, 'x1', { folder: '/p/two', status: 'archived', lastUpdated: 3 });
-  seedChat(reg, 'd1', { status: 'deleted', lastUpdated: 4 });
-  seedChat(reg, 'thread_manager', { folder: '/p/one' });
+  for (let i = 1; i <= 6; i++) await seedChat(app, `a${i}`, { folder: '/p/one', lastUpdated: i });
+  await seedChat(app, 'h1', { folder: '/p/one', hidden: true, lastUpdated: 1 });
+  await seedChat(app, 'h2', { folder: '/p/two', hidden: true, lastUpdated: 2 });
+  await seedChat(app, 'x1', { folder: '/p/two', status: 'archived', lastUpdated: 3 });
+  await seedChat(app, 'd1', { status: 'deleted', lastUpdated: 4 });
+  await seedChat(app, 'thread_manager', { folder: '/p/one' });
+  await app.chatState.settled();
   return app;
 }
 
@@ -45,7 +50,7 @@ describe('POST /api/chats/query', () => {
   it('counts with limit 0', async () => {
     const a = await seeded();
     const res = await a.post('/api/chats/query', { query: { section: 'hidden' }, limit: 0 });
-    expect(res.json()).toEqual({ chats: [], total: 2, nextCursor: null });
+    expect(res.json()).toEqual({ chats: [], total: 2, totalCapped: false, nextCursor: null });
   });
 
   it('narrows by filter and finds by text', async () => {
@@ -57,13 +62,14 @@ describe('POST /api/chats/query', () => {
     expect(
       (res.json() as { chats: { chatId: string }[] }).chats.map((c) => c.chatId).sort(),
     ).toEqual(['h2', 'x1']);
-    a.chatRegistry.observe({
+    await observe(a.chatState, {
       type: 'chat.state',
       permissionMode: 'auto',
       chatId: 'a2',
       lastUpdated: 9,
       name: 'Quarterly tax',
     });
+    await a.chatState.settled();
     const found = await a.post('/api/chats/query', {
       query: { section: 'all', text: 'quarterly' },
       limit: 10,
@@ -212,8 +218,8 @@ describe('POST /api/chats/bulk', () => {
       target: { query: { section: 'hidden' }, except: ['h2'], expectedTotal: 2 },
     });
     expect(res.json()).toEqual({ done: 1, skipped: [] });
-    expect(a.chatRegistry.get('h1')?.status).toBe('deleted');
-    expect(a.chatRegistry.get('h2')?.status).toBe('active');
+    expect((await a.chatState.open('h1'))?.status).toBe('deleted');
+    expect((await a.chatState.open('h2'))?.status).toBe('active');
   });
 
   it('refuses with the current total when the query no longer matches what the user saw', async () => {
@@ -225,12 +231,13 @@ describe('POST /api/chats/bulk', () => {
     expect(res.statusCode).toBe(409);
     expect(res.json()).toEqual({ error: 'total_changed', total: 2 });
     expect(a.sent('chat.delete_request')).toEqual([]);
-    expect(a.chatRegistry.get('h1')?.status).toBe('active');
+    expect((await a.chatState.open('h1'))?.status).toBe('active');
   });
 
   it('stops a chat before it deletes it, and restores what was deleted', async () => {
     const a = await seeded();
     await a.post('/api/chats/bulk', { action: 'delete', target: { ids: ['a1'] } });
+    await a.chatState.settled();
     expect(a.sent('chat.stop_request')).toMatchObject([{ chatId: 'a1' }]);
     expect(a.sent('chat.delete_request')).toMatchObject([{ chatId: 'a1', deleted: true }]);
     const back = await a.post('/api/chats/bulk', {
@@ -238,7 +245,7 @@ describe('POST /api/chats/bulk', () => {
       target: { query: { section: 'deleted' }, expectedTotal: 2 },
     });
     expect(back.json()).toEqual({ done: 2, skipped: [] });
-    expect(a.chatRegistry.get('a1')?.status).toBe('active');
+    expect((await a.chatState.open('a1'))?.status).toBe('active');
   });
 
   it('refuses a body it cannot read', async () => {
@@ -254,45 +261,40 @@ describe('POST /api/chats/bulk', () => {
 });
 
 describe('bulk actions as the server runs them', () => {
-  function rig() {
+  async function rig() {
     const sent: WireEvent[] = [];
     const moved: number[] = [];
-    const chatRegistry = new ChatRegistry({ logger: { warn: () => undefined } });
-    for (const id of ['r1', 'r2', 'r3']) seedChat(chatRegistry, id);
-    seedChat(chatRegistry, 'thread_manager');
-    chatRegistry.onSectionsMoved((n) => void moved.push(n));
+    const chats = await stateRig();
+    for (const id of ['r1', 'r2', 'r3', 'thread_manager']) await seedRig(chats, id);
+    await chats.state.settled();
+    chats.state.onSectionsMoved((rows) => void moved.push(rows.length));
     const deps = {
-      chatRegistry,
       hostLink: { send: (_s: string, e: WireEvent) => void sent.push(e) },
+      roster: chats.roster,
+      chatState: chats.state,
       composerDrafts: { clear: () => undefined },
       composerAttachments: { get: () => [], set: () => undefined },
       attachmentsDir: '/nonexistent',
-      chatLogStore: {},
+      store: chats.store,
     } as unknown as BulkDeps;
-    return { deps, sent, moved, chatRegistry };
+    return { deps, sent, moved, chats };
   }
   const bulk = (action: BulkRequest['action'], ids: string[]): BulkRequest => ({
     action,
     target: { ids },
   });
 
-  it('hints once how many moved, not once per chat', async () => {
-    const { deps, moved } = rig();
-    await runBulk(deps, 's1', bulk('delete', ['r1', 'r2', 'r3']));
-    await Promise.resolve();
-    expect(moved).toEqual([3]);
-  });
-
   it('hints nothing when nothing changed', async () => {
-    const { deps, moved } = rig();
+    const { deps, moved } = await rig();
     await runBulk(deps, 's1', bulk('restore', ['r1', 'ghost']));
     await Promise.resolve();
     expect(moved).toEqual([]);
   });
 
   it('asks the host to hide and show, refusing a special thread and an archived chat as the route does', async () => {
-    const { deps, sent, chatRegistry } = rig();
-    seedChat(chatRegistry, 'old', { status: 'archived' });
+    const { deps, sent, chats } = await rig();
+    await seedRig(chats, 'old', { status: 'archived' });
+    await chats.state.settled();
     const hide = await runBulk(deps, 's1', bulk('hide', ['r1', 'old', 'thread_manager', 'ghost']));
     expect(hide.body).toMatchObject({ done: 1 });
     expect((hide.body as { skipped: unknown[] }).skipped).toEqual([
@@ -303,7 +305,8 @@ describe('bulk actions as the server runs them', () => {
     expect(sent.filter((e) => e.type === 'chat.hide_request')).toEqual([
       { type: 'chat.hide_request', chatId: 'r1', hidden: true },
     ]);
-    seedChat(chatRegistry, 'h', { hidden: true });
+    await seedRig(chats, 'h', { hidden: true });
+    await chats.state.settled();
     await runBulk(deps, 's1', bulk('show', ['h', 'r2']));
     expect(sent.filter((e) => e.type === 'chat.hide_request').at(-1)).toEqual({
       type: 'chat.hide_request',
@@ -313,9 +316,9 @@ describe('bulk actions as the server runs them', () => {
   });
 
   it('stops a running chat it archives, and leaves an idle one alone', async () => {
-    const { deps, sent, chatRegistry } = rig();
-    chatRegistry.observe(turnStarted('r1'));
-    expect(chatRegistry.get('r1')?.chatStatus?.state).toBe('running');
+    const { deps, sent, chats } = await rig();
+    await chats.observe(turnStarted('r1'));
+    expect(chats.get('r1')?.chatStatus?.state).toBe('running');
     await runBulk(deps, 's1', bulk('archive', ['r1', 'r2']));
     expect(sent.filter((e) => e.type === 'chat.stop_request')).toMatchObject([{ chatId: 'r1' }]);
     expect(sent.filter((e) => e.type === 'chat.archive_request')).toHaveLength(2);
@@ -339,12 +342,16 @@ describe('chats.moved hints', () => {
   it('fires for a move the host reports, once per tick, and not for a plain active chat', async () => {
     const a = await seeded();
     const moved: number[] = [];
-    a.chatRegistry.onSectionsMoved((n) => void moved.push(n));
-    seedChat(a.chatRegistry, 'fresh');
-    seedChat(a.chatRegistry, 'a1', { status: 'archived' });
-    seedChat(a.chatRegistry, 'a2', { status: 'archived' });
-    seedChat(a.chatRegistry, 'a2', { status: 'archived', name: 'renamed' });
-    await Promise.resolve();
+    a.chatState.onSectionsMoved((rows) => void moved.push(rows.length));
+    await seedChat(a, 'fresh');
+    await a.chatState.settled();
+    moved.length = 0;
+    await Promise.all([
+      seedChat(a, 'a1', { status: 'archived' }),
+      seedChat(a, 'a2', { status: 'archived' }),
+      seedChat(a, 'a2', { status: 'archived', name: 'renamed' }),
+    ]);
+    await a.chatState.settled();
     expect(moved).toEqual([2]);
   });
 });

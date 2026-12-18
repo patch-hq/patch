@@ -15,6 +15,7 @@ import { WireTestClient } from '@patch/wire/test-client';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
+import { observe } from './helpers/observe.js';
 
 const record = (over: Partial<CallRecord> = {}): CallRecord => ({
   callId: 'call-1',
@@ -85,13 +86,13 @@ describe('WS hub — live voice calls', () => {
   });
 
   it('a surface that connects after a record is told it, and not after it ended', async () => {
-    hostLink.emit({ type: 'call.record', record: record() });
+    await hostLink.emit({ type: 'call.record', record: record() });
     await settle();
     const first = await connect();
     expect(first.greeting.records).toEqual([record()]);
     await first.client.close();
 
-    hostLink.emit({ type: 'call.record', record: record({ rev: 2, state: 'ended' }) });
+    await hostLink.emit({ type: 'call.record', record: record({ rev: 2, state: 'ended' }) });
     await settle();
     const second = await connect();
     expect(second.greeting.records).toEqual([]);
@@ -101,9 +102,9 @@ describe('WS hub — live voice calls', () => {
   it('passes each change to every surface, the newest rev winning, and a late older one ignored', async () => {
     const { client } = await connect();
     const seen = client.waitFor('call.record');
-    hostLink.emit({ type: 'call.record', record: record({ rev: 3, state: 'paused' }) });
+    await hostLink.emit({ type: 'call.record', record: record({ rev: 3, state: 'paused' }) });
     expect((await seen).record.state).toBe('paused');
-    hostLink.emit({ type: 'call.record', record: record({ rev: 2 }) });
+    await hostLink.emit({ type: 'call.record', record: record({ rev: 2 }) });
     await settle();
     const late = await connect();
     expect(late.greeting.records).toMatchObject([{ state: 'paused', rev: 3 }]);
@@ -114,18 +115,18 @@ describe('WS hub — live voice calls', () => {
   it("a host's set replaces what it held, and keeps other hosts' calls", async () => {
     hostLink.addOnlineHost('d2');
     const other = record({ callId: 'call-2', chatId: 'c2' });
-    hostLink.emit({ type: 'call.record', record: other }, 'd2');
-    hostLink.emit({ type: 'call.record', record: record() }, 'd1');
+    await hostLink.emit({ type: 'call.record', record: other }, 'd2');
+    await hostLink.emit({ type: 'call.record', record: record() }, 'd1');
     await settle();
     const { client } = await connect();
     const next = client.waitFor('call.set');
-    hostLink.emit({ type: 'call.set', hostId: 'd1', records: [] }, 'd1');
+    await hostLink.emit({ type: 'call.set', hostId: 'd1', records: [] }, 'd1');
     expect((await next).records).toEqual([other]);
     await client.close();
   });
 
   it('a host going offline does not end its calls, but they read lost at once; its return restates them', async () => {
-    hostLink.emit({ type: 'call.record', record: record() });
+    await hostLink.emit({ type: 'call.record', record: record() });
     await settle();
     const { client } = await connect();
     const lost = client.waitFor('call.set');
@@ -133,7 +134,7 @@ describe('WS hub — live voice calls', () => {
     expect((await lost).records).toMatchObject([{ callId: 'call-1', state: 'lost', rev: 2 }]);
 
     const back = client.waitFor('call.set');
-    hostLink.emit({ type: 'call.set', hostId: 'd1', records: [record({ rev: 3 })] }, 'd1');
+    await hostLink.emit({ type: 'call.set', hostId: 'd1', records: [record({ rev: 3 })] }, 'd1');
     expect((await back).records).toMatchObject([{ state: 'live', rev: 3 }]);
     await client.close();
   });
@@ -141,17 +142,17 @@ describe('WS hub — live voice calls', () => {
   it('older builds are told the same calls as voice.call and voice.calls, by call id', async () => {
     const { client } = await connect();
     const legacy = client.waitFor('voice.call');
-    hostLink.emit({ type: 'call.record', record: record() });
+    await hostLink.emit({ type: 'call.record', record: record() });
     expect(await legacy).toMatchObject({ sessionId: 'call-1', active: true, surfaceId: 'phone-1' });
     const set = client.waitFor('voice.calls');
-    hostLink.emit({ type: 'call.set', hostId: 'd1', records: [] });
+    await hostLink.emit({ type: 'call.set', hostId: 'd1', records: [] });
     expect((await set).calls).toEqual([]);
     await client.close();
   });
 
   describe('commands', () => {
     it("go to the call's host, stamped with the sender, and are answered once handed on", async () => {
-      hostLink.emit({ type: 'call.record', record: record() });
+      await hostLink.emit({ type: 'call.record', record: record() });
       await settle();
       const { client, surfaceId } = await connect();
       const ack = client.waitFor('call.ack');
@@ -174,7 +175,7 @@ describe('WS hub — live voice calls', () => {
     });
 
     it("cannot name another surface: the sender's own id replaces what it claims", async () => {
-      hostLink.emit({ type: 'call.record', record: record() });
+      await hostLink.emit({ type: 'call.record', record: record() });
       await settle();
       const { client, surfaceId } = await connect();
       const ack = client.waitFor('call.ack');
@@ -191,7 +192,7 @@ describe('WS hub — live voice calls', () => {
     });
 
     it("for a start, go to the chat's host", async () => {
-      built.chatRegistry.observe({
+      await observe(built.chatState, {
         type: 'chat.spawned',
         chatId: 'c1',
         hostId: 'd1',
@@ -254,7 +255,7 @@ describe('WS hub — live voice calls', () => {
     };
 
     it('is answered as it expects, and its request goes on to the host that holds the call', async () => {
-      hostLink.emit({ type: 'call.record', record: record() });
+      await hostLink.emit({ type: 'call.record', record: record() });
       await settle();
       const { client } = await connect();
       const answered = client.waitFor('voice.call_ended');
@@ -267,7 +268,7 @@ describe('WS hub — live voice calls', () => {
     });
 
     it('over HTTP, as a closing page sends it, goes the same way', async () => {
-      hostLink.emit({ type: 'call.record', record: record() });
+      await hostLink.emit({ type: 'call.record', record: record() });
       await settle();
       await connect();
       const res = await fetch(
@@ -284,7 +285,7 @@ describe('WS hub — live voice calls', () => {
     });
 
     it('finds the call by the session the build dialled, too', async () => {
-      hostLink.emit({ type: 'call.record', record: record() });
+      await hostLink.emit({ type: 'call.record', record: record() });
       await settle();
       const { client } = await connect();
       const answered = client.waitFor('voice.call_ended');
@@ -307,13 +308,13 @@ describe('WS hub — live voice calls', () => {
     it("is announced to every surface by the chat's host record", async () => {
       const { client } = await connect();
       const seen = client.waitFor('call.record');
-      hostLink.emit({ type: 'call.record', record: RINGING });
+      await hostLink.emit({ type: 'call.record', record: RINGING });
       expect((await seen).record).toMatchObject({ state: 'ringing', callId: 'call-1' });
       await client.close();
     });
 
     it('is answered by an older build with chat.call_response, which is an accept for the host', async () => {
-      hostLink.emit({ type: 'call.record', record: RINGING });
+      await hostLink.emit({ type: 'call.record', record: RINGING });
       await settle();
       const { client, surfaceId } = await connect();
       client.send({ type: 'chat.call_response', callId: 'call-1', response: 'accept' });
@@ -332,10 +333,10 @@ describe('WS hub — live voice calls', () => {
 
     it('tells older builds who answered, and that it was missed, and notifies once when missed', async () => {
       const missed = vi.spyOn(built.callOrchestrator, 'missed').mockResolvedValue();
-      hostLink.emit({ type: 'call.record', record: RINGING });
+      await hostLink.emit({ type: 'call.record', record: RINGING });
       const { client } = await connect();
       const winner = client.waitFor('chat.call_winner');
-      hostLink.emit({
+      await hostLink.emit({
         type: 'call.record',
         record: record({ rev: 2, state: 'connecting', surfaceId: 'phone-9' }),
       });
@@ -344,12 +345,12 @@ describe('WS hub — live voice calls', () => {
         callId: 'call-1',
         acceptedSurfaceId: 'phone-9',
       });
-      hostLink.emit({
+      await hostLink.emit({
         type: 'call.record',
         record: record({ callId: 'call-2', state: 'ringing', surfaceId: null, surfaceKind: null }),
       });
       const timeout = client.waitFor('chat.call_timeout');
-      hostLink.emit({
+      await hostLink.emit({
         type: 'call.record',
         record: record({
           callId: 'call-2',
@@ -369,7 +370,7 @@ describe('WS hub — live voice calls', () => {
   describe('a surface that held a call going away', () => {
     it('is told to the host that holds the call, once its last connection closes', async () => {
       const { client, surfaceId } = await connect();
-      hostLink.emit({ type: 'call.record', record: record({ surfaceId }) });
+      await hostLink.emit({ type: 'call.record', record: record({ surfaceId }) });
       await settle();
       await client.close();
       await settle();
@@ -379,7 +380,7 @@ describe('WS hub — live voice calls', () => {
     });
 
     it('is not told for a surface that held no call', async () => {
-      hostLink.emit({ type: 'call.record', record: record() });
+      await hostLink.emit({ type: 'call.record', record: record() });
       const { client } = await connect();
       await client.close();
       await settle();

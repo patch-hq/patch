@@ -40,7 +40,12 @@ describe('patch.file_changed broadcast', () => {
       const built = await buildAll({ logger: false, registry, hostLink });
       await built.app.listen({ port: 0, host: '127.0.0.1' });
       const addr = built.app.server.address() as AddressInfo;
-      hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/tmp/chat' });
+      await hostLink.emit({
+        type: 'chat.spawned',
+        hostId: 'd1',
+        chatId: 'c1',
+        folder: '/tmp/chat',
+      });
 
       const jwtWatch = await mintSurfaceCredential({
         userPrivateKey: user.privateKey,
@@ -76,7 +81,7 @@ describe('patch.file_changed broadcast', () => {
         const idleGot: WireEvent[] = [];
         idle.on('patch.file_changed', (e) => idleGot.push(e));
 
-        hostLink.emit({ type: 'patch.file_changed', chatId: 'c1', path: 'src/a.ts' });
+        await hostLink.emit({ type: 'patch.file_changed', chatId: 'c1', path: 'src/a.ts' });
 
         const got = await watching.waitFor('patch.file_changed');
         expect(got).toEqual({ type: 'patch.file_changed', chatId: 'c1', path: 'src/a.ts' });
