@@ -1000,6 +1000,21 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
       ],
     },
     {
+      name: 'patch_snooze',
+      description:
+        "Snooze another chat until a time, or unsnooze it: a snoozed chat keeps running but drops out of the user's lists until then. Only works when the user has turned on Settings → Agent → Let agents control chats; otherwise it is refused and nothing changes. `until` is an ISO 8601 date-time with its UTC offset (e.g. 2026-12-27T09:00:00+00:00) in the future; null unsnoozes.",
+      params: [
+        {
+          path: 'chatId',
+          description: "The target chat's id (from patch_list_chats).",
+        },
+        {
+          path: 'until',
+          description: 'When the snooze ends, with a UTC offset; null to unsnooze.',
+        },
+      ],
+    },
+    {
       name: 'patch_spawn',
       description:
         'Create a brand-new persistent chat in a folder. Returns the new chatId and the hostId of the computer it was created on; a refused spawn (unknown folder, no model catalogue) fails, so a result you get back is a chat that really exists. Use when the user wants a new long-lived, user-visible chat as an artifact — not for work that should finish inside this turn. Folders belong to a computer: `host` is the hostId of the computer whose folder it is (see hostId in patch_list_chats), omitted means this computer. `model` is optional — the computer picks its own last-used model. `account` is optional — the id or label of the stored Claude/ChatGPT account the chat starts on (see patch_list_accounts); omitted, the chat runs on whichever account is first in the shared order. An account that is not available is refused, never ignored.',

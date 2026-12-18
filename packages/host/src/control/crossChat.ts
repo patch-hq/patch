@@ -5,7 +5,7 @@ import type { Daemon } from '../chatRunner.js';
 import { createChatDelivery, createSendTo } from '../chatDelivery.js';
 import type { RemoteHost } from '../link/remoteHost.js';
 import { RemoteRelayError } from '../remote-relay.js';
-import { sendBack, sendTo, stop } from '@patch/wire/control';
+import { sendBack, sendTo, snooze, stop } from '@patch/wire/control';
 import { Refusal, parse, refuse, relayFailure } from './errors.js';
 import type { RouteKit } from './kit.js';
 import { registerCrossChatReads } from './crossChatReads.js';
@@ -19,6 +19,7 @@ export interface CrossChatDeps {
   spawnViaServer: RemoteHost['spawnViaServer'];
   sendToViaServer: RemoteHost['sendToViaServer'];
   stopViaServer: RemoteHost['stopViaServer'];
+  snoozeViaServer: RemoteHost['snoozeViaServer'];
   /** `patch_peek`: the server's answer from its own record and chat status, for a chat on any host. Rejects with a `RemoteRelayError`. */
   peekFromServer: (req: {
     sourceChatId: string;
@@ -73,7 +74,7 @@ export interface CrossChatDeps {
   }>;
 }
 
-/** A send or stop the server or the owning host refused, as the answer the agent gets; the relay's own code is kept. */
+/** A send, stop or snooze the server or the owning host refused, as the answer the agent gets; the relay's own code is kept. */
 function relayRefusal(err: unknown, chatId: string): Refusal {
   if (err instanceof RemoteRelayError && err.code === 'target_archived') {
     return refuse(
@@ -149,6 +150,22 @@ export function registerCrossChat(app: FastifyInstance, kit: RouteKit, deps: Cro
     limit(`stop:${callerChatId}`);
     try {
       await deps.stopViaServer({ sourceChatId: callerChatId, targetChatId: id });
+      return { ok: true };
+    } catch (err) {
+      throw relayRefusal(err, id);
+    }
+  });
+
+  // patch_snooze.
+  kit.route(app, snooze, async ({ params, body }) => {
+    const { id } = parse(snooze.params, params);
+    limit(`snooze:${body.callerChatId}`);
+    try {
+      await deps.snoozeViaServer({
+        sourceChatId: body.callerChatId,
+        targetChatId: id,
+        snoozedUntil: body.until === null ? null : Date.parse(body.until),
+      });
       return { ok: true };
     } catch (err) {
       throw relayRefusal(err, id);

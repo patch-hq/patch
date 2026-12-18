@@ -113,6 +113,22 @@ export const stop = route({
   result: ok,
 });
 
+export const SnoozeBody = z
+  .object({
+    /** An ISO 8601 date-time with its offset, or null to unsnooze. */
+    until: z.string().datetime({ offset: true }).nullable(),
+    callerChatId: z.string().min(1),
+  })
+  .strict();
+
+export const snooze = route({
+  method: 'POST',
+  path: '/internal/snooze/:id',
+  params: IdParams,
+  body: SnoozeBody,
+  result: ok,
+});
+
 export const peek = route({
   method: 'GET',
   path: '/internal/peek/:id',

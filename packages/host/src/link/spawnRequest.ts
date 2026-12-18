@@ -4,6 +4,7 @@ import {
   type ChatErrorCode,
   type HostAccountEvent,
   type PatchSendToEvent,
+  type PatchSnoozeEvent,
   type PatchSpawnEvent,
   type PatchStopEvent,
   type WireEvent,
@@ -221,35 +222,54 @@ export function handleSendTo(
     );
 }
 
-/** `patch_stop` for a chat here, relayed by the server. */
-export function handleStop(
-  event: PatchStopEvent,
-  { daemon, logger }: SpawnServices,
+type ChatActionEvent = PatchStopEvent | PatchSnoozeEvent;
+type Refusal = { code: ChatErrorCode; message: string };
+
+/** Runs a relayed action on a chat here and sends the owning host's answer back through the server. */
+function answerChatAction(
+  event: ChatActionEvent,
   sender: Sender,
+  act: () => Promise<Refusal | undefined>,
 ): void {
   const { requestId, sourceChatId, targetChatId } = event;
-  const answer = (error?: { code: ChatErrorCode; message: string }): void =>
+  const answer = (error?: Refusal): void =>
     sender({
-      type: 'patch.stop.response',
+      type: event.type === 'patch.stop' ? 'patch.stop.response' : 'patch.snooze.response',
       requestId,
       sourceChatId,
       targetChatId,
       ok: error === undefined,
       ...(error ? { error } : {}),
     });
-  createChatCommands(daemon, logger)
-    .stop(targetChatId, { by: 'other' })
-    .then((stopped) =>
-      answer(
-        stopped
-          ? undefined
-          : { code: 'capability_unsupported', message: INTERRUPT_UNSUPPORTED.message },
-      ),
-    )
-    .catch((err: unknown) =>
-      answer({
-        code: err instanceof ChatNotFoundError ? 'chat_not_found' : 'sdk_error',
-        message: err instanceof Error ? err.message : String(err),
-      }),
-    );
+  act().then(answer, (err: unknown) =>
+    answer({
+      code: err instanceof ChatNotFoundError ? 'chat_not_found' : 'sdk_error',
+      message: err instanceof Error ? err.message : String(err),
+    }),
+  );
+}
+
+/** `patch_stop` for a chat here, relayed by the server. */
+export function handleStop(
+  event: PatchStopEvent,
+  { daemon, logger }: SpawnServices,
+  sender: Sender,
+): void {
+  answerChatAction(event, sender, async () =>
+    (await createChatCommands(daemon, logger).stop(event.targetChatId, { by: 'other' }))
+      ? undefined
+      : { code: 'capability_unsupported', message: INTERRUPT_UNSUPPORTED.message },
+  );
+}
+
+/** `patch_snooze` for a chat here, relayed by the server once the account allowed it. */
+export function handleSnooze(
+  event: PatchSnoozeEvent,
+  { daemon, logger }: SpawnServices,
+  sender: Sender,
+): void {
+  answerChatAction(event, sender, async () => {
+    await createChatCommands(daemon, logger).snooze(event.targetChatId, event.snoozedUntil);
+    return undefined;
+  });
 }

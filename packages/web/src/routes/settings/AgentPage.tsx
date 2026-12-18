@@ -35,6 +35,7 @@ export function AgentPage(): JSX.Element {
         <PermissionModeRow />
       </Group>
       <QuestionsGroup />
+      <AgentControlGroup />
       <ChatsGroup />
       <BackgroundTasksGroup />
       <JobsGroup />
@@ -202,6 +203,29 @@ function QuestionsGroup(): JSX.Element {
 
 function QuestionExpiredPromptRow(): JSX.Element {
   return <PromptLink id="agent.question-expired" title="When a question times out" />;
+}
+
+/** Whether an agent may act on chats other than its own; today that is snoozing them. */
+function AgentControlGroup(): JSX.Element {
+  const allowed = usePreferencesStore((s) => s.preferences.agentsControlChats);
+  const loaded = usePreferencesStore((s) => s.loaded);
+  return (
+    <Group label="Control" testid="settings-agent-control">
+      <Row
+        title="Let agents control chats"
+        sub="An agent can snooze another chat, for example when you ask the Manager to."
+      >
+        <Toggle
+          checked={allowed}
+          disabled={!loaded}
+          onChange={() =>
+            void patchShared('agent control of chats', { agentsControlChats: !allowed })
+          }
+          testid="agents-control-chats-toggle"
+        />
+      </Row>
+    </Group>
+  );
 }
 
 /** How an agent is nudged while its background task runs (spec/02 § Background tasks). */

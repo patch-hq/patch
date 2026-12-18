@@ -24,6 +24,7 @@ const stubs: Omit<ControlDeps, 'logger' | 'rateLimiter'> = {
   heldAccounts: fn('heldAccounts'),
   sendToViaServer: fn('sendToViaServer'),
   stopViaServer: fn('stopViaServer'),
+  snoozeViaServer: fn('snoozeViaServer'),
   peekFromServer: fn('peekFromServer'),
   historyFromServer: fn('historyFromServer'),
   listAccountChats: fn('listAccountChats'),

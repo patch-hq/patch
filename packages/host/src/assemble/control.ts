@@ -55,7 +55,7 @@ export async function assembleControl(d: ControlDeps) {
   const { jobs, webhooks, artifactPublisher, padClient, accountsClient, serverEventsClient } =
     d.linked;
   const { spawnViaServer, peekFromServer, historyFromServer } = remote;
-  const { sendToViaServer, stopViaServer } = remote;
+  const { sendToViaServer, stopViaServer, snoozeViaServer } = remote;
   const acpRegistry = acp.registry;
   const audioServer = d.audioServer;
   const meetings = d.meetings;
@@ -103,6 +103,7 @@ export async function assembleControl(d: ControlDeps) {
     historyFromServer,
     sendToViaServer,
     stopViaServer,
+    snoozeViaServer,
     // An open app call takes the message as speech instead of a ring; read lazily, the audio server starts later.
     interruptOpenCall: (text: string) => audioServer()?.interruptOpenCall(text) ?? false,
     endOpenCall: (chatId: string, goodbye?: string) => d.chatVoice.endCall(chatId, goodbye),

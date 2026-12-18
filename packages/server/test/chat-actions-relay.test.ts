@@ -22,6 +22,7 @@ function harness(
     online?: string[];
     removed?: string[];
     managerHost?: string;
+    agentsControlChats?: boolean;
   } = {},
 ) {
   const chats = opts.chats ?? { 'chat-remote': { hostId: 'host-b' } };
@@ -54,6 +55,7 @@ function harness(
     hostLink,
     chatState,
     registry,
+    agentsControlChats: () => opts.agentsControlChats ?? true,
   });
   return {
     sent,
@@ -80,6 +82,16 @@ const stopFrame = (over: Record<string, unknown> = {}): WireEvent =>
     type: 'patch.stop',
     sourceChatId: 'chat-src',
     targetChatId: 'chat-remote',
+    requestId: 'req-1',
+    ...over,
+  }) as WireEvent;
+
+const snoozeFrame = (over: Record<string, unknown> = {}): WireEvent =>
+  ({
+    type: 'patch.snooze',
+    sourceChatId: 'chat-src',
+    targetChatId: 'chat-remote',
+    snoozedUntil: 1_800_000_000_000,
     requestId: 'req-1',
     ...over,
   }) as WireEvent;
@@ -281,6 +293,52 @@ describe('patch.stop', () => {
         ok: false,
         error: { code: 'host_not_registered', message: expect.stringContaining('offline') },
       },
+    ]);
+    h.dispose();
+  });
+});
+
+describe('patch.snooze', () => {
+  it('goes to the owning host and the answer comes back to the caller', async () => {
+    const h = harness();
+    await h.feed(snoozeFrame());
+    expect(h.sent).toEqual([{ hostId: 'host-b', event: snoozeFrame() }]);
+    await h.feed(
+      {
+        type: 'patch.snooze.response',
+        requestId: 'req-1',
+        sourceChatId: 'chat-src',
+        targetChatId: 'chat-remote',
+        ok: true,
+      } as WireEvent,
+      'host-b',
+    );
+    expect(h.sent[1]).toMatchObject({
+      hostId: 'host-a',
+      event: { type: 'patch.snooze.response', ok: true },
+    });
+    h.dispose();
+  });
+
+  it('is refused, and not forwarded, until the account lets agents control chats', async () => {
+    const h = harness({ agentsControlChats: false });
+    await h.feed(snoozeFrame());
+    expect(h.sent).toMatchObject([
+      {
+        hostId: 'host-a',
+        event: { type: 'patch.snooze.response', ok: false, error: { code: 'forbidden' } },
+      },
+    ]);
+    h.dispose();
+  });
+
+  it('refuses an unknown chat and a chat whose host is offline', async () => {
+    const h = harness({ online: ['host-a'] });
+    await h.feed(snoozeFrame({ targetChatId: 'chat-ghost', requestId: 'r1' }));
+    await h.feed(snoozeFrame({ requestId: 'r2' }));
+    expect(h.sent.map((s) => s.event)).toMatchObject([
+      { requestId: 'r1', ok: false, error: { code: 'chat_not_found' } },
+      { requestId: 'r2', ok: false, error: { code: 'host_not_registered' } },
     ]);
     h.dispose();
   });

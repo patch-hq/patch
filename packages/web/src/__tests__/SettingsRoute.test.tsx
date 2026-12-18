@@ -374,6 +374,21 @@ describe('Settings has no host switcher (spec/01 § Settings: shared settings be
     });
   });
 
+  describe('Let agents control chats', () => {
+    const TOGGLE = 'agents-control-chats-toggle';
+
+    it('is off by default and turning it on writes agentsControlChats:true', async () => {
+      const server = preferencesServer(() => usePreferencesStore.getState().preferences as never);
+      vi.stubGlobal('fetch', makeFetch({}, server.handler));
+      loadShared({ settings: { agentsControlChats: false } });
+      renderSettings('/settings/agent');
+      const toggle = (await screen.findByTestId(TOGGLE)) as HTMLInputElement;
+      expect(toggle.checked).toBe(false);
+      fireEvent.click(toggle);
+      await waitFor(() => expect(server.writes).toContainEqual({ agentsControlChats: true }));
+    });
+  });
+
   describe('Chats (account-wide)', () => {
     it('shows the loaded provider-context level and writes the next one', async () => {
       usePreferencesStore.setState({

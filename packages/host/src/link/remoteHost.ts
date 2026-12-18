@@ -1,4 +1,4 @@
-// What this host asks of the server: read, send to, stop or spawn a chat, wait for a reply, web bot auth. Every action on a chat goes through the server, which routes it to the owning host, this one included.
+// What this host asks of the server: read, send to, stop, snooze or spawn a chat, wait for a reply, web bot auth. Every action on a chat goes through the server, which routes it to the owning host, this one included.
 
 import type { WireEvent } from '@patch/wire';
 import type { Logger } from 'pino';
@@ -57,6 +57,7 @@ export function createRemoteHost(d: RemoteHostDeps) {
   // The reply comes when the chat has answered, however long that takes; a dropped link fails every wait.
   const replies = relay<{ text: string }>('rreply', 'patch.reply.response', { timeoutMs: null });
   const stops = relay<undefined>('rstop', 'patch.stop.response');
+  const snoozes = relay<undefined>('rsnooze', 'patch.snooze.response');
   const signatures = relay<{ headers: Record<string, string> }>(
     'wba',
     'web_bot_auth.sign_response',
@@ -97,6 +98,7 @@ export function createRemoteHost(d: RemoteHostDeps) {
       }),
     'patch.reply.response': (event) => replies.resolve(event),
     'patch.stop.response': (event) => stops.resolve(event),
+    'patch.snooze.response': (event) => snoozes.resolve(event),
     'web_bot_auth.sign_response': (event) => {
       if (event.hostId === hostId) signatures.resolve(event);
     },
@@ -197,6 +199,19 @@ export function createRemoteHost(d: RemoteHostDeps) {
           requestId,
         }),
         () => `patch_stop: chat ${req.targetChatId}'s host did not answer in time`,
+      );
+    },
+    async snoozeViaServer(req: Target & { snoozedUntil: number | null }): Promise<void> {
+      assertServerReads('patch_snooze');
+      await snoozes.call(
+        (requestId) => ({
+          type: 'patch.snooze',
+          sourceChatId: req.sourceChatId,
+          targetChatId: req.targetChatId,
+          snoozedUntil: req.snoozedUntil,
+          requestId,
+        }),
+        () => `patch_snooze: chat ${req.targetChatId}'s host did not answer in time`,
       );
     },
   };
