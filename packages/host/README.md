@@ -332,21 +332,21 @@ without contacting the host — used by the docker compose smoke check.
 
 ### Cross-chat tool catalogue (group 9 task A)
 
-| MCP tool            | UDS endpoint                               | Purpose                                                                       |
-| ------------------- | ------------------------------------------ | ----------------------------------------------------------------------------- | ------------------------------------------------------------ |
-| `patch_peek`        | `GET  /internal/peek/:id`                  | Full chat_state snapshot.                                                     |
-| `patch_send_to`     | `POST /internal/send-to`                   | Deliver a user-turn message into another chat (idempotent).                   |
-| `patch_spawn`       | `POST /internal/spawn`                     | Create a new chat in `folder`. Returns `{ chatId }`.                          |
-| `patch_history`     | `GET  /internal/history/:id?fromSeq&limit` | Paginated history. `limit` defaults 50, max 200.                              |
-| `patch_list_chats`  | `GET /internal/chats?scope=archived        | all`                                                                          | Chat listing matching server REST `/api/chats` filter rules. |
-| `patch_stop`        | `POST /internal/stop/:id`                  | Stop a chat (aborts the SDK query). Idempotent.                               |
-| `patch_snooze`      | `POST /internal/snooze/:id`                | Snooze or unsnooze a chat; needs Settings → Agent → Let agents control chats. |
-| `patch_job_list`    | `GET  /internal/jobs`                      | List user jobs.                                                               |
-| `patch_job_create`  | `POST /internal/jobs`                      | Create a job (cron/webhook/todoist + spawn/message).                          |
-| `patch_job_update`  | `PATCH /internal/jobs/:id`                 | Partial update.                                                               |
-| `patch_job_delete`  | `DELETE /internal/jobs/:id`                | Delete a job.                                                                 |
-| `patch_job_enable`  | `POST /internal/jobs/:id/enable`           | Re-enable a paused job.                                                       |
-| `patch_job_disable` | `POST /internal/jobs/:id/disable`          | Pause a job without deleting it.                                              |
+| MCP tool            | UDS endpoint                               | Purpose                                                                |
+| ------------------- | ------------------------------------------ | ---------------------------------------------------------------------- | ------------------------------------------------------------ |
+| `patch_peek`        | `GET  /internal/peek/:id`                  | Full chat_state snapshot.                                              |
+| `patch_send_to`     | `POST /internal/send-to`                   | Deliver a user-turn message into another chat (idempotent).            |
+| `patch_spawn`       | `POST /internal/spawn`                     | Create a new chat in `folder`. Returns `{ chatId }`.                   |
+| `patch_history`     | `GET  /internal/history/:id?fromSeq&limit` | Paginated history. `limit` defaults 50, max 200.                       |
+| `patch_list_chats`  | `GET /internal/chats?scope=archived        | all`                                                                   | Chat listing matching server REST `/api/chats` filter rules. |
+| `patch_stop`        | `POST /internal/stop/:id`                  | Stop a chat (aborts the SDK query). Idempotent.                        |
+| `patch_snooze`      | `POST /internal/snooze/:id`                | Snooze or unsnooze a chat; needs the Let agents control chats setting. |
+| `patch_job_list`    | `GET  /internal/jobs`                      | List user jobs.                                                        |
+| `patch_job_create`  | `POST /internal/jobs`                      | Create a job (cron/webhook/todoist + spawn/message).                   |
+| `patch_job_update`  | `PATCH /internal/jobs/:id`                 | Partial update.                                                        |
+| `patch_job_delete`  | `DELETE /internal/jobs/:id`                | Delete a job.                                                          |
+| `patch_job_enable`  | `POST /internal/jobs/:id/enable`           | Re-enable a paused job.                                                |
+| `patch_job_disable` | `POST /internal/jobs/:id/disable`          | Pause a job without deleting it.                                       |
 
 **Rate limits.** `patch_send_to` / `patch_spawn` / `patch_stop` /
 `patch_notify` / `patch_call` are sliding-window rate-limited at 60 calls

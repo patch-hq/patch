@@ -167,7 +167,7 @@ export function registerChatReads(ctx: ToolCtx): void {
     'patch_snooze',
     {
       description:
-        "Snooze another chat until a time, or unsnooze it: a snoozed chat keeps running but drops out of the user's lists until then. Only works when the user has turned on Settings → Agent → Let agents control chats; otherwise it is refused and nothing changes. `until` is an ISO 8601 date-time with its UTC offset (e.g. 2026-12-27T09:00:00+00:00) in the future; null unsnoozes.",
+        "Snooze another chat until a time, or unsnooze it: a snoozed chat keeps running but drops out of the user's lists until then. Only works when the user has turned on the 'Let agents control chats' setting; otherwise it is refused and nothing changes. `until` is an ISO 8601 date-time with its UTC offset (e.g. 2026-12-27T09:00:00+00:00) in the future; null unsnoozes.",
       inputSchema: {
         chatId: z.string().min(1).describe(CHAT_ID_PARAM),
         until: z
