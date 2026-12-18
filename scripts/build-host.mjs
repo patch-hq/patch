@@ -116,6 +116,7 @@ export function buildScreenHelper(outFile) {
     '-o',
     outFile,
     join(DAEMON, 'native', 'patch-screen', 'main.swift'),
+    join(DAEMON, 'native', 'patch-screen', 'Walk.swift'),
   ]);
 }
 
