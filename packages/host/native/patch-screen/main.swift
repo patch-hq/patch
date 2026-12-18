@@ -128,21 +128,22 @@ func look(app: String?, maxChars: Int) throws -> [String: Any] {
     var list: [[String: Any]] = []
     var used = 0
     var truncated = false
-    var visited = 0
-    func walk(_ el: AXUIElement, _ depth: Int) {
-        if truncated || depth > 40 || visited > 20000 { return }
-        visited += 1
+    walkTree(
+        from: root,
+        key: { refFor($0) },
+        children: children,
+        maxDepth: 40,
+        maxNodes: 20000
+    ) { el, depth in
         let role = str(el, kAXRoleAttribute) ?? "unknown"
         let d = describe(el, depth: depth)
-        if !(containers.contains(role) && d["name"] == nil) {
-            let size = (try? JSONSerialization.data(withJSONObject: d).count) ?? 80
-            if used + size > maxChars { truncated = true; return }
-            used += size
-            list.append(d)
-        }
-        for c in children(el) { walk(c, depth + 1) }
+        if containers.contains(role) && d["name"] == nil { return true }
+        let size = (try? JSONSerialization.data(withJSONObject: d).count) ?? 80
+        if used + size > maxChars { truncated = true; return false }
+        used += size
+        list.append(d)
+        return true
     }
-    walk(root, 0)
     return ["app": target.localizedName ?? "app", "elements": list, "truncated": truncated]
 }
 
