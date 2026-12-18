@@ -3075,6 +3075,8 @@ export const SharedSettings = z
     /** Getting started steps the person dropped with their own ×. Per account, so a step dropped on one device stays dropped on the rest. `introDismissed` hides the whole card. */
     guideStepsDismissed: z.array(z.string().min(1).max(40)).max(32).default([]),
     // ---- server-acted preferences ----
+    /** Whether an agent may snooze another chat (`patch_snooze`). Off until the person allows it; an agent cannot switch it on. */
+    agentsControlChats: z.boolean().default(false),
     /** Public metadata served at `/agent` for this deployment's Web Bot Auth identity. */
     agentIdentity: z
       .object({
@@ -3646,6 +3648,7 @@ export const DEFAULT_SHARED_SETTINGS: SharedSettings = {
     operator: '',
     contact: '',
   },
+  agentsControlChats: false,
   managerWake: 'off',
   managerWakeIntervalMinutes: 30,
   managerPrompt: DEFAULT_MANAGER_PROMPT,
@@ -8108,6 +8111,35 @@ export const PatchStopResponseEvent = z
   .strict();
 export type PatchStopResponseEvent = z.infer<typeof PatchStopResponseEvent>;
 
+export const PatchSnoozeEvent = z
+  .object({
+    type: z.literal('patch.snooze'),
+    sourceChatId: z.string().min(1),
+    targetChatId: z.string().min(1),
+    /** When the target's snooze ends (ms epoch), or null to unsnooze it. */
+    snoozedUntil: z.number().int().positive().nullable(),
+    /** What `patch.snooze.response` is matched by. */
+    requestId: z.string().min(1),
+  })
+  .strict();
+export type PatchSnoozeEvent = z.infer<typeof PatchSnoozeEvent>;
+
+/** The owning host's answer to a `patch_snooze`; the server answers itself when the account has not allowed agents to control chats. */
+export const PatchSnoozeResponseEvent = z
+  .object({
+    type: z.literal('patch.snooze.response'),
+    requestId: z.string().min(1),
+    sourceChatId: z.string().min(1),
+    targetChatId: z.string().min(1),
+    ok: z.boolean(),
+    error: z
+      .object({ code: ChatErrorCode, message: z.string().min(1) })
+      .strict()
+      .optional(),
+  })
+  .strict();
+export type PatchSnoozeResponseEvent = z.infer<typeof PatchSnoozeResponseEvent>;
+
 export const PatchJobCreateEvent = z
   .object({
     type: z.literal('patch.job_create'),
@@ -12360,6 +12392,8 @@ export const WireEvent = z.discriminatedUnion('type', [
   PatchScreenControlRequestEvent,
   PatchStopEvent,
   PatchStopResponseEvent,
+  PatchSnoozeEvent,
+  PatchSnoozeResponseEvent,
   PatchJobCreateEvent,
   PatchJobUpdateEvent,
   PatchJobDeleteEvent,
@@ -12732,6 +12766,8 @@ export const EVENT_SCHEMAS = {
   'patch.screen_control.request': PatchScreenControlRequestEvent,
   'patch.stop': PatchStopEvent,
   'patch.stop.response': PatchStopResponseEvent,
+  'patch.snooze': PatchSnoozeEvent,
+  'patch.snooze.response': PatchSnoozeResponseEvent,
   'patch.job_create': PatchJobCreateEvent,
   'patch.job_update': PatchJobUpdateEvent,
   'patch.job_delete': PatchJobDeleteEvent,

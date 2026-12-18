@@ -2,7 +2,12 @@ import type { WireEvent } from '@patch/wire';
 import pino from 'pino';
 import type { Daemon } from '../../src/chatRunner.js';
 import { RemoteSpawnError } from '../../src/control/errors.js';
-import { handleSendTo, handleSpawn, handleStop } from '../../src/link/spawnRequest.js';
+import {
+  handleSendTo,
+  handleSnooze,
+  handleSpawn,
+  handleStop,
+} from '../../src/link/spawnRequest.js';
 import type { SpawnServices } from '../../src/link/spawnRequest.js';
 import type { RemoteHost } from '../../src/link/remoteHost.js';
 import { RemoteRelayError } from '../../src/remote-relay.js';
@@ -16,7 +21,7 @@ import { RemoteRelayError } from '../../src/remote-relay.js';
 export function loopbackServer(
   daemon: Daemon,
   heldAccounts: SpawnServices['heldAccounts'] = () => [],
-): Pick<RemoteHost, 'sendToViaServer' | 'stopViaServer' | 'spawnViaServer'> {
+): Pick<RemoteHost, 'sendToViaServer' | 'stopViaServer' | 'snoozeViaServer' | 'spawnViaServer'> {
   const services: SpawnServices = {
     daemon,
     logger: pino({ level: 'silent' }),
@@ -49,6 +54,12 @@ export function loopbackServer(
       const reply = (await answer((send) =>
         handleStop({ type: 'patch.stop', requestId: requestId(), ...req }, services, send),
       )) as Extract<WireEvent, { type: 'patch.stop.response' }>;
+      refusal(reply);
+    },
+    async snoozeViaServer(req) {
+      const reply = (await answer((send) =>
+        handleSnooze({ type: 'patch.snooze', requestId: requestId(), ...req }, services, send),
+      )) as Extract<WireEvent, { type: 'patch.snooze.response' }>;
       refusal(reply);
     },
     async spawnViaServer({ host, prompt, ...req }) {

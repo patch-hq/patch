@@ -50,6 +50,8 @@ export interface CrossHostBridgeDeps {
   tv?: TvService;
   /** Whether Settings → Experimental features → Screens and TV is on. */
   experimentalScreens?: () => boolean;
+  /** Whether Settings → Agent → Let agents control chats is on. */
+  agentsControlChats: () => boolean;
 }
 
 export function registerCrossHostBridge(deps: CrossHostBridgeDeps): () => void {
@@ -64,9 +66,16 @@ export function registerCrossHostBridge(deps: CrossHostBridgeDeps): () => void {
     screens,
     tv,
     experimentalScreens,
+    agentsControlChats,
   } = deps;
 
-  const unrelay = registerChatActionRelay({ logger, hostLink, chatState, registry });
+  const unrelay = registerChatActionRelay({
+    logger,
+    hostLink,
+    chatState,
+    registry,
+    agentsControlChats,
+  });
 
   /**
    * requestId → a `patch.reply.request` whose turn has not ended yet. Checked

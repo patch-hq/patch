@@ -1136,6 +1136,20 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     targetChatId: 'c2',
     ok: true,
   },
+  'patch.snooze': {
+    type: 'patch.snooze',
+    sourceChatId: 'c1',
+    targetChatId: 'c2',
+    snoozedUntil: 1_800_000_000_000,
+    requestId: 'req-1',
+  },
+  'patch.snooze.response': {
+    type: 'patch.snooze.response',
+    requestId: 'r1',
+    sourceChatId: 'c1',
+    targetChatId: 'c2',
+    ok: true,
+  },
   'patch.job_create': {
     type: 'patch.job_create',
     sourceChatId: 'c1',

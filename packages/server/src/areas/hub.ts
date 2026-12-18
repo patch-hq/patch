@@ -265,6 +265,7 @@ export function buildHubArea(
     screens: devices.screens,
     tv: devices.tv,
     experimentalScreens: () => settings.current().experimentalScreens,
+    agentsControlChats: () => settings.current().agentsControlChats,
     hostLink,
     chatState,
     registry,

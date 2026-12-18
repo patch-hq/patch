@@ -226,6 +226,7 @@ describe('patch-tools MCP server — full client round-trip', () => {
         'patch_search_chats',
         'patch_send_back',
         'patch_send_to',
+        'patch_snooze',
         'patch_speak',
         'patch_spawn',
         'patch_stop',
