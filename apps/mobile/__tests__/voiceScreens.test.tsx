@@ -32,6 +32,7 @@ const panel = {
   retryVoiceCall: vi.fn(),
   setCallMode: vi.fn(),
   setCallMuted: vi.fn(),
+  pauseVoiceCall: vi.fn(),
 };
 vi.mock('../src/lib/voiceCall', () => ({
   startCall: (id: string) => startCall(id),
@@ -41,6 +42,7 @@ vi.mock('../src/lib/voiceCall', () => ({
   retryVoiceCall: (...a: unknown[]) => panel.retryVoiceCall(...a),
   setCallMode: (m: string) => panel.setCallMode(m),
   setCallMuted: (m: boolean) => panel.setCallMuted(m),
+  pauseVoiceCall: (...a: unknown[]) => panel.pauseVoiceCall(...a),
 }));
 
 const row = (id: string, over: Partial<ChatRow> = {}): ChatRow =>
@@ -181,7 +183,7 @@ describe('the call panel on the call screen', () => {
     Object.values(panel).forEach((f) => f.mockReset());
   });
 
-  it('is the wave, timer, Mute, Call | Hands-free and End of the design, and each works', () => {
+  it('is the wave, timer, Pause, Call | Hands-free and End of the design, and each works', () => {
     useVoiceStore.setState({
       activeSession: session,
       callPhase: 'listening',
@@ -194,34 +196,19 @@ describe('the call panel on the call screen', () => {
     const r = renderRN(<VoiceCall />);
     expect(queryHost(r.root, byTestId('call-wave'))).not.toBeNull();
     expect(queryHost(r.root, byTestId('call-timer'))).not.toBeNull();
-    expect(hasText(r.root, 'Mute')).toBe(true);
+    expect(hasText(r.root, 'Pause')).toBe(true);
+    expect(hasText(r.root, 'Mute')).toBe(false);
     expect(hasText(r.root, 'Call')).toBe(true);
     expect(hasText(r.root, 'Hands-free')).toBe(true);
     expect(queryHost(r.root, byTestId('call-strip'))).toBeNull();
-    press(r, 'call-mute');
-    expect(panel.setCallMuted).toHaveBeenCalledWith(true);
+    press(r, 'call-pause');
+    expect(panel.pauseVoiceCall).toHaveBeenCalled();
     press(r, 'call-mode-hands-free');
     expect(panel.setCallMode).toHaveBeenCalledWith('hands-free');
     press(r, 'call-mode-call');
     expect(panel.setCallMode).toHaveBeenCalledWith('call');
     press(r, 'call-end');
     expect(panel.endVoiceCall).toHaveBeenCalled();
-  });
-
-  it('shows Unmute while muted and Hands-free as the chosen mode', () => {
-    useVoiceStore.setState({
-      activeSession: session,
-      callPhase: 'listening',
-      callConnectedAt: Date.now(),
-      callMuted: true,
-      callMode: 'hands-free',
-      callError: null,
-      callPaused: null,
-    });
-    const r = renderRN(<VoiceCall />);
-    expect(hasText(r.root, 'Unmute')).toBe(true);
-    press(r, 'call-mute');
-    expect(panel.setCallMuted).toHaveBeenCalledWith(false);
   });
 
   it('offers Retry on a failed call, with what went wrong', () => {
