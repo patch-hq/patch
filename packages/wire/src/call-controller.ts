@@ -5,6 +5,7 @@
 import type { LiveCallCost } from './audio.js';
 import type { CallRequest } from './call-command.js';
 import { CallLine, type CallLineClock } from './call-line.js';
+import type { SurfaceFailure } from './audio-errors.js';
 import {
   heldBy,
   remoteCallsOf,
@@ -294,7 +295,7 @@ export interface AgentLineOptions {
   /** The line dropped and is being resumed: the dead attempt's session goes. */
   lineDown(): void;
   /** The call failed, loudly: say why, and end or pause it. */
-  failed(reason: string): void;
+  failed(reason: SurfaceFailure): void;
 }
 
 /** The line for an agent call: `CallLine` runs attempts, redials and the resume window; this is what a surface does at each step. */
@@ -331,7 +332,7 @@ export function startAgentLine(
           o.sound('ended');
           o.surface.endHeld();
         } else {
-          o.failed(why as string);
+          o.failed(why as SurfaceFailure);
           o.sound('failed');
         }
       },

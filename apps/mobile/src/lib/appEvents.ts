@@ -8,6 +8,7 @@ export type AppEvent =
   | { type: 'call.started'; engines: string[] }
   | { type: 'call.failed'; stage: (typeof CALL_FAILURE_STAGES)[number]; detail: string }
   | { type: 'call.completed'; lengthMs: number }
+  | { type: 'voice.problem'; detail: string }
   | { type: 'dictation.started'; engine: string }
   | { type: 'dictation.failed'; detail: string }
   | { type: 'update.applied' }

@@ -58,7 +58,7 @@ describe('ErrorToasts', () => {
     expect(findAllHost(r.root, byTestId('toast-detail'))).toHaveLength(1);
   });
 
-  it('a long detail shows two lines and opens in full on a tap', () => {
+  it('a long detail shows six lines and opens in full on a tap', () => {
     const r = render();
     actSync(() => {
       useUiStore
@@ -66,11 +66,11 @@ describe('ErrorToasts', () => {
         .pushError(testTitle('Versions out of step'), { detail: 'x'.repeat(300) });
     });
     const lines = (): unknown => findHost(r.root, byTestId('toast-detail')).props['numberOfLines'];
-    expect(lines()).toBe(2);
+    expect(lines()).toBe(6);
     press(r, 'toast-body');
     expect(lines()).toBeUndefined();
     press(r, 'toast-body');
-    expect(lines()).toBe(2);
+    expect(lines()).toBe(6);
   });
 
   it('draws the level icon', () => {

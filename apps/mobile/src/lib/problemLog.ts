@@ -1,14 +1,15 @@
 // The small local log every install keeps (spec/21 § Default): what went wrong,
-// newest last, the last 200 entries. Failures only, in one plain sentence each:
-// no message text, no names of people, hosts or devices. It stays on the phone;
-// Settings → Logs shows it and the person decides whether it is ever shared.
+// newest last, the last 200 entries. Failures only, one line each: the code and
+// the host's own message where it sent one, which can name a host. It stays on
+// the phone; Settings → Logs shows it and the person decides whether it is ever
+// shared.
 
 import { store } from './credential';
 
 const LOG_KEY = 'patch.problemLog.v1';
 export const MAX_PROBLEMS = 200;
 
-export type ProblemKind = 'call' | 'dictation' | 'update';
+export type ProblemKind = 'call' | 'dictation' | 'update' | 'voice';
 
 export interface Problem {
   at: number;

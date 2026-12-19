@@ -88,6 +88,7 @@ async function start(over: Partial<DirectOpenAIOpts> = {}) {
     onBargeIn: rec('barge'),
     onLevel: vi.fn(),
     onError: rec('error'),
+    onHostError: rec('hostError'),
     onClose: vi.fn(),
   };
   const audio = { autoplay: false, srcObject: null, play: async () => {}, pause() {} };

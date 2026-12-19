@@ -13,6 +13,7 @@ import {
   withTimeout,
   type DictationHandle,
 } from './dictationCapture';
+import { failureError, voiceFailureOf, type SurfaceFailure } from '@patch/wire';
 import { openNoteSocket, socketLost, type NoteFailure, type NoteSocket } from './dictationSocket';
 
 /** A live socket that drops (a network blip, a server restart) is redialled for this long, then the dictation fails. */
@@ -22,12 +23,12 @@ export const LIVE_REDIAL_INTERVAL_MS = 1_000;
 export function startStreamDictation(
   chatId: string,
   onPartial: (text: string) => void,
-  onError: (message: string) => void,
+  onError: (failure: SurfaceFailure) => void,
   onPreviewError: (message: string) => void,
 ): DictationHandle {
   let finished = false;
   let over = false;
-  let failure: string | null = null;
+  let failure: SurfaceFailure | null = null;
   let lastHeard = '';
   let final: { resolve(text: string): void; reject(e: Error): void } | null = null;
   let redialUntil: number | null = null;
@@ -35,17 +36,18 @@ export function startStreamDictation(
 
   const capture = createCapture((message) => fail(message));
 
-  function fail(message: string): void {
+  function fail(reason: SurfaceFailure): void {
     if (failure !== null) return;
-    failure = message;
+    failure = reason;
     over = true;
     socket.close();
     void capture.stop(false);
-    if (finished) final?.reject(new Error(message));
-    else onError(message);
+    if (finished) final?.reject(failureError(reason));
+    else onError(reason);
   }
 
-  function describe(f: NoteFailure): string {
+  function describe(f: NoteFailure): SurfaceFailure {
+    if (f.failure) return f.failure;
     if (f.kind === 'send') return `live dictation failed: ${f.message}`;
     if (f.kind !== 'mint') return f.message;
     return redialUntil === null
@@ -75,7 +77,7 @@ export function startStreamDictation(
         } else if (frame.type === 'audio.transcript_final') final?.resolve(frame.text);
       },
       onFail: (f) => {
-        if (f.code === 'whisper_unavailable') onPreviewError(f.message);
+        if (f.failure?.code === 'whisper_unavailable') onPreviewError(f.message);
         else if (!(socketLost(f) && redials())) fail(describe(f));
       },
     });
@@ -98,7 +100,7 @@ export function startStreamDictation(
         const text = await withTimeout(
           new Promise<string>((resolve, reject) => {
             final = { resolve, reject };
-            if (failure !== null) reject(new Error(failure));
+            if (failure !== null) reject(failureError(failure));
             else socket.finish();
           }),
           LIVE_FINISH_TIMEOUT_MS,
@@ -109,7 +111,11 @@ export function startStreamDictation(
         // Words already shown are never discarded because the end failed.
         const heard = lastHeard.trim();
         if (send && heard.length > 0)
-          return { kind: 'partial', text: heard, reason: (e as Error).message };
+          return {
+            kind: 'partial',
+            text: heard,
+            reason: voiceFailureOf(e) ?? (e as Error).message,
+          };
         throw e;
       } finally {
         over = true;

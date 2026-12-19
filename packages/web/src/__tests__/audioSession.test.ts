@@ -12,7 +12,6 @@ import {
   type AudioSessionCallbacks,
 } from '../lib/audioSession.js';
 import { clearCredential, saveCredential } from '../lib/credential.js';
-import { useFeatureSetupStore } from '../stores/featureSetupStore.js';
 
 // --- fakes -----------------------------------------------------------------
 
@@ -106,6 +105,7 @@ function noopCallbacks(over: Partial<AudioSessionCallbacks> = {}): AudioSessionC
     onBargeIn: () => {},
     onLevel: () => {},
     onError: () => {},
+    onHostError: () => {},
     onClose: () => {},
     ...over,
   };
@@ -366,78 +366,32 @@ describe('audioSession', () => {
     expect(ctx.bufferSources.every((n) => n.stopped)).toBe(true);
   });
 
-  it('a failed voice tool is a notice the call carries on through, not an error', async () => {
-    const onError = vi.fn();
+  const send = (ws: { emit(e: string, a: unknown): void }, code: string, message: string): void =>
+    ws.emit('message', { data: JSON.stringify({ type: 'audio.error', code, message }) });
+
+  it('a code that carries the call on is a notice, not an error', async () => {
+    const onHostError = vi.fn();
     const onNotice = vi.fn();
-    const { ws } = await open(noopCallbacks({ onError, onNotice }));
-    for (const code of ['voice_tool_failed', 'voice_mcp_unavailable']) {
-      ws.emit('message', {
-        data: JSON.stringify({ type: 'audio.error', code, message: `${code} happened` }),
-      });
-    }
-    expect(onNotice.mock.calls).toEqual([
-      ['voice_tool_failed happened'],
-      ['voice_mcp_unavailable happened'],
+    const { ws } = await open(noopCallbacks({ onHostError, onNotice }));
+    for (const code of ['voice_tool_failed', 'voice_mcp_unavailable', 'mic_silent'])
+      send(ws, code, `${code} happened`);
+    expect(onNotice.mock.calls.map(([f]) => f.code)).toEqual([
+      'voice_tool_failed',
+      'voice_mcp_unavailable',
+      'mic_silent',
     ]);
-    expect(onError).not.toHaveBeenCalled();
+    expect(onHostError).not.toHaveBeenCalled();
   });
 
-  it('a provider out of credits reaches onError as the plain sentence, with no code in front', async () => {
-    const onError = vi.fn();
-    const { ws } = await open(noopCallbacks({ onError }));
-    const message = 'ElevenLabs is out of credits. Switch provider in Settings → Voice calls.';
-    ws.emit('message', {
-      data: JSON.stringify({
-        type: 'audio.error',
-        code: 'voice_provider_limit',
-        provider: 'elevenlabs',
-        message,
-      }),
-    });
-    expect(onError).toHaveBeenCalledWith(message);
-  });
-
-  it('surfaces a backend audio.error to onError', async () => {
-    const onError = vi.fn();
-    const { ws } = await open(noopCallbacks({ onError }));
-    ws.emit('message', {
-      data: JSON.stringify({
-        type: 'audio.error',
-        code: 'concurrency_cap',
-        message: 'too many sessions',
-      }),
-    });
-    expect(onError).toHaveBeenCalledWith('concurrency_cap: too many sessions');
-  });
-
-  it('a host without the voice component opens first-use setup and reports a plain sentence', async () => {
-    const onError = vi.fn();
-    const { ws } = await open(noopCallbacks({ onError }));
-    ws.emit('message', {
-      data: JSON.stringify({
-        type: 'audio.error',
-        code: 'voice_component_missing',
-        message: 'Voice is not set up on this host.',
-      }),
-    });
-    expect(onError).toHaveBeenCalledWith('Voice is not set up on this host.');
-    expect(useFeatureSetupStore.getState().request).toMatchObject({ feature: 'voice' });
-    useFeatureSetupStore.getState().close();
-  });
-
-  it('a silent microphone reaches onNotice as the plain sentence and is not an error', async () => {
-    const onError = vi.fn();
-    const onNotice = vi.fn();
-    const { ws } = await open(noopCallbacks({ onError, onNotice }));
-    ws.emit('message', {
-      data: JSON.stringify({
-        type: 'audio.error',
-        code: 'mic_silent',
-        message: 'Your microphone is sending silence.',
-      }),
-    });
-    expect(onNotice).toHaveBeenCalledWith('Your microphone is sending silence.');
-    expect(onError).not.toHaveBeenCalled();
+  it('any other host error reaches onHostError with its code and message intact', async () => {
+    const onHostError = vi.fn();
+    const { ws } = await open(noopCallbacks({ onHostError }));
+    send(ws, 'concurrency_cap', 'too many sessions');
+    send(ws, 'a_code_from_a_newer_host', 'whatever');
+    expect(onHostError.mock.calls).toEqual([
+      [{ type: 'audio.error', code: 'concurrency_cap', message: 'too many sessions' }],
+      [{ type: 'audio.error', code: 'a_code_from_a_newer_host', message: 'whatever' }],
+    ]);
   });
 
   it('end() sends audio.session_end and closes the socket', async () => {

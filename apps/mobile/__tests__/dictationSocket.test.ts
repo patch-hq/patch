@@ -93,7 +93,7 @@ describe('openNoteSocket', () => {
     expect(live.onFail).toHaveBeenCalledTimes(2);
     expect(live.onFail.mock.calls[1]![0]).toMatchObject({
       kind: 'host',
-      code: 'deepgram_unavailable',
+      failure: { code: 'deepgram_unavailable', message: 'nope' },
       message: 'nope',
     });
   });

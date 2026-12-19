@@ -6,6 +6,7 @@
 // FakeCallTransport double for the native session (its microphone, heartbeat
 // echo and playback are native: CallTransport.kt, CallFramesTest.kt).
 
+import { onAppEvent } from '../src/lib/appEvents';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { micNeedsPrompt } from './testUtils/permissionPrompt';
 import {
@@ -643,6 +644,8 @@ describe('audio WS message dispatch', () => {
 
   it('audio.error sets a call error and pushes a UI error', async () => {
     const sock = await openCall();
+    const heard: unknown[] = [];
+    const off = onAppEvent((e) => heard.push(e));
     sock.emitMessage(
       JSON.stringify({
         type: 'audio.error',
@@ -651,10 +654,12 @@ describe('audio WS message dispatch', () => {
         sessionId: 'sess-1',
       }),
     );
-    expect(useVoiceStore.getState().callError).toBe('sdk_error: boom');
-    expect(useUiStore.getState().errors.some((e) => toastText(e).includes('sdk_error: boom'))).toBe(
-      true,
-    );
+    off();
+    expect(heard).toContainEqual({ type: 'voice.problem', detail: 'sdk_error: boom' });
+    const sentence = 'Something went wrong. Try again, and report it if it repeats.';
+    expect(useVoiceStore.getState().callError).toBe(sentence);
+    expect(useUiStore.getState().errors.map(toastText)).toEqual([`Voice failed: ${sentence}`]);
+    expect(useUiStore.getState().errors[0]?.action?.label).toBe('Report a problem');
   });
 
   it('a failed voice tool is said, but the call carries on: no call error', async () => {
@@ -668,9 +673,9 @@ describe('audio WS message dispatch', () => {
       }),
     );
     expect(useVoiceStore.getState().callError).toBeNull();
-    expect(
-      useUiStore.getState().errors.some((e) => toastText(e).includes('the tool could not run')),
-    ).toBe(true);
+    expect(useUiStore.getState().errors.map(toastText)).toEqual([
+      'Voice tool failed: The voice couldn’t do that just now. The call is still on.',
+    ]);
   });
 
   it('audio.passed_to_agent plays the passed to agent sound', async () => {

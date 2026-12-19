@@ -668,7 +668,10 @@ describe('voiceController', () => {
     try {
       await up('c1');
       lastCallbacks?.onState?.('listening', 'sess-1');
-      lastCallbacks?.onError('host_unreachable: h1 went offline mid-session');
+      lastCallbacks?.onHostError({
+        code: 'host_unreachable',
+        message: 'h1 went offline mid-session',
+      });
       lastCallbacks?.onClose();
       expect(useVoiceStore.getState().call?.phase).toBe('connecting');
     } finally {
@@ -835,7 +838,7 @@ describe('voiceController', () => {
   it('D3: a tts_unavailable audio error opens read-aloud setup and ends the call', async () => {
     useUiStore.getState().clearToasts();
     await up('c1');
-    lastCallbacks?.onError('tts_unavailable: ECONNREFUSED 127.0.0.1:5019');
+    lastCallbacks?.onHostError({ code: 'tts_unavailable', message: 'ECONNREFUSED 127.0.0.1:5019' });
     expect(useVoiceStore.getState().call).toBeNull();
     expect(endSpy).toHaveBeenCalledWith('ended');
     expect(useUiStore.getState().errors).toEqual([]);

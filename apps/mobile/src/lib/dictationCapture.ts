@@ -10,6 +10,7 @@
 // `onFail`.
 
 import * as FileSystem from 'expo-file-system/legacy';
+import type { SurfaceFailure } from '@patch/wire';
 import { getRecordingPermissionsAsync } from 'expo-audio';
 import { ensurePermission } from './permissionGate';
 import { startMicCapture, stopMicCapture } from './voiceMic';
@@ -56,7 +57,7 @@ export type DictationOutcome =
    * did. Kept so the message isn't lost: the composer puts them in the draft
    * (editable, retry by dictating again) and says why it failed.
    */
-  | { kind: 'partial'; text: string; reason: string }
+  | { kind: 'partial'; text: string; reason: SurfaceFailure }
   /**
    * Uploaded, but transcription failed or timed out. The recorded clip is
    * kept at `uri` so the user can retry it (`retryTranscription`) — the

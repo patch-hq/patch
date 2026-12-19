@@ -36,6 +36,7 @@ import {
   type CallStopReason,
 } from './audio.js';
 import { switchedWord } from './call-bar.js';
+import { failureText, type SurfaceFailure } from './audio-errors.js';
 
 /**
  * Delays between attempts to resume a dropped line; the last repeats until the
@@ -78,7 +79,7 @@ export interface CallLineSurface {
   /** Send a frame on this attempt's session; false when it has none open. */
   send(attempt: number, frame: AudioHeartbeatEvent | AudioCallLogEvent): boolean;
   /** The line moved to `next`; `reason` says why when it failed. */
-  phase(next: CallLinePhase, prev: CallLinePhase, reason?: string): void;
+  phase(next: CallLinePhase, prev: CallLinePhase, reason?: SurfaceFailure): void;
   /**
    * Whether the host is being heard on the live line. Silence is only shown
    * and sounded (spec/07 § A dropped call comes back); it never ends the line.
@@ -314,14 +315,15 @@ export class CallLine {
    * tries again until the window runs out; a first dial that never connected
    * has failed.
    */
-  lost(attempt: number, reason: CallStopReason, detail: string): void {
+  lost(attempt: number, reason: CallStopReason, failure: SurfaceFailure): void {
+    const detail = failureText(failure);
     if (!this.isCurrent(attempt)) return;
     this.cur.over = true;
     this.clear('ackTimer');
     this.clear('silenceTimer');
     this.silent = false;
     if (this.state === 'connecting') {
-      this.move('failed', detail);
+      this.move('failed', failure);
       return;
     }
     if (this.state === 'live') {
@@ -344,7 +346,7 @@ export class CallLine {
    * The host reported an error it ends the call on: the call has failed,
    * whatever the line was doing, and the close that follows is not a drop.
    */
-  fail(attempt: number, message: string): void {
+  fail(attempt: number, failure: SurfaceFailure): void {
     if (!this.isCurrent(attempt)) return;
     this.cur.over = true;
     this.stopTimers();
@@ -353,14 +355,15 @@ export class CallLine {
     if (
       this.state === 'connecting' &&
       !this.startRetried &&
-      message.startsWith('elevenlabs_unavailable')
+      typeof failure !== 'string' &&
+      failure.code === 'elevenlabs_unavailable'
     ) {
       this.startRetried = true;
       this.surface.hangUp(attempt);
       this.dial(null);
       return;
     }
-    this.move('failed', message);
+    this.move('failed', failure);
   }
 
   /** Audio stopped on the device while the line stayed up (focus taken, device change). */
@@ -461,7 +464,7 @@ export class CallLine {
     }, delay);
   }
 
-  private move(next: CallLinePhase, reason?: string): void {
+  private move(next: CallLinePhase, reason?: SurfaceFailure): void {
     const prev = this.state;
     this.state = next;
     this.surface.phase(next, prev, reason);

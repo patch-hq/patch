@@ -6,7 +6,7 @@ import { DEFAULT_VOICE_AGENT, DEFAULT_VOICE_CONFIG, type VoiceConfig } from '@pa
 const { settingsMock } = vi.hoisted(() => ({ settingsMock: vi.fn() }));
 vi.mock('../src/api/rest', () => ({ api: { settings: settingsMock } }));
 
-import { callEngineLabel, describeMicSilent, describeVoiceError } from '../src/lib/voiceEngine';
+import { callEngineLabel } from '../src/lib/voiceEngine';
 import {
   __resetPreferences,
   loadPreferences,
@@ -39,41 +39,6 @@ describe('callEngineLabel', () => {
   });
 });
 
-describe('describeVoiceError', () => {
-  it('names the engine that failed', () => {
-    expect(describeVoiceError('gemini_unavailable', 'quota')).toBe('Gemini Live failed — quota');
-    expect(describeVoiceError('openai_unavailable', 'quota')).toBe(
-      'OpenAI Realtime failed — quota',
-    );
-    expect(describeVoiceError('voice_config_not_implemented', 'device')).toBe(
-      'Not available with this voice setting — device',
-    );
-    expect(describeVoiceError('tts_unavailable', 'down')).toBe('tts_unavailable: down');
-  });
-
-  it('a silent microphone is already the whole sentence, fix included', () => {
-    expect(describeVoiceError('mic_silent', 'Your microphone is sending silence.')).toBe(
-      'Your microphone is sending silence.',
-    );
-  });
-});
-
-describe('describeVoiceError — a missing provider key', () => {
-  it('is the host sentence as is: the key, this host, and the Settings → Voice fix', () => {
-    const message =
-      'Call is set to openai, but OPENAI_REALTIME_API_KEY is not set on this host. ' +
-      'Switch Call to another backend in Settings → Voice.';
-    expect(describeVoiceError('voice_key_missing', message)).toBe(message);
-  });
-});
-
-describe('describeVoiceError — a provider out of credits', () => {
-  it('is the host sentence as is, with no engine or code in front', () => {
-    const message = 'OpenAI is out of credits. Switch provider in Settings → Voice calls.';
-    expect(describeVoiceError('voice_provider_limit', message)).toBe(message);
-  });
-});
-
 describe('voiceConfigOrNull', () => {
   beforeEach(() => {
     __resetPreferences();
@@ -102,26 +67,5 @@ describe('voiceConfigOrNull', () => {
     settingsMock.mockResolvedValueOnce({});
     await expect(loadPreferences()).rejects.toThrow(/no account preferences/);
     expect(voiceConfigOrNull()).toBeNull();
-  });
-});
-
-describe('describeMicSilent', () => {
-  it('does not blame a permission the phone holds', async () => {
-    const ask = vi.fn();
-    const t = await describeMicSilent('host', { has: async () => true, ask });
-    expect(t).toContain('Another app');
-    expect(ask).not.toHaveBeenCalled();
-  });
-  it('asks for a missing permission in place', async () => {
-    const ask = vi.fn(async () => true);
-    expect(await describeMicSilent('host', { has: async () => false, ask })).toContain(
-      'now allowed',
-    );
-    expect(ask).toHaveBeenCalled();
-  });
-  it('falls back to the host sentence when the user refuses', async () => {
-    expect(
-      await describeMicSilent('host', { has: async () => false, ask: async () => false }),
-    ).toBe('host');
   });
 });

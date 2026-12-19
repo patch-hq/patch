@@ -7,7 +7,8 @@
 import { CallController, startAgentLine, type CallDriver } from '@patch/wire/call-controller';
 import type { CallLine } from '@patch/wire/call-line';
 import type { CallRecord } from '@patch/wire/call-model';
-import { errorCopy } from '@patch/wire';
+import { errorCopy, onCallOf, type VoiceFailure } from '@patch/wire';
+import { pushVoiceError } from './voiceErrors.js';
 import { handsFreeSpeechSettings } from '@patch/wire/smart-turn';
 import { callClock } from './callClock.js';
 import { callSurface, mySurfaceId, quiet } from './callSurface.js';
@@ -67,13 +68,13 @@ function speakerFor(chatId: string): string {
  * (spec/07 § First use). When it is installed and still failed, that is a real
  * failure and is reported as one — nothing substitutes another voice.
  */
-function onTtsUnavailable(detail: string): void {
+function onTtsUnavailable(failure: VoiceFailure): void {
   const chatId = useVoiceStore.getState().call?.chatId;
   const hostId = chatId !== undefined ? useChatStore.getState().chats[chatId]?.hostId : undefined;
   const host = hostId !== undefined ? usePresenceStore.getState().hosts[hostId] : undefined;
   const kokoro = host?.host?.components.find((c) => c.id === 'kokoro');
   if (kokoro?.state === 'installed') {
-    useUiStore.getState().pushError(errorCopy.failed('read aloud'), { detail: detail });
+    pushVoiceError(failure, { chatId });
     return;
   }
   openFeatureSetup('readAloud', { hostId });
@@ -122,8 +123,10 @@ function dialAgent(record: CallRecord): void {
       },
       failed: (reason) => {
         // The call is over. NO FALLBACK.
-        if (reason.includes('tts_unavailable')) onTtsUnavailable(reason);
-        else useUiStore.getState().pushError(errorCopy.title('callFailed'), { detail: reason });
+        if (typeof reason === 'string')
+          useUiStore.getState().pushError(errorCopy.title('callFailed'), { detail: reason });
+        else if (reason.code === 'tts_unavailable') onTtsUnavailable(reason);
+        else pushVoiceError(reason, { chatId: useVoiceStore.getState().call?.chatId });
         callSurface.endHeld();
       },
     },
@@ -217,19 +220,17 @@ async function openCallSession(
             .setCallFollowUp(seconds > 0 ? Date.now() + seconds * 1000 : null);
         },
         onLevel: (lv) => useVoiceStore.getState().setCallLevel(lv),
-        onNotice: (m) =>
-          useUiStore.getState().pushError(errorCopy.title('callFailed'), { detail: m }),
+        onNotice: (f) => pushVoiceError(f, { chatId }),
         onCostWarning: (w) => useVoiceStore.getState().setCostWarning(w),
         onPassedToAgent: () => playCallSound('passed-to-agent'),
         onCallSwitched: () => playCallSound('switched'),
         onHeartbeat: (frame) => l.heartbeat(attempt, frame),
-        onError: (m) => {
-          // The host went away under the call (it restarted, or the server
-          // lost it): the line is lost, not failed. Every other error is one
-          // the host ends the call on.
-          if (m.startsWith('host_unreachable')) l.lost(attempt, 'host_unreachable', m);
-          else l.fail(attempt, m);
-        },
+        onError: (m) => l.fail(attempt, m),
+        // The host went away under the call: the line is lost, not failed.
+        onHostError: (f) =>
+          onCallOf(f.code) === 'resumes'
+            ? l.lost(attempt, 'host_unreachable', f)
+            : l.fail(attempt, f),
         onClose: (reason) => {
           // The host closes a line itself when the call moved, was paused, or
           // ended: the record says which, and the controller hangs up. Any other

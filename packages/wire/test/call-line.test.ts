@@ -578,7 +578,10 @@ test('uses the real clock by default', () => {
 });
 
 describe('a voice agent that stalls before the call connects', () => {
-  const stall = 'elevenlabs_unavailable: ElevenLabs agent did not start within 12s';
+  const stall = {
+    code: 'elevenlabs_unavailable',
+    message: 'ElevenLabs agent did not start within 12s',
+  } as const;
 
   test('is dialled once more, and the call is not failed yet', () => {
     line.start();
@@ -659,7 +662,7 @@ describe('the session the call ends', () => {
 
   test("an older attempt's session is ignored", () => {
     line.start();
-    line.fail(1, 'elevenlabs_unavailable: stalled');
+    line.fail(1, { code: 'elevenlabs_unavailable', message: 'stalled' });
     line.dialled(2, 's2');
     line.dialled(1, 's1');
     expect(line.sessionId).toBe('s2');

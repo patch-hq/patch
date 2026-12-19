@@ -14,8 +14,9 @@
 // cancelled dictation, or a second report from the same one, from landing.
 
 import { create } from 'zustand';
-import { errorCopy } from '@patch/wire';
+import { errorCopy, voiceFailureOf, type SurfaceFailure } from '@patch/wire';
 import { useUiStore } from '../stores/uiStore';
+import { pushVoiceError } from './voiceErrors';
 import { clearTranscribing, sendLandedDraft, showTranscribing } from './dictatedSend';
 import {
   startDictation,
@@ -86,11 +87,17 @@ function patch(id: number, change: Partial<DictationSession>): void {
 
 type Ending =
   | DictationOutcome
-  | { kind: 'engine-error'; message: string }
+  | { kind: 'engine-error'; failure: SurfaceFailure }
   | { kind: 'threw'; error: Error };
 
 const toast = (title: ReturnType<typeof errorCopy.title>, detail?: string | Error): void =>
   useUiStore.getState().pushError(title, detail === undefined ? undefined : { detail });
+
+/** A dictation failure as a toast: a host's coded error says what to do; anything else is its own sentence under `title`. */
+function toastFailure(title: ReturnType<typeof errorCopy.title>, failure: SurfaceFailure): void {
+  if (typeof failure === 'string') toast(title, failure);
+  else pushVoiceError(failure);
+}
 
 function dropRow(s: DictationSession): void {
   if (s.row !== null) clearTranscribing(s.target.key, s.row);
@@ -134,20 +141,25 @@ function settle(id: number, ending: Ending): void {
       // The recogniser died at the end: keep what it heard, editable, and never
       // auto-send a possibly truncated message.
       land = { words: ending.text, where: 'end' };
-      toast(errorCopy.failed('dictation'), ending.reason);
+      toastFailure(errorCopy.failed('dictation'), ending.reason);
       break;
     case 'engine-error': {
       const heard = s.partial.trim();
       if (heard.length > 0) land = { words: heard, where: 'end' };
-      toast(
+      toastFailure(
         errorCopy.failed('dictation'),
-        `${ending.message}${heard.length > 0 ? ' — kept what was heard' : ''}`,
+        typeof ending.failure === 'string' && heard.length > 0
+          ? `${ending.failure} — kept what was heard`
+          : ending.failure,
       );
       break;
     }
-    case 'threw':
-      toast(errorCopy.failed('transcription'), ending.error);
+    case 'threw': {
+      const coded = voiceFailureOf(ending.error);
+      if (coded) pushVoiceError(coded);
+      else toast(errorCopy.failed('transcription'), ending.error);
       break;
+    }
     case 'discarded':
       break;
   }
@@ -202,7 +214,7 @@ function start(o: StartOptions): void {
   const handle = (o.factory ?? startDictation)(
     o.chatId,
     (partial) => patch(id, { partial }),
-    (message) => settle(id, { kind: 'engine-error', message }),
+    (failure) => settle(id, { kind: 'engine-error', failure }),
     // A preview or tidy-up failure is optional: logged, never shown, and the
     // recording carries on (spec/07 § Dictation into the composer).
     (message) => console.error(`[patch-voice] no live words: ${message}`),

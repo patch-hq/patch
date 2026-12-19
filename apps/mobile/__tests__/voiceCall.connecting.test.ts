@@ -552,7 +552,8 @@ describe('a dropped call says so', () => {
       }),
     );
     const reason = useVoiceStore.getState().callError;
-    expect(reason).toContain('kokoro missing');
+    expect(reason).toContain('read that out');
+    expect(reason).not.toContain('kokoro');
     const before = FakeCallTransport.instances.length;
     sock.emitClose(1011);
     vi.advanceTimersByTime(CALL_RESUME_DELAYS_MS[0]!);

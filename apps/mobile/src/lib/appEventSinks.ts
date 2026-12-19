@@ -14,6 +14,9 @@ export function startAppEventSinks(): void {
       case 'call.failed':
         recordProblem('call', event.detail);
         break;
+      case 'voice.problem':
+        recordProblem('voice', event.detail);
+        break;
       case 'dictation.failed':
         recordProblem('dictation', event.detail);
         break;

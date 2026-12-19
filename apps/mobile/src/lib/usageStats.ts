@@ -111,6 +111,7 @@ const tallies: { [T in AppEvent['type']]: (c: Counts, e: Extract<AppEvent, { typ
       c.calls.completed += 1;
       c.calls.length[durationBucket(e.lengthMs)] += 1;
     },
+    'voice.problem': () => undefined,
     'dictation.started': (c) => void (c.dictations.started += 1),
     'dictation.failed': (c) => void (c.dictations.failed += 1),
     'update.applied': (c) => void (c.updates.applied += 1),

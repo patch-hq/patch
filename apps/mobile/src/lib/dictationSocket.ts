@@ -15,7 +15,7 @@
 //   authoritative — the socket is the only source of the words, so every
 //                   failure is handed to the engine, which fails the dictation.
 
-import { decodeAudio, type AudioEvent } from '@patch/wire/audio';
+import { decodeAudio, type AudioEvent, type VoiceFailure } from '@patch/wire/audio';
 import { answerHeartbeat } from './audioHeartbeat';
 import { api } from '../api/rest';
 import { audioWsUrl } from '../config';
@@ -24,8 +24,10 @@ import { SAMPLE_RATE } from './dictationCapture';
 export interface NoteFailure {
   kind: 'mint' | 'connection' | 'frame' | 'send' | 'host';
   message: string;
-  /** The close code of a `connection` failure, or the host's error code. */
-  code?: number | string | undefined;
+  /** The close code of a `connection` failure. */
+  code?: number | undefined;
+  /** A `host` failure: what the host's `audio.error` said. */
+  failure?: VoiceFailure;
 }
 
 /** The socket is gone and will say nothing more; a new one has to be opened. */
@@ -145,7 +147,7 @@ export function openNoteSocket(
         }
         answerHeartbeat(socket, frame);
         if (frame.type === 'audio.error')
-          fail({ kind: 'host', message: frame.message, code: frame.code });
+          fail({ kind: 'host', message: frame.message, failure: frame });
         else on.onFrame(frame);
       };
       socket.onerror = (): void => fail({ kind: 'connection', message: `${label} failed` });

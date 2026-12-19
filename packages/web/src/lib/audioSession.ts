@@ -13,9 +13,8 @@
 // rather than silently degrading.
 
 import {
-  AUDIO_NOTICE_CODES,
-  AUDIO_WHOLE_SENTENCE_CODES,
   decodeAudio,
+  onCallOf,
   heartbeatEcho,
   type AudioCallLogEvent,
   type AudioEvent,
@@ -24,6 +23,7 @@ import {
   type AudioSessionMode,
   type AudioSessionStateName,
   type AudioVideoFrameEvent,
+  type VoiceFailure,
   type AudioVideoStateEvent,
   type AudioCostWarningEvent,
   type AudioDirectSessionEvent,
@@ -31,7 +31,6 @@ import {
 } from '@patch/wire/audio';
 import { api, ApiError } from '../api/rest.js';
 import { loadCredential, decodeSurfaceClaims } from './credential.js';
-import { openFeatureSetup } from './featureSetup.js';
 import { MIC_SAMPLE_RATE } from './pcmDownsample.js';
 import { holdAudio } from './audioHold.js';
 import { registerCallSink } from './callAudio.js';
@@ -80,10 +79,12 @@ export interface AudioSessionCallbacks {
   onFollowUp?(seconds: number): void;
   /** Smoothed input level 0..1 for the waveform visualiser. */
   onLevel(level: number): void;
-  /** Fatal session error (auth, concurrency cap, backend unavailable, …). */
+  /** The session failed on this surface's own side (no mic, a malformed frame, …). */
   onError(message: string): void;
-  /** A failure the call carries on through (`AUDIO_NOTICE_CODES`): shown, not hung up on. */
-  onNotice?(message: string): void;
+  /** The host ended the session with an error (or, for `resumes`, lost the line); `onCallOf` says which. */
+  onHostError(failure: VoiceFailure): void;
+  /** The host reported a failure the call carries on through: shown, not hung up on. */
+  onNotice?(failure: VoiceFailure): void;
   /** The voice agent passed a request to the chat's agent (it plays the passed to agent sound). */
   onPassedToAgent?(): void;
   /** A provider's session limit ended its session and the call went on in a new one. */
@@ -639,19 +640,8 @@ function dispatchFrame(frame: AudioEvent, cb: AudioSessionCallbacks, stopTts: ()
     case 'audio.chat_switched':
       return;
     case 'audio.error':
-      // The host has no voice component: first use, so the setup window opens.
-      if (frame.code === 'voice_component_missing') openFeatureSetup('voice');
-      if (AUDIO_NOTICE_CODES.has(frame.code)) {
-        cb.onNotice?.(frame.message);
-        return;
-      }
-      // Some messages are already the whole sentence (what is wrong, where to
-      // fix it); every other code keeps its code prefix.
-      cb.onError(
-        AUDIO_WHOLE_SENTENCE_CODES.has(frame.code) || frame.code === 'voice_component_missing'
-          ? frame.message
-          : `${frame.code}: ${frame.message}`,
-      );
+      if (onCallOf(frame.code) === 'continues') cb.onNotice?.(frame);
+      else cb.onHostError(frame);
       return;
     default:
       // session_start/end + pcm16 envelopes are not surface-inbound here.
