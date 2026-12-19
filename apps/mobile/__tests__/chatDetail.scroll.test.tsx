@@ -169,6 +169,7 @@ function userScrollTo(list: ReturnType<typeof findHost>, y: number): void {
   actSync(() => {
     list.props.onScrollBeginDrag(scrollEvent(y));
     list.props.onScroll(scrollEvent(y));
+    list.props.onScrollEndDrag(scrollEvent(y));
     list.props.onMomentumScrollEnd(scrollEvent(y));
   });
 }
@@ -450,6 +451,32 @@ describe('onScroll — follow-mode tracking', () => {
       list.props.onScroll(scrollEvent(40)); // outside the slop
     });
     expect(queryHost(r.root, byTestId('scroll-to-bottom'))).not.toBeNull();
+  });
+
+  // While streaming, content grows on every token. A pin issued mid-drag resets the offset to 0 before the
+  // drag clears the slop, so follow never turns off and the reader is pulled back down.
+  it('streamed content does not re-pin while the finger is dragging up', async () => {
+    seedChatWithMessages('scroll-drag-stream-1');
+    __setLocalSearchParams({ chatId: 'scroll-drag-stream-1' });
+    const r = render(<ChatDetailScreen />);
+    await flush();
+    const list = flatListNode(r.root);
+    actSync(() => {
+      list.props.onScrollBeginDrag(scrollEvent(0));
+      list.props.onScroll(scrollEvent(10)); // inside the slop: follow still on
+    });
+    __flatListCalls.length = 0;
+    actSync(() => {
+      useChatStore.getState().applyEvent({
+        type: 'chat.message',
+        chatId: 'scroll-drag-stream-1',
+        seq: 99,
+        role: 'assistant',
+        content: 'streamed token',
+      });
+    });
+    await flush();
+    expect(wasScrolledToNewest()).toBe(false);
   });
 
   // spec/15 § Chat detail: sending a message re-pins to the bottom even if the
