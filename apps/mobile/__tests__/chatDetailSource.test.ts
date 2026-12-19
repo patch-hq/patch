@@ -46,7 +46,8 @@ describe('chat-detail source regressions', () => {
     expect(existsSync(path.join(root, 'app/chats/[chatId]/log.tsx'))).toBe(false);
   });
 
-  it('starts a voice CALL from the ⋯ menu (item 17)', () => {
-    expect(read('src/components/ChatActionsMenu.tsx')).toContain('startCall(chatId)');
+  it('starts a voice CALL from the header call button, not the ⋯ menu (item 17)', () => {
+    expect(read('src/components/chat/ChatCallButton.tsx')).toContain('startCall(chatId)');
+    expect(read('src/components/ChatActionsMenu.tsx')).not.toContain('startCall(');
   });
 });
