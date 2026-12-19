@@ -1098,11 +1098,15 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
     {
       name: 'patch_switch_call',
       description:
-        "Move the user's open voice call to another chat, as the voice agent's own switch chat does, when the user asks for it (e.g. 'open the mockups chat and switch the call there'). The call carries on in that chat exactly as if the user had opened it. Returns moved:false only when no call is open on this chat. Fails with the reason when the name fits no chat or several, or the chat is on another computer: ask the user which.",
+        "Move the user's open voice call to another chat, as the voice agent's own switch chat does, when the user asks for it (e.g. 'open the mockups chat and switch the call there'). The call carries on in that chat exactly as if the user had opened it. Returns moved:false only when no call is open on this chat. Fails with the reason when the name fits no chat or several, or the chat is on another computer: ask the user which. Both chats get a line saying the call moved. To tell the new chat something as the call arrives (e.g. the user finished a task and wants the manager told), put it in message: it is delivered there as the user's own note and that chat's agent acts on it.",
       params: [
         {
           path: 'chat',
           description: 'The chat to move the call to: its name or id.',
+        },
+        {
+          path: 'message',
+          description: "Optional note for the chat the call moves to, delivered as the user's own.",
         },
         {
           path: 'chatId',
@@ -1889,11 +1893,16 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
     {
       name: 'switch_chat',
       description:
-        'Move this call to another chat, when the user asks to talk to a different chat. Give the chat as the user named it, or its id. The call carries on there and that chat as it stands arrives as a message; answers still owed from this chat arrive as before, labelled with their chat. If the name fits no chat or several, the result says so: ask the user which.',
+        'Move this call to another chat, when the user asks to talk to a different chat. Give the chat as the user named it, or its id. The call carries on there and that chat as it stands arrives as a message; answers still owed from this chat arrive as before, labelled with their chat. If the user wants the new chat told something (for example that a task is done), put it in message, written as the user would say it to that chat. If the name fits no chat or several, the result says so: ask the user which.',
       params: [
         {
           path: 'chat',
           description: 'The chat to move to, as the user named it, or its id.',
+        },
+        {
+          path: 'message',
+          description:
+            'Optional: what to tell the new chat as the call arrives, written as the user would say it to that chat; empty for nothing.',
         },
       ],
     },

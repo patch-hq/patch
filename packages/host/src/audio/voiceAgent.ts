@@ -78,7 +78,9 @@ export const SWITCH_CHAT_DESCRIPTION =
   'Move this call to another chat, when the user asks to talk to a different chat. Give the ' +
   'chat as the user named it, or its id. The call carries on there and that chat as it stands ' +
   'arrives as a message; answers still owed from this chat arrive as before, labelled with ' +
-  'their chat. If the name fits no chat or several, the result says so: ask the user which.';
+  'their chat. If the user wants the new chat told something (for example that a task is done), ' +
+  'put it in message, written as the user would say it to that chat. ' +
+  'If the name fits no chat or several, the result says so: ask the user which.';
 
 export const FIND_CHATS_DESCRIPTION =
   "Find the user's chats by a few words of a name or folder. Answers at once, grouped under " +
@@ -242,7 +244,11 @@ export function voiceAgentTools(opts: {
       stringTool(
         SWITCH_CHAT_TOOL_NAME,
         SWITCH_CHAT_DESCRIPTION,
-        { chat: 'The chat to move to, as the user named it, or its id.' },
+        {
+          chat: 'The chat to move to, as the user named it, or its id.',
+          message:
+            'Optional: what to tell the new chat as the call arrives, written as the user would say it to that chat; empty for nothing.',
+        },
         ['chat'],
       ),
     );
@@ -354,7 +360,12 @@ export interface VoiceAgentLink {
   /** Hang the call up as the agent ending it (`ended_by_agent`): a clean end, not a drop. */
   endCall(sessionId: string): void;
   /** Move the call to another chat on this host; the host re-announces it. */
-  switchChat(sessionId: string, fromChatId: string, chat: string): Promise<SwitchOutcome>;
+  switchChat(
+    sessionId: string,
+    fromChatId: string,
+    chat: string,
+    message?: string,
+  ): Promise<SwitchOutcome>;
 }
 
 /** The longest any one of the last messages is shown, so one giant report cannot swamp a call. */

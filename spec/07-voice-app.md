@@ -199,6 +199,7 @@ A call leaves quiet system lines in its chat, in the same style as the cost line
 - `Call started`, when the call opens; once per call, not again when it moves to another device, is resumed after a pause or is redialled.
 - `Call moved to the phone` (or `the desktop app`, `the browser`), whenever the call moves to another device.
 - `Call ended · 4:12 · Gemini Flash · $0.012`, when it ends. This is the cost line (§ Call cost) with the word `ended`; there is no second line. A call has one, however many sessions or devices it ran on: each part (an agent session, or a device's direct-call engines) is kept on the usage ledger as it ends, and the call record owns the line, written once the record has ended and its last part is in, from the call's first start to its last end, with the parts' dollars and tokens added up. A part that reaches the host after the line is written is logged as an error and kept on the ledger, never a second line. A Local call's dollars are broken down after the total, `$0.35 (voice in $0.003, model $0.01, voice out $0.34)`, with `model on subscription` when its model ran on Claude subscriptions. When answers are still owed (a hand-off or a message to another chat that has not answered) it ends with `1 answer to come`, or `N answers to come`; each answer lands as its own card below the line when it arrives.
+- `Call switched to <chat>` in the chat a call left and `Call switched from <chat>` in the chat it arrived in, when the call moves to another chat (§ Switching a call's chat).
 - `Host back online`, when the host restarted during the call and the call went on in a new session (§ A dropped call comes back). The voice agent says so in one short sentence.
 - `Switched to a new call`, when the provider's session ended (its limit, an idle close, a dropped transport) and the call went on in a new one (§ A provider's session limit). The device plays the switch-over sound (§ Call sounds).
 
@@ -434,12 +435,20 @@ A call or hands-free session is aimed at the chat it was started on and stays th
 
 ### Switching a call's chat
 
-Switching a call's chat is the same as the user opening that chat in Patch while on the call: the call just moves. It stays on the same device, stays the same kind of call, and carries on, on the other chat, as if it had been started there. Nothing is ended or redialled, and no sound plays. It happens when the voice agent's switch chat tool is used, or when a chat's agent calls `patch_switch_call` (§ Patch tools), and it works the same for both kinds of call (§ Two kinds of call):
+Switching a call's chat is the same as the user opening that chat in Patch while on the call: the call just moves. It stays on the same device, stays the same kind of call, and carries on, on the other chat, as if it had been started there. Nothing is ended or redialled. It happens when the voice agent's switch chat tool is used, or when a chat's agent calls `patch_switch_call` (§ Patch tools), and it works the same for both kinds of call (§ Two kinds of call):
 
 - A voice agent call: the voice agent is given the new chat's start context (§ Keeping voice and text as one conversation) as a push.
 - A direct call: the host moves the call's record to the new chat, and the device holding the line follows the record, sending the user's words to the new chat and reading out its replies.
 
 The call bar and the announced call (§ A call can move between devices) name the new chat. An answer still pending from the old chat arrives as before, labelled with its chat, and lands in the old chat's record. A chat on another host is not a switch target, and saying so is the answer.
+
+**Both chats are told.** The host writes a call line into the chat the call left (`Call switched to <chat>`) and one into the chat it arrived in (`Call switched from <chat>`) (§ Call lines), and tells the arriving chat's agent with a turn: `The user's call switched here from "<chat>".`, so it knows the call is on it. That turn is the host's own (a machine turn); it does not read as the user speaking.
+
+**A switch can carry a note.** `patch_switch_call` and the voice agent's switch chat tool take an optional `message`: what the user wants the new chat told as the call arrives (finishing a task on a call, then "go back to the manager, tell it the curtains are done"). With a note the arriving chat's turn is the user's own: `The user says: <note>`, attributed to the user, so its agent acts on it.
+
+**The switch is shown.** Moving is not silent: the device holding the call plays the connected sound once the new chat's line is up, as it does at the start of a call (§ Call sounds), and the call bar (web and desktop), the phone's call strip and the phone's call notification say `Switched to <chat>` in place of the call's status until the new chat is ready to hear the user: a direct call's line is up on the new chat, or a voice agent call's voice has answered the move and listens again. The notice goes after 12 seconds whatever happens, so it cannot stay. It exists only on the surface: it is derived from the call record's chat changing, so older clients keep working and show the new chat's name as before.
+
+**Every surface follows.** When a call's record moves to another chat, each surface opens that chat: the device holding the call always (so the user comes back to the chat the call is on), and any other device only when it was showing the chat the call left. A surface does not move the user off a chat they have unsent text in. Web and desktop open it as any link to a chat does; the phone navigates to the chat's screen (in Patch Voice the call screen shows the new chat).
 
 ## A call can move between devices
 
@@ -603,7 +612,7 @@ Manager initiates a voice call by exercising the same `patch_call` path any chat
 
 `patch_end_call({ message?, chatId? })` hangs up the open app call on the calling chat (or `chatId`) so a call the agent started can finish without the user touching a screen. With `message` the agent says it first; the host then closes the audio socket with the reason `ended_by_agent`. Clients treat that reason as a clean hang-up (hang-up sound, bar cleared, no redial, no error), like `transferred`. With no call open it returns `ended: false`. Voice devices are never hung up by it, and subagents do not get it.
 
-`patch_switch_call({ chat, chatId? })` moves the open app call on the calling chat (or `chatId`) to another chat on this host, by name or id, of either kind (§ Switching a call's chat). A direct call that is paused still counts as open: it can be moved or ended, and resumes on the new chat. With no call of either kind open on that chat it returns `moved: false`; a name that fits no chat or several, or a chat on another computer, is refused with the reason. Subagents do not get it.
+`patch_switch_call({ chat, chatId?, message? })` moves the open app call on the calling chat (or `chatId`) to another chat on this host, by name or id, of either kind (§ Switching a call's chat). `message` is a note delivered to the new chat as the user's own. A direct call that is paused still counts as open: it can be moved or ended, and resumes on the new chat. With no call of either kind open on that chat it returns `moved: false`; a name that fits no chat or several, or a chat on another computer, is refused with the reason. Subagents do not get it.
 
 ### Other chats during a focused-chat voice session
 
@@ -739,6 +748,7 @@ The device plays each sound itself; none comes from the provider or costs anythi
 | Agent calling you                                                 | A rising three-note triplet, repeated while it rings   |
 | Agent working (direct calls only)                                 | Two quiet alternating notes, continuous while it works |
 | Switched over (provider session limit)                            | Two soft notes, a rising fourth                        |
+| Moved to another chat (direct call)                               | The connected sound, once the new chat's line is up    |
 | Failed (the call cannot go on, or a direct call cannot be placed) | A low falling triple                                   |
 
 The agent-working sound is the direct call's own, on every surface (web, desktop, phone): silence means the agent is waiting for the user to speak, the sound means it is doing something, and speech is neither. It plays while the chat's agent is running and the call is not speaking, whether or not it has said anything first, and it is off while the call speaks and on again after if the agent is still working. The call decides this from its own line (`agentWorkingSound`, `@patch/wire` direct-call-runtime) and tells the surface to start or stop the sound (`onWorkingSound`); a surface does not derive it from anything else it keeps about the call, and it ends with the call. Each change is written to the call's trace (`working sound on`/`off`) with the device's time, and so is each tool call and result the agent makes (`agent started Bash`, `agent finished Bash`), so a silent stretch can be laid against what the agent was doing.

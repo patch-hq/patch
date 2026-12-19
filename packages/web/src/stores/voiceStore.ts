@@ -26,6 +26,7 @@ import {
   type CallSet,
   type PauseReason,
 } from '@patch/wire/call-model';
+import { SWITCH_NOTICE_MAX_MS } from '@patch/wire/call-bar';
 import { create } from 'zustand';
 import type { AudioSession } from '../lib/audioSession.js';
 import type {
@@ -144,6 +145,11 @@ export interface VoiceCallState {
   video: CallVideo | null;
   /** The last spend warning the host raised (spec/07 § Spend guards), shown on the bar. */
   costWarning: CostWarning | null;
+  /**
+   * The call moved to this chat and it is not yet ready to hear the user: the bar says
+   * `Switched to <chat>` until then (spec/07 § Switching a call's chat).
+   */
+  switchedTo?: { chatId: string; at: number } | null;
 }
 
 /** Video that is on: what is being sent, and the stream the self-preview shows. */
@@ -235,6 +241,8 @@ interface VoiceState {
   setCallUnaddressed(text: string | null): void;
   setCallFollowUp(until: number | null): void;
   setCallPhase(phase: AudioSessionStateName): void;
+  /** The chat the call moved to can hear the user now: the switch notice goes. */
+  clearSwitchedTo(): void;
   setCallReconnecting(reconnecting: boolean): void;
   setCallCost(cost: LiveCallCost): void;
   setCallVideo(video: CallVideo | null): void;
@@ -275,6 +283,10 @@ function viewOf(
     phase: facts.connecting ? 'connecting' : base.phase,
     reconnecting: facts.reconnecting,
     paused,
+    switchedTo:
+      s.call !== null && s.call.chatId !== held.chatId
+        ? { chatId: held.chatId, at: Date.now() }
+        : (base.switchedTo ?? null),
     ...(paused !== null ? { followUpUntil: null } : {}),
     ...(paused === base.paused ? {} : pausedClock(base, paused !== null, Date.now())),
   };
@@ -302,6 +314,7 @@ function newCall(held: CallRecord, intent: CallIntent): VoiceCallState {
     cost: intent.direct ? { usd: 0, estimate: false } : null,
     video: null,
     costWarning: null,
+    switchedTo: null,
     direct: intent.direct
       ? {
           engines: intent.direct.engines,
@@ -323,6 +336,22 @@ export function remoteCallOnChat(
 }
 
 export type { PauseReason };
+
+/**
+ * The switch notice is bounded: whatever the new chat does, it goes after
+ * `SWITCH_NOTICE_MAX_MS`, so a call that never says it is ready cannot wear it forever.
+ */
+let expiring: object | null = null;
+function expireSwitchNotice(): void {
+  const notice = useVoiceStore.getState().call?.switchedTo;
+  if (!notice || notice === expiring) return;
+  expiring = notice;
+  setTimeout(() => {
+    if (useVoiceStore.getState().call?.switchedTo === notice) {
+      useVoiceStore.getState().clearSwitchedTo();
+    }
+  }, SWITCH_NOTICE_MAX_MS);
+}
 
 export const useVoiceStore = create<VoiceState>((set) => ({
   incomingCall: null,
@@ -387,6 +416,7 @@ export const useVoiceStore = create<VoiceState>((set) => ({
         record.state === 'ended' && record.surfaceId === surfaceId && view.call === null;
       return refused ? { ...view, intent: null } : view;
     });
+    expireSwitchNotice();
   },
   setCallSet(records, surfaceId) {
     set((s) => viewOf(s, replaceCallSet(s.calls, records), surfaceId));
@@ -414,7 +444,16 @@ export const useVoiceStore = create<VoiceState>((set) => ({
     set((s) => (s.call ? { call: { ...s.call, followUpUntil: until } } : {}));
   },
   setCallPhase(phase) {
-    set((s) => (s.call ? { call: { ...s.call, phase } } : {}));
+    set((s) => {
+      if (!s.call) return {};
+      // An agent call's voice answers the move, then listens again: that is when it is ready. A
+      // direct call is ready when its line is up (`clearSwitchedTo`), not on a phase.
+      const ready = s.call.direct === null && phase === 'listening' && s.call.phase !== 'listening';
+      return { call: { ...s.call, phase, ...(ready ? { switchedTo: null } : {}) } };
+    });
+  },
+  clearSwitchedTo() {
+    set((s) => (s.call?.switchedTo ? { call: { ...s.call, switchedTo: null } } : {}));
   },
   setCallReconnecting(reconnecting) {
     set((s) => (s.call ? { call: { ...s.call, reconnecting } } : {}));

@@ -521,7 +521,12 @@ export class VoiceAgentCall {
         return sent.queued ? QUEUED_FOR_CHAT : SENT_TO_CHAT;
       }
       case SWITCH_CHAT_TOOL_NAME: {
-        const outcome = await link.switchChat(sessionId, this.chat, arg('chat'));
+        const outcome = await link.switchChat(
+          sessionId,
+          this.chat,
+          arg('chat'),
+          arg('message') || undefined,
+        );
         if (!outcome.ok) throw new ToolRefusal(outcome.message);
         this.chat = outcome.chatId;
         return switchedMessage(outcome.name, outcome.context);

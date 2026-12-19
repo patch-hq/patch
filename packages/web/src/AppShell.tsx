@@ -75,6 +75,7 @@ import { PaneTree } from './components/PaneTree.js';
 import { isBarePath } from './layout/boot.js';
 import { newChatPath } from './lib/newChat.js';
 import { openPath, openRef, toggleRef } from './lib/open.js';
+import { startCallSwitchFollow } from './lib/callSwitchFollow.js';
 import { toggleArchive } from './components/chatActions.js';
 import { focusedChatId, focusedRef, focusedWorkspace } from './model/select.js';
 import { useLayoutStore } from './stores/layoutStore.js';
@@ -296,6 +297,9 @@ export function AppShell(): JSX.Element {
       }),
     [],
   );
+
+  // Follow a call to the chat it moves to (spec/07 § Switching a call's chat).
+  useEffect(() => startCallSwitchFollow(), []);
 
   // Open the WS once.
   useEffect(() => {

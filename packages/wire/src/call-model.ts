@@ -215,3 +215,26 @@ export function ringingFor(set: CallSet, surfaceKind: string): CallRecord[] {
       (r.autoAnswer === true ? surfaceKind === 'mobile' : RINGERS.includes(surfaceKind)),
   );
 }
+
+/**
+ * The calls that moved to another chat since `known` (call id to chat) was last updated, which
+ * this updates. A call first seen, or ended, is not a move.
+ */
+export function trackSwitches(
+  known: Map<string, string>,
+  set: CallSet,
+): Array<{ callId: string; from: string; to: string; surfaceId: string | null }> {
+  const moved: Array<{ callId: string; from: string; to: string; surfaceId: string | null }> = [];
+  const live = new Set<string>();
+  for (const record of Object.values(set.calls)) {
+    if (record.state === 'ended') continue;
+    live.add(record.callId);
+    const from = known.get(record.callId);
+    if (from !== undefined && from !== record.chatId) {
+      moved.push({ callId: record.callId, from, to: record.chatId, surfaceId: record.surfaceId });
+    }
+    known.set(record.callId, record.chatId);
+  }
+  for (const id of [...known.keys()]) if (!live.has(id)) known.delete(id);
+  return moved;
+}

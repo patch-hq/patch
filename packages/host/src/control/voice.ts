@@ -28,7 +28,7 @@ export interface VoiceDeps {
   /** Backs `patch_end_call`: hang up the open app call on a chat. */
   endOpenCall: (chatId: string, goodbye?: string) => Promise<boolean>;
   /** Backs `patch_switch_call`: move the open app call on a chat to another chat. */
-  switchOpenCall: (fromChatId: string, chat: string) => Promise<MoveCallOutcome>;
+  switchOpenCall: (fromChatId: string, chat: string, message?: string) => Promise<MoveCallOutcome>;
 }
 
 /** Alerting from a snoozed chat is delivered; this tells the chat it is snoozed so it keeps alerting for what the user must see. */
@@ -193,8 +193,8 @@ export function registerVoice(app: FastifyInstance, kit: RouteKit, deps: VoiceDe
     };
   });
 
-  kit.route(app, switchCall, async ({ body: { callerChatId, chatId, chat } }) => {
-    const moved = await deps.switchOpenCall(chatId ?? callerChatId, chat);
+  kit.route(app, switchCall, async ({ body: { callerChatId, chatId, chat, message } }) => {
+    const moved = await deps.switchOpenCall(chatId ?? callerChatId, chat, message);
     if (!moved.open) return { ok: true, moved: false };
     if (!moved.outcome.ok) throw refuse(409, 'switch_refused', moved.outcome.message);
     return { ok: true, moved: true, chatId: moved.outcome.chatId, name: moved.outcome.name };

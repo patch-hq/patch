@@ -634,6 +634,53 @@ describe('chat voice glue', () => {
     expect(pushed[0]!.text).toContain('The call is now on the chat "Garden"');
   });
 
+  it("move call: both chats get a call line and the arriving chat is told, with the note as the user's own words", async () => {
+    const direct = new Map<string, string>();
+    const { daemon, folder, glue, listing, events } = setup({
+      directCallOn: (chatId: string) => direct.get(chatId),
+      switchDirectCall: () => undefined,
+    });
+    const chatA = await daemon.spawner.spawn({ folder });
+    const chatB = await daemon.spawner.spawn({ folder });
+    const entry = (chatId: string, name: string): ChatEntry => ({
+      chatId,
+      name,
+      folder,
+      status: 'active',
+      hidden: false,
+      snoozed: false,
+      job: false,
+    });
+    listing.push(entry(chatA, 'Shopping'), entry(chatB, 'Garden'));
+    direct.set(chatA, 'call-1');
+    const messages = (chatId: string) =>
+      events.filter((e) => e.type === 'chat.message' && e.chatId === chatId) as Array<{
+        role: string;
+        content: string;
+      }>;
+    await glue.moveCall(chatA, 'garden', 'the curtains are done');
+    expect(messages(chatA).map((m) => m.content)).toContain('[call] Call switched to Garden');
+    expect(messages(chatB).map((m) => m.content)).toContain(`[call] Call switched from ${chatA}`);
+    await vi.waitFor(() =>
+      expect(
+        messages(chatB).some(
+          (m) => m.role === 'user' && m.content.includes('the curtains are done'),
+        ),
+      ).toBe(true),
+    );
+    // Without a note the arriving chat's agent is still told where the call is.
+    direct.delete(chatA);
+    direct.set(chatB, 'call-1');
+    await glue.moveCall(chatB, 'shopping');
+    await vi.waitFor(() =>
+      expect(
+        messages(chatA).some(
+          (m) => m.role === 'user' && m.content.includes(`switched here from "${chatB}"`),
+        ),
+      ).toBe(true),
+    );
+  });
+
   it('end call: an app call ends through the audio server, a direct call by its record', async () => {
     const ended: string[] = [];
     const direct = new Map<string, string>();

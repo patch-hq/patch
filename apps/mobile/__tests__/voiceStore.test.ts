@@ -1,6 +1,7 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { SWITCH_NOTICE_MAX_MS } from '@patch/wire/call-bar';
 import { useVoiceStore } from '../src/stores/voiceStore';
-import { clearCalls, seedCall } from './testUtils/calls';
+import { clearCalls, seedCall, SELF } from './testUtils/calls';
 
 beforeEach(() => {
   useVoiceStore.setState({
@@ -112,5 +113,28 @@ describe('voiceStore — call clock and note timer', () => {
   it('records the address word a call opened with', () => {
     useVoiceStore.getState().setCallAddressWord('jarvis');
     expect(useVoiceStore.getState().callAddressWord).toBe('jarvis');
+  });
+});
+
+describe('a call that moves to another chat', () => {
+  it('shows the switch notice until its voice listens again, and for no longer than the cap', () => {
+    vi.useFakeTimers();
+    const record = seedCall('c1');
+    useVoiceStore.getState().setCallPhase('listening');
+    useVoiceStore
+      .getState()
+      .applyCallRecord({ ...record, chatId: 'c2', rev: record.rev + 1 }, SELF);
+    expect(useVoiceStore.getState().callSwitchedTo).toMatchObject({ chatId: 'c2' });
+    useVoiceStore.getState().setCallPhase('thinking');
+    expect(useVoiceStore.getState().callSwitchedTo).not.toBeNull();
+    useVoiceStore.getState().setCallPhase('listening');
+    expect(useVoiceStore.getState().callSwitchedTo).toBeNull();
+    useVoiceStore
+      .getState()
+      .applyCallRecord({ ...record, chatId: 'c3', rev: record.rev + 2 }, SELF);
+    expect(useVoiceStore.getState().callSwitchedTo).toMatchObject({ chatId: 'c3' });
+    vi.advanceTimersByTime(SWITCH_NOTICE_MAX_MS);
+    expect(useVoiceStore.getState().callSwitchedTo).toBeNull();
+    vi.useRealTimers();
   });
 });

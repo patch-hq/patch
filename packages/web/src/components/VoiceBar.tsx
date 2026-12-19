@@ -125,6 +125,7 @@ export function VoiceBar(): JSX.Element | null {
     speaking: call.agentSpeaking,
     direct: call.direct?.status ?? null,
   });
+  const title = callChatName(call.chatId, chatName);
   const input = {
     connecting: call.phase === 'connecting',
     reconnecting: call.reconnecting,
@@ -132,10 +133,10 @@ export function VoiceBar(): JSX.Element | null {
     activity: lineNow,
     muted: call.muted,
     onCallChat,
+    switchedTo: call.switchedTo ? title : null,
   } as const;
   const view = callBarView(input);
   const word = callStatusWord(input);
-  const title = callChatName(call.chatId, chatName);
   const warning = call.costWarning === null ? null : costWarningText(call.costWarning);
   // The meter is live while the line is up and either side is talking; every other state draws it flat.
   const flat =

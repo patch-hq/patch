@@ -23,6 +23,7 @@ import { startAppEventSinks } from '../lib/appEventSinks';
 import { startCrashCapture } from '../lib/crashReport';
 import { loadCredential } from '../lib/credential';
 import { onCallScreen } from '../lib/appVariant';
+import { useFollowCallSwitch } from '../lib/callSwitchFollow';
 import { useCurrentRoute } from '../lib/currentRoute';
 import { checkForOtaUpdate, startOtaUpdatePolling } from '../lib/otaUpdates';
 import { startPublishedApkPolling } from '../lib/publishedApk';
@@ -68,6 +69,7 @@ export function VoiceRootLayout(): React.ReactElement {
   const colors = useTheme();
   const scheme = useColorScheme();
   const router = useRouter();
+  useFollowCallSwitch();
   useDefaultTextStyle();
 
   React.useEffect(() => {

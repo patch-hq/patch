@@ -285,6 +285,7 @@ async function openLine(spec: DirectCallSpec): Promise<void> {
         first = false;
         if (active === a) {
           useVoiceStore.getState().setCallPhase('listening');
+          useVoiceStore.getState().clearSwitchedTo();
           playCallSound('connected');
         }
       }

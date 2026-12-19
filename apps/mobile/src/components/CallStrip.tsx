@@ -159,6 +159,8 @@ export function CallStrip(): React.ReactElement | null {
   const video = useVoiceStore((s) => s.callVideo);
   const warning = useVoiceStore((s) => s.callCostWarning);
   const row = useChatStore((s) => (session ? s.chats[session.chatId] : undefined));
+  const switched = useVoiceStore((s) => s.callSwitchedTo);
+  const switchedRow = useChatStore((s) => (switched ? s.chats[switched.chatId] : undefined));
   const experimental = useExperimental('experimentalCalls');
   const [detailOpen, setDetailOpen] = React.useState(false);
   const now = useNow(session !== null && connectedAt !== null);
@@ -175,6 +177,7 @@ export function CallStrip(): React.ReactElement | null {
     activity: callActivity({ phase, direct: direct?.status ?? null }),
     muted,
     onCallChat,
+    switchedTo: switched === null ? null : callChatName(switched.chatId, switchedRow),
   });
   const title = callChatName(session.chatId, row);
   const tint = TINTS(colors)[view.tint];
