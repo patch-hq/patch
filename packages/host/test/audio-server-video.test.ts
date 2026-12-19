@@ -8,7 +8,6 @@ import { DEFAULT_VOICE_INSTRUCTIONS } from '@patch/wire';
 import { fakeVoiceAgentLink, emptyToolbox } from './helpers/fakeVoiceAgentLink.js';
 import { describe, test, expect, afterEach } from 'vitest';
 import pino from 'pino';
-import { createHmac } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { WebSocket } from 'ws';
 import type { WebSocket as WsSocket } from 'ws';
@@ -24,22 +23,13 @@ import {
   DEFAULT_VOICE_AGENT,
   type AudioEvent,
 } from '@patch/wire/audio';
+import { voiceTestKeys } from './helpers/voiceToken.js';
 
-const SECRET = 'unit-test-internal-token-aaaaaaaaaa';
+const keys = voiceTestKeys();
 const logger = pino({ level: 'silent' });
 
-function mintToken(sessionId: string): string {
-  const obj = {
-    accountId: 'a',
-    surfaceId: 'surf',
-    sessionId,
-    chatId: 'c1',
-    exp: Date.now() + 60_000,
-    jti: `jti-${Math.random().toString(36).slice(2)}`,
-  };
-  const claimsB64 = Buffer.from(JSON.stringify(obj), 'utf8').toString('base64url');
-  const sig = createHmac('sha256', SECRET).update(claimsB64).digest().toString('base64url');
-  return `${claimsB64}.${sig}`;
+function mintToken(sessionId: string): Promise<string> {
+  return keys.mint({ accountId: 'a', surfaceId: 'surf', sessionId, chatId: 'c1' });
 }
 
 class FakeGeminiWs extends EventEmitter {
@@ -108,7 +98,7 @@ describe('audio server — video and spend guards', () => {
       host: '127.0.0.1',
       port: 0,
       logger,
-      internalToken: SECRET,
+      accountPublicKey: keys.publicKey,
       whisper: createWhisper({ backend: 'mock', logger }),
       tts: createKokoro({ backend: 'mock', logger }),
       makeVad: () => new MockVad(),
@@ -148,7 +138,7 @@ describe('audio server — video and spend guards', () => {
         surfaceKind: 'web',
         chatId: 'c1',
         role,
-        token: mintToken(sessionId),
+        token: await mintToken(sessionId),
       }),
     );
     return surface;

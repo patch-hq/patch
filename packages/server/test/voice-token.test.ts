@@ -4,34 +4,25 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createHmac } from 'node:crypto';
 import Fastify from 'fastify';
-import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
+import {
+  generateUserKeypair,
+  mintSurfaceCredential,
+  mintVoiceToken,
+  verifyVoiceToken,
+} from '@patch/auth';
 import { DEFAULT_VOICE_AGENT } from '@patch/wire/audio';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
-import {
-  mintVoiceToken,
-  verifyVoiceToken,
-  VoiceTokenError,
-  registerVoiceTokenRoute,
-} from '../src/voice/token.js';
+import { registerVoiceTokenRoute, type MintVoice } from '../src/voice/token.js';
 
-const SECRET = 'test-internal-token-not-for-prod-aaaa';
+const ACCOUNT = generateUserKeypair(() => new Uint8Array(32).fill(13));
 
-function b64url(buf: Buffer): string {
-  return buf.toString('base64url');
-}
-
-/** Hand-build a syntactically-valid-looking token with arbitrary claims bytes,
- * signed correctly, so we can drive verifyVoiceToken's claims-parsing branches
- * independent of mintVoiceToken (which always produces well-formed JSON). */
-function signRawClaims(secret: string, claimsBytes: Buffer): string {
-  const claimsB64 = b64url(claimsBytes);
-  const sig = createHmac('sha256', secret).update(claimsB64).digest();
-  return `${claimsB64}.${b64url(sig)}`;
-}
+const signer =
+  (privateKey: string): MintVoice =>
+  (args) =>
+    mintVoiceToken({ ...args, privateKey });
 
 /** A roster that holds the chats named, each on host d1. */
 const knownChats = (...ids: string[]) =>
@@ -39,124 +30,6 @@ const knownChats = (...ids: string[]) =>
     get: async (chatId: string) =>
       ids.includes(chatId) ? { chatId, hostId: 'd1', folder: `/tmp/${chatId}` } : undefined,
   }) as never;
-
-describe('mintVoiceToken / verifyVoiceToken', () => {
-  it('round-trips a freshly minted token', () => {
-    const { token, claims } = mintVoiceToken({
-      secret: SECRET,
-      accountId: 'acct',
-      surfaceId: 'surf',
-      sessionId: 'sess',
-      chatId: 'chat',
-    });
-    const verified = verifyVoiceToken({ secret: SECRET, token });
-    expect(verified.accountId).toBe('acct');
-    expect(verified.sessionId).toBe('sess');
-    expect(verified.chatId).toBe('chat');
-    expect(verified.exp).toBe(claims.exp);
-  });
-
-  it('rejects expired tokens', () => {
-    const { token } = mintVoiceToken({
-      secret: SECRET,
-      accountId: 'a',
-      surfaceId: 's',
-      sessionId: 'x',
-      chatId: 'c',
-      nowMs: Date.now() - 10 * 60_000,
-    });
-    expect(() => verifyVoiceToken({ secret: SECRET, token })).toThrow(VoiceTokenError);
-  });
-
-  it('rejects tokens minted with a different secret', () => {
-    const { token } = mintVoiceToken({
-      secret: 'other-secret-xxxxxxxxxx',
-      accountId: 'a',
-      surfaceId: 's',
-      sessionId: 'x',
-      chatId: 'c',
-    });
-    try {
-      verifyVoiceToken({ secret: SECRET, token });
-      throw new Error('expected throw');
-    } catch (e) {
-      expect(e).toBeInstanceOf(VoiceTokenError);
-      expect((e as VoiceTokenError).code).toBe('bad_signature');
-    }
-  });
-
-  it('JTI uniqueness — two mints have distinct jti', () => {
-    const a = mintVoiceToken({
-      secret: SECRET,
-      accountId: 'a',
-      surfaceId: 's',
-      sessionId: '1',
-      chatId: 'c',
-    });
-    const b = mintVoiceToken({
-      secret: SECRET,
-      accountId: 'a',
-      surfaceId: 's',
-      sessionId: '2',
-      chatId: 'c',
-    });
-    expect(a.claims.jti).not.toBe(b.claims.jti);
-  });
-
-  it('rejects a token with no separator at all', () => {
-    try {
-      verifyVoiceToken({ secret: SECRET, token: 'nodothere' });
-      throw new Error('expected throw');
-    } catch (e) {
-      expect(e).toBeInstanceOf(VoiceTokenError);
-      expect((e as VoiceTokenError).code).toBe('malformed');
-    }
-  });
-
-  it('rejects a token whose separator is the very last character', () => {
-    try {
-      verifyVoiceToken({ secret: SECRET, token: 'claimsblob.' });
-      throw new Error('expected throw');
-    } catch (e) {
-      expect(e).toBeInstanceOf(VoiceTokenError);
-      expect((e as VoiceTokenError).code).toBe('malformed');
-    }
-  });
-
-  it('rejects a token whose separator is the very first character', () => {
-    try {
-      verifyVoiceToken({ secret: SECRET, token: '.sigblob' });
-      throw new Error('expected throw');
-    } catch (e) {
-      expect(e).toBeInstanceOf(VoiceTokenError);
-      expect((e as VoiceTokenError).code).toBe('malformed');
-    }
-  });
-
-  it('rejects claims bytes that are not valid JSON', () => {
-    const token = signRawClaims(SECRET, Buffer.from('not-json-at-all', 'utf8'));
-    try {
-      verifyVoiceToken({ secret: SECRET, token });
-      throw new Error('expected throw');
-    } catch (e) {
-      expect(e).toBeInstanceOf(VoiceTokenError);
-      expect((e as VoiceTokenError).code).toBe('malformed');
-      expect((e as VoiceTokenError).message).toContain('claims not JSON');
-    }
-  });
-
-  it('rejects valid JSON claims that fail the claim-shape schema', () => {
-    // Valid JSON, but missing every required field.
-    const token = signRawClaims(SECRET, Buffer.from(JSON.stringify({ nope: true }), 'utf8'));
-    try {
-      verifyVoiceToken({ secret: SECRET, token });
-      throw new Error('expected throw');
-    } catch (e) {
-      expect(e).toBeInstanceOf(VoiceTokenError);
-      expect((e as VoiceTokenError).code).toBe('invalid_claims');
-    }
-  });
-});
 
 describe('POST /api/voice/token', () => {
   let dir: string;
@@ -168,7 +41,7 @@ describe('POST /api/voice/token', () => {
   });
 
   async function makeApp(opts: { nowMs?: () => number } = {}) {
-    const user = generateUserKeypair(() => new Uint8Array(32).fill(13));
+    const user = ACCOUNT;
     const registry = Registry.load(dir);
     registry.bootstrapAccount({ keypair: user });
     registry.upsertSurface({
@@ -182,10 +55,9 @@ describe('POST /api/voice/token', () => {
       logger: false,
       registry,
       hostLink,
-      internalToken: SECRET,
       ...(opts.nowMs ? { nowMs: opts.nowMs } : {}),
     });
-    // Seed a real chat into the in-process ChatRegistry so the mint route
+    // Seed a real chat into the roster so the mint route
     // (E1-d1) sees 'c1' as an existing chat. Without this, every mint 404s.
     await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/tmp/c1' });
     const credential = await mintSurfaceCredential({
@@ -214,7 +86,7 @@ describe('POST /api/voice/token', () => {
         audioUrl: string;
       };
       expect(body.audioUrl).toBe(`/audio/${body.sessionId}`);
-      const claims = verifyVoiceToken({ secret: SECRET, token: body.token });
+      const claims = await verifyVoiceToken({ publicKey: ACCOUNT.publicKey, token: body.token });
       expect(claims.surfaceId).toBe('srf-web-1');
       expect(claims.sessionId).toBe(body.sessionId);
       // E1-d2: the minted token binds to the requested chatId.
@@ -231,7 +103,7 @@ describe('POST /api/voice/token', () => {
     };
     const mintWith = async (label: string) => {
       const { built, registry } = await makeApp();
-      const user = generateUserKeypair(() => new Uint8Array(32).fill(13));
+      const user = ACCOUNT;
       registry.upsertSurface({
         surfaceId: 'srf-t',
         surfaceKind: 'web',
@@ -257,8 +129,8 @@ describe('POST /api/voice/token', () => {
     it('is signed into the token for a credential labelled for testing', async () => {
       const res = await mintWith('test-voice-bench');
       expect(res.statusCode).toBe(200);
-      const claims = verifyVoiceToken({
-        secret: SECRET,
+      const claims = await verifyVoiceToken({
+        publicKey: ACCOUNT.publicKey,
         token: (res.json() as { token: string }).token,
       });
       expect(claims.agent?.provider).toBe('local');
@@ -309,7 +181,9 @@ describe('POST /api/voice/token', () => {
       const ok = await mint('draft:d1', 'voice-note');
       expect(ok.statusCode).toBe(200);
       const body = ok.json() as { token: string };
-      expect(verifyVoiceToken({ secret: SECRET, token: body.token }).chatId).toBe('draft:d1');
+      expect(
+        (await verifyVoiceToken({ publicKey: ACCOUNT.publicKey, token: body.token })).chatId,
+      ).toBe('draft:d1');
       expect((await mint('draft:d1', 'voice-call')).statusCode).toBe(404);
       expect((await mint('new', 'voice-note')).statusCode).toBe(404);
     } finally {
@@ -362,7 +236,7 @@ describe('POST /api/voice/token', () => {
         expiresAt: number;
         audioUrl: string;
       };
-      const claims = verifyVoiceToken({ secret: SECRET, token: body.token });
+      const claims = await verifyVoiceToken({ publicKey: ACCOUNT.publicKey, token: body.token });
       expect(claims.surfaceId).toBe('srf-web-1');
       expect(claims.sessionId).toBe(body.sessionId);
     } finally {
@@ -373,7 +247,7 @@ describe('POST /api/voice/token', () => {
   it("accepts a voice device's own exp-less credential, which its host presents on its behalf", async () => {
     const { built } = await makeApp();
     try {
-      const user = generateUserKeypair(() => new Uint8Array(32).fill(13));
+      const user = ACCOUNT;
       const deviceCredential = await mintSurfaceCredential({
         userPrivateKey: user.privateKey,
         surfaceId: 'srf-device-1',
@@ -388,9 +262,9 @@ describe('POST /api/voice/token', () => {
       });
       expect(res.statusCode).toBe(200);
       const body = res.json() as { token: string };
-      expect(verifyVoiceToken({ secret: SECRET, token: body.token }).surfaceId).toBe(
-        'srf-device-1',
-      );
+      expect(
+        (await verifyVoiceToken({ publicKey: ACCOUNT.publicKey, token: body.token })).surfaceId,
+      ).toBe('srf-device-1');
     } finally {
       await built.app.close();
     }
@@ -406,7 +280,7 @@ describe('POST /api/voice/token', () => {
       logger: { warn: () => undefined, info: () => undefined } as unknown as import('pino').Logger,
       registry,
       roster,
-      internalToken: SECRET,
+      mintVoice: signer(user.privateKey),
       isHostOnline: () => true,
       recordSessionHost: () => undefined,
       // A web credential with no exp: mintSurfaceCredential always gives web
@@ -450,7 +324,7 @@ describe('POST /api/voice/token', () => {
   it('rejects with 401 "no account" when no account has been bootstrapped', async () => {
     const registry = Registry.load(dir); // no bootstrapAccount() call
     const hostLink = new InProcessHostLink();
-    const built = await buildAll({ logger: false, registry, hostLink, internalToken: SECRET });
+    const built = await buildAll({ logger: false, registry, hostLink });
     try {
       const res = await built.app.inject({
         method: 'POST',
@@ -516,7 +390,7 @@ describe('POST /api/voice/token', () => {
       logger: { warn: () => undefined, info: () => undefined } as unknown as import('pino').Logger,
       registry: stubRegistry,
       roster: knownChats(),
-      internalToken: SECRET,
+      mintVoice: signer(ACCOUNT.privateKey),
       isHostOnline: () => true,
       recordSessionHost: () => undefined,
     });
@@ -537,7 +411,7 @@ describe('POST /api/voice/token', () => {
   it('honors sessionIdFactory / jtiFactory test hooks (registered directly, not via buildAll)', async () => {
     // buildAll doesn't wire these two test-only hooks through, so this drives
     // registerVoiceTokenRoute directly against a raw Fastify app + a real
-    // Registry/ChatRegistry, mirroring what buildAll assembles.
+    // Registry/roster, mirroring what buildAll assembles.
     const user = generateUserKeypair(() => new Uint8Array(32).fill(77));
     const registry = Registry.load(dir);
     registry.bootstrapAccount({ keypair: user });
@@ -553,7 +427,7 @@ describe('POST /api/voice/token', () => {
       logger: { warn: () => undefined, info: () => undefined } as unknown as import('pino').Logger,
       registry,
       roster,
-      internalToken: SECRET,
+      mintVoice: signer(user.privateKey),
       isHostOnline: () => true,
       recordSessionHost: () => undefined,
       sessionIdFactory: () => 'fixed-session-id',
@@ -576,7 +450,7 @@ describe('POST /api/voice/token', () => {
       const body = res.json() as { token: string; sessionId: string; audioUrl: string };
       expect(body.sessionId).toBe('fixed-session-id');
       expect(body.audioUrl).toBe('/audio/fixed-session-id');
-      const claims = verifyVoiceToken({ secret: SECRET, token: body.token });
+      const claims = await verifyVoiceToken({ publicKey: user.publicKey, token: body.token });
       expect(claims.jti).toBe('fixed-jti');
       expect(claims.sessionId).toBe('fixed-session-id');
     } finally {

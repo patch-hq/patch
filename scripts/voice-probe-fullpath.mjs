@@ -1,7 +1,7 @@
 // Full-path probe of a voice call: the OUTER legs that scripts/voice-probe.mjs
 // deliberately skips.
 //
-// voice-probe.mjs runs ON the host, mints its own HMAC token, and talks
+// voice-probe.mjs runs ON the host, mints its own token with the account key, and talks
 // to the audio WSS on loopback — it proves the host pipeline (Whisper →
 // agent → Kokoro). It passed on prod on 2026-08-25 while real phone calls were
 // broken, which is exactly the blind spot: everything between a surface and

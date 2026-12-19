@@ -18,7 +18,7 @@ import type { HostLifecycle } from '../hostLifecycle.js';
 import { programDir } from '../installPaths.js';
 import { failureOf, runInstaller as defaultRunInstaller } from './apply.js';
 import { currentVersion, flipCurrent, versionDir } from './current.js';
-import { FetchError, fetchBuild, redactToken } from './fetch.js';
+import { FetchError, fetchBuild } from './fetch.js';
 import { checkForUpdate, type UpdateCheck } from './manifest.js';
 import { afterFailure, afterHold, nextWakeAt, retryDue, withWanted } from './policy.js';
 import { legacyUpdateFields, projectStatus } from './project.js';
@@ -43,7 +43,6 @@ export interface ApplyResult {
 export interface UpdateServiceDeps {
   /** Where the server is now: it can move (spec/11 § Moving the server), so a function is read at each use. */
   serverUrl: string | (() => string);
-  internalToken: string;
   patchHome: string;
   version: string;
   target: string | undefined;
@@ -262,14 +261,13 @@ export class UpdateService {
     version: string,
     build: () => Promise<string>,
   ): Promise<ApplyResult> {
-    const { patchHome, version: from, logger, internalToken } = this.deps;
+    const { patchHome, version: from, logger } = this.deps;
     const work = join(updateWorkRoot(patchHome), id);
     const fail = async (code: UpdateCode, message: string): Promise<ApplyResult> => {
       rmSync(work, { recursive: true, force: true });
-      const text = redactToken(message, internalToken);
-      logger.error({ from, to: version, code, reason: text }, 'self-update: failed');
-      await this.change((r) => afterFailure(r, id, version, { code, message: text }, this.now()));
-      return { applied: false, message: text };
+      logger.error({ from, to: version, code, reason: message }, 'self-update: failed');
+      await this.change((r) => afterFailure(r, id, version, { code, message }, this.now()));
+      return { applied: false, message };
     };
     const rollbackTarget = versionDir(patchHome, from);
     if (!existsSync(rollbackTarget)) {
@@ -338,7 +336,7 @@ export class UpdateService {
       );
       flipCurrent(patchHome, from);
     }
-    const failure = failureOf(exit, internalToken);
+    const failure = failureOf(exit);
     return fail(failure.code, failure.message);
   }
 
@@ -350,10 +348,9 @@ export class UpdateService {
       return;
     }
     if (version === this.deps.version || this.staging) return;
-    const { internalToken, patchHome, target } = this.deps;
+    const { patchHome, target } = this.deps;
     this.staging = stageUpdate({
       serverUrl: this.serverUrl(),
-      internalToken,
       currentVersion: this.deps.version,
       target,
       patchHome,

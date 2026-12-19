@@ -2,10 +2,8 @@
 // never does. It says what the host will be able to do, provisions the sandbox, pairs with the
 // account, writes the machine settings, and then activates the build like an update does.
 //
-// The service is registered BEFORE a late pairing on purpose: a host that cannot reach the
-// server must still end up with a real, registered service and a clear "the code could not be
-// submitted", so a fresh code can be entered later (spec/11, unhappy paths). Nothing here is a
-// fallback: each failure stops the install where it is and says which step failed and why.
+// Nothing here is a fallback: each failure stops the install where it is and says which step
+// failed and why.
 
 import { join } from 'node:path';
 import { loadOrCreateHostIdentity } from '../identity.js';
@@ -15,16 +13,11 @@ import { stageArtifact, type BuildInfo } from './artifact.js';
 import type { Args } from './args.js';
 import { USAGE } from './args.js';
 import { EXIT } from './exitCodes.js';
-import {
-  passThroughEnv,
-  storedSecretFor,
-  writeMachineSettings,
-  type MachineSettings,
-} from './machineSettings.js';
+import { passThroughEnv, writeMachineSettings, type MachineSettings } from './machineSettings.js';
 import { redeemPairingCode } from './pairing.js';
 import { runPostTasks } from './post/index.js';
 import { provisionSandbox, SandboxProvisionError } from './sandbox.js';
-import { hostLogTail, SERVICE_LABEL, SYSTEMD_UNIT, type ServiceOps } from './service/index.js';
+import { hostLogTail, type ServiceOps } from './service/index.js';
 import type { InstallerContext, InstallerIo, InstallResult } from './types.js';
 import { removeLegacyRuntimes } from '../migrations/legacy.js';
 
@@ -91,11 +84,8 @@ export async function runFirstRun(
 ): Promise<InstallResult> {
   const { io } = ctx;
   const { args, build, home, patchHome, user, host, serverUrl, stored, ops } = input;
-  let internalToken = storedSecretFor(args, stored, serverUrl);
-  // Known up front only on a re-install or when named. Otherwise the server hands it over at
-  // pairing (spec/10 § Host registration), which happens before the service is registered,
-  // since the service cannot run without it.
-  if ((internalToken === undefined || internalToken.length === 0) && !canPair(args, io)) {
+  const existingKey = readDaemonKey(patchHome);
+  if (existingKey === undefined && !canPair(args, io)) {
     io.err(
       'patch install: no pairing code. Open Settings → Hosts → Add host on a linked surface ' +
         'and run this again with --code <code>.',
@@ -127,97 +117,44 @@ export async function runFirstRun(
   }
 
   const identity = loadOrCreateHostIdentity(patchHome);
-  let pairedEarly = false;
-  if (internalToken === undefined || internalToken.length === 0) {
-    const code = await pairingCode(args, io);
-    if (code === undefined) {
-      io.err('patch install: no pairing code, so this host cannot join the account.');
-      return { code: 70 };
-    }
-    const result = await redeemPairingCode({
-      serverUrl,
-      code,
-      identity,
-      label: host,
-      ...(ctx.fetchImpl ? { fetchImpl: ctx.fetchImpl } : {}),
-    });
-    if (!result.ok) {
-      io.err(`patch install: the pairing code could not be submitted — ${result.message}`);
-      io.err('  Nothing is registered yet. Get a fresh code and run this again.');
-      return { code: EXIT.pairing };
-    }
-    if (result.internalToken === undefined) {
-      io.err(
-        'patch install: the server paired this host but did not hand over its voice-session ' +
-          'secret, so the host cannot start. The server predates this installer: update it, ' +
-          'or run this again with --internal-token <token>.',
-      );
-      return { code: EXIT.pairing };
-    }
+  const code = await pairingCode(args, io);
+  if (code === undefined) {
+    io.err('patch install: no pairing code, so this host cannot join the account.');
+    return { code: 70 };
+  }
+  const result = await redeemPairingCode({
+    serverUrl,
+    code,
+    identity,
+    label: host,
+    ...(ctx.fetchImpl ? { fetchImpl: ctx.fetchImpl } : {}),
+  });
+  if (result.ok) {
     writeDaemonKey(patchHome, result.daemonKey);
-    internalToken = result.internalToken;
-    pairedEarly = true;
     io.out(`  registered with ${serverUrl} as ${result.hostId}`);
+  } else if (result.kind === 'already_registered' && existingKey !== undefined) {
+    // spec/10: "Registration is per host and idempotent." The stored credential is the
+    // right answer; the code simply went unused.
+    io.out(`  already registered as ${identity.hostId} — re-using the stored credential`);
+    io.out('  (the pairing code was not needed and has not been consumed)');
+  } else {
+    io.err(`patch install: the pairing code could not be submitted — ${result.message}`);
+    io.err('  Nothing is registered yet. Get a fresh code and run this again.');
+    return { code: EXIT.pairing };
   }
 
   ctx.onStage?.('start');
   const relay = ctx.relay ?? stored.relay;
   const settings = {
     serverUrl,
-    internalToken,
     hostName: host,
     env: { ...stored.env, ...passThroughEnv(ctx.env) },
     ...(relay ? { relay } : {}),
   };
   writeMachineSettings(patchHome, settings);
   const act = await prepare(ctx, { patchHome, build, installDir, settings, ops });
-  const unit = `${ctx.platform === 'darwin' ? SERVICE_LABEL : SYSTEMD_UNIT}`;
 
-  // ---- Pair with the account, when that was not done above ------------------------------
-  const existingKey = readDaemonKey(patchHome);
-  const command = `${join(installDir, 'install')} --code <code> --server ${serverUrl} --internal-token <token>`;
-  if (pairedEarly) {
-    // Done above; the code is spent.
-  } else if (existingKey !== undefined && args.code === undefined) {
-    // spec/10: "re-running the installer on a host that is already registered re-uses its
-    // stored daemonKey rather than creating a duplicate host."
-    io.out(`  already registered as ${identity.hostId} — re-using the stored credential`);
-  } else {
-    const code = await pairingCode(args, io);
-    if (code === undefined) {
-      io.err(
-        'patch install: no pairing code. The service is registered but this host is not ' +
-          `linked to an account yet.\nGet a code from a linked surface and run: ${command}`,
-      );
-      return { code: 70 };
-    }
-    const result = await redeemPairingCode({
-      serverUrl,
-      code,
-      identity,
-      label: host,
-      ...(ctx.fetchImpl ? { fetchImpl: ctx.fetchImpl } : {}),
-    });
-    if (result.ok) {
-      writeDaemonKey(patchHome, result.daemonKey);
-      io.out(`  registered with ${serverUrl} as ${result.hostId}`);
-    } else if (result.kind === 'already_registered' && existingKey !== undefined) {
-      // spec/10: "Registration is per host and idempotent." The stored credential is the
-      // right answer; the code simply went unused.
-      io.out(`  already registered as ${identity.hostId} — re-using the stored credential`);
-      io.out('  (the pairing code was not needed and has not been consumed)');
-    } else {
-      // The service IS registered; only the pairing failed. Say which, so a fresh code can be
-      // entered once the problem is fixed.
-      io.err('');
-      io.err(`patch install: the pairing code could not be submitted — ${result.message}`);
-      io.err('');
-      io.err(`  The service IS registered (${unit}) and will start at boot.`);
-      io.err(`  Enter a fresh code with: ${command}`);
-      return { code: EXIT.pairing };
-    }
-  }
-
+  const command = `${join(installDir, 'install')} --code <code> --server ${serverUrl}`;
   const { logMark } = await commit(ctx, act, patchHome);
   // A stored credential can be VALID or merely PRESENT. A host whose key has been revoked
   // still has the file, so look at what the host said within a second of starting, rather

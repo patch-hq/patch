@@ -9,7 +9,6 @@ import { spawn } from 'node:child_process';
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, statSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { EXIT } from '../installer/exitCodes.js';
-import { redactToken } from './fetch.js';
 import type { Failure } from './policy.js';
 
 /** How long the installer may run before it is killed and the attempt fails. */
@@ -67,8 +66,8 @@ export function runInstaller(opts: {
 }
 
 /** The installer's last complaint, in one line. */
-function lastComplaint(output: string, token: string): string {
-  const lines = redactToken(output, token)
+function lastComplaint(output: string): string {
+  const lines = output
     .split('\n')
     .map((l) => l.trim())
     .filter(Boolean);
@@ -80,10 +79,10 @@ function lastComplaint(output: string, token: string): string {
 }
 
 /** An installer exit that was not a success, as the failure the update record keeps. */
-export function failureOf(exit: InstallerExit, token: string): Failure {
+export function failureOf(exit: InstallerExit): Failure {
   const message = exit.timedOut
     ? 'the installer did not finish in time'
-    : lastComplaint(exit.output, token);
+    : lastComplaint(exit.output);
   if (exit.timedOut) return { code: 'timeout', message };
   switch (exit.code) {
     case EXIT.target:

@@ -5,7 +5,6 @@
 import { makeCalls } from './helpers/calls.js';
 import { describe, test, expect, afterEach } from 'vitest';
 import pino from 'pino';
-import { createHmac } from 'node:crypto';
 import { WebSocket } from 'ws';
 import { fakeVoiceAgent } from './helpers/fakeVoiceAgent.js';
 import { startAudioServer, type AudioServerHandle } from '../src/audio/server.js';
@@ -14,24 +13,13 @@ import { createWhisper } from '../src/audio/whisper.js';
 import { createKokoro } from '../src/audio/kokoro.js';
 import { decodeAudio, encodeAudio, type AudioEvent } from '@patch/wire/audio';
 import { MockVad } from '../src/audio/vad.js';
+import { voiceTestKeys } from './helpers/voiceToken.js';
 
-const SECRET = 'unit-test-internal-token-aaaaaaaaaa';
+const keys = voiceTestKeys();
 const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
-function mintToken(c: { surfaceId: string; sessionId: string; chatId: string }): string {
-  const claims = Buffer.from(
-    JSON.stringify({
-      accountId: 'a',
-      surfaceId: c.surfaceId,
-      sessionId: c.sessionId,
-      chatId: c.chatId,
-      exp: Date.now() + 60_000,
-      jti: `jti-${c.sessionId}`,
-    }),
-    'utf8',
-  ).toString('base64url');
-  const sig = createHmac('sha256', SECRET).update(claims).digest().toString('base64url');
-  return `${claims}.${sig}`;
+function mintToken(c: { surfaceId: string; sessionId: string; chatId: string }): Promise<string> {
+  return keys.mint({ accountId: 'a', ...c, jti: `jti-${c.sessionId}` });
 }
 
 /** The user ending the call: the surface says so, then closes. A bare close is a drop. */
@@ -57,7 +45,7 @@ async function start(): Promise<{ port: number; logs: Array<Record<string, unkno
     host: '127.0.0.1',
     port: 0,
     logger,
-    internalToken: SECRET,
+    accountPublicKey: keys.publicKey,
     whisper: createWhisper({ backend: 'mock', logger }),
     tts: createKokoro({ backend: 'mock', logger }),
     makeVad: () => new MockVad(),
@@ -101,7 +89,7 @@ async function open(
       ...(device ? { deviceId: surfaceId } : {}),
       chatId: 'c1',
       role,
-      token: mintToken({ surfaceId, sessionId, chatId: 'c1' }),
+      token: await mintToken({ surfaceId, sessionId, chatId: 'c1' }),
       ...(role === 'voice-call' ? { mode: 'call' as const } : {}),
     }),
   );

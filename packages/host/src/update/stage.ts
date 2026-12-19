@@ -3,7 +3,7 @@
 
 import { existsSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fetchBuild, redactToken } from './fetch.js';
+import { fetchBuild } from './fetch.js';
 import { checkForUpdate, compareVersions } from './manifest.js';
 
 const STAGED_READY = '.staged-ready';
@@ -36,7 +36,6 @@ export function pruneStaged(patchHome: string, running: string): void {
  */
 export async function stageUpdate(opts: {
   serverUrl: string;
-  internalToken: string;
   currentVersion: string;
   target: string | undefined;
   patchHome: string;
@@ -71,7 +70,7 @@ export async function stageUpdate(opts: {
     rmSync(dir, { recursive: true, force: true });
     return {
       staged: false,
-      message: `staging ${opts.version} failed: ${redactToken((err as Error).message, opts.internalToken)}`,
+      message: `staging ${opts.version} failed: ${(err as Error).message}`,
     };
   }
 }

@@ -8,15 +8,18 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import WebSocket, { WebSocketServer } from 'ws';
-import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
+import {
+  generateUserKeypair,
+  mintSurfaceCredential,
+  mintVoiceToken,
+  verifyVoiceToken,
+} from '@patch/auth';
 import type { WireEvent } from '@patch/wire';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { PresenceTracker } from '../src/presence.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
-import { verifyVoiceToken } from '../src/voice/token.js';
 
-const SECRET = 'test-internal-token-not-for-prod-aaaa';
 const HOST_ID = 'daemon-netcup';
 
 class Log {
@@ -103,7 +106,6 @@ describe('voice device control on the server', () => {
       registry,
       presence: new PresenceTracker(),
       logger: false,
-      internalToken: SECRET,
       hostLink,
       ...(opts.nowMs ? { nowMs: opts.nowMs } : {}),
     });
@@ -163,7 +165,7 @@ describe('voice device control on the server', () => {
     };
     expect(start1.chatId).toBe('thread_manager');
     expect((start1 as unknown as { followupMs: number }).followupMs).toBe(5000);
-    const claims = verifyVoiceToken({ secret: SECRET, token: start1.voiceToken });
+    const claims = await verifyVoiceToken({ publicKey: user.publicKey, token: start1.voiceToken });
     expect(claims.surfaceId).toBe('dev-kitchen');
     expect(claims.chatId).toBe('thread_manager');
 
@@ -872,7 +874,7 @@ describe('voice device control keepalive', () => {
       logger: { info: () => undefined, warn: () => undefined } as never,
       registry,
       chatState: { open: async () => undefined } as never,
-      internalToken: SECRET,
+      mintVoice: (args) => mintVoiceToken({ ...args, privateKey: user.privateKey }),
       isHostOnline: () => true,
       recordSessionHost: () => undefined,
       keepalive: { pingIntervalMs: 20, silenceTimeoutMs: 100 },

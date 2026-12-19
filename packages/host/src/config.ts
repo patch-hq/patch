@@ -44,13 +44,6 @@ export interface HostConfig {
    * `http://server:3000`. Required.
    */
   serverUrl: string;
-  /**
-   * Shared HMAC secret for voice-token verification (group 13 audio). The
-   * patch-server mints per-session voice tokens with this secret; the host's
-   * audio WSS verifies them. Required. (No longer used for any WS control
-   * handshake — that link is now EdDSA-JWT via daemon.key.)
-   */
-  internalToken: string;
   /** SDK backend selector: 'mock' (deterministic, default) | 'real'. */
   sdkBackend: 'mock' | 'real';
   /**
@@ -191,7 +184,6 @@ export function loadConfig(opts: LoadConfigOptions = {}): HostConfig {
 
   const serverWsUrl = strRequired('PATCH_SERVER_WS_URL', env);
   const serverUrl = strRequired('PATCH_SERVER_URL', env);
-  const internalToken = strRequired('PATCH_INTERNAL_TOKEN', env);
 
   // NO SILENT DEFAULT: SDK_BACKEND must be chosen explicitly — 'mock' for unit
   // tests / normal build rounds, 'real' for dev and the integration round. An
@@ -262,7 +254,6 @@ export function loadConfig(opts: LoadConfigOptions = {}): HostConfig {
     healthzHost,
     serverWsUrl,
     serverUrl,
-    internalToken,
     sdkBackend: sdkBackendRaw,
     claudeCredentialsPath: env['CLAUDE_CREDENTIALS_PATH'],
     // Real SDK persists under ~/.claude/projects; mock persists under an

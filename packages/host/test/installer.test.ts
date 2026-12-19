@@ -42,7 +42,7 @@ import {
   type ServiceDefinition,
   type ServiceOps,
 } from '../src/installer/service/index.js';
-import { writeDaemonKey } from '../src/registration.js';
+import { readDaemonKey, writeDaemonKey } from '../src/registration.js';
 import { redeemPairingCode } from '../src/installer/pairing.js';
 import { hostIdentityPath, loadOrCreateHostIdentity, readHostIdentity } from '../src/identity.js';
 import { updateRecord } from '../src/update/record.js';
@@ -164,7 +164,11 @@ describe('the authority notice (spec/10 § The authority of a turn)', () => {
     const ctx = makeCtx({
       home,
       serviceOps: ops,
-      argv: ['--non-interactive', '--server', 'http://s', '--internal-token', 't'],
+      argv: ['--non-interactive', '--server', 'http://s', '--code', 'abc'],
+      fetchImpl: (async (url: string) =>
+        String(url).includes('/register/complete')
+          ? new Response('{"ok":true}')
+          : new Response('{"daemonKey":"k"}')) as unknown as typeof fetch,
     });
     await runInstaller(ctx);
     const { out } = streams(ctx);
@@ -181,7 +185,7 @@ describe('an artifact for the wrong platform', () => {
       home,
       artifactDir: makeArtifact('darwin-arm64'),
       serviceOps: ops,
-      argv: ['--non-interactive', '--server', 'http://s', '--internal-token', 't'],
+      argv: ['--non-interactive', '--server', 'http://s'],
     });
     const res = await runInstaller(ctx);
     expect(res.code).toBe(65);
@@ -234,10 +238,9 @@ describe('the service unit', () => {
   it('systemd: credentials go in a 0600 EnvironmentFile, never inline in the unit', () => {
     const unit = systemdUnit({
       ...def,
-      secretEnv: { PATCH_INTERNAL_TOKEN: 'tok-xyz', CLAUDE_CODE_OAUTH_TOKEN: 'sk-abc' },
+      secretEnv: { CLAUDE_CODE_OAUTH_TOKEN: 'sk-abc' },
     });
     expect(unit).toContain('EnvironmentFile=/home/u/.patch/daemon-secrets.env');
-    expect(unit).not.toContain('tok-xyz');
     expect(unit).not.toContain('sk-abc');
     expect(systemdSecretsFile({ A: 'a"b\\c' })).toBe('A="a\\"b\\\\c"\n');
     expect(systemdUnit(def)).not.toContain('EnvironmentFile');
@@ -376,25 +379,24 @@ describe('pairing failures are named, not lumped together', () => {
 });
 
 describe('a host that cannot reach the server', () => {
-  it('still leaves a registered service, and says the code could not be submitted', async () => {
+  it('registers nothing, and says the code could not be submitted', async () => {
     const home = mkTmp('patch-home-');
     const ops = recordingOps();
     const ctx = makeCtx({
       home,
       serviceOps: ops,
-      argv: ['--non-interactive', '--server', 'http://s', '--internal-token', 't', '--code', 'abc'],
+      argv: ['--non-interactive', '--server', 'http://s', '--code', 'abc'],
       fetchImpl: (async () => {
         throw new Error('connect ECONNREFUSED');
       }) as unknown as typeof fetch,
     });
     const res = await runInstaller(ctx);
     expect(res.code).toBe(75);
-    expect(ops.registered).toBe(1);
+    expect(ops.registered).toBe(0);
     expect(ops.started).toBe(0);
     const { err } = streams(ctx);
     expect(err).toContain('the pairing code could not be submitted');
-    expect(err).toContain('The service IS registered');
-    expect(err).toContain('Enter a fresh code with');
+    expect(err).toContain('Nothing is registered yet');
   });
 
   it('with no code at all, says so and stops before starting anything', async () => {
@@ -403,12 +405,11 @@ describe('a host that cannot reach the server', () => {
     const ctx = makeCtx({
       home,
       serviceOps: ops,
-      argv: ['--non-interactive', '--server', 'http://s', '--internal-token', 't'],
+      argv: ['--non-interactive', '--server', 'http://s'],
     });
     const res = await runInstaller(ctx);
-    expect(res.code).toBe(70);
-    expect(ops.registered).toBe(1);
-    expect(ops.started).toBe(0);
+    expect(res.code).toBe(64);
+    expect(ops.registered).toBe(0);
     expect(streams(ctx).err).toContain('no pairing code');
   });
 });
@@ -423,7 +424,7 @@ describe('a host that is already registered', () => {
     const ctx = makeCtx({
       home,
       serviceOps: ops,
-      argv: ['--non-interactive', '--server', 'http://s', '--internal-token', 't'],
+      argv: ['--non-interactive', '--server', 'http://s'],
       fetchImpl: (async () => {
         paired = true;
         return new Response('{}', { status: 500 });
@@ -452,7 +453,7 @@ describe('re-running the installer WITH a code on a host already registered', ()
     const ctx = makeCtx({
       home,
       serviceOps: ops,
-      argv: ['--non-interactive', '--server', 'http://s', '--internal-token', 't', '--code', 'c'],
+      argv: ['--non-interactive', '--server', 'http://s', '--code', 'c'],
       // 409 is the server saying "a host is already registered".
       fetchImpl: (async () =>
         new Response('a host is already registered', {
@@ -480,7 +481,7 @@ describe('an install whose service does not stay up', () => {
     const ctx = makeCtx({
       home,
       serviceOps: ops,
-      argv: ['--non-interactive', '--server', 'http://s', '--internal-token', 't', '--code', 'c'],
+      argv: ['--non-interactive', '--server', 'http://s', '--code', 'c'],
       fetchImpl: (async () =>
         new Response(JSON.stringify({ daemonKey: 'k' }), {
           status: 200,
@@ -499,6 +500,7 @@ describe('an install whose service does not stay up', () => {
 describe('what the install puts on the host', () => {
   it('keeps relative symlinks relative, so they survive the artifact dir being deleted', async () => {
     const home = mkTmp('patch-home-');
+    registered(home);
     const artifactDir = makeArtifact('linux-x64');
     mkdirSync(join(artifactDir, 'lib'), { recursive: true });
     writeFileSync(join(artifactDir, 'lib/libx.1.dylib'), 'lib');
@@ -508,7 +510,7 @@ describe('what the install puts on the host', () => {
         home,
         artifactDir,
         serviceOps: recordingOps(),
-        argv: ['--non-interactive', '--server', 'http://s', '--internal-token', 't'],
+        argv: ['--non-interactive', '--server', 'http://s'],
       }),
     );
     const link = join(home, '.patch/versions/9.9.9/lib/libx.dylib');
@@ -519,13 +521,14 @@ describe('what the install puts on the host', () => {
 
   it('refuses a release with a dangling symlink and leaves `current` alone', async () => {
     const home = mkTmp('patch-home-');
+    registered(home);
     const artifactDir = makeArtifact('linux-x64');
     symlinkSync('/nonexistent/libgone.dylib', join(artifactDir, 'libgone.dylib'));
     const ctx = makeCtx({
       home,
       artifactDir,
       serviceOps: recordingOps(),
-      argv: ['--non-interactive', '--server', 'http://s', '--internal-token', 't'],
+      argv: ['--non-interactive', '--server', 'http://s'],
     });
     expect((await runInstaller(ctx)).code).toBe(66);
     expect(streams(ctx).err).toMatch(/dangling symlinks/);
@@ -538,7 +541,7 @@ describe('what the install puts on the host', () => {
     const ctx = makeCtx({
       home,
       serviceOps: recordingOps(),
-      argv: ['--non-interactive', '--server', 'http://s', '--internal-token', 't'],
+      argv: ['--non-interactive', '--server', 'http://s'],
     });
     await runInstaller(ctx);
     expect(existsSync(join(home, 'My first project'))).toBe(false);
@@ -564,7 +567,7 @@ describe('what the install puts on the host', () => {
         home,
         artifactDir,
         serviceOps: recordingOps(),
-        argv: ['--non-interactive', '--server', 'http://s', '--internal-token', 't'],
+        argv: ['--non-interactive', '--server', 'http://s'],
       }),
     );
     expect(readFileSync(join(home, '.patch/current/bin/patch.js'), 'utf8')).toBe('// bundled CLI');
@@ -579,7 +582,7 @@ describe('what the install puts on the host', () => {
     const ctx = makeCtx({
       home,
       serviceOps: ops,
-      argv: ['--non-interactive', '--server', 'http://s', '--internal-token', 't'],
+      argv: ['--non-interactive', '--server', 'http://s'],
     });
     await runInstaller(ctx);
     const installDir = join(home, '.patch', 'versions', '9.9.9');
@@ -591,6 +594,7 @@ describe('what the install puts on the host', () => {
 
   it('runs the service from one stable node path, so macOS keeps a single privacy grant across versions', async () => {
     const home = mkTmp('patch-home-');
+    registered(home);
     const nodes: string[] = [];
     const ops: ServiceOps = {
       async register(def) {
@@ -601,8 +605,11 @@ describe('what the install puts on the host', () => {
       async status() {
         return '';
       },
+      async runState() {
+        return { running: true, pid: 1, detail: 'active' };
+      },
     };
-    const argv = ['--non-interactive', '--server', 'http://s', '--internal-token', 't'];
+    const argv = ['--non-interactive', '--server', 'http://s'];
     await runInstaller(makeCtx({ home, serviceOps: ops, argv }));
     const stable = join(home, '.patch', 'runtime', 'patch-host');
     expect(nodes[0]).toBe(stable);
@@ -635,7 +642,7 @@ describe('what the install puts on the host', () => {
     mkdirSync(runtime, { recursive: true });
     writeFileSync(join(home, '.patch', 'daemon.key'), 'an-existing-daemon-key');
     writeFileSync(join(runtime, 'patch-host'), 'old bare binary');
-    const argv = ['--non-interactive', '--server', 'http://s', '--internal-token', 't'];
+    const argv = ['--non-interactive', '--server', 'http://s'];
     await runInstaller(
       makeCtx({
         home,
@@ -677,7 +684,7 @@ describe('what the install puts on the host', () => {
       makeCtx({
         home,
         serviceOps: ops,
-        argv: ['--non-interactive', '--server', 'http://s', '--internal-token', 't'],
+        argv: ['--non-interactive', '--server', 'http://s'],
         artifactDir: makeArtifact('darwin-arm64'),
         platform: 'darwin',
         arch: 'arm64',
@@ -693,7 +700,7 @@ describe('what the install puts on the host', () => {
         makeCtx({
           home,
           serviceOps: recordingOps(),
-          argv: ['--non-interactive', '--server', 'http://s', '--internal-token', 't'],
+          argv: ['--non-interactive', '--server', 'http://s'],
         }),
       );
     function withVersions(home: string): string {
@@ -741,7 +748,7 @@ describe('what the install puts on the host', () => {
     const ctx = makeCtx({
       home,
       serviceOps: recordingOps(),
-      argv: ['--non-interactive', '--server', 'http://s', '--internal-token', 't'],
+      argv: ['--non-interactive', '--server', 'http://s'],
     });
     await runInstaller(ctx);
     expect(readFileSync(join(skill, 'SKILL.md'), 'utf8')).toContain('patch-cli');
@@ -749,6 +756,7 @@ describe('what the install puts on the host', () => {
 
   it('carries the host’s settings into the unit, and keeps them on a bare re-run', async () => {
     const home = mkTmp('patch-home-');
+    registered(home);
     let captured: Record<string, string> = {};
     const ops: ServiceOps = {
       async register(def) {
@@ -759,12 +767,15 @@ describe('what the install puts on the host', () => {
       async status() {
         return '';
       },
+      async runState() {
+        return { running: true, pid: 1, detail: 'active' };
+      },
     };
     const first = makeCtx({
       home,
       serviceOps: ops,
       env: { CLAUDE_CODE_OAUTH_TOKEN: 'gk', WHISPER_BACKEND: 'groq' },
-      argv: ['--non-interactive', '--server', 'http://s', '--internal-token', 't'],
+      argv: ['--non-interactive', '--server', 'http://s'],
     });
     await runInstaller(first);
     expect(captured['CLAUDE_CODE_OAUTH_TOKEN']).toBe('gk');
@@ -781,7 +792,6 @@ describe('what the install puts on the host', () => {
     await runInstaller(second);
     expect(captured['CLAUDE_CODE_OAUTH_TOKEN']).toBe('gk');
     expect(captured['PATCH_SERVER_URL']).toBe('http://s');
-    expect(captured['PATCH_INTERNAL_TOKEN']).toBe('t');
   });
 });
 
@@ -789,8 +799,8 @@ describe('installer plumbing', () => {
   it('parses flags and falls back to the documented env vars', () => {
     const a = parseArgs(['--code', 'c', '--server', 'http://s', '--non-interactive'], {});
     expect(a).toMatchObject({ code: 'c', serverUrl: 'http://s', nonInteractive: true });
-    const b = parseArgs([], { PATCH_PAIRING_CODE: 'x', PATCH_INTERNAL_TOKEN: 'y' });
-    expect(b).toMatchObject({ code: 'x', internalToken: 'y' });
+    const b = parseArgs([], { PATCH_PAIRING_CODE: 'x' });
+    expect(b).toMatchObject({ code: 'x' });
     expect(() => parseArgs(['--code'], {})).toThrow('--code needs a value');
     expect(() => parseArgs(['--nope'], {})).toThrow('unknown option: --nope');
   });
@@ -876,7 +886,7 @@ describe('the shipping targets (spec/11 § Host installation)', () => {
   });
 });
 
-describe('a host added with only a pairing code (no --internal-token)', () => {
+describe('a host added with only a pairing code', () => {
   function pairingServer(body: Record<string, unknown>): {
     fetchImpl: typeof fetch;
     completes: () => number;
@@ -892,32 +902,7 @@ describe('a host added with only a pairing code (no --internal-token)', () => {
     return { fetchImpl, completes: () => completes };
   }
 
-  it('takes the secret from pairing, before the service it goes into is registered', async () => {
-    const home = mkTmp('patch-home-');
-    const envs: Record<string, string>[] = [];
-    const ops = recordingOps();
-    const register = ops.register.bind(ops);
-    ops.register = async (def: ServiceDefinition) => {
-      envs.push({ ...def.env, ...def.secretEnv });
-      return register(def);
-    };
-    const server = pairingServer({ daemonKey: 'k', internalToken: 'server-secret' });
-    const ctx = makeCtx({
-      home,
-      serviceOps: ops,
-      argv: ['--non-interactive', '--server', 'http://s', '--code', 'abc'],
-      fetchImpl: server.fetchImpl,
-    });
-    const res = await runInstaller(ctx);
-    expect(res.code).toBe(0);
-    expect(envs[0]?.['PATCH_INTERNAL_TOKEN']).toBe('server-secret');
-    // Paired once — the code is single-use, so a second attempt would fail.
-    expect(server.completes()).toBe(1);
-    expect(readMachineSettings(join(home, '.patch')).internalToken).toBe('server-secret');
-    expect(ops.started).toBe(1);
-  });
-
-  it('stops before registering anything when the server does not hand the secret over', async () => {
+  it('pairs once, before the service is registered', async () => {
     const home = mkTmp('patch-home-');
     const ops = recordingOps();
     const server = pairingServer({ daemonKey: 'k' });
@@ -928,26 +913,21 @@ describe('a host added with only a pairing code (no --internal-token)', () => {
       fetchImpl: server.fetchImpl,
     });
     const res = await runInstaller(ctx);
-    expect(res.code).toBe(75);
-    expect(ops.registered).toBe(0);
-    expect(streams(ctx).err).toContain('did not hand over its voice-session secret');
+    expect(res.code).toBe(0);
+    // The code is single-use, so a second attempt would fail.
+    expect(server.completes()).toBe(1);
+    expect(readDaemonKey(join(home, '.patch'))).toBe('k');
+    expect(ops.started).toBe(1);
   });
 
-  // A host first paired to one server (e.g. a desktop app's own) and later
-  // paired to another must take the new server's secret, or every voice token
-  // that server mints fails on this host as "signature mismatch".
-  it('paired again with a code, takes the new server’s secret over the stored one', async () => {
+  it('paired again with a code for another server, takes that server’s credential', async () => {
     const home = mkTmp('patch-home-');
     const patchHome = join(home, '.patch');
     mkdirSync(patchHome, { recursive: true });
     writeDaemonKey(patchHome, 'old-key');
-    writeMachineSettings(patchHome, {
-      serverUrl: 'http://old',
-      internalToken: 'old-secret',
-      hostName: 'h',
-    });
+    writeMachineSettings(patchHome, { serverUrl: 'http://old', hostName: 'h' });
     const ops = recordingOps();
-    const server = pairingServer({ daemonKey: 'k', internalToken: 'new-secret' });
+    const server = pairingServer({ daemonKey: 'k' });
     const ctx = makeCtx({
       home,
       serviceOps: ops,
@@ -957,44 +937,16 @@ describe('a host added with only a pairing code (no --internal-token)', () => {
     const res = await runInstaller(ctx);
     expect(res.code).toBe(0);
     expect(server.completes()).toBe(1);
-    expect(readMachineSettings(patchHome)).toMatchObject({
-      serverUrl: 'http://new',
-      internalToken: 'new-secret',
-    });
+    expect(readDaemonKey(patchHome)).toBe('k');
+    expect(readMachineSettings(patchHome)).toMatchObject({ serverUrl: 'http://new' });
   });
 
-  it('pointed at another server without a code, does not carry the old secret over: it asks for a code', async () => {
-    const home = mkTmp('patch-home-');
-    const patchHome = join(home, '.patch');
-    mkdirSync(patchHome, { recursive: true });
-    writeDaemonKey(patchHome, 'old-key');
-    writeMachineSettings(patchHome, {
-      serverUrl: 'http://old',
-      internalToken: 'old-secret',
-      hostName: 'h',
-    });
-    const ops = recordingOps();
-    const ctx = makeCtx({
-      home,
-      serviceOps: ops,
-      argv: ['--non-interactive', '--server', 'http://new'],
-    });
-    const res = await runInstaller(ctx);
-    expect(res.code).toBe(64);
-    expect(ops.registered).toBe(0);
-    expect(readMachineSettings(patchHome).internalToken).toBe('old-secret');
-  });
-
-  it('re-installed for the same server, keeps the stored secret', async () => {
+  it('re-installed with its credential and no code, does not pair again', async () => {
     const home = mkTmp('patch-home-');
     const patchHome = join(home, '.patch');
     mkdirSync(patchHome, { recursive: true });
     writeDaemonKey(patchHome, 'key');
-    writeMachineSettings(patchHome, {
-      serverUrl: 'http://s/',
-      internalToken: 'kept',
-      hostName: 'h',
-    });
+    writeMachineSettings(patchHome, { serverUrl: 'http://s/', hostName: 'h' });
     const ops = recordingOps();
     const ctx = makeCtx({
       home,
@@ -1003,10 +955,10 @@ describe('a host added with only a pairing code (no --internal-token)', () => {
     });
     const res = await runInstaller(ctx);
     expect(res.code).toBe(0);
-    expect(readMachineSettings(patchHome).internalToken).toBe('kept');
+    expect(readDaemonKey(patchHome)).toBe('key');
   });
 
-  it('with neither a code nor the secret, asks for a code', async () => {
+  it('with neither a code nor a credential, asks for a code', async () => {
     const home = mkTmp('patch-home-');
     const ops = recordingOps();
     const ctx = makeCtx({
@@ -1038,7 +990,7 @@ describe("a service's PATH", () => {
           home,
           serviceOps: ops,
           env: { PATH: installerPath },
-          argv: ['--non-interactive', '--server', 'http://s', '--internal-token', 't'],
+          argv: ['--non-interactive', '--server', 'http://s'],
         }),
       );
       expect(envs[0]?.['PATH']).toBe(servicePath(home));

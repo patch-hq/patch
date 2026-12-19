@@ -10,8 +10,7 @@
 //   4) upsert the surface into the registry
 //
 // The minted JWT is a real surface credential — accepted by `POST
-// /api/voice/token` (which the host's audio WSS then verifies via the
-// shared HMAC `PATCH_INTERNAL_TOKEN`). Reusable for any surface kind.
+// /api/voice/token`. Reusable for any surface kind.
 //
 // Invocation:
 //   pnpm --filter @patch/server fixtures:mint-surface-jwt \

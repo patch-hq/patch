@@ -21,7 +21,7 @@ import { describe, it, expect, afterEach, vi } from 'vitest';
 import { mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createHmac, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import pino from 'pino';
 import { WebSocket } from 'ws';
@@ -42,8 +42,9 @@ import { DEFAULT_VOICE_INSTRUCTIONS } from '@patch/wire';
 import { PASS_TO_AGENT_TOOL_NAME } from '../src/audio/voiceAgent.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
+import { voiceTestKeys } from './helpers/voiceToken.js';
 
-const SECRET = 'integration-test-internal-token-aaaaaaa';
+const keys = voiceTestKeys();
 const silent = pino({ level: 'silent' });
 /** What the fake harness reports each agent turn cost. */
 const COST_PER_TURN = 0.2;
@@ -78,20 +79,8 @@ function speech(): unknown {
   return { serverContent: { modelTurn: { parts: [{ inlineData: { data } }] } } };
 }
 
-function mintToken(sessionId: string, chatId: string): string {
-  const claims = Buffer.from(
-    JSON.stringify({
-      accountId: 'a',
-      surfaceId: 'surf',
-      sessionId,
-      chatId,
-      exp: Date.now() + 60_000,
-      jti: `jti-${randomUUID()}`,
-    }),
-    'utf8',
-  ).toString('base64url');
-  const sig = createHmac('sha256', SECRET).update(claims).digest().toString('base64url');
-  return `${claims}.${sig}`;
+function mintToken(sessionId: string, chatId: string): Promise<string> {
+  return keys.mint({ accountId: 'a', surfaceId: 'surf', sessionId, chatId });
 }
 
 function world(voiceConfig?: Partial<VoiceConfig>) {
@@ -174,7 +163,7 @@ function world(voiceConfig?: Partial<VoiceConfig>) {
       host: '127.0.0.1',
       port: 0,
       logger: silent,
-      internalToken: SECRET,
+      accountPublicKey: keys.publicKey,
       whisper: createWhisper({ backend: 'mock', logger: silent }),
       tts: createKokoro({ backend: 'mock', logger: silent }),
       makeVad: () => new MockVad(),
@@ -222,7 +211,7 @@ function world(voiceConfig?: Partial<VoiceConfig>) {
         surfaceKind: 'web',
         chatId,
         role: 'voice-call',
-        token: mintToken(sessionId, chatId),
+        token: await mintToken(sessionId, chatId),
         ...(resumes !== undefined ? { resumes } : {}),
       }),
     );

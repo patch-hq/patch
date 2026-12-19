@@ -13,7 +13,6 @@
 import { makeCalls } from './helpers/calls.js';
 import { describe, test, expect, afterEach } from 'vitest';
 import pino from 'pino';
-import { createHmac } from 'node:crypto';
 import { WebSocket } from 'ws';
 import { startAudioServer, type AudioServerHandle } from '../src/audio/server.js';
 import { createWhisper, validateWhisperCredentials } from '../src/audio/whisper.js';
@@ -21,8 +20,9 @@ import { createKokoro, validateKokoroModel } from '../src/audio/kokoro.js';
 import type { TtsSpeaker, TtsSynthesis } from '../src/audio/tts.js';
 import { encodeAudio, decodeAudio, type AudioEvent } from '@patch/wire/audio';
 import { MockVad, type Vad, type VadFrameResult } from '../src/audio/vad.js';
+import { voiceTestKeys } from './helpers/voiceToken.js';
 
-const SECRET = 'te1-internal-token-aaaaaaaaaaaaaaaa';
+const keys = voiceTestKeys();
 const logger = pino({ level: 'silent' });
 
 interface RecordedTurn {
@@ -38,18 +38,8 @@ function mintToken(c: {
   chatId?: string;
   exp?: number;
   jti?: string;
-}): string {
-  const obj = {
-    accountId: c.accountId,
-    surfaceId: c.surfaceId,
-    sessionId: c.sessionId,
-    chatId: c.chatId ?? 'c',
-    exp: c.exp ?? Date.now() + 60_000,
-    jti: c.jti ?? `jti-${Math.random().toString(36).slice(2)}`,
-  };
-  const b = Buffer.from(JSON.stringify(obj), 'utf8').toString('base64url');
-  const sig = createHmac('sha256', SECRET).update(b).digest().toString('base64url');
-  return `${b}.${sig}`;
+}): Promise<string> {
+  return keys.mint({ ...c, chatId: c.chatId ?? 'c' });
 }
 
 /**
@@ -118,7 +108,7 @@ async function startServer(opts: {
     getCallMode: () => 'direct' as const,
     port: 0,
     logger,
-    internalToken: SECRET,
+    accountPublicKey: keys.publicKey,
     whisper: createWhisper({ backend: 'mock', logger }),
     tts: opts.tts ?? createKokoro({ backend: 'mock', logger }),
     makeVad: opts.makeVad ?? ((): Vad => new MockVad()),
@@ -251,7 +241,7 @@ describe('TE1 voice host pipeline e2e', () => {
       deviceId: 'surf-web',
       role: 'voice-device-conv',
       chatId: 'chat-A',
-      token: mintToken({
+      token: await mintToken({
         accountId: 'acct',
         surfaceId: 'surf-web',
         sessionId: sid,
@@ -288,7 +278,7 @@ describe('TE1 voice host pipeline e2e', () => {
       deviceId: 'surf-web',
       role: 'voice-device-conv',
       chatId: 'c',
-      token: mintToken({ accountId: 'acct', surfaceId: 'surf-web', sessionId: sid }),
+      token: await mintToken({ accountId: 'acct', surfaceId: 'surf-web', sessionId: sid }),
     });
     // The turn's reply is the one that follows the user's transcript.
     const got = collectUntil(
@@ -341,7 +331,7 @@ describe('TE1 voice host pipeline e2e', () => {
       deviceId: 'surf-web',
       role: 'voice-device-conv',
       chatId: 'c',
-      token: mintToken({ accountId: 'acct', surfaceId: 'surf-web', sessionId: sid }),
+      token: await mintToken({ accountId: 'acct', surfaceId: 'surf-web', sessionId: sid }),
     });
     // First utterance → reply → speaking. A device's reply is sent whole once
     // synthesised, so the barge-in lands while the host is still speaking it.
@@ -391,7 +381,7 @@ describe('TE1 voice host pipeline e2e', () => {
       deviceId: surfaceId,
       role: 'voice-device-conv',
       chatId: 'chat-A',
-      token: mintToken({ accountId: 'acct', surfaceId, sessionId: sid, chatId: 'chat-A' }),
+      token: await mintToken({ accountId: 'acct', surfaceId, sessionId: sid, chatId: 'chat-A' }),
     });
     const first = collectUntil(ws, (evs) => evs.some((e) => e.type === 'audio.transcript_final'));
     sendPcm(ws);
@@ -455,7 +445,7 @@ describe('TE1 voice host pipeline e2e', () => {
       deviceId: 's',
       role: 'voice-device-conv',
       chatId: 'c',
-      token: mintToken({ accountId: 'a', surfaceId: 's', sessionId: sid }),
+      token: await mintToken({ accountId: 'a', surfaceId: 's', sessionId: sid }),
     });
     const r3 = await collectUntil(w3, () => false, 400); // wait, expect no error
     expect(r3.events.some((e) => e.type === 'audio.error')).toBe(false);
@@ -468,7 +458,7 @@ describe('TE1 voice host pipeline e2e', () => {
   test('E1-6: voice token is single-use — replaying it on a second session is refused', async () => {
     server = await startServer({});
     const jti = 'replay-jti-1';
-    const t1 = mintToken({ accountId: 'a', surfaceId: 's', sessionId: 'e1-6', jti });
+    const t1 = await mintToken({ accountId: 'a', surfaceId: 's', sessionId: 'e1-6', jti });
 
     const w1 = await open(server.port, 'e1-6');
     start(w1, {
@@ -516,7 +506,7 @@ describe('TE1 voice host pipeline e2e', () => {
       surfaceKind: 'device',
       chatId: 'c',
       role: 'voice-device-conv',
-      token: mintToken({ accountId: 'a', surfaceId: 's', sessionId: 'e1-8a' }),
+      token: await mintToken({ accountId: 'a', surfaceId: 's', sessionId: 'e1-8a' }),
     });
     const { events: e1 } = await r1;
     const err1 = e1.find((e) => e.type === 'audio.error');
@@ -532,7 +522,7 @@ describe('TE1 voice host pipeline e2e', () => {
       surfaceKind: 'web',
       chatId: 'c',
       deviceId: 'kitchen',
-      token: mintToken({ accountId: 'a', surfaceId: 's', sessionId: 'e1-8b' }),
+      token: await mintToken({ accountId: 'a', surfaceId: 's', sessionId: 'e1-8b' }),
     });
     const { events: e2 } = await r2;
     const err2 = e2.find((e) => e.type === 'audio.error');
@@ -548,7 +538,7 @@ describe('TE1 voice host pipeline e2e', () => {
       chatId: 'c',
       deviceId: 'kitchen',
       role: 'voice-device-conv',
-      token: mintToken({ accountId: 'a', surfaceId: 's', sessionId: 'e1-8c' }),
+      token: await mintToken({ accountId: 'a', surfaceId: 's', sessionId: 'e1-8c' }),
     });
     const r3 = await collectUntil(w3, () => false, 400);
     expect(r3.events.some((e) => e.type === 'audio.error')).toBe(false);
@@ -572,7 +562,7 @@ describe('TE1 voice host pipeline e2e', () => {
         deviceId: `s${i}`,
         role: 'voice-device-conv',
         chatId: 'c',
-        token: mintToken({ accountId: 'a', surfaceId: `s${i}`, sessionId: sid }),
+        token: await mintToken({ accountId: 'a', surfaceId: `s${i}`, sessionId: sid }),
       });
       await collectUntil(w, () => false, 200);
       sockets.push(w);
@@ -590,7 +580,7 @@ describe('TE1 voice host pipeline e2e', () => {
       deviceId: 'sover',
       role: 'voice-device-conv',
       chatId: 'c',
-      token: mintToken({ accountId: 'a', surfaceId: 'sover', sessionId: 'e1-9-over' }),
+      token: await mintToken({ accountId: 'a', surfaceId: 'sover', sessionId: 'e1-9-over' }),
     });
     const { events } = await r;
     const err = events.find((e) => e.type === 'audio.error');

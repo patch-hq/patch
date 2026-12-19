@@ -100,7 +100,6 @@
     "test/index-main.test.ts TS2345 Argument of type '_' is not assignable to parameter of type 'RegistrationResult'.": 2,
     "test/index-main.test.ts TS2367 This comparison appears to be unintentional because the types '_' and '_' have no overlap.": 1,
     "test/index-main.test.ts TS2554 Expected 5 arguments, but got 4.": 3,
-    "test/installer.test.ts TS2741 Property 'runState' is missing in type '_' but required in type 'ServiceOps'.": 2,
     "test/installer.test.ts TS7016 Could not find a declaration file for module '../../../scripts/build-host.mjs'. '/scripts/build-host.mjs' implicitly has an 'any' type.": 1,
     "test/job-trigger-message.test.ts TS2322 Type '_' is not assignable to type '_'.": 3,
     "test/jobs-interface.test.ts TS2322 Type '_' is not assignable to type '_'.": 1,

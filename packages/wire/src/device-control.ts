@@ -170,13 +170,13 @@ export type DeviceControlInbound = z.infer<typeof DeviceControlInbound>;
 // --- host → device -------------------------------------------------------
 
 /**
- * Host tells the device to open an audio WSS. Carries the daemon-minted
- * per-session HMAC voice token (spec/16 §Wire protocol "Voice-token
+ * Host tells the device to open an audio WSS. Carries the per-session voice
+ * token the server minted for the device (spec/16 §Wire protocol "Voice-token
  * delivery"): the device never calls the server's mint endpoint itself.
  * `chatId` is included so a conversational session knows its target chat.
  * `accountId` is included so the device can declare the identity the audio WSS
  * expects on `audio.session_start` WITHOUT decoding the (opaque) voice token:
- * the host mints the token bound to {accountId, surfaceId=deviceId, chatId}
+ * the token is bound to {accountId, surfaceId=deviceId, chatId}
  * and the audio server rejects a session whose declared accountId/chatId don't
  * match the token's claims. The device only ever talks to its paired host,
  * so the host hands it the accountId rather than the device knowing it.

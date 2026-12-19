@@ -156,7 +156,7 @@ export function signalContext(): Record<string, unknown> {
       .filter(
         (l) => /\/install\b|install\.mjs|launchctl|systemctl/.test(l) && !/\bps -axo\b/.test(l),
       )
-      .map((l) => l.trim().replace(/--internal-token\s+\S+/g, '--internal-token <redacted>'))
+      .map((l) => l.trim())
       .slice(0, 10);
   } catch (err) {
     ctx.relatedProcessesError = (err as Error).message;

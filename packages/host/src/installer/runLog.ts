@@ -27,7 +27,7 @@ export function redactArgs(argv: readonly string[]): string {
   const out: string[] = [];
   for (let i = 0; i < argv.length; i += 1) {
     out.push(argv[i]!);
-    if (argv[i] === '--internal-token' || argv[i] === '--code') {
+    if (argv[i] === '--code') {
       if (i + 1 < argv.length) out.push('<redacted>');
       i += 1;
     }

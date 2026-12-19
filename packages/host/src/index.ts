@@ -121,7 +121,7 @@ async function startHost(
   // (spec/02 § Provider keys): no key file, no environment variable.
   const providerKeys = new ProviderKeyStore();
 
-  const { selfHostId, daemonKey, localKey } = await pairHost(config, logger);
+  const { selfHostId, accountPublicKey, daemonKey, localKey } = await pairHost(config, logger);
   const relayEnv = relayBridgeEnv(process.env);
   const endpoint = await ServerEndpoint.open({
     patchHome: config.patchHome,
@@ -250,7 +250,6 @@ async function startHost(
   });
   const selfUpdate = new UpdateService({
     serverUrl: () => endpoint.http(),
-    internalToken: config.internalToken,
     patchHome: config.patchHome,
     version: VERSION,
     target: BUILD_TARGET,
@@ -764,6 +763,7 @@ async function startHost(
   audioServer = await startAudioHost({
     onIdle: () => selfUpdate.callsEnded(),
     config,
+    accountPublicKey,
     logger,
     settings,
     speech,

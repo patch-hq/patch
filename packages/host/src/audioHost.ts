@@ -38,7 +38,8 @@ type Passthrough = Required<
 
 export interface AudioHostDeps
   extends Passthrough, Pick<AudioServerOptions, 'geminiWsCtor' | 'onIdle'> {
-  config: Pick<HostConfig, 'patchHome' | 'internalToken' | 'audio'>;
+  config: Pick<HostConfig, 'patchHome' | 'audio'>;
+  accountPublicKey: string;
   logger: Logger;
   settings: HostSettings;
   speech: Speech;
@@ -61,7 +62,7 @@ export async function startAudioHost(deps: AudioHostDeps): Promise<AudioServerHa
     host: config.audio.host,
     port: config.audio.port,
     logger: deps.logger.child({ component: 'audio' }),
-    internalToken: config.internalToken,
+    accountPublicKey: deps.accountPublicKey,
     whisper: speech.stt.whisper,
     tts: speech.tts.router,
     makeVad: speech.vad.makeVad,

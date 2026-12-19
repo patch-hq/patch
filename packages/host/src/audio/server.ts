@@ -98,7 +98,7 @@ import {
 } from './call-cost-guard.js';
 import { liveCallCost, mergeEngineCostings, type EngineCosting } from './voiceCost.js';
 import type { CallCarry } from './voiceAgentCall.js';
-import { verifyVoiceToken, VoiceTokenError, type VoiceTokenClaims } from './token-verifier.js';
+import { verifyVoiceToken, VoiceTokenError, type VoiceTokenClaims } from '@patch/auth';
 import { readKey, type KeySource } from './keySource.js';
 import { DeepgramDictationSession } from './deepgram-dictation.js';
 import { ElevenLabsDictationSession } from './elevenlabs-dictation.js';
@@ -183,8 +183,8 @@ export interface AudioServerOptions {
   host: string;
   port: number;
   logger: Logger;
-  /** Shared HMAC secret — same as PATCH_INTERNAL_TOKEN. */
-  internalToken: string;
+  /** The account public key voice tokens are verified against. */
+  accountPublicKey: string;
   whisper: WhisperBackend;
   tts: TtsSpeaker;
   /** Build a per-session VAD (factory so each session gets a fresh state). */
@@ -728,9 +728,6 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
     endHere(active, CLOSE_NORMAL, END_BY_USER);
   };
 
-  // Forward-declared so the HTTP request handler (defined before the handle's
-  // closures) can reach the speak-canned routing. Assigned right after the
-  // session map closures below.
   const speakCannedFor = (surfaceId: string, text: string): boolean => {
     const sid = surfaceIndex.get(surfaceId);
     if (!sid) return false;
@@ -751,51 +748,7 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
     return true;
   };
 
-  const DIAG_SPEAK_PATH = '/internal/diag/voice-device/speak';
-  const http: Server = createServer((req, res) => {
-    // DEV/TEST diag seam (spec/16 — F1-audible verification). POST a canned
-    // phrase straight to an open device session's Kokoro→speaker path, gated by
-    // the shared internal token (X-Patch-Internal-Token). This proves the device
-    // speaker audibly renders TTS independently of the live Claude reply.
-    // Both `??` fallbacks are unreachable: Node's http server guarantees
-    // `req.url` is a populated string for any request that reaches this
-    // callback (a request line with no target never parses far enough to
-    // fire the 'request' event), and `String.prototype.split` always returns
-    // an array with at least one (possibly empty-string) element, so `[0]`
-    // is never undefined.
-    const path = (req.url ?? '').split('?')[0] ?? ''; /* v8 ignore next */
-    if (req.method === 'POST' && path === DIAG_SPEAK_PATH) {
-      const token = req.headers['x-patch-internal-token'];
-      if (token !== opts.internalToken) {
-        res.writeHead(401, { 'content-type': 'application/json' });
-        res.end(JSON.stringify({ error: 'unauthorized' }));
-        return;
-      }
-      let body = '';
-      req.on('data', (c: Buffer) => {
-        body += c.toString();
-        if (body.length > 64 * 1024) req.destroy();
-      });
-      req.on('end', () => {
-        let parsed: { surfaceId?: unknown; text?: unknown };
-        try {
-          parsed = JSON.parse(body) as { surfaceId?: unknown; text?: unknown };
-        } catch {
-          res.writeHead(400, { 'content-type': 'application/json' });
-          res.end(JSON.stringify({ error: 'invalid json' }));
-          return;
-        }
-        if (typeof parsed.surfaceId !== 'string' || typeof parsed.text !== 'string') {
-          res.writeHead(400, { 'content-type': 'application/json' });
-          res.end(JSON.stringify({ error: 'surfaceId and text are required strings' }));
-          return;
-        }
-        const ok = speakCannedFor(parsed.surfaceId, parsed.text);
-        res.writeHead(ok ? 202 : 404, { 'content-type': 'application/json' });
-        res.end(JSON.stringify(ok ? { ok: true } : { error: 'no active session for surfaceId' }));
-      });
-      return;
-    }
+  const http: Server = createServer((_req, res) => {
     res.writeHead(404);
     res.end();
   });
@@ -873,7 +826,22 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
      */
     const current = (): VoiceSessionLike | undefined => sessions.get(key)?.session;
 
-    ws.on('message', (data: Buffer | string, isBinary: boolean) => {
+    /** True from the first session_start until its token is verified; frames that arrive meanwhile wait in `held`. */
+    let verifying = false;
+    const held: Array<[Buffer | string, boolean]> = [];
+
+    ws.on('message', async (data: Buffer | string, isBinary: boolean) => {
+      if (verifying) {
+        // `ws` reuses the buffer behind `data` once this handler returns.
+        held.push([typeof data === 'string' ? data : Buffer.from(data), isBinary]);
+        return;
+      }
+      await onFrame(data, isBinary);
+      if (ws.readyState !== ws.OPEN) held.length = 0;
+      for (const [d, b] of held.splice(0)) await onFrame(d, b);
+    });
+
+    async function onFrame(data: Buffer | string, isBinary: boolean): Promise<void> {
       const from = sessions.get(key);
       if (from !== undefined && from.link.socket === ws) from.lastInboundAt = Date.now();
       if (isBinary) {
@@ -1002,9 +970,10 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
           rejectConn(ws, 'invalid_frame', 'sessionId mismatch with URL path');
           return;
         }
+        verifying = true;
         try {
-          claims = verifyVoiceToken({
-            secret: opts.internalToken,
+          claims = await verifyVoiceToken({
+            publicKey: opts.accountPublicKey,
             token: start.token,
             ...(opts.nowMs ? { nowMs: opts.nowMs() } : {}),
           });
@@ -1015,7 +984,10 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
               : 'auth_failed';
           rejectConn(ws, code, (err as Error).message);
           return;
+        } finally {
+          verifying = false;
         }
+        if (ws.readyState !== ws.OPEN) return;
         if (claims.sessionId !== start.sessionId) {
           rejectConn(ws, 'auth_failed', 'token sessionId mismatch');
           return;
@@ -2116,7 +2088,7 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
           // Other frames are surface-emitted but unused by the host today.
           break;
       }
-    });
+    }
 
     ws.on('close', () => {
       if (!claims) return;

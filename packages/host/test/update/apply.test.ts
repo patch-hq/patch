@@ -75,22 +75,17 @@ describe('failureOf', () => {
     [EXIT.failed, 'installer'],
     [null, 'installer'],
   ])('exit %s is %s', (code, want) => {
-    expect(failureOf(exit(code, 'patch install: because'), 'tok-123').code).toBe(want);
+    expect(failureOf(exit(code, 'patch install: because')).code).toBe(want);
   });
   it('a timeout is a timeout whatever the code', () => {
-    expect(failureOf(exit(null, '', true), 'tok-123')).toMatchObject({ code: 'timeout' });
+    expect(failureOf(exit(null, '', true))).toMatchObject({ code: 'timeout' });
   });
   it("quotes the installer's last complaint without its prefix", () => {
-    expect(
-      failureOf(exit(1, 'noise\npatch install: bad thing\nmore noise'), 'tok-123').message,
-    ).toBe('bad thing');
-  });
-  it('never carries the token', () => {
-    expect(
-      failureOf(exit(1, 'GET https://x/?token=sekret failed'), 'sekret').message,
-    ).not.toContain('sekret');
+    expect(failureOf(exit(1, 'noise\npatch install: bad thing\nmore noise')).message).toBe(
+      'bad thing',
+    );
   });
   it('says so when the installer printed nothing', () => {
-    expect(failureOf(exit(1), 'tok-123').message).toBe('the installer printed nothing');
+    expect(failureOf(exit(1)).message).toBe('the installer printed nothing');
   });
 });

@@ -2,7 +2,15 @@
 // its own self-update always has: the same arguments, no attempt id in the environment, and success judged by `current` naming the new version.
 // If any of that stops working, hosts already in the field cannot update into this installer.
 
-import { mkdirSync, mkdtempSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readlinkSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
@@ -48,7 +56,7 @@ it('the previous release’s update runs this installer to completion and comple
   const ctx: InstallerContext = {
     artifactDir: artifact,
     env: { HOME: home, PATH: '/usr/bin:/bin' },
-    argv: ['--non-interactive', '--server', 'http://s', '--internal-token', 'tok'],
+    argv: ['--non-interactive', '--server', 'http://s'],
     io: { out: () => undefined, err: () => undefined },
     platform: 'linux',
     arch: 'x64',
@@ -75,7 +83,8 @@ it('the previous release’s update runs this installer to completion and comple
 
   // The old host's success test.
   expect(basename(readlinkSync(join(patchHome, 'current')))).toBe('2.0.0');
-  // The settings it carried are still the host's.
-  expect(defs[0]?.secretEnv?.['PATCH_INTERNAL_TOKEN']).toBe('tok');
+  // The settings it carried are still the host's; the secret an older release stored is dropped.
+  expect(defs[0]?.secretEnv).not.toHaveProperty('PATCH_INTERNAL_TOKEN');
+  expect(readFileSync(join(patchHome, 'machine.json'), 'utf8')).not.toContain('tok');
   expect(defs[0]?.env['PATCH_SERVER_URL']).toBe('http://s');
 });

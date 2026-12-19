@@ -18,18 +18,6 @@ import type { CoreArea } from './core.js';
 /** How long text for a device announcement waits for the device to join its session. */
 const PENDING_SPEECH_TTL_MS = 5 * 60_000;
 
-/** What a server with no voice-device secret answers: no device is ever connected. */
-const NO_DEVICES: DeviceControlHandle = {
-  list: () => [],
-  announce: async () => 0,
-  syncTimers: () => undefined,
-  syncScreen: () => undefined,
-  syncScreens: () => undefined,
-  sendTo: () => false,
-  disconnect: () => undefined,
-  checkFirmware: async () => 0,
-};
-
 export interface DevicesArea {
   /** Voice devices, screens and TVs connected to this server. */
   control: DeviceControlHandle;
@@ -55,7 +43,8 @@ export function buildDevicesArea(
   core: CoreArea,
   settings: SharedSettingsService,
 ): DevicesArea {
-  const { log, registry, accountDir, now, secret, push, connections, chatState, hostLink } = core;
+  const { log, registry, accountDir, now, mintVoice, push, connections, chatState, hostLink } =
+    core;
 
   const speechEngines = new SpeechEngineStore({
     dataDir: accountDir,
@@ -150,26 +139,23 @@ export function buildDevicesArea(
     screens.close();
   });
 
-  const control: DeviceControlHandle =
-    secret !== undefined
-      ? registerDeviceControlRoute(app, {
-          logger: log.child({ component: 'device-control' }),
-          timers,
-          screens,
-          tv,
-          queueSpeech: (sessionId, text) => {
-            pendingSpeech.set(sessionId, text);
-            // A device that never joins must not leave its text behind.
-            setTimeout(() => pendingSpeech.delete(sessionId), PENDING_SPEECH_TTL_MS).unref();
-          },
-          registry,
-          chatState,
-          internalToken: secret,
-          isHostOnline: (hostId) => hostLink.isOnline(hostId),
-          recordSessionHost: (sessionId, hostId) => audioSessions.record(sessionId, hostId),
-          nowMs: now,
-        })
-      : NO_DEVICES;
+  const control: DeviceControlHandle = registerDeviceControlRoute(app, {
+    logger: log.child({ component: 'device-control' }),
+    timers,
+    screens,
+    tv,
+    queueSpeech: (sessionId, text) => {
+      pendingSpeech.set(sessionId, text);
+      // A device that never joins must not leave its text behind.
+      setTimeout(() => pendingSpeech.delete(sessionId), PENDING_SPEECH_TTL_MS).unref();
+    },
+    registry,
+    chatState,
+    mintVoice,
+    isHostOnline: (hostId) => hostLink.isOnline(hostId),
+    recordSessionHost: (sessionId, hostId) => audioSessions.record(sessionId, hostId),
+    nowMs: now,
+  });
 
   return {
     control,

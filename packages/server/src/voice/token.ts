@@ -1,26 +1,24 @@
-// Voice session token mint + verify (group 13).
-//
-// `POST /api/voice/token` issues a one-shot, 5-minute HMAC-SHA256 token bound
-// to (accountId, surfaceId, sessionId). The surface presents this token in
-// the audio WSS `audio.session_start` frame; the host verifies it against
-// the same HMAC secret (PATCH_INTERNAL_TOKEN — shared between the server and
-// the host's audio WSS).
-//
-// Stateless on the server: nothing is persisted. The host enforces
-// one-shot consumption via an in-memory JTI replay set. Replay across host
-// restarts is bounded by the 5-minute expiry — short enough that a captured
-// token is useless after a normal redeploy. NO FALLBACK on verification:
-// any invalid signature, expired exp, or missing field → reject.
+// `POST /api/voice/token`: decides whether a surface may open a voice session
+// on a chat, and if so hands it the signed token the chat's host will verify.
 
-import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import type { Logger } from 'pino';
-import { isDeviceSurfaceKind, verifySurfaceCredential } from '@patch/auth';
+import {
+  isDeviceSurfaceKind,
+  verifySurfaceCredential,
+  type MintVoiceTokenOptions,
+  type VoiceTokenClaims,
+} from '@patch/auth';
 import type { Registry } from '../registry.js';
 import type { Roster } from '../roster.js';
 import { z } from 'zod';
-import { AudioSessionRole, draftDictationHostId } from '@patch/wire/audio';
-import { VoiceAgentSetting } from '@patch/wire/audio';
+import { AudioSessionRole, draftDictationHostId, VoiceAgentSetting } from '@patch/wire/audio';
+
+/** Mints a voice token with the account key; built once from the registry. */
+export type MintVoice = (
+  args: Omit<MintVoiceTokenOptions, 'privateKey'>,
+) => Promise<{ token: string; claims: VoiceTokenClaims }>;
 
 /**
  * A credential whose label starts with this may ask for a voice agent setup of
@@ -28,137 +26,6 @@ import { VoiceAgentSetting } from '@patch/wire/audio';
  * the voice benchmark uses it so it never has to change the account's setting.
  */
 export const TEST_CREDENTIAL_LABEL_PREFIX = 'test-';
-
-export const VOICE_TOKEN_TTL_MS = 5 * 60_000;
-
-export const VoiceTokenClaims = z
-  .object({
-    accountId: z.string().min(1),
-    surfaceId: z.string().min(1),
-    sessionId: z.string().min(1),
-    /**
-     * Chat the token was minted for. The host's audio server rejects a
-     * `session_start` whose declared `chatId` does not equal this claim
-     * (E1-d2) — the token is bound to the chat, not just the surface, so a
-     * captured token cannot be replayed against a different chat.
-     */
-    chatId: z.string().min(1),
-    /** ms-since-epoch. */
-    exp: z.number().int().positive(),
-    /** Random 128-bit identifier — host enforces one-shot consumption. */
-    jti: z.string().min(1),
-    /**
-     * The voice agent setup this one session runs instead of the account's
-     * (signed, so the host trusts it). Only minted for a test credential.
-     */
-    agent: VoiceAgentSetting.optional(),
-  })
-  .strict();
-export type VoiceTokenClaims = z.infer<typeof VoiceTokenClaims>;
-
-function b64url(buf: Buffer): string {
-  return buf.toString('base64url');
-}
-
-function b64urlDecode(s: string): Buffer {
-  return Buffer.from(s, 'base64url');
-}
-
-/**
- * Mint a token. Format: `<b64url(claims)>.<b64url(hmac)>`.
- *
- * The signature is computed over the exact claims JSON bytes (NOT a re-
- * serialised version) — the host verifies the same byte sequence it
- * received, which sidesteps JSON-canonicalisation gotchas.
- */
-export function mintVoiceToken(args: {
-  secret: string;
-  accountId: string;
-  surfaceId: string;
-  sessionId: string;
-  chatId: string;
-  nowMs?: number;
-  jti?: string;
-  ttlMs?: number;
-  agent?: VoiceAgentSetting;
-}): { token: string; claims: VoiceTokenClaims } {
-  const now = args.nowMs ?? Date.now();
-  const ttl = args.ttlMs ?? VOICE_TOKEN_TTL_MS;
-  const jti = args.jti ?? randomBytes(16).toString('hex');
-  const claims: VoiceTokenClaims = {
-    accountId: args.accountId,
-    surfaceId: args.surfaceId,
-    sessionId: args.sessionId,
-    chatId: args.chatId,
-    exp: now + ttl,
-    jti,
-    ...(args.agent ? { agent: args.agent } : {}),
-  };
-  const claimsJson = JSON.stringify(claims);
-  const claimsB64 = b64url(Buffer.from(claimsJson, 'utf8'));
-  const sig = createHmac('sha256', args.secret).update(claimsB64).digest();
-  const token = `${claimsB64}.${b64url(sig)}`;
-  return { token, claims };
-}
-
-export class VoiceTokenError extends Error {
-  constructor(
-    public readonly code: 'malformed' | 'bad_signature' | 'expired' | 'invalid_claims',
-    message: string,
-  ) {
-    super(message);
-    this.name = 'VoiceTokenError';
-  }
-}
-
-/**
- * Verify the signature, expiry, and claim shape. Does NOT enforce one-shot
- * consumption — that's the caller's job (the host keeps a JTI set).
- */
-export function verifyVoiceToken(args: {
-  secret: string;
-  token: string;
-  nowMs?: number;
-}): VoiceTokenClaims {
-  const now = args.nowMs ?? Date.now();
-  const dot = args.token.indexOf('.');
-  if (dot <= 0 || dot === args.token.length - 1) {
-    throw new VoiceTokenError('malformed', 'voice token: missing separator');
-  }
-  const claimsB64 = args.token.slice(0, dot);
-  const sigB64 = args.token.slice(dot + 1);
-  const expectedSig = createHmac('sha256', args.secret).update(claimsB64).digest();
-  // `catch` below: defensive only. `Buffer.from(s, 'base64url')` does not
-  // throw for any string input in Node (invalid characters are silently
-  // skipped), so a malformed sigB64 always yields SOME buffer — it just
-  // fails the length/timingSafeEqual check right after, not this decode.
-  let providedSig: Buffer;
-  try {
-    providedSig = b64urlDecode(sigB64);
-    /* v8 ignore next 3 */
-  } catch {
-    throw new VoiceTokenError('malformed', 'voice token: bad signature encoding');
-  }
-  if (providedSig.length !== expectedSig.length || !timingSafeEqual(providedSig, expectedSig)) {
-    throw new VoiceTokenError('bad_signature', 'voice token: signature mismatch');
-  }
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(b64urlDecode(claimsB64).toString('utf8'));
-  } catch {
-    throw new VoiceTokenError('malformed', 'voice token: claims not JSON');
-  }
-  const result = VoiceTokenClaims.safeParse(parsed);
-  if (!result.success) {
-    throw new VoiceTokenError('invalid_claims', 'voice token: claim shape rejected');
-  }
-  if (result.data.exp <= now) {
-    throw new VoiceTokenError('expired', 'voice token: expired');
-  }
-  return result.data;
-}
-
-// ----- HTTP route ----------------------------------------------------------
 
 export interface VoiceTokenRouteOpts {
   logger: Logger;
@@ -170,7 +37,7 @@ export interface VoiceTokenRouteOpts {
    * the surface could open an audio session bound to a chat it does not own.
    */
   roster: Roster;
-  internalToken: string;
+  mintVoice: MintVoice;
   /** Whether a host is connected — scopes a `draft:<hostId>` dictation preview (no chat yet). */
   isHostOnline: (hostId: string) => boolean;
   /**
@@ -296,8 +163,7 @@ export function registerVoiceTokenRoute(app: FastifyInstance, opts: VoiceTokenRo
       ? opts.sessionIdFactory()
       : randomBytes(12).toString('hex');
     const now = opts.nowMs ? opts.nowMs() : Date.now();
-    const minted = mintVoiceToken({
-      secret: opts.internalToken,
+    const minted = await opts.mintVoice({
       accountId: identity.accountId,
       surfaceId: identity.surfaceId,
       sessionId,

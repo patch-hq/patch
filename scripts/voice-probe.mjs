@@ -13,12 +13,12 @@
 //
 //   node scripts/voice-probe.mjs [--chat <chatId>] [--say "..."]
 //
-// Run it ON the host: it reads PATCH_INTERNAL_TOKEN from ~/.patch-server/server.env to
-// mint the same HMAC voice token the server would, and talks to the audio WSS
-// on loopback. Exits non-zero, loudly, on any leg that fails or times out.
+// Run it ON the host, which is also the server's box: it reads the account key from
+// the server's registry to mint the same voice token the server would, and talks to
+// the audio WSS on loopback. Exits non-zero, loudly, on any leg that fails or times out.
 
 import { readFileSync } from 'node:fs';
-import { createHmac, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
@@ -26,6 +26,7 @@ import { createRequire } from 'node:module';
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const require = createRequire(`${REPO}/packages/host/`);
 const WebSocket = require('ws');
+const { mintVoiceToken } = await import(`${REPO}/packages/auth/dist/index.js`);
 
 const arg = (name, fallback) => {
   const i = process.argv.indexOf(`--${name}`);
@@ -40,28 +41,6 @@ const TIMEOUT_MS = Number(arg('timeout', '120000'));
 
 // The installed server's home (packages/server/release/install).
 const SERVER_HOME = process.env.PATCH_SERVER_HOME ?? `${process.env.HOME}/.patch-server`;
-
-function envValue(key) {
-  const raw = readFileSync(`${SERVER_HOME}/server.env`, 'utf8');
-  const line = raw.split('\n').find((l) => l.startsWith(`${key}=`));
-  if (!line) throw new Error(`${key} not in ${SERVER_HOME}/server.env`);
-  return line.slice(key.length + 1).trim().replace(/^["']|["']$/g, '');
-}
-
-/** Byte-identical to the server's mint (see host/src/audio/token-verifier.ts). */
-function mintVoiceToken({ secret, accountId, surfaceId, sessionId, chatId }) {
-  const claims = {
-    accountId,
-    surfaceId,
-    sessionId,
-    chatId,
-    exp: Date.now() + 5 * 60_000,
-    jti: randomUUID(),
-  };
-  const claimsB64 = Buffer.from(JSON.stringify(claims)).toString('base64url');
-  const hmac = createHmac('sha256', secret).update(claimsB64).digest('base64url');
-  return `${claimsB64}.${hmac}`;
-}
 
 /** Speak `text` with Kokoro and return its 24 kHz PCM16 — our microphone. */
 function synthesise(text) {
@@ -110,10 +89,9 @@ const started = Date.now();
 const since = () => `${((Date.now() - started) / 1000).toFixed(1)}s`;
 const step = (m) => console.log(`[${since()}] ${m}`);
 
-const secret = envValue('PATCH_INTERNAL_TOKEN');
-const accountId = JSON.parse(
+const { accountId, userPrivateKey } = JSON.parse(
   readFileSync(`${SERVER_HOME}/data/registry.json`, 'utf8'),
-).account.accountId;
+).account;
 
 step(`synthesising the utterance to speak into the mic: "${SAY}"`);
 const mic = downsample24to16(await synthesise(SAY));
@@ -121,7 +99,13 @@ step(`mic audio ready — ${(mic.length / 16000).toFixed(1)}s of speech`);
 
 const sessionId = randomUUID().replace(/-/g, '');
 const surfaceId = `probe-${randomUUID().slice(0, 8)}`;
-const token = mintVoiceToken({ secret, accountId, surfaceId, sessionId, chatId: CHAT_ID });
+const { token } = await mintVoiceToken({
+  privateKey: userPrivateKey,
+  accountId,
+  surfaceId,
+  sessionId,
+  chatId: CHAT_ID,
+});
 
 const seen = { partial: 0, final: null, ttsBytes: 0, firstTts: null, state: [], error: null };
 const ws = new WebSocket(`ws://127.0.0.1:${AUDIO_PORT}/audio/${sessionId}`);

@@ -17,7 +17,6 @@ import { DEFAULT_VOICE_INSTRUCTIONS } from '@patch/wire';
 import { fakeVoiceAgentLink, emptyToolbox } from './helpers/fakeVoiceAgentLink.js';
 import { describe, test, expect, afterEach } from 'vitest';
 import pino from 'pino';
-import { createHmac } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { WebSocket } from 'ws';
 import type { WebSocket as WsSocket } from 'ws';
@@ -34,8 +33,9 @@ import {
   type VoiceAgentProvider,
   type VoiceConfig,
 } from '@patch/wire/audio';
+import { voiceTestKeys } from './helpers/voiceToken.js';
 
-const SECRET = 'unit-test-internal-token-aaaaaaaaaa';
+const keys = voiceTestKeys();
 const logger = pino({ level: 'silent' });
 
 function mintToken(claims: {
@@ -43,18 +43,8 @@ function mintToken(claims: {
   surfaceId: string;
   sessionId: string;
   chatId?: string;
-}): string {
-  const obj = {
-    accountId: claims.accountId,
-    surfaceId: claims.surfaceId,
-    sessionId: claims.sessionId,
-    chatId: claims.chatId ?? 'c',
-    exp: Date.now() + 60_000,
-    jti: `jti-${Math.random().toString(36).slice(2)}`,
-  };
-  const claimsB64 = Buffer.from(JSON.stringify(obj), 'utf8').toString('base64url');
-  const sig = createHmac('sha256', SECRET).update(claimsB64).digest().toString('base64url');
-  return `${claimsB64}.${sig}`;
+}): Promise<string> {
+  return keys.mint({ ...claims, chatId: claims.chatId ?? 'c' });
 }
 
 async function recvOne(ws: WebSocket): Promise<AudioEvent> {
@@ -142,7 +132,7 @@ describe('audio server — voice config matrix selection', () => {
       host: '127.0.0.1',
       port: 0,
       logger,
-      internalToken: SECRET,
+      accountPublicKey: keys.publicKey,
       whisper: createWhisper({ backend: 'mock', logger }),
       tts: createKokoro({ backend: 'mock', logger }),
       makeVad: () => new MockVad(),
@@ -172,7 +162,7 @@ describe('audio server — voice config matrix selection', () => {
         surfaceKind: 'web',
         chatId: 'c1',
         role: 'voice-call',
-        token: mintToken({
+        token: await mintToken({
           accountId: 'a',
           surfaceId: 'surf',
           sessionId: 's-native-1',
@@ -203,7 +193,7 @@ describe('audio server — voice config matrix selection', () => {
         deviceId: 'device-kitchen',
         chatId: 'c1',
         role: 'voice-device-conv',
-        token: mintToken({
+        token: await mintToken({
           accountId: 'a',
           surfaceId: 'device-kitchen',
           sessionId: 's-device-1',
@@ -237,7 +227,7 @@ describe('audio server — voice config matrix selection', () => {
         deviceId: 'device-kitchen',
         chatId: 'c1',
         role: 'voice-device-conv',
-        token: mintToken({
+        token: await mintToken({
           accountId: 'a',
           surfaceId: 'device-kitchen',
           sessionId: 's-device-pace',
@@ -272,7 +262,10 @@ describe('audio server — voice config matrix selection', () => {
     ws.close();
   });
 
-  function dictationStart(sessionId: string, surfaceKind: 'mobile' | 'web' = 'mobile'): string {
+  async function dictationStart(
+    sessionId: string,
+    surfaceKind: 'mobile' | 'web' = 'mobile',
+  ): Promise<string> {
     return encodeAudio({
       type: 'audio.session_start',
       sessionId,
@@ -281,7 +274,7 @@ describe('audio server — voice config matrix selection', () => {
       surfaceKind,
       chatId: 'c1',
       role: 'voice-note',
-      token: mintToken({ accountId: 'a', surfaceId: 'surf', sessionId, chatId: 'c1' }),
+      token: await mintToken({ accountId: 'a', surfaceId: 'surf', sessionId, chatId: 'c1' }),
     });
   }
   const dictation = (tidy = false): Partial<VoiceConfig> => ({
@@ -294,12 +287,12 @@ describe('audio server — voice config matrix selection', () => {
       voiceConfig: { dictation: { phone: 'deepgram', computer: 'whisper', tidy: false } },
     });
     const phone = await openSocket(server.port, 's-dg-phone');
-    phone.send(dictationStart('s-dg-phone', 'mobile'));
+    phone.send(await dictationStart('s-dg-phone', 'mobile'));
     expect(await recvOne(phone)).toMatchObject({ type: 'audio.error', code: 'voice_key_missing' });
     phone.close();
 
     const web = await openSocket(server.port, 's-wh-web');
-    web.send(dictationStart('s-wh-web', 'web'));
+    web.send(await dictationStart('s-wh-web', 'web'));
     const first = await recvOne(web);
     expect(first.type).not.toBe('audio.error');
     web.close();
@@ -319,7 +312,7 @@ describe('audio server — voice config matrix selection', () => {
     for (const kind of ['mobile', 'web'] as const) {
       const id = `s-groq-${kind}`;
       const ws = await openSocket(server.port, id);
-      ws.send(dictationStart(id, kind));
+      ws.send(await dictationStart(id, kind));
       const first = await recvOne(ws);
       expect(first.type).not.toBe('audio.error');
       ws.close();
@@ -337,7 +330,7 @@ describe('audio server — voice config matrix selection', () => {
       },
     });
     const ws = await openSocket(server.port, 's-wh-only');
-    ws.send(dictationStart('s-wh-only', 'web'));
+    ws.send(await dictationStart('s-wh-only', 'web'));
     expect((await recvOne(ws)).type).not.toBe('audio.error');
     ws.close();
     expect(asked).toEqual([]);
@@ -346,7 +339,7 @@ describe('audio server — voice config matrix selection', () => {
   test("dictation on 'deepgram' with no DEEPGRAM_API_KEY refuses the session", async () => {
     server = await startServer({ voiceConfig: dictation() });
     const ws = await openSocket(server.port, 's-dg-nokey');
-    ws.send(dictationStart('s-dg-nokey'));
+    ws.send(await dictationStart('s-dg-nokey'));
     const msg = await recvOne(ws);
     expect(msg).toMatchObject({
       type: 'audio.error',
@@ -392,7 +385,7 @@ describe('audio server — voice config matrix selection', () => {
       ws.on('message', (d: Buffer, isBinary: boolean) => {
         if (!isBinary) events.push(decodeAudio(d));
       });
-      ws.send(dictationStart('s-dg-1'));
+      ws.send(await dictationStart('s-dg-1'));
       ws.send(encodeAudio({ type: 'audio.pcm16', ts: 1, sampleRate: 16000, samples: 640 }));
       ws.send(Buffer.alloc(1280), { binary: true });
       for (let i = 0; i < 100 && binary === 0; i++) await new Promise((r) => setTimeout(r, 20));
@@ -413,7 +406,7 @@ describe('audio server — voice config matrix selection', () => {
   test('a dictation finish on a non-streaming engine is refused, not ignored', async () => {
     server = await startServer({});
     const ws = await openSocket(server.port, 's-dg-local');
-    ws.send(dictationStart('s-dg-local'));
+    ws.send(await dictationStart('s-dg-local'));
     await new Promise((r) => setTimeout(r, 50));
     ws.send(encodeAudio({ type: 'audio.dictation_finish', sessionId: 's-dg-local' }));
     let msg = await recvOne(ws);
@@ -434,7 +427,7 @@ describe('audio server — voice config matrix selection', () => {
         surfaceKind: 'web',
         chatId: 'c1',
         role: 'voice-call',
-        token: mintToken({
+        token: await mintToken({
           accountId: 'a',
           surfaceId: 'surf',
           sessionId: 's-nokey-1',
@@ -464,7 +457,7 @@ describe('audio server — voice config matrix selection', () => {
         surfaceKind: 'web',
         chatId: 'c1',
         role: 'voice-call',
-        token: mintToken({
+        token: await mintToken({
           accountId: 'a',
           surfaceId: 'surf',
           sessionId: 's-openai-1',
@@ -494,7 +487,7 @@ describe('audio server — voice config matrix selection', () => {
         surfaceKind: 'mobile',
         chatId: 'c1',
         role: 'announcement',
-        token: mintToken({
+        token: await mintToken({
           accountId: 'a',
           surfaceId: 'surf',
           sessionId: 's-alert-1',
@@ -520,7 +513,12 @@ describe('audio server — voice config matrix selection', () => {
         surfaceKind: 'web',
         chatId: 'c1',
         role: 'voice-call',
-        token: mintToken({ accountId: 'a', surfaceId: 'surf', sessionId: 's-fb-1', chatId: 'c1' }),
+        token: await mintToken({
+          accountId: 'a',
+          surfaceId: 'surf',
+          sessionId: 's-fb-1',
+          chatId: 'c1',
+        }),
       }),
     );
     const msg = await recvOne(ws);

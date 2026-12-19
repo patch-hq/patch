@@ -8,7 +8,6 @@ import { defaultSocketPath, loadConfig } from '../src/config.js';
 const base: NodeJS.ProcessEnv = {
   PATCH_SERVER_WS_URL: 'ws://server:3000/ws',
   PATCH_SERVER_URL: 'http://server:3000',
-  PATCH_INTERNAL_TOKEN: 'voice-hmac-secret',
   // Unit tests select the mock SDK explicitly — loadConfig has no silent default.
   SDK_BACKEND: 'mock',
 };
@@ -31,7 +30,6 @@ describe('loadConfig', () => {
     const cfg = loadConfig({ env: { ...base } });
     expect(cfg.serverWsUrl).toBe('ws://server:3000/ws');
     expect(cfg.serverUrl).toBe('http://server:3000');
-    expect(cfg.internalToken).toBe('voice-hmac-secret');
   });
 
   it('throws when PATCH_SERVER_WS_URL is missing (NO FALLBACK)', () => {
@@ -44,12 +42,6 @@ describe('loadConfig', () => {
     const env = { ...base };
     delete env.PATCH_SERVER_URL;
     expect(() => loadConfig({ env })).toThrow(/PATCH_SERVER_URL/);
-  });
-
-  it('throws when PATCH_INTERNAL_TOKEN is missing (voice HMAC, NO FALLBACK)', () => {
-    const env = { ...base };
-    delete env.PATCH_INTERNAL_TOKEN;
-    expect(() => loadConfig({ env })).toThrow(/PATCH_INTERNAL_TOKEN/);
   });
 
   it('defaults audio.relayHost to loopback at the audio port when co-located with the server (PATCH_SERVER_WS_URL itself is loopback)', () => {

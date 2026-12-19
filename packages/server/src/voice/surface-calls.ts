@@ -1,5 +1,5 @@
 import type { CallRecord } from '@patch/wire';
-import { VOICE_TOKEN_TTL_MS } from './token.js';
+import { VOICE_TOKEN_TTL_MS } from '@patch/auth';
 
 /**
  * How long a direct call goes unheard-from before it is taken as abandoned. A

@@ -29,7 +29,7 @@ import {
 } from '@patch/wire/device-control';
 import type { Registry } from './registry.js';
 import type { ChatState } from './chat-state.js';
-import { mintVoiceToken } from './voice/token.js';
+import type { MintVoice } from './voice/token.js';
 import { DIAG_CLIP_MAX_BYTES, DeviceDiag, DiagError } from './device-diag.js';
 import type { Timer } from '@patch/wire';
 import type { ScreenService } from './screens.js';
@@ -78,7 +78,7 @@ export interface DeviceControlDeps {
   logger: Logger;
   registry: Registry;
   chatState: Pick<ChatState, 'open'>;
-  internalToken: string;
+  mintVoice: MintVoice;
   isHostOnline: (hostId: string) => boolean;
   recordSessionHost: (sessionId: string, hostId: string) => void;
   /** The chat a wake-word conversation goes to. Defaults to the Manager. */
@@ -272,8 +272,7 @@ export function registerDeviceControlRoute(
       return false;
     }
     const sessionId = randomBytes(12).toString('hex');
-    const { token } = mintVoiceToken({
-      secret: deps.internalToken,
+    const { token } = await deps.mintVoice({
       accountId,
       surfaceId: deviceId,
       sessionId,
@@ -425,7 +424,9 @@ export function registerDeviceControlRoute(
                 void openSession(socket, deviceId, accountId, {
                   chatId: target(),
                   conversational: true,
-                });
+                }).catch((err: unknown) =>
+                  deps.logger.error({ deviceId, err }, 'device-control: session not opened'),
+                );
                 return;
               }
               case 'session_end':

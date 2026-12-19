@@ -17,7 +17,6 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ElevenLabsAgentRegistry } from '../src/audio/elevenlabs-registry.js';
-import { createHmac } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { WebSocket } from 'ws';
 import type { WebSocket as WsSocket } from 'ws';
@@ -48,23 +47,23 @@ import {
   type VoiceConfig,
   type VoiceTones,
 } from '@patch/wire/audio';
+import { voiceTestKeys } from './helpers/voiceToken.js';
 
-const SECRET = 'unit-test-internal-token-aaaaaaaaaa';
+const voiceKeys = voiceTestKeys();
 const logger = pino({ level: 'silent' });
 
-function mintToken(sessionId: string, surfaceId = 'surf', agent?: VoiceAgentSetting): string {
-  const obj = {
+function mintToken(
+  sessionId: string,
+  surfaceId = 'surf',
+  agent?: VoiceAgentSetting,
+): Promise<string> {
+  return voiceKeys.mint({
     accountId: 'a',
     surfaceId,
     sessionId,
     chatId: 'c1',
-    exp: Date.now() + 60_000,
-    jti: `jti-${Math.random().toString(36).slice(2)}`,
     ...(agent ? { agent } : {}),
-  };
-  const claimsB64 = Buffer.from(JSON.stringify(obj), 'utf8').toString('base64url');
-  const sig = createHmac('sha256', SECRET).update(claimsB64).digest().toString('base64url');
-  return `${claimsB64}.${sig}`;
+  });
 }
 
 /** A connected surface: every JSON frame it has received, and how its socket closed. */
@@ -104,7 +103,7 @@ async function openSurface(
       surfaceKind,
       chatId: 'c1',
       role,
-      token: mintToken(sessionId, 'surf', agent),
+      token: await mintToken(sessionId, 'surf', agent),
       ...(mode ? { mode } : {}),
       ...extra,
     }),
@@ -238,7 +237,7 @@ describe('audio server — hosted backends on every app surface', () => {
       host: '127.0.0.1',
       port: 0,
       logger,
-      internalToken: SECRET,
+      accountPublicKey: voiceKeys.publicKey,
       whisper: transcribers.local,
       tts: createKokoro({ backend: 'mock', logger }),
       makeVad: () => new SilentVad(),
@@ -1385,7 +1384,7 @@ describe('audio server — hosted backends on every app surface', () => {
         deviceId: 'device-kitchen',
         chatId: 'c1',
         role: 'voice-device-conv',
-        token: mintToken('dev-1', 'device-kitchen'),
+        token: await mintToken('dev-1', 'device-kitchen'),
       }),
     );
     await until(() => expect(openai).toHaveLength(1));

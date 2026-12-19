@@ -19,7 +19,6 @@ afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
 const base = () => ({
   serverUrl: 'http://s',
-  internalToken: 'tok',
   currentVersion: '0.1.0',
   target: 'linux-x64',
   patchHome: home,

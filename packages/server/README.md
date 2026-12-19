@@ -100,15 +100,15 @@ against the registry's user public key + revocation list.
 
 ## Environment variables
 
-| Name                              | Required            | Purpose                                                                |
-| --------------------------------- | ------------------- | ---------------------------------------------------------------------- |
-| `PORT`                            | default `3970`      | HTTP listen port                                                       |
-| `HOST`                            | default `0.0.0.0`   | HTTP listen host                                                       |
-| `PATCH_DATA_DIR`                  | **required (prod)** | Directory containing `registry.json`. Crashes if env set + dir absent. |
-| `PATCH_INTERNAL_TOKEN`            | **required (prod)** | HMAC secret for voice session tokens (spec/13), ≥16 chars.             |
-| `LOG_LEVEL`                       | default `info`      | pino level.                                                            |
-| `PATCH_WEB_DIST`                  | optional            | Override web SPA build directory.                                      |
-| `PATCH_VERSION` / `PATCH_GIT_SHA` | required (prod)     | Surfaced via `/api/healthz`.                                           |
+| Name                              | Required            | Purpose                                                                          |
+| --------------------------------- | ------------------- | -------------------------------------------------------------------------------- |
+| `PORT`                            | default `3970`      | HTTP listen port                                                                 |
+| `HOST`                            | default `0.0.0.0`   | HTTP listen host                                                                 |
+| `PATCH_DATA_DIR`                  | **required (prod)** | Directory containing `registry.json`. Crashes if env set + dir absent.           |
+| `PATCH_INTERNAL_TOKEN`            | optional            | Guards the dev-only diagnostic routes, ≥16 chars; made in the data dir if unset. |
+| `LOG_LEVEL`                       | default `info`      | pino level.                                                                      |
+| `PATCH_WEB_DIST`                  | optional            | Override web SPA build directory.                                                |
+| `PATCH_VERSION` / `PATCH_GIT_SHA` | required (prod)     | Surfaced via `/api/healthz`.                                                     |
 
 NO FALLBACKS: missing required env in production crashes at boot.
 

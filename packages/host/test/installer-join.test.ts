@@ -81,7 +81,7 @@ function fakeServer(known: string) {
     if (path.startsWith('/api/auth/daemon/register/complete'))
       return { status: 200, json: { ok: true } };
     if (path.startsWith('/api/auth/daemon/register/await'))
-      return { status: 200, json: { daemonKey: 'DKEY', internalToken: 'ITOK' } };
+      return { status: 200, json: { daemonKey: 'DKEY' } };
     return { status: 404, json: {} };
   };
   const fetchImpl = (async (input: string | URL, init?: RequestInit) => {

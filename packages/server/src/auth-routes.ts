@@ -394,13 +394,6 @@ export interface AuthRoutesDeps {
    */
   terminateHost?: (hostId: string) => boolean;
   /**
-   * The voice-session HMAC secret every host signs with (spec/13). Handed to
-   * a new host along with its `daemonKey` when it collects the credential,
-   * so adding a host takes a pairing code and nothing else — the installer
-   * used to demand this secret on its command line, where nobody could see it.
-   */
-  internalToken?: string;
-  /**
    * This server's reachability through a relay (`relay-service.ts`), when it has
    * one. With no public URL, a pairing code names the relay instead.
    */
@@ -1576,11 +1569,10 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
     if (!entry) {
       return reply.code(404).send({ error: 'unknown nonce' });
     }
-    const withSecret = deps.internalToken ? { internalToken: deps.internalToken } : {};
     if (entry.daemonKey) {
       // The credential is collectable only within its window, not for the life of the process.
       if (entry.expiresAt <= now()) return reply.code(410).send({ error: 'code expired' });
-      return reply.code(200).send({ daemonKey: entry.daemonKey, ...withSecret });
+      return reply.code(200).send({ daemonKey: entry.daemonKey });
     }
     // Long-poll until complete relays the credential or the nonce TTL elapses.
     const waitMs = Math.max(0, entry.expiresAt - now());
@@ -1591,7 +1583,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
     if (daemonKey === null) {
       return reply.code(408).send({ error: 'registration timed out' });
     }
-    return reply.code(200).send({ daemonKey, ...withSecret });
+    return reply.code(200).send({ daemonKey });
   });
 
   return { nonceStore };
