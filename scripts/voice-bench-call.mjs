@@ -10,7 +10,7 @@
 
 import { randomUUID } from 'node:crypto';
 import {
-  AUDIO_NOTICE_CODES,
+  onCallOf,
   AudioSessionStartEvent,
   decodeAudio,
   encodeAudio,
@@ -98,7 +98,7 @@ export function dialCall({ mint, WebSocket, wsUrl, serverWsUrl, cred, chatId, on
           if (frame.type === 'audio.state' && frame.state !== 'connecting')
             line.acked(attempt, frame.sessionId);
           // A notice is shown and the call carries on; any other error ends it (as on every surface).
-          if (frame.type === 'audio.error' && !AUDIO_NOTICE_CODES.has(frame.code))
+          if (frame.type === 'audio.error' && onCallOf(frame.code) === 'ends')
             line.fail(attempt, `audio.error ${frame.code}: ${frame.message}`);
           onEvent(frame);
           settle();
