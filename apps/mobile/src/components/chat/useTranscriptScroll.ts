@@ -297,7 +297,10 @@ export function useTranscriptScroll({
       return;
     }
     if (tryJump()) return;
-    if (followRef.current && !answerInputFocusedRef.current) scrollToNewest(false);
+    // The finger owns the offset mid-drag: a pin now would undo each upward drag before it clears the slop.
+    if (followRef.current && !draggingRef.current && !answerInputFocusedRef.current) {
+      scrollToNewest(false);
+    }
   }, [chatId, scrollToNewest, armSettleTimer, tryJump]);
 
   const onScroll = React.useCallback(
