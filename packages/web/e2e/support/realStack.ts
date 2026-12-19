@@ -108,7 +108,8 @@ export async function startRealStack(): Promise<RealStack> {
       } as WireEvent);
       for (let seq = 0; seq < count; seq++) harness.link.send(message(chatId, seq));
       // The server has committed the last entry once a surface can read it.
-      const probe = await harness.connectSurface(`seed-probe-${chatId}`);
+      let probe = await harness.connectSurface(`seed-probe-${chatId}`);
+      let probes = 0;
       try {
         const deadline = Date.now() + 60_000;
         let last: number | undefined;
@@ -119,12 +120,24 @@ export async function startRealStack(): Promise<RealStack> {
           // A request made before the server has taken the chat in can go
           // unanswered: ask again until the deadline, which still fails loudly.
           const reply = probe.waitFor('chat.history', undefined, 5000);
-          probe.send({
-            type: 'chat.history_request',
-            requestId: 'seed',
-            chatId,
-            limit: 1,
-          } as never);
+          try {
+            probe.send({
+              type: 'chat.history_request',
+              requestId: 'seed',
+              chatId,
+              limit: 1,
+            } as never);
+          } catch (e) {
+            // The server drops a surface that falls too far behind the live
+            // entries while it is still taking the seed in (1013 'too far
+            // behind'). That is the probe, not the seed: reconnect it and ask
+            // again, until the deadline, which still fails loudly.
+            reply.catch(() => undefined);
+            if (Date.now() > deadline) throw e;
+            await probe.close().catch(() => undefined);
+            probe = await harness.connectSurface(`seed-probe-${chatId}-${++probes}`);
+            continue;
+          }
           const page = await reply.catch((e: unknown) => {
             if (Date.now() > deadline) {
               throw new Error(
