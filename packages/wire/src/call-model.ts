@@ -97,6 +97,9 @@ export type CallOp = z.infer<typeof CallOp>;
  *
  * - `start`: `chatId` and `kind`. On a chat that has a call, it moves that call.
  * - `end`, `move`, `resume`, `accept`: `callId`.
+ * - `move` with a `chatId` also carries the call on to that chat: a call the sender holds moves chats
+ *   where it is; a call another surface holds moves here and to that chat in one step. A host that
+ *   predates `chatId` on a move only moves the call here.
  * - `pause`: `callId` and `pauseReason`.
  */
 export const CallCommandEvent = z

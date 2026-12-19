@@ -67,6 +67,43 @@ describe('commands', () => {
     ]);
   });
 
+  test('a switch moves a call another device holds here and on to the new chat, carrying nothing of the old one', () => {
+    const { calls, emitted, closed } = build({ unspoken: { 'call-1': 'old words' } });
+    calls.command(cmd({ op: 'start', chatId: 'c1', kind: 'direct' }));
+    calls.directReading('call-1', 'web', { seq: 7, offset: 52 });
+    calls.command(
+      cmd({
+        op: 'move',
+        callId: 'call-1',
+        chatId: 'c2',
+        surfaceId: 'phone',
+        surfaceKind: 'mobile',
+      }),
+    );
+    expect(emitted.at(-1)).toMatchObject({ chatId: 'c2', surfaceId: 'phone', state: 'connecting' });
+    expect(emitted.at(-1)!.readFrom).toBeUndefined();
+    expect(closed).toEqual([]);
+  });
+
+  test('a switch to a chat that is on a call already, or from the holder itself, changes nothing', () => {
+    const { calls, emitted } = build();
+    calls.command(cmd({ op: 'start', chatId: 'c1' }));
+    calls.command(cmd({ op: 'start', chatId: 'c2', surfaceId: 'phone', surfaceKind: 'mobile' }));
+    const before = emitted.length;
+    calls.command(
+      cmd({
+        op: 'move',
+        callId: 'call-1',
+        chatId: 'c2',
+        surfaceId: 'phone',
+        surfaceKind: 'mobile',
+      }),
+    );
+    calls.command(cmd({ op: 'move', callId: 'call-1', chatId: 'c3' }));
+    expect(emitted.length).toBe(before);
+    expect(calls.snapshot().find((r) => r.callId === 'call-1')!.chatId).toBe('c1');
+  });
+
   test('a direct call moved to another device carries where its old device would have read on from', () => {
     const { calls, emitted } = build();
     calls.command(cmd({ op: 'start', chatId: 'c1', kind: 'direct' }));

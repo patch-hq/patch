@@ -13,7 +13,7 @@ import {
   SquareTerminal,
 } from 'lucide-react';
 import { SPECIAL_THREAD_IDS, headerPill } from '@patch/wire';
-import { toggleRef, openRef } from '../lib/open.js';
+import { toggleRef, openRef, openPath } from '../lib/open.js';
 import { shortcutTitle, useActionGlyphs } from '../lib/shortcuts.js';
 import { findTab } from '../model/select.js';
 import type { Ref } from '../model/types.js';
@@ -21,7 +21,9 @@ import { useLayoutStore } from '../stores/layoutStore.js';
 import { useExperimental } from '../stores/preferencesStore.js';
 import type { ChatRow } from '../stores/types.js';
 import { isSpecialThread, toggleArchive, useChatMenu } from './chatActions.js';
+import { CallButton } from './composer/CallControls.js';
 import { ContextMenu, useContextMenu } from './ContextMenu.js';
+import { usePresenceStore } from '../stores/presenceStore.js';
 import { ReachSwitch } from './ReachSwitch.js';
 import { ChatChips } from './chips/ChatChips.js';
 
@@ -64,6 +66,8 @@ export function ChatBar({ row }: { row: ChatRow }): JSX.Element {
   const pill = headerPill(row.chatStatus);
   const archived = row.status === 'archived';
   const more = useContextMenu();
+  const voiceDisabled =
+    usePresenceStore((s) => s.connection) !== 'connected' || !usePresenceStore((s) => s.hostOnline);
   const { items, dialogs, editGoal } = useChatMenu(row);
   return (
     <header className="chat-bar" data-testid="chat-head">
@@ -90,6 +94,14 @@ export function ChatBar({ row }: { row: ChatRow }): JSX.Element {
         </>
       ) : null}
       <div className="chat-bar-actions" data-testid="chat-head-actions">
+        <span className="chat-bar-call">
+          <CallButton
+            chatId={chatId}
+            iconSize={ICON}
+            voiceDisabled={voiceDisabled}
+            onOpenVoiceSettings={() => openPath('/settings/voice')}
+          />
+        </span>
         {filesOn ? (
           <ToolButton
             tabRef={{ kind: 'files', chatId }}

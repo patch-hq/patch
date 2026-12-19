@@ -88,7 +88,6 @@ export function chatKebabItems(chatId: string, state: ChatMenuState): KebabItem[
   }).filter((i) => ON_PHONE.has(i.id));
   const opens = new Set<ChatMenuItemId>(['tools', 'threads']);
   const items: KebabItem[] = [
-    { id: 'call', label: 'Call', section: 'talk' },
     { id: 'read-all', label: 'Read aloud', section: 'talk', selected: state.readAll ?? false },
     { id: 'new-chat', label: 'New chat', section: 'open' },
   ];

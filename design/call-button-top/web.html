@@ -1,0 +1,51 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Call button in the chat bar — web and desktop</title>
+<style>
+:root{--bg-app:#f2f0ea;--bg-panel:#faf8f3;--bg-elevated:#fff;--bg-soft:#f4f2eb;--ink:#1b1813;--ink-2:#423b32;--ink-3:#645c50;--line:#ddd6c6;--accent:#46802f;--accent-soft:#cfddc1;--on-accent:#fff}
+*{box-sizing:border-box}body{margin:0;padding:24px;background:#e8e4d9;font:15px "Figtree Variable",Figtree,system-ui,sans-serif;color:var(--ink)}
+h2{font-size:13px;text-transform:uppercase;letter-spacing:.05em;color:var(--ink-3);margin:24px 0 8px;font-weight:600}
+.win{width:960px;background:var(--bg-panel);border:1px solid var(--line);border-radius:10px;overflow:hidden;position:relative}
+.titlebar{height:38px;display:flex;align-items:center;padding:0 14px;gap:8px;background:var(--bg-app);border-bottom:1px solid var(--line);-webkit-app-region:drag}
+.lights{display:flex;gap:8px}.lights i{width:12px;height:12px;border-radius:50%;background:#c9c2b2;display:block}
+.tabs{display:flex;gap:2px;padding:0 0 0 80px;height:38px;align-items:flex-end;background:var(--bg-app)}
+.tab{padding:8px 16px;border-radius:8px 8px 0 0;color:var(--ink-3);font-size:14px}.tab.on{background:var(--bg-panel);color:var(--ink)}
+.bar{display:flex;align-items:center;gap:12px;min-height:44px;padding:0 12px 0 20px;border-bottom:1px solid var(--line)}
+.chip{color:var(--ink-3);font-size:14px}
+.actions{margin-left:auto;display:flex;gap:2px;align-items:center}
+.ha{width:32px;height:32px;display:grid;place-items:center;border-radius:6px;color:var(--ink-3);border:1px solid transparent;background:transparent}
+.ha svg{width:18px;height:18px}
+.ha.live{background:var(--accent);color:var(--on-accent);border-color:var(--accent);box-shadow:0 0 0 4px var(--accent-soft)}
+.strip{padding:6px 20px;font-size:14px;color:var(--ink-2);background:var(--bg-soft);border-bottom:1px solid var(--line)}
+.body{height:120px;padding:20px;color:var(--ink-3)}
+.composer{margin:0 20px 16px;height:44px;border:1px solid var(--line);border-radius:10px;background:#fff;display:flex;align-items:center;padding:0 14px;color:var(--ink-3)}
+.menu{position:absolute;right:56px;top:112px;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.12);padding:6px;min-width:190px;font-size:14px}
+.menu div{padding:8px 10px;border-radius:6px}.menu div:first-child{background:var(--bg-soft)}
+.cap{font-size:13px;color:var(--ink-3);margin:0 0 6px}
+</style></head><body>
+<svg width="0" height="0" style="position:absolute"><symbol id="ph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/></symbol>
+<symbol id="ar" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8M10 12h4"/></symbol>
+<symbol id="mo" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></symbol></svg>
+
+<h2>Idle: call sits first in the bar's actions, before Archive and ⋯</h2>
+<div class="win" id="idle"><div class="titlebar"><div class="lights"><i></i><i></i><i></i></div></div>
+<div class="tabs"><span class="tab on">Fix the sync bug</span><span class="tab">Trip planner</span></div>
+<div class="bar"><span class="chip">proj · work mac</span><div class="actions"><span class="ha"><svg><use href="#ph"/></svg></span><span class="ha"><svg><use href="#ar"/></svg></span><span class="ha"><svg><use href="#mo"/></svg></span></div></div>
+<div class="body">Transcript</div><div class="composer">Message</div></div>
+
+<h2>Live on this chat: lit, a press ends the call</h2>
+<div class="win"><div class="titlebar"><div class="lights"><i></i><i></i><i></i></div></div>
+<div class="tabs"><span class="tab on">Fix the sync bug</span><span class="tab">Trip planner</span></div>
+<div class="bar"><span class="chip">proj · work mac</span><div class="actions"><span class="ha live"><svg><use href="#ph"/></svg></span><span class="ha"><svg><use href="#ar"/></svg></span><span class="ha"><svg><use href="#mo"/></svg></span></div></div>
+<div class="body">Transcript</div><div class="composer">Message</div></div>
+
+<h2>Call live on another chat: not lit; a press switches the call here</h2>
+<div class="win"><div class="titlebar"><div class="lights"><i></i><i></i><i></i></div></div>
+<div class="tabs"><span class="tab on">Fix the sync bug</span><span class="tab">Trip planner</span></div>
+<div class="bar"><span class="chip">proj · work mac</span><div class="actions"><span class="ha" title="Switch the call here"><svg><use href="#ph"/></svg></span><span class="ha"><svg><use href="#ar"/></svg></span><span class="ha"><svg><use href="#mo"/></svg></span></div></div>
+<div class="body">Transcript</div><div class="composer">Message</div></div>
+
+<h2>Right-click: Call, Video call, Hands-free, Voice settings</h2>
+<div class="win" style="height:300px"><div class="titlebar"><div class="lights"><i></i><i></i><i></i></div></div>
+<div class="tabs"><span class="tab on">Fix the sync bug</span><span class="tab">Trip planner</span></div>
+<div class="bar"><span class="chip">proj · work mac</span><div class="actions"><span class="ha" style="background:var(--bg-soft);color:var(--ink)"><svg><use href="#ph"/></svg></span><span class="ha"><svg><use href="#ar"/></svg></span><span class="ha"><svg><use href="#mo"/></svg></span></div></div>
+<div class="menu" style="right:auto;left:790px"><div>Call</div><div>Video call</div><div>Hands-free</div><div>Voice settings</div></div></div>
+</body></html>

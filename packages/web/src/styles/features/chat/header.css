@@ -16,6 +16,23 @@
   gap: 2px;
   margin-left: auto;
 }
+.chat-bar-call {
+  display: inline-flex;
+}
+/* The call button reads as a header action: quiet icon, 32px; lit while the call is on this chat. */
+.chat-bar-call .call-btn:not(.live) {
+  background: transparent;
+  border-color: transparent;
+  color: var(--ink-3);
+}
+.chat-bar-call .call-btn:not(.live):hover:not(:disabled) {
+  background: var(--bg-soft);
+  color: var(--ink);
+}
+.chat-bar-call .call-btn {
+  width: 32px;
+  height: 32px;
+}
 .chat-drop-hint {
   position: absolute;
   inset: 0;

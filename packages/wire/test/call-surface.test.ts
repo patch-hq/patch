@@ -101,6 +101,27 @@ describe('CallSurface', () => {
     expect(sent.at(-1)).toEqual({ op: 'resume', callId: 'c1' });
   });
 
+  it('switchTo carries the call this surface holds, or one another surface holds, on to the chat', () => {
+    const { surface, sent } = rig();
+    surface.apply({ record: record() });
+    expect(surface.switchTo('chat')).toBe(false);
+    expect(surface.switchTo('other')).toBe(true);
+    expect(sent).toEqual([{ op: 'move', callId: 'c1', chatId: 'other' }]);
+    const elsewhere = rig();
+    elsewhere.surface.apply({ record: record({ surfaceId: 'you' }) });
+    expect(elsewhere.surface.switchTo('other')).toBe(true);
+    expect(elsewhere.sent).toEqual([{ op: 'move', callId: 'c1', chatId: 'other' }]);
+  });
+
+  it('switchTo asks nothing when there is no live call, or the call is paused', () => {
+    const none = rig();
+    expect(none.surface.switchTo('chat')).toBe(false);
+    const paused = rig();
+    paused.surface.apply({ record: record({ state: 'paused' }) });
+    expect(paused.surface.switchTo('other')).toBe(false);
+    expect(paused.sent).toEqual([]);
+  });
+
   it('reports a call taken from it, and a call that has started ringing for it', () => {
     const { surface, store, sent } = rig();
     expect(surface.apply({ record: record() })).toEqual({ lostCall: false, rang: false });

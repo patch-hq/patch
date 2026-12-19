@@ -218,7 +218,7 @@ export class CallRegistry {
         // Ending a call that is still ringing is declining it (spec/09 § `patch_call`).
         return this.end(record.callId, record.state === 'ringing' ? 'declined' : 'ended_by_user');
       case 'move':
-        return this.hold(record, cmd);
+        return cmd.chatId === undefined ? this.hold(record, cmd) : this.switchHere(record, cmd);
       case 'accept':
         if (record.state === 'ringing') this.hold(record, cmd);
         return;
@@ -300,6 +300,27 @@ export class CallRegistry {
     this.o.store.save(this.snapshot());
     this.o.emit({ type: 'call.record', record });
     return record;
+  }
+
+  /**
+   * A call another surface holds, moved to the sender and on to `cmd.chatId` in one step
+   * (spec/07 § A call stays on its chat). The old chat's unsaid words and reading place mean
+   * nothing on the new one, so neither is carried. A call the sender holds already is moved by
+   * `ChatVoice.moveCall`, which owns its live session.
+   */
+  private switchHere(record: CallRecord, cmd: CallCommandEvent): void {
+    if (cmd.chatId === undefined) throw new Error('a switch needs a chatId');
+    if (record.surfaceId === cmd.surfaceId) throw new Error('the sender holds the call already');
+    if (cmd.chatId === record.chatId) return this.hold(record, cmd);
+    if (this.onChat(cmd.chatId) !== undefined) throw new Error('the chat is on a call already');
+    this.hold(record, cmd);
+    this.unspoken.delete(record.callId);
+    this.readings.delete(record.callId);
+    const held = this.records.get(record.callId);
+    if (held === undefined) return;
+    const { readFrom: _r, ...rest } = held;
+    this.records.set(held.callId, rest);
+    this.change(rest, rest.state, { chatId: cmd.chatId });
   }
 
   /** Put the call in the sending surface's hands: whoever held it is hung up on. */

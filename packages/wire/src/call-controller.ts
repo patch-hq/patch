@@ -7,6 +7,7 @@ import type { CallRequest } from './call-command.js';
 import { CallLine, type CallLineClock } from './call-line.js';
 import {
   heldBy,
+  remoteCallsOf,
   ringingFor,
   takesCallFrom,
   type CallRecord,
@@ -144,6 +145,22 @@ export class CallSurface {
 
   request(request: CallRequest): void {
     this.o.commands.request(request);
+  }
+
+  /**
+   * Carry a live call on to `chatId` on this surface (spec/07 § A call stays on its chat): the one
+   * this surface holds, else one another surface holds. False when there is no such call, or it is
+   * on `chatId` already or paused (a paused call holds no line to move), and nothing was asked.
+   */
+  switchTo(chatId: string): boolean {
+    const me = this.id();
+    if (me === null) return false;
+    const set = this.o.store().calls;
+    const held = this.held();
+    const call = held ?? remoteCallsOf(set, me)[0];
+    if (call === undefined || call.chatId === chatId || call.state === 'paused') return false;
+    this.request({ op: 'move', callId: call.callId, chatId });
+    return true;
   }
 
   /** End the call this surface holds: asked of the host, and over here at once. */

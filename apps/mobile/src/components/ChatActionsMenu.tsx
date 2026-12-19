@@ -4,8 +4,7 @@
 // plain heading, puts Previous / Next in a low row at the bottom, and owns what
 // each item does:
 //
-// - Call starts a call in the account's call mode; hands-free and the camera
-//   are switched on the call strip once it is running.
+// - The call control is not here: it is the header's own button (ChatCallButton).
 // - Read aloud turns read-everything on or off for this device (ticked when on).
 // - New chat opens the type-first new-chat screen already set to THIS chat's
 //   folder on THIS chat's host. Nothing is created until the first send.
@@ -29,7 +28,6 @@ import { CHAT_MENU_ICONS } from './chatMenuIcons';
 import { chatKebabItems, KEBAB_HEADINGS, openNewChatHere } from '../lib/chatActions';
 import { docsRoute } from '../lib/docEditor';
 import { clearContext, toggleDisabled } from '../lib/chatMeta';
-import { startCall } from '../lib/voiceCall';
 import { toggleReach } from '../lib/reach';
 import { useSettingsStore } from '../stores/settingsStore';
 import { useReadAloud } from '../lib/readAloud';
@@ -46,7 +44,6 @@ import { showGoalEditor } from './goal/GoalEditorSheet';
 
 /** Items whose test handles predate the grouped menu. */
 const TEST_IDS: Readonly<Record<string, string>> = {
-  call: 'call-menu-call',
   'manager-settings': 'chat-manager-settings',
   'auto-notify': 'reach-switch',
 };
@@ -137,9 +134,6 @@ export function ChatActionsMenu({
         if (target) router.replace(`/chats/${target}` as Href);
         return;
       }
-      case 'call':
-        void startCall(chatId);
-        return;
       case 'manager-settings':
         router.push('/settings/manager' as Href);
         return;
