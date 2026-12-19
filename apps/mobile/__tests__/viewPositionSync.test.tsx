@@ -160,7 +160,7 @@ describe('ViewPositionSync', () => {
     expect(readLog()[0]).toMatchObject({
       outcome: 'applied',
       via: 'socket',
-      from: 'your computer',
+      from: 'the desktop app',
     });
   });
 
