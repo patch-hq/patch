@@ -16,9 +16,7 @@ import React from 'react';
 import { ActivityIndicator, Pressable, Text, View, type ViewInstance } from 'react-native';
 import { useRouter } from 'expo-router';
 import {
-  Cable,
   Ear,
-  Headphones,
   Mic,
   MicOff,
   Pause,
@@ -26,9 +24,7 @@ import {
   Play,
   RotateCw,
   SwitchCamera,
-  Smartphone,
   Video,
-  Volume2,
   type LucideIcon,
 } from 'lucide-react-native';
 import {
@@ -40,8 +36,9 @@ import {
 } from '@patch/wire/call-bar';
 import { callElapsedMs } from '@patch/wire/audio';
 import { errorCopy } from '@patch/wire';
-import { useVoiceStore, type CallOutput } from '../stores/voiceStore';
-import { AnchoredMenu, type MenuAnchor } from './AnchoredMenu';
+import { useVoiceStore } from '../stores/voiceStore';
+import type { MenuAnchor } from './AnchoredMenu';
+import { CallOutputMenu, OUTPUT_ICON, outputLabel, useCurrentCallOutput } from './CallOutputMenu';
 import { useChatStore } from '../stores/chatStore';
 import { useUiStore } from '../stores/uiStore';
 import {
@@ -51,7 +48,6 @@ import {
   retryVoiceCall,
   setCallMode,
   setCallMuted,
-  selectCallOutput,
 } from '../lib/voiceCall';
 import { useExperimental } from '../stores/settingsStore';
 import { callVideoSupport, flipCallCamera, startCallCamera, stopCallVideo } from '../lib/callVideo';
@@ -64,19 +60,6 @@ import { StatusIcon, useNow } from './CallParts';
 const BUTTON = 32;
 
 type Look = 'plain' | 'on' | 'open' | 'muted' | 'end';
-
-const OUTPUT_ICON: Record<CallOutput['kind'], LucideIcon> = {
-  earpiece: Smartphone,
-  speaker: Volume2,
-  bluetooth: Headphones,
-  wired: Cable,
-  other: Volume2,
-};
-
-/** What the output is called in the menu: the phone's own two by role, any other by the name Android gives it. */
-function outputLabel(o: CallOutput): string {
-  return o.kind === 'earpiece' ? 'Phone' : o.kind === 'speaker' ? 'Speaker' : o.name;
-}
 
 function Round({
   testID,
@@ -142,7 +125,6 @@ export function CallStrip(): React.ReactElement | null {
   const { pathname } = useCurrentRoute();
   const session = useVoiceStore((s) => s.activeSession);
   const muted = useVoiceStore((s) => s.callMuted);
-  const outputs = useVoiceStore((s) => s.callOutputs);
   const outputPending = useVoiceStore((s) => s.callOutputPending) !== null;
   const outputButton = React.useRef<ViewInstance>(null);
   const [outputMenu, setOutputMenu] = React.useState<MenuAnchor | null>(null);
@@ -185,7 +167,7 @@ export function CallStrip(): React.ReactElement | null {
   const warningText = warning === null ? null : costWarningText(warning);
   const textStyle = { fontFamily: fonts.bodyMedium, fontSize: 15 } as const;
   const camera = video !== null || callVideoSupport().supported;
-  const current = outputs?.outputs.find((o) => o.id === outputs.current) ?? null;
+  const current = useCurrentCallOutput();
 
   return (
     <View
@@ -394,21 +376,7 @@ export function CallStrip(): React.ReactElement | null {
           {warningText}
         </Text>
       ) : null}
-      {outputs !== null && outputMenu !== null ? (
-        <AnchoredMenu
-          visible
-          anchorTo={outputMenu}
-          onDismiss={() => setOutputMenu(null)}
-          onSelect={selectCallOutput}
-          items={outputs.outputs.map((o) => ({
-            id: o.id,
-            label: outputLabel(o),
-            icon: OUTPUT_ICON[o.kind],
-            selected: o.id === outputs.current,
-            testID: `call-output-option-${o.id}`,
-          }))}
-        />
-      ) : null}
+      <CallOutputMenu anchor={outputMenu} onDismiss={() => setOutputMenu(null)} />
       {detailOpen ? (
         <View
           testID="call-details"
