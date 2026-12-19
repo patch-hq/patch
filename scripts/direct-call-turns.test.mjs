@@ -70,3 +70,21 @@ test('names the newest call unless one is asked for, and fails on no log', () =>
   assert.match(run(two, { call: 'c1' }), /^call c1/);
   assert.throws(() => run('nothing'), /no direct call timing lines/);
 });
+
+test('keeps the turns of a device that took the call over apart, and reads the web trace prefix', () => {
+  const rows = [
+    ['mobile', 1000, 'u1 speech started (vad 0.90)'],
+    ['mobile', 1600, 'u1 turn check 0.95 (finished at 0.5) after 1.0s, took 100ms: sent'],
+    ['web', 9000, 'timing u1 speech started (vad 0.80)'],
+    ['web', 9600, 'timing u1 turn check 0.90 (finished at 0.5) after 1.0s, took 100ms: sent'],
+  ];
+  const text = rows
+    .map(([surfaceKind, at, line]) =>
+      JSON.stringify({ callId: 'c', surfaceKind, at, msg: `direct call timing: ${line}` }),
+    )
+    .join('\n');
+  const { turns } = analyse(buildTurns(parseLines(text)));
+  assert.equal(turns.length, 2);
+  assert.ok(turns.every((t) => t.endedBy === 'smart-turn'));
+  assert.match(run(text), /2\.u1/);
+});
