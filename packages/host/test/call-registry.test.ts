@@ -190,6 +190,18 @@ describe('commands', () => {
     expect(calls.directCallOn('c2')).toBeUndefined();
   });
 
+  test('a paused direct call is still found on its chat, so it can be ended or moved to another chat', () => {
+    const { calls, emitted } = build();
+    calls.command(cmd({ op: 'start', chatId: 'c1', kind: 'direct' }));
+    calls.directLive('call-1');
+    calls.command(cmd({ op: 'pause', callId: 'call-1', pauseReason: 'button' }));
+    expect(calls.directCallOn('c1')).toBe('call-1');
+    calls.chatSwitched('call-1', 'c2');
+    expect(emitted.at(-1)).toMatchObject({ state: 'paused', chatId: 'c2', pauseReason: 'button' });
+    expect(calls.directCallOn('c1')).toBeUndefined();
+    expect(calls.directCallOn('c2')).toBe('call-1');
+  });
+
   test('pause closes the session, keeps the call, and resume puts it back to connecting', () => {
     const { calls, closed } = build();
     calls.command(cmd({ op: 'start', chatId: 'c1' }));

@@ -5,7 +5,7 @@
 
 import { describe, it, expect, afterEach } from 'vitest';
 import type { CallRecord } from '@patch/wire';
-import type { WireTestClient } from '@patch/wire/test-client';
+import { WireTestClient } from '@patch/wire/test-client';
 import { startHarness, until, type E2EHarness } from './harness.js';
 
 let h: E2EHarness | undefined;
@@ -156,6 +156,90 @@ describe('e2e: calls', () => {
     });
     await a.close();
     await b.close();
+  });
+
+  it('tells every surface a direct call went live, switched chat, paused, resumed and ended', async () => {
+    const { a, b, chatId, command, host } = await setup();
+    const seen: string[] = [];
+    b.on('call.record', (e) => seen.push(`${e.record.state}@${e.record.chatId}`));
+    const started = nextRecord(b, 'connecting');
+    command(a, { op: 'start', chatId, kind: 'direct' });
+    const call = await started;
+    host.calls.directLive(call.callId);
+    host.calls.chatSwitched(call.callId, 'other-chat');
+    const paused = nextRecord(b, 'paused', call.callId);
+    command(a, { op: 'pause', callId: call.callId, pauseReason: 'button' });
+    await paused;
+    host.calls.chatSwitched(call.callId, 'third-chat');
+    const resumed = nextRecord(b, 'connecting', call.callId);
+    command(a, { op: 'resume', callId: call.callId });
+    await resumed;
+    host.calls.directLive(call.callId);
+    const ended = nextRecord(b, 'ended', call.callId);
+    command(a, { op: 'end', callId: call.callId });
+    await ended;
+    expect(seen).toEqual([
+      `connecting@${chatId}`,
+      `live@${chatId}`,
+      'live@other-chat',
+      'paused@other-chat',
+      'paused@third-chat',
+      'connecting@third-chat',
+      'live@third-chat',
+      'ended@third-chat',
+    ]);
+    await a.close();
+    await b.close();
+  });
+
+  it('keeps surfaces right when the host link drops and returns mid-call', async () => {
+    const { a, b, chatId, command, host } = await setup();
+    const started = nextRecord(b, 'connecting');
+    command(a, { op: 'start', chatId, kind: 'direct' });
+    const call = await started;
+    host.calls.directLive(call.callId);
+    await nextRecord(b, 'live', call.callId);
+    const lost = b.waitFor(
+      'call.set',
+      (e) => e.records.some((r) => r.callId === call.callId && r.state === 'lost'),
+      4000,
+    );
+    host.dropHostLink();
+    await lost;
+    const back = b.waitFor(
+      'call.set',
+      (e) => e.records.some((r) => r.callId === call.callId && r.state === 'live'),
+      8000,
+    );
+    await host.waitHostOnline(8000);
+    await back;
+    host.calls.chatSwitched(call.callId, 'other-chat');
+    expect((await nextRecord(b, 'live', call.callId)).chatId).toBe('other-chat');
+    command(a, { op: 'end', callId: call.callId });
+    await nextRecord(b, 'ended', call.callId);
+    await a.close();
+    await b.close();
+  });
+
+  it('tells a surface that connects mid-call the call as it now is', async () => {
+    const { a, chatId, command, host } = await setup();
+    const started = nextRecord(a, 'connecting');
+    command(a, { op: 'start', chatId, kind: 'direct' });
+    const call = await started;
+    host.calls.chatSwitched(call.callId, 'other-chat');
+    const late = new WireTestClient({
+      url: `${host.wsUrl}/ws`,
+      clientType: 'surface-web',
+      auth: await host.mintSurface('srf-call-late'),
+    });
+    const told = late.waitFor('call.set', undefined, 4000);
+    await late.connect();
+    const set = await told;
+    expect(set.records.find((r) => r.callId === call.callId)).toMatchObject({
+      chatId: 'other-chat',
+    });
+    await a.close();
+    await late.close();
   });
 
   describe('an agent calling', () => {

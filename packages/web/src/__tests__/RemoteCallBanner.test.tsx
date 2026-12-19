@@ -7,6 +7,7 @@ import { render, screen, fireEvent, act } from '@testing-library/react';
 import { RemoteCallBanner } from '../components/RemoteCallBanner.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { callCommands } from '../lib/callCommands.js';
+import { api } from '../api/rest.js';
 import { SPECIAL_THREAD_IDS } from '@patch/wire';
 import { clearCalls, reviseCall, seedCall, signInAsSelf } from './helpers/calls.js';
 
@@ -25,9 +26,48 @@ describe('RemoteCallBanner', () => {
   it('is hidden with no remote call, and shows device and chat when there is one', () => {
     render(<RemoteCallBanner />);
     expect(screen.queryByTestId('remote-call')).toBeNull();
+    useChatStore.setState({
+      chats: { ...useChatStore.getState().chats, c1: { name: null } as never },
+    });
     act(() => void seedCall('c1', onPhone));
     expect(screen.getByTestId('remote-call').textContent).toContain('your phone');
     expect(screen.getByTestId('remote-call').textContent).toContain('New chat');
+  });
+
+  it('says when the call is paused or has lost its line, not only that it is in progress', () => {
+    render(<RemoteCallBanner />);
+    let record!: ReturnType<typeof seedCall>;
+    act(() => void (record = seedCall('c1', onPhone)));
+    expect(screen.getByTestId('remote-call').textContent).toContain('Call in progress');
+    act(() => void (record = reviseCall(record, { state: 'paused', pauseReason: 'button' })));
+    expect(screen.getByTestId('remote-call').textContent).toContain('Call paused');
+    act(() => void (record = reviseCall(record, { state: 'lost' })));
+    expect(screen.getByTestId('remote-call').textContent).toContain('Call lost contact');
+    act(() => void reviseCall(record, { state: 'live' }));
+    expect(screen.getByTestId('remote-call').textContent).toContain('Call in progress');
+  });
+
+  it('follows a switch of chat, looking up a chat the roster leaves out instead of naming it wrongly', async () => {
+    const getChat = vi.spyOn(api, 'getChat').mockResolvedValue({
+      chatId: 'snoozed',
+      name: 'Boiler quote',
+      folder: '/f',
+      status: 'active',
+    } as never);
+    useChatStore.setState({
+      hydrated: true,
+      chats: { ...useChatStore.getState().chats, c1: { name: 'Garden plan' } as never },
+    });
+    render(<RemoteCallBanner />);
+    let record!: ReturnType<typeof seedCall>;
+    act(() => void (record = seedCall('c1', onPhone)));
+    expect(screen.getByTestId('remote-call').textContent).toContain('Garden plan');
+    act(() => void reviseCall(record, { chatId: 'snoozed' }));
+    expect(screen.getByTestId('remote-call').textContent).not.toContain('Garden plan');
+    expect(screen.getByTestId('remote-call').textContent).not.toContain('New chat');
+    await act(async () => {});
+    expect(getChat).toHaveBeenCalledWith('snoozed');
+    expect(screen.getByTestId('remote-call').textContent).toContain('Boiler quote');
   });
 
   it('names the chat the way the sidebar does: Manager for the manager thread, markdown stripped', () => {
