@@ -568,6 +568,7 @@ async function openLine(spec: Spec, holdAudio: HoldAudio): Promise<void> {
   }
   devLog('call', 'listening', { output: useVoiceStore.getState().callOutputs?.current });
   useVoiceStore.getState().setCallPhase('listening');
+  useVoiceStore.getState().clearCallSwitchedTo();
   void playCallSound('connected');
 }
 

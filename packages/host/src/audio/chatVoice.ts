@@ -115,7 +115,7 @@ export interface ChatVoice {
    * agent's own switch chat does, and tells the voice agent where it is now.
    * `open` is false when no call is open on `fromChatId`.
    */
-  moveCall(fromChatId: string, chat: string): Promise<MoveCallOutcome>;
+  moveCall(fromChatId: string, chat: string, message?: string): Promise<MoveCallOutcome>;
   /**
    * End the call open on a chat as the agent ending it (`patch_end_call`): an app call held by this
    * host's audio server, or a direct call, whose line is on its device and which ends by its record.
@@ -704,11 +704,12 @@ export function createChatVoice(deps: {
       deps.endCall(sessionId);
     },
 
-    async switchChat(sessionId, fromChatId, chat): Promise<SwitchOutcome> {
+    async switchChat(sessionId, fromChatId, chat, message): Promise<SwitchOutcome> {
       if (!deps.retargetCall) throw new Error('this host cannot move a call to another chat');
       const outcome = await switchTarget(fromChatId, chat);
       if (!outcome.ok) return outcome;
       deps.retargetCall(sessionId, outcome.chatId);
+      recordSwitch(fromChatId, outcome, message);
       logger.info(
         { sessionId, from: fromChatId, to: outcome.chatId },
         'voice: the call moved to another chat',
@@ -716,6 +717,41 @@ export function createChatVoice(deps: {
       return outcome;
     },
   };
+
+  /**
+   * Tell both chats the call moved (spec/07 § Switching a call's chat): a call line in each, and
+   * the arriving chat's agent is told by a turn. With a note it is the user's own words, so the
+   * agent acts on them; without one it is a machine turn that only says where the call is now.
+   */
+  function recordSwitch(
+    fromChatId: string,
+    to: { chatId: string; name: string },
+    message: string | undefined,
+  ): void {
+    const fromName = chatLabel(fromChatId);
+    note(fromChatId, `Call switched to ${to.name}`);
+    note(to.chatId, `Call switched from ${fromName}`);
+    const said = message?.trim();
+    const told =
+      said !== undefined && said !== ''
+        ? `[call] The user's call switched here from "${fromName}". The user says: ${said}`
+        : `[call] The user's call switched here from "${fromName}".`;
+    daemon.pump
+      .sendInput({
+        chatId: to.chatId,
+        message: told,
+        localId: randomUUID(),
+        ...(said !== undefined && said !== ''
+          ? { fromUser: true }
+          : { origin: 'machine' as const }),
+      })
+      .catch((err: Error) =>
+        logger.error(
+          { chatId: to.chatId, err: err.message },
+          'voice: the chat the call switched to could not be told',
+        ),
+      );
+  }
 
   /**
    * Where a call switching chats goes (spec/07 § Switching a call's chat): the chat
@@ -891,7 +927,7 @@ export function createChatVoice(deps: {
       return true;
     },
 
-    async moveCall(fromChatId, chat): Promise<MoveCallOutcome> {
+    async moveCall(fromChatId, chat, message): Promise<MoveCallOutcome> {
       const [sessionId] = deps.openCallIdsOn(fromChatId);
       if (sessionId === undefined) {
         // A direct call has no session here: its record is changed, and the device
@@ -901,6 +937,7 @@ export function createChatVoice(deps: {
         const outcome = await switchTarget(fromChatId, chat);
         if (outcome.ok) {
           deps.switchDirectCall(callId, outcome.chatId);
+          recordSwitch(fromChatId, outcome, message);
           logger.info(
             { callId, from: fromChatId, to: outcome.chatId },
             'voice: the direct call moved to another chat',
@@ -908,7 +945,7 @@ export function createChatVoice(deps: {
         }
         return { open: true, outcome };
       }
-      const outcome = await link.switchChat(sessionId, fromChatId, chat);
+      const outcome = await link.switchChat(sessionId, fromChatId, chat, message);
       if (outcome.ok) {
         deps.sessionById?.(sessionId)?.pushMessage(switchedMessage(outcome.name, outcome.context));
       }

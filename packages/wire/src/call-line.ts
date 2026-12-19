@@ -35,6 +35,7 @@ import {
   type CallLogEntry,
   type CallStopReason,
 } from './audio.js';
+import { switchedWord } from './call-bar.js';
 
 /**
  * Delays between attempts to resume a dropped line; the last repeats until the
@@ -552,9 +553,12 @@ export function lineStatusText(line: {
   held?: boolean;
   reconnecting: boolean;
   connecting: boolean;
+  /** The chat the call just moved to, until it is ready to hear the user. */
+  switchedTo?: string | null;
 }): string | null {
   if (line.paused) return line.held === true ? 'On hold' : null;
   if (line.reconnecting) return 'Lost contact';
+  if (line.switchedTo != null) return switchedWord(line.switchedTo);
   if (line.connecting) return 'Connecting…';
   return null;
 }

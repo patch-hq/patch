@@ -434,6 +434,11 @@
   font-weight: 600;
   white-space: nowrap;
 }
+/* The one transient notice that carries a chat's name: it takes the room the name needs. */
+.cb-status[data-status^='Switched to'] {
+  width: auto;
+  max-width: 280px;
+}
 .cb-status-word {
   min-width: 0;
   overflow: hidden;

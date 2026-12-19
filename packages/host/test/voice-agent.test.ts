@@ -700,6 +700,31 @@ describe('VoiceAgentCall', () => {
     expect(answer).toContain('The call is now on the chat "Garden"');
     expect(answer).toContain('Chat: Garden');
   });
+
+  test('switch chat carries the note to the new chat, and nothing when there is none', async () => {
+    const switchChat = vi.fn(async () => ({
+      ok: true as const,
+      chatId: 'chat-2',
+      name: 'Manager',
+      context: 'Chat: Manager',
+    }));
+    const { link } = fakeVoiceAgentLink({ switchChat });
+    const { call } = makeCall(link);
+    await call.runTool('switch_chat', { chat: 'manager', message: 'the curtains are done' });
+    expect(switchChat).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.anything(),
+      'manager',
+      'the curtains are done',
+    );
+    await call.runTool('switch_chat', { chat: 'garden' });
+    expect(switchChat).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.anything(),
+      'garden',
+      undefined,
+    );
+  });
 });
 
 describe('relayPush', () => {

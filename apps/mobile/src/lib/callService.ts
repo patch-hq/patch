@@ -5,6 +5,7 @@
 
 import { formatCallCost, type LiveCallCost } from '@patch/wire/audio';
 import { lineStatusText } from '@patch/wire/call-line';
+import { callChatName } from './callStatus';
 import { syncCallSoundLoop } from './callSounds';
 import { devLog } from './devLog';
 import { headsetChange, waitForCallOutputs } from './callOutputs';
@@ -80,6 +81,13 @@ function serviceState(chatId: string): VoiceServiceState {
       held: st.callPaused === 'held',
       reconnecting: st.callReconnectingSince !== null,
       connecting: st.callPhase === 'connecting',
+      switchedTo:
+        st.callSwitchedTo === null
+          ? null
+          : callChatName(
+              st.callSwitchedTo.chatId,
+              useChatStore.getState().chats[st.callSwitchedTo.chatId],
+            ),
     }),
   };
 }

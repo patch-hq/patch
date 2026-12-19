@@ -6,6 +6,7 @@
 // This file is never imported by the production entry (main.tsx); Vite only
 // bundles it for dev-harness.html.
 
+import { startCallSwitchFollow } from './lib/callSwitchFollow.js';
 import { StrictMode, useEffect } from 'react';
 import { isLogged } from '@patch/wire/rows';
 import type { JSX } from 'react';
@@ -4646,6 +4647,8 @@ if (decodeSurfaceClaims() === null) {
     `h.${btoa(JSON.stringify({ surface_id: 'harness-self', surface_kind: 'web' }))}.s`,
   );
 }
+// The harness has no AppShell, so it follows a call's moves itself (spec/07 § Switching a call's chat).
+startCallSwitchFollow();
 let harnessCallRev = 1000;
 callCommands.request = (request) => {
   const me = callSurface.id() as string;

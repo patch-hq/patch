@@ -128,13 +128,17 @@
   },
   {
     "name": "switch_chat",
-    "description": "Move this call to another chat, when the user asks to talk to a different chat. Give the chat as the user named it, or its id. The call carries on there and that chat as it stands arrives as a message; answers still owed from this chat arrive as before, labelled with their chat. If the name fits no chat or several, the result says so: ask the user which.",
+    "description": "Move this call to another chat, when the user asks to talk to a different chat. Give the chat as the user named it, or its id. The call carries on there and that chat as it stands arrives as a message; answers still owed from this chat arrive as before, labelled with their chat. If the user wants the new chat told something (for example that a task is done), put it in message, written as the user would say it to that chat. If the name fits no chat or several, the result says so: ask the user which.",
     "schema": {
       "type": "object",
       "properties": {
         "chat": {
           "type": "string",
           "description": "The chat to move to, as the user named it, or its id."
+        },
+        "message": {
+          "type": "string",
+          "description": "Optional: what to tell the new chat as the call arrives, written as the user would say it to that chat; empty for nothing."
         }
       },
       "required": [

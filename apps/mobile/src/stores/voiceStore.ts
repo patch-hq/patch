@@ -3,6 +3,7 @@
 // established" and the overlay must surface that to the user.
 
 import { callFacts, type IncomingCall } from '@patch/wire/call-controller';
+import { SWITCH_NOTICE_MAX_MS } from '@patch/wire/call-bar';
 import { create } from 'zustand';
 import { pausedClock } from '@patch/wire/audio';
 import {
@@ -102,6 +103,11 @@ interface VoiceState {
   callError: string | null;
   /** Live call phase driven by the host `audio.state` frames (+ tts_end → listening). */
   callPhase: CallPhase;
+  /**
+   * The call moved to this chat and it is not yet ready to hear the user: the strip and the
+   * notification say `Switched to <chat>` until then (spec/07 § Switching a call's chat).
+   */
+  callSwitchedTo: { chatId: string; at: number } | null;
   /**
    * Where Android has the call's audio (spec/07 § The call is a phone call); null
    * until Android has said, and the call is still ringing until then. It belongs
@@ -206,6 +212,8 @@ interface VoiceState {
   setMuted(m: boolean): void;
   setError(msg: string | null): void;
   setCallPhase(p: CallPhase): void;
+  /** The chat the call moved to can hear the user now: the switch notice goes. */
+  clearCallSwitchedTo(): void;
   setCallOutputs(outputs: CallOutputs | null): void;
   setCallOutputPending(id: string | null): void;
   setCallMode(t: AudioSessionMode): void;
@@ -224,6 +232,7 @@ const PER_CALL = {
   callMuted: false,
   callError: null,
   callPhase: 'connecting' as CallPhase,
+  callSwitchedTo: null,
   callUnaddressed: null,
   callLive: '',
   callFollowUpUntil: null,
@@ -272,6 +281,10 @@ function viewOf(st: VoiceState, calls: CallSet, surfaceId: string | null): Parti
     },
     ...(fresh ? { ...PER_CALL, callProblem: null } : {}),
     callPhase: facts.connecting ? 'connecting' : base.callPhase,
+    callSwitchedTo:
+      !fresh && prev.chatId !== held.chatId
+        ? { chatId: held.chatId, at: Date.now() }
+        : base.callSwitchedTo,
     callReconnectingSince: facts.reconnecting ? (base.callReconnectingSince ?? Date.now()) : null,
     callPaused: paused,
     ...(paused !== null ? { callFollowUpUntil: null } : {}),
@@ -289,6 +302,22 @@ function viewOf(st: VoiceState, calls: CallSet, surfaceId: string | null): Parti
 
 export { callUpOnChat, remoteCallsOf } from '@patch/wire/call-model';
 
+/**
+ * The switch notice is bounded: whatever the new chat does, it goes after
+ * `SWITCH_NOTICE_MAX_MS`, so a call that never says it is ready cannot wear it forever.
+ */
+let expiring: object | null = null;
+function expireSwitchNotice(): void {
+  const notice = useVoiceStore.getState().callSwitchedTo;
+  if (notice === null || notice === expiring) return;
+  expiring = notice;
+  setTimeout(() => {
+    if (useVoiceStore.getState().callSwitchedTo === notice) {
+      useVoiceStore.getState().clearCallSwitchedTo();
+    }
+  }, SWITCH_NOTICE_MAX_MS);
+}
+
 export const useVoiceStore = create<VoiceState>((set) => ({
   incomingCall: null,
   activeSession: null,
@@ -302,6 +331,7 @@ export const useVoiceStore = create<VoiceState>((set) => ({
   callMuted: false,
   callError: null,
   callPhase: 'connecting',
+  callSwitchedTo: null,
   callOutputs: null,
   callOutputPending: null,
   callMode: 'call',
@@ -332,6 +362,7 @@ export const useVoiceStore = create<VoiceState>((set) => ({
         record.state === 'ended' && record.surfaceId === surfaceId && st.activeSession === null;
       return refused ? { ...view, callPlacing: false } : view;
     });
+    expireSwitchNotice();
   },
   setCallSet(records, surfaceId) {
     set((st) => viewOf(st, replaceCallSet(st.calls, records), surfaceId));
@@ -385,9 +416,17 @@ export const useVoiceStore = create<VoiceState>((set) => ({
   setCallOutputPending(id) {
     set({ callOutputPending: id });
   },
+  clearCallSwitchedTo() {
+    set((st) => (st.callSwitchedTo === null ? {} : { callSwitchedTo: null }));
+  },
   setCallPhase(p) {
     set((st) => ({
       callPhase: p,
+      // An agent call's voice answers the move, then listens again: that is when it is ready. A
+      // direct call is ready when its line is up (`clearCallSwitchedTo`), not on a phase.
+      ...(st.callDirect === null && p === 'listening' && st.callPhase !== 'listening'
+        ? { callSwitchedTo: null }
+        : {}),
       callConnectedAt:
         p !== 'connecting' && st.callConnectedAt === null ? Date.now() : st.callConnectedAt,
     }));

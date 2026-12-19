@@ -661,7 +661,7 @@ describe('GeminiLiveSession — pass to agent', () => {
     );
     expect(link.checkStatus).toHaveBeenCalledWith('sess-1', 'chat-1');
     expect(link.lookBack).toHaveBeenCalledWith('chat-1', 'dentist');
-    expect(link.switchChat).toHaveBeenCalledWith('sess-1', 'chat-1', 'x');
+    expect(link.switchChat).toHaveBeenCalledWith('sess-1', 'chat-1', 'x', undefined);
     const results = (
       ws.sentJson() as Array<{
         toolResponse?: {

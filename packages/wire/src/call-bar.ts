@@ -23,7 +23,34 @@ export interface CallBarView {
   statusIcon: CallStatusIcon;
   tint: CallTint;
   /** Said beside the timer when the line is not up; null while it is. */
-  word: 'Reconnecting…' | 'Connection lost' | null;
+  word: 'Reconnecting…' | 'Connection lost' | SwitchedWord | null;
+}
+
+/** What the bar says while a call that moved to another chat is not yet ready to hear the user. */
+export type SwitchedWord = `Switched to ${string}`;
+
+export const switchedWord = (chatName: string): SwitchedWord => `Switched to ${chatName}`;
+
+/** The most a surface shows the switch notice for, whether or not it saw the new chat become ready. */
+export const SWITCH_NOTICE_MAX_MS = 12_000;
+
+/**
+ * Whether a surface opens the chat a call just moved to (spec/07 § Switching a call's chat). The
+ * device holding the call always does, so the user is looking at the chat the call is on; every
+ * other device does only if it was showing the chat the call left. Nobody is moved off a chat
+ * they are typing in.
+ */
+export function followsSwitch(i: {
+  holdsCall: boolean;
+  /** The chat this surface is showing, if any. */
+  viewing: string | null;
+  /** The chat the call left. */
+  from: string;
+  /** Unsent text in the composer of the chat being shown. */
+  typing: boolean;
+}): boolean {
+  if (i.typing) return false;
+  return i.holdsCall || i.viewing === i.from;
 }
 
 export interface CallBarInput {
@@ -37,6 +64,8 @@ export interface CallBarInput {
   muted: boolean;
   /** The user is looking at the call's own chat, which already shows the agent working. */
   onCallChat: boolean;
+  /** The name of the chat the call just moved to, until that chat is ready to hear the user (spec/07 § Switching a call's chat). */
+  switchedTo?: string | null;
 }
 
 export function callBarView(i: CallBarInput): CallBarView {
@@ -44,6 +73,9 @@ export function callBarView(i: CallBarInput): CallBarView {
   if (i.paused) return { statusIcon: 'paused', tint: 'paused', word: null };
   if (i.reconnecting) {
     return { statusIcon: 'reconnecting', tint: 'reconnecting', word: 'Reconnecting…' };
+  }
+  if (i.switchedTo != null) {
+    return { statusIcon: liveIcon(i), tint: 'live', word: switchedWord(i.switchedTo) };
   }
   return { statusIcon: liveIcon(i), tint: 'live', word: null };
 }
@@ -60,12 +92,14 @@ export type CallStatusWord =
   | 'Reconnecting…'
   | 'Connection lost'
   | 'Muted'
-  | 'Connecting…';
+  | 'Connecting…'
+  | SwitchedWord;
 
 export function callStatusWord(i: CallBarInput): CallStatusWord {
   if (i.failed === true) return 'Connection lost';
   if (i.paused) return 'Paused';
   if (i.reconnecting) return 'Reconnecting…';
+  if (i.switchedTo != null) return switchedWord(i.switchedTo);
   if (i.connecting) return 'Connecting…';
   if (i.activity === 'speaking') return 'Speaking';
   if (i.activity === 'working') return 'Thinking…';

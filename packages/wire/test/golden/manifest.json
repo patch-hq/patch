@@ -202,7 +202,7 @@
   "tool.patch_subscription_update": "7b6489350dd4d047604f3fa0dd0828ab9452b8128653c78cb16b810dc249479b",
   "tool.patch_subscriptions": "19fce358484a62326227f9ff43911204926e571ca42bc8dc9a2dbffcd20975ad",
   "tool.patch_surface": "d8ac5f9721ecf1f4f34607a2861a6ebe4188805a466d339555aa4d61351c1a83",
-  "tool.patch_switch_call": "7ad0eb82626ed4bffefaddcfc40db625a201a9a9b3d67497708fa7d9933501d4",
+  "tool.patch_switch_call": "8f315f4b51c329afb1ce050a3143ee63ddc2fd15f7c528dc98aea8b2593cf0f9",
   "tool.patch_tv_control": "b83e91c68840eda3928e863aed97be7db6f43b0399cf9771432435c72878660f",
   "tool.patch_tv_limits": "40eeeae580b058a5a13495a0a12863aa0312da7b39b766ad116ddbba8d100105",
   "tool.patch_tv_open": "f382345263da1d1ddd3b126cf8b89707e5d89730c7ca75c504d022faf0f769a7",
@@ -292,6 +292,6 @@
   "voice.tool-schema-notes.gemini": "38e04d076656164b4052118dc08b30b850c508754c0da5a0bed01812047c757d",
   "voice.tool-schema-notes.groq": "ae805ba9df22c4552235c892eead6652d5200c2aca12a9f9f048afd16c867685",
   "voice.tool-schema-notes.openai": "ae805ba9df22c4552235c892eead6652d5200c2aca12a9f9f048afd16c867685",
-  "voice.tools.agent": "4cea7c395272c8146e5395ea1275e7992bb532fc4193337e732a2f9002b1334f",
+  "voice.tools.agent": "0eee84e497ada154f296173aec81eea8fd9c07f40b44c89fb2813018c7b8e796",
   "voice.tools.manager": "035efb8f010848f5ffab27a06448385a78b4d7253541a828a1774c08513008ac"
 }

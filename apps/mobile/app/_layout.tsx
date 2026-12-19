@@ -1,6 +1,7 @@
 // Root layout: bootstraps services, mounts persistent overlays.
 
 import { CallStrip } from '../src/components/CallStrip';
+import { useFollowCallSwitch } from '../src/lib/callSwitchFollow';
 import { CallCamera } from '../src/components/CallCamera';
 import { RemoteCallPill } from '../src/components/RemoteCallPill';
 import React from 'react';
@@ -98,6 +99,7 @@ export default function Root(): React.ReactElement | null {
 
 function RootLayout(): React.ReactElement | null {
   const router = useRouter();
+  useFollowCallSwitch();
   const colors = useTheme();
   const scheme = useColorScheme();
   React.useEffect(() => {

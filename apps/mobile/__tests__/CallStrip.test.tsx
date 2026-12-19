@@ -120,6 +120,17 @@ const press = (r: ReturnType<typeof renderRNRaw>, label: string): void =>
   findHost(r.root, byLabel(label)).props['onPress']();
 
 describe('CallStrip', () => {
+  it('says Switched to <chat> after the call moves, until the new chat is ready', () => {
+    useChatStore.setState({
+      chats: { c2: { chatId: 'c2', name: 'Garden', folder: '/x' } as never },
+    });
+    call({ callSwitchedTo: { chatId: 'c2', at: T0 } });
+    const r = renderRN(<CallStrip />);
+    expect(textOf(findHost(r.root, byTestId('call-word')))).toBe('Switched to Garden');
+    actSync(() => useVoiceStore.getState().clearCallSwitchedTo());
+    expect(queryHost(r.root, byTestId('call-word'))).toBeNull();
+  });
+
   it('renders nothing with no call', () => {
     expect(renderRN(<CallStrip />).toJSON()).toBeNull();
   });
