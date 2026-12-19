@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
 import type { CallRecord } from '@patch/wire';
+import { CALL_RESUME_WINDOW_MS } from '@patch/wire/audio';
 import { WireTestClient } from '@patch/wire/test-client';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
@@ -78,6 +79,21 @@ describe('WS hub — live voice calls', () => {
 
   const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 20));
   const sentToHost = (type: string) => hostLink.sent.filter((f) => f.event.type === type);
+
+  it('a call lost past the resume window no longer holds the server (self-update) back', async () => {
+    await hostLink.emit({
+      type: 'call.record',
+      record: record({ state: 'lost', lostAt: Date.now() }),
+    });
+    await settle();
+    expect(built.calls.active()).toBe(1);
+    await hostLink.emit({
+      type: 'call.record',
+      record: record({ rev: 2, state: 'lost', lostAt: Date.now() - CALL_RESUME_WINDOW_MS - 1000 }),
+    });
+    await settle();
+    expect(built.calls.active()).toBe(0);
+  });
 
   it('greets a surface with no calls when none are live', async () => {
     const { client, greeting } = await connect();
