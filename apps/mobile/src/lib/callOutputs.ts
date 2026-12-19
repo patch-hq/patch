@@ -4,21 +4,21 @@
 // there. NO FALLBACK: an output Android never reports is an error the caller
 // surfaces, not a call that carries on silently.
 
-import { useVoiceStore, type CallOutputs } from '../stores/voiceStore';
+import { outputsReady, useVoiceStore, type CallOutputs } from '../stores/voiceStore';
 
 /** Longest Android is given to report the call's output before the call is called failed. */
 const OUTPUTS_TIMEOUT_MS = 5000;
 
 /** Resolves once Android has reported the call's output; rejects if it does not in time or the call ends first. */
 export function waitForCallOutputs(timeoutMs: number = OUTPUTS_TIMEOUT_MS): Promise<void> {
-  if (useVoiceStore.getState().callOutputs !== null) return Promise.resolve();
+  if (outputsReady(useVoiceStore.getState().callOutputs)) return Promise.resolve();
   return new Promise<void>((resolve, reject) => {
     const done = (): void => {
       clearTimeout(timer);
       unsubscribe();
     };
     const unsubscribe = useVoiceStore.subscribe((s) => {
-      if (s.callOutputs !== null) {
+      if (outputsReady(s.callOutputs)) {
         done();
         resolve();
       } else if (s.activeSession === null) {
@@ -43,13 +43,14 @@ function headsets(o: CallOutputs | null): Set<string> {
 /**
  * What a change in the offered outputs means for the call (spec/07 § Pause): a
  * headset leaving pauses it and one arriving resumes a call that pause held.
- * Nothing is known to have left before the first report.
+ * Nothing is known to have left before the first report, nor across the switch between
+ * Android's call and the phone's own list (a paused call's), whose ids differ.
  */
 export function headsetChange(
   before: CallOutputs | null,
   after: CallOutputs,
 ): 'left' | 'arrived' | null {
-  if (before === null) return null;
+  if (before === null || (before.watching === true) !== (after.watching === true)) return null;
   const had = headsets(before);
   const has = headsets(after);
   if ([...had].some((id) => !has.has(id))) return 'left';

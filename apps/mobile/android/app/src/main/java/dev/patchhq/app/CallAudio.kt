@@ -32,7 +32,16 @@ object CallAudio {
     if (currentKind == EARPIECE || currentKind == SPEAKER) (if (near) EARPIECE else SPEAKER) else null
 
   /** [current] is an output's id; null until Android has said. */
-  data class Snapshot(val outputs: List<CallOutput> = emptyList(), val current: String? = null)
+  data class Snapshot(
+    val outputs: List<CallOutput> = emptyList(),
+    val current: String? = null,
+    /**
+     * The outputs are the phone's own list, read while the call is let go of Telecom (paused or
+     * held), not what Telecom offers its call: ready for resuming on a headset, not for opening
+     * the microphone.
+     */
+    val watching: Boolean = false,
+  )
 
   private var snapshot = Snapshot()
 
@@ -43,6 +52,10 @@ object CallAudio {
   fun currentKind(): String? = snapshot.outputs.firstOrNull { it.id == snapshot.current }?.kind
 
   fun offered(outputs: List<CallOutput>) = publish(snapshot.copy(outputs = outputs))
+
+  /** What the phone offers while the call is let go: the outputs, and the one a call would take. */
+  fun watched(outputs: List<CallOutput>, current: String) =
+    publish(Snapshot(outputs, current, watching = true))
 
   fun using(id: String) = publish(snapshot.copy(current = id))
 

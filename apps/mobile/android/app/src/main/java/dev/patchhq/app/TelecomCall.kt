@@ -44,10 +44,17 @@ import kotlinx.coroutines.launch
  *
  * Switching between calls works the way calling apps do it: while another
  * call rings this one carries on; answering it puts this one on hold; and when
- * that call ends this one comes back by itself. Android does not take a held
- * VoIP call off hold for the app, so while the system holds this call it
- * watches the audio mode and, once no call has held the audio for a moment,
- * asks for "unhold" itself. A call the user paused is never resumed this way.
+ * that call ends this one comes back by itself.
+ *
+ * A held Telecom call still owns the audio: Android keeps the audio mode in
+ * communication (and the Bluetooth link up) for it, and never takes it off hold
+ * for the app. So a paused or held call does not stay held: it is disconnected
+ * from Telecom ([release]), which gives the mode, focus and route back, and
+ * registered again on resume. While it is released the call watches two things
+ * itself: the outputs the phone offers ([OutputWatch], so a headset arriving can
+ * resume it), and, after the system held it, the audio mode, so that once no
+ * call has held the audio for a moment it asks for "unhold". A call the user
+ * paused is never resumed by the mode.
  *
  * NO FALLBACK: a call Android refuses to register, or a request it refuses, is
  * logged as an error and reported through [onError]; the call is not quietly
@@ -64,6 +71,14 @@ class TelecomCall(
 
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
   private var control: CallControlScope? = null
+  /** What the call registered as, to register it again after a pause or hold. */
+  private var displayName: String? = null
+  private var address: Uri? = null
+  /** The call is disconnected from Telecom while paused or held, and registers again on resume. */
+  private var released = false
+  /** Our own disconnect is under way: the system's word that the call is gone is not a hang-up. */
+  private var releasing = false
+  private val outputWatch = OutputWatch(context)
   /** What the call should be doing; applied when the control scope arrives too. */
   private var wantActive = true
   /** Whether Telecom has the call on hold; resume only asks Telecom when it does. */
@@ -123,6 +138,8 @@ class TelecomCall(
   }
 
   private fun register(displayName: String, address: Uri, direction: Int) {
+    this.displayName = displayName
+    this.address = address
     val manager = CallsManager(context)
     scope.launch {
       try {
@@ -150,10 +167,13 @@ class TelecomCall(
           },
           onDisconnect = { cause ->
             PatchLog.i(TAG, "system disconnected the call: $cause")
-            control = null
-            if (!ended) {
-              ended = true
-              onEvent("stop")
+            // Our own release is not a hang-up from the system.
+            if (!releasing && !released) {
+              control = null
+              if (!ended) {
+                ended = true
+                onEvent("stop")
+              }
             }
           },
           onSetActive = {
@@ -167,12 +187,28 @@ class TelecomCall(
             PatchLog.i(TAG, "system put the call on hold")
             wantActive = false
             onHold = true
+            // Held, the call would keep the audio mode in communication and never see the
+            // other call end: let the audio go, and watch for it to come free.
+            release()
             onEvent("hold")
             watchHold()
           },
         ) {
           control = this
           PatchLog.i(TAG, "call registered with Telecom")
+          if (released) {
+            // Paused while Telecom was still taking the call: it is let go as soon as it arrives.
+            control = null
+            releasing = true
+            launch {
+              try {
+                disconnect(DisconnectCause(DisconnectCause.LOCAL))
+              } finally {
+                releasing = false
+              }
+            }
+            return@addCall
+          }
           // A ringing call stays ringing until it is answered; an outgoing one goes active now.
           if (incoming) {
             if (answerWanted) launch { answerNow(this@addCall) }
@@ -184,7 +220,7 @@ class TelecomCall(
             availableEndpoints.collect { offered ->
               PatchLog.i(TAG, "endpoints: ${offered.joinToString { describe(it) }}")
               // Telecom reports a last set as the call tears down; it is not the next call's.
-              if (ended) return@collect
+              if (ended || released) return@collect
               endpoints = offered
               CallAudio.offered(offered.map { CallOutput(idOf(it), it.name.toString(), kindOf(it)) })
             }
@@ -192,7 +228,7 @@ class TelecomCall(
           launch {
             currentCallEndpoint.collect {
               PatchLog.i(TAG, "current endpoint: ${describe(it)}")
-              if (!ended) {
+              if (!ended && !released) {
                 CallAudio.using(idOf(it))
                 proximity.screenOffWhenNear(CallAudio.phoneOutputFor(false, kindOf(it)) != null)
               }
@@ -220,22 +256,56 @@ class TelecomCall(
     }
   }
 
-  /** Hold the call (Patch paused it): Android gives the audio back to everything else. */
+  /** Let the call go while it is paused or held (Patch paused it, or the system held it): see [release]. */
   fun hold() {
-    if (heldBySystem != null) return // already held, and coming back when the other call ends
+    if (heldBySystem != null) return // already released, and coming back when the other call ends
     wantActive = false
     onHold = true
-    scope.launch { apply("setInactive") }
+    release()
   }
 
-  /** Take the call off hold (Patch resumed it). */
+  /** Take the call off hold (Patch resumed it): it registers with Telecom again if it was released. */
   fun resume() {
     stopWatchingHold()
     wantActive = true
     // The service calls this on every update; only a held call needs Telecom asked.
     if (!onHold) return
     onHold = false
-    scope.launch { apply("setActive") }
+    if (!released) return
+    val name = displayName ?: return
+    val to = address ?: return
+    released = false
+    incoming = false
+    outputWatch.stop()
+    CallAudio.clear()
+    PatchLog.i(TAG, "registering the call with Telecom again")
+    register(name, to, CallAttributesCompat.DIRECTION_OUTGOING)
+  }
+
+  /**
+   * Disconnect the Telecom call without ending the Patch call: Android takes its audio mode,
+   * focus and route (a Bluetooth headset's link included) back, so a paused or held call holds
+   * none of them. The outputs on offer are still reported, from the phone's own list.
+   */
+  private fun release() {
+    if (released || ended) return
+    released = true
+    proximity.stop()
+    val c = control
+    control = null
+    CallAudio.clear()
+    outputWatch.start()
+    if (c == null) return
+    releasing = true
+    scope.launch {
+      try {
+        val r = c.disconnect(DisconnectCause(DisconnectCause.LOCAL))
+        if (r is CallControlResult.Error) PatchLog.e(TAG, "release refused: ${r.errorCode}")
+        else PatchLog.i(TAG, "call released to Android")
+      } finally {
+        releasing = false
+      }
+    }
   }
 
   /**
@@ -246,6 +316,7 @@ class TelecomCall(
   fun end(cause: Int = DisconnectCause.LOCAL) {
     proximity.stop()
     stopWatchingHold()
+    outputWatch.stop()
     if (ended) {
       scope.cancel()
       return

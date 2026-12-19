@@ -179,6 +179,7 @@ const CALL_KT = [
   'PatchCallSoundsModule.kt',
   'TelecomCall.kt',
   'CallAudio.kt',
+  'OutputWatch.kt',
   'CallProximity.kt',
   'CallNotification.kt',
   'CallNotificationText.kt',
@@ -189,18 +190,14 @@ const CALL_KT = [
   'CallDeclineTaskService.kt',
   'PatchMessagingService.kt',
   'PlaybackLeadIn.kt',
-].map(
-  (file) => [file, fs.readFileSync(path.join(__dirname, 'native', file), 'utf8')],
-);
+].map((file) => [file, fs.readFileSync(path.join(__dirname, 'native', file), 'utf8')]);
 const CALL_TESTS_KT = [
   'CallAudioTest.kt',
   'CallFramesTest.kt',
   'CallNotificationTextTest.kt',
   'IncomingRingsTest.kt',
   'PlaybackLeadInTest.kt',
-].map(
-  (file) => [file, fs.readFileSync(path.join(__dirname, 'native-test', file), 'utf8')],
-);
+].map((file) => [file, fs.readFileSync(path.join(__dirname, 'native-test', file), 'utf8')]);
 const VOICE_TTS_KT = fs.readFileSync(
   path.join(__dirname, 'native', 'PatchVoiceTtsModule.kt'),
   'utf8',
@@ -284,8 +281,5 @@ const withDirectCallDependencies = (config) =>
 
 module.exports = (config) =>
   withDirectCallDependencies(
-    registerPackage(
-      withNativeFiles(withManifestNodes(config)),
-      'PatchVoiceAudioServicePackage',
-    ),
+    registerPackage(withNativeFiles(withManifestNodes(config)), 'PatchVoiceAudioServicePackage'),
   );
