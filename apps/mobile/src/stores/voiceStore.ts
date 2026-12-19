@@ -46,6 +46,16 @@ export interface CallOutput {
 export interface CallOutputs {
   outputs: CallOutput[];
   current: string;
+  /**
+   * The phone's own list, read while the call is let go of Android's call (paused or held):
+   * enough to see a headset arrive, not where a live call's audio is. Absent from older builds.
+   */
+  watching?: boolean;
+}
+
+/** Android has said where the live call's audio is (not merely which outputs a paused call could use). */
+export function outputsReady(o: CallOutputs | null): o is CallOutputs {
+  return o !== null && o.watching !== true;
 }
 
 export type { PauseReason };

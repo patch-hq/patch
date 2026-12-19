@@ -58,7 +58,7 @@ import { accountKeys } from './accountKeys';
 import { useSettingsStore } from '../stores/settingsStore';
 import { isRunning } from '../stores/types';
 import { useUiStore } from '../stores/uiStore';
-import { useVoiceStore } from '../stores/voiceStore';
+import { outputsReady, useVoiceStore } from '../stores/voiceStore';
 import type { CallRecord } from '@patch/wire/call-model';
 import { callInTheWay, callSurface, mySurfaceId } from './callSurface';
 import { callSoundsQuiet, playCallSound } from './callSounds';
@@ -553,7 +553,7 @@ async function openLine(spec: Spec, holdAudio: HoldAudio): Promise<void> {
     await holdAudio(chatId);
     // The microphone opens on the output the call will keep, so ready means
     // heard (spec/07 § Call sounds): wait for Android to say where that is.
-    if (useVoiceStore.getState().callOutputs === null) await waitForCallOutputs();
+    if (!outputsReady(useVoiceStore.getState().callOutputs)) await waitForCallOutputs();
     if (active !== mine) return;
     await mic.start(
       (pcm) => mine.runtime.pushPcm(pcm),

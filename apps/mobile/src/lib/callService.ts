@@ -27,7 +27,7 @@ import {
 } from './callControls';
 import { deriveChatTitle } from './labels';
 import { useChatStore } from '../stores/chatStore';
-import { useVoiceStore, type CallOutputs } from '../stores/voiceStore';
+import { outputsReady, useVoiceStore, type CallOutputs } from '../stores/voiceStore';
 
 /** Unsubscribe for the service's events (buttons, Android's doing, the outputs), while it is up. */
 let serviceEvents: (() => void) | null = null;
@@ -45,7 +45,7 @@ useVoiceStore.subscribe((s) => {
   const reconnecting = placing && s.callReconnectingSince !== null;
   syncCallSoundLoop(
     'connecting',
-    s.callOutputs !== null &&
+    outputsReady(s.callOutputs) &&
       ((s.callPlacing && s.activeSession === null) ||
         (placing && !reconnecting && s.callPhase === 'connecting')),
   );
@@ -139,7 +139,7 @@ export async function holdCallService(chatId: string): Promise<void> {
     releaseService();
     return;
   }
-  if (useVoiceStore.getState().callOutputs === null) await waitForCallOutputs();
+  if (!outputsReady(useVoiceStore.getState().callOutputs)) await waitForCallOutputs();
 }
 
 // The notification carries the running cost, what the line is doing, the mode and

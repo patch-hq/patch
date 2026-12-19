@@ -34,10 +34,28 @@ describe('the call is a Telecom call', () => {
     expect(telecom).toMatch(/fun resume\(\) \{\s+stopWatchingHold\(\)/);
   });
 
-  it('only asks Telecom to setActive when the call is on hold', () => {
+  it('lets a paused or held call go of Telecom, which would pin the audio mode, and registers it again on resume', () => {
+    // A held Telecom call keeps the audio mode in communication and the Bluetooth link up.
+    expect(telecom).toMatch(/fun hold\(\) \{[\s\S]*?release\(\)\s+\}/);
+    expect(telecom).toMatch(/onSetInactive = \{[\s\S]*?release\(\)[\s\S]*?watchHold\(\)/);
     expect(telecom).toMatch(
-      /if \(!onHold\) return\s+onHold = false\s+scope\.launch \{ apply\("setActive"\) \}/,
+      /private fun release\(\) \{[\s\S]*?disconnect\(DisconnectCause\(DisconnectCause\.LOCAL\)\)/,
     );
+    expect(telecom).toMatch(
+      /fun resume\(\) \{[\s\S]*?if \(!onHold\) return[\s\S]*?register\(name, to, /,
+    );
+    // Our own disconnect is not the system hanging up.
+    expect(telecom).toMatch(/if \(!releasing && !released\) \{\s+control = null/);
+  });
+
+  it('reads the phone own outputs while the call is let go, so a headset arriving can resume it', () => {
+    expect(telecom).toMatch(/private fun release\(\) \{[\s\S]*?outputWatch\.start\(\)/);
+    expect(telecom).toMatch(/fun resume\(\) \{[\s\S]*?outputWatch\.stop\(\)/);
+    const watch = read('../plugins/native/OutputWatch.kt');
+    expect(watch).toContain('registerAudioDeviceCallback');
+    expect(watch).toContain('unregisterAudioDeviceCallback');
+    expect(watch).toContain('CallAudio.watched(');
+    expect(read('../plugins/withConnectionService.js')).toContain("'OutputWatch.kt'");
   });
 
   it('passes what the system does to the call back to JS', () => {

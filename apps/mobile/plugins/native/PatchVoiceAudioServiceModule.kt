@@ -203,6 +203,7 @@ class PatchVoiceAudioServiceModule(private val ctx: ReactApplicationContext) :
   private fun outputsMap(s: CallAudio.Snapshot): WritableMap {
     val map = Arguments.createMap()
     map.putString("current", s.current)
+    map.putBoolean("watching", s.watching)
     val outputs = Arguments.createArray()
     for (o in s.outputs) {
       outputs.pushMap(

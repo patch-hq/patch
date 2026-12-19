@@ -28,6 +28,17 @@ describe('waitForCallOutputs', () => {
     expect(done).toBe(true);
   });
 
+  it("does not take the phone's own list, read while the call is let go, for where the call's audio is", async () => {
+    useVoiceStore.getState().setCallOutputs({ ...offered([speaker, buds], 'b1'), watching: true });
+    let done = false;
+    const p = waitForCallOutputs().then(() => (done = true));
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(done).toBe(false);
+    useVoiceStore.getState().setCallOutputs(offered([speaker, buds], 'b1'));
+    await p;
+    expect(done).toBe(true);
+  });
+
   it('resolves at once when already reported', async () => {
     useVoiceStore.getState().setCallOutputs(offered([earpiece]));
     await expect(waitForCallOutputs()).resolves.toBeUndefined();
@@ -49,6 +60,15 @@ describe('waitForCallOutputs', () => {
 });
 
 describe('headsetChange', () => {
+  it("is not fooled by the switch between Android's call and the phone's own list, whose ids differ", () => {
+    const own = (outputs: CallOutput[]): CallOutputs => ({ ...offered(outputs), watching: true });
+    const watched = own([{ ...buds, id: 'watch:bluetooth:AA' }]);
+    expect(headsetChange(offered([earpiece, buds]), watched)).toBeNull();
+    expect(headsetChange(watched, offered([earpiece, buds]))).toBeNull();
+    // Within the phone's own list a headset arriving is seen as usual.
+    expect(headsetChange(own([speaker]), watched)).toBe('arrived');
+  });
+
   it('knows nothing has left before the first report', () => {
     expect(headsetChange(null, offered([earpiece, buds]))).toBeNull();
   });
