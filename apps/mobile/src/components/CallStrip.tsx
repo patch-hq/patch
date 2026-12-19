@@ -125,6 +125,7 @@ export function CallStrip(): React.ReactElement | null {
   const { pathname } = useCurrentRoute();
   const session = useVoiceStore((s) => s.activeSession);
   const muted = useVoiceStore((s) => s.callMuted);
+  const current = useCurrentCallOutput();
   const outputPending = useVoiceStore((s) => s.callOutputPending) !== null;
   const outputButton = React.useRef<ViewInstance>(null);
   const [outputMenu, setOutputMenu] = React.useState<MenuAnchor | null>(null);
@@ -167,7 +168,6 @@ export function CallStrip(): React.ReactElement | null {
   const warningText = warning === null ? null : costWarningText(warning);
   const textStyle = { fontFamily: fonts.bodyMedium, fontSize: 15 } as const;
   const camera = video !== null || callVideoSupport().supported;
-  const current = useCurrentCallOutput();
 
   return (
     <View
