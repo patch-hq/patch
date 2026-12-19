@@ -72,11 +72,11 @@ describe('RemoteCallPill', () => {
     hold();
     const r = renderRN(<RemoteCallPill />);
     const text = (): string => textOf(findHost(r.root, byTestId('remote-call-pill')));
-    expect(text()).toContain('Call on your browser');
+    expect(text()).toContain('Call on the browser');
     actSync(() => hold({ ...remote, state: 'paused', pauseReason: 'button', rev: 2 }));
-    expect(text()).toContain('Call paused on your browser');
+    expect(text()).toContain('Call paused on the browser');
     actSync(() => hold({ ...remote, state: 'lost', rev: 3 }));
-    expect(text()).toContain('Call lost contact on your browser');
+    expect(text()).toContain('Call lost contact on the browser');
   });
 
   it('follows a switch to a chat the roster leaves out by looking it up, not naming it "Chat"', async () => {
