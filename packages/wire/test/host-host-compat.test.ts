@@ -25,6 +25,11 @@ describe('host.host from a host that predates the audio relay', () => {
     autoJobs: { title: true, toolRunLabels: true, sendBackSummary: false },
   };
 
+  it('decodes with an audioRelayHost, which is ignored', () => {
+    const ev = decode(JSON.stringify({ ...report, audioRelayHost: '127.0.0.1:3003' }));
+    expect(ev.type).toBe('host.host');
+  });
+
   it('decodes without an audioRelayHost', () => {
     const ev = decode(JSON.stringify(report));
     expect(ev.type).toBe('host.host');

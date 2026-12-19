@@ -65,7 +65,6 @@ describe('RealKokoroBackend over permessage-deflate WS', () => {
     // forces the receiving ws layer to allocate inflated payloads at varied
     // (including odd) byteOffsets in Node's shared buffer pool.
     const wss = new WebSocketServer({
-      host: '127.0.0.1',
       port: 0,
       perMessageDeflate: true,
     });

@@ -217,11 +217,6 @@ export class WsHub {
     return this.parts.reports.accountReport(hostId, backendId);
   }
 
-  /** Where the server can reach `hostId`'s own audio WSS to relay a voice session (`audio-relay.ts`). */
-  audioRelayHost(hostId: string): string | undefined {
-    return this.parts.reports.audioRelayHost(hostId);
-  }
-
   /** Component ids `hostId` last reported it offers, or undefined if it has not reported. */
   offeredComponents(hostId: string): string[] | undefined {
     return this.parts.reports.offeredComponents(hostId);

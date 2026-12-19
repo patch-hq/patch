@@ -38,7 +38,6 @@ type Calls = ReturnType<typeof makeCalls>;
 
 async function start(calls: Calls): Promise<AudioServerHandle & { port: number }> {
   const handle = await startAudioServer({
-    host: '127.0.0.1',
     port: 0,
     logger,
     accountPublicKey: keys.publicKey,

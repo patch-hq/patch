@@ -81,13 +81,6 @@ export interface HostDescriptionInput {
   machineId?: string | undefined;
   managerFinished?: boolean | undefined;
   managerClear?: boolean | undefined;
-  /**
-   * Where the server can reach this host's own audio WSS DIRECTLY
-   * (`host.host.audioRelayHost`) — an optional latency optimisation, not a
-   * requirement: absent means this host's voice sessions relay over its own
-   * outbound server link instead (spec/03 § Audio relay over the host link).
-   */
-  audioRelayHost?: string | undefined;
   backends: HostBackend[];
   components: HostComponent[];
   /**
@@ -187,7 +180,6 @@ export function describeHost(input: HostDescriptionInput): HostInfoEvent {
     ...(input.machineId !== undefined ? { machineId: input.machineId } : {}),
     ...(input.managerFinished !== undefined ? { managerFinished: input.managerFinished } : {}),
     ...(input.managerClear !== undefined ? { managerClear: input.managerClear } : {}),
-    ...(input.audioRelayHost !== undefined ? { audioRelayHost: input.audioRelayHost } : {}),
     backends: input.backends,
     components: input.components,
     ...(input.kokoroVoice !== undefined ? { kokoroVoice: input.kokoroVoice } : {}),

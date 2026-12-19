@@ -216,7 +216,7 @@
     "test/attach-replay.test.ts TS2345 Argument of type '_' is not assignable to parameter of type 'PatchWsOptions'.": 1,
     "test/attach-replay.test.ts TS2352 Conversion of type '_' to type '_' may be a mistake because neither type sufficiently overlaps with the other. If this was intentional, convert the expression to 'unknown' first.": 1,
     "test/attachments.test.ts TS2322 Type '_' is not assignable to type '_'.": 3,
-    "test/audio-relay.test.ts TS2353 Object literal may only specify known properties, and 'presence' does not exist in type 'BuildOptions'.": 2,
+    "test/audio-relay.test.ts TS2353 Object literal may only specify known properties, and 'presence' does not exist in type 'BuildOptions'.": 1,
     "test/auth-routes.test.ts TS2322 Type 'FastifyBaseLogger' is not assignable to type 'Logger'.": 3,
     "test/auth-routes.test.ts TS2339 Property 'consume' does not exist on type 'InMemoryPairingNonceStore'.": 1,
     "test/auth-routes.test.ts TS2353 Object literal may only specify known properties, and 'consume' does not exist in type 'PairingNonceStore'.": 1,

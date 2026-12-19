@@ -555,7 +555,6 @@ export class RealStack {
         PATCH_FAKE_DIR: this.fakeDir,
         PATCH_CLAUDE_PROJECTS_ROOT: join(this.dir, 'claude', 'projects'),
         PATCH_DAEMON_AUDIO_PORT: String(audioPort),
-        PATCH_DAEMON_AUDIO_HOST: '127.0.0.1',
         VAD_BACKEND: 'mock',
         PATCH_HOST_NAME: 'realstack',
         ...this.opts.hostEnv,

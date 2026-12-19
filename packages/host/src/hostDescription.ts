@@ -33,7 +33,6 @@ import { BUILT_AT, GIT_SHA, VERSION } from './version.js';
 /** The live parts a description reads; looked up at each call, so they may be built after this. */
 export interface HostDescriptionParts {
   hostId: string;
-  audioRelayHost: string | undefined;
   link: Pick<ReturnType<typeof createServerLink>, 'send'>;
   daemon: Pick<Daemon, 'permissionMode' | 'settings' | 'strays'>;
   claudeAccounts: Pick<ClaudeAccounts, 'awsProfiles' | 'credentialOk'>;
@@ -79,7 +78,6 @@ export function createHostDescription(settings: HostSettings, parts: () => HostD
       machineId,
       managerFinished: true,
       managerClear: true,
-      audioRelayHost: p.audioRelayHost,
       backends: [
         {
           id: CODEX_BACKEND_ID,

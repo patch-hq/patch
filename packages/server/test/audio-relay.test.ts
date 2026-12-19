@@ -1,8 +1,6 @@
 // Cross-host audio relay (audio-relay.ts, spec/07 § Voice is a per-host
-// capability) — real server, real WSS on both legs of `/audio/:sessionId`
-// (the surface-facing socket AND a bare `ws` server standing in for the
-// host's own :3003 audio WSS, which this relay never talks to in-process —
-// it only knows the address a `host.host` report names). The host LINK
+// capability) — real server, real WSS on the surface-facing leg of
+// `/audio/:sessionId`; the other leg is the host link. The host LINK
 // itself is `InProcessHostLink` (a synchronous test seam already used by
 // `voice-token.test.ts`): a real host socket's hello handshake is async and
 // its own `host.host`/`chat.spawned` frames race the auth completing (b1's
@@ -14,7 +12,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
-import WebSocket, { WebSocketServer } from 'ws';
+import WebSocket from 'ws';
 import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
 import type { WireEvent } from '@patch/wire';
 import { buildAll } from '../src/app.js';
@@ -87,220 +85,6 @@ function waitClose(ws: WebSocket, timeoutMs = 3000): Promise<number> {
   });
 }
 
-describe("audio relay: /audio/:sessionId routes to the session's own host", () => {
-  let dataDir: string;
-  let serverUrl: string;
-  let serverPort: number;
-  let closeServer: () => Promise<void>;
-  let user: { publicKey: string; privateKey: string };
-  let hostLink: InProcessHostLink;
-  let fakeUpstream: WebSocketServer;
-  let fakeUpstreamPort: number;
-
-  const HOST_ID = 'daemon-mac-1';
-  const CHAT_ID = 'chat-on-mac-1';
-
-  beforeEach(async () => {
-    dataDir = mkdtempSync(join(tmpdir(), 'patch-audio-relay-'));
-    user = generateUserKeypair();
-
-    const registry = Registry.load(dataDir);
-    registry.bootstrapAccount({ keypair: user });
-    registry.setDaemonKey({
-      hostId: HOST_ID,
-      publicKey: user.publicKey,
-      issuedAt: Math.floor(Date.now() / 1000),
-    });
-    registry.upsertSurface({
-      surfaceId: 'srf-audio-relay-1',
-      surfaceKind: 'web',
-      label: 'browser',
-      issuedAt: Math.floor(Date.now() / 1000),
-    });
-
-    // Stand-in for the Mac host's own audio WSS at :3003 — a bare `ws`
-    // server, exactly as reachable-but-otherwise-opaque as the real thing is
-    // to this relay (it only pipes bytes; it never runs the STT/TTS pipeline).
-    fakeUpstream = new WebSocketServer({ host: '127.0.0.1', port: 0 });
-    await new Promise<void>((resolve) => fakeUpstream.once('listening', resolve));
-    fakeUpstreamPort = (fakeUpstream.address() as AddressInfo).port;
-
-    hostLink = new InProcessHostLink();
-    hostLink.setHostId(HOST_ID);
-
-    const { app } = await buildAll({
-      registry,
-      presence: new PresenceTracker(),
-      logger: false,
-      internalToken: 'test-internal-token-not-for-prod-aaaa',
-      hostLink,
-    });
-    await app.listen({ port: 0, host: '127.0.0.1' });
-
-    // The chat's host self-describes with an audioRelayHost pointing at the
-    // fake upstream, and spawns the chat this test relays a session for —
-    // AFTER buildAll, whose wiring (chatRegistry.observe, wsHub's host cache)
-    // is what actually listens for these; emitting earlier is emitting to no
-    // one, since `InProcessHostLink.emit` delivers synchronously to
-    // whatever is subscribed at the moment it is called.
-    await hostLink.emit({
-      type: 'host.host',
-      voiceLocal: { whisper: false, parakeet: false, kokoro: false },
-      voiceCatalog: {},
-      autoJobs: { title: true, toolRunLabels: true, sendBackSummary: false },
-      hostId: HOST_ID,
-      hostName: 'Mac',
-      platform: 'darwin',
-      arch: 'arm64',
-      hostVersion: '0.1.0',
-      updateAvailable: false,
-      permissionModeDefault: 'default',
-      runsManager: false,
-      audioRelayHost: `127.0.0.1:${fakeUpstreamPort}`,
-      backends: [],
-      components: [],
-    } as unknown as WireEvent);
-    await hostLink.emit({
-      type: 'chat.spawned',
-      chatId: CHAT_ID,
-      hostId: HOST_ID,
-      folder: '/home/tom/project',
-    });
-    const addr = app.server.address() as AddressInfo;
-    serverPort = addr.port;
-    serverUrl = `ws://127.0.0.1:${serverPort}`;
-    closeServer = () => app.close();
-  });
-
-  afterEach(async () => {
-    fakeUpstream.close();
-    await closeServer();
-    rmSync(dataDir, { recursive: true, force: true });
-  });
-
-  async function mintToken(): Promise<{ sessionId: string; audioUrl: string }> {
-    const jwt = await mintSurfaceCredential({
-      userPrivateKey: user.privateKey,
-      surfaceId: 'srf-audio-relay-1',
-      surfaceKind: 'web',
-      label: 'browser',
-    });
-    const res = await fetch(`http://127.0.0.1:${serverPort}/api/voice/token`, {
-      method: 'POST',
-      headers: { authorization: `Bearer ${jwt}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ chatId: CHAT_ID, role: 'voice-note', surfaceKind: 'web' }),
-    });
-    expect(res.status).toBe(200);
-    return (await res.json()) as { sessionId: string; audioUrl: string };
-  }
-
-  it("relays a text frame up and a binary frame down, to and from the chat's OWN host", async () => {
-    const { audioUrl } = await mintToken();
-
-    const upstreamConnected = new Promise<WebSocket>((resolve) => {
-      fakeUpstream.once('connection', (ws) => resolve(ws));
-    });
-    const client = new WebSocket(`${serverUrl}${audioUrl}`);
-    const clientLog = new MessageLog(client);
-    await waitOpen(client);
-    const upstream = await upstreamConnected;
-    const upstreamLog = new MessageLog(upstream);
-
-    // Up leg: the surface's `audio.session_start` (a JSON text frame) arrives
-    // at the host's own audio WSS unchanged.
-    client.send(JSON.stringify({ type: 'audio.session_start', chatId: CHAT_ID }));
-    const up = await upstreamLog.next();
-    expect(up.isBinary).toBe(false);
-    expect(JSON.parse(up.data.toString('utf8'))).toEqual({
-      type: 'audio.session_start',
-      chatId: CHAT_ID,
-    });
-
-    // Down leg: raw PCM16 binary from the "daemon" reaches the surface intact.
-    const pcm = Buffer.from(new Int16Array([1, 2, 3, -1]).buffer);
-    upstream.send(pcm);
-    const down = await clientLog.next();
-    expect(down.isBinary).toBe(true);
-    expect(Buffer.compare(down.data, pcm)).toBe(0);
-
-    client.close();
-  });
-
-  it("the host ending the call (ended_by_agent) reaches the surface as that, and the surface's close reaches the host as its own", async () => {
-    for (const [from, code, reason] of [
-      ['host', 1000, 'ended_by_agent'],
-      ['surface', 4000, 'paused'],
-    ] as const) {
-      const { audioUrl } = await mintToken();
-      const upstreamConnected = new Promise<WebSocket>((resolve) => {
-        fakeUpstream.once('connection', (ws) => resolve(ws));
-      });
-      const client = new WebSocket(`${serverUrl}${audioUrl}`);
-      await waitOpen(client);
-      const upstream = await upstreamConnected;
-      const far = from === 'host' ? client : upstream;
-      const closed = waitCloseFrame(far);
-      (from === 'host' ? upstream : client).close(code, reason);
-      expect(await closed).toEqual({ code, reason });
-    }
-  });
-
-  it('queues a frame sent before the upstream leg finishes connecting, and still delivers it in order', async () => {
-    const { audioUrl } = await mintToken();
-    const upstreamConnected = new Promise<WebSocket>((resolve) => {
-      fakeUpstream.once('connection', (ws) => resolve(ws));
-    });
-    const client = new WebSocket(`${serverUrl}${audioUrl}`);
-    // Sent the instant the client's own socket opens — same timing as
-    // `audioSession.ts`'s real `audio.session_start`, which races the
-    // relay's still-connecting upstream leg (network hop to another host).
-    client.once('open', () => client.send('first'));
-    const upstream = await upstreamConnected;
-    const upstreamLog = new MessageLog(upstream);
-    const got = await upstreamLog.next();
-    expect(got.data.toString('utf8')).toBe('first');
-    client.close();
-  });
-
-  it('refuses a sessionId this server never minted a route for (session_not_found, then closes)', async () => {
-    const client = new WebSocket(`${serverUrl}/audio/not-a-real-session`);
-    const clientLog = new MessageLog(client);
-    const closePromise = waitClose(client);
-    const got = await clientLog.next();
-    expect(JSON.parse(got.data.toString('utf8'))).toMatchObject({
-      type: 'audio.error',
-      code: 'session_not_found',
-    });
-    expect(await closePromise).toBe(4400);
-  });
-
-  it('still closes with 4400 when the unknown sessionId is too long for a close reason (123 bytes)', async () => {
-    const client = new WebSocket(`${serverUrl}/audio/${'é'.repeat(100)}`);
-    const clientLog = new MessageLog(client);
-    const closePromise = waitClose(client);
-    const got = await clientLog.next();
-    expect(JSON.parse(got.data.toString('utf8'))).toMatchObject({
-      type: 'audio.error',
-      code: 'session_not_found',
-    });
-    expect(await closePromise).toBe(4400);
-  });
-
-  it('refuses a session whose host has gone offline since the token was minted (host_unreachable)', async () => {
-    const { audioUrl } = await mintToken();
-    hostLink.forget(HOST_ID);
-    const client = new WebSocket(`${serverUrl}${audioUrl}`);
-    const clientLog = new MessageLog(client);
-    const closePromise = waitClose(client);
-    const got = await clientLog.next();
-    expect(JSON.parse(got.data.toString('utf8'))).toMatchObject({
-      type: 'audio.error',
-      code: 'host_unreachable',
-    });
-    await closePromise;
-  });
-});
-
 function waitFor<T>(pred: () => T | undefined, timeoutMs = 3000): Promise<T> {
   const start = Date.now();
   return new Promise((resolve, reject) => {
@@ -320,7 +104,7 @@ function waitFor<T>(pred: () => T | undefined, timeoutMs = 3000): Promise<T> {
   });
 }
 
-describe('audio relay: tunnelled over the host link (no audioRelayHost declared)', () => {
+describe('audio relay: tunnelled over the host link', () => {
   let dataDir: string;
   let serverUrl: string;
   let serverPort: number;
@@ -363,8 +147,6 @@ describe('audio relay: tunnelled over the host link (no audioRelayHost declared)
     audioCalls = calls;
     await app.listen({ port: 0, host: '127.0.0.1' });
 
-    // This host reports NO audioRelayHost at all — the real-world default for
-    // any host that isn't co-located with the server (config.ts).
     await hostLink.emit({
       type: 'host.host',
       voiceLocal: { whisper: false, parakeet: false, kokoro: false },
@@ -596,5 +378,43 @@ describe('audio relay: tunnelled over the host link (no audioRelayHost declared)
       HOST_ID,
     );
     expect((await closePromise).code).toBe(1005);
+  });
+
+  it('refuses a sessionId this server never minted a route for (session_not_found, then closes)', async () => {
+    const client = new WebSocket(`${serverUrl}/audio/not-a-real-session`);
+    const clientLog = new MessageLog(client);
+    const closePromise = waitClose(client);
+    const got = await clientLog.next();
+    expect(JSON.parse(got.data.toString('utf8'))).toMatchObject({
+      type: 'audio.error',
+      code: 'session_not_found',
+    });
+    expect(await closePromise).toBe(4400);
+  });
+
+  it('still closes with 4400 when the unknown sessionId is too long for a close reason (123 bytes)', async () => {
+    const client = new WebSocket(`${serverUrl}/audio/${'é'.repeat(100)}`);
+    const clientLog = new MessageLog(client);
+    const closePromise = waitClose(client);
+    const got = await clientLog.next();
+    expect(JSON.parse(got.data.toString('utf8'))).toMatchObject({
+      type: 'audio.error',
+      code: 'session_not_found',
+    });
+    expect(await closePromise).toBe(4400);
+  });
+
+  it('refuses a session whose host has gone offline since the token was minted (host_unreachable)', async () => {
+    const { audioUrl } = await mintToken();
+    hostLink.forget(HOST_ID);
+    const client = new WebSocket(`${serverUrl}${audioUrl}`);
+    const clientLog = new MessageLog(client);
+    const closePromise = waitClose(client);
+    const got = await clientLog.next();
+    expect(JSON.parse(got.data.toString('utf8'))).toMatchObject({
+      type: 'audio.error',
+      code: 'host_unreachable',
+    });
+    await closePromise;
   });
 });

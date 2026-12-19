@@ -103,7 +103,6 @@ async function startServer(opts: {
 }): Promise<Handle> {
   const handle = await startAudioServer({
     calls: makeCalls().calls,
-    host: '127.0.0.1',
     // Voice devices follow the call mode: these tests are of calls with the chat's agent.
     getCallMode: () => 'direct' as const,
     port: 0,

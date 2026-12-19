@@ -42,7 +42,6 @@ function setup() {
       onEvent: () => () => {},
       onHostStatus: () => () => {},
     } as never,
-    audioRelayHostFor: () => undefined,
     heartbeatMs: 1000,
     staleMs: 3000,
   });

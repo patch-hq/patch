@@ -280,7 +280,6 @@ async function startHost(
   });
   const { describe: describeHost, publish: publishHost } = createHostDescription(settings, () => ({
     hostId: selfHostId,
-    audioRelayHost: config.audio.relayHost,
     link,
     daemon,
     claudeAccounts,

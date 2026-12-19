@@ -180,7 +180,6 @@ function closeCodeFor(code: AudioErrorCode): number {
 export interface AudioServerOptions {
   /** Called when the last open session ends. */
   onIdle?: () => void;
-  host: string;
   port: number;
   logger: Logger;
   /** The account public key voice tokens are verified against. */
@@ -781,15 +780,6 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
     }
   }
 
-  function rejectConn(ws: WebSocket, code: AudioErrorCode, message: string): void {
-    send(ws, { type: 'audio.error', code, message });
-    closedHere.set(ws, `rejected: ${code}`);
-    // Explicit close code + reason (E1-d4) so the close frame itself, not just
-    // the preceding audio.error event, says why. WS reason is capped at 123
-    // bytes by the protocol.
-    ws.close(closeCodeFor(code), closeReason(message));
-  }
-
   /**
    * Why a control frame did not decode. A field this host no longer knows is a
    * surface running an older protocol (the minimum protocol rises when a field
@@ -825,6 +815,18 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
      * frames always go to the call's entry, never to a session held here.
      */
     const current = (): VoiceSessionLike | undefined => sessions.get(key)?.session;
+
+    /** What the connection's `session_start` declared, for naming it when it is refused. */
+    let declared: { chatId: string; surfaceKind: AudioSurfaceKind } | undefined;
+
+    function rejectConn(ws: WebSocket, code: AudioErrorCode, message: string): void {
+      log.warn({ sessionId: urlSessionId, ...declared, code, message }, 'audio: session rejected');
+      send(ws, { type: 'audio.error', code, message });
+      closedHere.set(ws, `rejected: ${code}`);
+      // The close frame itself, not just the preceding audio.error, says why;
+      // a WS close reason is capped at 123 bytes.
+      ws.close(closeCodeFor(code), closeReason(message));
+    }
 
     /** True from the first session_start until its token is verified; frames that arrive meanwhile wait in `held`. */
     let verifying = false;
@@ -966,6 +968,7 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
           return;
         }
         const start = parsed as AudioSessionStartEvent;
+        declared = { chatId: start.chatId, surfaceKind: start.surfaceKind };
         if (start.sessionId !== urlSessionId) {
           rejectConn(ws, 'invalid_frame', 'sessionId mismatch with URL path');
           return;
@@ -2144,9 +2147,9 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
 
   await new Promise<void>((resolve, reject) => {
     http.once('error', reject);
-    http.listen(opts.port, opts.host, () => resolve());
+    http.listen(opts.port, '127.0.0.1', () => resolve());
   });
-  log.info({ host: opts.host, port: opts.port }, 'audio WSS listening');
+  log.info({ port: opts.port }, 'audio WSS listening');
 
   return {
     address(): AddressInfo {
