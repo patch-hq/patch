@@ -70,7 +70,7 @@ describe('commands', () => {
   test('a switch moves a call another device holds here and on to the new chat, carrying nothing of the old one', () => {
     const { calls, emitted, closed } = build({ unspoken: { 'call-1': 'old words' } });
     calls.command(cmd({ op: 'start', chatId: 'c1', kind: 'direct' }));
-    calls.directReading('call-1', 'web', { seq: 7, offset: 52 });
+    calls.directReading('call-1', 'web', 'c1', { seq: 7, offset: 52 });
     calls.command(
       cmd({
         op: 'move',

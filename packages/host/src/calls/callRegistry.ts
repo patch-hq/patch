@@ -315,12 +315,7 @@ export class CallRegistry {
     if (this.onChat(cmd.chatId) !== undefined) throw new Error('the chat is on a call already');
     this.hold(record, cmd);
     this.unspoken.delete(record.callId);
-    this.readings.delete(record.callId);
-    const held = this.records.get(record.callId);
-    if (held === undefined) return;
-    const { readFrom: _r, ...rest } = held;
-    this.records.set(held.callId, rest);
-    this.change(rest, rest.state, { chatId: cmd.chatId });
+    this.chatSwitched(record.callId, cmd.chatId);
   }
 
   /** Put the call in the sending surface's hands: whoever held it is hung up on. */
