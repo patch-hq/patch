@@ -227,6 +227,15 @@ export function startDirectCall(
   let sentAt: number | null = null;
   /** Its reply's first text, once it has arrived. */
   let replyTextAt: number | null = null;
+  // Every line of the call's log names the utterance it is about (`u3`), so a turn can be
+  // rebuilt afterwards: the speech, each Smart Turn query, the transcript, the send and the reply.
+  /** The utterance Silero last heard begin. */
+  let utt = 0;
+  /** Smart Turn queries and the last score in the current utterance. */
+  let checks = 0;
+  let lastScore: number | null = null;
+  /** The utterance whose turn reached the chat last, for the reply's lines, and when. */
+  let sentUtt = 0;
 
   const segmenter = createVadSegmenter({
     threshold: opts.vadThreshold ?? DEFAULT_VAD_THRESHOLD,
@@ -234,13 +243,25 @@ export function startDirectCall(
     turnEndQuietMs: opts.turnEndQuietMs ?? DEFAULT_TURN_END_QUIET_MS,
     pauseMs: opts.pauseMs ?? DEFAULT_PAUSE_MS,
     ...(opts.endBand !== undefined ? { endBand: opts.endBand } : {}),
-    onSpeechStart: (p) =>
+    onSpeechStart: (p) => {
+      utt++;
+      checks = 0;
+      lastScore = null;
+      // Speech that begins before the last turn's reply has even started is where a turn that
+      // was cut off shows (the person carried on), so the gap is a fact worth having in the log.
+      const after =
+        sentAt !== null && replyTextAt === null
+          ? `, ${now() - sentAt}ms after u${sentUtt} was sent and before its reply began`
+          : sentAt !== null
+            ? `, ${now() - sentAt}ms after u${sentUtt} was sent, while its reply was starting`
+            : '';
       timing(
-        `speech started (vad ${p.toFixed(2)})${speaking ? ' while a reply is being read' : ''}`,
-      ),
+        `u${utt} speech started (vad ${p.toFixed(2)})${speaking ? ' while a reply is being read' : ''}${after}`,
+      );
+    },
     onDiscard: (ms) =>
       timing(
-        `speech dropped: ${ms}ms of speech is under the ${opts.minSpeechMs ?? DEFAULT_MIN_SPEECH_MS}ms minimum`,
+        `u${utt} speech dropped: ${ms}ms of speech is under the ${opts.minSpeechMs ?? DEFAULT_MIN_SPEECH_MS}ms minimum`,
       ),
     onPause: (pcm, seq, final) => {
       const seconds = (pcm.length / DIRECT_CALL_SAMPLE_RATE).toFixed(1);
@@ -249,26 +270,33 @@ export function startDirectCall(
         const utterance = segmenter.cut(seq);
         if (utterance) {
           timing(
-            `turn ended by ${opts.turnEndQuietMs ?? DEFAULT_TURN_END_QUIET_MS}ms of quiet after ${seconds}s`,
+            `u${utt} turn ended by ${opts.turnEndQuietMs ?? DEFAULT_TURN_END_QUIET_MS}ms of quiet after ${seconds}s (${checks} Smart Turn ${checks === 1 ? 'check' : 'checks'}, last ${lastScore === null ? 'none' : lastScore.toFixed(2)}, ${utterance.speechMs}ms of speech)`,
           );
-          deliver(utterance);
+          deliver(utterance, utt);
         }
         return;
       }
       const threshold = opts.turnComplete ?? TURN_COMPLETE;
+      const asked = now();
+      const mine = utt;
+      checks++;
+      timing(
+        `u${mine} paused after ${seconds}s of audio, ${segmenter.voicedMs}ms of it speech (check ${checks})`,
+      );
       engines.turn.probability(pcm).then(
         (p) => {
           succeeded(engines.turn.label);
           if (ended) return;
+          lastScore = p;
           // Each verdict, so the thresholds can be set from what calls really score.
-          const check = `turn check ${p.toFixed(2)} (finished at ${threshold}) after ${seconds}s`;
+          const check = `u${mine} turn check ${p.toFixed(2)} (finished at ${threshold}) after ${seconds}s, took ${now() - asked}ms`;
           if (p < threshold) {
             timing(`${check}: still listening`);
             return;
           }
           const utterance = segmenter.cut(seq);
           timing(`${check}: ${utterance ? 'sent' : 'speech had resumed'}`);
-          if (utterance) deliver(utterance);
+          if (utterance) deliver(utterance, mine);
         },
         (e: Error) => fail(engines.turn.label, e),
       );
@@ -335,14 +363,14 @@ export function startDirectCall(
   }
 
   // ---- speech in: utterance → words → the user's turn, strictly in order ----
-  function deliver({ pcm }: Utterance): void {
+  function deliver({ pcm }: Utterance, id: number): void {
     pending++;
     emit();
     const cutAt = now();
     const read = transcribe(pcm).then(
       (t) => {
         timing(
-          `transcribe ${now() - cutAt}ms for ${(pcm.length / DIRECT_CALL_SAMPLE_RATE).toFixed(1)}s of audio, peak ${peakDb(pcm)}dBFS${t.trim() === '' ? ', no words' : ''}`,
+          `u${id} transcribe ${now() - cutAt}ms for ${(pcm.length / DIRECT_CALL_SAMPLE_RATE).toFixed(1)}s of audio, peak ${peakDb(pcm)}dBFS${t.trim() === '' ? ', no words' : `: ${JSON.stringify(t.trim().slice(0, 160))}`}`,
         );
         succeeded(engines.stt.label);
         return t.trim();
@@ -360,7 +388,8 @@ export function startDirectCall(
         await opts.sendTurn(text);
         sentAt = now();
         replyTextAt = null;
-        timing(`send ${sentAt - sendAt}ms; ${sentAt - cutAt}ms from the end of speech`);
+        sentUtt = id;
+        timing(`u${id} send ${sentAt - sendAt}ms; ${sentAt - cutAt}ms from the end of speech`);
         succeeded('Sending');
       } catch (e) {
         fail('Sending', e as Error, 'lost');
@@ -517,7 +546,7 @@ export function startDirectCall(
         report();
         prefetch();
         if (item.first && sentAt !== null) {
-          timing(`first sound ${now() - sentAt}ms after the turn was sent`);
+          timing(`u${sentUtt} first sound ${now() - sentAt}ms after the turn was sent`);
           sentAt = null;
         }
         current = piece;
@@ -585,7 +614,7 @@ export function startDirectCall(
     const raw = text.slice(done);
     if (sentAt !== null && replyTextAt === null) {
       replyTextAt = now();
-      timing(`reply text ${replyTextAt - sentAt}ms after the turn was sent`);
+      timing(`u${sentUtt} reply text ${replyTextAt - sentAt}ms after the turn was sent`);
     }
     const cut = final ? raw.length : completeSentencesEnd(raw);
     if (cut === 0) return;

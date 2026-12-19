@@ -1,0 +1,72 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { analyse, buildTurns, parseLines, run } from './direct-call-turns.mjs';
+
+const log = (callId, rows) =>
+  rows
+    .map(([at, line]) => JSON.stringify({ callId, at, msg: `direct call timing: ${line}` }))
+    .join('\n');
+
+const NEW = log('c1', [
+  [1000, 'u1 speech started (vad 0.90)'],
+  [2100, 'u1 paused after 1.6s of audio, 1100ms of it speech (check 1)'],
+  [2300, 'u1 turn check 0.95 (finished at 0.5) after 1.6s, took 200ms: sent'],
+  [3500, 'u1 transcribe 1200ms for 1.6s of audio, peak -3dBFS: "turn on the light"'],
+  [3600, 'u1 send 100ms; 1300ms from the end of speech'],
+  [4600, 'u1 reply text 1000ms after the turn was sent'],
+  [5600, 'u1 first sound 2000ms after the turn was sent'],
+  [4000, 'u2 speech started (vad 0.80), 400ms after u1 was sent and before its reply began'],
+  [4500, 'u2 paused after 1s of audio, 500ms of it speech (check 1)'],
+  [4600, 'u2 turn check 0.10 (finished at 0.5) after 1.0s, took 100ms: still listening'],
+  [
+    7500,
+    'u2 turn ended by 3000ms of quiet after 3.5s (1 Smart Turn check, last 0.10, 600ms of speech)',
+  ],
+  [8500, 'u2 transcribe 900ms for 3.5s of audio, peak -3dBFS: "and the fan"'],
+  [8600, 'u2 send 50ms; 1000ms from the end of speech'],
+  [9100, 'u3 speech started (vad 0.70)'],
+  [9200, 'u3 speech dropped: 32ms of speech is under the 200ms minimum'],
+]);
+
+test('rebuilds each turn, its end path and its latency breakdown', () => {
+  const { turns, summary } = analyse(buildTurns(parseLines(NEW).filter((l) => l.callId === 'c1')), {
+    pauseMs: 500,
+  });
+  assert.equal(turns.length, 2);
+  const [a, b] = turns;
+  assert.equal(a.endedBy, 'smart-turn');
+  assert.equal(a.text, 'turn on the light');
+  assert.equal(a.endLagMs, 2300 - (2100 - 512)); // last speech to decision: pause + inference
+  assert.equal(a.sentLagMs, 3600 - (2100 - 512));
+  assert.equal(b.endedBy, 'quiet');
+  assert.equal(b.endLagMs, 3008);
+  assert.equal(summary.turns, 2);
+  assert.equal(summary.endedByQuiet, 1);
+  assert.equal(summary.droppedSpeech, 1);
+  assert.equal(summary.slowEnds[0].lastScore, 0.1);
+});
+
+test('lists a turn the person carried on from before the reply as a possible cut-off', () => {
+  const { turns, summary } = analyse(buildTurns(parseLines(NEW).filter((l) => l.callId === 'c1')));
+  assert.equal(turns[0].continuedBy.id, 2);
+  assert.equal(summary.possibleCutOffs, 1);
+});
+
+test('reads a log from before utterances were numbered', () => {
+  const old = log('c0', [
+    [1000, 'speech started (vad 0.90)'],
+    [2100, 'turn check 0.95 (finished at 0.5) after 1.6s: sent'],
+    [3500, 'transcribe 1200ms for 1.6s of audio, peak -3dBFS'],
+    [3600, 'send 100ms; 1300ms from the end of speech'],
+  ]);
+  const { turns } = analyse(buildTurns(parseLines(old)));
+  assert.equal(turns[0].sendMs, 100);
+  assert.equal(turns[0].endedBy, 'smart-turn');
+});
+
+test('names the newest call unless one is asked for, and fails on no log', () => {
+  const two = `${NEW}\n${log('c2', [[1, 'u1 speech started (vad 0.9)']])}`;
+  assert.match(run(two), /^call c2/);
+  assert.match(run(two, { call: 'c1' }), /^call c1/);
+  assert.throws(() => run('nothing'), /no direct call timing lines/);
+});
