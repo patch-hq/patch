@@ -216,6 +216,11 @@ export function createChatVoice(deps: {
    * for it to end; absent, every part is written as its own line.
    */
   callOpen?: (callId: string) => boolean;
+  /**
+   * Whether call `callId` was reloaded from a previous run of the host: its
+   * `Call started` was written then, so it is not written again when it reopens.
+   */
+  callFromPreviousRun?: (callId: string) => boolean;
   /** One open session by id; undefined once it has closed. */
   sessionById?: (sessionId: string) => VoiceSessionLike | undefined;
   /** How many of a chat's last messages a call starts with (`voiceStartMessages`), read at each call start. */
@@ -891,6 +896,7 @@ export function createChatVoice(deps: {
     if (callId !== undefined) {
       if (callsAnnounced.has(callId)) return;
       callsAnnounced.add(callId);
+      if (deps.callFromPreviousRun?.(callId)) return;
     }
     note(chatId, 'Call started');
   }
@@ -1128,6 +1134,9 @@ export function createChatVoice(deps: {
         prev.surfaceId !== next.surfaceId
       ) {
         note(next.chatId, `Call moved to ${deviceWord(next.surfaceKind)}`);
+      }
+      if (prev?.state === 'paused' && (next.state === 'connecting' || next.state === 'live')) {
+        note(next.chatId, 'Call unpaused');
       }
       // An agent call has ended: its line is written once its last session's part is in. That part
       // comes first when the session's end ended the call, and never when no session held it.

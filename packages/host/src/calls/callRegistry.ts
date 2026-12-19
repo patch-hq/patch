@@ -70,6 +70,8 @@ export class CallRegistry {
   private readonly records = new Map<string, CallRecord>();
   private readonly deadlines = new Map<string, NodeJS.Timeout>();
   private readonly restored = new Set<string>();
+  /** Calls reloaded from a previous run, for as long as they stay open: their chat already had `Call started`. */
+  private readonly fromLastRun = new Set<string>();
   /** What a call's old device had still to say when the call moved, until its new device takes it up. */
   private readonly unspoken = new Map<string, string>();
   /** Where each direct call's holder would carry on reading, as it last said. */
@@ -92,6 +94,7 @@ export class CallRegistry {
       if (record.state === 'ringing' || record.state === 'ended') continue;
       this.records.set(record.callId, record);
       this.restored.add(record.callId);
+      this.fromLastRun.add(record.callId);
       this.change(
         record,
         record.state === 'paused' ? 'paused' : 'lost',
@@ -110,6 +113,11 @@ export class CallRegistry {
 
   get(callId: string): CallRecord | undefined {
     return this.records.get(callId);
+  }
+
+  /** Whether an open call was reloaded from a previous run of the host, rather than started in this one. */
+  fromPreviousRun(callId: string): boolean {
+    return this.fromLastRun.has(callId);
   }
 
   /** The direct call on a chat (connecting, live, waiting out a lost line, or paused), by its call id: the one `patch_end_call` and `patch_switch_call` act on. */
@@ -159,6 +167,7 @@ export class CallRegistry {
     if (state === 'ended') {
       this.records.delete(record.callId);
       this.restored.delete(record.callId);
+      this.fromLastRun.delete(record.callId);
       this.unspoken.delete(record.callId);
       this.readings.delete(record.callId);
     } else {
