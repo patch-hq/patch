@@ -71,12 +71,24 @@ describe('commands', () => {
     const { calls, emitted } = build();
     calls.command(cmd({ op: 'start', chatId: 'c1', kind: 'direct' }));
     // Only the holder's position counts.
-    calls.directReading('call-1', 'phone', { seq: 9, offset: 0 });
-    calls.directReading('call-1', 'web', { seq: 7, offset: 52 });
+    calls.directReading('call-1', 'phone', 'c1', { seq: 9, offset: 0 });
+    calls.directReading('call-1', 'web', 'c1', { seq: 7, offset: 52 });
     calls.command(cmd({ op: 'move', callId: 'call-1', surfaceId: 'phone', surfaceKind: 'mobile' }));
     expect(emitted.at(-1)).toMatchObject({ surfaceId: 'phone', readFrom: { seq: 7, offset: 52 } });
     // Taken once: the next change does not carry it on.
     calls.directLive('call-1');
+    expect(emitted.at(-1)!.readFrom).toBeUndefined();
+  });
+
+  test('a direct call switched to another chat leaves its reading position behind', () => {
+    const { calls, emitted } = build();
+    calls.command(cmd({ op: 'start', chatId: 'c1', kind: 'direct' }));
+    calls.directReading('call-1', 'web', 'c1', { seq: 5000, offset: 3 });
+    calls.chatSwitched('call-1', 'c2');
+    // A report still in flight from the chat it left is not this chat's position.
+    calls.directReading('call-1', 'web', 'c1', { seq: 5001, offset: 0 });
+    calls.command(cmd({ op: 'move', callId: 'call-1', surfaceId: 'phone', surfaceKind: 'mobile' }));
+    expect(emitted.at(-1)).toMatchObject({ chatId: 'c2', surfaceId: 'phone' });
     expect(emitted.at(-1)!.readFrom).toBeUndefined();
   });
 

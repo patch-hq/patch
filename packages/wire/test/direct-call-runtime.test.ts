@@ -225,6 +225,50 @@ describe('direct call runtime', () => {
     });
   });
 
+  describe('a reply that is not read says so', () => {
+    it('a reading position ahead of the chat fails visibly and in the log, not silently', async () => {
+      const lines: string[] = [];
+      const h = harness({}, { readFrom: { seq: 5000, offset: 0 }, onTiming: (l) => lines.push(l) });
+      h.call.agentText(131, 'Here is the new draft for Eleanor.', true);
+      await flush();
+      await flush();
+      expect(h.played).toEqual([]);
+      expect(h.call.status().failure).toMatch(/Reading position — this reply \(message 131\)/);
+      expect(lines.some((l) => l.includes('reply message 131 not read'))).toBe(true);
+    });
+
+    it('a reply with nothing speakable is logged as such', async () => {
+      const lines: string[] = [];
+      const h = harness({}, { onTiming: (l) => lines.push(l) });
+      h.call.agentText(3, '| a | b |\n|---|---|\n| 1 | 2 |\n', true);
+      await flush();
+      await flush();
+      expect(h.played).toEqual([]);
+      expect(
+        lines.some((l) => l.includes('reply message 3 not read: nothing in it is speakable')),
+      ).toBe(true);
+    });
+
+    it('a failed voice is written to the log with the engine', async () => {
+      const lines: string[] = [];
+      const h = harness(
+        {
+          tts: {
+            label: 'Chatterbox',
+            prepare: async () => {
+              throw new Error('DeepInfra returned 402');
+            },
+          },
+        },
+        { onTiming: (l) => lines.push(l) },
+      );
+      h.call.agentText(1, 'Done.', true);
+      await flush();
+      await flush();
+      expect(lines).toContain('failure: Chatterbox — DeepInfra returned 402');
+    });
+  });
+
   it('utterances are sent in the order spoken even when reads finish out of order', async () => {
     let n = 0;
     const resolvers: Array<(t: string) => void> = [];

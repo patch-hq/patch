@@ -318,6 +318,7 @@ export function startDirectCall(
     const next =
       what === 'retrying' ? 'trying again' : wait !== undefined ? `back in ${spoken(wait)}` : null;
     const fresh = failure?.engine !== engine || failure.message !== e.message;
+    if (fresh) timing(`failure: ${engine} — ${e.message}${next ? ` · ${next}` : ''}`);
     failure = { engine, message: e.message, next };
     emit();
     if (fresh || what === 'lost') {
@@ -548,10 +549,34 @@ export function startDirectCall(
     }
   }
 
+  /** Each message not read, said once in the log with why, so a silent reply explains itself. */
+  const unreadLogged = new Set<string>();
+  function unread(key: number, why: string): void {
+    const id = `${key}:${why}`;
+    if (unreadLogged.has(id)) return;
+    unreadLogged.add(id);
+    timing(`reply message ${key} not read: ${why}`);
+  }
+
   function agentText(key: number, text: string, final: boolean): void {
-    if (ended || key <= floor) return;
+    if (ended) return;
+    if (key <= floor) {
+      unread(key, 'reading was stopped (barge-in or a failed voice) at or after it');
+      return;
+    }
     const from = opts.readFrom;
-    if (from !== undefined && key < from.seq) return;
+    if (from !== undefined && key < from.seq) {
+      // Replies reach here only after the reading position, so a message before it
+      // means the position is not from this chat: say so rather than stay silent.
+      unread(key, `it is before the reading position (message ${from.seq})`);
+      fail(
+        'Reading position',
+        new Error(
+          `this reply (message ${key}) is before where the call was told to carry on (message ${from.seq}), so it was not read`,
+        ),
+      );
+      return;
+    }
     if (from !== undefined && key === from.seq && !consumed.has(key))
       consumed.set(key, from.offset);
     lastKey = Math.max(lastKey, key);
@@ -567,6 +592,7 @@ export function startDirectCall(
     consumed.set(key, done + cut);
     const pieces = speakablePiecesAt(raw.slice(0, cut));
     if (pieces.length === 0) {
+      unread(key, 'nothing in it is speakable (spec/07 § What a call skips)');
       report();
       return;
     }

@@ -100,7 +100,7 @@ export function createVoiceFrames(d: VoiceFramesDeps) {
         }
       },
       'patch.voice.direct_call_reading': (event) =>
-        d.calls.directReading(event.callId, event.surfaceId, {
+        d.calls.directReading(event.callId, event.surfaceId, event.chatId, {
           seq: event.seq,
           offset: event.offset,
         }),
