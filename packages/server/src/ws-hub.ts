@@ -10,6 +10,7 @@ import {
 } from '@patch/wire';
 import type { SurfaceKind } from '@patch/auth';
 import { lineUp, type ServerMoveRecord } from '@patch/wire';
+import { CALL_RESUME_WINDOW_MS } from '@patch/wire/audio';
 import type { SurfaceConnections } from './areas/connections.js';
 import type { ActivityLog } from './activity-log.js';
 import type { RecordStore } from './record-store.js';
@@ -188,7 +189,14 @@ export class WsHub {
 
   /** Calls whose line is up, by the hosts' records: direct calls included, whose audio never passes through here. */
   callsUp(): number {
-    return this.parts.calls.records().filter(lineUp).length;
+    const at = Date.now();
+    return this.parts.calls.records().filter(
+      (r) =>
+        lineUp(r) &&
+        // A call lost past the resume window is over: its host ends it, but a host that never
+        // returns cannot say so, and it would otherwise hold self-update forever.
+        !(r.state === 'lost' && r.lostAt !== undefined && at - r.lostAt > CALL_RESUME_WINDOW_MS),
+    ).length;
   }
 
   /** Drop all upstream subscriptions (test cleanup). */
