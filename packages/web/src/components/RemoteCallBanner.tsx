@@ -5,7 +5,7 @@
 
 import type { JSX } from 'react';
 import { Phone } from 'lucide-react';
-import type { CallRecord } from '@patch/wire/call-model';
+import { theSurface, type CallRecord } from '@patch/wire/call-model';
 import { remoteCallsOf, useVoiceStore } from '../stores/voiceStore.js';
 import { mySurfaceId } from '../lib/callSurface.js';
 import { endRemoteCall, switchCallHere } from '../lib/voiceController.js';
