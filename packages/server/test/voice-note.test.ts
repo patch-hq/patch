@@ -142,7 +142,7 @@ describe('POST /api/voice/note', () => {
     const hostLink = new FakeTranscribeHost();
     const built = await buildAll({ logger: false, registry, hostLink });
     // Seed a real chat so the existence check passes.
-    hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/tmp/c1' });
+    await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/tmp/c1' });
     const jwt = await mintSurfaceCredential({
       userPrivateKey: user.privateKey,
       surfaceId: 'srf-mobile-1',
@@ -615,7 +615,7 @@ describe('POST /api/voice/note', () => {
     });
     const hostLink = new InProcessHostLink();
     const built = await buildAll({ logger: false, registry, hostLink, voiceNoteTimeoutMs: 50 });
-    hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/tmp/c1' });
+    await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/tmp/c1' });
     const jwt = await mintSurfaceCredential({
       userPrivateKey: user.privateKey,
       surfaceId: 'srf-mobile-1',
@@ -686,10 +686,10 @@ describe('POST /api/voice/note', () => {
     });
     const hostLink = new InProcessHostLink();
     const origSend = hostLink.send.bind(hostLink);
-    hostLink.send = (surfaceId, event) => {
+    hostLink.send = async (surfaceId, event) => {
       origSend(surfaceId, event);
       if (event.type === 'patch.voice_note.transcribe_request') {
-        hostLink.emit({
+        await hostLink.emit({
           type: 'patch.voice_note.transcribe_response',
           requestId: event.requestId,
           ok: true,
@@ -700,7 +700,7 @@ describe('POST /api/voice/note', () => {
       }
     };
     const built = await buildAll({ logger: false, registry, hostLink });
-    hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/tmp/c1' });
+    await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/tmp/c1' });
     const jwt = await mintSurfaceCredential({
       userPrivateKey: user.privateKey,
       surfaceId: 'srf-mobile-1',
@@ -727,7 +727,7 @@ describe('POST /api/voice/note', () => {
   it('ignores a patch.voice_note.transcribe_response frame with an unmatched requestId', async () => {
     const { built, hostLink } = await makeApp();
     try {
-      hostLink.emit({
+      await hostLink.emit({
         type: 'patch.voice_note.transcribe_response',
         requestId: 'no-such-request-id',
         ok: true,

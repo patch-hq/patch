@@ -19,6 +19,7 @@ import { turnStarted } from './support/turn-facts.js';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
+import type { TurnRecord } from '../src/record-store.js';
 import type { Job } from '../src/jobs/types.js';
 
 interface Harness {
@@ -485,7 +486,7 @@ describe('WS hub relay', () => {
 
       const ackP = client.waitFor('chat.input_ack');
       // The host accepts the input and emits its receipt upstream.
-      h.hostLink.emit({ type: 'chat.input_ack', chatId: 'chat-1', localId: 'local-1' });
+      await h.hostLink.emit({ type: 'chat.input_ack', chatId: 'chat-1', localId: 'local-1' });
       const ack = await ackP;
       expect(ack).toMatchObject({ type: 'chat.input_ack', chatId: 'chat-1', localId: 'local-1' });
       // The out-of-band routing field must be stripped before it reaches the surface.
@@ -507,7 +508,7 @@ describe('WS hub relay', () => {
         ['L2', 1],
         ['L3', 2],
       ] as const) {
-        h.hostLink.emit({
+        await h.hostLink.emit({
           type: 'chat.queued',
           chatId: 'chat-1',
           localId,
@@ -515,7 +516,7 @@ describe('WS hub relay', () => {
           queueSeq,
         });
       }
-      h.hostLink.emit({
+      await h.hostLink.emit({
         type: 'chat.dequeued',
         chatId: 'chat-1',
         localId: 'L2',
@@ -549,9 +550,9 @@ describe('WS hub relay', () => {
     registry.bootstrapAccount({ keypair: user });
     const h = await startServer({ registry });
     try {
-      h.hostLink.emit({ type: 'chat.spawned', chatId: 'chat-1', hostId: 'd1', folder: '/w' });
+      await h.hostLink.emit({ type: 'chat.spawned', chatId: 'chat-1', hostId: 'd1', folder: '/w' });
       for (let seq = 1; seq <= 3; seq++) {
-        h.hostLink.emit({
+        await h.hostLink.emit({
           type: 'chat.message',
           chatId: 'chat-1',
           role: 'assistant',
@@ -594,8 +595,8 @@ describe('WS hub relay', () => {
     registry.bootstrapAccount({ keypair: user });
     const h = await startServer({ registry });
     try {
-      h.hostLink.emit({ type: 'chat.spawned', chatId: 'chat-1', hostId: 'd1', folder: '/w' });
-      h.hostLink.emit({
+      await h.hostLink.emit({ type: 'chat.spawned', chatId: 'chat-1', hostId: 'd1', folder: '/w' });
+      await h.hostLink.emit({
         type: 'chat.branches',
         chatId: 'chat-1',
         activeBranchId: 'main',
@@ -631,9 +632,9 @@ describe('WS hub relay', () => {
       watcher.on('chat.message', (e) => live.push(e as unknown as Record<string, unknown>));
       watcher.history('chat-1');
       await new Promise((r) => setTimeout(r, 50));
-      h.hostLink.emit(say(1, 'main'));
-      h.hostLink.emit(say(2, 'side'));
-      h.hostLink.emit(say(3, 'main'));
+      await h.hostLink.emit(say(1, 'main'));
+      await h.hostLink.emit(say(2, 'side'));
+      await h.hostLink.emit(say(3, 'main'));
       await new Promise((r) => setTimeout(r, 50));
       // Live: the main track only, and no entry carries its branch.
       expect(live.map((e) => e['seq'])).toEqual([1, 3]);
@@ -662,19 +663,19 @@ describe('WS hub relay', () => {
     registry.bootstrapAccount({ keypair: user });
     const h = await startServer({ registry });
     try {
-      h.hostLink.emit({ type: 'chat.spawned', chatId: 'chat-1', hostId: 'd1', folder: '/w' });
+      await h.hostLink.emit({ type: 'chat.spawned', chatId: 'chat-1', hostId: 'd1', folder: '/w' });
       const c = await makeAuthedClient(h, user, 'srf-status');
       const seen: string[] = [];
       c.on('chat.state', (e) => seen.push(e.chatStatus?.state ?? 'none'));
       // A host's chat.state is not the server's word: only the turn fact makes it run.
-      h.hostLink.emit({
+      await h.hostLink.emit({
         type: 'chat.state',
         chatId: 'chat-1',
         hostId: 'd1',
         permissionMode: 'auto',
         lastUpdated: 2,
       });
-      h.hostLink.emit(turnStarted('chat-1'));
+      await h.hostLink.emit(turnStarted('chat-1'));
       await new Promise((r) => setTimeout(r, 50));
       expect(seen).toEqual(['idle', 'running']);
       await c.close();
@@ -689,8 +690,8 @@ describe('WS hub relay', () => {
     registry.bootstrapAccount({ keypair: user });
     const h = await startServer({ registry });
     try {
-      h.hostLink.emit({ type: 'chat.spawned', chatId: 'chat-1', hostId: 'd1', folder: '/w' });
-      h.hostLink.emit({
+      await h.hostLink.emit({ type: 'chat.spawned', chatId: 'chat-1', hostId: 'd1', folder: '/w' });
+      await h.hostLink.emit({
         type: 'chat.message',
         chatId: 'chat-1',
         role: 'user',
@@ -700,7 +701,7 @@ describe('WS hub relay', () => {
       const watcher = await makeAuthedClient(h, user, 'srf-watch');
       const live: string[] = [];
       watcher.on('chat.artifact', (e) => live.push(e.type));
-      h.hostLink.emit({
+      await h.hostLink.emit({
         type: 'host.record_import',
         chatId: 'chat-1',
         events: [
@@ -762,7 +763,12 @@ describe('WS hub relay', () => {
       registry.bootstrapAccount({ keypair: user });
       const h = await startServer({ registry });
       try {
-        h.hostLink.emit({ type: 'chat.spawned', chatId: 'chat-1', hostId: 'd1', folder: '/w' });
+        await h.hostLink.emit({
+          type: 'chat.spawned',
+          chatId: 'chat-1',
+          hostId: 'd1',
+          folder: '/w',
+        });
         const watcher = await makeAuthedClient(h, user, 'srf-turns');
         const seen: Record<string, unknown>[] = [];
         for (const type of ['chat.message', 'chat.turn_started', 'chat.turn_ended'] as const) {
@@ -771,15 +777,17 @@ describe('WS hub relay', () => {
         // Following the chat, so its live stream reaches this surface.
         watcher.history('chat-1');
         await new Promise((r) => setTimeout(r, 50));
-        for (const e of boundaries('chat-1')) h.hostLink.emit(e as never);
+        for (const e of boundaries('chat-1')) await h.hostLink.emit(e as never);
         await new Promise((r) => setTimeout(r, 50));
         expect(seen.map((e) => e['type'])).toEqual(['chat.message']);
         expect(seen[0]).not.toHaveProperty('nativeRef');
 
-        const store = h.built.chatLogStore;
-        expect(store.nativeRef('chat-1', 0)).toEqual(ref);
-        expect(store.read('chat-1', -1)[0]).not.toHaveProperty('nativeRef');
-        const turns = store.turns('chat-1');
+        const store = h.built.store.records;
+        expect(await store.nativeRef('chat-1', 0)).toEqual(ref);
+        expect((await store.page('chat-1', { limit: 10 })).entries[0]).not.toHaveProperty(
+          'nativeRef',
+        );
+        const { turns } = await store.turns('chat-1', { limit: 10 });
         expect(turns).toHaveLength(1);
         expect(turns[0]).toMatchObject({
           turnId: 't1',
@@ -798,17 +806,21 @@ describe('WS hub relay', () => {
       registry.bootstrapAccount({ keypair: user });
       const h = await startServer({ registry });
       try {
-        h.hostLink.emit({
+        await h.hostLink.emit({
           type: 'host.record_import',
           chatId: 'unseen',
           events: [...boundaries('unseen')] as never,
           done: true,
         });
         await new Promise((r) => setTimeout(r, 50));
-        const store = h.built.chatLogStore;
-        expect(store.read('unseen', -1).map((e) => e.type)).toEqual(['chat.message']);
-        expect(store.nativeRef('unseen', 0)).toEqual(ref);
-        expect(store.turns('unseen')[0]?.ended?.outcome).toBe('completed');
+        const store = h.built.store.records;
+        expect((await store.page('unseen', { limit: 10 })).entries.map((e) => e.type)).toEqual([
+          'chat.message',
+        ]);
+        expect(await store.nativeRef('unseen', 0)).toEqual(ref);
+        expect(
+          ((await store.turns('unseen', { limit: 10 })).turns[0] as TurnRecord).ended?.outcome,
+        ).toBe('completed');
         expect(h.hostLink.sent.map((s) => s.event)).toContainEqual({
           type: 'host.record_import_ack',
           chatId: 'unseen',
@@ -835,8 +847,13 @@ describe('WS hub relay', () => {
       registry.bootstrapAccount({ keypair: user });
       const h = await startServer({ registry });
       try {
-        h.hostLink.emit({ type: 'chat.spawned', chatId: 'chat-1', hostId: 'd1', folder: '/w' });
-        for (let seq = 0; seq < 10; seq++) h.hostLink.emit(say(seq));
+        await h.hostLink.emit({
+          type: 'chat.spawned',
+          chatId: 'chat-1',
+          hostId: 'd1',
+          folder: '/w',
+        });
+        for (let seq = 0; seq < 10; seq++) await h.hostLink.emit(say(seq));
         const c = await makeAuthedClient(h, user, 'srf-hist');
         const pages: Array<{ seqs: number[]; more: boolean; through: number }> = [];
         c.on('chat.history', (e) =>
@@ -875,9 +892,19 @@ describe('WS hub relay', () => {
       registry.bootstrapAccount({ keypair: user });
       const h = await startServer({ registry });
       try {
-        h.hostLink.emit({ type: 'chat.spawned', chatId: 'chat-1', hostId: 'd1', folder: '/w' });
-        h.hostLink.emit({ type: 'chat.spawned', chatId: 'chat-2', hostId: 'd1', folder: '/w' });
-        for (let seq = 0; seq < 3; seq++) h.hostLink.emit(say(seq));
+        await h.hostLink.emit({
+          type: 'chat.spawned',
+          chatId: 'chat-1',
+          hostId: 'd1',
+          folder: '/w',
+        });
+        await h.hostLink.emit({
+          type: 'chat.spawned',
+          chatId: 'chat-2',
+          hostId: 'd1',
+          folder: '/w',
+        });
+        for (let seq = 0; seq < 3; seq++) await h.hostLink.emit(say(seq));
         const first = await makeAuthedClient(h, user, 'srf-feed-1');
         const states: Array<{ chatId: string; feedPos?: number }> = [];
         first.on('chat.state', (e) =>
@@ -893,7 +920,7 @@ describe('WS hub relay', () => {
         // A device holding nothing reloads the index.
         expect(resets).toHaveLength(1);
 
-        h.hostLink.emit({
+        await h.hostLink.emit({
           type: 'chat.state',
           chatId: 'chat-2',
           hostId: 'd1',
@@ -935,9 +962,9 @@ describe('WS hub relay', () => {
         ({ type: 'chat.message', chatId, role: 'assistant', content: `m${seq}`, seq }) as const;
       try {
         for (const id of ['chat-a', 'chat-b', 'chat-c'])
-          h.hostLink.emit({ type: 'chat.spawned', chatId: id, hostId: 'd1', folder: '/w' });
-        h.hostLink.emit(msg('chat-b', 0));
-        h.hostLink.emit(msg('chat-b', 1));
+          await h.hostLink.emit({ type: 'chat.spawned', chatId: id, hostId: 'd1', folder: '/w' });
+        await h.hostLink.emit(msg('chat-b', 0));
+        await h.hostLink.emit(msg('chat-b', 1));
         const c = await makeAuthedClient(h, user, 'srf-follow');
         const live: string[] = [];
         c.on('chat.message', (e) => live.push(`${e.chatId}:${(e as { seq: number }).seq}`));
@@ -952,8 +979,8 @@ describe('WS hub relay', () => {
         c.send({ type: 'chat.focus_change', chatId: 'chat-c' });
         c.send({ type: 'chat.focus_change', chatId: null });
         await new Promise((r) => setTimeout(r, 50));
-        h.hostLink.emit(msg('chat-a', 0));
-        h.hostLink.emit(msg('chat-c', 0));
+        await h.hostLink.emit(msg('chat-a', 0));
+        await h.hostLink.emit(msg('chat-c', 0));
         await new Promise((r) => setTimeout(r, 50));
         expect(live).toEqual(['chat-a:0']);
 
@@ -961,8 +988,8 @@ describe('WS hub relay', () => {
         c.send({ type: 'feed.follow', follow: [{ chatId: 'chat-b', after: 0 }] });
         await new Promise((r) => setTimeout(r, 50));
         expect(caughtUp).toEqual(['chat-b:1']);
-        h.hostLink.emit(msg('chat-a', 1));
-        h.hostLink.emit(msg('chat-b', 2));
+        await h.hostLink.emit(msg('chat-a', 1));
+        await h.hostLink.emit(msg('chat-b', 2));
         await new Promise((r) => setTimeout(r, 50));
         // The catch-up page's entries also reach the client as frames.
         expect(live).toEqual(['chat-a:0', 'chat-b:1', 'chat-b:2']);
@@ -978,8 +1005,13 @@ describe('WS hub relay', () => {
       registry.bootstrapAccount({ keypair: user });
       const h = await startServer({ registry });
       try {
-        h.hostLink.emit({ type: 'chat.spawned', chatId: 'chat-1', hostId: 'd1', folder: '/w' });
-        for (let seq = 0; seq < 250; seq++) h.hostLink.emit(say(seq));
+        await h.hostLink.emit({
+          type: 'chat.spawned',
+          chatId: 'chat-1',
+          hostId: 'd1',
+          folder: '/w',
+        });
+        for (let seq = 0; seq < 250; seq++) await h.hostLink.emit(say(seq));
         const c = await makeAuthedClient(h, user, 'srf-last');
         const got: Array<{ requestId: string; first: number; last: number; more: boolean }> = [];
         c.on('chat.history', (e) => {
@@ -1045,7 +1077,7 @@ describe('WS hub relay', () => {
     const h = await startServer({ registry });
     try {
       for (let seq = 1; seq <= 5; seq++) {
-        h.hostLink.emit({
+        await h.hostLink.emit({
           type: 'chat.message',
           chatId: 'chat-1',
           role: 'assistant',
@@ -1061,7 +1093,7 @@ describe('WS hub relay', () => {
       await new Promise((r) => setTimeout(r, 50));
       expect(got).toEqual([3, 4, 5]);
 
-      h.hostLink.emit({
+      await h.hostLink.emit({
         type: 'chat.message',
         chatId: 'chat-1',
         role: 'assistant',
@@ -1096,7 +1128,7 @@ describe('WS hub relay', () => {
       },
     });
     try {
-      h.hostLink.emit({
+      await h.hostLink.emit({
         type: 'chat.message',
         chatId: 'chat-1',
         role: 'assistant',
@@ -1104,7 +1136,7 @@ describe('WS hub relay', () => {
         seq: 1,
         forSurfaceId: 'srf-gone',
       } as never);
-      h.hostLink.emit({
+      await h.hostLink.emit({
         type: 'chat.input_ack',
         chatId: 'chat-1',
         forSurfaceId: 'srf-gone',
@@ -1142,11 +1174,11 @@ describe('WS hub relay', () => {
         createdAt: 1,
         updatedAt: 1,
       };
-      const result = h.built.jobDispatcher.dispatch(job, {}, 'cron');
+      const result = await h.built.jobDispatcher.dispatch(job, {}, 'cron');
       const chatId = result.event.chatId;
 
       const spawnedP = client.waitFor('chat.spawned');
-      h.hostLink.emit({
+      await h.hostLink.emit({
         type: 'chat.spawned',
         chatId,
         hostId: 'd1',

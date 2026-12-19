@@ -47,10 +47,10 @@ function world(opts: { online?: boolean; log?: string } = {}) {
       return () => undefined;
     },
   } as never;
-  const chatRegistry = {
-    get: (id: string) => (id === 'c1' ? { hostId: 'host-b' } : undefined),
+  const roster = {
+    get: async (id: string) => (id === 'c1' ? { hostId: 'host-b' } : undefined),
   } as never;
-  attachHostLogRelay({ logger, registry, hostLink, hostFiles, chatRegistry });
+  attachHostLogRelay({ logger, registry, hostLink, hostFiles, roster });
   const ask = async (request: Record<string, unknown>) => {
     handler?.(
       {

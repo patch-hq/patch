@@ -169,6 +169,7 @@ const EXPECTED_PATCH_TOOLS = [
   'patch_activity',
   'patch_list_accounts',
   'patch_stop',
+  'patch_snooze',
   'patch_notify',
   'patch_speak',
   'patch_phone',

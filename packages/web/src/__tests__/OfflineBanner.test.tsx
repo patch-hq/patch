@@ -1,12 +1,13 @@
 // OfflineBanner — amber 'Reconnecting…' banner shown whenever the WS
 // connection is anything other than 'connected'.
 
-import { describe, it, expect, beforeEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { render, screen, fireEvent, act } from '@testing-library/react';
 import { OfflineBanner } from '../components/OfflineBanner.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
+import { useMigrationStore } from '../stores/migrationStore.js';
 
 describe('OfflineBanner', () => {
   beforeEach(() => {
@@ -102,5 +103,73 @@ describe('OfflineBanner', () => {
     usePresenceStore.getState().noteWsClose({ code: 1006, reason: '', at: 2 });
     render(<OfflineBanner />);
     expect(screen.getByTestId('offline-banner')).toHaveTextContent('Reconnecting…');
+  });
+});
+
+describe('OfflineBanner while the server migrates', () => {
+  const body = (chatsDone: number) => ({
+    ok: true,
+    migrating: {
+      phase: 'importing',
+      chatsDone,
+      chatsTotal: 18691,
+      bytesDone: 0,
+      bytesTotal: 0,
+      tick: 1,
+    },
+  });
+
+  beforeEach(() => {
+    usePresenceStore.setState({
+      connection: 'reconnecting',
+      everConnected: true,
+      failedAttempts: 1,
+      lastClose: null,
+      restarting: null,
+    });
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+    useMigrationStore.getState().set(null);
+  });
+
+  it('shows the progress in place of Reconnecting, and asks again at Retry-After', async () => {
+    vi.useFakeTimers();
+    let n = 0;
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(JSON.stringify(body(n++ === 0 ? 4210 : 5000)), {
+          status: 200,
+          headers: { 'retry-after': '2' },
+        }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    await act(async () => {
+      render(<OfflineBanner />);
+    });
+    expect(screen.getByTestId('migration-banner')).toHaveTextContent(
+      'Updating records · 4,210 of 18,691 chats',
+    );
+    expect(screen.queryByTestId('offline-banner')).toBeNull();
+    expect(screen.queryByTestId('offline-diagnose')).toBeNull();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_900);
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(200);
+    });
+    expect(screen.getByTestId('migration-banner')).toHaveTextContent('5,000 of 18,691');
+  });
+
+  it('is the usual banner when the server is not migrating', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('{"ok":true}', { status: 200 })),
+    );
+    render(<OfflineBanner />);
+    expect(await screen.findByTestId('offline-banner')).toBeInTheDocument();
+    expect(screen.queryByTestId('migration-banner')).toBeNull();
   });
 });

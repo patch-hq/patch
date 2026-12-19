@@ -2,7 +2,7 @@
 // and the chat's webhook tools (spec/08), through the real server: REST for the
 // user, the host-link bridge for a chat.
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -13,6 +13,7 @@ import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import type { JobStore } from '../src/jobs/store.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
+import { chatRow } from './helpers/roster-rows.js';
 
 const ACTION = { type: 'spawn', hostId: 'd1', folder: '/x', prompt: 'go' } as const;
 const JSON_HEADERS = { 'content-type': 'application/json' };
@@ -71,7 +72,7 @@ describe('webhook groups, log, rotation, subscriptions and access', () => {
     /** A chat's tool call, as the host relays it. */
     const rpc = async (chatId: string, op: string, body: unknown = {}) => {
       const requestId = `rq-${++n}`;
-      link.emit({ type: 'patch.webhooks.request', requestId, chatId, op, body } as WireEvent);
+      await link.emit({ type: 'patch.webhooks.request', requestId, chatId, op, body } as WireEvent);
       for (let i = 0; i < 200; i++) {
         const r = link.sent.find(
           (s) => s.event.type === 'patch.webhooks.response' && s.event.requestId === requestId,
@@ -83,7 +84,7 @@ describe('webhook groups, log, rotation, subscriptions and access', () => {
     };
     for (const chatId of ['c1', 'c2']) {
       // Only the host matters here: it is where a notice to the chat is sent.
-      made.chatRegistry.seed([{ chatId, hostId: 'd1', folder: '/x' } as never]);
+      await made.store.roster.upsert(chatRow(chatId, { hostId: 'd1', folder: '/x' }));
     }
     /** What the server has told a chat on its own account, in order. */
     const notices = (chatId: string): string[] =>
@@ -183,9 +184,11 @@ describe('webhook groups, log, rotation, subscriptions and access', () => {
         const ok = await api('DELETE', `/api/addresses/${address.id}`);
         expect(ok.status).toBe(200);
         expect(ok.body.endedSubscriptions).toEqual([{ id: sub.id, chatId: 'c1' }]);
-        expect(notices('c1')).toEqual([
-          'Your subscription "watching" has ended: the webhook "Phone" was deleted.',
-        ]);
+        await vi.waitFor(() =>
+          expect(notices('c1')).toEqual([
+            'Your subscription "watching" has ended: the webhook "Phone" was deleted.',
+          ]),
+        );
         expect(built.jobs.subscriptions.get(sub.id)).toBeUndefined();
         expect(built.jobs.getAddress(address.id)).toBeNull();
         expect((await api('GET', `/api/addresses/${address.id}/requests`)).status).toBe(404);

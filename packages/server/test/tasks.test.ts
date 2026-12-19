@@ -4,7 +4,10 @@
 // archives its chats through their hosts; a spawn naming a task files the new
 // chat under it and never shows the host the field.
 
-import { describe, it, expect } from 'vitest';
+import { observe } from './helpers/observe.js';
+import { describe, it, expect, vi } from 'vitest';
+import type { WireEvent } from '@patch/wire';
+import { turnStarted } from './support/turn-facts.js';
 import {
   mkdirSync,
   mkdtempSync,
@@ -82,15 +85,15 @@ async function setUp(): Promise<TestCtx> {
   return { dir, user, registry, hostLink, built, url, clientFor, restJwt };
 }
 
-function seedChat(
+async function seedChat(
   ctx: TestCtx,
   chatId: string,
   status: 'active' | 'archived' | 'deleted',
   activity: 'idle' | 'running' = 'idle',
-): void {
-  const reg = ctx.built.chatRegistry;
-  reg.observe({ type: 'chat.spawned', hostId: 'd1', chatId, folder: '/x' });
-  reg.observe({
+): Promise<void> {
+  const reg = { observe: (e: object) => observe(ctx.built.chatState, e) };
+  await reg.observe({ type: 'chat.spawned', hostId: 'd1', chatId, folder: '/x' });
+  await reg.observe({
     type: 'chat.state',
     permissionMode: 'bypassPermissions',
     chatId,
@@ -100,7 +103,7 @@ function seedChat(
     lastUpdated: 1,
   });
   if (activity === 'running') {
-    reg.seed([{ ...reg.get(chatId)!, chatStatus: { state: 'running', since: 1 } }]);
+    await reg.observe(turnStarted(chatId, undefined, 'd1'));
   }
 }
 
@@ -387,8 +390,8 @@ describe('tasks — surface → server → every surface', () => {
     try {
       ctx.built.tasks.apply({ kind: 'area.create', id: 'a1', name: 'Home' });
       ctx.built.tasks.apply({ kind: 'task.create', id: 't1', areaId: 'a1', name: 'Veg patch' });
-      seedChat(ctx, 'c1', 'active');
-      seedChat(ctx, 'c2', 'active');
+      await seedChat(ctx, 'c1', 'active');
+      await seedChat(ctx, 'c2', 'active');
       ctx.built.tasks.apply({ kind: 'chat.assign', chatId: 'c1', taskId: 't1' });
       ctx.built.tasks.apply({ kind: 'chat.assign', chatId: 'c2', taskId: 't1' });
       const a = await ctx.clientFor('srf-a');
@@ -396,10 +399,12 @@ describe('tasks — surface → server → every surface', () => {
         const gone = a.waitFor('tasks.state', (e) => e.tasks.length === 0);
         a.send({ type: 'tasks.op', op: { kind: 'task.complete', id: 't1' } });
         await gone;
-        const archived = ctx.hostLink.sent
-          .filter((s) => s.event.type === 'chat.archive_request')
-          .map((s) => s.event);
-        expect(archived).toEqual([
+        const archived = (): WireEvent[] =>
+          ctx.hostLink.sent
+            .filter((s) => s.event.type === 'chat.archive_request')
+            .map((s) => s.event);
+        await vi.waitFor(() => expect(archived()).toHaveLength(2));
+        expect(archived()).toEqual([
           { type: 'chat.archive_request', chatId: 'c1', archived: true },
           { type: 'chat.archive_request', chatId: 'c2', archived: true },
         ]);
@@ -416,10 +421,10 @@ describe('tasks — surface → server → every surface', () => {
     try {
       ctx.built.tasks.apply({ kind: 'area.create', id: 'a1', name: 'Home' });
       ctx.built.tasks.apply({ kind: 'task.create', id: 't1', areaId: 'a1', name: 'Veg patch' });
-      seedChat(ctx, 'live', 'active');
-      seedChat(ctx, 'busy', 'active', 'running');
-      seedChat(ctx, 'binned', 'deleted');
-      seedChat(ctx, 'old', 'archived');
+      await seedChat(ctx, 'live', 'active');
+      await seedChat(ctx, 'busy', 'active', 'running');
+      await seedChat(ctx, 'binned', 'deleted');
+      await seedChat(ctx, 'old', 'archived');
       for (const chatId of ['live', 'busy', 'binned', 'old', 'ghost']) {
         ctx.built.tasks.apply({ kind: 'chat.assign', chatId, taskId: 't1' });
       }
@@ -428,10 +433,12 @@ describe('tasks — surface → server → every surface', () => {
         const gone = a.waitFor('tasks.state', (e) => e.tasks.length === 0);
         a.send({ type: 'tasks.op', op: { kind: 'task.complete', id: 't1' } });
         await gone;
-        const sent = ctx.hostLink.sent
-          .map((s) => s.event)
-          .filter((e) => e.type === 'chat.archive_request' || e.type === 'chat.stop_request');
-        expect(sent).toEqual([
+        const sent = (): WireEvent[] =>
+          ctx.hostLink.sent
+            .map((s) => s.event)
+            .filter((e) => e.type === 'chat.archive_request' || e.type === 'chat.stop_request');
+        await vi.waitFor(() => expect(sent()).toHaveLength(3));
+        expect(sent()).toEqual([
           { type: 'chat.archive_request', chatId: 'live', archived: true },
           { type: 'chat.stop_request', chatId: 'busy' },
           { type: 'chat.archive_request', chatId: 'busy', archived: true },

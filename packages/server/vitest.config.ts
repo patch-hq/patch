@@ -2,11 +2,12 @@ import { configDefaults, defineConfig } from 'vitest/config';
 
 export default defineConfig({
   test: {
+    env: { PATCH_DB_READERS: '1' },
     globalSetup: ['../../scripts/vitest/tmp-global-setup.ts'],
     setupFiles: ['test/helpers/key-store-setup.ts'],
     include: ['test/**/*.test.ts'],
-    // The real-stack checklist is its own run (`pnpm test:realstack`).
-    exclude: [...configDefaults.exclude, 'test/realstack/**'],
+    // The real-stack checklist is its own run (`pnpm test:realstack`), and so is the scale run (`pnpm test:scale`).
+    exclude: [...configDefaults.exclude, 'test/realstack/**', 'test/scale/**'],
     testTimeout: 10_000,
     // I/O-integration suite: some tests wait on real OS filesystem-watch
     // (chokidar) events, whose latency spikes under host load and can miss an
@@ -22,6 +23,7 @@ export default defineConfig({
         'dist/**',
         'src/scripts/**' /* one-shot operator CLIs, not runtime */,
         'src/index.ts' /* process bootstrap: real listeners/signal handlers, not unit-testable */,
+        'src/db/*-worker.ts' /* one-line wiring that runs in a worker thread; the logic is in writer.ts and reader.ts */,
       ],
       thresholds: { statements: 100, branches: 100, functions: 100, lines: 100 },
     },

@@ -17,9 +17,8 @@ import {
   type ChatStatusFacts,
   type HostFacts,
 } from '../src/chat-status.js';
-import { ChatRegistry } from '../src/chat-registry.js';
+import { stateRig, type StateRig } from './helpers/chat-state-rig.js';
 import type { AwayHost } from '../src/chat-status.js';
-import { markAway } from './helpers/hostAway.js';
 
 const state = (over: Partial<ChatStateEvent> = {}): ChatStateEvent =>
   ({
@@ -89,7 +88,7 @@ describe('deriveStatus: every status from its facts', () => {
     expect(deriveStatus(f, false, undefined, awayHost).state).toBe(expected);
   });
 
-  test('an away host says how, since when and whose it is, on every state it reads', () => {
+  test('an away host says how, since when and whose it is, on every state it reads', async () => {
     const fields = { away: 'offline', awaySince: 3, hostName: 'Mac' };
     expect(deriveStatus(facts(), false, undefined, away('offline'))).toEqual({
       state: 'host_offline',
@@ -101,14 +100,14 @@ describe('deriveStatus: every status from its facts', () => {
     });
   });
 
-  test('a turn waiting for its provider to be reachable is paused for the connection', () => {
+  test('a turn waiting for its provider to be reachable is paused for the connection', async () => {
     expect(deriveStatus(facts({ waitingForConnection: true }))).toEqual({
       state: 'paused',
       reason: 'no_connection',
     });
   });
 
-  test('a turn waiting to be tried again is paused for the retry, with the reason in words', () => {
+  test('a turn waiting to be tried again is paused for the retry, with the reason in words', async () => {
     const status = deriveStatus(
       facts({ retrying: { cause: 'broken', attempt: 1, of: 3, retryAt: Date.now() + 2000 } }),
     );
@@ -123,11 +122,11 @@ describe('deriveStatus: every status from its facts', () => {
     expect(unreachable.message).toBe("Can't reach Claude");
   });
 
-  test('work the server owes keeps a chat running between turns', () => {
+  test('work the server owes keeps a chat running between turns', async () => {
     expect(deriveStatus(facts(), true).state).toBe('running');
   });
 
-  test('a pause carries its reset time and account; a failure its reason and words', () => {
+  test('a pause carries its reset time and account; a failure its reason and words', async () => {
     expect(
       deriveStatus(
         facts({ owed: { scope: 'session', resetsAt: 5, accountId: 'a', message: 'm' } }),
@@ -149,7 +148,7 @@ describe('deriveStatus: every status from its facts', () => {
     });
   });
 
-  test('a silent host outranks everything it was doing: never a stale running', () => {
+  test('a silent host outranks everything it was doing: never a stale running', async () => {
     expect(
       deriveStatus(
         facts({ turns: [turn], requests: [ask(true)] }),
@@ -162,7 +161,7 @@ describe('deriveStatus: every status from its facts', () => {
 });
 
 describe('a host snapshot replaces the host facts whole', () => {
-  test('nothing of the last one is added to', () => {
+  test('nothing of the last one is added to', async () => {
     const running = factsOnHostSnapshot(emptyFacts(), {
       ...AT_REST,
       turns: [turn],
@@ -172,18 +171,18 @@ describe('a host snapshot replaces the host facts whole', () => {
     expect(later.host).toEqual({ ...AT_REST, pending: 2 });
   });
 
-  test('a turn running clears an expired message', () => {
+  test('a turn running clears an expired message', async () => {
     const prev = facts({}, { heldExpired: 'x' });
     const next = factsOnHostSnapshot(prev, { ...AT_REST, turns: [turn] });
     expect(next.heldExpired).toBeNull();
   });
 
-  test('a snapshot without a turn leaves an expired message as it was', () => {
+  test('a snapshot without a turn leaves an expired message as it was', async () => {
     const next = factsOnHostSnapshot(facts({}, { heldExpired: 'x' }), AT_REST);
     expect(next.heldExpired).toBe('x');
   });
 
-  test('only the server’s own facts are read back from disk', () => {
+  test('only the server’s own facts are read back from disk', async () => {
     const saved = facts({ turns: [turn] }, { heldExpired: 'x' });
     expect(restoredFacts(JSON.parse(JSON.stringify(saved)) as ChatStatusFacts)).toEqual({
       ...saved,
@@ -251,7 +250,7 @@ describe('transitions', () => {
     expect(isAllowedTransition(from, to)).toBe(false);
   });
 
-  test('a status may always stay put, and `since` moves only when the state changes', () => {
+  test('a status may always stay put, and `since` moves only when the state changes', async () => {
     expect(isAllowedTransition('failed', 'failed')).toBe(true);
     const a = nextStatus(null, { state: 'running' }, 10);
     const b = nextStatus(a, { state: 'running' }, 20);
@@ -261,7 +260,7 @@ describe('transitions', () => {
 });
 
 describe('turnPhase', () => {
-  test('reads a status the way the notifiers and the job gate need it', () => {
+  test('reads a status the way the notifiers and the job gate need it', async () => {
     const phase = (f: ReturnType<typeof facts>, owed = false) =>
       turnPhase({ ...deriveStatus(f, owed), since: 0 });
     expect(phase(facts({ turns: [turn] }))).toBe('running');
@@ -276,7 +275,7 @@ describe('turnPhase', () => {
     expect(turnPhase(undefined)).toBeUndefined();
   });
 
-  test('a question is told from a permission by the reason on the waiting status', () => {
+  test('a question is told from a permission by the reason on the waiting status', async () => {
     expect(deriveStatus(facts({ turns: [turn], requests: [ask(true)] }))).toMatchObject({
       state: 'waiting_for_user',
       reason: 'permission',
@@ -288,96 +287,97 @@ describe('turnPhase', () => {
   });
 });
 
-describe('ChatRegistry status', () => {
+describe('ChatState status', () => {
   const spawned = (chatId = 'c1', hostId = 'h1'): WireEvent => ({
     type: 'chat.spawned',
     chatId,
     hostId,
     folder: '/w',
   });
-  const make = () => {
+  const make = async () => {
     let now = 100;
     const warnings: unknown[] = [];
     const logger = { warn: (o: unknown) => warnings.push(o) } as unknown as pino.Logger;
-    const reg = new ChatRegistry({ now: () => now, logger });
+    const reg = await stateRig({ now: () => now, logger });
     const told: ChatStateEvent[] = [];
     reg.onStatusChange((e) => told.push(e));
     return { reg, warnings, told, tick: (to: number) => (now = to) };
   };
-  const status = (reg: ChatRegistry, chatId = 'c1') => reg.get(chatId)?.chatStatus?.state;
+  const status = (reg: StateRig, chatId = 'c1') => reg.get(chatId)?.chatStatus?.state;
 
-  test('derives the status from the host’s snapshot and keeps it on the row', () => {
-    const { reg, tick, told } = make();
-    reg.observe(spawned());
+  test('derives the status from the host’s snapshot and keeps it on the row', async () => {
+    const { reg, tick, told } = await make();
+    await reg.observe(spawned());
     expect(reg.get('c1')?.chatStatus).toEqual({ state: 'idle', since: 100 });
     tick(200);
-    reg.observe(snapshot({ turns: [turn] }));
+    await reg.observe(snapshot({ turns: [turn] }));
     expect(reg.get('c1')?.chatStatus).toEqual({ state: 'running', since: 200 });
     tick(300);
-    reg.observe(snapshot());
+    await reg.observe(snapshot());
     expect(reg.get('c1')?.chatStatus).toEqual({ state: 'idle', since: 300 });
     expect(told.map((e) => e.chatStatus?.state)).toEqual(['running', 'idle']);
   });
 
-  test('a snapshot sent again changes nothing; one that is stale is replaced by the next', () => {
-    const { reg, told } = make();
-    reg.observe(spawned());
-    reg.observe(snapshot({ turns: [turn] }));
-    reg.observe(snapshot({ turns: [turn] }));
+  test('a snapshot sent again changes nothing; one that is stale is replaced by the next', async () => {
+    const { reg, told } = await make();
+    await reg.observe(spawned());
+    await reg.observe(snapshot({ turns: [turn] }));
+    await reg.observe(snapshot({ turns: [turn] }));
     expect(told).toHaveLength(1);
-    reg.observe(snapshot());
+    await reg.observe(snapshot());
     expect(status(reg)).toBe('idle');
   });
 
-  test("a host's chat.state never changes the status, whatever it says", () => {
-    const { reg } = make();
-    reg.observe(spawned());
-    reg.observe(state({ activity: 'running', chatStatus: { state: 'failed', since: 1 } }));
+  test("a host's chat.state never changes the status, whatever it says", async () => {
+    const { reg } = await make();
+    await reg.observe(spawned());
+    await reg.observe(state({ activity: 'running', chatStatus: { state: 'failed', since: 1 } }));
     expect(status(reg)).toBe('idle');
   });
 
-  test('a question open then answered moves the chat to waiting and back', () => {
-    const { reg } = make();
-    reg.observe(spawned());
-    reg.observe(snapshot({ turns: [turn], requests: [ask(true)] }));
+  test('a question open then answered moves the chat to waiting and back', async () => {
+    const { reg } = await make();
+    await reg.observe(spawned());
+    await reg.observe(snapshot({ turns: [turn], requests: [ask(true)] }));
     expect(status(reg)).toBe('waiting_for_user');
-    reg.observe(snapshot({ turns: [turn] }));
+    await reg.observe(snapshot({ turns: [turn] }));
     expect(status(reg)).toBe('running');
   });
 
-  test('a failed turn reads failed with its reason, and running again drops it', () => {
-    const { reg } = make();
-    reg.observe(spawned());
-    reg.observe(snapshot({ failed: { code: 'sdk_error', message: 'boom' } }));
+  test('a failed turn reads failed with its reason, and running again drops it', async () => {
+    const { reg } = await make();
+    await reg.observe(spawned());
+    await reg.observe(snapshot({ failed: { code: 'sdk_error', message: 'boom' } }));
     expect(reg.get('c1')?.chatStatus).toMatchObject({
       state: 'failed',
       reason: 'sdk_error',
       message: 'boom',
     });
-    reg.observe(snapshot({ turns: [turn] }));
+    await reg.observe(snapshot({ turns: [turn] }));
     expect(reg.get('c1')?.chatStatus?.state).toBe('running');
   });
 
-  test('a limit pauses with its reset; the account the turn ran on can change that', () => {
-    const { reg } = make();
-    reg.observe(spawned());
-    reg.observe(snapshot({ owed: { scope: 'session', resetsAt: 9, message: 'm' } }));
+  test('a limit pauses with its reset; the account the turn ran on can change that', async () => {
+    const { reg } = await make();
+    await reg.observe(spawned());
+    await reg.observe(snapshot({ owed: { scope: 'session', resetsAt: 9, message: 'm' } }));
     expect(reg.get('c1')?.chatStatus).toMatchObject({ state: 'paused', resetsAt: 9 });
   });
 
-  test('a snapshot that names a chat the server does not know is ignored', () => {
-    const { reg } = make();
-    reg.observe(snapshot({ turns: [turn] }, { chatId: 'nobody' }));
+  test('a snapshot that names a chat the server does not know is ignored', async () => {
+    const { reg } = await make();
+    await reg.observe(snapshot({ turns: [turn] }, { chatId: 'nobody' }));
     expect(reg.get('nobody')).toBeUndefined();
   });
 
-  test('a complete snapshot puts every chat of that host it leaves out at rest, and no other host’s', () => {
-    const { reg } = make();
-    reg.observe(spawned('c1', 'h1'));
-    reg.observe(spawned('c2', 'h1'));
-    reg.observe(spawned('c3', 'h2'));
-    for (const chatId of ['c1', 'c2', 'c3']) reg.observe(snapshot({ turns: [turn] }, { chatId }));
-    reg.observe(everyChat('h1', { chatId: 'c1', turns: [turn] }));
+  test('a complete snapshot puts every chat of that host it leaves out at rest, and no other host’s', async () => {
+    const { reg } = await make();
+    await reg.observe(spawned('c1', 'h1'));
+    await reg.observe(spawned('c2', 'h1'));
+    await reg.observe(spawned('c3', 'h2'));
+    for (const chatId of ['c1', 'c2', 'c3'])
+      await reg.observe(snapshot({ turns: [turn] }, { chatId }));
+    await reg.observe(everyChat('h1', { chatId: 'c1', turns: [turn] }));
     expect([status(reg, 'c1'), status(reg, 'c2'), status(reg, 'c3')]).toEqual([
       'running',
       'idle',
@@ -385,22 +385,22 @@ describe('ChatRegistry status', () => {
     ]);
   });
 
-  test('a message the server holds for an away host queues the chat, until the host takes it', () => {
-    const { reg } = make();
+  test('a message the server holds for an away host queues the chat, until the host takes it', async () => {
+    const { reg } = await make();
     let owed = true;
     reg.setOwedWork(() => owed);
-    reg.observe(spawned());
-    markAway(reg, 'h1', 'offline');
+    await reg.observe(spawned());
+    await reg.markAway('h1', 'offline');
     expect(reg.get('c1')?.chatStatus).toMatchObject({ state: 'queued_offline', away: 'offline' });
     owed = false;
-    reg.recompute('c1');
+    await reg.recompute('c1');
     expect(status(reg)).toBe('host_offline');
   });
 
-  test('a held message that expires fails the chat with why, as the server alone can', () => {
-    const { reg, warnings } = make();
-    reg.observe(spawned());
-    const ev = reg.markHeldExpired('c1', 'Not delivered');
+  test('a held message that expires fails the chat with why, as the server alone can', async () => {
+    const { reg, warnings } = await make();
+    await reg.observe(spawned());
+    const ev = await reg.markHeldExpired('c1', 'Not delivered');
     expect(ev?.chatStatus).toMatchObject({
       state: 'failed',
       reason: 'held_message_expired',
@@ -409,24 +409,24 @@ describe('ChatRegistry status', () => {
     expect(warnings).toEqual([]);
   });
 
-  test('a change no allowed transition covers is applied and logged as a fault', () => {
-    const { reg, warnings } = make();
-    reg.observe(spawned());
-    reg.observe(snapshot({ failed: { code: 'sdk_error', message: 'x' } }));
+  test('a change no allowed transition covers is applied and logged as a fault', async () => {
+    const { reg, warnings } = await make();
+    await reg.observe(spawned());
+    await reg.observe(snapshot({ failed: { code: 'sdk_error', message: 'x' } }));
     expect(status(reg)).toBe('failed');
     expect(warnings).toContainEqual(expect.objectContaining({ from: 'idle', to: 'failed' }));
   });
 
-  test('work the server owes keeps the chat running and is worked out again when it goes', () => {
-    const { reg, told } = make();
+  test('work the server owes keeps the chat running and is worked out again when it goes', async () => {
+    const { reg, told } = await make();
     let owed = true;
     reg.setOwedWork(() => owed);
-    reg.observe(spawned());
-    reg.observe(snapshot({ turns: [turn] }));
-    reg.observe(snapshot());
+    await reg.observe(spawned());
+    await reg.observe(snapshot({ turns: [turn] }));
+    await reg.observe(snapshot());
     expect(status(reg)).toBe('running');
     owed = false;
-    reg.recompute('c1');
+    await reg.recompute('c1');
     expect(status(reg)).toBe('idle');
     expect(told.at(-1)?.chatStatus?.state).toBe('idle');
   });
@@ -434,28 +434,28 @@ describe('ChatRegistry status', () => {
   // spec/12 § Chat status: every chat of an away host reads it, whatever it was
   // doing; the host's own snapshot decides again when it is back.
   describe('a host going and coming back', () => {
-    test('every chat of the host: restarting, offline after the window, as the snapshot says when back', () => {
-      const { reg } = make();
-      reg.observe(spawned());
-      reg.observe(spawned('c2', 'h2'));
-      reg.observe(snapshot({ turns: [turn] }));
-      markAway(reg, 'h1', 'restarting');
+    test('every chat of the host: restarting, offline after the window, as the snapshot says when back', async () => {
+      const { reg } = await make();
+      await reg.observe(spawned());
+      await reg.observe(spawned('c2', 'h2'));
+      await reg.observe(snapshot({ turns: [turn] }));
+      await reg.markAway('h1', 'restarting');
       expect(status(reg)).toBe('host_restarting');
       expect(status(reg, 'c2')).toBe('idle');
-      markAway(reg, 'h1', 'offline');
+      await reg.markAway('h1', 'offline');
       expect(status(reg)).toBe('host_offline');
-      markAway(reg, 'h1', null);
-      reg.observe(everyChat('h1', { turns: [turn] }));
+      await reg.markAway('h1', null);
+      await reg.observe(everyChat('h1', { turns: [turn] }));
       expect(status(reg)).toBe('running');
     });
 
-    test('a running chat whose turn ended while the host was away: idle, with nothing held over', () => {
-      const { reg } = make();
-      reg.observe(spawned());
-      reg.observe(snapshot({ turns: [turn] }));
-      markAway(reg, 'h1', 'offline');
-      markAway(reg, 'h1', null);
-      reg.observe(everyChat('h1'));
+    test('a running chat whose turn ended while the host was away: idle, with nothing held over', async () => {
+      const { reg } = await make();
+      await reg.observe(spawned());
+      await reg.observe(snapshot({ turns: [turn] }));
+      await reg.markAway('h1', 'offline');
+      await reg.markAway('h1', null);
+      await reg.observe(everyChat('h1'));
       expect(status(reg)).toBe('idle');
     });
   });
@@ -498,7 +498,7 @@ describe('deriveStatus: what the turn is parked on and how the last one ended', 
     if (!('messageEffect' in expected)) expect(status).not.toHaveProperty('messageEffect');
   });
 
-  test('a hand-off states its short label as the message; an approval or question states none', () => {
+  test('a hand-off states its short label as the message; an approval or question states none', async () => {
     const labelled = { ...req('handoff', 'cancels'), label: 'Sign in to Cloudflare' };
     expect(deriveStatus(facts({ turns: [turn], requests: [labelled] }))).toMatchObject({
       waitingOn: 'handoff',
@@ -511,19 +511,19 @@ describe('deriveStatus: what the turn is parked on and how the last one ended', 
     expect(deriveStatus(facts({ turns: [turn], requests: [q] }))).not.toHaveProperty('message');
   });
 
-  test('a declared question after the turn ended is a question a message answers', () => {
+  test('a declared question after the turn ended is a question a message answers', async () => {
     expect(deriveStatus(facts({ declaredQuestion: true }))).toMatchObject({
       waitingOn: 'question',
       messageEffect: 'answers',
     });
   });
 
-  test('nothing is waited on while running, idle or failed', () => {
+  test('nothing is waited on while running, idle or failed', async () => {
     expect(deriveStatus(facts({ turns: [turn] }))).not.toHaveProperty('waitingOn');
     expect(deriveStatus(facts())).not.toHaveProperty('waitingOn');
   });
 
-  test('the last turn end rides on whatever the status is, until the next turn ends', () => {
+  test('the last turn end rides on whatever the status is, until the next turn ends', async () => {
     const lastEnd = { turnId: 't1', cause: 'interrupted' as const };
     expect(deriveStatus(facts({ lastEnd }))).toMatchObject({ state: 'idle', lastEnd });
     expect(deriveStatus(facts({ lastEnd, turns: [turn] }))).toMatchObject({
@@ -534,7 +534,7 @@ describe('deriveStatus: what the turn is parked on and how the last one ended', 
     expect(deriveStatus(facts())).not.toHaveProperty('lastEnd');
   });
 
-  test('a changed end is a changed status, so surfaces are told', () => {
+  test('a changed end is a changed status, so surfaces are told', async () => {
     const a = nextStatus(
       null,
       deriveStatus(facts({ lastEnd: { turnId: 't1', cause: 'stopped' } })),

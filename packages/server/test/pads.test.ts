@@ -35,8 +35,8 @@ describe('pads', () => {
     registry.bootstrapAccount({ keypair: user });
     const hostLink = new InProcessHostLink();
     const built = await buildAll({ logger: false, registry, hostLink });
-    hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/tmp/chat' });
-    hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c2', folder: '/tmp/chat2' });
+    await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/tmp/chat' });
+    await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c2', folder: '/tmp/chat2' });
     const bearer = await mintSurfaceCredential({
       userPrivateKey: user.privateKey,
       surfaceId: 'srf-test',
@@ -46,7 +46,7 @@ describe('pads', () => {
     const auth = { authorization: `Bearer ${bearer}` };
     const ask = async (chatId: string, req: Record<string, unknown>): Promise<Res> => {
       const requestId = `r${++n}`;
-      hostLink.emit({ type: 'patch.pad.request', requestId, chatId, ...req } as WireEvent);
+      await hostLink.emit({ type: 'patch.pad.request', requestId, chatId, ...req } as WireEvent);
       // A collect draws each change in Chromium, which takes seconds on a loaded machine.
       const deadline = Date.now() + 20_000;
       while (Date.now() < deadline) {

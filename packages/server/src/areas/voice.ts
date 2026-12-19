@@ -24,7 +24,7 @@ export function buildVoiceArea(
   core: CoreArea,
   deps: { hub: WsHub; devices: DevicesArea; managerHome: ManagerHome },
 ): VoiceArea {
-  const { log, registry, now, mintVoice, idGenerator, chatRegistry, hostLink } = core;
+  const { log, registry, now, mintVoice, idGenerator, hostLink } = core;
   const { hub, devices, managerHome } = deps;
 
   // A closing page ends its call: the browser lets a `keepalive` request
@@ -35,7 +35,7 @@ export function buildVoiceArea(
     authed(registry, async (req, reply, auth) => {
       const body = VoiceEndCallRequestEvent.safeParse(req.body);
       if (!body.success) return reply.code(400).send({ error: body.error.issues[0]?.message });
-      hub.relayLegacyCallEnd(auth.surfaceId, body.data);
+      await hub.relayLegacyCallEnd(auth.surfaceId, body.data);
       return reply.code(200).send({ ok: true });
     }),
   );
@@ -53,7 +53,7 @@ export function buildVoiceArea(
   registerVoiceTokenRoute(app, {
     logger: log.child({ component: 'voice-token' }),
     registry,
-    chatRegistry,
+    roster: core.store.roster,
     mintVoice,
     isHostOnline: (hostId) => hostLink.isOnline(hostId),
     recordSessionHost: (sessionId, hostId) => devices.audioSessions.record(sessionId, hostId),
@@ -67,7 +67,7 @@ export function buildVoiceArea(
   registerVoiceNoteRoute(app, {
     logger: log.child({ component: 'voice-note' }),
     registry,
-    chatRegistry,
+    roster: core.store.roster,
     hostLink,
     idGenerator,
     surfaceCalls: core.connections.surfaceCalls,
@@ -88,7 +88,7 @@ export function buildVoiceArea(
   registerTtsRoutes(app, {
     logger: log.child({ component: 'tts-routes' }),
     registry,
-    chatRegistry,
+    roster: core.store.roster,
     hostLink,
     idGenerator,
   });

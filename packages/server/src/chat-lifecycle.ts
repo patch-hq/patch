@@ -1,14 +1,15 @@
-// The lifecycle actions on one chat (spec/04 § Lifecycle): archive, unarchive,
-// soft-delete, restore, hide and show, with the checks each makes. The single-chat routes
-// and the bulk action both call these, so a chat is refused for the same
-// reasons whichever way it was asked for.
+// The lifecycle actions on one chat (spec/04 § Lifecycle): archive, unarchive, soft-delete, restore, hide and
+// show, with the checks each makes. The single-chat routes and the bulk action both call these, so a chat is
+// refused for the same reasons whichever way it was asked for.
 import { isReservedSpecialThread } from '@patch/wire';
-import type { ChatRoutesDeps } from './chat-routes.js';
+import type { ChatRoutesDeps } from './chat-routes/index.js';
+import type { HostLink } from './host-link.js';
+import type { ChatState } from './chat-state.js';
 import { discardComposerDraftAttachments } from './attachments.js';
 
 export type LifecycleDeps = Pick<
   ChatRoutesDeps,
-  'hostLink' | 'chatRegistry' | 'composerDrafts' | 'composerAttachments' | 'attachmentsDir'
+  'hostLink' | 'roster' | 'chatState' | 'composerDrafts' | 'composerAttachments' | 'attachmentsDir'
 >;
 
 /** Why an action was not done; `message` is what the single-chat route answers with. */
@@ -18,28 +19,23 @@ export type Refusal =
   | { reason: 'not_applicable'; message: string };
 
 /**
- * Archive or unarchive. Reserved special threads hold fixed sidebar slots and
- * have no "off the home screen" state (spec/06 § Disabled), so archiving one is
- * refused here, not only on the host: the request is fire-and-forget and a
- * host-side refusal would still read as success to the caller. A chat that is
- * running is stopped as it is archived.
+ * Archive or unarchive. Reserved special threads hold fixed sidebar slots and have no "off the home screen" state
+ * (spec/06 § Disabled), so archiving one is refused here, not only on the host: the request is fire-and-forget and
+ * a host-side refusal would still read as success. A chat that is running is stopped as it is archived.
  */
-export function archiveChat(
-  deps: {
-    hostLink: Pick<LifecycleDeps['hostLink'], 'send'>;
-    chatRegistry: Pick<LifecycleDeps['chatRegistry'], 'get'>;
-  },
+export async function archiveChat(
+  deps: { hostLink: Pick<HostLink, 'send'>; chatState: Pick<ChatState, 'open'> },
   surfaceId: string,
   chatId: string,
   archived: boolean,
-): Refusal | null {
+): Promise<Refusal | null> {
   if (archived && isReservedSpecialThread(chatId)) {
     return {
       reason: 'reserved_special_thread',
       message: `cannot archive reserved special thread: ${chatId}`,
     };
   }
-  const row = deps.chatRegistry.get(chatId);
+  const row = await deps.chatState.open(chatId);
   if (!row) return { reason: 'unknown_chat' };
   if (archived && row.chatStatus?.state === 'running') {
     deps.hostLink.send(surfaceId, { type: 'chat.stop_request', chatId });
@@ -49,52 +45,52 @@ export function archiveChat(
 }
 
 /**
- * Recoverable soft-delete: stops the chat, tells the host, and moves the chat
- * to the registry's Deleted section at once. The transcript on disk is
- * untouched. Reserved special threads are part of the install's fixed
- * structure and are never deleted.
+ * Recoverable soft-delete: stops the chat, tells the host, and moves the chat to the Deleted section at once. The
+ * record is untouched. Reserved special threads are part of the install's fixed structure and are never deleted.
  */
-export function deleteChat(deps: LifecycleDeps, surfaceId: string, chatId: string): Refusal | null {
+export async function deleteChat(
+  deps: LifecycleDeps,
+  surfaceId: string,
+  chatId: string,
+): Promise<Refusal | null> {
   if (isReservedSpecialThread(chatId)) {
     return {
       reason: 'reserved_special_thread',
       message: `cannot delete reserved special thread: ${chatId}`,
     };
   }
-  if (!deps.chatRegistry.get(chatId)) return { reason: 'unknown_chat' };
+  if (!(await deps.chatState.open(chatId))) return { reason: 'unknown_chat' };
   deps.hostLink.send(surfaceId, { type: 'chat.stop_request', chatId });
   deps.hostLink.send(surfaceId, { type: 'chat.delete_request', chatId, deleted: true });
-  deps.chatRegistry.setDeleted(chatId, true);
-  // "One draft per chat. Deleting the chat drops it" (spec/14 § Composer), and
-  // its still-draft attachments are freed too, so nothing is orphaned on disk.
+  await deps.chatState.setDeleted(chatId, true);
+  // One draft per chat, and deleting the chat drops it with its still-draft attachments (spec/14 § Composer).
   discardComposerDraftAttachments(deps, chatId, surfaceId);
   deps.composerDrafts.clear(chatId);
   return null;
 }
 
-export function restoreChat(
+export async function restoreChat(
   deps: LifecycleDeps,
   surfaceId: string,
   chatId: string,
-): Refusal | null {
-  if (!deps.chatRegistry.get(chatId)) return { reason: 'unknown_chat' };
+): Promise<Refusal | null> {
+  if (!(await deps.chatState.open(chatId))) return { reason: 'unknown_chat' };
   deps.hostLink.send(surfaceId, { type: 'chat.delete_request', chatId, deleted: false });
-  deps.chatRegistry.setDeleted(chatId, false);
+  await deps.chatState.setDeleted(chatId, false);
   return null;
 }
 
 /**
- * Hide or show (spec/04 § Hidden). Only an active chat can be hidden, and a
- * reserved special thread never; showing has no precondition. The host applies
- * the change and reports it, which moves the chat between sections.
+ * Hide or show (spec/04 § Hidden). Only an active chat can be hidden, and a reserved special thread never; showing
+ * has no precondition. The host applies the change and reports it, which moves the chat between sections.
  */
-export function hideChat(
-  deps: LifecycleDeps,
+export async function hideChat(
+  deps: Pick<LifecycleDeps, 'hostLink' | 'chatState'>,
   surfaceId: string,
   chatId: string,
   hidden: boolean,
-): Refusal | null {
-  const chat = deps.chatRegistry.get(chatId);
+): Promise<Refusal | null> {
+  const chat = await deps.chatState.open(chatId);
   if (!chat) return { reason: 'unknown_chat' };
   if (hidden && isReservedSpecialThread(chatId)) {
     return {

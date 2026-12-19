@@ -249,7 +249,7 @@ export class CronScheduler {
       // The dispatcher writes this fire's run entry when its host answers —
       // `chat.spawned` → `ok` with the real chatId, the host's own error →
       // `dispatch-error` naming it (spec/08 ## Execution model step 6).
-      this.dispatcher.dispatch(live, payload, 'cron');
+      await this.dispatcher.dispatch(live, payload, 'cron');
     } catch (err) {
       const message = (err as Error).message;
       this.logger.error({ jobId: live.id, err: message }, 'jobs/cron: dispatch threw');

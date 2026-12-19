@@ -246,7 +246,7 @@ describe('host files routes', () => {
       rmSync(dir, { recursive: true, force: true });
       dir = mkdtempSync(join(tmpdir(), 'patch-host-files-'));
     }
-  });
+  }, 60_000);
 
   it('requires a surface credential — before it says anything about the body', async () => {
     const link = new FakeHostHost(() => ({ ok: true }));
@@ -381,7 +381,7 @@ describe('host files routes', () => {
     try {
       const sent: string[] = [];
       built.wsHub.onBroadcast((event) => sent.push(JSON.stringify(event)));
-      link.emit({
+      await link.emit({
         type: 'patch.host_files.response',
         requestId: 'orphan',
         hostId: 'd1',

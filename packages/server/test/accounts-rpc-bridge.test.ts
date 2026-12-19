@@ -57,7 +57,10 @@ describe('accounts rpc bridge', () => {
     };
     const ask = async (req: Record<string, unknown>): Promise<Res> => {
       const requestId = `r${++n}`;
-      hostLink.emit({ type: 'patch.accounts.request', requestId, ...req } as WireEvent, 'host-1');
+      await hostLink.emit(
+        { type: 'patch.accounts.request', requestId, ...req } as WireEvent,
+        'host-1',
+      );
       for (let i = 0; i < 300; i++) {
         const hit = hostLink.sent.find(
           (s) => s.event.type === 'patch.accounts.response' && s.event.requestId === requestId,
@@ -85,7 +88,7 @@ describe('accounts rpc bridge', () => {
         (listed.result as { claude: Array<{ label: string }> }).claude.map((x) => x.label),
       ).toEqual(['Work', 'Personal']);
 
-      hostLink.emit(
+      await hostLink.emit(
         {
           type: 'host.account',
           hostId: 'host-1',

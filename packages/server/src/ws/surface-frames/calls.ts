@@ -8,9 +8,10 @@ export interface CallFrameDeps {
 
 export function callFrames(deps: CallFrameDeps): FrameTable {
   return {
-    'call.command': (event, conn) => conn.socket.send(encode(deps.calls.command(conn, event))),
-    'voice.end_call_request': (event, conn) =>
-      conn.socket.send(encode(deps.calls.legacyEnd(conn.surfaceId, event))),
+    'call.command': async (event, conn) =>
+      conn.socket.send(encode(await deps.calls.command(conn, event))),
+    'voice.end_call_request': async (event, conn) =>
+      conn.socket.send(encode(await deps.calls.legacyEnd(conn.surfaceId, event))),
     'chat.call_response': (event, conn) => deps.calls.legacyAnswer(conn, event),
   };
 }

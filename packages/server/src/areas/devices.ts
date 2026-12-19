@@ -43,7 +43,7 @@ export function buildDevicesArea(
   core: CoreArea,
   settings: SharedSettingsService,
 ): DevicesArea {
-  const { log, registry, accountDir, now, mintVoice, push, connections, chatRegistry, hostLink } =
+  const { log, registry, accountDir, now, mintVoice, push, connections, chatState, hostLink } =
     core;
 
   const speechEngines = new SpeechEngineStore({
@@ -150,7 +150,7 @@ export function buildDevicesArea(
       setTimeout(() => pendingSpeech.delete(sessionId), PENDING_SPEECH_TTL_MS).unref();
     },
     registry,
-    chatRegistry,
+    chatState,
     mintVoice,
     isHostOnline: (hostId) => hostLink.isOnline(hostId),
     recordSessionHost: (sessionId, hostId) => audioSessions.record(sessionId, hostId),

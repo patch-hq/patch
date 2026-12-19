@@ -21,7 +21,7 @@ export interface SubscriptionDeliveryOptions {
   hostLink: HostLink;
   logger: Logger;
   /** The host a chat lives on; null when the registry does not know the chat. */
-  chatHost: (chatId: string) => string | null;
+  chatHost: (chatId: string) => Promise<string | null>;
   timeZone: () => string;
   nowMs?: () => number;
   ackTimeoutMs?: number;
@@ -80,8 +80,8 @@ export class SubscriptionDelivery {
   }
 
   /** `request` is the webhook request as the chat is shown it. */
-  deliver(sub: Subscription, request: unknown): Delivered {
-    const hostId = this.o.chatHost(sub.chatId);
+  async deliver(sub: Subscription, request: unknown): Promise<Delivered> {
+    const hostId = await this.o.chatHost(sub.chatId);
     if (hostId === null) {
       this.o.logger.error(
         { subscription: sub.id, chatId: sub.chatId },

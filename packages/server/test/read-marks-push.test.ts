@@ -9,8 +9,8 @@ import { ReadMarkStore } from '../src/read-marks.js';
 function rig() {
   const seqs: Record<string, number> = { a: 5, b: 6 };
   const store = new ReadMarkStore({
-    logger: { warn: () => {} },
-    source: { chatIds: () => [], lastMessageSeq: (id) => seqs[id] },
+    logger: { warn: () => {}, error: () => {} },
+    onUnreadable: () => {},
   });
   const sent: { tokens: string[]; data: Record<string, string> }[] = [];
   startReadMarkPush({
@@ -25,13 +25,14 @@ function rig() {
     },
     logger: { info: () => {}, error: () => {} },
   });
-  return { store, sent };
+  const rows = (ids: string[]) => ids.map((chatId) => ({ chatId, lastMessageSeq: seqs[chatId] }));
+  return { store, sent, rows };
 }
 
 describe('read-mark push', () => {
   it('wakes the phones that did not make the change, with the chat and its mark', () => {
-    const { store, sent } = rig();
-    store.markRead(['a'], 'phone');
+    const { store, sent, rows } = rig();
+    store.markRead(rows(['a']), 'phone');
     expect(sent).toEqual([
       {
         tokens: ['tok-tablet'],
@@ -41,16 +42,16 @@ describe('read-mark push', () => {
   });
 
   it('is one push for a bulk change', () => {
-    const { store, sent } = rig();
-    store.markRead(['a', 'b'], 'desk');
+    const { store, sent, rows } = rig();
+    store.markRead(rows(['a', 'b']), 'desk');
     expect(sent).toHaveLength(1);
     expect(sent[0]!.tokens).toEqual(['tok-phone', 'tok-tablet']);
     expect(sent[0]!.data).toMatchObject({ chatId: 'a', count: '2' });
   });
 
   it('sends nothing for a change the server made itself', () => {
-    const { store, sent } = rig();
-    store.markRead(['a']);
+    const { store, sent, rows } = rig();
+    store.markRead(rows(['a']));
     expect(sent).toEqual([]);
   });
 });

@@ -31,7 +31,8 @@ import {
   type ChatEditQueuedRequestEvent,
   type WireEvent,
 } from '@patch/wire';
-import type { ChatRegistry } from './chat-registry.js';
+import type { ChatSummary } from './chat-summary.js';
+import type { ChatStatusFacts } from './chat-status.js';
 import { hostBusy, takesMessage } from './chat-status.js';
 import { pullWaiting, releaseOneAtATime, type LegacyQueueView } from './server-queue-legacy.js';
 
@@ -70,10 +71,16 @@ interface Persisted {
 }
 
 export interface ServerQueueDeps {
-  chats: Pick<ChatRegistry, 'get' | 'factsOf' | 'isHostAway'>;
+  chats: {
+    get(chatId: string): ChatSummary | undefined;
+    factsOf(chatId: string): ChatStatusFacts;
+    isHostAway(hostId: string): boolean;
+  };
   /** Send a frame to one host (buffered by the link while it is offline). */
   sendTo: (hostId: string, surfaceId: string, event: WireEvent) => void;
   isOnline: (hostId: string) => boolean;
+  /** Holds the rows of these chats, so what the queue asks of them is answered from their rows. */
+  openChats: (chatIds: readonly string[]) => Promise<void>;
   /** Put a frame through the same pipeline a host's own frame takes, so surfaces and observers see it. */
   inject: (event: WireEvent) => void;
   /** The work this queue owes a chat changed outside a host frame (a message cancelled). */
@@ -118,9 +125,11 @@ export class ServerQueue {
   }
 
   /** Announce what was restored from disk, so observers and later surfaces know about it. */
-  restore(): void {
+  async restore(): Promise<void> {
+    const chatIds = new Set([...this.queues.keys(), ...this.requests.keys()]);
+    await this.deps.openChats([...chatIds]);
     // What waited past the limit while the server was down is failed now.
-    for (const chatId of new Set([...this.queues.keys(), ...this.requests.keys()])) {
+    for (const chatId of chatIds) {
       const hostId = this.deps.chats.get(chatId)?.hostId;
       if (hostId === undefined || !this.deps.isOnline(hostId)) this.expireAway(chatId);
     }

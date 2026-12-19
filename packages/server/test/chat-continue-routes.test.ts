@@ -78,7 +78,7 @@ describe('linked chats', () => {
       label: 'p',
     });
     const built = await buildAll({ logger: false, registry, hostLink: link });
-    link.emit(
+    await link.emit(
       {
         type: 'chat.spawned',
         chatId: 'c1',
@@ -88,9 +88,11 @@ describe('linked chats', () => {
       },
       'd1',
     );
-    built.chatLogStore.commit(message(0, 'user', 'make a plan'));
-    built.chatLogStore.commit(message(1, 'assistant', 'the plan is ready: step one, step two'));
-    built.chatLogStore.commit(message(2, 'user', 'now build step one'));
+    await built.store.records.append([
+      message(0, 'user', 'make a plan'),
+      message(1, 'assistant', 'the plan is ready: step one, step two'),
+      message(2, 'user', 'now build step one'),
+    ]);
     const headers = { authorization: `Bearer ${jwt}` };
     const post = (url: string, body: unknown) =>
       built.app.inject({ method: 'POST', url, headers, payload: body as object });
@@ -118,7 +120,7 @@ describe('linked chats', () => {
       // Server-owned, so every surface lists it.
       expect(built.newChatDrafts.list().map((d) => d.id)).toContain(draft.id);
       // Drafting changes nothing about the old chat.
-      expect(built.chatRegistry.get('c1')?.continuedIn).toBeUndefined();
+      expect((await built.chatState.open('c1'))?.continuedIn).toBeUndefined();
     } finally {
       await built.app.close();
     }
@@ -180,15 +182,15 @@ describe('linked chats', () => {
       });
       expect(res.statusCode).toBe(202);
       const { chatId } = res.json() as { chatId: string };
-      expect(built.chatRegistry.get(chatId)?.continuedFrom).toBe('c1');
-      expect(built.chatRegistry.get('c1')?.continuedIn).toBe(chatId);
-      expect(built.chatRegistry.stateEventFor('c1')).toMatchObject({ continuedIn: chatId });
-      expect(built.chatRegistry.stateEventFor(chatId)).toMatchObject({ continuedFrom: 'c1' });
+      expect((await built.chatState.open(chatId))?.continuedFrom).toBe('c1');
+      expect((await built.chatState.open('c1'))?.continuedIn).toBe(chatId);
+      expect(built.chatState.stateEventFor('c1')).toMatchObject({ continuedIn: chatId });
+      expect(built.chatState.stateEventFor(chatId)).toMatchObject({ continuedFrom: 'c1' });
 
       // A host's own chat.state never carries the link; the server stamps it.
       const relayed: WireEvent[] = [];
       built.wsHub.broadcastChatState = (e) => void relayed.push(e);
-      link.emit(
+      await link.emit(
         {
           type: 'chat.state',
           chatId: 'c1',
@@ -197,7 +199,7 @@ describe('linked chats', () => {
         },
         'd1',
       );
-      expect(built.chatRegistry.get('c1')?.continuedIn).toBe(chatId);
+      expect((await built.chatState.open('c1'))?.continuedIn).toBe(chatId);
 
       // Continuing the old chat a second time is refused: the thread carries on in the new one.
       const again = await post('/api/chats/c1/continue', { model: 'gpt-5.5' });
@@ -231,17 +233,17 @@ describe('linked chats', () => {
     const link = new FakeHosts();
     const { built } = await boot(link);
     try {
-      link.emit({ type: 'folders.list', hostId: 'd1', roots: [], recent: [] }, 'd1');
+      await link.emit({ type: 'folders.list', hostId: 'd1', roots: [], recent: [] }, 'd1');
       await new Promise((r) => setTimeout(r, 20));
       const sent = link.sent.filter((s) => s.hostId === 'd1').map((s) => s.event.type);
       expect(sent).toContain('patch.chat_move.request');
       expect(sent.indexOf('patch.chat_move.request')).toBeLessThan(sent.indexOf('host.reconciled'));
       // Paid once: the next connect owes nothing.
-      link.emit({ type: 'folders.list', hostId: 'd1', roots: [], recent: [] }, 'd1');
+      await link.emit({ type: 'folders.list', hostId: 'd1', roots: [], recent: [] }, 'd1');
       await new Promise((r) => setTimeout(r, 20));
       expect(link.sent.filter((s) => s.event.type === 'patch.chat_move.request')).toHaveLength(1);
       // A host with nothing owed is reconciled straight away.
-      link.emit({ type: 'folders.list', hostId: 'd2', roots: [], recent: [] }, 'd2');
+      await link.emit({ type: 'folders.list', hostId: 'd2', roots: [], recent: [] }, 'd2');
       await new Promise((r) => setTimeout(r, 5));
       expect(link.sent.some((s) => s.hostId === 'd2' && s.event.type === 'host.reconciled')).toBe(
         true,

@@ -71,13 +71,14 @@ export function buildHubArea(
     presence,
     connections,
     networks,
-    chatRegistry,
-    chatLogStore,
+    chatState,
     hostIngest,
     hostLink,
   } = core;
 
-  const queueTracker = new QueueTracker(chatRegistry);
+  // The queue and the tracker answer for chats that are live, which are the rows held.
+  const heldChats = { get: (chatId: string) => chatState.held(chatId) };
+  const queueTracker = new QueueTracker(heldChats);
   hostLink.onEvent((event) => queueTracker.observe(event));
 
   // Why a host went offline, worked out from its heartbeat reports, and whether
@@ -96,39 +97,50 @@ export function buildHubArea(
   // reads the queue and the queue's expiry tells the hub, so each sees the other
   // only from callbacks that run after both exist.
   const serverQueue: ServerQueue = new ServerQueue({
-    chats: chatRegistry,
+    chats: {
+      ...heldChats,
+      factsOf: (chatId) => chatState.factsOf(chatId),
+      isHostAway: (hostId) => chatState.isHostAway(hostId),
+    },
     sendTo: (hostId, surfaceId, event) =>
       hostLink.sendTo(hostId, surfaceId, event, { direct: true }),
     isOnline: (hostId) => hostLink.isOnline(hostId),
+    openChats: async (chatIds) => {
+      await Promise.all(chatIds.map((id) => chatState.open(id)));
+    },
     hostCritical: (hostId) => hostHealth.critical(hostId),
     takesStraightIn: (chatId) => {
-      const chat = chatRegistry.get(chatId);
+      const chat = chatState.held(chatId);
       return chat !== undefined && hostLink.hostProtocol(chat.hostId) >= SESSION_HOST_PROTOCOL;
     },
     userWaiting: (chatId) => notifications.chatCompletionNotifier.userWaiting(chatId),
     inject: (event) => hostLink.injectHostEvent(event),
-    onOwedChange: (chatId) => chatRegistry.recompute(chatId),
+    onOwedChange: (chatId) => void chatState.recompute(chatId),
     // A message nobody picked up in time is said in its chat now, and in the
     // host's own record when it is back: never dropped in silence.
     expired: (chatId, event, heldAt) => {
-      const hostId = chatRegistry.get(chatId)?.hostId;
-      if (hostId === undefined) return;
-      const hostName = registry.hostLabel(hostId);
-      hostLink.sendTo(hostId, '_server', {
-        type: 'chat.held_input_expired',
-        chatId,
-        text: event.message,
-        heldAt,
-        hostName,
-      });
-      const text = heldMessageExpiredText(hostName, event.message);
-      const state = chatRegistry.markHeldExpired(chatId, text);
-      if (state) hub.broadcastChatState(state);
-      hostLink.injectHostEvent({
-        type: 'chat.error',
-        chatId,
-        error: { code: 'held_message_expired', message: text },
-      });
+      void (async () => {
+        const hostId = (await chatState.open(chatId))?.hostId;
+        if (hostId === undefined) return;
+        const hostName = registry.hostLabel(hostId);
+        hostLink.sendTo(hostId, '_server', {
+          type: 'chat.held_input_expired',
+          chatId,
+          text: event.message,
+          heldAt,
+          hostName,
+        });
+        const text = heldMessageExpiredText(hostName, event.message);
+        const state = await chatState.markHeldExpired(chatId, text);
+        if (state) hub.broadcastChatState(state);
+        await hostLink.injectHostEvent({
+          type: 'chat.error',
+          chatId,
+          error: { code: 'held_message_expired', message: text },
+        });
+      })().catch((err) =>
+        log.error({ err, chatId }, 'a held message expired but its chat could not be told'),
+      );
     },
     dataDir: accountDir,
     logger: log.child({ component: 'server-queue' }),
@@ -137,14 +149,18 @@ export function buildHubArea(
   hostLink.onHostStatus((hostId, status) => {
     if (status === 'online') serverQueue.hostAttached(hostId);
   });
-  chatRegistry.setOwedWork((chatId) => serverQueue.owes(chatId));
-  chatRegistry.onHostFacts((chatId, hostId) => serverQueue.hostSnapshot(chatId, hostId));
+  chatState.connect({ owed: (chatId) => serverQueue.owes(chatId) });
+  chatState.onHostFacts((chatId, hostId) => serverQueue.hostSnapshot(chatId, hostId));
   // The server alone decides a chat's status: the registry applies each host
   // frame's facts before anything else sees it, so every reader downstream gets
   // the server's status, never a host's.
-  hostLink.setEventGate?.((event) => {
-    const out = serverQueue.gate(chatRegistry.gate(event));
-    chatRegistry.markGated(out);
+  hostLink.setEventGate?.(async (event) => {
+    const chatId = (event as { chatId?: unknown }).chatId;
+    if (typeof chatId === 'string') await chatState.open(chatId);
+    if (event.type === 'chat.state') await chatState.settled();
+    const gated = chatState.gate(event);
+    const out = serverQueue.gate(gated);
+    chatState.markApplied(gated, out);
     return out;
   });
   // Every message for a host goes through the queue, whoever sends it.
@@ -172,7 +188,7 @@ export function buildHubArea(
       registry,
       presence,
       hostLink,
-      chatRegistry,
+      chatState,
       activity: activity.log,
       ...(opts.hostAway !== undefined ? { hostAway: opts.hostAway } : {}),
       ...(opts.terminalLossWindowMs !== undefined
@@ -180,7 +196,8 @@ export function buildHubArea(
         : {}),
       queueTracker,
       serverQueue,
-      chatLogStore,
+      records: core.store.records,
+      roster: core.store.roster,
       ingest: hostIngest,
       composerDrafts: drafts.composerDrafts,
       onUserInput: artifacts.sendPendingPads,
@@ -230,7 +247,7 @@ export function buildHubArea(
     }),
   );
   // Restoring can expire what waited too long, and that is told to the surfaces through the hub.
-  serverQueue.restore();
+  app.addHook('onReady', () => serverQueue.restore());
   // Catches a host build being published after this server started.
   const hostRecheck = setInterval(() => hub.recheckHostVersions(), 30_000);
   hostRecheck.unref();
@@ -248,11 +265,13 @@ export function buildHubArea(
     screens: devices.screens,
     tv: devices.tv,
     experimentalScreens: () => settings.current().experimentalScreens,
+    agentsControlChats: () => settings.current().agentsControlChats,
     hostLink,
-    chatRegistry,
+    chatState,
     registry,
     activity: activity.reader,
-    chatLogStore,
+    records: core.store.records,
+    store: core.store,
   });
 
   // A host's own CLI manages patch through the link, with no paired credential,

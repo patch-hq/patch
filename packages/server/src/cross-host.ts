@@ -18,18 +18,18 @@
 // resolves inside the turn rather than hanging.
 
 import type { Logger } from 'pino';
-import type { ChatQuery, WireEvent } from '@patch/wire';
-import { ordered } from './chat-query.js';
+import type { WireEvent } from '@patch/wire';
 import type { HostLink } from './host-link.js';
-import type { ChatRegistry } from './chat-registry.js';
 import type { Registry } from './registry.js';
 import type { ActivityReader } from './activity.js';
-import type { ChatLogStore } from './chat-log-store.js';
+import type { ChatState } from './chat-state.js';
+import type { RecordStore } from './record-store.js';
+import { answerListChats } from './chat-list.js';
 import { searchChats } from './chat-search.js';
+import type { Store } from './store.js';
 import { chatHistory, peekChat } from './agent-reads.js';
-import { pendingWork } from './pending-work.js';
 import { registerChatActionRelay, BRIDGE_SURFACE_ID } from './chat-actions-relay.js';
-import { replyFromRecord } from './reply-from-record.js';
+import { askedAt, replyAfter } from './reply-from-record.js';
 import type { TimerService } from './timers.js';
 import type { ScreenService } from './screens.js';
 import type { TvService } from './tv.js';
@@ -37,10 +37,11 @@ import type { TvService } from './tv.js';
 export interface CrossHostBridgeDeps {
   logger: Logger;
   hostLink: HostLink;
-  chatRegistry: ChatRegistry;
   registry: Registry;
   activity: ActivityReader;
-  chatLogStore: ChatLogStore;
+  records: RecordStore;
+  chatState: ChatState;
+  store: Pick<Store, 'roster' | 'search'>;
   /** Voice timers and alarms; a host's voice tools act on these. */
   timers?: TimerService;
   /** What each screen shows; a host's screen tools act on these. */
@@ -49,23 +50,32 @@ export interface CrossHostBridgeDeps {
   tv?: TvService;
   /** Whether Settings → Experimental features → Screens and TV is on. */
   experimentalScreens?: () => boolean;
+  /** Whether Settings → Agent → Let agents control chats is on. */
+  agentsControlChats: () => boolean;
 }
 
 export function registerCrossHostBridge(deps: CrossHostBridgeDeps): () => void {
   const {
     logger,
     hostLink,
-    chatRegistry,
     registry,
     activity,
-    chatLogStore,
+    records,
+    chatState,
     timers,
     screens,
     tv,
     experimentalScreens,
+    agentsControlChats,
   } = deps;
 
-  const unrelay = registerChatActionRelay({ logger, hostLink, chatRegistry, registry });
+  const unrelay = registerChatActionRelay({
+    logger,
+    hostLink,
+    chatState,
+    registry,
+    agentsControlChats,
+  });
 
   /**
    * requestId → a `patch.reply.request` whose turn has not ended yet. Checked
@@ -75,16 +85,24 @@ export function registerCrossHostBridge(deps: CrossHostBridgeDeps): () => void {
    */
   const replyWaits = new Map<
     string,
-    { fromHostId: string; sourceChatId: string; targetChatId: string; localId: string }
+    {
+      fromHostId: string;
+      sourceChatId: string;
+      targetChatId: string;
+      localId: string;
+      /** Where the message sits in the record, once it is there. */
+      at?: number;
+    }
   >();
 
   /** Answer a reply wait if the record now holds its outcome. */
-  const settleReply = (requestId: string): void => {
+  const settleReply = async (requestId: string): Promise<void> => {
     const wait = replyWaits.get(requestId);
     if (!wait) return;
-    const outcome = replyFromRecord(chatLogStore, wait.targetChatId, wait.localId);
-    if (outcome.state === 'waiting') return;
-    replyWaits.delete(requestId);
+    wait.at ??= await askedAt(records, wait.targetChatId, wait.localId);
+    if (wait.at === undefined) return;
+    const outcome = await replyAfter(records, wait.targetChatId, wait.at);
+    if (outcome.state === 'waiting' || !replyWaits.delete(requestId)) return;
     hostLink.sendTo(wait.fromHostId, BRIDGE_SURFACE_ID, {
       type: 'patch.reply.response',
       requestId,
@@ -103,80 +121,65 @@ export function registerCrossHostBridge(deps: CrossHostBridgeDeps): () => void {
     }
   });
 
-  const unsubscribe = hostLink.onEvent((event: WireEvent, fromHostId: string | null) => {
-    if (
-      replyWaits.size > 0 &&
-      (event.type === 'chat.message' ||
-        event.type === 'chat.turn_ended' ||
-        event.type === 'chat.error')
-    ) {
-      // Read once every handler has seen the event, so the record holds it.
-      const chatId = event.chatId;
-      setImmediate(() => {
-        for (const [requestId, wait] of replyWaits) {
-          if (wait.targetChatId === chatId) settleReply(requestId);
-        }
-      });
-    }
+  /** The caller times out on its own; the reason has to be somewhere findable. */
+  const answerOrLog = (type: string, caller: string, answer: Promise<WireEvent>): void => {
+    answer.then(
+      (response) => hostLink.sendTo(caller, BRIDGE_SURFACE_ID, response),
+      (err: unknown) => logger.error({ err, from: caller }, `${type} could not be answered`),
+    );
+  };
 
-    if (event.type === 'patch.reply.request') {
-      if (fromHostId === null) return;
-      if (!chatRegistry.get(event.targetChatId)) {
-        hostLink.sendTo(fromHostId, BRIDGE_SURFACE_ID, {
-          type: 'patch.reply.response',
-          requestId: event.requestId,
-          sourceChatId: event.sourceChatId,
-          targetChatId: event.targetChatId,
-          ok: false,
-          error: { code: 'chat_not_found', message: `no such chat: ${event.targetChatId}` },
-        });
-        return;
-      }
-      replyWaits.set(event.requestId, {
-        fromHostId,
+  const waitForReply = async (
+    event: Extract<WireEvent, { type: 'patch.reply.request' }>,
+    fromHostId: string,
+  ): Promise<void> => {
+    if (!(await chatState.open(event.targetChatId))) {
+      hostLink.sendTo(fromHostId, BRIDGE_SURFACE_ID, {
+        type: 'patch.reply.response',
+        requestId: event.requestId,
         sourceChatId: event.sourceChatId,
         targetChatId: event.targetChatId,
-        localId: event.localId,
+        ok: false,
+        error: { code: 'chat_not_found', message: `no such chat: ${event.targetChatId}` },
       });
-      settleReply(event.requestId);
+      return;
+    }
+    replyWaits.set(event.requestId, {
+      fromHostId,
+      sourceChatId: event.sourceChatId,
+      targetChatId: event.targetChatId,
+      localId: event.localId,
+    });
+    await settleReply(event.requestId);
+  };
+
+  /** A wait ends when the record takes what it was waiting for: a message, a turn's end or an error. */
+  const unsubscribeRecord = records.onCommit((chatIds) => {
+    for (const [requestId, wait] of replyWaits) {
+      if (chatIds.includes(wait.targetChatId)) {
+        void settleReply(requestId).catch((err: Error) =>
+          logger.error({ err: err.message, requestId }, 'reply wait: could not read the record'),
+        );
+      }
+    }
+  });
+
+  const unsubscribe = hostLink.onEvent((event: WireEvent, fromHostId: string | null) => {
+    if (event.type === 'patch.reply.request') {
+      if (fromHostId === null) return;
+      void waitForReply(event, fromHostId).catch((err: Error) =>
+        logger.error(
+          { err: err.message, requestId: event.requestId },
+          'reply wait: could not read the record',
+        ),
+      );
       return;
     }
 
     if (event.type === 'patch.list_chats.request') {
       if (fromHostId === null) return;
-      const scopeQuery: ChatQuery = {
-        section:
-          event.scope === 'archived'
-            ? 'archived'
-            : event.scope === 'all'
-              ? 'all'
-              : event.scope === 'open'
-                ? ['active', 'snoozed', 'hidden']
-                : 'active',
-      };
-      const chats = ordered(chatRegistry.list(scopeQuery), scopeQuery).map((c) => ({
-        chatId: c.chatId,
-        hostId: c.hostId,
-        name: c.name,
-        preview: c.preview,
-        folder: c.folder,
-        status: c.status,
-        hidden: c.hidden,
-        snoozed: chatRegistry.isSnoozed(c),
-        job: c.jobId !== null,
-        ...(c.chatStatus !== undefined ? { chatStatus: c.chatStatus } : {}),
-        pinned: c.pinned,
-        pinnedAt: c.pinnedAt,
-        lastUpdated: c.lastUpdated,
-        statusSummary: c.statusSummary,
-        inFlight: pendingWork(c),
-      }));
-      hostLink.sendTo(fromHostId, BRIDGE_SURFACE_ID, {
-        type: 'patch.list_chats.response',
-        sourceChatId: event.sourceChatId,
-        chatCount: chats.length,
-        chats,
-      });
+      const caller = fromHostId;
+      answerOrLog(event.type, caller, answerListChats(deps, event));
       return;
     }
 
@@ -237,17 +240,13 @@ export function registerCrossHostBridge(deps: CrossHostBridgeDeps): () => void {
     if (event.type === 'patch.search_chats.request') {
       if (fromHostId === null) return;
       const caller = fromHostId;
-      try {
-        hostLink.sendTo(caller, BRIDGE_SURFACE_ID, {
-          type: 'patch.search_chats.response',
-          sourceChatId: event.sourceChatId,
-          query: event.query,
-          ...searchChats({ chatRegistry, chatLogStore }, event.query, event.limit),
-        });
-      } catch (err) {
-        // The caller times out on its own; the reason has to be somewhere findable.
-        logger.error({ err, from: caller }, 'patch.search_chats.request could not be answered');
-      }
+      const answer = searchChats(deps, event.query, event.limit).then((found) => ({
+        type: 'patch.search_chats.response' as const,
+        sourceChatId: event.sourceChatId,
+        query: event.query,
+        ...found,
+      }));
+      answerOrLog(event.type, caller, answer);
       return;
     }
 
@@ -286,35 +285,33 @@ export function registerCrossHostBridge(deps: CrossHostBridgeDeps): () => void {
       // is online. No requestId: an older host's audit record of a read it did
       // itself, with nobody waiting on an answer.
       if (fromHostId === null || event.requestId === undefined) return;
-      const reads = { chatRegistry, chatLogStore };
-      const answer = (): void => {
-        const outcome =
-          event.type === 'patch.peek.request'
-            ? peekChat(reads, event.targetChatId, event.limit)
-            : chatHistory(reads, event.targetChatId, event.fromSeq, event.limit);
-        if (!outcome.ok) {
-          logger.warn(
-            { from: fromHostId, target: event.targetChatId, code: outcome.error.code },
-            `${event.type} named a chat this server does not know`,
-          );
-        }
-        hostLink.sendTo(fromHostId, BRIDGE_SURFACE_ID, {
-          type:
-            event.type === 'patch.peek.request' ? 'patch.peek.response' : 'patch.history.response',
-          requestId: event.requestId,
-          sourceChatId: event.sourceChatId,
-          targetChatId: event.targetChatId,
-          ...outcome,
-        });
-      };
-      // The chat's record, and a subagent's parent's, read off the event loop first.
-      void chatLogStore
-        .warm(event.targetChatId)
-        .then(() => {
-          const parent = chatLogStore.parentOf(event.targetChatId);
-          return parent ? chatLogStore.warm(parent) : undefined;
-        })
-        .then(answer);
+      const reads = { chatState, records };
+      void (
+        event.type === 'patch.peek.request'
+          ? peekChat(reads, event.targetChatId, event.limit)
+          : chatHistory(reads, event.targetChatId, event.fromSeq, event.limit)
+      ).then(
+        (outcome) => {
+          if (!outcome.ok) {
+            logger.warn(
+              { from: fromHostId, target: event.targetChatId, code: outcome.error.code },
+              `${event.type} named a chat this server does not know`,
+            );
+          }
+          hostLink.sendTo(fromHostId, BRIDGE_SURFACE_ID, {
+            type:
+              event.type === 'patch.peek.request'
+                ? 'patch.peek.response'
+                : 'patch.history.response',
+            requestId: event.requestId,
+            sourceChatId: event.sourceChatId,
+            targetChatId: event.targetChatId,
+            ...outcome,
+          });
+        },
+        (err: Error) =>
+          logger.error({ err: err.message, type: event.type }, 'could not read the record'),
+      );
       return;
     }
   });
@@ -323,6 +320,7 @@ export function registerCrossHostBridge(deps: CrossHostBridgeDeps): () => void {
     replyWaits.clear();
     unrelay();
     unsubscribeHostStatus();
+    unsubscribeRecord();
     unsubscribe();
   };
 }

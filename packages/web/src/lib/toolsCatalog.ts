@@ -772,6 +772,14 @@ const PATCH_TOOLS: ToolCatalogEntry[] = [
     params: 'chatId: string',
   },
   {
+    name: patchToolId('patch_snooze'),
+    label: 'patch_snooze',
+    category: 'patch',
+    description:
+      'Snoozes or unsnoozes another chat, when you have allowed agents to control chats.',
+    params: 'chatId: string, until: string | null',
+  },
+  {
     name: patchToolId('patch_speak'),
     label: 'patch_speak',
     category: 'patch',

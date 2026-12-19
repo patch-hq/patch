@@ -39,7 +39,7 @@ export interface CallRelayDeps {
   /** Send to a host as `surfaceId`; false when no link to it is up. */
   sendToHost(hostId: string, surfaceId: string, event: WireEvent): boolean;
   /** The host a chat lives on. */
-  hostOfChat(chatId: string): string | undefined;
+  hostOfChat(chatId: string): Promise<string | undefined>;
   /** The set of call records changed. */
   onRecordsChanged?(): void;
   /** Where the hosts' last records are kept across this server's restart; none in tests. */
@@ -184,11 +184,11 @@ export class CallRelay {
     this.changed();
   }
 
-  private hostOf(
+  private async hostOf(
     callId: string | undefined,
     chatId: string | undefined,
     sessionId?: string,
-  ): string | undefined {
+  ): Promise<string | undefined> {
     for (const [hostId, set] of this.sets) {
       const calls = Object.values(set.calls);
       if (
@@ -201,15 +201,15 @@ export class CallRelay {
         return hostId;
       }
     }
-    return chatId === undefined ? undefined : this.d.hostOfChat(chatId);
+    return chatId === undefined ? undefined : await this.d.hostOfChat(chatId);
   }
 
   /** A surface's command goes to the host its call or chat is on; the surface is told it was handed on. */
-  command(
+  async command(
     surface: { surfaceId: string; surfaceKind: string },
     event: CallCommandEvent,
-  ): CallAckEvent {
-    const hostId = this.hostOf(event.callId, event.chatId);
+  ): Promise<CallAckEvent> {
+    const hostId = await this.hostOf(event.callId, event.chatId);
     const stamped = { ...event, surfaceId: surface.surfaceId, surfaceKind: surface.surfaceKind };
     if (hostId === undefined) {
       this.d.logger.warn(
@@ -226,8 +226,11 @@ export class CallRelay {
   }
 
   /** A build that predates commands ends a call by the session it knows. */
-  legacyEnd(surfaceId: string, event: VoiceEndCallRequestEvent): VoiceCallEndedEvent {
-    const hostId = this.hostOf(undefined, event.chatId, event.sessionId);
+  async legacyEnd(
+    surfaceId: string,
+    event: VoiceEndCallRequestEvent,
+  ): Promise<VoiceCallEndedEvent> {
+    const hostId = await this.hostOf(undefined, event.chatId, event.sessionId);
     if (hostId !== undefined) this.d.sendToHost(hostId, surfaceId, event);
     return { type: 'voice.call_ended', requestId: event.requestId, sessionId: event.sessionId };
   }

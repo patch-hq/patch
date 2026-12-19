@@ -46,7 +46,9 @@ describe('registerDevDiagRoutes — voice-device/session route', () => {
     app = Fastify();
     const link = new InProcessHostLink();
     const received: WireEvent[] = [];
-    link.onEvent((e) => received.push(e));
+    link.onEvent((e) => {
+      received.push(e);
+    });
     registerDevDiagRoutes(app, { logger: silentLogger, hostLink: link, internalToken: TOKEN });
     await app.ready();
     const res = await app.inject({

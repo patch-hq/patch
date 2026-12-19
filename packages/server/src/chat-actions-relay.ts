@@ -1,4 +1,4 @@
-// The one route for acting on a chat: `patch_send_to`, `patch_stop` and
+// The one route for acting on a chat: `patch_send_to`, `patch_stop`, `patch_snooze` and
 // `patch_spawn` (spec/03 § Cross-chat tools). A host never acts on a chat itself,
 // even its own: it sends the frame here, the server finds the owning host (which
 // may be the caller's own), forwards it and returns that host's answer.
@@ -12,11 +12,12 @@ import {
   type ChatErrorCode,
   type PatchSendToEvent,
   type PatchSendToResponseEvent,
+  type PatchSnoozeEvent,
   type PatchSpawnEvent,
   type PatchStopEvent,
   type WireEvent,
 } from '@patch/wire';
-import type { ChatRegistry } from './chat-registry.js';
+import type { ChatState } from './chat-state.js';
 import type { HostLink } from './host-link.js';
 import type { Registry } from './registry.js';
 
@@ -29,8 +30,10 @@ const RELAY_ROUTE_TTL_MS = 60_000;
 export interface ChatActionRelayDeps {
   logger: Logger;
   hostLink: HostLink;
-  chatRegistry: ChatRegistry;
+  chatState: Pick<ChatState, 'open'>;
   registry: Registry;
+  /** Whether the account lets an agent act on a chat other than its own (Settings → Agent). */
+  agentsControlChats: () => boolean;
 }
 
 interface Route {
@@ -43,7 +46,7 @@ interface Route {
 type Refusal = { code: ChatErrorCode; message: string };
 
 export function registerChatActionRelay(deps: ChatActionRelayDeps): () => void {
-  const { logger, hostLink, chatRegistry, registry } = deps;
+  const { logger, hostLink, chatState, registry, agentsControlChats } = deps;
 
   /** requestId → who is waiting. Request ids are minted per tool by each host, with their own prefix. */
   const routes = new Map<string, Route>();
@@ -63,10 +66,10 @@ export function registerChatActionRelay(deps: ChatActionRelayDeps): () => void {
   };
 
   /** The host that owns a chat: the Manager's host for the reserved thread, otherwise the host that reported it. */
-  const ownerOf = (chatId: string): string | null =>
+  const ownerOf = async (chatId: string): Promise<string | null> =>
     isReservedSpecialThread(chatId)
       ? registry.managerHostId()
-      : (chatRegistry.get(chatId)?.hostId ?? null);
+      : ((await chatState.open(chatId))?.hostId ?? null);
 
   const notFound = (chatId: string): Refusal => ({
     code: 'chat_not_found',
@@ -95,7 +98,7 @@ export function registerChatActionRelay(deps: ChatActionRelayDeps): () => void {
   };
 
   const forward = (
-    event: PatchSendToEvent | PatchStopEvent | PatchSpawnEvent,
+    event: PatchSendToEvent | PatchStopEvent | PatchSnoozeEvent | PatchSpawnEvent,
     fromHostId: string,
     toHostId: string,
     targetWasArchived = false,
@@ -108,7 +111,7 @@ export function registerChatActionRelay(deps: ChatActionRelayDeps): () => void {
     answer(toHostId, event);
   };
 
-  const sendTo = (event: PatchSendToEvent, fromHostId: string): void => {
+  const sendTo = async (event: PatchSendToEvent, fromHostId: string): Promise<void> => {
     const respond = (outcome: Partial<PatchSendToResponseEvent>): void =>
       answer(fromHostId, {
         type: 'patch.send_to.response',
@@ -123,13 +126,13 @@ export function registerChatActionRelay(deps: ChatActionRelayDeps): () => void {
       respond({ ok: false, error: { code, message } });
     };
 
-    const ownerId = ownerOf(event.targetChatId);
+    const ownerId = await ownerOf(event.targetChatId);
     if (ownerId === null) {
       refuse(notFound(event.targetChatId));
       return;
     }
     // A message wakes an archived chat, which the user does on purpose, so the sender must ask first.
-    const targetWasArchived = chatRegistry.get(event.targetChatId)?.status === 'archived';
+    const targetWasArchived = (await chatState.open(event.targetChatId))?.status === 'archived';
     if (targetWasArchived && event.confirmArchived !== true) {
       refuse({
         code: 'target_archived',
@@ -161,7 +164,7 @@ export function registerChatActionRelay(deps: ChatActionRelayDeps): () => void {
     forward(event, fromHostId, ownerId, targetWasArchived);
   };
 
-  const stop = (event: PatchStopEvent, fromHostId: string): void => {
+  const stop = async (event: PatchStopEvent, fromHostId: string): Promise<void> => {
     const deny = (error: Refusal): void =>
       answer(fromHostId, {
         type: 'patch.stop.response',
@@ -171,7 +174,31 @@ export function registerChatActionRelay(deps: ChatActionRelayDeps): () => void {
         ok: false,
         error,
       });
-    const ownerId = ownerOf(event.targetChatId);
+    const ownerId = await ownerOf(event.targetChatId);
+    if (ownerId === null) return deny(notFound(event.targetChatId));
+    const refusal = reach(ownerId, `the computer chat ${event.targetChatId} is on`);
+    if (refusal) return deny(refusal);
+    forward(event, fromHostId, ownerId);
+  };
+
+  const snooze = async (event: PatchSnoozeEvent, fromHostId: string): Promise<void> => {
+    const deny = (error: Refusal): void =>
+      answer(fromHostId, {
+        type: 'patch.snooze.response',
+        requestId: event.requestId,
+        sourceChatId: event.sourceChatId,
+        targetChatId: event.targetChatId,
+        ok: false,
+        error,
+      });
+    if (!agentsControlChats()) {
+      return deny({
+        code: 'forbidden',
+        message:
+          'the user has not allowed agents to control other chats; ask them to turn on Settings → Agent → Let agents control chats',
+      });
+    }
+    const ownerId = await ownerOf(event.targetChatId);
     if (ownerId === null) return deny(notFound(event.targetChatId));
     const refusal = reach(ownerId, `the computer chat ${event.targetChatId} is on`);
     if (refusal) return deny(refusal);
@@ -203,7 +230,13 @@ export function registerChatActionRelay(deps: ChatActionRelayDeps): () => void {
   const relayBack = (
     event: Extract<
       WireEvent,
-      { type: 'patch.send_to.response' | 'patch.stop.response' | 'patch.spawn.response' }
+      {
+        type:
+          | 'patch.send_to.response'
+          | 'patch.stop.response'
+          | 'patch.snooze.response'
+          | 'patch.spawn.response';
+      }
     >,
     fromHostId: string | null,
   ): void => {
@@ -226,16 +259,17 @@ export function registerChatActionRelay(deps: ChatActionRelayDeps): () => void {
   const unsubscribe = hostLink.onEvent((event, fromHostId) => {
     switch (event.type) {
       case 'patch.send_to':
-        if (fromHostId !== null) sendTo(event, fromHostId);
-        return;
+        return fromHostId === null ? undefined : sendTo(event, fromHostId);
       case 'patch.stop':
-        if (fromHostId !== null) stop(event, fromHostId);
-        return;
+        return fromHostId === null ? undefined : stop(event, fromHostId);
+      case 'patch.snooze':
+        return fromHostId === null ? undefined : snooze(event, fromHostId);
       case 'patch.spawn':
         if (fromHostId !== null) spawn(event, fromHostId);
         return;
       case 'patch.send_to.response':
       case 'patch.stop.response':
+      case 'patch.snooze.response':
       case 'patch.spawn.response':
         relayBack(event, fromHostId);
         return;

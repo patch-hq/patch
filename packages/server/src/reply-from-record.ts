@@ -11,45 +11,74 @@
 // ended. A failed turn, or a `chat.error` that names the message, is a failure,
 // never an empty answer.
 
-import type { ChatLogStore } from './chat-log-store.js';
+import type { RecordStore } from './record-store.js';
 
 export type RecordedReply =
   | { state: 'waiting' }
   | { state: 'answered'; text: string }
   | { state: 'failed'; message: string };
 
-export function replyFromRecord(
-  store: Pick<ChatLogStore, 'read' | 'turns'>,
+/** A delivered message is looked for among the chat's latest this many messages, once; then its seq is kept. */
+export const ASKED_WINDOW = 100;
+const SCAN_PAGE = 200;
+
+/** The seq of the user message delivered with `localId`, once the record holds it. */
+export async function askedAt(
+  records: Pick<RecordStore, 'latest'>,
   chatId: string,
   localId: string,
-): RecordedReply {
-  const events = store.read(chatId, -1);
-  const asked = events.find(
+): Promise<number | undefined> {
+  const recent = await records.latest(chatId, { types: ['chat.message'], limit: ASKED_WINDOW });
+  const asked = recent.find(
     (e) => e.type === 'chat.message' && e.role === 'user' && e.localId === localId,
   );
-  if (!asked || asked.type !== 'chat.message') return { state: 'waiting' };
-  const at = asked.seq;
-  const error = events.find(
-    (e) =>
-      e.type === 'chat.error' &&
-      (e.causeSeq !== undefined ? e.causeSeq === at : e.seq !== undefined && e.seq > at),
-  );
-  if (error?.type === 'chat.error') return { state: 'failed', message: error.error.message };
-  const ended = store.turns(chatId).find((t) => t.ended !== undefined && t.ended.seq >= at)?.ended;
+  return asked?.type === 'chat.message' ? asked.seq : undefined;
+}
+
+export async function replyFromRecord(
+  records: Pick<RecordStore, 'latest' | 'since' | 'turnFrom'>,
+  chatId: string,
+  localId: string,
+): Promise<RecordedReply> {
+  const at = await askedAt(records, chatId, localId);
+  return at === undefined ? { state: 'waiting' } : replyAfter(records, chatId, at);
+}
+
+/** What the chat said in answer to the message at `at`. */
+export async function replyAfter(
+  records: Pick<RecordStore, 'since' | 'turnFrom'>,
+  chatId: string,
+  at: number,
+): Promise<RecordedReply> {
+  const ended = (await records.turnFrom(chatId, at))?.ended;
+  const said: string[] = [];
+  for (let after = at; ; ) {
+    const page = await records.since(chatId, after, SCAN_PAGE);
+    for (const e of page.entries) {
+      const seq = (e as { seq?: number }).seq ?? -1;
+      if (ended !== undefined && seq > ended.seq) break;
+      if (e.type === 'chat.error' && (e.causeSeq !== undefined ? e.causeSeq === at : true)) {
+        return { state: 'failed', message: e.error.message };
+      }
+      if (
+        e.type === 'chat.message' &&
+        e.role === 'assistant' &&
+        typeof e.content === 'string' &&
+        // What a voice call said into the chat while the agent worked is not the agent's answer.
+        !e.content.startsWith('[voice')
+      ) {
+        said.push(e.content);
+      }
+    }
+    const last = page.entries.at(-1) as { seq?: number } | undefined;
+    if (!page.more || last?.seq === undefined || (ended !== undefined && last.seq >= ended.seq)) {
+      break;
+    }
+    after = last.seq;
+  }
   if (!ended) return { state: 'waiting' };
   if (ended.outcome === 'failed' || ended.outcome === 'interrupted') {
     return { state: 'failed', message: ended.error?.message ?? `the turn ended ${ended.outcome}` };
   }
-  const said = events.flatMap((e) =>
-    e.type === 'chat.message' &&
-    e.role === 'assistant' &&
-    e.seq > at &&
-    e.seq <= ended.seq &&
-    typeof e.content === 'string' &&
-    // What a voice call said into the chat while the agent worked is not the agent's answer.
-    !e.content.startsWith('[voice')
-      ? [e.content]
-      : [],
-  );
   return { state: 'answered', text: said.join('\n') };
 }

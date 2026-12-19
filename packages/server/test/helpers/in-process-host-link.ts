@@ -106,12 +106,20 @@ export class InProcessHostLink implements HostLink {
     this.eventGate = gate;
   }
 
-  emit(event: WireEvent, fromHostId?: string): void {
+  /** Frames are dealt with one after another, as the real link does; resolves once the handlers that wait have. */
+  private frames: Promise<unknown> = Promise.resolve();
+
+  emit(event: WireEvent, fromHostId?: string): Promise<void> {
     const from = fromHostId ?? this.attachedHostId;
-    const gated = this.eventGate ? this.eventGate(event, from) : event;
-    fanOut(this.eventHandlers, gated, from, (err) =>
-      console.error('InProcessHostLink: event handler threw', err),
-    );
+    const done = this.frames.then(async () => {
+      const gated = this.eventGate ? await this.eventGate(event, from) : event;
+      const { pending } = fanOut(this.eventHandlers, gated, from, (err) =>
+        console.error('InProcessHostLink: event handler threw', err),
+      );
+      await pending;
+    });
+    this.frames = done.catch(() => undefined);
+    return done;
   }
 
   injectHostEvent(event: WireEvent): void {

@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   DEFER_ALERT_EVERY_MS,
+  MIGRATION_STALL_MS,
   RETRY_AFTER_MS,
   createSelfUpdater,
   isNewer,
@@ -88,7 +89,13 @@ describe('createSelfUpdater', () => {
     );
   }
 
-  function updater(over: { now?: () => number; busy?: () => boolean } = {}) {
+  function updater(
+    over: {
+      now?: () => number;
+      busy?: () => boolean;
+      migrating?: () => Promise<string | null>;
+    } = {},
+  ) {
     const launches: { installer: string; home: string; unit: string }[] = [];
     const logs: string[] = [];
     const errors: string[] = [];
@@ -114,6 +121,37 @@ describe('createSelfUpdater', () => {
     expect(launches[0]!.installer).toBe(join(home, 'updates', 'patch-server-1.1.5', 'install'));
     expect(launches[0]!.home).toBe(home);
     expect(logs[0]).toContain(`journalctl --user -u ${launches[0]!.unit}`);
+  });
+
+  it('does not install over a server whose migration is advancing, and installs once it is done', async () => {
+    mirror('1.1.5');
+    let progress: string | null = 'importing:1:10:1';
+    const { check, launches, logs } = updater({ migrating: async () => progress });
+    await check();
+    progress = 'importing:2:10:2';
+    await check();
+    expect(launches).toHaveLength(0);
+    expect(logs.some((l) => l.includes("waits for this server's migration"))).toBe(true);
+    progress = null;
+    await check();
+    expect(launches).toHaveLength(1);
+  });
+
+  it('stops waiting for a migration whose progress has stood still', async () => {
+    mirror('1.1.5');
+    let t = 1_000_000;
+    const { check, launches, errors } = updater({
+      migrating: async () => 'indexing:5:10:9',
+      now: () => t,
+    });
+    await check();
+    t += MIGRATION_STALL_MS - 1;
+    await check();
+    expect(launches).toHaveLength(0);
+    t += 2;
+    await check();
+    expect(launches).toHaveLength(1);
+    expect(errors.some((e) => e.includes('no progress'))).toBe(true);
   });
 
   it('waits while a voice call is live, then installs once it ends', async () => {

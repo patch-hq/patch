@@ -1,8 +1,9 @@
 import { encode, FEED_CATCH_UP_REQUEST_ID, FEED_LAST_SCREEN_REQUEST_ID } from '@patch/wire';
 import type { FeedFollow, WireEvent } from '@patch/wire';
 import type { ConnectedSurface } from '../areas/connections.js';
-import type { ChatRegistry } from '../chat-registry.js';
-import type { ChatLogStore } from '../chat-log-store.js';
+import type { Logger } from 'pino';
+import type { ChatState } from '../chat-state.js';
+import type { RecordStore } from '../record-store.js';
 import { pendingRequests } from '../pending-requests.js';
 import type { QueueTracker } from '../queue-tracker.js';
 
@@ -10,9 +11,13 @@ export const HISTORY_PAGE_DEFAULT = 100;
 /** The most one page carries; a followed chat's catch-up comes in pages this size. */
 export const HISTORY_PAGE_MAX = 500;
 
+/** How many live entries a surface may have waiting on its history page before it is dropped to resync. */
+export const CATCH_UP_BUFFER = 1000;
+
 export interface HistoryDeps {
-  chatRegistry: Pick<ChatRegistry, 'get'>;
-  chatLogStore?: Pick<ChatLogStore, 'page' | 'openRequests' | 'warm'>;
+  logger: Pick<Logger, 'error'>;
+  chatState: Pick<ChatState, 'open' | 'held'>;
+  records: Pick<RecordStore, 'page' | 'openRequests'>;
   queueTracker?: Pick<QueueTracker, 'snapshot'>;
 }
 
@@ -36,7 +41,26 @@ export class ChatHistory {
   /** Each chat's reply in flight, as its deltas have built it; gone once a later entry is recorded. */
   private readonly replies = new Map<string, { messageSeq: number; text: string }>();
 
+  /** Live events held back for a surface whose history page for a chat is still being read. */
+  private readonly catchingUp = new WeakMap<ConnectedSurface, Map<string, WireEvent[]>>();
+
   constructor(private readonly deps: HistoryDeps) {}
+
+  /**
+   * A live event for `conn`'s chat: held, and true, while the surface's page of that chat is being read, so
+   * every entry is in the page or sent after it. A surface that falls too far behind is dropped; it resyncs
+   * from its position when it reconnects.
+   */
+  divert(conn: ConnectedSurface, chatId: string, event: WireEvent): boolean {
+    const held = this.catchingUp.get(conn)?.get(chatId);
+    if (held === undefined) return false;
+    if (held.length >= CATCH_UP_BUFFER) {
+      conn.socket.close(1013, 'too far behind');
+      return true;
+    }
+    held.push(event);
+    return true;
+  }
 
   noteDelta(e: Delta): void {
     const held = this.replies.get(e.chatId);
@@ -61,32 +85,32 @@ export class ChatHistory {
   /** The host sends its non-empty lists again on return, so an empty one must not linger. */
   forgetRunningOn(hostId: string): void {
     for (const chatId of this.running.keys()) {
-      if (this.deps.chatRegistry.get(chatId)?.hostId === hostId) this.running.delete(chatId);
+      if (this.deps.chatState.held(chatId)?.hostId === hostId) this.running.delete(chatId);
     }
     for (const chatId of this.replies.keys()) {
-      if (this.deps.chatRegistry.get(chatId)?.hostId === hostId) this.replies.delete(chatId);
+      if (this.deps.chatState.held(chatId)?.hostId === hostId) this.replies.delete(chatId);
     }
   }
 
   /**
    * One page of a chat's record, every request still open on it, its waiting
    * messages, then what it has running, its reply so far and its branches, so a surface that
-   * reloads draws what a live one shows.
+   * reloads draws what a live one shows. Resolves with the highest seq the page holds.
    */
-  send(conn: ConnectedSurface, ask: HistoryAsk): void {
-    const store = this.deps.chatLogStore;
-    if (!store) return;
-    const row = this.deps.chatRegistry.get(ask.chatId);
+  private async send(conn: ConnectedSurface, ask: HistoryAsk): Promise<number> {
+    const row = await this.deps.chatState.open(ask.chatId);
     const branches = row?.branches ?? [];
     const activeBranchId = row?.activeBranchId ?? undefined;
     const branchId = ask.branchId ?? activeBranchId;
-    const page = store.page(ask.chatId, {
-      ...(ask.after !== undefined ? { after: ask.after } : {}),
-      ...(ask.before !== undefined ? { before: ask.before } : {}),
-      limit: ask.limit ?? HISTORY_PAGE_DEFAULT,
-      ...(branchId !== undefined ? { track: { branches, branchId } } : {}),
-    });
-    const pending = pendingRequests(store, ask.chatId, row, branchId);
+    const [page, pending] = await Promise.all([
+      this.deps.records.page(ask.chatId, {
+        ...(ask.after !== undefined ? { after: ask.after } : {}),
+        ...(ask.before !== undefined ? { before: ask.before } : {}),
+        limit: ask.limit ?? HISTORY_PAGE_DEFAULT,
+        ...(branchId !== undefined ? { track: { branches, branchId } } : {}),
+      }),
+      pendingRequests(this.deps.records, ask.chatId, row, branchId),
+    ]);
     conn.socket.send(
       encode({
         type: 'chat.history',
@@ -123,22 +147,39 @@ export class ChatHistory {
         encode({ type: 'chat.branches', chatId: ask.chatId, activeBranchId, branches }),
       );
     }
+    return Math.max(-1, ...page.entries.map((e) => (e as { seq?: number }).seq ?? -1));
   }
 
   /**
-   * Start watching a chat and send its history together: once the record is in
-   * memory the watch and the page start in one tick, so every entry is either
-   * in the page or sent live after it, never both and never neither.
+   * Start watching a chat and send its history together. Live events wait while the page is read and follow
+   * it, minus what the page already holds: every entry is either in the page or sent live after it, never
+   * both and never neither.
    */
   watch(conn: ConnectedSurface, ask: HistoryAsk, stillWanted: () => boolean = () => true): void {
-    const store = this.deps.chatLogStore;
-    const start = (): void => {
-      if (conn.socket.readyState !== conn.socket.OPEN || !stillWanted()) return;
-      conn.watchedChats.add(ask.chatId);
-      this.send(conn, ask);
-    };
-    if (!store) return start();
-    void store.warm(ask.chatId).then(start);
+    if (conn.socket.readyState !== conn.socket.OPEN || !stillWanted()) return;
+    conn.watchedChats.add(ask.chatId);
+    const held: WireEvent[] = [];
+    const chats = this.catchingUp.get(conn) ?? new Map<string, WireEvent[]>();
+    this.catchingUp.set(conn, chats);
+    chats.set(ask.chatId, held);
+    void this.send(conn, ask).then(
+      (through) => {
+        if (chats.get(ask.chatId) === held) chats.delete(ask.chatId);
+        if (conn.socket.readyState !== conn.socket.OPEN) return;
+        for (const event of held) {
+          const seq = (event as { seq?: number }).seq;
+          if (seq === undefined || seq > through) conn.socket.send(encode(event));
+        }
+      },
+      (err: Error) => {
+        if (chats.get(ask.chatId) === held) chats.delete(ask.chatId);
+        this.deps.logger.error(
+          { err: err.message, chatId: ask.chatId, surfaceId: conn.surfaceId },
+          'history read failed; dropping the surface so it resyncs',
+        );
+        conn.socket.close(1011, 'history read failed');
+      },
+    );
   }
 
   /** A chat the device holds nothing of gets its last screen, not its first entries (spec/05 § Loading). */

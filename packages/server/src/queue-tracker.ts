@@ -6,12 +6,12 @@
 // tells a surface about it when that surface asks for the chat's replay.
 
 import type { ChatQueuedEvent, WireEvent } from '@patch/wire';
-import type { ChatRegistry } from './chat-registry.js';
+import type { ChatSummary } from './chat-summary.js';
 
 export class QueueTracker {
   private readonly queues = new Map<string, Map<string, ChatQueuedEvent>>();
 
-  constructor(private readonly chats: Pick<ChatRegistry, 'get'>) {}
+  constructor(private readonly chats: { get(chatId: string): ChatSummary | undefined }) {}
 
   observe(event: WireEvent): void {
     switch (event.type) {

@@ -46,7 +46,7 @@ async function publish(
   link: InProcessHostLink,
   event: Extract<WireEvent, { type: 'patch.artifact.publish_request' }>,
 ): Promise<Extract<WireEvent, { type: 'patch.artifact.publish_response' }>> {
-  link.emit(event);
+  await link.emit(event);
   for (let i = 0; i < 200; i++) {
     const hit = link.sent.find(
       (s) =>
@@ -82,7 +82,7 @@ describe('artifacts', () => {
     registry.bootstrapAccount({ keypair: user });
     const hostLink = new InProcessHostLink();
     const built = await buildAll({ logger: false, registry, hostLink });
-    hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/tmp/chat' });
+    await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/tmp/chat' });
     return { built, hostLink, registry, user };
   }
 
@@ -580,8 +580,8 @@ describe('artifacts', () => {
       const leaked: WireEvent[] = [];
       client.on('patch.artifact.publish_request', (e) => leaked.push(e));
 
-      hostLink.emit(publishRequest());
-      hostLink.emit({
+      await hostLink.emit(publishRequest());
+      await hostLink.emit({
         type: 'chat.artifact',
         chatId: 'c1',
         artifactId: 'a1',

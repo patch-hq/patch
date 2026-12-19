@@ -26,7 +26,7 @@ export function buildArtifactsArea(
   core: CoreArea,
   settings: SharedSettingsService,
 ): ArtifactsArea {
-  const { log, registry, accountDir, idGenerator, chatRegistry, hostLink } = core;
+  const { log, registry, accountDir, idGenerator, hostLink } = core;
   const artifactsDir = process.env['PATCH_ARTIFACTS_DIR'] ?? join(accountDir, 'artifacts');
   registerArtifactRoutes(app, {
     logger: log.child({ component: 'artifacts' }),
@@ -41,7 +41,7 @@ export function buildArtifactsArea(
     logger: log.child({ component: 'pads' }),
     hostLink,
     registry,
-    chatRegistry,
+    roster: core.store.roster,
     idGenerator,
     publicUrl: configuredPublicUrl,
     padsDir: process.env['PATCH_PADS_DIR'] ?? join(accountDir, 'pads'),
@@ -51,7 +51,7 @@ export function buildArtifactsArea(
     logger: log.child({ component: 'views' }),
     hostLink,
     registry,
-    chatRegistry,
+    roster: core.store.roster,
     idGenerator,
     viewsDir: process.env['PATCH_VIEWS_DIR'] ?? join(accountDir, 'views'),
     enabled: () => settings.current().experimentalViews,

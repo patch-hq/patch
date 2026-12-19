@@ -21,6 +21,7 @@ import {
 } from '@patch/wire';
 import { buildManifest, type Manifest } from '@patch/wire/server-move-files';
 import { folderSize, readRange } from './manifest.js';
+import { sealDatabases } from './seal.js';
 import {
   annotateSource,
   clearEnded,
@@ -404,6 +405,7 @@ export class MoveService {
   async begin(): Promise<void> {
     if (this.phase !== 'frozen') return;
     const m = readMarker(this.o.dataDir) as SourceMarker;
+    sealDatabases(this.o.dataDir);
     const manifest = await buildManifest(this.o.dataDir, carriedConfig(this.o.relay?.url));
     if (m.rootHash !== undefined && m.rootHash !== manifest.rootHash) {
       this.set({

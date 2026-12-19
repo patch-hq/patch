@@ -81,7 +81,7 @@ describe.skipIf(!BROWSER_LAYER)('pads in the app', () => {
     });
     link = new InProcessHostLink();
     built = await buildAll({ logger: false, registry, hostLink: link, webDistDir: WEB });
-    link.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/tmp/chat' });
+    await link.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/tmp/chat' });
     await built.app.listen({ port: 0, host: '127.0.0.1' });
     base = `http://127.0.0.1:${(built.app.server.address() as AddressInfo).port}`;
     bearer = await mintSurfaceCredential({
@@ -132,7 +132,7 @@ describe.skipIf(!BROWSER_LAYER)('pads in the app', () => {
 
   it('the Pads page lists a Pad an agent made, with its status; opening it puts it beside its chat', async () => {
     // The agent's tool call, as the host would send it.
-    link.emit({
+    await link.emit({
       type: 'patch.pad.request',
       requestId: 'agent-1',
       chatId: 'c1',

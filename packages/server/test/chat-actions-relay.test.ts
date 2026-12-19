@@ -7,7 +7,7 @@ import { describe, it, expect, vi } from 'vitest';
 import pino from 'pino';
 import { SPECIAL_THREAD_IDS, type WireEvent } from '@patch/wire';
 import { registerChatActionRelay } from '../src/chat-actions-relay.js';
-import type { ChatRegistry } from '../src/chat-registry.js';
+import type { ChatState } from '../src/chat-state.js';
 import type { HostLink } from '../src/host-link.js';
 import type { Registry } from '../src/registry.js';
 
@@ -22,12 +22,13 @@ function harness(
     online?: string[];
     removed?: string[];
     managerHost?: string;
+    agentsControlChats?: boolean;
   } = {},
 ) {
   const chats = opts.chats ?? { 'chat-remote': { hostId: 'host-b' } };
   const online = new Set(opts.online ?? ['host-a', 'host-b']);
   const sent: Sent[] = [];
-  let handler: ((e: WireEvent, from: string | null) => void) | undefined;
+  let handler: ((e: WireEvent, from: string | null) => void | Promise<void>) | undefined;
   const hostLink = {
     sendTo: (hostId: string, _surface: string, event: WireEvent) => sent.push({ hostId, event }),
     isOnline: (id: string) => online.has(id),
@@ -38,12 +39,12 @@ function harness(
       };
     },
   } as unknown as HostLink;
-  const chatRegistry = {
-    get: (chatId: string) => {
+  const chatState = {
+    open: async (chatId: string) => {
       const chat = chats[chatId];
       return chat ? { chatId, status: 'active', ...chat } : undefined;
     },
-  } as unknown as ChatRegistry;
+  } as unknown as ChatState;
   const registry = {
     isRegisteredHost: (id: string) => !(opts.removed ?? []).includes(id),
     hostLabel: (id: string) => (id === 'host-b' ? 'Studio Mac' : id),
@@ -52,13 +53,15 @@ function harness(
   const dispose = registerChatActionRelay({
     logger: pino({ level: 'silent' }),
     hostLink,
-    chatRegistry,
+    chatState,
     registry,
+    agentsControlChats: () => opts.agentsControlChats ?? true,
   });
   return {
     sent,
     dispose,
-    feed: (event: WireEvent, from: string | null = 'host-a') => handler?.(event, from),
+    feed: async (event: WireEvent, from: string | null = 'host-a'): Promise<void> =>
+      handler?.(event, from),
   };
 }
 
@@ -79,6 +82,16 @@ const stopFrame = (over: Record<string, unknown> = {}): WireEvent =>
     type: 'patch.stop',
     sourceChatId: 'chat-src',
     targetChatId: 'chat-remote',
+    requestId: 'req-1',
+    ...over,
+  }) as WireEvent;
+
+const snoozeFrame = (over: Record<string, unknown> = {}): WireEvent =>
+  ({
+    type: 'patch.snooze',
+    sourceChatId: 'chat-src',
+    targetChatId: 'chat-remote',
+    snoozedUntil: 1_800_000_000_000,
     requestId: 'req-1',
     ...over,
   }) as WireEvent;
@@ -106,27 +119,27 @@ const sendResponse = (over: Record<string, unknown> = {}): WireEvent =>
   }) as WireEvent;
 
 describe('patch.send_to', () => {
-  it('goes to the owning host and the answer comes back to the caller', () => {
+  it('goes to the owning host and the answer comes back to the caller', async () => {
     const h = harness();
-    h.feed(sendFrame({ goal: 'tests pass' }));
+    await h.feed(sendFrame({ goal: 'tests pass' }));
     expect(h.sent).toEqual([{ hostId: 'host-b', event: sendFrame({ goal: 'tests pass' }) }]);
     h.sent.length = 0;
-    h.feed(sendResponse({ queued: true }), 'host-b');
+    await h.feed(sendResponse({ queued: true }), 'host-b');
     expect(h.sent).toEqual([{ hostId: 'host-a', event: sendResponse({ queued: true }) }]);
     h.dispose();
   });
 
-  it('goes through the server when the owner is the caller’s own host', () => {
+  it('goes through the server when the owner is the caller’s own host', async () => {
     const h = harness({ chats: { 'chat-local': { hostId: 'host-a' } } });
-    h.feed(sendFrame({ targetChatId: 'chat-local' }));
+    await h.feed(sendFrame({ targetChatId: 'chat-local' }));
     expect(h.sent).toHaveLength(1);
     expect(h.sent[0]).toMatchObject({ hostId: 'host-a', event: { type: 'patch.send_to' } });
     h.dispose();
   });
 
-  it('refuses an archived chat until the sender confirms, and nothing is sent', () => {
+  it('refuses an archived chat until the sender confirms, and nothing is sent', async () => {
     const h = harness({ chats: { 'chat-remote': { hostId: 'host-b', status: 'archived' } } });
-    h.feed(sendFrame());
+    await h.feed(sendFrame());
     expect(h.sent).toHaveLength(1);
     expect(h.sent[0]).toMatchObject({
       hostId: 'host-a',
@@ -135,12 +148,12 @@ describe('patch.send_to', () => {
     h.dispose();
   });
 
-  it('delivers to an archived chat once confirmed, and tells the caller it was archived', () => {
+  it('delivers to an archived chat once confirmed, and tells the caller it was archived', async () => {
     const h = harness({ chats: { 'chat-remote': { hostId: 'host-b', status: 'archived' } } });
-    h.feed(sendFrame({ confirmArchived: true }));
+    await h.feed(sendFrame({ confirmArchived: true }));
     expect(h.sent[0]).toMatchObject({ hostId: 'host-b', event: { type: 'patch.send_to' } });
     h.sent.length = 0;
-    h.feed(sendResponse(), 'host-b');
+    await h.feed(sendResponse(), 'host-b');
     expect(h.sent[0]).toMatchObject({
       hostId: 'host-a',
       event: { type: 'patch.send_to.response', ok: true, targetWasArchived: true },
@@ -148,16 +161,16 @@ describe('patch.send_to', () => {
     h.dispose();
   });
 
-  it('routes the Manager thread to the host that runs the Manager', () => {
+  it('routes the Manager thread to the host that runs the Manager', async () => {
     const h = harness({ chats: {}, managerHost: 'host-b' });
-    h.feed(sendFrame({ targetChatId: SPECIAL_THREAD_IDS.manager }));
+    await h.feed(sendFrame({ targetChatId: SPECIAL_THREAD_IDS.manager }));
     expect(h.sent[0]).toMatchObject({ hostId: 'host-b', event: { type: 'patch.send_to' } });
     h.dispose();
   });
 
-  it('answers an unknown chat with a refusal the caller can act on', () => {
+  it('answers an unknown chat with a refusal the caller can act on', async () => {
     const h = harness({ chats: {} });
-    h.feed(sendFrame({ targetChatId: 'chat-ghost' }));
+    await h.feed(sendFrame({ targetChatId: 'chat-ghost' }));
     expect(h.sent).toHaveLength(1);
     expect(h.sent[0]).toMatchObject({
       hostId: 'host-a',
@@ -166,21 +179,21 @@ describe('patch.send_to', () => {
     h.dispose();
   });
 
-  it('drops an answer for a request it never relayed', () => {
+  it('drops an answer for a request it never relayed', async () => {
     const h = harness();
-    h.feed(sendResponse({ requestId: 'never-seen' }), 'host-b');
+    await h.feed(sendResponse({ requestId: 'never-seen' }), 'host-b');
     expect(h.sent).toHaveLength(0);
     h.dispose();
   });
 
-  it('forgets a relayed request once its time is up', () => {
+  it('forgets a relayed request once its time is up', async () => {
     vi.useFakeTimers();
     try {
       const h = harness();
-      h.feed(sendFrame());
+      await h.feed(sendFrame());
       h.sent.length = 0;
       vi.advanceTimersByTime(60_001);
-      h.feed(sendResponse(), 'host-b');
+      await h.feed(sendResponse(), 'host-b');
       expect(h.sent).toHaveLength(0);
       h.dispose();
     } finally {
@@ -190,9 +203,9 @@ describe('patch.send_to', () => {
 });
 
 describe('patch.send_to to a chat whose host is away', () => {
-  it('is held for the host with everything the send carried, and the caller is told which host', () => {
+  it('is held for the host with everything the send carried, and the caller is told which host', async () => {
     const h = harness({ online: ['host-a'] });
-    h.feed(sendFrame({ goal: 'tests pass', voicePrefix: '[voice] ' }));
+    await h.feed(sendFrame({ goal: 'tests pass', voicePrefix: '[voice] ' }));
     expect(h.sent[0]).toEqual({
       hostId: 'host-b',
       event: {
@@ -218,20 +231,20 @@ describe('patch.send_to to a chat whose host is away', () => {
     h.dispose();
   });
 
-  it('still refuses an archived chat that was not confirmed, away or not', () => {
+  it('still refuses an archived chat that was not confirmed, away or not', async () => {
     const h = harness({
       online: ['host-a'],
       chats: { 'chat-remote': { hostId: 'host-b', status: 'archived' } },
     });
-    h.feed(sendFrame());
+    await h.feed(sendFrame());
     expect(h.sent.some((s) => s.event.type === 'chat.input')).toBe(false);
     expect(h.sent[0]!.event).toMatchObject({ ok: false, error: { code: 'target_archived' } });
     h.dispose();
   });
 
-  it('is refused, with the reason, when the host was removed', () => {
+  it('is refused, with the reason, when the host was removed', async () => {
     const h = harness({ online: ['host-a'], removed: ['host-b'] });
-    h.feed(sendFrame());
+    await h.feed(sendFrame());
     expect(h.sent.some((s) => s.event.type === 'chat.input')).toBe(false);
     expect(h.sent[0]!.event).toMatchObject({
       ok: false,
@@ -242,11 +255,11 @@ describe('patch.send_to to a chat whose host is away', () => {
 });
 
 describe('patch.stop', () => {
-  it('goes to the owning host and the answer comes back to the caller', () => {
+  it('goes to the owning host and the answer comes back to the caller', async () => {
     const h = harness();
-    h.feed(stopFrame());
+    await h.feed(stopFrame());
     expect(h.sent).toEqual([{ hostId: 'host-b', event: stopFrame() }]);
-    h.feed(
+    await h.feed(
       {
         type: 'patch.stop.response',
         requestId: 'req-1',
@@ -263,10 +276,10 @@ describe('patch.stop', () => {
     h.dispose();
   });
 
-  it('refuses an unknown chat, and a chat whose host is offline, naming the problem', () => {
+  it('refuses an unknown chat, and a chat whose host is offline, naming the problem', async () => {
     const h = harness({ chats: { 'chat-remote': { hostId: 'host-b' } }, online: ['host-a'] });
-    h.feed(stopFrame({ targetChatId: 'chat-ghost', requestId: 'r1' }));
-    h.feed(stopFrame({ requestId: 'r2' }));
+    await h.feed(stopFrame({ targetChatId: 'chat-ghost', requestId: 'r1' }));
+    await h.feed(stopFrame({ requestId: 'r2' }));
     expect(h.sent.map((s) => s.event)).toMatchObject([
       {
         type: 'patch.stop.response',
@@ -285,6 +298,52 @@ describe('patch.stop', () => {
   });
 });
 
+describe('patch.snooze', () => {
+  it('goes to the owning host and the answer comes back to the caller', async () => {
+    const h = harness();
+    await h.feed(snoozeFrame());
+    expect(h.sent).toEqual([{ hostId: 'host-b', event: snoozeFrame() }]);
+    await h.feed(
+      {
+        type: 'patch.snooze.response',
+        requestId: 'req-1',
+        sourceChatId: 'chat-src',
+        targetChatId: 'chat-remote',
+        ok: true,
+      } as WireEvent,
+      'host-b',
+    );
+    expect(h.sent[1]).toMatchObject({
+      hostId: 'host-a',
+      event: { type: 'patch.snooze.response', ok: true },
+    });
+    h.dispose();
+  });
+
+  it('is refused, and not forwarded, until the account lets agents control chats', async () => {
+    const h = harness({ agentsControlChats: false });
+    await h.feed(snoozeFrame());
+    expect(h.sent).toMatchObject([
+      {
+        hostId: 'host-a',
+        event: { type: 'patch.snooze.response', ok: false, error: { code: 'forbidden' } },
+      },
+    ]);
+    h.dispose();
+  });
+
+  it('refuses an unknown chat and a chat whose host is offline', async () => {
+    const h = harness({ online: ['host-a'] });
+    await h.feed(snoozeFrame({ targetChatId: 'chat-ghost', requestId: 'r1' }));
+    await h.feed(snoozeFrame({ requestId: 'r2' }));
+    expect(h.sent.map((s) => s.event)).toMatchObject([
+      { requestId: 'r1', ok: false, error: { code: 'chat_not_found' } },
+      { requestId: 'r2', ok: false, error: { code: 'host_not_registered' } },
+    ]);
+    h.dispose();
+  });
+});
+
 describe('patch.spawn', () => {
   const response = (over: Record<string, unknown> = {}): WireEvent =>
     ({
@@ -298,15 +357,15 @@ describe('patch.spawn', () => {
       ...over,
     }) as WireEvent;
 
-  it('goes to the named host, whose answer, a refusal included, comes back to the caller', () => {
+  it('goes to the named host, whose answer, a refusal included, comes back to the caller', async () => {
     const h = harness();
-    h.feed(spawnFrame({ goal: 'tests pass', hidden: true }));
+    await h.feed(spawnFrame({ goal: 'tests pass', hidden: true }));
     expect(h.sent).toEqual([
       { hostId: 'host-b', event: spawnFrame({ goal: 'tests pass', hidden: true }) },
     ]);
     h.sent.length = 0;
-    h.feed(response(), 'host-b');
-    h.feed(spawnFrame({ requestId: 'req-2' }));
+    await h.feed(response(), 'host-b');
+    await h.feed(spawnFrame({ requestId: 'req-2' }));
     h.sent.length = 0;
     const refusal = response({
       requestId: 'req-2',
@@ -314,23 +373,23 @@ describe('patch.spawn', () => {
       chatId: undefined,
       error: { code: 'no_model_catalogue', message: 'host host-b has never read a catalogue' },
     });
-    h.feed(refusal, 'host-b');
+    await h.feed(refusal, 'host-b');
     expect(h.sent).toEqual([{ hostId: 'host-a', event: refusal }]);
     h.dispose();
   });
 
-  it('goes through the server when the named host is the caller’s own', () => {
+  it('goes through the server when the named host is the caller’s own', async () => {
     const h = harness();
-    h.feed(spawnFrame({ hostId: 'host-a' }));
+    await h.feed(spawnFrame({ hostId: 'host-a' }));
     expect(h.sent).toHaveLength(1);
     expect(h.sent[0]).toMatchObject({ hostId: 'host-a', event: { type: 'patch.spawn' } });
     h.dispose();
   });
 
-  it('answers a host that was removed or is offline with a refusal naming it', () => {
+  it('answers a host that was removed or is offline with a refusal naming it', async () => {
     const h = harness({ removed: ['host-zzz'], online: ['host-a'] });
-    h.feed(spawnFrame({ hostId: 'host-zzz', requestId: 'r1' }));
-    h.feed(spawnFrame({ requestId: 'r2' }));
+    await h.feed(spawnFrame({ hostId: 'host-zzz', requestId: 'r1' }));
+    await h.feed(spawnFrame({ requestId: 'r2' }));
     expect(h.sent.map((s) => s.hostId)).toEqual(['host-a', 'host-a']);
     expect(h.sent.map((s) => s.event)).toMatchObject([
       { type: 'patch.spawn.response', ok: false, error: { code: 'host_not_registered' } },

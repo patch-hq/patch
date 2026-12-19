@@ -112,7 +112,7 @@ describe('voice device control on the server', () => {
     const { app } = built;
     checkFirmware = built.checkVoiceFirmware;
     await app.listen({ port: 0, host: '127.0.0.1' });
-    hostLink.emit({
+    await hostLink.emit({
       type: 'host.host',
       voiceLocal: { whisper: false, parakeet: false, kokoro: false },
       voiceCatalog: {},
@@ -130,7 +130,7 @@ describe('voice device control on the server', () => {
       components: [],
     } as unknown as WireEvent);
     if (opts.managerChat) {
-      hostLink.emit({
+      await hostLink.emit({
         type: 'chat.spawned',
         chatId: 'thread_manager',
         hostId: HOST_ID,
@@ -458,9 +458,11 @@ describe('voice device control on the server', () => {
     return { surfaceId, token, ws, log };
   }
 
-  const screensAsk = (req: Record<string, unknown>): { ok: boolean; message: string } => {
+  const screensAsk = async (
+    req: Record<string, unknown>,
+  ): Promise<{ ok: boolean; message: string }> => {
     const requestId = `scr-${Math.random()}`;
-    hostLink.emit({ type: 'screens.request', requestId, ...req } as unknown as WireEvent);
+    await hostLink.emit({ type: 'screens.request', requestId, ...req } as unknown as WireEvent);
     return hostLink.sent.find(
       (x) =>
         x.event.type === 'screens.response' &&
@@ -471,7 +473,7 @@ describe('voice device control on the server', () => {
   it('refuses screen and TV tools until Screens and TV is switched on', async () => {
     await start({ managerChat: true, experimentalScreens: false });
     for (const action of ['list', 'tv_status']) {
-      const refused = screensAsk({ action });
+      const refused = await screensAsk({ action });
       expect(refused.ok).toBe(false);
       expect(refused.message).toContain('Experimental features → Screens and TV');
     }
@@ -486,7 +488,11 @@ describe('voice device control on the server', () => {
       focus: null,
     });
 
-    const shown = screensAsk({ action: 'show', title: 'Carbonara', html: '<h1>Carbonara</h1>' });
+    const shown = await screensAsk({
+      action: 'show',
+      title: 'Carbonara',
+      html: '<h1>Carbonara</h1>',
+    });
     expect(shown.ok).toBe(true);
     await kitchen.log.waitFor(
       () =>
@@ -501,7 +507,7 @@ describe('voice device control on the server', () => {
     expect(frame.focus).toBe(frame.pages[0]!.id);
 
     // The listing says it is online and what it shows.
-    expect(screensAsk({ action: 'list' }).message).toMatch(/Kitchen.*online.*Carbonara/);
+    expect((await screensAsk({ action: 'list' })).message).toMatch(/Kitchen.*online.*Carbonara/);
 
     kitchen.ws.send(JSON.stringify({ type: 'screen_dismissed', pageId: frame.pages[0]!.id }));
     await kitchen.log.waitFor(
@@ -525,8 +531,10 @@ describe('voice device control on the server', () => {
     await kitchen.log.waitFor(() => kitchen.log.frames.some((f) => f.type === 'screen'));
     expect(lastCards(kitchen.log)).toEqual([]);
 
-    expect(screensAsk({ action: 'show_card', text: 'Bins out tonight' }).ok).toBe(true);
-    expect(screensAsk({ action: 'show_card', text: 'Hall only', screens: ['Hall'] }).ok).toBe(true);
+    expect((await screensAsk({ action: 'show_card', text: 'Bins out tonight' })).ok).toBe(true);
+    expect(
+      (await screensAsk({ action: 'show_card', text: 'Hall only', screens: ['Hall'] })).ok,
+    ).toBe(true);
     await hall.log.waitFor(() => lastCards(hall.log).length === 2);
     await kitchen.log.waitFor(() => lastCards(kitchen.log).length === 1);
     expect(lastCards(kitchen.log)[0]!.text).toBe('Bins out tonight');
@@ -552,7 +560,7 @@ describe('voice device control on the server', () => {
     hello(speaker.ws, 'dev-kitchen');
     const screen = await addScreen('Hall');
     await screen.log.waitFor(() => screen.log.frames.some((f) => f.type === 'timers'));
-    hostLink.emit({
+    await hostLink.emit({
       type: 'timers.request',
       requestId: 'req-ring',
       action: 'set',
@@ -603,7 +611,7 @@ describe('voice device control on the server', () => {
 
   const tvAsk = async (req: Record<string, unknown>): Promise<{ ok: boolean; message: string }> => {
     const requestId = `tv-${Math.random()}`;
-    hostLink.emit({ type: 'screens.request', requestId, ...req } as unknown as WireEvent);
+    await hostLink.emit({ type: 'screens.request', requestId, ...req } as unknown as WireEvent);
     const found = (): { ok: boolean; message: string } | undefined =>
       hostLink.sent.find(
         (x) =>
@@ -702,10 +710,20 @@ describe('voice device control on the server', () => {
 
   it('a speakers announcement is never sent to a screen', async () => {
     await start({ managerChat: true });
-    hostLink.emit({ type: 'chat.spawned', chatId: 'chat-x', hostId: HOST_ID, folder: '/srv/x' });
+    await hostLink.emit({
+      type: 'chat.spawned',
+      chatId: 'chat-x',
+      hostId: HOST_ID,
+      folder: '/srv/x',
+    });
     const screen = await addScreen('Hall');
     await screen.log.waitFor(() => screen.log.frames.some((f) => f.type === 'screen'));
-    hostLink.emit({ type: 'notify', chatId: 'chat-x', channel: 'speakers', message: 'Hello' });
+    await hostLink.emit({
+      type: 'notify',
+      chatId: 'chat-x',
+      channel: 'speakers',
+      message: 'Hello',
+    });
     await new Promise((r) => setTimeout(r, 150));
     expect(screen.log.frames.some((f) => f.type === 'session_start')).toBe(false);
     screen.ws.close();
@@ -736,12 +754,17 @@ describe('voice device control on the server', () => {
 
   it('a speakers notify is spoken on the connected device, whose host is asked to say it', async () => {
     await start({ managerChat: true });
-    hostLink.emit({ type: 'chat.spawned', chatId: 'chat-x', hostId: HOST_ID, folder: '/srv/x' });
+    await hostLink.emit({
+      type: 'chat.spawned',
+      chatId: 'chat-x',
+      hostId: HOST_ID,
+      folder: '/srv/x',
+    });
     const { ws, log } = connect(await deviceJwt('dev-kitchen'));
     await new Promise<void>((r) => ws.once('open', () => r()));
     hello(ws, 'dev-kitchen');
     await new Promise((r) => setTimeout(r, 50));
-    hostLink.emit({
+    await hostLink.emit({
       type: 'notify',
       chatId: 'chat-x',
       channel: 'speakers',
@@ -783,7 +806,7 @@ describe('voice device control on the server', () => {
       JSON.stringify({ type: 'hello', deviceId: 'dev-b', fwVersion: '0.1.0', muted: true }),
     );
     await new Promise((r) => setTimeout(r, 50));
-    hostLink.emit({
+    await hostLink.emit({
       type: 'notify',
       chatId: 'thread_manager',
       channel: 'speakers',
@@ -802,7 +825,7 @@ describe('voice device control on the server', () => {
     await new Promise<void>((r) => ws.once('open', () => r()));
     hello(ws, 'dev-kitchen');
     await log.waitFor(() => log.frames.some((f) => f.type === 'timers'));
-    hostLink.emit({
+    await hostLink.emit({
       type: 'timers.request',
       requestId: 'req-1',
       action: 'set',
@@ -850,7 +873,7 @@ describe('voice device control keepalive', () => {
     registerDeviceControlRoute(app, {
       logger: { info: () => undefined, warn: () => undefined } as never,
       registry,
-      chatRegistry: { get: () => undefined } as never,
+      chatState: { open: async () => undefined } as never,
       mintVoice: (args) => mintVoiceToken({ ...args, privateKey: user.privateKey }),
       isHostOnline: () => true,
       recordSessionHost: () => undefined,

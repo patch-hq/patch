@@ -102,17 +102,17 @@ function state(chatId: string, over: Record<string, unknown>): WireEvent {
  * `chatRunner.ts`'s `ChatPermissions.raise` emits them: the request, then
  * the state that parks the chat.
  */
-function blockTurn(
+async function blockTurn(
   link: InProcessHostLink,
   chatId: string,
   request: { tool: string; args?: unknown; description?: string },
   over: Record<string, unknown> = {},
-): void {
+): Promise<void> {
   // The host reports facts: the turn started, then the request it raised.
   const turns = [{ turnId: `t-${chatId}`, branchId: 'main' }];
-  link.emit(hostSnapshot(chatId, { turns }));
-  link.emit(state(chatId, { activity: 'running', ...over }));
-  link.emit({
+  await link.emit(hostSnapshot(chatId, { turns }));
+  await link.emit(state(chatId, { activity: 'running', ...over }));
+  await link.emit({
     type: 'chat.permission_request',
     chatId,
     requestId: `req-${chatId}`,
@@ -120,13 +120,13 @@ function blockTurn(
     seq: 3,
     ts: 0,
   } as WireEvent);
-  link.emit(
+  await link.emit(
     hostSnapshot(chatId, {
       turns,
       requests: [{ id: `req-${chatId}`, question: request.tool === 'AskUserQuestion' }],
     }),
   );
-  link.emit(state(chatId, { activity: 'awaiting-permission', ...over }));
+  await link.emit(state(chatId, { activity: 'awaiting-permission', ...over }));
 }
 
 const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 20));
@@ -135,8 +135,8 @@ describe('blocked-on-the-user push, end to end (spec/09 § Waiting on you)', () 
   it('pushes to the registered phone when a turn stops for permission', async () => {
     const { app, link, push } = await harness();
     try {
-      link.emit(spawned('c1'));
-      blockTurn(
+      await link.emit(spawned('c1'));
+      await blockTurn(
         link,
         'c1',
         { tool: 'Bash', description: 'Run: rm -rf build' },
@@ -156,8 +156,8 @@ describe('blocked-on-the-user push, end to end (spec/09 § Waiting on you)', () 
   it('pushes the question text when the agent asks one', async () => {
     const { app, link, push } = await harness();
     try {
-      link.emit(spawned('c1'));
-      blockTurn(
+      await link.emit(spawned('c1'));
+      await blockTurn(
         link,
         'c1',
         {
@@ -194,8 +194,8 @@ describe('blocked-on-the-user push, end to end (spec/09 § Waiting on you)', () 
   it('pushes for a host-started turn — chat completion would not have', async () => {
     const { app, link, push } = await harness();
     try {
-      link.emit(spawned('c1'));
-      blockTurn(
+      await link.emit(spawned('c1'));
+      await blockTurn(
         link,
         'c1',
         { tool: 'Bash', description: 'Run: git push' },
@@ -213,15 +213,15 @@ describe('blocked-on-the-user push, end to end (spec/09 § Waiting on you)', () 
   it('pushes once, not once per re-emitted state frame', async () => {
     const { app, link, push } = await harness();
     try {
-      link.emit(spawned('c1'));
-      blockTurn(
+      await link.emit(spawned('c1'));
+      await blockTurn(
         link,
         'c1',
         { tool: 'Bash', description: 'Run: git push' },
         { name: 'bed planner', turnOrigin: 'user' },
       );
       for (let i = 0; i < 4; i++) {
-        link.emit(state('c1', { activity: 'awaiting-permission', name: 'bed planner' }));
+        await link.emit(state('c1', { activity: 'awaiting-permission', name: 'bed planner' }));
       }
       await settle();
 
@@ -237,8 +237,8 @@ describe('blocked-on-the-user push, end to end (spec/09 § Waiting on you)', () 
   it('does not push for a snoozed chat', async () => {
     const { app, link, push } = await harness();
     try {
-      link.emit(spawned('c1'));
-      blockTurn(
+      await link.emit(spawned('c1'));
+      await blockTurn(
         link,
         'c1',
         { tool: 'Bash', description: 'Run: git push' },
@@ -257,8 +257,8 @@ describe('blocked-on-the-user push, end to end (spec/09 § Waiting on you)', () 
   it('does not push when the permission is answered and the chat runs on', async () => {
     const { app, link, push } = await harness();
     try {
-      link.emit(spawned('c1'));
-      blockTurn(
+      await link.emit(spawned('c1'));
+      await blockTurn(
         link,
         'c1',
         { tool: 'Bash', description: 'Run: git push' },
@@ -268,9 +268,9 @@ describe('blocked-on-the-user push, end to end (spec/09 § Waiting on you)', () 
       push.sent.length = 0;
 
       // The approval is answered and the turn runs on to its end.
-      link.emit(hostSnapshot('c1'));
-      link.emit(state('c1', { name: 'bed planner', turnOrigin: 'machine' }));
-      link.emit(state('c1', { name: 'bed planner', turnOrigin: 'machine' }));
+      await link.emit(hostSnapshot('c1'));
+      await link.emit(state('c1', { name: 'bed planner', turnOrigin: 'machine' }));
+      await link.emit(state('c1', { name: 'bed planner', turnOrigin: 'machine' }));
       await settle();
 
       expect(push.sent).toEqual([]);

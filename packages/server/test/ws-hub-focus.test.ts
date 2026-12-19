@@ -89,7 +89,7 @@ describe('WS hub per-chat subscription routing', () => {
       watcher.send({ type: 'chat.focus_change', chatId: 'chat-A' });
       await new Promise((r) => setTimeout(r, 30));
 
-      h.hostLink.emit({
+      await h.hostLink.emit({
         type: 'chat.message',
         chatId: 'chat-A',
         role: 'assistant',
@@ -121,7 +121,7 @@ describe('WS hub per-chat subscription routing', () => {
       a.on('chat.state', (e) => aSeen.push(e.chatId));
       b.on('chat.state', (e) => bSeen.push(e.chatId));
 
-      h.hostLink.emit({
+      await h.hostLink.emit({
         type: 'chat.state',
         permissionMode: 'bypassPermissions',
         chatId: 'chat-Z',
@@ -150,7 +150,7 @@ describe('WS hub per-chat subscription routing', () => {
 
       c.send({ type: 'chat.focus_change', chatId: 'chat-X' });
       await new Promise((r) => setTimeout(r, 30));
-      h.hostLink.emit({
+      await h.hostLink.emit({
         type: 'chat.message',
         chatId: 'chat-X',
         role: 'assistant',
@@ -161,7 +161,7 @@ describe('WS hub per-chat subscription routing', () => {
       // Unsubscribe.
       c.send({ type: 'chat.focus_change', chatId: null });
       await new Promise((r) => setTimeout(r, 30));
-      h.hostLink.emit({
+      await h.hostLink.emit({
         type: 'chat.message',
         chatId: 'chat-X',
         role: 'assistant',
@@ -238,7 +238,7 @@ describe('WS hub per-chat subscription routing', () => {
       await new Promise((r) => setTimeout(r, 30));
       expect(h.hostLink.sent.some((s) => /history|replay/.test(s.event.type))).toBe(false);
 
-      h.hostLink.emit({
+      await h.hostLink.emit({
         type: 'chat.message',
         chatId: 'chat-R',
         role: 'assistant',

@@ -28,7 +28,7 @@ import {
   type DeviceControlOutbound,
 } from '@patch/wire/device-control';
 import type { Registry } from './registry.js';
-import type { ChatRegistry } from './chat-registry.js';
+import type { ChatState } from './chat-state.js';
 import type { MintVoice } from './voice/token.js';
 import { DIAG_CLIP_MAX_BYTES, DeviceDiag, DiagError } from './device-diag.js';
 import type { Timer } from '@patch/wire';
@@ -77,7 +77,7 @@ const DEVICE_SILENCE_TIMEOUT_MS = 30_000;
 export interface DeviceControlDeps {
   logger: Logger;
   registry: Registry;
-  chatRegistry: ChatRegistry;
+  chatState: Pick<ChatState, 'open'>;
   mintVoice: MintVoice;
   isHostOnline: (hostId: string) => boolean;
   recordSessionHost: (sessionId: string, hostId: string) => void;
@@ -264,7 +264,7 @@ export function registerDeviceControlRoute(
     opts: { chatId: string; conversational: boolean; speak?: string },
   ): Promise<boolean> => {
     const { chatId } = opts;
-    const chat = deps.chatRegistry.get(chatId);
+    const chat = await deps.chatState.open(chatId);
     if (!chat || !deps.isHostOnline(chat.hostId)) {
       deps.logger.warn({ deviceId, chatId }, 'device-control: no online host owns the target chat');
       if (opts.conversational)
@@ -421,7 +421,7 @@ export function registerDeviceControlRoute(
                 }
                 const entry = live.get(deviceId);
                 if (entry) entry.presence.lastUsedAt = now();
-                openSession(socket, deviceId, accountId, {
+                void openSession(socket, deviceId, accountId, {
                   chatId: target(),
                   conversational: true,
                 }).catch((err: unknown) =>

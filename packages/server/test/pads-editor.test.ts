@@ -37,7 +37,7 @@ describe('pad editor in a browser', () => {
     registry.bootstrapAccount({ keypair: user });
     link = new InProcessHostLink();
     built = await buildAll({ logger: false, registry, hostLink: link });
-    link.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/tmp/chat' });
+    await link.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/tmp/chat' });
     await built.app.listen({ port: 0, host: '127.0.0.1' });
     base = `http://127.0.0.1:${(built.app.server.address() as AddressInfo).port}`;
     pw = await import('playwright');
@@ -54,7 +54,7 @@ describe('pad editor in a browser', () => {
   /** A fresh Pad (two screens) — each test owns one, so a retry never inherits state. */
   const newPad = async (extraFiles: { path: string; base64: string }[] = []): Promise<string> => {
     const requestId = `create-${++n}`;
-    link.emit({
+    await link.emit({
       type: 'patch.pad.request',
       requestId,
       chatId: 'c1',

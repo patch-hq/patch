@@ -16,7 +16,7 @@ import type {
 } from '@patch/wire';
 import type { NotificationRouter } from './router.js';
 import type { SpeakTarget } from '../presence.js';
-import type { ChatRegistry } from '../chat-registry.js';
+import type { ChatState } from '../chat-state.js';
 import type { HostLink } from '../host-link.js';
 import type { SurfaceConnections } from '../areas/connections.js';
 
@@ -24,7 +24,7 @@ export interface CallOrchestratorDeps {
   logger: Logger;
   connections: Pick<SurfaceConnections, 'sendToSurface'>;
   hostLink: Pick<HostLink, 'sendTo'>;
-  chatRegistry: Pick<ChatRegistry, 'get'>;
+  chats: Pick<ChatState, 'open'>;
   router: NotificationRouter;
   idGenerator?: () => string;
   /**
@@ -40,7 +40,7 @@ export interface CallOrchestratorDeps {
    */
   speakTarget?: () => SpeakTarget | null;
   /** A snoozed chat never rings or speaks (spec/09 § Snoozed chats): its call resolves as unanswered. */
-  isChatSnoozed?: (chatId: string) => boolean;
+  isChatSnoozed?: (chatId: string) => Promise<boolean>;
   /**
    * The account's Agents calling you settings (spec/07 § Agent-initiated
    * voice). Unset behaves as calls on, never answered automatically.
@@ -62,7 +62,7 @@ export class CallOrchestrator {
   async startCall(event: PatchCallEvent): Promise<string> {
     const callId = this.deps.idGenerator ? this.deps.idGenerator() : randomUUID();
 
-    if (this.deps.isChatSnoozed?.(event.chatId)) {
+    if (await this.deps.isChatSnoozed?.(event.chatId)) {
       this.deps.logger.info({ callId, chatId: event.chatId }, 'call: not placed, chat is snoozed');
       return callId;
     }
@@ -123,7 +123,7 @@ export class CallOrchestrator {
     // carries the flag so a phone woken by it answers too. At a computer the
     // call rings as usual.
     const autoAnswer = agentCalls.autoAnswer && this.deps.userAtComputer?.() !== true;
-    const callerName = this.deps.chatRegistry.get(event.chatId)?.name ?? undefined;
+    const callerName = (await this.deps.chats.open(event.chatId))?.name ?? undefined;
     const ring: ChatCallRequestEvent = {
       type: 'chat.call_request',
       callId,
@@ -131,7 +131,7 @@ export class CallOrchestrator {
       ...(autoAnswer ? { autoAnswer: true } : {}),
       ...(event.message !== undefined ? { message: event.message } : {}),
     };
-    if (!this.ringChatHost(ring)) {
+    if (!(await this.ringChatHost(ring))) {
       this.deps.logger.warn({ callId, chatId: event.chatId }, 'call: the chat host is unreachable');
     }
 
@@ -185,8 +185,8 @@ export class CallOrchestrator {
   }
 
   /** The chat's host puts the ringing call on record; false when it cannot be reached. */
-  private ringChatHost(ring: ChatCallRequestEvent): boolean {
-    const hostId = this.deps.chatRegistry.get(ring.chatId)?.hostId;
+  private async ringChatHost(ring: ChatCallRequestEvent): Promise<boolean> {
+    const hostId = (await this.deps.chats.open(ring.chatId))?.hostId;
     return hostId !== undefined && this.deps.hostLink.sendTo(hostId, 'server', ring);
   }
 

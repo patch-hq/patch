@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { hasParentSegment } from '../src/chat-routes.js';
+import { hasParentSegment } from '../src/chat-routes/paths.js';
 
 describe('hasParentSegment', () => {
   it('refuses a ".." segment however it is spelled', () => {

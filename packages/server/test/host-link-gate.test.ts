@@ -18,6 +18,9 @@ class FakeSocket extends EventEmitter {
 const say = (content: string): WireEvent =>
   ({ type: 'chat.message', chatId: 'c1', role: 'assistant', content, seq: 1 }) as WireEvent;
 
+/** The link takes each frame in turn, so what it did with one is seen a moment later. */
+const flush = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 20));
+
 describe("the inbound link's event gate", () => {
   function setup() {
     const link = newLink();
@@ -34,20 +37,22 @@ describe("the inbound link's event gate", () => {
   const frame = (e: WireEvent): Buffer =>
     Buffer.from(encode({ type: 'host.outbox', position: position++, event: e } as WireEvent));
 
-  it('passes every frame on while no gate is set', () => {
+  it('passes every frame on while no gate is set', async () => {
     const { heard, socket } = setup();
     socket.emit('message', frame(say('a')));
+    await flush();
     expect(heard).toEqual(['a']);
   });
 
-  it('passes on the frame the gate returns, which may be a changed copy', () => {
+  it('passes on the frame the gate returns, which may be a changed copy', async () => {
     const { link, heard, socket } = setup();
     link.setEventGate((e) => (e.type === 'chat.message' ? { ...e, content: 'changed' } : e));
     socket.emit('message', frame(say('a')));
+    await flush();
     expect(heard).toEqual(['changed']);
   });
 
-  it('tells the gate which host the frame came from', () => {
+  it('tells the gate which host the frame came from', async () => {
     const { link, heard, socket } = setup();
     const from: Array<string | null> = [];
     link.setEventGate((e, f) => {
@@ -55,7 +60,9 @@ describe("the inbound link's event gate", () => {
       return e;
     });
     socket.emit('message', frame(say('a')));
+    await flush();
     socket.emit('message', frame(say('b')));
+    await flush();
     expect(heard).toEqual(['a', 'b']);
     expect(from).toEqual(['d1', 'd1']);
   });
@@ -69,20 +76,20 @@ describe("the inbound link's event gate", () => {
 });
 
 describe("the in-process link's event gate", () => {
-  it('passes a frame on, changed, and tells the gate the sender', () => {
+  it('passes a frame on, changed, and tells the gate the sender', async () => {
     const link = new InProcessHostLink();
     const heard: string[] = [];
     link.onEvent((e) => {
       if (e.type === 'chat.message') heard.push(e.content);
     });
-    link.emit(say('before any gate'));
+    await link.emit(say('before any gate'));
     const from: Array<string | null> = [];
     link.setEventGate((e, f) => {
       from.push(f);
       if (e.type !== 'chat.message') return e;
       return { ...e, content: `${e.content}!` };
     });
-    link.emit(say('hello'), 'd7');
+    await link.emit(say('hello'), 'd7');
     expect(heard).toEqual(['before any gate', 'hello!']);
     expect(from).toEqual(['d7']);
   });

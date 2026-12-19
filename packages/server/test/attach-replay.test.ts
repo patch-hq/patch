@@ -8,7 +8,7 @@
 // on mount — tracks the chat and asks the server for its history; this test
 // proves the assistant message actually arrives at the attaching surface.
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -23,7 +23,12 @@ import { createMockSdkBackend } from '../../host/src/providers/claude/mock.js';
 import { createClaudeSessionProbe, encodeFolder } from '../../host/src/history.js';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
-import type { HostEventGate, HostEventHandler, HostLink } from '../src/host-link.js';
+import {
+  fanOut,
+  type HostEventGate,
+  type HostEventHandler,
+  type HostLink,
+} from '../src/host-link.js';
 // The REAL TUI transport — the exact code ChatView mounts behind.
 import { PatchWsClient } from '../../cli/src/transport/ws.js';
 import { fakeAccountService } from '../../host/src/testingAccountService.js';
@@ -42,13 +47,18 @@ class WiredHostLink implements HostLink {
   setEventGate(gate: HostEventGate): void {
     this.gate = gate;
   }
-  emit = (event: WireEvent): void => {
-    const gated = this.gate ? this.gate(event, 'd1') : event;
-    for (const h of this.handlers) h(gated, 'd1');
+  private frames: Promise<void> = Promise.resolve();
+  emit = (event: WireEvent): Promise<void> => {
+    const done = this.frames.then(async () => {
+      const gated = this.gate ? await this.gate(event, 'd1') : event;
+      const { pending } = fanOut(this.handlers, gated, 'd1', (err) =>
+        console.error('WiredHostLink: event handler threw', err),
+      );
+      await pending;
+    });
+    this.frames = done.catch(() => undefined);
+    return done;
   };
-  injectHostEvent(event: WireEvent): void {
-    for (const h of this.handlers) h(event, 'd1');
-  }
   send(_surfaceId: string, event: WireEvent): boolean {
     void this.handle(event);
     return true;
@@ -382,7 +392,11 @@ describe('G1-15: attach path renders the existing wire stream (real PatchWsClien
     const addedSeqs = added.flatMap((r) => (r.rec.k === 'event' ? [r.seq] : []));
     expect(Math.min(...addedSeqs)).toBeGreaterThan(Math.max(...firstEvents.map((e) => e.seq)));
 
-    // The surface reads both turns back from the server's record.
+    // The surface reads both turns back from the server's record, once the link has taken them all.
+    await vi.waitFor(async () => {
+      const held = await built.store.records.page(chatId, { limit: 100 });
+      expect(held.entries).toHaveLength(seqs.length);
+    });
     client.history(chatId);
     const page = await client.waitFor('chat.history', (e) => e.chatId === chatId);
     const read = page.entries.map((e) => (e as { seq: number }).seq);

@@ -90,7 +90,7 @@ interface Journal {
   phase: Phase;
 }
 
-function isServerEntry(name: string): boolean {
+function isServerEntryName(name: string): boolean {
   if (SERVER_ENTRIES.has(name)) return true;
   for (const kept of SERVER_ENTRIES) {
     if (name.startsWith(`${kept}.`)) return true;
@@ -232,13 +232,20 @@ function mintFolder(): string {
  * over first, and return the account's folder. Runs before anything else opens
  * a file in the data folder.
  */
-export function prepareAccountData(dataDir: string, log?: Logger): string {
+export function prepareAccountData(
+  dataDir: string,
+  log?: Logger,
+  /** Names at the top of the data folder that belong to the running server (its listening socket), not the account. */
+  serverOwned: readonly string[] = [],
+): string {
+  const isServerEntry = (name: string): boolean =>
+    serverOwned.includes(name) || isServerEntryName(name);
   let journal = readJson<Journal>(join(dataDir, MIGRATION_JOURNAL), MIGRATION_JOURNAL);
   const accountId = registryAccountId(dataDir);
 
   if (journal === null) {
     const accounts = readAccounts(dataDir);
-    if (accounts !== null) return openAccount(dataDir, accounts, accountId, log);
+    if (accounts !== null) return openAccount(dataDir, accounts, accountId, log, isServerEntry);
     const entries = readdirSync(dataDir)
       .filter((name) => !isServerEntry(name))
       .sort();
@@ -274,6 +281,7 @@ function openAccount(
   accounts: AccountsFile,
   accountId: string | null,
   log: Logger | undefined,
+  isServerEntry: (name: string) => boolean,
 ): string {
   // The server has one account (spec/01 § Account + host registry).
   const entry = accounts.accounts[0] as AccountsFile['accounts'][number];

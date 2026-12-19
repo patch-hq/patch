@@ -59,7 +59,7 @@ class TrackedJobDispatcher extends BaseJobDispatcher {
     opened.push(this);
   }
 }
-afterEach(() => {
+afterEach(async () => {
   for (const d of opened.splice(0)) d.close();
 });
 
@@ -81,14 +81,14 @@ function makeJob(overrides: Partial<Job> = {}): Job {
 
 describe('JobDispatcher', () => {
   let dir: string;
-  beforeEach(() => {
+  beforeEach(async () => {
     dir = mkdtempSync(join(tmpdir(), 'patch-disp-'));
   });
-  afterEach(() => {
+  afterEach(async () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  it('mustache-substitutes prompt with payload values', () => {
+  it('mustache-substitutes prompt with payload values', async () => {
     const out = JobDispatcher.renderPrompt(
       {
         type: 'spawn',
@@ -126,7 +126,7 @@ describe('JobDispatcher', () => {
     expect(Mustache.render('{{a}}', { a: '&' })).toBe('&amp;');
   });
 
-  it('skill action turns into /skill\\n\\n<json-payload>', () => {
+  it('skill action turns into /skill\\n\\n<json-payload>', async () => {
     const out = JobDispatcher.renderPrompt(
       { type: 'spawn', hostId: 'd1', folder: '/x', skill: 'todoist-handler' },
       { payload: { task: { id: 1 } } },
@@ -136,7 +136,7 @@ describe('JobDispatcher', () => {
     expect(out).toContain('"task"');
   });
 
-  it('skill + prompt → /skill\\n\\n<rendered prompt> (prompt is the skill body, payload via mustache)', () => {
+  it('skill + prompt → /skill\\n\\n<rendered prompt> (prompt is the skill body, payload via mustache)', async () => {
     const out = JobDispatcher.renderPrompt(
       {
         type: 'spawn',
@@ -153,7 +153,7 @@ describe('JobDispatcher', () => {
   describe('a fire as the host is sent it', () => {
     const spawn = { type: 'spawn', hostId: 'd1', folder: '/x' } as const;
     const payload = { payload: { event_data: { id: 7 } } };
-    const fire = (
+    const fire = async (
       action: Job['action'],
       body: unknown,
       trigger: Job['trigger'],
@@ -167,7 +167,7 @@ describe('JobDispatcher', () => {
         logger: silentLogger,
         idGenerator: () => 'fixed1',
       });
-      disp.dispatch(makeJob({ trigger, action }), body, run);
+      await disp.dispatch(makeJob({ trigger, action }), body, run);
       disp.close();
       const sent = link.sent.find((s) => s.event.type === 'chat.spawn_request')?.event;
       if (sent?.type !== 'chat.spawn_request') throw new Error('no spawn sent');
@@ -176,8 +176,12 @@ describe('JobDispatcher', () => {
     const hook: Job['trigger'] = { type: 'webhook', address: 'a_test' };
     const cron: Job['trigger'] = { type: 'cron', expression: '* * * * *' } as Job['trigger'];
 
-    it("carries the job's words alone, and says the rest as typed facts of its source", () => {
-      const sent = fire({ ...spawn, prompt: 'task {{payload.event_data.id}}' }, payload, hook);
+    it("carries the job's words alone, and says the rest as typed facts of its source", async () => {
+      const sent = await fire(
+        { ...spawn, prompt: 'task {{payload.event_data.id}}' },
+        payload,
+        hook,
+      );
       expect(sent.prompt).toBe('task 7');
       expect(sent.source).toEqual({
         kind: 'job',
@@ -188,46 +192,46 @@ describe('JobDispatcher', () => {
       });
     });
 
-    it('carries no request for a trigger that has none, or when the job opts out', () => {
+    it('carries no request for a trigger that has none, or when the job opts out', async () => {
       expect(
-        fire({ ...spawn, prompt: 'go' }, { firedAt: 1 }, cron, 'cron').source,
+        (await fire({ ...spawn, prompt: 'go' }, { firedAt: 1 }, cron, 'cron')).source,
       ).not.toHaveProperty('event');
       expect(
-        fire({ ...spawn, prompt: 'go', includePayload: false }, payload, hook).source,
+        (await fire({ ...spawn, prompt: 'go', includePayload: false }, payload, hook)).source,
       ).not.toHaveProperty('event');
     });
 
-    it('carries the request whole when the job asks, whether or not it says so', () => {
+    it('carries the request whole when the job asks, whether or not it says so', async () => {
       for (const includePayload of [true, undefined]) {
         expect(
-          fire({ ...spawn, prompt: 'go', includePayload }, payload, hook).source,
+          (await fire({ ...spawn, prompt: 'go', includePayload }, payload, hook)).source,
         ).toMatchObject({
           event: payload,
         });
       }
     });
 
-    it('carries a skill alone as its command with the payload once, and no request after it', () => {
-      const sent = fire({ ...spawn, skill: 's' }, payload, hook);
+    it('carries a skill alone as its command with the payload once, and no request after it', async () => {
+      const sent = await fire({ ...spawn, skill: 's' }, payload, hook);
       expect(sent.prompt?.match(/"event_data"/g)).toHaveLength(1);
       expect(sent.source).not.toHaveProperty('event');
     });
 
-    it('cuts a request too big for a turn, and says how much', () => {
+    it('cuts a request too big for a turn, and says how much', async () => {
       const big = { payload: { text: 'x'.repeat(30_000) } };
-      const { source } = fire({ ...spawn, prompt: 'go' }, big, hook);
+      const { source } = await fire({ ...spawn, prompt: 'go' }, big, hook);
       expect(source).toMatchObject({
         event: { truncated: expect.stringContaining('more characters not shown') },
       });
     });
 
-    it('a script action renders nothing', () => {
+    it('a script action renders nothing', async () => {
       const script = { type: 'script', hostId: 'd1', folder: '/x', command: 'true' } as const;
       expect(JobDispatcher.renderPrompt(script, payload)).toBeUndefined();
     });
   });
 
-  it('spawn → host-link send when online', () => {
+  it('spawn → host-link send when online', async () => {
     const link = new InProcessHostLink();
     const disp = new TrackedJobDispatcher({
       dataDir: dir,
@@ -236,7 +240,7 @@ describe('JobDispatcher', () => {
       logger: silentLogger,
       idGenerator: () => 'fixed1',
     });
-    const result = disp.dispatch(makeJob(), { firedAt: '2026-01-01' }, 'cron');
+    const result = await disp.dispatch(makeJob(), { firedAt: '2026-01-01' }, 'cron');
     expect(result.status).toBe('sent');
     const sent = link.sent.find((s) => s.event.type === 'chat.spawn_request');
     expect(sent).toBeDefined();
@@ -256,7 +260,7 @@ describe('JobDispatcher', () => {
     disp.close();
   });
 
-  it('spawn with action.startHidden spawns into Hidden (spec/08 ## Action)', () => {
+  it('spawn with action.startHidden spawns into Hidden (spec/08 ## Action)', async () => {
     const link = new InProcessHostLink();
     const disp = new TrackedJobDispatcher({
       dataDir: dir,
@@ -272,14 +276,14 @@ describe('JobDispatcher', () => {
       prompt: 'go',
       startHidden: true,
     };
-    disp.dispatch(makeJob({ action }), { firedAt: '2026-01-01' }, 'cron');
+    await disp.dispatch(makeJob({ action }), { firedAt: '2026-01-01' }, 'cron');
     const sent = link.sent.find((s) => s.event.type === 'chat.spawn_request');
     expect(sent).toBeDefined();
     if (sent && sent.event.type === 'chat.spawn_request') expect(sent.event.hidden).toBe(true);
     disp.close();
   });
 
-  it('spawn with action.goals forwards it on the chat.spawn_request (spec/04 § Goals, spec/08 ## Action)', () => {
+  it('spawn with action.goals forwards it on the chat.spawn_request (spec/04 § Goals, spec/08 ## Action)', async () => {
     const link = new InProcessHostLink();
     const disp = new TrackedJobDispatcher({
       dataDir: dir,
@@ -295,7 +299,7 @@ describe('JobDispatcher', () => {
       prompt: 'go',
       goals: GOALS,
     };
-    disp.dispatch(makeJob({ action }), { firedAt: '2026-01-01' }, 'cron');
+    await disp.dispatch(makeJob({ action }), { firedAt: '2026-01-01' }, 'cron');
     const sent = link.sent.find((s) => s.event.type === 'chat.spawn_request');
     expect(sent).toBeDefined();
     if (sent && sent.event.type === 'chat.spawn_request') {
@@ -304,7 +308,7 @@ describe('JobDispatcher', () => {
     disp.close();
   });
 
-  it('spawn with action.loop forwards it on the chat.spawn_request; without it none is sent (spec/08 ## Action)', () => {
+  it('spawn with action.loop forwards it on the chat.spawn_request; without it none is sent (spec/08 ## Action)', async () => {
     const link = new InProcessHostLink();
     const disp = new TrackedJobDispatcher({
       dataDir: dir,
@@ -320,7 +324,7 @@ describe('JobDispatcher', () => {
       prompt: 'go',
       loop: { every: '10m', message: 'check the build' },
     };
-    disp.dispatch(makeJob({ action }), { firedAt: '2026-01-01' }, 'cron');
+    await disp.dispatch(makeJob({ action }), { firedAt: '2026-01-01' }, 'cron');
     const sent = link.sent.find((s) => s.event.type === 'chat.spawn_request');
     if (sent && sent.event.type === 'chat.spawn_request') {
       expect(sent.event.loop).toEqual({ every: '10m', message: 'check the build' });
@@ -330,7 +334,7 @@ describe('JobDispatcher', () => {
     disp.close();
   });
 
-  it('spawn with no action.goals sends no goals field at all', () => {
+  it('spawn with no action.goals sends no goals field at all', async () => {
     const link = new InProcessHostLink();
     const disp = new TrackedJobDispatcher({
       dataDir: dir,
@@ -339,7 +343,7 @@ describe('JobDispatcher', () => {
       logger: silentLogger,
       idGenerator: () => 'fixed1',
     });
-    disp.dispatch(makeJob(), { firedAt: '2026-01-01' }, 'cron');
+    await disp.dispatch(makeJob(), { firedAt: '2026-01-01' }, 'cron');
     const sent = link.sent.find((s) => s.event.type === 'chat.spawn_request');
     expect(sent).toBeDefined();
     if (sent && sent.event.type === 'chat.spawn_request') {
@@ -353,8 +357,8 @@ describe('JobDispatcher', () => {
   // the host: nothing about it changes how the turn runs, and the actions the
   // host parses are `.strict()`, so a host on an older host would reject a
   // frame carrying an unknown key. Pinned so nobody later "plumbs it through".
-  it('spawn with action.notifyOnComplete sends a frame identical to one without it', () => {
-    function frameFor(action: Record<string, unknown>): unknown {
+  it('spawn with action.notifyOnComplete sends a frame identical to one without it', async () => {
+    async function frameFor(action: Record<string, unknown>): Promise<unknown> {
       const link = new InProcessHostLink();
       const disp = new TrackedJobDispatcher({
         dataDir: dir,
@@ -363,22 +367,22 @@ describe('JobDispatcher', () => {
         logger: silentLogger,
         idGenerator: () => 'fixed1',
       });
-      disp.dispatch(makeJob({ action }), { firedAt: '2026-01-01' }, 'cron');
+      await disp.dispatch(makeJob({ action }), { firedAt: '2026-01-01' }, 'cron');
       const sent = link.sent.find((s) => s.event.type === 'chat.spawn_request');
       disp.close();
       expect(sent).toBeDefined();
       return sent?.event;
     }
     const base = { type: 'spawn', hostId: 'd1', folder: '/work', prompt: 'go' };
-    const plain = frameFor(base);
+    const plain = await frameFor(base);
     for (const value of [false, true]) {
-      const withFlag = frameFor({ ...base, notifyOnComplete: value });
+      const withFlag = await frameFor({ ...base, notifyOnComplete: value });
       expect(withFlag).toEqual(plain);
       expect(withFlag && 'notifyOnComplete' in (withFlag as object)).toBe(false);
     }
   });
 
-  it('a continue action keeps the flag off the wire on both the spawn and the input', () => {
+  it('a continue action keeps the flag off the wire on both the spawn and the input', async () => {
     const link = new InProcessHostLink();
     const disp = new TrackedJobDispatcher({
       dataDir: dir,
@@ -397,8 +401,8 @@ describe('JobDispatcher', () => {
         notifyOnComplete: false,
       },
     });
-    disp.dispatch(job, {}, 'cron');
-    disp.dispatch(job, {}, 'cron');
+    await disp.dispatch(job, {}, 'cron');
+    await disp.dispatch(job, {}, 'cron');
     for (const s of link.sent) {
       expect('notifyOnComplete' in s.event).toBe(false);
     }
@@ -408,7 +412,7 @@ describe('JobDispatcher', () => {
     disp.close();
   });
 
-  it('continue forwards action.permissionMode onto the creating spawn request', () => {
+  it('continue forwards action.permissionMode onto the creating spawn request', async () => {
     const link = new InProcessHostLink();
     const disp = new TrackedJobDispatcher({
       dataDir: dir,
@@ -427,7 +431,7 @@ describe('JobDispatcher', () => {
         permissionMode: 'bypassPermissions',
       },
     });
-    disp.dispatch(job, {}, 'cron');
+    await disp.dispatch(job, {}, 'cron');
     const spawn = link.sent.find((s) => s.event.type === 'chat.spawn_request')?.event;
     expect(spawn).toBeDefined();
     if (spawn && spawn.type === 'chat.spawn_request')
@@ -439,7 +443,7 @@ describe('JobDispatcher', () => {
   // that silences its doorbell must still RECORD that link — otherwise the
   // option would be unreadable at settle time (and the chat would drop out of
   // `▸ Automations` too).
-  it('a silenced job still records its chatId → jobId link', () => {
+  it('a silenced job still records its chatId → jobId link', async () => {
     const link = new InProcessHostLink();
     const recorded: Array<[string, string]> = [];
     const disp = new TrackedJobDispatcher({
@@ -460,7 +464,7 @@ describe('JobDispatcher', () => {
         notifyOnComplete: false,
       },
     });
-    disp.dispatch(job, {}, 'cron');
+    await disp.dispatch(job, {}, 'cron');
     expect(recorded).toEqual([['chat-silenced', 'j_0000000000000000000silent']]);
     disp.close();
   });
@@ -470,7 +474,7 @@ describe('JobDispatcher', () => {
   // IS the setting — the mode is always sent, so raising a host's default to a
   // blocking mode for the person sitting at it cannot silently stall every
   // unattended job running there.
-  it('spawn without action.permissionMode sends auto (spec/08 § Action)', () => {
+  it('spawn without action.permissionMode sends auto (spec/08 § Action)', async () => {
     const link = new InProcessHostLink();
     const disp = new TrackedJobDispatcher({
       dataDir: dir,
@@ -479,7 +483,7 @@ describe('JobDispatcher', () => {
       logger: silentLogger,
       idGenerator: () => 'fixed1',
     });
-    disp.dispatch(makeJob(), { firedAt: '2026-01-01' }, 'cron');
+    await disp.dispatch(makeJob(), { firedAt: '2026-01-01' }, 'cron');
     const sent = link.sent.find((s) => s.event.type === 'chat.spawn_request');
     expect(sent).toBeDefined();
     if (sent && sent.event.type === 'chat.spawn_request')
@@ -487,7 +491,7 @@ describe('JobDispatcher', () => {
     disp.close();
   });
 
-  it('spawn forwards action.permissionMode onto the spawn request (spec/08 § Action)', () => {
+  it('spawn forwards action.permissionMode onto the spawn request (spec/08 § Action)', async () => {
     const link = new InProcessHostLink();
     const disp = new TrackedJobDispatcher({
       dataDir: dir,
@@ -503,7 +507,7 @@ describe('JobDispatcher', () => {
       prompt: 'go',
       permissionMode: 'plan',
     };
-    disp.dispatch(makeJob({ action }), { firedAt: '2026-01-01' }, 'cron');
+    await disp.dispatch(makeJob({ action }), { firedAt: '2026-01-01' }, 'cron');
     const sent = link.sent.find((s) => s.event.type === 'chat.spawn_request');
     expect(sent).toBeDefined();
     if (sent && sent.event.type === 'chat.spawn_request')
@@ -515,7 +519,7 @@ describe('JobDispatcher', () => {
   // event's `model` is optional at every spawn site, and OMITTING it is what
   // selects the host's last-used model — so an action without one must send no
   // field at all rather than a null/empty placeholder.
-  it('spawn forwards action.model onto the spawn request (spec/08 § Action)', () => {
+  it('spawn forwards action.model onto the spawn request (spec/08 § Action)', async () => {
     const link = new InProcessHostLink();
     const disp = new TrackedJobDispatcher({
       dataDir: dir,
@@ -531,7 +535,7 @@ describe('JobDispatcher', () => {
       prompt: 'go',
       model: 'claude-opus-5',
     };
-    disp.dispatch(makeJob({ action }), { firedAt: '2026-01-01' }, 'cron');
+    await disp.dispatch(makeJob({ action }), { firedAt: '2026-01-01' }, 'cron');
     const sent = link.sent.find((s) => s.event.type === 'chat.spawn_request');
     expect(sent).toBeDefined();
     if (sent && sent.event.type === 'chat.spawn_request')
@@ -539,7 +543,7 @@ describe('JobDispatcher', () => {
     disp.close();
   });
 
-  it('spawn with no action.model omits the field entirely (host last-used wins)', () => {
+  it('spawn with no action.model omits the field entirely (host last-used wins)', async () => {
     const link = new InProcessHostLink();
     const disp = new TrackedJobDispatcher({
       dataDir: dir,
@@ -548,7 +552,7 @@ describe('JobDispatcher', () => {
       logger: silentLogger,
       idGenerator: () => 'fixed1',
     });
-    disp.dispatch(makeJob(), { firedAt: '2026-01-01' }, 'cron');
+    await disp.dispatch(makeJob(), { firedAt: '2026-01-01' }, 'cron');
     const sent = link.sent.find((s) => s.event.type === 'chat.spawn_request');
     expect(sent).toBeDefined();
     if (sent && sent.event.type === 'chat.spawn_request') {
@@ -558,7 +562,7 @@ describe('JobDispatcher', () => {
     disp.close();
   });
 
-  it('ensure forwards action.model on the fire that CREATES the durable chat', () => {
+  it('ensure forwards action.model on the fire that CREATES the durable chat', async () => {
     const link = new InProcessHostLink();
     let n = 0;
     const disp = new TrackedJobDispatcher({
@@ -578,8 +582,8 @@ describe('JobDispatcher', () => {
         model: 'claude-haiku-4-5',
       },
     });
-    disp.dispatch(job, {}, 'cron');
-    disp.dispatch(job, {}, 'cron');
+    await disp.dispatch(job, {}, 'cron');
+    await disp.dispatch(job, {}, 'cron');
     const spawns = link.sent.filter((s) => s.event.type === 'chat.spawn_request');
     expect(spawns).toHaveLength(1);
     const spawn = spawns[0]?.event;
@@ -592,7 +596,7 @@ describe('JobDispatcher', () => {
     disp.close();
   });
 
-  it('spawn action records the chatId → jobId link (sidebar Automations group, spec/08 § Action)', () => {
+  it('spawn action records the chatId → jobId link (sidebar Automations group, spec/08 § Action)', async () => {
     const link = new InProcessHostLink();
     const recorded: Array<[string, string]> = [];
     const chatLinks = { record: (chatId: string, jobId: string) => recorded.push([chatId, jobId]) };
@@ -604,12 +608,12 @@ describe('JobDispatcher', () => {
       idGenerator: () => 'fixed1',
       chatLinks,
     });
-    disp.dispatch(makeJob(), { firedAt: '2026-01-01' }, 'cron');
+    await disp.dispatch(makeJob(), { firedAt: '2026-01-01' }, 'cron');
     expect(recorded).toEqual([['fixed1', 'j_00000000000000000000000012']]);
     disp.close();
   });
 
-  it('message action does NOT record a chat link (delivers into a chat the user already owns)', () => {
+  it('message action does NOT record a chat link (delivers into a chat the user already owns)', async () => {
     const link = new InProcessHostLink();
     const recorded: Array<[string, string]> = [];
     const chatLinks = { record: (chatId: string, jobId: string) => recorded.push([chatId, jobId]) };
@@ -621,7 +625,7 @@ describe('JobDispatcher', () => {
       idGenerator: () => 'fid',
       chatLinks,
     });
-    disp.dispatch(
+    await disp.dispatch(
       makeJob({ action: { type: 'message', chatId: 'c_abc', prompt: 'hi' } }),
       {},
       'cron',
@@ -636,7 +640,7 @@ describe('JobDispatcher', () => {
   // (spec/08 ## Action): a hidden ensure chat is out of the inbox, so without a
   // link it would be in Archived and in no Automations row either — invisible
   // in a way a hidden SPAWN never is.
-  it('ensure action records the chatId → jobId link on every fire, so a hidden ensure chat is still watchable in Automations', () => {
+  it('ensure action records the chatId → jobId link on every fire, so a hidden ensure chat is still watchable in Automations', async () => {
     const link = new InProcessHostLink();
     const recorded: Array<[string, string]> = [];
     const chatLinks = { record: (chatId: string, jobId: string) => recorded.push([chatId, jobId]) };
@@ -657,10 +661,10 @@ describe('JobDispatcher', () => {
         startHidden: true,
       },
     });
-    disp.dispatch(job, {}, 'cron');
+    await disp.dispatch(job, {}, 'cron');
     // Re-asserted on the delivering fires too: a chat created before this
     // existed would otherwise never gain its tag. `record` is idempotent.
-    disp.dispatch(job, {}, 'cron');
+    await disp.dispatch(job, {}, 'cron');
     const chatId = 'jobchat-j_00000000000000000000000012';
     expect(recorded).toEqual([
       [chatId, 'j_00000000000000000000000012'],
@@ -672,7 +676,7 @@ describe('JobDispatcher', () => {
   // spec/08 ## Action — `hidden` on `ensure` places the chat the fire CREATES,
   // which is the only fire that places anything; every later fire is a
   // `chat.input` into a chat that already has a home.
-  it('ensure with action.startHidden creates its durable chat in Hidden', () => {
+  it('ensure with action.startHidden creates its durable chat in Hidden', async () => {
     const link = new InProcessHostLink();
     const disp = new TrackedJobDispatcher({
       dataDir: dir,
@@ -691,8 +695,8 @@ describe('JobDispatcher', () => {
         startHidden: true,
       },
     });
-    disp.dispatch(job, {}, 'cron');
-    disp.dispatch(job, {}, 'cron');
+    await disp.dispatch(job, {}, 'cron');
+    await disp.dispatch(job, {}, 'cron');
     const spawns = link.sent.filter((s) => s.event.type === 'chat.spawn_request');
     expect(spawns).toHaveLength(1);
     const spawn = spawns[0]?.event;
@@ -705,7 +709,7 @@ describe('JobDispatcher', () => {
   });
 
   // spec/04 § Goals, spec/08 ## Action — same creation-only rule as `hidden`.
-  it('continue with action.goals sets it on the durable chat it creates, never on a later input', () => {
+  it('continue with action.goals sets it on the durable chat it creates, never on a later input', async () => {
     const link = new InProcessHostLink();
     const disp = new TrackedJobDispatcher({
       dataDir: dir,
@@ -724,8 +728,8 @@ describe('JobDispatcher', () => {
         goals: GOALS,
       },
     });
-    disp.dispatch(job, {}, 'cron');
-    disp.dispatch(job, {}, 'cron');
+    await disp.dispatch(job, {}, 'cron');
+    await disp.dispatch(job, {}, 'cron');
     const spawns = link.sent.filter((s) => s.event.type === 'chat.spawn_request');
     expect(spawns).toHaveLength(1);
     const spawn = spawns[0]?.event;
@@ -738,7 +742,7 @@ describe('JobDispatcher', () => {
 
   // A KEYED ensure is the case `hidden` was actually asked for: one durable
   // chat per Todoist task is one inbox row per task.
-  it('a keyed ensure hides each subject chat it creates', () => {
+  it('a keyed ensure hides each subject chat it creates', async () => {
     const link = new InProcessHostLink();
     const disp = new TrackedJobDispatcher({
       dataDir: dir,
@@ -758,8 +762,8 @@ describe('JobDispatcher', () => {
         startHidden: true,
       },
     });
-    disp.dispatch(job, { task: 'alpha' }, 'webhook');
-    disp.dispatch(job, { task: 'beta' }, 'webhook');
+    await disp.dispatch(job, { task: 'alpha' }, 'webhook');
+    await disp.dispatch(job, { task: 'beta' }, 'webhook');
     const spawns = link.sent.filter((s) => s.event.type === 'chat.spawn_request');
     expect(spawns).toHaveLength(2);
     for (const s of spawns) {
@@ -770,7 +774,7 @@ describe('JobDispatcher', () => {
 
   // The default is unchanged: an ensure job nobody has ticked the box on still
   // creates its chat in the active inbox.
-  it('ensure without hidden still creates its chat in the active inbox', () => {
+  it('ensure without hidden still creates its chat in the active inbox', async () => {
     const link = new InProcessHostLink();
     const disp = new TrackedJobDispatcher({
       dataDir: dir,
@@ -779,7 +783,7 @@ describe('JobDispatcher', () => {
       logger: silentLogger,
       idGenerator: () => 'fid',
     });
-    disp.dispatch(
+    await disp.dispatch(
       makeJob({
         id: 'j_000000000000000000000shown',
         action: { type: 'continue', hostId: 'd1', folder: '/persist', prompt: 'tick' },
@@ -793,7 +797,7 @@ describe('JobDispatcher', () => {
     disp.close();
   });
 
-  it('message action → chat.input event', () => {
+  it('message action → chat.input event', async () => {
     const link = new InProcessHostLink();
     const disp = new TrackedJobDispatcher({
       dataDir: dir,
@@ -802,7 +806,7 @@ describe('JobDispatcher', () => {
       logger: silentLogger,
       idGenerator: () => 'fid',
     });
-    disp.dispatch(
+    await disp.dispatch(
       makeJob({ action: { type: 'message', chatId: 'c_abc', prompt: 'hi {{name}}' } }),
       { name: 'world' },
       'cron',
@@ -824,7 +828,7 @@ describe('JobDispatcher', () => {
     disp.close();
   });
 
-  it("a chat's subscription delivery carries its line and the request on the source", () => {
+  it("a chat's subscription delivery carries its line and the request on the source", async () => {
     const link = new InProcessHostLink();
     const disp = new TrackedJobDispatcher({
       dataDir: dir,
@@ -841,7 +845,7 @@ describe('JobDispatcher', () => {
       action: { type: 'message', chatId: 'c_abc', prompt: 'Delivery updates' },
     });
     const request = { payload: {}, webhook: { id: 'a_phone', name: 'Phone' } };
-    disp.dispatch(job, request, 'webhook');
+    await disp.dispatch(job, request, 'webhook');
     const [input] = link.sent.flatMap((s) => (s.event.type === 'chat.input' ? [s.event] : []));
     expect(input?.message).toBe('Delivery updates');
     expect(input?.source).toEqual({
@@ -854,7 +858,7 @@ describe('JobDispatcher', () => {
     disp.close();
   });
 
-  it('ensure action: first fire SPAWNS the durable chat, later fires MESSAGE the same chat', () => {
+  it('ensure action: first fire SPAWNS the durable chat, later fires MESSAGE the same chat', async () => {
     const link = new InProcessHostLink();
     let n = 0;
     const disp = new TrackedJobDispatcher({
@@ -868,9 +872,9 @@ describe('JobDispatcher', () => {
       id: 'j_00000000000000000000000008',
       action: { type: 'continue', hostId: 'd1', folder: '/persist', prompt: 'tick' },
     });
-    disp.dispatch(job, {}, 'cron');
-    disp.dispatch(job, {}, 'cron');
-    disp.dispatch(job, {}, 'cron');
+    await disp.dispatch(job, {}, 'cron');
+    await disp.dispatch(job, {}, 'cron');
+    await disp.dispatch(job, {}, 'cron');
     const spawns = link.sent.filter((s) => s.event.type === 'chat.spawn_request');
     const inputs = link.sent.filter((s) => s.event.type === 'chat.input');
     // Exactly one spawn (the first fire); the rest message the same chat.
@@ -890,7 +894,7 @@ describe('JobDispatcher', () => {
     disp.close();
   });
 
-  it('ensure action: a chat already in the registry is messaged, never re-spawned', () => {
+  it('ensure action: a chat already in the registry is messaged, never re-spawned', async () => {
     const link = new InProcessHostLink();
     const disp = new TrackedJobDispatcher({
       dataDir: dir,
@@ -901,7 +905,7 @@ describe('JobDispatcher', () => {
       // Simulate the persistent chat already existing (e.g. after a restart).
       chatExists: (id) => id === 'jobchat-j_00000000000000000000000014',
     });
-    disp.dispatch(
+    await disp.dispatch(
       makeJob({
         id: 'j_00000000000000000000000014',
         action: { type: 'continue', hostId: 'd1', folder: '/p', prompt: 'go' },
@@ -918,9 +922,39 @@ describe('JobDispatcher', () => {
     disp.close();
   });
 
-  it('continue action: editing the job model switches the chat it already owns, ahead of the input', () => {
+  it('ensure action: a chat only the roster holds is read before the fire decides, so it is messaged and not re-spawned', async () => {
+    const link = new InProcessHostLink();
+    const id = 'jobchat-j_00000000000000000000000014';
+    const loaded = new Set<string>();
+    const disp = new TrackedJobDispatcher({
+      dataDir: dir,
+      logs: new JobLogs(dir),
+      hostLink: link,
+      timeZone: () => 'UTC',
+      logger: silentLogger,
+      idGenerator: () => 'x',
+      chatsReady: async (ids) => {
+        await Promise.resolve();
+        for (const chatId of ids) if (chatId === id) loaded.add(chatId);
+      },
+      chatExists: (chatId) => loaded.has(chatId),
+    });
+    await disp.dispatch(
+      makeJob({
+        id: 'j_00000000000000000000000014',
+        action: { type: 'continue', hostId: 'd1', folder: '/p', prompt: 'go' },
+      }),
+      {},
+      'cron',
+    );
+    expect(link.sent.filter((s) => s.event.type === 'chat.spawn_request')).toHaveLength(0);
+    expect(link.sent.filter((s) => s.event.type === 'chat.input')).toHaveLength(1);
+    disp.close();
+  });
+
+  it('continue action: editing the job model switches the chat it already owns, ahead of the input', async () => {
     const id = 'jobchat-j_00000000000000000000000015';
-    const run = (chatModel: string | null): string[] => {
+    const run = async (chatModel: string | null): Promise<string[]> => {
       const link = new InProcessHostLink();
       const disp = new TrackedJobDispatcher({
         dataDir: dir,
@@ -931,7 +965,7 @@ describe('JobDispatcher', () => {
         chatExists: (c) => c === id,
         chatModel: () => chatModel,
       });
-      disp.dispatch(
+      await disp.dispatch(
         makeJob({
           id: 'j_00000000000000000000000015',
           action: { type: 'continue', hostId: 'd1', folder: '/p', prompt: 'go', model: 'new-m' },
@@ -946,12 +980,12 @@ describe('JobDispatcher', () => {
           : s.event.type,
       );
     };
-    expect(run('old-m')).toEqual([`model:${id}:new-m`, 'chat.input']);
-    expect(run('new-m')).toEqual(['chat.input']);
-    expect(run(null)).toEqual(['chat.input']);
+    expect(await run('old-m')).toEqual([`model:${id}:new-m`, 'chat.input']);
+    expect(await run('new-m')).toEqual(['chat.input']);
+    expect(await run(null)).toEqual(['chat.input']);
   });
 
-  it('buffers when host offline, flushes on reconnect', () => {
+  it('buffers when host offline, flushes on reconnect', async () => {
     const link = new InProcessHostLink();
     link.setStatus('offline');
     const disp = new TrackedJobDispatcher({
@@ -960,19 +994,20 @@ describe('JobDispatcher', () => {
       hostLink: link,
       logger: silentLogger,
     });
-    disp.dispatch(makeJob({ id: 'j_00000000000000000000000003' }), { firedAt: 'a' }, 'cron');
-    disp.dispatch(makeJob({ id: 'j_00000000000000000000000003' }), { firedAt: 'b' }, 'cron');
+    await disp.dispatch(makeJob({ id: 'j_00000000000000000000000003' }), { firedAt: 'a' }, 'cron');
+    await disp.dispatch(makeJob({ id: 'j_00000000000000000000000003' }), { firedAt: 'b' }, 'cron');
     expect(link.sent).toHaveLength(0);
     expect(readdirSync(join(dir, 'pending')).filter((n) => n.endsWith('.jsonl'))).toHaveLength(2);
 
     // Flip online — flush should fire.
     link.setStatus('online');
+    await disp.settled();
     expect(link.sent.length).toBe(2);
     expect(readdirSync(join(dir, 'pending')).filter((n) => n.endsWith('.jsonl'))).toHaveLength(0);
     disp.close();
   });
 
-  it('caps pending per job, drops oldest', () => {
+  it('caps pending per job, drops oldest', async () => {
     const link = new InProcessHostLink();
     link.setStatus('offline');
     let counter = 0;
@@ -984,9 +1019,9 @@ describe('JobDispatcher', () => {
       pendingCapPerJob: 2,
       idGenerator: () => `id${++counter}`,
     });
-    disp.dispatch(makeJob({ id: 'j_00000000000000000000000013' }), { firedAt: 'a' }, 'cron');
-    disp.dispatch(makeJob({ id: 'j_00000000000000000000000013' }), { firedAt: 'b' }, 'cron');
-    disp.dispatch(makeJob({ id: 'j_00000000000000000000000013' }), { firedAt: 'c' }, 'cron');
+    await disp.dispatch(makeJob({ id: 'j_00000000000000000000000013' }), { firedAt: 'a' }, 'cron');
+    await disp.dispatch(makeJob({ id: 'j_00000000000000000000000013' }), { firedAt: 'b' }, 'cron');
+    await disp.dispatch(makeJob({ id: 'j_00000000000000000000000013' }), { firedAt: 'c' }, 'cron');
     const remaining = readdirSync(join(dir, 'pending'))
       .filter((n) => n.startsWith('j_00000000000000000000000013-'))
       .sort();
@@ -996,7 +1031,7 @@ describe('JobDispatcher', () => {
     disp.close();
   });
 
-  it('an action with neither skill nor prompt renders no prompt at all (spawn)', () => {
+  it('an action with neither skill nor prompt renders no prompt at all (spawn)', async () => {
     const link = new InProcessHostLink();
     const disp = new TrackedJobDispatcher({
       dataDir: dir,
@@ -1009,7 +1044,7 @@ describe('JobDispatcher', () => {
     // gate (jobs/types.ts JobAction refinement) — a direct dispatcher call
     // still has to behave sanely if it's ever reached this way.
     const job = makeJob({ action: { type: 'spawn', hostId: 'd1', folder: '/x' } });
-    const result = disp.dispatch(job, {}, 'cron');
+    const result = await disp.dispatch(job, {}, 'cron');
     expect(result.event.type).toBe('chat.spawn_request');
     if (result.event.type === 'chat.spawn_request') {
       expect(result.event.prompt).toBeUndefined();
@@ -1017,7 +1052,7 @@ describe('JobDispatcher', () => {
     disp.close();
   });
 
-  it('an action with neither skill nor prompt renders no prompt at all (ensure)', () => {
+  it('an action with neither skill nor prompt renders no prompt at all (ensure)', async () => {
     const link = new InProcessHostLink();
     const disp = new TrackedJobDispatcher({
       dataDir: dir,
@@ -1030,7 +1065,7 @@ describe('JobDispatcher', () => {
       id: 'j_00000000000000000000000002',
       action: { type: 'continue', hostId: 'd1', folder: '/x' },
     });
-    const result = disp.dispatch(job, {}, 'cron');
+    const result = await disp.dispatch(job, {}, 'cron');
     expect(result.event.type).toBe('chat.spawn_request');
     if (result.event.type === 'chat.spawn_request') {
       expect(result.event.prompt).toBeUndefined();
@@ -1038,7 +1073,7 @@ describe('JobDispatcher', () => {
     disp.close();
   });
 
-  it('keyed ensure: different subjects get their own durable chats', () => {
+  it('keyed ensure: different subjects get their own durable chats', async () => {
     const link = new InProcessHostLink();
     const disp = new TrackedJobDispatcher({
       dataDir: dir,
@@ -1057,8 +1092,8 @@ describe('JobDispatcher', () => {
         key: '{{payload.event_data.id}}',
       },
     });
-    disp.dispatch(job, { payload: { event_data: { id: 'taskA' } } }, 'webhook');
-    disp.dispatch(job, { payload: { event_data: { id: 'taskB' } } }, 'webhook');
+    await disp.dispatch(job, { payload: { event_data: { id: 'taskA' } } }, 'webhook');
+    await disp.dispatch(job, { payload: { event_data: { id: 'taskB' } } }, 'webhook');
     const spawns = link.sent.filter((s) => s.event.type === 'chat.spawn_request');
     // Two subjects → two chats. Unkeyed, this would have been one chat with a
     // second message appended, mixing two unrelated tasks together.
@@ -1072,7 +1107,7 @@ describe('JobDispatcher', () => {
     disp.close();
   });
 
-  it('keyed ensure: a second fire for the SAME subject messages that subject’s chat', () => {
+  it('keyed ensure: a second fire for the SAME subject messages that subject’s chat', async () => {
     const link = new InProcessHostLink();
     const disp = new TrackedJobDispatcher({
       dataDir: dir,
@@ -1091,12 +1126,12 @@ describe('JobDispatcher', () => {
         key: '{{payload.event_data.id}}',
       },
     });
-    disp.dispatch(
+    await disp.dispatch(
       job,
       { payload: { event_data: { id: 'taskA', content: 'build it' } } },
       'webhook',
     );
-    disp.dispatch(
+    await disp.dispatch(
       job,
       { payload: { event_data: { id: 'taskA', content: 'no, blue' } } },
       'webhook',
@@ -1111,7 +1146,7 @@ describe('JobDispatcher', () => {
     disp.close();
   });
 
-  it('shareKey: a second job fire for the same subject continues the first job’s chat, not a new one', () => {
+  it('shareKey: a second job fire for the same subject continues the first job’s chat, not a new one', async () => {
     const link = new InProcessHostLink();
     const links = new Map<string, string>();
     const disp = new TrackedJobDispatcher({
@@ -1137,8 +1172,8 @@ describe('JobDispatcher', () => {
     const triage = makeJob({ id: 'j_00000000000000000000000030', action });
     const admin = makeJob({ id: 'j_00000000000000000000000031', action });
     // One comment on the task, then the task moves project: two jobs fire.
-    disp.dispatch(triage, { payload: { event_data: { id: 'taskA' } } }, 'webhook');
-    disp.dispatch(admin, { payload: { event_data: { id: 'taskA' } } }, 'webhook');
+    await disp.dispatch(triage, { payload: { event_data: { id: 'taskA' } } }, 'webhook');
+    await disp.dispatch(admin, { payload: { event_data: { id: 'taskA' } } }, 'webhook');
     const spawns = link.sent.filter((s) => s.event.type === 'chat.spawn_request');
     expect(spawns).toHaveLength(1);
     const inputs = link.sent.filter((s) => s.event.type === 'chat.input');
@@ -1147,7 +1182,7 @@ describe('JobDispatcher', () => {
       expect(inputs[0].event.chatId).toBe('jobchat-j_00000000000000000000000030-taskA');
     }
     // A different task is still its own chat.
-    disp.dispatch(admin, { payload: { event_data: { id: 'taskB' } } }, 'webhook');
+    await disp.dispatch(admin, { payload: { event_data: { id: 'taskB' } } }, 'webhook');
     expect(link.sent.filter((s) => s.event.type === 'chat.spawn_request')).toHaveLength(2);
     disp.close();
   });
@@ -1188,7 +1223,7 @@ describe('JobDispatcher', () => {
       return { disp, link, links, existing, action, fire, lastInputChat };
     };
 
-    it('a second job joins the later-generation chat of an append job that reset', () => {
+    it('a second job joins the later-generation chat of an append job that reset', async () => {
       const { disp, link, action, fire, lastInputChat } = setup();
       const appender = makeJob({
         id: 'j_00000000000000000000000040',
@@ -1196,9 +1231,9 @@ describe('JobDispatcher', () => {
         queueing: { mode: 'append', resetAfterMessages: 1 },
       });
       const other = makeJob({ id: 'j_00000000000000000000000041', action });
-      fire(appender); // g0 spawned
-      fire(appender); // reset -> g1 spawned
-      fire(appender); // reset -> g2 spawned
+      await fire(appender); // g0 spawned
+      await fire(appender); // reset -> g1 spawned
+      await fire(appender); // reset -> g2 spawned
       const spawned = link.sent.flatMap((s) =>
         s.event.type === 'chat.spawn_request' ? [s.event.chatId] : [],
       );
@@ -1207,13 +1242,13 @@ describe('JobDispatcher', () => {
         'jobchat-j_00000000000000000000000040-taskA-g1',
         'jobchat-j_00000000000000000000000040-taskA-g2',
       ]);
-      fire(other);
+      await fire(other);
       expect(lastInputChat()).toBe('jobchat-j_00000000000000000000000040-taskA-g2');
       expect(link.sent.filter((s) => s.event.type === 'chat.spawn_request')).toHaveLength(3);
       disp.close();
     });
 
-    it('refuses rather than guessing when two jobs tie on the highest generation', () => {
+    it('refuses rather than guessing when two jobs tie on the highest generation', async () => {
       const { disp, link, links, existing, action, fire } = setup();
       links.set('jobchat-j_00000000000000000000000050-taskA', 'j_00000000000000000000000050');
       links.set('jobchat-j_00000000000000000000000051-taskA', 'j_00000000000000000000000051');
@@ -1221,14 +1256,14 @@ describe('JobDispatcher', () => {
       existing.add('jobchat-j_00000000000000000000000051-taskA');
       const third = makeJob({ id: 'j_00000000000000000000000052', action });
       const before = link.sent.length;
-      fire(third);
+      await fire(third);
       const sent = link.sent.slice(before);
       expect(sent.filter((s) => s.event.type === 'chat.input')).toHaveLength(0);
       disp.close();
     });
   });
 
-  it('without shareKey, two jobs on the same subject keep separate chats', () => {
+  it('without shareKey, two jobs on the same subject keep separate chats', async () => {
     const link = new InProcessHostLink();
     const links = new Map<string, string>();
     const disp = new TrackedJobDispatcher({
@@ -1250,12 +1285,12 @@ describe('JobDispatcher', () => {
       prompt: 'x',
       key: '{{payload.event_data.id}}',
     };
-    disp.dispatch(
+    await disp.dispatch(
       makeJob({ id: 'j_00000000000000000000000032', action }),
       { payload: { event_data: { id: 'taskA' } } },
       'webhook',
     );
-    disp.dispatch(
+    await disp.dispatch(
       makeJob({ id: 'j_00000000000000000000000033', action }),
       { payload: { event_data: { id: 'taskA' } } },
       'webhook',
@@ -1264,7 +1299,7 @@ describe('JobDispatcher', () => {
     disp.close();
   });
 
-  it('keyed ensure: a key that renders empty is REFUSED, never collapsed onto the job-wide chat', () => {
+  it('keyed ensure: a key that renders empty is REFUSED, never collapsed onto the job-wide chat', async () => {
     const link = new InProcessHostLink();
     const logs = new JobLogs(dir);
     const disp = new TrackedJobDispatcher({
@@ -1286,7 +1321,7 @@ describe('JobDispatcher', () => {
       },
     });
     // A manual run's payload carries only `firedAt` — no subject at all.
-    const result = disp.dispatch(job, { payload: { firedAt: 'now' } }, 'manual');
+    const result = await disp.dispatch(job, { payload: { firedAt: 'now' } }, 'manual');
     expect(result.status).toBe('rejected');
     // Nothing was sent anywhere: no spawn onto `jobchat-<jobId>`, no message.
     expect(link.sent).toHaveLength(0);
@@ -1301,7 +1336,7 @@ describe('JobDispatcher', () => {
     disp.close();
   });
 
-  it('flush() called directly while offline is a no-op (public API guard)', () => {
+  it('flush() called directly while offline is a no-op (public API guard)', async () => {
     const link = new InProcessHostLink();
     link.setStatus('offline');
     const disp = new TrackedJobDispatcher({
@@ -1314,7 +1349,7 @@ describe('JobDispatcher', () => {
     disp.close();
   });
 
-  it('listPendingForJob skips an empty pending file (no non-blank first line)', () => {
+  it('listPendingForJob skips an empty pending file (no non-blank first line)', async () => {
     const link = new InProcessHostLink();
     link.setStatus('offline');
     let counter = 0;
@@ -1326,17 +1361,17 @@ describe('JobDispatcher', () => {
       pendingCapPerJob: 5,
       idGenerator: () => `id${++counter}`,
     });
-    disp.dispatch(makeJob({ id: 'j_00000000000000000000000010' }), { firedAt: 'a' }, 'cron');
+    await disp.dispatch(makeJob({ id: 'j_00000000000000000000000010' }), { firedAt: 'a' }, 'cron');
     writeFileSync(join(dir, 'pending', 'j_00000000000000000000000010-id1.jsonl'), '', 'utf8');
     // A second dispatch re-triggers enforceCap -> listPendingForJob, which
     // must skip the now-empty file rather than throwing.
-    expect(() =>
+    await expect(
       disp.dispatch(makeJob({ id: 'j_00000000000000000000000010' }), { firedAt: 'b' }, 'cron'),
-    ).not.toThrow();
+    ).resolves.toBeDefined();
     disp.close();
   });
 
-  it('flush skips a non-.jsonl stray file and an empty .jsonl file in the pending dir', () => {
+  it('flush skips a non-.jsonl stray file and an empty .jsonl file in the pending dir', async () => {
     const link = new InProcessHostLink();
     link.setStatus('offline');
     const disp = new TrackedJobDispatcher({
@@ -1345,22 +1380,23 @@ describe('JobDispatcher', () => {
       logger: silentLogger,
       logs: new JobLogs(dir),
     });
-    disp.dispatch(makeJob({ id: 'j_00000000000000000000000011' }), { firedAt: 'a' }, 'cron');
+    await disp.dispatch(makeJob({ id: 'j_00000000000000000000000011' }), { firedAt: 'a' }, 'cron');
     writeFileSync(join(dir, 'pending', '.DS_Store'), 'not jsonl at all', 'utf8');
     writeFileSync(join(dir, 'pending', 'j_00000000000000000000000011-empty.jsonl'), '', 'utf8');
     link.setStatus('online');
+    await disp.settled();
     // The real entry still flushed; the stray + empty files didn't crash it.
     expect(link.sent.some((s) => s.event.type === 'chat.spawn_request')).toBe(true);
     disp.close();
   });
 
   describe('fs error resilience (mocked fs failures)', () => {
-    afterEach(() => {
+    afterEach(async () => {
       failReadFileFor.clear();
       failRmFor.clear();
     });
 
-    it('enforceCap logs and continues when removing the overflowed entry fails', () => {
+    it('enforceCap logs and continues when removing the overflowed entry fails', async () => {
       const link = new InProcessHostLink();
       link.setStatus('offline');
       let counter = 0;
@@ -1372,14 +1408,18 @@ describe('JobDispatcher', () => {
         pendingCapPerJob: 1,
         idGenerator: () => `id${++counter}`,
       });
-      disp.dispatch(makeJob({ id: 'j_00000000000000000000000009' }), { firedAt: 'a' }, 'cron');
+      await disp.dispatch(
+        makeJob({ id: 'j_00000000000000000000000009' }),
+        { firedAt: 'a' },
+        'cron',
+      );
       const oldestPath = join(dir, 'pending', 'j_00000000000000000000000009-id1.jsonl');
       failRmFor.add(oldestPath);
       // Second dispatch pushes entries.length (2) past cap (1), triggering
       // enforceCap's rmSync of the oldest — which we've made fail.
-      expect(() =>
+      await expect(
         disp.dispatch(makeJob({ id: 'j_00000000000000000000000009' }), { firedAt: 'b' }, 'cron'),
-      ).not.toThrow();
+      ).resolves.toBeDefined();
       // The (now-unremovable) oldest file is still on disk.
       expect(
         readdirSync(join(dir, 'pending')).filter((n) =>
@@ -1389,7 +1429,7 @@ describe('JobDispatcher', () => {
       disp.close();
     });
 
-    it('listPendingForJob skips an entry it cannot read (does not throw, cap still enforced on the rest)', () => {
+    it('listPendingForJob skips an entry it cannot read (does not throw, cap still enforced on the rest)', async () => {
       const link = new InProcessHostLink();
       link.setStatus('offline');
       let counter = 0;
@@ -1401,16 +1441,20 @@ describe('JobDispatcher', () => {
         pendingCapPerJob: 5,
         idGenerator: () => `id${++counter}`,
       });
-      disp.dispatch(makeJob({ id: 'j_00000000000000000000000006' }), { firedAt: 'a' }, 'cron');
+      await disp.dispatch(
+        makeJob({ id: 'j_00000000000000000000000006' }),
+        { firedAt: 'a' },
+        'cron',
+      );
       const unreadablePath = join(dir, 'pending', 'j_00000000000000000000000006-id1.jsonl');
       failReadFileFor.add(unreadablePath);
-      expect(() =>
+      await expect(
         disp.dispatch(makeJob({ id: 'j_00000000000000000000000006' }), { firedAt: 'b' }, 'cron'),
-      ).not.toThrow();
+      ).resolves.toBeDefined();
       disp.close();
     });
 
-    it('listPendingForJob skips a malformed (non-JSON) pending entry without throwing', () => {
+    it('listPendingForJob skips a malformed (non-JSON) pending entry without throwing', async () => {
       const link = new InProcessHostLink();
       link.setStatus('offline');
       let counter = 0;
@@ -1422,7 +1466,11 @@ describe('JobDispatcher', () => {
         pendingCapPerJob: 5,
         idGenerator: () => `id${++counter}`,
       });
-      disp.dispatch(makeJob({ id: 'j_00000000000000000000000004' }), { firedAt: 'a' }, 'cron');
+      await disp.dispatch(
+        makeJob({ id: 'j_00000000000000000000000004' }),
+        { firedAt: 'a' },
+        'cron',
+      );
       // Overwrite the just-written entry with garbage — simulates a
       // corrupted pending file (e.g. truncated write from a crash).
       writeFileSync(
@@ -1430,13 +1478,13 @@ describe('JobDispatcher', () => {
         'not json at all\n',
         'utf8',
       );
-      expect(() =>
+      await expect(
         disp.dispatch(makeJob({ id: 'j_00000000000000000000000004' }), { firedAt: 'b' }, 'cron'),
-      ).not.toThrow();
+      ).resolves.toBeDefined();
       disp.close();
     });
 
-    it('flush logs and continues when removing a flushed entry fails', () => {
+    it('flush logs and continues when removing a flushed entry fails', async () => {
       const link = new InProcessHostLink();
       link.setStatus('offline');
       const disp = new TrackedJobDispatcher({
@@ -1445,20 +1493,25 @@ describe('JobDispatcher', () => {
         logger: silentLogger,
         logs: new JobLogs(dir),
       });
-      disp.dispatch(makeJob({ id: 'j_00000000000000000000000007' }), { firedAt: 'a' }, 'cron');
+      await disp.dispatch(
+        makeJob({ id: 'j_00000000000000000000000007' }),
+        { firedAt: 'a' },
+        'cron',
+      );
       const files = readdirSync(join(dir, 'pending')).filter((n) =>
         n.startsWith('j_00000000000000000000000007-'),
       );
       expect(files).toHaveLength(1);
       failRmFor.add(join(dir, 'pending', files[0]!));
       link.setStatus('online');
+      await disp.settled();
       // The flush triggered by the online transition should not throw even
       // though removing the just-flushed file fails.
       expect(link.sent.some((s) => s.event.type === 'chat.spawn_request')).toBe(true);
       disp.close();
     });
 
-    it('flush skips an entry it cannot read, and a malformed entry, without throwing', () => {
+    it('flush skips an entry it cannot read, and a malformed entry, without throwing', async () => {
       const link = new InProcessHostLink();
       link.setStatus('offline');
       let counter = 0;
@@ -1469,8 +1522,16 @@ describe('JobDispatcher', () => {
         logger: silentLogger,
         idGenerator: () => `id${++counter}`,
       });
-      disp.dispatch(makeJob({ id: 'j_00000000000000000000000005' }), { firedAt: 'a' }, 'cron');
-      disp.dispatch(makeJob({ id: 'j_00000000000000000000000001' }), { firedAt: 'b' }, 'cron');
+      await disp.dispatch(
+        makeJob({ id: 'j_00000000000000000000000005' }),
+        { firedAt: 'a' },
+        'cron',
+      );
+      await disp.dispatch(
+        makeJob({ id: 'j_00000000000000000000000001' }),
+        { firedAt: 'b' },
+        'cron',
+      );
       failReadFileFor.add(join(dir, 'pending', 'j_00000000000000000000000005-id1.jsonl'));
       writeFileSync(
         join(dir, 'pending', 'j_00000000000000000000000001-id2.jsonl'),
@@ -1516,18 +1577,18 @@ describe('JobDispatcher', () => {
       return { link, logs, disp };
     }
 
-    it('writes NOTHING at dispatch time — the fire is not ok until the host says so', () => {
+    it('writes NOTHING at dispatch time — the fire is not ok until the host says so', async () => {
       const { logs, disp } = setup();
-      disp.dispatch(makeJob({ id: JOB_ID }), {}, 'webhook');
+      await disp.dispatch(makeJob({ id: JOB_ID }), {}, 'webhook');
       expect(logs.readRuns(JOB_ID)).toHaveLength(0);
       disp.close();
     });
 
-    it('chat.spawned → ok carrying the chatId the host confirmed', () => {
+    it('chat.spawned → ok carrying the chatId the host confirmed', async () => {
       const { link, logs, disp } = setup();
-      const result = disp.dispatch(makeJob({ id: JOB_ID }), {}, 'webhook');
+      const result = await disp.dispatch(makeJob({ id: JOB_ID }), {}, 'webhook');
       const chatId = result.event.chatId as string;
-      link.emit({ type: 'chat.spawned', chatId, hostId: 'd1', folder: '/work' });
+      await link.emit({ type: 'chat.spawned', chatId, hostId: 'd1', folder: '/work' });
       const runs = logs.readRuns(JOB_ID);
       expect(runs).toHaveLength(1);
       expect(runs[0]?.status).toBe('ok');
@@ -1536,11 +1597,11 @@ describe('JobDispatcher', () => {
       disp.close();
     });
 
-    it("the host's own error → dispatch-error naming the host, with NO chatId", () => {
+    it("the host's own error → dispatch-error naming the host, with NO chatId", async () => {
       const { link, logs, disp } = setup();
-      const result = disp.dispatch(makeJob({ id: JOB_ID }), {}, 'webhook');
+      const result = await disp.dispatch(makeJob({ id: JOB_ID }), {}, 'webhook');
       const chatId = result.event.chatId as string;
-      link.emit({
+      await link.emit({
         type: 'chat.error',
         chatId,
         error: { code: 'folder_not_found', message: 'folder does not exist: /work' },
@@ -1561,7 +1622,7 @@ describe('JobDispatcher', () => {
     it('a host that answers nothing at all → dispatch-error naming it once the resends run out (never a silent ok)', async () => {
       const { link, logs, disp } = setup({ ackRetries: 0 });
       const sent = link.sent;
-      disp.dispatch(makeJob({ id: JOB_ID }), {}, 'webhook');
+      await disp.dispatch(makeJob({ id: JOB_ID }), {}, 'webhook');
       await new Promise((r) => setTimeout(r, 120));
       const runs = logs.readRuns(JOB_ID);
       expect(runs).toHaveLength(1);
@@ -1576,7 +1637,7 @@ describe('JobDispatcher', () => {
       // cannot exhaust the retries before the host answers.
       const { link, logs, disp } = setup({ ackRetries: 50 });
       try {
-        const result = disp.dispatch(makeJob({ id: JOB_ID }), {}, 'webhook');
+        const result = await disp.dispatch(makeJob({ id: JOB_ID }), {}, 'webhook');
         const chatId = result.event.chatId as string;
         const deadline = Date.now() + 5000;
         while (link.sent.length < 2 && Date.now() < deadline) {
@@ -1585,7 +1646,7 @@ describe('JobDispatcher', () => {
         // Nothing is recorded as failed while a resend is still to come.
         expect(logs.readRuns(JOB_ID)).toHaveLength(0);
         expect(link.sent.length).toBeGreaterThanOrEqual(2);
-        link.emit({ type: 'chat.spawned', chatId, hostId: 'd1', folder: '/work' });
+        await link.emit({ type: 'chat.spawned', chatId, hostId: 'd1', folder: '/work' });
         const runs = logs.readRuns(JOB_ID);
         expect(runs).toHaveLength(1);
         expect(runs[0]?.status).toBe('ok');
@@ -1597,7 +1658,7 @@ describe('JobDispatcher', () => {
     it('goes on retrying until the resends are spent: 1 send + N resends, then one dispatch-error', async () => {
       const { link, logs, disp } = setup({ ackRetries: 2 });
       const sent = link.sent;
-      disp.dispatch(makeJob({ id: JOB_ID }), {}, 'webhook');
+      await disp.dispatch(makeJob({ id: JOB_ID }), {}, 'webhook');
       // Polled, not a fixed sleep, so a loaded CI box that fires timers late still gets there.
       const deadline = Date.now() + 5000;
       while (logs.readRuns(JOB_ID).length === 0 && Date.now() < deadline) {
@@ -1620,7 +1681,7 @@ describe('JobDispatcher', () => {
       };
       process.on('uncaughtException', onUncaught);
       try {
-        disp.dispatch(makeJob({ id: JOB_ID }), {}, 'webhook');
+        await disp.dispatch(makeJob({ id: JOB_ID }), {}, 'webhook');
         chmodSync(join(dir, 'pending'), 0o500);
         const deadline = Date.now() + 5000;
         while (logs.readRuns(JOB_ID).length === 0 && Date.now() < deadline) {
@@ -1646,13 +1707,13 @@ describe('JobDispatcher', () => {
         ids: () => `fire${++id}`,
       });
       const sent = (): Array<{ chatId?: string }> => link.sent.map((x) => x.event);
-      for (let i = 0; i < 5; i++) disp.dispatch(makeJob({ id: JOB_ID }), { n: i }, 'webhook');
+      for (let i = 0; i < 5; i++) await disp.dispatch(makeJob({ id: JOB_ID }), { n: i }, 'webhook');
       expect(sent()).toHaveLength(0);
       link.setStatus('online');
       disp.flush();
       expect(sent()).toHaveLength(2);
       // One answer frees exactly one place.
-      link.emit({
+      await link.emit({
         type: 'chat.spawned',
         chatId: sent()[0]?.chatId as string,
         hostId: 'd1',
@@ -1662,7 +1723,7 @@ describe('JobDispatcher', () => {
       expect(sent()).toHaveLength(3);
       let answered = 1;
       while (answered < 5) {
-        link.emit({
+        await link.emit({
           type: 'chat.spawned',
           chatId: sent()[answered]?.chatId as string,
           hostId: 'd1',
@@ -1684,7 +1745,7 @@ describe('JobDispatcher', () => {
     // next turn by typing again; a job has nobody to type, so the dispatcher
     // does it. Without this, 20 Todoist tasks sat untouched for days with the
     // failure only in a run log nobody reads.
-    it('an ensure fire whose chat lost its session is retried once, and starts fresh', () => {
+    it('an ensure fire whose chat lost its session is retried once, and starts fresh', async () => {
       const { link, logs, disp } = setup();
       const job = makeJob({
         id: JOB_ID,
@@ -1692,23 +1753,23 @@ describe('JobDispatcher', () => {
         action: { type: 'continue', hostId: 'd1', folder: '/work', prompt: 'go' },
       });
       // First fire creates the durable chat.
-      const first = disp.dispatch(job, {}, 'webhook');
+      const first = await disp.dispatch(job, {}, 'webhook');
       const chatId = first.event.chatId as string;
-      link.emit({ type: 'chat.spawned', chatId, hostId: 'd1', folder: '/work' });
+      await link.emit({ type: 'chat.spawned', chatId, hostId: 'd1', folder: '/work' });
       // Second fire appends to it — this is the one that can hit the guard.
-      const second = disp.dispatch(job, {}, 'webhook');
+      const second = await disp.dispatch(job, {}, 'webhook');
       const inputsBefore = link.sent.filter((x) => x.event.type === 'chat.input').length;
       expect(inputsBefore).toBe(1);
       // The host ACCEPTS the input, so the fire settles `ok`. The session is
       // only found missing when the turn actually runs, a moment later — which
       // is why this arrives as a chat error and not as the fire's own failure.
-      link.emit({
+      await link.emit({
         type: 'chat.input_ack',
         chatId,
         localId: (second.event as { localId: string }).localId,
       });
 
-      link.emit({
+      await link.emit({
         type: 'chat.error',
         chatId,
         error: {
@@ -1720,6 +1781,7 @@ describe('JobDispatcher', () => {
       });
 
       // The work is re-sent rather than dropped.
+      await disp.settled();
       const inputs = link.sent.filter((x) => x.event.type === 'chat.input');
       expect(inputs).toHaveLength(2);
       // A fresh localId, because the host dedupes on it and the refused
@@ -1734,69 +1796,71 @@ describe('JobDispatcher', () => {
       disp.close();
     });
 
-    it('a chat that stays session-less is retried once and then left alone', () => {
+    it('a chat that stays session-less is retried once and then left alone', async () => {
       const { link, disp } = setup();
       const job = makeJob({
         id: JOB_ID,
         action: { type: 'continue', hostId: 'd1', folder: '/work', prompt: 'go' },
       });
-      const first = disp.dispatch(job, {}, 'webhook');
+      const first = await disp.dispatch(job, {}, 'webhook');
       const chatId = first.event.chatId as string;
-      link.emit({ type: 'chat.spawned', chatId, hostId: 'd1', folder: '/work' });
-      const second = disp.dispatch(job, {}, 'webhook');
-      link.emit({
+      await link.emit({ type: 'chat.spawned', chatId, hostId: 'd1', folder: '/work' });
+      const second = await disp.dispatch(job, {}, 'webhook');
+      await link.emit({
         type: 'chat.input_ack',
         chatId,
         localId: (second.event as { localId: string }).localId,
       });
 
-      const fail = (): void =>
-        link.emit({
+      const fail = async (): Promise<void> =>
+        await link.emit({
           type: 'chat.error',
           chatId,
           error: { code: 'claude_session_missing', message: 'no session' },
           seq: 4,
         });
-      fail();
-      fail();
-      fail();
+      await fail();
+      await fail();
+      await fail();
+      await disp.settled();
       // Exactly one retry: the original delivery plus one resend. A chat that
       // is broken for some other reason must not be hammered forever.
       expect(link.sent.filter((x) => x.event.type === 'chat.input')).toHaveLength(2);
       disp.close();
     });
 
-    it('a continue fire into a chat its host no longer has spawns it again instead of dropping the work', () => {
+    it('a continue fire into a chat its host no longer has spawns it again instead of dropping the work', async () => {
       const { link, disp } = setup();
       const job = makeJob({
         id: JOB_ID,
         action: { type: 'continue', hostId: 'd1', folder: '/work', prompt: 'go' },
       });
-      disp.dispatch(job, {}, 'webhook');
+      await disp.dispatch(job, {}, 'webhook');
       const chatId = (link.sent[0]?.event as { chatId: string }).chatId;
-      link.emit({ type: 'chat.spawned', chatId, hostId: 'd1', folder: '/work' });
-      disp.dispatch(job, {}, 'webhook');
+      await link.emit({ type: 'chat.spawned', chatId, hostId: 'd1', folder: '/work' });
+      await disp.dispatch(job, {}, 'webhook');
       expect(link.sent.at(-1)?.event.type).toBe('chat.input');
 
-      link.emit({
+      await link.emit({
         type: 'chat.error',
         chatId,
         error: { code: 'chat_not_found', message: `no such chat: ${chatId}` },
         seq: 4,
       });
 
+      await disp.settled();
       const spawns = link.sent.filter((x) => x.event.type === 'chat.spawn_request');
       expect(spawns).toHaveLength(2);
       expect((spawns[1]?.event as { chatId: string }).chatId).toBe(chatId);
       disp.close();
     });
 
-    it('a spawn-action chat error is never retried — a spawn creates its own chat', () => {
+    it('a spawn-action chat error is never retried — a spawn creates its own chat', async () => {
       const { link, disp } = setup();
-      const result = disp.dispatch(makeJob({ id: JOB_ID }), {}, 'webhook');
+      const result = await disp.dispatch(makeJob({ id: JOB_ID }), {}, 'webhook');
       const chatId = result.event.chatId as string;
-      link.emit({ type: 'chat.spawned', chatId, hostId: 'd1', folder: '/work' });
-      link.emit({
+      await link.emit({ type: 'chat.spawned', chatId, hostId: 'd1', folder: '/work' });
+      await link.emit({
         type: 'chat.error',
         chatId,
         error: { code: 'claude_session_missing', message: 'no session' },
@@ -1808,7 +1872,7 @@ describe('JobDispatcher', () => {
       disp.close();
     });
 
-    it('a bare concurrency limit on a keyed continue applies per key, not job-wide', () => {
+    it('a bare concurrency limit on a keyed continue applies per key, not job-wide', async () => {
       // 27 Oct: Todoist Inbox triage keyed on the task id with concurrency 1 —
       // one long chat for one task queued every other task's events behind it.
       const { link, disp } = setup();
@@ -1823,33 +1887,33 @@ describe('JobDispatcher', () => {
           key: '{{id}}',
         },
       });
-      const a = disp.dispatch(job, { id: 'A' }, 'webhook');
+      const a = await disp.dispatch(job, { id: 'A' }, 'webhook');
       expect(a.status).toBe('sent');
-      link.emit({
+      await link.emit({
         type: 'chat.spawned',
         chatId: a.event.chatId as string,
         hostId: 'd1',
         folder: '/work',
       });
       // A different subject runs alongside.
-      expect(disp.dispatch(job, { id: 'B' }, 'webhook').status).toBe('sent');
+      expect((await disp.dispatch(job, { id: 'B' }, 'webhook')).status).toBe('sent');
       // The same subject lands in its own in-flight chat: delivered, not queued.
-      expect(disp.dispatch(job, { id: 'A' }, 'webhook').status).toBe('sent');
+      expect((await disp.dispatch(job, { id: 'A' }, 'webhook')).status).toBe('sent');
       disp.close();
     });
 
-    it('a chat that lands and THEN dies is recorded against its job (chat-error)', () => {
+    it('a chat that lands and THEN dies is recorded against its job (chat-error)', async () => {
       // The 2026-08-26 failure: nine spawns landed fine and every chat died on
       // its first turn to a usage limit. Each fire read `ok` forever, so the
       // run log showed nine healthy fires and no one looked again for two days.
       const { link, logs, disp } = setup();
-      const result = disp.dispatch(makeJob({ id: JOB_ID, concurrency: 1 }), {}, 'webhook');
+      const result = await disp.dispatch(makeJob({ id: JOB_ID, concurrency: 1 }), {}, 'webhook');
       const chatId = result.event.chatId as string;
-      link.emit({ type: 'chat.spawned', chatId, hostId: 'd1', folder: '/work' });
+      await link.emit({ type: 'chat.spawned', chatId, hostId: 'd1', folder: '/work' });
       expect(logs.readRuns(JOB_ID)).toHaveLength(1);
 
       // Same chat, later: its first turn throws.
-      link.emit({
+      await link.emit({
         type: 'chat.error',
         chatId,
         error: { code: 'sdk_error', message: "You've hit your limit \u00b7 resets 5pm (UTC)" },
@@ -1867,7 +1931,7 @@ describe('JobDispatcher', () => {
       disp.close();
     });
 
-    it('attributes a failed chat through the job link when the job holds no slot', () => {
+    it('attributes a failed chat through the job link when the job holds no slot', async () => {
       // No concurrency limit means no slot (acquireSlot), so the link store is
       // the only thing that still knows whose chat this was.
       const links = new Map<string, string>();
@@ -1885,10 +1949,10 @@ describe('JobDispatcher', () => {
           get: (chatId: string) => links.get(chatId) ?? null,
         },
       });
-      const result = disp.dispatch(makeJob({ id: JOB_ID }), {}, 'webhook');
+      const result = await disp.dispatch(makeJob({ id: JOB_ID }), {}, 'webhook');
       const chatId = result.event.chatId as string;
-      link.emit({ type: 'chat.spawned', chatId, hostId: 'd1', folder: '/work' });
-      link.emit({
+      await link.emit({ type: 'chat.spawned', chatId, hostId: 'd1', folder: '/work' });
+      await link.emit({
         type: 'chat.error',
         chatId,
         error: { code: 'sdk_error', message: 'socket hang up' },
@@ -1900,7 +1964,7 @@ describe('JobDispatcher', () => {
       disp.close();
     });
 
-    it('reads the fire\u2019s own trigger back off its run row when the job holds no slot', () => {
+    it('reads the fire\u2019s own trigger back off its run row when the job holds no slot', async () => {
       // Without a slot the trigger used to be guessed as `manual`, so a 03:00
       // cron fire whose chat died read as someone's click in the run log.
       const links = new Map<string, string>();
@@ -1918,10 +1982,10 @@ describe('JobDispatcher', () => {
           get: (chatId: string) => links.get(chatId) ?? null,
         },
       });
-      const result = disp.dispatch(makeJob({ id: JOB_ID }), {}, 'cron');
+      const result = await disp.dispatch(makeJob({ id: JOB_ID }), {}, 'cron');
       const chatId = result.event.chatId as string;
-      link.emit({ type: 'chat.spawned', chatId, hostId: 'd1', folder: '/work' });
-      link.emit({
+      await link.emit({ type: 'chat.spawned', chatId, hostId: 'd1', folder: '/work' });
+      await link.emit({
         type: 'chat.error',
         chatId,
         error: { code: 'sdk_error', message: 'socket hang up' },
@@ -1935,14 +1999,14 @@ describe('JobDispatcher', () => {
       disp.close();
     });
 
-    it('chat.input_ack settles a message fire as ok', () => {
+    it('chat.input_ack settles a message fire as ok', async () => {
       const { link, logs, disp } = setup();
-      disp.dispatch(
+      await disp.dispatch(
         makeJob({ id: JOB_ID, action: { type: 'message', chatId: 'c_abc', prompt: 'hi' } }),
         {},
         'webhook',
       );
-      link.emit({ type: 'chat.input_ack', chatId: 'c_abc', localId: `job-${JOB_ID}-fire1` });
+      await link.emit({ type: 'chat.input_ack', chatId: 'c_abc', localId: `job-${JOB_ID}-fire1` });
       const runs = logs.readRuns(JOB_ID);
       expect(runs).toHaveLength(1);
       expect(runs[0]?.status).toBe('ok');
@@ -1950,9 +2014,9 @@ describe('JobDispatcher', () => {
       disp.close();
     });
 
-    it('an offline host is buffered against THAT host and logged as pending against it', () => {
+    it('an offline host is buffered against THAT host and logged as pending against it', async () => {
       const { logs, disp } = setup({ offline: true });
-      disp.dispatch(makeJob({ id: JOB_ID }), {}, 'cron');
+      await disp.dispatch(makeJob({ id: JOB_ID }), {}, 'cron');
       const runs = logs.readRuns(JOB_ID);
       expect(runs).toHaveLength(1);
       expect(runs[0]?.status).toBe('buffered');
@@ -1962,7 +2026,7 @@ describe('JobDispatcher', () => {
       disp.close();
     });
 
-    it('a fire queued for host X is NOT released because host Y came online', () => {
+    it('a fire queued for host X is NOT released because host Y came online', async () => {
       const link = new InProcessHostLink();
       link.setHostId('other-host');
       const logs = new JobLogs(dir);
@@ -1975,7 +2039,7 @@ describe('JobDispatcher', () => {
         ackTimeoutMs: 50,
       });
       // 'd1' (the action's host) is NOT the host on this link.
-      const res = disp.dispatch(makeJob({ id: JOB_ID }), {}, 'cron');
+      const res = await disp.dispatch(makeJob({ id: JOB_ID }), {}, 'cron');
       expect(res.status).toBe('buffered');
       expect(disp.flush()).toEqual({ flushed: 0 });
       expect(link.sent).toHaveLength(0);
@@ -2019,9 +2083,9 @@ describe('JobDispatcher', () => {
         trigger: { type: 'cron', expression: '0 3 * * *', timezone: 'Europe/London' },
       });
 
-    it('reports a host outage once a buffered fire is more than 10 minutes late, and only once', () => {
+    it('reports a host outage once a buffered fire is more than 10 minutes late, and only once', async () => {
       const { clock, late, disp } = lateSetup();
-      disp.dispatch(cronJob(), {}, 'cron');
+      await disp.dispatch(cronJob(), {}, 'cron');
       clock.now += 9 * MIN;
       disp.checkLate();
       expect(late).toHaveLength(0);
@@ -2038,18 +2102,19 @@ describe('JobDispatcher', () => {
       disp.close();
     });
 
-    it('reports one outage for many late fires, then one recovery when the host is back', () => {
+    it('reports one outage for many late fires, then one recovery when the host is back', async () => {
       const { link, clock, late, back, disp } = lateSetup();
-      disp.dispatch(cronJob(), {}, 'cron');
+      await disp.dispatch(cronJob(), {}, 'cron');
       clock.now += 11 * MIN;
       disp.checkLate();
-      disp.dispatch(cronJob(), {}, 'cron');
+      await disp.dispatch(cronJob(), {}, 'cron');
       clock.now += 5 * MIN;
       disp.checkLate();
       disp.checkLate();
       expect(late).toHaveLength(1);
       expect(back).toHaveLength(0);
       link.setStatus('online');
+      await disp.settled();
       disp.checkLate();
       disp.checkLate();
       expect(late).toHaveLength(1);
@@ -2057,9 +2122,9 @@ describe('JobDispatcher', () => {
       disp.close();
     });
 
-    it('does not report again after a restart', () => {
+    it('does not report again after a restart', async () => {
       const { clock, late, disp } = lateSetup();
-      disp.dispatch(cronJob(), {}, 'cron');
+      await disp.dispatch(cronJob(), {}, 'cron');
       clock.now += 20 * MIN;
       disp.checkLate();
       disp.close();
@@ -2081,11 +2146,12 @@ describe('JobDispatcher', () => {
       disp2.close();
     });
 
-    it('labels a late spawn "ran late (due HH:MM zone)" in the account zone when the host returns', () => {
+    it('labels a late spawn "ran late (due HH:MM zone)" in the account zone when the host returns', async () => {
       const { link, clock, disp } = lateSetup();
-      disp.dispatch(cronJob(), {}, 'cron');
+      await disp.dispatch(cronJob(), {}, 'cron');
       clock.now += 6 * 60 * MIN;
       link.setStatus('online');
+      await disp.settled();
       expect(link.sent).toHaveLength(1);
       const ev = link.sent[0]!.event as { type: string; name?: string };
       expect(ev.type).toBe('chat.spawn_request');
@@ -2095,19 +2161,20 @@ describe('JobDispatcher', () => {
       disp.close();
     });
 
-    it('does not label a fire released within 10 minutes', () => {
+    it('does not label a fire released within 10 minutes', async () => {
       const { link, clock, disp } = lateSetup();
-      disp.dispatch(cronJob(), {}, 'cron');
+      await disp.dispatch(cronJob(), {}, 'cron');
       clock.now += 5 * MIN;
       link.setStatus('online');
+      await disp.settled();
       const ev = link.sent[0]!.event as { name?: string };
       expect(ev.name).toBeUndefined();
       disp.close();
     });
 
-    it('marks a late message fire in its text', () => {
+    it('marks a late message fire in its text', async () => {
       const { link, clock, disp } = lateSetup();
-      disp.dispatch(
+      await disp.dispatch(
         makeJob({
           name: 'Nudge',
           trigger: { type: 'cron', expression: '0 3 * * *', timezone: 'Europe/London' },
@@ -2118,6 +2185,7 @@ describe('JobDispatcher', () => {
       );
       clock.now += 60 * MIN;
       link.setStatus('online');
+      await disp.settled();
       // c_abc's host is unknown to this link, so it is addressed to no host and flushes.
       const ev = link.sent[0]!.event as { type: string; message: string };
       expect(ev.type).toBe('chat.input');
@@ -2140,14 +2208,14 @@ describe('JobDispatcher', () => {
 // ---------------------------------------------------------------------------
 describe('JobDispatcher — the model a job runs on', () => {
   let dir: string;
-  beforeEach(() => {
+  beforeEach(async () => {
     dir = mkdtempSync(join(tmpdir(), 'patch-disp-model-'));
   });
-  afterEach(() => {
+  afterEach(async () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  function spawnFrom(job: Job, defaultModel?: () => string | undefined) {
+  async function spawnFrom(job: Job, defaultModel?: () => string | undefined) {
     const link = new InProcessHostLink();
     const disp = new TrackedJobDispatcher({
       dataDir: dir,
@@ -2157,19 +2225,19 @@ describe('JobDispatcher — the model a job runs on', () => {
       idGenerator: () => 'fixed1',
       ...(defaultModel ? { defaultModel } : {}),
     });
-    disp.dispatch(job, { firedAt: '2026-01-01' }, 'cron');
+    await disp.dispatch(job, { firedAt: '2026-01-01' }, 'cron');
     const sent = link.sent.find((s) => s.event.type === 'chat.spawn_request');
     disp.close();
     return sent?.event.type === 'chat.spawn_request' ? sent.event : undefined;
   }
 
-  it('sends the account default when the job pins no model of its own', () => {
-    const event = spawnFrom(makeJob(), () => 'claude-opus-5');
+  it('sends the account default when the job pins no model of its own', async () => {
+    const event = await spawnFrom(makeJob(), () => 'claude-opus-5');
     expect(event?.model).toBe('claude-opus-5');
   });
 
-  it("keeps the job's OWN model — the account default never overrides a pinned one", () => {
-    const event = spawnFrom(
+  it("keeps the job's OWN model — the account default never overrides a pinned one", async () => {
+    const event = await spawnFrom(
       makeJob({
         action: {
           type: 'spawn',
@@ -2184,16 +2252,16 @@ describe('JobDispatcher — the model a job runs on', () => {
     expect(event?.model).toBe('claude-haiku-4-5-20251001');
   });
 
-  it('sends the account default for an `ensure` action too — the same drift applied there', () => {
-    const event = spawnFrom(
+  it('sends the account default for an `ensure` action too — the same drift applied there', async () => {
+    const event = await spawnFrom(
       makeJob({ action: { type: 'continue', hostId: 'd1', folder: '/work', prompt: 'go' } }),
       () => 'claude-opus-5',
     );
     expect(event?.model).toBe('claude-opus-5');
   });
 
-  it('sends NO model field with no settings store wired, rather than inventing an id', () => {
-    const event = spawnFrom(makeJob());
+  it('sends NO model field with no settings store wired, rather than inventing an id', async () => {
+    const event = await spawnFrom(makeJob());
     expect(event).toBeDefined();
     expect(event && 'model' in event).toBe(false);
   });
@@ -2206,10 +2274,10 @@ describe('JobDispatcher — the model a job runs on', () => {
 // reported is "unknown": the fire waits, and is decided once the host reports.
 describe('JobDispatcher — ensure before its host has reported', () => {
   let dir: string;
-  beforeEach(() => {
+  beforeEach(async () => {
     dir = mkdtempSync(join(tmpdir(), 'patch-jobs-ensure-sync-'));
   });
-  afterEach(() => {
+  afterEach(async () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
@@ -2237,14 +2305,14 @@ describe('JobDispatcher — ensure before its host has reported', () => {
   it('holds the fire, then delivers INTO the chat the host reports — no spawn', async () => {
     const state = { reported: false, exists: false };
     const { link, disp, types } = setup(state);
-    const result = disp.dispatch(job, {}, 'cron');
+    const result = await disp.dispatch(job, {}, 'cron');
     expect(result.status).toBe('buffered');
     expect(types()).toEqual([]);
 
     // The host re-announces its chats; the durable one is among them.
     state.reported = true;
     state.exists = true;
-    link.emit({ type: 'folders.list', hostId: 'd1', roots: [], recent: [] });
+    await link.emit({ type: 'folders.list', hostId: 'd1', roots: [], recent: [] });
     await tick();
     expect(types()).toEqual(['chat.input']);
     const input = link.sent[0]!.event;
@@ -2255,12 +2323,12 @@ describe('JobDispatcher — ensure before its host has reported', () => {
   it('spawns once when the host reports and the chat really is not there', async () => {
     const state = { reported: false, exists: false };
     const { link, disp, types } = setup(state);
-    disp.dispatch(job, {}, 'cron');
-    disp.dispatch(job, {}, 'cron');
+    await disp.dispatch(job, {}, 'cron');
+    await disp.dispatch(job, {}, 'cron');
     expect(types()).toEqual([]);
 
     state.reported = true;
-    link.emit({ type: 'folders.list', hostId: 'd1', roots: [], recent: [] });
+    await link.emit({ type: 'folders.list', hostId: 'd1', roots: [], recent: [] });
     await tick();
     // The first held fire creates the chat; the second goes into it.
     expect(types()).toEqual(['chat.spawn_request', 'chat.input']);
@@ -2270,17 +2338,17 @@ describe('JobDispatcher — ensure before its host has reported', () => {
   it('another host reporting does not release a fire held for this one', async () => {
     const state = { reported: false, exists: false };
     const { link, disp, types } = setup(state);
-    disp.dispatch(job, {}, 'cron');
-    link.emit({ type: 'folders.list', hostId: 'd2', roots: [], recent: [] });
+    await disp.dispatch(job, {}, 'cron');
+    await link.emit({ type: 'folders.list', hostId: 'd2', roots: [], recent: [] });
     await tick();
     expect(types()).toEqual([]);
     disp.close();
   });
 
-  it('a host that has reported is decided at once, as before', () => {
+  it('a host that has reported is decided at once, as before', async () => {
     const { disp, types } = setup({ reported: true, exists: false });
-    expect(disp.dispatch(job, {}, 'cron').status).toBe('sent');
-    disp.dispatch(job, {}, 'cron');
+    expect((await disp.dispatch(job, {}, 'cron')).status).toBe('sent');
+    await disp.dispatch(job, {}, 'cron');
     expect(types()).toEqual(['chat.spawn_request', 'chat.input']);
     disp.close();
   });
@@ -2299,7 +2367,7 @@ describe('JobDispatcher — ensure before its host has reported', () => {
     const second = setup(state);
     state.reported = true;
     state.exists = true;
-    second.link.emit({ type: 'folders.list', hostId: 'd1', roots: [], recent: [] });
+    await second.link.emit({ type: 'folders.list', hostId: 'd1', roots: [], recent: [] });
     await tick();
     expect(second.types()).toEqual(['chat.input']);
     second.disp.close();

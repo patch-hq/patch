@@ -192,8 +192,11 @@ describe('chat completion — real server, real desktop socket', () => {
    * `settle` is merged into the settling frame, so a test can send the turn's
    * own closing text the way a host does (spec/09 § What the message says).
    */
-  function completeATurn(chatId: string, settle: Record<string, unknown> = {}): void {
-    link.emit({
+  async function completeATurn(
+    chatId: string,
+    settle: Record<string, unknown> = {},
+  ): Promise<void> {
+    await link.emit({
       type: 'chat.spawned',
       chatId,
       hostId: 'd1',
@@ -236,7 +239,7 @@ describe('chat completion — real server, real desktop socket', () => {
 
   it('toasts the desktop and holds the push back while the computer is in use', async () => {
     const log = await connectDesktop();
-    completeATurn('c1');
+    await completeATurn('c1');
 
     await log.waitForCount('notify', 1);
     const notify = log.frames.find((f) => f.type === 'notify') as Extract<
@@ -253,7 +256,7 @@ describe('chat completion — real server, real desktop socket', () => {
 
   it('pushes the phone, and still toasts the Mac, when nobody has touched it for ten minutes', async () => {
     const log = await connectDesktop(10 * 60_000);
-    completeATurn('c9');
+    await completeATurn('c9');
     for (let i = 0; i < 50 && pushed.length === 0; i++) {
       await new Promise((r) => setTimeout(r, 20));
     }
@@ -266,7 +269,7 @@ describe('chat completion — real server, real desktop socket', () => {
     // The socket is still up, but the last input report is five minutes old —
     // nobody is at the host.
     now += 5 * 60_000;
-    completeATurn('c2');
+    await completeATurn('c2');
 
     for (let i = 0; i < 50 && pushed.length === 0; i++) {
       await new Promise((r) => setTimeout(r, 20));
@@ -286,7 +289,7 @@ describe('chat completion — real server, real desktop socket', () => {
     await connectDesktop();
     // Nobody at the host, so it is pushed.
     now += 5 * 60_000;
-    completeATurn('c3', { turnSummary: 'Dug over the top bed and sowed rocket.' });
+    await completeATurn('c3', { turnSummary: 'Dug over the top bed and sowed rocket.' });
 
     for (let i = 0; i < 50 && pushed.length === 0; i++) {
       await new Promise((r) => setTimeout(r, 20));
@@ -304,7 +307,7 @@ describe('chat completion — real server, real desktop socket', () => {
     focused.send({ type: 'chat.focus_change', chatId: 'c-focused' });
     await new Promise((r) => setTimeout(r, 50));
 
-    completeATurn('c-focused');
+    await completeATurn('c-focused');
 
     await focused.waitForCount('notify', 1);
     expect(pushed).toHaveLength(0);
@@ -349,7 +352,7 @@ describe('chat completion — real server, real desktop socket', () => {
       // toast — both have to stay quiet.
       now += 5 * 60_000;
       const chatId = await fireJob({ ...base, notifyOnComplete: false });
-      completeATurn(chatId);
+      await completeATurn(chatId);
 
       // Give both channels every turn of the event loop they would need.
       for (let i = 0; i < 50; i++) await new Promise((r) => setTimeout(r, 20));
@@ -360,7 +363,7 @@ describe('chat completion — real server, real desktop socket', () => {
     it('a job that never set the flag still rings, through the same path', async () => {
       const log = await connectDesktop();
       const chatId = await fireJob(base);
-      completeATurn(chatId);
+      await completeATurn(chatId);
 
       await log.waitForCount('notify', 1);
     });
@@ -370,7 +373,7 @@ describe('chat completion — real server, real desktop socket', () => {
     it('a chat no job created still rings while a silenced job exists', async () => {
       const log = await connectDesktop();
       await fireJob({ ...base, notifyOnComplete: false });
-      completeATurn('c-hand-started');
+      await completeATurn('c-hand-started');
 
       await log.waitForCount('notify', 1);
       expect((log.frames.find((f) => f.type === 'notify') as { chatId: string }).chatId).toBe(

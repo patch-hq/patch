@@ -1,13 +1,18 @@
 import { encode, type FeedFollow } from '@patch/wire';
 import type { Logger } from 'pino';
 import type { ConnectedSurface } from '../../areas/connections.js';
-import type { ChatRegistry } from '../../chat-registry.js';
+import type { ChatState } from '../../chat-state.js';
+import type { Roster } from '../../roster.js';
 import type { SurfaceCalls } from '../../voice/surface-calls.js';
 import type { ChatHistory } from '../history.js';
 import { sendControlError, type FrameTable } from './table.js';
 
+/** A device that missed more chat changes than this reloads the chat index instead of being sent each. */
+export const FEED_RESUME_MAX = 500;
+
 export interface FeedFrameDeps {
-  chatRegistry: Pick<ChatRegistry, 'feedPosition' | 'changedSince' | 'stateEventFor'>;
+  roster: Pick<Roster, 'feedPosition' | 'changedSince'>;
+  chatState: Pick<ChatState, 'open' | 'stateEventFor'>;
   history: Pick<ChatHistory, 'watch' | 'follow'>;
   surfaceCalls: Pick<SurfaceCalls, 'chatsHeldBy'>;
 }
@@ -65,15 +70,19 @@ export function feedFrames(deps: FeedFrameDeps): FrameTable {
       }
       deps.history.watch(conn, event);
     },
-    'feed.resume': (event, conn, log) => {
-      const registry = deps.chatRegistry;
-      const latest = registry.feedPosition();
-      if (event.after === undefined || event.after > latest) {
+    'feed.resume': async (event, conn, log) => {
+      const latest = await deps.roster.feedPosition();
+      const missed =
+        event.after !== undefined && event.after <= latest
+          ? await deps.roster.changedSince(event.after, FEED_RESUME_MAX + 1)
+          : null;
+      if (missed === null || missed.length > FEED_RESUME_MAX) {
         // Nothing to continue from: the device reloads the chat index.
         conn.socket.send(encode({ type: 'feed.reset', feedPos: latest }));
       } else {
-        for (const row of registry.changedSince(event.after)) {
-          const state = registry.stateEventFor(row.chatId);
+        for (const row of missed) {
+          await deps.chatState.open(row.chatId);
+          const state = deps.chatState.stateEventFor(row.chatId);
           if (state) conn.socket.send(encode(state));
         }
       }

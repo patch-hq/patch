@@ -51,13 +51,13 @@ describe('chat registry across a server restart', () => {
 
   it('get, archived list and history work after a restart with the host still away', async () => {
     const first = await boot();
-    first.hostLink.emit({
+    await first.hostLink.emit({
       type: 'chat.spawned',
       hostId: 'd1',
       chatId: CHAT,
       folder: '/work/j',
     });
-    first.hostLink.emit({
+    await first.hostLink.emit({
       type: 'chat.state',
       permissionMode: 'bypassPermissions',
       chatId: CHAT,
@@ -68,7 +68,7 @@ describe('chat registry across a server restart', () => {
       pinned: false,
       folder: '/work/j',
     });
-    first.hostLink.emit({
+    await first.hostLink.emit({
       type: 'chat.message',
       chatId: CHAT,
       role: 'user',

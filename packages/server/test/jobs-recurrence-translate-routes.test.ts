@@ -54,8 +54,8 @@ describe('POST /api/jobs/recurrence/translate', () => {
     hostLink.send = (surfaceId, event) => {
       origSend(surfaceId, event);
       if (event.type !== 'patch.recurrence.translate.request') return;
-      setImmediate(() => {
-        hostLink.emit(
+      setImmediate(async () => {
+        await hostLink.emit(
           'rrule' in answer
             ? {
                 type: 'patch.recurrence.translate.response',

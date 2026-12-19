@@ -17,17 +17,17 @@ import type { InProcessHostLink } from './helpers/in-process-host-link.js';
  * `chat.spawned` for a spawn, `chat.input_ack` for an input. Idempotent —
  * already-settled fires are ignored, so it is safe to call after each step.
  */
-export function hostConfirms(link: InProcessHostLink): void {
+export async function hostConfirms(link: InProcessHostLink): Promise<void> {
   for (const s of link.sent) {
     if (s.event.type === 'chat.spawn_request' && s.event.chatId) {
-      link.emit({
+      await link.emit({
         type: 'chat.spawned',
         chatId: s.event.chatId,
         hostId: s.event.hostId,
         folder: s.event.folder,
       });
     } else if (s.event.type === 'chat.input') {
-      link.emit({
+      await link.emit({
         type: 'chat.input_ack',
         chatId: s.event.chatId,
         localId: s.event.localId,
@@ -40,11 +40,14 @@ export function hostConfirms(link: InProcessHostLink): void {
  * Answer the most recent spawn as a host that REFUSED it (the folder is not on
  * that host), so the run lands as `dispatch-error` naming the host.
  */
-export function hostRefusesLastSpawn(link: InProcessHostLink, message: string): void {
+export async function hostRefusesLastSpawn(
+  link: InProcessHostLink,
+  message: string,
+): Promise<void> {
   for (let i = link.sent.length - 1; i >= 0; i--) {
     const e = link.sent[i]?.event;
     if (e && e.type === 'chat.spawn_request' && e.chatId) {
-      link.emit({
+      await link.emit({
         type: 'chat.error',
         chatId: e.chatId,
         error: { code: 'folder_not_found', message },

@@ -88,9 +88,9 @@ describe('context routes', () => {
     });
     const link = new FakeContextHost();
     const built = await buildAll({ logger: false, registry, hostLink: link });
-    link.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/tmp/chat' });
-    const capture = (seq: number, m: ContextManifest) =>
-      link.emit({
+    await link.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/tmp/chat' });
+    const capture = async (seq: number, m: ContextManifest) =>
+      await link.emit({
         type: 'chat.context',
         chatId: 'c1',
         seq,
@@ -113,8 +113,8 @@ describe('context routes', () => {
 
   it('answers the capture in force at a turn, and lists them all', async () => {
     const { built, capture, auth } = await boot();
-    capture(2, manifest(100));
-    capture(9, manifest(200, SHA));
+    await capture(2, manifest(100));
+    await capture(9, manifest(200, SHA));
     const get = (q = '') =>
       built.app.inject({ method: 'GET', url: `/api/chats/c1/context${q}`, headers: auth });
 
@@ -132,7 +132,7 @@ describe('context routes', () => {
 
   it('lists the goal judge rulings, and relays the text a ruling names', async () => {
     const { built, link, auth } = await boot();
-    link.emit({
+    await link.emit({
       type: 'chat.judge_ruling',
       chatId: 'c1',
       seq: 6,
@@ -178,7 +178,7 @@ describe('context routes', () => {
 
   it('relays the text of a file a capture names, asking the owning host with the context kind', async () => {
     const { built, link, capture, auth } = await boot();
-    capture(3, manifest(100, SHA));
+    await capture(3, manifest(100, SHA));
     const res = await built.app.inject({
       method: 'GET',
       url: `/api/chats/c1/context/blob/${SHA}`,
@@ -194,7 +194,7 @@ describe('context routes', () => {
 
   it('refuses a hash no capture of the chat names, without asking the host', async () => {
     const { built, link, capture, auth } = await boot();
-    capture(3, manifest(100, SHA));
+    await capture(3, manifest(100, SHA));
     const res = await built.app.inject({
       method: 'GET',
       url: `/api/chats/c1/context/blob/${OTHER}`,
@@ -213,7 +213,7 @@ describe('context routes', () => {
 
   it('says so when the owning host is offline', async () => {
     const { built, link, capture, auth } = await boot();
-    capture(3, manifest(100, SHA));
+    await capture(3, manifest(100, SHA));
     link.setStatus('offline');
     const res = await built.app.inject({
       method: 'GET',

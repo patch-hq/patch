@@ -9,7 +9,7 @@ import { daemonFrames } from '../link/daemonFrames.js';
 import { createHostAdmin } from '../link/hostAdmin.js';
 import { createRequestFrames } from '../link/requestFrames.js';
 import { detach, rows } from '../link/router.js';
-import { handleSendTo, handleSpawn, handleStop } from '../link/spawnRequest.js';
+import { handleSendTo, handleSnooze, handleSpawn, handleStop } from '../link/spawnRequest.js';
 import type { CallRegistry } from '../calls/callRegistry.js';
 import { createVoiceFrames } from '../link/voiceFrames.js';
 import { PadClient } from '../pads.js';
@@ -274,6 +274,7 @@ export function assembleLink(d: LinkDeps) {
       }),
       'patch.send_to': (event, sender) => handleSendTo(event, spawnServices, sender),
       'patch.stop': (event, sender) => handleStop(event, spawnServices, sender),
+      'patch.snooze': (event, sender) => handleSnooze(event, spawnServices, sender),
     },
     hostScoped: {
       ...requestFrames.hostScoped,

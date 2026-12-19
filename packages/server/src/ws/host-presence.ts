@@ -1,7 +1,7 @@
 import { type WireEvent } from '@patch/wire';
 import type { Logger } from 'pino';
 import type { SurfaceConnections } from '../areas/connections.js';
-import type { ChatRegistry } from '../chat-registry.js';
+import type { ChatState } from '../chat-state.js';
 import {
   HostAway,
   type HostAwayKind,
@@ -11,13 +11,13 @@ import {
 import type { HostLink } from '../host-link.js';
 import type { Registry } from '../registry.js';
 import type { CallRelay } from './call-relay.js';
+import type { AwayHost } from '../chat-status.js';
+import { OUTAGE_RELEVANCE_MS } from '../host-group.js';
 import type { ChatStateRelay } from './chat-state.js';
 import type { ChatHistory } from './history.js';
 import type { HostReports } from './host-reports.js';
 import type { TerminalRoutes } from './terminal-routes.js';
 
-/** A chat used within this long before its host went away gets the "was offline" line. */
-const OUTAGE_RELEVANCE_MS = 24 * 60 * 60 * 1000;
 /** A stop sent to a host that answered nothing for this long is not reported as lost. */
 const UNANSWERED_REQUEST_WINDOW_MS = 60_000;
 const UNANSWERED_REQUESTS_KEPT = 50;
@@ -26,15 +26,15 @@ export interface HostPresenceDeps {
   logger: Logger;
   registry: Pick<Registry, 'hostLabel'>;
   hostLink: Pick<HostLink, 'isOnline' | 'onlineHostIds' | 'onHostStatus' | 'sendTo'>;
-  chatRegistry: Pick<
-    ChatRegistry,
-    'setHostAway' | 'midTurnChatIds' | 'chatsTouchedByOutage' | 'hostAwayChanged'
+  chatState: Pick<
+    ChatState,
+    'connect' | 'midTurnChatIds' | 'chatsTouchedByOutage' | 'hostAwayChanged'
   >;
   connections: Pick<SurfaceConnections, 'sendToAll' | 'sendToSurface'>;
   reports: Pick<HostReports, 'registeredHostIds' | 'noteSeen' | 'nameOf'>;
   terminals: Pick<TerminalRoutes, 'armLossTimer' | 'hostReturned' | 'forgetSearchesOn'>;
   history: Pick<ChatHistory, 'forgetRunningOn'>;
-  chatState: Pick<ChatStateRelay, 'broadcast'>;
+  chatRelay: Pick<ChatStateRelay, 'broadcast'>;
   calls: Pick<CallRelay, 'hostDown'>;
   /** Timings of a host going away and returning (tests shorten them). */
   hostAway?: Partial<HostAwayTimers>;
@@ -76,16 +76,22 @@ export class HostPresence {
       hostIds: () => deps.reports.registeredHostIds(),
       announce: (hostId, status, reason) => this.announce(hostId, status, reason),
       lost: (hostId) => this.resolveLost(hostId),
-      away: (hostId, kind) => this.markChatsAway(hostId, kind),
+      away: (hostId, kind) =>
+        void this.markChatsAway(hostId, kind, this.awayNow(hostId)).catch((err) =>
+          deps.logger.error({ err, hostId }, 'host presence: could not mark the host chats away'),
+        ),
     });
+  }
+
+  /** How the host stands now, as a chat's status reads it. */
+  private awayNow(hostId: string): AwayHost | null {
+    const away = this.away.awayOf(hostId);
+    return away && { ...away, hostName: this.deps.registry.hostLabel(hostId) };
   }
 
   start(): void {
     const { deps } = this;
-    deps.chatRegistry.setHostAway((hostId) => {
-      const away = this.away.awayOf(hostId);
-      return away && { ...away, hostName: deps.registry.hostLabel(hostId) };
-    });
+    deps.chatState.connect({ awayOf: (hostId) => this.awayNow(hostId) });
     this.away.start();
     this.unsubscribe = deps.hostLink.onHostStatus((hostId, status) => {
       if (status === 'online') {
@@ -178,25 +184,29 @@ export class HostPresence {
   }
 
   /** The chats of an away host read Host restarting or Host offline (spec/12 § Chat status). */
-  private markChatsAway(hostId: string, kind: HostAwayKind): void {
+  private async markChatsAway(
+    hostId: string,
+    kind: HostAwayKind,
+    away: AwayHost | null,
+  ): Promise<void> {
     const { deps } = this;
     if (kind === 'restarting') {
-      for (const event of deps.chatRegistry.hostAwayChanged(hostId))
-        deps.chatState.broadcast(event);
+      for (const event of await deps.chatState.hostAwayChanged(hostId, away))
+        deps.chatRelay.broadcast(event);
       return;
     }
-    const midTurn = deps.chatRegistry.midTurnChatIds(hostId);
+    const midTurn = deps.chatState.midTurnChatIds(hostId);
     for (const chatId of midTurn) deps.onChatLinkLost?.(chatId);
     const touched = this.outageChats.get(hostId) ?? new Set<string>();
-    for (const chatId of deps.chatRegistry.chatsTouchedByOutage(
+    this.outageChats.set(hostId, touched);
+    for (const chatId of await deps.chatState.chatsTouchedByOutage(
       hostId,
       Date.now() - OUTAGE_RELEVANCE_MS,
     )) {
       touched.add(chatId);
     }
-    this.outageChats.set(hostId, touched);
-    const changed = deps.chatRegistry.hostAwayChanged(hostId);
-    for (const event of changed) deps.chatState.broadcast(event);
+    const changed = await deps.chatState.hostAwayChanged(hostId, away);
+    for (const event of changed) deps.chatRelay.broadcast(event);
     if (changed.length > 0) {
       deps.logger.warn(
         { hostId, chats: changed.length, midTurn },

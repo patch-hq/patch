@@ -16,10 +16,10 @@ const silentLogger = pino({ level: 'silent' });
 
 describe('CronScheduler', () => {
   let dir: string;
-  beforeEach(() => {
+  beforeEach(async () => {
     dir = mkdtempSync(join(tmpdir(), 'patch-cron-'));
   });
-  afterEach(() => {
+  afterEach(async () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
@@ -112,7 +112,7 @@ describe('CronScheduler', () => {
 
     // runs.jsonl populated.
     // The run is written from the host's own answer (spec/08 step 6).
-    hostConfirms(link);
+    await hostConfirms(link);
     const runsLog = readFileSync(join(dir, 'runs', `${job.id}.jsonl`), 'utf8').trim();
     expect(runsLog.length).toBeGreaterThan(0);
     const entry = JSON.parse(runsLog.split('\n')[0]!);
@@ -195,7 +195,7 @@ describe('CronScheduler', () => {
     await tasks.get(job.id)!();
     expect(link.sent.find((s) => s.event.type === 'chat.spawn_request')).toBeUndefined();
     // The run is written from the host's own answer (spec/08 step 6).
-    hostConfirms(link);
+    await hostConfirms(link);
     const log = readFileSync(join(dir, 'runs', `${job.id}.jsonl`), 'utf8').trim();
     expect(JSON.parse(log).status).toBe('filter-rejected');
     scheduler.stop();
@@ -270,7 +270,7 @@ describe('CronScheduler', () => {
     await tasks.get(job.id)!();
     expect(link.sent.find((s) => s.event.type === 'chat.spawn_request')).toBeUndefined();
     // The run is written from the host's own answer (spec/08 step 6).
-    hostConfirms(link);
+    await hostConfirms(link);
     const log = readFileSync(join(dir, 'runs', `${job.id}.jsonl`), 'utf8').trim();
     expect(JSON.parse(log).status).toBe('filter-error');
     scheduler.stop();
@@ -410,7 +410,7 @@ describe('CronScheduler', () => {
     await jobs.close();
   });
 
-  it('a dispatcher.dispatch() throw inside fire() is caught, logged, and recorded as dispatch-error', async () => {
+  it('a await dispatcher.dispatch() throw inside fire() is caught, logged, and recorded as dispatch-error', async () => {
     const jobs = new JobStore({ dataDir: dir, logger: silentLogger, watch: false });
     const link = new InProcessHostLink();
     const dispatcher = new JobDispatcher({
@@ -441,7 +441,7 @@ describe('CronScheduler', () => {
     });
     await tasks.get(job.id)!();
     // The run is written from the host's own answer (spec/08 step 6).
-    hostConfirms(link);
+    await hostConfirms(link);
     const log = readFileSync(join(dir, 'runs', `${job.id}.jsonl`), 'utf8').trim();
     const entry = JSON.parse(log);
     expect(entry.status).toBe('dispatch-error');
@@ -608,7 +608,7 @@ describe('CronScheduler', () => {
     });
     await tasks.get(job.id)!();
     // The run is written from the host's own answer (spec/08 step 6).
-    hostConfirms(link);
+    await hostConfirms(link);
     const log = readFileSync(join(dir, 'runs', `${job.id}.jsonl`), 'utf8').trim();
     const entry = JSON.parse(log);
     expect(entry.status).toBe('ok');
@@ -647,7 +647,7 @@ describe('CronScheduler', () => {
     });
     await tasks.get(job.id)!();
     // The run is written from the host's own answer (spec/08 step 6).
-    hostConfirms(link);
+    await hostConfirms(link);
     const log = readFileSync(join(dir, 'runs', `${job.id}.jsonl`), 'utf8').trim();
     const entry = JSON.parse(log);
     expect(entry.status).toBe('ok');
@@ -687,7 +687,7 @@ describe('CronScheduler', () => {
     });
     await tasks.get(job.id)!();
     // The run is written from the host's own answer (spec/08 step 6).
-    hostConfirms(link);
+    await hostConfirms(link);
     const log = readFileSync(join(dir, 'runs', `${job.id}.jsonl`), 'utf8').trim();
     expect(JSON.parse(log).status).toBe('buffered');
     scheduler.stop();

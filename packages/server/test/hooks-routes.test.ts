@@ -8,6 +8,7 @@ import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
+import { observe } from './helpers/observe.js';
 
 describe('hooks REST routes', () => {
   let dir: string;
@@ -157,7 +158,7 @@ describe('hooks REST routes', () => {
     const { built, jwt, hostLink } = await bootstrap();
     const auth = { authorization: `Bearer ${jwt}` };
     try {
-      built.chatRegistry.observe({
+      await observe(built.chatState, {
         type: 'chat.spawned',
         hostId: 'd1',
         chatId: 'c_real',
@@ -190,7 +191,7 @@ describe('hooks REST routes', () => {
       }
       const req = hookChecks()[0]?.event as { type: string; requestId: string; hookId: string };
       expect(req.type).toBe('hook.check_request');
-      hostLink.emit({
+      await hostLink.emit({
         type: 'hook.check_result',
         requestId: req.requestId,
         hookId: req.hookId,
@@ -215,7 +216,7 @@ describe('hooks REST routes', () => {
     const { built, jwt, hostLink } = await bootstrap();
     const auth = { authorization: `Bearer ${jwt}` };
     try {
-      built.chatRegistry.observe({
+      await observe(built.chatState, {
         type: 'chat.spawned',
         hostId: 'd1',
         chatId: 'c_img',

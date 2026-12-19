@@ -10,7 +10,8 @@ import type { Logger } from 'pino';
 import { serverClose, type ConnectedSurface } from '../../areas/connections.js';
 import type { Registry } from '../../registry.js';
 import { callFrames, type CallFrameDeps } from './calls.js';
-import { chatFrames, queueFrames, type ChatFrameDeps } from './chat.js';
+import { chatFrames, type ChatFrameDeps } from './chat.js';
+import { queueFrames } from './queue.js';
 import { feedFrames, refollowVoiceApp, type FeedFrameDeps } from './feed.js';
 import { hostFrames, type HostFrameDeps } from './hosts.js';
 import { storeFrames, type StoreFrameDeps } from './stores.js';
@@ -120,6 +121,8 @@ export class SurfaceFrames {
       serverClose(conn.socket, CLOSE_MALFORMED_FRAME, 'frame type not valid surface→server');
       return;
     }
-    handler(event as never, conn, slog);
+    void Promise.resolve(handler(event as never, conn, slog)).catch((err: unknown) =>
+      slog.error({ err, type: event.type }, 'ws: handling a surface frame failed'),
+    );
   }
 }

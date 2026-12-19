@@ -12,8 +12,9 @@ import type { SurfaceKind } from '@patch/auth';
 import { lineUp, type ServerMoveRecord } from '@patch/wire';
 import type { SurfaceConnections } from './areas/connections.js';
 import type { ActivityLog } from './activity-log.js';
-import type { ChatLogStore } from './chat-log-store.js';
-import type { ChatRegistry } from './chat-registry.js';
+import type { RecordStore } from './record-store.js';
+import type { Roster } from './roster.js';
+import type { ChatState } from './chat-state.js';
 import type { ComposerDraftStore } from './composer-drafts.js';
 import type { DraftAttachmentStore } from './draft-attachments.js';
 import type { HostAwayTimers } from './host-away.js';
@@ -54,7 +55,7 @@ export interface WsHubDeps {
    * Server-side mirror of chat activity. On host-link loss the hub asks it for
    * the chats that were mid-turn, whose completion will never arrive.
    */
-  chatRegistry: ChatRegistry;
+  chatState: ChatState;
   /**
    * Chat dwell-session log: `patch_activity`'s sessions (spec/06 § Cross-chat
    * toolset). Recorded where every surface's focus and visibility frames pass,
@@ -97,7 +98,8 @@ export interface WsHubDeps {
    * The chat record (spec/01 § Chat record), which answers every history request
    * whether or not the chat's host is online.
    */
-  chatLogStore?: ChatLogStore;
+  records: RecordStore;
+  roster: Roster;
   /** Decides what each host frame becomes in the record (spec/01 § Host outbox). */
   ingest?: HostIngest;
   /** Server-owned new-chat drafts (spec/14 § New chat drafts). */
@@ -155,7 +157,7 @@ export interface WsHubParts {
   reports: HostReports;
   calls: CallRelay;
   hostPresence: HostPresence;
-  chatState: ChatStateRelay;
+  chatRelay: ChatStateRelay;
   hostHello: HostHello;
   /** Take over a newly upgraded socket. */
   connect: (socket: WebSocket, reqId: string, address: string) => void;
@@ -180,7 +182,7 @@ export class WsHub {
   commandCall(
     surface: { surfaceId: string; surfaceKind: string },
     event: import('@patch/wire').CallCommandEvent,
-  ): import('@patch/wire').CallAckEvent {
+  ): Promise<import('@patch/wire').CallAckEvent> {
     return this.parts.calls.command(surface, event);
   }
 
@@ -269,18 +271,18 @@ export class WsHub {
   relayLegacyCallEnd(
     surfaceId: string,
     event: Extract<WireEvent, { type: 'voice.end_call_request' }>,
-  ): void {
-    this.parts.calls.legacyEnd(surfaceId, event);
+  ): Promise<unknown> {
+    return this.parts.calls.legacyEnd(surfaceId, event);
   }
 
   /** Send a `chat.state` the server itself produced to every surface. */
   broadcastChatState(event: Extract<WireEvent, { type: 'chat.state' }>): void {
-    this.parts.chatState.broadcast(event);
+    this.parts.chatRelay.broadcast(event);
   }
 
   /** Relay a Continue to the chat's host, for a chat the server reads as Failed. */
-  forwardContinue(chatId: string, surfaceId: string): boolean {
-    return this.parts.chatState.forwardContinue(chatId, surfaceId);
+  forwardContinue(chatId: string, surfaceId: string): Promise<boolean> {
+    return this.parts.chatRelay.forwardContinue(chatId, surfaceId);
   }
 
   connectedSurfaceIds(): string[] {

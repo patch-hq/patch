@@ -47,6 +47,11 @@ class FakeBlobHost extends InProcessHostLink {
   }
 }
 
+/** The route looks the chat up before it asks, so the clock only starts once the host has been asked. */
+async function untilAsked(link: FakeBlobHost): Promise<void> {
+  while (link.asked.length === 0) await new Promise((resolve) => setImmediate(resolve));
+}
+
 describe('blob routes', () => {
   let dir: string;
   beforeEach(() => {
@@ -66,7 +71,8 @@ describe('blob routes', () => {
     registry.setDaemonKey({ hostId: 'd1', publicKey: user.publicKey, issuedAt: 1 });
     const built = await buildAll({ logger: false, registry, hostLink: link });
     if (opts.withChat !== false) {
-      link.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/tmp/chat' });
+      await link.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/tmp/chat' });
+      await built.chatState.settled();
     }
     return built;
   }
@@ -217,10 +223,11 @@ describe('blob routes', () => {
   });
 
   it('a host that never answers is a 504, not a hung request', async () => {
-    vi.useFakeTimers();
     const link = new FakeBlobHost(() => null);
     const built = await boot(link);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const pending = built.app.inject({ method: 'GET', url: `/api/chats/c1/blob/${SHA}` });
+    await untilAsked(link);
     await vi.advanceTimersByTimeAsync(BLOB_TIMEOUT_MS + 1);
     const res = await pending;
     expect(res.statusCode).toBe(504);
@@ -228,10 +235,11 @@ describe('blob routes', () => {
   });
 
   it('ignores an answer from a host that was not asked', async () => {
-    vi.useFakeTimers();
     const link = new FakeBlobHost(() => ({ ok: true, data: 'AA==' }), 'someone-else');
     const built = await boot(link);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const pending = built.app.inject({ method: 'GET', url: `/api/chats/c1/blob/${SHA}` });
+    await untilAsked(link);
     await vi.advanceTimersByTimeAsync(BLOB_TIMEOUT_MS + 1);
     const res = await pending;
     expect(res.statusCode).toBe(504);
@@ -241,8 +249,8 @@ describe('blob routes', () => {
     const link = new FakeBlobHost(() => null);
     const built = await boot(link);
     try {
-      const body = [{ type: 'text', text: 'y'.repeat(9_000) }];
-      link.emit({
+      const body = [{ type: 'text', text: 'y'.repeat(70_000) }];
+      await link.emit({
         type: 'chat.tool_result',
         chatId: 'c1',
         callId: 'k1',
@@ -250,12 +258,16 @@ describe('blob routes', () => {
         result: body,
         seq: 1,
       } as WireEvent);
-      const held = built.chatLogStore.read('c1', -1)[0] as { result: { $blob: string } };
+      const [held] = await vi.waitFor(async () => {
+        const { entries } = await built.store.records.page('c1', { limit: 5 });
+        expect(entries).toHaveLength(1);
+        return entries as unknown as Array<{ result: { $blob: string } }>;
+      });
       link.setStatus('offline'); // the host goes away
 
       const res = await built.app.inject({
         method: 'GET',
-        url: `/api/chats/c1/blob/${held.result.$blob}`,
+        url: `/api/chats/c1/blob/${held!.result.$blob}`,
       });
       expect(res.statusCode).toBe(200);
       expect(res.headers['cache-control']).toContain('immutable');

@@ -17,7 +17,7 @@ import type { Logger } from 'pino';
 import type { WireEvent } from '@patch/wire';
 import { goalSetOpen, isReservedSpecialThread, isTransientChatError } from '@patch/wire';
 import type { Job } from '../jobs/types.js';
-import type { ChatRegistry } from '../chat-registry.js';
+import type { ChatState } from '../chat-state.js';
 import type { NotificationRouter } from './router.js';
 import { turnPhase, type TurnPhase } from '../chat-status.js';
 
@@ -52,7 +52,8 @@ export interface ChatCompletionBatchGate {
 }
 
 export interface ChatCompletionNotifierDeps {
-  chats: ChatRegistry;
+  /** The chat of the frame being observed, which ingest has just opened. */
+  chats: Pick<ChatState, 'held'>;
   router: NotificationRouter;
   logger: Pick<Logger, 'info' | 'warn'>;
   jobs?: ChatCompletionJobGate;
@@ -181,7 +182,7 @@ export class ChatCompletionNotifier {
     // Absent `backgroundTasks` is not a count, so it holds nothing back.
     if (!this.owed.has(chatId)) return;
     const goalSet =
-      event.goalSet !== undefined ? event.goalSet : (this.deps.chats.get(chatId)?.goalSet ?? null);
+      event.goalSet !== undefined ? event.goalSet : (this.deps.chats.held(chatId)?.goalSet ?? null);
     if ((event.backgroundTasks ?? 0) > 0 || goalSetOpen(goalSet)) return;
     this.owed.delete(chatId);
 
@@ -190,7 +191,7 @@ export class ChatCompletionNotifier {
     // than being news of its own.
     if (isReservedSpecialThread(chatId)) return;
 
-    const chat = this.deps.chats.get(chatId);
+    const chat = this.deps.chats.held(chatId);
     const status = event.status ?? chat?.status ?? 'active';
     if (status !== 'active') return this.skip(chatId, `chat is ${status}`);
     if (this.quietReason(event)) return;
@@ -248,7 +249,7 @@ export class ChatCompletionNotifier {
     if (event.stoppedBy !== undefined) return;
     if (isReservedSpecialThread(chatId)) return;
 
-    const chat = this.deps.chats.get(chatId);
+    const chat = this.deps.chats.held(chatId);
     // `errored` is itself a status some failures persist (session gone, mode
     // downgraded), so only the statuses that mean "not in the list" skip here.
     const status = event.status ?? chat?.status ?? 'active';
@@ -285,7 +286,7 @@ export class ChatCompletionNotifier {
   private quietReason(event: Extract<WireEvent, { type: 'chat.state' }>): string | undefined {
     const chatId = event.chatId;
     const reason =
-      (event.hidden ?? this.deps.chats.get(chatId)?.hidden ?? false)
+      (event.hidden ?? this.deps.chats.held(chatId)?.hidden ?? false)
         ? 'chat is hidden'
         : event.turnSpokenInCall === true
           ? 'the user heard this turn in a call'

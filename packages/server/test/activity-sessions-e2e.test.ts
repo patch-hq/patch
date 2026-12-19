@@ -14,6 +14,7 @@ import type { PatchActivityReadRequestEvent, WireEvent } from '@patch/wire';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
+import { observe } from './helpers/observe.js';
 
 let dir: string;
 beforeEach(() => {
@@ -79,7 +80,7 @@ describe('dwell sessions end-to-end (real WS surface → GET /api/activity)', ()
   it('reports a session for a chat the mirror knows, from real focus + foreground/background frames', async () => {
     const { built, client, getSessions } = await setup();
     try {
-      built.chatRegistry.observe({
+      await observe(built.chatState, {
         type: 'chat.spawned',
         chatId: 'chat-known-1',
         hostId: 'host-e2e',
@@ -115,7 +116,7 @@ describe('dwell sessions end-to-end (real WS surface → GET /api/activity)', ()
   it('focused but never foregrounded is not a session', async () => {
     const { built, client, getSessions } = await setup();
     try {
-      built.chatRegistry.observe({
+      await observe(built.chatState, {
         type: 'chat.spawned',
         chatId: 'chat-bg',
         hostId: 'host-e2e',

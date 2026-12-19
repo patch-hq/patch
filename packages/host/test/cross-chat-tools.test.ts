@@ -547,6 +547,50 @@ describe('UDS internal endpoints — patch_stop', () => {
   });
 });
 
+describe('UDS internal endpoints — patch_snooze', () => {
+  it('passes the time through the server as ms and null as an unsnooze', async () => {
+    const { daemon, jobs } = setup();
+    const snoozeViaServer = vi.fn(async () => undefined);
+    const app = await buildControl(
+      testControlDeps({ localKey: LOCAL_KEY, daemon, jobs, snoozeViaServer }),
+    );
+    try {
+      const until = '2026-12-27T09:00:00+00:00';
+      for (const body of [until, null]) {
+        const res = await app.inject({
+          method: 'POST',
+          url: '/internal/snooze/remote-chat',
+          headers: AUTH,
+          payload: { callerChatId: 'caller', until: body },
+        });
+        expect(res.statusCode).toBe(200);
+      }
+      expect(snoozeViaServer.mock.calls).toEqual([
+        [{ sourceChatId: 'caller', targetChatId: 'remote-chat', snoozedUntil: Date.parse(until) }],
+        [{ sourceChatId: 'caller', targetChatId: 'remote-chat', snoozedUntil: null }],
+      ]);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('rejects a time with no offset rather than guessing a zone', async () => {
+    const { daemon, jobs } = setup();
+    const app = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon, jobs }));
+    try {
+      const res = await app.inject({
+        method: 'POST',
+        url: '/internal/snooze/remote-chat',
+        headers: AUTH,
+        payload: { callerChatId: 'caller', until: '2026-12-27T09:00:00' },
+      });
+      expect(res.statusCode).toBe(400);
+    } finally {
+      await app.close();
+    }
+  });
+});
+
 describe('UDS internal endpoints — patch_stop answers the server gives', () => {
   it('goes through the server whichever host owns the chat', async () => {
     const { daemon, jobs } = setup();

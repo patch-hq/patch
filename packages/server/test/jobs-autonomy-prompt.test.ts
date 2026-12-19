@@ -26,10 +26,10 @@ const ACTION = { type: 'spawn', hostId: 'd1', folder: '/work', prompt: 'go' } as
 
 describe('job autonomy prompt', () => {
   let dir: string;
-  beforeEach(() => {
+  beforeEach(async () => {
     dir = mkdtempSync(join(tmpdir(), 'patch-autonomy-'));
   });
-  afterEach(() => {
+  afterEach(async () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
@@ -225,7 +225,10 @@ describe('job autonomy prompt', () => {
     }
 
     /** The autonomy prompt each spawn was sent with, as the host frames it in front of the job's words. */
-    function fire(jobs: Job[], accountPrompt: () => string): Array<string | undefined> {
+    async function fire(
+      jobs: Job[],
+      accountPrompt: () => string,
+    ): Promise<Array<string | undefined>> {
       const link = new InProcessHostLink();
       let n = 0;
       const disp = new JobDispatcher({
@@ -237,7 +240,7 @@ describe('job autonomy prompt', () => {
         autonomyPrompt: accountPrompt,
       });
       try {
-        for (const job of jobs) disp.dispatch(job, { firedAt: '1' }, 'cron');
+        for (const job of jobs) await disp.dispatch(job, { firedAt: '1' }, 'cron');
         return link.sent.flatMap((s) =>
           s.event.type === 'chat.spawn_request' && s.event.source?.kind === 'job'
             ? [s.event.source.autonomy]
@@ -248,7 +251,7 @@ describe('job autonomy prompt', () => {
       }
     }
 
-    it("is sent as the source's autonomy, not written into the job's words", () => {
+    it("is sent as the source's autonomy, not written into the job's words", async () => {
       const link = new InProcessHostLink();
       const disp = new JobDispatcher({
         dataDir: dir,
@@ -259,7 +262,7 @@ describe('job autonomy prompt', () => {
         autonomyPrompt: () => DEFAULT_JOB_AUTONOMY_PROMPT,
       });
       try {
-        disp.dispatch(makeJob(), { firedAt: '1' }, 'cron');
+        await disp.dispatch(makeJob(), { firedAt: '1' }, 'cron');
         const sent = link.sent.find((s) => s.event.type === 'chat.spawn_request')?.event;
         expect(sent).toMatchObject({
           prompt: 'go',
@@ -270,19 +273,21 @@ describe('job autonomy prompt', () => {
       }
     });
 
-    it("is the ACCOUNT prompt for an uncustomised job, and the job's own override when it has one", () => {
-      expect(fire([makeJob(), makeJob({ autonomyPrompt: 'Mine.' })], () => 'House rule.')).toEqual([
-        'House rule.',
-        'Mine.',
-      ]);
+    it("is the ACCOUNT prompt for an uncustomised job, and the job's own override when it has one", async () => {
+      expect(
+        await fire([makeJob(), makeJob({ autonomyPrompt: 'Mine.' })], () => 'House rule.'),
+      ).toEqual(['House rule.', 'Mine.']);
     });
 
-    it('an edit to the account prompt reaches the NEXT fire of an uncustomised job', () => {
+    it('an edit to the account prompt reaches the NEXT fire of an uncustomised job', async () => {
       let account = 'First rule.';
       const job = makeJob();
-      const first = fire([job], () => account);
+      const first = await fire([job], () => account);
       account = 'Second rule.';
-      expect([...first, ...fire([job], () => account)]).toEqual(['First rule.', 'Second rule.']);
+      expect([...first, ...(await fire([job], () => account))]).toEqual([
+        'First rule.',
+        'Second rule.',
+      ]);
     });
   });
 });

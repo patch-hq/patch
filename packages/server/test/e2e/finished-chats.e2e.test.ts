@@ -29,7 +29,7 @@ describe('e2e: finished chats → the Manager', () => {
     const jwt = await h.mintSurface('srf-finished');
     const harness = h;
     await until(
-      () => harness.built.chatRegistry.get('thread_manager') !== undefined,
+      async () => (await harness.built.chatState.open('thread_manager')) !== undefined,
       5000,
       'Manager known to the server',
     );

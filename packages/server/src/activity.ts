@@ -2,7 +2,7 @@
 //
 // There is no activity store: a user message is a `chat.message` event with
 // role 'user' in the chat's record, and the server holds every chat's record
-// (`chat-log-store.ts`). So `patch_activity` reads the record and joins it
+// (`record-store.ts`). So `patch_activity` reads the record and joins it
 // against the chat index for name/host/folder. No host is asked, so a chat on
 // an offline host is answered for like any other.
 //
@@ -11,8 +11,10 @@
 
 import type { ActivityChatSession, ActivityMessage } from '@patch/wire';
 import type { ActivityLog } from './activity-log.js';
-import type { ChatLogStore } from './chat-log-store.js';
-import type { ChatRegistry } from './chat-registry.js';
+import type { ChatSummary } from './chat-summary.js';
+import type { UserMessageRow } from './record-activity.js';
+import type { RecordStore } from './record-store.js';
+import type { Roster } from './roster.js';
 
 /** How far back a single `patch_activity` call may reach. Declared in code per spec/06. */
 export const ACTIVITY_MAX_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
@@ -49,20 +51,54 @@ export interface ActivityReader {
   query(q: ActivityQuery): Promise<ActivityResult>;
 }
 
+/** Rows read from the record per call while a page is being filled. */
+const READ_PAGE = 500;
+
 export function createActivityReader(deps: {
-  chatLogStore: ChatLogStore;
-  chatRegistry: ChatRegistry;
+  records: Pick<RecordStore, 'userMessages'>;
+  roster: Pick<Roster, 'get'>;
   /** Where dwell sessions are recorded; without one, asking for them fails. */
   log?: ActivityLog;
   now?: () => number;
 }): ActivityReader {
-  const { chatLogStore, chatRegistry, log } = deps;
+  const { records, roster, log } = deps;
   const now = deps.now ?? Date.now;
 
+  /** Chats looked up so far by this call: a page names few chats, many times. */
+  const chatsFor = (): ((chatId: string) => Promise<ChatSummary | undefined>) => {
+    const seen = new Map<string, Promise<ChatSummary | undefined>>();
+    return (chatId) => {
+      if (!seen.has(chatId)) seen.set(chatId, roster.get(chatId));
+      return seen.get(chatId)!;
+    };
+  };
+
+  /** User messages from `since` to `until`, oldest first: at least `want` of them, unless there are fewer. */
+  const readMessages = async (
+    since: number,
+    until: number,
+    want: number,
+  ): Promise<UserMessageRow[]> => {
+    const rows: UserMessageRow[] = [];
+    let after: { ts: number; row: number } | undefined;
+    do {
+      const page = await records.userMessages({
+        since,
+        until,
+        limit: READ_PAGE,
+        ...(after ? { after } : {}),
+      });
+      rows.push(...page.rows);
+      after = page.next ?? undefined;
+    } while (after !== undefined && rows.length < want);
+    return rows;
+  };
+
   /** Dwell sessions joined against the chat mirror; a chat it no longer knows is dropped. */
-  const sessionsFor = (
+  const sessionsFor = async (
     q: ActivityQuery,
-  ): Pick<ActivityResult, 'chatSessions' | 'sessionsTruncated' | 'nextSessionsCursor'> => {
+  ): Promise<Pick<ActivityResult, 'chatSessions' | 'sessionsTruncated' | 'nextSessionsCursor'>> => {
+    const chatOf = chatsFor();
     const r = log!.querySessions({
       since: q.since,
       until: q.until,
@@ -71,7 +107,7 @@ export function createActivityReader(deps: {
     });
     const chatSessions: ActivityChatSession[] = [];
     for (const s of r.chatSessions) {
-      const chat = chatRegistry.get(s.chatId);
+      const chat = await chatOf(s.chatId);
       if (!chat) continue;
       chatSessions.push({
         chatId: s.chatId,
@@ -105,7 +141,7 @@ export function createActivityReader(deps: {
       );
       const from = q.messagesCursor !== undefined ? Math.max(q.messagesCursor, since) : since;
 
-      const all = chatLogStore.userMessages(from, until);
+      const all = await readMessages(from, until, limit + 1);
       const truncated = all.length > limit;
       let page = all.slice(0, limit);
       // The cursor is a timestamp and the read takes `ts >= since`, so a page must
@@ -121,7 +157,7 @@ export function createActivityReader(deps: {
         } else if (runStart === 0) {
           // The run fills the page, so ending before it would never move on:
           // read that instant in full and return all of it.
-          page = all.filter((m) => m.ts === runTs);
+          page = await readMessages(runTs, runTs, Infinity);
           nextMessagesCursor = runTs + 1;
         } else {
           // `+1`: the next page must not re-include the last message returned.
@@ -130,8 +166,9 @@ export function createActivityReader(deps: {
       }
 
       const messages: ActivityMessage[] = [];
+      const chatOf = chatsFor();
       for (const m of page) {
-        const chat = chatRegistry.get(m.chatId);
+        const chat = await chatOf(m.chatId);
         // A chat the mirror no longer knows has no host to attribute it to.
         if (!chat) continue;
         messages.push({
@@ -144,7 +181,7 @@ export function createActivityReader(deps: {
           ...(m.kind !== undefined ? { kind: m.kind } : {}),
         });
       }
-      const sessions = wantSessions ? sessionsFor(q) : undefined;
+      const sessions = wantSessions ? await sessionsFor(q) : undefined;
       return {
         messages,
         messagesTruncated: truncated,

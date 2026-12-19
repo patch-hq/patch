@@ -95,14 +95,14 @@ function readRuns(dir: string): RunLogEntry[] {
 
 describe('job concurrency gate', () => {
   let dir: string;
-  beforeEach(() => {
+  beforeEach(async () => {
     dir = mkdtempSync(join(tmpdir(), 'patch-conc-'));
   });
-  afterEach(() => {
+  afterEach(async () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  it('a job with no concurrency dispatches every fire, exactly as before', () => {
+  it('a job with no concurrency dispatches every fire, exactly as before', async () => {
     const link = new InProcessHostLink();
     const disp = new JobDispatcher({
       dataDir: dir,
@@ -113,7 +113,7 @@ describe('job concurrency gate', () => {
     });
     const job = makeJob();
     for (let i = 0; i < 5; i++) {
-      expect(disp.dispatch(job, { n: i }, 'webhook').status).toBe('sent');
+      expect((await disp.dispatch(job, { n: i }, 'webhook')).status).toBe('sent');
     }
     expect(spawnedChatIds(link)).toHaveLength(5);
     // No gate in play → no queue files, no slot files, nothing new on disk.
@@ -122,7 +122,7 @@ describe('job concurrency gate', () => {
     disp.close();
   });
 
-  it('concurrency 1 → the second fire queues instead of sending', () => {
+  it('concurrency 1 → the second fire queues instead of sending', async () => {
     const link = new InProcessHostLink();
     const disp = new JobDispatcher({
       dataDir: dir,
@@ -132,8 +132,8 @@ describe('job concurrency gate', () => {
       idGenerator: seqIds(),
     });
     const job = makeJob({ concurrency: 1 });
-    expect(disp.dispatch(job, { n: 1 }, 'webhook').status).toBe('sent');
-    expect(disp.dispatch(job, { n: 2 }, 'webhook').status).toBe('queued');
+    expect((await disp.dispatch(job, { n: 1 }, 'webhook')).status).toBe('sent');
+    expect((await disp.dispatch(job, { n: 2 }, 'webhook')).status).toBe('queued');
     expect(spawnedChatIds(link)).toHaveLength(1);
     expect(disp.counts(JOB_ID)).toEqual({ inFlight: 1, queued: 1 });
     // The wait is visible in the job's own history.
@@ -141,7 +141,7 @@ describe('job concurrency gate', () => {
     disp.close();
   });
 
-  it('removing the limit releases the fires already queued, ahead of the next fire', () => {
+  it('removing the limit releases the fires already queued, ahead of the next fire', async () => {
     const link = new InProcessHostLink();
     const disp = new JobDispatcher({
       dataDir: dir,
@@ -151,15 +151,16 @@ describe('job concurrency gate', () => {
       idGenerator: seqIds(),
     });
     const limited = makeJob({ concurrency: 1 });
-    expect(disp.dispatch(limited, { n: 1 }, 'webhook').status).toBe('sent');
-    expect(disp.dispatch(limited, { n: 2 }, 'webhook').status).toBe('queued');
-    expect(disp.dispatch(limited, { n: 3 }, 'webhook').status).toBe('queued');
+    expect((await disp.dispatch(limited, { n: 1 }, 'webhook')).status).toBe('sent');
+    expect((await disp.dispatch(limited, { n: 2 }, 'webhook')).status).toBe('queued');
+    expect((await disp.dispatch(limited, { n: 3 }, 'webhook')).status).toBe('queued');
     expect(spawnedChatIds(link)).toHaveLength(1);
 
     // The limit comes off the job; the next fire must not strand the two
     // waiting behind a slot release that can no longer happen.
     const unlimited = makeJob();
-    expect(disp.dispatch(unlimited, { n: 4 }, 'webhook').status).toBe('sent');
+    expect((await disp.dispatch(unlimited, { n: 4 }, 'webhook')).status).toBe('sent');
+    await disp.settled();
     expect(spawnedChatIds(link)).toHaveLength(4);
     expect(disp.counts(JOB_ID).queued).toBe(0);
     disp.close();
@@ -167,7 +168,7 @@ describe('job concurrency gate', () => {
 
   // `counts` says how many; the job page has to say WHICH — spec/08 §
   // Concurrency.
-  it('queue() lists the in-flight fires oldest-first and the waiting fires in release order', () => {
+  it('queue() lists the in-flight fires oldest-first and the waiting fires in release order', async () => {
     const link = new InProcessHostLink();
     const disp = new JobDispatcher({
       dataDir: dir,
@@ -181,7 +182,7 @@ describe('job concurrency gate', () => {
     // its limit.
     expect(disp.queue(JOB_ID)).toEqual({ concurrency: null, inFlight: [], queued: [] });
 
-    for (let n = 0; n < 4; n++) disp.dispatch(job, { n }, 'webhook');
+    for (let n = 0; n < 4; n++) await disp.dispatch(job, { n }, 'webhook');
 
     const view = disp.queue(JOB_ID);
     expect(view.concurrency).toBe(2);
@@ -216,15 +217,15 @@ describe('job concurrency gate', () => {
 
     // Another job's fires never appear in this one's queue.
     const other = makeJob({ id: 'j_00000000000000000000000099', concurrency: 1 });
-    disp.dispatch(other, { n: 0 }, 'webhook');
-    disp.dispatch(other, { n: 1 }, 'webhook');
+    await disp.dispatch(other, { n: 0 }, 'webhook');
+    await disp.dispatch(other, { n: 1 }, 'webhook');
     const after = disp.queue(JOB_ID);
     expect(after.inFlight.map((e) => e.chatId)).toEqual(view.inFlight.map((e) => e.chatId));
     expect(after.queued.map((e) => e.fireId)).toEqual(view.queued.map((e) => e.fireId));
     disp.close();
   });
 
-  it('queue() follows the drain: a released fire moves from waiting to in flight', () => {
+  it('queue() follows the drain: a released fire moves from waiting to in flight', async () => {
     const link = new InProcessHostLink();
     const disp = new JobDispatcher({
       dataDir: dir,
@@ -234,8 +235,8 @@ describe('job concurrency gate', () => {
       idGenerator: seqIds(),
     });
     const job = makeJob({ concurrency: 1 });
-    disp.dispatch(job, { n: 1 }, 'webhook');
-    disp.dispatch(job, { n: 2 }, 'webhook');
+    await disp.dispatch(job, { n: 1 }, 'webhook');
+    await disp.dispatch(job, { n: 2 }, 'webhook');
     const before = disp.queue(JOB_ID);
     const first = before.inFlight[0]!.chatId;
     expect(before.queued).toHaveLength(1);
@@ -243,17 +244,18 @@ describe('job concurrency gate', () => {
 
     // The first works and then stops, which frees its slot and drains the
     // second into it.
-    link.emit(spawnedEvent(first));
-    link.emit(stateEvent(first, 'running'));
-    link.emit(stateEvent(first, 'idle'));
+    await link.emit(spawnedEvent(first));
+    await link.emit(stateEvent(first, 'running'));
+    await link.emit(stateEvent(first, 'idle'));
 
+    await disp.settled();
     const view = disp.queue(JOB_ID);
     expect(view.queued).toEqual([]);
     expect(view.inFlight.map((e) => e.chatId)).toEqual([waiting]);
     disp.close();
   });
 
-  it('a keyed ensure update reaches the chat already working that subject, instead of queueing behind it', () => {
+  it('a keyed ensure update reaches the chat already working that subject, instead of queueing behind it', async () => {
     const link = new InProcessHostLink();
     const disp = new JobDispatcher({
       dataDir: dir,
@@ -274,12 +276,12 @@ describe('job concurrency gate', () => {
     });
 
     // Task A arrives and takes the job's only slot.
-    expect(disp.dispatch(job, { id: 'taskA' }, 'webhook').status).toBe('sent');
+    expect((await disp.dispatch(job, { id: 'taskA' }, 'webhook')).status).toBe('sent');
     expect(disp.counts(JOB_ID)).toEqual({ inFlight: 1, queued: 0 });
 
     // An EDIT to task A must land NOW. Queueing it would make the correction
     // wait for the very run it is correcting — the case this keying exists for.
-    expect(disp.dispatch(job, { id: 'taskA' }, 'webhook').status).toBe('sent');
+    expect((await disp.dispatch(job, { id: 'taskA' }, 'webhook')).status).toBe('sent');
     const inputs = link.sent.filter((s) => s.event.type === 'chat.input');
     expect(inputs).toHaveLength(1);
     if (inputs[0]?.event.type === 'chat.input') {
@@ -290,12 +292,12 @@ describe('job concurrency gate', () => {
 
     // A DIFFERENT task has its own limit: one task's long chat must not hold
     // up every other task.
-    expect(disp.dispatch(job, { id: 'taskB' }, 'webhook').status).toBe('sent');
+    expect((await disp.dispatch(job, { id: 'taskB' }, 'webhook')).status).toBe('sent');
     expect(disp.counts(JOB_ID)).toEqual({ inFlight: 2, queued: 0 });
     disp.close();
   });
 
-  it('releases the slot when the chat goes idle after working, and drains the queue', () => {
+  it('releases the slot when the chat goes idle after working, and drains the queue', async () => {
     const link = new InProcessHostLink();
     const disp = new JobDispatcher({
       dataDir: dir,
@@ -305,21 +307,22 @@ describe('job concurrency gate', () => {
       idGenerator: seqIds(),
     });
     const job = makeJob({ concurrency: 1 });
-    disp.dispatch(job, { n: 1 }, 'webhook');
-    disp.dispatch(job, { n: 2 }, 'webhook');
+    await disp.dispatch(job, { n: 1 }, 'webhook');
+    await disp.dispatch(job, { n: 2 }, 'webhook');
     const first = spawnedChatIds(link)[0] as string;
 
-    link.emit(spawnedEvent(first));
-    link.emit(stateEvent(first, 'running'));
+    await link.emit(spawnedEvent(first));
+    await link.emit(stateEvent(first, 'running'));
     expect(spawnedChatIds(link)).toHaveLength(1); // still held
 
-    link.emit(stateEvent(first, 'idle'));
+    await link.emit(stateEvent(first, 'idle'));
+    await disp.settled();
     expect(spawnedChatIds(link)).toHaveLength(2); // drained
     expect(disp.counts(JOB_ID)).toEqual({ inFlight: 1, queued: 0 });
     disp.close();
   });
 
-  it('does NOT release the slot on the idle a chat reports before it has run', () => {
+  it('does NOT release the slot on the idle a chat reports before it has run', async () => {
     const link = new InProcessHostLink();
     const disp = new JobDispatcher({
       dataDir: dir,
@@ -329,22 +332,22 @@ describe('job concurrency gate', () => {
       idGenerator: seqIds(),
     });
     const job = makeJob({ concurrency: 1 });
-    disp.dispatch(job, { n: 1 }, 'webhook');
-    disp.dispatch(job, { n: 2 }, 'webhook');
+    await disp.dispatch(job, { n: 1 }, 'webhook');
+    await disp.dispatch(job, { n: 2 }, 'webhook');
     const first = spawnedChatIds(link)[0] as string;
 
     // The mirror seeds a freshly-spawned chat as idle. If that released the
     // slot, the limit would never hold anything back.
-    link.emit(spawnedEvent(first));
-    link.emit(stateEvent(first, 'idle'));
-    link.emit(stateEvent(first, 'idle'));
+    await link.emit(spawnedEvent(first));
+    await link.emit(stateEvent(first, 'idle'));
+    await link.emit(stateEvent(first, 'idle'));
 
     expect(spawnedChatIds(link)).toHaveLength(1);
     expect(disp.counts(JOB_ID)).toEqual({ inFlight: 1, queued: 1 });
     disp.close();
   });
 
-  it('drains in FIFO order', () => {
+  it('drains in FIFO order', async () => {
     const link = new InProcessHostLink();
     const disp = new JobDispatcher({
       dataDir: dir,
@@ -358,7 +361,7 @@ describe('job concurrency gate', () => {
       })(),
     });
     const job = makeJob({ concurrency: 1 });
-    for (let i = 1; i <= 4; i++) disp.dispatch(job, { n: i }, 'webhook');
+    for (let i = 1; i <= 4; i++) await disp.dispatch(job, { n: i }, 'webhook');
     expect(disp.counts(JOB_ID)).toEqual({ inFlight: 1, queued: 3 });
 
     // Each completed chat releases exactly one queued fire, oldest first.
@@ -366,18 +369,20 @@ describe('job concurrency gate', () => {
     for (let i = 0; i < 4; i++) {
       const current = spawnedChatIds(link)[i] as string;
       order.push(current);
-      link.emit(spawnedEvent(current));
-      link.emit(stateEvent(current, 'running'));
-      link.emit(stateEvent(current, 'idle'));
+      await link.emit(spawnedEvent(current));
+      await link.emit(stateEvent(current, 'running'));
+      await link.emit(stateEvent(current, 'idle'));
+      await disp.settled();
     }
     // Ids are allocated in fire order, so a FIFO drain sends them in that order.
     expect(order).toEqual([...order].sort());
+    await disp.settled();
     expect(spawnedChatIds(link)).toHaveLength(4);
     expect(disp.counts(JOB_ID)).toEqual({ inFlight: 0, queued: 0 });
     disp.close();
   });
 
-  it('releases a wedged slot after the bounded wait and records it loudly', () => {
+  it('releases a wedged slot after the bounded wait and records it loudly', async () => {
     vi.useFakeTimers();
     const errors: string[] = [];
     const logger = {
@@ -396,14 +401,15 @@ describe('job concurrency gate', () => {
       slotTimeoutMs: 60_000,
     });
     const job = makeJob({ concurrency: 1 });
-    disp.dispatch(job, { n: 1 }, 'webhook');
-    disp.dispatch(job, { n: 2 }, 'webhook');
+    await disp.dispatch(job, { n: 1 }, 'webhook');
+    await disp.dispatch(job, { n: 2 }, 'webhook');
     // The chat starts working and then dies without ever reporting idle.
     const first = spawnedChatIds(link)[0] as string;
-    link.emit(spawnedEvent(first));
-    link.emit(stateEvent(first, 'running'));
+    await link.emit(spawnedEvent(first));
+    await link.emit(stateEvent(first, 'running'));
 
     vi.advanceTimersByTime(60_001);
+    await disp.settled();
 
     expect(spawnedChatIds(link)).toHaveLength(2); // queue moved on
     expect(readRuns(dir).some((r) => r.status === 'slot-timeout')).toBe(true);
@@ -412,7 +418,7 @@ describe('job concurrency gate', () => {
     vi.useRealTimers();
   });
 
-  it("a job's own timeoutMinutes bounds its slot and stops the chat", () => {
+  it("a job's own timeoutMinutes bounds its slot and stops the chat", async () => {
     vi.useFakeTimers();
     const link = new InProcessHostLink();
     const disp = new JobDispatcher({
@@ -430,15 +436,16 @@ describe('job concurrency gate', () => {
       return origSend(surfaceId, ev);
     }) as typeof link.send;
     const job = makeJob({ concurrency: 1, timeoutMinutes: 10 });
-    disp.dispatch(job, { n: 1 }, 'webhook');
-    disp.dispatch(job, { n: 2 }, 'webhook');
+    await disp.dispatch(job, { n: 1 }, 'webhook');
+    await disp.dispatch(job, { n: 2 }, 'webhook');
     const first = spawnedChatIds(link)[0] as string;
-    link.emit(spawnedEvent(first));
-    link.emit(stateEvent(first, 'running'));
+    await link.emit(spawnedEvent(first));
+    await link.emit(stateEvent(first, 'running'));
 
     vi.advanceTimersByTime(10 * 60_000 - 1);
     expect(spawnedChatIds(link)).toHaveLength(1);
     vi.advanceTimersByTime(2);
+    await disp.settled();
 
     expect(spawnedChatIds(link)).toHaveLength(2);
     expect(sent).toContainEqual({ type: 'chat.stop_request', chatId: first });
@@ -448,7 +455,7 @@ describe('job concurrency gate', () => {
     vi.useRealTimers();
   });
 
-  it('never refuses a fire, even well past the old cap — a fire waits, it is never refused', () => {
+  it('never refuses a fire, even well past the old cap — a fire waits, it is never refused', async () => {
     const link = new InProcessHostLink();
     const disp = new JobDispatcher({
       dataDir: dir,
@@ -462,7 +469,7 @@ describe('job concurrency gate', () => {
     // DEFAULT_QUEUE_CAP_PER_JOB of 100, which used to refuse the 101st.
     const statuses: string[] = [];
     for (let n = 1; n <= 102; n++) {
-      statuses.push(disp.dispatch(job, { n }, 'webhook').status);
+      statuses.push((await disp.dispatch(job, { n }, 'webhook')).status);
     }
 
     expect(statuses[0]).toBe('sent');
@@ -477,7 +484,7 @@ describe('job concurrency gate', () => {
     disp.close();
   });
 
-  it('a queued fire survives a restart and still runs', () => {
+  it('a queued fire survives a restart and still runs', async () => {
     const link = new InProcessHostLink();
     const first = new JobDispatcher({
       dataDir: dir,
@@ -487,8 +494,8 @@ describe('job concurrency gate', () => {
       idGenerator: seqIds(),
     });
     const job = makeJob({ concurrency: 1 });
-    first.dispatch(job, { n: 1 }, 'webhook');
-    first.dispatch(job, { n: 2 }, 'webhook');
+    await first.dispatch(job, { n: 1 }, 'webhook');
+    await first.dispatch(job, { n: 2 }, 'webhook');
     const heldChat = spawnedChatIds(link)[0] as string;
     first.close();
 
@@ -514,6 +521,7 @@ describe('job concurrency gate', () => {
     // When that chat finally finishes, the queued fire runs.
     link2.emit(stateEvent(heldChat, 'running'));
     link2.emit(stateEvent(heldChat, 'idle'));
+    await second.settled();
     expect(spawnedChatIds(link2)).toHaveLength(1);
     second.close();
   });
@@ -522,7 +530,7 @@ describe('job concurrency gate', () => {
   // only as hosts report in — so a chat that is still mid-run looks exactly
   // like a chat that is gone. Freeing the slot on that read is what drained
   // the queue on prod and put two builds in one working tree.
-  it('a restart with an empty chat mirror does not dispatch on top of a running chat', () => {
+  it('a restart with an empty chat mirror does not dispatch on top of a running chat', async () => {
     const link = new InProcessHostLink();
     const first = new JobDispatcher({
       dataDir: dir,
@@ -532,8 +540,8 @@ describe('job concurrency gate', () => {
       idGenerator: seqIds(),
     });
     const job = makeJob({ concurrency: 1 });
-    expect(first.dispatch(job, { n: 1 }, 'webhook').status).toBe('sent');
-    expect(first.dispatch(job, { n: 2 }, 'webhook').status).toBe('queued');
+    expect((await first.dispatch(job, { n: 1 }, 'webhook')).status).toBe('sent');
+    expect((await first.dispatch(job, { n: 2 }, 'webhook')).status).toBe('queued');
     const heldChat = spawnedChatIds(link)[0] as string;
     expect(first.counts(JOB_ID)).toEqual({ inFlight: 1, queued: 1 });
     first.close();
@@ -559,12 +567,13 @@ describe('job concurrency gate', () => {
     // Once that chat reports in and finishes, the queue moves — exactly once.
     link2.emit(stateEvent(heldChat, 'running'));
     link2.emit(stateEvent(heldChat, 'idle'));
+    await second.settled();
     expect(spawnedChatIds(link2)).toHaveLength(1);
     expect(second.counts(JOB_ID)).toEqual({ inFlight: 1, queued: 0 });
     second.close();
   });
 
-  it('reconciliation frees a slot whose chat the mirror says has finished', () => {
+  it('reconciliation frees a slot whose chat the mirror says has finished', async () => {
     const link = new InProcessHostLink();
     const first = new JobDispatcher({
       dataDir: dir,
@@ -574,8 +583,8 @@ describe('job concurrency gate', () => {
       idGenerator: seqIds(),
     });
     const job = makeJob({ concurrency: 1 });
-    first.dispatch(job, { n: 1 }, 'webhook');
-    first.dispatch(job, { n: 2 }, 'webhook');
+    await first.dispatch(job, { n: 1 }, 'webhook');
+    await first.dispatch(job, { n: 2 }, 'webhook');
     first.close();
 
     const link2 = new InProcessHostLink();
@@ -590,12 +599,13 @@ describe('job concurrency gate', () => {
     });
     link2.setStatus('offline');
     link2.setStatus('online');
+    await second.settled();
     expect(spawnedChatIds(link2)).toHaveLength(1);
     expect(second.counts(JOB_ID)).toEqual({ inFlight: 1, queued: 0 });
     second.close();
   });
 
-  it('an unresolvable chat gives its slot back through the bounded wait, loudly', () => {
+  it('an unresolvable chat gives its slot back through the bounded wait, loudly', async () => {
     vi.useFakeTimers();
     const errors: string[] = [];
     const logger = {
@@ -615,8 +625,8 @@ describe('job concurrency gate', () => {
       slotTimeoutMs: 60_000,
     });
     const job = makeJob({ concurrency: 1 });
-    first.dispatch(job, { n: 1 }, 'webhook');
-    first.dispatch(job, { n: 2 }, 'webhook');
+    await first.dispatch(job, { n: 1 }, 'webhook');
+    await first.dispatch(job, { n: 2 }, 'webhook');
     first.close();
 
     const link2 = new InProcessHostLink();
@@ -635,6 +645,7 @@ describe('job concurrency gate', () => {
     expect(spawnedChatIds(link2)).toHaveLength(0); // held, not forgotten
 
     vi.advanceTimersByTime(60_001);
+    await second.settled();
 
     // The queue moves, and the wedge is visible where the user looks.
     expect(spawnedChatIds(link2)).toHaveLength(1);
@@ -644,7 +655,7 @@ describe('job concurrency gate', () => {
     vi.useRealTimers();
   });
 
-  it('the bounded wait counts from when the slot was taken, not from boot', () => {
+  it('the bounded wait counts from when the slot was taken, not from boot', async () => {
     vi.useFakeTimers();
     // An explicit wall clock: the point of the test is elapsed time ACROSS a
     // restart, which the timer clock alone can't express.
@@ -660,8 +671,8 @@ describe('job concurrency gate', () => {
       nowMs: () => clock,
     });
     const job = makeJob({ concurrency: 1 });
-    first.dispatch(job, { n: 1 }, 'webhook');
-    first.dispatch(job, { n: 2 }, 'webhook');
+    await first.dispatch(job, { n: 1 }, 'webhook');
+    await first.dispatch(job, { n: 2 }, 'webhook');
     // Most of the bound is spent before the restart.
     clock += 50_000;
     first.close();
@@ -682,12 +693,13 @@ describe('job concurrency gate', () => {
 
     // Restarting must not hand the slot another full bound.
     vi.advanceTimersByTime(10_001);
+    await second.settled();
     expect(spawnedChatIds(link2)).toHaveLength(1);
     second.close();
     vi.useRealTimers();
   });
 
-  it('a reconnect flush respects the limit instead of dumping the backlog', () => {
+  it('a reconnect flush respects the limit instead of dumping the backlog', async () => {
     const link = new InProcessHostLink();
     link.setStatus('offline');
     const disp = new JobDispatcher({
@@ -705,11 +717,12 @@ describe('job concurrency gate', () => {
     // Host down: three fires buffer against it (no slot is held by a fire
     // that never reached a chat).
     for (let i = 1; i <= 3; i++) {
-      expect(disp.dispatch(job, { n: i }, 'webhook').status).toBe('buffered');
+      expect((await disp.dispatch(job, { n: i }, 'webhook')).status).toBe('buffered');
     }
     expect(disp.counts(JOB_ID)).toEqual({ inFlight: 0, queued: 0 });
 
     link.setStatus('online');
+    await disp.settled();
     // One goes out; the rest wait behind the limit rather than all landing.
     expect(spawnedChatIds(link)).toHaveLength(1);
     expect(disp.counts(JOB_ID)).toEqual({ inFlight: 1, queued: 2 });
@@ -717,7 +730,7 @@ describe('job concurrency gate', () => {
     disp.close();
   });
 
-  it('an errored chat releases its slot when the failure is terminal', () => {
+  it('an errored chat releases its slot when the failure is terminal', async () => {
     const link = new InProcessHostLink();
     const disp = new JobDispatcher({
       dataDir: dir,
@@ -727,16 +740,17 @@ describe('job concurrency gate', () => {
       idGenerator: seqIds(),
     });
     const job = makeJob({ concurrency: 1 });
-    disp.dispatch(job, { n: 1 }, 'webhook');
-    disp.dispatch(job, { n: 2 }, 'webhook');
+    await disp.dispatch(job, { n: 1 }, 'webhook');
+    await disp.dispatch(job, { n: 2 }, 'webhook');
     const first = spawnedChatIds(link)[0] as string;
-    link.emit(spawnedEvent(first));
-    link.emit(stateEvent(first, 'errored'));
+    await link.emit(spawnedEvent(first));
+    await link.emit(stateEvent(first, 'errored'));
+    await disp.settled();
     expect(spawnedChatIds(link)).toHaveLength(2);
     disp.close();
   });
 
-  it('a timed fire parked for auto-resume keeps its slot and blocks the next fire', () => {
+  it('a timed fire parked for auto-resume keeps its slot and blocks the next fire', async () => {
     const link = new InProcessHostLink();
     const disp = new JobDispatcher({
       dataDir: dir,
@@ -746,26 +760,27 @@ describe('job concurrency gate', () => {
       idGenerator: seqIds(),
     });
     const job = makeJob({ concurrency: 1 });
-    disp.dispatch(job, { n: 1 }, 'webhook');
-    disp.dispatch(job, { n: 2 }, 'webhook');
+    await disp.dispatch(job, { n: 1 }, 'webhook');
+    await disp.dispatch(job, { n: 2 }, 'webhook');
     const first = spawnedChatIds(link)[0] as string;
-    link.emit(spawnedEvent(first));
-    link.emit(stateEvent(first, 'running'));
+    await link.emit(spawnedEvent(first));
+    await link.emit(stateEvent(first, 'running'));
 
     // A usage limit ends the active turn, but Patch has promised to retry it.
     // That is a pause in the same run, not completion of the job.
-    link.emit(parkedStateEvent(first, 'errored', Date.now() + 60_000));
+    await link.emit(parkedStateEvent(first, 'errored', Date.now() + 60_000));
     expect(spawnedChatIds(link)).toHaveLength(1);
     expect(disp.counts(JOB_ID)).toEqual({ inFlight: 1, queued: 1 });
 
     // The retry starts, then genuinely completes with no further resume armed.
-    link.emit(stateEvent(first, 'running'));
-    link.emit(stateEvent(first, 'idle'));
+    await link.emit(stateEvent(first, 'running'));
+    await link.emit(stateEvent(first, 'idle'));
+    await disp.settled();
     expect(spawnedChatIds(link)).toHaveLength(2);
     disp.close();
   });
 
-  it('a host refusing the fire releases its slot', () => {
+  it('a host refusing the fire releases its slot', async () => {
     const link = new InProcessHostLink();
     const disp = new JobDispatcher({
       dataDir: dir,
@@ -775,14 +790,15 @@ describe('job concurrency gate', () => {
       idGenerator: seqIds(),
     });
     const job = makeJob({ concurrency: 1 });
-    disp.dispatch(job, { n: 1 }, 'webhook');
-    disp.dispatch(job, { n: 2 }, 'webhook');
+    await disp.dispatch(job, { n: 1 }, 'webhook');
+    await disp.dispatch(job, { n: 2 }, 'webhook');
     const first = spawnedChatIds(link)[0] as string;
-    link.emit({
+    await link.emit({
       type: 'chat.error',
       chatId: first,
       error: { code: 'folder_not_found', message: 'nope' },
     });
+    await disp.settled();
     expect(spawnedChatIds(link)).toHaveLength(2);
     disp.close();
   });

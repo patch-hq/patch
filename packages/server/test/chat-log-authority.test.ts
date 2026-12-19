@@ -48,7 +48,7 @@ describe('the server as the log of record', () => {
     const client = new WireTestClient({ url, auth: jwt });
     await client.connect();
     await client.waitFor('host.online');
-    link.emit({ type: 'chat.spawned', chatId: 'c1', hostId: 'd1', folder: '/w' });
+    await link.emit({ type: 'chat.spawned', chatId: 'c1', hostId: 'd1', folder: '/w' });
     // Watching the chat is what makes a surface receive its transcript events live.
     client.history('c1');
     await wait(30);
@@ -70,18 +70,18 @@ describe('the server as the log of record', () => {
   it('commits an event before the surface sees it', async () => {
     const t = await start();
     try {
-      const heldWhenSeen: boolean[] = [];
+      const heldWhenSeen: Promise<boolean>[] = [];
       t.client.on('chat.message', (e) =>
         heldWhenSeen.push(
-          t.built.chatLogStore
-            .read('c1', e.seq - 1)
-            .some((h) => (h as { seq: number }).seq === e.seq),
+          t.built.store.records
+            .page('c1', { limit: 10 })
+            .then((page) => page.entries.some((h) => (h as { seq: number }).seq === e.seq)),
         ),
       );
-      t.link.emit(t.say(1));
-      t.link.emit(t.say(2));
+      await t.link.emit(t.say(1));
+      await t.link.emit(t.say(2));
       await wait();
-      expect(heldWhenSeen).toEqual([true, true]);
+      expect(await Promise.all(heldWhenSeen)).toEqual([true, true]);
     } finally {
       await t.client.close();
       await t.built.app.close();
@@ -93,9 +93,9 @@ describe('the server as the log of record', () => {
     try {
       const seen: string[] = [];
       t.client.on('chat.message', (e) => seen.push(`${e.seq}:${e.content}`));
-      t.link.emit(t.say(1));
-      t.link.emit(t.say(1)); // the host resends after a dropped link
-      t.link.emit(t.say(1, 'filled in later'));
+      await t.link.emit(t.say(1));
+      await t.link.emit(t.say(1)); // the host resends after a dropped link
+      await t.link.emit(t.say(1, 'filled in later'));
       await wait();
       expect(seen).toEqual(['1:m1', '1:filled in later']);
     } finally {
@@ -109,8 +109,8 @@ describe('the server as the log of record', () => {
     try {
       const seen: number[] = [];
       t.client.on('chat.tool_call', (e) => seen.push(e.seq));
-      t.link.emit(t.say(1));
-      t.link.emit({
+      await t.link.emit(t.say(1));
+      await t.link.emit({
         type: 'chat.tool_call',
         chatId: 'c1',
         seq: 1,
@@ -120,7 +120,7 @@ describe('the server as the log of record', () => {
       } as WireEvent);
       await wait();
       expect(seen).toEqual([]);
-      expect(t.built.chatLogStore.read('c1', -1)).toHaveLength(1);
+      expect((await t.built.store.records.page('c1', { limit: 10 })).entries).toHaveLength(1);
     } finally {
       await t.client.close();
       await t.built.app.close();
@@ -132,10 +132,14 @@ describe('the server as the log of record', () => {
     try {
       const got: number[] = [];
       t.client.on('chat.message', (e) => got.push(e.seq));
-      t.link.emit({ ...t.say(7), forSurfaceId: 'srf-1' } as WireEvent);
+      await t.link.emit({ ...t.say(7), forSurfaceId: 'srf-1' } as WireEvent);
       await wait();
       expect(got).toEqual([7]);
-      expect(t.built.chatLogStore.highWater('c1')).toBe(7);
+      expect(
+        (await t.built.store.records.page('c1', { limit: 10 })).entries.map(
+          (h) => (h as { seq: number }).seq,
+        ),
+      ).toEqual([7]);
     } finally {
       await t.client.close();
       await t.built.app.close();
@@ -146,7 +150,7 @@ describe('the server as the log of record', () => {
     const t = await start();
     try {
       for (let seq = 1; seq <= 5; seq++) t.link.emit(t.say(seq));
-      t.link.emit(t.say(1)); // a resend
+      await t.link.emit(t.say(1)); // a resend
       await wait(250);
       expect(t.link.sent.map((s) => s.event.type).filter((x) => x.startsWith('chat.'))).toEqual([]);
     } finally {
@@ -162,8 +166,8 @@ describe('the server as the log of record', () => {
       await wait();
       t.link.sent.length = 0;
       // Ahead of the server, then behind it: the outbox is the only delivery.
-      t.link.emit(t.state(9));
-      t.link.emit(t.state(1));
+      await t.link.emit(t.state(9));
+      await t.link.emit(t.state(1));
       await wait(2_500);
       expect(t.link.sent.map((s) => s.event.type)).toEqual([]);
     } finally {
@@ -177,13 +181,13 @@ describe('the server as the log of record', () => {
     try {
       const deltas: string[] = [];
       t.client.on('chat.message_delta', (e) => deltas.push(e.delta));
-      t.link.emit({
+      await t.link.emit({
         type: 'chat.message_delta',
         chatId: 'c1',
         messageSeq: 1,
         delta: 'hel',
       } as WireEvent);
-      t.link.emit({
+      await t.link.emit({
         type: 'chat.message_delta',
         chatId: 'c1',
         messageSeq: 1,
@@ -191,7 +195,7 @@ describe('the server as the log of record', () => {
       } as WireEvent);
       await wait();
       expect(deltas).toEqual(['hel', 'lo']);
-      expect(t.built.chatLogStore.has('c1')).toBe(false);
+      expect((await t.built.store.records.page('c1', { limit: 10 })).entries).toEqual([]);
     } finally {
       await t.client.close();
       await t.built.app.close();
