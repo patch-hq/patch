@@ -853,8 +853,9 @@ const PATCH_TOOLS: ToolCatalogEntry[] = [
     name: patchToolId('patch_switch_call'),
     label: 'patch_switch_call',
     category: 'patch',
-    description: "Moves the user's open voice call to another chat, by name or id.",
-    params: 'chat: string, chatId?: string',
+    description:
+      "Moves the user's open voice call to another chat, by name or id, with an optional note for that chat.",
+    params: 'chat: string, chatId?: string, message?: string',
   },
   {
     name: patchToolId('patch_browser_open'),
