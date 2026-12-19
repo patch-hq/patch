@@ -66,8 +66,9 @@ export function ChatBar({ row }: { row: ChatRow }): JSX.Element {
   const pill = headerPill(row.chatStatus);
   const archived = row.status === 'archived';
   const more = useContextMenu();
-  const voiceDisabled =
-    usePresenceStore((s) => s.connection) !== 'connected' || !usePresenceStore((s) => s.hostOnline);
+  const connected = usePresenceStore((s) => s.connection) === 'connected';
+  const hostOnline = usePresenceStore((s) => s.hostOnline);
+  const voiceDisabled = !connected || !hostOnline;
   const { items, dialogs, editGoal } = useChatMenu(row);
   return (
     <header className="chat-bar" data-testid="chat-head">
