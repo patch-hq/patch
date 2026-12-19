@@ -15,6 +15,13 @@ import { useLayoutEffect, useState, type RefObject } from 'react';
 /** The gap a word adds beside its icon (`.setting-word` margin in index.css). */
 const WORD_GAP = 5;
 
+/**
+ * Compact mode also trims paddings and gaps, which a measure taken while compact cannot see
+ * (it under-reads the full width by ~10px). A compact row only expands when it fits with this
+ * much to spare, so a row near the edge settles instead of flipping between the two.
+ */
+const EXPAND_SLACK = 16;
+
 export function useCompactActions(rowRef: RefObject<HTMLElement | null>): boolean {
   const [compact, setCompact] = useState(false);
   useLayoutEffect(() => {
@@ -32,7 +39,9 @@ export function useCompactActions(rowRef: RefObject<HTMLElement | null>): boolea
         const hidden = w.scrollWidth - w.clientWidth;
         if (hidden > 0) need += hidden + WORD_GAP;
       }
-      setCompact(need > row.clientWidth + 0.5);
+      setCompact((was) =>
+        was ? need + EXPAND_SLACK > row.clientWidth : need > row.clientWidth + 0.5,
+      );
       // A label changing (a new model, a different account) changes what fits.
       for (const p of parts) for (const k of p.children) observer.observe(k);
     }
