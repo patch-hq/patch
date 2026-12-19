@@ -226,7 +226,6 @@ describe('audio server — a hosted call to the Manager', () => {
     const start = async () => {
       const handle = await startAudioServer({
         calls: makeCalls().calls,
-        host: '127.0.0.1',
         port: 0,
         logger,
         accountPublicKey: keys.publicKey,

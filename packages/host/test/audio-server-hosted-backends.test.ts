@@ -234,7 +234,6 @@ describe('audio server — hosted backends on every app surface', () => {
       getVoiceInstructions: () => DEFAULT_VOICE_INSTRUCTIONS,
       getVideoSharpness: () => 'low',
       getCallCostLimits: () => ({ warnUsd: 1 }),
-      host: '127.0.0.1',
       port: 0,
       logger,
       accountPublicKey: voiceKeys.publicKey,

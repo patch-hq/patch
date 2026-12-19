@@ -244,7 +244,6 @@ describe("a host's self-description", () => {
     updateAvailable: false,
     permissionModeDefault: 'bypassPermissions' as const,
     runsManager: false,
-    audioRelayHost: '127.0.0.1:3003',
     backends: [],
     components: [],
     voiceLocal: { whisper: false, parakeet: false, kokoro: false },
@@ -310,7 +309,6 @@ describe('the greeting carries every registered host', () => {
     updateAvailable: false,
     permissionModeDefault: 'bypassPermissions' as const,
     runsManager: true,
-    audioRelayHost: '127.0.0.1:3003',
     backends: [
       { id: 'claude-code', label: 'Claude Code', version: '2.1.0', state: 'present' as const },
     ],

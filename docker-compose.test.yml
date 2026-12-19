@@ -147,13 +147,6 @@ services:
     expose:
       - '3001'
       - '3003'
-    ports:
-      # Host 13003 → container 3003 (audio WSS). Required for the
-      # audio-WSS green-path integration test (B-24-2): the test runs on the
-      # host and needs to open `ws://localhost:13003/audio/<sessionId>`
-      # against the running host. NOT for production — the production
-      # host runs behind Caddy on the same docker network.
-      - '13003:3003'
     tmpfs:
       - /root/.claude
       - /models

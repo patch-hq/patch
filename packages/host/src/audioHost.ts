@@ -59,7 +59,6 @@ export async function startAudioHost(deps: AudioHostDeps): Promise<AudioServerHa
   const { config, settings, speech, daemon, providerKeys, chatVoice, speakerId, emit } = deps;
   const server = await startAudioServer({
     ...(deps.geminiWsCtor ? { geminiWsCtor: deps.geminiWsCtor } : {}),
-    host: config.audio.host,
     port: config.audio.port,
     logger: deps.logger.child({ component: 'audio' }),
     accountPublicKey: deps.accountPublicKey,

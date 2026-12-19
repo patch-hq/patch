@@ -44,35 +44,6 @@ describe('loadConfig', () => {
     expect(() => loadConfig({ env })).toThrow(/PATCH_SERVER_URL/);
   });
 
-  it('defaults audio.relayHost to loopback at the audio port when co-located with the server (PATCH_SERVER_WS_URL itself is loopback)', () => {
-    const local = { ...base, PATCH_SERVER_WS_URL: 'ws://127.0.0.1:3000/ws' };
-    expect(loadConfig({ env: local }).audio.relayHost).toBe('127.0.0.1:3003');
-    expect(loadConfig({ env: { ...local, PATCH_DAEMON_AUDIO_PORT: '4004' } }).audio.relayHost).toBe(
-      '127.0.0.1:4004',
-    );
-  });
-
-  it('treats an IPv6 loopback server URL (ws://[::1]) as co-located too', () => {
-    const local = { ...base, PATCH_SERVER_WS_URL: 'ws://[::1]:3000/ws' };
-    expect(loadConfig({ env: local }).audio.relayHost).toBe('127.0.0.1:3003');
-  });
-
-  it('defaults audio.relayHost to undefined when NOT co-located (no PATCH_DAEMON_AUDIO_RELAY_HOST needed — voice relays over the host link instead)', () => {
-    // `base`'s PATCH_SERVER_WS_URL names a real host ("server"), not loopback —
-    // this host and the server are not provably the same host, so no
-    // direct address is assumed. Audio still works: the server tunnels the
-    // session over this host's own outbound link (spec/03 § Audio relay
-    // over the host link).
-    expect(loadConfig({ env: { ...base } }).audio.relayHost).toBeUndefined();
-  });
-
-  it('honours PATCH_DAEMON_AUDIO_RELAY_HOST as an optional direct-path optimisation, even when not co-located', () => {
-    const cfg = loadConfig({
-      env: { ...base, PATCH_DAEMON_AUDIO_RELAY_HOST: 'toms-macbook-pro.taild3063d.ts.net:3003' },
-    });
-    expect(cfg.audio.relayHost).toBe('toms-macbook-pro.taild3063d.ts.net:3003');
-  });
-
   it('does not read removed PATCH_DAEMON_WS_PORT/HOST', () => {
     const cfg = loadConfig({ env: { ...base } }) as unknown as Record<string, unknown>;
     expect(cfg['wsPort']).toBeUndefined();

@@ -1245,12 +1245,9 @@ export const AudioErrorCode = z.enum([
   'client_too_old',
   'session_not_found',
   /**
-   * The chat's host is offline, or is online but has not declared an
-   * `audioRelayHost` the server can reach it at (spec/07 § Voice is a
-   * per-host capability — a host the server cannot reach only dials OUT to
-   * it, so a voice session for a chat there has to be relayed and the relay
-   * has nowhere to go). Raised by the SERVER before any audio is accepted,
-   * mirroring `session_not_found`'s own before-any-audio timing.
+   * The chat's host is offline, or its tunnel to the host failed (spec/07 §
+   * Voice is a per-host capability). Raised by the SERVER before any audio is
+   * accepted, mirroring `session_not_found`'s own before-any-audio timing.
    */
   'host_unreachable',
   /**

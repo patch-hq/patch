@@ -62,15 +62,15 @@ async function startServer(opts?: {
   onDeviceSession?: (deviceId: string, active: boolean) => void;
   chatExists?: (chatId: string) => boolean;
   silentSessionMs?: number;
+  logger?: pino.Logger;
 }): Promise<AudioServerHandle & { port: number }> {
   const handle = await startAudioServer({
     calls: makeCalls().calls,
     ...fakeVoiceAgent(),
-    host: '127.0.0.1',
     // Voice devices follow the call mode: these tests are of calls with the chat's agent.
     getCallMode: () => 'direct' as const,
     port: 0,
-    logger,
+    logger: opts?.logger ?? logger,
     accountPublicKey: keys.publicKey,
     whisper: createWhisper({ backend: 'mock', logger }),
     tts: createKokoro({ backend: 'mock', logger }),
@@ -157,6 +157,41 @@ describe('audio WSS server', () => {
     const msg = await recvOne(ws);
     expect(msg).toMatchObject({ type: 'audio.error', code: 'auth_failed' });
     ws.close();
+  });
+
+  test('a refused session is logged once at warn with its session, chat, surface kind and code', async () => {
+    const lines: Array<Record<string, unknown>> = [];
+    const sink = { write: (l: string): void => void lines.push(JSON.parse(l)) };
+    const logged = await startServer({ logger: pino({ level: 'warn' }, sink) });
+    try {
+      const ws = await openSocket(logged.port, 'sess-refused');
+      ws.send(
+        encodeAudio({
+          type: 'audio.session_start',
+          sessionId: 'sess-refused',
+          accountId: 'a',
+          surfaceId: 's',
+          surfaceKind: 'web',
+          chatId: 'chat-refused',
+          role: 'voice-note',
+          token: 'not-a-token',
+        }),
+      );
+      expect(await recvOne(ws)).toMatchObject({ type: 'audio.error', code: 'auth_failed' });
+      expect(lines.filter((l) => l['msg'] === 'audio: session rejected')).toEqual([
+        expect.objectContaining({
+          level: 40,
+          sessionId: 'sess-refused',
+          chatId: 'chat-refused',
+          surfaceKind: 'web',
+          code: 'auth_failed',
+          message: expect.any(String),
+        }),
+      ]);
+      ws.close();
+    } finally {
+      await logged.close();
+    }
   });
 
   test('frames sent right behind session_start wait for the token check and reach the session', async () => {
@@ -358,7 +393,6 @@ describe('audio WSS server', () => {
     }
     const handle = await startAudioServer({
       calls: makeCalls().calls,
-      host: '127.0.0.1',
       // Voice devices follow the call mode: these tests are of calls with the chat's agent.
       getCallMode: () => 'direct' as const,
       port: 0,
@@ -539,7 +573,6 @@ describe('audio WSS server', () => {
     };
     const handle = await startAudioServer({
       calls: makeCalls().calls,
-      host: '127.0.0.1',
       // Voice devices follow the call mode: these tests are of calls with the chat's agent.
       getCallMode: () => 'direct' as const,
       port: 0,
@@ -589,7 +622,6 @@ describe('audio WSS server', () => {
     // dedicated handle directly.
     const handle = await startAudioServer({
       calls: makeCalls().calls,
-      host: '127.0.0.1',
       // Voice devices follow the call mode: these tests are of calls with the chat's agent.
       getCallMode: () => 'direct' as const,
       port: 0,
@@ -727,7 +759,6 @@ describe('audio WSS server', () => {
     }
     const handle = await startAudioServer({
       calls: makeCalls().calls,
-      host: '127.0.0.1',
       // Voice devices follow the call mode: these tests are of calls with the chat's agent.
       getCallMode: () => 'direct' as const,
       port: 0,
@@ -1003,7 +1034,6 @@ describe('audio WSS server', () => {
     }
     const handle = await startAudioServer({
       calls: makeCalls().calls,
-      host: '127.0.0.1',
       // Voice devices follow the call mode: these tests are of calls with the chat's agent.
       getCallMode: () => 'direct' as const,
       port: 0,
@@ -1071,7 +1101,6 @@ describe('audio WSS server', () => {
     }
     const handle = await startAudioServer({
       calls: makeCalls().calls,
-      host: '127.0.0.1',
       // Voice devices follow the call mode: these tests are of calls with the chat's agent.
       getCallMode: () => 'direct' as const,
       port: 0,
@@ -1283,7 +1312,6 @@ describe('audio WSS server', () => {
     await server.close();
     const handle = await startAudioServer({
       calls: makeCalls().calls,
-      host: '127.0.0.1',
       // Voice devices follow the call mode: these tests are of calls with the chat's agent.
       getCallMode: () => 'direct' as const,
       port: 0,
@@ -1361,7 +1389,6 @@ describe('audio WSS server', () => {
     }
     const handle = await startAudioServer({
       calls: makeCalls().calls,
-      host: '127.0.0.1',
       // Voice devices follow the call mode: these tests are of calls with the chat's agent.
       getCallMode: () => 'direct' as const,
       port: 0,
@@ -1530,7 +1557,6 @@ describe('audio WSS server', () => {
     await server.close();
     const handle = await startAudioServer({
       calls: makeCalls().calls,
-      host: '127.0.0.1',
       // Voice devices follow the call mode: these tests are of calls with the chat's agent.
       getCallMode: () => 'direct' as const,
       port: 0,
@@ -1592,7 +1618,6 @@ describe('audio WSS server', () => {
     await server.close();
     const handle = await startAudioServer({
       calls: makeCalls().calls,
-      host: '127.0.0.1',
       // Voice devices follow the call mode: these tests are of calls with the chat's agent.
       getCallMode: () => 'direct' as const,
       port: 0,
@@ -1668,7 +1693,6 @@ describe('audio WSS server', () => {
     const submittedChatIds: string[] = [];
     const handle = await startAudioServer({
       calls: makeCalls().calls,
-      host: '127.0.0.1',
       // Voice devices follow the call mode: these tests are of calls with the chat's agent.
       getCallMode: () => 'direct' as const,
       port: 0,
@@ -1726,7 +1750,6 @@ describe('audio WSS server', () => {
     await server.close();
     const handle = await startAudioServer({
       calls: makeCalls().calls,
-      host: '127.0.0.1',
       // Voice devices follow the call mode: these tests are of calls with the chat's agent.
       getCallMode: () => 'direct' as const,
       port: 0,
@@ -1780,7 +1803,6 @@ describe('audio WSS server', () => {
     await server.close();
     const handle = await startAudioServer({
       calls: makeCalls().calls,
-      host: '127.0.0.1',
       // Voice devices follow the call mode: these tests are of calls with the chat's agent.
       getCallMode: () => 'direct' as const,
       port: 0,
@@ -1827,7 +1849,6 @@ describe('audio WSS server', () => {
     let now = 1_000_000;
     const handle = await startAudioServer({
       calls: makeCalls().calls,
-      host: '127.0.0.1',
       // Voice devices follow the call mode: these tests are of calls with the chat's agent.
       getCallMode: () => 'direct' as const,
       port: 0,
@@ -1904,7 +1925,6 @@ describe('audio WSS server', () => {
     await server.close();
     const handle = await startAudioServer({
       calls: makeCalls().calls,
-      host: '127.0.0.1',
       // Voice devices follow the call mode: these tests are of calls with the chat's agent.
       getCallMode: () => 'direct' as const,
       port: 0,
@@ -2056,7 +2076,6 @@ describe('audio WSS server', () => {
     await server.close();
     const handle = await startAudioServer({
       calls: makeCalls().calls,
-      host: '127.0.0.1',
       // Voice devices follow the call mode: these tests are of calls with the chat's agent.
       getCallMode: () => 'direct' as const,
       port: 0,

@@ -129,10 +129,6 @@ export class HostReports {
     return this.deps.registry.hostName(hostId) ?? this.hostInfo.get(hostId)?.hostName;
   }
 
-  audioRelayHost(hostId: string): string | undefined {
-    return this.hostInfo.get(hostId)?.audioRelayHost;
-  }
-
   offeredComponents(hostId: string): string[] | undefined {
     return this.hostInfo.get(hostId)?.components.map((c) => c.id);
   }

@@ -160,7 +160,6 @@ function world(voiceConfig?: Partial<VoiceConfig>) {
   const start = async (): Promise<void> => {
     const handle = await startAudioServer({
       calls: makeCalls().calls,
-      host: '127.0.0.1',
       port: 0,
       logger: silent,
       accountPublicKey: keys.publicKey,

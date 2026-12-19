@@ -54,7 +54,6 @@ describe('host.host', () => {
       updateAvailable: false,
       permissionModeDefault: 'default',
       runsManager: true,
-      audioRelayHost: '127.0.0.1:3003',
       backends: [],
       components: [],
       voiceLocal: { whisper: false, parakeet: false, kokoro: false },

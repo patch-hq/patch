@@ -5,16 +5,6 @@ import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { machineName } from '@patch/wire/machine-name';
 
-/** True for the handful of hostnames that only ever mean "this host" to itself. */
-function isLoopbackHost(hostname: string): boolean {
-  return (
-    hostname === 'localhost' ||
-    hostname === '127.0.0.1' ||
-    hostname === '::1' ||
-    hostname === '[::1]'
-  );
-}
-
 export interface HostConfig {
   /**
    * This host's user-editable label (spec/02 § Host identity). Defaults to
@@ -68,9 +58,6 @@ export interface HostConfig {
   audio: {
     /** TCP port for the audio WSS endpoint. Default 3003. */
     port: number;
-    host: string;
-    /** `host.host.audioRelayHost` — see `loadConfig`'s comment above. */
-    relayHost: string | undefined;
     whisperBackend: HostSpeechBackend;
     whisperLocalSidecarUrl: string | undefined;
     /** faster-whisper model dir (medium.en) — used to spawn the local sidecar. */
@@ -196,25 +183,6 @@ export function loadConfig(opts: LoadConfigOptions = {}): HostConfig {
   }
 
   const audioPort = intRequired('PATCH_DAEMON_AUDIO_PORT', env['PATCH_DAEMON_AUDIO_PORT'], 3003);
-  const audioHost = env['PATCH_DAEMON_AUDIO_HOST'] ?? '0.0.0.0';
-  // Where the SERVER (not a surface) can reach THIS host's audio WSS
-  // DIRECTLY, as an optimisation over relaying it through the host's own
-  // outbound link (`host.host.audioRelayHost` — spec/07 § Voice is a per-host
-  // capability, spec/03 § Audio relay over the host link). Declaring nothing
-  // is always safe — the server falls back to tunnelling the session over the
-  // link this host already holds, which needs no address and works through
-  // NAT with nothing configured. Loopback is only a correct direct address
-  // when THIS host is co-located with the server, which is knowable without
-  // asking: it is exactly the case where `PATCH_SERVER_WS_URL` itself names
-  // loopback (the compose/single-host deployment dials its own server at
-  // `ws://127.0.0.1:.../ws`). Anywhere else — including a host reached only
-  // over a private network like Tailscale — this still defaults to undefined;
-  // `PATCH_DAEMON_AUDIO_RELAY_HOST` remains available to declare a direct
-  // address explicitly (e.g. a Tailscale name) as a latency optimisation, but
-  // nothing requires it any more.
-  const audioRelayHost =
-    env['PATCH_DAEMON_AUDIO_RELAY_HOST'] ??
-    (isLoopbackHost(new URL(serverWsUrl).hostname) ? `127.0.0.1:${audioPort}` : undefined);
   // Voice is an OPTIONAL COMPONENT (spec/02 § Optional components), and the
   // artifact ships no STT credential and no TTS weights. Defaulting these to a
   // real backend made a freshly installed host abort at boot on a missing
@@ -265,8 +233,6 @@ export function loadConfig(opts: LoadConfigOptions = {}): HostConfig {
         : join(patchHome, 'claude-projects')),
     audio: {
       port: audioPort,
-      host: audioHost,
-      relayHost: audioRelayHost,
       whisperBackend: whisperBackendRaw,
       whisperLocalSidecarUrl: env['WHISPER_LOCAL_SIDECAR_URL'],
       whisperModelPath: env['WHISPER_MODEL_PATH'],

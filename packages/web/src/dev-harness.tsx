@@ -3919,7 +3919,6 @@ usePresenceStore.getState().setHosts([
       toolPromptDefaults: { patch_peek: 'Built-in peek description.' },
       defaultModel: 'claude-opus-5',
       runsManager: true,
-      audioRelayHost: '127.0.0.1:3003',
       backends: [],
       components: [],
       // Both halves, so Settings draws the Questions controls at all: their

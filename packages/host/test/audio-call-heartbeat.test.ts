@@ -42,7 +42,6 @@ async function start(): Promise<{ port: number; logs: Array<Record<string, unkno
   );
   const handle = await startAudioServer({
     calls: makeCalls().calls,
-    host: '127.0.0.1',
     port: 0,
     logger,
     accountPublicKey: keys.publicKey,

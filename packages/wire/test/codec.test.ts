@@ -355,7 +355,6 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     permissionModeDefault: 'bypassPermissions',
     defaultModel: 'claude-opus-5',
     runsManager: true,
-    audioRelayHost: '127.0.0.1:3003',
     backends: [{ id: 'claude-code', label: 'Claude Code', version: '2.1.220', state: 'present' }],
     components: [{ id: 'kokoro', label: 'Kokoro TTS', bytes: 340_000_000, state: 'not-installed' }],
     voiceLocal: { whisper: false, parakeet: false, kokoro: false },

@@ -12,8 +12,6 @@ services:
   daemon:
     volumes: !override
       - /tmp/patch-phone-data:/data
-    ports: !override
-      - '23003:3003'
   caddy:
     ports: !override
       - '28080:80'

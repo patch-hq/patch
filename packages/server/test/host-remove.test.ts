@@ -96,7 +96,6 @@ describe('DELETE /api/hosts/:hostId', () => {
         updateAvailable: false,
         permissionModeDefault: 'auto',
         runsManager: false,
-        audioRelayHost: '127.0.0.1:3003',
         backends: [],
         components: [],
       } as never);

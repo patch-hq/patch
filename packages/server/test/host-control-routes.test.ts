@@ -90,7 +90,6 @@ describe('host control routes', () => {
           updateAvailable: false,
           permissionModeDefault: 'auto',
           runsManager: false,
-          audioRelayHost: '127.0.0.1:3003',
           backends: [],
           components: [{ id: 'whisper', label: 'Whisper', bytes: 1, state: 'not-installed' }],
         } as never,

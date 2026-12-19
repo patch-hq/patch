@@ -4545,19 +4545,8 @@ export const HostInfoEvent = z
      */
     managerClear: z.boolean().optional(),
     /**
-     * Where the SERVER can reach this host's own audio WSS (`<host>:<port>`,
-     * no scheme) to relay a voice session for a chat that lives here but was
-     * opened from a surface that only reaches the server (spec/07 § Voice is
-     * a per-host capability — the host itself is never internet-reachable;
-     * it only dials out). Defaults to loopback (`config.ts`), which is
-     * correct for a host that runs on the same box as the server and needs
-     * no relay; a host anywhere else must set `PATCH_DAEMON_AUDIO_RELAY_HOST`
-     * to an address the server can actually reach it at (its Tailscale name,
-     * say) or its chats' voice sessions are refused with `host_unreachable`.
-     * Optional on the wire: a host built before the relay (0.1.1286 and
-     * earlier) sends none, and requiring it made the server drop that host's
-     * whole report. Absent means "no relay address", which the relay refuses
-     * as `host_unreachable` like any unreachable host.
+     * Accepted and ignored: a supported older host still sends it (the schema is strict). The server
+     * relays every voice session over the host link and never dials a host.
      */
     audioRelayHost: z.string().min(1).optional(),
     backends: z.array(HostBackend),
@@ -9631,17 +9620,11 @@ export type WebBotAuthSignResponseEvent = z.infer<typeof WebBotAuthSignResponseE
 //
 // A chat's voice runs on whichever host owns the chat, but a host is never
 // itself internet-reachable (spec/01-server.md § WebSocket hub — it only
-// dials out), so the server relaying `/audio/:sessionId` to a chat on any
-// OTHER host has nothing to dial INTO unless that host has separately
-// declared a direct address (`host.host.audioRelayHost` — an optional
-// latency optimisation, correct only when the host is co-located with the
-// server). This is the path that needs NOTHING declared: the server tunnels
-// every frame of the session over the SAME outbound link the host already
-// holds, tagged by `sessionId`, and the host bridges them to its own LOCAL
-// audio WSS (`ws://127.0.0.1:<audioPort>/audio/:sessionId`) exactly as if a
-// surface had dialled it directly — `audio/server.ts` runs completely
-// unmodified on the other end, same discipline as the direct-dial path in
-// `audio-relay.ts`.
+// dials out), so the server tunnels every frame of the session over the
+// outbound link the host already holds, tagged by `sessionId`, and the host
+// bridges them to its own loopback audio WSS
+// (`ws://127.0.0.1:<audioPort>/audio/:sessionId`) exactly as if a surface had
+// dialled it directly — `audio/server.ts` is unaware of the tunnel.
 //
 // Shaped like `patch.terminal.*` (open/frame/close over a session-scoped
 // correlator) — same underlying problem, a persistent byte stream multiplexed
@@ -9654,8 +9637,7 @@ export type WebBotAuthSignResponseEvent = z.infer<typeof WebBotAuthSignResponseE
 //
 // Lifecycle: `open` (server → host) → `ready` (informational; the server
 // does not wait for it — frames sent before the local bridge is open are
-// queued on the host side, same as the direct-dial path's own
-// `pipeOnceOpen`) → any number of `frame` in EITHER direction → `close` from
+// queued on the host side) → any number of `frame` in EITHER direction → `close` from
 // either side, or `error` (host → server) if the local bridge could not be
 // made at all (e.g. voice is not installed on that host).
 

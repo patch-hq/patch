@@ -103,7 +103,6 @@ async function start(restored?: CallRecord[]): Promise<void> {
   hostBack = [];
   const agent = fakeVoiceAgent();
   const handle = await startAudioServer({
-    host: '127.0.0.1',
     port: 0,
     logger,
     accountPublicKey: keys.publicKey,

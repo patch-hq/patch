@@ -46,7 +46,6 @@ export function buildVoiceArea(
     logger: log.child({ component: 'audio-relay' }),
     router: devices.audioSessions,
     hostLink,
-    audioRelayHostFor: (hostId) => hub.audioRelayHost(hostId),
     takeSpeech: devices.takeSpeech,
   });
 

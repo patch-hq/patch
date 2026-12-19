@@ -3,27 +3,15 @@
 //
 // A chat's voice runs on its own host, but a host is never itself internet-
 // reachable — it only dials OUT to the server (spec/01 § WebSocket hub, spec/10
-// § Host registration) — so a surface reaching the server for a chat that
-// lives on any other host has nowhere to send its audio WSS directly, UNLESS
-// that host has separately declared a reachable address
-// (`host.host.audioRelayHost`). Two paths out of here, in priority order:
-//
-//   1. DIRECT (optimisation): the host declared an `audioRelayHost` — true by
-//      default only for a host co-located with the server (loopback), or
-//      any host an operator has explicitly pointed at a reachable address
-//      (e.g. a Tailscale name). Dial it and pipe bytes both ways verbatim.
-//   2. TUNNELLED (default for everyone else, needs nothing declared): carry
-//      every frame over the SAME outbound link the host already holds to
-//      this server, multiplexed by `sessionId`
-//      (`patch.audio_relay.*` — see events.ts for the full lifecycle). The
-//      host on the other end bridges those frames to its own LOCAL audio
-//      WSS, so `audio/server.ts` runs completely unmodified regardless of
-//      which path carried the bytes to it.
+// § Host registration). So every frame of a session is carried over the
+// outbound link the host already holds, multiplexed by `sessionId`
+// (`patch.audio_relay.*` — see events.ts for the full lifecycle). The host on
+// the other end bridges those frames to its own loopback audio WSS.
 //
 // NO FALLBACK: a session this server never minted a route for, or a host that
 // is offline, is refused with a specific `audio.error` before any audio is
 // accepted — never silently pointed at the wrong host's pipeline (E1-d3's
-// own `session_not_found` discipline, extended one hop). A tunnelled bridge
+// own `session_not_found` discipline, extended one hop). A bridge
 // that fails to connect on the host's own end is refused the same way,
 // carried back as `patch.audio_relay.error`.
 
@@ -68,16 +56,12 @@ export interface AudioRelayDeps {
   logger: Logger;
   router: AudioSessionRouter;
   hostLink: Pick<HostLink, 'isOnline' | 'sendTo' | 'onEvent' | 'onHostStatus'>;
-  /** `WsHub.audioRelayHost` — where the server can reach a host's own audio WSS DIRECTLY, if it has declared one. Absent is normal; the tunnelled path needs nothing declared. */
-  audioRelayHostFor: (hostId: string) => string | undefined;
   /**
    * Text the host should speak as soon as this session starts (a device
    * announcement, device-control.ts). Taken once; sent to the host as an
    * `audio.speak` frame right after the device's own `audio.session_start`.
    */
   takeSpeech?: (sessionId: string) => string | undefined;
-  /** Test seam: substitute the upstream WebSocket client (direct-dial path only). */
-  wsCtor?: new (url: string) => WebSocket;
   /** Test seams for the liveness check (defaults AUDIO_HEARTBEAT_MS / AUDIO_STALE_MS). */
   heartbeatMs?: number;
   staleMs?: number;
@@ -94,7 +78,6 @@ interface RelaySocket {
   on(event: 'message', handler: (data: Buffer, isBinary: boolean) => void): void;
   on(event: 'close', handler: (code: number, reason: Buffer) => void): void;
   on(event: 'error', handler: (err: Error) => void): void;
-  on(event: 'open', handler: () => void): void;
   on(event: 'pong', handler: () => void): void;
   ping?(): void;
   terminate?(): void;
@@ -126,41 +109,6 @@ function sendAudioError(socket: RelaySocket, code: string, message: string): voi
   socket.close(CLOSE_MALFORMED_FRAME, closeReason(message));
 }
 
-/** Pipe every frame from `a` to `b` verbatim (binary stays binary, text stays text) once `b` is open. */
-function pipeOnceOpen(a: RelaySocket, b: RelaySocket, afterFirst?: string): void {
-  // The surface sends `audio.session_start` the instant its own WSS opens
-  // (`audioSession.ts`) — before this relay's own upstream leg has finished
-  // its own handshake to the host, which is now a real network hop rather
-  // than the same box. Dropping frames that arrive during that gap would
-  // silently lose the one frame the whole session depends on, so anything
-  // that arrives before `b` is open is queued and flushed in order once it is.
-  const pending: Array<{ data: Buffer | string; isBinary: boolean }> = [];
-  let open = b.readyState === WebSocket.OPEN;
-  if (!open) {
-    b.on('open', () => {
-      open = true;
-      for (const m of pending) b.send(m.isBinary ? m.data : m.data.toString('utf8'));
-      pending.length = 0;
-    });
-  }
-  let extra = afterFirst;
-  a.on('message', (data, isBinary) => {
-    const frames: Array<{ data: Buffer | string; isBinary: boolean }> = [{ data, isBinary }];
-    if (extra !== undefined) {
-      frames.push({ data: extra, isBinary: false });
-      extra = undefined;
-    }
-    for (const f of frames) {
-      if (!open) {
-        pending.push(f);
-        continue;
-      }
-      if (b.readyState !== WebSocket.OPEN) return;
-      b.send(f.isBinary ? f.data : f.data.toString('utf8'));
-    }
-  });
-}
-
 /** How long a tunnelled session may wait for the host's `ready` before it is refused. Under the surface's 15s connect watchdog so the specific error lands first. */
 export const AUDIO_RELAY_READY_TIMEOUT_MS = 8_000;
 
@@ -170,7 +118,6 @@ export interface AudioCalls {
 }
 
 export function registerAudioRelayRoute(app: FastifyInstance, deps: AudioRelayDeps): AudioCalls {
-  const WsCtor = deps.wsCtor ?? WebSocket;
   /** socket → last time it proved alive (opened, sent a frame, or answered a ping). */
   const open = new Map<RelaySocket, number>();
   const staleMs = deps.staleMs ?? AUDIO_STALE_MS;
@@ -356,36 +303,7 @@ export function registerAudioRelayRoute(app: FastifyInstance, deps: AudioRelayDe
         speech === undefined
           ? undefined
           : JSON.stringify({ type: 'audio.speak', sessionId, text: speech });
-      const relayHost = deps.audioRelayHostFor(hostId);
-      if (!relayHost) {
-        // No direct address declared (the common case — see the module
-        // comment's path 2): tunnel the session over this host's existing
-        // outbound link instead of refusing it.
-        relayTunnelled(socket, sessionId, hostId, speakFrame);
-        return;
-      }
-      const upstream = new WsCtor(`ws://${relayHost}/audio/${sessionId}`) as unknown as RelaySocket;
-      let upstreamOpen = false;
-      upstream.on('open', () => {
-        upstreamOpen = true;
-      });
-      upstream.on('error', (err) => {
-        deps.logger.warn(
-          { sessionId, hostId, relayHost, err: err.message },
-          'audio relay: upstream connection failed',
-        );
-        if (!upstreamOpen) {
-          sendAudioError(socket, 'host_unreachable', `could not reach ${hostId}'s audio WSS`);
-        } else {
-          socket.close(CLOSE_MALFORMED_FRAME, 'upstream audio connection failed');
-        }
-      });
-      // Each side's close reaches the other as it was (an `ended_by_agent` stays one).
-      upstream.on('close', (code, reason) => closeAsRelayed(socket, code, reason.toString('utf8')));
-      socket.on('close', (code, reason) => closeAsRelayed(upstream, code, reason.toString('utf8')));
-      socket.on('error', () => upstream.close());
-      pipeOnceOpen(socket, upstream, speakFrame);
-      pipeOnceOpen(upstream, socket);
+      relayTunnelled(socket, sessionId, hostId, speakFrame);
     },
   );
   return {

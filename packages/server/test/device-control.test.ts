@@ -2,12 +2,12 @@
 // model): a device credential is admitted, a wake opens a session on the
 // Manager's chat, and that session's audio WSS is routed to the chat's own host.
 
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
-import WebSocket, { WebSocketServer } from 'ws';
+import WebSocket from 'ws';
 import {
   generateUserKeypair,
   mintSurfaceCredential,
@@ -51,9 +51,14 @@ describe('voice device control on the server', () => {
   let user: { publicKey: string; privateKey: string };
   let registry: Registry;
   let hostLink: InProcessHostLink;
-  let upstream: WebSocketServer;
   let checkFirmware: () => Promise<number>;
-  const upstreamGot: string[] = [];
+  /** Text frames the server tunnelled to the host, in order. */
+  const upstreamGot = (): string[] =>
+    hostLink.sent.flatMap((x) =>
+      x.event.type === 'patch.audio_relay.frame'
+        ? [Buffer.from(x.event.data, 'base64').toString('utf8')]
+        : [],
+    );
 
   const deviceJwt = (surfaceId: string): Promise<string> =>
     mintSurfaceCredential({
@@ -95,11 +100,6 @@ describe('voice device control on the server', () => {
       publicKey: user.publicKey,
       issuedAt: Math.floor(Date.now() / 1000),
     });
-    upstream = new WebSocketServer({ host: '127.0.0.1', port: 0 });
-    await new Promise<void>((r) => upstream.once('listening', r));
-    upstream.on('connection', (ws) =>
-      ws.on('message', (d: Buffer) => upstreamGot.push(d.toString('utf8'))),
-    );
     hostLink = new InProcessHostLink();
     hostLink.setHostId(HOST_ID);
     const built = await buildAll({
@@ -125,7 +125,6 @@ describe('voice device control on the server', () => {
       updateAvailable: false,
       permissionModeDefault: 'default',
       runsManager: true,
-      audioRelayHost: `127.0.0.1:${(upstream.address() as AddressInfo).port}`,
       backends: [],
       components: [],
     } as unknown as WireEvent);
@@ -141,12 +140,8 @@ describe('voice device control on the server', () => {
     close = () => app.close();
   }
 
-  beforeEach(() => {
-    upstreamGot.length = 0;
-  });
   afterEach(async () => {
     vi.useRealTimers();
-    upstream.close();
     await close();
     rmSync(dir, { recursive: true, force: true });
   });
@@ -172,8 +167,8 @@ describe('voice device control on the server', () => {
     const audio = new WebSocket(`${url}/audio/${start1.sessionId}`);
     await new Promise<void>((r) => audio.once('open', () => r()));
     audio.send('{"type":"audio.session_start"}');
-    await log.waitFor(() => upstreamGot.length > 0);
-    expect(upstreamGot[0]).toBe('{"type":"audio.session_start"}');
+    await log.waitFor(() => upstreamGot().length > 0);
+    expect(upstreamGot()[0]).toBe('{"type":"audio.session_start"}');
     audio.close();
     ws.close();
   });
@@ -781,9 +776,9 @@ describe('voice device control on the server', () => {
     const audio = new WebSocket(`${url}/audio/${st.sessionId}`);
     await new Promise<void>((r) => audio.once('open', () => r()));
     audio.send('{"type":"audio.session_start"}');
-    await log.waitFor(() => upstreamGot.length >= 2);
-    expect(upstreamGot[0]).toBe('{"type":"audio.session_start"}');
-    expect(JSON.parse(upstreamGot[1] as string)).toEqual({
+    await log.waitFor(() => upstreamGot().length >= 2);
+    expect(upstreamGot()[0]).toBe('{"type":"audio.session_start"}');
+    expect(JSON.parse(upstreamGot()[1] as string)).toEqual({
       type: 'audio.speak',
       sessionId: st.sessionId,
       text: 'The bus is due',

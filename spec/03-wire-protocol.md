@@ -466,17 +466,14 @@ onto the chat) and carry no `seq`, so they never enter history or replay.
 
 ### Audio relay over the host link (server ↔ host)
 
-Backs `07-voice-app.md` § Host speech engines' tunnelled path —
-the DEFAULT way `/audio/:sessionId` reaches a voice session on a host that
-has not declared a direct `audioRelayHost` (which is every host except one
-co-located with the server, unless an operator has set one explicitly). A
-host is never itself internet-reachable (`01-server.md` § Responsibilities, WebSocket hub —
-it only dials out), so instead of the server dialling in, every frame of the
-session is carried over the SAME outbound link the host already holds,
-multiplexed by `sessionId`. The host bridges those frames to its own LOCAL
-audio WSS (`ws://127.0.0.1:<audioPort>/audio/:sessionId`) exactly as a
-co-located surface would reach it directly, so the host's audio server cannot
-tell a tunnelled connection from a direct one.
+Backs `07-voice-app.md` § Reaching a non-Manager host's audio WSS. A host is
+never itself internet-reachable (`01-server.md` § Responsibilities, WebSocket
+hub — it only dials out), so every frame of a voice session is carried over
+the SAME outbound link the host already holds, multiplexed by `sessionId`. The
+host bridges those frames to its own audio WSS (`ws://127.0.0.1:<audioPort>/audio/:sessionId`,
+loopback only), so the host's audio server cannot tell a tunnelled connection
+from a local one. `host.host.audioRelayHost` is accepted and ignored: older
+hosts still send it.
 
 Shaped like the terminal streams (open/frame/close over a persistent,
 server-relayed correlator) with one addition: `frame.binary` marks whether

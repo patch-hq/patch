@@ -2,14 +2,12 @@
 // Voice is a per-host capability, spec/03-wire-protocol.md § Audio relay
 // over the host link).
 //
-// The server tunnels a voice session it cannot dial into directly over THIS
-// host's existing outbound server link, tagged by `sessionId`
-// (`patch.audio_relay.*`, see events.ts for the full lifecycle comment). This
-// class is the other end of that tunnel: for each `open`, it dials this
-// host's OWN local audio WSS (`ws://127.0.0.1:<audioPort>/audio/:sessionId`)
-// — the exact same endpoint a co-located surface would — and pipes bytes
-// both ways. `audio/server.ts` runs completely unmodified on that end; it
-// cannot tell a tunnelled connection from a direct one.
+// The server tunnels every voice session over THIS host's existing outbound
+// server link, tagged by `sessionId` (`patch.audio_relay.*`, see events.ts
+// for the full lifecycle comment). This class is the other end of that
+// tunnel: for each `open`, it dials this host's own audio WSS
+// (`ws://127.0.0.1:<audioPort>/audio/:sessionId`) and pipes bytes both ways.
+// That endpoint listens on loopback only and is reached from nowhere else.
 //
 // NO FALLBACK: a local connect failure (voice not installed, or the audio
 // WSS refusing the session) is reported once as `patch.audio_relay.error`
@@ -34,7 +32,7 @@ export type AudioRelayBridgeOutbound =
 
 export interface AudioRelayBridgeOptions {
   logger: Logger;
-  /** This host's own local audio WSS base, e.g. `ws://127.0.0.1:3003` (config.audio.port, NOT config.audio.host — the bridge always reaches it over loopback, same as audio-relay.ts's direct-dial path reaches a genuinely co-located host). */
+  /** This host's own local audio WSS base, e.g. `ws://127.0.0.1:3003` (config.audio.port; the audio WSS listens on loopback only). */
   localAudioUrl: string;
   /** Push a frame up to the server for this session. */
   sender: (event: AudioRelayBridgeOutbound) => void;
@@ -93,7 +91,7 @@ export class AudioRelayBridge {
     socket.once('error', (err: Error) => {
       if (!this.bridges.delete(event.sessionId)) return;
       this.opts.logger.warn(
-        { sessionId: event.sessionId, err: err.message },
+        { sessionId: event.sessionId, code: 'connect_failed', err: err.message },
         'audio relay bridge: local connection failed',
       );
       this.opts.sender({

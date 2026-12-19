@@ -44,7 +44,6 @@ test('a 4 s stall on the socket shows lost contact and recovers on the same line
   const agent = fakeVoiceAgent();
   const calls = makeCalls();
   const handle = await startAudioServer({
-    host: '127.0.0.1',
     port: 0,
     logger,
     accountPublicKey: keys.publicKey,
@@ -177,7 +176,6 @@ test('ending a call whose line dropped ends the held host session at once', asyn
   const calls = makeCalls();
   const handle = await startAudioServer({
     calls: calls.calls,
-    host: '127.0.0.1',
     port: 0,
     logger,
     accountPublicKey: keys.publicKey,
