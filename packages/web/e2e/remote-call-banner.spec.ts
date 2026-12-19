@@ -133,4 +133,51 @@ test.describe('call in progress on another device', () => {
     await expect(page.getByTestId('remote-call')).toHaveCount(0);
     await expect(page.getByTestId('voice-bar')).toHaveCount(0);
   });
+
+  test.describe('on pages that are not a chat', () => {
+    const SETTINGS = '/app/dev-harness.html?route=/settings&chat=thread_manager&remoteCall=mobile';
+
+    test('shows on Settings at the top of the page, under the tab row, with both buttons', async ({
+      page,
+    }) => {
+      await page.goto(SETTINGS);
+      const banner = page.getByTestId('remote-call');
+      await expect(banner).toBeVisible();
+      await expect(banner).toContainText('Call in progress on your phone');
+      await expect(page.getByTestId('remote-call-switch')).toBeVisible();
+      await expect(page.getByTestId('remote-call-end')).toBeVisible();
+      const box = (await banner.boundingBox())!;
+      const row = (await page.locator('[data-testid^="tab-row-"]').first().boundingBox())!;
+      expect(box.y).toBeGreaterThanOrEqual(row.y + row.height - 1);
+      expect(box.height).toBeLessThan(40);
+    });
+
+    test('on the desktop it keeps clear of the traffic lights', async ({ page }) => {
+      await asDesktopWindow(page);
+      await page.goto(SETTINGS);
+      const box = (await page.getByTestId('remote-call').boundingBox())!;
+      expect(overlaps(box, { x: 0, y: 0, width: LIGHTS.right, height: LIGHTS.bottom })).toBe(false);
+    });
+
+    test('fits at a narrow width without sideways overflow, and End stays reachable', async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: 360, height: 700 });
+      await page.goto(SETTINGS);
+      const banner = page.getByTestId('remote-call');
+      await expect(banner).toBeVisible();
+      const box = (await banner.boundingBox())!;
+      expect(box.x + box.width).toBeLessThanOrEqual(360 + 1);
+      const end = (await page.getByTestId('remote-call-end').boundingBox())!;
+      expect(end.x + end.width).toBeLessThanOrEqual(360 + 1);
+      const sw = (await page.getByTestId('remote-call-switch').boundingBox())!;
+      expect(overlaps(sw, end)).toBe(false);
+    });
+
+    test('goes the moment the call ends', async ({ page }) => {
+      await page.goto(SETTINGS);
+      await page.getByTestId('remote-call-end').click();
+      await expect(page.getByTestId('remote-call')).toHaveCount(0);
+    });
+  });
 });

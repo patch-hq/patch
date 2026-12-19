@@ -535,7 +535,8 @@
   color: var(--accent-strong);
 }
 
-/* A slim strip under the chat header (ChatRoute / NewChatRoute), never across
+/* A slim strip under the chat header (ChatRoute / NewChatRoute), or at the top
+   of the content under the tab row on any other page (GroupView), never across
    the window's top row: there it sat on the desktop's traffic lights and the
    header's own buttons. */
 .remote-call {
@@ -548,6 +549,9 @@
   color: var(--call-ink);
   font-size: var(--text-min);
   border-bottom: 1px solid var(--call-line);
+}
+.remote-call > svg {
+  flex: 0 0 auto;
 }
 .remote-call .rc-text {
   flex: 1 1 auto;

@@ -5,9 +5,12 @@ import { activeTab } from '../model/select.js';
 import { findGroup } from '../model/tree.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { useUiStore } from '../stores/uiStore.js';
+import { RemoteCallBanner } from './RemoteCallBanner.js';
 import { DropZones } from './DropZones.js';
 import { TabSlot } from './TabHost.js';
 import { TabRow } from './TabRow.js';
+
+const CHAT_KINDS: ReadonlySet<string> = new Set(['chat', 'newChat']);
 
 export const GroupView = memo(function GroupView({
   groupId,
@@ -50,6 +53,11 @@ export const GroupView = memo(function GroupView({
     >
       {zen ? null : <TabRow group={group} workspace={workspace} focused={focused} />}
       <div className="group-content" data-testid={`group-content-${groupId}`}>
+        {/* spec/07 § A call can move between devices: a chat tab draws the call
+            strip under its own header (ChatRoute / NewChatRoute); every other page
+            gets it here, at the top of the content under the tab row. Only the
+            focused group, so a split shows it once. */}
+        {focused && !CHAT_KINDS.has(activeTab(workspace).ref.kind) ? <RemoteCallBanner /> : null}
         <TabSlot tabId={activeTab(workspace).id} />
         <DropZones groupId={groupId} />
       </div>
