@@ -83,6 +83,7 @@ import type { ManagerVoiceTools } from './managerVoice.js';
 import type { VoiceToolbox } from './voiceTools.js';
 import { OpenAIRealtimeSession, type OpenAIWsCtor } from './openai-realtime.js';
 import { OpenAIDirectSession, isDirectSession } from './openai-direct.js';
+import { CallClips } from './callClips.js';
 import {
   ElevenLabsAgentSession,
   type ElevenLabsWsCtor,
@@ -489,6 +490,11 @@ export interface AudioServerHandle {
    * dropped line. Resolves false when no call is open on that chat.
    */
   endOpenCall(chatId: string, goodbye?: string): Promise<boolean>;
+  /**
+   * `patch_play_audio`: play 24 kHz mono PCM into the call open on `chatId`, once what its voice
+   * is saying has been sent, and resolve when it has played. `no_call` when none is open.
+   */
+  playClip(chatId: string, pcm24: Int16Array): Promise<ClipOutcome>;
   /** The ids of the app calls open on `chatId`: what an agent's call tools act on. */
   openCallIdsOn(chatId: string): string[];
   /**
@@ -509,9 +515,13 @@ function runningCost(active: ActiveSession): LiveCallCost {
   );
 }
 
+export type ClipOutcome = 'played' | 'cut_off' | 'no_call';
+
 interface ActiveSession {
   /** The provider session the call is on now; a provider's session limit swaps it. */
   session: VoiceSessionLike;
+  /** Audio clips an agent plays into this call. */
+  clips: CallClips;
   /** What the provider sessions that reached their limit used, oldest first (spec/07 § Call cost). */
   priorEngines: EngineCosting[];
   /** When the provider ended this call's recent sessions (the reconnect burst guard). */
@@ -654,6 +664,7 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
 
   /** The session is over: announce it, close the provider session, record what it did. */
   const finish = (active: ActiveSession, reason: string): void => {
+    active.clips.close();
     active.heartbeat?.stop();
     active.costGuard?.stop();
     active.audioSink?.stop();
@@ -1260,7 +1271,13 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
                   }),
               })
             : null;
+        const sendBinaryFn = (pcm: Int16Array): void =>
+          link.socket.send(Buffer.from(pcm.buffer, pcm.byteOffset, pcm.byteLength), {
+            binary: true,
+          });
+        const clips = new CallClips(sendBinaryFn);
         const sendAudioFn = (ev: AudioEvent): void => {
+          clips.observe(ev);
           if (ev.type === 'audio.error' && onCallOf(ev.code) === 'ends') {
             failures.set(start.sessionId, ev.message);
             // Every provider's out-of-credits refusal is remembered here, whichever session found it.
@@ -1288,10 +1305,6 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
           }
           send(link.socket, ev);
         };
-        const sendBinaryFn = (pcm: Int16Array): void =>
-          link.socket.send(Buffer.from(pcm.buffer, pcm.byteOffset, pcm.byteLength), {
-            binary: true,
-          });
         // A voice device plays 48 kHz (spec/16 § Audio WSS) out of a small buffer:
         // every engine's reply audio goes to it through one paced sink.
         // Hosted engines speak 24 kHz; VoiceSession already makes 48 kHz.
@@ -1815,6 +1828,7 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
           session,
           priorEngines: [],
           switchTimes: [],
+          clips,
           id: start.sessionId,
           link,
           lastActivityAt: Date.now(),
@@ -2229,6 +2243,17 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
       }
       if (target === undefined) return false;
       return speakCannedFor(target, text);
+    },
+    async playClip(chatId: string, pcm24: Int16Array): Promise<ClipOutcome> {
+      const heard = openAppCallsOn(chatId).filter((a) => a.held === undefined);
+      const target = heard.sort((a, b) => b.lastActivityAt - a.lastActivityAt)[0];
+      if (target === undefined) return 'no_call';
+      if (isDirectSession(target.session)) {
+        throw new Error(
+          'this call runs straight between the surface and OpenAI, so the host cannot put audio into it',
+        );
+      }
+      return (await target.clips.play(pcm24)) ? 'played' : 'cut_off';
     },
     openCallIdsOn(chatId: string): string[] {
       return openAppCallsOn(chatId).map((a) => a.id);

@@ -8,6 +8,7 @@ import {
   placeCall,
   endCall,
   switchCall,
+  playCallAudio,
   notify,
   phone,
   surface,
@@ -15,6 +16,8 @@ import {
 import { refuse } from './errors.js';
 import type { RouteKit } from './kit.js';
 import type { MoveCallOutcome } from '../audio/chatVoice.js';
+import { ClipSourceError, loadClip } from '../audio/clipSource.js';
+import type { ClipOutcome } from '../audio/server.js';
 
 export interface VoiceDeps {
   daemon: Daemon;
@@ -27,6 +30,8 @@ export interface VoiceDeps {
   interruptOpenCall: (text: string) => boolean;
   /** Backs `patch_end_call`: hang up the open app call on a chat. */
   endOpenCall: (chatId: string, goodbye?: string) => Promise<boolean>;
+  /** Backs `patch_play_audio`: play 24 kHz mono PCM into the open app call on a chat once its voice has spoken what is queued. */
+  playCallClip: (chatId: string, pcm24: Int16Array) => Promise<ClipOutcome>;
   /** Backs `patch_switch_call`: move the open app call on a chat to another chat. */
   switchOpenCall: (fromChatId: string, chat: string, message?: string) => Promise<MoveCallOutcome>;
 }
@@ -190,6 +195,28 @@ export function registerVoice(app: FastifyInstance, kit: RouteKit, deps: VoiceDe
     return {
       ok: true,
       ended: await deps.endOpenCall(targetChatId, message),
+    };
+  });
+
+  kit.route(app, playCallAudio, async ({ body: { callerChatId, chatId, source } }) => {
+    limit(`play-audio:${callerChatId}`);
+    const pcm = await loadClip(source).catch((err: Error) => {
+      throw refuse(
+        400,
+        'audio_unreadable',
+        err instanceof ClipSourceError ? err.message : `could not read ${source}: ${err.message}`,
+      );
+    });
+    const outcome = await deps.playCallClip(chatId ?? callerChatId, pcm).catch((err: Error) => {
+      throw refuse(409, 'audio_refused', err.message);
+    });
+    return {
+      ok: true,
+      played: outcome === 'played',
+      ...(outcome === 'no_call' ? { note: 'No voice call is open on this chat.' } : {}),
+      ...(outcome === 'cut_off'
+        ? { note: 'The user spoke over the clip, or the call ended.' }
+        : {}),
     };
   });
 

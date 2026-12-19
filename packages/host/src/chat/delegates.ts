@@ -44,6 +44,7 @@ const DISALLOWED_PATCH_TOOLS = [
   'mcp__patch__patch_call',
   'mcp__patch__patch_end_call',
   'mcp__patch__patch_switch_call',
+  'mcp__patch__patch_play_audio',
   'mcp__patch__patch_speak',
   'mcp__patch__patch_ask_human',
   'mcp__patch__patch_decide',

@@ -30,6 +30,16 @@ const SwitchCallBody = z
   })
   .strict();
 
+const PlayAudioBody = z
+  .object({
+    /** A path on the calling chat's host, or an http(s) URL. */
+    source: z.string().min(1),
+    /** When omitted, the calling chat's call. */
+    chatId: z.string().min(1).optional(),
+    ...caller,
+  })
+  .strict();
+
 const AskHumanBody = z
   .object({
     task: z.string().min(1),
@@ -137,6 +147,18 @@ export const endCall = route({
   path: '/internal/end_call',
   body: EndCallBody,
   result: z.object({ ok: z.boolean(), ended: z.boolean() }),
+});
+
+export const playCallAudio = route({
+  method: 'POST',
+  path: '/internal/play_call_audio',
+  body: PlayAudioBody,
+  result: z.object({
+    ok: z.boolean(),
+    /** False when no call is open on the chat, or the user spoke over the clip. */
+    played: z.boolean(),
+    note: z.string().optional(),
+  }),
 });
 
 export const switchCall = route({

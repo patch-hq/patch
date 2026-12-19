@@ -15,12 +15,12 @@
 // clip, an empty model dir — each is an error naming what is missing.
 
 import type { Logger } from 'pino';
-import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { ClipOptions, TranscribeOptions, WhisperBackend } from './whisper.js';
 import { pcmFromWav } from './smartTurn.js';
+import { decodeWithFfmpeg } from './ffmpegDecode.js';
 
 const SAMPLE_RATE = 16000;
 /** New audio between two live passes: 0.5 s. Unmetered, so tighter than Groq's 1 s. */
@@ -229,7 +229,7 @@ export class ParakeetWhisperBackend implements WhisperBackend {
     const pcm =
       format === 'wav'
         ? pcmFromWav(audio)
-        : await (this.opts.decodeClip ?? decodeWithFfmpeg)(audio);
+        : await (this.opts.decodeClip ?? ((clip) => decodeWithFfmpeg(clip, SAMPLE_RATE)))(audio);
     return this.transcribe(pcm, { priority: 'final' });
   }
 
@@ -237,46 +237,4 @@ export class ParakeetWhisperBackend implements WhisperBackend {
     await this.queue;
     this.recognizer = undefined;
   }
-}
-
-/** Compressed clips (a phone's m4a) are decoded to 16 kHz mono PCM by ffmpeg. */
-export function decodeWithFfmpeg(audio: Buffer): Promise<Int16Array> {
-  return new Promise((resolve, reject) => {
-    const proc = spawn(
-      'ffmpeg',
-      [
-        '-v',
-        'error',
-        '-i',
-        'pipe:0',
-        '-f',
-        's16le',
-        '-ar',
-        String(SAMPLE_RATE),
-        '-ac',
-        '1',
-        'pipe:1',
-      ],
-      { stdio: ['pipe', 'pipe', 'pipe'] },
-    );
-    const out: Buffer[] = [];
-    let err = '';
-    proc.stdout.on('data', (b: Buffer) => out.push(b));
-    proc.stderr.on('data', (b: Buffer) => (err += b.toString()));
-    proc.on('error', (e) =>
-      reject(
-        new Error(
-          `Parakeet needs ffmpeg to read a compressed clip, and it could not be run: ${e.message}`,
-        ),
-      ),
-    );
-    proc.on('close', (code) => {
-      if (code !== 0)
-        return reject(new Error(`ffmpeg could not decode the clip (exit ${code}): ${err.trim()}`));
-      const buf = Buffer.concat(out);
-      resolve(new Int16Array(buf.buffer, buf.byteOffset, Math.floor(buf.length / 2)).slice());
-    });
-    proc.stdin.on('error', () => undefined);
-    proc.stdin.end(audio);
-  });
 }

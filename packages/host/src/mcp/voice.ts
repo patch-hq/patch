@@ -59,4 +59,25 @@ export function registerVoice(ctx: ToolCtx): void {
     async (args) =>
       run(contract.switchCall, { body: definedOnly({ callerChatId: caller.chatId, ...args }) }),
   );
+
+  server.registerTool(
+    'patch_play_audio',
+    {
+      description:
+        "Play an audio file into the user's open voice call, right after whatever the voice is saying, and return once they have heard it (played:false if they spoke over it or no call is open). Use it to let the user compare sounds hands-free: say 'option one' (a spoken line first, then this), play it, then 'option two', play that, and let them answer by voice ('play two again'). source is an absolute file path on this computer or an http(s) URL; any common audio format, up to 2 minutes. Nothing is stored. Not for music or long audio: the call is the user's attention.",
+      inputSchema: {
+        source: z
+          .string()
+          .min(1)
+          .describe('Absolute path of an audio file on this computer, or an http(s) URL.'),
+        chatId: z
+          .string()
+          .min(1)
+          .optional()
+          .describe('Chat whose call to play into; defaults to this chat.'),
+      },
+    },
+    async (args) =>
+      run(contract.playCallAudio, { body: definedOnly({ callerChatId: caller.chatId, ...args }) }),
+  );
 }
