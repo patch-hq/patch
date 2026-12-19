@@ -858,6 +858,14 @@ const PATCH_TOOLS: ToolCatalogEntry[] = [
     params: 'chat: string, chatId?: string, message?: string',
   },
   {
+    name: patchToolId('patch_play_audio'),
+    label: 'patch_play_audio',
+    category: 'patch',
+    description:
+      "Plays an audio file (a path on this computer or a URL) into the user's open voice call, after what the voice is saying.",
+    params: 'source: string, chatId?: string',
+  },
+  {
     name: patchToolId('patch_browser_open'),
     label: 'patch_browser_open',
     category: 'patch',
