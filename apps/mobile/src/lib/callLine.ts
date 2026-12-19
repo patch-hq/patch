@@ -13,9 +13,7 @@
 // Live) and `openai` (OpenAI Realtime) are relayed by the HOST over the same
 // audio WSS, so no provider key or ephemeral token reaches the phone.
 
-import { getRecordingPermissionsAsync } from 'expo-audio';
 import {
-  AUDIO_NOTICE_CODES,
   decodeAudio,
   type AudioCallLogEvent,
   type AudioEvent,
@@ -25,7 +23,7 @@ import {
   type AudioVideoStateEvent,
 } from '@patch/wire/audio';
 import type { CallLine } from '@patch/wire/call-line';
-import { errorCopy } from '@patch/wire';
+import { onCallOf, rawOf } from '@patch/wire';
 import { api } from '../api/rest';
 import { audioWsUrl } from '../config';
 import { playCallSound } from './callSounds';
@@ -33,9 +31,9 @@ import { flushCallPlayback, openCallTransport, type CallTransport } from './call
 import { holdCallService } from './callService';
 import { quiet } from './callSurface';
 import { addressWordOrNull, handsFreeFollowUpSeconds, handsFreeSpeech } from './preferences';
-import { describeMicSilent, describeVoiceError } from './voiceEngine';
+import { pushVoiceError } from './voiceErrors';
+import { emitAppEvent } from './appEvents';
 import { ensurePermission } from './permissionGate';
-import { useUiStore } from '../stores/uiStore';
 import { useVoiceStore } from '../stores/voiceStore';
 
 export class VoiceAudioConnectError extends Error {
@@ -348,37 +346,18 @@ function onHostFrame(line: CallLine, attempt: number, sessionId: string, text: s
       void playCallSound('passed-to-agent');
       break;
     case 'audio.error': {
-      // A failure the call carries on through (a voice tool, a silent
-      // microphone): said, not fatal.
-      if (AUDIO_NOTICE_CODES.has(frame.code)) {
-        console.log(`[patch-voice] call notice ${frame.code}: ${frame.message}`);
-        if (frame.code === 'mic_silent') {
-          // Say what to do about it, once the permission is checked.
-          void describeMicSilent(frame.message, {
-            has: async () => (await getRecordingPermissionsAsync()).granted,
-            ask: () => ensurePermission('microphone'),
-          })
-            .then((t) =>
-              useUiStore.getState().pushError(errorCopy.title('micFailed'), { detail: t }),
-            )
-            .catch((e: unknown) =>
-              useUiStore.getState().pushError(errorCopy.title('micFailed'), { detail: String(e) }),
-            );
+      emitAppEvent({ type: 'voice.problem', detail: rawOf(frame) });
+      switch (onCallOf(frame.code)) {
+        case 'continues':
+          pushVoiceError(frame, { chatId: useVoiceStore.getState().activeSession?.chatId });
           break;
-        }
-        useUiStore.getState().pushError(errorCopy.title('callFailed'), { detail: frame.message });
-        break;
+        case 'resumes':
+          line.lost(attempt, 'host_unreachable', frame);
+          break;
+        case 'ends':
+          line.fail(attempt, frame);
+          break;
       }
-      // LOUD + visible: the call bar names it. A hosted engine's failure names the engine.
-      console.log(`[patch-voice] call audio.error ${frame.code}: ${frame.message}`);
-      // The host went away under the call (it restarted, or the server lost
-      // it): the line is lost, not failed (spec/07 § A dropped call comes back).
-      if (frame.code === 'host_unreachable') {
-        line.lost(attempt, 'host_unreachable', describeVoiceError(frame.code, frame.message));
-        break;
-      }
-      // Every other error is one the host ends the call on.
-      line.fail(attempt, describeVoiceError(frame.code, frame.message));
       break;
     }
     default:

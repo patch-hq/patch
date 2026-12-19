@@ -29,7 +29,7 @@ import {
   type DictationEngine,
   gapsFor,
   needsFor,
-  AUDIO_NOTICE_CODES,
+  onCallOf,
   refusalMessage,
   type VoiceFeature,
   type VoiceHostFacts,
@@ -1261,7 +1261,7 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
               })
             : null;
         const sendAudioFn = (ev: AudioEvent): void => {
-          if (ev.type === 'audio.error' && !AUDIO_NOTICE_CODES.has(ev.code)) {
+          if (ev.type === 'audio.error' && onCallOf(ev.code) === 'ends') {
             failures.set(start.sessionId, ev.message);
             // Every provider's out-of-credits refusal is remembered here, whichever session found it.
             if (ev.code === 'voice_provider_limit' && ev.provider !== undefined) {

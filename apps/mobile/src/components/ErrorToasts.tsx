@@ -3,7 +3,7 @@
 // it reads as a dead no-op.
 //
 // Rendered once at the root layout, above every screen and overlay except a ringing call, pinned to the top below the status bar so a toast
-// never covers the composer. Each toast is a level icon, a bold title, an optional detail (two lines; a tap on the toast
+// never covers the composer. Each toast is a level icon, a bold title, an optional detail (six lines; a tap on the toast
 // opens it in full), an optional action and a × to dismiss. An error stays until it is dismissed; info and ok leave by themselves after a few seconds, and wait
 // while a finger is on them. A success has no ×. Up to three show at once; older ones wait behind.
 
@@ -13,6 +13,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CircleAlert, CircleCheck, Info, X } from 'lucide-react-native';
 import { TOAST_STACK_MAX, TOAST_TTL_MS, type UiError, useUiStore } from '../stores/uiStore';
 import { fonts, space, useTheme } from '../lib/theme';
+
+/** Detail lines shown before a tap opens the rest: every table sentence fits, a long host message does not. */
+const DETAIL_LINES = 6;
 
 export { TOAST_TTL_MS };
 
@@ -114,7 +117,7 @@ function Toast({ toast: e }: { toast: UiError }): React.ReactElement {
         {e.detail ? (
           <Text
             testID="toast-detail"
-            numberOfLines={open ? undefined : 2}
+            numberOfLines={open ? undefined : DETAIL_LINES}
             style={{ color: colors.ink3, fontSize: 14 }}
           >
             {e.detail}

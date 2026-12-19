@@ -190,9 +190,9 @@ describe('@patch/wire/audio codec', () => {
     expect(() => decodeAudio(JSON.stringify({ ...frame, data: '' }))).toThrow();
   });
 
-  test('rejects audio.error with unknown code', () => {
-    const bad = { type: 'audio.error', code: 'mystery', message: 'x' };
-    expect(() => decodeAudio(JSON.stringify(bad))).toThrow();
+  test('decodes audio.error with a code from a newer host', () => {
+    const ev = { type: 'audio.error', code: 'mystery', message: 'x' };
+    expect(decodeAudio(JSON.stringify(ev))).toEqual(ev);
   });
 
   test('accepts audio.error with sdk_error code (group 14 DX-M1)', () => {

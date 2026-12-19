@@ -578,7 +578,7 @@ export function AppShell(): JSX.Element {
               if (r === 'no-box') useUiStore.getState().pushError(errorCopy.title('padNoNoteBox'));
             })
             .catch((err: unknown) =>
-              useUiStore.getState().pushError(errorCopy.title('padDictationFailed'), {
+              useUiStore.getState().pushError(errorCopy.title('dictationFailed'), {
                 detail: err as Error,
               }),
             );

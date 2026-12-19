@@ -21,7 +21,9 @@ import {
 } from './voiceEngines.js';
 import type { ProviderKeyId } from './provider-keys.js';
 import type { HostTtsVoices } from './tts.js';
-import { LimitedProvider } from './providerLimit.js';
+import { AudioErrorEvent } from './audio-errors.js';
+
+export * from './audio-errors.js';
 import { MAX_VIDEO_FRAME_BASE64, VideoSource } from './voiceVideo.js';
 import { DEFAULT_SPEECH_TO_TEXT, type SpeechToTextEngine } from './speechToTextEngine.js';
 
@@ -1203,147 +1205,6 @@ export const AudioCostWarningEvent = z
   })
   .strict();
 export type AudioCostWarningEvent = z.infer<typeof AudioCostWarningEvent>;
-
-export const AudioErrorCode = z.enum([
-  'auth_failed',
-  'token_expired',
-  'token_replayed',
-  'concurrency_cap',
-  'whisper_unavailable',
-  'tts_unavailable',
-  /**
-   * The microphone has delivered nothing but digital silence for the first 5
-   * seconds of the call's audio (spec/07). A notice: silence never ends a call. On macOS that is what an app without
-   * microphone permission is given instead of an error.
-   */
-  'mic_silent',
-  /**
-   * Native-tier (Gemini Live) session could not open or died mid-session —
-   * a rejected connection or a backend error (a missing key is
-   * `voice_key_missing`). Kept
-   * distinct from `whisper_unavailable`/`tts_unavailable` because the
-   * native tier has no separate STT/TTS stage to blame (spec/07 § Native).
-   */
-  'gemini_unavailable',
-  /**
-   * OpenAI Realtime counterpart of `gemini_unavailable`: the hosted session
-   * could not open (rejected connection) or died / errored mid-session. Also raised when an OpenAI transcription
-   * request for dictation fails. Never answered by quietly running `local`.
-   */
-  'openai_unavailable',
-  /** ElevenLabs Agents counterpart of `openai_unavailable`. Never answered by running another backend. */
-  'elevenlabs_unavailable',
-  /** The Local voice agent's cascade (speech to text, text model, text to speech) could not run a turn. Never answered by another engine. */
-  'local_unavailable',
-  'sdk_error',
-  'invalid_frame',
-  /**
-   * A control frame carried a field this host no longer accepts: the surface
-   * runs an older protocol. Closes with `CLOSE_CLIENT_TOO_OLD` (4426); the
-   * surface updates itself rather than redialling the same frame.
-   */
-  'client_too_old',
-  'session_not_found',
-  /**
-   * The chat's host is offline, or its tunnel to the host failed (spec/07 §
-   * Voice is a per-host capability). Raised by the SERVER before any audio is
-   * accepted, mirroring `session_not_found`'s own before-any-audio timing.
-   */
-  'host_unreachable',
-  /**
-   * The surface's `voiceConfig` cell is accepted by the settings schema but
-   * has no implementation yet (spec/07 § Voice — a config matrix). NO SILENT
-   * FALLBACK: refuse the session loudly rather than quietly running a
-   * different engine than the one configured.
-   */
-  'voice_config_not_implemented',
-  /**
-   * The surface is configured onto a hosted backend whose key this host does
-   * not hold. `message` is `voiceKeyMissingMessage(...)` — a complete sentence
-   * naming the key and the Settings → Voice fix — and surfaces show it as is.
-   * Never answered by running `local` instead; never a reason not to boot.
-   */
-  'voice_key_missing',
-  /**
-   * The host has not installed its voice component (onnxruntime, sherpa-onnx
-   * and the VAD / turn models), which the local voice pipeline cannot run
-   * without. `message` names the component and where to install it. Never
-   * answered by running without voice activity detection.
-   */
-  'voice_component_missing',
-  /**
-   * Dictation on the `deepgram` engine: the streaming connection could not
-   * open, or Deepgram failed mid-dictation. The live words ARE the transcript
-   * on this engine, so the dictation has failed and the surface says so. Never
-   * answered by quietly transcribing with another engine.
-   */
-  'deepgram_unavailable',
-  /** The same, for dictation on the `elevenlabs` (Scribe) engine. */
-  'elevenlabs_unavailable',
-  /**
-   * One of the voice agent's tools failed (a request could not be passed to
-   * the chat's agent, a chat could not be read). The voice agent is told too;
-   * the call carries on.
-   */
-  'voice_tool_failed',
-  /** An MCP server's tools could not be read for this call; the call carries on without them. */
-  'voice_mcp_unavailable',
-  /**
-   * A provider's session limit ended its session and a new one could not be
-   * opened to carry the call on. Ends the call.
-   */
-  'voice_session_limit',
-  /**
-   * A voice provider refused the call, speech or transcription because its
-   * account is out of credits (spec/07 § A provider that is out of credits).
-   * `message` is the whole sentence, with the fix; `provider` and `resetsAt`
-   * say which provider and when it comes back, where the provider says.
-   */
-  'voice_provider_limit',
-  /** The call reached the cost the account set to end calls at (`callCostAutoStopUsd`). Ends the call; `message` is the whole sentence. */
-  'voice_cost_limit',
-  /** A video frame reached a call whose voice agent takes no video. The surface should not have offered it; the call carries on without it. */
-  'video_unsupported',
-]);
-export type AudioErrorCode = z.infer<typeof AudioErrorCode>;
-
-/**
- * The errors a call carries on through: shown on the call bar, never a reason
- * to end the call. Every other `audio.error` ends it.
- */
-export const AUDIO_NOTICE_CODES: ReadonlySet<AudioErrorCode> = new Set([
-  'voice_tool_failed',
-  'voice_mcp_unavailable',
-  'mic_silent',
-  'video_unsupported',
-]);
-
-/**
- * The errors whose `message` is already the whole sentence for the call bar
- * (what is wrong and where to fix it): a surface shows it as is, without
- * prefixing the code.
- */
-export const AUDIO_WHOLE_SENTENCE_CODES: ReadonlySet<AudioErrorCode> = new Set([
-  'voice_key_missing',
-  'mic_silent',
-  'voice_provider_limit',
-  'voice_cost_limit',
-  'video_unsupported',
-]);
-
-export const AudioErrorEvent = z
-  .object({
-    type: z.literal('audio.error'),
-    code: AudioErrorCode,
-    message: z.string(),
-    sessionId: z.string().min(1).optional(),
-    /** `voice_provider_limit` only: the provider that is out of credits. */
-    provider: LimitedProvider.optional(),
-    /** `voice_provider_limit` only: ms epoch the credits return, when the provider says. */
-    resetsAt: z.number().int().positive().optional(),
-  })
-  .strict();
-export type AudioErrorEvent = z.infer<typeof AudioErrorEvent>;
 
 // --- line liveness + call log (spec/07 § A dropped call comes back) ---------
 

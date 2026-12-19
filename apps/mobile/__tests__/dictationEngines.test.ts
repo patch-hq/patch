@@ -162,7 +162,7 @@ describe('stream engine — a failure is reported by exactly one path', () => {
     expect(await done).toMatchObject({
       kind: 'partial',
       text: 'buy oat',
-      reason: expect.stringContaining('boom'),
+      reason: expect.objectContaining({ code: 'deepgram_unavailable', message: 'boom' }),
     });
     expect(onError).not.toHaveBeenCalled();
   });

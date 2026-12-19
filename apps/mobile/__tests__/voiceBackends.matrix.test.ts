@@ -143,8 +143,8 @@ const ENGINE_LABEL: Record<VoiceAgentProvider, string> = {
 };
 
 const FAILURE: Partial<Record<VoiceAgentProvider, { code: string; engine: string }>> = {
-  gemini: { code: 'gemini_unavailable', engine: 'Gemini Live' },
-  openai: { code: 'openai_unavailable', engine: 'OpenAI Realtime' },
+  gemini: { code: 'gemini_unavailable', engine: 'Gemini' },
+  openai: { code: 'openai_unavailable', engine: 'OpenAI' },
 };
 
 for (const mode of ['call', 'hands-free'] as const) {
@@ -206,7 +206,9 @@ for (const mode of ['call', 'hands-free'] as const) {
             sock.emitClose(4400, 'refused');
             await flush();
             expect(useVoiceStore.getState().callError).toBe(message);
-            expect(toastText(useUiStore.getState().errors.at(-1)!)).toBe(`Call failed: ${message}`);
+            expect(toastText(useUiStore.getState().errors.at(-1)!)).toBe(
+              `Voice not set up: ${message}`,
+            );
             // Nothing reopened a session on another engine.
             expect(voiceTokenMock).toHaveBeenCalledTimes(1);
             expect(FakeCallTransport.instances).toHaveLength(1);
@@ -214,7 +216,7 @@ for (const mode of ['call', 'hands-free'] as const) {
 
           const failure = FAILURE[backend];
           if (failure)
-            it('a provider failure lands on the call bar naming the engine', async () => {
+            it('a provider failure lands on the call bar naming the engine, without the host message', async () => {
               seedConfig(DEFAULT_VOICE_CONFIG, backend);
               const sock = await openCall('c1', mode);
               const { code, engine } = failure;
@@ -230,11 +232,12 @@ for (const mode of ['call', 'hands-free'] as const) {
               sock.emitClose(4400, 'closed');
               await flush();
               const st = useVoiceStore.getState();
-              expect(st.callError).toBe(`${engine} failed — closed the session (code 1011)`);
-              expect(
-                toastText(useUiStore.getState().errors.at(-1)!) ??
-                  useUiStore.getState().errors.at(-1),
-              ).toEqual(expect.stringContaining(`${engine} failed`));
+              const sentence = `${engine} stopped working. Try again, or pick another voice.`;
+              expect(st.callError).toBe(sentence);
+              expect(toastText(useUiStore.getState().errors.at(-1)!)).toBe(
+                `${engine} failed: ${sentence}`,
+              );
+              expect(JSON.stringify(useUiStore.getState().errors)).not.toContain('1011');
               // Audio released; nothing reopened a session on another engine.
               expect(sock.close).toHaveBeenCalled();
               expect(voiceTokenMock).toHaveBeenCalledTimes(1);
@@ -307,7 +310,11 @@ describe('dictation on each phone engine', () => {
     // The host refuses the session the moment it starts.
     sock.emitMessage(JSON.stringify({ type: 'audio.error', code: 'voice_key_missing', message }));
     await flush();
-    expect(onError).toHaveBeenCalledWith(message);
+    expect(onError).toHaveBeenCalledWith({
+      code: 'voice_key_missing',
+      message,
+      type: 'audio.error',
+    });
     expect(onError).toHaveBeenCalledTimes(1);
     expect(stopMicCaptureMock).toHaveBeenCalled();
     expect(await handle.finish(true)).toEqual({ kind: 'discarded' });

@@ -232,7 +232,12 @@ describe('stream engine (Deepgram)', () => {
       }),
     );
     await flush();
-    expect(onError).toHaveBeenCalledWith('Live dictation failed: HTTP 401');
+    expect(onError).toHaveBeenCalledWith(
+      expect.objectContaining({
+        code: 'deepgram_unavailable',
+        message: 'Live dictation failed: HTTP 401',
+      }),
+    );
     expect(stopMicCaptureMock).toHaveBeenCalled();
   });
 

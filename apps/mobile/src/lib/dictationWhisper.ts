@@ -4,7 +4,7 @@
 // touches the socket, so a quick tap that ends before the socket opens still
 // captures the note (the failure that got the first streaming attempt reverted).
 
-import { untilAnswered } from '@patch/wire';
+import { untilAnswered, type SurfaceFailure, type VoiceFailure } from '@patch/wire';
 import { api } from '../api/rest';
 import { createCapture, writeWav, type DictationHandle } from './dictationCapture';
 import { openNoteSocket, type NoteSocket } from './dictationSocket';
@@ -18,7 +18,7 @@ export async function transcribeClip(uri: string): Promise<string> {
 export function startWhisperDictation(
   chatId: string,
   onPartial: (text: string) => void,
-  onError: (message: string) => void,
+  onError: (failure: SurfaceFailure) => void,
   onPreviewError: (message: string) => void,
 ): DictationHandle {
   let finished = false;
@@ -28,11 +28,11 @@ export function startWhisperDictation(
   // The host refusing the surface (its backend has no key) is the one socket
   // answer that is not a preview hiccup: the upload would be refused with the
   // same sentence, so say it now, while the user is still holding the mic.
-  function refuse(message: string): void {
+  function refuse(failure: VoiceFailure): void {
     if (finished) return;
     finished = true;
     socket?.close();
-    onError(message);
+    onError(failure);
     void capture.stop(false);
   }
 
@@ -46,7 +46,7 @@ export function startWhisperDictation(
         if (frame.type === 'audio.transcript_partial') onPartial(frame.text);
       },
       onFail: (f) =>
-        f.code === 'voice_key_missing' ? refuse(f.message) : onPreviewError(f.message),
+        f.failure?.code === 'voice_key_missing' ? refuse(f.failure) : onPreviewError(f.message),
     });
     socket = preview;
     capture.attach((pcm) => preview.send(pcm));

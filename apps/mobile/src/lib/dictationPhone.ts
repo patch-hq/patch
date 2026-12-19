@@ -5,6 +5,7 @@
 // carries on with the next one.
 
 import * as FileSystem from 'expo-file-system/legacy';
+import type { SurfaceFailure } from '@patch/wire';
 import { api } from '../api/rest';
 import {
   LIVE_FINISH_TIMEOUT_MS,
@@ -24,7 +25,7 @@ const ignore = (): undefined => undefined;
 
 export function startPhoneDictation(
   onPartial: (text: string) => void,
-  onError: (message: string) => void,
+  onError: (failure: SurfaceFailure) => void,
   onPreviewError: (message: string) => void,
   tidy: boolean,
 ): DictationHandle {

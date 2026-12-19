@@ -3,6 +3,7 @@
 // (mic, PCM, WAV) and `dictationSocket` (the host audio socket); see their
 // headers for the rules that keep a note from being lost or auto-sent.
 
+import { failureText, type SurfaceFailure } from '@patch/wire';
 import { emitAppEvent } from './appEvents';
 import { devLog } from './devLog';
 import type { DictationHandle } from './dictationCapture';
@@ -46,16 +47,17 @@ export interface DictationOptions {
 export function startDictation(
   chatId: string,
   onPartial: (text: string) => void,
-  onError: (message: string) => void,
+  onError: (failure: SurfaceFailure) => void,
   onPreviewError: (message: string) => void,
   options: DictationOptions = {},
 ): DictationHandle {
   devLog('dictation', 'start', { engine: options.engine ?? 'whisper' });
   emitAppEvent({ type: 'dictation.started', engine: options.engine ?? 'whisper' });
-  const logged = (message: string): void => {
-    devLog('dictation', 'failed', { message }, 'error');
-    emitAppEvent({ type: 'dictation.failed', detail: message });
-    onError(message);
+  const logged = (failure: SurfaceFailure): void => {
+    const detail = failureText(failure);
+    devLog('dictation', 'failed', { message: detail }, 'error');
+    emitAppEvent({ type: 'dictation.failed', detail });
+    onError(failure);
   };
   if (options.engine === 'stream')
     return startStreamDictation(chatId, onPartial, logged, onPreviewError);

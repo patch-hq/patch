@@ -198,6 +198,29 @@ const TITLES = {
   speechModelFailed: 'Speech model failed',
   speechKeyFailed: 'Couldn’t save key',
   micListFailed: 'Couldn’t list microphones',
+  // What the host says went wrong on an audio session (audio-errors.ts).
+  voiceCouldntStart: 'Voice couldn’t start',
+  voiceTimedOut: 'Voice timed out',
+  voiceBusy: 'Voice is busy',
+  voiceFailed: 'Voice failed',
+  voiceNotSetUp: 'Voice not set up',
+  voiceNotInstalled: 'Voice not installed',
+  voiceSettingUnavailable: 'Setting not available',
+  voiceToolFailed: 'Voice tool failed',
+  cantHearYou: 'Can’t hear you',
+  cantSpeak: 'Can’t speak',
+  micSilent: 'Microphone silent',
+  geminiFailed: 'Gemini failed',
+  openaiFailed: 'OpenAI failed',
+  elevenlabsFailed: 'ElevenLabs failed',
+  localVoiceFailed: 'Local voice failed',
+  updateNeeded: 'Update needed',
+  callEnded: 'Call ended',
+  callDropped: 'Call dropped',
+  toolsUnavailable: 'Tools unavailable',
+  outOfCredits: 'Out of credits',
+  costLimitReached: 'Cost limit reached',
+  videoNotSupported: 'Video not supported',
   // Switching.
   modelNotSwitched: 'Model not switched',
   effortNotSwitched: 'Effort not switched',
@@ -229,7 +252,7 @@ const TITLES = {
   pageNotFound: 'Page not found',
   noUnread: 'No unread chats',
   padNoNoteBox: 'No note box open',
-  padDictationFailed: 'Dictation failed',
+  dictationFailed: 'Dictation failed',
   noRecentDiff: 'No recent diff',
   timeInPast: 'Time in the past',
   keepDictatingOff: 'Can’t keep dictating',
@@ -253,9 +276,22 @@ const TITLES = {
 export type TitleKey = keyof typeof TITLES;
 
 /** A named next step a failure can offer. The surface supplies what it does. */
-export type ErrorStep = 'settings';
+export type ErrorStep =
+  | 'settings'
+  | 'retry'
+  | 'voice-settings'
+  | 'set-up-voice'
+  | 'mic-settings'
+  | 'report-problem';
 
-export const STEP_LABEL: Record<ErrorStep, string> = { settings: 'Settings' };
+export const STEP_LABEL: Record<ErrorStep, string> = {
+  settings: 'Settings',
+  retry: 'Retry',
+  'voice-settings': 'Voice settings',
+  'set-up-voice': 'Set up voice',
+  'mic-settings': 'Microphone settings',
+  'report-problem': 'Report a problem',
+};
 
 /** Where a coded failure happened: the same code can want a different title. */
 export type ErrorSite = 'models' | 'spawn' | 'browse' | 'host';

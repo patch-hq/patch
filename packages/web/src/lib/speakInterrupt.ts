@@ -13,7 +13,9 @@
 // There is no reply path. This is monitoring, not conversation: to answer, the
 // user opens a session.
 
+import { rawOf } from '@patch/wire';
 import { AnnouncementLog } from '@patch/wire/audio';
+import { pushVoiceError } from './voiceErrors.js';
 import { openAudioSession, type AudioSession, type AudioSessionDeps } from './audioSession.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
@@ -106,6 +108,10 @@ export async function speakInterrupt(
         onError: (m) => {
           useUiStore.getState().pushNotice('Voice stopped', undefined, m);
           me.finish(`error: ${m}`);
+        },
+        onHostError: (f) => {
+          pushVoiceError(f);
+          me.finish(`error: ${rawOf(f)}`);
         },
         onClose: (reason) => {
           // The socket is already gone: nothing can be sent, but it is on the console.

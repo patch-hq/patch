@@ -2,6 +2,7 @@
 // one settle, applied only while that dictation is still the current one.
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
+import type { SurfaceFailure } from '@patch/wire';
 import { useChatStore } from '../src/stores/chatStore';
 import { useUiStore } from '../src/stores/uiStore';
 import { __clearAllMmkv } from './stubs/mmkv';
@@ -30,7 +31,7 @@ const toasts = () => useUiStore.getState().errors.length;
 
 interface Run {
   partial: (t: string) => void;
-  error: (m: string) => void;
+  error: (m: SurfaceFailure) => void;
   finish: ReturnType<typeof vi.fn>;
   settleWith: (o: DictationOutcome) => void;
 }
@@ -146,6 +147,18 @@ describe('dictation session — one settle', () => {
     expect(getComposerDraft('c1')).toBe('half a thought');
     expect(toasts()).toBe(1);
     expect(session()).toBeNull();
+  });
+
+  it('a host error is said in the table’s words, never the host’s own', async () => {
+    const run = begin();
+    run.error({
+      code: 'auth_failed',
+      message: 'voice token: signature mismatch — this host’s voice secret is not its server’s',
+    });
+    const [toast] = useUiStore.getState().errors;
+    expect(toast?.message).toBe('Voice couldn’t start');
+    expect(toast?.detail).toBe('Try again. If it keeps happening, report it.');
+    expect(toast?.action?.label).toBe('Report a problem');
   });
 
   it('the engine error and finish() reporting the same words land them once', async () => {

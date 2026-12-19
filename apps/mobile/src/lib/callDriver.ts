@@ -5,6 +5,7 @@
 // callLine.ts; a direct call's is this phone's own engines (directCall.ts).
 
 import { errorCopy } from '@patch/wire';
+import { pushVoiceError, voiceSentence } from './voiceErrors';
 import { CallController, startAgentLine, type CallDriver } from '@patch/wire/call-controller';
 import type { CallLine } from '@patch/wire/call-line';
 import type { CallRecord } from '@patch/wire/call-model';
@@ -54,9 +55,15 @@ function dialAgent(record: CallRecord): void {
     // closes the session it opened rather than hold it for a resume this phone will not make;
     // Retry is a resume. NO FALLBACK.
     failed: (reason) => {
-      console.log(`[patch-voice] call failed: ${reason}`);
-      useVoiceStore.getState().setError(reason);
-      useUiStore.getState().pushError(errorCopy.title('callFailed'), { detail: reason });
+      const chatId = useVoiceStore.getState().activeSession?.chatId;
+      if (typeof reason === 'string') {
+        console.log(`[patch-voice] call failed: ${reason}`);
+        useVoiceStore.getState().setError(reason);
+        useUiStore.getState().pushError(errorCopy.title('callFailed'), { detail: reason });
+      } else {
+        useVoiceStore.getState().setError(voiceSentence(reason, chatId));
+        pushVoiceError(reason, { chatId });
+      }
       callSurface.pause('button');
     },
   });

@@ -24,6 +24,7 @@
 // make the host run `finalizeNote` and fire an agent turn, and dictation
 // never auto-sends — the composer decides that.
 
+import { rawOf, type VoiceFailure } from '@patch/wire';
 import { openAudioSession, type AudioSession } from './audioSession.js';
 
 export interface DictationPreview {
@@ -110,6 +111,9 @@ export function startDictationPreview(
           onLevel: () => {},
           onError: (message: string) => {
             if (!stopped) report(message);
+          },
+          onHostError: (f: VoiceFailure) => {
+            if (!stopped) report(rawOf(f));
           },
           onClose: () => {
             if (finishing)

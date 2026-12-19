@@ -16,7 +16,9 @@
 
 import { ensureVoiceReady } from './voiceReadiness';
 import { useChatStore } from '../stores/chatStore';
-import { AnnouncementLog, decodeAudio, type AudioEvent } from '@patch/wire/audio';
+import { AnnouncementLog, decodeAudio, rawOf, type AudioEvent } from '@patch/wire/audio';
+import { emitAppEvent } from './appEvents';
+import { pushVoiceError } from './voiceErrors';
 import { answerHeartbeat } from './audioHeartbeat';
 import { api } from '../api/rest';
 import { audioWsUrl } from '../config';
@@ -164,8 +166,9 @@ export function speakInterrupt(callId: string, chatId: string, message: string):
           if (wait < 1) done();
           else _endTimer = setTimeout(done, wait);
         } else if (frame.type === 'audio.error') {
-          useUiStore.getState().pushNotice('Voice stopped', frame.message);
-          finish(`error: ${frame.message}`);
+          emitAppEvent({ type: 'voice.problem', detail: rawOf(frame) });
+          pushVoiceError(frame, { chatId });
+          finish(`error: ${rawOf(frame)}`);
         }
       };
       ws.onopen = (): void => {
