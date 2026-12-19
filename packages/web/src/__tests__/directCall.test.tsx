@@ -270,6 +270,8 @@ describe('direct call', () => {
     act(() => useChatStore.setState({ chats: { c1: row(true) } }));
     expect(useVoiceStore.getState().call?.direct?.status.workingSince).toBe(5_000);
     expect(screen.getByLabelText('Thinking…')).toBeTruthy();
+    // The call plays the working sound from its own line, whatever the store holds of it.
+    expect(sounds.loops.get('agent-working')).toBe(true);
 
     // Its turn ends with a reply: that is read aloud.
     act(() =>

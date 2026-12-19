@@ -50,13 +50,7 @@ useVoiceStore.subscribe((s) => {
         (placing && !reconnecting && s.callPhase === 'connecting')),
   );
   syncCallSoundLoop('reconnecting', reconnecting);
-  // A direct call's agent at work (spec/07 § Direct calls).
-  syncCallSoundLoop(
-    'agent-working',
-    placing &&
-      (s.callDirect?.status.workingSince ?? null) !== null &&
-      s.callDirect?.status.line !== 'speaking',
-  );
+  // The agent-working sound is the direct call's own (lib/directCall.ts), not read from here.
 });
 
 /** The cost as the notification prints it, or null while the host has not said one. */

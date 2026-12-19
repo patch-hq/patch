@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  agentWorkingSound,
   feedAgentReply,
+  traceAgentTools,
   replyStartSeq,
   startDirectCall,
   type DirectCallEngines,
@@ -337,6 +339,82 @@ describe('direct call runtime', () => {
     await flush();
     await flush();
     expect(said).toEqual(['Silero VAD: the model did not load.']);
+  });
+
+  describe('the agent-working sound (spec/07 § Call sounds)', () => {
+    it('plays while the agent works and the call is silent, off while it speaks, on again after if work goes on', async () => {
+      const sound: boolean[] = [];
+      const h = harness({}, { onWorkingSound: (on) => sound.push(on) });
+      h.call.setAgentWorking(true, 500);
+      expect(sound).toEqual([true]);
+      // A reply sentence is read while the tools are still running.
+      h.call.agentText(1, 'Starting the long tool now, and this is long enough to speak.', true);
+      await flush();
+      await flush();
+      expect(h.call.status().line).toBe('speaking');
+      expect(sound).toEqual([true, false]);
+      h.plays[0]!();
+      await flush();
+      await flush();
+      // The speech ended and the agent is still working: the sound is back.
+      expect(h.call.status().line).toBe('working');
+      expect(sound).toEqual([true, false, true]);
+      h.call.setAgentWorking(false);
+      expect(sound).toEqual([true, false, true, false]);
+      h.call.end();
+    });
+
+    it('plays for work that starts with no speech at all', () => {
+      const sound: boolean[] = [];
+      const h = harness({}, { onWorkingSound: (on) => sound.push(on) });
+      h.call.setAgentWorking(true, 500);
+      h.call.setAgentWorking(true, 500);
+      expect(sound).toEqual([true]);
+      h.call.end();
+    });
+
+    it('stops when the call ends while the agent is working', () => {
+      const sound: boolean[] = [];
+      const h = harness({}, { onWorkingSound: (on) => sound.push(on) });
+      h.call.setAgentWorking(true, 500);
+      h.call.end();
+      expect(sound).toEqual([true, false]);
+    });
+
+    it('writes each change to the call trace', () => {
+      const lines: string[] = [];
+      const h = harness({}, { onTiming: (l) => lines.push(l) });
+      h.call.setAgentWorking(true, 500);
+      h.call.setAgentWorking(false);
+      expect(lines).toContain('working sound on');
+      expect(lines).toContain('working sound off');
+      h.call.end();
+    });
+
+    it('is the rule: working and not speaking', () => {
+      expect(agentWorkingSound({ line: 'working', workingSince: 1 })).toBe(true);
+      expect(agentWorkingSound({ line: 'sending', workingSince: 1 })).toBe(true);
+      expect(agentWorkingSound({ line: 'speaking', workingSince: 1 })).toBe(false);
+      expect(agentWorkingSound({ line: 'listening', workingSince: null })).toBe(false);
+    });
+  });
+
+  it('traces each tool call and result once', () => {
+    const lines: string[] = [];
+    const seen = new Set<string>();
+    const call = { note: (l: string) => lines.push(l) };
+    const list = [
+      { seq: 1, kind: 'message', role: 'assistant', content: 'hi' },
+      { seq: 2, kind: 'tool_call', tool: 'Bash', callId: 'a' },
+    ];
+    traceAgentTools(call, list, seen);
+    traceAgentTools(call, list, seen);
+    traceAgentTools(
+      call,
+      [...list, { seq: 3, kind: 'tool_result', tool: 'Bash', callId: 'a' }],
+      seen,
+    );
+    expect(lines).toEqual(['agent started Bash', 'agent finished Bash']);
   });
 
   it('the agent working shows on the line until the reply, which is read aloud piece by piece', async () => {

@@ -18,9 +18,16 @@ import {
   type PatchDirectCallModule,
 } from '../src/lib/directCall';
 import { endVoiceCall, pauseVoiceCall, resumeVoiceCall } from '../src/lib/voiceCall';
-import { playCallSound } from '../src/lib/callSounds';
+import { playCallSound, syncCallSoundLoop } from '../src/lib/callSounds';
 import { callCommands } from '../src/lib/callCommands';
 import { clearCalls, fakeHost, seedCall } from './testUtils/calls';
+
+/** What the call last asked of the working sound. */
+const workingSound = (): unknown =>
+  vi
+    .mocked(syncCallSoundLoop)
+    .mock.calls.filter(([name]) => name === 'agent-working')
+    .at(-1)?.[1];
 
 vi.mock('../src/lib/callSounds', () => ({
   playCallSound: vi.fn(async () => {}),
@@ -169,6 +176,10 @@ describe('a direct call on the phone', () => {
       chats: { c1: { chatId: 'c1', chatStatus: { state: 'running', since: 5 } } },
     } as never);
     expect(useVoiceStore.getState().callDirect?.status.workingSince).toBe(5);
+    // The working sound comes from the call's own line: it plays, and it does not
+    // depend on the store's copy of the call, which a record can reset.
+    expect(workingSound()).toBe(true);
+    useVoiceStore.setState({ callDirect: null });
     useChatStore.setState({
       chats: { c1: { chatId: 'c1', chatStatus: { state: 'idle', since: 9 } } },
       timelines: {
@@ -176,6 +187,7 @@ describe('a direct call on the phone', () => {
       },
     } as never);
     await flush();
+    expect(workingSound()).toBe(false);
     expect(calls.speak).toEqual(['Yes, green.']);
     // spec/07 § A call can move between devices — the host is told where reading would carry on.
     expect(posts).toContainEqual([

@@ -47,13 +47,7 @@ useVoiceStore.subscribe((s) => {
   );
   syncCallSoundLoop('reconnecting', live && call.reconnecting);
   syncCallSoundLoop('agent-calling', s.incomingCall !== null && !live);
-  // It stops the moment the agent starts speaking, even while its work goes on.
-  syncCallSoundLoop(
-    'agent-working',
-    live &&
-      (call.direct?.status.workingSince ?? null) !== null &&
-      call.direct?.status.line !== 'speaking',
-  );
+  // The agent-working sound is the direct call's own (direct/directCall.ts), not read from here.
 });
 
 /** Test seam: inject the mic recorder factory used by the NOTE path (mode 1). */
