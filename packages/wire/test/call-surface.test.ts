@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  CallController,
   CallSurface,
   QuietPause,
   callFacts,
@@ -92,6 +93,7 @@ describe('CallSurface', () => {
     surface.endHeld();
     expect(sent).toEqual([
       { op: 'pause', callId: 'c1', pauseReason: 'button' },
+      { op: 'resume', callId: 'c1' },
       { op: 'end', callId: 'c1' },
     ]);
     expect(ended).toEqual(['c1']);
@@ -99,6 +101,37 @@ describe('CallSurface', () => {
     expect(surface.pause('button')).toBe(false);
     surface.resume();
     expect(sent.at(-1)).toEqual({ op: 'resume', callId: 'c1' });
+  });
+
+  it("a pause closes the line on the press, before the host answers, and the host's pause changes nothing", () => {
+    const { store, surface } = rig();
+    surface.apply({ record: record({ kind: 'direct', rev: 4 }) });
+    let line: { callId: string } | null = { callId: 'c1' };
+    const hungUp: number[] = [];
+    const controller = new CallController(
+      {
+        line: () => line,
+        dial: () => {
+          throw new Error('a paused call is not dialled');
+        },
+        hangUp: () => {
+          hungUp.push(1);
+          line = null;
+        },
+        reannounce: () => {},
+        follow: () => {},
+      },
+      () => 'me',
+    );
+    surface.pause('button');
+    controller.update(store.calls);
+    expect(hungUp).toHaveLength(1);
+    expect(surface.held()).toMatchObject({ state: 'paused', pauseReason: 'button', rev: 5 });
+    surface.apply({
+      record: record({ kind: 'direct', state: 'paused', pauseReason: 'button', rev: 5 }),
+    });
+    controller.update(store.calls);
+    expect(hungUp).toHaveLength(1);
   });
 
   it('switchTo carries the call this surface holds, or one another surface holds, on to the chat', () => {

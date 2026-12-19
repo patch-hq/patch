@@ -5,7 +5,7 @@
 
 import React from 'react';
 import { ActivityIndicator, Pressable, Text, View, type ViewInstance } from 'react-native';
-import { ChevronDown, Mic, MicOff, Phone, PhoneOff, Play, RotateCw } from 'lucide-react-native';
+import { ChevronDown, Pause, Phone, PhoneOff, Play, RotateCw } from 'lucide-react-native';
 import { callActivity, callBarView } from '@patch/wire/call-bar';
 import { callElapsedMs } from '@patch/wire/audio';
 import {
@@ -13,7 +13,7 @@ import {
   resumeVoiceCall,
   retryVoiceCall,
   setCallMode,
-  setCallMuted,
+  pauseVoiceCall,
 } from '../lib/voiceCall';
 import { formatElapsed } from '../lib/callStatus';
 import { fonts, useTheme } from '../lib/theme';
@@ -360,21 +360,14 @@ export function CallPanel({ chatId }: { chatId: string }): React.ReactElement | 
         ) : live ? (
           <>
             <Pressable
-              testID="call-mute"
-              onPress={() => setCallMuted(!muted)}
+              testID="call-pause"
+              onPress={() => pauseVoiceCall()}
               accessibilityRole="button"
-              accessibilityLabel={muted ? 'Unmute' : 'Mute'}
-              accessibilityState={{ selected: muted }}
-              style={buttonStyle(muted ? colors.dangerTint : colors.paper)}
+              accessibilityLabel="Pause call"
+              style={buttonStyle(colors.paper)}
             >
-              {muted ? (
-                <MicOff size={18} color={colors.red} />
-              ) : (
-                <Mic size={18} color={colors.ink2} />
-              )}
-              <Text style={labelStyle(muted ? colors.red : colors.ink2)}>
-                {muted ? 'Unmute' : 'Mute'}
-              </Text>
+              <Pause size={18} color={colors.ink2} />
+              <Text style={labelStyle(colors.ink2)}>Pause</Text>
             </Pressable>
             <View
               style={{
