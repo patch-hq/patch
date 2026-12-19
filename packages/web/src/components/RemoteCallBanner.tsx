@@ -11,13 +11,6 @@ import { mySurfaceId } from '../lib/callSurface.js';
 import { endRemoteCall, switchCallHere } from '../lib/voiceController.js';
 import { useCallChatName } from '../lib/useCallChatName.js';
 
-const DEVICE_LABEL: Record<string, string> = {
-  mobile: 'your phone',
-  'voice-app': 'Patch Voice',
-  web: 'another browser',
-  desktop: 'another computer',
-};
-
 /** What the strip says of the call: a paused call or one whose line is lost is not simply in progress. */
 export function callStateLabel(r: Pick<CallRecord, 'state'>): string {
   if (r.state === 'paused') return 'Call paused';
@@ -35,7 +28,7 @@ export function RemoteCallBanner(): JSX.Element | null {
     <div className="remote-call" data-testid="remote-call" role="status">
       <Phone size={14} aria-hidden />
       <span className="rc-text">
-        {callStateLabel(remote)} on {DEVICE_LABEL[remote.surfaceKind ?? ''] ?? 'another device'}
+        {callStateLabel(remote)} on {theSurface(remote.surfaceKind)}
         {chatName === null ? '' : ` · ${chatName}`}
       </span>
       <button

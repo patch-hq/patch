@@ -1,6 +1,7 @@
 // This surface's place among the calls (spec/07 § A call is a record), and its pause-when-quiet clock.
 
 import { CallSurface, QuietPause } from '@patch/wire/call-controller';
+import { getDesktopBridge } from './desktopBridge.js';
 import { callClock } from './callClock.js';
 import { callCommands } from './callCommands.js';
 import { decodeSurfaceClaims } from './credential.js';
@@ -14,7 +15,10 @@ export function mySurfaceId(): string | null {
 
 export const callSurface = new CallSurface({
   surfaceId: mySurfaceId,
-  surfaceKind: () => decodeSurfaceClaims()?.surfaceKind ?? null,
+  // The desktop app's window signs in as a web surface; the server names it the desktop app
+  // from its shell version, and so does it here (spec/07 § Surface names).
+  surfaceKind: () =>
+    getDesktopBridge()?.shellVersion ? 'desktop' : (decodeSurfaceClaims()?.surfaceKind ?? null),
   store: () => useVoiceStore.getState(),
   commands: { request: (request) => callCommands.request(request) },
 });

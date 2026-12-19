@@ -146,11 +146,17 @@ export async function authenticate(
     return null;
   }
 
+  // The desktop app signs in as a web surface; what it declares on every connect is the
+  // installed shell's version, which a browser has none of. It is the desktop app wherever
+  // a call names it (spec/07 § Surface names).
+  const surfaceKind = (
+    claims.surface_kind === 'web' && hello.clientNativeVersion ? 'desktop' : claims.surface_kind
+  ) as ConnectedSurface['surfaceKind'];
   const conn: ConnectedSurface = {
     socket,
     accountId: account.accountId,
     surfaceId: claims.surface_id,
-    surfaceKind: claims.surface_kind as ConnectedSurface['surfaceKind'],
+    surfaceKind,
     watchedChats: new Set(),
   };
   deps.connections.addConn(conn);
@@ -167,7 +173,7 @@ export async function authenticate(
     {
       accountId: account.accountId,
       surfaceId: claims.surface_id,
-      surfaceKind: claims.surface_kind,
+      surfaceKind,
     },
     'ws authed',
   );

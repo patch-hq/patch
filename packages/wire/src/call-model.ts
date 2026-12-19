@@ -241,3 +241,31 @@ export function trackSwitches(
   for (const id of [...known.keys()]) if (!live.has(id)) known.delete(id);
   return moved;
 }
+
+/**
+ * What a surface kind is called to a person, with no article: the one place
+ * the name of a device is decided, so every surface, notification and call
+ * line agrees (a call moved to the desktop app is never "the browser").
+ * Null for a kind with no name of its own.
+ */
+export function surfaceKindName(surfaceKind: string | null | undefined): string | null {
+  switch (surfaceKind) {
+    case 'mobile':
+      return 'phone';
+    case 'desktop':
+      return 'desktop app';
+    case 'web':
+      return 'browser';
+    case 'voice-app':
+      return 'Patch Voice';
+    default:
+      return null;
+  }
+}
+
+/** `surfaceKindName` with "the" in front ("the phone"), or "another device" for an unnamed kind. */
+export function theSurface(surfaceKind: string | null | undefined): string {
+  const name = surfaceKindName(surfaceKind);
+  if (name === null) return 'another device';
+  return name === 'Patch Voice' ? name : `the ${name}`;
+}

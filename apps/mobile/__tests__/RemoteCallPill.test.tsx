@@ -61,7 +61,7 @@ describe('RemoteCallPill', () => {
     hold();
     const r = renderRN(<RemoteCallPill />);
     expect(textOf(findHost(r.root, byTestId('remote-call-pill')))).toContain(
-      'Call on your browser · Garden plan',
+      'Call on the browser · Garden plan',
     );
   });
 

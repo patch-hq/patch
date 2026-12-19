@@ -8,6 +8,7 @@
 // audio clock until it is stopped, which keeps time in a background tab where
 // page timers are throttled.
 
+import { registerCallSink } from './callAudio.js';
 import { CALL_SOUND_VOLUME_MAX } from '@patch/wire';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
 import {
@@ -36,6 +37,7 @@ function audio(what: string): AudioContext {
     if (Ctx === undefined)
       throw new Error(`call sound (${what}): this browser has no AudioContext`);
     ctx = new Ctx();
+    registerCallSink(ctx);
     master = ctx.createGain();
     master.gain.value = volume();
     master.connect(ctx.destination);
