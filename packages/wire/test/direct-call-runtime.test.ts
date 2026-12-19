@@ -72,8 +72,8 @@ function harness(over: Partial<DirectCallEngines> = {}, extra: Partial<DirectCal
     engines,
     {
       sendTurn: async (t) => void sent.push(t),
-      ...extra,
       now: () => 1000,
+      ...extra,
     },
     (s) => statuses.push(s),
   );
@@ -185,12 +185,44 @@ describe('direct call runtime', () => {
     h.quiet(300);
     await flush();
     await flush();
-    const checks = lines.filter((l) => l.startsWith('turn check'));
+    const checks = lines.filter((l) => /^u\d+ turn check/.test(l));
     expect(checks).toHaveLength(2);
     expect(checks[0]).toMatch(
-      /^turn check 0\.30 \(finished at 0\.8\) after \d+\.\ds: still listening$/,
+      /^u1 turn check 0\.30 \(finished at 0\.8\) after \d+\.\ds, took \d+ms: still listening$/,
     );
-    expect(checks[1]).toMatch(/^turn check 0\.85 \(finished at 0\.8\) after \d+\.\ds: sent$/);
+    expect(checks[1]).toMatch(
+      /^u1 turn check 0\.85 \(finished at 0\.8\) after \d+\.\ds, took \d+ms: sent$/,
+    );
+  });
+
+  it('logs the quiet-end path and speech that starts again before the reply, per utterance', async () => {
+    const lines: string[] = [];
+    let clock = 0;
+    const h = harness(
+      { turn: { label: 'Smart Turn', probability: async () => 0.1 } },
+      { turnEndQuietMs: 1000, onTiming: (l) => lines.push(l), now: () => clock },
+    );
+    h.quiet(200);
+    h.say(1000);
+    h.quiet(1200);
+    await flush();
+    await flush();
+    await flush();
+    expect(h.sent).toEqual(['hello there friend']);
+    expect(lines).toContainEqual(
+      expect.stringMatching(
+        /^u1 turn ended by 1000ms of quiet after \d\.\ds \(1 Smart Turn check, last 0\.10, \d+ms of speech\)$/,
+      ),
+    );
+    expect(lines).toContainEqual(expect.stringMatching(/^u1 transcribe .*: "hello there friend"$/));
+    clock = 700;
+    h.say(300);
+    await flush();
+    expect(lines).toContainEqual(
+      expect.stringMatching(
+        /^u2 speech started \(vad 0\.90\), 700ms after u1 was sent and before its reply began$/,
+      ),
+    );
   });
 
   describe('a call moved mid-reply (spec/07 § A call can move between devices)', () => {
@@ -407,14 +439,17 @@ describe('direct call runtime', () => {
     call.agentText(1, 'It is three o’clock in the afternoon right now. More', false);
     for (let i = 0; i < 5; i++) await flush();
     expect(lines).toEqual([
-      'speech started (vad 0.90)',
-      expect.stringMatching(/^turn check 0\.90 \(finished at 0\.5\) after \d+\.\ds: sent$/),
-      expect.stringMatching(/^transcribe 400ms for \d\.\ds of audio, peak -\d+dBFS$/),
-      'send 100ms; 500ms from the end of speech',
-      'reply text 3000ms after the turn was sent',
+      'u1 speech started (vad 0.90)',
+      expect.stringMatching(/^u1 paused after \d\.\ds of audio, \d+ms of it speech \(check 1\)$/),
+      expect.stringMatching(
+        /^u1 turn check 0\.90 \(finished at 0\.5\) after \d+\.\ds, took \d+ms: sent$/,
+      ),
+      expect.stringMatching(/^u1 transcribe 400ms for \d\.\ds of audio, peak -\d+dBFS: "/),
+      'u1 send 100ms; 500ms from the end of speech',
+      'u1 reply text 3000ms after the turn was sent',
       "first sentence 500ms after the reply's first text",
       'speak 900ms to first audio for 47 characters',
-      'first sound 4400ms after the turn was sent',
+      'u1 first sound 4400ms after the turn was sent',
     ]);
   });
 
@@ -433,9 +468,9 @@ describe('direct call runtime', () => {
     frames(60, true).forEach((f) => call.pushPcm(f));
     frames(1000, false).forEach((f) => call.pushPcm(f));
     for (let i = 0; i < 5; i++) await flush();
-    expect(lines).toContain('speech started (vad 0.90)');
+    expect(lines).toContain('u1 speech started (vad 0.90)');
     expect(lines).toContainEqual(
-      expect.stringMatching(/^speech dropped: \d+ms of speech is under the \d+ms minimum$/),
+      expect.stringMatching(/^u1 speech dropped: \d+ms of speech is under the \d+ms minimum$/),
     );
     lines.length = 0;
     frames(1000, true).forEach((f) => call.pushPcm(f));
