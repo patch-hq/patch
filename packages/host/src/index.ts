@@ -440,6 +440,7 @@ async function startHost(
     audioServer: () => audioServer,
     isDirectCall: (chatId) => linked!.voiceFrames.onDirectCall(chatId),
     callOpen: (callId) => calls.get(callId) !== undefined,
+    callFromPreviousRun: (callId) => calls.fromPreviousRun(callId),
     directCallOn: (chatId) => calls.directCallOn(chatId),
     endDirectCall: (callId) => calls.end(callId, 'ended_by_agent'),
     switchDirectCall: (callId, chatId) => calls.chatSwitched(callId, chatId),

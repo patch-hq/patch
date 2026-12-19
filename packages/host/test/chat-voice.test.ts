@@ -35,6 +35,7 @@ function setup(
     lookupRealCharge?: (id: string) => Promise<RealCharge>;
     isDirectCall?: (chatId: string) => boolean;
     callOpen?: (callId: string) => boolean;
+    callFromPreviousRun?: (callId: string) => boolean;
     directCallOn?: (chatId: string) => string | undefined;
     switchDirectCall?: (callId: string, chatId: string) => void;
     endDirectCall?: (callId: string) => void;
@@ -133,6 +134,9 @@ function setup(
     openCallIdsOn: (chatId) =>
       [...byId].filter(([, s]) => s.getCurrentChatId() === chatId).map(([id]) => id),
     ...(extra.callOpen !== undefined ? { callOpen: extra.callOpen } : {}),
+    ...(extra.callFromPreviousRun !== undefined
+      ? { callFromPreviousRun: extra.callFromPreviousRun }
+      : {}),
     startMessages,
     lookup: createChatLookup({
       listChats: async () => listing,
@@ -1161,6 +1165,35 @@ describe('chat voice glue', () => {
         '[call] Call started',
         '[call] Call ended · 3:00 · Groq Whisper · Android voice · $0.00044',
       ]);
+    });
+
+    it('a paused call that is resumed says Call unpaused, and does not start again', async () => {
+      const openCalls = new Set(['call-1']);
+      const { daemon, events, folder, glue } = setup({ callOpen: (id) => openCalls.has(id) });
+      const chatId = await daemon.spawner.spawn({ folder });
+      events.length = 0;
+      glue.directCallStarted({ chatId, callId: 'call-1' });
+      const live = record({ chatId, kind: 'direct', sessionId: null, surfaceKind: 'mobile' });
+      const paused = { ...live, state: 'paused' as const, pauseReason: 'button' as const, rev: 2 };
+      glue.callRecordChanged(live, paused);
+      glue.callRecordChanged(paused, { ...live, state: 'connecting', rev: 3 });
+      glue.directCallStarted({ chatId, callId: 'call-1' });
+      expect(messages(events).map((m) => m.content)).toEqual([
+        '[call] Call started',
+        '[call] Call unpaused',
+      ]);
+    });
+
+    it('a call the host reloaded after a restart is not started again when it reopens', async () => {
+      const { daemon, events, folder, glue } = setup({
+        callOpen: () => true,
+        callFromPreviousRun: (id) => id === 'call-1',
+      });
+      const chatId = await daemon.spawner.spawn({ folder });
+      events.length = 0;
+      glue.directCallStarted({ chatId, callId: 'call-1' });
+      glue.directCallStarted({ chatId, callId: 'call-2' });
+      expect(messages(events).map((m) => m.content)).toEqual(['[call] Call started']);
     });
 
     it('a call whose session ending ended it: the part comes first, then the record, and the line is written', async () => {

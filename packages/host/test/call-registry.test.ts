@@ -571,6 +571,23 @@ describe('restart', () => {
     expect(again).toMatchObject({ afterRestart: false });
   });
 
+  test('a reloaded call stays from the previous run while it is open, after its redial too', () => {
+    build().store.save([saved({})]);
+    const { calls } = build();
+    calls.restore();
+    expect(calls.fromPreviousRun('call-1')).toBe(true);
+    calls.dial({
+      callId: 'call-1',
+      sessionId: 'new',
+      chatId: 'c1',
+      surfaceId: 'web',
+      surfaceKind: 'web',
+    });
+    expect(calls.fromPreviousRun('call-1')).toBe(true);
+    calls.end('call-1', 'hung_up');
+    expect(calls.fromPreviousRun('call-1')).toBe(false);
+  });
+
   test('a redial that names the old session by its id, as an older build does, finds the call', () => {
     build().store.save([saved({})]);
     const { calls } = build();
