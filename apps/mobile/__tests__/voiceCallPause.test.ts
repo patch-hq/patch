@@ -193,6 +193,13 @@ describe('pause', () => {
     expect(FakeCallTransport.instances.length).toBe(before + 1);
   });
 
+  it('pause from the notification', async () => {
+    await live();
+    serviceActionHandler!('pause');
+    await flush();
+    expect(useVoiceStore.getState().callPaused).toBe('button');
+  });
+
   it('ending a paused call stops the service with the ended cue', async () => {
     await live();
     const { pauseVoiceCall, endVoiceCall } = await import('../src/lib/voiceCall');

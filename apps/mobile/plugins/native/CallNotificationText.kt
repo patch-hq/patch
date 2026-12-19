@@ -40,15 +40,16 @@ object CallNotificationText {
   /** CallStyle arrived with Android 12 (API 31); below it the call is an ordinary ongoing notification. */
   fun usesCallStyle(sdkInt: Int): Boolean = sdkInt >= 31
 
-  enum class Action { HANG_UP, MUTE, MODE, RESUME }
+  enum class Action { HANG_UP, MUTE, PAUSE, RESUME }
 
   /**
    * The buttons, in order. CallStyle draws the hang-up button itself, with
    * Android's own label, so End is only an action of its own where there is no
-   * CallStyle.
+   * CallStyle. CallStyle takes at most two of ours beside it, so hands-free is
+   * left to the app.
    */
   fun actions(callStyle: Boolean, paused: Boolean): List<Action> {
     val hangUp = if (callStyle) emptyList() else listOf(Action.HANG_UP)
-    return if (paused) listOf(Action.RESUME) + hangUp else hangUp + listOf(Action.MUTE, Action.MODE)
+    return if (paused) listOf(Action.RESUME) + hangUp else hangUp + listOf(Action.MUTE, Action.PAUSE)
   }
 }

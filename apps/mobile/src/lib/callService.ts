@@ -202,6 +202,9 @@ function onServiceAction(action: VoiceServiceAction): void {
     case 'resume':
       resumeVoiceCall();
       return;
+    case 'pause':
+      pauseVoiceCall('button');
+      return;
     case 'hold':
       pauseVoiceCall('held');
       return;

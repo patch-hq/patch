@@ -21,6 +21,7 @@ export type VoiceServiceAction =
   | 'mode'
   | 'stop'
   | 'resume'
+  | 'pause'
   /** Android put the call on hold (another call took over) and took it off again. */
   | 'hold'
   | 'unhold'
@@ -32,6 +33,7 @@ const ACTIONS: ReadonlySet<string> = new Set<VoiceServiceAction>([
   'mode',
   'stop',
   'resume',
+  'pause',
   'hold',
   'unhold',
   'telecom_failed',

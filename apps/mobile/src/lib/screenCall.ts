@@ -45,6 +45,7 @@ const PAGE_ACTIONS: ReadonlySet<VoiceServiceAction> = new Set<ScreenCallAction>(
   'mute',
   'mode',
   'resume',
+  'pause',
 ]);
 
 export class ScreenCallHolder {

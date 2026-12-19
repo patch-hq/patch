@@ -19,6 +19,7 @@ import { useVoiceStore, type VoiceCallState } from '../stores/voiceStore.js';
 import { deriveChatTitle } from '../lib/chatTitle.js';
 import {
   endVoiceCall,
+  pauseVoiceCall,
   resumeVoiceCall,
   setCallMode,
   toggleCallMute,
@@ -75,6 +76,9 @@ export function onAppCallAction(action: ScreenCallAction): void {
       return;
     case 'resume':
       void resumeVoiceCall();
+      return;
+    case 'pause':
+      pauseVoiceCall();
       return;
   }
 }
