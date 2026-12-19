@@ -28,7 +28,13 @@ export function parseLines(text) {
       continue;
     }
     if (typeof o.msg !== 'string' || !o.msg.startsWith(PREFIX)) continue;
-    out.push({ at: o.at ?? o.time, callId: o.callId ?? '', line: o.msg.slice(PREFIX.length) });
+    out.push({
+      at: o.at ?? o.time,
+      callId: o.callId ?? '',
+      surface: o.surfaceKind ?? '',
+      // The web's trace puts `timing ` before each line.
+      line: o.msg.slice(PREFIX.length).replace(/^timing /, ''),
+    });
   }
   return out;
 }
@@ -51,9 +57,27 @@ export function buildTurns(lines) {
   const ended = [];
   const unsent = [];
   const replyOf = [];
-  for (const { at, line } of lines) {
+  // A device that takes the call over counts from u1 again, so a new surface, or an utterance
+  // number seen before, starts a new run; its turns are shown as `<run>.u<n>`.
+  let run = 0;
+  let surface = null;
+  const seenIds = new Set();
+  for (const { at, line, surface: from } of lines) {
     let m = /^(?:u(\d+) )?(.*)$/.exec(line);
     let id = m[1] === undefined ? null : num(m[1]);
+    if (surface !== null && from !== surface) {
+      run++;
+      seenIds.clear();
+    }
+    surface = from;
+    if (id !== null && /^speech started/.test(m[2]) && seenIds.has(id)) {
+      run++;
+      seenIds.clear();
+    }
+    if (id !== null) {
+      seenIds.add(id);
+      id += run * 100000;
+    }
     const body = m[2];
     if (
       (m =
@@ -66,7 +90,7 @@ export function buildTurns(lines) {
       const t = get(id);
       Object.assign(t, { startAt: at, startVad: num(m[1]), overReply: Boolean(m[2]) });
       if (m[3] !== undefined) t.afterSentMs = num(m[3]);
-      if (m[4] !== undefined) t.afterTurn = num(m[4]);
+      if (m[4] !== undefined) t.afterTurn = num(m[4]) + run * 100000;
     } else if ((m = /^speech dropped: (\d+)ms/.exec(body))) {
       const t = get(id ?? newest);
       t.dropped = true;
@@ -195,6 +219,7 @@ export function analyse(turns, { pauseMs = 500 } = {}) {
   return { turns: real, summary };
 }
 
+const label = (id) => (id >= 100000 ? `${Math.floor(id / 100000) + 1}.u${id % 100000}` : `u${id}`);
 const f = (n) => (n === null || n === undefined ? '-' : `${Math.round(n)}`);
 
 export function render({ turns, summary }, callId) {
@@ -203,7 +228,7 @@ export function render({ turns, summary }, callId) {
     const scores =
       t.checks.map((c) => (c.score === undefined ? '?' : c.score.toFixed(2))).join(' → ') || 'none';
     out.push(
-      `u${t.id}  ${t.audioS ?? '?'}s  ended by ${t.endedBy ?? 'nothing'}  Smart Turn ${scores}${t.overReply ? '  (over a reply)' : ''}`,
+      `${label(t.id)}  ${t.audioS ?? '?'}s  ended by ${t.endedBy ?? 'nothing'}  Smart Turn ${scores}${t.overReply ? '  (over a reply)' : ''}`,
     );
     out.push(
       `     end ${f(t.endLagMs)}ms · transcribe ${f(t.transcribeMs)}ms · send ${f(t.sendMs)}ms · speech end→sent ${f(t.sentLagMs)}ms · reply text ${f(t.replyTextMs)}ms · first sound ${f(t.firstSoundMs)}ms (speech end→sound ${f(t.toFirstSoundMs)}ms)`,
@@ -211,7 +236,7 @@ export function render({ turns, summary }, callId) {
     if (t.text) out.push(`     "${t.text}"`);
     if (t.continuedBy) {
       out.push(
-        `     ! possible cut-off: u${t.continuedBy.id} began ${t.continuedBy.afterMs}ms after this was sent, before the reply: "${t.continuedBy.text}"`,
+        `     ! possible cut-off: ${label(t.continuedBy.id)} began ${t.continuedBy.afterMs}ms after this was sent, before the reply: "${t.continuedBy.text}"`,
       );
     }
     if (t.endedBy === 'quiet')
