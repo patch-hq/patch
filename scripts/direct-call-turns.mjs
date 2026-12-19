@@ -10,6 +10,7 @@
 // lines. The newest call in the input is read unless `--call` names a call id (a prefix is fine).
 // This only reads the log: it decides nothing about how a call behaves.
 import { readFileSync } from 'node:fs';
+import { isMain } from './lib/is-main.mjs';
 
 const PREFIX = 'direct call timing: ';
 /** Speech starting this soon after a send, before the reply began, is listed as a possible cut-off. */
@@ -247,7 +248,7 @@ export function run(text, { call, pauseMs, json } = {}) {
   return json ? JSON.stringify({ callId: id, ...result }, null, 2) : render(result, id);
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (isMain(import.meta.url)) {
   const args = process.argv.slice(2);
   const opt = (name) => {
     const i = args.indexOf(name);
