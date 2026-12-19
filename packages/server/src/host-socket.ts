@@ -221,6 +221,9 @@ export function bindHostSocket(ctx: HostSocketContext, socket: WebSocket, hostId
     sooner: string | null,
     finish: (refusedWhy: string | null) => void,
   ): void => {
+    // `done` is awaited only once earlier frames have settled, or never if the link broke first. A write
+    // that fails in that gap would be an unhandled rejection; the chain below still sees and reports it.
+    done?.catch(() => undefined);
     settled = settled
       .then(async () => {
         if (broken) return;
