@@ -394,13 +394,26 @@ export class CallRegistry {
   /** The call moved to another chat: the voice agent's switch, or `patch_switch_call` on a direct call. */
   chatSwitched(callId: string, chatId: string): void {
     const record = this.records.get(callId);
-    if (record !== undefined) this.change(record, record.state, { chatId });
+    if (record === undefined) return;
+    // A reading position is a message number in one chat: on the new chat it would
+    // skip every reply up to that number, so it goes with the move.
+    this.readings.delete(callId);
+    const { readFrom: _r, ...rest } = record;
+    this.records.set(callId, rest);
+    this.change(rest, rest.state, { chatId });
   }
 
   /** Where a direct call's holder would carry on reading; from any other surface it is ignored. */
-  directReading(callId: string, surfaceId: string, at: { seq: number; offset: number }): void {
+  directReading(
+    callId: string,
+    surfaceId: string,
+    chatId: string,
+    at: { seq: number; offset: number },
+  ): void {
     const record = this.records.get(callId);
     if (record?.kind !== 'direct' || record.surfaceId !== surfaceId) return;
+    // A report posted from the chat the call has since left is that chat's position.
+    if (record.chatId !== chatId) return;
     this.readings.set(callId, at);
   }
 
