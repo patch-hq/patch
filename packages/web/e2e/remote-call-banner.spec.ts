@@ -74,7 +74,7 @@ test.describe('call in progress on another device', () => {
   }) => {
     await page.goto(REMOTE);
     const banner = page.getByTestId('remote-call');
-    await expect(banner).toContainText('Call in progress on your phone');
+    await expect(banner).toContainText('Call in progress on the phone');
     const revise = (state: string): Promise<void> =>
       page.evaluate((next) => {
         const w = window as unknown as {
@@ -93,11 +93,11 @@ test.describe('call in progress on another device', () => {
         );
       }, state);
     await revise('paused');
-    await expect(banner).toContainText('Call paused on your phone');
+    await expect(banner).toContainText('Call paused on the phone');
     await revise('lost');
-    await expect(banner).toContainText('Call lost contact on your phone');
+    await expect(banner).toContainText('Call lost contact on the phone');
     await revise('live');
-    await expect(banner).toContainText('Call in progress on your phone');
+    await expect(banner).toContainText('Call in progress on the phone');
   });
 
   test('is absent when no other surface is on a call', async ({ page }) => {
@@ -143,7 +143,7 @@ test.describe('call in progress on another device', () => {
       await page.goto(SETTINGS);
       const banner = page.getByTestId('remote-call');
       await expect(banner).toBeVisible();
-      await expect(banner).toContainText('Call in progress on your phone');
+      await expect(banner).toContainText('Call in progress on the phone');
       await expect(page.getByTestId('remote-call-switch')).toBeVisible();
       await expect(page.getByTestId('remote-call-end')).toBeVisible();
       const box = (await banner.boundingBox())!;

@@ -47,7 +47,7 @@ describe('call strip on non-chat pages', () => {
     expect(screen.queryByTestId('remote-call')).toBeNull();
     act(() => void seedCall('c1', { surfaceId: 'phone', surfaceKind: 'mobile' }));
     expect(screen.getByTestId('remote-call').textContent).toContain(
-      'Call in progress on your phone',
+      'Call in progress on the phone',
     );
     expect(screen.getByTestId('remote-call-switch')).toBeTruthy();
     expect(screen.getByTestId('remote-call-end')).toBeTruthy();
