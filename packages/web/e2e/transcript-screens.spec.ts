@@ -13,7 +13,8 @@ for (const [name, size] of SIZES) {
       page,
     }) => {
       await page.goto('/app/dev-harness.html?chat=chat_delegate');
-      await page.getByTestId('running-chip').click();
+      // The header's call button leaves a phone little room: one agent may read "1 agent".
+      await page.locator('[data-testid=running-chip], [data-testid=running-count-chip]').click();
       await expect(page.getByTestId('running-item')).toHaveCount(1);
       const card = page.locator('[data-delegate="true"]');
       await expect(card).toHaveCount(1);
