@@ -1796,6 +1796,10 @@ The app ships light and dark palettes and follows the OS by default.
   section.
 - Minimal chrome. Legibility over flair — you'll read long streams.
 
+## Call in progress on another device
+
+When another device holds a call (`07-voice-app.md` § A call can move between devices) this surface shows a slim strip naming the device and the chat, with Switch here and End call buttons, and saying `Call paused` or `Call lost contact` when that is the call's state. It is on every screen, like the phone's pill. On a chat it sits under the chat header; on any other page (Home, Settings, Jobs, Files, Pads and the rest) it sits at the top of that pane's content, directly under the tab row, full width of the pane. It is never across the window's top row, so on the desktop it never touches the window controls or the tab row's buttons. A split shows it once, in the focused pane. The strip is one line, with the text truncating and the buttons staying whole at narrow widths. It uses the call colours, and goes the moment the call ends. This surface's own call is never shown here; the voice bar takes its place.
+
 ## Incoming call
 
 Desktop equivalent of the phone's incoming call (`15-design-mobile.md` § Incoming call). When an agent calls (per `07-voice-app.md` § Agent-initiated voice) — the Manager or any other chat:
