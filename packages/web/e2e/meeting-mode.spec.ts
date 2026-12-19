@@ -904,12 +904,12 @@ test.describe('meeting mode — start', () => {
     await fakeSilero(page);
   });
 
-  test('the Meeting button sits beside Call', async ({ page }) => {
+  test('the Meeting button is in the composer row and Call is in the chat bar', async ({
+    page,
+  }) => {
     await page.goto('/app/dev-harness.html?chat=chat_tools');
-    const call = await page.getByTestId('call-btn').boundingBox();
-    const meeting = await page.getByTestId('meeting-btn').boundingBox();
-    expect(meeting!.x).toBeGreaterThan(call!.x);
-    expect(Math.abs(meeting!.y - call!.y)).toBeLessThan(2);
+    await expect(page.locator('.composer').getByTestId('meeting-btn')).toHaveCount(1);
+    await expect(page.getByTestId('chat-head-actions').getByTestId('call-btn')).toHaveCount(1);
     await expect(page.getByTestId('meeting-panel')).toHaveCount(0);
   });
 

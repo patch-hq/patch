@@ -26,6 +26,7 @@ import {
 } from './testUtils/render';
 import { useChatStore } from '../src/stores/chatStore';
 import { useReadAloud } from '../src/lib/readAloud';
+import { useVoiceStore } from '../src/stores/voiceStore';
 import { usePresenceStore } from '../src/stores/presenceStore';
 import { __pressBack } from './stubs/react-native';
 import { openSheet } from './testUtils/status';
@@ -62,11 +63,13 @@ vi.mock('../src/api/ws', () => ({ getWs: () => wsMock }));
 
 const startVoiceCallMock = vi.fn();
 const startCallMock = vi.fn(async () => {});
+const endVoiceCallMock = vi.fn();
 const startVideoCallMock = vi.fn(async () => {});
 vi.mock('../src/lib/callVideo', () => ({ startVideoCall: startVideoCallMock }));
 vi.mock('../src/lib/voiceCall', () => ({
   startVoiceCall: startVoiceCallMock,
   startCall: startCallMock,
+  endVoiceCall: endVoiceCallMock,
 }));
 
 // A screen left mounted would answer later tests' store changes (it listens for
@@ -88,6 +91,7 @@ beforeEach(async () => {
   (await import('./testUtils/settingsFixtures')).seedSettings();
   __resetRouterMock();
   useChatStore.getState()._reset();
+  useVoiceStore.setState({ activeSession: null });
   usePresenceStore.getState().setConnection('connected');
   usePresenceStore.getState().setHost('online');
   const mod = await import('../app/chats/[chatId]');
@@ -363,19 +367,66 @@ describe('chat-detail header', () => {
     const labels = findAllHost(header, (i) => i.props.accessibilityRole === 'button').map(
       (i) => i.props.accessibilityLabel as string,
     );
-    expect(labels).toEqual(['Back', 'Chat name — tap to view in full', 'Find in chat', 'More']);
+    expect(labels).toEqual([
+      'Back',
+      'Chat name — tap to view in full',
+      'Call',
+      'Find in chat',
+      'More',
+    ]);
   });
 
-  it('⋯ → Call starts a voice call for a regular chat', () => {
+  it('the header call button starts a voice call for a regular chat', () => {
     seedChat('c1');
     __setLocalSearchParams({ chatId: 'c1' });
     const r = renderRN(<ChatDetailScreen />);
-    findHost(r.root, byLabel('More')).props.onPress();
-    findHost(r.root, byTestId('call-menu-call')).props.onPress();
+    findHost(r.root, byTestId('chat-call')).props.onPress();
     expect(startCallMock).toHaveBeenCalledWith('c1');
   });
 
-  it('⋯ has exactly one Call and nothing else about calls: the strip switches hands-free and the camera', () => {
+  it('the header call button is lit on a call on this chat, and pressing it ends the call', () => {
+    seedChat('c1');
+    __setLocalSearchParams({ chatId: 'c1' });
+    useVoiceStore.setState({
+      activeSession: { callId: 'k1', sessionId: 's', chatId: 'c1', audioUrl: '', startedAt: 1 },
+    });
+    const r = renderRN(<ChatDetailScreen />);
+    const btn = findHost(r.root, byTestId('chat-call'));
+    expect(btn.props.accessibilityLabel).toBe('End call');
+    expect(btn.props.accessibilityState).toEqual({ selected: true });
+    btn.props.onPress();
+    expect(endVoiceCallMock).toHaveBeenCalled();
+    expect(startCallMock).not.toHaveBeenCalled();
+  });
+
+  it('while a call is live on another chat the header call button offers to switch it here', () => {
+    seedChat('c1');
+    __setLocalSearchParams({ chatId: 'c1' });
+    useVoiceStore.setState({
+      activeSession: { callId: 'k1', sessionId: 's', chatId: 'c2', audioUrl: '', startedAt: 1 },
+    });
+    const r = renderRN(<ChatDetailScreen />);
+    const btn = findHost(r.root, byTestId('chat-call'));
+    expect(btn.props.accessibilityLabel).toBe('Switch the call here');
+    btn.props.onPress();
+    expect(startCallMock).toHaveBeenCalledWith('c1');
+  });
+
+  it('long-pressing the header call button offers Call, Hands-free and Voice settings', () => {
+    seedChat('c1');
+    __setLocalSearchParams({ chatId: 'c1' });
+    const r = renderRN(<ChatDetailScreen />);
+    actSync(() => findHost(r.root, byTestId('chat-call')).props.onLongPress());
+    for (const id of [
+      'chat-call-menu-call',
+      'chat-call-menu-hands-free',
+      'chat-call-menu-voice-settings',
+    ]) {
+      expect(queryHost(r.root, byTestId(id))).not.toBeNull();
+    }
+  });
+
+  it('⋯ carries no call item: the header button is the call control', () => {
     seedChat('c1');
     __setLocalSearchParams({ chatId: 'c1' });
     const r = renderRN(<ChatDetailScreen />);
@@ -383,7 +434,7 @@ describe('chat-detail header', () => {
     const labels = findAllHost(r.root, (i) => i.props.accessibilityRole === 'menuitem').map(
       (i) => i.props.accessibilityLabel as string,
     );
-    expect(labels.filter((l) => l === 'Call')).toHaveLength(1);
+    expect(labels).not.toContain('Call');
     for (const gone of ['Video call', 'Hands-free', 'Voice settings']) {
       expect(labels).not.toContain(gone);
     }
@@ -583,7 +634,6 @@ describe('chat-detail — kebab menu', () => {
     const r = renderRN(<ChatDetailScreen />);
     findHost(r.root, byLabel('More')).props.onPress();
     expect(menuLabels(r.root)).toEqual([
-      'Call',
       'Read aloud',
       'New chat',
       'Tools',
@@ -637,15 +687,6 @@ describe('chat-detail — kebab menu', () => {
     expect(apiMocks.createChat).not.toHaveBeenCalled();
     const { useUiStore } = await import('../src/stores/uiStore');
     expect(toastText(useUiStore.getState().errors.at(-1)!)).toMatch(/host not found/i);
-  });
-
-  it('Call in the menu starts the same voice call as the header button', () => {
-    seedChat('c1');
-    __setLocalSearchParams({ chatId: 'c1' });
-    const r = renderRN(<ChatDetailScreen />);
-    findHost(r.root, byLabel('More')).props.onPress();
-    tapItem(r.root, 'Call');
-    expect(startCallMock).toHaveBeenCalledWith('c1');
   });
 
   it('Archive archives through the same API the list uses and navigates back', async () => {
@@ -707,7 +748,6 @@ describe('chat-detail — kebab menu', () => {
     const r = renderRN(<ChatDetailScreen />);
     findHost(r.root, byLabel('More')).props.onPress();
     expect(menuLabels(r.root)).toEqual([
-      'Call',
       'Read aloud',
       'New chat',
       'Tools',
@@ -735,7 +775,6 @@ describe('chat-detail — kebab menu', () => {
     const r = renderRN(<ChatDetailScreen />);
     findHost(r.root, byLabel('More')).props.onPress();
     expect(menuLabels(r.root)).toEqual([
-      'Call',
       'Read aloud',
       'New chat',
       'Tools',

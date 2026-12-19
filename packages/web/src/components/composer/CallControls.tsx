@@ -6,16 +6,30 @@ import { endMeeting } from '../../lib/meetingControl.js';
 import { beginMeeting } from '../../lib/meetingSetup.js';
 import { endVoiceCall, startCall, startVoiceCall } from '../../lib/voiceController.js';
 import { isMeetingOpen, useMeetingStore } from '../../stores/meetingStore.js';
-import { useVoiceStore } from '../../stores/voiceStore.js';
+import { remoteCallsOf, useVoiceStore } from '../../stores/voiceStore.js';
+import { mySurfaceId } from '../../lib/callSurface.js';
 import { ContextMenu, useContextMenu, type ContextMenuItem } from '../ContextMenu.js';
 import { MeetingSetupPopover } from '../MeetingSetup.js';
 
 type CallKind = 'call' | 'hands-free' | 'video';
 
+interface CallButtonProps {
+  chatId: string;
+  iconSize: number;
+  voiceDisabled: boolean;
+  /** Creates the chat first on a not-yet-spawned one; null aborts. */
+  resolveChatId?(): Promise<string | null>;
+  /** Hand the plain call over to a caller that must create and open the chat first. */
+  onStartCall?(): void;
+  onOpenVoiceSettings?(): void;
+}
+
 interface Props {
   chatId: string;
   iconSize: number;
   voiceDisabled: boolean;
+  /** Draw the call button here; false where the chat's header carries it (spec/14 § Chat header). */
+  showCall?: boolean;
   /** Creates the chat first on a not-yet-spawned one; null aborts. */
   resolveChatId?(): Promise<string | null>;
   /** Hand the plain call / meeting over to a caller that must create and open the chat first. */
@@ -24,25 +38,30 @@ interface Props {
   onOpenVoiceSettings?(): void;
 }
 
-export function CallControls({
+/**
+ * The chat's call control (spec/07 § 2. Voice call): lit while a call is on this chat, where
+ * pressing it ends the call; while a call is live on another chat, pressing it moves that call
+ * here (spec/07 § A call stays on its chat); otherwise it starts one. Its menu is Call, Video call,
+ * Hands-free and Voice settings.
+ */
+export function CallButton({
   chatId,
   iconSize,
   voiceDisabled,
   resolveChatId,
   onStartCall,
-  onStartMeeting,
   onOpenVoiceSettings,
-}: Props): JSX.Element {
+}: CallButtonProps): JSX.Element | null {
   const callsOn = useExperimental('experimentalCalls');
-  const meetingsOn = useExperimental('experimentalMeetings');
   const onCall = useVoiceStore((s) => s.call !== null && s.call.chatId === chatId);
-  const inMeeting = useMeetingStore((s) => isMeetingOpen(s.byChat[chatId]));
+  // A live call on another chat, held by this device or by another one: this button brings it here.
+  const elsewhere = useVoiceStore(
+    (s) =>
+      !onCall &&
+      ((s.call !== null && s.call.paused == null) ||
+        remoteCallsOf(s.calls, mySurfaceId()).some((r) => r.chatId !== chatId)),
+  );
   const callMenu = useContextMenu();
-  // The Manager coordinates other chats; it takes no meeting notes.
-  const hasMeetingButton =
-    (meetingsOn || inMeeting) &&
-    chatId !== SPECIAL_THREAD_IDS.manager &&
-    (chatId !== 'new' || onStartMeeting !== undefined);
 
   async function handleCall(kind: CallKind = 'call'): Promise<void> {
     if (onCall) {
@@ -99,37 +118,79 @@ export function CallControls({
       : []),
   ];
 
+  if (!callsOn) return null;
+  return (
+    <>
+      <button
+        type="button"
+        className={`call-btn${onCall ? ' live' : ''}`}
+        data-testid="call-btn"
+        data-live={onCall ? 'true' : undefined}
+        aria-pressed={onCall}
+        aria-label={onCall ? 'end call' : elsewhere ? 'switch call here' : 'call'}
+        title={
+          onCall
+            ? 'End call'
+            : voiceDisabled
+              ? 'Voice unavailable while the host is offline'
+              : elsewhere
+                ? 'Switch the call here'
+                : 'Call'
+        }
+        onClick={() => void handleCall()}
+        onContextMenu={(e) => {
+          // Mid-call the button only ends or moves the call: no menu to offer.
+          if (onCall || elsewhere || voiceDisabled) {
+            e.preventDefault();
+            return;
+          }
+          callMenu.openAt(e);
+        }}
+        aria-haspopup="menu"
+        disabled={voiceDisabled && !onCall}
+      >
+        <Phone size={iconSize} aria-hidden />
+      </button>
+      <ContextMenu
+        anchor={callMenu.anchor}
+        items={menuItems}
+        onClose={callMenu.close}
+        label="Call"
+        testId="call-menu"
+      />
+    </>
+  );
+}
+
+export function CallControls({
+  chatId,
+  iconSize,
+  voiceDisabled,
+  showCall = true,
+  resolveChatId,
+  onStartCall,
+  onStartMeeting,
+  onOpenVoiceSettings,
+}: Props): JSX.Element {
+  const meetingsOn = useExperimental('experimentalMeetings');
+  const inMeeting = useMeetingStore((s) => isMeetingOpen(s.byChat[chatId]));
+  // The Manager coordinates other chats; it takes no meeting notes.
+  const hasMeetingButton =
+    (meetingsOn || inMeeting) &&
+    chatId !== SPECIAL_THREAD_IDS.manager &&
+    (chatId !== 'new' || onStartMeeting !== undefined);
+
   return (
     <div className="composer-tools">
-      {callsOn ? (
-        <button
-          type="button"
-          className={`call-btn${onCall ? ' live' : ''}`}
-          data-testid="call-btn"
-          data-live={onCall ? 'true' : undefined}
-          aria-pressed={onCall}
-          aria-label={onCall ? 'end call' : 'call'}
-          title={
-            onCall
-              ? 'End call'
-              : voiceDisabled
-                ? 'Voice unavailable while the host is offline'
-                : 'Call'
-          }
-          onClick={() => void handleCall()}
-          onContextMenu={(e) => {
-            // Mid-call the button only ends the call: no menu to offer.
-            if (onCall || voiceDisabled) {
-              e.preventDefault();
-              return;
-            }
-            callMenu.openAt(e);
-          }}
-          aria-haspopup="menu"
-          disabled={voiceDisabled && !onCall}
-        >
-          <Phone size={iconSize} aria-hidden />
-        </button>
+      {showCall ? (
+        <CallButton
+          chatId={chatId}
+          iconSize={iconSize}
+          voiceDisabled={voiceDisabled}
+          {...(resolveChatId ? { resolveChatId } : {})}
+          {...(onStartCall ? { onStartCall } : {})}
+          {...(onOpenVoiceSettings ? { onOpenVoiceSettings } : {})}
+        />
       ) : null}
       {hasMeetingButton ? (
         <span className="mm-setup-anchor">
@@ -154,13 +215,6 @@ export function CallControls({
           <MeetingSetupPopover chatId={chatId} />
         </span>
       ) : null}
-      <ContextMenu
-        anchor={callMenu.anchor}
-        items={menuItems}
-        onClose={callMenu.close}
-        label="Call"
-        testId="call-menu"
-      />
     </div>
   );
 }

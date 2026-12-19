@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 
-// The composer's action row (spec/14 § Composer) is always ONE line: call and
-// meeting, the standing settings (approval mode, model, account, effort) and
+// The composer's action row (spec/14 § Composer) is always ONE line: meeting,
+// the standing settings (approval mode, model, account, effort) and
 // the end group (context ring, stop/send). When the settings' words don't fit
 // they drop to icons; the row never wraps and nothing is clipped. Attach and
 // sketch live behind the + inside the field, dictate at its right.
@@ -9,12 +9,10 @@ import { test, expect, type Page } from '@playwright/test';
 const CHAT = '/app/dev-harness.html?chat=chat_bus';
 
 async function oneLine(page: Page): Promise<void> {
-  const call = (await page.getByTestId('call-btn').boundingBox())!;
   const stop = (await page.getByTestId('stop-btn').boundingBox())!;
   const model = (await page.getByTestId('chat-model').boundingBox())!;
   const mid = (b: { y: number; height: number }): number => b.y + b.height / 2;
-  expect(Math.abs(mid(model) - mid(call))).toBeLessThan(2);
-  expect(Math.abs(mid(stop) - mid(call))).toBeLessThan(2);
+  expect(Math.abs(mid(stop) - mid(model))).toBeLessThan(2);
   const row = (await page.locator('.composer-actions').boundingBox())!;
   expect(stop.x + stop.width).toBeLessThanOrEqual(row.x + row.width + 0.5);
 }
@@ -71,30 +69,28 @@ test('the + menu opens above the field and does not cover its placeholder', asyn
   expect(menu.y + menu.height).toBeLessThanOrEqual(field.y + 1);
 });
 
-test('the call icon lines up under the + in the field', async ({ page }) => {
+test('the call button is in the chat bar, first of its actions, not in the composer row', async ({
+  page,
+}) => {
   for (const width of [1280, 360]) {
     await page.setViewportSize({ width, height: 800 });
     await page.goto(CHAT);
-    const centre = async (id: string): Promise<number> => {
-      const b = (await page.getByTestId(id).boundingBox())!;
-      return b.x + b.width / 2;
-    };
-    expect(Math.abs((await centre('call-btn')) - (await centre('composer-add-btn')))).toBeLessThan(
-      0.5,
-    );
+    const call = page.getByTestId('call-btn');
+    await expect(page.getByTestId('chat-head-actions').getByTestId('call-btn')).toHaveCount(1);
+    await expect(page.locator('.composer').getByTestId('call-btn')).toHaveCount(0);
+    const first = await page.getByTestId('chat-head-actions').locator('button').first();
+    await expect(first).toHaveAttribute('data-testid', 'call-btn');
+    const box = (await call.boundingBox())!;
+    const head = (await page.getByTestId('chat-head').boundingBox())!;
+    expect(box.y).toBeGreaterThanOrEqual(head.y);
+    expect(box.y + box.height).toBeLessThanOrEqual(head.y + head.height);
   }
 });
 
-test('phone: call, +, mic, approval mode and effort are 44px touch targets', async ({ page }) => {
+test('phone: +, mic, approval mode and effort are 44px touch targets', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 });
   await page.goto(CHAT);
-  for (const id of [
-    'call-btn',
-    'composer-add-btn',
-    'voice-note-btn',
-    'permission-mode',
-    'chat-effort',
-  ]) {
+  for (const id of ['composer-add-btn', 'voice-note-btn', 'permission-mode', 'chat-effort']) {
     const box = (await page.getByTestId(id).boundingBox())!;
     expect(box.width, `${id} width`).toBeGreaterThanOrEqual(44);
     expect(box.height, `${id} height`).toBeGreaterThanOrEqual(44);

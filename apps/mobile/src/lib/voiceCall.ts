@@ -82,6 +82,8 @@ export function startVoiceCall(
  * places and taking a call over are voice agent calls and use `startVoiceCall`.
  */
 export async function startCall(chatId: string): Promise<void> {
+  // A call live on another chat comes here instead of nothing happening (spec/07 § A call stays on its chat).
+  if (callSurface.switchTo(chatId)) return;
   const prefs = useSettingsStore.getState().data?.preferences;
   if (!prefs) {
     useUiStore.getState().pushError(errorCopy.title('settingsNotLoadedYet'));

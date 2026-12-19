@@ -32,7 +32,7 @@ export interface VoiceFramesDeps {
     VoiceHost,
     'speech' | 'ready' | 'catalog' | 'speakerId' | 'recentVoices' | 'loadTurnDetector'
   >;
-  chatVoice: Pick<ChatVoice, 'directCallStarted' | 'directCallEnded'>;
+  chatVoice: Pick<ChatVoice, 'directCallStarted' | 'directCallEnded' | 'moveCall'>;
   audioServer: () => AudioServerHandle | undefined;
   calls: Pick<
     CallRegistry,
@@ -157,7 +157,34 @@ export function createVoiceFrames(d: VoiceFramesDeps) {
           logger,
         );
       },
-      'call.command': (event) => d.calls.command(event),
+      'call.command': (event) => {
+        const held = d.calls.snapshot().find((r) => r.callId === event.callId);
+        // The sender's own call moves chats where it is: the live session is the host's to retarget.
+        if (
+          event.op === 'move' &&
+          event.chatId !== undefined &&
+          held !== undefined &&
+          held.surfaceId === event.surfaceId
+        ) {
+          chatVoice.moveCall(held.chatId, event.chatId).then(
+            (moved) => {
+              if (!moved.open || !moved.outcome.ok) {
+                logger.error(
+                  { callId: event.callId, to: event.chatId, moved },
+                  'calls: the call did not move chat',
+                );
+              }
+            },
+            (err: unknown) =>
+              logger.error(
+                { err: (err as Error).message, callId: event.callId },
+                'calls: the call did not move chat',
+              ),
+          );
+          return;
+        }
+        d.calls.command(event);
+      },
       'chat.call_request': (event) => d.calls.ring(event),
       'call.surface_gone': (event) => d.calls.surfaceGone(event.surfaceId),
       // From a server that predates call commands.

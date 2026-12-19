@@ -306,6 +306,7 @@ export function ChatRoute({
             <Composer
               key={chatId}
               chatId={chatId}
+              showCall={false}
               onScheduleSend={async (message, at) => {
                 await api.setLoop(chatId, { message, at });
               }}

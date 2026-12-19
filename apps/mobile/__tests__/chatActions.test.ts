@@ -27,7 +27,6 @@ describe('chatKebabItems', () => {
   it('a regular chat: Talk, Open, then This chat with Delete last', () => {
     const items = chatKebabItems('01HXREGULARCHATID', PLAIN);
     expect(items).toEqual([
-      'Call',
       'Read aloud',
       'New chat',
       'Tools',
@@ -88,7 +87,6 @@ describe('chatKebabItems', () => {
     expect(
       chatKebabItems(SPECIAL_THREAD_IDS.manager, { ...PLAIN, pinned: true, autoNotify: true }),
     ).toEqual([
-      'Call',
       'Read aloud',
       'New chat',
       'Tools',

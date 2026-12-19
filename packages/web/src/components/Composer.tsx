@@ -56,6 +56,8 @@ export interface ComposerProps {
   /** Scopes attachments of a not-yet-created chat; defaults to `chatId`. */
   newChatDraftId?: string;
   onStartCall?(): void;
+  /** False where the chat's header carries the call button (spec/14 § Chat header). */
+  showCall?: boolean;
   onStartMeeting?(): void;
   recorderFactory?(deps?: VoiceRecorderDeps): Promise<VoiceRecording>;
   transcribeClip?(clip: Blob): Promise<{ transcript: string }>;
@@ -83,6 +85,7 @@ export function Composer({
   onAddToTodo,
   newChatDraftId,
   onStartCall,
+  showCall,
   onStartMeeting,
   recorderFactory,
   transcribeClip,
@@ -325,6 +328,7 @@ export function Composer({
             voiceDisabled={voiceDisabled}
             resolveChatId={resolveChatId}
             onStartCall={onStartCall}
+            showCall={showCall !== false}
             onStartMeeting={onStartMeeting}
             onOpenVoiceSettings={() => openPath('/settings/voice')}
           />

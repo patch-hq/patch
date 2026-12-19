@@ -304,6 +304,8 @@ export function cancelVoiceNote(): void {
  * voice agent sessions by their nature and use `startVoiceCall` directly.
  */
 export async function startCall(chatId: string): Promise<void> {
+  // A call live on another chat comes here instead of nothing happening (spec/07 § A call stays on its chat).
+  if (callSurface.switchTo(chatId)) return;
   const { preferences, loaded } = usePreferencesStore.getState();
   if (!loaded) {
     useUiStore.getState().pushError(errorCopy.title('settingsNotLoadedYet'));
