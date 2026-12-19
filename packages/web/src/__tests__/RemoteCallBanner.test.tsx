@@ -30,7 +30,7 @@ describe('RemoteCallBanner', () => {
       chats: { ...useChatStore.getState().chats, c1: { name: null } as never },
     });
     act(() => void seedCall('c1', onPhone));
-    expect(screen.getByTestId('remote-call').textContent).toContain('your phone');
+    expect(screen.getByTestId('remote-call').textContent).toContain('the phone');
     expect(screen.getByTestId('remote-call').textContent).toContain('New chat');
   });
 

@@ -10,7 +10,12 @@
 
 import { createPcm16Downsampler } from './pcmDownsample.js';
 import { createLevelLog, logCall } from './callLog.js';
-import { loadMicDeviceId, micConstraints } from './micDevice.js';
+import {
+  getCallMicDeviceId,
+  loadMicDeviceId,
+  micConstraints,
+  setCallMicDeviceId,
+} from './micDevice.js';
 
 /** How long the device stays open after the last subscriber leaves: a dictation, its preview and the next clip follow within seconds, and reopening between them flickers the OS mic indicator. */
 export const CLOSE_GRACE_MS = 1500;
@@ -51,6 +56,12 @@ export interface MicCapture {
    * call does not mute a dictation). Throws when nothing is subscribed.
    */
   micTrack(): MediaStreamTrack;
+  /** The device the open mic is really reading from (its track's `deviceId` and label), or null when none is open. */
+  inUse(): { deviceId: string; label: string } | null;
+  /** Close and reopen the mic on whatever the constraints now say (the call's mic was switched). Rejects if it cannot be opened; the subscribers are told too. */
+  restart(): Promise<void>;
+  /** Called with the new track each time the mic is reopened under the subscribers, so a WebRTC sender can follow it. */
+  onReopened(listener: () => void): () => void;
 }
 
 /** The WebCodecs class that reads a track as audio frames; not yet in TypeScript's DOM types. */
@@ -114,7 +125,7 @@ export function createMicCapture(deps: MicCaptureDeps = {}): MicCapture {
 
   function constraints(call: boolean): MediaStreamConstraints {
     if (!call) return micConstraints();
-    const id = loadMicDeviceId();
+    const id = getCallMicDeviceId() ?? loadMicDeviceId();
     return {
       audio: { ...(id ? { deviceId: { exact: id } } : {}), ...CALL_MIC_PROCESSING },
     };
@@ -155,10 +166,38 @@ export function createMicCapture(deps: MicCaptureDeps = {}): MicCapture {
       return;
     }
     stopSession(s);
-    session = open(s.call);
-    session.ready.catch((e: unknown) =>
-      failAll(new Error(`Microphone changed and could not be reopened: ${(e as Error).message}`)),
+    reopenFresh(s.call);
+  }
+
+  /** Open a replacement session; a mic the call was switched to that has gone is dropped for the saved choice, and that is logged. */
+  function reopenFresh(call: boolean): void {
+    const next = open(call);
+    session = next;
+    next.ready.then(
+      () => announceReopened(),
+      (e: unknown) => {
+        const err = e as Error;
+        const gone = err.name === 'OverconstrainedError' || err.name === 'NotFoundError';
+        if (gone && call && getCallMicDeviceId() !== null) {
+          logCall(`the call's microphone is gone (${err.message}); back to the saved microphone`);
+          setCallMicDeviceId(null);
+          reopenFresh(call);
+          return;
+        }
+        failAll(new Error(`Microphone changed and could not be reopened: ${err.message}`));
+      },
     );
+  }
+
+  const reopenListeners = new Set<() => void>();
+  function announceReopened(): void {
+    for (const l of [...reopenListeners]) {
+      try {
+        l();
+      } catch (e) {
+        console.error('[patch-voice] a microphone reopen listener threw', e);
+      }
+    }
   }
 
   async function pump(
@@ -318,6 +357,30 @@ export function createMicCapture(deps: MicCaptureDeps = {}): MicCapture {
   }
 
   return {
+    inUse() {
+      const track = session?.stream?.getAudioTracks()[0];
+      if (!track || session?.dead) return null;
+      return { deviceId: track.getSettings().deviceId ?? '', label: track.label };
+    },
+    async restart(): Promise<void> {
+      const old = session;
+      if (!old || old.dead) throw new Error('the microphone is not open');
+      stopSession(old);
+      const next = open(old.call);
+      session = next;
+      try {
+        await next.ready;
+      } catch (e) {
+        // The subscribers were listening to the mic that was just closed: say so rather than leave them deaf.
+        failAll(new Error(`Microphone could not be switched: ${(e as Error).message}`));
+        throw e;
+      }
+      announceReopened();
+    },
+    onReopened(listener: () => void): () => void {
+      reopenListeners.add(listener);
+      return () => reopenListeners.delete(listener);
+    },
     micTrack(): MediaStreamTrack {
       const track = session?.stream?.getAudioTracks()[0];
       if (!track) throw new Error('the microphone is not open');
@@ -370,6 +433,18 @@ export function subscribeMic(sub: MicSubscriber): Promise<() => void> {
 
 export function micTrack(): MediaStreamTrack {
   return current.micTrack();
+}
+
+export function micInUse(): { deviceId: string; label: string } | null {
+  return current.inUse();
+}
+
+export function restartMic(): Promise<void> {
+  return current.restart();
+}
+
+export function onMicReopened(listener: () => void): () => void {
+  return current.onReopened(listener);
 }
 
 /** Test seam: replace the capture every consumer shares. Pass null to restore the real one. */

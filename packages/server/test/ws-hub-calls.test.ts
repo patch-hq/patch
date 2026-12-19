@@ -174,6 +174,29 @@ describe('WS hub — live voice calls', () => {
       await client.close();
     });
 
+    it('name the desktop app as the desktop app, though its window signs in as a web surface', async () => {
+      await hostLink.emit({ type: 'call.record', record: record() });
+      await settle();
+      const surfaceId = `srf-${++n}`;
+      registry.upsertSurface({ surfaceId, surfaceKind: 'web', label: 'Mac', issuedAt: 1 });
+      const jwt = await mintSurfaceCredential({
+        userPrivateKey: user.privateKey,
+        surfaceId,
+        surfaceKind: 'web',
+        label: 'Mac',
+      });
+      const client = new WireTestClient({ url, auth: jwt, clientNativeVersion: '1.2.3' });
+      await client.connect();
+      const ack = client.waitFor('call.ack');
+      client.send({ type: 'call.command', requestId: 'r3', op: 'end', callId: 'call-1' });
+      await ack;
+      expect(sentToHost('call.command').at(-1)!.event).toMatchObject({
+        surfaceId,
+        surfaceKind: 'desktop',
+      });
+      await client.close();
+    });
+
     it("cannot name another surface: the sender's own id replaces what it claims", async () => {
       await hostLink.emit({ type: 'call.record', record: record() });
       await settle();

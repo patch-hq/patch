@@ -4,6 +4,7 @@
 // A streamed piece plays through the call's adaptive jitter buffer, shared with
 // the phone (`@patch/wire` jitter-buffer).
 
+import { registerCallSink } from '../callAudio.js';
 import {
   createJitterBuffer,
   type JitterBufferOptions,
@@ -26,6 +27,7 @@ export function createPcmPlayer(
   opts: PcmPlayerOptions = {},
 ): PcmPlayer {
   const ctx = new AudioCtx({ sampleRate: SPEECH_SAMPLE_RATE });
+  const unregisterSink = registerCallSink(ctx);
   const buffer = createJitterBuffer(opts);
   return {
     prepare(pcm, sampleRate) {
@@ -120,6 +122,7 @@ export function createPcmPlayer(
       return playback;
     },
     close() {
+      unregisterSink();
       void ctx.close().catch(() => {});
     },
   };

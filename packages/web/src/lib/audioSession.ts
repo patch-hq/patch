@@ -34,7 +34,8 @@ import { loadCredential, decodeSurfaceClaims } from './credential.js';
 import { openFeatureSetup } from './featureSetup.js';
 import { MIC_SAMPLE_RATE } from './pcmDownsample.js';
 import { holdAudio } from './audioHold.js';
-import { micTrack, subscribeMic } from './micCapture.js';
+import { registerCallSink } from './callAudio.js';
+import { micTrack, onMicReopened, subscribeMic } from './micCapture.js';
 import { openDirectOpenAI, type DirectOpenAI } from './openaiDirect.js';
 import { serverWsUrl } from './serverOrigin.js';
 
@@ -256,11 +257,16 @@ export async function openAudioSession(opts: OpenAudioSessionOpts): Promise<Audi
   // silent, mic-less one (a preview fed by a recorder that already holds) does neither.
   const release = withMic || !silent ? holdAudio() : () => {};
   const audioCtx = silent ? null : new AudioCtx();
+  const unregisterSink = audioCtx === null ? () => {} : registerCallSink(audioCtx);
   // A fresh AudioContext starts `suspended` unless created inside a user-gesture
   // handler, and the `await`s above leave the gesture's call stack. A suspended
   // context plays nothing, so resume it and wait: a context that refuses is a hard error.
   if (audioCtx?.state === 'suspended') await audioCtx.resume();
 
+  const closeAudioCtx = (): void => {
+    unregisterSink();
+    void audioCtx?.close().catch(() => {});
+  };
   let muted = false;
   let closed = false;
   // Which way a call's audio goes is the host's to say, by the first frame it sends
@@ -274,6 +280,7 @@ export async function openAudioSession(opts: OpenAudioSessionOpts): Promise<Audi
   let socket: WebSocket | undefined;
   let unsubscribeMic: () => void = () => {};
   let directStream: MediaStream | null = null;
+  let stopFollowingMic: () => void = () => {};
   if (withMic) {
     try {
       unsubscribeMic = await subscribeMic({
@@ -298,7 +305,7 @@ export async function openAudioSession(opts: OpenAudioSessionOpts): Promise<Audi
       });
     } catch (e) {
       release();
-      void audioCtx?.close().catch(() => {});
+      closeAudioCtx();
       throw e;
     }
     // Asking for echo cancellation is not getting it: the browser reports what it applied.
@@ -307,7 +314,7 @@ export async function openAudioSession(opts: OpenAudioSessionOpts): Promise<Audi
     if (micTrack().getSettings().echoCancellation === false) {
       unsubscribeMic();
       release();
-      void audioCtx?.close().catch(() => {});
+      closeAudioCtx();
       throw new Error(
         'The microphone is not cancelling echo, so the agent would hear itself. Pick a different input device.',
       );
@@ -376,12 +383,13 @@ export async function openAudioSession(opts: OpenAudioSessionOpts): Promise<Audi
     closed = true;
     if (pendingEnd) clearTimeout(pendingEnd.timer);
     pendingEnd = undefined;
+    stopFollowingMic();
     direct?.close();
     release();
     unsubscribeMic();
     for (const t of directStream?.getTracks() ?? []) t.stop();
     // Closing the context drops whatever it has not yet played.
-    const closeCtx = (): void => void audioCtx?.close().catch(() => {});
+    const closeCtx = (): void => closeAudioCtx();
     const wait = drain ? unplayedMs() : 0;
     if (wait > 0) setTimeout(closeCtx, wait);
     else closeCtx();
@@ -472,6 +480,13 @@ export async function openAudioSession(opts: OpenAudioSessionOpts): Promise<Audi
         if (d === null) return;
         if (closed) return d.close();
         direct = d;
+        // The mic moves under the call (the user picked another, or a device came or went):
+        // the provider hears the new one, and the old track is let go.
+        stopFollowingMic = onMicReopened(() => {
+          d.replaceMic(micTrack()).catch((err: Error) =>
+            callbacks.onError(`the call could not move to the new microphone: ${err.message}`),
+          );
+        });
       },
       (err: Error) => callbacks.onError(`the call could not open with OpenAI: ${err.message}`),
     );

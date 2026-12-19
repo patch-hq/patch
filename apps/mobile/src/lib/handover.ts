@@ -15,6 +15,7 @@
 import * as Notifications from 'expo-notifications';
 import * as TaskManager from 'expo-task-manager';
 import { ViewPage } from '@patch/wire';
+import { theSurface } from '@patch/wire/call-model';
 import { store } from './credential';
 
 export const HANDOVER_TASK = 'patch-handover-push';
@@ -92,16 +93,7 @@ export function writeSyncEnabled(on: boolean): void {
 
 /** The same words the call pill uses for another device (RemoteCallPill). */
 export function surfaceName(kind: string | undefined): string {
-  switch (kind) {
-    case 'desktop':
-      return 'your computer';
-    case 'web':
-      return 'your browser';
-    case 'mobile':
-      return 'another phone';
-    default:
-      return 'another device';
-  }
+  return theSurface(kind);
 }
 
 function describeWhere(p: { page: ViewPage; id?: string; seq?: number }): string {

@@ -6,6 +6,7 @@ import React from 'react';
 import { SPECIAL_THREAD_IDS } from '@patch/wire';
 import { Pressable, Text, View } from 'react-native';
 import { Phone } from 'lucide-react-native';
+import { theSurface } from '@patch/wire/call-model';
 import { remoteCallsOf, useVoiceStore } from '../stores/voiceStore';
 import { useChatStore } from '../stores/chatStore';
 import { useChatLookup } from '../lib/chatLookup';
@@ -14,12 +15,6 @@ import { endRemoteCall, switchCallHere } from '../lib/voiceCall';
 import { mySurfaceId } from '../lib/callSurface';
 import { callChatName } from '../lib/callStatus';
 import { fonts, radii, space, textMin, useTheme } from '../lib/theme';
-
-const DEVICE_LABEL: Record<string, string> = {
-  mobile: 'another phone',
-  web: 'your browser',
-  desktop: 'your computer',
-};
 
 /** What the pill says of the call: a paused call or one whose line is lost is not simply live. */
 export function callStateLabel(r: Pick<CallRecord, 'state'>): string {
@@ -50,7 +45,7 @@ function RemoteCall({ remote }: { remote: CallRecord }): React.ReactElement {
     row === undefined && remote.chatId !== SPECIAL_THREAD_IDS.manager
       ? null
       : callChatName(remote.chatId, row);
-  const label = `${callStateLabel(remote)} on ${DEVICE_LABEL[remote.surfaceKind ?? ''] ?? 'another device'}${name === null ? '' : ` · ${name}`}`;
+  const label = `${callStateLabel(remote)} on ${theSurface(remote.surfaceKind)}${name === null ? '' : ` · ${name}`}`;
   return (
     <View
       testID="remote-call-pill"

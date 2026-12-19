@@ -20,6 +20,20 @@ export function saveMicDeviceId(id: string): void {
   else localStorage.removeItem(STORAGE_KEY);
 }
 
+// The microphone the call picker chose for the call in progress. It is the call's alone
+// (dictation keeps the saved one above) and ends with the call: the next call starts on
+// the saved microphone, or the system default.
+let callMicId: string | null = null;
+
+/** The microphone the running call was switched to, or null for the saved choice. */
+export function getCallMicDeviceId(): string | null {
+  return callMicId;
+}
+
+export function setCallMicDeviceId(id: string | null): void {
+  callMicId = id === '' ? null : id;
+}
+
 /** getUserMedia constraints for the chosen mic (system default when none). */
 export function micConstraints(): MediaStreamConstraints {
   const id = loadMicDeviceId();

@@ -32,7 +32,7 @@ test.describe('call in progress on another device', () => {
     await page.goto(REMOTE);
     const banner = page.getByTestId('remote-call');
     await expect(banner).toBeVisible();
-    await expect(banner).toContainText('Call in progress on your phone');
+    await expect(banner).toContainText('Call in progress on the phone');
     await expect(page.getByTestId('remote-call-switch')).toBeVisible();
     await expect(page.getByTestId('remote-call-end')).toBeVisible();
     const box = (await banner.boundingBox())!;

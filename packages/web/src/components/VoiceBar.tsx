@@ -30,6 +30,7 @@ import {
 } from '../lib/voiceController.js';
 import { callChatName } from '../lib/chatTitle.js';
 import { formatStopwatch } from '../lib/elapsed.js';
+import { CallDevicePicker } from './CallDevicePicker.js';
 import { CallVideoButtons, CallVideoPreview } from './CallVideoControls.js';
 
 const STATUS_ICONS: Record<CallStatusIcon, JSX.Element> = {
@@ -246,6 +247,7 @@ export function VoiceBar(): JSX.Element | null {
             >
               {call.muted ? <MicOff size={18} aria-hidden /> : <Mic size={18} aria-hidden />}
             </button>
+            <CallDevicePicker />
             <CallVideoButtons />
             <button
               type="button"

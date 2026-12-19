@@ -36,6 +36,8 @@ export interface WireTestClientOptions {
   /** The device identity the hello states; a fresh one per client when not given, so two test clients are never one device. */
   deviceId?: string;
   deviceName?: string;
+  /** The installed desktop shell's version, as the desktop app's window states it. */
+  clientNativeVersion?: string;
   /** The protocol the hello states; the current one when not given. */
   protocol?: number;
   // Connection timeout for the initial handshake; default 5s.
@@ -80,6 +82,9 @@ export class WireTestClient {
       ...(opts.clientType === 'host' ? { outboxEpoch: randomUUID() } : {}),
       deviceId: opts.deviceId ?? randomUUID(),
       deviceName: opts.deviceName ?? 'Test client',
+      ...(opts.clientNativeVersion !== undefined
+        ? { clientNativeVersion: opts.clientNativeVersion }
+        : {}),
     };
   }
 

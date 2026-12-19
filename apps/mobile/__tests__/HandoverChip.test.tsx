@@ -36,7 +36,7 @@ describe('HandoverChip', () => {
   it('names the surface the user moved on, and a tap goes there', () => {
     useViewPositionStore.setState({ offer });
     const view = renderRN(<HandoverChip />);
-    expect(hasText(view.root, 'Continue from your computer')).toBe(true);
+    expect(hasText(view.root, 'Continue from the desktop app')).toBe(true);
     const button = queryHost(view.root, (n) => n.props.accessibilityRole === 'button');
     actSync(() => button!.props.onPress());
     expect(routerMock.navigate).toHaveBeenCalledWith('/chats/c9');

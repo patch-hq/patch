@@ -19,6 +19,7 @@ import {
   type AudioSessionStateName,
   type AudioVideoFrameEvent,
 } from '@patch/wire/audio';
+import { registerCallSink } from './callAudio.js';
 import type { AudioSessionCallbacks } from './audioSession.js';
 
 const CALLS_URL = 'https://api.openai.com/v1/realtime/calls';
@@ -43,6 +44,8 @@ export interface DirectOpenAI {
   onHostFrame(frame: AudioDirectToolResultEvent | AudioDirectSayEvent): void;
   onVideoFrame(frame: AudioVideoFrameEvent): void;
   onVideoState(on: boolean): void;
+  /** The microphone was reopened (the call moved to another one): the provider hears this track from now on. */
+  replaceMic(track: MediaStreamTrack): Promise<void>;
   close(): void;
 }
 
@@ -71,6 +74,7 @@ export async function openDirectOpenAI(opts: DirectOpenAIOpts): Promise<DirectOp
   const pc = new PC();
   const audio = opts.createAudio ? opts.createAudio() : new Audio();
   audio.autoplay = true;
+  const unregisterSink = registerCallSink(audio);
   pc.ontrack = (e: RTCTrackEvent): void => {
     audio.srcObject = e.streams[0] ?? null;
     void audio.play().catch((err: Error) => cb.onError(`the voice could not play: ${err.message}`));
@@ -412,9 +416,17 @@ export async function openDirectOpenAI(opts: DirectOpenAIOpts): Promise<DirectOp
     onVideoState(on): void {
       if (!on) dropVideo();
     },
+    async replaceMic(track): Promise<void> {
+      const sender = pc.getSenders().find((s) => s.track?.kind === 'audio');
+      if (sender === undefined) throw new Error('the call has no microphone to move');
+      const old = sender.track;
+      await sender.replaceTrack(track);
+      old?.stop();
+    },
     close(): void {
       if (closed) return;
       closed = true;
+      unregisterSink();
       audio.srcObject = null;
       audio.pause();
       try {

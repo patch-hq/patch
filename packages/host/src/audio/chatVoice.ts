@@ -38,6 +38,7 @@ import {
 } from './voiceCost.js';
 import type { VoiceLedger } from './voiceLedger.js';
 import { formatCallReply, spokenTime } from '@patch/wire';
+import { theSurface } from '@patch/wire/call-model';
 import { CALL_SWITCHED_LINE } from '@patch/wire/audio';
 import { accountTimeZone } from '../accountTime.js';
 import {
@@ -193,18 +194,9 @@ interface ChatNow {
   handoffs: Map<string, number>;
 }
 
-/** What a call's `Call moved to …` line calls the device it moved to. */
+/** What a call's `Call moved to …` line calls the device it moved to (the shared surface names). */
 export function deviceWord(surfaceKind: string | null): string {
-  switch (surfaceKind) {
-    case 'mobile':
-      return 'the phone';
-    case 'desktop':
-      return 'the desktop app';
-    case 'web':
-      return 'the browser';
-    default:
-      return surfaceKind ?? 'another device';
-  }
+  return theSurface(surfaceKind);
 }
 
 export function createChatVoice(deps: {

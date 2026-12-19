@@ -22,6 +22,7 @@ import { useChatStore } from '../stores/chatStore.js';
 import { ensureVoiceReady } from './voiceReadiness.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
+import { watchCallDevices } from './callAudio.js';
 import { watchCallHeadphones } from './callHeadphones.js';
 import { logCall } from './callLog.js';
 import { setDirectCallMuted, startDirectCall } from './direct/directCall.js';
@@ -446,10 +447,13 @@ export function resumeVoiceCall(): void {
  * headphones back is what resumes it.
  */
 let stopHeadphoneWatch: (() => void) | null = null;
+/** The call's device lists and what it is on (callAudio), followed for as long as the call lasts. */
+let stopDeviceWatch: (() => void) | null = null;
 useVoiceStore.subscribe((s, prev) => {
   if (s.call !== null && prev.call === null) {
     const mediaDevices = typeof navigator === 'undefined' ? undefined : navigator.mediaDevices;
     if (mediaDevices === undefined) return; // no audio devices at all: nothing to come or go
+    stopDeviceWatch = watchCallDevices(mediaDevices);
     stopHeadphoneWatch = watchCallHeadphones({
       mediaDevices,
       onGone: () => {
@@ -464,6 +468,8 @@ useVoiceStore.subscribe((s, prev) => {
   } else if (s.call === null && prev.call !== null) {
     stopHeadphoneWatch?.();
     stopHeadphoneWatch = null;
+    stopDeviceWatch?.();
+    stopDeviceWatch = null;
     quiet.clear();
     stopCallVideo();
   }

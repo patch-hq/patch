@@ -13,6 +13,12 @@ export interface FakeMic extends MicCapture {
   readonly clones: MediaStreamTrack[];
   /** Make the next subscribe reject, as a denied permission does. */
   denyNext(err: Error): void;
+  /** Mic restarts asked for so far. */
+  restarts: number;
+  /** The device `inUse()` reports. */
+  device: { deviceId: string; label: string } | null;
+  /** Tell the `onReopened` listeners the mic was reopened under them. */
+  reopened(): void;
 }
 
 export function createFakeMic(): FakeMic {
@@ -20,7 +26,23 @@ export function createFakeMic(): FakeMic {
   let published = 0;
   let deny: Error | null = null;
   const clones: MediaStreamTrack[] = [];
+  const reopenListeners = new Set<() => void>();
   return {
+    restarts: 0,
+    device: { deviceId: 'fake-mic', label: 'Fake microphone' },
+    inUse() {
+      return this.device;
+    },
+    async restart() {
+      this.restarts += 1;
+    },
+    onReopened(listener) {
+      reopenListeners.add(listener);
+      return () => reopenListeners.delete(listener);
+    },
+    reopened() {
+      for (const l of [...reopenListeners]) l();
+    },
     track: { kind: 'audio', label: 'Fake microphone', getSettings: () => ({}) },
     clones,
     get subscribers() {
