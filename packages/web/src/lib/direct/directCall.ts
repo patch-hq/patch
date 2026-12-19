@@ -12,6 +12,7 @@ import {
 } from '@patch/wire/direct-call';
 import {
   feedAgentReply,
+  traceAgentTools,
   replyStartSeq,
   newDirectCallMeter,
   reportDirectCallEnd,
@@ -42,7 +43,7 @@ import { buildSpeechToText, buildTextToSpeech, currentSpeechEngines } from './en
 import { createPcmPlayer, type PcmPlayer } from './pcmPlayer.js';
 import { loadSmartTurn, SMART_TURN_LABEL } from './smartTurn.js';
 import { loadSileroVad } from './sileroVad.js';
-import { playCallSound } from '../callSound.js';
+import { playCallSound, syncCallSoundLoop } from '../callSound.js';
 import { useReadAloud } from '../readAloud.js';
 import { errorCopy } from '@patch/wire';
 import { loggedOf } from '@patch/wire/rows';
@@ -85,12 +86,19 @@ function followChat(chatId: string, runtime: DirectCall, readFrom?: ReadingAt): 
   );
   // Carrying on from another device (or an earlier line): from where it was reading.
   const baseline = readFrom !== undefined ? Math.min(from, readFrom.seq - 1) : from;
+  const tools = new Set<string>();
   const check = (): void => {
     const s = useChatStore.getState();
     const row = s.chats[chatId];
     const running = isRunning(row);
     runtime.setAgentWorking(running, running ? row?.chatStatus?.since : undefined);
-    feedAgentReply(runtime, loggedOf(s.timelines[chatId] ?? []), baseline);
+    const logged = loggedOf(s.timelines[chatId] ?? []);
+    feedAgentReply(runtime, logged, baseline);
+    traceAgentTools(
+      runtime,
+      logged.filter((e) => e.seq > baseline),
+      tools,
+    );
   };
   check();
   return useChatStore.subscribe(check);
@@ -234,6 +242,7 @@ async function openLine(spec: DirectCallSpec): Promise<void> {
         },
         turnComplete: directCallTurnComplete(prefs),
         onTiming: (line) => logTrace(line),
+        onWorkingSound: (on) => syncCallSoundLoop('agent-working', on),
         ...(spec.readFrom !== undefined ? { readFrom: spec.readFrom } : {}),
         onReading: (at) => reportReading(spec, at),
         vadThreshold: speech.threshold,
@@ -243,7 +252,6 @@ async function openLine(spec: DirectCallSpec): Promise<void> {
         pauseMs: speech.pauseMs,
         endBand: speech.endBand,
       },
-      // The agent-working sound follows this status (voiceController's call-sound loops).
       (status) => useVoiceStore.getState().setDirectStatus(status),
     );
   } catch (e) {

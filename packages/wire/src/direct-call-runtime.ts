@@ -150,6 +150,13 @@ export interface DirectCallOptions {
    */
   onTiming?: (line: string) => void;
   /**
+   * The agent-working sound should be on (true) or off (false) (spec/07 § Call
+   * sounds). The call decides it from its own line, so a surface plays the sound
+   * from this and from nothing else it keeps about the call. Said once per change,
+   * and off when the call ends.
+   */
+  onWorkingSound?: (on: boolean) => void;
+  /**
    * A failure the person should hear, as a sentence to say: a new failure, and
    * each utterance lost to one. The surface sounds its error tone and says it.
    */
@@ -165,6 +172,16 @@ export interface DirectCallStatus {
   failure: string | null;
   /** Interim: utterances read or being sent, not yet delivered. */
   pending: number;
+}
+
+/**
+ * Whether the agent-working sound plays: the chat agent is working and the call
+ * is not speaking. Speech is not silence, so it stops while the call speaks and
+ * starts again if the agent is still working when the speech ends. Hearing the
+ * user or sending their words changes nothing: the agent is still at work.
+ */
+export function agentWorkingSound(s: Pick<DirectCallStatus, 'line' | 'workingSince'>): boolean {
+  return s.workingSince !== null && s.line !== 'speaking';
 }
 
 /** A place in the chat's replies: message `seq`, from character `offset` of its text. */
@@ -186,6 +203,8 @@ export interface DirectCall {
    */
   agentText(key: number, text: string, final: boolean): void;
   setMuted(muted: boolean): void;
+  /** Add a line to the call's trace, stamped by the trace with the time it was added. */
+  note(line: string): void;
   status(): DirectCallStatus;
   /** Stop listening and reading; nothing more is sent. */
   end(): void;
@@ -323,6 +342,13 @@ export function startDirectCall(
     };
   }
   let last = '';
+  let workingSound = false;
+  function syncWorkingSound(on: boolean): void {
+    if (on === workingSound) return;
+    workingSound = on;
+    timing(`working sound ${on ? 'on' : 'off'}`);
+    opts.onWorkingSound?.(on);
+  }
   let line: DirectCallStatus['line'] = 'listening';
   let lineSince = now();
   function emit(): void {
@@ -338,6 +364,7 @@ export function startDirectCall(
     if (key === last) return;
     last = key;
     onStatus(s);
+    syncWorkingSound(agentWorkingSound(s));
   }
   /** `lost`: the person's words went with it. `retrying`: they are held and asked for again. */
   function fail(engine: string, e: Error, what?: 'lost' | 'retrying'): void {
@@ -706,10 +733,12 @@ export function startDirectCall(
       }
       emit();
     },
+    note: timing,
     status,
     end() {
       if (ended) return;
       stopReading();
+      syncWorkingSound(false);
       ended = true;
     },
   };
@@ -1180,6 +1209,9 @@ export interface ReplyEntry {
   content?: string | undefined;
   /** The message is still arriving. */
   streaming?: boolean | undefined;
+  /** A tool call's or result's tool, and the call they share. */
+  tool?: string | undefined;
+  callId?: string | undefined;
 }
 
 /**
@@ -1218,3 +1250,24 @@ export function feedAgentReply(
   });
 }
 export * from './jitter-buffer.js';
+
+/**
+ * Put the agent's tool calls and their results in the call's trace, each with
+ * the time this surface saw it, so a silent stretch of a call can be laid
+ * against what the agent was doing. `seen` holds what was already traced; keep
+ * one per call. Safe to call on every change of the store.
+ */
+export function traceAgentTools(
+  call: Pick<DirectCall, 'note'>,
+  list: readonly ReplyEntry[] | undefined,
+  seen: Set<string>,
+): void {
+  if (!list) return;
+  for (const e of list) {
+    if (e.kind !== 'tool_call' && e.kind !== 'tool_result') continue;
+    const key = `${e.kind}:${e.callId ?? e.seq}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    call.note(`agent ${e.kind === 'tool_call' ? 'started' : 'finished'} ${e.tool ?? 'a tool'}`);
+  }
+}

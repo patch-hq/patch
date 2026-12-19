@@ -30,6 +30,7 @@ import {
   cloudSpeechToText,
   cloudTextToSpeech,
   feedAgentReply,
+  traceAgentTools,
   replyStartSeq,
   newDirectCallMeter,
   reportDirectCallEnd,
@@ -61,7 +62,7 @@ import { useUiStore } from '../stores/uiStore';
 import { outputsReady, useVoiceStore } from '../stores/voiceStore';
 import type { CallRecord } from '@patch/wire/call-model';
 import { callInTheWay, callSurface, mySurfaceId } from './callSurface';
-import { callSoundsQuiet, playCallSound } from './callSounds';
+import { callSoundsQuiet, playCallSound, syncCallSoundLoop } from './callSounds';
 import { waitForCallOutputs } from './callOutputs';
 import { useReadAloud } from './readAloud';
 import { startMicCapture, stopMicCapture } from './voiceMic';
@@ -388,12 +389,19 @@ function followChat(chatId: string, runtime: DirectCall, readFrom?: ReadingAt): 
   );
   // Carrying on from another device (or an earlier line): from where it was reading.
   const baseline = readFrom !== undefined ? Math.min(from, readFrom.seq - 1) : from;
+  const tools = new Set<string>();
   const check = (): void => {
     const s = useChatStore.getState();
     const row = s.chats[chatId];
     const running = isRunning(row);
     runtime.setAgentWorking(running, running ? row?.chatStatus?.since : undefined);
-    feedAgentReply(runtime, loggedOf(s.timelines[chatId] ?? []), baseline);
+    const logged = loggedOf(s.timelines[chatId] ?? []);
+    feedAgentReply(runtime, logged, baseline);
+    traceAgentTools(
+      runtime,
+      logged.filter((e) => e.seq > baseline),
+      tools,
+    );
   };
   check();
   return useChatStore.subscribe(check);
@@ -530,6 +538,7 @@ async function openLine(spec: Spec, holdAudio: HoldAudio): Promise<void> {
         },
         turnComplete: directCallTurnComplete(prefs),
         onTiming: (t) => recordTiming(chatId, spec.callId, t),
+        onWorkingSound: (on) => syncCallSoundLoop('agent-working', on),
         ...(spec.readFrom !== undefined ? { readFrom: spec.readFrom } : {}),
         onReading: (at) => reportReading(spec, at),
         onProblem: sayProblem(mod, resolved),
