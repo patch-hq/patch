@@ -22,6 +22,7 @@ import { OpenableLink } from './OpenableLink.js';
 import { useCallback, useEffect, useState } from 'react';
 import { api, ApiError } from '../api/rest.js';
 import { useChatStore } from '../stores/chatStore.js';
+import { rowFromSummary } from '../lib/chatRow.js';
 
 type LookupState =
   | { phase: 'looking' }
@@ -53,33 +54,7 @@ export function ChatNotFound({ chatId }: { chatId: string }): JSX.Element {
         }
         // Merge, not hydrate: this row is an addition to the active snapshot,
         // not a replacement for it.
-        mergeChats([
-          {
-            chatId: c.chatId,
-            name: c.name,
-            preview: c.preview,
-            goalSet: c.goalSet,
-            reminder: c.reminder,
-            pendingWake: c.pendingWake,
-            todos: c.todos,
-            hostId: c.hostId,
-            permissionMode: c.permissionMode,
-            folder: c.folder,
-            ...(c.chatStatus ? { chatStatus: c.chatStatus } : {}),
-            status: c.status,
-            pinned: c.pinned,
-            pinnedAt: c.pinnedAt,
-            disabled: c.disabled,
-            lastUpdated: c.lastUpdated,
-            lastUserActivity: c.lastUserActivity,
-            readSeq: c.readSeq,
-            lastMessageSeq: c.lastMessageSeq,
-            jobId: c.jobId,
-            // A hidden chat reached by URL must stay out of the active list
-            // (spec/04 § Hidden) — it is exactly the kind of row this fetch finds.
-            hidden: c.hidden,
-          },
-        ]);
+        mergeChats([rowFromSummary(c)]);
       } catch (e) {
         if (cancelled) return;
         if (e instanceof ApiError && e.status === 404) {

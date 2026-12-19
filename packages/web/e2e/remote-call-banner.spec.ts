@@ -69,6 +69,37 @@ test.describe('call in progress on another device', () => {
     expect(head.y).toBe(without.y);
   });
 
+  test('says when the other device has paused the call or lost its line, and when it is back', async ({
+    page,
+  }) => {
+    await page.goto(REMOTE);
+    const banner = page.getByTestId('remote-call');
+    await expect(banner).toContainText('Call in progress on your phone');
+    const revise = (state: string): Promise<void> =>
+      page.evaluate((next) => {
+        const w = window as unknown as {
+          __voiceStore: {
+            getState(): {
+              calls: { calls: Record<string, Record<string, unknown>> };
+              applyCallRecord(r: unknown, surfaceId: string): void;
+            };
+          };
+        };
+        const s = w.__voiceStore.getState();
+        const [record] = Object.values(s.calls.calls);
+        s.applyCallRecord(
+          { ...record, state: next, rev: (record!['rev'] as number) + 1 },
+          'harness-self',
+        );
+      }, state);
+    await revise('paused');
+    await expect(banner).toContainText('Call paused on your phone');
+    await revise('lost');
+    await expect(banner).toContainText('Call lost contact on your phone');
+    await revise('live');
+    await expect(banner).toContainText('Call in progress on your phone');
+  });
+
   test('is absent when no other surface is on a call', async ({ page }) => {
     await page.goto('/app/dev-harness.html?chat=thread_manager&shell');
     await expect(page.getByTestId('voice-bar')).toHaveCount(0);

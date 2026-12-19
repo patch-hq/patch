@@ -5,11 +5,11 @@
 
 import type { JSX } from 'react';
 import { Phone } from 'lucide-react';
+import type { CallRecord } from '@patch/wire/call-model';
 import { remoteCallsOf, useVoiceStore } from '../stores/voiceStore.js';
 import { mySurfaceId } from '../lib/callSurface.js';
-import { useChatStore } from '../stores/chatStore.js';
 import { endRemoteCall, switchCallHere } from '../lib/voiceController.js';
-import { callChatName } from '../lib/chatTitle.js';
+import { useCallChatName } from '../lib/useCallChatName.js';
 
 const DEVICE_LABEL: Record<string, string> = {
   mobile: 'your phone',
@@ -18,19 +18,25 @@ const DEVICE_LABEL: Record<string, string> = {
   desktop: 'another computer',
 };
 
+/** What the strip says of the call: a paused call or one whose line is lost is not simply in progress. */
+export function callStateLabel(r: Pick<CallRecord, 'state'>): string {
+  if (r.state === 'paused') return 'Call paused';
+  if (r.state === 'lost') return 'Call lost contact';
+  return 'Call in progress';
+}
+
 export function RemoteCallBanner(): JSX.Element | null {
   const own = useVoiceStore((s) => s.call);
   const calls = useVoiceStore((s) => s.calls);
   const remote = remoteCallsOf(calls, mySurfaceId())[0] ?? null;
-  const rawName = useChatStore((s) => (remote ? (s.chats[remote.chatId]?.name ?? null) : null));
+  const chatName = useCallChatName(remote?.chatId ?? null);
   if (own || !remote) return null;
-  const chatName = callChatName(remote.chatId, rawName);
   return (
     <div className="remote-call" data-testid="remote-call" role="status">
       <Phone size={14} aria-hidden />
       <span className="rc-text">
-        Call in progress on {DEVICE_LABEL[remote.surfaceKind ?? ''] ?? 'another device'} ·{' '}
-        {chatName}
+        {callStateLabel(remote)} on {DEVICE_LABEL[remote.surfaceKind ?? ''] ?? 'another device'}
+        {chatName === null ? '' : ` · ${chatName}`}
       </span>
       <button
         type="button"
