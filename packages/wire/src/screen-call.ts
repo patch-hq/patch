@@ -33,7 +33,7 @@ export type ScreenCallReport = z.infer<typeof ScreenCallReport>;
 export type ScreenCall = NonNullable<ScreenCallReport['call']>;
 
 /** App → page: a press on the call notification's buttons. */
-export const SCREEN_CALL_ACTIONS = ['stop', 'mute', 'mode', 'resume'] as const;
+export const SCREEN_CALL_ACTIONS = ['stop', 'mute', 'mode', 'resume', 'pause'] as const;
 export type ScreenCallAction = (typeof SCREEN_CALL_ACTIONS)[number];
 
 /** The global the page exposes for the app's `injectJavaScript`. */

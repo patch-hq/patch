@@ -71,6 +71,7 @@ class VoiceAudioService : Service() {
     const val ACTION_MUTE = "dev.patchhq.app.voice.MUTE"
     const val ACTION_MODE = "dev.patchhq.app.voice.MODE"
     const val ACTION_RESUME = "dev.patchhq.app.voice.RESUME"
+    const val ACTION_PAUSE = "dev.patchhq.app.voice.PAUSE"
     const val ACTION_RING = "dev.patchhq.app.voice.RING"
     const val ACTION_ANSWER = "dev.patchhq.app.voice.ANSWER"
     const val ACTION_DECLINE = "dev.patchhq.app.voice.DECLINE"
@@ -206,6 +207,10 @@ class VoiceAudioService : Service() {
       }
       ACTION_RESUME -> {
         actionListener?.invoke("resume")
+        return START_NOT_STICKY
+      }
+      ACTION_PAUSE -> {
+        actionListener?.invoke("pause")
         return START_NOT_STICKY
       }
       ACTION_RING -> {

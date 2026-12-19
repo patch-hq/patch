@@ -67,7 +67,7 @@ class CallNotificationTextTest {
   @Test
   fun withCallStyleTheSystemDrawsHangUp() {
     assertEquals(
-      listOf(CallNotificationText.Action.MUTE, CallNotificationText.Action.MODE),
+      listOf(CallNotificationText.Action.MUTE, CallNotificationText.Action.PAUSE),
       CallNotificationText.actions(callStyle = true, paused = false),
     )
     assertEquals(
@@ -82,7 +82,7 @@ class CallNotificationTextTest {
       listOf(
         CallNotificationText.Action.HANG_UP,
         CallNotificationText.Action.MUTE,
-        CallNotificationText.Action.MODE,
+        CallNotificationText.Action.PAUSE,
       ),
       CallNotificationText.actions(callStyle = false, paused = false),
     )
