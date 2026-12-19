@@ -172,11 +172,23 @@ export class CallSurface {
     this.o.store().markCallEnded(held.callId, this.id());
   }
 
-  /** Ask the host to pause the call this surface holds. False when there is none to pause. */
+  /**
+   * Pause the call this surface holds: asked of the host, and paused here at once, so the line
+   * (microphone and voice) closes on the press rather than when the host answers, and nothing said
+   * meanwhile is heard. The host's own record of the pause carries the same rev and changes nothing.
+   * False when there is none to pause.
+   */
   pause(reason: PauseReason): boolean {
     const held = this.held();
     if (held === undefined || held.state === 'paused') return false;
     this.request({ op: 'pause', callId: held.callId, pauseReason: reason });
+    const { lostAt: _l, readFrom: _r, ...rest } = held;
+    this.o
+      .store()
+      .applyCallRecord(
+        { ...rest, state: 'paused', pauseReason: reason, sessionId: null, rev: held.rev + 1 },
+        this.id(),
+      );
     return true;
   }
 

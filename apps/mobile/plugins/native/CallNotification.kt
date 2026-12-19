@@ -150,8 +150,6 @@ class CallNotification(private val ctx: Context) {
         when (action) {
           CallNotificationText.Action.HANG_UP ->
             Triple("End", VoiceAudioService.ACTION_END_FROM_NOTIFICATION, 1)
-          CallNotificationText.Action.MUTE ->
-            Triple(if (state.muted) "Unmute" else "Mute", VoiceAudioService.ACTION_MUTE, 2)
           CallNotificationText.Action.PAUSE -> Triple("Pause", VoiceAudioService.ACTION_PAUSE, 3)
           CallNotificationText.Action.RESUME -> Triple("Resume", VoiceAudioService.ACTION_RESUME, 4)
         }
