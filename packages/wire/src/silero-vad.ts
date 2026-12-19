@@ -4,12 +4,15 @@
 // every surface feeds it the same way the host does (`packages/host/src/audio/vad.ts`).
 
 /**
- * The model every surface runs for a direct call, served with the SPA by the
- * Patch server (the release fetches it, pinned, with `scripts/fetch-vendor.mjs`).
- * A surface checks the bytes against this before loading them.
+ * The model every surface runs for a direct call, served by the Patch server
+ * (the release fetches it, pinned, with `scripts/fetch-vendor.mjs`): with the SPA
+ * at `path`, and at `apiPath` for a client that reaches the server only through
+ * its API, such as the phone through an entrance with no web UI. A surface checks
+ * the bytes against this before loading them.
  */
 export const SILERO_VAD_MODEL = {
   path: '/app/models/silero_vad.onnx',
+  apiPath: '/api/models/silero_vad.onnx',
   sha256: '1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3',
 } as const;
 

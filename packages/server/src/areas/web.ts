@@ -1,10 +1,12 @@
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { createReadStream, existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, dirname, join, resolve as resolvePath, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { FastifyInstance } from 'fastify';
 import helmetPlugin from '@fastify/helmet';
 import staticPlugin from '@fastify/static';
 import { APP_CSP } from '@patch/wire/app-csp';
+import { SILERO_VAD_MODEL } from '@patch/wire/silero-vad';
+import { SMART_TURN_MODEL } from '@patch/wire/smart-turn';
 import type { BuildOptions } from '../app.js';
 
 /**
@@ -35,6 +37,7 @@ export const SCREEN_PAGE_CSP = [
  */
 export function retainedWebRoots(root: string): string[] {
   const rootAbs = resolvePath(root);
+
   const versions = dirname(dirname(rootAbs));
   if (basename(rootAbs) !== 'web' || basename(versions) !== 'versions') return [];
   const others = readdirSync(versions, { withFileTypes: true })
@@ -81,6 +84,26 @@ export async function buildWebArea(app: FastifyInstance, opts: BuildOptions): Pr
   if (root === null) return { root, bundleVersion: () => undefined };
 
   const rootAbs = resolvePath(root);
+
+  // The speech models again under /api, which every entrance to the server
+  // forwards: one with no web UI answers /app/* itself, and the phone's direct
+  // call fetches them through whichever address it is paired with.
+  const modelFiles = new Set([SILERO_VAD_MODEL, SMART_TURN_MODEL].map((m) => basename(m.apiPath)));
+  app.get<{ Params: { name: string } }>(
+    '/api/models/:name',
+    { logLevel: 'warn' },
+    async (req, reply) => {
+      const file = join(rootAbs, 'models', req.params.name);
+      if (!modelFiles.has(req.params.name) || !existsSync(file)) {
+        return reply.code(404).send({ error: 'no such model' });
+      }
+      return reply
+        .header('content-type', 'application/octet-stream')
+        .header('content-length', String(statSync(file).size))
+        .header('cache-control', 'public, max-age=31536000, immutable')
+        .send(createReadStream(file));
+    },
+  );
   const readIndexHtml = (): string => readFileSync(join(root, 'index.html'), 'utf8');
   const bundleVersion = (): string | undefined =>
     /assets\/index-[A-Za-z0-9_-]+\.js/.exec(readIndexHtml())?.[0];

@@ -47,6 +47,10 @@ describe('VOICE_APP_ALLOWED http', () => {
     expect(voiceAppMayCall('GET', '/app/*')).toBe(false);
   });
 
+  it('allows the speech models through the API, for a phone behind an entrance with no web UI', () => {
+    expect(voiceAppMayCall('GET', '/api/models/:name')).toBe(true);
+  });
+
   it('lists no duplicates', () => {
     const keys = VOICE_APP_ALLOWED.http.map((r) => `${r.method} ${r.route}`);
     expect(new Set(keys).size).toBe(keys.length);

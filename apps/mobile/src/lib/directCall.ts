@@ -305,7 +305,7 @@ export function buildTextToSpeech(call: ResolvedDirectCall, ctx: BuildContext): 
 
 /** Smart Turn on the phone, from the model the Patch server serves with the app. */
 function nativeTurnDetector(mod: PatchDirectCallModule): DirectTurnDetector {
-  const loaded = mod.loadSmartTurn(apiUrl(SMART_TURN_MODEL.path), SMART_TURN_MODEL.sha256);
+  const loaded = mod.loadSmartTurn(apiUrl(SMART_TURN_MODEL.apiPath), SMART_TURN_MODEL.sha256);
   loaded.catch(() => undefined);
   return {
     label: SMART_TURN_LABEL,
@@ -318,7 +318,7 @@ function nativeTurnDetector(mod: PatchDirectCallModule): DirectTurnDetector {
 
 /** Silero VAD on the phone, from the model the Patch server serves with the app. Direct calls and dictation share it. */
 export function nativeVad(mod: PatchDirectCallModule): DirectVad {
-  const loaded = mod.loadSileroVad(apiUrl(SILERO_VAD_MODEL.path), SILERO_VAD_MODEL.sha256);
+  const loaded = mod.loadSileroVad(apiUrl(SILERO_VAD_MODEL.apiPath), SILERO_VAD_MODEL.sha256);
   loaded.catch(() => undefined);
   return {
     label: SILERO_VAD_LABEL,
