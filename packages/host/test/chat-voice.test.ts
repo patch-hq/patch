@@ -668,17 +668,16 @@ describe('chat voice glue', () => {
         ),
       ).toBe(true),
     );
-    // Without a note the arriving chat's agent is still told where the call is.
+    // Without a note no turn starts: the arriving chat only gets the line, which its agent is owed.
     direct.delete(chatA);
     direct.set(chatB, 'call-1');
     await glue.moveCall(chatB, 'shopping');
-    await vi.waitFor(() =>
-      expect(
-        messages(chatA).some(
-          (m) => m.role === 'user' && m.content.includes(`switched here from "${chatB}"`),
-        ),
-      ).toBe(true),
-    );
+    await new Promise((r) => setTimeout(r, 50));
+    expect(messages(chatA).some((m) => m.content.includes('switched here'))).toBe(false);
+    expect(messages(chatA).map((m) => m.content)).toContain(`[call] Call switched from ${chatB}`);
+    expect(daemon.voice.consume(chatA)).toContain(`Call switched from ${chatB}`);
+    // The chat that sent the note had no such line owed.
+    expect(daemon.voice.consume(chatB)).not.toContain('Call switched');
   });
 
   it('end call: an app call ends through the audio server, a direct call by its record', async () => {

@@ -54,6 +54,8 @@ import { directCallVadSettings, SILERO_VAD_LABEL, SILERO_VAD_MODEL } from '@patc
 import { api } from '../api/rest';
 import { apiUrl } from '../config';
 import { useChatStore } from '../stores/chatStore';
+import { switchedSpeech } from '@patch/wire/call-bar';
+import { callChatName } from './callStatus';
 import { usePresenceStore } from '../stores/presenceStore';
 import { accountKeys } from './accountKeys';
 import { useSettingsStore } from '../stores/settingsStore';
@@ -365,6 +367,8 @@ interface Spec {
    * another device, then this phone's own as it reads, so a redial picks up there.
    */
   readFrom?: ReadingAt;
+  /** The call just moved to another chat: once its line is up it says so aloud (spec/07 § Switching a call's chat). */
+  announceSwitch?: boolean;
 }
 
 let call: Spec | null = null;
@@ -579,6 +583,12 @@ async function openLine(spec: Spec, holdAudio: HoldAudio): Promise<void> {
   useVoiceStore.getState().setCallPhase('listening');
   useVoiceStore.getState().clearCallSwitchedTo();
   void playCallSound('connected');
+  if (spec.announceSwitch === true) {
+    delete spec.announceSwitch;
+    mine.runtime.announce(
+      switchedSpeech(callChatName(chatId, useChatStore.getState().chats[chatId])),
+    );
+  }
 }
 
 /** Close the line: stop listening and reading, and release the microphone. */
@@ -627,6 +637,7 @@ export async function followDirect(record: CallRecord): Promise<void> {
   if (spec === null || spec.callId !== record.callId || spec.chatId === record.chatId) return;
   spec.chatId = record.chatId;
   delete spec.readFrom;
+  spec.announceSwitch = true;
   await closeLine();
   if (line?.callId === record.callId && hold !== null) await openLine(spec, hold);
 }

@@ -780,6 +780,34 @@ describe('direct call runtime', () => {
     expect(h.call.status().failure).toBe('ElevenLabs — no ElevenLabs key is set on this host');
   });
 
+  it("announce says the call's own line in the call's voice, once, without a reading position", async () => {
+    const readings: Array<{ seq: number; offset: number }> = [];
+    const h = harness({}, { onReading: (at) => readings.push(at) });
+    h.call.announce('Switched to Garden');
+    await flush();
+    await flush();
+    expect(h.engines.tts.prepare).toHaveBeenCalledTimes(1);
+    expect(h.played).toEqual(['Switched to Garden']);
+    h.plays.forEach((r) => r());
+    await flush();
+    expect(readings).toEqual([]);
+  });
+
+  it('a failed announcement shows naming the voice engine', async () => {
+    const h = harness({
+      tts: {
+        label: 'Chatterbox',
+        prepare: async () => {
+          throw new Error('DeepInfra is not reachable');
+        },
+      },
+    });
+    h.call.announce('Switched to Garden');
+    await flush();
+    await flush();
+    expect(h.call.status().failure).toBe('Chatterbox — DeepInfra is not reachable');
+  });
+
   it('loud noise the model does not call speech is never read or sent', async () => {
     const vad = { ...fakeVad(), probability: async () => 0.1 };
     const h = harness({ vad });

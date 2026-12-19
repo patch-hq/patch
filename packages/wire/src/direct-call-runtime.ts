@@ -202,6 +202,12 @@ export interface DirectCall {
    * the rest of it is read. Call it again with the longer text as it streams.
    */
   agentText(key: number, text: string, final: boolean): void;
+  /**
+   * Say one short line of the call's own, in the call's voice (the same engine as the reply),
+   * after anything already queued. It is not part of the chat's reply: it has no place in the
+   * reading position. A failure is reported like any other speech failure.
+   */
+  announce(text: string): void;
   setMuted(muted: boolean): void;
   /** Add a line to the call's trace, stamped by the trace with the time it was added. */
   note(line: string): void;
@@ -453,6 +459,8 @@ export function startDirectCall(
     prepared: Promise<PreparedSpeech> | null;
     /** The first piece read after a turn was sent: its first sound is timed. */
     first: boolean;
+    /** The call's own line, not the chat's reply: it has no reading position. */
+    announcement?: boolean;
   }
   let generation = 0;
   let current: PreparedSpeech | null = null;
@@ -470,7 +478,7 @@ export function startDirectCall(
   /** Tell the device where reading would carry on from, when that has changed. */
   function report(): void {
     if (!opts.onReading || ended) return;
-    const next = playing ?? items[0];
+    const next = [playing, items[0]].find((i) => i && i.announcement !== true) ?? undefined;
     const at: ReadingAt | null = next
       ? { seq: next.key, offset: next.start }
       : lastKey > -Infinity
@@ -722,6 +730,19 @@ export function startDirectCall(
       emit();
     },
     agentText,
+    announce(text) {
+      if (ended) return;
+      items.push({
+        key: lastKey,
+        start: 0,
+        text,
+        prepared: null,
+        first: false,
+        announcement: true,
+      });
+      prefetch();
+      void pump();
+    },
     setMuted(m) {
       muted = m;
       if (m) {

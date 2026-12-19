@@ -20,7 +20,7 @@ import {
 import { endVoiceCall, pauseVoiceCall, resumeVoiceCall } from '../src/lib/voiceCall';
 import { playCallSound, syncCallSoundLoop } from '../src/lib/callSounds';
 import { callCommands } from '../src/lib/callCommands';
-import { clearCalls, fakeHost, seedCall } from './testUtils/calls';
+import { clearCalls, fakeHost, reviseCall, seedCall } from './testUtils/calls';
 
 /** What the call last asked of the working sound. */
 const workingSound = (): unknown =>
@@ -271,6 +271,33 @@ describe('a direct call on the phone', () => {
     expect(useChatStore.getState().timelines['c1']).toEqual([
       expect.objectContaining({ seq: 4, content: expect.stringContaining('deploy is slow') }),
     ]);
+    await endDirectCall();
+  });
+});
+
+describe('a call switched to another chat', () => {
+  it('says the switch aloud once in the call’s voice, once the new chat’s line is up', async () => {
+    const { mod, calls } = fakeModule();
+    const { mic } = fakeMic();
+    useChatStore.setState({
+      chats: {
+        c1: { chatId: 'c1', chatStatus: { state: 'idle', since: 0 } },
+        c2: {
+          chatId: 'c2',
+          name: '🌱 Garden',
+          folder: '/x',
+          chatStatus: { state: 'idle', since: 0 },
+        },
+      },
+      timelines: { c1: [], c2: [] },
+    } as never);
+    await start('c1', { mod, mic, post: (async () => ({})) as never });
+    expect(calls.speak).toEqual([]);
+    const held = Object.values(useVoiceStore.getState().calls.calls)[0]!;
+    reviseCall(held, { chatId: 'c2' });
+    await flush();
+    expect(mic.start).toHaveBeenCalledTimes(2);
+    expect(calls.speak).toEqual(['Switched to Garden']);
     await endDirectCall();
   });
 });

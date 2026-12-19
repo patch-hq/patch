@@ -1,2 +1,2 @@
-The call is now on the chat "Release".
+The call is now on the chat "Release". Say exactly "Switched to Release" aloud, nothing more, then wait for the user.
 THE CHAT AS IT STANDS

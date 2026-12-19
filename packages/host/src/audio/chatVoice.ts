@@ -299,9 +299,9 @@ export function createChatVoice(deps: {
     return c;
   };
   /** A quiet line in the calling chat; a chat that cannot take it is logged, not fatal. */
-  const note = (chatId: string, line: string): void => {
+  const note = (chatId: string, line: string, opts?: { owed?: boolean }): void => {
     try {
-      daemon.voice.recordCallNote(chatId, line);
+      daemon.voice.recordCallNote(chatId, line, opts);
     } catch (err) {
       logger.error({ chatId, err: (err as Error).message }, 'voice: could not write a call note');
     }
@@ -711,9 +711,9 @@ export function createChatVoice(deps: {
   };
 
   /**
-   * Tell both chats the call moved (spec/07 § Switching a call's chat): a call line in each, and
-   * the arriving chat's agent is told by a turn. With a note it is the user's own words, so the
-   * agent acts on them; without one it is a machine turn that only says where the call is now.
+   * Tell both chats the call moved (spec/07 § Switching a call's chat): a call line in each. The
+   * arriving chat's agent is woken only by a note, as the user's own words with where the call
+   * came from; without one it is just owed the line, which rides with its next turn.
    */
   function recordSwitch(
     fromChatId: string,
@@ -722,20 +722,19 @@ export function createChatVoice(deps: {
   ): void {
     const fromName = chatLabel(fromChatId);
     note(fromChatId, `Call switched to ${to.name}`);
-    note(to.chatId, `Call switched from ${fromName}`);
+    const arrived = `Call switched from ${fromName}`;
     const said = message?.trim();
-    const told =
-      said !== undefined && said !== ''
-        ? `[call] The user's call switched here from "${fromName}". The user says: ${said}`
-        : `[call] The user's call switched here from "${fromName}".`;
+    if (said === undefined || said === '') {
+      note(to.chatId, arrived, { owed: true });
+      return;
+    }
+    note(to.chatId, arrived);
     daemon.pump
       .sendInput({
         chatId: to.chatId,
-        message: told,
+        message: `[call] The user's call switched here from "${fromName}". The user says: ${said}`,
         localId: randomUUID(),
-        ...(said !== undefined && said !== ''
-          ? { fromUser: true }
-          : { origin: 'machine' as const }),
+        fromUser: true,
       })
       .catch((err: Error) =>
         logger.error(
