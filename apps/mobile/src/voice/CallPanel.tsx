@@ -1,11 +1,11 @@
 // The call panel at the foot of the In-a-call screen (design/voice-only-app/call.html):
-// the wave, the timer, Mute, Call | Hands-free, End. The same call controls as the call
-// strip, drawn as the panel. A call that is connecting, paused, reconnecting or failed
+// the wave, the timer, the output the call is on, Mute, Call | Hands-free, End. The same
+// call controls as the call strip, drawn as the panel. A call that is connecting, paused, reconnecting or failed
 // says so here too, with Retry or Resume where they apply.
 
 import React from 'react';
-import { Pressable, Text, View } from 'react-native';
-import { Mic, MicOff, Phone, PhoneOff, Play, RotateCw } from 'lucide-react-native';
+import { ActivityIndicator, Pressable, Text, View, type ViewInstance } from 'react-native';
+import { ChevronDown, Mic, MicOff, Phone, PhoneOff, Play, RotateCw } from 'lucide-react-native';
 import { callActivity, callBarView } from '@patch/wire/call-bar';
 import { callElapsedMs } from '@patch/wire/audio';
 import {
@@ -20,6 +20,13 @@ import { fonts, useTheme } from '../lib/theme';
 import { useVoiceStore } from '../stores/voiceStore';
 import { placeCall } from './placeCall';
 import { Waveform, useNow } from '../components/CallParts';
+import type { MenuAnchor } from '../components/AnchoredMenu';
+import {
+  CallOutputMenu,
+  OUTPUT_ICON,
+  outputLabel,
+  useCurrentCallOutput,
+} from '../components/CallOutputMenu';
 
 function Seg({
   testID,
@@ -174,6 +181,48 @@ function IdlePanel({ chatId }: { chatId: string }): React.ReactElement | null {
   );
 }
 
+/**
+ * Where the call's audio is, by name, and the menu of every output Android offers
+ * it. Not shown before Android has reported one.
+ */
+function OutputButton(): React.ReactElement | null {
+  const colors = useTheme();
+  const current = useCurrentCallOutput();
+  const pending = useVoiceStore((s) => s.callOutputPending) !== null;
+  const button = React.useRef<ViewInstance>(null);
+  const [menu, setMenu] = React.useState<MenuAnchor | null>(null);
+  if (current === null) return null;
+  const Icon = OUTPUT_ICON[current.kind];
+  return (
+    <>
+      <Pressable
+        ref={button}
+        testID="call-output"
+        onPress={() =>
+          button.current?.measureInWindow((x, y, width, height) => setMenu({ x, y, width, height }))
+        }
+        accessibilityRole="button"
+        accessibilityLabel={
+          pending ? 'Audio output: changing' : `Audio output: ${outputLabel(current)}`
+        }
+        accessibilityState={{ expanded: menu !== null, busy: pending }}
+        style={{ ...buttonStyle(colors.paper), maxWidth: '55%' }}
+      >
+        {pending ? (
+          <ActivityIndicator size="small" color={colors.ink2} />
+        ) : (
+          <Icon size={18} color={colors.ink2} />
+        )}
+        <Text numberOfLines={1} style={{ ...labelStyle(colors.ink2), flexShrink: 1 }}>
+          {outputLabel(current)}
+        </Text>
+        <ChevronDown size={16} color={colors.ink2} />
+      </Pressable>
+      <CallOutputMenu anchor={menu} onDismiss={() => setMenu(null)} />
+    </>
+  );
+}
+
 export function CallPanel({ chatId }: { chatId: string }): React.ReactElement | null {
   const colors = useTheme();
   const session = useVoiceStore((s) => s.activeSession);
@@ -294,6 +343,7 @@ export function CallPanel({ chatId }: { chatId: string }): React.ReactElement | 
             )}
           </Text>
         ) : null}
+        {live ? <OutputButton /> : null}
       </View>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
         {paused ? (

@@ -17,6 +17,7 @@ import {
   byTestId,
   hasText,
   actAsync,
+  actSync,
   flush,
 } from './testUtils/render';
 import { useChatStore } from '../src/stores/chatStore';
@@ -32,6 +33,7 @@ const panel = {
   retryVoiceCall: vi.fn(),
   setCallMode: vi.fn(),
   setCallMuted: vi.fn(),
+  selectCallOutput: vi.fn(),
 };
 vi.mock('../src/lib/voiceCall', () => ({
   startCall: (id: string) => startCall(id),
@@ -41,6 +43,7 @@ vi.mock('../src/lib/voiceCall', () => ({
   retryVoiceCall: (...a: unknown[]) => panel.retryVoiceCall(...a),
   setCallMode: (m: string) => panel.setCallMode(m),
   setCallMuted: (m: boolean) => panel.setCallMuted(m),
+  selectCallOutput: (id: string) => panel.selectCallOutput(id),
 }));
 
 const row = (id: string, over: Partial<ChatRow> = {}): ChatRow =>
@@ -60,7 +63,13 @@ beforeEach(() => {
   __resetRouterMock();
   startCall.mockReset();
   startVoiceCall.mockReset();
-  useVoiceStore.setState({ activeSession: null, callPlacing: false, callLive: '' });
+  useVoiceStore.setState({
+    activeSession: null,
+    callPlacing: false,
+    callLive: '',
+    callOutputs: null,
+    callOutputPending: null,
+  });
   useChatStore.setState({
     chats: {
       a: row('a', { lastUpdated: 1 }),
@@ -206,6 +215,68 @@ describe('the call panel on the call screen', () => {
     expect(panel.setCallMode).toHaveBeenCalledWith('call');
     press(r, 'call-end');
     expect(panel.endVoiceCall).toHaveBeenCalled();
+  });
+
+  describe('output picker', () => {
+    const outputs = {
+      outputs: [
+        { id: 'e', name: 'Earpiece', kind: 'earpiece' as const },
+        { id: 's', name: 'Speaker', kind: 'speaker' as const },
+        { id: 'b', name: 'Pixel Buds Pro 2', kind: 'bluetooth' as const },
+      ],
+      current: 'b',
+    };
+    const live = {
+      activeSession: session,
+      callPhase: 'listening' as const,
+      callConnectedAt: Date.now(),
+      callMuted: false,
+      callMode: 'call' as const,
+      callError: null,
+      callPaused: null,
+    };
+    const button = (r: ReturnType<typeof renderRN>) => findHost(r.root, byTestId('call-output'));
+
+    it('is not offered before Android has reported where the call is', () => {
+      useVoiceStore.setState({ ...live, callOutputs: null });
+      const r = renderRN(<VoiceCall />);
+      expect(queryHost(r.root, byTestId('call-output'))).toBeNull();
+    });
+
+    it('names the output the call is on, lists every output and moves the call on a pick', () => {
+      useVoiceStore.setState({ ...live, callOutputs: outputs });
+      const r = renderRN(<VoiceCall />);
+      expect(button(r).props['accessibilityLabel']).toBe('Audio output: Pixel Buds Pro 2');
+      expect(hasText(button(r), 'Pixel Buds Pro 2')).toBe(true);
+      expect(queryHost(r.root, byTestId('anchored-menu-card'))).toBeNull();
+      actSync(() => button(r).props['onPress']());
+      const card = findHost(r.root, byTestId('anchored-menu-card'));
+      for (const label of ['Phone', 'Speaker', 'Pixel Buds Pro 2'])
+        expect(hasText(card, label)).toBe(true);
+      const option = (id: string) => findHost(r.root, byTestId(`call-output-option-${id}`));
+      expect(option('b').props['accessibilityState']).toEqual({ disabled: false, selected: true });
+      expect(option('s').props['accessibilityState']).toEqual({ disabled: false, selected: false });
+      actSync(() => option('s').props['onPress']());
+      expect(panel.selectCallOutput).toHaveBeenCalledWith('s');
+      expect(queryHost(r.root, byTestId('anchored-menu-card'))).toBeNull();
+      // Lit from what Android reports, not from what was asked.
+      expect(button(r).props['accessibilityLabel']).toBe('Audio output: Pixel Buds Pro 2');
+      actSync(() => useVoiceStore.getState().setCallOutputs({ ...outputs, current: 's' }));
+      expect(button(r).props['accessibilityLabel']).toBe('Audio output: Speaker');
+    });
+
+    it('shows as changing while Android moves the call', () => {
+      useVoiceStore.setState({ ...live, callOutputs: outputs, callOutputPending: 's' });
+      const r = renderRN(<VoiceCall />);
+      expect(button(r).props['accessibilityLabel']).toBe('Audio output: changing');
+      expect(queryHost(button(r), (i) => i.type === 'ActivityIndicator')).not.toBeNull();
+    });
+
+    it('is left off a paused call', () => {
+      useVoiceStore.setState({ ...live, callOutputs: outputs, callPaused: 'user' as never });
+      const r = renderRN(<VoiceCall />);
+      expect(queryHost(r.root, byTestId('call-output'))).toBeNull();
+    });
   });
 
   it('shows Unmute while muted and Hands-free as the chosen mode', () => {
