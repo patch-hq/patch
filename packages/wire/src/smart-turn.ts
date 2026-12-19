@@ -11,12 +11,15 @@
 import { directCallVadSettings } from './silero-vad.js';
 
 /**
- * The model every surface runs for a direct call, served with the SPA by the
- * Patch server (the release fetches it, pinned, with `scripts/fetch-vendor.mjs`).
- * A surface checks the bytes against this before loading them.
+ * The model every surface runs for a direct call, served by the Patch server
+ * (the release fetches it, pinned, with `scripts/fetch-vendor.mjs`): with the SPA
+ * at `path`, and at `apiPath` for a client that reaches the server only through
+ * its API, such as the phone through an entrance with no web UI. A surface checks
+ * the bytes against this before loading them.
  */
 export const SMART_TURN_MODEL = {
   path: '/app/models/smart_turn.onnx',
+  apiPath: '/api/models/smart_turn.onnx',
   sha256: '2bb026316b14a660486a75b1733cd3fbab8c2fd0314dc9af7be49f8cca967e4f',
 } as const;
 /** Smart Turn's own decision threshold: at or above this, the speaker has finished. */

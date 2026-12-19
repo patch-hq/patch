@@ -43,6 +43,7 @@ export const VOICE_APP_ALLOWED: {
     { method: 'GET', route: '/api/mobile/updates' },
     { method: 'GET', route: '/api/download/:name' },
     { method: 'GET', route: '/app/*', pathPrefix: '/app/models/' },
+    { method: 'GET', route: '/api/models/:name' },
     // Calls.
     { method: 'POST', route: '/api/voice/token' },
     { method: 'POST', route: '/api/voice/direct/transcribe' },
