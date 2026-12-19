@@ -5,6 +5,7 @@ import {
   callDetailRows,
   callStatusWord,
   costWarningText,
+  switchedSpeech,
 } from '../src/call-bar.js';
 
 const live = {
@@ -116,5 +117,18 @@ describe('callStatusWord', () => {
       'Reconnecting…',
     );
     expect(callStatusWord({ ...live, failed: true, reconnecting: true })).toBe('Connection lost');
+  });
+});
+
+describe('switchedSpeech', () => {
+  it('says the chat title with anything unspeakable taken out', () => {
+    expect(switchedSpeech('Garden')).toBe('Switched to Garden');
+    expect(switchedSpeech('🌱 **Garden** plans_v2 [draft]')).toBe(
+      'Switched to Garden plans v2 draft',
+    );
+    expect(switchedSpeech("Tom's kitchen, 2nd pass")).toBe("Switched to Tom's kitchen, 2nd pass");
+  });
+  it('a title with nothing speakable is just Switched', () => {
+    expect(switchedSpeech('🌱🌱 ***')).toBe('Switched');
   });
 });

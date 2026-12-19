@@ -47,6 +47,8 @@ import { playCallSound, syncCallSoundLoop } from '../callSound.js';
 import { useReadAloud } from '../readAloud.js';
 import { errorCopy } from '@patch/wire';
 import { loggedOf } from '@patch/wire/rows';
+import { switchedSpeech } from '@patch/wire/call-bar';
+import { callChatName } from '../chatTitle.js';
 import { logCall, followCallLog } from '../callLog.js';
 import { createDirectCallTrace } from '@patch/wire/direct-call-trace';
 
@@ -164,6 +166,8 @@ interface DirectCallSpec {
    * another device, then this device's own as it reads, so a redial picks up there.
    */
   readFrom?: ReadingAt;
+  /** The call just moved to another chat: once its line is up it says so aloud (spec/07 § Switching a call's chat). */
+  announceSwitch?: boolean;
 }
 let call: DirectCallSpec | null = null;
 
@@ -287,6 +291,14 @@ async function openLine(spec: DirectCallSpec): Promise<void> {
           useVoiceStore.getState().setCallPhase('listening');
           useVoiceStore.getState().clearSwitchedTo();
           playCallSound('connected');
+          if (spec.announceSwitch === true) {
+            delete spec.announceSwitch;
+            a.runtime.announce(
+              switchedSpeech(
+                callChatName(chatId, useChatStore.getState().chats[chatId]?.name ?? null),
+              ),
+            );
+          }
         }
       }
       a.runtime.pushPcm(pcm);
@@ -326,6 +338,7 @@ export function followDirect(record: CallRecord): void {
   if (spec === null || spec.callId !== record.callId || spec.chatId === record.chatId) return;
   spec.chatId = record.chatId;
   delete spec.readFrom;
+  spec.announceSwitch = true;
   closeLine();
   if (line?.callId === record.callId) void openLine(spec);
 }

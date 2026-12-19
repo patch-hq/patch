@@ -40,7 +40,10 @@ const isSpoken = (
  */
 export class VoiceBridge {
   /** Exchanges the agent has not seen, in order; taken by `consume` when its next turn is accepted. */
-  private readonly owed = new Map<string, Array<{ role: Role; text: string; seq: number }>>();
+  private readonly owed = new Map<
+    string,
+    Array<{ role: Role | 'call'; text: string; seq: number }>
+  >();
   /** The spoken messages the current turn's `Voice conversation` note carries, so a `Handoff` note on the same turn does not quote them again. */
   private readonly inNote = new Map<string, Set<number>>();
 
@@ -88,10 +91,18 @@ export class VoiceBridge {
     if (owed) owed.text = stripVoiceTag(req.content);
   }
 
-  /** A quiet `[call]` line in the chat: the call summary, or a hand-off marker. */
-  recordCallNote(chatId: string, line: string): void {
+  /**
+   * A quiet `[call]` line in the chat: the call summary, or a hand-off marker. With `owed` the
+   * agent is also told it, with its next turn, as the exchanges it has not seen are.
+   */
+  recordCallNote(chatId: string, line: string, opts: { owed?: boolean } = {}): void {
     this.requireChat(chatId);
     this.host.events.notice(chatId, `[call] ${line}`, callNoteLine(line));
+    if (opts.owed !== true) return;
+    const list = this.owed.get(chatId) ?? [];
+    // No message of its own is quoted twice by a hand-off note, so it carries no seq.
+    list.push({ role: 'call', text: line, seq: -1 });
+    this.owed.set(chatId, list);
   }
 
   /** An answer a call was owed, landing once it has ended (spec/07 § Answers after hang-up). */
@@ -261,7 +272,9 @@ export class VoiceBridge {
     // A reply still waiting to be spoken has said nothing yet.
     const lines = owed
       .filter((m) => m.text.trim() !== '')
-      .map((m) => `${m.role === 'user' ? 'User' : 'Voice'}: ${m.text}`);
+      .map(
+        (m) => `${m.role === 'user' ? 'User' : m.role === 'call' ? 'Call' : 'Voice'}: ${m.text}`,
+      );
     if (lines.length === 0) return '';
     return voiceConversationNote(lines);
   }

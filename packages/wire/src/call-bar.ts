@@ -31,6 +31,19 @@ export type SwitchedWord = `Switched to ${string}`;
 
 export const switchedWord = (chatName: string): SwitchedWord => `Switched to ${chatName}`;
 
+/**
+ * What the call says aloud when it moves to another chat: the chat's title with anything
+ * unspeakable (emoji, symbols, markdown marks) taken out, so a title of only such marks is
+ * just `Switched`.
+ */
+export function switchedSpeech(chatName: string): string {
+  const name = chatName
+    .replace(/[^\p{L}\p{N}\s'’.,&:()-]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return name === '' ? 'Switched' : `Switched to ${name}`;
+}
+
 /** The most a surface shows the switch notice for, whether or not it saw the new chat become ready. */
 export const SWITCH_NOTICE_MAX_MS = 12_000;
 

@@ -228,7 +228,7 @@ Chat: {name}`,
     id: 'voice.switched',
     title: 'Call moved to another chat',
     readBy: 'Given to the voice agent when the call moves to another chat',
-    default: `The call is now on the chat "{name}".
+    default: `The call is now on the chat "{name}". Say exactly "Switched to {name}" aloud, nothing more, then wait for the user.
 {context}`,
     slots: [
       { name: 'name', meaning: 'the chat it moved to', required: true },

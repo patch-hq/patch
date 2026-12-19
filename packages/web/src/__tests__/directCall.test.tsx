@@ -476,7 +476,7 @@ describe('pausing a direct call', () => {
       return { ok: true };
     }) as never;
     useChatStore.setState({
-      chats: { c1: row(false), c2: row(false) },
+      chats: { c1: row(false), c2: { ...row(false), name: '🌱 Garden' } },
       timelines: { c1: [], c2: [] },
     });
     await start('c1', {
@@ -524,7 +524,8 @@ describe('pausing a direct call', () => {
     );
     await flush();
     const spoken = posts.filter(([p]) => p.endsWith('/speak')).map(([, b]) => b['text']);
-    expect(spoken).toEqual(['The roses are fine.']);
+    // The call says the switch once in its own voice, then reads the new chat's reply.
+    expect(spoken).toEqual(['Switched to Garden', 'The roses are fine.']);
   });
 
   it('pause closes the line and keeps the call; resume reopens it on the same chat', async () => {
