@@ -1971,15 +1971,6 @@ export const api = {
   /** What the machine running that command has reported so far. */
   hostJoinStatus: (code: string) =>
     request<HostJoinStatus>(`/api/auth/daemon/join/status?code=${encodeURIComponent(code)}`),
-  // POST /api/link-summary — the server fetches the linked page and a host
-  // summarises it with the account's link-summary prompt (spec/14 § Message
-  // links). Fetched server-side because the target's CORS policy would
-  // otherwise block the browser doing it directly.
-  linkSummary: (url: string) =>
-    request<{ url: string; title?: string; summary: string }>('/api/link-summary', {
-      method: 'POST',
-      body: { url },
-    }),
   // spec/14 § Batch mode — one account-wide batch, held server-side.
   getBatch: () => request<BatchResponse>('/api/batch'),
   startBatch: (checkIn: BatchCheckInChoice) =>

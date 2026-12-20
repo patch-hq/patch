@@ -54,7 +54,6 @@ import { verdictDefinitions, verdictTool } from '../../src/goalVerdictTool.js';
 import { PromptStore, prompts as promptStore } from '../../src/promptStore.js';
 import { buildPromptHookQuery } from '../../src/hookCheck.js';
 import { buildBranchSendBackPrompt } from '../../src/branchSendBackGen.js';
-import { buildLinkSummaryPrompt } from '../../src/linkSummary.js';
 import {
   buildCorrectionPrompt,
   buildMeetingPrompt,
@@ -327,12 +326,6 @@ export function buildPromptGoldens(): Goldens {
     lastAssistantText: 'It backs off for 30 seconds on every attempt.',
   });
   g['oneshot.recurrence'] = buildRecurrencePrompt('every 3rd Sunday between May and August');
-  g['oneshot.link-summary.instruction'] = promptStore.text('oneshot.link-summary.instruction');
-  g['oneshot.link-summary'] = buildLinkSummaryPrompt({
-    prompt: promptStore.text('oneshot.link-summary.instruction'),
-    url: 'https://example.com/post',
-    text: 'The page text.',
-  });
   const hookEvent = (extra: Partial<HookCheckRequestEvent['context']>): HookCheckRequestEvent =>
     ({
       type: 'hook.check_request',

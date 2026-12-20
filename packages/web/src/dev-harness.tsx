@@ -1075,21 +1075,6 @@ useChatStore.getState().hydrate([
     disabled: false,
     lastUpdated: 0,
   },
-  // spec/14 § Message links — drives the link-preview e2e: an assistant
-  // message containing an http(s) link.
-  {
-    chatId: 'chat_link_preview',
-    hostId: 'd1',
-    permissionMode: 'auto' as const,
-    name: 'link-preview-fixture',
-    folder: '/home/tom/projects/portfolio',
-    chatStatus: { state: 'idle', since: 0 },
-    status: 'active',
-    pinned: false,
-    pinnedAt: null,
-    disabled: false,
-    lastUpdated: 0,
-  },
   // A job-spawned chat (spec/08 § Action) — drives the job-trigger e2e: the
   // first user turn (the job's raw prompt/payload) renders as quiet
   // furniture, not a plain user bubble; a later, normal user reply does not.
@@ -2930,23 +2915,6 @@ useChatStore.setState((s) => ({
         role: 'user',
         content: 'a short follow-up',
         at: 2,
-      },
-    ],
-    // spec/14 § Message links — one link in an assistant reply.
-    chat_link_preview: [
-      {
-        seq: 0,
-        kind: 'message',
-        role: 'user',
-        content: 'find me an article about foraging',
-        at: 0,
-      },
-      {
-        seq: 1,
-        kind: 'message',
-        role: 'assistant',
-        content: 'Here you go: https://example.com/foraging-guide',
-        at: 1,
       },
     ],
     // spec/08 § Action — the job's raw trigger payload as the first turn,

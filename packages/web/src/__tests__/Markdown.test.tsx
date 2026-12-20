@@ -99,17 +99,6 @@ describe('Markdown', () => {
     expect(code!.innerHTML).toContain('&amp;');
   });
 
-  // spec/14 § Message links — the Summarise button rides alongside a link,
-  // without disturbing the link's own href/navigation.
-  it('adds a Summarise button next to an http(s) link', () => {
-    const { container, getByRole } = render(
-      <Markdown content={'see https://example.com/article for more'} />,
-    );
-    const link = container.querySelector('a');
-    expect(link?.getAttribute('href')).toBe('https://example.com/article');
-    expect(getByRole('button', { name: /summarise link/i })).toBeTruthy();
-  });
-
   // spec/14 § Main chat panel — a fenced code block carries a copy control.
   describe('the code block copy button', () => {
     function stubClipboard(writeText: (t: string) => Promise<void>): void {
@@ -198,12 +187,9 @@ describe('Markdown', () => {
     });
   });
 
-  it('does not add a Summarise button next to a mailto link', () => {
-    const { container, queryByTestId } = render(
-      <Markdown content={'[email me](mailto:tom@example.com)'} />,
-    );
+  it('renders a mailto link as a plain link', () => {
+    const { container } = render(<Markdown content={'[email me](mailto:tom@example.com)'} />);
     expect(container.querySelector('a')?.getAttribute('href')).toBe('mailto:tom@example.com');
-    expect(queryByTestId('link-summary-toggle')).toBeNull();
   });
 
   // Todoist: "Patch back button is really slow" — navigating away from a chat
@@ -391,11 +377,10 @@ describe('Markdown chat links', () => {
   it.each([
     ['[other](/chats/abc-123)', '/chats/abc-123'],
     ['[other](patch://chats/abc-123)', '/chats/abc-123'],
-  ])('renders %s as an in-app chat link without a web preview', (md, href) => {
-    const { container, queryByTestId } = renderLinked(md);
+  ])('renders %s as an in-app chat link', (md, href) => {
+    const { container } = renderLinked(md);
     const a = container.querySelector('a[data-chat-link]');
     expect(a?.getAttribute('href')).toBe(href);
-    expect(queryByTestId('link-summary-toggle')).toBeNull();
   });
 
   it('a plain click navigates in-app without a page load', () => {
@@ -456,10 +441,9 @@ describe('Markdown chat links', () => {
     ['[j](patch://jobs/abc?tab=1)', '/jobs/abc?tab=1'],
     [`[o](${window.location.origin}/pads/x1)`, '/pads/x1'],
   ])('renders %s as an in-app link', (md, href) => {
-    const { container, queryByTestId } = renderLinked(md);
+    const { container } = renderLinked(md);
     const a = container.querySelector('a[data-chat-link]');
     expect(a?.getAttribute('href')).toBe(href);
-    expect(queryByTestId('link-summary-toggle')).toBeNull();
   });
 
   it('a click on a patch:// pad link navigates in-app', () => {

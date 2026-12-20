@@ -437,13 +437,6 @@ export interface PadCreateBody {
   /** Screens of earlier Pads to start from. */
   from?: { padId: string; screenId: string }[];
 }
-/** POST /api/link-summary — a model's summary of a link in a message. */
-export interface LinkSummaryData {
-  url: string;
-  title?: string;
-  summary: string;
-}
-
 export type ComputerUseHost = {
   hostId: string;
   name: string | null;

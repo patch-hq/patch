@@ -80,9 +80,6 @@ export function AgentPage(): React.ReactElement {
             <SettingsSection title="Jobs" testID="settings-jobs">
               <PromptLink id="job.autonomy" title="How jobs work on their own" />
             </SettingsSection>
-            <SettingsSection title="Link summaries" testID="settings-link-summary">
-              <PromptLink id="oneshot.link-summary.instruction" title="Summarise prompt" />
-            </SettingsSection>
           </>
         )}
       </WithSettings>

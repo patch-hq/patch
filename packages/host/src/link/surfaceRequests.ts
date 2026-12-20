@@ -207,55 +207,6 @@ export async function handleRecurrenceTranslateRequest(
   }
 }
 
-/** The Summarise button; a null or throw is `ok:false`. */
-export async function handleLinkSummaryRequest(
-  event: import('@patch/wire').PatchLinkSummaryRequestEvent,
-  summarise: (input: {
-    requestId: string;
-    prompt: string;
-    url: string;
-    text: string;
-    folder: string;
-  }) => Promise<string | null>,
-  sender: (e: WireEvent) => void,
-  logger: Logger,
-  hostId: string,
-  patchHome: string,
-): Promise<void> {
-  const fail = (error: string): void =>
-    sender({
-      type: 'patch.link_summary.response',
-      requestId: event.requestId,
-      hostId,
-      ok: false,
-      error,
-    });
-  try {
-    const summary = await summarise({
-      requestId: event.requestId,
-      prompt: event.prompt,
-      url: event.url,
-      text: event.text,
-      folder: patchHome,
-    });
-    if (summary === null) {
-      fail('no account could produce a summary');
-      return;
-    }
-    sender({
-      type: 'patch.link_summary.response',
-      requestId: event.requestId,
-      hostId,
-      ok: true,
-      summary,
-    });
-  } catch (err) {
-    const message = (err as Error).message;
-    logger.warn({ err: message }, 'patch.link_summary.request: summary failed');
-    fail(message);
-  }
-}
-
 /** The goal "Until done" offers a chat with none; nothing is set, and a failure says why. */
 export async function handleGoalDraftRequest(
   event: import('@patch/wire').PatchGoalDraftRequestEvent,

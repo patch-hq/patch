@@ -6,7 +6,6 @@
 
 import type { SharedSettings } from '../events.js';
 import { DEFAULT_JOB_AUTONOMY_PROMPT } from '../job-autonomy-prompt.js';
-import { DEFAULT_LINK_SUMMARY_PROMPT } from '../link-summary-prompt.js';
 import { DEFAULT_MANAGER_PROMPT } from '../manager-prompt.js';
 import { DEFAULT_MANAGER_VOICE_PROMPT } from '../manager-voice-prompt.js';
 import {
@@ -56,7 +55,6 @@ export const LEGACY_PROMPT_FIELDS: readonly LegacyPromptField[] = [
   text('voiceRelayFailure', 'voice.relay.failure', DEFAULT_VOICE_RELAY_FAILURE),
   text('voiceDirectCallReply', 'voice.direct-call-reply', DEFAULT_VOICE_DIRECT_CALL_REPLY),
   text('goalGuidance', 'goal.judge.guidance', ''),
-  text('linkSummaryPrompt', 'oneshot.link-summary.instruction', DEFAULT_LINK_SUMMARY_PROMPT),
   text('meetingNowPrompt', 'meeting.now', DEFAULT_MEETING_NOW_PROMPT),
   text('meetingNotesPrompt', 'meeting.notes', DEFAULT_MEETING_NOTES_PROMPT),
   text('meetingActionsPrompt', 'meeting.actions', DEFAULT_MEETING_ACTIONS_PROMPT),

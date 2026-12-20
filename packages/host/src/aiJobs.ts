@@ -9,10 +9,9 @@ import { makeGoalEvaluator } from './goalEvaluator.js';
 import { makeToolRunSummarizer } from './toolRunGen.js';
 import { makeBranchSendBackSummarizer } from './branchSendBackGen.js';
 import { makeRecurrenceTranslator } from './recurrenceTranslate.js';
-import { makeLinkSummariser } from './linkSummary.js';
 
 // The host's own one-shot AI jobs: a chat's title, goal check and draft, tool-run and send-back
-// labels, a recurrence read from words, a link summary. Each runs on a cheap model through the
+// labels, a recurrence read from words. Each runs on a cheap model through the
 // account gate.
 
 export interface AiJobsDeps {
@@ -39,11 +38,6 @@ export function createAiJobs(d: AiJobsDeps) {
       runOnAccountWithCredit: onAccount,
       smallJobModels,
       logger,
-    }),
-    summariseLink: makeLinkSummariser({
-      sdkBackend,
-      runOnAccountWithCredit: onAccount,
-      smallJobModels,
     }),
     generateTitle: makeTitleGenerator({
       sdkBackend,

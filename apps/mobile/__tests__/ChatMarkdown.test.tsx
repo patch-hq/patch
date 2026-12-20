@@ -14,7 +14,7 @@
 import React from 'react';
 import { describe, it, expect, beforeEach } from 'vitest';
 import { Text } from 'react-native';
-import { renderRN, actAsync, hasText, findAllHost, byTestId } from './testUtils/render';
+import { renderRN, actAsync, hasText, findAllHost } from './testUtils/render';
 import { ChatMarkdown } from '../src/components/ChatMarkdown';
 import { __lastCopied } from './stubs/expo-clipboard';
 import { routerMock } from './stubs/expo-router';
@@ -86,7 +86,7 @@ describe('ChatMarkdown — real output caching', () => {
   });
 });
 
-describe('ChatMarkdown — link previews', () => {
+describe('ChatMarkdown — external links', () => {
   it('an http link renders its text plus the preview toggle; a mailto link has no toggle', async () => {
     renderRN(<ChatMarkdown content="x" color="#111" />);
     const { rules, style } = __lastRenderer();
@@ -101,10 +101,8 @@ describe('ChatMarkdown — link previews', () => {
       );
     const web = link('https://example.com');
     expect(hasText(web.root, 'label')).toBe(true);
-    expect(findAllHost(web.root, byTestId('link-summary-toggle')).length).toBe(1);
     const mail = link('mailto:a@b.c');
     expect(hasText(mail.root, 'label')).toBe(true);
-    expect(findAllHost(mail.root, byTestId('link-summary-toggle')).length).toBe(0);
   });
 });
 
@@ -142,7 +140,6 @@ describe('ChatMarkdown — links to other chats', () => {
         style as never,
       ) as React.ReactElement,
     );
-    expect(findAllHost(r.root, byTestId('link-summary-toggle')).length).toBe(0);
     const label = findAllHost(r.root, (n) => typeof n.props['onPress'] === 'function')[0]!;
     (label.props['onPress'] as () => void)();
     expect(routerMock.push).toHaveBeenCalledWith(route);

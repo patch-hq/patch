@@ -3,7 +3,6 @@
 // and the system prompts the one-shot profiles run under. Wording is carried across unchanged from
 // the host; the golden prompts prove it.
 
-import { DEFAULT_LINK_SUMMARY_PROMPT } from '../link-summary-prompt.js';
 import { sentToJudge } from './sent.js';
 import type { PromptEntry } from './types.js';
 
@@ -150,25 +149,6 @@ exactly the word UNSURE and nothing else — do not guess or approximate.
 Example: "every 3rd Sunday between May and August" ->
 FREQ=MONTHLY;BYDAY=SU;BYSETPOS=3;BYMONTH=5,6,7,8;BYHOUR=9;BYMINUTE=0`,
     slots: [{ name: 'phrase', meaning: 'the schedule as the user described it', required: true }],
-  }),
-  oneshot({
-    id: 'oneshot.link-summary.instruction',
-    title: 'Summarising a link',
-    readBy: 'Read by the small-job model when you press Summarise on a link in a message',
-    default: DEFAULT_LINK_SUMMARY_PROMPT,
-  }),
-  oneshot({
-    id: 'oneshot.link-summary.page',
-    title: 'Summarising a link: the page',
-    readBy: 'Follows the link summary instruction',
-    default: `URL: {url}
-
-Page text:
-{text}`,
-    slots: [
-      { name: 'url', meaning: 'the address', required: true },
-      { name: 'text', meaning: 'the text of the page', required: true },
-    ],
   }),
   oneshot({
     id: 'oneshot.hook-check.message',
