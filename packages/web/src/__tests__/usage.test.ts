@@ -19,12 +19,9 @@ import {
   formatReset,
   formatResetDetail,
   formatResetLocal,
-  formatUntil,
-  formatUtilization,
-  formatTokens,
-  summariseContext,
   summariseUsage,
 } from '../lib/usage.js';
+import { formatTokens, formatUntil, formatUtilization, summariseContext } from '@patch/client';
 
 const AT = Date.UTC(2026, 8, 11, 9, 40); // Fri 11 Sep 2026, 09:40 UTC
 

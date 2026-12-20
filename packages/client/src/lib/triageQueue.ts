@@ -1,10 +1,10 @@
-import { deriveBadge } from '@patch/wire';
 // The Triage page's queue (spec/14 § Triage): the chats waiting on a reply, in
 // the order they arrived — oldest first, so a new one lands at the bottom and
 // the page never reshuffles under the cursor.
 
-import { type ChatEventEntry, type ChatRow } from '@patch/client';
-import { isSpecialThread } from './chatGroups.js';
+import { deriveBadge, isReservedSpecialThread } from '@patch/wire';
+import type { ChatEventEntry } from '../chat/index.js';
+import type { ChatRow } from '../chat/row.js';
 
 /** A chat the user can answer with a reply: finished-unread, or left on a question / report. */
 export function awaitsReply(row: ChatRow): boolean {
@@ -20,7 +20,7 @@ function asking(row: ChatRow): boolean {
 
 /** Live, visible and not the Manager (a channel thread, not a chat to answer). */
 function listable(row: ChatRow): boolean {
-  return row.status === 'active' && row.hidden !== true && !isSpecialThread(row.chatId);
+  return row.status === 'active' && row.hidden !== true && !isReservedSpecialThread(row.chatId);
 }
 
 /** Why a chat is waiting, as its card's chip says it. */
@@ -68,31 +68,4 @@ export function lastAssistantMessage(timeline: ChatEventEntry[] | undefined): st
     }
   }
   return null;
-}
-
-const HANDLED_KEY = 'patch.triage.handled';
-
-/** The chats replied to or cleared from Triage on this device, by the `lastSeq` they had then. */
-export function loadHandled(): Record<string, number> {
-  const raw = localStorage.getItem(HANDLED_KEY);
-  if (raw === null) return {};
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (parsed === null || typeof parsed !== 'object') throw new Error('not an object');
-    const out: Record<string, number> = {};
-    for (const [k, v] of Object.entries(parsed)) if (typeof v === 'number') out[k] = v;
-    return out;
-  } catch (e) {
-    // A corrupt record only brings cleared cards back; say so and start over.
-    console.error('triage: discarding unreadable handled list', e);
-    localStorage.removeItem(HANDLED_KEY);
-    return {};
-  }
-}
-
-/** Record one chat as handled at `seq`, dropping entries for chats that no longer exist. */
-export function saveHandled(handled: Record<string, number>, live: Record<string, ChatRow>): void {
-  const kept: Record<string, number> = {};
-  for (const [k, v] of Object.entries(handled)) if (live[k]) kept[k] = v;
-  localStorage.setItem(HANDLED_KEY, JSON.stringify(kept));
 }

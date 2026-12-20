@@ -7,8 +7,7 @@ import React from 'react';
 import { Modal, Pressable, Text } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
 import Svg, { Circle } from 'react-native-svg';
-import { useChatStore } from '@patch/client';
-import { summariseContext } from '../lib/contextUsage';
+import { summariseContext, useChatStore } from '@patch/client';
 import { radii, space, typography, useTheme } from '../lib/theme';
 import { ButtonRow, SettingsButton } from './settings/ui';
 

@@ -1,13 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
-import { type ChatEventEntry, type ChatRow } from '@patch/client';
 import {
   awaitsReply,
   lastAssistantMessage,
-  loadHandled,
-  saveHandled,
   triageQueue,
   triageReason,
-} from '../lib/triageQueue.js';
+  type ChatEventEntry,
+  type ChatRow,
+} from '@patch/client';
+import { loadHandled, saveHandled } from '../lib/triageHandled.js';
 
 function row(over: Partial<ChatRow> = {}): ChatRow {
   return {

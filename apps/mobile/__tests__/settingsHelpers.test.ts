@@ -1,11 +1,10 @@
-// The pure helpers behind Settings: usage wording (the phone's copy of web's
-// lib/usage.ts) and the host-scoped send guard every Settings edit goes through.
+// The pure helpers behind Settings: usage wording and the host-scoped send guard every Settings edit goes through.
 
 process.env.TZ = 'UTC';
 
 import { usePresenceStore } from '@patch/client';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { formatReadAt, formatReset, formatUntil, formatUtilization } from '../src/lib/usage';
+import { formatReadAt, formatReset } from '../src/lib/usage';
 import { agoLabel, hostLabel, sendToHost } from '../src/components/settings/hostSend';
 import { __getLastAlert, __clearLastAlert } from './stubs/react-native';
 import { reportHost, resetHosts } from './testUtils/settingsFixtures';
@@ -16,23 +15,9 @@ vi.mock('../src/api/ws', () => ({ getWs: () => ({ send }) }));
 describe('usage wording', () => {
   const now = Date.UTC(2026, 8, 24, 10, 0); // Thu 24 Sep 2026 10:00 UTC
 
-  it('formats a figure, or — when none was reported', () => {
-    expect(formatUtilization({ status: 'allowed', utilization: 0.456 })).toBe('46%');
-    expect(formatUtilization({ status: 'allowed' })).toBe('—');
-    expect(formatUtilization(undefined)).toBe('—');
-  });
-
   it('names a reset by time today and by weekday otherwise', () => {
     expect(formatReset(Date.UTC(2026, 8, 24, 13, 5), now)).toBe('13:05');
     expect(formatReset(Date.UTC(2026, 8, 26, 9, 0), now)).toBe('Sat 26 Sep 09:00');
-  });
-
-  it('says how long until, coarsely', () => {
-    expect(formatUntil(now - 1, now)).toBe('now');
-    expect(formatUntil(now + 28 * 60_000, now)).toBe('in 28 min');
-    expect(formatUntil(now + 20_000, now)).toBe('in 1 min');
-    expect(formatUntil(now + 3 * 3_600_000, now)).toBe('in 3 h');
-    expect(formatUntil(now + 5 * 86_400_000, now)).toBe('in 5 d');
   });
 
   it('says how old a reading is, and nothing when there is none', () => {
