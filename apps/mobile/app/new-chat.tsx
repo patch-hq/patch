@@ -46,7 +46,6 @@ import { FolderPickerSheet } from '../src/components/FolderPickerSheet';
 import { draftDictationChatId } from '@patch/wire/audio';
 import { Composer, type NewChatSetup } from '../src/components/Composer';
 import { FirstRunIntro } from '../src/components/FirstRunIntro';
-import { useExperimental, useSettingsStore } from '../src/stores/settingsStore';
 import {
   defaultHostId,
   hostDefaultModel,
@@ -58,6 +57,8 @@ import {
   sendTaskOp,
   useTasksStore,
   useNewChatDraftStore,
+  useExperimental,
+  usePreferencesStore,
 } from '@patch/client';
 import { dictationSession } from '../src/lib/dictationSession';
 import { deriveChatTitle } from '../src/lib/labels';
@@ -211,7 +212,7 @@ export default function NewChat(): React.ReactElement {
   // preferred account); null leaves it to the strategy.
   const [preferredAccountId, setPreferredAccountId] = React.useState<string | null>(null);
   const callsOn = useExperimental('experimentalCalls');
-  const sharedSecrets = useSettingsStore((st) => st.data?.shared?.secrets);
+  const sharedSecrets = usePreferencesStore((st) => st.shared?.secrets);
   const preferable = React.useMemo(() => {
     // A Bedrock account runs only on its own host, so a host change can rule one out.
     return lockableAccounts(sharedSecrets, effectiveModel, hostId).filter((a) => a.connected);

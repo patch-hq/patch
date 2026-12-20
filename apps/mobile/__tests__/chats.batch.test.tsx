@@ -18,16 +18,21 @@ import {
   actSync,
 } from './testUtils/render';
 import ChatsScreen from '../app/(tabs)/chats';
-import { useChatStore, usePresenceStore, type BatchResponse } from '@patch/client';
+import {
+  useChatStore,
+  usePresenceStore,
+  type BatchResponse,
+  useBatchStore,
+  usePreferencesStore,
+} from '@patch/client';
 import { useActiveChatStore } from '../src/stores/activeChatStore';
-import { useBatchStore } from '../src/stores/batchStore';
 import { useUiStore } from '../src/stores/uiStore';
 import { __resetRouterMock } from './stubs/expo-router';
 import { __clearAllMmkv } from './stubs/mmkv';
 import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import { seedSettings } from './testUtils/settingsFixtures';
-import { useSettingsStore } from '../src/stores/settingsStore';
 import { EXPERIMENTAL_ON } from './testUtils/experimentalOn';
+import { mockClientApi } from './testUtils/mockClientApi';
 
 vi.mock('../src/lib/voiceNote', () => ({
   startVoiceNote: vi.fn(),
@@ -51,21 +56,19 @@ const {
   removeBatchMemberSpy: vi.fn().mockResolvedValue({ batch: null, carryover: [] }),
   endBatchSpy: vi.fn().mockResolvedValue({ batch: null, carryover: [] }),
 }));
-vi.mock('../src/api/rest', () => ({
-  api: {
-    listChatFolders: vi.fn().mockResolvedValue({ folders: [] }),
-    archiveChat: archiveChatSpy,
-    pinChat: pinChatSpy,
-    deleteChat: deleteChatSpy,
-    snoozeChat: snoozeChatSpy,
-    getBatch: vi.fn().mockResolvedValue({ batch: null, carryover: [] }),
-    startBatch: startBatchSpy,
-    removeBatchMember: removeBatchMemberSpy,
-    checkInBatchNow: vi.fn(),
-    endBatch: endBatchSpy,
-    markBatchOpened: vi.fn(),
-  },
-}));
+mockClientApi({
+  listChatFolders: vi.fn().mockResolvedValue({ folders: [] }),
+  archiveChat: archiveChatSpy,
+  pinChat: pinChatSpy,
+  deleteChat: deleteChatSpy,
+  snoozeChat: snoozeChatSpy,
+  getBatch: vi.fn().mockResolvedValue({ batch: null, carryover: [] }),
+  startBatch: startBatchSpy,
+  removeBatchMember: removeBatchMemberSpy,
+  checkInBatchNow: vi.fn(),
+  endBatch: endBatchSpy,
+  markBatchOpened: vi.fn(),
+});
 
 function batchRecord(
   over: Partial<BatchResponse['batch']> = {},
@@ -122,7 +125,7 @@ beforeEach(() => {
 
 describe('Chats tab view row', () => {
   it('has no Batch chip while experimental features are off', () => {
-    useSettingsStore.getState()._reset();
+    usePreferencesStore.getState()._reset();
     const r = renderRN(<ChatsScreen />);
     expect(queryHost(r.root, byTestId('chats-view-chip-unread'))).not.toBeNull();
     expect(queryHost(r.root, byTestId('chats-view-chip-batch'))).toBeNull();

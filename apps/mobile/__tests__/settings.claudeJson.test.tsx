@@ -3,6 +3,7 @@
 // says whether it is customised; Edit opens it full screen; Save sends it to
 // the server, which closes the screen when it accepts and refuses in its own words.
 
+import { usePreferencesStore } from '@patch/client';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { ReactTestRenderer } from 'react-test-renderer';
@@ -12,16 +13,14 @@ import {
 } from '../src/components/settings/ClaudeSettingsSection';
 import { ServicesPage } from '../src/components/settings/ServicesPage';
 import { api } from '../src/api/rest';
-import { useSettingsStore } from '../src/stores/settingsStore';
 import { renderRN, findHost, queryHost, byTestId, textOf, actAsync } from './testUtils/render';
 import { routerMock, __resetRouterMock } from './stubs/expo-router';
-import { resetHosts, seedSettings } from './testUtils/settingsFixtures';
+import { resetHosts, seedSettings, putSettings } from './testUtils/settingsFixtures';
+import { mockClientApi } from './testUtils/mockClientApi';
 
-vi.mock('../src/api/rest', () => ({
-  api: {
-    setPreferences: vi.fn(),
-  },
-}));
+mockClientApi({
+  setPreferences: vi.fn(),
+});
 
 let mounted: ReactTestRenderer[] = [];
 function render(el: React.ReactElement): ReactTestRenderer {
@@ -31,9 +30,7 @@ function render(el: React.ReactElement): ReactTestRenderer {
 }
 function seed(claudeSettingsJson: string | undefined): void {
   const data = seedSettings();
-  useSettingsStore.setState({
-    data: { ...data, preferences: { ...data.preferences, claudeSettingsJson } },
-  });
+  putSettings({ ...data, preferences: { ...data.preferences, claudeSettingsJson } });
 }
 const edit = (r: ReactTestRenderer, text: string) =>
   actAsync(() => findHost(r.root, byTestId('claude-json-text')).props.onChangeText(text));
@@ -63,7 +60,7 @@ describe('settings.json row', () => {
     seed('');
     const r = render(<ClaudeSettingsRow />);
     expect(textOf(findHost(r.root, byTestId('claude-json-summary')))).toContain('Using defaults');
-    useSettingsStore.setState({ data: null });
+    putSettings(null);
     const r2 = render(<ClaudeSettingsRow />);
     expect(findHost(r2.root, byTestId('claude-json-edit')).props.disabled).toBe(true);
   });
@@ -73,7 +70,7 @@ describe('settings.json editor', () => {
   it('opens with the account’s text; Save is dead until it changes, then sends it and closes', async () => {
     seed('{"model":"opus"}');
     vi.mocked(api.setPreferences).mockImplementation(async (p) => ({
-      preferences: { ...useSettingsStore.getState().data!.preferences, ...p },
+      preferences: { ...usePreferencesStore.getState().preferences, ...p },
     }));
     const r = render(<ClaudeSettingsEditor />);
     expect(findHost(r.root, byTestId('claude-json-text')).props.value).toBe('{"model":"opus"}');

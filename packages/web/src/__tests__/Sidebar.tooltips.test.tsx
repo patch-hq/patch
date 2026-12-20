@@ -11,8 +11,13 @@ import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { Sidebar } from '../components/Sidebar.js';
 import { ConfirmModal } from '../components/ConfirmModal.js';
-import { usePreferencesStore, DEFAULT_PREFERENCES } from '../stores/preferencesStore.js';
-import { type ChatRow, useChatStore, usePresenceStore } from '@patch/client';
+import {
+  type ChatRow,
+  useChatStore,
+  usePresenceStore,
+  usePreferencesStore,
+  DEFAULT_PREFERENCES,
+} from '@patch/client';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { useSelectionStore } from '../stores/selectionStore.js';

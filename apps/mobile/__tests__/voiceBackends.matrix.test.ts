@@ -13,13 +13,13 @@
 // No provider is reached: a call's native session is FakeCallTransport, dictation's
 // audio WSS is FakeWebSocket, and the REST API is mocked.
 
+import {} from '@patch/client';
 import type { SettingsResponse } from '@patch/client';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { installFakeWebSocket, restoreWebSocket, FakeWebSocket } from './testUtils/fakeWebSocket';
 import { FakeCallTransport } from './testUtils/fakeCallTransport';
 import { useVoiceStore } from '../src/stores/voiceStore';
 import { useUiStore } from '../src/stores/uiStore';
-import { useSettingsStore } from '../src/stores/settingsStore';
 import {
   DEFAULT_VOICE_AGENT,
   DEFAULT_VOICE_CONFIG,
@@ -30,6 +30,8 @@ import {
   type VoiceConfig,
 } from '@patch/wire/audio';
 import { toastText } from './helpers/errorTitle';
+import { putSettings } from './testUtils/settingsFixtures';
+import { mockClientApi } from './testUtils/mockClientApi';
 
 const { meMock, voiceTokenMock, voiceTranscribeMock, seq } = vi.hoisted(() => {
   const seq = { n: 0 };
@@ -51,9 +53,7 @@ const { meMock, voiceTokenMock, voiceTranscribeMock, seq } = vi.hoisted(() => {
     voiceTranscribeMock: vi.fn(async () => ({ ok: true as const, transcript: 'hello world' })),
   };
 });
-vi.mock('../src/api/rest', () => ({
-  api: { me: meMock, voiceToken: voiceTokenMock, voiceTranscribe: voiceTranscribeMock },
-}));
+mockClientApi({ me: meMock, voiceToken: voiceTokenMock, voiceTranscribe: voiceTranscribeMock });
 
 vi.mock('../src/lib/voiceAudioService', async () => ({
   ...(await import('./testUtils/callOutputs')).voiceAudioServiceFake,
@@ -84,8 +84,8 @@ function seedConfig(
   voiceConfig: VoiceConfig,
   provider: VoiceAgentProvider = DEFAULT_VOICE_AGENT.provider,
 ): void {
-  useSettingsStore.setState({
-    data: {
+  putSettings(
+    {
       devices: [],
       push: { tokenCount: 0 },
       google: { configured: false, connected: false, scope: null },
@@ -95,8 +95,8 @@ function seedConfig(
         voiceAgent: { ...DEFAULT_VOICE_AGENT, provider },
       },
     } as unknown as SettingsResponse,
-    error: null,
-  });
+    { error: null },
+  );
 }
 
 async function openCall(chatId: string, mode: AudioSessionMode): Promise<FakeCallTransport> {
@@ -127,7 +127,7 @@ beforeEach(async () => {
     callEngine: null,
   });
   useUiStore.setState({ errors: [] });
-  useSettingsStore.setState({ data: null, error: null });
+  putSettings(null, { error: null });
 });
 
 afterEach(async () => {
@@ -164,6 +164,7 @@ for (const mode of ['call', 'hands-free'] as const) {
               'addressWord',
               'callId',
               'chatId',
+              'followUpSeconds',
               'minSpeechMs',
               'mode',
               'role',

@@ -24,9 +24,9 @@ import { api } from '../src/api/rest';
 import { __resetRouterMock, __setLocalSearchParams, routerMock } from './stubs/expo-router';
 import { editRoute } from '../src/lib/hostFiles';
 import { useChatStore, usePresenceStore } from '@patch/client';
-import { useSettingsStore } from '../src/stores/settingsStore';
 import { useFolderStore } from '../src/stores/folderStore';
 import { lightColors } from '../src/lib/theme';
+import { putSettings } from './testUtils/settingsFixtures';
 
 /** The one registered host these screens address (spec/03 § Host events). */
 const HOST = 'd1';
@@ -49,9 +49,7 @@ vi.mock('../src/api/rest', () => ({
 }));
 
 beforeEach(() => {
-  useSettingsStore.setState({
-    data: { preferences: { timezone: 'Europe/London' } } as never,
-  });
+  putSettings({ preferences: { timezone: 'Europe/London' } });
   vi.mocked(api.getJob).mockReset();
   vi.mocked(api.createJob).mockReset();
   vi.mocked(api.patchJob).mockReset();

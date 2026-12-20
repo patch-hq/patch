@@ -2,6 +2,7 @@
 // how a chat's goal is judged. Account-wide: the judge runs on each chat's own host, which takes
 // these from the shared settings.
 
+import { usePreferencesStore } from '@patch/client';
 import type { JSX } from 'react';
 import {
   GOAL_STRICTNESS_LABELS,
@@ -9,7 +10,6 @@ import {
   errorCopy,
   strictnessFromSetting,
 } from '@patch/wire';
-import { usePreferencesStore } from '../../stores/preferencesStore.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { useModelOptions } from './modelOptions.js';
 import { Group, Row, SettingsPage } from './ui.js';

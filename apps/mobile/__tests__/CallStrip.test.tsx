@@ -20,7 +20,6 @@ import { useVoiceStore } from '../src/stores/voiceStore';
 import { useMicLevelStore } from '../src/stores/micLevelStore';
 import { routerMock, __resetRouterMock } from './stubs/expo-router';
 import { useChatStore } from '@patch/client';
-import { useSettingsStore } from '../src/stores/settingsStore';
 
 const {
   endVoiceCallSpy,
@@ -55,6 +54,7 @@ vi.mock('../src/lib/currentRoute', () => ({
 }));
 
 import { CallStrip } from '../src/components/CallStrip';
+import { putSettings, currentSettings } from './testUtils/settingsFixtures';
 
 const T0 = new Date('2026-09-24T10:00:00Z').getTime();
 const mounted: ReturnType<typeof renderRNRaw>[] = [];
@@ -429,11 +429,9 @@ describe('CallStrip', () => {
   });
 
   describe('hands-free button', () => {
-    afterEach(() => useSettingsStore.setState({ data: null }));
+    afterEach(() => putSettings(null));
     const experimental = (on: boolean): void =>
-      useSettingsStore.setState((st) => ({
-        data: { ...st.data, preferences: { experimentalCalls: on } } as never,
-      }));
+      putSettings({ ...currentSettings(), preferences: { experimentalCalls: on } });
 
     it('is offered only with the experimental Voice calls switch on', () => {
       call();

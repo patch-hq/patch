@@ -1,3 +1,4 @@
+import { usePreferencesStore } from '@patch/client';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
   syncCallSoundLoop,
@@ -15,7 +16,6 @@ import {
   RECONNECTING_EVERY_S,
   renderCallSound,
 } from '../lib/callSoundSynth.js';
-import { usePreferencesStore } from '../stores/preferencesStore.js';
 
 vi.unmock('../lib/callSound.js');
 

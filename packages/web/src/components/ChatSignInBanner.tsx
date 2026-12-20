@@ -7,10 +7,10 @@
 // When no account of the provider is connected at all, the not-signed-in
 // banner already says so and carries the same link, so this stays quiet.
 
+import { providerConnectedForModel, usePreferencesStore } from '@patch/client';
 import type { JSX } from 'react';
 import { Link } from 'react-router-dom';
 import type { ChatStatusInfo } from '@patch/wire';
-import { providerConnectedForModel, usePreferencesStore } from '../stores/preferencesStore.js';
 import { CONNECT_PATH, providerNameForModel } from './ClaudeDisconnectedBanner.js';
 
 export function ChatSignInBanner({

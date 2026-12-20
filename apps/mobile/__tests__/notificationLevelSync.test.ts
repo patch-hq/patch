@@ -1,12 +1,13 @@
 // This phone's own level in the synced map drives its local push switch.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { mockClientApi } from './testUtils/mockClientApi';
 
 const setNotificationsOff = vi.fn(async () => undefined);
 let localOff = false;
 vi.mock('../src/lib/push', () => ({ setNotificationsOff }));
 vi.mock('../src/lib/notificationsMaster', () => ({ notificationsOff: () => localOff }));
-vi.mock('../src/api/rest', () => ({ api: {} }));
+mockClientApi({});
 
 beforeEach(() => {
   vi.resetModules();
@@ -15,9 +16,8 @@ beforeEach(() => {
 });
 
 async function setup() {
-  const { useSettingsStore } = await import('../src/stores/settingsStore');
   const { startNotificationLevelSync } = await import('../src/lib/notificationLevelSync');
-  const { settingsFixture } = await import('./testUtils/settingsFixtures');
+  const { settingsFixture, putSettings } = await import('./testUtils/settingsFixtures');
   startNotificationLevelSync();
   const seed = (level?: 'all' | 'urgent' | 'off') => {
     const data = settingsFixture({
@@ -33,11 +33,10 @@ async function setup() {
         },
       ],
     });
-    data.preferences = {
-      ...data.preferences,
-      deviceNotifications: level ? { 'phone-1': level } : {},
-    };
-    useSettingsStore.setState({ data, error: null });
+    putSettings({
+      ...data,
+      preferences: { ...data.preferences, deviceNotifications: level ? { 'phone-1': level } : {} },
+    });
   };
   return { seed };
 }

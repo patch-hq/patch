@@ -1,11 +1,9 @@
 import React from 'react';
 import { useRouter, type Href } from 'expo-router';
 import { api } from '../../../api/rest';
-import { type ChatRow, useChatStore } from '@patch/client';
-import { useSettingsStore } from '../../../stores/settingsStore';
+import { type ChatRow, useChatStore, usePreferencesStore } from '@patch/client';
 import { useTaskDraftStore } from '../../../stores/taskDraftStore';
 import { useUiStore } from '../../../stores/uiStore';
-import { providerContextVerbosity } from '../../../lib/preferences';
 import type { AboutContext } from './aboutBuilders';
 
 /** The job's name once loaded; a failure is returned for the caller to show. */
@@ -43,8 +41,9 @@ export function useAboutContext(
   const parentName = useChatStore((s) =>
     parentId === undefined ? undefined : s.chats[parentId]?.name,
   );
-  // A Settings load or edit since boot is newer than the boot-time read.
-  const fromSettings = useSettingsStore((s) => s.data?.preferences.providerContextVerbosity);
+  const fromSettings = usePreferencesStore((s) =>
+    s.loaded ? s.preferences.providerContextVerbosity : 'summary',
+  );
   if (!row) return null;
   return {
     row,
@@ -53,7 +52,7 @@ export function useAboutContext(
     parentName,
     jobName,
     providerContext,
-    contextVerbosity: fromSettings ?? providerContextVerbosity(),
+    contextVerbosity: fromSettings,
     navigate: (path) => router.push(path as Href),
   };
 }

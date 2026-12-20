@@ -4,6 +4,7 @@
 // dictation through the voice controller. This module wires that layer to the
 // screen's token and starts it; the display page draws from the stores.
 
+import { usePreferencesStore } from '@patch/client';
 import { resumeOutbox } from '../lib/outbox.js';
 import '../clientPlatform.js';
 import { setActiveWs } from '../api/ws.js';
@@ -11,7 +12,6 @@ import { createWebConnection } from '../connection/index.js';
 import { useCredentialStorageKey } from '../lib/credential.js';
 import { warmCallSounds } from '../lib/callSound.js';
 import { loadChatIndex } from '../lib/chatIndex.js';
-import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { type ErrorTitle, errorCopy } from '@patch/wire';
 

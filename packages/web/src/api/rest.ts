@@ -10,8 +10,7 @@ export { ApiError, isHostOffline } from '@patch/client';
 
 const HOOK_CHECK_TIMEOUT_MS = 20_000;
 
-export const api = {
-  ...shared,
+const own = {
   // Sign-in by approval from another device (spec/10 § Surface linking).
   signInRequest: (label: string) =>
     request<{ id: string; secret: string; expiresAt: number }>('/api/auth/signin/request', {
@@ -87,3 +86,6 @@ export const api = {
     }
   },
 };
+
+/** The shared endpoints, then this surface's own. The shared ones are looked up when called, so each is one function whoever reaches it. */
+export const api = Object.assign(Object.create(shared) as typeof shared, own);

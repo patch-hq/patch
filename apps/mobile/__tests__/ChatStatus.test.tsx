@@ -23,7 +23,7 @@ import { routerMock } from './stubs/expo-router';
 import { openRow, openSheet, tapRow } from './testUtils/status';
 import { toastText } from './helpers/errorTitle';
 import { goalSetFixture, goalView } from './testUtils/goalSet';
-import { seedSettings } from './testUtils/settingsFixtures';
+import { seedSettings, putSettings } from './testUtils/settingsFixtures';
 import { GoalEditorSheet } from '../src/components/goal/GoalEditorSheet';
 
 const wsSend = vi.hoisted(() => vi.fn());
@@ -41,7 +41,7 @@ const apiMocks = vi.hoisted(() => ({
 vi.mock('../src/api/rest', () => ({ api: apiMocks }));
 
 const { ChatStatus } = await import('../src/components/chat/status/ChatStatus');
-const { useSettingsStore } = await import('../src/stores/settingsStore');
+const { usePreferencesStore } = await import('@patch/client');
 
 const review = vi.fn();
 
@@ -201,7 +201,7 @@ describe('Goal', () => {
     actSync(() => findHost(r.root, byTestId('goal-edit-link')).props.onPress());
     expect(findHost(r.root, byTestId('goal-text')).props.value).toBe('Ship it');
     expect(textOf(findHost(r.root, byTestId('goal-confirm')))).toBe('Save');
-    useSettingsStore.getState()._reset();
+    usePreferencesStore.getState()._reset();
   });
 
   it('Clear goal clears it; a refused clear puts it back and says so', async () => {
@@ -424,19 +424,17 @@ function accounts(
   claude: boolean[],
   codex: { connected: boolean; kind: 'chatgpt' | 'apiKey' }[] = [],
 ): void {
-  useSettingsStore.setState({
-    data: {
-      preferences: {},
-      shared: {
-        version: 1,
-        secrets: {
-          claude: claude.map((connected, i) => ({ id: `c${i}`, label: `c${i}`, connected })),
-          codex: codex.map((a, i) => ({ id: `o${i}`, label: `o${i}`, ...a })),
-          providerKeys: [],
-        },
-        hosts: [],
+  putSettings({
+    preferences: {},
+    shared: {
+      version: 1,
+      secrets: {
+        claude: claude.map((connected, i) => ({ id: `c${i}`, label: `c${i}`, connected })),
+        codex: codex.map((a, i) => ({ id: `o${i}`, label: `o${i}`, ...a })),
+        providerKeys: [],
       },
-    } as never,
+      hosts: [],
+    },
   });
 }
 
@@ -469,7 +467,7 @@ describe('Signed out (no account connected)', () => {
 
   it('says nothing before the settings have loaded', () => {
     seed();
-    useSettingsStore.setState({ data: null });
+    putSettings(null);
     const r = renderRN(<Harness />);
     expect(queryHost(r.root, byTestId('status-signed-out'))).toBeNull();
   });

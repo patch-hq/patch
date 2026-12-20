@@ -1,6 +1,11 @@
 // Owns the account-level lists and settings the server sends whole and re-sends on change.
 
-import { useSignInStore, type Connection } from '@patch/client';
+import {
+  registerAccountStateEvents,
+  usePreferencesStore,
+  useSignInStore,
+  type Connection,
+} from '@patch/client';
 import { announceChatsMoved } from '../lib/chatsMoved.js';
 import { setCallDetail } from '../lib/callLog.js';
 import { showServerNotify } from '../lib/serverNotify.js';
@@ -10,41 +15,10 @@ import { useVoiceStore } from '../stores/voiceStore.js';
 /** The account's memories changed: a Memories page on screen reloads. */
 export const MEMORIES_CHANGED_EVENT = 'patch:memories-changed';
 
+usePreferencesStore.subscribe((s) => setCallDetail(s.preferences.developerLogging === true));
+
 export function registerAccountEvents(conn: Connection): void {
-  // These stores reach `api/rest.js`, which the chat store's importers would otherwise drag into every test; loaded on demand.
-  // `apply` keeps the higher version, so a late-resolving import cannot regress it.
-  conn.own('settings.changed', (event) => {
-    void import('../stores/preferencesStore.js').then((m) =>
-      m.usePreferencesStore.getState().apply({
-        version: event.version,
-        settings: event.settings,
-        secrets: event.secrets,
-        hosts: event.hosts,
-      }),
-    );
-    setCallDetail(event.settings.developerLogging === true);
-  });
-  conn.own(
-    'timers.changed',
-    (event) =>
-      void import('../stores/timersStore.js').then((m) =>
-        m.useTimersStore.getState().apply(event.timers),
-      ),
-  );
-  conn.own(
-    'cards.changed',
-    (event) =>
-      void import('../stores/cardsStore.js').then((m) =>
-        m.useCardsStore.getState().apply(event.cards),
-      ),
-  );
-  conn.own(
-    'notifications.changed',
-    () =>
-      void import('../stores/notificationsStore.js').then((m) =>
-        m.useNotificationsStore.getState().load(),
-      ),
-  );
+  registerAccountStateEvents(conn);
   conn.own('memories.changed', () => window.dispatchEvent(new Event(MEMORIES_CHANGED_EVENT)));
   conn.own('chats.moved', () => announceChatsMoved());
   conn.own('meeting.state', (event) =>

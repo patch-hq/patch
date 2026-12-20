@@ -12,9 +12,8 @@ import {
 import type { ChatJobTick } from '@patch/wire/jobs';
 import { loggedOf } from '@patch/wire/rows';
 import { api } from '../api/rest.js';
-import { useChatJobTicks } from '../lib/jobTicks.js';
 import { useRunningItems } from '../lib/running.js';
-import { useBrowserHandoffStore, useChatStore, type ChatRow } from '@patch/client';
+import { useBrowserHandoffStore, useChatStore, type ChatRow, useChatJobTicks } from '@patch/client';
 
 /** What is live in the chat but not on the host's running list: the in-chat browser and job ticks. */
 export function useOffListLive(chatId: string): { browsing: boolean; jobs: ChatJobTick[] } {

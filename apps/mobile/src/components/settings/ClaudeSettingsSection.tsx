@@ -5,10 +5,10 @@
 // refuses text that is not a JSON object, in its own words, and the editor
 // closes when it is accepted.
 
+import { usePreferencesStore } from '@patch/client';
 import React from 'react';
 import { useRouter } from 'expo-router';
 import { radii, space, useTheme } from '../../lib/theme';
-import { useSettingsStore } from '../../stores/settingsStore';
 import { SettingsSection } from '../SettingsSection';
 import { NoticeRow } from './hostText';
 import { SettingsPage } from './SettingsPage';
@@ -18,7 +18,9 @@ import { Row } from '../ui/Row';
 
 export function ClaudeSettingsRow(): React.ReactElement {
   const router = useRouter();
-  const text = useSettingsStore((s) => s.data?.preferences.claudeSettingsJson);
+  const text = usePreferencesStore((s) =>
+    s.loaded ? s.preferences.claudeSettingsJson : undefined,
+  );
   return (
     <SettingsSection title="Claude Code settings.json" testID="claude-json">
       <Row
@@ -48,7 +50,9 @@ export function ClaudeSettingsRow(): React.ReactElement {
 export function ClaudeSettingsEditor(): React.ReactElement {
   const colors = useTheme();
   const router = useRouter();
-  const saved = useSettingsStore((s) => s.data?.preferences.claudeSettingsJson);
+  const saved = usePreferencesStore((s) =>
+    s.loaded ? s.preferences.claudeSettingsJson : undefined,
+  );
   const [draft, setDraft] = React.useState(saved ?? '');
   const [saving, setSaving] = React.useState(false);
   const [problem, setProblem] = React.useState<string | null>(null);
@@ -67,7 +71,7 @@ export function ClaudeSettingsEditor(): React.ReactElement {
     setSaving(true);
     setProblem(null);
     try {
-      await useSettingsStore.getState().updatePreferences({ claudeSettingsJson: draft });
+      await usePreferencesStore.getState().update({ claudeSettingsJson: draft });
       router.back();
     } catch (e) {
       setProblem(problemText(e));

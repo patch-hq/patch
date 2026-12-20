@@ -53,6 +53,7 @@ const phoneDraftsPlatform: DraftsPlatform = {
     const target = useDictationSessionStore.getState().session?.target;
     return target?.draft === true && target.key === id;
   },
+  newChatRoute: (id) => `/new-chat?draftId=${encodeURIComponent(id)}`,
 };
 
 configureDrafts(phoneDraftsPlatform);

@@ -12,8 +12,8 @@
 //   - a failed finish on a live engine keeps the words heard live;
 //   - words with nobody to take them wait for the Pad's frame to come back.
 
+import { usePreferencesStore } from '@patch/client';
 import { api } from '../api/rest.js';
-import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { useDictationSessionStore } from '../stores/dictationSessionStore.js';
 import { errorCopy } from '@patch/wire';

@@ -1,3 +1,4 @@
+import { usePreferencesStore } from '@patch/client';
 import { useState, type JSX } from 'react';
 import {
   goalEditorFrom,
@@ -12,7 +13,6 @@ import {
 } from '@patch/wire';
 import { GoalEditor } from '../../../components/goal/GoalEditor.js';
 import { uuidV4 } from '../../../lib/deviceId.js';
-import { usePreferencesStore } from '../../../stores/preferencesStore.js';
 import { Toggle } from '../../../components/Toggle.js';
 import { PERMISSION_MODES } from '../../../lib/approvalModes.js';
 import { permissionModeLabel } from '../../../lib/permissionModeLabel.js';

@@ -5,6 +5,7 @@
 // `patch-voice://pair` link. When Patch Voice is not installed, it says so and
 // offers the APK from the server's latest release.
 
+import { usePreferencesStore } from '@patch/client';
 import type { LinkedDevice } from '@patch/client';
 import React from 'react';
 import { Alert, Linking } from 'react-native';
@@ -12,7 +13,6 @@ import { encodePairingUri } from '@patch/wire';
 import { api } from '../../api/rest';
 import { apiUrl, getRoute } from '../../config';
 import { buildVoicePairLink } from '../../lib/voiceLink';
-import { useSettingsStore } from '../../stores/settingsStore';
 import { SettingsSection } from '../SettingsSection';
 import { Row } from '../ui/Row';
 import { StateChip } from '../ui/StateChip';
@@ -162,7 +162,7 @@ export function VoiceOnlyAppSection(): React.ReactElement {
                       onPress={() => {
                         void api
                           .revoke(d.surfaceId)
-                          .then(() => useSettingsStore.getState().load())
+                          .then(() => usePreferencesStore.getState().load())
                           .catch((e: Error) => Alert.alert('Revoke failed', e.message));
                       }}
                     />

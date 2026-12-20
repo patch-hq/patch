@@ -6,7 +6,7 @@
 // Saving writes the choice to the server; hosts write it into the provider's
 // own configuration.
 
-import { usePresenceStore } from '@patch/client';
+import { usePresenceStore, usePreferencesStore } from '@patch/client';
 import React from 'react';
 import { View } from 'react-native';
 import {
@@ -17,14 +17,13 @@ import {
   type ProviderSettingDescriptor,
 } from '@patch/wire';
 import { space } from '../../lib/theme';
-import { useSettingsStore } from '../../stores/settingsStore';
 import { SettingsSection } from '../SettingsSection';
 import { patchShared } from './sharedWrite';
 import { ButtonRow, Field, Muted, SettingsButton, ToggleRow } from './ui';
 import { Row } from '../ui/Row';
 
 export function ProviderOwnSettings(): React.ReactElement {
-  const acpAgents = useSettingsStore((s) => s.data?.preferences.acpAgents);
+  const acpAgents = usePreferencesStore((s) => s.preferences.acpAgents);
   return (
     <>
       {ownSettingsGroups(acpAgents).map((g) => (
@@ -65,7 +64,7 @@ function ProviderSettingRow({
   setting: ProviderSettingDescriptor;
 }): React.ReactElement {
   const conn = usePresenceStore((s) => s.connection);
-  const preferences = useSettingsStore((s) => s.data?.preferences ?? null);
+  const preferences = usePreferencesStore((s) => (s.loaded ? s.preferences : null));
   const chosen = preferences?.providerSettings[group.id]?.[setting.key];
   const reportedByHost = (WIRE_PROVIDERS as readonly ProviderDescriptor[]).some(
     (p) => p.id === group.id && p.ownSettingsReportedByHost,

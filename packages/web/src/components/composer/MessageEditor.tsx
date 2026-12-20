@@ -3,8 +3,12 @@ import { useEffect, useRef } from 'react';
 import { stopOffered } from '@patch/wire';
 import { useCompactActions } from '../../lib/composerActionsLayout.js';
 import { shortcutLabel } from '../../lib/shortcuts.js';
-import { useChatStore, usePresenceStore } from '@patch/client';
-import { providerConnectedForModel, usePreferencesStore } from '../../stores/preferencesStore.js';
+import {
+  useChatStore,
+  usePresenceStore,
+  providerConnectedForModel,
+  usePreferencesStore,
+} from '@patch/client';
 import { ComposerInput, DictationStatus } from './ComposerInput.js';
 import { JobMenu } from './JobMenu.js';
 import { SkillMenu } from './SkillMenu.js';

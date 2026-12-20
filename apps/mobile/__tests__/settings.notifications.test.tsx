@@ -2,24 +2,23 @@
 // its own level, the master switch meaning "all devices", and this phone's own
 // level driving its local push registration.
 
+import { usePreferencesStore } from '@patch/client';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act } from 'react-test-renderer';
 import { NotificationsPage } from '../src/components/settings/NotificationsSection';
 import { renderRN as renderBase, findHost, byTestId, actAsync, flush } from './testUtils/render';
 import { api } from '../src/api/rest';
-import { useSettingsStore } from '../src/stores/settingsStore';
-import { seedSettings, settingsFixture } from './testUtils/settingsFixtures';
+import { putSettings, seedSettings, settingsFixture } from './testUtils/settingsFixtures';
+import { mockClientApi } from './testUtils/mockClientApi';
 
 vi.mock('../src/api/ws', () => ({ getWs: () => ({ send: vi.fn() }) }));
-vi.mock('../src/api/rest', () => ({
-  api: {
-    settings: vi.fn(),
-    setPreferences: vi.fn(),
-    pushRegister: vi.fn(async () => undefined),
-    pushUnregister: vi.fn(async () => undefined),
-  },
-}));
+mockClientApi({
+  settings: vi.fn(),
+  setPreferences: vi.fn(),
+  pushRegister: vi.fn(async () => undefined),
+  pushUnregister: vi.fn(async () => undefined),
+});
 
 const device = (surfaceId: string, surfaceKind: string, label: string, isCurrent: boolean) => ({
   surfaceId,
@@ -43,7 +42,7 @@ beforeEach(() => {
     .mockImplementation(async (patch) => ({
       preferences: { ...settingsFixture().preferences, ...patch },
     }));
-  useSettingsStore.getState()._reset();
+  usePreferencesStore.getState()._reset();
 });
 afterEach(() => {
   for (const r of mounted.splice(0)) act(() => r.unmount());
@@ -67,8 +66,10 @@ describe('Settings → Notifications (phone)', () => {
 
   it("changing one device's level writes the whole map", async () => {
     const data = seedSettings({ devices: DEVICES });
-    data.preferences = { ...data.preferences, deviceNotifications: { 'mac-1': 'urgent' } };
-    useSettingsStore.setState({ data });
+    putSettings({
+      ...data,
+      preferences: { ...data.preferences, deviceNotifications: { 'mac-1': 'urgent' } },
+    });
     const r = render(<NotificationsPage />);
     await actAsync(async () => {
       findHost(r.root, byTestId('notifications-level-phone-1-off')).props.onPress();

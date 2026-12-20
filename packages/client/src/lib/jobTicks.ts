@@ -7,8 +7,8 @@
 import { useCallback, useSyncExternalStore } from 'react';
 import { describeRecurrence } from '@patch/wire';
 import type { ChatJobTick } from '@patch/wire/jobs';
-import { api } from '../api/rest.js';
-import { formatEvery, formatWakeCountdown } from '../components/WakeBar.js';
+import { api } from '../rest/endpoints/index.js';
+import { formatEvery, formatWakeCountdown } from './wakeFormat.js';
 
 export interface JobTickState {
   jobs: ChatJobTick[];
@@ -95,9 +95,12 @@ export function tickProgress(job: ChatJobTick, now: number): number | null {
 /** The job that fires soonest — the one the header chip counts down to. */
 export function soonestTick(jobs: ChatJobTick[]): ChatJobTick | null {
   let best: ChatJobTick | null = null;
+  let soonest = Infinity;
   for (const j of jobs) {
-    if (j.nextFireAt === null) continue;
-    if (best === null || j.nextFireAt < (best.nextFireAt ?? Infinity)) best = j;
+    if (j.nextFireAt !== null && j.nextFireAt < soonest) {
+      best = j;
+      soonest = j.nextFireAt;
+    }
   }
   return best;
 }

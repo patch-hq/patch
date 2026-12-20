@@ -1,3 +1,4 @@
+import { addressWordOrNull } from '@patch/client';
 import { surfaceIdOf } from './surfaceId';
 // The agent call's line on this phone (spec/07 § A dropped call comes back): each
 // attempt's session, opened and read here. The session itself — the audio socket,
@@ -31,7 +32,7 @@ import { playCallSound } from './callSounds';
 import { flushCallPlayback, openCallTransport, type CallTransport } from './callTransport';
 import { holdCallService } from './callService';
 import { quiet } from './callSurface';
-import { addressWordOrNull, handsFreeFollowUpSeconds, handsFreeSpeech } from './preferences';
+import { handsFreeFollowUpSeconds, handsFreeSpeech } from './preferences';
 import { pushVoiceError } from './voiceErrors';
 import { emitAppEvent } from './appEvents';
 import { ensurePermission } from './permissionGate';

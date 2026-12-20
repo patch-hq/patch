@@ -3,10 +3,9 @@
 // after each change, including when one expires. Nothing is timed out here.
 
 import { create } from 'zustand';
-import type { GlanceCard } from '@patch/wire';
-import { api } from '../api/rest.js';
-import { useUiStore } from './uiStore.js';
-import { errorCopy } from '@patch/wire';
+import { errorCopy, type GlanceCard } from '@patch/wire';
+import { platform } from '../platform.js';
+import { api } from '../rest/endpoints/index.js';
 
 interface CardsState {
   cards: GlanceCard[];
@@ -21,7 +20,7 @@ export const useCardsStore = create<CardsState>((set) => ({
     try {
       await api.dismissCard(id);
     } catch (e) {
-      useUiStore.getState().pushError(errorCopy.failed('dismiss'), { detail: e as Error });
+      platform().toast.error(errorCopy.failed('dismiss'), { detail: e as Error });
     }
   },
 }));

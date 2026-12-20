@@ -1,10 +1,10 @@
 // Settings → Devices: the surfaces linked to this account, and linking another.
 
+import { useExperimental, usePreferencesStore } from '@patch/client';
 import type { JSX } from 'react';
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../api/rest.js';
-import { useExperimental, usePreferencesStore } from '../../stores/preferencesStore.js';
 import { Toggle } from '../../components/Toggle.js';
 import { patchShared } from './sharedWrite.js';
 import { useUiStore } from '../../stores/uiStore.js';

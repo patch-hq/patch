@@ -4,6 +4,7 @@
 // WHOLE list to the server, validated first; there is no host to pick, and a
 // host that cannot run a server is named only as a problem.
 
+import { usePreferencesStore } from '@patch/client';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { ReactTestRenderer } from 'react-test-renderer';
@@ -21,12 +22,10 @@ import {
 import { __getLastAlert, __clearLastAlert } from './stubs/react-native';
 import { routerMock, __resetRouterMock } from './stubs/expo-router';
 import { api } from '../src/api/rest';
-import { useSettingsStore } from '../src/stores/settingsStore';
-import { reportHost, resetHosts, seedSettings } from './testUtils/settingsFixtures';
+import { reportHost, resetHosts, seedSettings, putSettings } from './testUtils/settingsFixtures';
+import { mockClientApi } from './testUtils/mockClientApi';
 
-vi.mock('../src/api/rest', () => ({
-  api: { setPreferences: vi.fn(), setMcpToken: vi.fn(), clearMcpToken: vi.fn() },
-}));
+mockClientApi({ setPreferences: vi.fn(), setMcpToken: vi.fn(), clearMcpToken: vi.fn() });
 
 const playwright: McpServerConfig = {
   name: 'playwright',
@@ -56,9 +55,7 @@ function render(el: React.ReactElement): ReactTestRenderer {
 
 function seed(preferences: Record<string, unknown>): void {
   const data = seedSettings();
-  useSettingsStore.setState({
-    data: { ...data, preferences: { ...data.preferences, ...preferences } },
-  });
+  putSettings({ ...data, preferences: { ...data.preferences, ...preferences } });
 }
 
 const sent = (): Record<string, unknown> | undefined =>
@@ -68,7 +65,7 @@ beforeEach(() => {
   vi.mocked(api.setPreferences)
     .mockReset()
     .mockImplementation(async (p) => ({
-      preferences: { ...useSettingsStore.getState().data!.preferences, ...p },
+      preferences: { ...usePreferencesStore.getState().preferences, ...p },
     }));
   __clearLastAlert();
   __resetRouterMock();
@@ -150,7 +147,7 @@ describe('MCP page', () => {
   });
 
   it('says settings have not loaded, and offers no Add server', () => {
-    useSettingsStore.setState({ data: null });
+    putSettings(null);
     const r = render(<McpPage />);
     expect(queryHost(r.root, byTestId('mcp-add'))).toBeNull();
   });
@@ -248,7 +245,7 @@ describe('MCP server editor', () => {
     expect(textOf(findHost(r.root, byTestId('mcp-editor-unavailable')))).toBe(
       'gone is no longer listed',
     );
-    useSettingsStore.setState({ data: null });
+    putSettings(null);
     r = render(<McpServerEditor name={null} />);
     expect(textOf(findHost(r.root, byTestId('mcp-editor-unavailable')))).toBe(
       'Settings haven’t loaded yet',
@@ -327,7 +324,7 @@ describe('tools for the voice', () => {
   it('saves the server’s token with the form, write-only, by address', async () => {
     vi.mocked(api.setMcpToken).mockResolvedValue({
       version: 2,
-      settings: useSettingsStore.getState().data!.preferences,
+      settings: usePreferencesStore.getState().preferences,
       secrets: { claude: [], codex: [], providerKeys: [], mcpTokens: [home.url] },
       hosts: [],
     } as never);

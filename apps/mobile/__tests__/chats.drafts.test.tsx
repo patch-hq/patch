@@ -12,14 +12,15 @@ import ChatsScreen from '../app/(tabs)/chats';
 import { useChatStore, usePresenceStore, useNewChatDraftStore } from '@patch/client';
 import { routerMock, __resetRouterMock } from './stubs/expo-router';
 import { __clearAllMmkv } from './stubs/mmkv';
+import { mockClientApi } from './testUtils/mockClientApi';
+
+import '../src/stores/composerAttachmentStore';
 
 vi.mock('../src/lib/voiceNote', () => ({
   startVoiceNote: vi.fn(),
   releaseVoiceNoteIfHeld: vi.fn(),
 }));
-vi.mock('../src/api/rest', () => ({
-  api: { listChatFolders: vi.fn().mockResolvedValue({ folders: [] }) },
-}));
+mockClientApi({ listChatFolders: vi.fn().mockResolvedValue({ folders: [] }) });
 
 beforeEach(() => {
   __clearAllMmkv();

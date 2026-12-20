@@ -42,4 +42,5 @@ export const { useComposerAttachmentStore, waitForAttachmentUpload, landedKey } 
 export const webDraftsPlatform: DraftsPlatform = {
   attachments: useComposerAttachmentStore,
   holds: (id) => useDictationSessionStore.getState().session?.target.draftId === id,
+  newChatRoute: (id) => `/chats/new?draft=${encodeURIComponent(id)}`,
 };

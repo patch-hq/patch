@@ -1,6 +1,7 @@
 // Every prompt Patch sends is edited once, in Settings → Prompts; the page for the feature it
 // drives carries a link row to it, Default or Edited, with a one-line preview.
 
+import { usePreferencesStore } from '@patch/client';
 import React from 'react';
 import { act } from 'react-test-renderer';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -24,29 +25,25 @@ import {
 } from './testUtils/render';
 import { api } from '../src/api/rest';
 import { routerMock, __resetRouterMock } from './stubs/expo-router';
-import { useSettingsStore } from '../src/stores/settingsStore';
 import {
   reportHost,
   resetHosts,
   seedSettings,
   settingsFixture,
 } from './testUtils/settingsFixtures';
+import { mockClientApi } from './testUtils/mockClientApi';
 
 const send = vi.fn();
 vi.mock('../src/api/ws', () => ({ getWs: () => ({ send }) }));
-vi.mock('../src/api/rest', () => ({
-  api: {
-    settings: vi.fn(),
-    setPreferences: vi.fn(),
-    models: vi.fn(),
-    managerHome: vi.fn(async () => ({ hostId: null })),
-    getChat: vi.fn(async () => ({ session: null })),
-    getManagerFinished: vi.fn(async () => ({ waiting: 0, sending: 0, lastSent: null })),
-    rotateChat: vi.fn(async () => ({ ok: true })),
-    voiceUsage: vi.fn(async () => null),
-    devices: vi.fn(async () => ({ devices: [] })),
-  },
-}));
+mockClientApi({
+  settings: vi.fn(),
+  setPreferences: vi.fn(),
+  models: vi.fn(),
+  managerHome: vi.fn(async () => ({ hostId: null })),
+  getChat: vi.fn(async () => ({ session: null })),
+  getManagerFinished: vi.fn(async () => ({ waiting: 0, sending: 0, lastSent: null })),
+  rotateChat: vi.fn(async () => ({ ok: true })),
+});
 
 type R = ReturnType<typeof renderRN>;
 const mounted: R[] = [];
@@ -62,7 +59,7 @@ const queryTestId = (r: R, id: string): ReturnType<typeof queryHost> =>
 beforeEach(() => {
   send.mockReset();
   __resetRouterMock();
-  useSettingsStore.getState()._reset();
+  usePreferencesStore.getState()._reset();
   vi.mocked(api.settings).mockReset().mockResolvedValue(settingsFixture());
   vi.mocked(api.setPreferences)
     .mockReset()

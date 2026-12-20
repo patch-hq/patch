@@ -2,10 +2,9 @@
 // row each. Shared settings held on the server and sent to every host; the value is
 // never shown back.
 
-import { usePresenceStore } from '@patch/client';
+import { usePresenceStore, usePreferencesStore } from '@patch/client';
 import React from 'react';
 import { knownProviderKeys, voiceLimitFor } from '@patch/wire';
-import { useSettingsStore } from '../../stores/settingsStore';
 import { SettingsSection } from '../SettingsSection';
 import { NoticeRow } from './hostText';
 import { ProviderKeyRow } from './ProviderKeyRow';
@@ -13,7 +12,7 @@ import { ProviderKeyRow } from './ProviderKeyRow';
 export function ProviderKeys(): React.ReactElement {
   const reachable = usePresenceStore((s) => s.connection) === 'connected';
   const hosts = usePresenceStore((s) => s.hosts);
-  const shared = useSettingsStore((s) => s.data?.shared ?? null);
+  const shared = usePreferencesStore((s) => s.shared);
   const hostInfo = Object.values(hosts).flatMap((h) => (h.host ? [h.host] : []));
   return (
     <SettingsSection title="Keys for voice and speech" testID="providers-keys">

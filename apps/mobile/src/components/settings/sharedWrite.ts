@@ -4,10 +4,10 @@
 // phone settles on the server's answer. A refusal is said in the server's own
 // words. Nothing here needs any particular host to be online.
 
+import { usePreferencesStore } from '@patch/client';
 import type { AccountPreferences, SharedState } from '@patch/client';
 import { Alert } from 'react-native';
 import { type PromptOverridesPatch, problemsByPrompt } from '@patch/wire';
-import { useSettingsStore } from '../../stores/settingsStore';
 
 /** The server's own sentence for a refused change, else the error's. */
 export function problemText(err: unknown): string {
@@ -25,7 +25,7 @@ export async function writeShared(
   call: () => Promise<SharedState>,
 ): Promise<boolean> {
   try {
-    useSettingsStore.getState().applyShared(await call());
+    usePreferencesStore.getState().apply(await call());
     return true;
   } catch (e) {
     Alert.alert(`${what} failed`, problemText(e));
@@ -39,7 +39,7 @@ export async function patchShared(
   patch: Partial<AccountPreferences>,
 ): Promise<boolean> {
   try {
-    await useSettingsStore.getState().updatePreferences(patch);
+    await usePreferencesStore.getState().update(patch);
     return true;
   } catch (e) {
     Alert.alert(`${what} failed`, problemText(e));
@@ -64,7 +64,7 @@ export type PromptSave =
  */
 export async function savePrompts(patch: PromptOverridesPatch): Promise<PromptSave> {
   try {
-    await useSettingsStore.getState().updatePrompts(patch);
+    await usePreferencesStore.getState().updatePrompts(patch);
     return { ok: true };
   } catch (e) {
     const body = (e as { body?: { error?: unknown } } | null)?.body;

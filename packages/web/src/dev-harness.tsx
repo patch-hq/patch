@@ -45,7 +45,6 @@ import { startComponentTaskSync } from './lib/componentTasks.js';
 import { startBackendTaskSync } from './lib/backendTasks.js';
 import { TooltipHost } from './components/TooltipHost.js';
 import { useBatchWatcher } from './lib/batchNotifier.js';
-import { useBatchStore, useBatchView } from './stores/batchStore.js';
 import { useDesktopNavigation } from './lib/desktopNavigation.js';
 import { VoiceBar } from './components/VoiceBar.js';
 import { DictationPopup } from './components/DictationPopup.js';
@@ -70,10 +69,12 @@ import {
   useComposerDraftStore,
   type ChatEventEntry,
   type Connection,
+  useBatchStore,
+  useBatchView,
+  usePreferencesStore,
 } from '@patch/client';
 import { resumeOutbox } from './lib/outbox.js';
 import { useUiStore, SIDEBAR_MINI_WIDTH } from './stores/uiStore.js';
-import { usePreferencesStore } from './stores/preferencesStore.js';
 import { ViewPositionSync } from './components/ViewPositionSync.js';
 import { useBrowserViewStore } from './stores/browserViewStore.js';
 import { useVoiceStore } from './stores/voiceStore.js';
@@ -5146,10 +5147,7 @@ function Harness(): JSX.Element {
   // the folder-roster fetch above rather than surfacing a toast no spec here
   // asserts on.
   useEffect(() => {
-    void usePreferencesStore
-      .getState()
-      .load()
-      .catch(() => {});
+    void usePreferencesStore.getState().load();
   }, []);
   // spec/14 ## Layout → Narrow widths: same auto-collapse/auto-close hook
   // AppShell uses, so the narrow-layout e2e specs exercise the real thing

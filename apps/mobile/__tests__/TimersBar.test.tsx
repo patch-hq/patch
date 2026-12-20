@@ -2,18 +2,19 @@
 // counts down against the clock, holds a paused timer's time, and drives the
 // shared timers request.
 
+import { useTimersStore } from '@patch/client';
 import React from 'react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { act } from 'react-test-renderer';
 import type { Timer } from '@patch/wire';
 import { renderRN, queryHost, findHost, byTestId, textOf, actSync } from './testUtils/render';
 import { TimersBar, clockLeft } from '../src/components/TimersBar';
-import { useTimersStore } from '../src/stores/timersStore';
+import { mockClientApi } from './testUtils/mockClientApi';
 
 const apiMocks = vi.hoisted(() => ({
   timerAction: vi.fn(async (): Promise<unknown> => ({ ok: true, message: '' })),
 }));
-vi.mock('../src/api/rest', () => ({ api: apiMocks }));
+mockClientApi(apiMocks);
 
 const T0 = 1_800_000_000_000;
 const timer = (over: Partial<Timer>): Timer => ({

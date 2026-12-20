@@ -15,6 +15,7 @@
 // that must be mutually exclusive, and only the caller knows about its
 // siblings; owning `open` here would let two lists overlap.
 
+import { anyProviderConnected, usePreferencesStore } from '@patch/client';
 import { useLayoutEffect, useState, type ReactNode, type RefObject, type JSX } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -24,7 +25,6 @@ import {
   type ProviderId,
   errorCopy,
 } from '@patch/wire';
-import { anyProviderConnected, usePreferencesStore } from '../stores/preferencesStore.js';
 import { modelCatalogHostId, useModelCatalog, type ModelOption } from '../lib/models.js';
 import { modelSpentReason, useCredit } from '../lib/credit.js';
 import { ErrorDetail } from './ErrorDetail.js';

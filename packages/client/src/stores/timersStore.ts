@@ -4,10 +4,9 @@
 // time left out of `endsAt` against the clock.
 
 import { create } from 'zustand';
-import type { Timer, TimerRequest } from '@patch/wire';
-import { api } from '../api/rest.js';
-import { useUiStore } from './uiStore.js';
-import { errorCopy } from '@patch/wire';
+import { errorCopy, type Timer, type TimerRequest } from '@patch/wire';
+import { platform } from '../platform.js';
+import { api } from '../rest/endpoints/index.js';
 
 interface TimersState {
   timers: Timer[];
@@ -22,7 +21,7 @@ export const useTimersStore = create<TimersState>((set) => ({
     try {
       await api.timerAction(req);
     } catch (e) {
-      useUiStore.getState().pushError(errorCopy.failed('timer'), { detail: e as Error });
+      platform().toast.error(errorCopy.failed('timer'), { detail: e as Error });
     }
   },
 }));

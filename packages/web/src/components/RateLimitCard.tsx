@@ -11,13 +11,17 @@ import {
   limitCardView,
   type OwedLimit,
 } from '@patch/wire';
-import { type ChatRow, usePresenceStore } from '@patch/client';
-import { usePreferencesStore } from '../stores/preferencesStore.js';
+import {
+  type ChatRow,
+  usePresenceStore,
+  usePreferencesStore,
+  draftLinkedChat,
+  linkedChatError,
+} from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { getActiveWs } from '../api/ws.js';
 import { getModelCatalog, loadModels } from '../lib/models.js';
 import { EXTRA_USAGE_URL, formatReset, formatResetDetail } from '../lib/usage.js';
-import { draftLinkedChat, linkedChatError } from '../lib/linkedChat.js';
 import { openPath } from '../lib/open.js';
 
 const EXTRA_USAGE_URLS: Record<string, string> = {

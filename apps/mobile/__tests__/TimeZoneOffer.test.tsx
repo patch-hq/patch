@@ -2,6 +2,7 @@
 // first surface sets it, a phone somewhere else offers to switch, and "Not now"
 // holds for that zone until the phone moves to another.
 
+import { usePreferencesStore } from '@patch/client';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
@@ -16,26 +17,22 @@ import {
 } from './testUtils/render';
 import { __clearAllMmkv } from './stubs/mmkv';
 import { api } from '../src/api/rest';
-import { useSettingsStore } from '../src/stores/settingsStore';
 import { TimeZoneOffer } from '../src/components/TimeZoneOffer';
 import { AccountPage } from '../src/components/settings/AccountSections';
-import { settingsFixture } from './testUtils/settingsFixtures';
+import { settingsFixture, putSettings } from './testUtils/settingsFixtures';
+import { mockClientApi } from './testUtils/mockClientApi';
 
 let deviceZone = 'Europe/London';
 vi.mock('@patch/wire', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@patch/wire')>()),
   runtimeTimeZone: () => deviceZone,
 }));
-vi.mock('../src/api/rest', () => ({
-  api: { settings: vi.fn(), setPreferences: vi.fn(), me: vi.fn() },
-}));
+mockClientApi({ settings: vi.fn(), setPreferences: vi.fn(), me: vi.fn() });
 vi.mock('../src/api/ws', () => ({ getWs: () => ({ send: vi.fn() }) }));
 
 function account(timezone: string): void {
   const fixture = settingsFixture();
-  useSettingsStore.setState({
-    data: { ...fixture, preferences: { ...fixture.preferences, timezone } },
-  });
+  putSettings({ ...fixture, preferences: { ...fixture.preferences, timezone } });
 }
 const offerNode = (root: Parameters<typeof queryHost>[0]) =>
   queryHost(root, byTestId('timezone-offer'));
@@ -45,7 +42,7 @@ beforeEach(() => {
   vi.mocked(api.setPreferences)
     .mockReset()
     .mockImplementation(async (patch) => ({
-      preferences: { ...useSettingsStore.getState().data!.preferences, ...patch },
+      preferences: { ...usePreferencesStore.getState().preferences, ...patch },
     }));
   vi.mocked(api.me).mockReset().mockRejectedValue(new Error('offline'));
 });

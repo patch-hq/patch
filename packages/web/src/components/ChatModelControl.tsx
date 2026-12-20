@@ -14,16 +14,17 @@ import {
   useModelSwitchStore,
   usePendingConfirm,
   usePresenceStore,
+  usePreferencesStore,
+  draftLinkedChat,
+  linkedChatError,
 } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
-import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { ModelPicker } from './ModelPicker.js';
 import { PopupSelect } from './PopupSelect.js';
 import { usePopupPlacement } from '../lib/popupPlacement.js';
 import { useDismissOnClickOff } from '../lib/dismissOnClickOff.js';
 import { loadModels } from '../lib/models.js';
 import { getActiveWs } from '../api/ws.js';
-import { draftLinkedChat, linkedChatError } from '../lib/linkedChat.js';
 import { openPath } from '../lib/open.js';
 
 export function ChatModelControl({ chatId }: { chatId: string }): JSX.Element | null {

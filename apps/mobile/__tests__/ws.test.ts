@@ -16,6 +16,8 @@ import {
   hostLinkState,
   useChatStore,
   type Connection,
+  usePreferencesStore,
+  useTimersStore,
 } from '@patch/client';
 import { useActiveChatStore } from '../src/stores/activeChatStore';
 import { useBrowserViewStore } from '../src/stores/browserViewStore';
@@ -23,14 +25,12 @@ import { DISCONNECT_GRACE_MS, SERVER_LOST_MS } from '../src/connection/outage';
 import { getWs, resetWs } from '../src/api/ws';
 import { createMobileConnection } from '../src/connection';
 import { saveCredential, clearCredential } from '../src/lib/credential';
-import { useSettingsStore } from '../src/stores/settingsStore';
 import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import { useFolderStore } from '../src/stores/folderStore';
 import { useMemoriesStore } from '../src/stores/memoriesStore';
 import { remoteCallsOf, useVoiceStore } from '../src/stores/voiceStore';
 import { callRecord, clearCalls } from './testUtils/calls';
 import { callSurface } from '../src/lib/callSurface';
-import { useTimersStore } from '../src/stores/timersStore';
 import { useTerminalStore } from '../src/stores/terminalStore';
 import { useUiStore } from '../src/stores/uiStore';
 import { useOutageStore } from '../src/stores/outageStore';
@@ -38,6 +38,7 @@ import { installFakeWebSocket, restoreWebSocket, FakeWebSocket } from './testUti
 import { api } from '../src/api/rest';
 import * as buildInfoModule from '../src/lib/buildInfo';
 import { toastText } from './helpers/errorTitle';
+import { putSettings } from './testUtils/settingsFixtures';
 
 beforeEach(() => {
   installFakeWebSocket();
@@ -792,15 +793,15 @@ describe('message dispatch', () => {
   // spec/03 § Settings — the shared settings arrive in the greeting and after every change.
   it('settings.changed updates the shared settings, and an older one never overwrites a newer', () => {
     const sock = open();
-    useSettingsStore.setState({
-      data: {
+    putSettings(
+      {
         devices: [],
         push: { tokenCount: 0 },
         google: { configured: false, connected: false, scope: null },
         preferences: DEFAULT_SHARED_SETTINGS,
       },
-      error: null,
-    });
+      { error: null },
+    );
     const changed = (version: number, chatNameInterval: number) =>
       JSON.stringify({
         type: 'settings.changed',
@@ -810,10 +811,10 @@ describe('message dispatch', () => {
         hosts: [],
       });
     sock.emitMessage(changed(3, 5));
-    expect(useSettingsStore.getState().data?.preferences.chatNameInterval).toBe(5);
-    expect(useSettingsStore.getState().data?.shared?.version).toBe(3);
+    expect(usePreferencesStore.getState().preferences.chatNameInterval).toBe(5);
+    expect(usePreferencesStore.getState().shared?.version).toBe(3);
     sock.emitMessage(changed(2, 9));
-    expect(useSettingsStore.getState().data?.preferences.chatNameInterval).toBe(5);
+    expect(usePreferencesStore.getState().preferences.chatNameInterval).toBe(5);
   });
 
   // spec/16 § Timers and alarms — every live timer, in the greeting and after each change.

@@ -5,10 +5,9 @@
 import { useState, type JSX } from 'react';
 import { api } from '../api/rest.js';
 import { useUiStore } from '../stores/uiStore.js';
-import { type ChatRow } from '@patch/client';
+import { type ChatRow, formatEvery } from '@patch/client';
 import { DateTimeField } from './DateTimeField.js';
 import { ModalOverlay } from './ModalOverlay.js';
-import { formatEvery } from './WakeBar.js';
 import { errorCopy } from '@patch/wire';
 
 type Wake = NonNullable<ChatRow['pendingWake']>;

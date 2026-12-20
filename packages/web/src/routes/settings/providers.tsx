@@ -13,6 +13,7 @@ import {
   type HostPresence,
   type SharedBackendId,
   type SharedState,
+  usePreferencesStore,
 } from '@patch/client';
 import type { JSX } from 'react';
 import { useMemo } from 'react';
@@ -26,7 +27,6 @@ import {
   type HostAccountSummary,
 } from '@patch/wire';
 import { api } from '../../api/rest.js';
-import { usePreferencesStore } from '../../stores/preferencesStore.js';
 import { ChatGPTSignIn } from '../../components/ChatGPTSignIn.js';
 import { ClaudeSignIn } from '../../components/ClaudeSignIn.js';
 import type { UsageScope } from '../../lib/usage.js';

@@ -112,7 +112,7 @@ describe('Connection dispatch — chat.error', () => {
 
 describe('Connection dispatch — timers.changed', () => {
   it('replaces the timers list with every live timer', async () => {
-    const { useTimersStore } = await import('../stores/timersStore.js');
+    const { useTimersStore } = await import('@patch/client');
     const { ws, fake } = await connectAndOpen();
     const t = { id: 'a1', label: 'tea', kind: 'timer', endsAt: 5, totalMs: 1000, state: 'running' };
     fake.receive({ type: 'timers.changed', timers: [t] });

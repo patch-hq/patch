@@ -1,6 +1,7 @@
 // Taking the user to where a dictation's words are going — the pill's tap
 // (spec/07 § Dictation into the composer — When the input is off screen).
 
+import { draftsPlatform } from '@patch/client';
 import type { Href } from 'expo-router';
 import type { DictationTarget } from './dictationSession';
 import { revealComposer } from './dictationWords';
@@ -8,7 +9,7 @@ import { revealComposer } from './dictationWords';
 /** The screen holding the input a dictation started in. */
 export function dictationTargetRoute(target: DictationTarget): string {
   return target.draft
-    ? `/new-chat?draftId=${encodeURIComponent(target.key)}`
+    ? draftsPlatform().newChatRoute(target.key)
     : `/chats/${encodeURIComponent(target.key)}`;
 }
 

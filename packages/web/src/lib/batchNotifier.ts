@@ -6,8 +6,8 @@
 // — plus `showBatch()`, the "take me there" both the sidebar's `Batch` option
 // and a clicked notification use.
 
+import { useBatchStore } from '@patch/client';
 import { useEffect } from 'react';
-import { useBatchStore } from '../stores/batchStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 
 /** How often (ms) the watcher polls the server for the live batch state. */

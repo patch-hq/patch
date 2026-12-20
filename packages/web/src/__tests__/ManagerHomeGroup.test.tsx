@@ -2,6 +2,7 @@
 // Manager's home host, and changing it is a visible handover — the draft is
 // shown, editable, before anything moves.
 
+import { usePreferencesStore } from '@patch/client';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -9,7 +10,6 @@ import { ManagerHomeGroup } from '../routes/settings/ManagerHomeGroup.js';
 import { ErrorToasts } from '../components/ErrorToasts.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { reportHost, clearHosts } from './presenceHelpers.js';
-import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 
 let home: string | null;

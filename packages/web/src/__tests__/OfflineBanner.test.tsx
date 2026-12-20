@@ -4,9 +4,8 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { OfflineBanner } from '../components/OfflineBanner.js';
-import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { useUiStore } from '../stores/uiStore.js';
-import { useMigrationStore, usePresenceStore } from '@patch/client';
+import { useMigrationStore, usePresenceStore, usePreferencesStore } from '@patch/client';
 
 describe('OfflineBanner', () => {
   beforeEach(() => {

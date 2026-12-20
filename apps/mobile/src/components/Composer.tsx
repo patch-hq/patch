@@ -7,7 +7,6 @@
 // that auto-sends as a new turn. Send and mic are daemon-dependent: when the
 // link is down they render disabled with a reason that names the cause.
 
-import { isAskOutstanding } from '../lib/askDone';
 import React from 'react';
 import { View, type TextInputInstance } from 'react-native';
 import { HookBlockSheet } from './HookBlockSheet';
@@ -33,8 +32,13 @@ import { startDictationMode } from '../lib/dictationMode';
 import { joinQuotes } from '../lib/composerQuotes';
 import { deriveChatTitle } from '../lib/labels';
 import { space, useTheme } from '../lib/theme';
-import { isRunning, useChatStore, useLinkWait } from '@patch/client';
-import { useExperimental } from '../stores/settingsStore';
+import {
+  isRunning,
+  useChatStore,
+  useLinkWait,
+  isAskOutstanding,
+  useExperimental,
+} from '@patch/client';
 
 export type { NewChatSetup } from './composer/useChatSettings';
 

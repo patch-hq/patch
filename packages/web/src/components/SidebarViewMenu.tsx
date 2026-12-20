@@ -2,10 +2,9 @@
 // or Batch. Each option sets exactly one of the three underlying pieces of state
 // (lib/sidebarView.ts), so two filters can never stack.
 
+import { useBatchStore, useBatchView, useExperimental } from '@patch/client';
 import type { JSX } from 'react';
 import { ChevronDown } from 'lucide-react';
-import { useBatchStore, useBatchView } from '../stores/batchStore.js';
-import { useExperimental } from '../stores/preferencesStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { useAnchoredMenu } from '../lib/useAnchoredMenu.js';
 import {

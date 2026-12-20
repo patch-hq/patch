@@ -3,7 +3,6 @@ import { render, screen, fireEvent, cleanup, act } from '@testing-library/react'
 import type { JSX } from 'react';
 import { openPath } from '../lib/open.js';
 import { ToolsPanel } from '../components/ToolsPanel.js';
-import { usePreferencesStore, DEFAULT_PREFERENCES } from '../stores/preferencesStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { TOOL_GROUPS, patchToolId as groupToolId } from '@patch/wire';
 import {
@@ -11,8 +10,10 @@ import {
   useChatStore,
   usePresenceStore,
   useToolsStore,
+  usePreferencesStore,
+  DEFAULT_PREFERENCES,
+  useBatchStore,
 } from '@patch/client';
-import { useBatchStore } from '../stores/batchStore.js';
 import { SidebarViewMenu } from '../components/SidebarViewMenu.js';
 import { TOOL_CATALOG, describeTool, patchToolId, PATCH_MCP_PREFIX } from '../lib/toolsCatalog.js';
 import { EXPERIMENTAL_ON } from './experimentalOn.js';

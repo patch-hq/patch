@@ -1,8 +1,8 @@
+import { useExperimental } from '@patch/client';
 import type { JSX } from 'react';
 import { Check, ChevronDown } from 'lucide-react';
 import { useAnchoredMenu } from '../../lib/useAnchoredMenu.js';
 import { CHAT_SORTS, SIDEBAR_GROUPINGS, effectiveGrouping } from '../../lib/chatGroups.js';
-import { useExperimental } from '../../stores/preferencesStore.js';
 import { useUiStore } from '../../stores/uiStore.js';
 
 function Group<T extends string>({

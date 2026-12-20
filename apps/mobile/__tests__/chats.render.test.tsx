@@ -27,7 +27,7 @@ import {
   actSync,
 } from './testUtils/render';
 import ChatsScreen from '../app/(tabs)/chats';
-import { useChatStore, usePresenceStore } from '@patch/client';
+import { useChatStore, usePresenceStore, usePreferencesStore } from '@patch/client';
 import { useActiveChatStore } from '../src/stores/activeChatStore';
 import { routerMock, __resetRouterMock, __setLocalSearchParams } from './stubs/expo-router';
 import { useUiStore } from '../src/stores/uiStore';
@@ -35,7 +35,6 @@ import { __clearAllMmkv } from './stubs/mmkv';
 import { lightColors } from '../src/lib/theme';
 import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import { seedSettings } from './testUtils/settingsFixtures';
-import { useSettingsStore } from '../src/stores/settingsStore';
 import { EXPERIMENTAL_ON } from './testUtils/experimentalOn';
 
 const { startVoiceNoteSpy, releaseVoiceNoteIfHeldSpy } = vi.hoisted(() => ({
@@ -138,7 +137,7 @@ describe('ChatsScreen — header', () => {
 
 describe('ChatsScreen — ManagerRow', () => {
   it('has no Manager row while experimental features are off', () => {
-    useSettingsStore.getState()._reset();
+    usePreferencesStore.getState()._reset();
     useChatStore.getState().hydrate([
       {
         chatId: 'thread_manager',

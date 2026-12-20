@@ -2,9 +2,9 @@
 // agent asked. The host clears the ask and tells the agent; a snoozed chat drops back into its snooze.
 
 import { threadRowState, errorCopy } from '@patch/wire';
-import { api } from '../api/rest.js';
-import { useUiStore } from '../stores/uiStore.js';
-import { type ChatRow } from '@patch/client';
+import type { ChatRow } from '../chat/index.js';
+import { platform } from '../platform.js';
+import { api } from '../rest/endpoints/index.js';
 
 /** Whether the chat has a declared action request outstanding. */
 export function isAskOutstanding(row: ChatRow | undefined): boolean {
@@ -14,15 +14,11 @@ export function isAskOutstanding(row: ChatRow | undefined): boolean {
 export function pressAskReject(chatId: string): void {
   void api
     .askReject(chatId)
-    .catch((e: Error) =>
-      useUiStore.getState().pushError(errorCopy.failed('reject'), { detail: e }),
-    );
+    .catch((e: Error) => platform().toast.error(errorCopy.failed('reject'), { detail: e }));
 }
 
 export function pressAskDone(chatId: string): void {
   void api
     .askDone(chatId)
-    .catch((e: Error) =>
-      useUiStore.getState().pushError(errorCopy.failed('mark done'), { detail: e }),
-    );
+    .catch((e: Error) => platform().toast.error(errorCopy.failed('mark done'), { detail: e }));
 }

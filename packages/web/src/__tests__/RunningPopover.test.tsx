@@ -6,9 +6,13 @@ import { render, screen, cleanup, fireEvent, act } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { RunningPopover, type RunningScope } from '../components/chips/RunningPopover.js';
 import { RunningProblemsBanner } from '../components/RunningProblemsBanner.js';
-import { useBrowserHandoffStore, useChatStore } from '@patch/client';
+import {
+  useBrowserHandoffStore,
+  useChatStore,
+  usePreferencesStore,
+  DEFAULT_PREFERENCES,
+} from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
-import { usePreferencesStore, DEFAULT_PREFERENCES } from '../stores/preferencesStore.js';
 import { useTerminalStore } from '../stores/terminalStore.js';
 import { setActiveWs } from '../api/ws.js';
 

@@ -1,4 +1,4 @@
-import { usePreferencesStore } from '../../../stores/preferencesStore.js';
+import { usePreferencesStore } from '@patch/client';
 import { isJunkFolder, isReservedSpecialThread } from '@patch/wire';
 
 /** Sentinel group value for the Group picker's "New group…" option. */

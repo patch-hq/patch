@@ -1,7 +1,7 @@
 // The snooze sheet's rows at the account's morning and evening hours (Settings → Chats).
 
+import { usePreferencesStore } from '@patch/client';
 import { errorCopy, snoozeChoices, type SnoozeChoice } from '@patch/wire';
-import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 
 export function currentChoices(): SnoozeChoice[] {

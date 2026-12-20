@@ -9,12 +9,17 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { Sidebar } from '../components/Sidebar.js';
-import { usePreferencesStore, DEFAULT_PREFERENCES } from '../stores/preferencesStore.js';
-import { type ChatRow, useChatStore, usePresenceStore } from '@patch/client';
+import {
+  type ChatRow,
+  useChatStore,
+  usePresenceStore,
+  usePreferencesStore,
+  DEFAULT_PREFERENCES,
+  useBatchStore,
+} from '@patch/client';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
-import { useBatchStore } from '../stores/batchStore.js';
-import { api } from '../api/rest.js';
+import { api } from '@patch/client';
 import { EXPERIMENTAL_ON } from './experimentalOn.js';
 
 function seedChat(chatId: string, name: string): void {

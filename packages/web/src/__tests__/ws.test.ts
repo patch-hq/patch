@@ -16,6 +16,7 @@ import {
   forgetFramesSaid,
   useChatStore,
   type Connection,
+  usePreferencesStore,
 } from '@patch/client';
 import { setActiveWs, getActiveWs } from '../api/ws.js';
 import { serverWsUrl } from '../lib/serverOrigin.js';
@@ -27,7 +28,6 @@ const __resetWireMismatchReloadForTests = (): void => {
 };
 import { CLOSE_CLIENT_TOO_OLD, CLIENT_TOO_OLD_REASON } from '@patch/wire';
 import { useUiStore } from '../stores/uiStore.js';
-import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { useWebUpdateStore } from '../stores/webUpdateStore.js';
 import { useTerminalStore } from '../stores/terminalStore.js';
 import { useHostSearchStore } from '../stores/hostSearchStore.js';

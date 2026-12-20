@@ -9,7 +9,7 @@ import { SPECIAL_THREAD_IDS, modelHasCapability, errorCopy, stopWarning } from '
 import { ContinuationDivider } from '../components/ContinuationDivider.js';
 import { ModelSwitchRule } from '../components/ModelSwitchRule.js';
 import { isHostAway } from '@patch/wire';
-import { type Connection, useChatStore } from '@patch/client';
+import { type Connection, useChatStore, isAskOutstanding } from '@patch/client';
 import { ChatBar } from '../components/ChatBar.js';
 import { SubscribedRows } from '../chat/SubscribedRows.js';
 import { RateLimitCard } from '../components/RateLimitCard.js';
@@ -46,7 +46,6 @@ import { ScreenControlBar } from '../components/ScreenControlBar.js';
 import { SignInCard } from '../components/SignInCard.js';
 import { ChatDecisionCards } from '../components/DecisionCards.js';
 import { NeedsYouBar } from '../components/NeedsYouBar.js';
-import { isAskOutstanding } from '../lib/askDone.js';
 import { useReadAloudOfFresh } from '../chat/useReadAloudOfFresh.js';
 import { useChatOpen } from '../chat/useChatOpen.js';
 import { useChatActions } from '../chat/useChatActions.js';

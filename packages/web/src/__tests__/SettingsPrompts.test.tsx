@@ -1,4 +1,4 @@
-import { usePresenceStore } from '@patch/client';
+import { usePresenceStore, usePreferencesStore } from '@patch/client';
 import { useLayoutStore } from '../stores/layoutStore.js';
 // Every prompt Patch sends is previewed on the page for the feature it drives, with a link to its
 // entry in Settings → Prompts, where it is edited (PromptsPage.test.tsx).
@@ -16,7 +16,6 @@ import {
   DEFAULT_WATCH_CHECK_IN_PROMPT,
 } from '@patch/wire';
 import { DEFAULT_JOB_AUTONOMY_PROMPT } from '@patch/wire/jobs';
-import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { setActiveWs } from '../api/ws.js';
 import {
   makeFetch,

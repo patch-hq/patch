@@ -1,12 +1,12 @@
 // TimersBar — the timers Patch keeps, counted down from the server's clock and
 // driven back through the shared timers request.
 
+import { useTimersStore } from '@patch/client';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import type { Timer } from '@patch/wire';
 import { TimersBar, clockLeft } from '../components/TimersBar.js';
-import { useTimersStore } from '../stores/timersStore.js';
-import { api } from '../api/rest.js';
+import { api } from '@patch/client';
 
 vi.mock('../lib/alarmSound.js', () => ({ startAlarm: vi.fn(() => vi.fn()) }));
 import { startAlarm } from '../lib/alarmSound.js';

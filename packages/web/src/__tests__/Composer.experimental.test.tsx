@@ -1,11 +1,10 @@
 // Dictation and calls are experimental: the mic and call buttons only appear
 // while Settings → Experimental features is on.
-import { usePresenceStore } from '@patch/client';
+import { usePresenceStore, usePreferencesStore, DEFAULT_PREFERENCES } from '@patch/client';
 import { describe, it, expect, beforeEach } from 'vitest';
 import { screen } from '@testing-library/react';
 import { render } from './renderWithRouter.js';
 import { Composer } from '../components/Composer.js';
-import { usePreferencesStore, DEFAULT_PREFERENCES } from '../stores/preferencesStore.js';
 import { reportAccount } from './presenceHelpers.js';
 import { EXPERIMENTAL_ON } from './experimentalOn.js';
 

@@ -4,6 +4,7 @@
 // its text saved or deleted through the server, read again when it says
 // memories changed (spec/02 § Memories).
 
+import { usePreferencesStore } from '@patch/client';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { ReactTestRenderer } from 'react-test-renderer';
@@ -26,21 +27,19 @@ import {
 import { __getLastAlert, __clearLastAlert } from './stubs/react-native';
 import { routerMock, __resetRouterMock } from './stubs/expo-router';
 import { resetHosts, seedSettings } from './testUtils/settingsFixtures';
-import { useSettingsStore } from '../src/stores/settingsStore';
 import { useMemoriesStore } from '../src/stores/memoriesStore';
 import { api } from '../src/api/rest';
+import { mockClientApi } from './testUtils/mockClientApi';
 
-vi.mock('../src/api/rest', () => ({
-  api: {
-    setPreferences: vi.fn(async (patch: Record<string, unknown>) => ({
-      preferences: { ...DEFAULT_SHARED_SETTINGS, ...patch },
-    })),
-    memories: vi.fn(),
-    memory: vi.fn(),
-    editMemory: vi.fn(),
-    deleteMemory: vi.fn(),
-  },
-}));
+mockClientApi({
+  setPreferences: vi.fn(async (patch: Record<string, unknown>) => ({
+    preferences: { ...DEFAULT_SHARED_SETTINGS, ...patch },
+  })),
+  memories: vi.fn(),
+  memory: vi.fn(),
+  editMemory: vi.fn(),
+  deleteMemory: vi.fn(),
+});
 
 const PORTFOLIO = 'github.com/tom/portfolio';
 const PATCH = 'github.com/tom/patch';
@@ -134,7 +133,7 @@ describe('Memories page', () => {
   });
 
   it('says so while settings have not loaded', async () => {
-    useSettingsStore.getState()._reset();
+    usePreferencesStore.getState()._reset();
     const r = await render(<MemoriesPage />);
     expect(queryHost(r.root, byTestId('harness-memory-enabled'))).toBeNull();
     expect(textOf(r.root)).toContain('Settings haven’t loaded yet');

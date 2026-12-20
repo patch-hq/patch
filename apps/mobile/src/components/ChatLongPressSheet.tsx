@@ -42,14 +42,19 @@ import {
   errorCopy,
   snoozeUntilDone as snoozeUntilDoneWith,
 } from '@patch/wire';
-import { type ChatRow as ChatRowT, isHidden, isSnoozed, useChatStore } from '@patch/client';
+import {
+  type ChatRow as ChatRowT,
+  isHidden,
+  isSnoozed,
+  useChatStore,
+  useExperimental,
+} from '@patch/client';
 import { useUiStore } from '../stores/uiStore';
 import { startVoiceNote } from '../lib/voiceNote';
 import { deriveChatTitle } from '../lib/labels';
 import { snoozeDeps } from '../lib/snoozeApply';
 import { showSnoozeSheet } from './SnoozeSheet';
 import { showTaskSheet } from './TaskSheets';
-import { useExperimental } from '../stores/settingsStore';
 import { api } from '../api/rest';
 import { confirmArchive } from '../lib/confirmArchive';
 import { showGoalEditor } from './goal/GoalEditorSheet';

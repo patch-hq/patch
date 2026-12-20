@@ -4,6 +4,7 @@
 // shared settings, so it reaches every host from the next turn. Each prompt has an anchor
 // (`?prompt=<id>`), which the feature pages, chat notes and goal rows link to.
 
+import { usePreferencesStore } from '@patch/client';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { JSX } from 'react';
 import {
@@ -21,7 +22,6 @@ import {
   wordDiff,
   type PromptRowModel,
 } from '@patch/wire';
-import { usePreferencesStore } from '../../stores/preferencesStore.js';
 import { isSubmitChord } from '../../lib/submitChord.js';
 import { shortcutLabel } from '../../lib/shortcuts.js';
 import { savePrompts } from './sharedWrite.js';

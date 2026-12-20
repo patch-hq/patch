@@ -4,11 +4,11 @@
 // control on the right. Every page composes these so a control reads the same
 // wherever it appears — one button shape, one row, one field, one error line.
 
+import { usePreferencesStore } from '@patch/client';
 import type { SettingsResponse } from '@patch/client';
 import React from 'react';
 import { ActivityIndicator, Pressable, Switch, Text, TextInput, View } from 'react-native';
 import { fonts, radii, space, textMin, typography, useTheme } from '../../lib/theme';
-import { useSettingsStore } from '../../stores/settingsStore';
 import { Separator, separated } from '../ui/Group';
 import { Row } from '../ui/Row';
 
@@ -476,16 +476,18 @@ export function WithSettings({
   children: (data: SettingsResponse) => React.ReactNode;
 }): React.ReactElement {
   const colors = useTheme();
-  const data = useSettingsStore((s) => s.data);
-  const error = useSettingsStore((s) => s.error);
-  if (data) return <>{children(data)}</>;
+  const preferences = usePreferencesStore((s) => s.preferences);
+  const shared = usePreferencesStore((s) => s.shared);
+  const details = usePreferencesStore((s) => s.details);
+  const error = usePreferencesStore((s) => s.error);
+  if (details) return <>{children({ ...details, preferences, ...(shared ? { shared } : {}) })}</>;
   if (error) {
     return (
       <View style={{ padding: space.md }}>
         <ErrorLine
           testID={`${testID}-error`}
           message={`Couldn’t load settings: ${error}`}
-          onRetry={() => void useSettingsStore.getState().load()}
+          onRetry={() => void usePreferencesStore.getState().load()}
         />
       </View>
     );

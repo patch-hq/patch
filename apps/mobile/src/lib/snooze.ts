@@ -25,21 +25,3 @@ export function parseCustomSnooze(text: string, now: number = Date.now()): numbe
 export function formatWakeTimeCompact(at: number): string {
   return isSnoozeUntilComplete(at) ? formatWakeAt(at) : compactTime(at);
 }
-
-/**
- * Humanise the wait until `fireAt`. Coarse-to-fine so the bar reads naturally
- * at any horizon: `3h 4m`, `9m`, `2m 5s`, `45s`. Seconds are shown only under
- * an hour, and a wake whose time has passed but whose turn hasn't landed yet
- * reads `now` rather than a negative or a stale number.
- */
-export function formatWakeCountdown(msRemaining: number): string {
-  if (msRemaining <= 0) return 'now';
-  const totalSec = Math.ceil(msRemaining / 1000);
-  const h = Math.floor(totalSec / 3600);
-  const m = Math.floor((totalSec % 3600) / 60);
-  const s = totalSec % 60;
-  if (h > 0) return `in ${h}h ${m}m`;
-  if (m > 0 && s > 0) return `in ${m}m ${s}s`;
-  if (m > 0) return `in ${m}m`;
-  return `in ${s}s`;
-}

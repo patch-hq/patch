@@ -2,10 +2,10 @@
 // the shell (spec/16 § Timers and alarms). Each counts down against the clock
 // from `endsAt`; a ringing one sounds until it is stopped.
 
+import { useTimersStore } from '@patch/client';
 import { useEffect, useState, type JSX } from 'react';
 import { Pause, Play, X } from 'lucide-react';
 import type { Timer } from '@patch/wire';
-import { useTimersStore } from '../stores/timersStore.js';
 import { startAlarm } from '../lib/alarmSound.js';
 import { getDesktopBridge } from '../lib/desktopBridge.js';
 

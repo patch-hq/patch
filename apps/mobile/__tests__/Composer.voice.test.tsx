@@ -18,7 +18,7 @@ import React from 'react';
 import { Pressable as RNPressable } from 'react-native';
 import type { ReactTestInstance } from 'react-test-renderer';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { seedDictation } from './testUtils/settingsFixtures';
+import { seedDictation, putSettings, settingsFixture } from './testUtils/settingsFixtures';
 import {
   findHost,
   byLabel,
@@ -38,10 +38,9 @@ import {
   useChatStore,
   usePresenceStore,
   useComposerDraftStore,
-  type SettingsResponse,
+  usePreferencesStore,
 } from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
-import { useSettingsStore } from '../src/stores/settingsStore';
 import { api } from '../src/api/rest';
 import { useComposerAttachmentStore } from '../src/stores/composerAttachmentStore';
 import { captureSends } from './testUtils/outbox';
@@ -58,33 +57,32 @@ vi.mock('../src/lib/hookCheck', async (orig) => ({
 
 // Step 3 of 3 (spec/14 & spec/15 § Composer → Attachments) — attaching now
 // uploads straight away, so `uploadAttachment` needs a real resolved value.
-vi.mock('../src/api/rest', () => ({
-  api: {
-    skills: vi.fn().mockResolvedValue({ skills: [] }),
-    voiceTranscribe: vi.fn(),
-    uploadAttachment: vi
-      .fn()
-      .mockImplementation((chatId: string, f: { name: string; mimeType: string }) =>
-        Promise.resolve({
-          ok: true,
-          ref: {
-            id: `id-${f.name}`,
-            name: f.name,
-            mimeType: f.mimeType,
-            kind: f.mimeType.startsWith('image/') ? 'image' : 'file',
-            url: `/api/chats/${chatId}/attachment/id-${f.name}`,
-          },
-        }),
-      ),
-    detachAttachments: vi.fn().mockResolvedValue({ ok: true }),
-    deleteAttachment: vi.fn().mockResolvedValue({ ok: true }),
-  },
-}));
+mockClientApi({
+  skills: vi.fn().mockResolvedValue({ skills: [] }),
+  voiceTranscribe: vi.fn(),
+  uploadAttachment: vi
+    .fn()
+    .mockImplementation((chatId: string, f: { name: string; mimeType: string }) =>
+      Promise.resolve({
+        ok: true,
+        ref: {
+          id: `id-${f.name}`,
+          name: f.name,
+          mimeType: f.mimeType,
+          kind: f.mimeType.startsWith('image/') ? 'image' : 'file',
+          url: `/api/chats/${chatId}/attachment/id-${f.name}`,
+        },
+      }),
+    ),
+  detachAttachments: vi.fn().mockResolvedValue({ ok: true }),
+  deleteAttachment: vi.fn().mockResolvedValue({ ok: true }),
+});
 
 import { Composer } from '../src/components/Composer';
 import { useDictationSessionStore } from '../src/lib/dictationSession';
 import { toastText } from './helpers/errorTitle';
 import { EXPERIMENTAL_ON } from './testUtils/experimentalOn';
+import { mockClientApi } from './testUtils/mockClientApi';
 
 let submitSpy: ReturnType<typeof vi.spyOn>;
 
@@ -405,32 +403,32 @@ describe('Composer — send while dictating', () => {
 // open and each quiet-gap utterance is sent as its own message.
 describe('Composer — dictation mode (long-press the mic)', () => {
   beforeEach(() => {
-    useSettingsStore.setState({
-      data: {
-        preferences: {
-          dictationPauseSeconds: 5,
-          dictationTurnDetection: true,
-          ...EXPERIMENTAL_ON,
-        },
-      } as unknown as SettingsResponse,
-      error: null,
+    const base = settingsFixture();
+    putSettings({
+      ...base,
+      preferences: {
+        ...base.preferences,
+        dictationPauseSeconds: 5,
+        dictationTurnDetection: true,
+        ...EXPERIMENTAL_ON,
+      },
     });
   });
-  const realLoad = useSettingsStore.getState().load;
+  const realLoad = usePreferencesStore.getState().load;
   afterEach(() => {
-    useSettingsStore.setState({ data: null, error: null, load: realLoad });
+    putSettings(null, { error: null, load: realLoad });
   });
 
   it('loads the settings first when they have not arrived yet, and says so if they cannot', async () => {
     const { factory } = makeModeFactory();
     const load = vi.fn(async () => {
-      useSettingsStore.setState({ error: 'offline' });
+      usePreferencesStore.setState({ error: 'offline' });
     });
     const r = renderRN(<Composer chatId="c1" folder="work" dictationModeFactory={factory} />);
     // The mic only shows once settings say experimental features are on, so
     // grab its handler, then lose the settings before pressing.
     const longPress = mic(r)['onLongPress']!;
-    useSettingsStore.setState({ data: null, error: null, load });
+    putSettings(null, { error: null, load });
     await actAsync(() => {
       longPress();
     });

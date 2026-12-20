@@ -17,13 +17,12 @@ import { startMeeting } from '../lib/meetingControl.js';
 import { openRef } from '../lib/open.js';
 import { useWholeChatDrop } from '../lib/wholeChatDrop.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
-import { useExperimental } from '../stores/preferencesStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { SetupRow } from './newchat/SetupRow.js';
 import { useFolderChoice } from './newchat/useFolderChoice.js';
 import { useModelChoice } from './newchat/useModelChoice.js';
 import { useNewChatSend } from './newchat/useNewChatSend.js';
-import { useNewChatDraftStore } from '@patch/client';
+import { useNewChatDraftStore, useExperimental } from '@patch/client';
 
 const HEAD_ICON = 18;
 

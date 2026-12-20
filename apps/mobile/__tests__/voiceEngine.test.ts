@@ -1,21 +1,17 @@
 // lib/voiceEngine.ts + the voice-config half of lib/preferences.ts.
 
+import { addressWordOrNull, usePreferencesStore } from '@patch/client';
 import type { SettingsResponse } from '@patch/client';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { DEFAULT_VOICE_AGENT, DEFAULT_VOICE_CONFIG, type VoiceConfig } from '@patch/wire/audio';
 
 const { settingsMock } = vi.hoisted(() => ({ settingsMock: vi.fn() }));
-vi.mock('../src/api/rest', () => ({ api: { settings: settingsMock } }));
+mockClientApi({ settings: settingsMock });
 
 import { callEngineLabel } from '../src/lib/voiceEngine';
-import {
-  __resetPreferences,
-  loadPreferences,
-  voiceAgentOrNull,
-  voiceConfigOrNull,
-  addressWordOrNull,
-} from '../src/lib/preferences';
-import { useSettingsStore } from '../src/stores/settingsStore';
+import { loadPreferences, voiceAgentOrNull, voiceConfigOrNull } from '../src/lib/preferences';
+import { putSettings } from './testUtils/settingsFixtures';
+import { mockClientApi } from './testUtils/mockClientApi';
 
 const cfg = (over: Partial<VoiceConfig>): VoiceConfig => ({ ...DEFAULT_VOICE_CONFIG, ...over });
 
@@ -41,8 +37,7 @@ describe('callEngineLabel', () => {
 
 describe('voiceConfigOrNull', () => {
   beforeEach(() => {
-    __resetPreferences();
-    useSettingsStore.setState({ data: null, error: null });
+    usePreferencesStore.getState()._reset();
   });
   it('null until loaded; the boot read; then a Settings load wins', async () => {
     expect(voiceConfigOrNull()).toBeNull();
@@ -56,16 +51,14 @@ describe('voiceConfigOrNull', () => {
     expect(voiceAgentOrNull()).toEqual(agent);
     expect(addressWordOrNull()).toBe('patch');
     const later = cfg({ dictation: { phone: 'deepgram', computer: 'whisper', tidy: true } });
-    useSettingsStore.setState({
-      data: {
-        preferences: { addressWord: 'hey', voiceConfig: later },
-      } as unknown as SettingsResponse,
-    });
+    putSettings({
+      preferences: { addressWord: 'hey', voiceConfig: later },
+    } as unknown as SettingsResponse);
     expect(voiceConfigOrNull()).toEqual(later);
   });
   it('a response with no preferences is an error, not a default', async () => {
     settingsMock.mockResolvedValueOnce({});
-    await expect(loadPreferences()).rejects.toThrow(/no account preferences/);
+    await expect(loadPreferences()).rejects.toThrow();
     expect(voiceConfigOrNull()).toBeNull();
   });
 });

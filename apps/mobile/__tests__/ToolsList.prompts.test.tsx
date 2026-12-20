@@ -2,11 +2,11 @@
 // model reads is edited in Settings → Prompts with its parameters, so the tool row links there,
 // and says when it has been edited.
 
+import { usePreferencesStore } from '@patch/client';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { PROMPT_CATALOGUE } from '@patch/wire';
 import { ToolsList } from '../src/components/ToolsList';
-import { useSettingsStore } from '../src/stores/settingsStore';
 import { renderRN, findHost, queryHost, byTestId, actAsync } from './testUtils/render';
 import { routerMock, __resetRouterMock } from './stubs/expo-router';
 import { seedSettings, settingsFixture } from './testUtils/settingsFixtures';
@@ -19,7 +19,7 @@ const query = (r: ReturnType<typeof renderRN>, id: string) => queryHost(r.root, 
 
 beforeEach(() => {
   __resetRouterMock();
-  useSettingsStore.getState()._reset();
+  usePreferencesStore.getState()._reset();
   seedSettings();
 });
 

@@ -1,15 +1,15 @@
-// batchStore — spec/15 § Batch view. The batch itself is server-owned
-// (`BatchStore` on the server, `GET /api/batch`) — the same account-wide
-// batch web's own sidebar shows, not a device-local one. This store is a
-// thin polling mirror of that REST resource, plus the local "start picker
-// open" flag (`mode`).
+// The batch (spec/14 § Batch mode). The batch itself is server-owned (`BatchStore` on the server,
+// `GET /api/batch`) and account-wide: this store is a thin polling mirror of that REST resource,
+// plus the local "start picker open" flag (`mode`). It computes nothing; the server decides when
+// to check in and suppresses the per-chat doorbell for a member (spec/09 § Chat completion).
 
-import type { BatchCheckInChoice, BatchRecord, BatchResponse } from '@patch/client';
 import { create } from 'zustand';
-import { useExperimental } from './settingsStore';
-import { api } from '../api/rest';
+import { api } from '../rest/endpoints/index.js';
+import type { BatchCheckInChoice, BatchRecord, BatchResponse } from '../rest/endpoints/glance.js';
+import { useExperimental } from './preferencesStore.js';
 
-type BatchMode = 'regular' | 'batch';
+/** `batch` is the start picker the view dropdown opens; a running batch needs no mode (see `useBatchView`). */
+export type BatchMode = 'regular' | 'batch';
 
 interface BatchState {
   mode: BatchMode;
@@ -99,7 +99,7 @@ export const useBatchStore = create<BatchState>((set, get) => {
   };
 });
 
-/** Whether the Chats tab shows the batch view: always while one runs, else only when the dropdown opened the start picker. */
+/** Whether the surface shows the batch view: always while one runs, else only when the dropdown opened the start picker. */
 export function useBatchView(): { running: boolean; shown: boolean } {
   const enabled = useExperimental('experimentalBatch');
   const running = useBatchStore((s) => s.batch !== null) && enabled;

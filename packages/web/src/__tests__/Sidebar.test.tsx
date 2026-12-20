@@ -12,9 +12,14 @@ import { chat } from './layoutFixtures.js';
 import { Sidebar } from '../components/Sidebar.js';
 import { SnoozeSheet } from '../components/SnoozeSheet.js';
 import { ConfirmModal } from '../components/ConfirmModal.js';
-import { usePreferencesStore, DEFAULT_PREFERENCES } from '../stores/preferencesStore.js';
-import { type ChatRow, useChatStore, usePresenceStore } from '@patch/client';
-import { useBatchStore } from '../stores/batchStore.js';
+import {
+  type ChatRow,
+  useChatStore,
+  usePresenceStore,
+  usePreferencesStore,
+  DEFAULT_PREFERENCES,
+  useBatchStore,
+} from '@patch/client';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { api, ApiError } from '../api/rest.js';

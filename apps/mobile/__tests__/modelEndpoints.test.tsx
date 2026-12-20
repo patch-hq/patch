@@ -3,7 +3,7 @@
 // shared setting written through the settings store; a key goes on its own
 // write-only route and never into the settings.
 
-import { usePresenceStore } from '@patch/client';
+import { usePresenceStore, usePreferencesStore } from '@patch/client';
 import React from 'react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { act, type ReactTestRenderer } from 'react-test-renderer';
@@ -17,15 +17,12 @@ import {
   flush,
 } from './testUtils/render';
 import { ModelEndpoints } from '../src/components/settings/ModelEndpoints';
-import { useSettingsStore } from '../src/stores/settingsStore';
 import { api } from '../src/api/rest';
-import { resetHosts, seedSettings } from './testUtils/settingsFixtures';
+import { resetHosts, seedSettings, putSettings } from './testUtils/settingsFixtures';
+import { mockClientApi } from './testUtils/mockClientApi';
 
 vi.mock('../src/api/ws', () => ({ getWs: () => ({ send: vi.fn() }) }));
-vi.mock('../src/api/rest', () => ({
-  ApiError: class extends Error {},
-  api: { setEndpointKey: vi.fn() },
-}));
+mockClientApi({ setEndpointKey: vi.fn() });
 
 const URL_ = 'http://127.0.0.1:11434/v1';
 const mounted: ReactTestRenderer[] = [];
@@ -49,8 +46,8 @@ describe('mobile Settings → Providers → Your own models', () => {
   it('adds a Claude Code endpoint, then sends its key separately', async () => {
     seedSettings();
     usePresenceStore.setState({ connection: 'connected' });
-    const update = vi.spyOn(useSettingsStore.getState(), 'updatePreferences').mockResolvedValue();
-    const { shared, preferences } = useSettingsStore.getState().data!;
+    const update = vi.spyOn(usePreferencesStore.getState(), 'update').mockResolvedValue();
+    const { shared, preferences } = usePreferencesStore.getState();
     vi.mocked(api.setEndpointKey).mockResolvedValue({ ...shared!, settings: preferences });
     const r = await open();
     await actAsync(() => findHost(r.root, byTestId('model-endpoint-add')).props.onPress());
@@ -71,13 +68,11 @@ describe('mobile Settings → Providers → Your own models', () => {
 
   it('lists a saved endpoint with where it runs and whether it has a key', async () => {
     const data = seedSettings();
-    useSettingsStore.setState({
-      data: {
-        ...data,
-        preferences: {
-          ...data.preferences,
-          modelEndpoints: [{ id: 'ollama', label: 'Ollama', api: 'openai', baseUrl: URL_ }],
-        },
+    putSettings({
+      ...data,
+      preferences: {
+        ...data.preferences,
+        modelEndpoints: [{ id: 'ollama', label: 'Ollama', api: 'openai', baseUrl: URL_ }],
       },
     });
     const r = await open();

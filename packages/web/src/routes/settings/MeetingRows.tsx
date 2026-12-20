@@ -1,9 +1,9 @@
 // The meeting's models and timing, shared by Settings → Meetings and the
 // in-meeting settings.
 
+import { usePreferencesStore } from '@patch/client';
 import type { AccountPreferences } from '@patch/client';
 import type { JSX } from 'react';
-import { usePreferencesStore } from '../../stores/preferencesStore.js';
 import { useModelOptions } from './modelOptions.js';
 import { PositiveNumberInput } from './PositiveNumberInput.js';
 import { Row } from './ui.js';

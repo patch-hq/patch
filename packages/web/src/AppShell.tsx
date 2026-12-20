@@ -84,16 +84,21 @@ import { useZenMode } from './lib/zenMode.js';
 import { useSectionCounts } from './lib/sectionCounts.js';
 import { useDocumentTitleSync } from './lib/documentTitle.js';
 import { useFrontChatReport } from './lib/frontChat.js';
-import { type Connection, isHidden, permissionResponses, useChatStore } from '@patch/client';
+import {
+  type Connection,
+  isHidden,
+  permissionResponses,
+  useChatStore,
+  useBatchView,
+  usePreferencesStore,
+} from '@patch/client';
 import { resumeOutbox } from './lib/outbox.js';
 import { useStatusIndicators } from './lib/statusIndicators.js';
 import { useSelectionStore } from './stores/selectionStore.js';
 import { stepVisibleChat } from './lib/chatGroups.js';
 import { useUiStore, SIDEBAR_MINI_WIDTH } from './stores/uiStore.js';
-import { useBatchView } from './stores/batchStore.js';
 import { useMeetingStore } from './stores/meetingStore.js';
 import { endMeeting } from './lib/meetingControl.js';
-import { usePreferencesStore } from './stores/preferencesStore.js';
 import { loadChatIndex } from './lib/chatIndex.js';
 
 /** A shortcut for an experimental feature does nothing until that feature's switch in Settings → Experimental features is on. */
@@ -258,7 +263,10 @@ export function AppShell(): JSX.Element {
     void usePreferencesStore
       .getState()
       .load()
-      .catch((e: Error) => pushError(errorCopy.title('loadSettingsFailed'), { detail: e }));
+      .then(() => {
+        const { error } = usePreferencesStore.getState();
+        if (error !== null) pushError(errorCopy.title('loadSettingsFailed'), { detail: error });
+      });
   }, [pushError]);
 
   // Info and ok toasts do not follow the person to another view; an error stays

@@ -1,5 +1,9 @@
-import { providerConnectedForModel, usePreferencesStore } from '../stores/preferencesStore.js';
-import { useChatStore, usePresenceStore } from '@patch/client';
+import {
+  useChatStore,
+  usePresenceStore,
+  providerConnectedForModel,
+  usePreferencesStore,
+} from '@patch/client';
 import { useAttachmentSending } from '../stores/attachmentSending.js';
 import type { AttachmentTarget } from '../stores/composerAttachmentStore.js';
 

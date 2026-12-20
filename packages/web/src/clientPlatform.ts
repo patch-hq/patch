@@ -3,8 +3,10 @@ import {
   configureDelivery,
   configureDrafts,
   NOT_CONNECTED_MESSAGE,
+  usePreferencesStore,
   type KeyValueStorage,
 } from '@patch/client';
+import { setAutoUpdateHosts } from './lib/autoUpdatePref.js';
 import { migrateWebDrafts } from './lib/draftMigrations.js';
 import { webOutboxPlatform } from './lib/outbox.js';
 import { webDraftsPlatform } from './stores/composerAttachmentStore.js';
@@ -52,3 +54,5 @@ configureDelivery({
 });
 
 configureDrafts(webDraftsPlatform);
+
+usePreferencesStore.subscribe((s) => setAutoUpdateHosts(s.preferences.autoUpdateHosts));

@@ -1,12 +1,18 @@
 import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from 'vitest';
 import { render, screen, fireEvent, act, waitFor, cleanup } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { type ChatRow, useChatStore, usePresenceStore, useComposerDraftStore } from '@patch/client';
+import {
+  type ChatRow,
+  useChatStore,
+  usePresenceStore,
+  useComposerDraftStore,
+  usePreferencesStore,
+  DEFAULT_PREFERENCES,
+} from '@patch/client';
 import { Composer } from '../components/Composer.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { shownPath } from './layoutFixtures.js';
 import { useFeatureSetupStore } from '../stores/featureSetupStore.js';
-import { usePreferencesStore, DEFAULT_PREFERENCES } from '../stores/preferencesStore.js';
 import {
   clearHosts,
   clearSharedAccounts,

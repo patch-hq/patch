@@ -5,9 +5,9 @@
 // a write needs the server, not any particular host, and a refusal is the
 // server's own sentence.
 
+import { usePreferencesStore } from '@patch/client';
 import type { AccountPreferences, SharedState } from '@patch/client';
 import { errorCopy, isFailedVerb, type PromptOverridesPatch, problemsByPrompt } from '@patch/wire';
-import { usePreferencesStore } from '../../stores/preferencesStore.js';
 import { useUiStore } from '../../stores/uiStore.js';
 
 /** The server's own sentence for a refused change, else the error's. */

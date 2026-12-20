@@ -162,7 +162,7 @@ describe('a 4401 that is not a refusal', () => {
     FakeWS.install();
     heard = [];
     useUiStore.setState({ errors: [] });
-    const { api } = await import('../api/rest.js');
+    const { api } = await import('@patch/client');
     renew = vi.fn(async () => ({ credential: KEYLESS_RENEWED }));
     bind = vi.fn(async () => ({ credential: KEYLESS_RENEWED }));
     vi.spyOn(api, 'renewCredential').mockImplementation(renew as never);

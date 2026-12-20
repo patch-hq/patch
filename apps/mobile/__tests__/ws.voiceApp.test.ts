@@ -99,9 +99,9 @@ describe('the phone app, for comparison', () => {
 
 describe('Patch Voice settings', () => {
   it('reads the settings again after a reconnect, since the server pushes none', async () => {
-    const { useSettingsStore } = await import('../src/stores/settingsStore');
-    const load = vi.spyOn(useSettingsStore.getState(), 'load').mockResolvedValue();
-    useSettingsStore.setState({ load });
+    const { usePreferencesStore } = await import('@patch/client');
+    const load = vi.spyOn(usePreferencesStore.getState(), 'load').mockResolvedValue();
+    usePreferencesStore.setState({ load });
     const ws = connect();
     expect(load).not.toHaveBeenCalled();
     FakeWebSocket.last().emitMessage(JSON.stringify(authOk));

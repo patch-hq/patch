@@ -20,6 +20,7 @@ import { useChatStore, useBrowserHandoffStore } from '@patch/client';
 import { useBrowserViewStore } from '../src/stores/browserViewStore';
 import { routerMock } from './stubs/expo-router';
 import { openRow, openSheet } from './testUtils/status';
+import { mockClientApi } from './testUtils/mockClientApi';
 
 const ws = vi.hoisted(() => ({ safeSend: vi.fn(), send: vi.fn() }));
 vi.mock('../src/api/ws', () => ({ getWs: () => ws }));
@@ -30,7 +31,7 @@ const apiMocks = vi.hoisted(() => ({
   getChatArtifacts: vi.fn(async () => ({ artifacts: [] })),
   stopComputerUse: vi.fn(async () => ({ hostId: 'd1', active: false, tabs: 0 })),
 }));
-vi.mock('../src/api/rest', () => ({ api: apiMocks }));
+mockClientApi(apiMocks);
 
 const { ChatStatus } = await import('../src/components/chat/status/ChatStatus');
 

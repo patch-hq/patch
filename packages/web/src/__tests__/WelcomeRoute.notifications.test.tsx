@@ -1,10 +1,10 @@
 // The notifications permission is asked on its own step, not at launch.
 
+import { usePreferencesStore } from '@patch/client';
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { WelcomeRoute } from '../routes/WelcomeRoute.js';
-import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { clearSharedAccounts, setSharedAccounts } from './presenceHelpers.js';
 
 describe('setup notifications step', () => {

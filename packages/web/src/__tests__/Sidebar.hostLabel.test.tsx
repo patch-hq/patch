@@ -9,10 +9,9 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, cleanup } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { Sidebar } from '../components/Sidebar.js';
-import { type ChatRow, useChatStore, usePresenceStore } from '@patch/client';
+import { type ChatRow, useChatStore, usePresenceStore, useBatchStore } from '@patch/client';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
-import { useBatchStore } from '../stores/batchStore.js';
 import { reportHost } from './presenceHelpers.js';
 
 function seedChat(chatId: string, name: string, hostId = 'd1'): void {

@@ -2,6 +2,7 @@
 // chips that scroll under a right-edge fade, and a layers icon at the row's end
 // opening the grouping menu (Project · Status · Tasks).
 
+import { useBatchStore, usePreferencesStore } from '@patch/client';
 import React from 'react';
 import { StyleSheet } from 'react-native';
 import { describe, it, expect, beforeEach } from 'vitest';
@@ -17,9 +18,7 @@ import {
 } from './testUtils/render';
 import { SidebarViewRow } from '../src/components/ViewRow';
 import { lightColors as colors, radii, space } from '../src/lib/theme';
-import { useBatchStore } from '../src/stores/batchStore';
 import { useUiStore } from '../src/stores/uiStore';
-import { useSettingsStore } from '../src/stores/settingsStore';
 import { seedSettings } from './testUtils/settingsFixtures';
 import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import { __clearAllMmkv } from './stubs/mmkv';
@@ -38,7 +37,7 @@ function withSwitches(on: Record<string, boolean>): void {
 
 beforeEach(() => {
   __clearAllMmkv();
-  useSettingsStore.getState()._reset();
+  usePreferencesStore.getState()._reset();
   useBatchStore.getState()._reset();
   useUiStore.setState({ attentionOnly: false, stateFilter: 'all', grouping: 'project' });
 });

@@ -7,10 +7,9 @@
 // session. A failed install is not retried on its own: it stays `failed` with
 // the installer's output until the user presses Retry (`requestInstall`).
 
-import { usePresenceStore, type HostPresence } from '@patch/client';
+import { usePresenceStore, type HostPresence, usePreferencesStore } from '@patch/client';
 import { useEffect, useRef } from 'react';
 import { ACCOUNT_PROVIDERS, backendHasConnectedAccount } from '@patch/wire';
-import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { sendToHost } from '../routes/settings/hostWrite.js';
 
 export function requestInstall(host: HostPresence, backendId: string, reinstall = false): boolean {

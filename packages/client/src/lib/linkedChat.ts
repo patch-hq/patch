@@ -1,16 +1,14 @@
-// Linked chats on the web (spec/04 § Provider switches, § Moving to another
+// Linked chats (spec/04 § Provider switches, § Moving to another
 // host). A provider switch, a move, or carrying on after a provider session is
 // gone all start a new chat linked to this one. The server drafts it; this
 // puts the draft in front of the user on the new-chat screen, where they read,
 // edit and send its first message.
 
-import { api, ApiError } from '../api/rest.js';
-import { useNewChatDraftStore, type LinkedChatDraft } from '@patch/client';
-
-/** Where a drafted linked chat opens. */
-export function linkedDraftPath(draftId: string): string {
-  return `/chats/new?draft=${encodeURIComponent(draftId)}`;
-}
+import { draftsPlatform } from '../platform.js';
+import { ApiError } from '../rest/request.js';
+import { api } from '../rest/endpoints/index.js';
+import { useNewChatDraftStore } from '../drafts/index.js';
+import type { LinkedChatDraft } from '../rest/endpoints/chats.js';
 
 /**
  * Hold the server's draft locally before navigating, so the new-chat screen
@@ -19,7 +17,7 @@ export function linkedDraftPath(draftId: string): string {
  */
 export function adoptLinkedDraft(draft: LinkedChatDraft): string {
   useNewChatDraftStore.getState().applyUpdated(draft, draft.updatedAt);
-  return linkedDraftPath(draft.id);
+  return draftsPlatform().newChatRoute(draft.id);
 }
 
 /** The reason a refused request gives, as the user should read it. */

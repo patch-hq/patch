@@ -4,7 +4,7 @@
 // the account's, from the keys its hosts hold, and run on the chat's host.
 // Every engine is built behind the same interfaces the shared runtime drives.
 
-import { usePresenceStore } from '@patch/client';
+import { usePresenceStore, accountKeys } from '@patch/client';
 import {
   CLOUD_STT_ENGINES,
   CLOUD_TTS_ENGINES,
@@ -28,7 +28,6 @@ import {
   type DirectTextToSpeech,
 } from '@patch/wire/direct-call-runtime';
 import { getDesktopBridge, type PatchDesktopBridge as DesktopBridge } from '../desktopBridge.js';
-import { accountKeys } from '../accountKeys.js';
 import type { PcmPlayer } from './pcmPlayer.js';
 
 export const PARAKEET_MODEL = 'parakeet-tdt-0.6b-v3';

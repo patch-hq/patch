@@ -8,10 +8,9 @@ import { api } from '../src/api/rest';
 import { useChatStore } from '@patch/client';
 import { goalSetFixture } from './testUtils/goalSet';
 import { NeedsYouCard } from '../src/components/chat/NeedsYouCard';
+import { mockClientApi } from './testUtils/mockClientApi';
 
-vi.mock('../src/api/rest', () => ({
-  api: { askDone: vi.fn().mockResolvedValue({}), askReject: vi.fn().mockResolvedValue({}) },
-}));
+mockClientApi({ askDone: vi.fn().mockResolvedValue({}), askReject: vi.fn().mockResolvedValue({}) });
 
 function seed(extra: Record<string, unknown> = {}): void {
   useChatStore.getState()._reset();

@@ -5,14 +5,18 @@
 // window is in use is dropped. This surface reports the page and chat position
 // only when they change, and once more as the user leaves the window.
 
-import { usePresenceStore, useRemotePositionStore, type Connection } from '@patch/client';
+import {
+  usePresenceStore,
+  useRemotePositionStore,
+  type Connection,
+  usePreferencesStore,
+} from '@patch/client';
 import { useEffect, useRef, useState } from 'react';
 import { openRef } from '../lib/open.js';
 import { positionFromRef, refFromPosition } from '../lib/viewPosition.js';
 import type { ViewPositionTarget } from '../lib/viewPosition.js';
 import { focusedRef } from '../model/select.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
-import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { useViewPositionStore } from '../stores/viewPositionStore.js';
 
 /** Quiet period after the last move before a position is reported. */

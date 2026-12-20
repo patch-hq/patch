@@ -29,9 +29,8 @@ import {
   type VoiceRecording,
   type VoiceRecorderDeps,
 } from '../../lib/voiceRecorder.js';
-import { useChatStore } from '@patch/client';
+import { useChatStore, usePreferencesStore } from '@patch/client';
 import { useDictationSessionStore } from '../../stores/dictationSessionStore.js';
-import { usePreferencesStore } from '../../stores/preferencesStore.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { useVoiceStore } from '../../stores/voiceStore.js';
 

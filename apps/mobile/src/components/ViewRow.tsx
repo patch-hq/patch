@@ -4,13 +4,12 @@
 // grouped (Project · Status · Tasks). Replaces the two boxed dropdowns, which
 // were too big for the row and cut their own labels off.
 
+import { useExperimental, useBatchStore, useBatchView } from '@patch/client';
 import React from 'react';
 import { Modal, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
 import type { ViewInstance } from 'react-native';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { Check, Layers } from 'lucide-react-native';
-import { useExperimental } from '../stores/settingsStore';
-import { useBatchStore, useBatchView } from '../stores/batchStore';
 import { useUiStore } from '../stores/uiStore';
 import {
   applySidebarView,

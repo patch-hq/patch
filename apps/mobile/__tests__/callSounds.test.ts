@@ -2,6 +2,7 @@
 // the native PatchCallSounds module as call signalling that takes no audio
 // focus, so the call taking its own focus cannot stop them.
 
+import {} from '@patch/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Image, NativeModules, Platform } from 'react-native';
 
@@ -30,10 +31,10 @@ import {
   syncCallSoundLoop,
 } from '../src/lib/callSounds';
 import { useUiStore } from '../src/stores/uiStore';
-import { useSettingsStore } from '../src/stores/settingsStore';
+import { putSettings } from './testUtils/settingsFixtures';
 
 const withVolume = (callSoundVolume: number): void =>
-  useSettingsStore.setState({ data: { preferences: { callSoundVolume } } } as never);
+  putSettings({ preferences: { callSoundVolume } });
 
 const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
 

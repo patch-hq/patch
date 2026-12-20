@@ -4,23 +4,22 @@
 
 import type { BatchResponse } from '@patch/client';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { mockClientApi } from './mockClientApi.js';
 
 const getBatch = vi.fn<() => Promise<BatchResponse>>();
 
-vi.mock('../api/rest.js', () => ({
-  api: {
-    getBatch,
-    startBatch: vi.fn(),
-    removeBatchMember: vi.fn(),
-    checkInBatchNow: vi.fn(),
-    markBatchOpened: vi.fn(),
-  },
-}));
+mockClientApi({
+  getBatch,
+  startBatch: vi.fn(),
+  removeBatchMember: vi.fn(),
+  checkInBatchNow: vi.fn(),
+  markBatchOpened: vi.fn(),
+});
 
 describe('showBatch', () => {
   beforeEach(async () => {
     vi.clearAllMocks();
-    const { useBatchStore } = await import('../stores/batchStore.js');
+    const { useBatchStore } = await import('@patch/client');
     const { useUiStore } = await import('../stores/uiStore.js');
     useBatchStore.getState()._reset();
     useUiStore.getState().setSidebarCollapsed(true);
@@ -28,7 +27,7 @@ describe('showBatch', () => {
 
   it('reveals the sidebar and switches its view to Batch', async () => {
     const { showBatch } = await import('../lib/batchNotifier.js');
-    const { useBatchStore } = await import('../stores/batchStore.js');
+    const { useBatchStore } = await import('@patch/client');
     const { useUiStore } = await import('../stores/uiStore.js');
     showBatch();
     expect(useUiStore.getState().sidebarCollapsed).toBe(false);
@@ -40,7 +39,7 @@ describe('useBatchWatcher', () => {
   beforeEach(async () => {
     vi.clearAllMocks();
     vi.useFakeTimers();
-    const { useBatchStore } = await import('../stores/batchStore.js');
+    const { useBatchStore } = await import('@patch/client');
     useBatchStore.getState()._reset();
   });
 

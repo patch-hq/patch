@@ -4,7 +4,7 @@
 // freshest usage reading from any host, one Add account. Every change is a
 // server write that settles on the committed shared state.
 
-import { usePresenceStore } from '@patch/client';
+import { usePresenceStore, usePreferencesStore } from '@patch/client';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { ReactTestRenderer } from 'react-test-renderer';
@@ -22,7 +22,6 @@ import {
   flush,
 } from './testUtils/render';
 import { __getLastAlert, __clearLastAlert } from './stubs/react-native';
-import { useSettingsStore } from '../src/stores/settingsStore';
 import { api } from '../src/api/rest';
 import { pressMenuItem, reportHost, resetHosts, seedSettings } from './testUtils/settingsFixtures';
 
@@ -117,14 +116,14 @@ describe('mobile Settings → Providers — the shared accounts', () => {
   });
 
   it('says so while settings have not loaded, and when there are no accounts', async () => {
-    useSettingsStore.getState()._reset();
+    usePreferencesStore.getState()._reset();
     const r1 = await render();
     expect(query(r1, 'usage-loading')).not.toBeNull();
-    useSettingsStore.setState({ error: 'no answer from the server after 10s' });
+    usePreferencesStore.setState({ error: 'no answer from the server after 10s' });
     const rErr = await render();
     expect(textOf(get(rErr, 'usage-error'))).toContain('no answer from the server');
     expect(query(rErr, 'usage-loading')).toBeNull();
-    useSettingsStore.getState()._reset();
+    usePreferencesStore.getState()._reset();
     seedSettings();
     const r2 = await render();
     expect(textOf(get(r2, 'accounts-empty-codex'))).toContain('No accounts');

@@ -1,3 +1,4 @@
+import { DEFAULT_PREFERENCES, usePreferencesStore } from '@patch/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_VOICE_AGENT } from '@patch/wire/audio';
 
@@ -27,7 +28,6 @@ import {
   stopCameraWhenHidden,
 } from '../lib/callVideo.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
-import { DEFAULT_PREFERENCES, usePreferencesStore } from '../stores/preferencesStore.js';
 import { clearCalls, seedCall } from './helpers/calls.js';
 
 const fakeStream = (): MediaStream => {
