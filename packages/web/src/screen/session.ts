@@ -4,6 +4,7 @@
 // dictation through the voice controller. This module wires that layer to the
 // screen's token and starts it; the display page draws from the stores.
 
+import '../clientPlatform.js';
 import { setActiveWs } from '../api/ws.js';
 import { createWebConnection } from '../connection/index.js';
 import { useCredentialStorageKey } from '../lib/credential.js';
