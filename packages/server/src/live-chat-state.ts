@@ -124,9 +124,13 @@ export class LiveChatState implements ChatState {
     this.rows.stop();
   }
 
+  /**
+   * Waits for the writes already begun. A host snapshot still running is not waited for: its next write is
+   * dropped now that the server is stopping and never settles, so waiting on it would hold the stop open
+   * until the shutdown deadline.
+   */
   async settled(): Promise<void> {
     await this.rows.settled();
-    await this.hosts.idle();
   }
 
   // What hosts report
