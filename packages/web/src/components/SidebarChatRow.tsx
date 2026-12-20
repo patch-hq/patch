@@ -8,7 +8,7 @@ import { refDragSource } from './useTabDrag.js';
 import { focusedChatId } from '../model/select.js';
 import type { Ref } from '../model/types.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
-import { renameChat, deleteChat } from './chatActions.js';
+import { renameChat, deleteChat, pinChat } from './chatActions.js';
 import { bulkContextItems } from './SidebarSelection.js';
 import { formatDateTime } from '../lib/formatDateTime.js';
 import type { DragEvent, JSX, MouseEvent as ReactMouseEvent } from 'react';
@@ -219,17 +219,8 @@ export const ChatRowView = memo(function ChatRowView({
     void applyArchive();
   }
 
-  // E4: the sidebar pin control toggles pinned state — optimistic flip + REST
-  // POST (fires `chat.pin_request` host-side), reverting on failure. This is
-  // the same wire path the chat-header kebab uses; the sidebar affordance was
-  // previously a dead marker.
   function applyPin(): void {
-    const was = row.pinned;
-    useChatStore.getState().setPinned(row.chatId, !was);
-    void api.pinChat(row.chatId, !was).catch((err) => {
-      useChatStore.getState().setPinned(row.chatId, was);
-      useUiStore.getState().pushError(errorCopy.failed('pin'), { detail: err as Error });
-    });
+    pinChat(row.chatId, !row.pinned);
   }
 
   function handlePin(e: ReactMouseEvent): void {
