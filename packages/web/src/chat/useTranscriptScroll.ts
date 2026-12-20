@@ -10,7 +10,7 @@ import {
   type WheelEvent,
 } from 'react';
 import { loggedOf } from '@patch/wire/rows';
-import { isDictatedSend } from '../lib/dictatedSends.js';
+import { isDictatedSend } from '@patch/client';
 import { railMarkers, nextFarState, isFar, type FarState } from '../lib/scrollRail.js';
 import type { ChatEventEntry } from '../stores/chatStore.js';
 import { useViewPositionStore, type ScrollAnchor } from '../stores/viewPositionStore.js';

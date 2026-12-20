@@ -6,16 +6,16 @@ import {
   switchTrack,
   type AttachmentRef,
   type TrackNav,
+  branchPointsOf,
 } from '@patch/wire';
 import { api } from '../api/rest.js';
 import type { PatchWs } from '../api/ws.js';
-import { branchPointsOf } from '@patch/wire';
 import { loggedOf } from '@patch/wire/rows';
 import { sendMessage } from '../lib/outbox.js';
 import type { OutgoingFile } from '../lib/outgoingAttachments.js';
 import { useChatStore, type ChatEventEntry } from '../stores/chatStore.js';
 import { awaitForkAck } from '../stores/forkAck.js';
-import { useToolsStore } from '../stores/toolsStore.js';
+import { useToolsStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 
 /** What the user does to settled turns: fork, edit, retry, switch track (spec/04 § Branching). */

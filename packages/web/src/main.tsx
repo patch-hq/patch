@@ -6,6 +6,7 @@
 //      render a stub (NO FALLBACK per portfolio convention).
 //   3. otherwise mount AppShell which opens the WS and hydrates from REST.
 
+import './clientPlatform.js';
 import { StrictMode, useEffect, useState } from 'react';
 import type { JSX } from 'react';
 import { createRoot } from 'react-dom/client';

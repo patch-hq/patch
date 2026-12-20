@@ -64,7 +64,7 @@ import { startVideoCall } from '../src/lib/callVideo';
 import { useNewChatDraftStore } from '../src/stores/newChatDraftStore';
 import { useTasksStore } from '../src/stores/tasksStore';
 import { buildRecentFolders } from '../src/lib/folderPicker';
-import { loadLastNewChat, saveLastNewChat } from '../src/lib/lastNewChat';
+import { loadLastNewChat, saveLastNewChat } from '@patch/client';
 import { modeForModel } from '../src/lib/permissionModes';
 import { fonts, radii, space, typography, useTheme } from '../src/lib/theme';
 import { useGoBack } from '../src/lib/goBack';

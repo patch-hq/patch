@@ -3,7 +3,7 @@ import { errorCopy } from '@patch/wire';
 import { api, ApiError } from '../../api/rest.js';
 import type { PatchWs } from '../../api/ws.js';
 import type { SendOptions } from '../../components/composer/useSendPipeline.js';
-import { saveLastNewChat } from '../../lib/lastNewChat';
+import { saveLastNewChat } from '@patch/client';
 import { startMeeting } from '../../lib/meetingControl.js';
 import { openRef } from '../../lib/open.js';
 import { ensureDraftChat } from '@patch/outbox';

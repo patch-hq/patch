@@ -4,7 +4,7 @@ import { Mic } from 'lucide-react-native';
 import { useRouter, type Href } from 'expo-router';
 import { COMPOSER_MIN_HEIGHT } from '../../lib/composerHeight';
 import { warmDictation } from '../../lib/dictation';
-import { useLinkWait } from '../../lib/useLinkWait';
+import { useLinkWait } from '@patch/client';
 import { useTheme } from '../../lib/theme';
 import { AnchoredMenu } from '../AnchoredMenu';
 import { ListeningRing } from './ListeningRing';

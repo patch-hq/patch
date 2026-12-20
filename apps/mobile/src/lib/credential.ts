@@ -4,6 +4,7 @@
 // breaks pairing in non-obvious ways.
 
 import { createMMKV, type MMKV } from 'react-native-mmkv';
+import { JOBS_CACHE_KEY } from '@patch/client';
 
 const STORAGE_KEY = 'patch.credential.v1';
 const ACCOUNT_KEY = 'patch.accountId.v1';
@@ -16,7 +17,6 @@ const SURFACE_KEY = 'patch.surfaceId.v1';
  * than re-declaring it; the dependency runs one way only (cache -> credential).
  */
 export const CHAT_LIST_KEY = 'patch.chatList.v1';
-export const JOBS_LIST_KEY = 'patch.jobsList.v1';
 export const SERVER_INFO_KEY = 'patch.serverInfo.v1';
 
 let _store: MMKV | null = null;
@@ -45,7 +45,7 @@ export function clearCredential(): void {
   store().remove(ACCOUNT_KEY);
   store().remove(SURFACE_KEY);
   store().remove(CHAT_LIST_KEY);
-  store().remove(JOBS_LIST_KEY);
+  store().remove(JOBS_CACHE_KEY);
   store().remove(SERVER_INFO_KEY);
 }
 

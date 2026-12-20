@@ -19,7 +19,7 @@ import { api } from '../api/rest.js';
 import { getActiveWs } from '../api/ws.js';
 import type { ChatEventEntry, LocalAttachment } from '../stores/chat/types.js';
 import { useChatStore } from '../stores/chatStore.js';
-import { useToolsStore } from '../stores/toolsStore.js';
+import { useToolsStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { downscaleImageFile } from './imageResize.js';
 import { deleteBlob, getBlob, putBlob } from './outboxBlobs.js';

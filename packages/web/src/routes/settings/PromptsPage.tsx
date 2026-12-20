@@ -6,11 +6,9 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { JSX } from 'react';
-import type { PromptEntry, PromptOverrides } from '@patch/wire';
-import { usePreferencesStore } from '../../stores/preferencesStore.js';
-import { isSubmitChord } from '../../lib/submitChord.js';
-import { shortcutLabel } from '../../lib/shortcuts.js';
 import {
+  type PromptEntry,
+  type PromptOverrides,
   hashText,
   isEdited,
   notSentTo,
@@ -22,7 +20,10 @@ import {
   rowMatches,
   wordDiff,
   type PromptRowModel,
-} from '../../lib/prompts.js';
+} from '@patch/wire';
+import { usePreferencesStore } from '../../stores/preferencesStore.js';
+import { isSubmitChord } from '../../lib/submitChord.js';
+import { shortcutLabel } from '../../lib/shortcuts.js';
 import { savePrompts } from './sharedWrite.js';
 import { Chip, Group, Pills, SettingsPage, useRequestedPrompt } from './ui.js';
 
@@ -205,24 +206,16 @@ function PromptItem({
 
 /** The saved edit was made against a default that Patch has since changed. */
 function useDefaultMoved(row: PromptRowModel, overrides: PromptOverrides): boolean {
-  const [moved, setMoved] = useState(false);
   const signature = row.entries.map((e) => `${e.id}:${overrides[e.id]?.baseHash ?? ''}`).join('|');
-  useEffect(() => {
-    let live = true;
-    void (async () => {
-      let any = false;
-      for (const e of row.entries) {
+  // `signature` stands for the overrides of this row's entries.
+  return useMemo(
+    () =>
+      row.entries.some((e) => {
         const o = overrides[e.id];
-        if (o !== undefined && o.baseHash !== (await hashText(e.default))) any = true;
-      }
-      if (live) setMoved(any);
-    })();
-    return () => {
-      live = false;
-    };
-    // `signature` stands for the overrides of this row's entries.
-  }, [signature]);
-  return moved;
+        return o !== undefined && o.baseHash !== hashText(e.default);
+      }),
+    [signature],
+  );
 }
 
 function PromptEditor({
@@ -266,7 +259,7 @@ function PromptEditor({
         patch[e.id] =
           draft[e.id] === e.default
             ? null
-            : { text: draft[e.id]!, baseHash: await hashText(e.default), editedAt: Date.now() };
+            : { text: draft[e.id]!, baseHash: hashText(e.default), editedAt: Date.now() };
       }
       await run(patch);
     })();

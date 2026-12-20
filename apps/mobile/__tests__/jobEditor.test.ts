@@ -14,7 +14,7 @@ import {
   resolveSkillEditTarget,
   validateForm,
 } from '../src/lib/jobEditor';
-import { parseNaturalSchedule, describeCron } from '../src/lib/naturalCron';
+import { parseNaturalSchedule, describeCron } from '@patch/wire';
 
 // A spawn/ensure action names the host the chat runs on (spec/08 § Action):
 // a job fires unattended, so a body without a host would dispatch nowhere. The

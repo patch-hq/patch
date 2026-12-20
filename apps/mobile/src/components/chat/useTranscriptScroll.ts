@@ -11,7 +11,7 @@ import { JUMP_HIGHLIGHT_MS, JUMP_WAIT_MS, rowIndexForSeq } from '../../lib/chatJ
 import { type TimelineRow, rowFirstSeq } from '../../lib/transcriptRows';
 import { answerInputFocusedRef } from './shared';
 import { createRowGeometry } from './rowGeometry';
-import { isDictatedSend } from '../../lib/dictatedSends';
+import { isDictatedSend } from '@patch/client';
 import { useViewPositionStore } from '../../stores/viewPositionStore';
 import { callUpOnChat, useVoiceStore } from '../../stores/voiceStore';
 

@@ -63,7 +63,7 @@ import { useFolderStore } from '../stores/folderStore';
 import { useMemoriesStore } from '../stores/memoriesStore';
 import { useSettingsStore } from '../stores/settingsStore';
 import { usePresenceStore } from '../stores/presenceStore';
-import { useSignInStore } from '../stores/signInStore';
+import { useSignInStore } from '@patch/client';
 import { useBrowserHandoffStore } from '../stores/browserHandoffStore';
 import { useTerminalStore } from '../stores/terminalStore';
 import { speakInterrupt } from '../lib/speakInterrupt';

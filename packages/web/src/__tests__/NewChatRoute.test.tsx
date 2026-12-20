@@ -56,7 +56,7 @@ import { usePresenceStore } from '../stores/presenceStore.js';
 import { __setAudioOpenerForTests } from '../lib/callDriver.js';
 import { endVoiceCall } from '../lib/voiceController.js';
 import { setActiveWs, type PatchWs } from '../api/ws.js';
-import { loadLastNewChat, saveLastNewChat } from '../lib/lastNewChat';
+import { loadLastNewChat, saveLastNewChat } from '@patch/client';
 import { startMeeting } from '../lib/meetingControl.js';
 import { EXPERIMENTAL_ON } from './experimentalOn.js';
 import { fakeHost } from './helpers/calls.js';
@@ -3381,6 +3381,7 @@ describe('/chats/new — opens on the last new chat', () => {
       hostId: 'd1',
       folder: '/home/tom/projects/one',
       model: null,
+      permissionMode: null,
     });
   });
 });

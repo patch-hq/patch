@@ -13,7 +13,7 @@ import { api } from '../api/rest';
 import { EmptyState } from './EmptyState';
 import { EMPTY_STATES } from '../lib/emptyStates';
 import { cronRowSubtitle, recurrenceRowSubtitle } from '../lib/jobRow';
-import { loadCachedJobs, saveCachedJobs } from '../lib/jobsCache';
+import { loadCachedJobs, saveCachedJobs } from '@patch/client';
 import { fonts, radii, space, textMin, typography, useTheme } from '../lib/theme';
 
 interface JobShape {

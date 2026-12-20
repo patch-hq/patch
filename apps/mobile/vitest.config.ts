@@ -32,7 +32,7 @@ export default defineConfig({
   test: {
     include: ['__tests__/**/*.test.ts', '__tests__/**/*.test.tsx'],
     environment: 'node',
-    setupFiles: ['__tests__/testUtils/reactActEnvironment.ts'],
+    setupFiles: ['__tests__/testUtils/reactActEnvironment.ts', 'src/clientPlatform.ts'],
     pool: 'forks',
     coverage: {
       provider: 'v8',
@@ -63,6 +63,7 @@ export default defineConfig({
     __DEV__: 'false',
   },
   resolve: {
+    dedupe: ['react', 'zustand'],
     alias: {
       'react-native': path.resolve(__dirname, '__tests__/stubs/react-native.ts'),
       'react-native-mmkv': path.resolve(__dirname, '__tests__/stubs/mmkv.ts'),

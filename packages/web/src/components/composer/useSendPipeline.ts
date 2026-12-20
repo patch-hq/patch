@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { SEND_CONFIRM_TIMEOUT_MS } from '@patch/wire/pending-confirm';
-import { usePendingConfirm } from '../../lib/usePendingConfirm.js';
+import { usePendingConfirm } from '@patch/client';
 import { outgoingFiles, type OutgoingFile } from '../../lib/outgoingAttachments.js';
 import type { ComposerAttachments } from './useComposerAttachments.js';
 

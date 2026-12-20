@@ -6,7 +6,7 @@ import { ToolsPanel } from '../components/ToolsPanel.js';
 import { usePreferencesStore, DEFAULT_PREFERENCES } from '../stores/preferencesStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
-import { useToolsStore, loadDisabledFromStorage } from '../stores/toolsStore.js';
+import { useToolsStore, loadDisabledFromStorage } from '@patch/client';
 import { useChatStore } from '../stores/chatStore.js';
 import { TOOL_GROUPS, patchToolId as groupToolId } from '@patch/wire';
 import { useBatchStore } from '../stores/batchStore.js';
@@ -323,14 +323,16 @@ describe('toolsStore', () => {
     expect(loadDisabledFromStorage()).toEqual({});
   });
 
-  it('a blocked/full localStorage on persist does not crash — in-memory state still updates', () => {
+  it('a blocked/full localStorage on persist says so and leaves the set unchanged', () => {
     const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
       throw new Error('QuotaExceeded');
     });
-    const s = () => useToolsStore.getState();
-    expect(() => s().toggle('cQ', 'Bash')).not.toThrow();
-    expect(s().isDisabled('cQ', 'Bash')).toBe(true);
-    spy.mockRestore();
+    try {
+      expect(() => useToolsStore.getState().toggle('cQ', 'Bash')).toThrow('QuotaExceeded');
+      expect(useToolsStore.getState().isDisabled('cQ', 'Bash')).toBe(false);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });
 

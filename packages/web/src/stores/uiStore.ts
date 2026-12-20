@@ -15,6 +15,8 @@ import {
   type ToastCondition,
   type ChatSearchFilter,
   type ErrorTitle,
+  DEFAULT_JOB_SORT,
+  type JobSort,
 } from '@patch/wire';
 import {
   CHAT_SORTS,
@@ -27,7 +29,6 @@ import {
   type GroupSort,
   type ChatStateFilter,
 } from '../lib/chatGroups.js';
-import { DEFAULT_JOB_SORT, type JobSort } from '../lib/jobSort.js';
 import { NO_JOB_FILTER, type JobFilter } from '../lib/jobFilter.js';
 import {
   loadOverrides,

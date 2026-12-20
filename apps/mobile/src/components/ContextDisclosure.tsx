@@ -9,7 +9,7 @@
 import React, { useState, type ReactElement } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { ChevronDown, ChevronRight } from 'lucide-react-native';
-import { splitQuoteLines } from '../lib/quoteLines';
+import { splitQuoteLines } from '@patch/wire';
 import { space, typography, useTheme } from '../lib/theme';
 
 export function ContextDisclosure({

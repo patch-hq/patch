@@ -9,7 +9,7 @@ import { renderRN, hasText, findHost, byTestId, actAsync } from './testUtils/ren
 import { OfflineBanner } from '../src/components/OfflineBanner';
 import { usePresenceStore } from '../src/stores/presenceStore';
 import { useUiStore } from '../src/stores/uiStore';
-import { useMigrationStore } from '../src/stores/migrationStore';
+import { useMigrationStore } from '@patch/client';
 
 afterEach(() => {
   usePresenceStore.setState({ connection: 'connecting', outageVisible: false });

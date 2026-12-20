@@ -3,7 +3,7 @@
 // selector returning a fresh `[]` on every call, breaking Object.is and
 // causing infinite re-render. Hoisted EMPTY_TIMELINE fixes it.
 
-import { markDictatedSend } from '../lib/dictatedSends.js';
+import { markDictatedSend, useToolsStore } from '@patch/client';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor, cleanup, act } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
@@ -17,7 +17,6 @@ import { usePreferencesStore, DEFAULT_PREFERENCES } from '../stores/preferencesS
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { observeDelivery, outbox, resetOutbox, sendMessage } from '../lib/outbox.js';
 import { permissionDeliveryTracker } from '../lib/permissionDeliveryTracker.js';
-import { useToolsStore } from '../stores/toolsStore.js';
 import { setActiveWs } from '../api/ws.js';
 import type { ChatEventEntry } from '../stores/chatStore.js';
 import { SPECIAL_THREAD_IDS, type ChatStatusInfo, type WireEvent } from '@patch/wire';

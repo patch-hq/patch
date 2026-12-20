@@ -6,7 +6,7 @@ import { isSubmitChord } from '../../lib/submitChord.js';
 import { shortcutTitle } from '../../lib/shortcuts.js';
 import { chipEndingAt } from '../../lib/skillToken.js';
 import { cancelVoiceNote, sendVoiceNote } from '../../lib/voiceController.js';
-import { useLinkWait } from '../../lib/useLinkWait.js';
+import { useLinkWait } from '@patch/client';
 import { usePresenceStore } from '../../stores/presenceStore.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { CloseIcon } from '../icons.js';

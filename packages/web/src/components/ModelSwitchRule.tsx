@@ -4,7 +4,7 @@
 
 import { useEffect, type JSX } from 'react';
 import { useChatStore } from '../stores/chatStore.js';
-import { useModelSwitchStore } from '../stores/modelSwitchStore.js';
+import { useModelSwitchStore } from '@patch/client';
 import { compactModelLabel } from '@patch/wire';
 
 export function ModelSwitchRule({ chatId }: { chatId: string }): JSX.Element | null {

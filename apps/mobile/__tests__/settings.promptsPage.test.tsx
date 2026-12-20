@@ -5,9 +5,8 @@
 import React from 'react';
 import { act } from 'react-test-renderer';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { PROMPT_CATALOGUE } from '@patch/wire';
+import { PROMPT_CATALOGUE, hashText, notSentTo, promptRows, rowEdited } from '@patch/wire';
 import { PromptsPage } from '../src/components/settings/PromptsPage';
-import { hashText, notSentTo, promptRows, rowEdited } from '../src/lib/prompts';
 import {
   renderRN,
   findHost,

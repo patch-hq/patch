@@ -7,7 +7,7 @@ import { OfflineBanner } from '../components/OfflineBanner.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
-import { useMigrationStore } from '../stores/migrationStore.js';
+import { useMigrationStore } from '@patch/client';
 
 describe('OfflineBanner', () => {
   beforeEach(() => {

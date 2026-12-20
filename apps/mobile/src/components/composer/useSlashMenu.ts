@@ -1,8 +1,13 @@
 import React from 'react';
-import { errorCopy, providerBuiltinCommands } from '@patch/wire';
+import {
+  errorCopy,
+  providerBuiltinCommands,
+  activeBangToken,
+  filterJobs,
+  removeBangToken,
+} from '@patch/wire';
 import { api } from '../../api/rest';
-import { activeBangToken, filterJobs, removeBangToken } from '../../lib/jobToken';
-import { getLastUsedSkill, orderSkillsByLastUsed, setLastUsedSkill } from '../../lib/lastUsedSkill';
+import { getLastUsedSkill, orderSkillsByLastUsed, setLastUsedSkill } from '@patch/client';
 import {
   activeSlashToken,
   chipEndingAt,

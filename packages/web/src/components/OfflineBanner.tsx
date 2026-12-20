@@ -5,8 +5,7 @@
 
 import { useEffect, type JSX } from 'react';
 import { migratingLine, migrationRetryMs } from '@patch/wire';
-import { probeMigration } from '../lib/migrationWatch.js';
-import { useMigrationStore } from '../stores/migrationStore.js';
+import { probeMigration, useMigrationStore } from '@patch/client';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { useUiStore } from '../stores/uiStore.js';

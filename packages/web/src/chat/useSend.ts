@@ -3,7 +3,7 @@ import { errorCopy } from '@patch/wire';
 import type { HookRunResult } from '@patch/wire/hooks';
 import { api } from '../api/rest.js';
 import type { PatchWs } from '../api/ws.js';
-import { markDictatedSend } from '../lib/dictatedSends.js';
+import { markDictatedSend } from '@patch/client';
 import { noteAdvice, outbox, sendMessage } from '../lib/outbox.js';
 import type { OutgoingFile } from '../lib/outgoingAttachments.js';
 import type { SendOptions } from '../components/composer/useSendPipeline.js';

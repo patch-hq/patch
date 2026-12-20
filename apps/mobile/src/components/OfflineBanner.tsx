@@ -10,8 +10,7 @@ import { Pressable, Text, View } from 'react-native';
 import { usePresenceStore } from '../stores/presenceStore';
 import { useSettingsStore } from '../stores/settingsStore';
 import { useUiStore } from '../stores/uiStore';
-import { probeMigration } from '../lib/migrationWatch';
-import { useMigrationStore } from '../stores/migrationStore';
+import { probeMigration, useMigrationStore } from '@patch/client';
 import { offlineBannerText } from '../lib/connection';
 import { radii, space, typography, useTheme } from '../lib/theme';
 

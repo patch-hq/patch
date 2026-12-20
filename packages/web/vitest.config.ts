@@ -7,6 +7,7 @@ process.env.TZ = 'UTC';
 
 export default defineConfig({
   plugins: [react()],
+  resolve: { dedupe: ['react', 'react-dom', 'zustand'] },
   // Same `__PATCH_*__` literals the real build injects, so src/lib/buildInfo.ts
   // resolves under test instead of throwing ReferenceError.
   define: buildInfoDefines(readBuildInfo()),

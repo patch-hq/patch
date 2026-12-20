@@ -2,7 +2,13 @@ import { formatWhen } from '../../lib/formatDateTime.js';
 import type { JSX } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { type ChatBranch, type SystemContextItem, count, errorCopy } from '@patch/wire';
+import {
+  type ChatBranch,
+  type SystemContextItem,
+  count,
+  errorCopy,
+  splitQuoteLines,
+} from '@patch/wire';
 import { useChatStore } from '../../stores/chatStore.js';
 import { api } from '../../api/rest.js';
 import { SkillRefChatContext } from '../../components/SkillRef.js';
@@ -16,7 +22,6 @@ import { openExistingSideThread, ownThreadEvents } from '../../lib/sideThreadAct
 import { Copy, X, Check, Volume2, Square } from 'lucide-react';
 import { ToolDisclosure } from '../../components/ToolDisclosure.js';
 import { useReadAloud } from '../../lib/readAloud.js';
-import { splitQuoteLines } from '../../lib/quoteLines.js';
 
 // Long user messages collapse (accordion).
 export const LONG_MESSAGE_LINE_THRESHOLD = 8;

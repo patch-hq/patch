@@ -5,9 +5,8 @@
 // words. Nothing here needs any particular host to be online.
 
 import { Alert } from 'react-native';
-import type { PromptOverridesPatch } from '@patch/wire';
+import { type PromptOverridesPatch, problemsByPrompt } from '@patch/wire';
 import type { AccountPreferences, SharedState } from '../../api/rest';
-import { problemsByPrompt } from '../../lib/prompts';
 import { useSettingsStore } from '../../stores/settingsStore';
 
 /** The server's own sentence for a refused change, else the error's. */

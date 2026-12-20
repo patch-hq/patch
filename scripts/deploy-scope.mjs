@@ -8,6 +8,7 @@
 export const BROWSER_GATE_PATHS = [
   'packages/web/',
   'packages/wire/',
+  'packages/client/',
   'packages/server/',
   'packages/host/',
 ];

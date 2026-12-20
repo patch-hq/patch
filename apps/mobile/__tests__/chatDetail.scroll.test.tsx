@@ -45,7 +45,7 @@ import {
   flush,
 } from './testUtils/render';
 import { useChatStore } from '../src/stores/chatStore';
-import { markDictatedSend } from '../src/lib/dictatedSends';
+import { markDictatedSend } from '@patch/client';
 import { usePresenceStore } from '../src/stores/presenceStore';
 import { SELF, callRecord } from './testUtils/calls';
 import { useVoiceStore } from '../src/stores/voiceStore';
