@@ -6,12 +6,11 @@
 //
 // Backed by /api/auth/me, /api/settings and the live per-host reports.
 
-import { usePresenceStore } from '@patch/client';
+import { usePresenceStore, usePreferencesStore } from '@patch/client';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { screen, waitFor, fireEvent, act, within } from '@testing-library/react';
 import { DEFAULT_MANAGER_PROMPT } from '@patch/wire';
 import { useUiStore } from '../stores/uiStore.js';
-import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { SETTINGS_PAGES } from '../routes/settings/pages.js';
 import { reportHost } from './presenceHelpers.js';
 import { setActiveWs } from '../api/ws.js';

@@ -6,14 +6,19 @@ import {
   type ErrorTitle,
 } from '@patch/wire';
 import { api } from '../api/rest.js';
-import { type ChatRow, type Connection, useChatStore } from '@patch/client';
+import {
+  type ChatRow,
+  type Connection,
+  useChatStore,
+  draftLinkedChat,
+  linkedChatError,
+} from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { parseClearCommand } from './clearCommand.js';
 import { parseEffortCommand } from './effortCommand.js';
 import { setGoal } from '../components/goal/setGoal.js';
 import { parseGoalCommand } from './goalCommand.js';
 import { matchJob, parseJobCommand } from './jobCommand.js';
-import { draftLinkedChat, linkedChatError } from './linkedChat.js';
 import { parseLoopCommand, resolveStartAt } from './loopCommand.js';
 import { openPath } from './open.js';
 import { matchModel, parseModelCommand } from './modelCommand.js';

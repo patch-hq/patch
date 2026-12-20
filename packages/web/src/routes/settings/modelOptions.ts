@@ -6,11 +6,15 @@
 // saved value is always kept as an option, so an unrelated visit to the page
 // can never unpin it.
 
-import { catalogueHostId, usePresenceStore } from '@patch/client';
+import {
+  catalogueHostId,
+  usePresenceStore,
+  anyProviderConnected,
+  usePreferencesStore,
+} from '@patch/client';
 import { useEffect } from 'react';
 import { errorCopy } from '@patch/wire';
 import { loadModels, useModelCatalog } from '../../lib/models.js';
-import { anyProviderConnected, usePreferencesStore } from '../../stores/preferencesStore.js';
 
 export type ModelListProblem =
   | { kind: 'no-provider' | 'no-host'; text: string }

@@ -7,7 +7,7 @@ vi.mock('../api/rest.js', () => ({
 }));
 
 const { useAppTasksStore } = await import('../stores/appTasksStore.js');
-const { useNotificationsStore } = await import('../stores/notificationsStore.js');
+const { useNotificationsStore } = await import('@patch/client');
 const { startAppTask, dismissAppTask } = await import('../lib/appTasks.js');
 const { NotificationBell } = await import('../components/NotificationBell.js');
 const { usePresenceStore } = await import('@patch/client');

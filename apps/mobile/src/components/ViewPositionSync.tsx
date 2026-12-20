@@ -13,7 +13,7 @@
 // - The phone reports its own position only when it changes, and once more as
 //   it is put away.
 
-import { usePresenceStore, useRemotePositionStore } from '@patch/client';
+import { usePresenceStore, useRemotePositionStore, usePreferencesStore } from '@patch/client';
 import React from 'react';
 import { AppState } from 'react-native';
 import { useRouter } from 'expo-router';
@@ -35,7 +35,6 @@ import {
   type HandoverPosition,
   type HandoverVia,
 } from '../lib/handover';
-import { useSettingsStore } from '../stores/settingsStore';
 import { useViewPositionStore } from '../stores/viewPositionStore';
 
 /** Quiet period after the last move before a position is reported. */
@@ -102,14 +101,14 @@ export function ViewPositionSync(): null {
   // Account-wide "Open where I left off on other devices". Until the settings have
   // loaded the answer is the one last loaded (kept across runs, so a cold start
   // can open straight onto a position); before it was ever loaded, unknown.
-  const loaded = useSettingsStore((s) => s.data?.preferences.syncPosition);
+  const loaded = usePreferencesStore((s) => (s.loaded ? s.preferences.syncPosition : undefined));
   const enabled = loaded ?? readSyncEnabled() ?? false;
   React.useEffect(() => {
     if (loaded !== undefined) writeSyncEnabled(loaded);
   }, [loaded]);
 
   React.useEffect(() => {
-    if (useSettingsStore.getState().data === null) void useSettingsStore.getState().load();
+    if (!usePreferencesStore.getState().loaded) void usePreferencesStore.getState().load();
   }, []);
 
   // Bumped when the user first touches the surface, so the chat they are

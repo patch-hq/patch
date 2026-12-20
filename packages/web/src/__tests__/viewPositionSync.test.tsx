@@ -1,7 +1,13 @@
 // Handover (spec/05 § Handover): ref <-> position mapping, and the sync
 // component's rules — adopt on launch / foreground, report only after use.
 
-import { usePresenceStore, useRemotePositionStore, type Connection } from '@patch/client';
+import {
+  usePresenceStore,
+  useRemotePositionStore,
+  type Connection,
+  usePreferencesStore,
+  DEFAULT_PREFERENCES,
+} from '@patch/client';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, cleanup, act, fireEvent } from '@testing-library/react';
 import { positionFromRef, refFromPosition } from '../lib/viewPosition.js';
@@ -10,7 +16,6 @@ import { useLayoutStore } from '../stores/layoutStore.js';
 import { chat, shownPath, single } from './layoutFixtures.js';
 import { ViewPositionSync, VIEW_POSITION_DEBOUNCE_MS } from '../components/ViewPositionSync.js';
 import { useViewPositionStore } from '../stores/viewPositionStore.js';
-import { usePreferencesStore, DEFAULT_PREFERENCES } from '../stores/preferencesStore.js';
 
 /** Reports the chat as scrolled to `seq`'s top, or pinned to the end when null. */
 const scrollTo = (chatId: string, seq: number | null): void =>

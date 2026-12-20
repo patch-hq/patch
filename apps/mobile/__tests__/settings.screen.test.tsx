@@ -5,6 +5,7 @@
 // interval. /settings/[page] renders the page by id, and says so for an id
 // that is not one.
 
+import { usePreferencesStore } from '@patch/client';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { ReactTestRenderer } from 'react-test-renderer';
@@ -25,7 +26,6 @@ import {
 } from './testUtils/render';
 import { api } from '../src/api/rest';
 import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
-import { useSettingsStore } from '../src/stores/settingsStore';
 import { SETTINGS_PAGES, settingsPage } from '../src/components/settings/pages';
 import { reportHost, resetHosts, settingsFixture } from './testUtils/settingsFixtures';
 import { routerMock, __resetRouterMock, __setLocalSearchParams } from './stubs/expo-router';
@@ -34,35 +34,33 @@ import { __setSafeAreaInsets } from './stubs/safe-area-context';
 import { __lastCopied, __resetClipboard } from './stubs/expo-clipboard';
 import { __getLinkingOpenedUrls, __resetLinkingOpenedUrls } from './stubs/react-native';
 import { EXPERIMENTAL_ON } from './testUtils/experimentalOn';
+import { mockClientApi } from './testUtils/mockClientApi';
 
-vi.mock('../src/api/rest', () => ({
-  api: {
-    me: vi.fn(),
-    healthz: vi.fn(),
-    version: vi.fn(),
-    server: vi.fn().mockResolvedValue({ version: '0.1.1', machine: 'Mac mini', dataDir: '/data' }),
-    settings: vi.fn(),
-    tv: vi.fn().mockResolvedValue({
-      bedtimeStart: '22:00',
-      bedtimeEnd: '08:00',
-      bedtimeEndIsDefault: true,
-      pinSet: false,
-      lockedReason: null,
-      problem: null,
-      tvs: [],
-    }),
-    webBotAuthStatus: vi.fn(),
-    setPreferences: vi.fn(),
-    models: vi.fn(),
-    surfacePairStart: vi.fn(),
-    managerHome: vi.fn(() => Promise.resolve({ hostId: null })),
-    memory: vi.fn(() => new Promise(() => {})),
-    getManagerFinished: vi.fn(() => Promise.resolve({ waiting: 0, sending: 0, lastSent: null })),
-    getChat: vi.fn(() => Promise.resolve({ session: null })),
-    problemReport: vi.fn(() => new Promise(() => {})),
-  },
-  ApiError: class ApiError extends Error {},
-}));
+mockClientApi({
+  me: vi.fn(),
+  healthz: vi.fn(),
+  version: vi.fn(),
+  server: vi.fn().mockResolvedValue({ version: '0.1.1', machine: 'Mac mini', dataDir: '/data' }),
+  settings: vi.fn(),
+  tv: vi.fn().mockResolvedValue({
+    bedtimeStart: '22:00',
+    bedtimeEnd: '08:00',
+    bedtimeEndIsDefault: true,
+    pinSet: false,
+    lockedReason: null,
+    problem: null,
+    tvs: [],
+  }),
+  webBotAuthStatus: vi.fn(),
+  setPreferences: vi.fn(),
+  models: vi.fn(),
+  surfacePairStart: vi.fn(),
+  managerHome: vi.fn(() => Promise.resolve({ hostId: null })),
+  memory: vi.fn(() => new Promise(() => {})),
+  getManagerFinished: vi.fn(() => Promise.resolve({ waiting: 0, sending: 0, lastSent: null })),
+  getChat: vi.fn(() => Promise.resolve({ session: null })),
+  problemReport: vi.fn(() => new Promise(() => {})),
+});
 vi.mock('../src/lib/bootstrap', () => ({ teardown: vi.fn() }));
 vi.mock('../src/lib/updateCheck', () => ({
   getLastCheckedAt: vi.fn(() => null),
@@ -99,7 +97,7 @@ beforeEach(() => {
     keyId: 'key-123',
   });
   vi.mocked(api.models).mockReset().mockResolvedValue({ models: [] });
-  useSettingsStore.getState()._reset();
+  usePreferencesStore.getState()._reset();
   resetHosts();
   reportHost('d1', { hostName: 'laptop', runsManager: true });
 });

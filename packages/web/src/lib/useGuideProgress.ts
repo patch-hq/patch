@@ -1,7 +1,11 @@
 // Live first-run progress, so the guide ticks off what the user has really done.
 import { CLAUDE_BACKEND_ID, SPECIAL_THREAD_IDS, backendHasConnectedAccount } from '@patch/wire';
-import { anyProviderConnected, usePreferencesStore } from '../stores/preferencesStore.js';
-import { type ChatEventEntry, useChatStore } from '@patch/client';
+import {
+  type ChatEventEntry,
+  useChatStore,
+  anyProviderConnected,
+  usePreferencesStore,
+} from '@patch/client';
 import { useAllAccountsLimit } from './accountLimits.js';
 import { useClaudeCodeMissing } from './claudeCodeStatus.js';
 import type { GuideProgress } from './guide.js';

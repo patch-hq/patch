@@ -2,10 +2,10 @@
 // (spec/09 § Presence heuristic). `Send to my phone after` is account-wide
 // (spec/01 § Settings); the browser's idle-detection grant is this browser's own.
 
+import { usePreferencesStore } from '@patch/client';
 import type { JSX } from 'react';
 import { useEffect, useState } from 'react';
 import type { NotificationLevel, SendToPhoneAfter } from '@patch/wire';
-import { usePreferencesStore } from '../../stores/preferencesStore.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import {
   idleDetectionState,

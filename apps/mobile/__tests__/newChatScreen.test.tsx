@@ -15,7 +15,7 @@
 //   - leaving without sending creates nothing and deletes nothing
 
 import React from 'react';
-import { seedSettings } from './testUtils/settingsFixtures';
+import { seedSettings, putSettings } from './testUtils/settingsFixtures';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
   renderRN,
@@ -40,7 +40,6 @@ import {
   type ChatRow,
   type HostPresence,
 } from '@patch/client';
-import { useSettingsStore } from '../src/stores/settingsStore';
 import { useFolderStore } from '../src/stores/folderStore';
 import { useUiStore } from '../src/stores/uiStore';
 import { useComposerAttachmentStore } from '../src/stores/composerAttachmentStore';
@@ -1065,23 +1064,21 @@ it('refreshes models when ChatGPT connects on the current host', async () => {
 
 describe('NewChat — account menu', () => {
   function connect(): void {
-    useSettingsStore.setState({
-      data: {
-        preferences: {},
-        shared: {
-          version: 1,
-          secrets: {
-            claude: [
-              { id: 'c0', label: 'Work', connected: true },
-              { id: 'c1', label: 'Home', connected: true },
-              { id: 'c2', label: 'Dead', connected: false },
-            ],
-            codex: [],
-            providerKeys: [],
-          },
-          hosts: [],
+    putSettings({
+      preferences: {},
+      shared: {
+        version: 1,
+        secrets: {
+          claude: [
+            { id: 'c0', label: 'Work', connected: true },
+            { id: 'c1', label: 'Home', connected: true },
+            { id: 'c2', label: 'Dead', connected: false },
+          ],
+          codex: [],
+          providerKeys: [],
         },
-      } as never,
+        hosts: [],
+      },
     });
     usePresenceStore.setState({
       hosts: {
@@ -1157,23 +1154,21 @@ describe('NewChat — account menu', () => {
       spentUsd: 18.42,
       spentMonth,
     });
-    useSettingsStore.setState({
-      data: {
-        preferences: {},
-        shared: {
-          version: 1,
-          secrets: {
-            claude: [
-              { id: 'c0', label: 'Work', connected: true },
-              { id: 'b1', label: 'Here AWS', connected: true, bedrock: bedrock(HOST) },
-              { id: 'b2', label: 'There AWS', connected: true, bedrock: bedrock(OTHER) },
-            ],
-            codex: [],
-            providerKeys: [],
-          },
-          hosts: [],
+    putSettings({
+      preferences: {},
+      shared: {
+        version: 1,
+        secrets: {
+          claude: [
+            { id: 'c0', label: 'Work', connected: true },
+            { id: 'b1', label: 'Here AWS', connected: true, bedrock: bedrock(HOST) },
+            { id: 'b2', label: 'There AWS', connected: true, bedrock: bedrock(OTHER) },
+          ],
+          codex: [],
+          providerKeys: [],
         },
-      } as never,
+        hosts: [],
+      },
     });
     usePresenceStore.setState({ hosts: { [HOST]: host(HOST), [OTHER]: host(OTHER) } });
     __setLocalSearchParams({ hostId: HOST, folder: '/p/one' });
@@ -1195,19 +1190,17 @@ describe('NewChat — account menu', () => {
   });
 
   it('asks the online hosts to read usage when an account has no reading, once per backend, only when the menu opens', async () => {
-    useSettingsStore.setState({
-      data: {
-        preferences: {},
-        shared: {
-          version: 1,
-          secrets: {
-            claude: [{ id: 'c1', label: 'Home', connected: true }],
-            codex: [],
-            providerKeys: [],
-          },
-          hosts: [],
+    putSettings({
+      preferences: {},
+      shared: {
+        version: 1,
+        secrets: {
+          claude: [{ id: 'c1', label: 'Home', connected: true }],
+          codex: [],
+          providerKeys: [],
         },
-      } as never,
+        hosts: [],
+      },
     });
     wsSend.mockClear();
     const r = await renderReady();

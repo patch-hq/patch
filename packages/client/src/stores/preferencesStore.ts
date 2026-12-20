@@ -1,48 +1,52 @@
-// Account-wide preferences (spec/14 § `/settings` details — Manager).
+// The account's preferences and shared state (spec/14 § `/settings` details), mirrored from the server.
 //
-// These live on the server, because the Manager watch loop that acts on them
-// runs there. The surface caches them for the two places that need them
-// without an await: the Settings page's controls, and the address word a quiet
-// voice call carries into its own audio session (spec/07 § Session modes).
+// They live on the server, because the Manager watch loop that acts on them runs there. The
+// surface caches them for the places that need them without an await.
 //
-// NO FALLBACK on a failed load: `loaded` stays false and the error is surfaced
-// by whoever asked, rather than a made-up set of preferences being presented as
-// the account's.
+// NO FALLBACK on a failed load: `loaded` stays false and `error` carries the failure verbatim,
+// rather than a made-up set of preferences being presented as the account's.
 
-import type { AccountPreferences, SharedState } from '@patch/client';
-import { create } from 'zustand';
 import {
+  ACCOUNT_PROVIDERS,
   DEFAULT_SHARED_SETTINGS,
+  modelAccountConnected,
+  whenReached,
+  withDisplayLabels,
   type ExperimentalFeatureKey,
   type PromptOverridesPatch,
-  ACCOUNT_PROVIDERS,
-  modelAccountConnected,
-  withDisplayLabels,
-  whenReached,
 } from '@patch/wire';
-import { setAutoUpdateHosts } from '../lib/autoUpdatePref.js';
-import { api } from '../api/rest.js';
+import { create } from 'zustand';
+import { api } from '../rest/endpoints/index.js';
+import type { AccountPreferences, SettingsResponse } from '../rest/endpoints/settings.js';
+import type { SharedState } from '../rest/endpoints/types.js';
 
 /** What the server uses when the account has never set anything. */
 export const DEFAULT_PREFERENCES: AccountPreferences = DEFAULT_SHARED_SETTINGS;
 
-interface PreferencesState {
+/** A read that has not answered by now is a failure, not a spinner forever. */
+const SETTINGS_TIMEOUT_MS = 10_000;
+
+/** The rest of the settings payload: this account, its linked devices and push, the daemon. */
+export type SettingsDetails = Omit<SettingsResponse, 'preferences' | 'shared'>;
+
+export interface PreferencesState {
   preferences: AccountPreferences;
   loaded: boolean;
-  /**
-   * The rest of the shared state (spec/01 § Settings): the accounts and keys as
-   * a surface may see them, and which version each host runs. Null until loaded.
-   */
+  /** The accounts and keys as a surface may see them, and which version each host runs. Null until loaded. */
   shared: Omit<SharedState, 'settings'> | null;
+  details: SettingsDetails | null;
+  /** The last load's failure, verbatim. Cleared by the next successful load. */
+  error: string | null;
   set(preferences: AccountPreferences): void;
   /** Take a committed shared state — a write's answer or a `settings.changed`. */
   apply(state: SharedState): void;
-  /** Fetch from the server. Rejects on failure — the caller surfaces it. */
+  /** Fetch from the server. Never rejects: a failure lands in `error`. */
   load(): Promise<void>;
-  /** Write a partial update through to the server and settle on its answer. */
+  /** Write a partial update through to the server and settle on its answer. Rejects on failure. */
   update(patch: Partial<AccountPreferences>): Promise<void>;
   /** Save or delete prompts: a merge by id, `null` deletes. Settles on the server's committed state. */
   updatePrompts(patch: PromptOverridesPatch): Promise<void>;
+  _reset(): void;
 }
 
 /**
@@ -79,6 +83,8 @@ export const usePreferencesStore = create<PreferencesState>((set, get) => ({
   preferences: DEFAULT_PREFERENCES,
   loaded: false,
   shared: null,
+  details: null,
+  error: null,
   set(preferences) {
     set({ preferences, loaded: true });
   },
@@ -91,22 +97,33 @@ export const usePreferencesStore = create<PreferencesState>((set, get) => ({
     set({ preferences: settings, shared, loaded: true });
   },
   async load() {
-    const settings = await whenReached(() => api.settings());
-    // NO FALLBACK, and no half-loaded state either: a response without them is
-    // a server that does not serve preferences, which is worth saying out loud
-    // rather than storing `undefined` as though it were the account's answer.
-    if (!settings.preferences) throw new Error('server returned no account preferences');
-    // A read can race a push, as a reply can (see apply).
-    const current = get().shared;
-    if (current !== null && settings.shared && current.version > settings.shared.version) {
-      set({ loaded: true });
-      return;
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), SETTINGS_TIMEOUT_MS);
+    try {
+      const { preferences, shared, ...details } = await whenReached(() =>
+        api.settings(ctrl.signal),
+      );
+      // A response without them is a server that does not serve preferences, which is worth
+      // saying out loud rather than storing `undefined` as though it were the account's answer.
+      if (!preferences) throw new Error('server returned no account preferences');
+      // A read can race a push, as a reply can (see apply).
+      const current = get().shared;
+      const stale = current !== null && shared && current.version > shared.version;
+      set({
+        details,
+        error: null,
+        loaded: true,
+        ...(stale ? {} : { preferences, ...(shared ? { shared: showAgreedNames(shared) } : {}) }),
+      });
+    } catch (e) {
+      set({
+        error: ctrl.signal.aborted
+          ? `no answer from the server after ${SETTINGS_TIMEOUT_MS / 1000}s`
+          : (e as Error).message,
+      });
+    } finally {
+      clearTimeout(timer);
     }
-    set({
-      preferences: settings.preferences,
-      ...(settings.shared ? { shared: showAgreedNames(settings.shared) } : {}),
-      loaded: true,
-    });
   },
   async update(patch) {
     const { preferences } = await api.setPreferences(patch);
@@ -129,6 +146,15 @@ export const usePreferencesStore = create<PreferencesState>((set, get) => ({
       }
     }
     set({ preferences, loaded: true });
+  },
+  _reset() {
+    set({
+      preferences: DEFAULT_PREFERENCES,
+      loaded: false,
+      shared: null,
+      details: null,
+      error: null,
+    });
   },
 }));
 
@@ -164,8 +190,6 @@ export function anyProviderConnected(shared: PreferencesState['shared']): boolea
   if (!secrets) return null;
   return ACCOUNT_PROVIDERS.some((p) => secrets[p.accountsKey].some((a) => a.connected));
 }
-
-usePreferencesStore.subscribe((s) => setAutoUpdateHosts(s.preferences.autoUpdateHosts));
 
 /** Whether one experimental feature is on. Each has its own switch in Settings → Experimental features. */
 export function useExperimental(key: ExperimentalFeatureKey): boolean {

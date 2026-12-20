@@ -1,11 +1,10 @@
 // The Manager coordinates other chats; it has no Meeting button.
-import { usePresenceStore } from '@patch/client';
+import { usePresenceStore, DEFAULT_PREFERENCES, usePreferencesStore } from '@patch/client';
 import { describe, it, expect, beforeEach } from 'vitest';
 import { screen } from '@testing-library/react';
 import { render } from './renderWithRouter.js';
 import { SPECIAL_THREAD_IDS } from '@patch/wire';
 import { Composer } from '../components/Composer.js';
-import { DEFAULT_PREFERENCES, usePreferencesStore } from '../stores/preferencesStore.js';
 import { reportAccount } from './presenceHelpers.js';
 import { EXPERIMENTAL_ON } from './experimentalOn.js';
 

@@ -11,7 +11,6 @@ import { usePresenceStore, type HostPresence } from '@patch/client';
 import React from 'react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { act, type ReactTestRenderer } from 'react-test-renderer';
-import { useSettingsStore } from '../src/stores/settingsStore';
 import {
   renderRN,
   byTestId,
@@ -26,7 +25,7 @@ import { HostsPage, HostsSection } from '../src/components/settings/HostsSection
 import { hostSubtitle, platformLabel, sinceLabel } from '../src/lib/hostLabels';
 import { api, ApiError } from '../src/api/rest';
 import { __getLastAlert, __clearLastAlert } from './stubs/react-native';
-import { reportHost, resetHosts } from './testUtils/settingsFixtures';
+import { reportHost, resetHosts, putSettings, currentSettings } from './testUtils/settingsFixtures';
 import { routerMock, __resetRouterMock, __setLocalSearchParams } from './stubs/expo-router';
 
 const wsMock = {
@@ -104,16 +103,14 @@ beforeEach(() => {
 function setSharedClaude(
   claude: { id: string; label: string; connected: boolean; email?: string }[],
 ) {
-  useSettingsStore.setState({
-    data: {
-      preferences: { experimentalFiles: false, experimentalTerminal: false },
-      shared: {
-        version: 1,
-        settings: {},
-        secrets: { claude, codex: [], providerKeys: [] },
-        hosts: [],
-      },
-    } as never,
+  putSettings({
+    preferences: { experimentalFiles: false, experimentalTerminal: false },
+    shared: {
+      version: 1,
+      settings: {},
+      secrets: { claude, codex: [], providerKeys: [] },
+      hosts: [],
+    },
   });
 }
 
@@ -477,9 +474,7 @@ describe('mobile Settings → Hosts → a host’s page', () => {
   describe('Components', () => {
     // Components are voice's models: shown only while voice is on.
     beforeEach(() =>
-      useSettingsStore.setState((st) => ({
-        data: { ...st.data, preferences: { experimentalCalls: true } } as never,
-      })),
+      putSettings({ ...currentSettings(), preferences: { experimentalCalls: true } }),
     );
 
     const COMPONENTS = [
@@ -567,12 +562,10 @@ describe('mobile Settings → Hosts → a host’s page', () => {
   // straight from its page, with no chat in between.
   describe('Tools', () => {
     const setExperimental = (on: boolean): void =>
-      useSettingsStore.setState((st) => ({
-        data: {
-          ...st.data,
-          preferences: { experimentalFiles: on, experimentalTerminal: on },
-        } as never,
-      }));
+      putSettings({
+        ...currentSettings(),
+        preferences: { experimentalFiles: on, experimentalTerminal: on },
+      });
 
     it('are absent while the Files and Terminal switches are off', () => {
       setExperimental(false);

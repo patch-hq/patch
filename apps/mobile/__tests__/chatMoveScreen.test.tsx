@@ -12,15 +12,14 @@ import { __resetRouterMock, __setLocalSearchParams, routerMock } from './stubs/e
 import { useChatStore, usePresenceStore, useNewChatDraftStore } from '@patch/client';
 import { useFolderStore } from '../src/stores/folderStore';
 import { ApiError } from '../src/api/rest';
+import { mockClientApi } from './testUtils/mockClientApi';
+import '../src/stores/composerAttachmentStore';
 
 const { moveSpy } = vi.hoisted(() => ({ moveSpy: vi.fn() }));
-vi.mock('../src/api/rest', async (orig) => ({
-  ...(await orig<typeof import('../src/api/rest')>()),
-  api: {
-    markBatchOpened: vi.fn(async () => ({ batch: null, carryover: [] })),
-    moveChat: moveSpy,
-  },
-}));
+mockClientApi({
+  markBatchOpened: vi.fn(async () => ({ batch: null, carryover: [] })),
+  moveChat: moveSpy,
+});
 
 function report(hostId: string, hostName: string): void {
   usePresenceStore.getState().setHostReport({

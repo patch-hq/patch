@@ -4,8 +4,6 @@
 // fire, and a thin progress line. It shows the whole time, waiting between ticks.
 // The bar sits at the top; nothing goes above the composer.
 
-import { useEffect, useState, type JSX } from 'react';
-import { CalendarClock } from 'lucide-react';
 import {
   refreshJobTicks,
   soonestTick,
@@ -13,7 +11,9 @@ import {
   tickProgress,
   tickSchedule,
   useChatJobTicks,
-} from '../lib/jobTicks.js';
+} from '@patch/client';
+import { useEffect, useState, type JSX } from 'react';
+import { CalendarClock } from 'lucide-react';
 
 /** A wall-clock `now` that ticks every second while `active`. */
 function useNow(active: boolean): number {

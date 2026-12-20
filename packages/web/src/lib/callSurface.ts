@@ -3,9 +3,8 @@
 import { QuietPause } from '@patch/wire/call-controller';
 import { getDesktopBridge } from './desktopBridge.js';
 import { callClock } from './callClock.js';
-import { createCallSurface } from '@patch/client';
+import { createCallSurface, usePreferencesStore } from '@patch/client';
 import { decodeSurfaceClaims } from './credential.js';
-import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
 
 /** The id the server knows this surface by: it is in the credential, so it survives a reload and a restart. */

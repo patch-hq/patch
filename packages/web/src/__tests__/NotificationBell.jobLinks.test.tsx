@@ -8,7 +8,7 @@ vi.mock('../api/rest.js', () => ({
   api: { getNotifications: vi.fn(), markNotificationsRead: vi.fn() },
 }));
 
-const { useNotificationsStore } = await import('../stores/notificationsStore.js');
+const { useNotificationsStore } = await import('@patch/client');
 const { NotificationBell } = await import('../components/NotificationBell.js');
 
 describe('NotificationBell job-failure entries', () => {

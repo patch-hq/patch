@@ -1,10 +1,10 @@
 // CardsBar — the glance cards Patch is holding (spec/16 § Glance cards), pinned
 // under the timers. Tapping the cross dismisses a card everywhere.
 
+import { useCardsStore } from '@patch/client';
 import React, { type ReactElement } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { X } from 'lucide-react-native';
-import { useCardsStore } from '../stores/cardsStore';
 import { space, textMin, useTheme } from '../lib/theme';
 
 export function CardsBar(): ReactElement | null {

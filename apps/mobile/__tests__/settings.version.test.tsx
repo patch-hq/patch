@@ -40,10 +40,11 @@ import { updateSourceProblem } from '../src/lib/updateSource';
 import * as Updates from 'expo-updates';
 import { __setUseUpdates, __resetUseUpdates, __setEnabled } from './stubs/expo-updates';
 import { reportHost, resetHosts, seedSettings } from './testUtils/settingsFixtures';
+import { mockClientApi } from './testUtils/mockClientApi';
 
 const wsMock = { send: vi.fn() };
 vi.mock('../src/api/ws', () => ({ getWs: () => wsMock }));
-vi.mock('../src/api/rest', () => ({ api: { version: vi.fn(), setPreferences: vi.fn() } }));
+mockClientApi({ version: vi.fn(), setPreferences: vi.fn() });
 vi.mock('../src/lib/bootstrap', () => ({ teardown: vi.fn() }));
 vi.mock('../src/lib/updateCheck', () => ({
   getLastCheckedAt: vi.fn(),

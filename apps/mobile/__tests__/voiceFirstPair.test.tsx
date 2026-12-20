@@ -4,6 +4,7 @@ import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as Application from 'expo-application';
 import { encodePairingUri, SPECIAL_THREAD_IDS } from '@patch/wire';
+import { mockClientApi } from './testUtils/mockClientApi';
 import { hasText, renderRN, queryHost, byTestId, actAsync, flush } from './testUtils/render';
 
 const api = vi.hoisted(() => ({
@@ -12,7 +13,7 @@ const api = vi.hoisted(() => ({
   settings: vi.fn(),
   me: vi.fn(),
 }));
-vi.mock('../src/api/rest', () => ({ api }));
+mockClientApi(api);
 vi.mock('../src/lib/deviceKey', () => ({ getOrCreateDeviceKeypair: () => ({ publicKey: 'pk' }) }));
 vi.mock('../src/lib/updateSource', () => ({ pointUpdatesAtServer: vi.fn() }));
 const ws = vi.hoisted(() => ({ connect: vi.fn() }));

@@ -2,6 +2,7 @@
 // regular body (new chat, Manager, list, cold-storage icons, nav) or the batch
 // view that replaces it.
 
+import { useBatchView } from '@patch/client';
 import { useRef, type JSX } from 'react';
 import { BatchPanel } from './BatchPanel.js';
 import { SidebarNav } from './SidebarNav.js';
@@ -11,7 +12,6 @@ import { RegularSidebar } from './sidebar/RegularSidebar.js';
 import { SidebarBrandRow } from './sidebar/SidebarBrandRow.js';
 import { SidebarNewRow } from './sidebar/SidebarNewRow.js';
 import { useBandsScrolling } from './sidebar/useBandsScrolling.js';
-import { useBatchView } from '../stores/batchStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 
 function BatchSidebar({ standalone }: { standalone: boolean }): JSX.Element {

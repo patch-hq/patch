@@ -3,9 +3,9 @@
 // is a straight conduit: this module captures and downscales frames
 // (videoCapture.ts) and sends them up the call's audio socket; nothing is kept.
 
+import { usePreferencesStore } from '@patch/client';
 import { videoSupport, type VideoSource, type VideoSupport } from '@patch/wire/audio';
 import { useVoiceStore } from '../stores/voiceStore.js';
-import { usePreferencesStore } from '../stores/preferencesStore.js';
 import {
   openVideoStream,
   startFrameLoop,

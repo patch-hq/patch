@@ -147,8 +147,7 @@ if (typeof Element.prototype.scrollIntoView !== 'function') {
 // Imported lazily: a static import here would load the store (and api/rest)
 // before each test file's vi.mock is registered, defeating those mocks.
 beforeEach(async () => {
-  const { usePreferencesStore, DEFAULT_PREFERENCES } =
-    await import('../stores/preferencesStore.js');
+  const { usePreferencesStore, DEFAULT_PREFERENCES } = await import('@patch/client');
   usePreferencesStore.setState({
     preferences: {
       ...DEFAULT_PREFERENCES,

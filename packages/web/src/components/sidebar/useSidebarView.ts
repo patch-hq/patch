@@ -16,8 +16,14 @@ import {
   type StatusGroup,
   type TasksView,
 } from '../../lib/chatGroups.js';
-import { isRunning, useChatRows, useChatStore, useTasksStore, type ChatRow } from '@patch/client';
-import { useExperimental } from '../../stores/preferencesStore.js';
+import {
+  isRunning,
+  useChatRows,
+  useChatStore,
+  useTasksStore,
+  type ChatRow,
+  useExperimental,
+} from '@patch/client';
 import { useSelectionStore } from '../../stores/selectionStore.js';
 import { useFocusedChatId } from '../../stores/layoutStore.js';
 import { useUiStore } from '../../stores/uiStore.js';

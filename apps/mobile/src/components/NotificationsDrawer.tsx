@@ -4,13 +4,13 @@
 // marks it read and opens its source chat. Pads past the system navigation bar
 // once (`insets.bottom`) — portfolio CLAUDE.md § Android nav bar.
 
+import { useNotificationsStore } from '@patch/client';
 import React from 'react';
 import { Modal, Pressable, ScrollView, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { create } from 'zustand';
 import { useRosterRows } from '../stores/rosterIndex';
-import { useNotificationsStore } from '../stores/notificationsStore';
 import { deriveChatTitle } from '../lib/labels';
 import { radii, space, typography, useTheme } from '../lib/theme';
 

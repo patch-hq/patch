@@ -1,0 +1,211 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  DEFAULT_PREFERENCES,
+  addressWordOrNull,
+  anyProviderConnected,
+  api,
+  configureClient,
+  providerConnectedForModel,
+  sameValue,
+  usePreferencesStore,
+  type AccountPreferences,
+  type SettingsResponse,
+  type SharedState,
+} from '../../src/index.js';
+import { platformBase } from '../memory.js';
+
+const settings = vi.spyOn(api, 'settings');
+const setPreferences = vi.spyOn(api, 'setPreferences');
+
+const shared = (version: number, addressWord: string): SharedState =>
+  ({
+    version,
+    settings: { ...DEFAULT_PREFERENCES, addressWord },
+    secrets: {},
+    hosts: [],
+  }) as never;
+
+const response = (version: number, addressWord: string): SettingsResponse => {
+  const { settings: preferences, ...rest } = shared(version, addressWord);
+  return { devices: [], push: { tokenCount: 0 }, preferences, shared: rest } as never;
+};
+
+beforeEach(() => {
+  configureClient(platformBase);
+  usePreferencesStore.getState()._reset();
+  vi.clearAllMocks();
+});
+
+describe('load', () => {
+  it('keeps the whole payload, the devices and push included', async () => {
+    settings.mockResolvedValueOnce(response(1, 'patch'));
+    await usePreferencesStore.getState().load();
+    const s = usePreferencesStore.getState();
+    expect(s).toMatchObject({ loaded: true, error: null, details: { devices: [] } });
+    expect(s.preferences.addressWord).toBe('patch');
+    expect(addressWordOrNull()).toBe('patch');
+  });
+
+  it('a read older than a push already applied keeps the pushed state', async () => {
+    let answer!: (r: SettingsResponse) => void;
+    settings.mockReturnValueOnce(new Promise((r) => (answer = r)));
+    const slow = usePreferencesStore.getState().load();
+    usePreferencesStore.getState().apply(shared(3, 'pushed'));
+    answer(response(2, 'stale'));
+    await slow;
+
+    const s = usePreferencesStore.getState();
+    expect(s.shared?.version).toBe(3);
+    expect(s.preferences.addressWord).toBe('pushed');
+  });
+
+  it('a newer read replaces the held state, and a push older than it is ignored', async () => {
+    usePreferencesStore.getState().apply(shared(1, 'old'));
+    settings.mockResolvedValueOnce(response(2, 'new'));
+    await usePreferencesStore.getState().load();
+    usePreferencesStore.getState().apply(shared(1, 'older'));
+    const s = usePreferencesStore.getState();
+    expect(s.shared?.version).toBe(2);
+    expect(s.preferences.addressWord).toBe('new');
+  });
+
+  it('a response that carries no shared state still loads the preferences', async () => {
+    const { shared: _shared, ...bare } = response(1, 'bare');
+    settings.mockResolvedValueOnce(bare);
+    await usePreferencesStore.getState().load();
+    expect(usePreferencesStore.getState()).toMatchObject({ loaded: true, shared: null });
+  });
+
+  it('says a failure rather than presenting the defaults as the account’s', async () => {
+    settings.mockRejectedValueOnce(new Error('HTTP 502'));
+    await usePreferencesStore.getState().load();
+    expect(usePreferencesStore.getState()).toMatchObject({ loaded: false, error: 'HTTP 502' });
+    expect(addressWordOrNull()).toBeNull();
+
+    settings.mockResolvedValueOnce({ devices: [] } as never);
+    await usePreferencesStore.getState().load();
+    expect(usePreferencesStore.getState().error).toBe('server returned no account preferences');
+  });
+
+  it('a read that never answers fails with a message instead of hanging', async () => {
+    vi.useFakeTimers();
+    try {
+      settings.mockImplementationOnce(
+        (signal) =>
+          new Promise((_, reject) =>
+            signal?.addEventListener('abort', () => reject(new Error('aborted'))),
+          ),
+      );
+      const pending = usePreferencesStore.getState().load();
+      await vi.advanceTimersByTimeAsync(10_000);
+      await pending;
+      expect(usePreferencesStore.getState().loaded).toBe(false);
+      expect(usePreferencesStore.getState().error).toMatch(/no answer from the server after 10s/);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('update', () => {
+  it('rejects when the server answers without the value that was sent', async () => {
+    setPreferences.mockResolvedValueOnce({ preferences: DEFAULT_PREFERENCES });
+    await expect(
+      usePreferencesStore.getState().update({ meetingTranscriptionModel: 'x' }),
+    ).rejects.toThrow('did not save meetingTranscriptionModel');
+  });
+
+  it('settles on the committed preferences when they match', async () => {
+    const preferences = { ...DEFAULT_PREFERENCES, meetingTranscriptionModel: 'x' };
+    setPreferences.mockResolvedValueOnce({ preferences });
+    await usePreferencesStore.getState().update({ meetingTranscriptionModel: 'x' });
+    expect(usePreferencesStore.getState().preferences.meetingTranscriptionModel).toBe('x');
+  });
+
+  it('accepts a nested value the server returns in its own key order, and rejects one that changed', async () => {
+    const sent = { b: { y: 1, x: [1, { q: 1, p: 2 }] }, a: 1 } as never;
+    const returned = { a: 1, b: { x: [1, { p: 2, q: 1 }], y: 1 } } as never;
+    setPreferences.mockResolvedValueOnce({
+      preferences: { ...DEFAULT_PREFERENCES, voiceAgent: returned },
+    });
+    await usePreferencesStore.getState().update({ voiceAgent: sent });
+    expect(usePreferencesStore.getState().preferences.voiceAgent).toEqual(returned);
+
+    setPreferences.mockResolvedValueOnce({
+      preferences: { ...DEFAULT_PREFERENCES, voiceAgent: { a: 2 } as never },
+    });
+    await expect(
+      usePreferencesStore.getState().update({ voiceAgent: { a: 1 } as never }),
+    ).rejects.toThrow('did not save voiceAgent');
+  });
+
+  it('compares values by content', () => {
+    expect(sameValue([1], [1, 2])).toBe(false);
+    expect(sameValue([1], { 0: 1 })).toBe(false);
+    expect(sameValue({ a: undefined }, {})).toBe(true);
+    expect(sameValue(null, {})).toBe(false);
+  });
+});
+
+describe('updatePrompts', () => {
+  const withPrompt = (text: string): AccountPreferences => ({
+    ...DEFAULT_PREFERENCES,
+    promptOverrides: { p1: { text } as never },
+  });
+
+  it('settles on what the server committed', async () => {
+    setPreferences.mockResolvedValueOnce({ preferences: withPrompt('hi') });
+    await usePreferencesStore.getState().updatePrompts({ p1: { text: 'hi' } as never });
+    expect(setPreferences).toHaveBeenCalledWith({ promptOverrides: { p1: { text: 'hi' } } });
+    expect(usePreferencesStore.getState().preferences.promptOverrides['p1']).toEqual({
+      text: 'hi',
+    });
+  });
+
+  it('says it when a save, or a delete, did not take', async () => {
+    setPreferences.mockResolvedValueOnce({ preferences: withPrompt('other') });
+    await expect(
+      usePreferencesStore.getState().updatePrompts({ p1: { text: 'hi' } as never }),
+    ).rejects.toThrow('did not save p1');
+    setPreferences.mockResolvedValueOnce({ preferences: withPrompt('hi') });
+    await expect(usePreferencesStore.getState().updatePrompts({ p1: null })).rejects.toThrow(
+      'did not save p1',
+    );
+  });
+});
+
+describe('shared state', () => {
+  it('shows the agreed names for the stored API-key labels, leaving ids alone', () => {
+    usePreferencesStore.getState().apply({
+      ...shared(1, 'x'),
+      secrets: {
+        claude: [{ id: 'a', label: 'Claude API (paid)' }],
+        codex: [{ id: 'b', label: 'OpenAI API (paid)' }],
+      },
+    } as never);
+    const secrets = usePreferencesStore.getState().shared?.secrets as never as Record<
+      string,
+      { id: string; label: string }[]
+    >;
+    expect(secrets['claude']?.[0]).toEqual({ id: 'a', label: 'Anthropic API key' });
+    expect(secrets['codex']?.[0]).toEqual({ id: 'b', label: 'OpenAI API key' });
+  });
+
+  it('knows nothing about connected providers until it has loaded', () => {
+    expect(providerConnectedForModel(null)).toBeNull();
+    expect(anyProviderConnected(null)).toBeNull();
+    usePreferencesStore.getState().set(DEFAULT_PREFERENCES);
+    expect(usePreferencesStore.getState().loaded).toBe(true);
+  });
+
+  it('reads connected accounts from the shared secrets', () => {
+    const none = { secrets: { claude: [], codex: [], providerKeys: [] } } as never;
+    const some = {
+      secrets: { claude: [{ id: 'a', label: 'x', connected: true }], codex: [], providerKeys: [] },
+    } as never;
+    expect(anyProviderConnected(some)).toBe(true);
+    expect(anyProviderConnected(none)).toBe(false);
+    expect(providerConnectedForModel(none, 'claude-opus-5')).toBe(false);
+    expect(providerConnectedForModel(some, 'claude-opus-5')).toBe(true);
+  });
+});

@@ -2,19 +2,18 @@
 // Chats tab. With auto-update on a version gap shows nothing; the notice names each host and
 // what failed. One button across all hosts. Not dismissible: it ends when the update does.
 
-import { usePresenceStore } from '@patch/client';
+import { usePresenceStore, usePreferencesStore } from '@patch/client';
 import React, { useState } from 'react';
 import { Alert, Pressable, Text, View } from 'react-native';
 import { updateNotice } from '@patch/wire';
 import { api } from '../api/rest';
-import { useSettingsStore } from '../stores/settingsStore';
 import { sendToHost } from './settings/hostSend';
 import { radii, space, typography, useTheme } from '../lib/theme';
 
 export function NeedsUpdateBanner(): React.ReactElement | null {
   const colors = useTheme();
   const hosts = usePresenceStore((s) => s.hosts);
-  const autoUpdate = useSettingsStore((s) => s.data?.preferences.autoUpdateHosts !== false);
+  const autoUpdate = usePreferencesStore((s) => s.preferences.autoUpdateHosts !== false);
   const [busy, setBusy] = useState(false);
   const notice = updateNotice(
     Object.values(hosts).flatMap((h) => (h.host ? [{ hostId: h.hostId, report: h.host }] : [])),

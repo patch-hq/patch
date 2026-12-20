@@ -4,12 +4,12 @@
 // that act on them run on the server, so they are read from and written back
 // to it.
 
+import { usePreferencesStore } from '@patch/client';
 import type { JSX } from 'react';
 import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { SPECIAL_THREAD_IDS, finishedStatusLine, type ManagerWake, errorCopy } from '@patch/wire';
 import { api } from '../../api/rest.js';
-import { usePreferencesStore } from '../../stores/preferencesStore.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { Toggle } from '../../components/Toggle.js';
 import { useModelOptions } from './modelOptions.js';

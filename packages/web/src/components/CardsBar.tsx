@@ -1,9 +1,9 @@
 // CardsBar — the glance cards Patch is holding (spec/16 § Glance cards), in
 // flow under the timers. Tapping the cross dismisses a card everywhere.
 
+import { useCardsStore } from '@patch/client';
 import type { JSX } from 'react';
 import { X } from 'lucide-react';
-import { useCardsStore } from '../stores/cardsStore.js';
 
 export function CardsBar(): JSX.Element | null {
   const cards = useCardsStore((s) => s.cards);

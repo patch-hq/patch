@@ -13,7 +13,7 @@
 
 import React from 'react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { seedDictation } from './testUtils/settingsFixtures';
+import { seedDictation, putSettings } from './testUtils/settingsFixtures';
 import type { ReactTestInstance } from 'react-test-renderer';
 import {
   renderRN,
@@ -39,7 +39,6 @@ import {
   useComposerDraftStore,
 } from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
-import { useSettingsStore } from '../src/stores/settingsStore';
 import { captureSends } from './testUtils/outbox';
 import { __clearAllMmkv } from './stubs/mmkv';
 import { compactModelLabel } from '../src/lib/modelLabel';
@@ -352,22 +351,20 @@ describe('Composer action row — fits a 360dp phone', () => {
 
 describe('Composer account menu', () => {
   function connect(): void {
-    useSettingsStore.setState({
-      data: {
-        preferences: {},
-        shared: {
-          version: 1,
-          secrets: {
-            claude: [
-              { id: 'c0', label: 'Work', connected: true },
-              { id: 'c1', label: 'Home', connected: true },
-            ],
-            codex: [],
-            providerKeys: [],
-          },
-          hosts: [],
+    putSettings({
+      preferences: {},
+      shared: {
+        version: 1,
+        secrets: {
+          claude: [
+            { id: 'c0', label: 'Work', connected: true },
+            { id: 'c1', label: 'Home', connected: true },
+          ],
+          codex: [],
+          providerKeys: [],
         },
-      } as never,
+        hosts: [],
+      },
     });
   }
 

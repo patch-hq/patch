@@ -31,6 +31,7 @@ const voiceTokenMock = vi.fn(async () => ({
 import { toastText } from './helpers/errorTitle';
 import { clearCalls, fakeHost, reviseCall } from './testUtils/calls';
 import { android } from './testUtils/callOutputs';
+import { putSettings } from './testUtils/settingsFixtures';
 
 const theCall = () => Object.values(useVoiceStore.getState().calls.calls)[0]!;
 
@@ -111,10 +112,7 @@ afterEach(() => {
 // reads the account's one call mode.
 describe('startCall follows the account call mode', () => {
   const withMode = async (callMode: 'proxy' | 'direct' | null): Promise<void> => {
-    const { useSettingsStore } = await import('../src/stores/settingsStore');
-    useSettingsStore.setState({
-      data: callMode === null ? null : ({ preferences: { callMode } } as never),
-    } as never);
+    putSettings(callMode === null ? null : ({ preferences: { callMode } } as never));
   };
 
   it('proxy opens a voice agent call and never a direct one', async () => {

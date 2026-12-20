@@ -2,6 +2,7 @@
 // editor that shows the slots the code fills in, a word diff against the default, Reset, and the
 // server's refusal inline. An edit is one stored override per prompt id in the shared settings.
 
+import { usePreferencesStore } from '@patch/client';
 import React from 'react';
 import { act } from 'react-test-renderer';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -19,11 +20,11 @@ import {
 import { api } from '../src/api/rest';
 import { __resetRouterMock } from './stubs/expo-router';
 import { __setLocalSearchParams } from './stubs/expo-router';
-import { useSettingsStore } from '../src/stores/settingsStore';
 import { resetHosts, seedSettings, settingsFixture } from './testUtils/settingsFixtures';
+import { mockClientApi } from './testUtils/mockClientApi';
 
 vi.mock('../src/api/ws', () => ({ getWs: () => ({ send: vi.fn() }) }));
-vi.mock('../src/api/rest', () => ({ api: { settings: vi.fn(), setPreferences: vi.fn() } }));
+mockClientApi({ settings: vi.fn(), setPreferences: vi.fn() });
 
 const ID = 'agent.watch-check-in';
 const OTHER = 'job.autonomy';
@@ -44,7 +45,7 @@ const typeSearch = (r: R, text: string): Promise<void> =>
 /** The server's answer to a save: the overrides merged by id, null deleting. */
 function serverMerges(): void {
   vi.mocked(api.setPreferences).mockImplementation(async (patch) => {
-    const merged = { ...useSettingsStore.getState().data!.preferences.promptOverrides };
+    const merged = { ...usePreferencesStore.getState().preferences.promptOverrides };
     for (const [id, o] of Object.entries(patch.promptOverrides ?? {})) {
       if (o === null) delete merged[id];
       else merged[id] = o;
@@ -60,7 +61,7 @@ const override = (id: string, text: string) => ({
 beforeEach(() => {
   __resetRouterMock();
   __setLocalSearchParams({});
-  useSettingsStore.getState()._reset();
+  usePreferencesStore.getState()._reset();
   vi.mocked(api.settings).mockReset().mockResolvedValue(settingsFixture());
   vi.mocked(api.setPreferences).mockReset();
   serverMerges();

@@ -17,8 +17,7 @@ export interface CrashReport {
   occurredAt: number;
 }
 
-export const api = {
-  ...shared,
+const own = {
   pushRegister: (token: string, fresh = false, ringsNatively = false) =>
     request<unknown>('/api/auth/push/register', {
       method: 'POST',
@@ -46,3 +45,6 @@ export const api = {
   reportCrash: (report: CrashReport) =>
     request<{ ok: true }>('/api/client-crashes', { method: 'POST', body: report }),
 };
+
+/** The shared endpoints, then this surface's own. The shared ones are looked up when called, so each is one function whoever reaches it. */
+export const api = Object.assign(Object.create(shared) as typeof shared, own);

@@ -4,13 +4,13 @@
 // plus "By strategy". Mounted only while open, so the usage reads it triggers
 // happen on demand.
 
+import { usePreferencesStore } from '@patch/client';
 import React from 'react';
 import { describeAccountState, lockableAccounts, parseAcpModel } from '@patch/wire';
 import { AnchoredMenu } from './AnchoredMenu';
 import { usageSummary, useAccountUsage } from '../lib/useAccountUsage';
 import { formatReset } from '../lib/usage';
 import { bedrockSpend } from '../lib/bedrock';
-import { useSettingsStore } from '../stores/settingsStore';
 
 export function AccountMenu({
   visible,
@@ -63,7 +63,7 @@ function AccountMenuItems({
   const usageRows = useAccountUsage().filter(
     (r) => r.backendId === backendId && (r.bedrock === undefined || r.bedrock.hostId === hostId),
   );
-  const secrets = useSettingsStore((s) => s.data?.shared?.secrets);
+  const secrets = usePreferencesStore((s) => s.shared?.secrets);
   // An ACP agent's accounts carry no usage windows: each shows its state.
   const rows = parseAcpModel(model)
     ? lockableAccounts(secrets, model).map((a) => ({

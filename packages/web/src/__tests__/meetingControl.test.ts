@@ -1,3 +1,4 @@
+import { usePreferencesStore } from '@patch/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const send = vi.fn();
@@ -13,7 +14,6 @@ import {
   setRecordRaw,
 } from '../lib/meetingControl.js';
 import { useUiStore } from '../stores/uiStore.js';
-import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { useMeetingStore } from '../stores/meetingStore.js';
 
 // A meeting belongs to a real chat. The new-chat screen's placeholder id 'new'

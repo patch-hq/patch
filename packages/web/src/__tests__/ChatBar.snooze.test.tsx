@@ -13,9 +13,13 @@ import type { JSX } from 'react';
 import { render as rtlRender, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
 import { ChatBar } from '../components/ChatBar.js';
 import { SnoozeSheet } from '../components/SnoozeSheet.js';
-import { type ChatRow, useChatStore } from '@patch/client';
+import {
+  type ChatRow,
+  useChatStore,
+  usePreferencesStore,
+  DEFAULT_PREFERENCES,
+} from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
-import { usePreferencesStore, DEFAULT_PREFERENCES } from '../stores/preferencesStore.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { focusedRef } from '../model/select.js';
 import { api } from '../api/rest.js';

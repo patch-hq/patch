@@ -9,14 +9,13 @@
 // its detail and removal live on Hosts, a host's settings.json and permission
 // mode on Agent, and its memory entries on Memories.
 
-import { usePresenceStore } from '@patch/client';
+import { usePresenceStore, usePreferencesStore } from '@patch/client';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { useState, type JSX } from 'react';
 import { RequestedHostProvider, SettingsNavProvider } from '../routes/settings/ui.js';
-import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { NewChatTab } from './helpers/newChatTab.js';
 import { HostsPage } from '../routes/settings/HostsPage.js';
 import { AgentPage } from '../routes/settings/AgentPage.js';

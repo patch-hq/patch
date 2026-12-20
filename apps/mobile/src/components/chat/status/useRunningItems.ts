@@ -18,7 +18,16 @@ import {
 } from '@patch/wire';
 import { api } from '../../../api/rest';
 import { getWs } from '../../../api/ws';
-import { useBrowserHandoffStore, useChatStore, type ChatRow } from '@patch/client';
+import {
+  useBrowserHandoffStore,
+  useChatStore,
+  type ChatRow,
+  refreshJobTicks,
+  soonestTick,
+  tickCountdown,
+  tickSchedule,
+  useChatJobTicks,
+} from '@patch/client';
 import { useUiStore } from '../../../stores/uiStore';
 import { useRunning, type AgentItem } from '../../../stores/running';
 import {
@@ -29,13 +38,6 @@ import {
   viewedTab,
 } from '../../../lib/browserHandoff';
 import { terminalRoute } from '../../../lib/hostFiles';
-import {
-  refreshJobTicks,
-  soonestTick,
-  tickCountdown,
-  tickSchedule,
-  useChatJobTicks,
-} from '../../../lib/jobTicks';
 import { BrowserLiveCard } from '../../browser/BrowserLiveCard';
 import { DelegateTranscript } from '../../DelegateTranscript';
 import { BackgroundTaskDetail } from './details/BackgroundTaskDetail';

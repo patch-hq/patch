@@ -25,8 +25,9 @@ import {
   TASK_UNDO_MS,
   type ChatRow,
   type Connection,
+  usePreferencesStore,
+  DEFAULT_PREFERENCES,
 } from '@patch/client';
-import { usePreferencesStore, DEFAULT_PREFERENCES } from '../stores/preferencesStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { useSelectionStore } from '../stores/selectionStore.js';

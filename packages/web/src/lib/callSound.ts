@@ -8,9 +8,9 @@
 // audio clock until it is stopped, which keeps time in a background tab where
 // page timers are throttled.
 
+import { usePreferencesStore } from '@patch/client';
 import { registerCallSink } from './callAudio.js';
 import { CALL_SOUND_VOLUME_MAX } from '@patch/wire';
-import { usePreferencesStore } from '../stores/preferencesStore.js';
 import {
   CALL_SOUNDS,
   CALL_SOUND_NAMES,

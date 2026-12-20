@@ -1,7 +1,7 @@
 // Dictation mode (spec/07 § Dictation mode): right-click the composer mic →
 // Keep dictating, and it stays open; each finished utterance is sent as its
 // own message.
-import { usePresenceStore } from '@patch/client';
+import { usePresenceStore, usePreferencesStore, DEFAULT_PREFERENCES } from '@patch/client';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { screen, fireEvent, act } from '@testing-library/react';
 import { render } from './renderWithRouter.js';
@@ -10,7 +10,6 @@ import { useLayoutStore } from '../stores/layoutStore.js';
 import { shownPath } from './layoutFixtures.js';
 import { reportAccount } from './presenceHelpers.js';
 import { useUiStore } from '../stores/uiStore.js';
-import { usePreferencesStore, DEFAULT_PREFERENCES } from '../stores/preferencesStore.js';
 import type { startDictationMode, DictationModeCallbacks } from '../lib/dictationMode.js';
 
 describe('composer dictation mode', () => {

@@ -10,7 +10,12 @@ import { cardPos } from '../../lib/chatList';
 import { space, typography, useTheme } from '../../lib/theme';
 import { CardRow } from './Card';
 import { ProjectHeader } from './ProjectCard';
-import { hasDraftText, useNewChatDraftStore, type NewChatDraft } from '@patch/client';
+import {
+  draftsPlatform,
+  hasDraftText,
+  useNewChatDraftStore,
+  type NewChatDraft,
+} from '@patch/client';
 
 /** The drafts that have text, in the order the store keeps them. */
 export function useDrafts(): NewChatDraft[] {
@@ -38,7 +43,7 @@ function DraftRow({
     <CardRow
       pos={cardPos(pos, n)}
       testID={`draft-row-${draft.id}`}
-      onPress={() => router.push(`/new-chat?draftId=${encodeURIComponent(draft.id)}` as Href)}
+      onPress={() => router.push(draftsPlatform().newChatRoute(draft.id) as Href)}
     >
       <FileText size={18} color={colors.ink3} />
       <View style={{ flex: 1 }}>

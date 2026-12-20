@@ -1,5 +1,6 @@
 // Settings → Provider settings: a provider's own settings (spec/10 § Provider settings) and
 // Claude Code's settings.json, one text for the account (spec/02 § Provider settings).
+import { usePreferencesStore } from '@patch/client';
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
@@ -7,7 +8,6 @@ import {
   ClaudeSettingsEditor,
   ProviderOwnSettings,
 } from '../routes/settings/ProviderSettingsPage.js';
-import { usePreferencesStore } from '../stores/preferencesStore.js';
 import * as write from '../routes/settings/sharedWrite.js';
 
 const ROW = 'provider-setting-claude-cleanupPeriodDays';

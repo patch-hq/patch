@@ -10,12 +10,12 @@
 // settings poll that keeps the preferences store in step with the server, and
 // the nav.
 
+import { usePreferencesStore } from '@patch/client';
 import type { JSX } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../api/rest.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
-import { usePreferencesStore } from '../stores/preferencesStore.js';
 import {
   ADVANCED_GROUP,
   DEFAULT_SETTINGS_PAGE,

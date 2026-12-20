@@ -17,19 +17,18 @@ import {
   flush,
 } from './testUtils/render';
 import { api } from '../src/api/rest';
+import { mockClientApi } from './testUtils/mockClientApi';
 
 vi.mock('../src/api/ws', () => ({ getWs: () => ({ send: vi.fn() }) }));
 vi.mock('../src/lib/permissionDeliveryTracker', () => ({
   permissionResponses: { send: vi.fn() },
 }));
-vi.mock('../src/api/rest', () => ({
-  api: {
-    computerUse: vi.fn(),
-    stopComputerUse: vi.fn(),
-    openScreenPermission: vi.fn(),
-    setPreferences: vi.fn(),
-  },
-}));
+mockClientApi({
+  computerUse: vi.fn(),
+  stopComputerUse: vi.fn(),
+  openScreenPermission: vi.fn(),
+  setPreferences: vi.fn(),
+});
 
 const CHAT = 'c-screen';
 const BLOCKED = {

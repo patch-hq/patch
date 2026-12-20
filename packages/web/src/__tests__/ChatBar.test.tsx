@@ -6,15 +6,13 @@ import { ChatBar } from '../components/ChatBar.js';
 import { focusedRef } from '../model/select.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { type ChatRow, useChatStore, usePresenceStore } from '@patch/client';
+import { mockClientApi } from './mockClientApi.js';
 import { chat, single } from './layoutFixtures.js';
 import { clearHosts } from './presenceHelpers.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
 
 const pinChat = vi.hoisted(() => vi.fn());
-vi.mock('../api/rest.js', async (importOriginal) => {
-  const real = await importOriginal<typeof import('../api/rest.js')>();
-  return { ...real, api: { ...real.api, pinChat } };
-});
+mockClientApi({ pinChat });
 
 const voice = vi.hoisted(() => ({
   startCall: vi.fn(),

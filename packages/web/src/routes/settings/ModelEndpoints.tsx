@@ -5,12 +5,11 @@
 // runs in Codex, an Anthropic-compatible one in Claude Code. The list is a
 // shared setting; a key is a shared secret, written once and never shown.
 
-import { usePresenceStore } from '@patch/client';
+import { usePresenceStore, usePreferencesStore } from '@patch/client';
 import type { JSX } from 'react';
 import { useState } from 'react';
 import { endpointIdFor, type ModelEndpoint, type ModelEndpointApi } from '@patch/wire';
 import { api } from '../../api/rest.js';
-import { usePreferencesStore } from '../../stores/preferencesStore.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { patchShared, writeShared } from './sharedWrite.js';
 import { Group, Note, Row } from './ui.js';

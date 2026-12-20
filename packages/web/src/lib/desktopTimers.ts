@@ -4,8 +4,8 @@
 // shell, and cancels a timer when the shell's notification is Stopped. No-op in
 // a browser.
 
+import { useTimersStore } from '@patch/client';
 import { getDesktopBridge } from './desktopBridge.js';
-import { useTimersStore } from '../stores/timersStore.js';
 
 export function initDesktopTimers(): () => void {
   const bridge = getDesktopBridge();

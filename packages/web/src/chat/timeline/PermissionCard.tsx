@@ -2,8 +2,13 @@ import type { JSX } from 'react';
 import { useContext, useEffect, useRef, useState } from 'react';
 import { errorCopy } from '@patch/wire';
 import { isLogged, loggedOf } from '@patch/wire/rows';
-import { type ChatEventEntry, hostNameOf, useChatStore, usePresenceStore } from '@patch/client';
-import { usePreferencesStore } from '../../stores/preferencesStore.js';
+import {
+  type ChatEventEntry,
+  hostNameOf,
+  useChatStore,
+  usePresenceStore,
+  usePreferencesStore,
+} from '@patch/client';
 import { useUiStore } from '../../stores/uiStore.js';
 import { SCREEN_CONTROL_TOOL, ScreenControlCardBody } from './ScreenControlCard.js';
 import { getActiveWs } from '../../api/ws.js';

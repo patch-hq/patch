@@ -2,10 +2,10 @@
 // All/Edited filter, the editor with its slots, Compare with default, Save and Reset, the server's
 // refusal shown under the prompt it names, the "not sent" marks, and the anchor a link lands on.
 
+import { usePreferencesStore } from '@patch/client';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { PROMPT_CATALOGUE } from '@patch/wire';
-import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { ErrorToasts } from '../components/ErrorToasts.js';
 import { PromptsPage } from '../routes/settings/PromptsPage.js';
 import { RequestedPromptProvider } from '../routes/settings/ui.js';

@@ -16,6 +16,7 @@ import {
 } from './testUtils/render';
 import { useChatStore, usePresenceStore } from '@patch/client';
 import { __resetRouterMock, __setLocalSearchParams, routerMock } from './stubs/expo-router';
+import { mockClientApi } from './testUtils/mockClientApi';
 
 const { continueSpy } = vi.hoisted(() => ({ continueSpy: vi.fn() }));
 vi.mock('../src/api/ws', () => ({
@@ -25,16 +26,13 @@ vi.mock('../src/api/ws', () => ({
     requestHistory: vi.fn(),
   }),
 }));
-vi.mock('../src/api/rest', () => ({
-  api: {
-    markBatchOpened: vi.fn(async () => ({ batch: null, carryover: [] })),
-    deleteChat: vi.fn(),
-    pinChat: vi.fn(),
-    getChatArtifacts: vi.fn(async () => ({ artifacts: [] })),
-    continueChat: continueSpy,
-  },
-  ApiError: class ApiError extends Error {},
-}));
+mockClientApi({
+  markBatchOpened: vi.fn(async () => ({ batch: null, carryover: [] })),
+  deleteChat: vi.fn(),
+  pinChat: vi.fn(),
+  getChatArtifacts: vi.fn(async () => ({ artifacts: [] })),
+  continueChat: continueSpy,
+});
 vi.mock('../src/lib/voiceCall', () => ({ startVoiceCall: vi.fn() }));
 
 const GONE = "The model's memory of this chat ends here: its session is no longer on this host.";

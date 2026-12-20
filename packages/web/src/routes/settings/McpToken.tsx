@@ -3,9 +3,9 @@
 // the form shows whether one is set, never the token. Saving the form with the field filled
 // stores it (McpPage); empty keeps the one already set. Remove clears it at once.
 
+import { usePreferencesStore } from '@patch/client';
 import type { JSX } from 'react';
 import { api } from '../../api/rest.js';
-import { usePreferencesStore } from '../../stores/preferencesStore.js';
 import { writeShared } from './sharedWrite.js';
 
 export function McpToken(props: {

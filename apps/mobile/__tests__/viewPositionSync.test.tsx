@@ -17,8 +17,7 @@ import { __emitAppStateChange } from './stubs/react-native';
 import { positionFromRoute, routeFromPosition, pathFromRoute } from '../src/lib/viewPosition';
 import { useViewPositionStore } from '../src/stores/viewPositionStore';
 import { getWs } from '../src/api/ws';
-import { useSettingsStore } from '../src/stores/settingsStore';
-import { seedSettings, settingsFixture } from './testUtils/settingsFixtures';
+import { seedSettings, settingsFixture, putSettings } from './testUtils/settingsFixtures';
 import { __clearAllMmkv } from './stubs/mmkv';
 import { __runTask } from './stubs/expo-task-manager';
 import {
@@ -312,11 +311,7 @@ describe('ViewPositionSync', () => {
   // ---- Off ----
 
   it('neither adopts, offers nor reports while "Sync position" is off, and remembers it was off', () => {
-    actSync(() =>
-      useSettingsStore.setState({
-        data: settingsFixture({ preferences: { syncPosition: false } }),
-      }),
-    );
+    actSync(() => putSettings(settingsFixture({ preferences: { syncPosition: false } })));
     mount();
     actSync(putAway);
     actSync(() => arrive());

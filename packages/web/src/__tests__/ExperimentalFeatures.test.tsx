@@ -1,10 +1,10 @@
 // Settings → Experimental features: one switch per feature, all off by default,
 // each hiding its own feature until switched on and writing the account-wide setting.
 
+import { usePreferencesStore, DEFAULT_PREFERENCES } from '@patch/client';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { screen, waitFor, fireEvent } from '@testing-library/react';
 import { DEFAULT_SHARED_SETTINGS, EXPERIMENTAL_FEATURES } from '@patch/wire';
-import { usePreferencesStore, DEFAULT_PREFERENCES } from '../stores/preferencesStore.js';
 import { visibleSettingsPages } from '../routes/settings/pages.js';
 import { actionVisible, visibleShortcuts } from '../lib/shortcuts.js';
 import { resetSettingsState, makeFetch, renderSettings, json } from './settingsHarness.js';

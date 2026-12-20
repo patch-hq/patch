@@ -3,6 +3,7 @@
 // other signed-in device keeps its own engine, listed under Other devices.
 // Meetings have their own page (MeetingsPage).
 
+import { usePreferencesStore, useAccountKeys } from '@patch/client';
 import type { JSX } from 'react';
 import { SetupLine } from '../../components/SetupLine.js';
 import { useEffect, useState } from 'react';
@@ -18,8 +19,6 @@ import {
   type DictationEngine,
 } from '@patch/wire/audio';
 import { DICTATION_PAUSE_CHOICES, errorCopy, type Open } from '@patch/wire';
-import { usePreferencesStore } from '../../stores/preferencesStore.js';
-import { useAccountKeys } from '../../lib/accountKeys.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { chordFromEvent, chordGlyphs } from '../../lib/dictateChord.js';
 import { getDesktopBridge } from '../../lib/desktopBridge.js';

@@ -6,6 +6,7 @@
 // Re-fetches on focus (useFocusEffect fires once on mount under the
 // expo-router stub).
 
+import {} from '@patch/client';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import Jobs from '../app/(tabs)/jobs';
@@ -22,9 +23,9 @@ import {
 import { api } from '../src/api/rest';
 import { __getLastAlert, __clearLastAlert } from './stubs/react-native';
 import { routerMock, __resetRouterMock } from './stubs/expo-router';
-import { useSettingsStore } from '../src/stores/settingsStore';
 import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import { EXPERIMENTAL_ON } from './testUtils/experimentalOn';
+import { putSettings } from './testUtils/settingsFixtures';
 
 vi.mock('../src/api/rest', () => ({
   api: {
@@ -112,9 +113,7 @@ describe('Jobs — header', () => {
   it('shows the Triage button only while Show Triage is on', async () => {
     vi.mocked(api.listJobs).mockResolvedValue({ jobs: [] });
     const seed = (prefs: Partial<typeof DEFAULT_SHARED_SETTINGS>): void =>
-      useSettingsStore.setState({
-        data: { preferences: { ...DEFAULT_SHARED_SETTINGS, ...prefs } },
-      } as never);
+      putSettings({ preferences: { ...DEFAULT_SHARED_SETTINGS, ...prefs } });
     seed({ ...EXPERIMENTAL_ON, experimentalTriage: false });
     let r = renderRN(<Jobs />);
     await flush();
@@ -124,7 +123,7 @@ describe('Jobs — header', () => {
     await flush();
     findHost(r.root, byTestId('triage-open')).props.onPress();
     expect(routerMock.push).toHaveBeenCalledWith('/triage');
-    useSettingsStore.setState({ data: null } as never);
+    putSettings(null);
   });
 
   it('renders the "Jobs" title', async () => {

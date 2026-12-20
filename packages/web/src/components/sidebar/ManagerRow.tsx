@@ -5,9 +5,8 @@ import { hrefOf } from '../../layout/url.js';
 import { openClicks } from '../../lib/useOpenable.js';
 import { startCall } from '../../lib/voiceController.js';
 import { focusedChatId } from '../../model/select.js';
-import { type ChatRow, useChatStore } from '@patch/client';
+import { type ChatRow, useChatStore, useExperimental } from '@patch/client';
 import { useLayoutStore } from '../../stores/layoutStore.js';
-import { useExperimental } from '../../stores/preferencesStore.js';
 import { VoiceNoteButton } from './VoiceNoteButton.js';
 
 /** The Manager's pinned slot: a link to its chat plus a voice note and a call. */

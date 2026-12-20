@@ -34,10 +34,9 @@ import { routerMock, __resetRouterMock } from './stubs/expo-router';
 import { saveCredential, clearCredential, loadCredential } from '../src/lib/credential';
 import { getServerUrl } from '../src/config';
 import { seedSettings } from './testUtils/settingsFixtures';
+import { mockClientApi } from './testUtils/mockClientApi';
 
-vi.mock('../src/api/rest', () => ({
-  api: { me: vi.fn(), revoke: vi.fn(), setPreferences: vi.fn() },
-}));
+mockClientApi({ me: vi.fn(), revoke: vi.fn(), setPreferences: vi.fn() });
 
 const teardown = vi.fn();
 vi.mock('../src/lib/bootstrap', () => ({ teardown: (): void => teardown() }));

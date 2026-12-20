@@ -1,11 +1,10 @@
 // Settings → Meetings: how a meeting is transcribed, and whether Patch names
 // who is speaking.
 
+import { usePreferencesStore, useAccountKeys } from '@patch/client';
 import type { JSX } from 'react';
 import { SetupLine } from '../../components/SetupLine.js';
 import { backendSetupLine, type MeetingEngine } from '@patch/wire/audio';
-import { usePreferencesStore } from '../../stores/preferencesStore.js';
-import { useAccountKeys } from '../../lib/accountKeys.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { getDesktopBridge } from '../../lib/desktopBridge.js';
 import { reenableSpeakerNames, setNamesDeclined, useMeetingSetup } from '../../lib/meetingSetup.js';

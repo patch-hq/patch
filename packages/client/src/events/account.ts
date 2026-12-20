@@ -1,0 +1,22 @@
+// Owns the account-level lists and settings the server sends whole and re-sends on change. Anything
+// that reacts to one learns of it from the store, not the event.
+
+import type { Connection } from '../connection/connection.js';
+import { useCardsStore } from '../stores/cardsStore.js';
+import { useNotificationsStore } from '../stores/notificationsStore.js';
+import { usePreferencesStore } from '../stores/preferencesStore.js';
+import { useTimersStore } from '../stores/timersStore.js';
+
+export function registerAccountStateEvents(conn: Connection): void {
+  conn.own('settings.changed', (event) =>
+    usePreferencesStore.getState().apply({
+      version: event.version,
+      settings: event.settings,
+      secrets: event.secrets,
+      hosts: event.hosts,
+    }),
+  );
+  conn.own('timers.changed', (event) => useTimersStore.getState().apply(event.timers));
+  conn.own('cards.changed', (event) => useCardsStore.getState().apply(event.cards));
+  conn.own('notifications.changed', () => void useNotificationsStore.getState().load());
+}

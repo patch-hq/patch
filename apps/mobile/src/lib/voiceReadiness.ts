@@ -12,10 +12,8 @@ import {
   type VoiceFeature,
   type VoiceGap,
 } from '@patch/wire/audio';
-import { useChatStore, usePresenceStore } from '@patch/client';
-import { useSettingsStore } from '../stores/settingsStore';
+import { useChatStore, usePresenceStore, usePreferencesStore, accountKeys } from '@patch/client';
 import { useUiStore } from '../stores/uiStore';
-import { accountKeys } from './accountKeys';
 import { callModeOrNull, voiceAgentOrNull, voiceConfigOrNull } from './preferences';
 
 /**
@@ -62,11 +60,11 @@ export function ensureVoiceReady(feature: VoiceFeature, hostId?: string): boolea
 function ownDictationEngine(): DictationEngine | null {
   const config = voiceConfigOrNull();
   if (config === null) return null;
-  const settings = useSettingsStore.getState().data;
-  const own = settings?.devices.find((d) => d.isCurrent)?.surfaceId;
+  const { preferences, details } = usePreferencesStore.getState();
+  const own = details?.devices.find((d) => d.isCurrent)?.surfaceId;
   return dictationEngineFor(config.dictation, 'mobile', {
     surfaceId: own,
-    deviceDictation: settings?.preferences.deviceDictation,
+    deviceDictation: preferences.deviceDictation,
   });
 }
 

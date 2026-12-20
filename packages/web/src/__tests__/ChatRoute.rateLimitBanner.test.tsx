@@ -6,41 +6,38 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, cleanup, act } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { RoutedChat as ChatRoute } from './helpers/routedChat.js';
-import { useChatStore, usePresenceStore } from '@patch/client';
+import { useChatStore, usePresenceStore, usePreferencesStore } from '@patch/client';
 import { resetOutbox } from '../lib/outbox.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { setActiveWs } from '../api/ws.js';
-import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { DEFAULT_SHARED_SETTINGS, type WireEvent } from '@patch/wire';
 import { fireEvent, waitFor } from '@testing-library/react';
-import { api } from '../api/rest.js';
+import { api } from '@patch/client';
+import { mockClientApi } from './mockClientApi.js';
 
-vi.mock('../api/rest.js', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../api/rest.js')>()),
-  api: {
-    getChatArtifacts: vi.fn(async () => ({ artifacts: [] })),
-    markBatchOpened: vi.fn(async () => ({ batch: null, carryover: [] })),
-    getFileContent: vi.fn(async () => ({ path: '', content: '', size: 0 })),
-    getFileContentAtHead: vi.fn(async () => ({ path: '', content: '', size: 0 })),
-    skills: vi.fn(async () => ({ skills: [] })),
-    models: vi.fn(async () => ({ models: [], fetchedAt: '' })),
-    continueChat: vi.fn(async () => ({
-      draft: {
-        id: 'draft-linked-l',
-        hostId: 'd1',
-        folder: '/p',
-        text: 'Still unanswered',
-        continuedFrom: 'c1',
-        updatedAt: 1,
-      },
-    })),
-    setGoal: vi.fn(async () => undefined),
-    setReminder: vi.fn(async () => undefined),
-    setPreferences: vi.fn(async (patch: Record<string, unknown>) => ({
-      preferences: { ...DEFAULT_SHARED_SETTINGS, ...patch },
-    })),
-  },
-}));
+mockClientApi({
+  getChatArtifacts: vi.fn(async () => ({ artifacts: [] })),
+  markBatchOpened: vi.fn(async () => ({ batch: null, carryover: [] })),
+  getFileContent: vi.fn(async () => ({ path: '', content: '', size: 0 })),
+  getFileContentAtHead: vi.fn(async () => ({ path: '', content: '', size: 0 })),
+  skills: vi.fn(async () => ({ skills: [] })),
+  models: vi.fn(async () => ({ models: [], fetchedAt: '' })),
+  continueChat: vi.fn(async () => ({
+    draft: {
+      id: 'draft-linked-l',
+      hostId: 'd1',
+      folder: '/p',
+      text: 'Still unanswered',
+      continuedFrom: 'c1',
+      updatedAt: 1,
+    },
+  })),
+  setGoal: vi.fn(async () => undefined),
+  setReminder: vi.fn(async () => undefined),
+  setPreferences: vi.fn(async (patch: Record<string, unknown>) => ({
+    preferences: { ...DEFAULT_SHARED_SETTINGS, ...patch },
+  })),
+});
 
 const RESUME_AT = new Date('2026-08-19T14:30:00.000Z').getTime();
 

@@ -11,8 +11,14 @@ vi.mock('../lib/callSound.js', () => ({
 }));
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { useVoiceStore } from '../stores/voiceStore.js';
-import { type ChatRow, type HostPresence, useChatStore, usePresenceStore } from '@patch/client';
-import { usePreferencesStore, DEFAULT_PREFERENCES } from '../stores/preferencesStore.js';
+import {
+  type ChatRow,
+  type HostPresence,
+  useChatStore,
+  usePresenceStore,
+  usePreferencesStore,
+  DEFAULT_PREFERENCES,
+} from '@patch/client';
 import { focusedRef } from '../model/select.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { NOT_SET_UP } from '@patch/wire/direct-call';

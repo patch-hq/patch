@@ -7,14 +7,12 @@
 
 import { useMemo, type JSX } from 'react';
 import { ChevronRight, Compass, Layers } from 'lucide-react';
-import { type ChatRow, useChatRows } from '@patch/client';
+import { type ChatRow, useChatRows, useBatchView, useExperimental } from '@patch/client';
 import { focusedChatId } from '../model/select.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { useUiStore } from '../stores/uiStore.js';
-import { useBatchView } from '../stores/batchStore.js';
 import { groupChats } from '../lib/chatGroups.js';
 import { useOpenable } from '../lib/useOpenable.js';
-import { useExperimental } from '../stores/preferencesStore.js';
 import { ChatStatusBadge } from './ChatStatusBadge.js';
 
 export function MiniSidebar(): JSX.Element {

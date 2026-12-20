@@ -2,10 +2,10 @@
 // play (spec/07 § Call sounds). Letting go of the slider plays a sample at the
 // new level.
 
+import { usePreferencesStore } from '@patch/client';
 import type { JSX } from 'react';
 import { CALL_SOUND_VOLUME_SLIDER as SLIDER } from '@patch/wire';
 import { playCallSound } from '../../lib/callSound.js';
-import { usePreferencesStore } from '../../stores/preferencesStore.js';
 import { Row } from './ui.js';
 import { patchShared } from './sharedWrite.js';
 import { SoundSlider, sliderText } from './VoiceAgentGroup.js';

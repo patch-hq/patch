@@ -4,7 +4,7 @@
 // Off: nothing moves until "Update everything", which updates the server, then
 // every host. The user never manages parts one by one.
 
-import { usePresenceStore, type HostPresence } from '@patch/client';
+import { usePresenceStore, type HostPresence, usePreferencesStore } from '@patch/client';
 import type { JSX } from 'react';
 import { useCallback, useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -13,7 +13,6 @@ import { api } from '../../api/rest.js';
 import { getDesktopBridge, type DesktopUpdaterState } from '../../lib/desktopBridge.js';
 import { relativeIso } from '../../lib/relativeTime.js';
 import { Toggle } from '../../components/Toggle.js';
-import { usePreferencesStore } from '../../stores/preferencesStore.js';
 import { sortHosts } from './hostScope.js';
 import { patchShared } from './sharedWrite.js';
 import { Group, Row, SettingsPage } from './ui.js';

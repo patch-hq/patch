@@ -6,7 +6,6 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { bedrockMonth, compactModelLabel, type ChatInputEvent } from '@patch/wire';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { NewChatTab } from './helpers/newChatTab.js';
 import { ErrorToasts } from '../components/ErrorToasts.js';
 import {
@@ -60,7 +59,7 @@ import { useMeetingStore } from '../stores/meetingStore.js';
 import { __setAudioOpenerForTests } from '../lib/callDriver.js';
 import { endVoiceCall } from '../lib/voiceController.js';
 import { setActiveWs } from '../api/ws.js';
-import { loadLastNewChat, saveLastNewChat } from '@patch/client';
+import { loadLastNewChat, saveLastNewChat, usePreferencesStore } from '@patch/client';
 import { startMeeting } from '../lib/meetingControl.js';
 import { EXPERIMENTAL_ON } from './experimentalOn.js';
 import { fakeHost } from './helpers/calls.js';

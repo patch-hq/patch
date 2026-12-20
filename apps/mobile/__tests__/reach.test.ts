@@ -1,13 +1,14 @@
 // toggleReach (spec/09 § Reaching the user): the account-wide `reach`, flipped from the Manager's ⋯ menu.
 
+import { usePreferencesStore } from '@patch/client';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { api } from '../src/api/rest';
 import { __getLastAlert, __clearLastAlert } from './stubs/react-native';
-import { useSettingsStore } from '../src/stores/settingsStore';
 import { seedSettings, settingsFixture } from './testUtils/settingsFixtures';
 import { toggleReach } from '../src/lib/reach';
+import { mockClientApi } from './testUtils/mockClientApi';
 
-vi.mock('../src/api/rest', () => ({ api: { setPreferences: vi.fn() } }));
+mockClientApi({ setPreferences: vi.fn() });
 
 beforeEach(() => {
   vi.mocked(api.setPreferences)
@@ -16,7 +17,7 @@ beforeEach(() => {
       preferences: { ...settingsFixture().preferences, ...patch },
     }));
   __clearLastAlert();
-  useSettingsStore.getState()._reset();
+  usePreferencesStore.getState()._reset();
 });
 
 describe('toggleReach', () => {

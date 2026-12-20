@@ -21,9 +21,10 @@ import {
   useChatStore,
   usePresenceStore,
   useToolsStore,
+  usePreferencesStore,
+  DEFAULT_PREFERENCES,
 } from '@patch/client';
 import { resetOutbox, sendMessage } from '../lib/outbox.js';
-import { usePreferencesStore, DEFAULT_PREFERENCES } from '../stores/preferencesStore.js';
 import { setActiveWs } from '../api/ws.js';
 import {
   SPECIAL_THREAD_IDS,

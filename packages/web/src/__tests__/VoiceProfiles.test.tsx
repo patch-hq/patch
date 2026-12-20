@@ -3,11 +3,10 @@
 // levels of how sure to be with the exact cut-off under Advanced, and the recent
 // voices with their scores.
 
-import { usePresenceStore } from '@patch/client';
+import { usePresenceStore, usePreferencesStore } from '@patch/client';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { screen, waitFor, fireEvent } from '@testing-library/react';
 import { voiceSimilarity, type VoiceProfile } from '@patch/wire';
-import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { setActiveWs } from '../api/ws.js';
 import {
   makeFetch,

@@ -27,9 +27,9 @@ import { api } from '../src/api/rest';
 import { __getLastAlert, __clearLastAlert, __pressBack } from './stubs/react-native';
 import { routerMock, __resetRouterMock, __setLocalSearchParams } from './stubs/expo-router';
 import { useChatStore, usePresenceStore } from '@patch/client';
-import { useSettingsStore } from '../src/stores/settingsStore';
 import { useFolderStore } from '../src/stores/folderStore';
 import type { Job } from '@patch/wire/jobs';
+import { putSettings } from './testUtils/settingsFixtures';
 
 /** The one registered host these screens address (spec/03 § Host events). */
 const HOST = 'd1';
@@ -81,9 +81,7 @@ const baseJob: Job = {
 };
 
 beforeEach(() => {
-  useSettingsStore.setState({
-    data: { preferences: { timezone: 'Europe/London' } } as never,
-  });
+  putSettings({ preferences: { timezone: 'Europe/London' } });
   vi.mocked(api.getJob).mockReset();
   vi.mocked(api.createJob).mockReset();
   vi.mocked(api.patchJob).mockReset();

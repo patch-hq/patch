@@ -164,7 +164,11 @@ export const platformBase: PlatformAdapter = {
         entry.files.map((f) => ({ name: f.name, kind: f.kind, uri: f.source ?? '' })),
     },
   },
-  drafts: { attachments: attachments.useComposerAttachmentStore, holds: (id) => dictating.has(id) },
+  drafts: {
+    attachments: attachments.useComposerAttachmentStore,
+    holds: (id) => dictating.has(id),
+    newChatRoute: (id) => `/new?draft=${id}`,
+  },
   toast: {
     error: (title, opts) => void toasts.errors.push({ title, ...(opts ? { opts } : {}) }),
     ok: (message) => void toasts.oks.push(message),

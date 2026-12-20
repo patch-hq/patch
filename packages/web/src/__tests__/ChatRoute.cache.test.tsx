@@ -15,14 +15,9 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { render, waitFor } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import type { WireEvent } from '@patch/wire';
+import { mockClientApi } from './mockClientApi.js';
 
-vi.mock('../api/rest.js', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../api/rest.js')>();
-  return {
-    ...actual,
-    api: { ...actual.api, markBatchOpened: vi.fn(async () => ({ batch: null, carryover: [] })) },
-  };
-});
+mockClientApi({ markBatchOpened: vi.fn(async () => ({ batch: null, carryover: [] })) });
 
 const { RoutedChat: ChatRoute } = await import('./helpers/routedChat.js');
 const { chatPlatform, useChatStore } = await import('@patch/client');

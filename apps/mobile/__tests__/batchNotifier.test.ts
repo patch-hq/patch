@@ -3,24 +3,23 @@
 // check-in, handled by app/_layout.tsx's existing tap-through path); this
 // file is just the client's live poll of GET /api/batch.
 
+import { useBatchStore } from '@patch/client';
 import type { BatchResponse } from '@patch/client';
 import React from 'react';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { act } from 'react-test-renderer';
 import { renderRN } from './testUtils/render';
-import { useBatchStore } from '../src/stores/batchStore';
+import { mockClientApi } from './testUtils/mockClientApi';
 
 const { getBatch } = vi.hoisted(() => ({ getBatch: vi.fn<[], Promise<BatchResponse>>() }));
 
-vi.mock('../src/api/rest', () => ({
-  api: {
-    getBatch,
-    startBatch: vi.fn(),
-    removeBatchMember: vi.fn(),
-    checkInBatchNow: vi.fn(),
-    markBatchOpened: vi.fn(),
-  },
-}));
+mockClientApi({
+  getBatch,
+  startBatch: vi.fn(),
+  removeBatchMember: vi.fn(),
+  checkInBatchNow: vi.fn(),
+  markBatchOpened: vi.fn(),
+});
 
 beforeEach(() => {
   vi.clearAllMocks();

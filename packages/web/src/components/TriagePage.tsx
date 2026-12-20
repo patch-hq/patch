@@ -7,10 +7,15 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { JSX } from 'react';
 import { ArrowUpRight, ChevronDown } from 'lucide-react';
-import { type ChatRow, type Connection, useChatRows, useChatStore } from '@patch/client';
+import {
+  type ChatRow,
+  type Connection,
+  useChatRows,
+  useChatStore,
+  useExperimental,
+} from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { errorCopy } from '@patch/wire';
-import { useExperimental } from '../stores/preferencesStore.js';
 import { openRef } from '../lib/open.js';
 import {
   lastAssistantMessage,

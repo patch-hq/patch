@@ -1,14 +1,21 @@
-import type { CredentialPlatform, RestPlatform } from '@patch/client';
-import { loadCredential } from './credential.js';
-import { ensureDeviceKey, renewSession } from './renewCredential.js';
+import { credentialRenewal, type CredentialPlatform, type RestPlatform } from '@patch/client';
+import { loadCredential, saveCredential } from './credential.js';
+import { devicePublicKey, signWithDeviceKey } from './deviceKey.js';
+
+const renewal = credentialRenewal({
+  loadCredential,
+  saveCredential,
+  devicePublicKey,
+  sign: signWithDeviceKey,
+});
 
 /** Announced on `window` when the server has refused this surface for good; the shell drops the credential and shows sign-in. */
 export const CREDENTIAL_REJECTED_EVENT = 'patch:credential-rejected';
 
 export const webCredentialPlatform: CredentialPlatform = {
   load: loadCredential,
-  renew: renewSession,
-  ensureDeviceKey,
+  renew: renewal.renew,
+  ensureDeviceKey: renewal.ensureDeviceKey,
   refused: (reason) =>
     window.dispatchEvent(new CustomEvent(CREDENTIAL_REJECTED_EVENT, { detail: reason })),
 };

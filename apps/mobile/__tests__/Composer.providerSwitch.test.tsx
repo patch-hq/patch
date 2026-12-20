@@ -12,10 +12,9 @@ import {
   usePresenceStore,
   useNewChatDraftStore,
   useComposerDraftStore,
+  usePreferencesStore,
 } from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
-import { useSettingsStore } from '../src/stores/settingsStore';
-import { __resetPreferences } from '../src/lib/preferences';
 import { captureSends } from './testUtils/outbox';
 import { __clearAllMmkv } from './stubs/mmkv';
 import { __resetRouterMock, routerMock } from './stubs/expo-router';
@@ -23,15 +22,6 @@ import { __resetRouterMock, routerMock } from './stubs/expo-router';
 const { modelsSpy, continueChatSpy } = vi.hoisted(() => ({
   modelsSpy: vi.fn(),
   continueChatSpy: vi.fn(),
-}));
-vi.mock('../src/api/rest', () => ({
-  api: {
-    skills: vi.fn().mockResolvedValue({ skills: [] }),
-    uploadAttachment: vi.fn(),
-    models: modelsSpy,
-    continueChat: continueChatSpy,
-  },
-  ApiError: class ApiError extends Error {},
 }));
 
 const wsMock = {
@@ -43,6 +33,8 @@ vi.mock('../src/api/ws', () => ({ getWs: () => wsMock }));
 
 import { Composer } from '../src/components/Composer';
 import { toastText } from './helpers/errorTitle';
+import { putSettings } from './testUtils/settingsFixtures';
+import { mockClientApi } from './testUtils/mockClientApi';
 
 const BASE_PREFERENCES = {
   sweepEnabled: true,
@@ -60,21 +52,26 @@ const BASE_PREFERENCES = {
 };
 
 function seedSettings(): void {
-  useSettingsStore.setState({
-    data: {
+  putSettings(
+    {
       devices: [],
       push: { tokenCount: 0 },
       google: { configured: false, connected: false, scope: null },
       preferences: { ...BASE_PREFERENCES },
     },
-    error: null,
-  });
+    { error: null },
+  );
 }
 
 beforeEach(() => {
+  mockClientApi({
+    skills: vi.fn().mockResolvedValue({ skills: [] }),
+    uploadAttachment: vi.fn(),
+    models: modelsSpy,
+    continueChat: continueChatSpy,
+  });
   __clearAllMmkv();
   useComposerDraftStore.getState()._reset();
-  __resetPreferences();
   vi.clearAllMocks();
   usePresenceStore.setState({
     connection: 'connected',
@@ -85,7 +82,7 @@ beforeEach(() => {
   });
   useChatStore.getState()._reset();
   useUiStore.setState({ errors: [] });
-  useSettingsStore.getState()._reset();
+  usePreferencesStore.getState()._reset();
   modelsSpy.mockResolvedValue({
     models: [
       { id: 'claude-opus-5-5', label: 'Claude Opus 5.5' },

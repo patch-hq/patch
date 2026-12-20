@@ -15,13 +15,13 @@ import {
   textOf,
 } from './testUtils/render';
 import { api } from '../src/api/rest';
-import { useChatStore } from '@patch/client';
-import { useSettingsStore } from '../src/stores/settingsStore';
+import { useChatStore, usePreferencesStore } from '@patch/client';
 import { seedSettings } from './testUtils/settingsFixtures';
 import { goalSetFixture, goalView } from './testUtils/goalSet';
 import { GoalEditorSheet, showGoalEditor } from '../src/components/goal/GoalEditorSheet';
+import { mockClientApi } from './testUtils/mockClientApi';
 
-vi.mock('../src/api/rest', () => ({ api: { setGoal: vi.fn().mockResolvedValue({}) } }));
+mockClientApi({ setGoal: vi.fn().mockResolvedValue({}) });
 
 const press = (r: ReturnType<typeof renderRN>, id: string): void =>
   act(() => findHost(r.root, byTestId(id)).props.onPress());
@@ -124,7 +124,7 @@ describe('Goal editor', () => {
   });
 
   it('says so when the account’s settings have not loaded, rather than guessing a judge', () => {
-    useSettingsStore.getState()._reset();
+    usePreferencesStore.getState()._reset();
     const r = open();
     expect(hasText(r.root, 'Settings have not loaded')).toBe(true);
     expect(queryHost(r.root, byTestId('goal-card'))).toBeNull();

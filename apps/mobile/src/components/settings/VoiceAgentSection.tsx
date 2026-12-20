@@ -4,7 +4,13 @@
 // (voiceEngines.ts) by one generic renderer, Agents calling you, and the
 // instructions.
 
-import { usePresenceStore, type AccountPreferences } from '@patch/client';
+import {
+  usePresenceStore,
+  type AccountPreferences,
+  accountKeys,
+  useAccountKeys,
+  usePreferencesStore,
+} from '@patch/client';
 import React from 'react';
 import { SetupLine } from './SetupLine';
 import { AppState, PanResponder, Text, View, type LayoutChangeEvent } from 'react-native';
@@ -52,10 +58,8 @@ import {
   VOICE_START_MESSAGES_MAX,
   errorCopy,
 } from '@patch/wire';
-import { accountKeys, useAccountKeys } from '../../lib/accountKeys';
 import { space, typography, useTheme } from '../../lib/theme';
 import { useUiStore } from '../../stores/uiStore';
-import { useSettingsStore } from '../../stores/settingsStore';
 import { ensurePermission } from '../../lib/permissionGate';
 import { canRingFullScreen } from '../../lib/ringModule';
 import { OptionPicker } from '../OptionPicker';
@@ -486,7 +490,7 @@ function HostedAgentRows({
     });
   const keys = useAccountKeys();
   const keyStatus = keys === null ? null : backendSetupLine(provider, keys);
-  const shared = useSettingsStore((s) => s.data?.shared ?? null);
+  const shared = usePreferencesStore((s) => s.shared);
   const attention = providerAttentionLines(
     provider,
     shared?.secrets.providerKeys.find((k) => k.id === provider)?.check,
@@ -602,7 +606,7 @@ function LocalAgentRows({ preferences }: { preferences: AccountPreferences }): R
       : undefined;
   const voice = local.tts.voice ?? (voices && defaultTtsVoice(voices)?.id);
   const keys = useAccountKeys();
-  const shared = useSettingsStore((s) => s.data?.shared ?? null);
+  const shared = usePreferencesStore((s) => s.shared);
   const { groups, notes } = localModelGroups(
     Object.values(hosts).flatMap((h) =>
       h.host

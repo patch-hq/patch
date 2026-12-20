@@ -13,11 +13,18 @@ import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SPECIAL_THREAD_IDS } from '@patch/wire';
 import { AppShell } from '../AppShell.js';
-import { type ChatRow, permissionResponses, useChatStore, usePresenceStore } from '@patch/client';
+import {
+  type ChatRow,
+  permissionResponses,
+  useChatStore,
+  usePresenceStore,
+  useBatchStore,
+  usePreferencesStore,
+  DEFAULT_PREFERENCES,
+} from '@patch/client';
 import { useSelectionStore } from '../stores/selectionStore.js';
 import { useMeetingStore } from '../stores/meetingStore.js';
 import { useUiStore } from '../stores/uiStore.js';
-import { useBatchStore } from '../stores/batchStore.js';
 import { useTerminalStore } from '../stores/terminalStore.js';
 import { openPath, openRef } from '../lib/open.js';
 import { shownPath } from './layoutFixtures.js';
@@ -27,7 +34,6 @@ import { useLayoutStore } from '../stores/layoutStore.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { getActiveWs } from '../api/ws.js';
 import { AUTO_CALL_KEY } from '../routes/MenubarRoute.js';
-import { usePreferencesStore, DEFAULT_PREFERENCES } from '../stores/preferencesStore.js';
 import { testTitle } from './helpers/errorTitle.js';
 import { toastText } from './helpers/errorTitle.js';
 import { EXPERIMENTAL_ON } from './experimentalOn.js';

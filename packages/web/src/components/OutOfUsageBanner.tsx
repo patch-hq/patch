@@ -20,7 +20,12 @@
 // It is a warning colour rather than an error one on purpose: nothing is
 // broken, and it comes back on its own at a time this says.
 
-import { usePresenceStore } from '@patch/client';
+import {
+  usePresenceStore,
+  usePreferencesStore,
+  draftLinkedChat,
+  linkedChatError,
+} from '@patch/client';
 import { useEffect, useState, type JSX } from 'react';
 import { OpenableLink } from './OpenableLink.js';
 import {
@@ -32,11 +37,9 @@ import {
   providerLabelForModel,
   errorCopy,
 } from '@patch/wire';
-import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { getModelCatalog, loadModels } from '../lib/models.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { LimitMenu } from './LimitMenu.js';
-import { draftLinkedChat, linkedChatError } from '../lib/linkedChat.js';
 import {
   formatDurationWords,
   formatReset,

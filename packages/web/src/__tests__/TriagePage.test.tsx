@@ -3,7 +3,14 @@ import { serverRead } from '@patch/client/testing';
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, act, waitFor, cleanup, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { type ChatEventEntry, type ChatRow, useChatStore, usePresenceStore } from '@patch/client';
+import {
+  type ChatEventEntry,
+  type ChatRow,
+  useChatStore,
+  usePresenceStore,
+  usePreferencesStore,
+  DEFAULT_PREFERENCES,
+} from '@patch/client';
 import { resetOutbox } from '../lib/outbox.js';
 import { seedChats } from '@patch/client/testing';
 import { openRef } from '../lib/open.js';
@@ -22,7 +29,6 @@ vi.mock('../api/rest.js', () => ({
 }));
 
 import { TriagePage, resetTriageSession } from '../components/TriagePage.js';
-import { usePreferencesStore, DEFAULT_PREFERENCES } from '../stores/preferencesStore.js';
 
 function row(chatId: string, name: string, lastUpdated: number, over: Partial<ChatRow> = {}) {
   return {

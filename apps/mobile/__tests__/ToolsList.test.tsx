@@ -9,8 +9,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { ToolsList } from '../src/components/ToolsList';
 import { __setLocalSearchParams, routerMock } from './stubs/expo-router';
 import { useChatStore, usePresenceStore, useToolsStore } from '@patch/client';
-import { useSettingsStore } from '../src/stores/settingsStore';
-import { seedSettings } from './testUtils/settingsFixtures';
+import { seedSettings, putSettings } from './testUtils/settingsFixtures';
 import { renderRN, findHost, findAllHost, byTestId, hasText } from './testUtils/render';
 
 beforeEach(() => {
@@ -58,9 +57,7 @@ describe('ToolsList — a tool group off for every agent (Settings → Tools)', 
   it('shows a tool of an off group as off and not switchable', () => {
     useChatStore.setState({ chats: { c1: { chatId: 'c1', hostId: 'h1' } as never } });
     const data = seedSettings();
-    useSettingsStore.setState({
-      data: { ...data, preferences: { ...data.preferences, agentToolGroupsOff: ['timers'] } },
-    });
+    putSettings({ ...data, preferences: { ...data.preferences, agentToolGroupsOff: ['timers'] } });
     const r = renderRN(<ToolsList chatId="c1" />);
     const wake = findHost(r.root, byTestId('tool-toggle-patch_wake_me'));
     expect(wake.props.value).toBe(false);

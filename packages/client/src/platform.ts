@@ -121,6 +121,8 @@ export interface DraftsPlatform {
   attachments: AttachmentRegistry;
   /** A dictation is still speaking into the new-chat draft `id`. */
   holds(id: string): boolean;
+  /** Where the new-chat screen opens on the draft `id`. */
+  newChatRoute(id: string): string;
 }
 
 export interface PlatformAdapter {

@@ -56,11 +56,15 @@ import { directCallVadSettings, SILERO_VAD_LABEL, SILERO_VAD_MODEL } from '@patc
 import { directCallFluxSettings } from '@patch/wire/flux';
 import { api } from '../api/rest';
 import { apiUrl } from '../config';
-import { isRunning, useChatStore, usePresenceStore } from '@patch/client';
+import {
+  isRunning,
+  useChatStore,
+  usePresenceStore,
+  accountKeys,
+  usePreferencesStore,
+} from '@patch/client';
 import { switchedSpeech } from '@patch/wire/call-bar';
 import { callChatName } from './callStatus';
-import { accountKeys } from './accountKeys';
-import { useSettingsStore } from '../stores/settingsStore';
 import { useUiStore } from '../stores/uiStore';
 import { outputsReady, useVoiceStore } from '../stores/voiceStore';
 import type { CallRecord } from '@patch/wire/call-model';
@@ -424,8 +428,8 @@ function followChat(chatId: string, runtime: DirectCall, readFrom?: ReadingAt): 
  */
 export async function startDirectCall(chatId: string, d: DirectCallDeps = {}): Promise<void> {
   if (callInTheWay()) return;
-  const prefs = useSettingsStore.getState().data?.preferences;
-  if (!prefs) {
+  const { loaded } = usePreferencesStore.getState();
+  if (!loaded) {
     useUiStore.getState().pushError(errorCopy.title('settingsNotLoadedYet'));
     return;
   }
@@ -446,7 +450,7 @@ export async function startDirectCall(chatId: string, d: DirectCallDeps = {}): P
 
 /** The engines this phone's setup resolves to, or null when it cannot run and the reason has been said. */
 async function resolveEngines(d: DirectCallDeps): Promise<ResolvedDirectCall | null> {
-  const prefs = useSettingsStore.getState().data!.preferences;
+  const prefs = usePreferencesStore.getState().preferences;
   let report: SpeechEngineReport;
   try {
     report = await currentSpeechEngines(d.mod ?? directCallModule());
@@ -522,7 +526,7 @@ async function openLine(spec: Spec, holdAudio: HoldAudio): Promise<void> {
     failLine('micFailed', 'Patch has no permission to use the microphone.');
     return;
   }
-  const prefs = useSettingsStore.getState().data!.preferences;
+  const prefs = usePreferencesStore.getState().preferences;
   let runtime: DirectCall;
   try {
     const mod = deps.mod ?? directCallModule();

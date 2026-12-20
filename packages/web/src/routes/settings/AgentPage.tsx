@@ -4,6 +4,7 @@
 // Every row is a shared setting (spec/01 § Settings): written to the server,
 // which sends it to every host. A row settles on the server's answer.
 
+import { usePreferencesStore } from '@patch/client';
 import type { JSX } from 'react';
 import {
   QUESTION_EXPIRY_SECONDS_MAX,
@@ -16,7 +17,6 @@ import {
   permissionModeStartNote,
   errorCopy,
 } from '@patch/wire';
-import { usePreferencesStore } from '../../stores/preferencesStore.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { Toggle } from '../../components/Toggle.js';
 import { PERMISSION_MODES } from '../../lib/approvalModes.js';

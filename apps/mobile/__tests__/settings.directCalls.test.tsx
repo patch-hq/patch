@@ -2,7 +2,7 @@
 // spec/15 § Settings tab): one setup for every device, On device or a cloud
 // engine at each step, checked against this phone.
 
-import { usePresenceStore } from '@patch/client';
+import { usePresenceStore, usePreferencesStore } from '@patch/client';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act } from 'react-test-renderer';
@@ -18,11 +18,11 @@ import {
   flush,
 } from './testUtils/render';
 import { api } from '../src/api/rest';
-import { useSettingsStore } from '../src/stores/settingsStore';
 import { resetHosts, seedSettings, settingsFixture } from './testUtils/settingsFixtures';
+import { mockClientApi } from './testUtils/mockClientApi';
 
 vi.mock('../src/api/ws', () => ({ getWs: () => ({ send: vi.fn() }) }));
-vi.mock('../src/api/rest', () => ({ api: { settings: vi.fn(), setPreferences: vi.fn() } }));
+mockClientApi({ settings: vi.fn(), setPreferences: vi.fn() });
 
 const PHONE: SpeechEngineReport = {
   stt: [
@@ -92,7 +92,7 @@ beforeEach(() => {
     .mockImplementation(async (patch) => ({
       preferences: { ...settingsFixture().preferences, ...patch },
     }));
-  useSettingsStore.getState()._reset();
+  usePreferencesStore.getState()._reset();
   resetHosts();
 });
 afterEach(() => {
@@ -101,8 +101,8 @@ afterEach(() => {
 
 /** The rows as the Call section draws them, from the loaded settings. */
 function Rows(): React.ReactElement {
-  const data = useSettingsStore((st) => st.data!);
-  return <DirectCallRows devices={data.devices} preferences={data.preferences} />;
+  const { details, preferences } = usePreferencesStore();
+  return <DirectCallRows devices={details!.devices} preferences={preferences} />;
 }
 
 describe('Direct calls (phone)', () => {

@@ -15,7 +15,12 @@
 // devices, who is speaking, agents calling you, the instructions, spoken alerts
 // and what voice has used.
 
-import { usePresenceStore, type AccountPreferences } from '@patch/client';
+import {
+  usePresenceStore,
+  type AccountPreferences,
+  useAccountKeys,
+  usePreferencesStore,
+} from '@patch/client';
 import { pickerIds, pickerLabels, pickerProviders } from '@patch/wire/providerPickers';
 import React from 'react';
 import { SetupLine } from './SetupLine';
@@ -31,8 +36,6 @@ import {
 import { AudioLines } from 'lucide-react-native';
 import { radii, space, typography, useTheme } from '../../lib/theme';
 import { api } from '../../api/rest';
-import { useAccountKeys } from '../../lib/accountKeys';
-import { useSettingsStore } from '../../stores/settingsStore';
 import {
   speechToTextLabel,
   SpeechToTextEngine,
@@ -95,9 +98,9 @@ import { count } from '@patch/wire';
 
 /** Write a preferences patch; a failure is reported, never swallowed. */
 export function writePreferences(patch: Partial<AccountPreferences>): void {
-  void useSettingsStore
+  void usePreferencesStore
     .getState()
-    .updatePreferences(patch)
+    .update(patch)
     .catch((e: Error) => Alert.alert('Settings failed', e.message));
 }
 
@@ -615,7 +618,7 @@ function MoreSection({
   onOpen: (s: Section) => void;
 }): React.ReactElement {
   const hosts = usePresenceStore((s) => s.hosts);
-  const devices = useSettingsStore((s) => s.data?.devices ?? null);
+  const devices = usePreferencesStore((s) => s.details?.devices ?? null);
   const people = preferences.voiceProfiles.length;
   const usages = Object.values(hosts).flatMap((h) =>
     h.host?.voiceUsage ? [h.host.voiceUsage] : [],
@@ -762,9 +765,9 @@ function MeetingEngineRow(): React.ReactElement {
               labelPrefix="Meeting transcription"
               onSelect={(meeting) => {
                 setBusy(true);
-                void useSettingsStore
+                void usePreferencesStore
                   .getState()
-                  .updatePreferences({ voiceConfig: { ...voiceConfig, meeting } })
+                  .update({ voiceConfig: { ...voiceConfig, meeting } })
                   .catch((e: Error) => Alert.alert('Settings failed', e.message))
                   .finally(() => setBusy(false));
               }}
@@ -856,9 +859,9 @@ function DictateWith(): React.ReactElement {
                               speechToText: next,
                               dictation: { ...dictation, tidy: true },
                             };
-                      void useSettingsStore
+                      void usePreferencesStore
                         .getState()
-                        .updatePreferences({ voiceConfig: config })
+                        .update({ voiceConfig: config })
                         .catch((e: Error) => Alert.alert('Settings failed', e.message))
                         .finally(() => setBusy(false));
                     }}

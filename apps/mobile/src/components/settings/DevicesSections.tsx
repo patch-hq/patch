@@ -6,6 +6,7 @@
 // revocable (`POST /api/auth/revoke`). Link a device mints a pairing QR another
 // phone scans (`POST /api/auth/pair/start`).
 
+import { useExperimental, usePreferencesStore } from '@patch/client';
 import type { LinkedDevice } from '@patch/client';
 import React from 'react';
 import { Alert, Linking, Pressable, Text, View, useColorScheme } from 'react-native';
@@ -18,7 +19,6 @@ import { encodePairingUri } from '@patch/wire';
 import { splitByUse, voiceDeviceState } from '@patch/wire/audio';
 import { LINKED_DEVICES_TITLE, friendlyDeviceName } from '../../lib/labels';
 import { fonts, radii, space, typography, useTheme } from '../../lib/theme';
-import { useExperimental, useSettingsStore } from '../../stores/settingsStore';
 import { SettingsSection } from '../SettingsSection';
 import { agoLabel } from './hostSend';
 import { NoticeRow } from './hostText';
@@ -91,7 +91,7 @@ function DeviceRow({ d }: { d: LinkedDevice }): React.ReactElement {
             onPress={() => {
               void api
                 .revoke(d.surfaceId)
-                .then(() => useSettingsStore.getState().load())
+                .then(() => usePreferencesStore.getState().load())
                 .catch((e: Error) => Alert.alert('Revoke failed', e.message));
             }}
           />
@@ -155,7 +155,7 @@ export function LinkedDevicesSection(): React.ReactElement {
                         onPress={() => {
                           void Promise.all(unused.map((d) => api.revoke(d.surfaceId)))
                             .catch((e: Error) => Alert.alert('Revoke failed', e.message))
-                            .finally(() => void useSettingsStore.getState().load());
+                            .finally(() => void usePreferencesStore.getState().load());
                         }}
                       />
                     }
@@ -408,7 +408,7 @@ export function VoiceDevicesRows(): React.ReactElement {
         setNaming(false);
         setName('');
         // The new device is in the list at once, waiting for it to connect.
-        return useSettingsStore.getState().load();
+        return usePreferencesStore.getState().load();
       })
       .catch((e: Error) => setError(e.message))
       .finally(() => setBusy(false));
@@ -442,7 +442,7 @@ export function VoiceDevicesRows(): React.ReactElement {
                         onPress={() => {
                           void api
                             .revoke(d.surfaceId)
-                            .then(() => useSettingsStore.getState().load())
+                            .then(() => usePreferencesStore.getState().load())
                             .catch((e: Error) => Alert.alert('Revoke failed', e.message));
                         }}
                       />
@@ -546,7 +546,7 @@ export function ScreensSection(): React.ReactElement {
                       onPress={() => {
                         void api
                           .revoke(d.surfaceId)
-                          .then(() => useSettingsStore.getState().load())
+                          .then(() => usePreferencesStore.getState().load())
                           .catch((e: Error) => Alert.alert('Revoke failed', e.message));
                       }}
                     />

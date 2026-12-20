@@ -1,5 +1,6 @@
 // Settings → Voice calls → Voice-only app (spec/07 § Voice-only app → Setting it up).
 
+import { usePreferencesStore } from '@patch/client';
 import type { LinkedDevice } from '@patch/client';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -22,14 +23,17 @@ import {
 } from './testUtils/render';
 import { api } from '../src/api/rest';
 import { setRoute } from '../src/config';
-import { useSettingsStore } from '../src/stores/settingsStore';
 import { parseVoicePairLink } from '../src/lib/voiceLink';
 import { seedSettings, settingsFixture } from './testUtils/settingsFixtures';
 import { __getLinkingOpenedUrls, __resetLinkingOpenedUrls } from './stubs/react-native';
+import { mockClientApi } from './testUtils/mockClientApi';
 
-vi.mock('../src/api/rest', () => ({
-  api: { settings: vi.fn(), revoke: vi.fn(), surfacePairStart: vi.fn(), setPreferences: vi.fn() },
-}));
+mockClientApi({
+  settings: vi.fn(),
+  revoke: vi.fn(),
+  surfacePairStart: vi.fn(),
+  setPreferences: vi.fn(),
+});
 
 const voiceDevice: LinkedDevice = {
   surfaceId: 'v1',
@@ -52,7 +56,7 @@ beforeEach(() => {
   });
   __resetLinkingOpenedUrls();
   setRoute({ kind: 'direct', url: 'https://server.example' });
-  useSettingsStore.getState()._reset();
+  usePreferencesStore.getState()._reset();
 });
 
 describe('the pairing link', () => {

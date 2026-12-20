@@ -3,9 +3,9 @@
 // spends tokens or money, and what each has used is on Usage. Shared settings
 // (spec/01 § Settings).
 
+import { usePreferencesStore } from '@patch/client';
 import { useEffect, useState, type JSX } from 'react';
 import { Toggle } from '../../components/Toggle.js';
-import { usePreferencesStore } from '../../stores/preferencesStore.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { CHAT_SORTS, type GroupSort } from '../../lib/chatGroups.js';
 import {

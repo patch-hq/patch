@@ -6,7 +6,8 @@
 // connection, not from the tap; the address word the session opened with is
 // what the hands-free hint names.
 
-import { callCommands } from '@patch/client';
+import { callCommands, usePreferencesStore } from '@patch/client';
+import { putSettings, settingsFixture } from './testUtils/settingsFixtures';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { FakeCallTransport } from './testUtils/fakeCallTransport';
 import { __emitAppStateChange } from './stubs/react-native';
@@ -15,23 +16,21 @@ import { useUiStore } from '../src/stores/uiStore';
 
 const { wsSend } = vi.hoisted(() => ({ wsSend: vi.fn() }));
 vi.mock('../src/api/ws', () => ({ getWs: () => ({ send: wsSend }) }));
-vi.mock('../src/api/rest', () => ({
-  api: {
-    me: vi.fn(async () => ({
-      account: { accountId: 'acc1', userPublicKey: 'k', createdAt: 0 },
-      surface: { surfaceId: 'surf1', surfaceKind: 'mobile', label: 'l', issuedAt: 0 },
-    })),
-    voiceToken: vi.fn(async () => ({
-      token: 'tok1',
-      sessionId: 'sess-1',
-      audioUrl: '/audio/sess-1',
-      expiresAt: 0,
-    })),
-  },
-}));
+mockClientApi({
+  me: vi.fn(async () => ({
+    account: { accountId: 'acc1', userPublicKey: 'k', createdAt: 0 },
+    surface: { surfaceId: 'surf1', surfaceKind: 'mobile', label: 'l', issuedAt: 0 },
+  })),
+  voiceToken: vi.fn(async () => ({
+    token: 'tok1',
+    sessionId: 'sess-1',
+    audioUrl: '/audio/sess-1',
+    expiresAt: 0,
+  })),
+});
 const { stopVoiceAudioServiceMock, prefs } = vi.hoisted(() => ({
   stopVoiceAudioServiceMock: vi.fn(async () => undefined),
-  prefs: { addressWord: 'patch' as string | null, pauseWhenQuietMinutes: 0 },
+  prefs: { pauseWhenQuietMinutes: 0 },
 }));
 vi.mock('../src/lib/voiceAudioService', async () => ({
   ...(await import('./testUtils/callOutputs')).voiceAudioServiceFake,
@@ -58,7 +57,6 @@ function looping(name: string): boolean {
   return calls.length > 0 && calls[calls.length - 1]![1];
 }
 vi.mock('../src/lib/preferences', () => ({
-  addressWordOrNull: () => prefs.addressWord,
   voiceAgentOrNull: () => null,
   voiceConfigOrNull: () => null,
   callModeOrNull: () => null,
@@ -80,6 +78,7 @@ import { onVoiceServiceAction, startVoiceAudioService } from '../src/lib/voiceAu
 import { android } from './testUtils/callOutputs';
 import { toastText } from './helpers/errorTitle';
 import { callRecord, clearCalls, fakeHost, SELF } from './testUtils/calls';
+import { mockClientApi } from './testUtils/mockClientApi';
 
 const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
 
@@ -97,7 +96,10 @@ beforeEach(() => {
   vi.useFakeTimers();
   FakeCallTransport.reset();
   vi.clearAllMocks();
-  prefs.addressWord = 'patch';
+  putSettings({
+    ...settingsFixture(),
+    preferences: { ...settingsFixture().preferences, addressWord: 'patch' },
+  });
   prefs.pauseWhenQuietMinutes = 0;
   useVoiceStore.setState({
     activeSession: null,
@@ -606,7 +608,7 @@ describe('address word', () => {
   });
 
   it('records null when the preferences have not loaded', () => {
-    prefs.addressWord = null;
+    usePreferencesStore.getState()._reset();
     startVoiceCall('c1', 'hands-free');
     expect(useVoiceStore.getState().callAddressWord).toBeNull();
   });

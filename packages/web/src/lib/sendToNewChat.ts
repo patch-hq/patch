@@ -2,7 +2,7 @@
 // Quotes a message, or the part of it the user selected, into an UNSENT new-chat
 // draft on the same host and in the same folder as the source chat, and returns
 // the route that opens it. The user writes the instruction and sends it.
-import { useChatStore, useNewChatDraftStore } from '@patch/client';
+import { draftsPlatform, useChatStore, useNewChatDraftStore } from '@patch/client';
 import { withQuotedSelection } from './quoteSelection.js';
 
 export function sendToNewChat(chatId: string, text: string): string {
@@ -15,7 +15,7 @@ export function sendToNewChat(chatId: string, text: string): string {
     text: withQuotedSelection('', text),
     ...(chat.hostId ? { hostId: chat.hostId } : {}),
   });
-  return `/chats/new?draft=${encodeURIComponent(id)}`;
+  return draftsPlatform().newChatRoute(id);
 }
 
 /** The text selected inside `el`, or '' when the selection is empty or elsewhere. */

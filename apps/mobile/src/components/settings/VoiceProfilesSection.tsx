@@ -5,6 +5,7 @@
 // (they need a recording); the prompt is Default or Custom like every other,
 // opened in a full-screen editor.
 
+import { usePreferencesStore } from '@patch/client';
 import type { AccountPreferences } from '@patch/client';
 import React from 'react';
 import { View } from 'react-native';
@@ -20,7 +21,6 @@ import {
 import { VOICE_AGENT_PROVIDER_LABEL, speakersRecognised } from '@patch/wire/audio';
 import { api } from '../../api/rest';
 import { space, useTheme } from '../../lib/theme';
-import { useSettingsStore } from '../../stores/settingsStore';
 import { SettingsSection } from '../SettingsSection';
 import { NoticeRow } from './hostText';
 import { patchShared } from './sharedWrite';
@@ -287,7 +287,7 @@ function RecentVoicesRows({ profiles }: { profiles: VoiceProfile[] }): React.Rea
 export function VoicePersonEditor({ id }: { id: string }): React.ReactElement {
   const colors = useTheme();
   const router = useRouter();
-  const preferences = useSettingsStore((s) => s.data?.preferences ?? null);
+  const preferences = usePreferencesStore((s) => (s.loaded ? s.preferences : null));
   const profile = preferences?.voiceProfiles.find((p) => p.id === id) ?? null;
   const initial =
     preferences === null || profile === null
@@ -314,7 +314,7 @@ export function VoicePersonEditor({ id }: { id: string }): React.ReactElement {
       const voiceProfiles: VoiceProfile[] = preferences.voiceProfiles.map((p) =>
         p.id === id ? { ...p, prompt } : p,
       );
-      await useSettingsStore.getState().updatePreferences({ voiceProfiles });
+      await usePreferencesStore.getState().update({ voiceProfiles });
       router.back();
     } catch (e) {
       const body = (e as { body?: { message?: string } }).body;

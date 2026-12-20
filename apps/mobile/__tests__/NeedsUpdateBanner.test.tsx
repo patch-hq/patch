@@ -1,12 +1,12 @@
 // A failed or stuck update says so once on the Chats tab, with one button (spec/15 § Update notice).
 
+import {} from '@patch/client';
 import React from 'react';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { renderRN, byTestId, findHost, queryHost, textOf, actAsync } from './testUtils/render';
 import { NeedsUpdateBanner } from '../src/components/NeedsUpdateBanner';
-import { reportHost, resetHosts } from './testUtils/settingsFixtures';
+import { reportHost, resetHosts, putSettings } from './testUtils/settingsFixtures';
 import { api } from '../src/api/rest';
-import { useSettingsStore } from '../src/stores/settingsStore';
 
 const wsMock = { send: vi.fn() };
 vi.mock('../src/api/ws', () => ({ getWs: () => wsMock }));
@@ -29,7 +29,7 @@ describe('NeedsUpdateBanner', () => {
   beforeEach(() => {
     resetHosts();
     vi.clearAllMocks();
-    useSettingsStore.setState({ data: null });
+    putSettings(null);
   });
 
   it('shows nothing for a version gap while auto-update is on', () => {
@@ -52,7 +52,7 @@ describe('NeedsUpdateBanner', () => {
   });
 
   it('with auto-update off, a host ahead of the server is shown and Try again updates the server', async () => {
-    useSettingsStore.setState({ data: { preferences: { autoUpdateHosts: false } } } as never);
+    putSettings({ preferences: { autoUpdateHosts: false } });
     reportHost('mac', { hostName: 'Work Mac', compat: TOO_NEW });
     const r = renderRN(<NeedsUpdateBanner />);
     expect(textOf(findHost(r.root, byTestId('needs-update')))).toContain(

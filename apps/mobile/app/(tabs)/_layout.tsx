@@ -3,6 +3,7 @@
 // the primary action sits under the thumb for one-handed use. Files is an
 // ordinary tab to its right, drawn like Chats/Jobs/Settings.
 
+import { useExperimental } from '@patch/client';
 import React from 'react';
 import { Pressable, Text, View, type ColorValue } from 'react-native';
 import { Redirect, Tabs, useRouter } from 'expo-router';
@@ -16,7 +17,6 @@ import {
   Video,
 } from 'lucide-react-native';
 import { AnchoredMenu } from '../../src/components/AnchoredMenu';
-import { useExperimental } from '../../src/stores/settingsStore';
 import { fixed, fonts, radii, textMin, useTheme } from '../../src/lib/theme';
 import { getRoute } from '../../src/config';
 import { SPECIAL_THREAD_IDS } from '@patch/wire';

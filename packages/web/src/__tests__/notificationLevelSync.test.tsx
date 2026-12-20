@@ -1,10 +1,10 @@
 // The device's own switch (browser storage here; the tray in the desktop app)
 // follows its synced level, and a tray flip is written back to the account.
 
+import { usePreferencesStore } from '@patch/client';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, waitFor, act } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { useNotificationLevelSync } from '../lib/useNotificationLevelSync.js';
 import { makeFetch, preferencesServer, resetSettingsState } from './settingsHarness.js';
 import { loadShared } from './sharedHelpers.js';

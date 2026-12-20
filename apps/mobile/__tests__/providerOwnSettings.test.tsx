@@ -1,5 +1,5 @@
 // Settings → Provider settings on mobile: a provider's own settings (spec/10 § Settings).
-import { usePresenceStore } from '@patch/client';
+import { usePresenceStore, usePreferencesStore } from '@patch/client';
 import React from 'react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { act, type ReactTestRenderer } from 'react-test-renderer';
@@ -13,14 +13,11 @@ import {
   flush,
 } from './testUtils/render';
 import { ProviderSettingsPage } from '../src/components/settings/ProviderSettingsSection';
-import { useSettingsStore } from '../src/stores/settingsStore';
-import { resetHosts, seedSettings } from './testUtils/settingsFixtures';
+import { resetHosts, seedSettings, putSettings } from './testUtils/settingsFixtures';
+import { mockClientApi } from './testUtils/mockClientApi';
 
 vi.mock('../src/api/ws', () => ({ getWs: () => ({ send: vi.fn() }) }));
-vi.mock('../src/api/rest', () => ({
-  ApiError: class extends Error {},
-  api: {},
-}));
+mockClientApi({});
 
 const ROW = 'provider-setting-claude-cleanupPeriodDays';
 const mounted: ReactTestRenderer[] = [];
@@ -32,9 +29,7 @@ async function open(): Promise<ReactTestRenderer> {
 }
 function seed(preferences: Partial<ReturnType<typeof seedSettings>['preferences']>): void {
   const data = seedSettings();
-  useSettingsStore.setState({
-    data: { ...data, preferences: { ...data.preferences, ...preferences } },
-  });
+  putSettings({ ...data, preferences: { ...data.preferences, ...preferences } });
 }
 const chose = (days: number): void =>
   seed({ providerSettings: { claude: { cleanupPeriodDays: days } } });
@@ -69,7 +64,7 @@ describe('mobile Settings → Provider settings → provider settings', () => {
 
   it('saves only a valid whole number in range that changes the value', async () => {
     seedSettings();
-    const update = vi.spyOn(useSettingsStore.getState(), 'updatePreferences').mockResolvedValue();
+    const update = vi.spyOn(usePreferencesStore.getState(), 'update').mockResolvedValue();
     const r = await open();
     const save = (): ReturnType<typeof findHost> => findHost(r.root, byTestId(`${ROW}-save`));
     expect(save().props.disabled).toBe(true);
@@ -91,7 +86,7 @@ describe('mobile Settings → Provider settings → provider settings', () => {
 
   it('shows Codex’s prompt-history switch and size, and Gemini CLI’s session retention, each saving its own number', async () => {
     seedSettings();
-    const update = vi.spyOn(useSettingsStore.getState(), 'updatePreferences').mockResolvedValue();
+    const update = vi.spyOn(usePreferencesStore.getState(), 'update').mockResolvedValue();
     const r = await open();
     const keep = findHost(r.root, byTestId('provider-setting-codex-history.persistence-input'));
     expect(keep.props.value).toBe(true);

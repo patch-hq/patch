@@ -1,4 +1,4 @@
-import { defaultHostId, usePresenceStore, hostNameOf } from '@patch/client';
+import { defaultHostId, usePresenceStore, hostNameOf, usePreferencesStore } from '@patch/client';
 import { useRaisedStatusBar } from '../../src/lib/statusBarTone';
 // Full mobile job editor (spec/15 § Job editor). Parity with the
 // web editor (packages/web/src/routes/JobEditorRoute.tsx): name + enable,
@@ -9,7 +9,6 @@ import { useRaisedStatusBar } from '../../src/lib/statusBarTone';
 // The pure form logic (validation, payload shaping, load-existing) lives in
 // src/lib/jobEditor.ts so it is unit-tested independently of RN.
 
-import { useSettingsStore } from '../../src/stores/settingsStore';
 import React from 'react';
 import {
   ActivityIndicator,
@@ -183,7 +182,7 @@ export default function JobEditor(): React.ReactElement {
   const isNew = !id || id === 'new';
 
   // Schedules are read in the account's zone unless the user picks another.
-  const accountTimeZone = useSettingsStore((st) => st.data?.preferences.timezone ?? '');
+  const accountTimeZone = usePreferencesStore((st) => st.preferences.timezone ?? '');
   const [form, setForm] = React.useState<FormState>(() => defaultForm(accountTimeZone));
   // The form as last loaded or saved, serialised: leaving with a form that
   // differs from it asks first. The auto-seeds below (folder, host) move the
@@ -511,7 +510,7 @@ export default function JobEditor(): React.ReactElement {
   // Same rule for models, plus a leading `Host default` chip: '' is a choice
   // the user has to be able to return to, not just the initial state.
   // The shared accounts the job's chat could start on, for its model's backend.
-  const sharedSecrets = useSettingsStore((st) => st.data?.shared?.secrets);
+  const sharedSecrets = usePreferencesStore((st) => st.shared?.secrets);
   const accountOptions = React.useMemo(() => {
     // A Bedrock account is offered only when the job's chat starts on its host.
     const list = lockableAccounts(sharedSecrets, form.spawnModel, form.spawnHostId || null);

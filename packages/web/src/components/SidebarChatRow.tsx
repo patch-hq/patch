@@ -2,7 +2,15 @@
 
 import { hrefOf } from '../layout/url.js';
 import { leaveChats } from '../lib/leaveChats.js';
-import { archiveLosesGoal, isSnoozed, useChatStore, type ChatRow } from '@patch/client';
+import {
+  archiveLosesGoal,
+  isSnoozed,
+  useChatStore,
+  type ChatRow,
+  isAskOutstanding,
+  pressAskDone,
+  pressAskReject,
+} from '@patch/client';
 import { confirmArchive } from '../lib/confirmArchive.js';
 import { openClicks, openItems } from '../lib/useOpenable.js';
 import { refDragSource } from './useTabDrag.js';
@@ -54,7 +62,6 @@ import { filesFromDataTransfer } from '../lib/dropFiles.js';
 import { api, ApiError } from '../api/rest.js';
 import { duplicateChat } from '../lib/duplicateChat.js';
 import { Link } from 'react-router-dom';
-import { isAskOutstanding, pressAskDone, pressAskReject } from '../lib/askDone.js';
 import { deriveChatTitle } from '../lib/chatTitle.js';
 import { moveToTaskItem, tasksOn as tasksOnNow } from './taskMenu.js';
 import { useAmbiguousHostLabel } from '../lib/hostLabel.js';

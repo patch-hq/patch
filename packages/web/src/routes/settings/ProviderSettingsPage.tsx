@@ -2,6 +2,7 @@
 // tooling, the same on every host — the provider's own knobs, the prompts Patch
 // adds to Claude Code, and Claude Code's settings.json.
 
+import { usePreferencesStore } from '@patch/client';
 import type { JSX } from 'react';
 import { useState } from 'react';
 import {
@@ -14,7 +15,6 @@ import {
 import { Toggle } from '../../components/Toggle.js';
 import { isSubmitChord } from '../../lib/submitChord.js';
 import { shortcutLabel } from '../../lib/shortcuts.js';
-import { usePreferencesStore } from '../../stores/preferencesStore.js';
 import { PromptLink } from './PromptLink.js';
 import { patchShared } from './sharedWrite.js';
 import { Group, Note, Row, SettingsPage } from './ui.js';

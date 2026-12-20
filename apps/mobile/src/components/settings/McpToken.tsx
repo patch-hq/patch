@@ -3,9 +3,9 @@
 // the form shows whether one is set, never the token. Saving the form with the field filled
 // stores it (McpSection); empty keeps the one already set. Remove clears it at once.
 
+import { usePreferencesStore } from '@patch/client';
 import React from 'react';
 import { api } from '../../api/rest';
-import { useSettingsStore } from '../../stores/settingsStore';
 import { writeShared } from './sharedWrite';
 import { ButtonRow, Field, FieldLabel, RowValue, SettingsButton } from './ui';
 
@@ -15,7 +15,7 @@ export function McpToken(props: {
   onChange: (value: string) => void;
 }): React.ReactElement {
   const { url, value, onChange } = props;
-  const held = useSettingsStore((s) => s.data?.shared?.secrets.mcpTokens)?.includes(url) ?? false;
+  const held = usePreferencesStore((s) => s.shared?.secrets.mcpTokens)?.includes(url) ?? false;
   return (
     <>
       <FieldLabel>Token</FieldLabel>

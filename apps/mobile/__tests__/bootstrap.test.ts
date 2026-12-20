@@ -20,7 +20,6 @@ const apiMocks = {
   folders: vi.fn(async () => ({ hosts: [] })),
   settings: vi.fn(),
 };
-vi.mock('../src/api/rest', () => ({ api: apiMocks }));
 
 const wsMock = {
   connect: vi.fn(),
@@ -37,6 +36,7 @@ beforeEach(async () => {
   vi.resetModules();
   vi.clearAllMocks();
   await import('../src/clientPlatform');
+  (await import('./testUtils/mockClientApi')).mockClientApi(apiMocks);
   apiMocks.listChats.mockResolvedValue({ chats: [] });
   apiMocks.folders.mockResolvedValue({ hosts: [] });
   // The MMKV stub persists by id across resetModules() (matching real MMKV's
@@ -211,7 +211,6 @@ describe('bootstrap()', () => {
     vi.doMock('../src/lib/permissionGate', () => ({ ensurePermission }));
     vi.doMock('../src/lib/ringModule', () => ({ canRingFullScreen: async () => false }));
     vi.doMock('../src/lib/preferences', () => ({
-      __resetPreferences: vi.fn(),
       loadPreferences: async () => ({ agentsCanCall: true }),
     }));
     const { bootstrap } = await import('../src/lib/bootstrap');
@@ -227,7 +226,6 @@ describe('bootstrap()', () => {
     vi.doMock('../src/lib/permissionGate', () => ({ ensurePermission }));
     vi.doMock('../src/lib/ringModule', () => ({ canRingFullScreen: canRing }));
     vi.doMock('../src/lib/preferences', () => ({
-      __resetPreferences: vi.fn(),
       loadPreferences: async () => ({ agentsCanCall: true }),
     }));
     const { bootstrap } = await import('../src/lib/bootstrap');
@@ -261,17 +259,16 @@ describe('teardown() — the next account starts from nothing', () => {
       },
     });
     const prefs = await import('../src/lib/preferences');
-    const { useSettingsStore } = await import('../src/stores/settingsStore');
+    const { usePreferencesStore, addressWordOrNull } = await import('@patch/client');
     const { teardown } = await import('../src/lib/bootstrap');
     await prefs.loadPreferences();
-    await useSettingsStore.getState().load();
-    expect(prefs.addressWordOrNull()).toBe('jarvis');
-    expect(useSettingsStore.getState().data).not.toBeNull();
+    expect(addressWordOrNull()).toBe('jarvis');
+    expect(usePreferencesStore.getState().loaded).toBe(true);
 
     teardown();
 
-    expect(useSettingsStore.getState().data).toBeNull();
-    expect(prefs.addressWordOrNull()).toBeNull();
+    expect(usePreferencesStore.getState().loaded).toBe(false);
+    expect(addressWordOrNull()).toBeNull();
     expect(prefs.voiceConfigOrNull()).toBeNull();
   });
 });
