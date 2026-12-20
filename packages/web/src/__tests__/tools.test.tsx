@@ -6,7 +6,6 @@ import { ToolsPanel } from '../components/ToolsPanel.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { TOOL_GROUPS, patchToolId as groupToolId, DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import {
-  loadDisabledFromStorage,
   useChatStore,
   usePresenceStore,
   useToolsStore,
@@ -25,7 +24,7 @@ describe('toolsStore', () => {
       preferences: { ...DEFAULT_SHARED_SETTINGS, ...EXPERIMENTAL_ON },
     });
     window.localStorage.clear();
-    useToolsStore.getState()._reset();
+    useToolsStore.setState({ disabledByChat: {} });
   });
 
   it('defaults to every tool ON (empty OFF set) per chat', () => {
@@ -62,32 +61,6 @@ describe('toolsStore', () => {
     s().toggle('c1', 'Bash');
     s().toggle('c1', 'mcp__patch__patch_spawn');
     expect(JSON.parse(window.localStorage.getItem(KEY)!)).toEqual({});
-  });
-
-  it('loader hydrates valid chats and drops junk (non-arrays, non-strings, empty lists)', () => {
-    window.localStorage.setItem(
-      KEY,
-      JSON.stringify({ c9: ['WebSearch', 42, 'Read'], bad: 'nope', empty: [] }),
-    );
-    expect(loadDisabledFromStorage()).toEqual({ c9: ['WebSearch', 'Read'] });
-  });
-
-  it('loader returns empty for a missing key', () => {
-    window.localStorage.clear();
-    expect(loadDisabledFromStorage()).toEqual({});
-  });
-
-  it('loader returns empty for a corrupt JSON blob (no throw)', () => {
-    window.localStorage.setItem(KEY, '{not json');
-    expect(loadDisabledFromStorage()).toEqual({});
-  });
-
-  it('loader returns empty for a non-object JSON root', () => {
-    window.localStorage.setItem(KEY, JSON.stringify(['nope']));
-    // An array is typeof 'object' but has no chat entries → empty set.
-    expect(loadDisabledFromStorage()).toEqual({});
-    window.localStorage.setItem(KEY, JSON.stringify(null));
-    expect(loadDisabledFromStorage()).toEqual({});
   });
 
   it('a blocked/full localStorage on persist says so and leaves the set unchanged', () => {
@@ -131,7 +104,7 @@ describe('ToolsPanel', () => {
       preferences: { ...DEFAULT_SHARED_SETTINGS, ...EXPERIMENTAL_ON },
     });
     window.localStorage.clear();
-    useToolsStore.getState()._reset();
+    useToolsStore.setState({ disabledByChat: {} });
     useUiStore.setState({ toolsPanelChatId: null });
   });
   afterEach(() => cleanup());
@@ -261,7 +234,7 @@ describe('ToolsPanel — closes when the chat it belongs to leaves the screen', 
       preferences: { ...DEFAULT_SHARED_SETTINGS, ...EXPERIMENTAL_ON },
     });
     window.localStorage.clear();
-    useToolsStore.getState()._reset();
+    useToolsStore.setState({ disabledByChat: {} });
     useUiStore.setState({ toolsPanelChatId: null });
     useBatchStore.setState({ mode: 'regular' });
   });
@@ -322,7 +295,7 @@ describe('ToolsPanel — a Patch tool prompt', () => {
       preferences: { ...DEFAULT_SHARED_SETTINGS, ...EXPERIMENTAL_ON },
     });
     window.localStorage.clear();
-    useToolsStore.getState()._reset();
+    useToolsStore.setState({ disabledByChat: {} });
     useUiStore.setState({ toolsPanelChatId: 'c1' });
   });
   afterEach(() => {
@@ -361,7 +334,7 @@ describe('ToolsPanel — a Patch tool prompt', () => {
 describe('ToolsPanel — a tool group off for every agent (Settings → Tools)', () => {
   beforeEach(() => {
     window.localStorage.clear();
-    useToolsStore.getState()._reset();
+    useToolsStore.setState({ disabledByChat: {} });
     useUiStore.setState({ toolsPanelChatId: 'c1' });
     useChatStore.setState({
       chats: { c1: { chatId: 'c1', hostId: 'h1' } as never },

@@ -3,6 +3,7 @@ import { errorCopy } from '@patch/wire';
 import {
   clearComposerDraft,
   COMPOSER_DRAFT_PREFIX,
+  COMPOSER_IMPORTED_KEY,
   COMPOSER_PENDING_KEY,
   DRAFT_SEND_DEBOUNCE_MS,
   getComposerDraft,
@@ -184,6 +185,35 @@ describe('what the server tells us', () => {
     expect(getComposerDraft('c')).toBe('mine');
     store().applyDraftUpdated('c', 'typed later elsewhere', Date.now() + 1000);
     expect(getComposerDraft('c')).toBe('typed later elsewhere');
+  });
+});
+
+describe('drafts imported from an older place', () => {
+  async function startImported() {
+    vi.resetModules();
+    const m = await import('../memory.js');
+    m.memory.set(COMPOSER_DRAFT_PREFIX + 'kept', 'old text');
+    m.memory.set(COMPOSER_DRAFT_PREFIX + 'unknown', 'only here');
+    m.memory.set(COMPOSER_IMPORTED_KEY, JSON.stringify(['kept', 'unknown']));
+    const client = await import('../../src/index.js');
+    return { m, store: client.useComposerDraftStore.getState() };
+  }
+
+  it('give way to the server’s copy, and are sent where the server has none', async () => {
+    const { m, store: fresh } = await startImported();
+    fresh.applyDraftList([{ chatId: 'kept', text: 'newer on server', updatedAt: 5 }]);
+    expect(fresh.get('kept')).toBe('newer on server');
+    expect(fresh.get('unknown')).toBe('only here');
+    vi.advanceTimersByTime(DRAFT_SEND_DEBOUNCE_MS);
+    expect(m.wire.sent).toEqual([set('unknown', 'only here')]);
+    expect(m.memory.has(COMPOSER_IMPORTED_KEY)).toBe(true);
+    expect(JSON.parse(m.memory.get(COMPOSER_IMPORTED_KEY)!)).toEqual([]);
+  });
+
+  it('are not sent before the server has been heard', async () => {
+    const { m } = await startImported();
+    vi.advanceTimersByTime(DRAFT_SEND_DEBOUNCE_MS * 5);
+    expect(m.wire.sent).toEqual([]);
   });
 });
 

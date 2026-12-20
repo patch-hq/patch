@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { NEW_CHAT_DRAFTS_KEY, NEW_CHAT_PENDING_KEY, type KeyValueStorage } from '@patch/client';
+import { NEW_CHAT_DRAFTS_KEY, NEW_CHAT_IMPORTED_KEY, type KeyValueStorage } from '@patch/client';
 import { LEGACY_NEW_CHAT_KEY, migrateLegacyNewChatDraft } from '../src/lib/legacyDrafts';
 
 const memory = (seed: Record<string, string>): KeyValueStorage & { held: Map<string, string> } => {
@@ -14,13 +14,13 @@ const memory = (seed: Record<string, string>): KeyValueStorage & { held: Map<str
 };
 
 describe('the new-chat text kept as a chat’s composer draft', () => {
-  it('becomes a new-chat draft owed to the server, and the old key goes', () => {
+  it('becomes a new-chat draft imported, and the old key goes', () => {
     const storage = memory({ [LEGACY_NEW_CHAT_KEY]: 'half a thought' });
     migrateLegacyNewChatDraft(storage);
     const { drafts, order } = JSON.parse(storage.held.get(NEW_CHAT_DRAFTS_KEY)!);
     expect(order).toHaveLength(1);
     expect(drafts[order[0]]).toMatchObject({ folder: '', text: 'half a thought' });
-    expect(JSON.parse(storage.held.get(NEW_CHAT_PENDING_KEY)!)).toEqual(order);
+    expect(JSON.parse(storage.held.get(NEW_CHAT_IMPORTED_KEY)!)).toEqual(order);
     expect(storage.held.has(LEGACY_NEW_CHAT_KEY)).toBe(false);
   });
 

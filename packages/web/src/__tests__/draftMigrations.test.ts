@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   COMPOSER_DRAFT_PREFIX,
-  COMPOSER_PENDING_KEY,
+  COMPOSER_IMPORTED_KEY,
   NEW_CHAT_DRAFTS_KEY,
-  NEW_CHAT_PENDING_KEY,
+  NEW_CHAT_IMPORTED_KEY,
   type KeyValueStorage,
 } from '@patch/client';
 import {
@@ -27,23 +27,33 @@ const draft = (id: string, text: string) => ({ id, folder: '/w', text, updatedAt
 afterEach(() => vi.restoreAllMocks());
 
 describe('the drafts the web kept as one blob each', () => {
-  it('moves composer drafts to one key per chat, owed to the server, and removes the blob', () => {
+  it('moves composer drafts to one key per chat, kept as imported, and removes the blob', () => {
     const storage = memory({ [COMPOSER_DRAFTS_BLOB]: JSON.stringify({ a: 'text', b: 'more' }) });
     migrateWebDrafts(storage);
     expect(storage.held.get(COMPOSER_DRAFT_PREFIX + 'a')).toBe('text');
-    expect(JSON.parse(storage.held.get(COMPOSER_PENDING_KEY)!)).toEqual(['a', 'b']);
+    expect(JSON.parse(storage.held.get(COMPOSER_IMPORTED_KEY)!)).toEqual(['a', 'b']);
     expect(storage.held.has(COMPOSER_DRAFTS_BLOB)).toBe(false);
   });
 
-  it('moves new-chat drafts in their order, owing those with text, and removes the blob', () => {
+  it('moves new-chat drafts in their order, marking those with text imported, and removes the blob', () => {
     const drafts = { a: draft('a', 'one'), b: draft('b', ''), c: draft('c', 'three') };
     const storage = memory({
       [NEW_CHAT_DRAFTS_BLOB]: JSON.stringify({ drafts, order: ['c', 'gone', 'a'] }),
     });
     migrateWebDrafts(storage);
     expect(JSON.parse(storage.held.get(NEW_CHAT_DRAFTS_KEY)!).order).toEqual(['c', 'a', 'b']);
-    expect(JSON.parse(storage.held.get(NEW_CHAT_PENDING_KEY)!)).toEqual(['c', 'a']);
+    expect(JSON.parse(storage.held.get(NEW_CHAT_IMPORTED_KEY)!)).toEqual(['c', 'a']);
     expect(storage.held.has(NEW_CHAT_DRAFTS_BLOB)).toBe(false);
+  });
+
+  it('keeps the blob until its drafts are written', () => {
+    const storage = memory({ [COMPOSER_DRAFTS_BLOB]: JSON.stringify({ a: 'text' }) });
+    const set = vi.spyOn(storage, 'set').mockImplementation((key) => {
+      if (key.startsWith(COMPOSER_DRAFT_PREFIX)) throw new Error('disk full');
+    });
+    expect(() => migrateWebDrafts(storage)).toThrow('disk full');
+    set.mockRestore();
+    expect(storage.held.has(COMPOSER_DRAFTS_BLOB)).toBe(true);
   });
 
   it('drops a blob it cannot read, loudly, and does nothing once the blobs are gone', () => {

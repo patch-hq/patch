@@ -129,7 +129,7 @@ describe('Composer — draft + text-only send', () => {
 
   it('sends the chat’s current Tools OFF set alongside the message', async () => {
     const { useToolsStore } = await import('@patch/client');
-    useToolsStore.getState()._reset();
+    useToolsStore.setState({ disabledByChat: {} });
     useToolsStore.getState().toggle('c1', 'Bash');
     const r = renderRN(<Composer chatId="c1" folder="work" />);
     findHost(r.root, byType('TextInput')).props['onChangeText']('hi');
@@ -138,7 +138,7 @@ describe('Composer — draft + text-only send', () => {
     await flushMicrotasks();
     const disabledTools = submitSpy.mock.calls[0]?.[5];
     expect(disabledTools).toEqual(['Bash']);
-    useToolsStore.getState()._reset();
+    useToolsStore.setState({ disabledByChat: {} });
   });
 
   it('Send stays disabled (and un-pressable) while the draft is whitespace-only with no attachments', () => {

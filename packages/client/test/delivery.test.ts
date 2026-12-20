@@ -20,6 +20,7 @@ import {
   RETRANSMIT_MS,
 } from '../src/index.js';
 import { seedChats } from '../src/testing/seedChats.js';
+import { NOT_CONNECTED_MESSAGE } from '../src/connection/connection.js';
 import { harness } from './connection/support.js';
 import { memory, platformBase, toasts, wire } from './memory.js';
 
@@ -71,7 +72,7 @@ describe('Retransmitter', () => {
     const sent: string[] = [];
     const held = new Retransmitter<string>({
       send: (item) => {
-        if (!up) throw new Error('down');
+        if (!up) throw new Error(NOT_CONNECTED_MESSAGE);
         sent.push(item);
       },
     });
@@ -84,6 +85,24 @@ describe('Retransmitter', () => {
     expect([...held.items()].map(([id]) => id)).toEqual(['a', 'b']);
     held.reset();
     expect(held.size()).toBe(0);
+  });
+
+  it('lets a real failure out, keeps the item held, and still sends the others', () => {
+    const sent: string[] = [];
+    const held = new Retransmitter<string>({
+      send: (item) => {
+        if (item === 'bad') throw new Error('cannot encode');
+        sent.push(item);
+      },
+    });
+    expect(() => held.hold('a', 'bad')).toThrow('cannot encode');
+    held.hold('b', 'B');
+    expect(held.size()).toBe(2);
+    sent.length = 0;
+    expect(() => tick()).toThrow('cannot encode');
+    expect(sent).toEqual(['B']);
+    expect(vi.getTimerCount()).toBe(1);
+    held.reset();
   });
 
   it('waits out ticks while not ready, runs the tick hook for each held item, and can restore without sending', () => {
