@@ -1,9 +1,9 @@
 // Owns the calls: the hosts' call records, this surface's own line, and what is said aloud to it.
 
+import { callCommands } from '@patch/client';
 import type { Connection } from '@patch/client';
 import { answerDeviceLogRequest } from '../lib/deviceLog.js';
 import { playCallSound } from '../lib/callSound.js';
-import { callCommands } from '../lib/callCommands.js';
 import { callSurface } from '../lib/callSurface.js';
 import { speakInterrupt } from '../lib/speakInterrupt.js';
 import { ringIncoming } from './ring.js';

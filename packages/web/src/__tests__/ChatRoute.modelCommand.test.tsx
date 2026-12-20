@@ -11,10 +11,9 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { RoutedChat as ChatRoute } from './helpers/routedChat.js';
-import { useChatStore } from '@patch/client';
-import { useUiStore } from '../stores/uiStore.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
+import { useChatStore, usePresenceStore } from '@patch/client';
 import { resetOutbox } from '../lib/outbox.js';
+import { useUiStore } from '../stores/uiStore.js';
 import { setActiveWs } from '../api/ws.js';
 import { setModelCatalog, resetModelCatalog } from '../lib/models.js';
 

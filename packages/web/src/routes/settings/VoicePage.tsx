@@ -3,10 +3,10 @@
 // voice devices, who is speaking, agents calling you, the instructions, spoken
 // alerts and usage. Dictation and Meetings have their own pages.
 
+import { usePresenceStore } from '@patch/client';
 import type { JSX, ReactNode } from 'react';
 import { useState } from 'react';
 import { usePreferencesStore } from '../../stores/preferencesStore.js';
-import { usePresenceStore } from '../../stores/presenceStore.js';
 import { Toggle } from '../../components/Toggle.js';
 import { PositiveNumberInput } from './PositiveNumberInput.js';
 import { patchShared } from './sharedWrite.js';

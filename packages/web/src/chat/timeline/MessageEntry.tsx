@@ -15,10 +15,15 @@ import { useMemo, useState } from 'react';
 import { sendToNewChat, selectionWithin } from '../../lib/sendToNewChat.js';
 import { quoteSelectionIntoComposer } from '../../lib/quoteSelection.js';
 import { attemptPager } from '@patch/wire/rows';
-import { type ChatEventEntry, useChatStore, useLinkWait } from '@patch/client';
-import { hostNameOf, usePresenceStore } from '../../stores/presenceStore.js';
+import {
+  type ChatEventEntry,
+  hostNameOf,
+  outbox,
+  useChatStore,
+  useLinkWait,
+  usePresenceStore,
+} from '@patch/client';
 import { MessageEditor } from '../../components/composer/MessageEditor.js';
-import { outbox } from '../../lib/outbox.js';
 import { MeetingEditChips } from '../../components/MeetingPanel.js';
 import { useStreamingMarkdownText } from '../../components/Markdown.js';
 import { ContextMenu, useContextMenu } from '../../components/ContextMenu.js';

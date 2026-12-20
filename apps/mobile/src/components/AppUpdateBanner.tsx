@@ -2,13 +2,13 @@
 // update check can deliver — one on another native runtime — and it installs in
 // place: tap, it downloads, Android's installer opens.
 
+import { usePresenceStore } from '@patch/client';
 import React, { useEffect } from 'react';
 import { Pressable, Text } from 'react-native';
 import { appName } from '../lib/appVariant';
 import { installApk, useApkInstallStore } from '../lib/apkInstall';
 import { logPromptChange } from '../lib/updaterLog';
 import { usePublishedApkStore } from '../lib/publishedApk';
-import { usePresenceStore } from '../stores/presenceStore';
 import { radii, space, typography, useTheme } from '../lib/theme';
 
 export function AppUpdateBanner(): React.ReactElement | null {

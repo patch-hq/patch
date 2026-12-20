@@ -3,6 +3,7 @@
 // reconciler. Mirrors web's SideThreadsPanel.test.tsx.
 
 import React from 'react';
+import '../src/lib/outbox';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import {
   renderRN,

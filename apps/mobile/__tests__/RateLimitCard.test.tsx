@@ -6,10 +6,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { OwedLimit } from '@patch/wire';
 import { renderRN, findHost, queryHost, byTestId, hasText, actSync } from './testUtils/render';
 import { useSettingsStore } from '../src/stores/settingsStore';
-import { usePresenceStore } from '../src/stores/presenceStore';
 import { useUiStore } from '../src/stores/uiStore';
 import { routerMock, __resetRouterMock } from './stubs/expo-router';
-import { type ChatRow } from '@patch/client';
+import { type ChatRow, usePresenceStore } from '@patch/client';
 
 const wsSend = vi.hoisted(() => vi.fn());
 vi.mock('../src/api/ws', () => ({ getWs: () => ({ send: wsSend }) }));

@@ -11,8 +11,7 @@ import {
   update,
   flushMicrotasks,
 } from './testUtils/render';
-import { usePresenceStore } from '../src/stores/presenceStore';
-import { useChatStore } from '@patch/client';
+import { useChatStore, usePresenceStore } from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
 import { captureSends } from './testUtils/outbox';
 import { resetOutbox } from './testUtils/outbox';
@@ -53,7 +52,8 @@ beforeEach(() => {
   useComposerAttachmentStore.getState()._reset();
   usePresenceStore.setState({
     connection: 'connected',
-    daemon: 'online',
+    hostOnline: true,
+    hostsSeeded: true,
     accountId: null,
     surfaceId: null,
   });

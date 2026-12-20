@@ -7,8 +7,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, cleanup } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { SidebarWindowRoute } from '../routes/SidebarWindowRoute.js';
-import { useChatStore } from '@patch/client';
-import { usePresenceStore } from '../stores/presenceStore.js';
+import { useChatStore, usePresenceStore } from '@patch/client';
 
 describe('SidebarWindowRoute', () => {
   beforeEach(() => {

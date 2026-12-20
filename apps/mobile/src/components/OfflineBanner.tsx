@@ -7,18 +7,18 @@
 import React, { useEffect } from 'react';
 import { migratingLine, migrationRetryMs } from '@patch/wire';
 import { Pressable, Text, View } from 'react-native';
-import { usePresenceStore } from '../stores/presenceStore';
 import { useSettingsStore } from '../stores/settingsStore';
+import { useOutageStore } from '../stores/outageStore';
 import { useUiStore } from '../stores/uiStore';
-import { probeMigration, useMigrationStore } from '@patch/client';
+import { probeMigration, useMigrationStore, usePresenceStore } from '@patch/client';
 import { offlineBannerText } from '../lib/connection';
 import { radii, space, typography, useTheme } from '../lib/theme';
 
 /** The reconnecting banner's text, or null while the link is fine (also read by the chat's status lines). */
 export function useOfflineBanner(): { label: string; restarting: boolean } | null {
   const conn = usePresenceStore((s) => s.connection);
-  const outageVisible = usePresenceStore((s) => s.outageVisible);
-  const serverLost = usePresenceStore((s) => s.serverLost);
+  const outageVisible = useOutageStore((s) => s.outageVisible);
+  const serverLost = useOutageStore((s) => s.serverLost);
   const restarting = usePresenceStore((s) => s.restarting);
   // "Update automatically" off: the restart is not into a new version, so say only Restarting.
   const autoUpdate = useSettingsStore((s) => s.data?.preferences.autoUpdateHosts !== false);

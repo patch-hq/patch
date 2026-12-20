@@ -24,8 +24,7 @@
 import { useEffect, useRef, useState, type JSX, type KeyboardEvent } from 'react';
 import type { WireEvent } from '@patch/wire';
 import { useTerminalStore } from '../stores/terminalStore.js';
-import { type Connection, useChatStore } from '@patch/client';
-import { defaultHostId, usePresenceStore } from '../stores/presenceStore.js';
+import { type Connection, defaultHostId, useChatStore, usePresenceStore } from '@patch/client';
 
 export interface TerminalPanelProps {
   /** Session key: a chatId, or `new` for the not-yet-spawned chat's shell. */

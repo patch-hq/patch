@@ -1,9 +1,9 @@
+import { usePresenceStore } from '@patch/client';
 import type { JSX } from 'react';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../api/rest.js';
 import { getDesktopBridge } from '../../lib/desktopBridge.js';
-import { usePresenceStore } from '../../stores/presenceStore.js';
 import { Group } from './ui.js';
 
 /**

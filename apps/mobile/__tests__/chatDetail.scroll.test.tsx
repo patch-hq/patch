@@ -45,8 +45,7 @@ import {
   actAsync,
   flush,
 } from './testUtils/render';
-import { markDictatedSend, useChatStore } from '@patch/client';
-import { usePresenceStore } from '../src/stores/presenceStore';
+import { markDictatedSend, useChatStore, usePresenceStore } from '@patch/client';
 import { SELF, callRecord } from './testUtils/calls';
 import { useVoiceStore } from '../src/stores/voiceStore';
 import { useViewPositionStore } from '../src/stores/viewPositionStore';
@@ -90,7 +89,7 @@ beforeEach(async () => {
   __resetFlatListCalls();
   useChatStore.getState()._reset();
   usePresenceStore.getState().setConnection('connected');
-  usePresenceStore.getState().setHost('online');
+  usePresenceStore.setState({ hostOnline: true, hostsSeeded: true });
   const mod = await import('../app/chats/[chatId]');
   ChatDetailScreen = mod.default;
 });

@@ -7,9 +7,9 @@
 // never given a fabricated name or platform. Every edit is addressed to that
 // host and refused up front, naming it, when it cannot hear it.
 
+import { usePresenceStore, type HostPresence } from '@patch/client';
 import React from 'react';
 import { useLocalSearchParams } from 'expo-router';
-import { usePresenceStore, type HostPresence } from '../../stores/presenceStore';
 import { hostSubtitle } from '../../lib/hostLabels';
 import { SettingsSection } from '../SettingsSection';
 import { AddHost } from './AddHost';

@@ -7,6 +7,7 @@
 // pairing). The server's build is no longer shown here: it is on Updates →
 // Versions (settings.version.test.tsx).
 
+import { usePresenceStore } from '@patch/client';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
@@ -33,7 +34,6 @@ import { routerMock, __resetRouterMock } from './stubs/expo-router';
 import { saveCredential, clearCredential, loadCredential } from '../src/lib/credential';
 import { getServerUrl } from '../src/config';
 import { seedSettings } from './testUtils/settingsFixtures';
-import { usePresenceStore } from '../src/stores/presenceStore';
 
 vi.mock('../src/api/rest', () => ({
   api: { me: vi.fn(), revoke: vi.fn(), setPreferences: vi.fn() },

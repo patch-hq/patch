@@ -5,6 +5,7 @@
 // (no data / server down / host down / credential rejected / Settings →
 // Host pointed at the wrong host) nor gives them anything to report.
 
+import { usePresenceStore } from '@patch/client';
 import React from 'react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
@@ -21,7 +22,6 @@ import {
   ConnectionDiagnosticsGate,
 } from '../src/components/ConnectionDiagnostics';
 import { runDiagnostics, formatReport } from '../src/lib/diagnostics';
-import { usePresenceStore } from '../src/stores/presenceStore';
 import { useUiStore } from '../src/stores/uiStore';
 import { saveCredential, clearCredential } from '../src/lib/credential';
 import { getWs } from '../src/api/ws';
@@ -76,7 +76,8 @@ beforeEach(() => {
   saveCredential(CRED);
   usePresenceStore.setState({
     connection: 'offline',
-    daemon: 'offline',
+    hostOnline: false,
+    hostsSeeded: true,
     wsUrl: 'wss://patch.example/ws',
     everConnected: false,
     failedAttempts: 0,
@@ -515,7 +516,8 @@ describe('ConnectionDiagnosticsGate', () => {
   it('never blocks a phone that HAS connected — a daemon-offline surface stays navigable', () => {
     usePresenceStore.setState({
       connection: 'connected',
-      daemon: 'offline',
+      hostOnline: false,
+      hostsSeeded: true,
       everConnected: true,
       failedAttempts: 5,
     });

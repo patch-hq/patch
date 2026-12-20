@@ -4,6 +4,7 @@
 // through the terminal store, and asserts on the wire frames sent and the
 // calls injected into the page.
 
+import { usePresenceStore } from '@patch/client';
 import React from 'react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import type { ReactTestRenderer } from 'react-test-renderer';
@@ -22,7 +23,6 @@ import { routerMock, __resetRouterMock, __setLocalSearchParams } from './stubs/e
 import { __injected, __resetWebView } from './stubs/webview';
 import { TOO_OLD_MESSAGE, useTerminalStore } from '../src/stores/terminalStore';
 import { useFolderStore } from '../src/stores/folderStore';
-import { usePresenceStore } from '../src/stores/presenceStore';
 import { useUiStore } from '../src/stores/uiStore';
 import { lightColors } from '../src/lib/theme';
 import { toastText } from './helpers/errorTitle';

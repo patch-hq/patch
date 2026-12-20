@@ -11,6 +11,7 @@
 // To add a step: add its id to `StepId`, say where it sits and when it applies
 // in `welcomeSlots`, and draw it in `STEP_VIEWS`.
 
+import { usePresenceStore } from '@patch/client';
 import type { JSX } from 'react';
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { Check, LoaderCircle, Smartphone } from 'lucide-react';
@@ -44,7 +45,6 @@ import {
   anyProviderConnected,
   usePreferencesStore,
 } from '../stores/preferencesStore.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
 import { useAppTasksStore } from '../stores/appTasksStore.js';
 import { backendTaskId } from '../lib/backendTasks.js';
 import { noUsageText, useBackendLimit } from '../lib/accountLimits.js';

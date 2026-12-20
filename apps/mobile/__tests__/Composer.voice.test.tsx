@@ -32,9 +32,8 @@ import {
 } from './testUtils/render';
 import { lightColors as colors } from '../src/lib/theme';
 import { routerMock } from './stubs/expo-router';
-import { usePresenceStore } from '../src/stores/presenceStore';
 import { useVoiceStore } from '../src/stores/voiceStore';
-import { isDictatedSend, useChatStore } from '@patch/client';
+import { isDictatedSend, useChatStore, usePresenceStore } from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
 import { useSettingsStore } from '../src/stores/settingsStore';
 import { api, type SettingsResponse } from '../src/api/rest';
@@ -125,7 +124,8 @@ beforeEach(() => {
   useDictationSessionStore.getState()._reset();
   usePresenceStore.setState({
     connection: 'connected',
-    daemon: 'online',
+    hostOnline: true,
+    hostsSeeded: true,
     accountId: null,
     surfaceId: null,
   });
@@ -951,7 +951,8 @@ describe('Composer — dictation mic (disabled: daemon/link down)', () => {
   it('tap/hold on an unavailable mic never start a dictation (the handler body guards; the Pressable stays live so a tap never reaches the text field)', () => {
     usePresenceStore.setState({
       connection: 'connected',
-      daemon: 'offline',
+      hostOnline: false,
+      hostsSeeded: true,
       accountId: null,
       surfaceId: null,
     });
@@ -978,7 +979,8 @@ describe('Composer — dictation mic (disabled: daemon/link down)', () => {
     const warmSpy = vi.spyOn(dictationModule, 'warmDictation').mockResolvedValue(undefined);
     usePresenceStore.setState({
       connection: 'connected',
-      daemon: 'offline',
+      hostOnline: false,
+      hostsSeeded: true,
       accountId: null,
       surfaceId: null,
     });
@@ -1012,7 +1014,8 @@ describe('Composer — mic icon color follows the disabled flag', () => {
   it('disabled: colors.inkFaint', () => {
     usePresenceStore.setState({
       connection: 'connected',
-      daemon: 'offline',
+      hostOnline: false,
+      hostsSeeded: true,
       accountId: null,
       surfaceId: null,
     });

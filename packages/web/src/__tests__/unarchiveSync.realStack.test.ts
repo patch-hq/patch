@@ -19,8 +19,7 @@ import { webConnectionPlatform } from '../connection/platform.js';
 const realSocketUrl = webConnectionPlatform.socketUrl;
 import { webChatPersistence } from '../lib/chatPersistence.js';
 import { saveCredential } from '../lib/credential.js';
-import { type Connection, useChatStore } from '@patch/client';
-import { usePresenceStore } from '../stores/presenceStore.js';
+import { type Connection, useChatStore, usePresenceStore } from '@patch/client';
 
 // The browser's WebSocket, played by `ws` (the server's own dependency): jsdom
 // has none that reaches a real server, and Node's dispatches events from another

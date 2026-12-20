@@ -26,7 +26,6 @@ import { SnoozeSheet } from './components/SnoozeSheet.js';
 import { ChoiceModal } from './components/ChoiceModal.js';
 import { GoalEditorHost } from './components/goal/GoalEditorHost.js';
 import { loadSnoozedChats } from './lib/queryRows.js';
-import { resumeOutbox } from './lib/outbox.js';
 import { MiniSidebar } from './components/MiniSidebar.js';
 import { SidebarExpandButton } from './components/SidebarExpandButton.js';
 import { SidebarBackdrop } from './components/SidebarBackdrop.js';
@@ -61,7 +60,6 @@ import { FeatureSetupModal } from './components/FeatureSetupModal.js';
 import { PromptModal } from './components/PromptModal.js';
 import { TooltipHost } from './components/TooltipHost.js';
 import { openMostRecentEditDiff, relativeToChatFolder } from './lib/openDiff.js';
-import { permissionDeliveryTracker } from './lib/permissionDeliveryTracker.js';
 import { useLeaveWhenArchivedElsewhere } from './lib/leaveChats.js';
 import { ViewPositionSync } from './components/ViewPositionSync.js';
 import { WelcomeRoute } from './routes/WelcomeRoute.js';
@@ -86,7 +84,8 @@ import { useZenMode } from './lib/zenMode.js';
 import { useSectionCounts } from './lib/sectionCounts.js';
 import { useDocumentTitleSync } from './lib/documentTitle.js';
 import { useFrontChatReport } from './lib/frontChat.js';
-import { type Connection, isHidden, useChatStore } from '@patch/client';
+import { type Connection, isHidden, permissionResponses, useChatStore } from '@patch/client';
+import { resumeOutbox } from './lib/outbox.js';
 import { useStatusIndicators } from './lib/statusIndicators.js';
 import { useSelectionStore } from './stores/selectionStore.js';
 import { stepVisibleChat } from './lib/chatGroups.js';
@@ -758,16 +757,13 @@ export function AppShell(): JSX.Element {
             if (!perm || perm.requestId !== requestId) {
               throw new Error(`no voice permission for request ${requestId}`);
             }
-            permissionDeliveryTracker.send(
-              {
-                type: 'chat.permission_response',
-                chatId: perm.chatId,
-                requestId,
-                approve,
-                decision: approve ? 'approve' : 'deny',
-              },
-              (event) => wsRef.current?.send(event),
-            );
+            permissionResponses.send({
+              type: 'chat.permission_response',
+              chatId: perm.chatId,
+              requestId,
+              approve,
+              decision: approve ? 'approve' : 'deny',
+            });
             // Tapping Approve/Deny on the in-voice banner must resolve the
             // SAME pending request the inline message-list card shows — not
             // just dismiss the banner. Optimistically flip the inline card

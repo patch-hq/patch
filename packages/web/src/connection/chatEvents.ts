@@ -2,16 +2,17 @@
 // the voice banner for a question, and the answer to one given elsewhere.
 
 import {
+  type Connection,
   followChats,
+  observeDelivery,
+  permissionResponses,
   registerChatStream,
   rowsMoved,
   useChatStore,
-  type Connection,
 } from '@patch/client';
+import { sendMessage } from '../lib/outbox.js';
 import { focusedChatId, visibleChatIds } from '../model/select.js';
 import { lateAnswerMessage } from '../lib/lateAnswer.js';
-import { observeDelivery, sendMessage } from '../lib/outbox.js';
-import { permissionDeliveryTracker } from '../lib/permissionDeliveryTracker.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { useSpeechSetupStore } from '../stores/speechSetupStore.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
@@ -63,7 +64,7 @@ export function registerChatEvents(conn: Connection): void {
       observeDelivery(event);
     },
     answered(event, decision) {
-      permissionDeliveryTracker.ack(event.requestId);
+      permissionResponses.ack(event.requestId);
       // An answer sent after the question had expired resolved optimistically and was then denied by the host: deliver it as an ordinary message.
       if (decision === 'deny') {
         const card = chats().timelines[event.chatId!]?.find(

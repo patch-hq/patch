@@ -5,10 +5,10 @@
 // that could never load anything, behind a banner claiming it was reconnecting.
 // The refusal is terminal, so the app leaves for pairing the moment it happens.
 
+import { usePresenceStore } from '@patch/client';
 import React from 'react';
 import { describe, it, expect, afterEach, beforeEach } from 'vitest';
 import { renderRN, actSync } from './testUtils/render';
-import { usePresenceStore } from '../src/stores/presenceStore';
 import { routerMock } from './stubs/expo-router';
 import { SignedOutRedirect } from '../src/components/SignedOutRedirect';
 

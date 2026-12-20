@@ -10,7 +10,7 @@ const { useAppTasksStore } = await import('../stores/appTasksStore.js');
 const { useNotificationsStore } = await import('../stores/notificationsStore.js');
 const { startAppTask, dismissAppTask } = await import('../lib/appTasks.js');
 const { NotificationBell } = await import('../components/NotificationBell.js');
-const { usePresenceStore } = await import('../stores/presenceStore.js');
+const { usePresenceStore } = await import('@patch/client');
 const { syncComponentTasks, resetComponentTasksForTest } = await import('../lib/componentTasks.js');
 
 function resetStores(): void {

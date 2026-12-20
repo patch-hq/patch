@@ -7,6 +7,7 @@
 // network, they distinguish the failure modes, the screen takes over only when
 // the surface has never connected, and the report is copyable.
 
+import { usePresenceStore } from '@patch/client';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, waitFor, cleanup, fireEvent, act } from '@testing-library/react';
 import {
@@ -14,7 +15,6 @@ import {
   ConnectionDiagnosticsGate,
 } from '../components/ConnectionDiagnostics.js';
 import { runDiagnostics, formatReport } from '../lib/diagnostics.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { saveCredential, clearCredential } from '../lib/credential.js';
 import type { Connection } from '@patch/client';

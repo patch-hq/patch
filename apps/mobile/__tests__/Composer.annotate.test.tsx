@@ -16,8 +16,7 @@ import {
   flush,
   pickFromAddMenu,
 } from './testUtils/render';
-import { usePresenceStore } from '../src/stores/presenceStore';
-import { useChatStore } from '@patch/client';
+import { useChatStore, usePresenceStore } from '@patch/client';
 import { useComposerAttachmentStore } from '../src/stores/composerAttachmentStore';
 import { useUiStore } from '../src/stores/uiStore';
 import { resetOutbox } from './testUtils/outbox';
@@ -84,7 +83,8 @@ function mount(): ReactTestRenderer {
 beforeEach(() => {
   usePresenceStore.setState({
     connection: 'connected',
-    daemon: 'online',
+    hostOnline: true,
+    hostsSeeded: true,
     accountId: null,
     surfaceId: null,
   });

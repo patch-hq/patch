@@ -6,6 +6,7 @@
 // bar blinking forever with no route back to sign-in, because the sign-in screen
 // only appears when NO credential is stored.
 
+import { usePresenceStore } from '@patch/client';
 import { FakeSocket as FakeWS } from '@patch/client/testing';
 import { TEST_CREDENTIAL } from './helpers/fakeSocket.js';
 import { saveCredential } from '../lib/credential.js';
@@ -15,7 +16,6 @@ import { render, screen } from '@testing-library/react';
 import { PairingScreen } from '../components/PairingScreen.js';
 import { RENEWAL_PROTOCOL } from '@patch/wire';
 import { useUiStore } from '../stores/uiStore.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
 
 describe('a rejected credential', () => {
   beforeEach(() => {

@@ -3,11 +3,11 @@
 
 process.env.TZ = 'UTC';
 
+import { usePresenceStore } from '@patch/client';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { formatReadAt, formatReset, formatUntil, formatUtilization } from '../src/lib/usage';
 import { agoLabel, hostLabel, sendToHost } from '../src/components/settings/hostSend';
 import { __getLastAlert, __clearLastAlert } from './stubs/react-native';
-import { usePresenceStore } from '../src/stores/presenceStore';
 import { reportHost, resetHosts } from './testUtils/settingsFixtures';
 
 const send = vi.fn();

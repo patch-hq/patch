@@ -6,9 +6,8 @@ import { render, screen, fireEvent, cleanup, act } from '@testing-library/react'
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { RoutedChat as ChatRoute } from './helpers/routedChat.js';
-import { type ChatEventEntry, useChatStore } from '@patch/client';
+import { type ChatEventEntry, useChatStore, usePresenceStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
 import { useReadAloud } from '../lib/readAloud.js';
 import { setActiveWs } from '../api/ws.js';
 

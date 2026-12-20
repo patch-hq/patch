@@ -13,6 +13,7 @@
 // - The phone reports its own position only when it changes, and once more as
 //   it is put away.
 
+import { usePresenceStore } from '@patch/client';
 import React from 'react';
 import { AppState } from 'react-native';
 import { useRouter } from 'expo-router';
@@ -34,7 +35,6 @@ import {
   type HandoverPosition,
   type HandoverVia,
 } from '../lib/handover';
-import { usePresenceStore } from '../stores/presenceStore';
 import { useSettingsStore } from '../stores/settingsStore';
 import { useViewPositionStore } from '../stores/viewPositionStore';
 

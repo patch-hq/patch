@@ -12,8 +12,7 @@ import { FilesPage } from '../components/FilesPage.js';
 import { findTab } from '../model/select.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { useUiStore, EMPTY_HOST_BROWSE_STATE } from '../stores/uiStore.js';
-import { type Connection, useChatStore } from '@patch/client';
-import { usePresenceStore, type HostPresence } from '../stores/presenceStore.js';
+import { type Connection, type HostPresence, useChatStore, usePresenceStore } from '@patch/client';
 import { useHostSearchStore } from '../stores/hostSearchStore.js';
 import { api, ApiError } from '../api/rest.js';
 

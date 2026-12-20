@@ -4,8 +4,8 @@
 // what happened is visible. Shared by the phone app's Settings → Account and
 // Patch Voice's Settings.
 
+import { usePresenceStore } from '@patch/client';
 import { api } from '../api/rest';
-import { usePresenceStore } from '../stores/presenceStore';
 import { teardown } from './bootstrap';
 import { clearCredential, decodeSurfaceClaims } from './credential';
 

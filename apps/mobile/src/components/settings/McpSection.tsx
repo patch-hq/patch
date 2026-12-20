@@ -10,6 +10,7 @@
 // first; nothing is patched locally — the list settles on the server's answer.
 // A host that cannot run a server is named, as a problem and never as a place.
 
+import { usePresenceStore } from '@patch/client';
 import React from 'react';
 import { Alert, Switch, View } from 'react-native';
 import { useRouter } from 'expo-router';
@@ -29,7 +30,6 @@ import {
 } from '@patch/wire';
 import { applyMcpDraft, commandLine, envText, serverTarget } from '../../lib/mcpServers';
 import { space, useTheme } from '../../lib/theme';
-import { usePresenceStore } from '../../stores/presenceStore';
 import { useExperimental, useSettingsStore } from '../../stores/settingsStore';
 import { SettingsSection } from '../SettingsSection';
 import { NoticeRow, hostName, sortedHosts } from './hostText';

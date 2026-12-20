@@ -312,6 +312,9 @@ importers:
 
   packages/client:
     dependencies:
+      '@patch/outbox':
+        specifier: workspace:*
+        version: link:../outbox
       '@patch/wire':
         specifier: workspace:*
         version: link:../wire

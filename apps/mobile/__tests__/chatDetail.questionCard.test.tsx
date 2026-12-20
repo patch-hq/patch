@@ -8,8 +8,7 @@ import { useActiveChatStore } from '../src/stores/activeChatStore';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderRN, findHost, findAllHost, queryHost, byTestId, hasText } from './testUtils/render';
-import { useChatStore } from '@patch/client';
-import { usePresenceStore } from '../src/stores/presenceStore';
+import { useChatStore, usePresenceStore } from '@patch/client';
 import { __setLocalSearchParams } from './stubs/expo-router';
 
 const sendMock = vi.fn();
@@ -60,7 +59,7 @@ beforeEach(async () => {
   useChatStore.getState()._reset();
   useChatStore.getState().show('c1');
   usePresenceStore.getState().setConnection('connected');
-  usePresenceStore.getState().setHost('online');
+  usePresenceStore.setState({ hostOnline: true, hostsSeeded: true });
   const mod = await import('../app/chats/[chatId]');
   ChatDetailScreen = mod.default;
   useChatStore.getState().hydrate([

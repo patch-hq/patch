@@ -18,8 +18,7 @@ import {
   byTestId,
   hasText,
 } from './testUtils/render';
-import { useChatStore } from '@patch/client';
-import { usePresenceStore } from '../src/stores/presenceStore';
+import { useChatStore, usePresenceStore } from '@patch/client';
 import { __getLinkingOpenedUrls, __resetLinkingOpenedUrls } from './stubs/react-native';
 import { TEST_SERVER_URL as DEFAULT_SERVER_URL } from './stubs/mmkv';
 import { __resetArtifactViewer } from '../src/components/ArtifactViewer';
@@ -62,7 +61,7 @@ beforeEach(async () => {
   useChatStore.getState()._reset();
   useChatStore.getState().show('c1');
   usePresenceStore.getState().setConnection('connected');
-  usePresenceStore.getState().setHost('online');
+  usePresenceStore.setState({ hostOnline: true, hostsSeeded: true });
   const mod = await import('../app/chats/[chatId]');
   ChatDetailScreen = mod.default;
   useChatStore.getState().hydrate([

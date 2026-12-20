@@ -5,10 +5,9 @@ import { SPECIAL_THREAD_IDS } from '@patch/wire';
 import { ChatBar } from '../components/ChatBar.js';
 import { focusedRef } from '../model/select.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
-import { type ChatRow, useChatStore } from '@patch/client';
+import { type ChatRow, useChatStore, usePresenceStore } from '@patch/client';
 import { chat, single } from './layoutFixtures.js';
 import { clearHosts } from './presenceHelpers.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
 
 const voice = vi.hoisted(() => ({

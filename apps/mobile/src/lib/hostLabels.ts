@@ -1,4 +1,4 @@
-import type { HostPresence } from '../stores/presenceStore';
+import { type HostPresence } from '@patch/client';
 
 // How a host's machine reads in Settings → Hosts and in the Files host list.
 

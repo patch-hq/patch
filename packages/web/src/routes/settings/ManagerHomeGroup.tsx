@@ -5,11 +5,11 @@
 // the handover before anything changes: the server's draft of the recent
 // conversation, which the user edits or clears, and only "Move" sends it.
 
+import { usePresenceStore } from '@patch/client';
 import type { JSX } from 'react';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError } from '../../api/rest.js';
-import { usePresenceStore } from '../../stores/presenceStore.js';
 import { usePreferencesStore } from '../../stores/preferencesStore.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { hostLabel, sortHosts } from './hostScope.js';

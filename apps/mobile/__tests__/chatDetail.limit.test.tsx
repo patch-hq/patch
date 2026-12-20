@@ -5,8 +5,7 @@ import { useActiveChatStore } from '../src/stores/activeChatStore';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderRN, findHost, queryHost, byTestId, hasText } from './testUtils/render';
-import { useChatStore } from '@patch/client';
-import { usePresenceStore } from '../src/stores/presenceStore';
+import { useChatStore, usePresenceStore } from '@patch/client';
 import { __setLocalSearchParams } from './stubs/expo-router';
 
 vi.mock('../src/api/ws', () => ({
@@ -63,7 +62,7 @@ function seed(chatStatus: Record<string, unknown>, extra: Record<string, unknown
 beforeEach(async () => {
   vi.clearAllMocks();
   usePresenceStore.getState().setConnection('connected');
-  usePresenceStore.getState().setHost('online');
+  usePresenceStore.setState({ hostOnline: true, hostsSeeded: true });
   const mod = await import('../app/chats/[chatId]');
   ChatDetailScreen = mod.default;
   __setLocalSearchParams({ chatId: 'c1' });

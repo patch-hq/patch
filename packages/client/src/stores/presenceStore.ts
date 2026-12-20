@@ -5,10 +5,13 @@
 // driven by `host.online` / `host.offline` events and shown as a
 // per-chat banner per spec/14 ## Offline / error states.
 
+import { useMemo } from 'react';
 import { create } from 'zustand';
 import type { AuthOkHost, HostAccountEvent, HostInfoEvent } from '@patch/wire';
+import type { LinkState } from '../connection/connection.js';
 
-export type ConnectionState = 'connecting' | 'connected' | 'reconnecting' | 'offline';
+/** The link, or `unauthenticated`: the server refused this surface's credential for good. */
+export type ConnectionState = LinkState | 'unauthenticated';
 
 /**
  * One host's report about the shared accounts for a backend (`host.account`,
@@ -61,6 +64,23 @@ export function hostNameOf(
   hostId: string,
 ): string {
   return p?.host?.hostName ?? p?.registeredName ?? hostId;
+}
+
+/** Whether any host is up; `unknown` until the greeting lands, and again while the link is down. */
+export type HostLinkState = 'unknown' | 'online' | 'offline';
+
+export function hostLinkState(s: { hostsSeeded: boolean; hostOnline: boolean }): HostLinkState {
+  if (!s.hostsSeeded) return 'unknown';
+  return s.hostOnline ? 'online' : 'offline';
+}
+
+/** Every known host's on-screen name, by host id. */
+export function useHostNames(): Record<string, string> {
+  const hosts = usePresenceStore((s) => s.hosts);
+  return useMemo(
+    () => Object.fromEntries(Object.entries(hosts).map(([id, h]) => [id, hostNameOf(h, id)])),
+    [hosts],
+  );
 }
 
 /**
@@ -136,8 +156,11 @@ interface PresenceState {
    */
   restarting: { version: string | null; at: number } | null;
   /** The server refused this client as too old and it could not update itself; what the person must update. */
-  updateNeeded: 'bundle' | 'shell' | null;
-  setUpdateNeeded(u: 'bundle' | 'shell' | null): void;
+  updateNeeded: 'bundle' | 'shell' | 'apk' | null;
+  setUpdateNeeded(u: 'bundle' | 'shell' | 'apk' | null): void;
+  /** Why the server refused this surface, or null; the sign-in screen says so. */
+  authRejected: string | null;
+  setAuthRejected(reason: string | null): void;
   setRestarting(r: { version: string | null; at: number } | null): void;
   /** Account / surface info, populated after `auth.ok`. */
   accountId: string | null;
@@ -217,7 +240,8 @@ const anyOnline = (hosts: Record<string, HostPresence>): boolean =>
   Object.values(hosts).some((h) => h.online);
 
 export const usePresenceStore = create<PresenceState>((set) => ({
-  connection: 'offline',
+  connection: 'connecting',
+  authRejected: null,
   hosts: {},
   hostOnline: false,
   wsUrl: null,
@@ -233,8 +257,11 @@ export const usePresenceStore = create<PresenceState>((set) => ({
   },
   accountId: null,
   surfaceId: null,
+  setAuthRejected(reason) {
+    set({ authRejected: reason });
+  },
   setConnection(s) {
-    set({ connection: s });
+    set(s === 'connected' ? { connection: s } : { connection: s, hostsSeeded: false });
   },
   setHosts(list) {
     const hosts: Record<string, HostPresence> = {};
@@ -258,7 +285,7 @@ export const usePresenceStore = create<PresenceState>((set) => ({
       if (!(hostId in s.hosts)) return {};
       const hosts = { ...s.hosts };
       delete hosts[hostId];
-      return { hosts, hostOnline: anyOnline(hosts) };
+      return { hosts, hostOnline: anyOnline(hosts), hostsSeeded: true };
     });
   },
   setHostOnline(hostId, online, offlineReason) {
@@ -277,7 +304,7 @@ export const usePresenceStore = create<PresenceState>((set) => ({
               }),
         },
       };
-      return { hosts, hostOnline: anyOnline(hosts) };
+      return { hosts, hostOnline: anyOnline(hosts), hostsSeeded: true };
     });
   },
   setHostReport(report) {

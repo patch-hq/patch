@@ -5,12 +5,12 @@
 // The tab bar below this screen already clears the system navigation bar, so
 // the list pads only its own spacing at the bottom — the inset is counted once.
 
+import { usePresenceStore } from '@patch/client';
 import React from 'react';
 import { ScrollView, Text } from 'react-native';
 import { useRouter } from 'expo-router';
 import { filesRoute } from '../../src/lib/hostFiles';
 import { fonts, space, useTheme } from '../../src/lib/theme';
-import { usePresenceStore } from '../../src/stores/presenceStore';
 import { hostName, NoticeRow, sortedHosts } from '../../src/components/settings/hostText';
 import { hostSubtitle } from '../../src/lib/hostLabels';
 import { SettingsSection } from '../../src/components/SettingsSection';

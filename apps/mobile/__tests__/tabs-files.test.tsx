@@ -1,11 +1,11 @@
 // Render coverage for the Files tab (app/(tabs)/files.tsx): one row per
 // registered host, each opening that host's Files browser.
 
+import { usePresenceStore } from '@patch/client';
 import React from 'react';
 import { describe, it, expect, beforeEach } from 'vitest';
 import { renderRN, byTestId, findHost, queryHost, actSync } from './testUtils/render';
 import FilesTab from '../app/(tabs)/files';
-import { usePresenceStore } from '../src/stores/presenceStore';
 import { reportHost, resetHosts } from './testUtils/settingsFixtures';
 import { routerMock, __resetRouterMock } from './stubs/expo-router';
 

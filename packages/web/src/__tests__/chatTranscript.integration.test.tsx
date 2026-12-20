@@ -33,11 +33,10 @@ import { openPath } from '../lib/open.js';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { WireEvent, AttachmentRef } from '@patch/wire';
 import { AppShell } from '../AppShell.js';
-import { type ChatRow, useChatStore } from '@patch/client';
+import { type ChatRow, useChatStore, usePresenceStore } from '@patch/client';
+import { resetOutbox } from '../lib/outbox.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
-import { resetOutbox } from '../lib/outbox.js';
 import { setActiveWs } from '../api/ws.js';
 import {
   __setRecorderFactoryForTests,

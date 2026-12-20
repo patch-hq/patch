@@ -16,8 +16,7 @@ import {
   actAsync,
   flush,
 } from './testUtils/render';
-import { useChatStore } from '@patch/client';
-import { usePresenceStore } from '../src/stores/presenceStore';
+import { useChatStore, usePresenceStore } from '@patch/client';
 import { useSettingsStore } from '../src/stores/settingsStore';
 import { useUiStore } from '../src/stores/uiStore';
 import { routerMock } from './stubs/expo-router';
@@ -66,7 +65,7 @@ beforeEach(() => {
   useSettingsStore.getState()._reset();
   useUiStore.setState({ errors: [] });
   usePresenceStore.getState().setConnection('connected');
-  usePresenceStore.getState().setHost('online');
+  usePresenceStore.setState({ hostOnline: true, hostsSeeded: true });
 });
 afterEach(() => {
   vi.useRealTimers();

@@ -3,8 +3,7 @@ import { render, cleanup, screen, fireEvent, waitFor, act } from '@testing-libra
 import type { SignInContext } from '@patch/wire';
 import { SignInApprovalPrompt } from '../components/SignInApprovalPrompt.js';
 import { api, ApiError } from '../api/rest.js';
-import { useSignInStore } from '@patch/client';
-import { usePresenceStore } from '../stores/presenceStore.js';
+import { usePresenceStore, useSignInStore } from '@patch/client';
 
 beforeEach(() => {
   useSignInStore.getState().reset();

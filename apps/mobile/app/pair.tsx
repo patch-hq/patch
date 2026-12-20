@@ -22,6 +22,7 @@
 // NO FALLBACK: any error from pairComplete is surfaced to the user. We
 // don't accept arbitrary opaque tokens.
 
+import { usePresenceStore } from '@patch/client';
 import React from 'react';
 import { Alert, BackHandler, Linking, Pressable, Share, Text, TextInput, View } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
@@ -29,7 +30,6 @@ import { useRouter } from 'expo-router';
 import { homeRoute, isVoiceApp, unpairedRoute } from '../src/lib/appVariant';
 import { pairWithCode } from '../src/lib/pairing';
 import { parsePairingUri, signedOutReason } from '@patch/wire';
-import { usePresenceStore } from '../src/stores/presenceStore';
 import { fixed, fonts, radii, space, textMin, useTheme } from '../src/lib/theme';
 
 const SITE_URL = 'https://patchhq.dev';

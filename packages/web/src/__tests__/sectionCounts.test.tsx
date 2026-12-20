@@ -20,7 +20,7 @@ vi.mock('../api/rest.js', () => ({ api: { chatSectionCounts } }));
 const { useSectionCounts } = await import('../lib/sectionCounts.js');
 const { announceChatsMoved } = await import('../lib/chatsMoved.js');
 const { useSidebarStore } = await import('../stores/sidebarStore.js');
-const { usePresenceStore } = await import('../stores/presenceStore.js');
+const { usePresenceStore } = await import('@patch/client');
 
 const counts = (archived: number): Counts => ({
   hidden: 0,

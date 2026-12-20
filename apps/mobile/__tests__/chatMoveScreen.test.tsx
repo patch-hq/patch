@@ -9,9 +9,8 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { renderRN, findHost, byTestId, hasText, flush, actSync } from './testUtils/render';
 import ChatMove from '../app/chats/[chatId]/move';
 import { __resetRouterMock, __setLocalSearchParams, routerMock } from './stubs/expo-router';
-import { useChatStore } from '@patch/client';
+import { useChatStore, usePresenceStore } from '@patch/client';
 import { useFolderStore } from '../src/stores/folderStore';
-import { usePresenceStore } from '../src/stores/presenceStore';
 import { ApiError } from '../src/api/rest';
 import { useNewChatDraftStore } from '../src/stores/newChatDraftStore';
 

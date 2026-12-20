@@ -9,12 +9,11 @@ import { __setAudioOpenerForTests } from '../lib/callDriver.js';
 import { startVoiceCall } from '../lib/voiceController.js';
 import { __setSpeakOpenerForTests, speakInterrupt } from '../lib/speakInterrupt.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
-import { useChatStore } from '@patch/client';
+import { useChatStore, usePresenceStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { useFeatureSetupStore } from '../stores/featureSetupStore.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { clearHosts, reportHost } from './presenceHelpers.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
 import { clearCalls } from './helpers/calls.js';
 
 const READY_KEYS = { gemini: true, openai: true, groq: true, elevenlabs: true, deepgram: true };

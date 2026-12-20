@@ -6,8 +6,7 @@ import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderRN, findHost, byLabel, hasText, actAsync, actSync } from './testUtils/render';
 import { SignInApprovalSheet } from '../src/components/SignInApprovalSheet';
-import { useSignInStore } from '@patch/client';
-import { usePresenceStore } from '../src/stores/presenceStore';
+import { usePresenceStore, useSignInStore } from '@patch/client';
 import { api, ApiError } from '../src/api/rest';
 
 vi.mock('../src/api/rest', () => ({

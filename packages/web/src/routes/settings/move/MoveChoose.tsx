@@ -1,11 +1,11 @@
 // Settings → Server → Move: where to move the server to.
 
+import { usePresenceStore } from '@patch/client';
 import type { JSX } from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { formatBytes, type ServerMovePreflight } from '@patch/wire';
 import { ApiError, api } from '../../../api/rest.js';
-import { usePresenceStore } from '../../../stores/presenceStore.js';
 import { CommandBox, joinProblem } from '../../../components/AddMachine.js';
 import { Group, SettingsPage } from '../ui.js';
 

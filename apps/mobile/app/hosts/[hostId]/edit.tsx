@@ -10,6 +10,7 @@
 // save and the editor says so, offering to reload the file — it never writes
 // over someone else's change. Leaving with unsaved changes asks first.
 
+import { usePresenceStore, hostNameOf } from '@patch/client';
 import React from 'react';
 import {
   ActivityIndicator,
@@ -26,7 +27,6 @@ import { api } from '../../../src/api/rest';
 import { HostToolHeader } from '../../../src/components/HostToolHeader';
 import { isHostOffline, isSaveConflict } from '../../../src/lib/hostFiles';
 import { useGoBack } from '../../../src/lib/goBack';
-import { usePresenceStore, hostNameOf } from '../../../src/stores/presenceStore';
 import { fonts, radii, space, textMin, useTheme } from '../../../src/lib/theme';
 
 interface Loaded {

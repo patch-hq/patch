@@ -6,6 +6,7 @@
 // FakeCallTransport double for the native session (its microphone, heartbeat
 // echo and playback are native: CallTransport.kt, CallFramesTest.kt).
 
+import { callCommands } from '@patch/client';
 import { onAppEvent } from '../src/lib/appEvents';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { micNeedsPrompt } from './testUtils/permissionPrompt';
@@ -28,7 +29,6 @@ const voiceTokenMock = vi.fn(async () => ({
   expiresAt: 0,
 }));
 import { toastText } from './helpers/errorTitle';
-import { callCommands } from '../src/lib/callCommands';
 import { clearCalls, fakeHost, reviseCall } from './testUtils/calls';
 import { android } from './testUtils/callOutputs';
 

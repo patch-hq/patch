@@ -2,11 +2,11 @@
 // Chats tab. With auto-update on a version gap shows nothing; the notice names each host and
 // what failed. One button across all hosts. Not dismissible: it ends when the update does.
 
+import { usePresenceStore } from '@patch/client';
 import React, { useState } from 'react';
 import { Alert, Pressable, Text, View } from 'react-native';
 import { updateNotice } from '@patch/wire';
 import { api } from '../api/rest';
-import { usePresenceStore } from '../stores/presenceStore';
 import { useSettingsStore } from '../stores/settingsStore';
 import { sendToHost } from './settings/hostSend';
 import { radii, space, typography, useTheme } from '../lib/theme';

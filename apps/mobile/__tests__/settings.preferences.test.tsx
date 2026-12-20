@@ -5,8 +5,8 @@
 // than swallowing it. Voice's Speaking group is per host (the one picked in
 // the switcher) and writes that host with `host.settings`.
 
+import { usePresenceStore } from '@patch/client';
 import { ExperimentalPage } from '../src/components/settings/ExperimentalSection';
-import { usePresenceStore } from '../src/stores/presenceStore';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act } from 'react-test-renderer';

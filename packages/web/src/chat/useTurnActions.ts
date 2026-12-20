@@ -10,9 +10,9 @@ import {
 } from '@patch/wire';
 import { api } from '../api/rest.js';
 import { loggedOf } from '@patch/wire/rows';
-import { sendMessage } from '../lib/outbox.js';
 import type { OutgoingFile } from '../lib/outgoingAttachments.js';
 import { type ChatEventEntry, type Connection, useChatStore } from '@patch/client';
+import { sendMessage } from '../lib/outbox.js';
 import { awaitForkAck } from '../stores/forkAck.js';
 import { useToolsStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';

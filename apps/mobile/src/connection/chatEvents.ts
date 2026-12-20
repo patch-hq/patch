@@ -1,10 +1,15 @@
 // What this phone adds to the shared chat stream: delivery observation, the stall breadcrumb for a slow
 // commit, and which chats it follows.
 
-import { followChats, registerChatStream, useChatStore, type Connection } from '@patch/client';
+import {
+  type Connection,
+  followChats,
+  observeDelivery,
+  permissionResponses,
+  registerChatStream,
+  useChatStore,
+} from '@patch/client';
 import { AppState } from 'react-native';
-import { observeDelivery } from '../lib/outbox';
-import { permissionDeliveryTracker } from '../lib/permissionDeliveryTracker';
 import { noteCrumb } from '../lib/stallWatchdog';
 import { heldChatIds } from '../lib/transcriptCache';
 import { roster, subscribe } from '../stores/rosterIndex';
@@ -16,7 +21,7 @@ const SLOW_COMMIT_MS = 100;
 export function registerChatEvents(conn: Connection): void {
   registerChatStream(conn, {
     observe: observeDelivery,
-    answered: (event) => permissionDeliveryTracker.ack(event.requestId),
+    answered: (event) => permissionResponses.ack(event.requestId),
     committed(batch, ms) {
       if (ms >= SLOW_COMMIT_MS) noteCrumb(`store commit ${batch.length} events ${ms}ms`);
     },

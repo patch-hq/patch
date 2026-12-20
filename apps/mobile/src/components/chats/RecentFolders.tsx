@@ -2,6 +2,7 @@
 // a chat but no card above, most recently active first. Each is an entry point:
 // tapping it starts a new chat there.
 
+import { useHostNames } from '@patch/client';
 import React from 'react';
 import { Text, View } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
@@ -9,7 +10,6 @@ import { folderGroupKey, projectLabel } from '@patch/wire';
 import { cardPos } from '../../lib/chatList';
 import { useChatFolders } from '../../lib/chatFolders';
 import { typography, useTheme } from '../../lib/theme';
-import { useHostNames } from '../../stores/presenceStore';
 import { CardRow } from './Card';
 import { ProjectHeader } from './ProjectCard';
 

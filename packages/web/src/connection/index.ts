@@ -1,12 +1,17 @@
-import { configureConnection, Connection, NEVER_SENT_TO_SURFACES } from '@patch/client';
+import {
+  configureConnection,
+  Connection,
+  NEVER_SENT_TO_SURFACES,
+  registerDelivery,
+  registerPresenceEvents,
+} from '@patch/client';
 import { HistoryLedger } from '@patch/wire';
 import { registerAccountEvents } from './accountEvents.js';
 import { registerCallEvents } from './callEvents.js';
 import { registerChatEvents } from './chatEvents.js';
-import { registerDeliveryEvents } from './deliveryEvents.js';
 import { registerDraftEvents } from './draftEvents.js';
 import { registerHostToolEvents } from './hostToolEvents.js';
-import { registerPresenceEvents } from './presenceEvents.js';
+import { registerPresenceEffects } from './presenceEffects.js';
 import { registerPresenceReports } from './presenceReports.js';
 import { registerUpdateEvents } from './updateEvents.js';
 import { ignoredByWeb } from './ignored.js';
@@ -17,8 +22,9 @@ export function createWebConnection(): Connection {
   configureConnection(webConnectionPlatform);
   const conn = new Connection({ ledger: new HistoryLedger(), readsHistory: true });
   registerPresenceEvents(conn);
+  registerPresenceEffects(conn);
   registerChatEvents(conn);
-  registerDeliveryEvents(conn);
+  registerDelivery(conn);
   registerAccountEvents(conn);
   registerDraftEvents(conn);
   registerHostToolEvents(conn);

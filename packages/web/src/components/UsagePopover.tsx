@@ -7,6 +7,7 @@
 // trigger's measured rect: the header's crumb zone is `overflow: hidden`, and
 // an in-flow pop-up there is clipped (see ModelPicker for the same fix).
 
+import { usePresenceStore } from '@patch/client';
 import { OpenableLink } from './OpenableLink.js';
 import {
   useEffect,
@@ -19,7 +20,6 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { accountRows, type ChatContextUsage } from '@patch/wire';
-import { usePresenceStore } from '../stores/presenceStore.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { UsageBars } from '../routes/settings/UsageBars.js';
 import { bedrockSpendText } from '../routes/settings/bedrockAccounts.js';

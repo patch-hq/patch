@@ -20,7 +20,7 @@ import { api } from '../src/api/rest';
 
 vi.mock('../src/api/ws', () => ({ getWs: () => ({ send: vi.fn() }) }));
 vi.mock('../src/lib/permissionDeliveryTracker', () => ({
-  permissionDeliveryTracker: { send: vi.fn() },
+  permissionResponses: { send: vi.fn() },
 }));
 vi.mock('../src/api/rest', () => ({
   api: {

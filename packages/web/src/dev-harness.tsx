@@ -57,14 +57,22 @@ import { UpdateBanner } from './components/UpdateBanner.js';
 import { NeedsUpdateBanner } from './components/NeedsUpdateBanner.js';
 import { OfflineBanner } from './components/OfflineBanner.js';
 import { HostOfflineBanner } from './components/HostOfflineBanner.js';
-import { type ChatEventEntry, type Connection, chatPlatform, useChatStore } from '@patch/client';
+import {
+  callCommands,
+  type ChatEventEntry,
+  chatPlatform,
+  type Connection,
+  outbox,
+  useChatStore,
+  usePresenceStore,
+} from '@patch/client';
+import { resumeOutbox } from './lib/outbox.js';
 import { useUiStore, SIDEBAR_MINI_WIDTH } from './stores/uiStore.js';
 import { usePreferencesStore } from './stores/preferencesStore.js';
 import { ViewPositionSync } from './components/ViewPositionSync.js';
 import { useViewPositionStore } from './stores/viewPositionStore.js';
 import { useVoiceStore } from './stores/voiceStore.js';
 import { standInAnswer } from '@patch/wire/call-stand-in';
-import { callCommands } from './lib/callCommands.js';
 import { __setAudioOpenerForTests } from './lib/callDriver.js';
 import { callSurface } from './lib/callSurface.js';
 import { decodeSurfaceClaims, saveCredential } from './lib/credential.js';
@@ -80,7 +88,6 @@ import {
 } from '@patch/wire';
 import { useDraftStore } from './stores/draftStore.js';
 import { useComposerDraftStore } from './stores/composerDraftStore.js';
-import { usePresenceStore } from './stores/presenceStore.js';
 import { useTerminalStore } from './stores/terminalStore.js';
 import { isBarePath, persistOnChange } from './layout/boot.js';
 import { loadLayout, saveLayout } from './layout/persist.js';
@@ -91,7 +98,6 @@ import { useLayoutStore } from './stores/layoutStore.js';
 import { setActiveWs } from './api/ws.js';
 import { useTasksStore } from './stores/tasksStore.js';
 import type { TaskArea, TaskItem, TaskOp } from '@patch/wire';
-import { outbox, resumeOutbox } from './lib/outbox.js';
 import { setModelCatalog } from './lib/models.js';
 import type { WireEvent } from '@patch/wire';
 import { runSearchChord } from './lib/searchTarget.js';

@@ -5,10 +5,10 @@
 // the handover before anything changes: the server's draft of the recent
 // conversation, which the user edits or clears, and only "Move" sends it.
 
+import { usePresenceStore } from '@patch/client';
 import React from 'react';
 import { Alert } from 'react-native';
 import { api } from '../../api/rest';
-import { usePresenceStore } from '../../stores/presenceStore';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { OptionPicker } from '../OptionPicker';
 import { SettingsSection } from '../SettingsSection';

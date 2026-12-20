@@ -3,6 +3,7 @@
 // shared setting written through the settings store; a key goes on its own
 // write-only route and never into the settings.
 
+import { usePresenceStore } from '@patch/client';
 import React from 'react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { act, type ReactTestRenderer } from 'react-test-renderer';
@@ -19,7 +20,6 @@ import { ModelEndpoints } from '../src/components/settings/ModelEndpoints';
 import { useSettingsStore } from '../src/stores/settingsStore';
 import { api } from '../src/api/rest';
 import { resetHosts, seedSettings } from './testUtils/settingsFixtures';
-import { usePresenceStore } from '../src/stores/presenceStore';
 
 vi.mock('../src/api/ws', () => ({ getWs: () => ({ send: vi.fn() }) }));
 vi.mock('../src/api/rest', () => ({

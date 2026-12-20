@@ -7,7 +7,13 @@
 import { RESTART_WINDOW_MS, WIRE_PROTOCOL_VERSION } from '@patch/wire';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { AppState, __emitAppStateChange } from 'react-native';
-import { HEARTBEAT_INTERVAL_MS, STORE_BATCH_MS, TOO_OLD_RETRY_MS } from '@patch/client';
+import {
+  HEARTBEAT_INTERVAL_MS,
+  outbox,
+  STORE_BATCH_MS,
+  TOO_OLD_RETRY_MS,
+  usePresenceStore,
+} from '@patch/client';
 import { useActiveChatStore } from '../src/stores/activeChatStore';
 import { DISCONNECT_GRACE_MS, SERVER_LOST_MS } from '../src/connection/outage';
 import { getWs, resetWs } from '../src/api/ws';
@@ -15,8 +21,7 @@ import { createMobileConnection } from '../src/connection';
 import { saveCredential, clearCredential } from '../src/lib/credential';
 import { useSettingsStore } from '../src/stores/settingsStore';
 import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
-import { usePresenceStore } from '../src/stores/presenceStore';
-import { type Connection, useChatStore } from '@patch/client';
+import { type Connection, hostLinkState, useChatStore } from '@patch/client';
 import { useBrowserHandoffStore } from '../src/stores/browserHandoffStore';
 import { useFolderStore } from '../src/stores/folderStore';
 import { useMemoriesStore } from '../src/stores/memoriesStore';
@@ -26,7 +31,7 @@ import { callSurface } from '../src/lib/callSurface';
 import { useTimersStore } from '../src/stores/timersStore';
 import { useTerminalStore } from '../src/stores/terminalStore';
 import { useUiStore } from '../src/stores/uiStore';
-import { outbox } from '../src/lib/outbox';
+import { useOutageStore } from '../src/stores/outageStore';
 import { installFakeWebSocket, restoreWebSocket, FakeWebSocket } from './testUtils/fakeWebSocket';
 import { api } from '../src/api/rest';
 import * as buildInfoModule from '../src/lib/buildInfo';
@@ -46,8 +51,8 @@ beforeEach(() => {
   // flash on load) — reset to it explicitly rather than to 'offline', which
   // would spuriously suppress the connecting-state assertion below.
   usePresenceStore.getState().setConnection('connecting');
-  usePresenceStore.getState().setHost('unknown');
-  usePresenceStore.getState().setOutageVisible(false);
+  usePresenceStore.setState({ hostOnline: false, hostsSeeded: false });
+  useOutageStore.setState({ outageVisible: false, serverLost: false });
   AppState.currentState = 'active';
   vi.spyOn(outbox, 'reconnected');
   vi.spyOn(outbox, 'ack');
@@ -362,7 +367,7 @@ describe('AppState-driven heartbeat', () => {
 // for a link down DISCONNECT_GRACE_MS with the app on screen; `connection`
 // still reports the truth immediately, for diagnostics.
 describe('disconnect grace — banner only for a real foreground outage', () => {
-  const bannerShown = (): boolean => usePresenceStore.getState().outageVisible;
+  const bannerShown = (): boolean => useOutageStore.getState().outageVisible;
 
   it('background → close → foreground → reconnect within the grace shows no banner', () => {
     connectAndOpen();
@@ -426,11 +431,11 @@ describe('disconnect grace — banner only for a real foreground outage', () => 
     connectAndOpen();
     FakeWebSocket.last().emitClose(1006, '');
     vi.advanceTimersByTime(SERVER_LOST_MS - 1);
-    expect(usePresenceStore.getState().serverLost).toBe(false);
+    expect(useOutageStore.getState().serverLost).toBe(false);
     vi.advanceTimersByTime(1);
-    expect(usePresenceStore.getState().serverLost).toBe(true);
+    expect(useOutageStore.getState().serverLost).toBe(true);
     FakeWebSocket.last().emitOpen();
-    expect(usePresenceStore.getState().serverLost).toBe(false);
+    expect(useOutageStore.getState().serverLost).toBe(false);
   });
 
   it('a successful reconnect clears the banner', () => {
@@ -624,14 +629,14 @@ describe('message dispatch', () => {
     const sock = open();
     vi.mocked(outbox.reconnected).mockClear();
     sock.emitMessage(JSON.stringify({ type: 'host.online', hostId: 'd1' }));
-    expect(usePresenceStore.getState().daemon).toBe('online');
+    expect(hostLinkState(usePresenceStore.getState())).toBe('online');
     expect(outbox.reconnected).toHaveBeenCalled();
   });
 
   it('host.offline sets host presence', () => {
     const sock = open();
     sock.emitMessage(JSON.stringify({ type: 'host.offline', hostId: 'd1' }));
-    expect(usePresenceStore.getState().daemon).toBe('offline');
+    expect(hostLinkState(usePresenceStore.getState())).toBe('offline');
   });
 
   // spec/10 § Backend credentials — the report names BOTH the host and the
@@ -830,7 +835,7 @@ describe('message dispatch', () => {
     ]);
     sock.emitMessage(JSON.stringify({ type: 'host.removed', hostId: 'd1' }));
     expect(Object.keys(usePresenceStore.getState().hosts)).toEqual(['d2']);
-    expect(usePresenceStore.getState().daemon).toBe('offline');
+    expect(hostLinkState(usePresenceStore.getState())).toBe('offline');
     // Unknown id: a no-op, not an error.
     sock.emitMessage(JSON.stringify({ type: 'host.removed', hostId: 'nope' }));
     expect(Object.keys(usePresenceStore.getState().hosts)).toEqual(['d2']);
@@ -1026,7 +1031,7 @@ describe('reconnect with backoff', () => {
     connectAndOpen();
     FakeWebSocket.last().emitClose();
     expect(usePresenceStore.getState().connection).toBe('reconnecting');
-    expect(usePresenceStore.getState().daemon).toBe('unknown');
+    expect(hostLinkState(usePresenceStore.getState())).toBe('unknown');
     vi.advanceTimersByTime(1000);
     expect(FakeWebSocket.instances.length).toBe(2); // reopened
   });
@@ -1313,7 +1318,7 @@ describe('close()', () => {
     connectAndOpen();
     getWs().close();
     expect(usePresenceStore.getState().connection).toBe('offline');
-    expect(usePresenceStore.getState().daemon).toBe('unknown');
+    expect(hostLinkState(usePresenceStore.getState())).toBe('unknown');
   });
 
   it('removes the AppState subscription (a later change is inert)', () => {

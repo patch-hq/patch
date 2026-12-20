@@ -7,7 +7,7 @@ import {
   FOLLOW_SYNC_MS,
   STORE_BATCH_MS,
 } from '../../src/index.js';
-import { chats } from '../memory.js';
+import { platformBase } from '../memory.js';
 import { harness } from './support.js';
 
 beforeEach(() => {
@@ -117,21 +117,13 @@ describe('listening to another owner', () => {
 describe('a surface without a connection platform', () => {
   it('fails loudly when it dials', () => {
     harness();
-    configureClient({
-      storage: { getString: () => undefined, set: () => undefined, remove: () => undefined },
-      serverUrl: (p) => p,
-      chats,
-    });
+    configureClient(platformBase);
     expect(() => connectionPlatform()).toThrow(/supplied no connection platform/);
   });
 
   it('is given one by its composition root', () => {
     const h = harness();
-    configureClient({
-      storage: { getString: () => undefined, set: () => undefined, remove: () => undefined },
-      serverUrl: (p) => p,
-      chats,
-    });
+    configureClient(platformBase);
     configureConnection(h.platform);
     expect(connectionPlatform()).toBe(h.platform);
   });

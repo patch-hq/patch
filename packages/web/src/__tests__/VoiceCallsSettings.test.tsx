@@ -3,12 +3,12 @@
 // description, the lists read by a host, Agents calling you and Calls.
 // Everything that is not the call itself folds into a row that opens.
 
+import { usePresenceStore } from '@patch/client';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import type { WireEvent } from '@patch/wire';
 import type { VoiceCatalog } from '@patch/wire/audio';
 import { playCallSound } from '../lib/callSound.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
 import type { Connection } from '@patch/client';
 import { setActiveWs } from '../api/ws.js';

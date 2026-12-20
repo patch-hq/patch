@@ -1,6 +1,7 @@
 // Handover (spec/05 § Handover): route <-> position mapping, and the phone's
 // rule — it only changes screen while the user is not looking at it.
 
+import { usePresenceStore } from '@patch/client';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderRN, actSync } from './testUtils/render';
@@ -15,7 +16,6 @@ import {
 import { __emitAppStateChange } from './stubs/react-native';
 import { positionFromRoute, routeFromPosition, pathFromRoute } from '../src/lib/viewPosition';
 import { useViewPositionStore } from '../src/stores/viewPositionStore';
-import { usePresenceStore } from '../src/stores/presenceStore';
 import { getWs } from '../src/api/ws';
 import { useSettingsStore } from '../src/stores/settingsStore';
 import { seedSettings, settingsFixture } from './testUtils/settingsFixtures';

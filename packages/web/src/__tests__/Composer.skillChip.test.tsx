@@ -9,11 +9,10 @@ import { MemoryRouter } from 'react-router-dom';
 import type { ComponentProps } from 'react';
 import { Composer } from '../components/Composer.js';
 import { useComposerDraftStore } from '../stores/composerDraftStore.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
 import { reportAccount } from './presenceHelpers.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
-import { useChatStore } from '@patch/client';
+import { useChatStore, usePresenceStore } from '@patch/client';
 import { api } from '../api/rest.js';
 
 /** The composer always sits inside the app's router (its model control can open a new chat). */

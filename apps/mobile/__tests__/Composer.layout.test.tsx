@@ -21,13 +21,13 @@ import {
   renderRN,
 } from './testUtils/render';
 import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
-import {
-  usePresenceStore,
-  type ConnectionState,
-  type DaemonPresence,
-} from '../src/stores/presenceStore';
 import { useVoiceStore } from '../src/stores/voiceStore';
-import { useChatStore } from '@patch/client';
+import {
+  type ConnectionState,
+  type HostLinkState,
+  useChatStore,
+  usePresenceStore,
+} from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
 import { captureSends } from './testUtils/outbox';
 import { __clearAllMmkv } from './stubs/mmkv';
@@ -43,8 +43,14 @@ vi.mock('../src/api/rest', () => ({
 import { Composer } from '../src/components/Composer';
 import { useComposerDraftStore } from '../src/lib/composerDraft';
 
-function setPresence(connection: ConnectionState, daemon: DaemonPresence): void {
-  usePresenceStore.setState({ connection, daemon, accountId: null, surfaceId: null });
+function setPresence(connection: ConnectionState, daemon: HostLinkState): void {
+  usePresenceStore.setState({
+    connection,
+    hostOnline: daemon === 'online',
+    hostsSeeded: daemon !== 'unknown',
+    accountId: null,
+    surfaceId: null,
+  });
 }
 
 let submitSpy: ReturnType<typeof captureSends>;

@@ -6,12 +6,12 @@ import { AppState } from 'react-native';
 import { resetWs } from '../src/api/ws';
 import { createMobileConnection } from '../src/connection';
 import { saveCredential } from '../src/lib/credential';
-import { usePresenceStore } from '../src/stores/presenceStore';
 import {
   CONNECT_TIMEOUT_MS,
   HEARTBEAT_INTERVAL_MS,
   HEARTBEAT_LIVENESS_TIMEOUT_MS,
   useChatStore,
+  usePresenceStore,
 } from '@patch/client';
 import { installFakeWebSocket, restoreWebSocket, FakeWebSocket } from './testUtils/fakeWebSocket';
 import { WIRE_PROTOCOL_VERSION } from '@patch/wire';

@@ -36,6 +36,7 @@ vi.mock('../src/api/ws', () => ({
 beforeEach(async () => {
   vi.resetModules();
   vi.clearAllMocks();
+  await import('../src/clientPlatform');
   apiMocks.listChats.mockResolvedValue({ chats: [] });
   apiMocks.folders.mockResolvedValue({ hosts: [] });
   // The MMKV stub persists by id across resetModules() (matching real MMKV's
@@ -99,7 +100,6 @@ describe('bootstrap()', () => {
     apiMocks.folders.mockResolvedValue({
       hosts: [{ hostId: 'd1', roots: ['~/x'], recent: ['~/y'] }],
     });
-    await import('../src/clientPlatform');
     const { bootstrap } = await import('../src/lib/bootstrap');
     const { useChatStore } = await import('@patch/client');
     const { useFolderStore } = await import('../src/stores/folderStore');

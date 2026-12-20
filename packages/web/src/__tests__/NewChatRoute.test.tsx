@@ -5,7 +5,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { bedrockMonth, compactModelLabel, type ChatInputEvent } from '@patch/wire';
-import { outbox } from '../lib/outbox.js';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { NewChatTab } from './helpers/newChatTab.js';
@@ -42,7 +41,7 @@ function seedModelCatalog(): void {
   setModelCatalog({ status: 'ready', models: MODEL_OPTIONS });
 }
 import * as imageResizeModule from '../lib/imageResize.js';
-import { type Connection, useChatStore } from '@patch/client';
+import { type Connection, outbox, useChatStore, usePresenceStore } from '@patch/client';
 import { seedChats } from '@patch/client/testing';
 import { useDraftStore } from '../stores/draftStore.js';
 import { useComposerAttachmentStore } from '../stores/composerAttachmentStore.js';
@@ -53,7 +52,6 @@ import { findTab, focusedTab, focusedWorkspace } from '../model/select.js';
 import { groupsOf } from '../model/tree.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { useMeetingStore } from '../stores/meetingStore.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
 import { __setAudioOpenerForTests } from '../lib/callDriver.js';
 import { endVoiceCall } from '../lib/voiceController.js';
 import { setActiveWs } from '../api/ws.js';

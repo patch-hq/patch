@@ -21,9 +21,7 @@ import {
   textOf,
 } from './testUtils/render';
 import { useComposerAttachmentStore } from '../src/stores/composerAttachmentStore';
-import { useChatStore } from '@patch/client';
-import { usePresenceStore } from '../src/stores/presenceStore';
-import { outbox } from '../src/lib/outbox';
+import { outbox, useChatStore, usePresenceStore } from '@patch/client';
 import { __getLinkingOpenedUrls, __resetLinkingOpenedUrls } from './stubs/react-native';
 import { __lastCopied, __resetClipboard, __setFail } from './stubs/expo-clipboard';
 import { __resetMessageActions } from '../src/components/MessageActions';
@@ -71,7 +69,7 @@ beforeEach(async () => {
   useChatStore.getState()._reset();
   useChatStore.getState().show('c1');
   usePresenceStore.getState().setConnection('connected');
-  usePresenceStore.getState().setHost('online');
+  usePresenceStore.setState({ hostOnline: true, hostsSeeded: true });
   const mod = await import('../app/chats/[chatId]');
   ChatDetailScreen = mod.default;
   useChatStore.getState().hydrate([
@@ -566,7 +564,7 @@ describe('delivery status (spec/12 § Guaranteed input delivery)', () => {
   });
 
   it('ignores host presence: a presence-offline host with no away status still reads Sending…', () => {
-    usePresenceStore.getState().setHost('offline');
+    usePresenceStore.setState({ hostOnline: false, hostsSeeded: true });
     useChatStore.getState().addLocalMessage('c1', 'hi', 'L1');
     const r = renderRN(<ChatDetailScreen />);
     expect(hasText(r.root, 'Sending…')).toBe(true);

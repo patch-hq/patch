@@ -1,8 +1,8 @@
 // Getting started state: each step with whether it is done or dropped, and
 // whether the card shows. Dismissals are account preferences, so they follow
 // the person across devices.
+import { usePresenceStore } from '@patch/client';
 import { useCallback } from 'react';
-import { usePresenceStore } from '../stores/presenceStore.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { GUIDE_STEPS, isGuideItemDone, type GuideProgress, type GuideStep } from './guide.js';
 import { usePairedPhone } from './usePairedPhone.js';

@@ -3,8 +3,8 @@
 // costs, `Later` and one primary action. Starting closes it and the work goes
 // to the bell.
 
+import { usePresenceStore } from '@patch/client';
 import { useEffect, useMemo, useState, type JSX } from 'react';
-import { usePresenceStore } from '../stores/presenceStore.js';
 import { useFeatureSetupStore } from '../stores/featureSetupStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { getDesktopBridge } from '../lib/desktopBridge.js';

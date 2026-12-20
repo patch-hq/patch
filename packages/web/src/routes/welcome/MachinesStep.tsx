@@ -2,12 +2,12 @@
 // Always, and an optional way to add a computer or server with one command.
 // Only on the fresh path, where this computer runs the server.
 
+import { usePresenceStore } from '@patch/client';
 import type { JSX } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { Check, Laptop, Plus, Server } from 'lucide-react';
 import { joinInProgress } from '../../lib/joinTask.js';
 import { hostLabel, sortHosts } from '../settings/hostScope.js';
-import { usePresenceStore } from '../../stores/presenceStore.js';
 import {
   JOIN_STAGES,
   JoinPanel,

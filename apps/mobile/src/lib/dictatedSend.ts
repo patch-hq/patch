@@ -4,11 +4,11 @@
 // around when they land — the composer on screen, or, once it has gone, this.
 
 import { errorCopy } from '@patch/wire';
-import { useChatStore } from '@patch/client';
+import { outbox, useChatStore } from '@patch/client';
+import { sendMessage } from './outbox';
 import { useUiStore } from '../stores/uiStore';
 import { getComposerDraft, setComposerDraft } from './composerDraft';
 import { checkHeld } from './hookGate';
-import { outbox, sendMessage } from './outbox';
 
 let counter = 0;
 

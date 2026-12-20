@@ -7,8 +7,7 @@ import {
   approvalDescription,
   approvalWord,
 } from '../../lib/approvalModes.js';
-import { useChatStore } from '@patch/client';
-import { usePresenceStore } from '../../stores/presenceStore.js';
+import { useChatStore, usePresenceStore } from '@patch/client';
 import { PopupSelect } from '../PopupSelect.js';
 
 /** The approval mode the chat's next turn will use, as the host resolved it. Disabled offline: `getActiveWs()` is null then. */

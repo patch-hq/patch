@@ -12,6 +12,7 @@
 // the air. The published APK's runtime is what tells the last one apart from
 // genuinely current: that build is INSTALLED in place, from here.
 
+import { usePresenceStore, type HostPresence, hostNameOf } from '@patch/client';
 import React from 'react';
 import * as Application from 'expo-application';
 import * as Updates from 'expo-updates';
@@ -24,7 +25,6 @@ import { getLastCheckedAt, runUpdateCheck, type UpdateCheckResult } from '../../
 import { installApk, useApkInstallStore } from '../../lib/apkInstall';
 import { refreshPublishedApk, usePublishedApkStore } from '../../lib/publishedApk';
 import { updateSourceProblem } from '../../lib/updateSource';
-import { usePresenceStore, type HostPresence, hostNameOf } from '../../stores/presenceStore';
 import { SettingsSection } from '../SettingsSection';
 import { sendToHost } from './hostSend';
 import { sortedHosts } from './hostText';

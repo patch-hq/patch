@@ -1,9 +1,9 @@
 // One host in Settings → Hosts: a line saying what it is and whether it is
 // reachable, which opens to the host's details.
 
+import { type HostPresence } from '@patch/client';
 import { hostIssues } from '@patch/wire';
 import type { JSX } from 'react';
-import type { HostPresence } from '../../stores/presenceStore.js';
 import { HostDetails } from './HostDetails.js';
 import { hostLabel } from './hostScope.js';
 import { platformLabel, sinceLabel } from './hostLabels.js';

@@ -13,7 +13,7 @@ import React from 'react';
 import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { ChevronLeft } from 'lucide-react-native';
 import { modelHasCapability, type ChatBranch } from '@patch/wire';
-import { type PendingPermission, useChatStore } from '@patch/client';
+import { type PendingPermission, permissionResponses, useChatStore } from '@patch/client';
 import {
   useSideThreadsStore,
   DRAFT_TAB_ID,
@@ -28,7 +28,6 @@ import {
   offQuoteLabel,
   ownThreadEvents,
 } from '../lib/sideThreadActions';
-import { permissionDeliveryTracker } from '../lib/permissionDeliveryTracker';
 import { api } from '../api/rest';
 import { useGoBack } from '../lib/goBack';
 import { ChatMarkdown } from './ChatMarkdown';
@@ -368,7 +367,7 @@ function ThreadPane({
               <Pressable
                 testID="side-threads-permission-deny"
                 onPress={() => {
-                  permissionDeliveryTracker.send({
+                  permissionResponses.send({
                     type: 'chat.permission_response',
                     chatId,
                     requestId: p.requestId,
@@ -389,7 +388,7 @@ function ThreadPane({
               <Pressable
                 testID="side-threads-permission-approve"
                 onPress={() => {
-                  permissionDeliveryTracker.send({
+                  permissionResponses.send({
                     type: 'chat.permission_response',
                     chatId,
                     requestId: p.requestId,

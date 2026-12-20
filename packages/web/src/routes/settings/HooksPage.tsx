@@ -11,8 +11,7 @@ import { isJunkFolder, isReservedSpecialThread, errorCopy } from '@patch/wire';
 import { api, ApiError } from '../../api/rest.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { Toggle } from '../../components/Toggle.js';
-import { useChatRows } from '@patch/client';
-import { hostNameOf, defaultHostId, usePresenceStore } from '../../stores/presenceStore.js';
+import { defaultHostId, hostNameOf, useChatRows, usePresenceStore } from '@patch/client';
 import { loadModels, useModelCatalog } from '../../lib/models.js';
 import { Group, Note, Row, SettingsPage } from './ui.js';
 

@@ -56,10 +56,9 @@ import { directCallVadSettings, SILERO_VAD_LABEL, SILERO_VAD_MODEL } from '@patc
 import { directCallFluxSettings } from '@patch/wire/flux';
 import { api } from '../api/rest';
 import { apiUrl } from '../config';
-import { isRunning, useChatStore } from '@patch/client';
+import { isRunning, useChatStore, usePresenceStore } from '@patch/client';
 import { switchedSpeech } from '@patch/wire/call-bar';
 import { callChatName } from './callStatus';
-import { usePresenceStore } from '../stores/presenceStore';
 import { accountKeys } from './accountKeys';
 import { useSettingsStore } from '../stores/settingsStore';
 import { useUiStore } from '../stores/uiStore';

@@ -11,8 +11,8 @@
 // the STATUS is the signal (503 = host offline, 401 = credential rejected),
 // which a throw-on-non-2xx client destroys.
 
+import { usePresenceStore } from '@patch/client';
 import { loadCredential, decodeSurfaceClaims } from './credential';
-import { usePresenceStore } from '../stores/presenceStore';
 import { apiUrl, getRoute, routeLabel } from '../config';
 import { mobileBuildInfo } from './buildInfo';
 import { wireCompatStats } from '@patch/wire';

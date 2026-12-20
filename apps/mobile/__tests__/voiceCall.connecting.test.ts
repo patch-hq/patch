@@ -6,10 +6,10 @@
 // connection, not from the tap; the address word the session opened with is
 // what the hands-free hint names.
 
+import { callCommands } from '@patch/client';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { FakeCallTransport } from './testUtils/fakeCallTransport';
 import { __emitAppStateChange } from './stubs/react-native';
-import { callCommands } from '../src/lib/callCommands';
 import { useVoiceStore } from '../src/stores/voiceStore';
 import { useUiStore } from '../src/stores/uiStore';
 

@@ -9,14 +9,13 @@ import { render, screen, fireEvent, act, waitFor, cleanup } from '@testing-libra
 import { MemoryRouter } from 'react-router-dom';
 import { Composer } from '../components/Composer.js';
 import { DictationPopup } from '../components/DictationPopup.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
 import {
   adoptNewChatDictation,
   useDictationSessionStore,
 } from '../stores/dictationSessionStore.js';
 import { useDraftStore, isKeptDraft } from '../stores/draftStore.js';
 import { useComposerDraftStore } from '../stores/composerDraftStore.js';
-import { useChatStore } from '@patch/client';
+import { useChatStore, usePresenceStore } from '@patch/client';
 import { focusedRef } from '../model/select.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { useUiStore } from '../stores/uiStore.js';

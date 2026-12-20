@@ -9,11 +9,10 @@ import { FakeSocket as FakeWS } from '@patch/client/testing';
 import { installSocket } from './helpers/fakeSocket.js';
 import { createWebConnection } from '../connection/index.js';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { STORE_BATCH_MS } from '@patch/client';
+import { STORE_BATCH_MS, usePresenceStore } from '@patch/client';
 import { MEMORIES_CHANGED_EVENT } from '../connection/accountEvents.js';
 import { setActiveWs } from '../api/ws.js';
 import { type Connection, useChatStore } from '@patch/client';
-import { usePresenceStore } from '../stores/presenceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { reportHost } from './presenceHelpers.js';
 

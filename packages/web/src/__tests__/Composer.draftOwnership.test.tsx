@@ -3,11 +3,11 @@
 // entry on a successful send, and KEEPS it when a send reports failure so the
 // text is still there to retry.
 
+import { usePresenceStore } from '@patch/client';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { screen, fireEvent, cleanup, waitFor, act } from '@testing-library/react';
 import { render } from './renderWithRouter.js';
 import { Composer } from '../components/Composer.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
 import { reportAccount } from './presenceHelpers.js';
 import { useComposerDraftStore } from '../stores/composerDraftStore.js';
 import { useDraftStore } from '../stores/draftStore.js';

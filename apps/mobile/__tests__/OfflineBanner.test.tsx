@@ -7,12 +7,13 @@ import React from 'react';
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { renderRN, hasText, findHost, byTestId, actAsync } from './testUtils/render';
 import { OfflineBanner } from '../src/components/OfflineBanner';
-import { usePresenceStore } from '../src/stores/presenceStore';
 import { useUiStore } from '../src/stores/uiStore';
-import { useMigrationStore } from '@patch/client';
+import { useOutageStore } from '../src/stores/outageStore';
+import { useMigrationStore, usePresenceStore } from '@patch/client';
 
 afterEach(() => {
-  usePresenceStore.setState({ connection: 'connecting', outageVisible: false });
+  usePresenceStore.setState({ connection: 'connecting' });
+  useOutageStore.setState({ outageVisible: false });
 });
 
 describe('OfflineBanner — quiet states render nothing', () => {
@@ -31,19 +32,22 @@ describe('OfflineBanner — quiet states render nothing', () => {
 
 describe('OfflineBanner — degraded states render the banner', () => {
   it('renders nothing while a drop is inside its grace period (resume reconnect)', () => {
-    usePresenceStore.setState({ connection: 'reconnecting', outageVisible: false });
+    usePresenceStore.setState({ connection: 'reconnecting' });
+    useOutageStore.setState({ outageVisible: false });
     const r = renderRN(<OfflineBanner />);
     expect(r.toJSON()).toBeNull();
   });
 
   it('shows "Reconnecting…" while reconnecting', () => {
-    usePresenceStore.setState({ connection: 'reconnecting', outageVisible: true });
+    usePresenceStore.setState({ connection: 'reconnecting' });
+    useOutageStore.setState({ outageVisible: true });
     const r = renderRN(<OfflineBanner />);
     expect(hasText(r.root, 'Reconnecting…')).toBe(true);
   });
 
   it('shows "Offline" once a connect attempt has failed', () => {
-    usePresenceStore.setState({ connection: 'offline', outageVisible: true });
+    usePresenceStore.setState({ connection: 'offline' });
+    useOutageStore.setState({ outageVisible: true });
     const r = renderRN(<OfflineBanner />);
     expect(hasText(r.root, 'Offline')).toBe(true);
   });
@@ -52,7 +56,8 @@ describe('OfflineBanner — degraded states render the banner', () => {
   // dead end — the banner must open the diagnostics screen.
   it('Diagnose opens the connection diagnostics screen', () => {
     useUiStore.setState({ diagnosticsOpen: false });
-    usePresenceStore.setState({ connection: 'reconnecting', outageVisible: true });
+    usePresenceStore.setState({ connection: 'reconnecting' });
+    useOutageStore.setState({ outageVisible: true });
     const r = renderRN(<OfflineBanner />);
     findHost(r.root, byTestId('offline-diagnose')).props.onPress();
     expect(useUiStore.getState().diagnosticsOpen).toBe(true);
@@ -61,7 +66,8 @@ describe('OfflineBanner — degraded states render the banner', () => {
 
   // "Ugly" fix: a slim tinted strip with a dot, not a solid amber slab.
   it('is a slim tinted strip, not a solid amber block', () => {
-    usePresenceStore.setState({ connection: 'reconnecting', outageVisible: true });
+    usePresenceStore.setState({ connection: 'reconnecting' });
+    useOutageStore.setState({ outageVisible: true });
     const r = renderRN(<OfflineBanner />);
     const style = findHost(r.root, byTestId('offline-banner')).props.style;
     expect(style.backgroundColor).not.toBe('#c46a12');
@@ -97,7 +103,8 @@ describe('OfflineBanner — while the server migrates', () => {
       json: async () => body(n++ === 0 ? 4210 : 5000),
     }));
     vi.stubGlobal('fetch', fetchMock);
-    usePresenceStore.setState({ connection: 'offline', outageVisible: true });
+    usePresenceStore.setState({ connection: 'offline' });
+    useOutageStore.setState({ outageVisible: true });
     const r = renderRN(<OfflineBanner />);
     await actAsync(async () => {
       await vi.advanceTimersByTimeAsync(10);
@@ -120,7 +127,8 @@ describe('OfflineBanner — while the server migrates', () => {
       'fetch',
       vi.fn(async () => new Response('{"ok":true}', { status: 200 })),
     );
-    usePresenceStore.setState({ connection: 'offline', outageVisible: true });
+    usePresenceStore.setState({ connection: 'offline' });
+    useOutageStore.setState({ outageVisible: true });
     const r = renderRN(<OfflineBanner />);
     await actAsync(async () => {});
     expect(hasText(r.root, 'Offline')).toBe(true);

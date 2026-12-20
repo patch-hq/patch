@@ -1,10 +1,10 @@
 // The optional voice components a host can download (spec/02 § Optional
 // components): installed, removed and shown downloading, per host.
 
+import { type HostPresence } from '@patch/client';
 import type { JSX } from 'react';
 import { componentTaskId } from '../../lib/componentTasks.js';
 import { useAppTasksStore } from '../../stores/appTasksStore.js';
-import type { HostPresence } from '../../stores/presenceStore.js';
 import { sendToHost } from './hostWrite.js';
 import { Group, Row } from './ui.js';
 

@@ -7,6 +7,7 @@
 // addressed to that one host and refused up front, naming it, when it cannot
 // hear it.
 
+import { usePresenceStore, type HostPresence } from '@patch/client';
 import React from 'react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { act, type ReactTestRenderer } from 'react-test-renderer';
@@ -23,7 +24,6 @@ import {
 } from './testUtils/render';
 import { HostsPage, HostsSection } from '../src/components/settings/HostsSection';
 import { hostSubtitle, platformLabel, sinceLabel } from '../src/lib/hostLabels';
-import { usePresenceStore, type HostPresence } from '../src/stores/presenceStore';
 import { api, ApiError } from '../src/api/rest';
 import { __getLastAlert, __clearLastAlert } from './stubs/react-native';
 import { reportHost, resetHosts } from './testUtils/settingsFixtures';

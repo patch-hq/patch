@@ -5,10 +5,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { screen, waitFor, fireEvent, within } from '@testing-library/react';
 import type { SpeechEngineReport } from '@patch/wire/direct-call';
-import { usePresenceStore } from '../stores/presenceStore.js';
 import { reportHost } from './presenceHelpers.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
-import { useChatStore } from '@patch/client';
+import { useChatStore, usePresenceStore } from '@patch/client';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { chat, group, layout, split, ws } from './layoutFixtures.js';
 import {

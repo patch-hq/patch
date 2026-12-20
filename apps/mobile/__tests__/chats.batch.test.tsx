@@ -18,11 +18,10 @@ import {
   actSync,
 } from './testUtils/render';
 import ChatsScreen from '../app/(tabs)/chats';
-import { useChatStore } from '@patch/client';
+import { useChatStore, usePresenceStore } from '@patch/client';
 import { useActiveChatStore } from '../src/stores/activeChatStore';
 import { useBatchStore } from '../src/stores/batchStore';
 import { useUiStore } from '../src/stores/uiStore';
-import { usePresenceStore } from '../src/stores/presenceStore';
 import { __resetRouterMock } from './stubs/expo-router';
 import { __clearAllMmkv } from './stubs/mmkv';
 import type { BatchResponse } from '../src/api/rest';
@@ -114,7 +113,8 @@ beforeEach(() => {
   useUiStore.setState({ attentionOnly: false, stateFilter: 'all' });
   usePresenceStore.setState({
     connection: 'connected',
-    daemon: 'online',
+    hostOnline: true,
+    hostsSeeded: true,
     accountId: null,
     surfaceId: null,
   });

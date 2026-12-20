@@ -1,10 +1,10 @@
 // The first-meeting speech prompt (spec/02 § Speech set-up): two routes, either
 // one starts the meeting that was refused.
 
+import { usePresenceStore } from '@patch/client';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, act, cleanup } from '@testing-library/react';
 import { SpeechSetupModal } from '../components/SpeechSetupModal.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
 import { useSpeechSetupStore } from '../stores/speechSetupStore.js';
 import type { Connection } from '@patch/client';
 import { setActiveWs } from '../api/ws.js';

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { chats } from './memory.js';
+import { platformBase } from './memory.js';
 
 describe('platform', () => {
   it('refuses use before the surface has configured it', async () => {
@@ -11,11 +11,7 @@ describe('platform', () => {
   it('serves the adapter it was given', async () => {
     vi.resetModules();
     const fresh = await import('../src/platform.js');
-    const adapter = {
-      storage: { getString: () => 'x', set: () => {}, remove: () => {} },
-      serverUrl: (p: string) => p,
-      chats,
-    };
+    const adapter = platformBase;
     fresh.configureClient(adapter);
     expect(fresh.platform()).toBe(adapter);
   });
@@ -26,12 +22,17 @@ describe('platform', () => {
     const ran: string[] = [];
     fresh.whenConfigured(() => ran.push('waited'));
     expect(ran).toEqual([]);
-    fresh.configureClient({
-      storage: { getString: () => 'x', set: () => {}, remove: () => {} },
-      serverUrl: (p: string) => p,
-      chats,
-    });
+    fresh.configureClient(platformBase);
     fresh.whenConfigured(() => ran.push('after'));
     expect(ran).toEqual(['waited', 'after']);
+  });
+
+  it('fails loudly when a surface that never supplied delivery sends, and serves it once given', async () => {
+    vi.resetModules();
+    const fresh = await import('../src/platform.js');
+    fresh.configureClient({ ...platformBase, delivery: undefined });
+    expect(() => fresh.deliveryPlatform()).toThrow(/no delivery platform/);
+    fresh.configureDelivery(platformBase.delivery!);
+    expect(fresh.deliveryPlatform()).toBe(platformBase.delivery);
   });
 });

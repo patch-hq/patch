@@ -6,8 +6,7 @@ import React from 'react';
 import { act } from 'react-test-renderer';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { findHost, byLabel, byType, renderRN, update } from './testUtils/render';
-import { usePresenceStore } from '../src/stores/presenceStore';
-import { useChatStore } from '@patch/client';
+import { useChatStore, usePresenceStore } from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
 import { captureSends } from './testUtils/outbox';
 import { __clearAllMmkv } from './stubs/mmkv';
@@ -28,7 +27,7 @@ let submitSpy: ReturnType<typeof vi.spyOn>;
 beforeEach(() => {
   __clearAllMmkv();
   useComposerDraftStore.getState()._reset();
-  usePresenceStore.setState({ connection: 'connected', daemon: 'online' });
+  usePresenceStore.setState({ connection: 'connected', hostOnline: true, hostsSeeded: true });
   useChatStore.getState()._reset();
   useUiStore.setState({ errors: [] });
   submitSpy = captureSends();

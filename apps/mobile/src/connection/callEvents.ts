@@ -1,8 +1,8 @@
 // Owns the calls: the hosts' call records, this phone's own line, what is said aloud to it, and what a chat asks of the phone.
 
+import { callCommands } from '@patch/client';
 import type { Connection } from '@patch/client';
 import { playCallSound } from '../lib/callSounds';
-import { callCommands } from '../lib/callCommands';
 import { callSurface } from '../lib/callSurface';
 import { answerDeviceLogRequest } from '../lib/devLog';
 import { handlePhoneControl } from '../lib/phoneControl';

@@ -27,9 +27,8 @@ import {
   actSync,
 } from './testUtils/render';
 import ChatsScreen from '../app/(tabs)/chats';
-import { useChatStore } from '@patch/client';
+import { useChatStore, usePresenceStore } from '@patch/client';
 import { useActiveChatStore } from '../src/stores/activeChatStore';
-import { usePresenceStore } from '../src/stores/presenceStore';
 import { routerMock, __resetRouterMock, __setLocalSearchParams } from './stubs/expo-router';
 import { useUiStore } from '../src/stores/uiStore';
 import { __clearAllMmkv } from './stubs/mmkv';
@@ -67,7 +66,8 @@ beforeEach(() => {
   useChatStore.getState()._reset();
   usePresenceStore.setState({
     connection: 'connecting',
-    daemon: 'unknown',
+    hostOnline: false,
+    hostsSeeded: false,
     accountId: null,
     surfaceId: null,
   });

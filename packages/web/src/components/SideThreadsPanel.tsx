@@ -25,7 +25,7 @@ import { useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-quer
 import { ExternalLink, GitFork, PanelRight } from 'lucide-react';
 import { modelHasCapability, type ChatBranch } from '@patch/wire';
 import { useUiStore } from '../stores/uiStore.js';
-import { type PendingPermission, useChatStore } from '@patch/client';
+import { type PendingPermission, permissionResponses, useChatStore } from '@patch/client';
 import { focusedRef } from '../model/select.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import {
@@ -44,7 +44,6 @@ import {
 } from '../lib/sideThreadActions.js';
 import { getActiveWs } from '../api/ws.js';
 import { api } from '../api/rest.js';
-import { permissionDeliveryTracker } from '../lib/permissionDeliveryTracker.js';
 import { ColumnDivider } from './ColumnDivider.js';
 import { CloseIcon } from './icons.js';
 import { Markdown } from './Markdown.js';
@@ -440,15 +439,12 @@ function SideThreadTab({ chatId, branch }: { chatId: string; branch: ChatBranch 
                 type="button"
                 data-testid="stp-permission-deny"
                 onClick={() => {
-                  permissionDeliveryTracker.send(
-                    {
-                      type: 'chat.permission_response',
-                      chatId,
-                      requestId: p.requestId,
-                      approve: false,
-                    },
-                    (ev) => getActiveWs()?.send(ev),
-                  );
+                  permissionResponses.send({
+                    type: 'chat.permission_response',
+                    chatId,
+                    requestId: p.requestId,
+                    approve: false,
+                  });
                   resolveSideThreadPermission(chatId, branchId, p.requestId);
                 }}
               >
@@ -459,15 +455,12 @@ function SideThreadTab({ chatId, branch }: { chatId: string; branch: ChatBranch 
                 className="stp-approve"
                 data-testid="stp-permission-approve"
                 onClick={() => {
-                  permissionDeliveryTracker.send(
-                    {
-                      type: 'chat.permission_response',
-                      chatId,
-                      requestId: p.requestId,
-                      approve: true,
-                    },
-                    (ev) => getActiveWs()?.send(ev),
-                  );
+                  permissionResponses.send({
+                    type: 'chat.permission_response',
+                    chatId,
+                    requestId: p.requestId,
+                    approve: true,
+                  });
                   resolveSideThreadPermission(chatId, branchId, p.requestId);
                 }}
               >

@@ -2,11 +2,11 @@
 // attached in. Every new-chat draft mounts the composer with chatId "new", so
 // the attachment key must come from the draft, not the placeholder chatId.
 
+import { usePresenceStore } from '@patch/client';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { act, screen, fireEvent, cleanup } from '@testing-library/react';
 import { render } from './renderWithRouter.js';
 import { Composer } from '../components/Composer.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
 import { reportAccount } from './presenceHelpers.js';
 import { useComposerAttachmentStore } from '../stores/composerAttachmentStore.js';
 

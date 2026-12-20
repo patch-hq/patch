@@ -4,6 +4,7 @@
 // the host, kept by a `CallLine` (attempts, backoff, the call log) and opened in
 // callLine.ts; a direct call's is this phone's own engines (directCall.ts).
 
+import { usePresenceStore } from '@patch/client';
 import { errorCopy } from '@patch/wire';
 import { pushVoiceError, voiceSentence } from './voiceErrors';
 import { CallController, startAgentLine, type CallDriver } from '@patch/wire/call-controller';
@@ -15,7 +16,6 @@ import { playCallSound } from './callSounds';
 import { holdCallService } from './callService';
 import { nativeCallClock } from './callTransport';
 import { dialDirect, directLine, followDirect, hangUpDirect, reannounceDirect } from './directCall';
-import { usePresenceStore } from '../stores/presenceStore';
 import { useUiStore } from '../stores/uiStore';
 import { useVoiceStore } from '../stores/voiceStore';
 

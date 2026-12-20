@@ -2,15 +2,15 @@
 // open used to flash "Reconnecting…" for the second the reconnect took: the banner waits out a grace period, and
 // a longer outage is called a lost server. The true state is never delayed; `connection` flips on the close itself.
 
-import { connectionPlatform, type Connection, type LinkState } from '@patch/client';
-import { usePresenceStore } from '../stores/presenceStore';
+import { type Connection, connectionPlatform, type LinkState } from '@patch/client';
+import { useOutageStore } from '../stores/outageStore';
 
 /** How long the link must be down, with the app in the foreground, before the amber banner says so (spec/12 § Surface connection state model). */
 export const DISCONNECT_GRACE_MS = 3000;
 /** How long an outage must last, foreground, before it is called a lost server rather than a reconnect (spec/12 § Server lost). */
 export const SERVER_LOST_MS = 60_000;
 
-const presence = () => usePresenceStore.getState();
+const outage = () => useOutageStore.getState();
 
 export function registerOutage(conn: Connection): void {
   let state: LinkState | null = null;
@@ -23,14 +23,14 @@ export function registerOutage(conn: Connection): void {
 
   /** Start the grace if the app is on screen and it is not already running or spent; backgrounded, the resume arms it afresh. */
   const arm = (): void => {
-    if (!active || outageTimer !== null || presence().outageVisible) return;
+    if (!active || outageTimer !== null || outage().outageVisible) return;
     outageTimer = setTimeout(() => {
       outageTimer = null;
       if (!stillDown()) return;
-      presence().setOutageVisible(true);
+      outage().set({ outageVisible: true, serverLost: false });
       lostTimer = setTimeout(() => {
         lostTimer = null;
-        if (stillDown()) presence().setServerLost(true);
+        if (stillDown()) outage().set({ outageVisible: true, serverLost: true });
       }, SERVER_LOST_MS - DISCONNECT_GRACE_MS);
     }, DISCONNECT_GRACE_MS);
   };
@@ -40,8 +40,7 @@ export function registerOutage(conn: Connection): void {
     if (lostTimer !== null) clearTimeout(lostTimer);
     outageTimer = null;
     lostTimer = null;
-    presence().setOutageVisible(false);
-    presence().setServerLost(false);
+    outage().set({ outageVisible: false, serverLost: false });
   };
 
   conn.onLink({

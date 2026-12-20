@@ -3,12 +3,12 @@
 // Claude Code (Anthropic-compatible). The list is a shared setting; a key is a
 // write-only shared secret.
 
+import { usePresenceStore } from '@patch/client';
 import React from 'react';
 import { Alert, View } from 'react-native';
 import { endpointIdFor, type ModelEndpoint, type ModelEndpointApi } from '@patch/wire';
 import { api } from '../../api/rest';
 import { space } from '../../lib/theme';
-import { usePresenceStore } from '../../stores/presenceStore';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { SettingsSection } from '../SettingsSection';
 import { patchShared, writeShared } from './sharedWrite';

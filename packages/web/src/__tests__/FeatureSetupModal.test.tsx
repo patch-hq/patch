@@ -1,3 +1,4 @@
+import { usePresenceStore } from '@patch/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { api } from '../api/rest.js';
@@ -5,7 +6,6 @@ import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { setActiveWs } from '../api/ws.js';
 import { openFeatureSetup } from '../lib/featureSetup.js';
 import { useFeatureSetupStore } from '../stores/featureSetupStore.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
 import { FeatureSetupModal } from '../components/FeatureSetupModal.js';
 
 const sendToHost = vi.fn();

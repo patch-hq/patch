@@ -1,4 +1,5 @@
 // Settings → Provider settings on mobile: a provider's own settings (spec/10 § Settings).
+import { usePresenceStore } from '@patch/client';
 import React from 'react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { act, type ReactTestRenderer } from 'react-test-renderer';
@@ -13,7 +14,6 @@ import {
 } from './testUtils/render';
 import { ProviderSettingsPage } from '../src/components/settings/ProviderSettingsSection';
 import { useSettingsStore } from '../src/stores/settingsStore';
-import { usePresenceStore } from '../src/stores/presenceStore';
 import { resetHosts, seedSettings } from './testUtils/settingsFixtures';
 
 vi.mock('../src/api/ws', () => ({ getWs: () => ({ send: vi.fn() }) }));

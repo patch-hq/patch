@@ -11,9 +11,8 @@ import { SPECIAL_THREAD_IDS } from '@patch/wire';
 import { AppUpdateBanner } from '../components/AppUpdateBanner';
 import { deriveChatTitle } from '../lib/labels';
 import { radii, space, TAP_TARGET, typography, useTheme } from '../lib/theme';
-import { type ChatRow, isRunning, useChatStore } from '@patch/client';
+import { type ChatRow, isRunning, useChatStore, useHostNames } from '@patch/client';
 import { useRosterVersion } from '../stores/rosterIndex';
-import { useHostNames } from '../stores/presenceStore';
 import { chatSubtitle, voiceChatList } from './chatList';
 import { placeCall } from './placeCall';
 

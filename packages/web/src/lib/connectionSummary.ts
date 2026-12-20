@@ -1,5 +1,5 @@
+import { type ConnectionState, type HostPresence } from '@patch/client';
 import { formatWhen } from './formatDateTime.js';
-import type { ConnectionState, HostPresence } from '../stores/presenceStore.js';
 import { hostLabel, sortHosts } from '../routes/settings/hostScope.js';
 
 const SERVER_STATE: Record<ConnectionState, string> = {
@@ -7,6 +7,7 @@ const SERVER_STATE: Record<ConnectionState, string> = {
   connected: 'connected',
   reconnecting: 'reconnecting',
   offline: 'offline',
+  unauthenticated: 'signed out',
 };
 
 /** Hosts that have connected before and are offline now. A host that has never connected is not "down". */

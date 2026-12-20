@@ -4,6 +4,7 @@
 // write-only value, Revoke asks first, and an organisation-level Anthropic key
 // takes a workspace ID.
 
+import { usePresenceStore } from '@patch/client';
 import React from 'react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { act, type ReactTestRenderer } from 'react-test-renderer';
@@ -19,7 +20,6 @@ import {
 } from './testUtils/render';
 import { ServicesPage } from '../src/components/settings/ServicesPage';
 import { useSettingsStore } from '../src/stores/settingsStore';
-import { usePresenceStore } from '../src/stores/presenceStore';
 import { api, ApiError } from '../src/api/rest';
 import { __getLastAlert, __clearLastAlert } from './stubs/react-native';
 import { reportHost, resetHosts, seedSettings } from './testUtils/settingsFixtures';

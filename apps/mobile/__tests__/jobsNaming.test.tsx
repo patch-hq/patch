@@ -9,6 +9,7 @@
 // (a cron expression genuinely is a schedule — spec/15 § job editor), so the
 // editor is out of scope here on purpose.
 
+import { usePresenceStore } from '@patch/client';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import SettingsScreen from '../app/(tabs)/settings';
@@ -18,7 +19,6 @@ import { api } from '../src/api/rest';
 import { routerMock, __resetRouterMock } from './stubs/expo-router';
 import { __clearLastAlert } from './stubs/react-native';
 import { clearCredential } from '../src/lib/credential';
-import { usePresenceStore } from '../src/stores/presenceStore';
 import { settingsFixture } from './testUtils/settingsFixtures';
 
 vi.mock('../src/api/rest', () => ({
@@ -57,7 +57,8 @@ beforeEach(() => {
   clearCredential();
   usePresenceStore.setState({
     connection: 'connecting',
-    daemon: 'online',
+    hostOnline: true,
+    hostsSeeded: true,
     accountId: null,
     surfaceId: null,
   });

@@ -204,9 +204,10 @@ export class Outbox {
     if (entry) this.settle(entry, true);
   }
 
-  /** The link is back: send each lane's head again. The host dedups on localId. */
-  reconnected(): void {
+  /** The link is back: send each lane's head again, or only the lanes `only` accepts. The host dedups on localId. */
+  reconnected(only?: (chatId: string) => boolean): void {
     for (const [chatId, localId] of [...this.inFlight]) {
+      if (only && !only(chatId)) continue;
       const entry = this.get(chatId, localId)!;
       if (entry.attempts >= (this.ports.sendAttempts ?? SEND_ATTEMPTS)) {
         this.fail(entry, 'send', 'not acknowledged');

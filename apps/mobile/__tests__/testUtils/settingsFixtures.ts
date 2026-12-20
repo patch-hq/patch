@@ -2,12 +2,12 @@
 // response, and helpers that put hosts into the presence store exactly as the
 // wire does (`host.host`, `host.account`).
 
+import { usePresenceStore } from '@patch/client';
 import { act, type ReactTestInstance } from 'react-test-renderer';
 import type { HostAccountSummary, HostInfoEvent } from '@patch/wire';
 import { CLAUDE_BACKEND_ID, DEFAULT_SHARED_SETTINGS, ProviderKeyId } from '@patch/wire';
 import type { SettingsResponse } from '../../src/api/rest';
 import type { PhoneDictationEngine } from '@patch/wire/audio';
-import { usePresenceStore } from '../../src/stores/presenceStore';
 import { useSettingsStore } from '../../src/stores/settingsStore';
 import { EXPERIMENTAL_ON } from './experimentalOn';
 
@@ -78,7 +78,7 @@ export function seedDictation(phone: PhoneDictationEngine, tidy = false): Settin
 /** An empty roster with a live link. */
 export function resetHosts(connection: 'connected' | 'offline' = 'connected'): void {
   heldKeys = Object.fromEntries(ProviderKeyId.options.map((id) => [id, true]));
-  usePresenceStore.setState({ hosts: {}, connection, daemon: 'unknown' });
+  usePresenceStore.setState({ hosts: {}, connection, hostOnline: false, hostsSeeded: false });
 }
 
 /** One host, online, having reported itself (`host.host`). */

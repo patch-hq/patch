@@ -3,6 +3,7 @@
 // estimated spend against its cap. The form that adds or edits one is
 // BedrockForm.tsx.
 
+import { usePresenceStore } from '@patch/client';
 import type { JSX } from 'react';
 import {
   bedrockAtCap,
@@ -10,7 +11,6 @@ import {
   bedrockSpentThisMonth,
   type ClaudeBedrock,
 } from '@patch/wire';
-import { usePresenceStore } from '../../stores/presenceStore.js';
 import { hostLabel } from './hostScope.js';
 
 /** Dollars as the row and the new-chat card say them: `$100`, `$18.42`. */

@@ -21,8 +21,7 @@ import ChatDoc from '../app/chats/[chatId]/doc';
 import { routerMock, __resetRouterMock, __setLocalSearchParams } from './stubs/expo-router';
 import { __clearLastAlert, __getLastAlert, __pressBack } from './stubs/react-native';
 import { ApiError } from '../src/api/rest';
-import { usePresenceStore } from '../src/stores/presenceStore';
-import { useChatStore } from '@patch/client';
+import { useChatStore, usePresenceStore } from '@patch/client';
 
 const h = vi.hoisted(() => ({
   read: vi.fn(),
