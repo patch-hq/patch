@@ -19,7 +19,7 @@ import {
 import { useVoiceStore } from '../src/stores/voiceStore';
 import { useMicLevelStore } from '../src/stores/micLevelStore';
 import { routerMock, __resetRouterMock } from './stubs/expo-router';
-import { useChatStore } from '../src/stores/chatStore';
+import { useChatStore } from '@patch/client';
 import { useSettingsStore } from '../src/stores/settingsStore';
 
 const {

@@ -6,7 +6,7 @@ import { render, screen, fireEvent, waitFor, within, act } from '@testing-librar
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { api, type ViewJson } from '../api/rest.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { useChatStore } from '@patch/client';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { findTab } from '../model/select.js';
 import { parseUrl, pathOf } from '../layout/tabKinds.js';

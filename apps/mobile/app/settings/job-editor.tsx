@@ -28,7 +28,7 @@ import { JobWithCounts } from '@patch/wire/jobs';
 import { WEBHOOK_PRESETS } from '@patch/wire/jobs';
 import type { JobAction, JobTrigger, WebhookAddressView } from '@patch/wire/jobs';
 import { api } from '../../src/api/rest';
-import { useRosterRows } from '../../src/stores/chatStore';
+import { useRosterRows } from '../../src/stores/rosterIndex';
 import { useFolderStore } from '../../src/stores/folderStore';
 import { useUiStore } from '../../src/stores/uiStore';
 import { buildRecentFolders } from '../../src/lib/folderPicker';

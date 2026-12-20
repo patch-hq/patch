@@ -42,7 +42,8 @@ function seedModelCatalog(): void {
   setModelCatalog({ status: 'ready', models: MODEL_OPTIONS });
 }
 import * as imageResizeModule from '../lib/imageResize.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { type Connection, useChatStore } from '@patch/client';
+import { seedChats } from '@patch/client/testing';
 import { useDraftStore } from '../stores/draftStore.js';
 import { useComposerAttachmentStore } from '../stores/composerAttachmentStore.js';
 import { useUiStore } from '../stores/uiStore.js';
@@ -55,7 +56,6 @@ import { useMeetingStore } from '../stores/meetingStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { __setAudioOpenerForTests } from '../lib/callDriver.js';
 import { endVoiceCall } from '../lib/voiceController.js';
-import type { Connection } from '@patch/client';
 import { setActiveWs } from '../api/ws.js';
 import { loadLastNewChat, saveLastNewChat } from '@patch/client';
 import { startMeeting } from '../lib/meetingControl.js';
@@ -161,6 +161,14 @@ describe('/chats/new', () => {
     clearSharedAccounts();
     localStorage.removeItem('patch.newChat.last.v1');
     useChatStore.getState()._reset();
+    useChatStore.getState().show('c-act');
+    useChatStore.getState().show('c-model');
+    useChatStore.getState().show('c-new');
+    useChatStore.getState().show('c-instant');
+    useChatStore.getState().show('c-up');
+    useChatStore.getState().show('c-voice');
+    useChatStore.getState().show('c-call');
+    useChatStore.getState().show('c-once');
     useComposerAttachmentStore.getState()._reset();
     useUiStore.getState().clearToasts();
     useLayoutStore.getState()._reset();
@@ -2548,9 +2556,7 @@ describe('/chats/new', () => {
     );
     expect(screen.getByTestId('folder-invite')).toBeInTheDocument();
     act(() => {
-      useChatStore.setState({
-        chats: { late: makeRow('late', '/late-hydrated', 500) },
-      });
+      seedChats({ late: makeRow('late', '/late-hydrated', 500) });
     });
     expect(chosenFolderLabel()).toBe('late-hydrated');
   });
@@ -2916,6 +2922,7 @@ describe('/chats/new', () => {
     // In production this race occurs when no_model_catalogue fires before the
     // server's 5-second window closes (or after it closes and the 202 lands).
     act(() => {
+      useChatStore.getState().show(ZOMBIE_CHAT_ID);
       useChatStore.getState().applyEvent({
         type: 'chat.error',
         chatId: ZOMBIE_CHAT_ID,
@@ -3051,6 +3058,14 @@ describe('/chats/new model defaulting', () => {
   beforeEach(() => {
     seedModelCatalog();
     useChatStore.getState()._reset();
+    useChatStore.getState().show('c-act');
+    useChatStore.getState().show('c-model');
+    useChatStore.getState().show('c-new');
+    useChatStore.getState().show('c-instant');
+    useChatStore.getState().show('c-up');
+    useChatStore.getState().show('c-voice');
+    useChatStore.getState().show('c-call');
+    useChatStore.getState().show('c-once');
     useComposerAttachmentStore.getState()._reset();
     useUiStore.getState().clearToasts();
     usePresenceStore.getState().setConnection('connected');
@@ -3174,6 +3189,14 @@ describe('/chats/new model picker treatment', () => {
   beforeEach(() => {
     seedModelCatalog();
     useChatStore.getState()._reset();
+    useChatStore.getState().show('c-act');
+    useChatStore.getState().show('c-model');
+    useChatStore.getState().show('c-new');
+    useChatStore.getState().show('c-instant');
+    useChatStore.getState().show('c-up');
+    useChatStore.getState().show('c-voice');
+    useChatStore.getState().show('c-call');
+    useChatStore.getState().show('c-once');
     useComposerAttachmentStore.getState()._reset();
     useUiStore.getState().clearToasts();
     localStorage.removeItem('patch.drafts.v1');
@@ -3278,6 +3301,14 @@ describe('/chats/new terminal', () => {
       preferences: { ...st.preferences, ...EXPERIMENTAL_ON },
     }));
     useChatStore.getState()._reset();
+    useChatStore.getState().show('c-act');
+    useChatStore.getState().show('c-model');
+    useChatStore.getState().show('c-new');
+    useChatStore.getState().show('c-instant');
+    useChatStore.getState().show('c-up');
+    useChatStore.getState().show('c-voice');
+    useChatStore.getState().show('c-call');
+    useChatStore.getState().show('c-once');
     useComposerAttachmentStore.getState()._reset();
     useUiStore.getState().clearToasts();
     localStorage.removeItem('patch.drafts.v1');
@@ -3306,6 +3337,14 @@ describe('/chats/new — opens on the last new chat', () => {
     clearHosts();
     localStorage.removeItem('patch.newChat.last.v1');
     useChatStore.getState()._reset();
+    useChatStore.getState().show('c-act');
+    useChatStore.getState().show('c-model');
+    useChatStore.getState().show('c-new');
+    useChatStore.getState().show('c-instant');
+    useChatStore.getState().show('c-up');
+    useChatStore.getState().show('c-voice');
+    useChatStore.getState().show('c-call');
+    useChatStore.getState().show('c-once');
     useUiStore.getState().clearToasts();
     usePresenceStore.getState().setConnection('connected');
     usePresenceStore.getState().setHostOnline('d1', true);

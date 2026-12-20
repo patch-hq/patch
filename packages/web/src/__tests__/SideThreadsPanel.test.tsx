@@ -9,11 +9,10 @@ import { openRef } from '../lib/open.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SideThreadsPanel, SideThreadsReconciler } from '../components/SideThreadsPanel.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { type Connection, useChatStore } from '@patch/client';
 import { useSideThreadsStore, DRAFT_TAB_ID } from '../stores/sideThreadsStore.js';
 import { openSideThreadDraft, openExistingSideThread } from '../lib/sideThreadActions.js';
 import { setActiveWs } from '../api/ws.js';
-import type { Connection } from '@patch/client';
 
 vi.mock('../api/rest.js', () => ({
   api: { getChatHistory: vi.fn().mockResolvedValue({ events: [] }) },

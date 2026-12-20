@@ -5,16 +5,20 @@ import { installSocket, TEST_PROTOCOL } from './helpers/fakeSocket.js';
 import { createWebConnection } from '../connection/index.js';
 import { focusChat } from './helpers/focusChat.js';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { useChatStore } from '../stores/chatStore.js';
+import { useChatStore } from '@patch/client';
 
 describe('Connection history cursor (I1-d1/d2)', () => {
   beforeEach(() => {
     installSocket();
     useChatStore.getState()._reset();
+    useChatStore.getState().show('c-cold');
+    useChatStore.getState().show('c-warm');
   });
   afterEach(() => {
     vi.unstubAllGlobals();
     useChatStore.getState()._reset();
+    useChatStore.getState().show('c-cold');
+    useChatStore.getState().show('c-warm');
   });
 
   it('follows the open chat from -1 when it has no rendered timeline (so seq 0 is not skipped)', async () => {

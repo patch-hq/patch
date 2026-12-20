@@ -18,7 +18,7 @@ import { startDictationPreview, type DictationPreview } from './dictationPreview
 import { startRecording, type VoiceRecording, type VoiceRecorderDeps } from './voiceRecorder.js';
 import { api } from '../api/rest.js';
 import { useVoiceStore, type VoiceNoteGesture } from '../stores/voiceStore.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { useChatStore } from '@patch/client';
 import { ensureVoiceReady } from './voiceReadiness.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';

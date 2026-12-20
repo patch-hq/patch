@@ -8,7 +8,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, act, cleanup } from '@testing-library/react';
 import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom';
 import { RoutedChat as ChatRoute } from './helpers/routedChat.js';
-import { useChatStore, type ChatEventEntry } from '../stores/chatStore.js';
+import { type ChatEventEntry, useChatStore } from '@patch/client';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { resetOutbox } from '../lib/outbox.js';
 import { setActiveWs } from '../api/ws.js';

@@ -13,12 +13,12 @@
 // the data through addNotificationReceivedListener so we can deep-link.
 
 import * as Notifications from 'expo-notifications';
+import { useActiveChatStore } from '../stores/activeChatStore';
 import Constants from 'expo-constants';
 import { AppState, Platform } from 'react-native';
 import { isVoiceApp } from './appVariant';
 import { NotifyPriority, shouldShowNotification } from '@patch/wire';
 import { api, type ApiError } from '../api/rest';
-import { useChatStore } from '../stores/chatStore';
 import { ensurePermission } from './permissionGate';
 import { notificationsOff, persistNotificationsOff } from './notificationsMaster';
 import { receiveHandoverPush } from './handover';
@@ -185,7 +185,7 @@ async function register(): Promise<void> {
       if (data['kind'] === 'timer') return display(!notificationsOff(), true);
       const chatOnScreen =
         AppState.currentState === 'active' &&
-        data['chatId'] === useChatStore.getState().activeChatId;
+        data['chatId'] === useActiveChatStore.getState().activeChatId;
       return display(
         !notificationsOff() &&
           shouldShowNotification(NotifyPriority.safeParse(data['priority']).data, chatOnScreen),

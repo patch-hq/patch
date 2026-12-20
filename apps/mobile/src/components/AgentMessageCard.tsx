@@ -15,7 +15,7 @@ import { useRouter, type Href } from 'expo-router';
 import { ArrowUpRight } from 'lucide-react-native';
 import { ChatMarkdown } from './ChatMarkdown';
 import { radii, space, textMin, useTheme } from '../lib/theme';
-import { useChatStore } from '../stores/chatStore';
+import { useChatStore } from '@patch/client';
 
 type AgentMessageDirection = 'sent' | 'from';
 

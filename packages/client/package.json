@@ -13,9 +13,9 @@
       "default": "./dist/index.js"
     },
     "./testing": {
-      "types": "./dist/testing/fakeSocket.d.ts",
-      "import": "./dist/testing/fakeSocket.js",
-      "default": "./dist/testing/fakeSocket.js"
+      "types": "./dist/testing/index.d.ts",
+      "import": "./dist/testing/index.js",
+      "default": "./dist/testing/index.js"
     }
   },
   "scripts": {

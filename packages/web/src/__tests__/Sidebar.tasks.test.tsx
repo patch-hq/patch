@@ -16,7 +16,7 @@ import type { WireEvent } from '@patch/wire';
 import { Sidebar } from '../components/Sidebar.js';
 import { ChoiceModal } from '../components/ChoiceModal.js';
 import { ConfirmModal } from '../components/ConfirmModal.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { type ChatRow, type Connection, useChatStore } from '@patch/client';
 import { usePreferencesStore, DEFAULT_PREFERENCES } from '../stores/preferencesStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
@@ -24,9 +24,7 @@ import { useLayoutStore } from '../stores/layoutStore.js';
 import { useSelectionStore } from '../stores/selectionStore.js';
 import { useTasksStore, TASK_UNDO_MS } from '../stores/tasksStore.js';
 import { useDraftStore } from '../stores/draftStore.js';
-import type { Connection } from '@patch/client';
 import { setActiveWs } from '../api/ws.js';
-import type { ChatRow } from '../stores/types.js';
 
 function chat(id: string, over: Partial<ChatRow> = {}): ChatRow {
   return {

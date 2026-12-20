@@ -1,10 +1,10 @@
 // What this phone tells the server about itself while connected, and what it re-reads when it returns to the foreground.
 
 import { createSpeechEngineReporter } from '@patch/wire/direct-call';
-import type { Connection } from '@patch/client';
+import { useActiveChatStore } from '../stores/activeChatStore';
 import { currentSpeechEngines } from '../lib/directCall';
 import { usePresenceStore } from '../stores/presenceStore';
-import { useChatStore } from '../stores/chatStore';
+import { type Connection } from '@patch/client';
 
 export function registerPhoneReports(conn: Connection): void {
   let speechEngines: ReturnType<typeof createSpeechEngineReporter> | null = null;
@@ -23,7 +23,7 @@ export function registerPhoneReports(conn: Connection): void {
     },
     // Live events for the open chat may have been throttled or lost while backgrounded with the socket still OPEN: ask again from the span held, forced, since the earlier ask may be outstanding on a socket that lost the answer.
     foregrounded: () => {
-      const { activeChatId } = useChatStore.getState();
+      const { activeChatId } = useActiveChatStore.getState();
       if (activeChatId !== null) conn.requestHistory(activeChatId, { force: true });
     },
   });

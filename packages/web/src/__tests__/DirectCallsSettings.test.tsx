@@ -8,7 +8,7 @@ import type { SpeechEngineReport } from '@patch/wire/direct-call';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { reportHost } from './presenceHelpers.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { useChatStore } from '@patch/client';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { chat, group, layout, split, ws } from './layoutFixtures.js';
 import {

@@ -1,6 +1,6 @@
 import { errorCopy, type GoalSetInput } from '@patch/wire';
 import { api } from '../../api/rest.js';
-import { useChatStore } from '../../stores/chatStore.js';
+import { useChatStore } from '@patch/client';
 import { useUiStore } from '../../stores/uiStore.js';
 
 /**

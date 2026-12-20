@@ -3,7 +3,7 @@ import { useEffect, useRef } from 'react';
 import { stopOffered } from '@patch/wire';
 import { useCompactActions } from '../../lib/composerActionsLayout.js';
 import { shortcutLabel } from '../../lib/shortcuts.js';
-import { useChatStore } from '../../stores/chatStore.js';
+import { useChatStore } from '@patch/client';
 import { usePresenceStore } from '../../stores/presenceStore.js';
 import { providerConnectedForModel, usePreferencesStore } from '../../stores/preferencesStore.js';
 import { ComposerInput, DictationStatus } from './ComposerInput.js';

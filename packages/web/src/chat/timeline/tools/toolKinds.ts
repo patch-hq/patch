@@ -1,5 +1,5 @@
 import { isEditToolCall as isEditToolCallWire } from '@patch/wire';
-import type { ChatEventEntry } from '../../../stores/chatStore.js';
+import { type ChatEventEntry } from '@patch/client';
 
 /** Tools whose successful reply is an instruction to the model, not information. */
 export function isFileWriteTool(tool: string | undefined): boolean {

@@ -6,7 +6,7 @@ import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { Sidebar } from '../components/Sidebar.js';
 import { ChatSignInBanner } from '../components/ChatSignInBanner.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { useChatStore } from '@patch/client';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { clearSharedAccounts, setSharedAccounts } from './presenceHelpers.js';
 

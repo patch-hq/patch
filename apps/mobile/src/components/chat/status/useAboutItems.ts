@@ -1,11 +1,10 @@
 import React from 'react';
 import { useRouter, type Href } from 'expo-router';
 import { api } from '../../../api/rest';
-import { useChatStore } from '../../../stores/chatStore';
+import { type ChatRow, useChatStore } from '@patch/client';
 import { useSettingsStore } from '../../../stores/settingsStore';
 import { useTaskDraftStore } from '../../../stores/taskDraftStore';
 import { useUiStore } from '../../../stores/uiStore';
-import type { ChatRow } from '../../../stores/types';
 import { providerContextVerbosity } from '../../../lib/preferences';
 import type { AboutContext } from './aboutBuilders';
 

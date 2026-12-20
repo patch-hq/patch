@@ -2,11 +2,12 @@
 // the server (chat.focus_change) so a notification about any other chat still
 // reaches the phone; leaving the chat, or backgrounding the app, clears it.
 
+import { useActiveChatStore } from '../src/stores/activeChatStore';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { AppState } from 'react-native';
 import { actSync, renderRN } from './testUtils/render';
-import { useChatStore } from '../src/stores/chatStore';
+import { useChatStore } from '@patch/client';
 import { usePresenceStore } from '../src/stores/presenceStore';
 import { __setLocalSearchParams } from './stubs/expo-router';
 
@@ -28,6 +29,7 @@ beforeEach(async () => {
   send.mockClear();
   (AppState as { currentState: string }).currentState = 'active';
   useChatStore.getState()._reset();
+  useChatStore.getState().show('c1');
   usePresenceStore.getState().setConnection('connected');
   usePresenceStore.getState().setHost('online');
   useChatStore.getState().hydrate([
@@ -43,6 +45,7 @@ beforeEach(async () => {
     },
   ]);
   __setLocalSearchParams({ chatId: 'c1' });
+  useActiveChatStore.getState().setActiveChat('c1');
   ChatDetailScreen = (await import('../app/chats/[chatId]')).default;
 });
 

@@ -36,7 +36,7 @@
 
 import { isDurable, type Span } from '@patch/wire';
 import { store } from './credential';
-import { CHAT_WINDOW } from './chatWindow';
+import { CHAT_WINDOW } from '@patch/client';
 
 const KEY_PREFIX = 'patch.transcript.v1.';
 const INDEX_KEY = 'patch.transcript.index.v1';

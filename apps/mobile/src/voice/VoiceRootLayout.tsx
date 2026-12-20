@@ -30,7 +30,7 @@ import { startPublishedApkPolling } from '../lib/publishedApk';
 import { installRelayTransport } from '../lib/relayTransport';
 import { useTheme } from '../lib/theme';
 import { pointUpdatesAtServer } from '../lib/updateSource';
-import { useChatStore } from '../stores/chatStore';
+import { useChatStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore';
 import { useVoiceStore } from '../stores/voiceStore';
 import { noteCallStart } from './callWords';

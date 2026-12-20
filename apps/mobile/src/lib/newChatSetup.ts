@@ -4,7 +4,7 @@
 // without rendering.
 
 import { isReservedSpecialThread } from '@patch/wire';
-import type { ChatRow } from '../stores/types';
+import { type ChatRow } from '@patch/client';
 import type { ModelOption } from './models';
 
 /** How many recent-model buttons the row carries — web's number. */

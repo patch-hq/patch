@@ -3,10 +3,8 @@
 // order without drawing it (spec/04 § Lifecycle: where archiving the open chat
 // takes you next).
 
-import type { ChatRow } from '../stores/types.js';
+import { type ChatRow, isHidden, statusOf } from '@patch/client';
 import { inSnoozedSection, deriveBadge, folderGroupKey } from '@patch/wire';
-import { isHidden } from '../stores/types.js';
-import { statusOf } from '../stores/types.js';
 
 /**
  * One project in the sidebar. Paths are scoped to their host (spec/04 § Spawn:

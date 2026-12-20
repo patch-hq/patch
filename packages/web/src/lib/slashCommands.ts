@@ -6,9 +6,7 @@ import {
   type ErrorTitle,
 } from '@patch/wire';
 import { api } from '../api/rest.js';
-import type { Connection } from '@patch/client';
-import { useChatStore } from '../stores/chatStore.js';
-import type { ChatRow } from '../stores/types.js';
+import { type ChatRow, type Connection, useChatStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { parseClearCommand } from './clearCommand.js';
 import { parseEffortCommand } from './effortCommand.js';

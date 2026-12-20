@@ -16,7 +16,7 @@ import { resumeOutbox } from './hookGate';
 import { initPush, resetPush } from './push';
 import { startNotificationLevelSync } from './notificationLevelSync';
 import { useUiStore } from '../stores/uiStore';
-import { useChatStore } from '../stores/chatStore';
+import { useChatStore } from '@patch/client';
 import { useFolderStore } from '../stores/folderStore';
 import { api } from '../api/rest';
 import { toChatListRow } from './chatListRow';

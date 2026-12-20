@@ -2,8 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { SPECIAL_THREAD_IDS } from '@patch/wire';
 import { chatSubtitle, voiceChatList } from '../src/voice/chatList';
 import { callWords } from '../src/voice/callWords';
-import type { ChatRow } from '../src/stores/types';
-import type { ChatEventEntry } from '../src/stores/chatStore';
+import { type ChatEventEntry, type ChatRow } from '@patch/client';
 
 const NOW = 1_000_000;
 const row = (id: string, over: Partial<ChatRow> = {}): ChatRow =>

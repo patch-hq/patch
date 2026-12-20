@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { confirmArchive } from '../src/lib/confirmArchive';
 import { goalSetFixture } from './testUtils/goalSet';
 import { __getLastAlert, __clearLastAlert } from './stubs/react-native';
-import type { ChatRow } from '../src/stores/types';
+import { type ChatRow } from '@patch/client';
 
 const row = (over: Partial<ChatRow>): ChatRow =>
   ({ status: 'active', goalSet: null, ...over }) as ChatRow;

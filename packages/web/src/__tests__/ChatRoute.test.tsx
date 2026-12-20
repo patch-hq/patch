@@ -3,7 +3,6 @@
 // selector returning a fresh `[]` on every call, breaking Object.is and
 // causing infinite re-render. Hoisted EMPTY_TIMELINE fixes it.
 
-import { markDictatedSend, useToolsStore } from '@patch/client';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor, cleanup, act } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
@@ -11,14 +10,19 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { RoutedChat as ChatRoute } from './helpers/routedChat.js';
 import { api, ApiError, type ChatSummaryRow } from '../api/rest.js';
 import * as copyImage from '../lib/copyImage.js';
-import { useChatStore } from '../stores/chatStore.js';
 import { useUiStore } from '../stores/uiStore.js';
+import {
+  type ChatEventEntry,
+  chatPlatform,
+  markDictatedSend,
+  useChatStore,
+  useToolsStore,
+} from '@patch/client';
 import { usePreferencesStore, DEFAULT_PREFERENCES } from '../stores/preferencesStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { observeDelivery, outbox, resetOutbox, sendMessage } from '../lib/outbox.js';
 import { permissionDeliveryTracker } from '../lib/permissionDeliveryTracker.js';
 import { setActiveWs } from '../api/ws.js';
-import type { ChatEventEntry } from '../stores/chatStore.js';
 import { SPECIAL_THREAD_IDS, type ChatStatusInfo, type WireEvent } from '@patch/wire';
 import { toastText } from './helpers/errorTitle.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
@@ -126,6 +130,10 @@ const chatInputs = (send: ReturnType<typeof vi.fn>) =>
   send.mock.calls
     .map(([e]) => e as { type?: string; localId?: string; retryOfSeq?: number })
     .filter((e) => e?.type === 'chat.input');
+
+beforeEach(() => {
+  vi.spyOn(chatPlatform(), 'isShown').mockReturnValue(true);
+});
 
 describe('ChatRoute regression', () => {
   beforeEach(() => {

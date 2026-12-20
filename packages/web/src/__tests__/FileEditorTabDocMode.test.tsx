@@ -10,7 +10,7 @@ import type { JSX } from 'react';
 import type { DocView } from '@patch/wire';
 import { FileEditorTab } from '../components/FileEditorTab.js';
 import { useUiStore } from '../stores/uiStore.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { useChatStore } from '@patch/client';
 import { useComposerDraftStore } from '../stores/composerDraftStore.js';
 import { api } from '../api/rest.js';
 import { setActiveWs } from '../api/ws.js';

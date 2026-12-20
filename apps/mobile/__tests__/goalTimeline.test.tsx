@@ -6,7 +6,7 @@ import { act } from 'react-test-renderer';
 import { describe, it, expect, vi } from 'vitest';
 import { isQuietLine, type DescribableLine } from '@patch/wire/rows';
 import { renderRN, findHost, byTestId, hasText } from './testUtils/render';
-import type { ChatEventEntry } from '../src/stores/chatStore';
+import { type ChatEventEntry } from '@patch/client';
 import { LineRow } from '../src/components/chat/timeline/LineRow';
 
 vi.mock('../src/api/rest', () => ({ api: {} }));

@@ -7,7 +7,7 @@ import { notificationsOff } from '../notificationsMaster';
 import { requireNative } from '../nativeModule';
 import { deriveChatTitle } from '../labels';
 import { useUiStore } from '../../stores/uiStore';
-import type { ChatRow } from '../../stores/types';
+import { type ChatRow } from '@patch/client';
 import { READY_LABEL, readyState } from './rowState';
 import type { Drawing } from './readySurfaces';
 

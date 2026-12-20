@@ -1,6 +1,6 @@
 import { Alert } from 'react-native';
 import { goalSetOpen } from '@patch/wire';
-import type { ChatRow } from '../stores/types';
+import { type ChatRow } from '@patch/client';
 
 /**
  * Runs `go` to toggle `row`'s archive: at once, or once the user confirms when

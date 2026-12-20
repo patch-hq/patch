@@ -23,9 +23,8 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { SPECIAL_THREAD_IDS, stripMarkdown } from '@patch/wire';
-import type { Connection } from '@patch/client';
 import { deriveChatTitle } from '../lib/chatTitle.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { type Connection, useChatStore } from '@patch/client';
 import { SETTINGS_PAGES, SETTINGS_PAGE_ALIASES } from '../routes/settings/pages.js';
 import type { Kind, Ref, RefOf, Tab } from '../model/types.js';
 

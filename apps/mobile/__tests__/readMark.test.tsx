@@ -4,7 +4,7 @@ import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderRN, actSync } from './testUtils/render';
 import { __emitAppStateChange } from './stubs/react-native';
-import { useChatStore } from '../src/stores/chatStore';
+import { useChatStore } from '@patch/client';
 import { useMarkOpenChatRead } from '../src/lib/readMark';
 
 const marked = vi.hoisted(() => [] as string[][]);

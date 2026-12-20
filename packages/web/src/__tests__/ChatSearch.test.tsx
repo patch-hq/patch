@@ -14,11 +14,10 @@ import {
 } from '@patch/wire';
 import { Sidebar } from '../components/Sidebar.js';
 import { SEARCH_DEBOUNCE_MS } from '../components/search/useChatSearch.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { type ChatRow, useChatStore } from '@patch/client';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { api } from '../api/rest.js';
-import type { ChatRow } from '../stores/types.js';
 
 function chat(
   over: Partial<ChatRow>,

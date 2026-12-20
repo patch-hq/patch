@@ -28,7 +28,7 @@ import {
   actAsync,
 } from './testUtils/render';
 import ChatsScreen from '../app/(tabs)/chats';
-import { useChatStore } from '../src/stores/chatStore';
+import { useChatStore } from '@patch/client';
 import { usePresenceStore } from '../src/stores/presenceStore';
 import { useUiStore } from '../src/stores/uiStore';
 import { __emitTabPress, __resetRouterMock, routerMock } from './stubs/expo-router';

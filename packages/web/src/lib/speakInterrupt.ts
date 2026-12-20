@@ -20,7 +20,7 @@ import { openAudioSession, type AudioSession, type AudioSessionDeps } from './au
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { ensureVoiceReady } from './voiceReadiness.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { useChatStore } from '@patch/client';
 
 /** Test seam: inject the audio-session opener. */
 type Opener = typeof openAudioSession;

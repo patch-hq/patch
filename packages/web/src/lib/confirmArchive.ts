@@ -1,5 +1,5 @@
 import { goalSetOpen } from '@patch/wire';
-import type { ChatRow } from '../stores/types.js';
+import { type ChatRow } from '@patch/client';
 import { useUiStore, type ConfirmOptions } from '../stores/uiStore.js';
 
 /** Whether archiving `rows` loses an open goal, so the user has to be asked first. */

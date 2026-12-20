@@ -3,9 +3,8 @@
 
 import { runSnooze, type SnoozeGoalDeps, type SnoozeRequest, stripMarkdown } from '@patch/wire';
 import { api } from '../api/rest.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { type ChatRow, useChatStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
-import type { ChatRow } from '../stores/types.js';
 import { leaveChats } from './leaveChats.js';
 import { deriveChatTitle } from './chatTitle.js';
 

@@ -7,6 +7,7 @@ import {
   FOLLOW_SYNC_MS,
   STORE_BATCH_MS,
 } from '../../src/index.js';
+import { chats } from '../memory.js';
 import { harness } from './support.js';
 
 beforeEach(() => {
@@ -119,6 +120,7 @@ describe('a surface without a connection platform', () => {
     configureClient({
       storage: { getString: () => undefined, set: () => undefined, remove: () => undefined },
       serverUrl: (p) => p,
+      chats,
     });
     expect(() => connectionPlatform()).toThrow(/supplied no connection platform/);
   });
@@ -128,6 +130,7 @@ describe('a surface without a connection platform', () => {
     configureClient({
       storage: { getString: () => undefined, set: () => undefined, remove: () => undefined },
       serverUrl: (p) => p,
+      chats,
     });
     configureConnection(h.platform);
     expect(connectionPlatform()).toBe(h.platform);

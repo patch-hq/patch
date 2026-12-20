@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { runSlashCommands, type SlashContext } from '../lib/slashCommands.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { useChatStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 
 const setGoal = vi.fn();

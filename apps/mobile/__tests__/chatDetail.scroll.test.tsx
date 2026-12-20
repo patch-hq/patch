@@ -31,6 +31,7 @@
 // that depends on it awaits `flush()` after the render/interaction that
 // changed the list's item count.
 
+import { useActiveChatStore } from '../src/stores/activeChatStore';
 import React from 'react';
 import type { ReactTestRenderer } from 'react-test-renderer';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -44,8 +45,7 @@ import {
   actAsync,
   flush,
 } from './testUtils/render';
-import { useChatStore } from '../src/stores/chatStore';
-import { markDictatedSend } from '@patch/client';
+import { markDictatedSend, useChatStore } from '@patch/client';
 import { usePresenceStore } from '../src/stores/presenceStore';
 import { SELF, callRecord } from './testUtils/calls';
 import { useVoiceStore } from '../src/stores/voiceStore';
@@ -107,7 +107,8 @@ afterEach(() => {
  * chats an earlier call seeded.
  */
 function seedChatWithMessages(chatId: string, count = 3): void {
-  useChatStore.getState().mergeRows([
+  useChatStore.getState().show(chatId);
+  useChatStore.getState().mergeChats([
     {
       chatId,
       name: 'Chat',
@@ -192,6 +193,7 @@ describe('initial open — no remembered position', () => {
   it('scrolls to the newest message (offset 0) on first content measurement', async () => {
     seedChatWithMessages('scroll-initial-1');
     __setLocalSearchParams({ chatId: 'scroll-initial-1' });
+    useActiveChatStore.getState().setActiveChat('scroll-initial-1');
     render(<ChatDetailScreen />);
     await flush();
     expect(wasScrolledToNewest()).toBe(true);
@@ -211,6 +213,7 @@ describe('initial open — no remembered position', () => {
       },
     ]);
     __setLocalSearchParams({ chatId: 'scroll-empty-1' });
+    useActiveChatStore.getState().setActiveChat('scroll-empty-1');
     render(<ChatDetailScreen />);
     await flush();
     expect(__flatListCalls.length).toBe(0);
@@ -227,6 +230,7 @@ describe('reveal — hidden until the transcript has gone quiet', () => {
   it('the list is hidden (opacity 0, no touches) on the first paint, before content is measured', () => {
     seedChatWithMessages('scroll-reveal-1');
     __setLocalSearchParams({ chatId: 'scroll-reveal-1' });
+    useActiveChatStore.getState().setActiveChat('scroll-reveal-1');
     const r = render(<ChatDetailScreen />);
     const list = flatListNode(r.root);
     expect(list.props.style).toMatchObject({ opacity: 0 });
@@ -236,6 +240,7 @@ describe('reveal — hidden until the transcript has gone quiet', () => {
   it('stays hidden through the landing scroll, and only reveals once things go quiet', async () => {
     seedChatWithMessages('scroll-reveal-2');
     __setLocalSearchParams({ chatId: 'scroll-reveal-2' });
+    useActiveChatStore.getState().setActiveChat('scroll-reveal-2');
     const r = render(<ChatDetailScreen />);
     await flush();
     // The landing scroll has already been issued (covered elsewhere), but the
@@ -257,6 +262,7 @@ describe('reveal — hidden until the transcript has gone quiet', () => {
   it('a content-size change after the first one re-arms the debounce, delaying reveal further', async () => {
     seedChatWithMessages('scroll-reveal-4');
     __setLocalSearchParams({ chatId: 'scroll-reveal-4' });
+    useActiveChatStore.getState().setActiveChat('scroll-reveal-4');
     const r = render(<ChatDetailScreen />);
     await flush();
     // Fake timers for THIS test only. It is the one case in the file that
@@ -307,6 +313,7 @@ describe('reveal — hidden until the transcript has gone quiet', () => {
   it('reveals within SETTLE_MAX_MS even if content never stops changing', async () => {
     seedChatWithMessages('scroll-reveal-5');
     __setLocalSearchParams({ chatId: 'scroll-reveal-5' });
+    useActiveChatStore.getState().setActiveChat('scroll-reveal-5');
     const r = render(<ChatDetailScreen />);
     await flush();
     // Keep re-arming faster than the debounce (80ms) would ever settle on its
@@ -334,13 +341,16 @@ describe('reveal — hidden until the transcript has gone quiet', () => {
     seedChatWithMessages('scroll-reveal-3');
     seedChatWithMessages('scroll-reveal-other', 2);
     __setLocalSearchParams({ chatId: 'scroll-reveal-3' });
+    useActiveChatStore.getState().setActiveChat('scroll-reveal-3');
     const first = render(<ChatDetailScreen />);
     await flush();
     userScrollTo(flatListNode(first.root), 300); // away from the newest message
     __setLocalSearchParams({ chatId: 'scroll-reveal-other' });
+    useActiveChatStore.getState().setActiveChat('scroll-reveal-other');
     update(first, <ChatDetailScreen />);
     await flush();
     __setLocalSearchParams({ chatId: 'scroll-reveal-3' });
+    useActiveChatStore.getState().setActiveChat('scroll-reveal-3');
     update(first, <ChatDetailScreen />);
     // Re-opening the same chat starts hidden again — a remembered position is
     // still an unlanded scroll on this fresh mount.
@@ -359,6 +369,7 @@ describe('reveal — hidden until the transcript has gone quiet', () => {
   it('a chat opened with justCreated=1 is never hidden, even for an instant', () => {
     seedChatWithMessages('scroll-justcreated-1');
     __setLocalSearchParams({ chatId: 'scroll-justcreated-1', justCreated: '1' });
+    useActiveChatStore.getState().setActiveChat('scroll-justcreated-1');
     const r = render(<ChatDetailScreen />);
     const list = flatListNode(r.root);
     expect(list.props.style).toMatchObject({ opacity: 1 });
@@ -369,12 +380,15 @@ describe('reveal — hidden until the transcript has gone quiet', () => {
     seedChatWithMessages('scroll-justcreated-2');
     seedChatWithMessages('scroll-justcreated-other', 2);
     __setLocalSearchParams({ chatId: 'scroll-justcreated-2', justCreated: '1' });
+    useActiveChatStore.getState().setActiveChat('scroll-justcreated-2');
     const r = render(<ChatDetailScreen />);
     expect(flatListNode(r.root).props.style).toMatchObject({ opacity: 1 });
     __setLocalSearchParams({ chatId: 'scroll-justcreated-other' });
+    useActiveChatStore.getState().setActiveChat('scroll-justcreated-other');
     update(r, <ChatDetailScreen />);
     await flush();
     __setLocalSearchParams({ chatId: 'scroll-justcreated-2' });
+    useActiveChatStore.getState().setActiveChat('scroll-justcreated-2');
     update(r, <ChatDetailScreen />);
     // No `justCreated` this time (a plain re-open from the chat list) — the
     // ordinary settle-hide applies, exactly as for any other chat.
@@ -388,6 +402,7 @@ describe('onScroll — follow-mode tracking', () => {
   it('a scroll that lands away from the newest flips follow off (no further auto-scroll on new content)', async () => {
     seedChatWithMessages('scroll-follow-off-1');
     __setLocalSearchParams({ chatId: 'scroll-follow-off-1' });
+    useActiveChatStore.getState().setActiveChat('scroll-follow-off-1');
     const r = render(<ChatDetailScreen />);
     await flush();
     const list = flatListNode(r.root);
@@ -412,6 +427,7 @@ describe('onScroll — follow-mode tracking', () => {
   it('a scroll that lands at the newest keeps follow on (auto-scrolls on new content)', async () => {
     seedChatWithMessages('scroll-follow-on-1');
     __setLocalSearchParams({ chatId: 'scroll-follow-on-1' });
+    useActiveChatStore.getState().setActiveChat('scroll-follow-on-1');
     const r = render(<ChatDetailScreen />);
     await flush();
     const list = flatListNode(r.root);
@@ -436,6 +452,7 @@ describe('onScroll — follow-mode tracking', () => {
   it('a drag within AT_BOTTOM_SLOP keeps follow on; clearing it turns follow off mid-drag', async () => {
     seedChatWithMessages('scroll-slop-1');
     __setLocalSearchParams({ chatId: 'scroll-slop-1' });
+    useActiveChatStore.getState().setActiveChat('scroll-slop-1');
     const r = render(<ChatDetailScreen />);
     await flush();
     const list = flatListNode(r.root);
@@ -456,6 +473,7 @@ describe('onScroll — follow-mode tracking', () => {
   it('streamed content does not re-pin while the finger is dragging up', async () => {
     seedChatWithMessages('scroll-drag-stream-1');
     __setLocalSearchParams({ chatId: 'scroll-drag-stream-1' });
+    useActiveChatStore.getState().setActiveChat('scroll-drag-stream-1');
     const r = render(<ChatDetailScreen />);
     await flush();
     const list = flatListNode(r.root);
@@ -484,6 +502,7 @@ describe('onScroll — follow-mode tracking', () => {
   it('re-pins to the newest message when the user sends a message, even after scrolling up', async () => {
     seedChatWithMessages('scroll-send-repin-1');
     __setLocalSearchParams({ chatId: 'scroll-send-repin-1' });
+    useActiveChatStore.getState().setActiveChat('scroll-send-repin-1');
     const r = render(<ChatDetailScreen />);
     await flush();
     const list = flatListNode(r.root);
@@ -492,7 +511,7 @@ describe('onScroll — follow-mode tracking', () => {
     __flatListCalls.length = 0;
     // User sends: the composer's optimistic echo path.
     actSync(() => {
-      useChatStore.getState().appendLocalUserMessage('scroll-send-repin-1', 'hello', 'L-new');
+      useChatStore.getState().addLocalMessage('scroll-send-repin-1', 'hello', 'L-new');
     });
     await flush();
     expect(wasScrolledToNewest()).toBe(true);
@@ -503,6 +522,7 @@ describe('onScroll — follow-mode tracking', () => {
   it('does not re-pin when the sent echo is a dictation-mode send', async () => {
     seedChatWithMessages('scroll-send-dictated-1');
     __setLocalSearchParams({ chatId: 'scroll-send-dictated-1' });
+    useActiveChatStore.getState().setActiveChat('scroll-send-dictated-1');
     const r = render(<ChatDetailScreen />);
     await flush();
     const list = flatListNode(r.root);
@@ -510,7 +530,7 @@ describe('onScroll — follow-mode tracking', () => {
     __flatListCalls.length = 0;
     markDictatedSend('L-dict');
     actSync(() => {
-      useChatStore.getState().appendLocalUserMessage('scroll-send-dictated-1', 'hello', 'L-dict');
+      useChatStore.getState().addLocalMessage('scroll-send-dictated-1', 'hello', 'L-dict');
     });
     await flush();
     expect(wasScrolledToNewest()).toBe(false);
@@ -523,6 +543,7 @@ describe('onScroll — follow-mode tracking', () => {
   it('a fling DOWN to the newest message re-engages follow from where it comes to rest', async () => {
     seedChatWithMessages('scroll-fling-down-1');
     __setLocalSearchParams({ chatId: 'scroll-fling-down-1' });
+    useActiveChatStore.getState().setActiveChat('scroll-fling-down-1');
     const r = render(<ChatDetailScreen />);
     await flush();
     const list = flatListNode(r.root);
@@ -545,6 +566,7 @@ describe('onScroll — follow-mode tracking', () => {
   it('dragging back to the newest message re-engages follow', async () => {
     seedChatWithMessages('scroll-drag-back-down-1');
     __setLocalSearchParams({ chatId: 'scroll-drag-back-down-1' });
+    useActiveChatStore.getState().setActiveChat('scroll-drag-back-down-1');
     const r = render(<ChatDetailScreen />);
     await flush();
     const list = flatListNode(r.root);
@@ -576,6 +598,7 @@ describe('onScroll — follow-mode tracking', () => {
   it('a fling UP into history disengages follow from where it comes to rest', async () => {
     seedChatWithMessages('scroll-fling-up-1');
     __setLocalSearchParams({ chatId: 'scroll-fling-up-1' });
+    useActiveChatStore.getState().setActiveChat('scroll-fling-up-1');
     const r = render(<ChatDetailScreen />);
     await flush();
     const list = flatListNode(r.root);
@@ -599,13 +622,16 @@ describe('onScroll — follow-mode tracking', () => {
     seedChatWithMessages('scroll-fling-memory-1', 3);
     seedChatWithMessages('scroll-fling-memory-other', 2);
     __setLocalSearchParams({ chatId: 'scroll-fling-memory-1' });
+    useActiveChatStore.getState().setActiveChat('scroll-fling-memory-1');
     const r = render(<ChatDetailScreen />);
     await flush();
     userFling(flatListNode(r.root), 0, 300);
     __setLocalSearchParams({ chatId: 'scroll-fling-memory-other' });
+    useActiveChatStore.getState().setActiveChat('scroll-fling-memory-other');
     update(r, <ChatDetailScreen />);
     await flush();
     __setLocalSearchParams({ chatId: 'scroll-fling-memory-1' });
+    useActiveChatStore.getState().setActiveChat('scroll-fling-memory-1');
     __flatListCalls.length = 0;
     update(r, <ChatDetailScreen />);
     await flush();
@@ -620,6 +646,7 @@ describe('onScroll — follow-mode tracking', () => {
   it('a release with no momentum still records the position', async () => {
     seedChatWithMessages('scroll-no-momentum-1');
     __setLocalSearchParams({ chatId: 'scroll-no-momentum-1' });
+    useActiveChatStore.getState().setActiveChat('scroll-no-momentum-1');
     const r = render(<ChatDetailScreen />);
     await flush();
     const list = flatListNode(r.root);
@@ -648,6 +675,7 @@ describe('onScroll — follow-mode tracking', () => {
   it('an unconsumed self-scroll mark does not swallow the next fling', async () => {
     seedChatWithMessages('scroll-stale-mark-1');
     __setLocalSearchParams({ chatId: 'scroll-stale-mark-1' });
+    useActiveChatStore.getState().setActiveChat('scroll-stale-mark-1');
     const r = render(<ChatDetailScreen />);
     await flush();
     const list = flatListNode(r.root);
@@ -679,11 +707,12 @@ describe('onScroll — follow-mode tracking', () => {
   it('the sent turn still lands in view when our own momentum-end races the send', async () => {
     seedChatWithMessages('scroll-send-race-1');
     __setLocalSearchParams({ chatId: 'scroll-send-race-1' });
+    useActiveChatStore.getState().setActiveChat('scroll-send-race-1');
     const r = render(<ChatDetailScreen />);
     await flush();
     const list = flatListNode(r.root);
     actSync(() => {
-      useChatStore.getState().appendLocalUserMessage('scroll-send-race-1', 'hello', 'L-race');
+      useChatStore.getState().addLocalMessage('scroll-send-race-1', 'hello', 'L-race');
       __emitKeyboardEvent('keyboardDidShow');
     });
     actSync(() => {
@@ -705,6 +734,7 @@ describe('onScroll — follow-mode tracking', () => {
   it('a momentum-end with no drag behind it does not turn follow off', async () => {
     seedChatWithMessages('scroll-self-momentum-1');
     __setLocalSearchParams({ chatId: 'scroll-self-momentum-1' });
+    useActiveChatStore.getState().setActiveChat('scroll-self-momentum-1');
     const r = render(<ChatDetailScreen />);
     await flush();
     const list = flatListNode(r.root);
@@ -734,6 +764,7 @@ describe('onScroll — follow-mode tracking', () => {
     seedChatWithMessages('scroll-self-momentum-2', 3);
     seedChatWithMessages('scroll-self-momentum-other', 2);
     __setLocalSearchParams({ chatId: 'scroll-self-momentum-2' });
+    useActiveChatStore.getState().setActiveChat('scroll-self-momentum-2');
     const r = render(<ChatDetailScreen />);
     await flush();
     const list = flatListNode(r.root);
@@ -744,9 +775,11 @@ describe('onScroll — follow-mode tracking', () => {
       list.props.onMomentumScrollEnd(scrollEvent(555));
     });
     __setLocalSearchParams({ chatId: 'scroll-self-momentum-other' });
+    useActiveChatStore.getState().setActiveChat('scroll-self-momentum-other');
     update(r, <ChatDetailScreen />);
     await flush();
     __setLocalSearchParams({ chatId: 'scroll-self-momentum-2' });
+    useActiveChatStore.getState().setActiveChat('scroll-self-momentum-2');
     __flatListCalls.length = 0;
     update(r, <ChatDetailScreen />);
     await flush();
@@ -765,13 +798,14 @@ describe('onScroll — follow-mode tracking', () => {
   it('re-pins even when the sent echo is not the last timeline entry', async () => {
     seedChatWithMessages('scroll-send-not-last-1');
     __setLocalSearchParams({ chatId: 'scroll-send-not-last-1' });
+    useActiveChatStore.getState().setActiveChat('scroll-send-not-last-1');
     const r = render(<ChatDetailScreen />);
     await flush();
     const list = flatListNode(r.root);
     userScrollTo(list, 300);
     __flatListCalls.length = 0;
     actSync(() => {
-      useChatStore.getState().appendLocalUserMessage('scroll-send-not-last-1', 'hello', 'L-nl');
+      useChatStore.getState().addLocalMessage('scroll-send-not-last-1', 'hello', 'L-nl');
       useChatStore.getState().applyEvent({
         type: 'chat.message',
         chatId: 'scroll-send-not-last-1',
@@ -791,14 +825,15 @@ describe('onScroll — follow-mode tracking', () => {
   it('does not re-yank when a newer echo reconciles and an older pending one resurfaces', async () => {
     seedChatWithMessages('scroll-send-two-1');
     __setLocalSearchParams({ chatId: 'scroll-send-two-1' });
+    useActiveChatStore.getState().setActiveChat('scroll-send-two-1');
     const r = render(<ChatDetailScreen />);
     await flush();
     actSync(() => {
-      useChatStore.getState().appendLocalUserMessage('scroll-send-two-1', 'first', 'L-a');
+      useChatStore.getState().addLocalMessage('scroll-send-two-1', 'first', 'L-a');
     });
     await flush();
     actSync(() => {
-      useChatStore.getState().appendLocalUserMessage('scroll-send-two-1', 'second', 'L-b');
+      useChatStore.getState().addLocalMessage('scroll-send-two-1', 'second', 'L-b');
     });
     await flush();
     const list = flatListNode(r.root);
@@ -826,6 +861,7 @@ describe('a call in this chat', () => {
   it('re-pins to the newest message when a call starts, even after scrolling up, and labels the jump button', async () => {
     seedChatWithMessages('scroll-call-1');
     __setLocalSearchParams({ chatId: 'scroll-call-1' });
+    useActiveChatStore.getState().setActiveChat('scroll-call-1');
     const r = render(<ChatDetailScreen />);
     await flush();
     const list = flatListNode(r.root);
@@ -864,6 +900,7 @@ describe('remembered scroll position across a re-open', () => {
     seedChatWithMessages('scroll-remember-other', 2); // a DIFFERENT count, so the
     // FlatList stub's item-count-keyed effect actually re-fires on the swap below.
     __setLocalSearchParams({ chatId: 'scroll-remember-1' });
+    useActiveChatStore.getState().setActiveChat('scroll-remember-1');
     const r = render(<ChatDetailScreen />);
     await flush();
     const list = flatListNode(r.root);
@@ -875,9 +912,11 @@ describe('remembered scroll position across a re-open', () => {
     // change on a dynamic route, matching `update()` here rather than a hard
     // unmount/remount).
     __setLocalSearchParams({ chatId: 'scroll-remember-other' });
+    useActiveChatStore.getState().setActiveChat('scroll-remember-other');
     update(r, <ChatDetailScreen />);
     await flush();
     __setLocalSearchParams({ chatId: 'scroll-remember-1' });
+    useActiveChatStore.getState().setActiveChat('scroll-remember-1');
     __flatListCalls.length = 0;
     update(r, <ChatDetailScreen />);
     await flush();
@@ -895,14 +934,17 @@ describe('remembered scroll position across a re-open', () => {
     seedChatWithMessages('scroll-remember-2', 3);
     seedChatWithMessages('scroll-remember-other2', 2);
     __setLocalSearchParams({ chatId: 'scroll-remember-2' });
+    useActiveChatStore.getState().setActiveChat('scroll-remember-2');
     const r = render(<ChatDetailScreen />);
     await flush();
     const list = flatListNode(r.root);
     userScrollTo(list, 10); // inside AT_BOTTOM_SLOP, not exactly 0
     __setLocalSearchParams({ chatId: 'scroll-remember-other2' });
+    useActiveChatStore.getState().setActiveChat('scroll-remember-other2');
     update(r, <ChatDetailScreen />);
     await flush();
     __setLocalSearchParams({ chatId: 'scroll-remember-2' });
+    useActiveChatStore.getState().setActiveChat('scroll-remember-2');
     __flatListCalls.length = 0;
     update(r, <ChatDetailScreen />);
     await flush();
@@ -921,15 +963,18 @@ describe('remembered scroll position across a re-open', () => {
   it('a pending echo already in the transcript at open time does not count as a send', async () => {
     seedChatWithMessages('scroll-open-pending-1', 3);
     seedChatWithMessages('scroll-open-pending-other', 2);
-    useChatStore.getState().appendLocalUserMessage('scroll-open-pending-1', 'unacked', 'L-old');
+    useChatStore.getState().addLocalMessage('scroll-open-pending-1', 'unacked', 'L-old');
     __setLocalSearchParams({ chatId: 'scroll-open-pending-1' });
+    useActiveChatStore.getState().setActiveChat('scroll-open-pending-1');
     const r = render(<ChatDetailScreen />);
     await flush();
     userScrollTo(flatListNode(r.root), 321);
     __setLocalSearchParams({ chatId: 'scroll-open-pending-other' });
+    useActiveChatStore.getState().setActiveChat('scroll-open-pending-other');
     update(r, <ChatDetailScreen />);
     await flush();
     __setLocalSearchParams({ chatId: 'scroll-open-pending-1' });
+    useActiveChatStore.getState().setActiveChat('scroll-open-pending-1');
     __flatListCalls.length = 0;
     update(r, <ChatDetailScreen />);
     await flush();
@@ -947,20 +992,21 @@ describe('remembered scroll position across a re-open', () => {
     seedChatWithMessages('scroll-send-beats-restore-1', 3);
     seedChatWithMessages('scroll-send-beats-restore-other', 2);
     __setLocalSearchParams({ chatId: 'scroll-send-beats-restore-1' });
+    useActiveChatStore.getState().setActiveChat('scroll-send-beats-restore-1');
     const r = render(<ChatDetailScreen />);
     await flush();
     userScrollTo(flatListNode(r.root), 123);
     __setLocalSearchParams({ chatId: 'scroll-send-beats-restore-other' });
+    useActiveChatStore.getState().setActiveChat('scroll-send-beats-restore-other');
     update(r, <ChatDetailScreen />);
     await flush();
     // Re-open, and send before the list has had its first measurement.
     __setLocalSearchParams({ chatId: 'scroll-send-beats-restore-1' });
+    useActiveChatStore.getState().setActiveChat('scroll-send-beats-restore-1');
     __flatListCalls.length = 0;
     update(r, <ChatDetailScreen />);
     actSync(() => {
-      useChatStore
-        .getState()
-        .appendLocalUserMessage('scroll-send-beats-restore-1', 'hello', 'L-beats');
+      useChatStore.getState().addLocalMessage('scroll-send-beats-restore-1', 'hello', 'L-beats');
     });
     await flush();
     expect(
@@ -986,6 +1032,7 @@ describe('handover — scroll position reported to the view-position store', () 
   it('a fling reports where it came to rest, not where the finger lifted', async () => {
     seedChatWithMessages('scroll-handover-1', 3); // invertedRows: [3, 2, 1]
     __setLocalSearchParams({ chatId: 'scroll-handover-1' });
+    useActiveChatStore.getState().setActiveChat('scroll-handover-1');
     const r = render(<ChatDetailScreen />);
     await flush();
     const list = flatListNode(r.root);
@@ -1004,6 +1051,7 @@ describe('handover — scroll position reported to the view-position store', () 
   it('a release with no momentum reports the position too', async () => {
     seedChatWithMessages('scroll-handover-2', 3);
     __setLocalSearchParams({ chatId: 'scroll-handover-2' });
+    useActiveChatStore.getState().setActiveChat('scroll-handover-2');
     const r = render(<ChatDetailScreen />);
     await flush();
     const list = flatListNode(r.root);
@@ -1019,6 +1067,7 @@ describe('handover — scroll position reported to the view-position store', () 
   it('a fling back to the newest reports the latest (no seq)', async () => {
     seedChatWithMessages('scroll-handover-3', 3);
     __setLocalSearchParams({ chatId: 'scroll-handover-3' });
+    useActiveChatStore.getState().setActiveChat('scroll-handover-3');
     const r = render(<ChatDetailScreen />);
     await flush();
     const list = flatListNode(r.root);
@@ -1041,6 +1090,7 @@ describe('remembered scroll position — anchored to a message, not a raw offset
     seedChatWithMessages('scroll-anchor-1', 3); // seq 1..3; invertedRows: [3, 2, 1]
     seedChatWithMessages('scroll-anchor-other', 2);
     __setLocalSearchParams({ chatId: 'scroll-anchor-1' });
+    useActiveChatStore.getState().setActiveChat('scroll-anchor-1');
     const r = render(<ChatDetailScreen />);
     await flush();
     const list = flatListNode(r.root);
@@ -1064,6 +1114,7 @@ describe('remembered scroll position — anchored to a message, not a raw offset
     // landing on seq 2's index AS OF THE REOPEN, not the index it had when
     // the position was recorded.
     __setLocalSearchParams({ chatId: 'scroll-anchor-other' });
+    useActiveChatStore.getState().setActiveChat('scroll-anchor-other');
     update(r, <ChatDetailScreen />);
     await flush();
     actSync(() => {
@@ -1076,6 +1127,7 @@ describe('remembered scroll position — anchored to a message, not a raw offset
       });
     });
     __setLocalSearchParams({ chatId: 'scroll-anchor-1' });
+    useActiveChatStore.getState().setActiveChat('scroll-anchor-1');
     __flatListCalls.length = 0;
     update(r, <ChatDetailScreen />);
     await flush();
@@ -1094,14 +1146,17 @@ describe('remembered scroll position — anchored to a message, not a raw offset
     seedChatWithMessages('scroll-anchor-2', 3);
     seedChatWithMessages('scroll-anchor-other2', 2);
     __setLocalSearchParams({ chatId: 'scroll-anchor-2' });
+    useActiveChatStore.getState().setActiveChat('scroll-anchor-2');
     const r = render(<ChatDetailScreen />);
     await flush();
     // Scrolls away WITHOUT ever firing onViewableItemsChanged.
     userScrollTo(flatListNode(r.root), 250);
     __setLocalSearchParams({ chatId: 'scroll-anchor-other2' });
+    useActiveChatStore.getState().setActiveChat('scroll-anchor-other2');
     update(r, <ChatDetailScreen />);
     await flush();
     __setLocalSearchParams({ chatId: 'scroll-anchor-2' });
+    useActiveChatStore.getState().setActiveChat('scroll-anchor-2');
     __flatListCalls.length = 0;
     update(r, <ChatDetailScreen />);
     await flush();
@@ -1117,6 +1172,7 @@ describe('keyboard-show re-pin (spec/15 § Composer)', () => {
   it('re-pins to the newest message on keyboardDidShow while following', async () => {
     seedChatWithMessages('scroll-kbd-1');
     __setLocalSearchParams({ chatId: 'scroll-kbd-1' });
+    useActiveChatStore.getState().setActiveChat('scroll-kbd-1');
     render(<ChatDetailScreen />);
     await flush();
     __flatListCalls.length = 0;
@@ -1133,6 +1189,7 @@ describe('keyboard-show re-pin (spec/15 § Composer)', () => {
   it('does NOT re-pin on keyboardDidShow once the user has scrolled away (follow off)', async () => {
     seedChatWithMessages('scroll-kbd-2');
     __setLocalSearchParams({ chatId: 'scroll-kbd-2' });
+    useActiveChatStore.getState().setActiveChat('scroll-kbd-2');
     const r = render(<ChatDetailScreen />);
     await flush();
     const list = flatListNode(r.root);
@@ -1166,6 +1223,7 @@ describe('keyboard-show re-pin (spec/15 § Composer)', () => {
   it('keeps what was at the top of the view in place when the keyboard shrinks the list', async () => {
     seedChatWithMessages('scroll-kbd-hold-1');
     __setLocalSearchParams({ chatId: 'scroll-kbd-hold-1' });
+    useActiveChatStore.getState().setActiveChat('scroll-kbd-hold-1');
     const r = render(<ChatDetailScreen />);
     await flush();
     await waitForSettle();
@@ -1187,6 +1245,7 @@ describe('keyboard-show re-pin (spec/15 § Composer)', () => {
   it('gives the room back the same way when the keyboard closes', async () => {
     seedChatWithMessages('scroll-kbd-hold-2');
     __setLocalSearchParams({ chatId: 'scroll-kbd-hold-2' });
+    useActiveChatStore.getState().setActiveChat('scroll-kbd-hold-2');
     const r = render(<ChatDetailScreen />);
     await flush();
     await waitForSettle();
@@ -1208,6 +1267,7 @@ describe('keyboard-show re-pin (spec/15 § Composer)', () => {
   it('shows go-to-bottom when a scroll with no finger leaves the view off the newest message, and tapping returns', async () => {
     seedChatWithMessages('scroll-kbd-btn-1');
     __setLocalSearchParams({ chatId: 'scroll-kbd-btn-1' });
+    useActiveChatStore.getState().setActiveChat('scroll-kbd-btn-1');
     const r = render(<ChatDetailScreen />);
     await flush();
     await waitForSettle();
@@ -1233,6 +1293,7 @@ describe('keyboard-show re-pin (spec/15 § Composer)', () => {
   it('never compensates while following — the newest message stays pinned instead', async () => {
     seedChatWithMessages('scroll-kbd-hold-3');
     __setLocalSearchParams({ chatId: 'scroll-kbd-hold-3' });
+    useActiveChatStore.getState().setActiveChat('scroll-kbd-hold-3');
     const r = render(<ChatDetailScreen />);
     await flush();
     await waitForSettle();
@@ -1248,6 +1309,7 @@ describe('keyboard-show re-pin (spec/15 § Composer)', () => {
   it('the first layout of an open is a measurement, not a resize', async () => {
     seedChatWithMessages('scroll-kbd-hold-4');
     __setLocalSearchParams({ chatId: 'scroll-kbd-hold-4' });
+    useActiveChatStore.getState().setActiveChat('scroll-kbd-hold-4');
     const r = render(<ChatDetailScreen />);
     await flush();
     await waitForSettle();
@@ -1263,6 +1325,7 @@ describe('keyboard-show re-pin (spec/15 § Composer)', () => {
   it("leaves the offset to the open's own restore until the transcript has settled", async () => {
     seedChatWithMessages('scroll-kbd-hold-5');
     __setLocalSearchParams({ chatId: 'scroll-kbd-hold-5' });
+    useActiveChatStore.getState().setActiveChat('scroll-kbd-hold-5');
     const r = render(<ChatDetailScreen />);
     await flush();
     const list = flatListNode(r.root);
@@ -1278,6 +1341,7 @@ describe('keyboard-show re-pin (spec/15 § Composer)', () => {
   it('a relayout at the same height moves nothing', async () => {
     seedChatWithMessages('scroll-kbd-hold-6');
     __setLocalSearchParams({ chatId: 'scroll-kbd-hold-6' });
+    useActiveChatStore.getState().setActiveChat('scroll-kbd-hold-6');
     const r = render(<ChatDetailScreen />);
     await flush();
     await waitForSettle();
@@ -1294,6 +1358,7 @@ describe('keyboard-show re-pin (spec/15 § Composer)', () => {
   it("a resize under a finger still on the list is the finger's to settle", async () => {
     seedChatWithMessages('scroll-kbd-hold-7');
     __setLocalSearchParams({ chatId: 'scroll-kbd-hold-7' });
+    useActiveChatStore.getState().setActiveChat('scroll-kbd-hold-7');
     const r = render(<ChatDetailScreen />);
     await flush();
     await waitForSettle();
@@ -1313,6 +1378,7 @@ describe('keyboard-show re-pin (spec/15 § Composer)', () => {
   it('never scrolls past the newest message when the list grows by more than the offset', async () => {
     seedChatWithMessages('scroll-kbd-hold-8');
     __setLocalSearchParams({ chatId: 'scroll-kbd-hold-8' });
+    useActiveChatStore.getState().setActiveChat('scroll-kbd-hold-8');
     const r = render(<ChatDetailScreen />);
     await flush();
     await waitForSettle();
@@ -1329,6 +1395,7 @@ describe('keyboard-show re-pin (spec/15 § Composer)', () => {
   it('the keyboard listener is removed on unmount (cleanup does not throw)', async () => {
     seedChatWithMessages('scroll-kbd-3');
     __setLocalSearchParams({ chatId: 'scroll-kbd-3' });
+    useActiveChatStore.getState().setActiveChat('scroll-kbd-3');
     const r = render(<ChatDetailScreen />);
     await flush();
     expect(() => r.unmount()).not.toThrow();
@@ -1340,6 +1407,7 @@ describe('floating "scroll to bottom" button — mirrors follow mode', () => {
   it('is hidden while at the newest message (the default, freshly-opened state)', async () => {
     seedChatWithMessages('scroll-fab-1');
     __setLocalSearchParams({ chatId: 'scroll-fab-1' });
+    useActiveChatStore.getState().setActiveChat('scroll-fab-1');
     const r = render(<ChatDetailScreen />);
     await flush();
     expect(queryHost(r.root, byTestId('scroll-to-bottom'))).toBeNull();
@@ -1348,6 +1416,7 @@ describe('floating "scroll to bottom" button — mirrors follow mode', () => {
   it('appears once the user scrolls away from the newest message', async () => {
     seedChatWithMessages('scroll-fab-2');
     __setLocalSearchParams({ chatId: 'scroll-fab-2' });
+    useActiveChatStore.getState().setActiveChat('scroll-fab-2');
     const r = render(<ChatDetailScreen />);
     await flush();
     userScrollTo(flatListNode(r.root), 300);
@@ -1357,6 +1426,7 @@ describe('floating "scroll to bottom" button — mirrors follow mode', () => {
   it('tapping it scrolls to the newest message and hides itself again', async () => {
     seedChatWithMessages('scroll-fab-3');
     __setLocalSearchParams({ chatId: 'scroll-fab-3' });
+    useActiveChatStore.getState().setActiveChat('scroll-fab-3');
     const r = render(<ChatDetailScreen />);
     await flush();
     userScrollTo(flatListNode(r.root), 300);
@@ -1372,12 +1442,13 @@ describe('floating "scroll to bottom" button — mirrors follow mode', () => {
   it('re-pinning by sending a message also hides it', async () => {
     seedChatWithMessages('scroll-fab-4');
     __setLocalSearchParams({ chatId: 'scroll-fab-4' });
+    useActiveChatStore.getState().setActiveChat('scroll-fab-4');
     const r = render(<ChatDetailScreen />);
     await flush();
     userScrollTo(flatListNode(r.root), 300);
     expect(queryHost(r.root, byTestId('scroll-to-bottom'))).not.toBeNull();
     actSync(() => {
-      useChatStore.getState().appendLocalUserMessage('scroll-fab-4', 'hello', 'L-fab-4');
+      useChatStore.getState().addLocalMessage('scroll-fab-4', 'hello', 'L-fab-4');
     });
     await flush();
     expect(queryHost(r.root, byTestId('scroll-to-bottom'))).toBeNull();
@@ -1386,6 +1457,7 @@ describe('floating "scroll to bottom" button — mirrors follow mode', () => {
   it('shows a go-to-beginning button after a long scroll and scrolls to the oldest end', async () => {
     seedChatWithMessages('scroll-beginning-1');
     __setLocalSearchParams({ chatId: 'scroll-beginning-1' });
+    useActiveChatStore.getState().setActiveChat('scroll-beginning-1');
     const r = render(<ChatDetailScreen />);
     await flush();
     await waitForSettle();
@@ -1405,6 +1477,7 @@ describe('reading history', () => {
   it('keeps the row the reader is on while they are away from the newest message, and not at it', async () => {
     seedChatWithMessages('scroll-keep-reading');
     __setLocalSearchParams({ chatId: 'scroll-keep-reading' });
+    useActiveChatStore.getState().setActiveChat('scroll-keep-reading');
     const r = render(<ChatDetailScreen />);
     await flush();
     expect(flatListNode(r.root).props.maintainVisibleContentPosition).toBeUndefined();
@@ -1419,6 +1492,7 @@ describe('reading history', () => {
   it('asks for older history while the end of what is held is still screens away', async () => {
     seedChatWithMessages('scroll-prefetch');
     __setLocalSearchParams({ chatId: 'scroll-prefetch' });
+    useActiveChatStore.getState().setActiveChat('scroll-prefetch');
     const r = render(<ChatDetailScreen />);
     await flush();
     expect(flatListNode(r.root).props.onEndReachedThreshold).toBeGreaterThanOrEqual(2);

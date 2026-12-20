@@ -12,12 +12,11 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, cleanup, act, waitFor } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { RoutedChat as ChatRoute } from './helpers/routedChat.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { type ChatEventEntry, useChatStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { useQuestionDraftStore } from '../stores/questionDraftStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { setActiveWs } from '../api/ws.js';
-import type { ChatEventEntry } from '../stores/chatStore.js';
 
 vi.mock('../api/rest.js', () => ({
   api: {

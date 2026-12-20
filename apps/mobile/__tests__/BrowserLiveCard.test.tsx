@@ -6,7 +6,7 @@ import React from 'react';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { act } from 'react-test-renderer';
 import { renderRN, queryHost, byTestId, textOf } from './testUtils/render';
-import { useChatStore } from '../src/stores/chatStore';
+import { useChatStore } from '@patch/client';
 import { useBrowserHandoffStore } from '../src/stores/browserHandoffStore';
 import {
   browsingSummary,

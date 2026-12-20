@@ -12,7 +12,7 @@ import { api } from '../api/rest.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { usePresenceStore, type HostPresence } from '../stores/presenceStore.js';
 import { usePreferencesStore, DEFAULT_PREFERENCES } from '../stores/preferencesStore.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { useChatStore } from '@patch/client';
 import { __setAudioOpenerForTests } from '../lib/callDriver.js';
 import { endVoiceCall } from '../lib/voiceController.js';
 import type { AudioSession } from '../lib/audioSession.js';

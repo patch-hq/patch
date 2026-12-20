@@ -6,7 +6,6 @@ import { registerChatEvents } from './chatEvents.js';
 import { registerDeliveryEvents } from './deliveryEvents.js';
 import { registerDraftEvents } from './draftEvents.js';
 import { registerHostToolEvents } from './hostToolEvents.js';
-import { registerPermissionEvents } from './permissionEvents.js';
 import { registerPresenceEvents } from './presenceEvents.js';
 import { registerPresenceReports } from './presenceReports.js';
 import { registerUpdateEvents } from './updateEvents.js';
@@ -19,7 +18,6 @@ export function createWebConnection(): Connection {
   const conn = new Connection({ ledger: new HistoryLedger(), readsHistory: true });
   registerPresenceEvents(conn);
   registerChatEvents(conn);
-  registerPermissionEvents(conn);
   registerDeliveryEvents(conn);
   registerAccountEvents(conn);
   registerDraftEvents(conn);

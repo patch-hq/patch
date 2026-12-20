@@ -1,6 +1,5 @@
 import React from 'react';
-import type { ChatEventEntry } from '../../../stores/chatStore';
-import { useChatStore } from '../../../stores/chatStore';
+import { type ChatEventEntry, useChatStore } from '@patch/client';
 import { permissionDeliveryTracker } from '../../../lib/permissionDeliveryTracker';
 import { sendQuestionActivity } from '../../../lib/questionActivity';
 import { QuestionCard } from '../../QuestionCard';

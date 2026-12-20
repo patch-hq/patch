@@ -9,14 +9,13 @@ import {
   errorCopy,
   splitQuoteLines,
 } from '@patch/wire';
-import { useChatStore } from '../../stores/chatStore.js';
+import { type ChatEventEntry, useChatStore } from '@patch/client';
 import { api } from '../../api/rest.js';
 import { SkillRefChatContext } from '../../components/SkillRef.js';
 import { linkSkillTokens } from '../../lib/skillToken.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { copyImageToClipboard } from '../../lib/copyImage.js';
 import { usePreferencesStore } from '../../stores/preferencesStore.js';
-import type { ChatEventEntry } from '../../stores/chatStore.js';
 import { Markdown } from '../../components/Markdown.js';
 import { openExistingSideThread, ownThreadEvents } from '../../lib/sideThreadActions.js';
 import { Copy, X, Check, Volume2, Square } from 'lucide-react';
@@ -300,15 +299,10 @@ export function SystemContextDisclosures({ items }: { items: SystemContextItem[]
 }
 
 /** Claude Code's OWN provider-level context this chat has received. */
-export function ProviderContextPanel({
-  row,
-}: {
-  row: import('../../stores/types.js').ChatRow;
-}): JSX.Element | null {
+export function ProviderContextPanel({ chatId }: { chatId: string }): JSX.Element | null {
   const verbosity = usePreferencesStore((s) => s.preferences.providerContextVerbosity);
-  const entries = Object.entries(row.providerContext ?? {}).sort(
-    ([, a], [, b]) => a.firstSeq - b.firstSeq,
-  );
+  const context = useChatStore((s) => s.providerContext[chatId]);
+  const entries = Object.entries(context ?? {}).sort(([, a], [, b]) => a.firstSeq - b.firstSeq);
   if (entries.length === 0 || verbosity === 'off') return null;
   return (
     <div className="provider-context-panel" data-testid="provider-context-panel">

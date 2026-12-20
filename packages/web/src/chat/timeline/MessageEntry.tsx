@@ -12,16 +12,14 @@ import {
 } from '@patch/wire';
 import { DecisionRecordCard } from './DecisionRecordCard.js';
 import { useMemo, useState } from 'react';
-import { useLinkWait } from '@patch/client';
 import { sendToNewChat, selectionWithin } from '../../lib/sendToNewChat.js';
 import { quoteSelectionIntoComposer } from '../../lib/quoteSelection.js';
 import { attemptPager } from '@patch/wire/rows';
-import { useChatStore } from '../../stores/chatStore.js';
+import { type ChatEventEntry, useChatStore, useLinkWait } from '@patch/client';
 import { hostNameOf, usePresenceStore } from '../../stores/presenceStore.js';
 import { MessageEditor } from '../../components/composer/MessageEditor.js';
 import { outbox } from '../../lib/outbox.js';
 import { MeetingEditChips } from '../../components/MeetingPanel.js';
-import type { ChatEventEntry } from '../../stores/chatStore.js';
 import { useStreamingMarkdownText } from '../../components/Markdown.js';
 import { ContextMenu, useContextMenu } from '../../components/ContextMenu.js';
 import { openSideThreadDraft } from '../../lib/sideThreadActions.js';

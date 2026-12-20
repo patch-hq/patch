@@ -4,13 +4,12 @@
 //   - `auth.ok` also flushes any draft the server never confirmed
 // Driven through a fake WebSocket exactly as ws-settings-events.test.ts does.
 
-import type { Connection } from '@patch/client';
 import { FakeSocket as FakeWS } from '@patch/client/testing';
 import { installSocket, TEST_PROTOCOL } from './helpers/fakeSocket.js';
 import { createWebConnection } from '../connection/index.js';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { setActiveWs } from '../api/ws.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { type Connection, useChatStore } from '@patch/client';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { useComposerDraftStore } from '../stores/composerDraftStore.js';
 

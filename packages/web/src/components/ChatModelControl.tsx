@@ -7,8 +7,7 @@ import { useEffect, useRef, useState, type JSX } from 'react';
 import { harnessForModel, isReservedSpecialThread, lockableAccounts, errorCopy } from '@patch/wire';
 import { Cpu, UserRound } from 'lucide-react';
 import { CONFIRM_TIMEOUT_MS } from '@patch/wire/pending-confirm';
-import { usePendingConfirm, useModelSwitchStore } from '@patch/client';
-import { useChatStore } from '../stores/chatStore.js';
+import { isRunning, useChatStore, useModelSwitchStore, usePendingConfirm } from '@patch/client';
 import { hostNameOf, usePresenceStore } from '../stores/presenceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
@@ -19,7 +18,6 @@ import { useDismissOnClickOff } from '../lib/dismissOnClickOff.js';
 import { loadModels } from '../lib/models.js';
 import { getActiveWs } from '../api/ws.js';
 import { draftLinkedChat, linkedChatError } from '../lib/linkedChat.js';
-import { isRunning } from '../stores/types.js';
 import { openPath } from '../lib/open.js';
 
 export function ChatModelControl({ chatId }: { chatId: string }): JSX.Element | null {

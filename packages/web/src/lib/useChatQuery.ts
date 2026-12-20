@@ -12,7 +12,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { canonicalQuery, type ChatQuery } from '@patch/wire';
 import { api } from '../api/rest.js';
 import type { ChatSummaryRow } from '../api/rest.js';
-import type { ChatRow } from '../stores/types.js';
+import { type ChatRow } from '@patch/client';
 import { drawnRow } from './queryRows.js';
 import { useRefetchOnChatsMoved } from './chatsMoved.js';
 

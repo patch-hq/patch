@@ -5,14 +5,14 @@
 // `activeChatId`.
 
 import React from 'react';
-import { useChatStore } from '../stores/chatStore';
+import { useActiveChatStore } from '../stores/activeChatStore';
+import { type ChatRow, isRunning, useChatStore } from '@patch/client';
 import { roster, useRosterVersion } from '../stores/rosterIndex';
-import { isRunning, type ChatRow } from '../stores/types';
 import { needsAttention } from './attentionQueue';
 
 export function useHeldAttention(enabled: boolean): ((row: ChatRow) => boolean) | null {
   const status = useRosterVersion('status', enabled);
-  const activeChatId = useChatStore((s) => s.activeChatId);
+  const activeChatId = useActiveChatStore((s) => s.activeChatId);
   const activeIsWorking = useChatStore((s) =>
     isRunning(activeChatId === null ? undefined : s.chats[activeChatId]),
   );

@@ -38,15 +38,7 @@ export default defineConfig({
       provider: 'v8',
       all: true,
       include: ['src/**/*.{ts,tsx}', 'app/**/*.tsx'],
-      exclude: [
-        '**/*.d.ts',
-        '**/__tests__/**',
-        'android/**',
-        'ios/**',
-        // Pure type re-export barrels / config plumbing with no runtime
-        // branches of their own.
-        'src/stores/types.ts',
-      ],
+      exclude: ['**/*.d.ts', '**/__tests__/**', 'android/**', 'ios/**'],
       thresholds: {
         statements: 100,
         branches: 100,

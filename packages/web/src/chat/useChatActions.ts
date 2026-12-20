@@ -1,9 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CONTINUE_TEXT, errorCopy, queueRefusedCopy } from '@patch/wire';
-import type { Connection } from '@patch/client';
 import { permissionDeliveryTracker } from '../lib/permissionDeliveryTracker.js';
 import { outbox, sendMessage } from '../lib/outbox.js';
-import { isLocalIdSettled, useChatStore, type ChatEventEntry } from '../stores/chatStore.js';
+import {
+  type ChatEventEntry,
+  type Connection,
+  isLocalIdSettled,
+  useChatStore,
+} from '@patch/client';
 import { useComposerDraftStore } from '../stores/composerDraftStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { isSweepablePermission } from './timeline/timelineShared.js';

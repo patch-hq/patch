@@ -1,6 +1,7 @@
-import { serverRead } from './helpers/readMark.js';
+import { serverRead } from '@patch/client/testing';
 import { focusChat } from './helpers/focusChat.js';
-import { goalSetOf } from './goalFixtures.js';
+import { useSidebarStore } from '../stores/sidebarStore.js';
+import { goalSetOf } from '@patch/client/testing';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, act, waitFor, cleanup, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
@@ -12,14 +13,13 @@ import { Sidebar } from '../components/Sidebar.js';
 import { SnoozeSheet } from '../components/SnoozeSheet.js';
 import { ConfirmModal } from '../components/ConfirmModal.js';
 import { usePreferencesStore, DEFAULT_PREFERENCES } from '../stores/preferencesStore.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { type ChatRow, useChatStore } from '@patch/client';
 import { useBatchStore } from '../stores/batchStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { api, ApiError } from '../api/rest.js';
 import { SPECIAL_THREAD_IDS } from '@patch/wire';
-import type { ChatRow } from '../stores/types.js';
 import * as newWindow from '../lib/newWindow.js';
 import { __setAudioOpenerForTests } from '../lib/callDriver.js';
 import type { AudioSession, OpenAudioSessionOpts } from '../lib/audioSession.js';
@@ -98,7 +98,7 @@ function rowFixture(overrides: Partial<ChatRow> = {}): RowFixture {
  * `null` and no badge renders at all.
  */
 function seedCounts(overrides: Partial<Record<string, number>> = {}): void {
-  useChatStore.getState().setSectionCounts({
+  useSidebarStore.getState().setSectionCounts({
     hidden: 0,
     archived: 0,
     snoozed: 0,
@@ -141,6 +141,15 @@ describe('Sidebar', () => {
       preferences: { ...DEFAULT_PREFERENCES, ...EXPERIMENTAL_ON },
     });
     useChatStore.getState()._reset();
+    useSidebarStore.setState({ sectionCounts: null, folderRoster: [] });
+    useChatStore.getState().show('c1');
+    useChatStore.getState().show('thread_manager');
+    useChatStore.getState().show('c-goal');
+    useChatStore.getState().show('c-no-goal');
+    useChatStore.getState().show('c-order');
+    useChatStore.getState().show('c-work');
+    useChatStore.getState().show('c-met');
+    useChatStore.getState().show('c-imp');
     usePresenceStore.getState().setConnection('connected');
     usePresenceStore.setState({ hostOnline: true });
     useVoiceStore.setState({ activeDevices: {} });
@@ -840,6 +849,22 @@ describe('Sidebar', () => {
     cleanup();
 
     useChatStore.getState()._reset();
+
+    useChatStore.getState().show('c1');
+
+    useChatStore.getState().show('thread_manager');
+
+    useChatStore.getState().show('c-goal');
+
+    useChatStore.getState().show('c-no-goal');
+
+    useChatStore.getState().show('c-order');
+
+    useChatStore.getState().show('c-work');
+
+    useChatStore.getState().show('c-met');
+
+    useChatStore.getState().show('c-imp');
     useChatStore
       .getState()
       .hydrate([
@@ -867,6 +892,22 @@ describe('Sidebar', () => {
     cleanup();
 
     useChatStore.getState()._reset();
+
+    useChatStore.getState().show('c1');
+
+    useChatStore.getState().show('thread_manager');
+
+    useChatStore.getState().show('c-goal');
+
+    useChatStore.getState().show('c-no-goal');
+
+    useChatStore.getState().show('c-order');
+
+    useChatStore.getState().show('c-work');
+
+    useChatStore.getState().show('c-met');
+
+    useChatStore.getState().show('c-imp');
     useChatStore
       .getState()
       .hydrate([

@@ -2,7 +2,7 @@ import React from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { openExistingSideThread } from '../../../lib/sideThreadActions';
 import { radii, space, textMin, useTheme } from '../../../lib/theme';
-import { useChatStore } from '../../../stores/chatStore';
+import { useChatStore } from '@patch/client';
 import { useRouter } from 'expo-router';
 
 // spec/15 § Side threads screen — "IN THE MAIN CHAT" marker under a message that has side threads forked from it.

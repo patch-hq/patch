@@ -15,7 +15,7 @@ import {
   flushMicrotasks,
 } from './testUtils/render';
 import { usePresenceStore } from '../src/stores/presenceStore';
-import { useChatStore } from '../src/stores/chatStore';
+import { useChatStore } from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
 import { captureSends } from './testUtils/outbox';
 import { __clearAllMmkv } from './stubs/mmkv';

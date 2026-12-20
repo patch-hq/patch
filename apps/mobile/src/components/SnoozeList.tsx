@@ -3,7 +3,7 @@
 import React from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { SNOOZE_UNTIL_COMPLETE, needsGoal, snoozeChoices, type SnoozeChoice } from '@patch/wire';
-import type { ChatRow } from '../stores/types';
+import { type ChatRow } from '@patch/client';
 import { useSettingsStore } from '../stores/settingsStore';
 import { radii, space, typography, useTheme } from '../lib/theme';
 

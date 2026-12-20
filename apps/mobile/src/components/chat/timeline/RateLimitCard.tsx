@@ -16,7 +16,7 @@ import { draftLinkedChat, linkedChatError } from '../../../lib/linkedChat';
 import { fonts, space, useTheme } from '../../../lib/theme';
 import { usePresenceStore } from '../../../stores/presenceStore';
 import { useSettingsStore } from '../../../stores/settingsStore';
-import type { ChatRow } from '../../../stores/types';
+import { type ChatRow } from '@patch/client';
 import { useUiStore } from '../../../stores/uiStore';
 import { useNow } from '../../CallParts';
 import { Group } from '../../ui/Group';

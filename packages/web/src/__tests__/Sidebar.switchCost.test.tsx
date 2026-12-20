@@ -20,7 +20,7 @@ vi.mock('@patch/wire', async (orig) => {
 });
 
 import { Sidebar } from '../components/Sidebar.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { useChatStore } from '@patch/client';
 import { usePresenceStore } from '../stores/presenceStore.js';
 
 const ROWS = 60;

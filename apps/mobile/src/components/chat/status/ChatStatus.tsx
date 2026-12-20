@@ -7,7 +7,7 @@ import React, { type ReactElement } from 'react';
 import { View } from 'react-native';
 import { useBrowserHandoffStore } from '../../../stores/browserHandoffStore';
 import { useUiStore } from '../../../stores/uiStore';
-import type { ChatRow } from '../../../stores/types';
+import { type ChatRow } from '@patch/client';
 import { BrowserLiveCard } from '../../browser/BrowserLiveCard';
 import { AwareLine } from './AwareLine';
 import { StatusSheet } from './StatusSheet';

@@ -56,13 +56,12 @@ import { directCallVadSettings, SILERO_VAD_LABEL, SILERO_VAD_MODEL } from '@patc
 import { directCallFluxSettings } from '@patch/wire/flux';
 import { api } from '../api/rest';
 import { apiUrl } from '../config';
-import { useChatStore } from '../stores/chatStore';
+import { isRunning, useChatStore } from '@patch/client';
 import { switchedSpeech } from '@patch/wire/call-bar';
 import { callChatName } from './callStatus';
 import { usePresenceStore } from '../stores/presenceStore';
 import { accountKeys } from './accountKeys';
 import { useSettingsStore } from '../stores/settingsStore';
-import { isRunning } from '../stores/types';
 import { useUiStore } from '../stores/uiStore';
 import { outputsReady, useVoiceStore } from '../stores/voiceStore';
 import type { CallRecord } from '@patch/wire/call-model';
@@ -392,6 +391,7 @@ let deps: DirectCallDeps = {};
  * read as it streams in, a sentence at a time; tool calls are never read.
  */
 function followChat(chatId: string, runtime: DirectCall, readFrom?: ReadingAt): () => void {
+  useChatStore.getState().show(chatId);
   const start = useChatStore.getState();
   const from = replyStartSeq(
     loggedOf(start.timelines[chatId] ?? []),

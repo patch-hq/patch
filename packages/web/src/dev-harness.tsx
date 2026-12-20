@@ -7,6 +7,7 @@
 // bundles it for dev-harness.html.
 
 import './clientPlatform.js';
+import { useSidebarStore } from './stores/sidebarStore.js';
 import { startCallSwitchFollow } from './lib/callSwitchFollow.js';
 import { StrictMode, useEffect } from 'react';
 import { isLogged } from '@patch/wire/rows';
@@ -56,7 +57,7 @@ import { UpdateBanner } from './components/UpdateBanner.js';
 import { NeedsUpdateBanner } from './components/NeedsUpdateBanner.js';
 import { OfflineBanner } from './components/OfflineBanner.js';
 import { HostOfflineBanner } from './components/HostOfflineBanner.js';
-import { useChatStore } from './stores/chatStore.js';
+import { type ChatEventEntry, type Connection, chatPlatform, useChatStore } from '@patch/client';
 import { useUiStore, SIDEBAR_MINI_WIDTH } from './stores/uiStore.js';
 import { usePreferencesStore } from './stores/preferencesStore.js';
 import { ViewPositionSync } from './components/ViewPositionSync.js';
@@ -79,7 +80,6 @@ import {
 } from '@patch/wire';
 import { useDraftStore } from './stores/draftStore.js';
 import { useComposerDraftStore } from './stores/composerDraftStore.js';
-import type { ChatEventEntry } from './stores/chatStore.js';
 import { usePresenceStore } from './stores/presenceStore.js';
 import { useTerminalStore } from './stores/terminalStore.js';
 import { isBarePath, persistOnChange } from './layout/boot.js';
@@ -88,7 +88,6 @@ import { openPath, openRef, toggleRef } from './lib/open.js';
 import { focusedChatId, focusedTab } from './model/select.js';
 import { PaneTree } from './components/PaneTree.js';
 import { useLayoutStore } from './stores/layoutStore.js';
-import type { Connection } from '@patch/client';
 import { setActiveWs } from './api/ws.js';
 import { useTasksStore } from './stores/tasksStore.js';
 import type { TaskArea, TaskItem, TaskOp } from '@patch/wire';
@@ -3216,6 +3215,11 @@ useChatStore.setState((s) => ({
     ],
   },
 }));
+// The fixtures seed more timelines than a surface keeps, and no history source backs them: all of them stay held.
+chatPlatform().recentChats = 1000;
+const fixtureTimelines = useChatStore.getState().timelines;
+for (const id of Object.keys(fixtureTimelines)) useChatStore.getState().show(id);
+useChatStore.setState({ timelines: fixtureTimelines });
 useChatStore.getState().applyEvents([
   {
     type: 'chat.voice_handoff',
@@ -5110,7 +5114,7 @@ function Harness(): JSX.Element {
       const body = (await res.json()) as {
         folders: Array<{ folder: string; hostId: string; lastUpdated: number }>;
       };
-      useChatStore.getState().setFolderRoster(body.folders);
+      useSidebarStore.getState().setFolderRoster(body.folders);
     })();
   }, []);
   // Mirrors AppShell's section counts (spec/04 § Section counts) by calling the

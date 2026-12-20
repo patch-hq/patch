@@ -1,6 +1,6 @@
 import React from 'react';
 import { TextInput, View } from 'react-native';
-import { type ChatEventEntry, useChatStore } from '../../../stores/chatStore';
+import { type ChatEventEntry, useChatStore } from '@patch/client';
 import { permissionDeliveryTracker } from '../../../lib/permissionDeliveryTracker';
 import { radii, space, typography, useTheme } from '../../../lib/theme';
 import { hostNameOf, usePresenceStore } from '../../../stores/presenceStore';

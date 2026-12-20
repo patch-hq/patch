@@ -13,7 +13,7 @@ import {
 } from '@patch/wire';
 import { loggedOf } from '@patch/wire/rows';
 import { api } from '../../api/rest.js';
-import { useChatStore, type ChatEventEntry } from '../../stores/chatStore.js';
+import { type ChatEventEntry, useChatStore } from '@patch/client';
 import { useUiStore } from '../../stores/uiStore.js';
 import { EMPTY_TIMELINE } from './timelineShared.js';
 

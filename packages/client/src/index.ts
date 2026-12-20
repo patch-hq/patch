@@ -11,3 +11,4 @@ export * from './stores/modelSwitchStore.js';
 export * from './stores/signInStore.js';
 export * from './stores/toolsStore.js';
 export * from './connection/index.js';
+export * from './chat/index.js';

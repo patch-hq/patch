@@ -2,7 +2,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { effectiveGrouping, groupByTasks, type FolderGroup } from '../lib/chatGroups.js';
-import type { ChatRow } from '../stores/types.js';
+import { type ChatRow } from '@patch/client';
 
 function row(overrides: Partial<ChatRow> = {}): ChatRow {
   const merged = {

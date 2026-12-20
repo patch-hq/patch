@@ -4,7 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { useChatStore } from '../../../stores/chatStore.js';
+import { useChatStore } from '@patch/client';
 import { usePresenceStore } from '../../../stores/presenceStore.js';
 import { HostFolderPicker } from '../editor/HostFolderPicker.js';
 

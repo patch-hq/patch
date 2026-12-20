@@ -16,7 +16,7 @@ import {
   actAsync,
   flush,
 } from './testUtils/render';
-import { useChatStore } from '../src/stores/chatStore';
+import { useChatStore } from '@patch/client';
 import { usePresenceStore } from '../src/stores/presenceStore';
 import { useSettingsStore } from '../src/stores/settingsStore';
 import { useUiStore } from '../src/stores/uiStore';

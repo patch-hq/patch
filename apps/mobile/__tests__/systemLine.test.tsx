@@ -4,7 +4,7 @@ import React from 'react';
 import { describe, it, expect, beforeEach } from 'vitest';
 import type { SystemLine } from '@patch/wire';
 import { renderRN, findHost, queryHost, byTestId, hasText, actSync } from './testUtils/render';
-import { useChatStore, type ChatEventEntry } from '../src/stores/chatStore';
+import { type ChatEventEntry, useChatStore } from '@patch/client';
 
 let SystemLines: typeof import('../src/components/chat/timeline/SystemLine').SystemLines;
 

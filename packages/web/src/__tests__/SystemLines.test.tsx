@@ -3,9 +3,8 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import type { SystemLine } from '@patch/wire';
 import { SystemLines } from '../chat/timeline/SystemLine.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { type ChatEventEntry, useChatStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
-import type { ChatEventEntry } from '../stores/chatStore.js';
 
 afterEach(cleanup);
 

@@ -3,7 +3,7 @@ import { errorCopy, type SystemLine, promptForNoteLabel } from '@patch/wire';
 import { draftLinkedChat, linkedChatError } from '../../lib/linkedChat.js';
 import { openPath } from '../../lib/open.js';
 import type { Ref } from '../../model/types.js';
-import { useChatStore } from '../../stores/chatStore.js';
+import { useChatStore } from '@patch/client';
 import { useUiStore } from '../../stores/uiStore.js';
 
 /** What a line offers to do: a link to follow or a button to press. */

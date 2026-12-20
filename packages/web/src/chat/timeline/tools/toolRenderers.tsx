@@ -1,7 +1,7 @@
 import type { JSX } from 'react';
 import { CalendarClock, ExternalLink } from 'lucide-react';
 import { parseAskHuman, sendToCall, todoCardItems } from '@patch/wire';
-import type { ChatEventEntry } from '../../../stores/chatStore.js';
+import { type ChatEventEntry } from '@patch/client';
 import { AskHumanCard } from '../../../components/AskHumanCard.js';
 import { Markdown } from '../../../components/Markdown.js';
 import { OpenableLink } from '../../../components/OpenableLink.js';

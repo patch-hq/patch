@@ -9,7 +9,7 @@ import { installSocket, TEST_PROTOCOL } from './helpers/fakeSocket.js';
 import { createWebConnection } from '../connection/index.js';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 
-import { useChatStore } from '../stores/chatStore.js';
+import { useChatStore } from '@patch/client';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { focusChat } from './helpers/focusChat.js';
 
@@ -25,6 +25,8 @@ describe('Connection — auth.ok resends the currently-open chat focus', () => {
   });
   afterEach(() => {
     useChatStore.getState()._reset();
+    useChatStore.getState().show('c-open');
+    useChatStore.getState().show('c-held');
     useLayoutStore.getState()._reset();
   });
 

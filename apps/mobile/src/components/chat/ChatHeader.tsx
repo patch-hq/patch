@@ -1,5 +1,5 @@
 import React from 'react';
-import type { ChatRow } from '../../stores/types';
+import { type ChatRow } from '@patch/client';
 import { ChatActionsMenu } from '../ChatActionsMenu';
 import { ChatCallButton } from './ChatCallButton';
 import { ChevronLeft, Search } from 'lucide-react-native';

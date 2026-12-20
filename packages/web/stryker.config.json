@@ -4,7 +4,13 @@
   "plugins": ["@stryker-mutator/vitest-runner"],
   "coverageAnalysis": "perTest",
   "ignoreStatic": true,
-  "mutate": ["src/stores/chatStore.ts", "src/lib/deliveryTracker.ts", "src/api/ws.ts", "src/lib/chatTitle.ts", "src/lib/controlTokens.ts"],
+  "mutate": [
+    "../client/src/chat/store.ts",
+    "src/lib/deliveryTracker.ts",
+    "src/api/ws.ts",
+    "src/lib/chatTitle.ts",
+    "src/lib/controlTokens.ts"
+  ],
   "reporters": ["clear-text", "progress"],
   "concurrency": 6,
   "timeoutMS": 20000,

@@ -1,6 +1,6 @@
 import React from 'react';
 import { ASK_USER_QUESTION } from '@patch/wire';
-import type { ChatEventEntry } from '../../../stores/chatStore';
+import { type ChatEventEntry } from '@patch/client';
 import { space } from '../../../lib/theme';
 import { Group } from '../../ui/Group';
 import { Row } from '../../ui/Row';

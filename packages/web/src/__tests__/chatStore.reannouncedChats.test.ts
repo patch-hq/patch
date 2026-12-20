@@ -4,7 +4,7 @@
 // the sidebar must not draw it — an archived chat flashed into the active list
 // and straight back out on every server restart or host reload.
 import { describe, it, expect, beforeEach } from 'vitest';
-import { useChatStore } from '../stores/chatStore.js';
+import { useChatStore } from '@patch/client';
 import { groupChats } from '../lib/chatGroups.js';
 
 const drawn = (): string[] => {

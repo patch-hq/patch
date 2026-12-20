@@ -3,7 +3,7 @@
 import React from 'react';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { findHost, byType, renderRN, update, flushMicrotasks } from './testUtils/render';
-import { useChatStore } from '../src/stores/chatStore';
+import { useChatStore } from '@patch/client';
 import { useComposerDraftStore } from '../src/lib/composerDraft';
 import { __clearAllMmkv } from './stubs/mmkv';
 import { api } from '../src/api/rest';

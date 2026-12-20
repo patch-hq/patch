@@ -3,7 +3,7 @@
 import { threadRowState, errorCopy } from '@patch/wire';
 import { api } from '../api/rest';
 import { useUiStore } from '../stores/uiStore';
-import type { ChatRow } from '../stores/types';
+import { type ChatRow } from '@patch/client';
 
 /** Whether the chat has a declared action request outstanding. */
 export function isAskOutstanding(row: ChatRow | undefined): boolean {

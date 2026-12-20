@@ -27,7 +27,8 @@ import {
   actSync,
 } from './testUtils/render';
 import ChatsScreen from '../app/(tabs)/chats';
-import { useChatStore } from '../src/stores/chatStore';
+import { useChatStore } from '@patch/client';
+import { useActiveChatStore } from '../src/stores/activeChatStore';
 import { usePresenceStore } from '../src/stores/presenceStore';
 import { routerMock, __resetRouterMock, __setLocalSearchParams } from './stubs/expo-router';
 import { useUiStore } from '../src/stores/uiStore';
@@ -310,7 +311,7 @@ describe('ChatsScreen — ManagerRow', () => {
         status: 'active',
       },
     ]);
-    useChatStore.getState().setActiveChat('other-chat');
+    useActiveChatStore.getState().setActiveChat('other-chat');
     const r = renderRN(<ChatsScreen />);
     const card = findHost(r.root, byLabel('Open chat manager'));
     actSync(() => card.props.onLongPress());

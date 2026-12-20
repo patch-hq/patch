@@ -7,7 +7,7 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { RoutedChat as ChatRoute } from './helpers/routedChat.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { useChatStore } from '@patch/client';
 import { findTab } from '../model/select.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import type { WireEvent } from '@patch/wire';
@@ -39,6 +39,8 @@ const card = (chatId: string, seq: number, fields: Record<string, unknown>): Wir
 describe('chat.artifact cards', () => {
   beforeEach(() => {
     useChatStore.getState()._reset();
+    useChatStore.getState().show('c-view');
+    useChatStore.getState().show('c-unresolved');
   });
 
   it('a card with a view ref opens a view tab, and a card stamped before refs does too', () => {

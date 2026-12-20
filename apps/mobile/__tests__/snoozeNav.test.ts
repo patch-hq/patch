@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
-import { useChatStore } from '../src/stores/chatStore';
+import { type ChatRow } from '@patch/client';
+import { seedChats } from '@patch/client/testing';
+import { useActiveChatStore } from '../src/stores/activeChatStore';
 import { navigateAfterSnooze } from '../src/lib/snoozeNav';
-import type { ChatRow } from '../src/stores/types';
 
 function row(chatId: string, lastUserActivity: number): ChatRow {
   return {
@@ -20,10 +21,8 @@ function nav() {
 }
 
 function seed(active: string | null): void {
-  useChatStore.setState({
-    chats: { a: row('a', 3), b: row('b', 2), c: row('c', 1) },
-    activeChatId: active,
-  } as never);
+  seedChats({ a: row('a', 3), b: row('b', 2), c: row('c', 1) });
+  useActiveChatStore.setState({ activeChatId: active });
 }
 
 describe('navigateAfterSnooze', () => {

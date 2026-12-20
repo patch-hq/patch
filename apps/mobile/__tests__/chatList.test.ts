@@ -12,7 +12,7 @@ import {
   type ListEntry,
   type ListInput,
 } from '../src/lib/chatList';
-import { useChatStore } from '../src/stores/chatStore';
+import { useChatStore } from '@patch/client';
 
 type HydrateRow = Parameters<ReturnType<typeof useChatStore.getState>['hydrate']>[0][number];
 

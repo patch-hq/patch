@@ -16,7 +16,7 @@ import {
   actSync,
 } from './testUtils/render';
 import ChatsScreen from '../app/(tabs)/chats';
-import { useChatStore } from '../src/stores/chatStore';
+import { type ChatRow, useChatStore } from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
 import { useTasksStore, __resetTasksTimers, TICK_UNDO_MS } from '../src/stores/tasksStore';
 import { usePresenceStore } from '../src/stores/presenceStore';
@@ -25,7 +25,6 @@ import { __clearAllMmkv } from './stubs/mmkv';
 import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import { seedSettings } from './testUtils/settingsFixtures';
 import { getSectionOpen } from '../src/lib/sectionCollapse';
-import type { ChatRow } from '../src/stores/types';
 
 vi.mock('../src/lib/voiceNote', () => ({
   startVoiceNote: vi.fn(),

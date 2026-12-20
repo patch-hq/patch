@@ -7,8 +7,8 @@
 import { RESTART_WINDOW_MS, WIRE_PROTOCOL_VERSION } from '@patch/wire';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { AppState, __emitAppStateChange } from 'react-native';
-import type { Connection } from '@patch/client';
 import { HEARTBEAT_INTERVAL_MS, STORE_BATCH_MS, TOO_OLD_RETRY_MS } from '@patch/client';
+import { useActiveChatStore } from '../src/stores/activeChatStore';
 import { DISCONNECT_GRACE_MS, SERVER_LOST_MS } from '../src/connection/outage';
 import { getWs, resetWs } from '../src/api/ws';
 import { createMobileConnection } from '../src/connection';
@@ -16,7 +16,7 @@ import { saveCredential, clearCredential } from '../src/lib/credential';
 import { useSettingsStore } from '../src/stores/settingsStore';
 import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import { usePresenceStore } from '../src/stores/presenceStore';
-import { useChatStore } from '../src/stores/chatStore';
+import { type Connection, useChatStore } from '@patch/client';
 import { useBrowserHandoffStore } from '../src/stores/browserHandoffStore';
 import { useFolderStore } from '../src/stores/folderStore';
 import { useMemoriesStore } from '../src/stores/memoriesStore';
@@ -37,6 +37,8 @@ beforeEach(() => {
   vi.useFakeTimers();
   saveCredential('a.b.c');
   useChatStore.getState()._reset();
+  useChatStore.getState().show('c1');
+  useActiveChatStore.setState({ activeChatId: null });
   useFolderStore.setState({ folders: [] });
   useVoiceStore.setState({ incomingCall: null });
   useUiStore.setState({ errors: [], conditions: [] });
@@ -186,7 +188,7 @@ describe('connect() / openOnce()', () => {
     // chat in neither the roster cache nor the unanswered GET /api/chats.
     // Following it is what adds it to the server's per-connection watch list,
     // which gates every live chat.message / tool call / permission prompt.
-    useChatStore.getState().setActiveChat('c_push');
+    useActiveChatStore.getState().setActiveChat('c_push');
     const ws = getWs();
     ws.connect();
     const sock = FakeWebSocket.last();
@@ -196,7 +198,7 @@ describe('connect() / openOnce()', () => {
   });
 
   it('a history ask the detail screen made while the socket was closed is not sent; the feed covers it', () => {
-    useChatStore.getState().setActiveChat('c_push');
+    useActiveChatStore.getState().setActiveChat('c_push');
     const ws = getWs();
     ws.connect();
     const sock = FakeWebSocket.last();
@@ -208,7 +210,7 @@ describe('connect() / openOnce()', () => {
   });
 
   it('re-follows the open chat on the NEXT connection, from the span it holds', () => {
-    useChatStore.getState().setActiveChat('c_push');
+    useActiveChatStore.getState().setActiveChat('c_push');
     const ws = getWs();
     ws.connect();
     FakeWebSocket.last().emitOpen();
@@ -223,7 +225,7 @@ describe('connect() / openOnce()', () => {
   });
 
   it('entries that arrive live before a chat is read are not held: the next connection follows it from the start', () => {
-    useChatStore.getState().setActiveChat('c_push');
+    useActiveChatStore.getState().setActiveChat('c_push');
     const ws = getWs();
     ws.connect();
     FakeWebSocket.last().emitOpen();
@@ -282,7 +284,7 @@ describe('foreground catch-up of the open chat', () => {
     // the socket still reporting OPEN. The first ask is still outstanding, so a
     // plain re-ask would be swallowed and the replies that went missing would
     // stay missing until the chat was reopened.
-    useChatStore.getState().setActiveChat('c_fg');
+    useActiveChatStore.getState().setActiveChat('c_fg');
     const ws = connectAndOpen();
     ws.history.restore('c_fg', { first: 1, last: 4, atStart: true });
     const sock = FakeWebSocket.last();
@@ -991,6 +993,7 @@ describe('message dispatch', () => {
   });
 
   it('a burst of chat events commits ONCE, in arrival order', () => {
+    useChatStore.getState().show('burst');
     const sock = open();
     let commits = 0;
     const unsub = useChatStore.subscribe(() => {

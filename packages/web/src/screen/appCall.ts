@@ -14,7 +14,7 @@ import {
 } from '@patch/wire/screen-call';
 import { formatCallCost } from '@patch/wire/audio';
 import { lineStatusText } from '@patch/wire/call-line';
-import { useChatStore } from '../stores/chatStore.js';
+import { useChatStore } from '@patch/client';
 import { useVoiceStore, type VoiceCallState } from '../stores/voiceStore.js';
 import { deriveChatTitle } from '../lib/chatTitle.js';
 import {

@@ -26,13 +26,12 @@ import {
   hasText,
 } from './testUtils/render';
 import Share from '../app/share';
-import { useChatStore } from '../src/stores/chatStore';
+import { type ChatRow, useChatStore } from '@patch/client';
 import { useShareStore } from '../src/stores/shareStore';
 import { useComposerAttachmentStore } from '../src/stores/composerAttachmentStore';
 import { getComposerDraft, clearComposerDraft, setComposerDraft } from '../src/lib/composerDraft';
 import { useNewChatDraftStore } from '../src/stores/newChatDraftStore';
 import { routerMock, __resetRouterMock } from './stubs/expo-router';
-import type { ChatRow } from '../src/stores/types';
 
 function row(partial: Partial<ChatRow> & { chatId: string }): ChatRow {
   return {

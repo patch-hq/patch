@@ -14,7 +14,7 @@ import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import { ArrowLeft, Monitor, Plus, Smartphone } from 'lucide-react-native';
 import { api, type PadLibrary } from '../../src/api/rest';
 import { apiUrl } from '../../src/config';
-import { useRosterRows } from '../../src/stores/chatStore';
+import { useRosterRows } from '../../src/stores/rosterIndex';
 import { useGoBack } from '../../src/lib/goBack';
 import { OptionPicker } from '../../src/components/OptionPicker';
 import {

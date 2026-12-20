@@ -6,7 +6,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { errorCopy } from '@patch/wire';
 import type { WebhookAccess } from '@patch/wire/jobs';
 import { api } from '../../api/rest.js';
-import { useChatStore } from '../../stores/chatStore.js';
+import { useChatRows } from '@patch/client';
 import { useUiStore } from '../../stores/uiStore.js';
 import { describeApiError } from '../jobs/editor/describeApiError.js';
 import { PageHead } from './PageHead.js';
@@ -17,7 +17,7 @@ const MODES = ['Any chat', 'Chats I allow'] as const;
 export function AccessTab(): JSX.Element {
   const qc = useQueryClient();
   const pushError = useUiStore((s) => s.pushError);
-  const chats = useChatStore((s) => s.chats);
+  const chats = useChatRows();
   const { data, error } = useQuery({
     queryKey: ['webhook-access'],
     queryFn: () => api.getWebhookAccess(),

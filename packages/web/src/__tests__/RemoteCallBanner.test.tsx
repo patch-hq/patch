@@ -5,7 +5,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { RemoteCallBanner } from '../components/RemoteCallBanner.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { useChatStore } from '@patch/client';
 import { callCommands } from '../lib/callCommands.js';
 import { api } from '../api/rest.js';
 import { SPECIAL_THREAD_IDS } from '@patch/wire';

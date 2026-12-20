@@ -9,7 +9,7 @@ import { deriveBadge } from '@patch/wire';
 // and nobody noticed.
 
 import { describe, expect, it } from 'vitest';
-import { type ChatRow } from '../stores/types.js';
+import { type ChatRow } from '@patch/client';
 import { matchesStateFilter, needsAttention } from '../lib/chatGroups.js';
 
 function row(over: Partial<ChatRow> = {}): ChatRow {

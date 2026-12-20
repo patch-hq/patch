@@ -3,7 +3,7 @@
 // time. These pin the boundary and the one-clock-per-surface consequence.
 
 import { describe, it, expect } from 'vitest';
-import { isSnoozed } from '../stores/types.js';
+import { isSnoozed } from '@patch/client';
 
 const T0 = 1_700_000_000_000;
 

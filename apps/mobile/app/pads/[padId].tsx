@@ -26,7 +26,7 @@ import { ArrowLeft, MessageSquare, Trash2 } from 'lucide-react-native';
 import { api, type PadView } from '../../src/api/rest';
 import { apiUrl } from '../../src/config';
 import { isRelayed } from '../../src/lib/servedFile';
-import { useChatStore } from '../../src/stores/chatStore';
+import { useChatStore } from '@patch/client';
 import { useUiStore } from '../../src/stores/uiStore';
 import { useGoBack } from '../../src/lib/goBack';
 import { QuickMessageBox } from '../../src/components/QuickMessageBox';

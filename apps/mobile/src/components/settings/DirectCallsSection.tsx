@@ -7,6 +7,7 @@
 // shared engine-description renderer.
 
 import React from 'react';
+import { useActiveChatStore } from '../../stores/activeChatStore';
 import { Text, View } from 'react-native';
 import {
   DIRECT_TTS_ENGINES,
@@ -61,7 +62,7 @@ import {
 import type { AccountPreferences, LinkedDevice } from '../../api/rest';
 import { space, typography, useTheme } from '../../lib/theme';
 import { OptionPicker } from '../OptionPicker';
-import { useChatStore } from '../../stores/chatStore';
+import { useChatStore } from '@patch/client';
 import { patchShared } from './sharedWrite';
 import { Chips, Disclosure, Muted, PickerLine, SettingsButton, ToggleRow } from './ui';
 import { Row } from '../ui/Row';
@@ -175,10 +176,8 @@ function ProviderRefresh({
 /** The Agent row: the chat's own agent. Its model is set per chat, so it is shown for the chat open, if any. */
 function AgentRow(): React.ReactElement {
   const colors = useTheme();
-  const model = useChatStore((s) => {
-    const id = s.activeChatId;
-    return id === null ? null : (s.chats[id]?.model ?? null);
-  });
+  const id = useActiveChatStore((s) => s.activeChatId);
+  const model = useChatStore((s) => (id === null ? null : (s.chats[id]?.model ?? null)));
   return (
     <Row title={CALL_ROW.agent} testID="direct-agent-row" stack>
       <Text testID="direct-agent" style={{ ...typography.meta, color: colors.ink3 }}>

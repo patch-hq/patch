@@ -4,13 +4,14 @@
 
 import { describe, it, expect, beforeEach } from 'vitest';
 import { rowsStateOf } from '@patch/wire/rows';
-import { useChatStore } from '../src/stores/chatStore';
+import { useChatStore } from '@patch/client';
 
 const tl = () => useChatStore.getState().timelines['c1'] ?? [];
 const ends = () => rowsStateOf(tl()).turnEnds;
 
 beforeEach(() => {
   useChatStore.getState()._reset();
+  useChatStore.getState().show('c1');
   const s = useChatStore.getState();
   s.applyEvent({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '~/p' });
   s.applyEvent({ type: 'chat.message', chatId: 'c1', seq: 1, role: 'user', content: 'refactor' });

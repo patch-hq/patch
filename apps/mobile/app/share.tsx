@@ -17,7 +17,7 @@ import React from 'react';
 import { FlatList, Image, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { ChevronLeft, FileText, MessageCirclePlus, Search } from 'lucide-react-native';
-import { useRosterRows } from '../src/stores/chatStore';
+import { useRosterRows } from '../src/stores/rosterIndex';
 import { useShareStore } from '../src/stores/shareStore';
 import {
   handShareToComposer,
@@ -28,7 +28,7 @@ import { filterChats } from '../src/lib/chatFilter';
 import { useNewChatDraftStore } from '../src/stores/newChatDraftStore';
 import { deriveChatTitle } from '../src/lib/labels';
 import { fonts, radii, space, textMin, typography, useTheme } from '../src/lib/theme';
-import type { ChatRow } from '../src/stores/types';
+import { type ChatRow } from '@patch/client';
 
 export default function Share(): React.ReactElement | null {
   const router = useRouter();

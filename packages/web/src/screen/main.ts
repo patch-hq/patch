@@ -7,8 +7,6 @@
 // (views.ts); this module decides which one shows and what its buttons do.
 
 import './screen.css';
-// The chat store first: it and the chat grouping import each other, and only this order initialises them.
-import '../stores/chatStore.js';
 import { emptyLayout } from '../model/workspace.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { DeviceControlOutbound } from '@patch/wire/device-control';
@@ -46,7 +44,7 @@ import { reportCallToApp } from './appCall.js';
 import { reloadWhenStale } from './liveUpdate.js';
 import { sendDictation, startDictation, type Dictation } from './dictation.js';
 import { getActiveWs } from '../api/ws.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { useChatStore } from '@patch/client';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { useFeatureSetupStore } from '../stores/featureSetupStore.js';

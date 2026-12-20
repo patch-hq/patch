@@ -5,10 +5,11 @@
 // onPanResponderGrant/Move/Release directly with synthetic native-touch
 // events — no real gesture recognizer involved.
 
+import { useActiveChatStore } from '../src/stores/activeChatStore';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderRN, findHost, findAllHost, actSync } from './testUtils/render';
-import { useChatStore } from '../src/stores/chatStore';
+import { useChatStore } from '@patch/client';
 import { usePresenceStore } from '../src/stores/presenceStore';
 import { __setLocalSearchParams } from './stubs/expo-router';
 import { __lastCopiedImage, __resetClipboard } from './stubs/expo-clipboard';
@@ -35,6 +36,7 @@ let ChatDetailScreen: React.ComponentType;
 beforeEach(async () => {
   vi.clearAllMocks();
   useChatStore.getState()._reset();
+  useChatStore.getState().show('c1');
   usePresenceStore.getState().setConnection('connected');
   usePresenceStore.getState().setHost('online');
   const mod = await import('../app/chats/[chatId]');
@@ -60,6 +62,7 @@ beforeEach(async () => {
     attachments: [{ id: 'a1', name: 'x.png', mimeType: 'image/png', kind: 'image' }],
   });
   __setLocalSearchParams({ chatId: 'c1' });
+  useActiveChatStore.getState().setActiveChat('c1');
 });
 
 function openViewer(root: ReturnType<typeof renderRN>['root']): void {

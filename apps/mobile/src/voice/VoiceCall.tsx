@@ -11,7 +11,7 @@ import { ArrowLeft } from 'lucide-react-native';
 import { useGoBack } from '../lib/goBack';
 import { deriveChatTitle } from '../lib/labels';
 import { space, TAP_TARGET, typography, useTheme } from '../lib/theme';
-import { useChatStore } from '../stores/chatStore';
+import { useChatStore } from '@patch/client';
 import { useHostNames } from '../stores/presenceStore';
 import { useVoiceStore } from '../stores/voiceStore';
 import { baselineOf, callWords } from './callWords';
@@ -22,6 +22,7 @@ export function VoiceCall(): React.ReactElement {
   const colors = useTheme();
   const goBack = useGoBack('/voice');
   const { chatId } = useLocalSearchParams<{ chatId: string }>();
+  React.useEffect(() => useChatStore.getState().show(chatId), [chatId]);
   const row = useChatStore((s) => s.chats[chatId]);
   const timeline = useChatStore((s) => s.timelines[chatId]);
   const hostNames = useHostNames();

@@ -10,10 +10,9 @@ import type { JSX } from 'react';
 import { Bell } from 'lucide-react';
 import { describeReminderEvery, errorCopy } from '@patch/wire';
 import { CloseIcon } from './icons.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { type ChatRow, useChatStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { api } from '../api/rest.js';
-import type { ChatRow } from '../stores/types.js';
 
 export function ReminderBanner({ row }: { row: ChatRow }): JSX.Element | null {
   const setReminder = useChatStore((s) => s.setReminder);

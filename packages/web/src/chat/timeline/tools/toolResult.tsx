@@ -1,7 +1,7 @@
 import type { JSX } from 'react';
 import { useCallback, useContext, useEffect, useState } from 'react';
 import { toolSource } from '@patch/wire';
-import type { ChatEventEntry } from '../../../stores/chatStore.js';
+import { type ChatEventEntry } from '@patch/client';
 import { toolCallSummary } from '@patch/wire/rows';
 import { ToolDisclosure } from '../../../components/ToolDisclosure.js';
 import { chatNameOf } from '../timelineShared.js';

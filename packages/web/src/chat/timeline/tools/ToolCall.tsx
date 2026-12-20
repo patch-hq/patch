@@ -1,7 +1,6 @@
 import type { JSX } from 'react';
 import { labelForRun, toolSource, turnStartOf } from '@patch/wire';
-import { useChatStore } from '../../../stores/chatStore.js';
-import type { ChatEventEntry } from '../../../stores/chatStore.js';
+import { type ChatEventEntry, useChatStore } from '@patch/client';
 import { failureText, toolCallSummary } from '@patch/wire/rows';
 import {
   ToolDisclosure,

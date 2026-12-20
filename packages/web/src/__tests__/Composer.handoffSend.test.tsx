@@ -7,7 +7,7 @@ import { render, screen, cleanup, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { Composer } from '../components/Composer.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { useChatStore } from '@patch/client';
 import { clearHosts, reportAccount } from './presenceHelpers.js';
 
 function mount(chatStatus: Record<string, unknown>, text: string): HTMLElement {

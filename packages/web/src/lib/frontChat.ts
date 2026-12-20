@@ -11,7 +11,7 @@
 // browser has no shell to report to.
 import { useEffect } from 'react';
 import { useFocusedChatId } from '../stores/layoutStore.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { useChatStore } from '@patch/client';
 import { deriveChatTitle } from './chatTitle.js';
 import { getDesktopBridge } from './desktopBridge.js';
 

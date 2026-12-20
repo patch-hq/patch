@@ -4,7 +4,7 @@
 import { formatWhen } from '../lib/formatDateTime.js';
 import type { JSX } from 'react';
 import { chatStatusLabel, deriveBadge, type DisplayBadge, type PendingWake } from '@patch/wire';
-import type { ChatRow } from '../stores/types.js';
+import { type ChatRow } from '@patch/client';
 import { StatusBadge } from './StatusBadge.js';
 
 export function ChatStatusBadge({

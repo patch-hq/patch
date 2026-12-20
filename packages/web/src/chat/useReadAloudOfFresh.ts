@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { loggedOf } from '@patch/wire/rows';
-import type { ChatEventEntry } from '../stores/chatStore.js';
+import { type ChatEventEntry } from '@patch/client';
 import { useReadAloud } from '../lib/readAloud.js';
 import { callUpOnChat, useVoiceStore } from '../stores/voiceStore.js';
 

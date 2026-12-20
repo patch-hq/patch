@@ -14,7 +14,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, cleanup, act, fireEvent } from '@testing-library/react';
 import { MemoryRouter, Routes, Route, useNavigate } from 'react-router-dom';
 import { RoutedChat as ChatRoute } from './helpers/routedChat.js';
-import { useChatStore, type ChatEventEntry } from '../stores/chatStore.js';
+import { type ChatEventEntry, chatPlatform, useChatStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { setActiveWs } from '../api/ws.js';
@@ -93,6 +93,7 @@ function composer(): HTMLElement {
 
 describe('ChatRoute — composer focus on chat open', () => {
   beforeEach(() => {
+    vi.spyOn(chatPlatform(), 'isShown').mockReturnValue(true);
     useChatStore.getState()._reset();
     useUiStore.getState().clearToasts();
     useUiStore.setState({ pendingDiffByChat: {} });

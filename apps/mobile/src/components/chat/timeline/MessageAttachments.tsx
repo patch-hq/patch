@@ -1,7 +1,7 @@
 import React from 'react';
 import type { AttachmentRef } from '@patch/wire';
 import { FileText } from 'lucide-react-native';
-import type { LocalAttachment } from '../../../stores/chatStore';
+import { type LocalAttachment } from '@patch/client';
 import { Pressable, Text, View } from 'react-native';
 import { ServedImage } from './FileCards';
 import { ZoomableImageViewer } from './ZoomableImageViewer';
@@ -31,10 +31,10 @@ export function MessageAttachments({
   return (
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs, marginTop: space.xs }}>
       {attachments.map((att: AttachmentRef | LocalAttachment, i) => {
-        const ref = 'uri' in att ? refs?.[i] : att;
+        const ref = 'id' in att ? att : refs?.[i];
         const itemKey = `${i}-${att.name}`;
         if (att.kind === 'image') {
-          const url = 'uri' in att ? att.uri : served(att);
+          const url = 'id' in att ? served(att) : att.uri!;
           return (
             <Pressable
               key={itemKey}

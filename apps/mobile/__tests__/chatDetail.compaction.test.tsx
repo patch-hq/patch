@@ -1,9 +1,10 @@
 // A compaction boundary is one quiet line in the shared rows, on mobile as on web.
 
+import { useActiveChatStore } from '../src/stores/activeChatStore';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderRN, findHost, byTestId } from './testUtils/render';
-import { useChatStore } from '../src/stores/chatStore';
+import { useChatStore } from '@patch/client';
 import { usePresenceStore } from '../src/stores/presenceStore';
 import { __setLocalSearchParams } from './stubs/expo-router';
 
@@ -31,7 +32,9 @@ beforeEach(async () => {
   usePresenceStore.getState().setHost('online');
   ChatDetailScreen = (await import('../app/chats/[chatId]')).default;
   __setLocalSearchParams({ chatId: 'c1' });
+  useActiveChatStore.getState().setActiveChat('c1');
   useChatStore.getState()._reset();
+  useChatStore.getState().show('c1');
   useChatStore.getState().hydrate([
     {
       chatId: 'c1',

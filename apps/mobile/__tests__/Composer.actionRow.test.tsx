@@ -33,7 +33,7 @@ import {
 import type { DictationHandle, DictationOutcome } from '../src/lib/dictation';
 import * as dictationModule from '../src/lib/dictation';
 import { usePresenceStore } from '../src/stores/presenceStore';
-import { useChatStore } from '../src/stores/chatStore';
+import { useChatStore, useModelSwitchStore } from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
 import { useSettingsStore } from '../src/stores/settingsStore';
 import { captureSends } from './testUtils/outbox';
@@ -65,7 +65,6 @@ vi.mock('../src/api/ws', () => ({ getWs: () => wsMock }));
 
 import { useComposerDraftStore } from '../src/lib/composerDraft';
 import { CONFIRM_TIMEOUT_MS, SEND_CONFIRM_TIMEOUT_MS } from '@patch/wire/pending-confirm';
-import { useModelSwitchStore } from '@patch/client';
 import { Composer } from '../src/components/Composer';
 import { useDictationSessionStore } from '../src/lib/dictationSession';
 import { __getLastAlert, __clearLastAlert } from './stubs/react-native';

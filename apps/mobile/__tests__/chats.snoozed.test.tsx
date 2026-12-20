@@ -19,7 +19,7 @@ import {
 } from './testUtils/render';
 import ChatsScreen from '../app/(tabs)/chats';
 import LifecycleScreen from '../app/lifecycle/[kind]';
-import { useChatStore } from '../src/stores/chatStore';
+import { useChatStore } from '@patch/client';
 import { usePresenceStore } from '../src/stores/presenceStore';
 import { __resetRouterMock, __setLocalSearchParams } from './stubs/expo-router';
 import { __clearAllMmkv } from './stubs/mmkv';

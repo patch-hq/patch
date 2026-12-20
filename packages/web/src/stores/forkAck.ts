@@ -1,5 +1,5 @@
 import { entriesOf, isLogged, rowsStateOf } from '@patch/wire/rows';
-import { useChatStore } from './chatStore.js';
+import { useChatStore } from '@patch/client';
 
 const FORK_ACK_TIMEOUT_MS = 15_000;
 

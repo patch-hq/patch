@@ -25,8 +25,8 @@ import {
   touchRows,
 } from './testUtils/render';
 import { ChatRowItem, useSettledPreview } from '../src/components/ChatRow';
-import type { ChatRow as ChatRowT } from '../src/stores/types';
-import { useChatStore } from '../src/stores/chatStore';
+import { type ChatRow as ChatRowT, useChatStore } from '@patch/client';
+import { useActiveChatStore } from '../src/stores/activeChatStore';
 import { routerMock, __resetRouterMock } from './stubs/expo-router';
 import {
   unsnoozeChat,
@@ -73,7 +73,7 @@ function makeRow(overrides: Partial<ChatRowT> = {}): ChatRowT {
     pinnedAt: null,
     lastUpdated: 100,
     readSeq: 200, // > lastSeq → 'read' badge by default
-    preview: 'Sounds good, see you then',
+    lastReply: 'Sounds good, see you then',
     pendingPermissions: [],
     lastSeq: 1,
     lastMessageSeq: 1,
@@ -82,7 +82,7 @@ function makeRow(overrides: Partial<ChatRowT> = {}): ChatRowT {
 }
 
 beforeEach(() => {
-  useChatStore.setState({ activeChatId: null });
+  useActiveChatStore.setState({ activeChatId: null });
   __resetRouterMock();
   vi.mocked(showChatLongPressSheet).mockClear();
   vi.mocked(showChatSnoozeSheet).mockClear();
@@ -139,7 +139,7 @@ describe('ChatRowItem — navigation', () => {
 
 describe('ChatRowItem — active-row highlight', () => {
   it('is NOT highlighted when a different chat is active', () => {
-    useChatStore.setState({ activeChatId: 'some-other-chat' });
+    useActiveChatStore.setState({ activeChatId: 'some-other-chat' });
     const row = makeRow();
     const r = renderRN(show(row));
     // The row's own styled surface is the Animated.View the swipe gesture
@@ -149,12 +149,12 @@ describe('ChatRowItem — active-row highlight', () => {
   });
 
   it('IS highlighted (accentTint bg) when this row is the active chat', () => {
-    useChatStore.setState({ activeChatId: null });
+    useActiveChatStore.setState({ activeChatId: null });
     const inactive = renderRN(show(makeRow()));
     const inactiveStyle = findHost(inactive.root, byTestId('chat-row-surface')).props.style;
     expect(inactiveStyle.backgroundColor).toBe(lightColors.paperRaised);
 
-    useChatStore.setState({ activeChatId: 'chat-1' });
+    useActiveChatStore.setState({ activeChatId: 'chat-1' });
     const active = renderRN(show(makeRow()));
     const activeStyle = findHost(active.root, byTestId('chat-row-surface')).props.style;
     expect(activeStyle.backgroundColor).toBe(lightColors.accentTint);
@@ -226,10 +226,10 @@ describe('useSettledPreview — settles instead of flickering through history', 
         const shown = useSettledPreview(row);
         return React.createElement('Text', null, shown);
       }
-      const r = renderRN(<Probe row={makeRow({ preview: 'first' })} />);
+      const r = renderRN(<Probe row={makeRow({ lastReply: 'first' })} />);
       expect((r.toJSON() as { children: string[] }).children[0]).toBe('first');
 
-      update(r, <Probe row={makeRow({ preview: 'second' })} />);
+      update(r, <Probe row={makeRow({ lastReply: 'second' })} />);
       // Immediately after the update the OLD value must still show.
       expect((r.toJSON() as { children: string[] }).children[0]).toBe('first');
 
@@ -249,10 +249,10 @@ describe('useSettledPreview — settles instead of flickering through history', 
         const shown = useSettledPreview(row);
         return React.createElement('Text', null, shown);
       }
-      const r = renderRN(<Probe row={makeRow({ preview: 'a' })} />);
-      update(r, <Probe row={makeRow({ preview: 'b' })} />);
+      const r = renderRN(<Probe row={makeRow({ lastReply: 'a' })} />);
+      update(r, <Probe row={makeRow({ lastReply: 'b' })} />);
       vi.advanceTimersByTime(100); // not yet settled
-      update(r, <Probe row={makeRow({ preview: 'c' })} />); // re-targets + cancels 'b's timer
+      update(r, <Probe row={makeRow({ lastReply: 'c' })} />); // re-targets + cancels 'b's timer
       await actAsync(async () => {
         vi.advanceTimersByTime(250);
       });

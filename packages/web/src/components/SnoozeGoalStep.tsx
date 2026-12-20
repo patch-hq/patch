@@ -6,7 +6,7 @@ import { errorCopy, snoozeWithGoal } from '@patch/wire';
 import { api } from '../api/rest.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { chatName, snoozeDeps } from '../lib/snoozeApply.js';
-import type { ChatRow } from '../stores/types.js';
+import { type ChatRow } from '@patch/client';
 import { GoalEditorForm } from './goal/GoalEditorForm.js';
 
 export function SnoozeGoalStep({

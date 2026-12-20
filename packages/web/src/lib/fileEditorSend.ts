@@ -4,11 +4,10 @@
 // `FileEditorTab` is its own instance (one per open file), so the logic moves
 // here to stay in exactly one place rather than copy-pasted per tab.
 
-import { useChatStore } from '../stores/chatStore.js';
+import { type Connection, useChatStore } from '@patch/client';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { permissionDeliveryTracker } from './permissionDeliveryTracker.js';
-import type { Connection } from '@patch/client';
 import { errorCopy } from '@patch/wire';
 
 export type FileEditorEvent =

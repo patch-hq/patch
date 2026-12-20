@@ -15,9 +15,8 @@ import { errorCopy, isTransientChatError, type AttachmentRef, type WireEvent } f
 import { api } from '../api/rest';
 import { getWs } from '../api/ws';
 import { apiUrl } from '../config';
-import { useChatStore, type ChatEventEntry } from '../stores/chatStore';
+import { type ChatEventEntry, useChatStore, useToolsStore } from '@patch/client';
 import { takeAttachmentUpload, waitForAttachmentUpload } from '../stores/composerAttachmentStore';
-import { useToolsStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore';
 import { store } from './credential';
 import { downscaleImage } from './imageResize';
@@ -110,10 +109,11 @@ function echo(entry: OutboxEntry): void {
   const shown = chats.timelines[entry.chatId]?.some((e) => e.localId === entry.localId);
   if (!shown) {
     const resolved = entry.files.every((f) => f.ref);
-    chats.appendLocalUserMessage(
+    chats.addLocalMessage(
       entry.chatId,
       entry.text,
       entry.localId,
+      undefined,
       resolved ? entry.files.map((f) => f.ref!) : undefined,
       resolved
         ? undefined

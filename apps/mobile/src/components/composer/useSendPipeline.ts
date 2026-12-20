@@ -6,7 +6,6 @@ import type { HookRunResult } from '@patch/wire/hooks';
 import { SEND_CONFIRM_TIMEOUT_MS } from '@patch/wire/pending-confirm';
 import { api } from '../../api/rest';
 import { getWs } from '../../api/ws';
-import { markDictatedSend, usePendingConfirm } from '@patch/client';
 import { checkHeld } from '../../lib/hookGate';
 import { enablePushNotifications } from '../../lib/push';
 import { outbox, sendMessage } from '../../lib/outbox';
@@ -15,9 +14,14 @@ import { runSlashCommand } from '../../lib/slashCommands';
 import { useNow } from '../CallParts';
 import { accountsOutage } from '../../lib/usage';
 import type { PendingAttachment } from '../../stores/composerAttachmentStore';
-import { useChatStore } from '../../stores/chatStore';
+import {
+  type ChatRow,
+  isRunning,
+  markDictatedSend,
+  useChatStore,
+  usePendingConfirm,
+} from '@patch/client';
 import { usePresenceStore } from '../../stores/presenceStore';
-import { isRunning, type ChatRow } from '../../stores/types';
 import { useUiStore } from '../../stores/uiStore';
 import { writeGoal } from '../../lib/chatMeta';
 import { showGoalEditor } from '../goal/GoalEditorSheet';

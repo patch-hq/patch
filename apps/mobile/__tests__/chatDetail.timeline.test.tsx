@@ -4,6 +4,7 @@
 // collapsible tool_call + inline diff, tool_result, permission-request
 // (approve/allow-session/deny), and the working (typing-dots) indicator.
 
+import { useActiveChatStore } from '../src/stores/activeChatStore';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
@@ -20,7 +21,7 @@ import {
   textOf,
 } from './testUtils/render';
 import { useComposerAttachmentStore } from '../src/stores/composerAttachmentStore';
-import { useChatStore } from '../src/stores/chatStore';
+import { useChatStore } from '@patch/client';
 import { usePresenceStore } from '../src/stores/presenceStore';
 import { outbox } from '../src/lib/outbox';
 import { __getLinkingOpenedUrls, __resetLinkingOpenedUrls } from './stubs/react-native';
@@ -68,6 +69,7 @@ beforeEach(async () => {
   vi.clearAllMocks();
   __resetLinkingOpenedUrls();
   useChatStore.getState()._reset();
+  useChatStore.getState().show('c1');
   usePresenceStore.getState().setConnection('connected');
   usePresenceStore.getState().setHost('online');
   const mod = await import('../app/chats/[chatId]');
@@ -85,6 +87,7 @@ beforeEach(async () => {
     },
   ]);
   __setLocalSearchParams({ chatId: 'c1' });
+  useActiveChatStore.getState().setActiveChat('c1');
 });
 
 describe('message bubbles', () => {
@@ -320,7 +323,7 @@ describe('Claude Code synthetic reply line', () => {
       content: 'real reply',
     });
     useChatStore.getState().applyEvent(ev);
-    expect(useChatStore.getState().chats['c1']?.preview).toBe('real reply');
+    expect(useChatStore.getState().chats['c1']?.lastReply).toBe('real reply');
   });
 });
 
@@ -534,7 +537,7 @@ describe('copying message text (spec/15 § Chat detail — Copying message text)
 
 describe('delivery status (spec/12 § Guaranteed input delivery)', () => {
   it('shows "Sending…" while pending and the host is online', () => {
-    useChatStore.getState().appendLocalUserMessage('c1', 'hi', 'L1');
+    useChatStore.getState().addLocalMessage('c1', 'hi', 'L1');
     const r = renderRN(<ChatDetailScreen />);
     expect(findHost(r.root, byTestId('delivery-pending'))).toBeDefined();
     expect(hasText(r.root, 'Sending…')).toBe(true);
@@ -556,7 +559,7 @@ describe('delivery status (spec/12 § Guaranteed input delivery)', () => {
         since: 1,
       },
     } as never);
-    useChatStore.getState().appendLocalUserMessage('c1', 'hi', 'L1');
+    useChatStore.getState().addLocalMessage('c1', 'hi', 'L1');
     const r = renderRN(<ChatDetailScreen />);
     const icon = findHost(r.root, byTestId('delivery-pending-icon'));
     expect(findHost(icon, (i) => i.type === 'Icon').props['name']).toBe('Clock');
@@ -564,7 +567,7 @@ describe('delivery status (spec/12 § Guaranteed input delivery)', () => {
 
   it('ignores host presence: a presence-offline host with no away status still reads Sending…', () => {
     usePresenceStore.getState().setHost('offline');
-    useChatStore.getState().appendLocalUserMessage('c1', 'hi', 'L1');
+    useChatStore.getState().addLocalMessage('c1', 'hi', 'L1');
     const r = renderRN(<ChatDetailScreen />);
     expect(hasText(r.root, 'Sending…')).toBe(true);
   });
@@ -583,13 +586,13 @@ describe('delivery status (spec/12 § Guaranteed input delivery)', () => {
         since: 1,
       },
     } as never);
-    useChatStore.getState().appendLocalUserMessage('c1', 'hi', 'L1');
+    useChatStore.getState().addLocalMessage('c1', 'hi', 'L1');
     const r = renderRN(<ChatDetailScreen />);
     expect(hasText(r.root, 'Waiting')).toBe(true);
   });
 
   it('shows "Not delivered — tap to retry" when failed, and tapping retries', () => {
-    useChatStore.getState().appendLocalUserMessage('c1', 'hi', 'L1');
+    useChatStore.getState().addLocalMessage('c1', 'hi', 'L1');
     useChatStore.getState().failDelivery('c1', 'L1');
     const r = renderRN(<ChatDetailScreen />);
     const retrySpy = vi.spyOn(outbox, 'retry').mockImplementation(() => {});
@@ -600,7 +603,7 @@ describe('delivery status (spec/12 § Guaranteed input delivery)', () => {
   });
 
   it('shows neither line once delivery clears', () => {
-    useChatStore.getState().appendLocalUserMessage('c1', 'hi', 'L1');
+    useChatStore.getState().addLocalMessage('c1', 'hi', 'L1');
     useChatStore.getState().clearDelivery('c1', 'L1');
     const r = renderRN(<ChatDetailScreen />);
     expect(() => findHost(r.root, byTestId('delivery-pending'))).toThrow();
@@ -1363,7 +1366,7 @@ describe('working indicator', () => {
       chatStatus: { state: 'running', since: 0 },
       lastUpdated: 1,
     });
-    useChatStore.getState().appendLocalUserMessage('c1', 'hi', 'L1');
+    useChatStore.getState().addLocalMessage('c1', 'hi', 'L1');
     const r = renderRN(<ChatDetailScreen />);
     expect(hasText(r.root, 'Claude is working') || true).toBe(true);
     expect(
@@ -1379,7 +1382,7 @@ describe('working indicator', () => {
       chatStatus: { state: 'running', since: 0 },
       lastUpdated: 1,
     });
-    useChatStore.getState().appendLocalUserMessage('c1', 'hi', 'L1');
+    useChatStore.getState().addLocalMessage('c1', 'hi', 'L1');
     useChatStore.getState().applyEvent({
       type: 'chat.message',
       chatId: 'c1',
@@ -1403,6 +1406,7 @@ describe('working indicator', () => {
 
   it('does not show the working indicator when the row is not hydrated', () => {
     __setLocalSearchParams({ chatId: 'unknown' });
+    useActiveChatStore.getState().setActiveChat('unknown');
     const r = renderRN(<ChatDetailScreen />);
     expect(
       findAllHost(r.root, (i) => i.props['accessibilityLabel'] === 'Claude is working'),

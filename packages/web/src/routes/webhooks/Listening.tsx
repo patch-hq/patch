@@ -6,7 +6,7 @@ import { useQuery } from '@tanstack/react-query';
 import { api } from '../../api/rest.js';
 import { ContextMenu, type ContextMenuAnchor } from '../../components/ContextMenu.js';
 import { openRef } from '../../lib/open.js';
-import { useChatStore } from '../../stores/chatStore.js';
+import { useChatRows } from '@patch/client';
 import { useJobsQuery } from '../jobs/list/useJobsQuery.js';
 import { useGroupList, useWebhookWrite } from './hooks.js';
 
@@ -41,7 +41,7 @@ export function Listening({ on }: { on: ListeningOn }): JSX.Element {
     queryFn: () => api.listWebhookSubscriptions(),
   });
   const { groups } = useGroupList();
-  const chats = useChatStore((s) => s.chats);
+  const chats = useChatRows();
   const [menu, setMenu] = useState<{ row: Row; anchor: ContextMenuAnchor } | null>(null);
   const unsubscribe = useWebhookWrite('remove', (id: string) => api.unsubscribeWebhook(id));
   const groupName = (id: string | undefined): string | undefined =>

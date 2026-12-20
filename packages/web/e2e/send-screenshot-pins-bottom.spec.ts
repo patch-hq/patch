@@ -36,7 +36,7 @@ test('sending a message with a slow-loading screenshot ends flush with the botto
       .getState()
       .addLocalMessage('chat_scroll', 'look at this', 'local_shot', undefined, undefined, {
         localAttachments: [
-          { name: 'shot.png', kind: 'image', url: '/api/chats/chat_scroll/attachment/att1' },
+          { name: 'shot.png', kind: 'image', uri: '/api/chats/chat_scroll/attachment/att1' },
         ],
       });
     // The upload lands a beat later: the "Uploading" line goes, refs arrive.
@@ -100,7 +100,7 @@ test('a send while a ?seq= jump is still settling still ends flush with the bott
     const st = (window as any).__store.getState();
     st.addLocalMessage('chat_scroll', 'look at this', 'local_shot2', undefined, undefined, {
       localAttachments: [
-        { name: 'shot.png', kind: 'image', url: '/api/chats/chat_scroll/attachment/att2' },
+        { name: 'shot.png', kind: 'image', uri: '/api/chats/chat_scroll/attachment/att2' },
       ],
     });
   });

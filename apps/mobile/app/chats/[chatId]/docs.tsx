@@ -22,7 +22,7 @@ import {
 } from '../../../src/lib/docEditor';
 import { EMPTY_STATES } from '../../../src/lib/emptyStates';
 import { useGoBack } from '../../../src/lib/goBack';
-import { useChatStore } from '../../../src/stores/chatStore';
+import { useChatStore } from '@patch/client';
 import { space, textMin, typography, useTheme } from '../../../src/lib/theme';
 
 export default function ChatDocs(): React.ReactElement {

@@ -4,7 +4,7 @@
 
 import { errorCopy } from '@patch/wire';
 import type { HookRunResult } from '@patch/wire/hooks';
-import { useChatStore } from '../stores/chatStore';
+import { useChatStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore';
 import { adviseNotes, checkHooks } from './hookCheck';
 import { outbox } from './outbox';

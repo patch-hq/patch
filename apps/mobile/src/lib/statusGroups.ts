@@ -3,7 +3,7 @@
 // bucket and order chats identically (spec/15 § Chats tab → Grouping).
 
 import { deriveBadge } from '@patch/wire';
-import type { ChatRow } from '../stores/types';
+import { type ChatRow } from '@patch/client';
 import { matchesStateFilter } from './stateFilter';
 
 export type SidebarGrouping = 'project' | 'status' | 'tasks';

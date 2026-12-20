@@ -1,5 +1,5 @@
 import React from 'react';
-import type { ChatEventEntry } from '../../../stores/chatStore';
+import { type ChatEventEntry } from '@patch/client';
 import { type Href, useRouter } from 'expo-router';
 import { LayoutTemplate } from 'lucide-react-native';
 import { apiUrl } from '../../../config';

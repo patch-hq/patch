@@ -1,10 +1,11 @@
 // app/chats/[chatId].tsx — the call strip is pinned at the app shell
 // (CallStrip), so the chat itself carries no call panel or pill.
 
+import { useActiveChatStore } from '../src/stores/activeChatStore';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { actSync, byTestId, queryHost, renderRN } from './testUtils/render';
-import { useChatStore } from '../src/stores/chatStore';
+import { useChatStore } from '@patch/client';
 import { usePresenceStore } from '../src/stores/presenceStore';
 import { useVoiceStore } from '../src/stores/voiceStore';
 import { __setLocalSearchParams } from './stubs/expo-router';
@@ -34,6 +35,7 @@ const mounted: ReturnType<typeof renderRN>[] = [];
 
 beforeEach(async () => {
   useChatStore.getState()._reset();
+  useChatStore.getState().show('c1');
   usePresenceStore.getState().setConnection('connected');
   usePresenceStore.getState().setHost('online');
   useChatStore.getState().hydrate([
@@ -49,6 +51,7 @@ beforeEach(async () => {
     },
   ]);
   __setLocalSearchParams({ chatId: 'c1' });
+  useActiveChatStore.getState().setActiveChat('c1');
   useVoiceStore.setState({ activeSession: null, callError: null });
   const mod = await import('../app/chats/[chatId]');
   ChatDetailScreen = mod.default;

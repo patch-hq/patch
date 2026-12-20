@@ -15,7 +15,7 @@ import { ArrowUpRight } from 'lucide-react';
 import { Markdown } from './Markdown.js';
 import { OpenableButton } from './OpenableLink.js';
 import { api } from '../api/rest.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { useChatStore } from '@patch/client';
 
 export type AgentMessageDirection = 'sent' | 'from';
 

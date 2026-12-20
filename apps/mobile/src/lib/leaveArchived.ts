@@ -8,7 +8,7 @@
 
 import React from 'react';
 import { goBack, type BackRouter } from './goBack';
-import { useChatStore } from '../stores/chatStore';
+import { useChatStore } from '@patch/client';
 
 const leftByThisScreen = new Set<string>();
 

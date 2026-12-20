@@ -15,7 +15,7 @@ import { planChips } from '../../lib/chipFit.js';
 import { useRowWidths } from '../../lib/useRowWidths.js';
 import { findTab } from '../../model/select.js';
 import { useLayoutStore } from '../../stores/layoutStore.js';
-import type { ChatRow } from '../../stores/types.js';
+import { type ChatRow } from '@patch/client';
 import { ArtifactOpenButton } from '../ArtifactOpenButton.js';
 import { RunningPopover, type RunningScope } from './RunningPopover.js';
 import { ArtifactsPopover } from './ArtifactsPopover.js';

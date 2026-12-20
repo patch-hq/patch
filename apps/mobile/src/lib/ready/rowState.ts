@@ -1,5 +1,5 @@
 import { deriveBadge } from '@patch/wire';
-import type { ChatRow } from '../../stores/types';
+import { type ChatRow } from '@patch/client';
 
 export type ReadyState = 'ready' | 'waiting' | 'failed';
 

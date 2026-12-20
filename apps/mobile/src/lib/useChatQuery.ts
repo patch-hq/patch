@@ -10,8 +10,7 @@
 import React from 'react';
 import { canonicalQuery, errorCopy, whenReached, type ChatQuery } from '@patch/wire';
 import { api } from '../api/rest';
-import { mergeListRow, useChatStore } from '../stores/chatStore';
-import type { ChatRow } from '../stores/types';
+import { type ChatRow, mergeSnapshotRow, useChatStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore';
 import { toChatListRow } from './chatListRow';
 
@@ -56,7 +55,7 @@ async function fetchPage(query: ChatQuery, from: Loaded, cursor: string | null):
   });
   const rows = page.chats.map(
     (c): QueryRow => ({
-      chat: mergeListRow(undefined, toChatListRow(c)),
+      chat: mergeSnapshotRow(undefined, toChatListRow(c)),
       ...(c.archivedAt !== undefined ? { archivedAt: c.archivedAt } : {}),
       ...(c.deletedAt !== undefined ? { deletedAt: c.deletedAt } : {}),
       ...(c.createdAt !== undefined ? { createdAt: c.createdAt } : {}),

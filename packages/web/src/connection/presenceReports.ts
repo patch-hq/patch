@@ -1,7 +1,6 @@
 // What this surface tells the server about itself while connected: whether anyone is at it, what it can run
 // for a call, and a periodic re-read of the open chat's running turn.
 
-import type { Connection } from '@patch/client';
 import { visibleChatIds } from '../model/select.js';
 import { startSpeechEngineReports, type SpeechEngineReporter } from '../lib/direct/engineReport.js';
 import { getDesktopBridge } from '../lib/desktopBridge.js';
@@ -12,9 +11,8 @@ import {
   readInputReport,
   startIdleDetection,
 } from '../lib/inputPresence.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { type Connection, statusOf, useChatStore } from '@patch/client';
 import { useLayoutStore } from '../stores/layoutStore.js';
-import { statusOf } from '../stores/types.js';
 
 /**
  * How often the open chat is re-read from its cursor while its turn runs. A live detail event that never

@@ -8,9 +8,8 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { render, cleanup } from '@testing-library/react';
 import { SPECIAL_THREAD_IDS } from '@patch/wire';
 import { documentTitleFor, useDocumentTitleSync } from '../lib/documentTitle.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { type ChatRow, useChatStore } from '@patch/client';
 import { focusChat } from './helpers/focusChat.js';
-import type { ChatRow } from '../stores/types.js';
 
 function row(overrides: Partial<ChatRow> = {}): ChatRow {
   return {

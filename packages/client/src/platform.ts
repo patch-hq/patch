@@ -2,6 +2,7 @@
 // anything that reads storage at import (toolsStore), by importing its own clientPlatform first.
 
 import type { ErrorTitle, ToastCondition, WireEvent } from '@patch/wire';
+import type { ChatPlatform } from './chat/persistence.js';
 
 export interface KeyValueStorage {
   getString(key: string): string | undefined;
@@ -59,14 +60,23 @@ export interface PlatformAdapter {
   storage: KeyValueStorage;
   /** A server path (`/api/...`) as the address this surface reaches it at; read per call. */
   serverUrl(path: string): string;
+  chats: ChatPlatform;
   /** Set by `configureConnection` on surfaces that open the connection; the stores-only users leave it out. */
   connection?: ConnectionPlatform;
 }
 
 let adapter: PlatformAdapter | undefined;
+const waiting: Array<() => void> = [];
 
 export function configureClient(next: PlatformAdapter): void {
   adapter = next;
+  for (const run of waiting.splice(0)) run();
+}
+
+/** Run `run` once the surface has been configured: now if it already is. For state that reads the adapter as it starts. */
+export function whenConfigured(run: () => void): void {
+  if (adapter) run();
+  else waiting.push(run);
 }
 
 export function platform(): PlatformAdapter {

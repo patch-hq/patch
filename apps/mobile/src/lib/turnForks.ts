@@ -3,7 +3,7 @@
 
 import { errorCopy } from '@patch/wire';
 import { getWs } from '../api/ws';
-import { useChatStore } from '../stores/chatStore';
+import { useChatStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore';
 import { loggedOf } from '@patch/wire/rows';
 import { sendMessage } from './outbox';

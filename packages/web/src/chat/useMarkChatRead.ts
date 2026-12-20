@@ -1,6 +1,6 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { isUnread } from '@patch/wire';
-import { useChatStore } from '../stores/chatStore.js';
+import { useChatStore } from '@patch/client';
 import { setChatsRead } from '../lib/chatReadMarks.js';
 
 const onVisibility = (notify: () => void): (() => void) => {

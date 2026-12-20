@@ -7,5 +7,4 @@ export * from './liveness.js';
 export * from './reconnect.js';
 export * from './registry.js';
 export * from './signal.js';
-export * from './chatStream.js';
 export * from './directions.js';

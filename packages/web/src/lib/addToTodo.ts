@@ -8,7 +8,7 @@
 import type { AttachmentRef } from '@patch/wire';
 import { todoItemFrom } from '@patch/wire/todo-item';
 import { api } from '../api/rest.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { useChatStore } from '@patch/client';
 import { downscaleImageFile } from './imageResize.js';
 import type { OutgoingFile } from './outgoingAttachments.js';
 

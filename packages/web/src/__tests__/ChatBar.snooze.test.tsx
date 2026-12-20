@@ -7,14 +7,13 @@
 // and POSTed; failure reverts and toasts (NO FALLBACK). On a snoozed chat the row
 // is a direct Unsnooze.
 
-import { goalSetOf } from './goalFixtures.js';
+import { goalSetOf } from '@patch/client/testing';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import type { JSX } from 'react';
 import { render as rtlRender, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
 import { ChatBar } from '../components/ChatBar.js';
 import { SnoozeSheet } from '../components/SnoozeSheet.js';
-import type { ChatRow } from '../stores/types.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { type ChatRow, useChatStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { usePreferencesStore, DEFAULT_PREFERENCES } from '../stores/preferencesStore.js';
 import { useLayoutStore } from '../stores/layoutStore.js';

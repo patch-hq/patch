@@ -9,7 +9,7 @@ import { SPECIAL_THREAD_IDS, modelHasCapability, errorCopy, stopWarning } from '
 import { ContinuationDivider } from '../components/ContinuationDivider.js';
 import { ModelSwitchRule } from '../components/ModelSwitchRule.js';
 import { isHostAway } from '@patch/wire';
-import { useChatStore } from '../stores/chatStore.js';
+import { type Connection, useChatStore } from '@patch/client';
 import { ChatBar } from '../components/ChatBar.js';
 import { SubscribedRows } from '../chat/SubscribedRows.js';
 import { RateLimitCard } from '../components/RateLimitCard.js';
@@ -39,7 +39,6 @@ import { ChatNotFound } from '../components/ChatNotFound.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { addToTodoList } from '../lib/addToTodo.js';
 import type { OutgoingFile } from '../lib/outgoingAttachments.js';
-import type { Connection } from '@patch/client';
 import { MeetingLayout } from '../components/MeetingPanel.js';
 import { isMeetingShown, useMeetingStore } from '../stores/meetingStore.js';
 import { BrowserHandoffPanel } from '../components/BrowserHandoffPanel.js';
@@ -207,7 +206,7 @@ export function ChatRoute({
       <RunningProblemsBanner chatId={chatId} />
       {chatId === SPECIAL_THREAD_IDS.manager ? <ManagerBar row={row} /> : null}
       <ReminderBanner row={row} />
-      <ProviderContextPanel row={row} />
+      <ProviderContextPanel chatId={chatId} />
       <WakeBar row={row} />
       <BrowserHandoffPanel chatId={chatId} />
       <ScreenControlBar chatId={chatId} />

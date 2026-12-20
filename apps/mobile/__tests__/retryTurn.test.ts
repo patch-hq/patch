@@ -1,7 +1,7 @@
 // lib/turnForks.ts — Retry runs a failed turn again where it is; it never forks (spec/12 § Retry).
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { useChatStore } from '../src/stores/chatStore';
+import { useChatStore } from '@patch/client';
 
 const { send, sendMessage } = vi.hoisted(() => ({
   send: vi.fn(),

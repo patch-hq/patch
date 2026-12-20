@@ -3,12 +3,13 @@
 // linked chat's draft on the new-chat screen, and a refusal is kept on screen
 // with the server's reason.
 
+import { useActiveChatStore } from '../src/stores/activeChatStore';
 import React from 'react';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { renderRN, findHost, byTestId, hasText, flush, actSync } from './testUtils/render';
 import ChatMove from '../app/chats/[chatId]/move';
 import { __resetRouterMock, __setLocalSearchParams, routerMock } from './stubs/expo-router';
-import { useChatStore } from '../src/stores/chatStore';
+import { useChatStore } from '@patch/client';
 import { useFolderStore } from '../src/stores/folderStore';
 import { usePresenceStore } from '../src/stores/presenceStore';
 import { ApiError } from '../src/api/rest';
@@ -67,6 +68,7 @@ describe('Chat Move screen', () => {
         { type: 'chat.spawned', chatId: 'c1', hostId: 'mac', folder: '/Users/tom/wpp/Unite' },
       ]);
     __setLocalSearchParams({ chatId: 'c1' });
+    useActiveChatStore.getState().setActiveChat('c1');
   });
 
   it('offers every host, another one chosen, with its same-named folder filled in', () => {

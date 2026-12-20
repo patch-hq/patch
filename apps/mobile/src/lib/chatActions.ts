@@ -15,7 +15,7 @@ import {
   SPECIAL_THREAD_IDS,
   type ChatMenuItemId,
 } from '@patch/wire';
-import type { ChatRow } from '../stores/types';
+import { type ChatRow } from '@patch/client';
 import { useUiStore } from '../stores/uiStore';
 
 interface ChatMenuState {

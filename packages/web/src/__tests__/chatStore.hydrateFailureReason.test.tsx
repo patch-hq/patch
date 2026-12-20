@@ -2,7 +2,7 @@
 // tooltip must still say WHY the chat failed on that path, not just "Failed".
 import { describe, it, expect, beforeEach } from 'vitest';
 import { render, screen, cleanup } from '@testing-library/react';
-import { useChatStore } from '../stores/chatStore.js';
+import { useChatStore } from '@patch/client';
 import { ChatStatusBadge } from '../components/ChatStatusBadge.js';
 
 function row(extra: Record<string, unknown> = {}): never {

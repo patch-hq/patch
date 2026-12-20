@@ -22,7 +22,8 @@ vi.mock('../lib/permissionDeliveryTracker.js', () => ({
 }));
 
 const resolvePermission = vi.fn();
-vi.mock('../stores/chatStore.js', () => ({
+vi.mock('@patch/client', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@patch/client')>()),
   useChatStore: { getState: () => ({ resolvePermission }) },
 }));
 

@@ -4,11 +4,10 @@
 // shape as `ws-voice-permission.test.ts`'s `chat.permission_response` case.
 
 import { FakeSocket as FakeWS } from '@patch/client/testing';
+import { STORE_BATCH_MS, useChatStore } from '@patch/client';
 import { installSocket } from './helpers/fakeSocket.js';
 import { createWebConnection } from '../connection/index.js';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { STORE_BATCH_MS } from '@patch/client';
-import { useChatStore } from '../stores/chatStore.js';
 
 const QUESTION = {
   type: 'chat.permission_request',
@@ -33,6 +32,7 @@ describe('ws chat.permission_expiry_update', () => {
   beforeEach(() => {
     installSocket();
     useChatStore.getState()._reset();
+    useChatStore.getState().show('c1');
   });
   afterEach(() => {
     /* no globals stubbed here beyond WebSocket, replaced fresh each test */

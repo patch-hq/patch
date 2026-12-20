@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { errorCopy } from '@patch/wire';
 import { api, ApiError } from '../../api/rest.js';
-import type { Connection } from '@patch/client';
 import type { SendOptions } from '../../components/composer/useSendPipeline.js';
 import { saveLastNewChat } from '@patch/client';
 import { startMeeting } from '../../lib/meetingControl.js';
@@ -11,7 +10,7 @@ import { sendMessage } from '../../lib/outbox.js';
 import { markUnsentNewChat } from '../../lib/unsentNewChat.js';
 import { startCall } from '../../lib/voiceController.js';
 import { deriveChatTitle } from '../../lib/chatTitle.js';
-import { useChatStore } from '../../stores/chatStore.js';
+import { type Connection, useChatStore } from '@patch/client';
 import { useComposerDraftStore } from '../../stores/composerDraftStore.js';
 import { useDraftStore } from '../../stores/draftStore.js';
 import { adoptNewChatDictation } from '../../stores/dictationSessionStore.js';
@@ -129,6 +128,8 @@ export function useNewChatSend({
       // Created before anything is sent into it: if the user leaves it
       // empty, it goes (spec/14 § New chat drafts).
       markUnsentNewChat(res.chatId);
+      // The first message and any refusal of the spawn land in this chat before the route shows it.
+      useChatStore.getState().show(res.chatId);
       // Started from a task (spec/14 § Tasks view): file the new chat in it.
       if (chosenTask !== undefined) {
         sendTaskOp({ kind: 'chat.assign', chatId: res.chatId, taskId: chosenTask.id });

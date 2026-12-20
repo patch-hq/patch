@@ -20,7 +20,7 @@ vi.mock('../src/api/ws', () => ({ getWs: () => ws, resetWs: vi.fn() }));
 
 import { pairWithCode } from '../src/lib/pairing';
 import { VoiceChats } from '../src/voice/VoiceChats';
-import { useChatStore } from '../src/stores/chatStore';
+import { useChatStore } from '@patch/client';
 
 const listRow = (chatId: string, lastUpdated: number) => ({
   chatId,
@@ -61,11 +61,11 @@ describe('first pairing in Patch Voice', () => {
     await pairWithCode(encodePairingUri({ nonce: 'n', server: 'https://s.example' }));
     await actAsync(flush);
     await actAsync(async () => {
-      useChatStore.getState().mergeRows([listRow('c', 9) as never]);
+      useChatStore.getState().mergeChats([listRow('c', 9) as never]);
     });
     expect(queryHost(r.root, byTestId('voice-chat-c'))).not.toBeNull();
     await actAsync(async () => {
-      useChatStore.getState().mergeRows([{ ...listRow('c', 9), name: 'Renamed' } as never]);
+      useChatStore.getState().mergeChats([{ ...listRow('c', 9), name: 'Renamed' } as never]);
     });
     expect(hasText(r.root, 'Renamed')).toBe(true);
   });

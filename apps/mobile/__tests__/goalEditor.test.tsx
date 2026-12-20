@@ -15,7 +15,7 @@ import {
   textOf,
 } from './testUtils/render';
 import { api } from '../src/api/rest';
-import { useChatStore } from '../src/stores/chatStore';
+import { useChatStore } from '@patch/client';
 import { useSettingsStore } from '../src/stores/settingsStore';
 import { seedSettings } from './testUtils/settingsFixtures';
 import { goalSetFixture, goalView } from './testUtils/goalSet';
@@ -39,6 +39,7 @@ function open(
 beforeEach(() => {
   vi.mocked(api.setGoal).mockClear();
   useChatStore.getState()._reset();
+  useChatStore.getState().show('c1');
   useChatStore.getState().hydrate([
     {
       chatId: 'c1',
@@ -116,7 +117,7 @@ describe('Goal editor', () => {
   it('editing an open goal keeps its ids and says Save', () => {
     useChatStore
       .getState()
-      .setGoalSet('c1', goalSetFixture({ goals: [goalView({ text: 'Existing' })] }));
+      .patchRow('c1', { goalSet: goalSetFixture({ goals: [goalView({ text: 'Existing' })] }) });
     const r = open();
     expect(findHost(r.root, byTestId('goal-text')).props.value).toBe('Existing');
     expect(textOf(findHost(r.root, byTestId('goal-confirm')))).toBe('Save');

@@ -24,7 +24,7 @@ import {
   textOf,
 } from './testUtils/render';
 import { usePresenceStore } from '../src/stores/presenceStore';
-import { useChatStore } from '../src/stores/chatStore';
+import { useChatStore } from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
 import { useSettingsStore } from '../src/stores/settingsStore';
 import { seedDictation, settingsFixture } from './testUtils/settingsFixtures';

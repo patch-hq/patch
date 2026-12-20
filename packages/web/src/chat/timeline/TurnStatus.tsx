@@ -11,7 +11,7 @@ import { SystemLine } from './SystemLine.js';
 export function WakeHoldBubble({
   row,
 }: {
-  row: import('../../stores/types.js').ChatRow;
+  row: import('@patch/client').ChatRow;
 }): JSX.Element | null {
   const host = usePresenceStore((st) => hostNameOf(st.hosts[row.hostId], row.hostId).trim());
   if (row.waitingForWakeSince == null) return null;

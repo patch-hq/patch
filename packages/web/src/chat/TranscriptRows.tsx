@@ -1,7 +1,7 @@
 import type { JSX } from 'react';
 import { modelHasCapability, sendToCall, turnEndOffersContinue } from '@patch/wire';
 import type { Row } from '@patch/wire/rows';
-import type { ChatRow } from '../stores/types.js';
+import { type ChatRow } from '@patch/client';
 import { SnoozeDivider } from '../components/SnoozeDivider.js';
 import type { TranscriptModel } from './derive/transcriptModel.js';
 import { mcpAppCards } from './timeline/MessageAttachments.js';

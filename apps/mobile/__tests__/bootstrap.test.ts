@@ -99,8 +99,9 @@ describe('bootstrap()', () => {
     apiMocks.folders.mockResolvedValue({
       hosts: [{ hostId: 'd1', roots: ['~/x'], recent: ['~/y'] }],
     });
+    await import('../src/clientPlatform');
     const { bootstrap } = await import('../src/lib/bootstrap');
-    const { useChatStore } = await import('../src/stores/chatStore');
+    const { useChatStore } = await import('@patch/client');
     const { useFolderStore } = await import('../src/stores/folderStore');
     await bootstrap();
     expect(wsMock.connect).toHaveBeenCalled();

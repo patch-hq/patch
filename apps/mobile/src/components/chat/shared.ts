@@ -1,4 +1,4 @@
-import type { ChatEventEntry } from '../../stores/chatStore';
+import { type ChatEventEntry } from '@patch/client';
 
 // Stable identity for a chat with no timeline yet, so memos over it hold.
 export const NO_TIMELINE: ChatEventEntry[] = [];

@@ -4,7 +4,7 @@
 // continues (the Chats tab lists a thread once, as its newest chat).
 
 import { SPECIAL_THREAD_IDS, folderName } from '@patch/wire';
-import { isHidden, isSnoozed, type ChatRow } from '../stores/types';
+import { type ChatRow, isHidden, isSnoozed } from '@patch/client';
 
 /** Whether Patch Voice lists `row`. */
 export function listedInVoice(row: ChatRow, now: number): boolean {

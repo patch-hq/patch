@@ -18,7 +18,8 @@ import {
   actSync,
 } from './testUtils/render';
 import ChatsScreen from '../app/(tabs)/chats';
-import { useChatStore } from '../src/stores/chatStore';
+import { useChatStore } from '@patch/client';
+import { useActiveChatStore } from '../src/stores/activeChatStore';
 import { useBatchStore } from '../src/stores/batchStore';
 import { useUiStore } from '../src/stores/uiStore';
 import { usePresenceStore } from '../src/stores/presenceStore';
@@ -328,7 +329,7 @@ describe('Unread option (spec/15 § Needs attention)', () => {
 
     // Opening Alpha and the server marking it read — held in place rather than vanishing.
     actSync(() => {
-      useChatStore.getState().setActiveChat('alpha-chat');
+      useActiveChatStore.getState().setActiveChat('alpha-chat');
       useChatStore.getState().applyEvent({
         type: 'chat.state',
         chatId: 'alpha-chat',
@@ -342,7 +343,7 @@ describe('Unread option (spec/15 § Needs attention)', () => {
     expect(hasText(r.root, 'Beta chat')).toBe(true);
 
     // Navigating to a DIFFERENT chat releases it.
-    actSync(() => useChatStore.getState().setActiveChat('beta-chat'));
+    actSync(() => useActiveChatStore.getState().setActiveChat('beta-chat'));
     update(r, <ChatsScreen />);
     expect(hasText(r.root, 'Alpha chat')).toBe(false);
     expect(hasText(r.root, 'Beta chat')).toBe(true);

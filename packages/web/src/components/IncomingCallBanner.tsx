@@ -5,7 +5,7 @@
 import type { JSX } from 'react';
 import { useEffect } from 'react';
 import { useVoiceStore } from '../stores/voiceStore.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { useChatStore } from '@patch/client';
 
 export interface IncomingCallBannerProps {
   onAccept(callId: string, chatId: string): void;

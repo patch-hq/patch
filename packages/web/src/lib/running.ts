@@ -1,5 +1,5 @@
 import { isLive, type RunningItem } from '@patch/wire';
-import { useChatStore } from '../stores/chatStore.js';
+import { useChatStore } from '@patch/client';
 
 export type RunningAgent = Extract<RunningItem, { kind: 'agent' }>;
 export type RunningWatch = Extract<RunningItem, { kind: 'watch' }>;

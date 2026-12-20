@@ -2,7 +2,7 @@
 // selection into an unsent new-chat draft on the source chat's host + folder.
 import { describe, it, expect, beforeEach } from 'vitest';
 import { sendToNewChat } from '../lib/sendToNewChat.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { useChatStore } from '@patch/client';
 import { useDraftStore } from '../stores/draftStore.js';
 
 describe('sendToNewChat', () => {

@@ -2,7 +2,7 @@
 
 import React from 'react';
 import { deriveBadge } from '@patch/wire';
-import type { ChatRow } from '../stores/types';
+import { type ChatRow } from '@patch/client';
 import { StatusBadge } from './StatusBadge';
 
 export function ChatStatusBadge({ row }: { row: ChatRow }): React.ReactElement {

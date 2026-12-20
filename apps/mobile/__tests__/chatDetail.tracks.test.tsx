@@ -1,10 +1,11 @@
 // app/chats/[chatId].tsx — spec/04 § Branching: an edited turn is a fork point, and the track
 // switcher under it pages between the tracks, each a different conversation.
 
+import { useActiveChatStore } from '../src/stores/activeChatStore';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderRN, findHost, queryHost, byTestId, hasText, actSync } from './testUtils/render';
-import { useChatStore } from '../src/stores/chatStore';
+import { useChatStore } from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
 import { usePresenceStore } from '../src/stores/presenceStore';
 import { __setLocalSearchParams } from './stubs/expo-router';
@@ -34,6 +35,7 @@ const apply = (event: Record<string, unknown>): void =>
 /** Turn 2 was edited: the main track and one edit fork hang off it. */
 function seedForked(): void {
   useChatStore.getState()._reset();
+  useChatStore.getState().show('c1');
   useChatStore.getState().hydrate([
     {
       chatId: 'c1',
@@ -66,6 +68,7 @@ beforeEach(async () => {
   const mod = await import('../app/chats/[chatId]');
   ChatDetailScreen = mod.default;
   __setLocalSearchParams({ chatId: 'c1' });
+  useActiveChatStore.getState().setActiveChat('c1');
 });
 
 describe('track switcher', () => {

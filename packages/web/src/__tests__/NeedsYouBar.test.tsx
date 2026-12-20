@@ -4,9 +4,9 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, cleanup, fireEvent } from '@testing-library/react';
 import { NeedsYouBar } from '../components/NeedsYouBar.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { useChatStore } from '@patch/client';
 import { api } from '../api/rest.js';
-import { goalSetOf } from './goalFixtures.js';
+import { goalSetOf } from '@patch/client/testing';
 
 vi.mock('../api/rest.js', () => ({
   api: {

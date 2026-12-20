@@ -4,7 +4,7 @@
 import { LayoutTemplate } from 'lucide-react-native';
 import { LIVE_ICON } from './liveIcons';
 import { isLiveKind, overflowCount, type StatusEntry } from '@patch/wire';
-import type { ChatRow } from '../../../stores/types';
+import { type ChatRow } from '@patch/client';
 import { aboutEntries, aboutItems } from './aboutBuilders';
 import { useArtifacts, useOpenArtifact } from './useArtifacts';
 import { errorItem, useAwareItems } from './useAwareItems';

@@ -12,7 +12,7 @@ import {
   type VoiceFeature,
   type VoiceGap,
 } from '@patch/wire/audio';
-import { useChatStore } from '../stores/chatStore';
+import { useChatStore } from '@patch/client';
 import { usePresenceStore } from '../stores/presenceStore';
 import { useSettingsStore } from '../stores/settingsStore';
 import { useUiStore } from '../stores/uiStore';

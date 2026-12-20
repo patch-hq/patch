@@ -5,8 +5,7 @@
 import React from 'react';
 import { act } from 'react-test-renderer';
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import type { ChatEventEntry } from '../src/stores/chatStore';
-import { useChatStore } from '../src/stores/chatStore';
+import { type ChatEventEntry, useChatStore } from '@patch/client';
 import { ScreenControlPermission } from '../src/components/chat/timeline/ScreenControlPermission';
 import {
   renderRN,

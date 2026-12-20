@@ -3,8 +3,7 @@
 // clear the switch has not happened yet (spec/04 § Model).
 
 import { useEffect, type JSX } from 'react';
-import { useChatStore } from '../stores/chatStore.js';
-import { useModelSwitchStore } from '@patch/client';
+import { useChatStore, useModelSwitchStore } from '@patch/client';
 import { compactModelLabel } from '@patch/wire';
 
 export function ModelSwitchRule({ chatId }: { chatId: string }): JSX.Element | null {

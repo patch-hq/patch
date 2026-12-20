@@ -22,7 +22,7 @@
 
 import type { JSX, KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { type ChatEventEntry } from '../stores/chatStore.js';
+import { type ChatEventEntry } from '@patch/client';
 import {
   joinAnswer,
   parseAskUserQuestion,

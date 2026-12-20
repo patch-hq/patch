@@ -34,7 +34,7 @@ import {
 } from './EditorRail.js';
 import { isNoHeadBaseline, relativeToChatFolder } from '../lib/openDiff.js';
 import { isHostAway, errorCopy } from '@patch/wire';
-import { useChatStore } from '../stores/chatStore.js';
+import { type Connection, useChatStore } from '@patch/client';
 import { DocumentEditor } from './DocumentEditor.js';
 import { DocModeSelect, SuggestionsPanel, CommentsPanel, HistoryPanel } from './DocToolsPanel.js';
 import { useDocView } from '../lib/docEditor.js';
@@ -46,7 +46,6 @@ import { useLayoutStore } from '../stores/layoutStore.js';
 import { api } from '../api/rest.js';
 import { sendFileEditorEvent } from '../lib/fileEditorSend.js';
 import { openRefInNewWindow } from '../lib/newWindow.js';
-import type { Connection } from '@patch/client';
 
 export function FileEditorTab({
   chatId,

@@ -2,7 +2,7 @@
 // activity. The cold-start snapshot must carry it, or every row starts at zero
 // and only jumps to its real place when its agent next does something.
 import { describe, it, expect, beforeEach } from 'vitest';
-import { useChatStore } from '../stores/chatStore.js';
+import { useChatStore } from '@patch/client';
 
 const row = (chatId: string, lastUserActivity: number | undefined, lastUpdated = 5_000) => ({
   chatId,

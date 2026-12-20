@@ -30,7 +30,7 @@ import { Markdown } from '../../components/Markdown.js';
 import { approvalWord } from '../../lib/approvalModes.js';
 import { formatClock } from '../../lib/formatDateTime.js';
 import { formatReset } from '../../lib/usage.js';
-import type { ChatEventEntry } from '../../stores/chatStore.js';
+import { type ChatEventEntry } from '@patch/client';
 import { CallReplyCard } from './NoticeLines.js';
 import { WebhookSubscriptionCard } from './WebhookSubscriptionCard.js';
 import { useLineActions, type LineAction } from './lineActions.js';

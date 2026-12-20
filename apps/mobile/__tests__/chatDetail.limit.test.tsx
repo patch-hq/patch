@@ -1,10 +1,11 @@
 // app/chats/[chatId].tsx — a usage limit is said once: by the card under the last message, which
 // replaces the trailing error lines that say the same.
 
+import { useActiveChatStore } from '../src/stores/activeChatStore';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderRN, findHost, queryHost, byTestId, hasText } from './testUtils/render';
-import { useChatStore } from '../src/stores/chatStore';
+import { useChatStore } from '@patch/client';
 import { usePresenceStore } from '../src/stores/presenceStore';
 import { __setLocalSearchParams } from './stubs/expo-router';
 
@@ -29,6 +30,7 @@ let ChatDetailScreen: React.ComponentType;
 
 function seed(chatStatus: Record<string, unknown>, extra: Record<string, unknown> = {}): void {
   useChatStore.getState()._reset();
+  useChatStore.getState().show('c1');
   useChatStore.getState().hydrate([
     {
       chatId: 'c1',
@@ -65,6 +67,7 @@ beforeEach(async () => {
   const mod = await import('../app/chats/[chatId]');
   ChatDetailScreen = mod.default;
   __setLocalSearchParams({ chatId: 'c1' });
+  useActiveChatStore.getState().setActiveChat('c1');
 });
 
 describe('usage limit in the transcript', () => {

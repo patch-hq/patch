@@ -8,7 +8,7 @@ import { findHost, byType, renderRN as renderRNRaw, actAsync, flush } from './te
 import { __clearAllMmkv } from './stubs/mmkv';
 import { usePresenceStore } from '../src/stores/presenceStore';
 import { useVoiceStore } from '../src/stores/voiceStore';
-import { useChatStore } from '../src/stores/chatStore';
+import { useChatStore } from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
 import {
   setComposerDraft,

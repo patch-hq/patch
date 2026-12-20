@@ -4,11 +4,12 @@
 // and fetches nothing chat by chat.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import type { Connection } from '@patch/client';
 import { resetWs } from '../src/api/ws';
 import { createMobileConnection } from '../src/connection';
 import { saveCredential, store } from '../src/lib/credential';
-import { useChatStore } from '../src/stores/chatStore';
+import { type Connection, useChatStore } from '@patch/client';
+import { seedChats } from '@patch/client/testing';
+import { useActiveChatStore } from '../src/stores/activeChatStore';
 import { installFakeWebSocket, restoreWebSocket, FakeWebSocket } from './testUtils/fakeWebSocket';
 import { WIRE_PROTOCOL_VERSION } from '@patch/wire';
 
@@ -46,6 +47,7 @@ beforeEach(() => {
   store().remove('patch.feedPos');
   store().remove('patch.accountFeed');
   useChatStore.getState()._reset();
+  useActiveChatStore.setState({ activeChatId: null });
 });
 
 afterEach(() => {
@@ -56,7 +58,7 @@ afterEach(() => {
 
 describe('phone with the account feed', () => {
   it('resumes the feed on connect, following the chat on screen, and asks nothing chat by chat', () => {
-    useChatStore.setState({ activeChatId: 'c1' });
+    useActiveChatStore.setState({ activeChatId: 'c1' });
     const ws = connect();
     FakeWebSocket.last().emitMessage(JSON.stringify(authOk));
     const [resume] = sent('feed.resume');
@@ -67,6 +69,7 @@ describe('phone with the account feed', () => {
   });
 
   it('opens a chat on its last screen and pages older entries into record order', () => {
+    useChatStore.getState().show('c1');
     const ws = connect();
     FakeWebSocket.last().emitMessage(JSON.stringify(authOk));
     ws.requestHistory('c1');
@@ -112,19 +115,20 @@ describe('phone with the account feed', () => {
     expect(resume!['follow']).toEqual([]);
 
     // Opening a chat changes what the phone follows.
-    useChatStore.setState({ activeChatId: 'c7' });
+    useActiveChatStore.setState({ activeChatId: 'c7' });
     vi.advanceTimersByTime(400);
     const follows = sent('feed.follow');
     expect(follows).toHaveLength(1);
     expect(follows[0]!['follow']).toEqual([{ chatId: 'c7', after: -1 }]);
 
     // A store change that leaves the set as it was sends nothing.
-    useChatStore.setState({ activeChatId: 'c7', timelines: {} });
+    useActiveChatStore.setState({ activeChatId: 'c7' });
+    useChatStore.setState({ timelines: {} });
     vi.advanceTimersByTime(400);
     expect(sent('feed.follow')).toHaveLength(1);
 
     // Leaving it drops it from the set.
-    useChatStore.setState({ activeChatId: null });
+    useActiveChatStore.setState({ activeChatId: null });
     vi.advanceTimersByTime(400);
     expect(sent('feed.follow')[1]!['follow']).toEqual([]);
     ws.close();
@@ -160,31 +164,30 @@ describe('phone with the account feed', () => {
   it('sends no feed.follow to a server without the feed', () => {
     const ws = connect();
     FakeWebSocket.last().emitMessage(JSON.stringify({ ...authOk, accountFeed: false }));
-    useChatStore.setState({ activeChatId: 'c7' });
+    useActiveChatStore.setState({ activeChatId: 'c7' });
     vi.advanceTimersByTime(400);
     expect(sent('feed.follow')).toEqual([]);
     ws.close();
   });
 
   it('takes a followed chat it held nothing of as its last screen, and resumes from it when opened later', () => {
-    useChatStore.setState({
-      activeChatId: 'c1',
-      chats: {
-        c2: {
-          chatId: 'c2',
-          name: 'c2',
-          hostId: 'h',
-          folder: '/f',
-          chatStatus: { state: 'idle', since: 0 },
-          permissionMode: 'auto',
-          status: 'active',
-          pinned: false,
-          pinnedAt: null,
-          lastUpdated: 5,
-          pendingWake: null,
-          snoozedUntil: null,
-        } as never,
-      },
+    useActiveChatStore.setState({ activeChatId: 'c1' });
+    seedChats({
+      c2: {
+        chatId: 'c2',
+        name: 'c2',
+        hostId: 'h',
+        folder: '/f',
+        chatStatus: { state: 'idle', since: 0 },
+        permissionMode: 'auto',
+        status: 'active',
+        pinned: false,
+        pinnedAt: null,
+        lastUpdated: 5,
+        pendingWake: null,
+        snoozedUntil: null,
+        pendingPermissions: [],
+      } as never,
     });
     const ws = connect();
     FakeWebSocket.last().emitMessage(JSON.stringify(authOk));

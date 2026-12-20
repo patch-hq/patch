@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { useSidebarStore } from '../../stores/sidebarStore.js';
 import { folderLabels, isJunkFolder, isReservedSpecialThread } from '@patch/wire';
 import { api } from '../../api/rest.js';
-import { loadLastNewChat } from '@patch/client';
-import { useChatStore } from '../../stores/chatStore.js';
+import { loadLastNewChat, useChatRows } from '@patch/client';
 import { useDraftStore } from '../../stores/draftStore.js';
 import { hostNameOf, defaultHostId, usePresenceStore } from '../../stores/presenceStore.js';
 
@@ -25,7 +25,7 @@ export function useFolderChoice({ draftId, folderParam }: FolderChoiceInput) {
   const updateDraft = useDraftStore((s) => s.update);
   const draftFolder = useDraftStore((s) => s.drafts[draftId]?.folder) ?? '';
   const draftHostId = useDraftStore((s) => s.drafts[draftId]?.hostId);
-  const chats = useChatStore((s) => s.chats);
+  const chats = useChatRows();
   const [lastNewChat] = useState(loadLastNewChat);
 
   // The chats this screen is allowed to infer a PROJECT from — every folder it
@@ -72,7 +72,7 @@ export function useFolderChoice({ draftId, folderParam }: FolderChoiceInput) {
   // all archived resolved to NO host, so clicking its Recent projects row
   // landed here with a folder it could not spawn in. Live rows are applied
   // after and win, since they carry any host change made this session.
-  const folderRoster = useChatStore((s) => s.folderRoster);
+  const folderRoster = useSidebarStore((s) => s.folderRoster);
   const recentFolderHosts = useMemo(() => {
     const byFolder = new Map<string, string>();
     for (const entry of folderRoster) {

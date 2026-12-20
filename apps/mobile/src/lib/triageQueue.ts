@@ -3,8 +3,7 @@
 // which chats are waiting for a reply and in what order.
 
 import { deriveBadge } from '@patch/wire';
-import type { ChatRow } from '../stores/types';
-import type { ChatEventEntry } from '../stores/chatStore';
+import { type ChatEventEntry, type ChatRow } from '@patch/client';
 
 /** A chat the user can answer with a line of text: finished-unread, or left on a question / report. */
 function awaitsReply(row: ChatRow): boolean {

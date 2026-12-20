@@ -4,7 +4,7 @@
 // exclusion/ordering rule is unit-tested without rendering anything, same
 // convention as chatFilter.ts.
 
-import type { ChatRow } from '../stores/types';
+import { type ChatRow } from '@patch/client';
 import type { SharedPayload } from './shareIntent';
 import { getComposerDraft, hasDraftText, setComposerDraft } from './composerDraft';
 import { useComposerAttachmentStore } from '../stores/composerAttachmentStore';

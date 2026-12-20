@@ -16,7 +16,7 @@ import {
 } from '../stores/dictationSessionStore.js';
 import { useDraftStore, isKeptDraft } from '../stores/draftStore.js';
 import { useComposerDraftStore } from '../stores/composerDraftStore.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { useChatStore } from '@patch/client';
 import { focusedRef } from '../model/select.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { useUiStore } from '../stores/uiStore.js';
