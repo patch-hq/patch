@@ -17,6 +17,7 @@ import {
   GitFork,
   ListPlus,
   Pencil,
+  Pin,
   Power,
   ScrollText,
   Target,
@@ -66,6 +67,15 @@ export async function renameChat(chatId: string): Promise<void> {
   }
 }
 
+/** Pin or unpin: the row flips at once, then the host is told (`chat.pin_request`); a refusal reverts it. */
+export function pinChat(chatId: string, pinned: boolean): void {
+  useChatStore.getState().setPinned(chatId, pinned);
+  void api.pinChat(chatId, pinned).catch((err: unknown) => {
+    useChatStore.getState().setPinned(chatId, !pinned);
+    fail('pin', err);
+  });
+}
+
 /** Optimistic change to the row, reverted with a toast if the server refuses. */
 async function change(
   row: ChatRow,
@@ -113,6 +123,7 @@ export function useChatMenu(row: ChatRow): {
       icon: <ScrollText size={ICON} aria-hidden />,
       run: () => ui.openContextPanel({ chatId }),
     },
+    pin: { icon: <Pin size={ICON} aria-hidden />, run: () => pinChat(chatId, !row.pinned) },
     goal: { icon: <Target size={ICON} aria-hidden />, run: editGoal },
     wake: { icon: <Clock size={ICON} aria-hidden />, run: () => setDialog('wake') },
     tasks: { icon: <ListPlus size={ICON} aria-hidden />, run: () => ui.setTaskAddChatId(chatId) },

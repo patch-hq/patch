@@ -10,6 +10,12 @@ import { chat, single } from './layoutFixtures.js';
 import { clearHosts } from './presenceHelpers.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
 
+const pinChat = vi.hoisted(() => vi.fn());
+vi.mock('../api/rest.js', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../api/rest.js')>();
+  return { ...real, api: { ...real.api, pinChat } };
+});
+
 const voice = vi.hoisted(() => ({
   startCall: vi.fn(),
   endVoiceCall: vi.fn(),
@@ -66,6 +72,18 @@ describe('the bar’s actions', () => {
     expect(screen.queryByTestId('action-read-all')).toBeNull();
     fireEvent.click(screen.getByTestId('action-more'));
     expect(screen.getByTestId('head-menu-read-all')).toBeInTheDocument();
+  });
+
+  it('Pin in the ⋯ menu pins the chat; once pinned it offers Unpin', async () => {
+    pinChat.mockResolvedValue(undefined);
+    render(<ChatBar row={row()} />);
+    fireEvent.click(screen.getByTestId('action-more'));
+    fireEvent.click(screen.getByTestId('head-menu-pin'));
+    expect(pinChat).toHaveBeenCalledWith('c1', true);
+    cleanup();
+    render(<ChatBar row={row({ pinned: true })} />);
+    fireEvent.click(screen.getByTestId('action-more'));
+    expect(screen.getByTestId('head-menu-pin')).toHaveTextContent('Unpin');
   });
 
   it('the ⋯ button opens the chat menu', () => {
