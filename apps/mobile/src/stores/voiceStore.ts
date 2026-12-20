@@ -2,19 +2,11 @@
 // Mirrors the web one. NO FALLBACK: empty audioUrl means "session not yet
 // established" and the overlay must surface that to the user.
 
-import { callFacts, type IncomingCall } from '@patch/wire/call-controller';
-import { SWITCH_NOTICE_MAX_MS } from '@patch/wire/call-bar';
+import { callFacts, type CallStore, type IncomingCall } from '@patch/wire/call-controller';
+import { createCallRecordSlice } from '@patch/client';
 import { create } from 'zustand';
 import { pausedClock } from '@patch/wire/audio';
-import {
-  applyCallRecord,
-  heldBy,
-  replaceCallSet,
-  EMPTY_CALL_SET,
-  type CallRecord,
-  type CallSet,
-  type PauseReason,
-} from '@patch/wire/call-model';
+import { heldBy, type CallSet, type PauseReason } from '@patch/wire/call-model';
 import type { AudioSessionStateName, AudioSessionMode, LiveCallCost } from '@patch/wire/audio';
 import type { DirectCallStatus } from '@patch/wire/direct-call-runtime';
 import type { DirectEngines } from '@patch/wire/direct-call';
@@ -86,11 +78,8 @@ type VoiceNoteState = 'idle' | 'recording' | 'sending' | 'done';
  */
 export type VoiceNoteMode = 'hold' | 'tap';
 
-interface VoiceState {
-  incomingCall: IncomingCall | null;
+interface VoiceState extends CallStore {
   activeSession: ActiveVoiceSession | null;
-  /** Every call, as the hosts record them (spec/07 § A call is a record). */
-  calls: CallSet;
   voiceNoteChatId: string | null;
   voiceNoteState: VoiceNoteState;
   voiceNoteMode: VoiceNoteMode;
@@ -188,13 +177,6 @@ interface VoiceState {
   /** The last spend warning the host raised (spec/07 § Spend guards). */
   callCostWarning: { usd: number; passedUsd?: number; endsAtUsd?: number } | null;
 
-  setIncoming(call: IncomingCall | null): void;
-  /** A host's record of a call changed. */
-  applyCallRecord(record: CallRecord, surfaceId: string | null): void;
-  /** Every call, on connect. */
-  setCallSet(records: CallRecord[], surfaceId: string | null): void;
-  /** The call is over here already; the host's say-so will follow. */
-  markCallEnded(callId: string, surfaceId: string | null): void;
   setCallReconnecting(on: boolean): void;
   setCallCost(cost: LiveCallCost): void;
   setCallVideo(video: { facing: 'front' | 'back' } | null): void;
@@ -302,26 +284,14 @@ function viewOf(st: VoiceState, calls: CallSet, surfaceId: string | null): Parti
 
 export { callUpOnChat, remoteCallsOf } from '@patch/wire/call-model';
 
-/**
- * The switch notice is bounded: whatever the new chat does, it goes after
- * `SWITCH_NOTICE_MAX_MS`, so a call that never says it is ready cannot wear it forever.
- */
-let expiring: object | null = null;
-function expireSwitchNotice(): void {
-  const notice = useVoiceStore.getState().callSwitchedTo;
-  if (notice === null || notice === expiring) return;
-  expiring = notice;
-  setTimeout(() => {
-    if (useVoiceStore.getState().callSwitchedTo === notice) {
-      useVoiceStore.getState().clearCallSwitchedTo();
-    }
-  }, SWITCH_NOTICE_MAX_MS);
-}
-
-export const useVoiceStore = create<VoiceState>((set) => ({
-  incomingCall: null,
+export const useVoiceStore = create<VoiceState>((set, get) => ({
+  ...createCallRecordSlice<VoiceState>(set, get, {
+    view: viewOf,
+    refused: () => ({ callPlacing: false }),
+    notice: (s) => s.callSwitchedTo,
+    clearNotice: () => ({ callSwitchedTo: null }),
+  }),
   activeSession: null,
-  calls: EMPTY_CALL_SET,
   voiceNoteChatId: null,
   voiceNoteState: 'idle',
   voiceNoteMode: 'tap',
@@ -351,33 +321,6 @@ export const useVoiceStore = create<VoiceState>((set) => ({
   callCost: null,
   callVideo: null,
   callCostWarning: null,
-  setIncoming(call) {
-    set({ incomingCall: call });
-  },
-  applyCallRecord(record, surfaceId) {
-    set((st) => {
-      const view = viewOf(st, applyCallRecord(st.calls, record), surfaceId);
-      // A start this phone asked for that the host ended before it began is not pending any more.
-      const refused =
-        record.state === 'ended' && record.surfaceId === surfaceId && st.activeSession === null;
-      return refused ? { ...view, callPlacing: false } : view;
-    });
-    expireSwitchNotice();
-  },
-  setCallSet(records, surfaceId) {
-    set((st) => viewOf(st, replaceCallSet(st.calls, records), surfaceId));
-  },
-  markCallEnded(callId, surfaceId) {
-    set((st) => {
-      const record = st.calls.calls[callId];
-      if (record === undefined) return {};
-      return viewOf(
-        st,
-        applyCallRecord(st.calls, { ...record, state: 'ended', rev: record.rev + 1 }),
-        surfaceId,
-      );
-    });
-  },
   setCallReconnecting(on) {
     set((st) => ({
       callReconnectingSince: on ? (st.callReconnectingSince ?? Date.now()) : null,

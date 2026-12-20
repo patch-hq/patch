@@ -10,7 +10,7 @@ import { focusedRef } from '../model/select.js';
 import type { Ref } from '../model/types.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { useComposerAttachmentStore } from '../stores/composerAttachmentStore.js';
-import { useTasksStore } from '../stores/tasksStore.js';
+import { useDraftTaskStore } from '../stores/draftTaskStore.js';
 
 export function DraftRow({ draft, title }: { draft: Draft; title: string }): JSX.Element {
   const ref: Ref = { kind: 'newChat', draft: draft.id };
@@ -85,7 +85,7 @@ function useKeptDrafts(): Draft[] {
 /** Drafts started from this task (spec/14 § Tasks view): drawn under it, not in Drafts. */
 export function TaskDrafts({ taskId }: { taskId: string }): JSX.Element | null {
   const rows = useKeptDrafts();
-  const draftTask = useTasksStore((s) => s.draftTask);
+  const draftTask = useDraftTaskStore((s) => s.draftTask);
   const attachments = useComposerAttachmentStore((s) => s.byKey);
   const mine = rows.filter((d) => draftTask[d.id] === taskId);
   if (mine.length === 0) return null;
@@ -111,7 +111,7 @@ export function DraftsSection({
 }): JSX.Element | null {
   // Re-render when a draft gains or loses its attachments.
   const attachments = useComposerAttachmentStore((s) => s.byKey);
-  const draftTask = useTasksStore((s) => s.draftTask);
+  const draftTask = useDraftTaskStore((s) => s.draftTask);
   // A draft started from a task is drawn under it, but only where that task is
   // drawn: in a collapsed area, or with its area gone, it stays here so it is
   // never in neither place.

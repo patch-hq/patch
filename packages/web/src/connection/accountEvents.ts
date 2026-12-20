@@ -1,13 +1,10 @@
 // Owns the account-level lists and settings the server sends whole and re-sends on change.
 
-import type { Connection } from '@patch/client';
-import { usePresenceStore, useSignInStore } from '@patch/client';
+import { useSignInStore, type Connection } from '@patch/client';
 import { announceChatsMoved } from '../lib/chatsMoved.js';
 import { setCallDetail } from '../lib/callLog.js';
 import { showServerNotify } from '../lib/serverNotify.js';
 import { useMeetingStore } from '../stores/meetingStore.js';
-import { useTasksStore } from '../stores/tasksStore.js';
-import { useViewPositionStore } from '../stores/viewPositionStore.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
 
 /** The account's memories changed: a Memories page on screen reloads. */
@@ -50,7 +47,6 @@ export function registerAccountEvents(conn: Connection): void {
   );
   conn.own('memories.changed', () => window.dispatchEvent(new Event(MEMORIES_CHANGED_EVENT)));
   conn.own('chats.moved', () => announceChatsMoved());
-  conn.own('tasks.state', (event) => useTasksStore.getState().apply(event));
   conn.own('meeting.state', (event) =>
     useMeetingStore.getState().apply(event.chatId, event.meeting),
   );
@@ -59,11 +55,6 @@ export function registerAccountEvents(conn: Connection): void {
     useSignInStore.getState().add({ id: event.id, label: event.label, expiresAt: event.expiresAt }),
   );
   conn.own('signin.resolved', (event) => useSignInStore.getState().remove(event.id));
-
-  // Where the user last was, on whichever surface.
-  conn.own('view_position.updated', ({ type: _type, ...position }) =>
-    useViewPositionStore.getState().applyUpdated(position, usePresenceStore.getState().surfaceId),
-  );
 
   // A physical voice device opening or closing a session.
   conn.own('device.session', (event) =>

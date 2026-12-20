@@ -1,3 +1,4 @@
+export * from './archive.js';
 export * from './persistence.js';
 export * from './row.js';
 export * from './rows.js';

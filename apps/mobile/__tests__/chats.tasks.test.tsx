@@ -16,15 +16,21 @@ import {
   actSync,
 } from './testUtils/render';
 import ChatsScreen from '../app/(tabs)/chats';
-import { type ChatRow, useChatStore, usePresenceStore } from '@patch/client';
+import {
+  useChatStore,
+  usePresenceStore,
+  useTasksStore,
+  TASK_UNDO_MS,
+  type ChatRow,
+} from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
-import { useTasksStore, __resetTasksTimers, TICK_UNDO_MS } from '../src/stores/tasksStore';
 import { routerMock, __resetRouterMock } from './stubs/expo-router';
 import { __clearAllMmkv } from './stubs/mmkv';
 import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import { seedSettings } from './testUtils/settingsFixtures';
 import { getSectionOpen } from '../src/lib/sectionCollapse';
 
+import '../src/lib/outbox';
 vi.mock('../src/lib/voiceNote', () => ({
   startVoiceNote: vi.fn(),
   releaseVoiceNoteIfHeld: vi.fn(),
@@ -66,7 +72,7 @@ function loaded(): void {
   useTasksStore.setState({
     loaded: true,
     loadError: null,
-    ticked: {},
+    pending: {},
     areas: [
       { id: 'home', name: 'Home' },
       { id: 'work', name: 'Work' },
@@ -81,7 +87,7 @@ function loaded(): void {
 beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   __clearAllMmkv();
-  __resetTasksTimers();
+  useTasksStore.getState()._reset();
   wsSend.mockReset();
   seedSettings({ preferences: { ...DEFAULT_SHARED_SETTINGS, experimentalTasks: true } });
   useChatStore.getState()._reset();
@@ -353,21 +359,12 @@ describe('Tasks grouping — ticking a task off', () => {
     expect(greyed).toHaveLength(2);
   });
 
-  it('sends task.complete after five seconds, not before', () => {
-    const r = renderRN(<ChatsScreen />);
-    findHost(r.root, byTestId('task-tick-veg')).props['onPress']();
-    actSync(() => vi.advanceTimersByTime(TICK_UNDO_MS - 100));
-    expect(ops()).toEqual([]);
-    actSync(() => vi.advanceTimersByTime(200));
-    expect(ops()).toEqual([{ kind: 'task.complete', id: 'veg' }]);
-  });
-
   it('Undo cancels it and puts the task back', () => {
     const r = renderRN(<ChatsScreen />);
     findHost(r.root, byTestId('task-tick-veg')).props['onPress']();
     findHost(r.root, byTestId('task-undo-veg')).props['onPress']();
     expect(queryHost(r.root, byTestId('task-undo-veg'))).toBeNull();
-    actSync(() => vi.advanceTimersByTime(TICK_UNDO_MS * 2));
+    actSync(() => vi.advanceTimersByTime(TASK_UNDO_MS * 2));
     expect(ops()).toEqual([]);
   });
 

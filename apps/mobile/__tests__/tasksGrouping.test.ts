@@ -22,7 +22,7 @@ function input(over: Partial<TasksListInput> = {}): TasksListInput {
     chatIds: ['c1', 'c2', 'c3', 'c4'],
     areaOpen: () => true,
     unsortedOpen: true,
-    ticked: {},
+    pending: {},
     addingIn: null,
     narrowed: false,
     ...over,
@@ -92,7 +92,7 @@ describe('buildTaskEntries', () => {
   });
 
   it('a ticked task marks itself and its chats, and drops the New chat line', () => {
-    const out = buildTaskEntries(input({ ticked: { veg: true, sheet: true } }));
+    const out = buildTaskEntries(input({ pending: { veg: {}, sheet: {} } }));
     expect(out.find((e) => e.kind === 'task' && e.task.id === 'veg')).toMatchObject({
       ticked: true,
     });

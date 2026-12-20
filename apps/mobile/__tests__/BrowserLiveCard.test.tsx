@@ -6,8 +6,8 @@ import React from 'react';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { act } from 'react-test-renderer';
 import { renderRN, queryHost, byTestId, textOf } from './testUtils/render';
-import { useChatStore } from '@patch/client';
-import { useBrowserHandoffStore } from '../src/stores/browserHandoffStore';
+import { useChatStore, useBrowserHandoffStore } from '@patch/client';
+import { useBrowserViewStore } from '../src/stores/browserViewStore';
 import {
   browsingSummary,
   driveState,
@@ -61,7 +61,7 @@ const inputs = () =>
 
 /** The open view, laid out: the stage 500x800 dp, so a 1000x500 page is drawn 500x250. */
 function openView() {
-  act(() => useBrowserHandoffStore.getState().setView('c1', 'open'));
+  act(() => useBrowserViewStore.getState().setView('c1', 'open'));
   const r = renderRN(<BrowserLiveCard chatId="c1" />);
   const stage = queryHost(r.root, byTestId('browser-stage'))!;
   act(() => stage.props.onLayout({ nativeEvent: { layout: { width: 500, height: 800 } } }));
@@ -71,15 +71,17 @@ function openView() {
 beforeEach(() => {
   useChatStore.getState()._reset();
   useBrowserHandoffStore.getState().reset();
+  useBrowserViewStore.setState({ views: {} });
   ws.safeSend.mockReset();
 });
 
 describe('the live card', () => {
-  it('comes up by itself when the agent asks, with Done', () => {
+  it('shows the hand-off the agent asked for, with Done', () => {
     act(() => {
       useBrowserHandoffStore.getState().applyStatus(status());
       useBrowserHandoffStore.getState().applyFrame('c1', frame);
       useBrowserHandoffStore.getState().applyState(waiting);
+      useBrowserViewStore.getState().setView('c1', 'card');
     });
     const r = renderRN(<BrowserLiveCard chatId="c1" />);
     expect(textOf(queryHost(r.root, byTestId('browser-handoff-title'))!)).toBe(
@@ -99,14 +101,14 @@ describe('the live card', () => {
     act(() => {
       useBrowserHandoffStore.getState().applyStatus(status());
       useBrowserHandoffStore.getState().applyFrame('c1', frame);
-      useBrowserHandoffStore.getState().setView('c1', 'card');
+      useBrowserViewStore.getState().setView('c1', 'card');
     });
     const r = renderRN(<BrowserLiveCard chatId="c1" />);
     act(() => queryHost(r.root, byTestId('browser-take-over'))!.props.onPress());
     expect(sentOfType('patch.browser_view.drive')).toEqual([
       { type: 'patch.browser_view.drive', chatId: 'c1', tabId: 't1', driver: 'user' },
     ]);
-    expect(useBrowserHandoffStore.getState().views.c1).toBe('open');
+    expect(useBrowserViewStore.getState().views.c1).toBe('open');
   });
 
   it('is the page’s sign-in form as the phone’s own fields, filled without the agent seeing them', () => {
@@ -114,6 +116,7 @@ describe('the live card', () => {
       useBrowserHandoffStore.getState().applyStatus(status());
       useBrowserHandoffStore.getState().applyFrame('c1', frame);
       useBrowserHandoffStore.getState().applyState(waiting);
+      useBrowserViewStore.getState().setView('c1', 'card');
       useBrowserHandoffStore.getState().applyForm({
         type: 'patch.browser_view.form',
         chatId: 'c1',
@@ -215,7 +218,7 @@ describe('the open browser', () => {
       { kind: 'nav', action: 'back' },
     ]);
     act(() => queryHost(r.root, byTestId('browser-live-minimise'))!.props.onPress());
-    expect(useBrowserHandoffStore.getState().views.c1).toBe('card');
+    expect(useBrowserViewStore.getState().views.c1).toBe('card');
   });
 
   it('on a host that takes nothing else, uses a hand-off’s own input', () => {

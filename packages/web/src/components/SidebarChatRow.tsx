@@ -2,7 +2,8 @@
 
 import { hrefOf } from '../layout/url.js';
 import { leaveChats } from '../lib/leaveChats.js';
-import { archiveLosesGoal, confirmArchive } from '../lib/confirmArchive.js';
+import { archiveLosesGoal, isSnoozed, useChatStore, type ChatRow } from '@patch/client';
+import { confirmArchive } from '../lib/confirmArchive.js';
 import { openClicks, openItems } from '../lib/useOpenable.js';
 import { refDragSource } from './useTabDrag.js';
 import { focusedChatId } from '../model/select.js';
@@ -46,7 +47,6 @@ import {
 import { setChatsRead } from '../lib/chatReadMarks.js';
 import { StatusBadge } from './StatusBadge.js';
 import { CONNECT_PATH } from './ClaudeDisconnectedBanner.js';
-import { type ChatRow, isSnoozed, useChatStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { useSelectionStore } from '../stores/selectionStore.js';
 import { useComposerAttachmentStore } from '../stores/composerAttachmentStore.js';

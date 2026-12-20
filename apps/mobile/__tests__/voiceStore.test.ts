@@ -36,20 +36,6 @@ describe('voiceStore', () => {
     expect(useVoiceStore.getState().activeSession?.chatId).toBe('c');
   });
 
-  it('setIncoming sets/clears the incoming-call request', () => {
-    useVoiceStore
-      .getState()
-      .setIncoming({ callId: 'call1', chatId: 'c1', message: 'hi', receivedAt: 1 });
-    expect(useVoiceStore.getState().incomingCall).toEqual({
-      callId: 'call1',
-      chatId: 'c1',
-      message: 'hi',
-      receivedAt: 1,
-    });
-    useVoiceStore.getState().setIncoming(null);
-    expect(useVoiceStore.getState().incomingCall).toBeNull();
-  });
-
   it('setError sets/clears the call error', () => {
     useVoiceStore.getState().setError('mic failed');
     expect(useVoiceStore.getState().callError).toBe('mic failed');

@@ -1,11 +1,12 @@
 import React from 'react';
 import { Text, View } from 'react-native';
-import { useBrowserHandoffStore } from '../../../stores/browserHandoffStore';
+import { useBrowserHandoffStore } from '@patch/client';
 import { driveState, siteOf, viewedTab } from '../../../lib/browserHandoff';
 import { sendDone } from '../../../lib/browserView';
 import { space, useTheme } from '../../../lib/theme';
 import { Group } from '../../ui/Group';
 import { Row } from '../../ui/Row';
+import { useBrowserViewStore } from '../../../stores/browserViewStore';
 
 /** The browser hand-off at the end of the live transcript: the site, why, Open browser and Done. Reads and sends what the live card does. */
 export function HandoffSignInCard({ chatId }: { chatId: string }): React.ReactElement | null {
@@ -13,7 +14,7 @@ export function HandoffSignInCard({ chatId }: { chatId: string }): React.ReactEl
   const handoff = useBrowserHandoffStore((s) => s.handoffs[chatId]);
   const frame = useBrowserHandoffStore((s) => s.frames[chatId]);
   const status = useBrowserHandoffStore((s) => s.status[chatId]);
-  const setView = useBrowserHandoffStore((s) => s.setView);
+  const setView = useBrowserViewStore((s) => s.setView);
   if (!handoff) return null;
   const tabId = viewedTab(handoff, frame, status);
   if (driveState(handoff, status, tabId) !== 'needs') return null;

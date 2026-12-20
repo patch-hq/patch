@@ -5,7 +5,7 @@
 // window is in use is dropped. This surface reports the page and chat position
 // only when they change, and once more as the user leaves the window.
 
-import { usePresenceStore } from '@patch/client';
+import { usePresenceStore, useRemotePositionStore, type Connection } from '@patch/client';
 import { useEffect, useRef, useState } from 'react';
 import { openRef } from '../lib/open.js';
 import { positionFromRef, refFromPosition } from '../lib/viewPosition.js';
@@ -14,7 +14,6 @@ import { focusedRef } from '../model/select.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { useViewPositionStore } from '../stores/viewPositionStore.js';
-import type { Connection } from '@patch/client';
 
 /** Quiet period after the last move before a position is reported. */
 export const VIEW_POSITION_DEBOUNCE_MS = 800;
@@ -78,7 +77,7 @@ export function ViewPositionSync({ ws }: { ws: Connection | null }): null {
     if (isolated) return;
     const st = useViewPositionStore.getState();
     const own = usePresenceStore.getState().surfaceId;
-    const r = st.remote;
+    const r = useRemotePositionStore.getState().remote;
     const prefs = usePreferencesStore.getState();
     if (!prefs.loaded || !prefs.preferences.syncPosition) return;
     if (!r || r.updatedAt <= st.handledAt) return;
@@ -101,7 +100,7 @@ export function ViewPositionSync({ ws }: { ws: Connection | null }): null {
   // window is a fact about that moment, not about when React next renders.
   const onRemote = (): void => {
     const st = useViewPositionStore.getState();
-    const r = st.remote;
+    const r = useRemotePositionStore.getState().remote;
     const prefs = usePreferencesStore.getState();
     if (isolated || !r || !prefs.loaded || !prefs.preferences.syncPosition) return;
     if (launchRef.current) {
@@ -117,7 +116,7 @@ export function ViewPositionSync({ ws }: { ws: Connection | null }): null {
   onRemoteRef.current = onRemote;
   useEffect(
     () =>
-      useViewPositionStore.subscribe((s, prev) => {
+      useRemotePositionStore.subscribe((s, prev) => {
         if (s.remote !== prev.remote) onRemoteRef.current();
       }),
     [],

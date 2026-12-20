@@ -13,16 +13,18 @@ import {
   STORE_BATCH_MS,
   TOO_OLD_RETRY_MS,
   usePresenceStore,
+  hostLinkState,
+  useChatStore,
+  type Connection,
 } from '@patch/client';
 import { useActiveChatStore } from '../src/stores/activeChatStore';
+import { useBrowserViewStore } from '../src/stores/browserViewStore';
 import { DISCONNECT_GRACE_MS, SERVER_LOST_MS } from '../src/connection/outage';
 import { getWs, resetWs } from '../src/api/ws';
 import { createMobileConnection } from '../src/connection';
 import { saveCredential, clearCredential } from '../src/lib/credential';
 import { useSettingsStore } from '../src/stores/settingsStore';
 import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
-import { type Connection, hostLinkState, useChatStore } from '@patch/client';
-import { useBrowserHandoffStore } from '../src/stores/browserHandoffStore';
 import { useFolderStore } from '../src/stores/folderStore';
 import { useMemoriesStore } from '../src/stores/memoriesStore';
 import { remoteCallsOf, useVoiceStore } from '../src/stores/voiceStore';
@@ -739,21 +741,9 @@ describe('message dispatch', () => {
     expect(useFolderStore.getState().foldersFor('d2')).toEqual(['~/z']);
   });
 
-  it('routes browser live-view frames and hand-off state into browserHandoffStore', () => {
+  it('a hand-off waiting on the user brings the browser card up, and a closed browser takes it down', () => {
     const sock = open();
-    useBrowserHandoffStore.getState().reset();
-    sock.emitMessage(
-      JSON.stringify({
-        type: 'patch.browser_view.frame',
-        chatId: 'c1',
-        tabId: 't1',
-        data: 'AAAA',
-        width: 100,
-        height: 50,
-        url: 'https://example.com/',
-        title: 'Example',
-      }),
-    );
+    useBrowserViewStore.setState({ views: {} });
     sock.emitMessage(
       JSON.stringify({
         type: 'patch.browser_handoff.state',
@@ -765,11 +755,22 @@ describe('message dispatch', () => {
         startedAt: 1,
       }),
     );
-    expect(useBrowserHandoffStore.getState().frames['c1']).toMatchObject({
-      tabId: 't1',
-      width: 100,
-    });
-    expect(useBrowserHandoffStore.getState().handoffs['c1']).toMatchObject({ handoffId: 'h1' });
+    expect(useBrowserViewStore.getState().views['c1']).toBe('card');
+    sock.emitMessage(
+      JSON.stringify({
+        type: 'patch.browser_handoff.state',
+        chatId: 'c1',
+        handoffId: 'h1',
+        tabId: 't1',
+        status: 'ended',
+        reason: 'Sign in',
+        startedAt: 1,
+      }),
+    );
+    sock.emitMessage(
+      JSON.stringify({ type: 'patch.browser_view.status', chatId: 'c1', active: false, tabs: [] }),
+    );
+    expect(useBrowserViewStore.getState().views['c1']).toBeUndefined();
   });
 
   it('folders.updated replaces THAT host s registry only', () => {

@@ -13,7 +13,7 @@
 // - The phone reports its own position only when it changes, and once more as
 //   it is put away.
 
-import { usePresenceStore } from '@patch/client';
+import { usePresenceStore, useRemotePositionStore } from '@patch/client';
 import React from 'react';
 import { AppState } from 'react-native';
 import { useRouter } from 'expo-router';
@@ -186,7 +186,7 @@ export function ViewPositionSync(): null {
   // The socket: decided the moment each position arrives.
   React.useEffect(
     () =>
-      useViewPositionStore.subscribe((s, prev) => {
+      useRemotePositionStore.subscribe((s, prev) => {
         if (s.remote === null || s.remote === prev.remote) return;
         decideRef.current(s.remote, 'socket', s.remote.snapshot);
       }),

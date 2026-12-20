@@ -9,10 +9,16 @@ import { installSocket, TEST_PROTOCOL } from './helpers/fakeSocket.js';
 import { createWebConnection } from '../connection/index.js';
 import { focusChat } from './helpers/focusChat.js';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { STORE_BATCH_MS, usePresenceStore } from '@patch/client';
+import { useBrowserViewStore } from '../stores/browserViewStore.js';
+import {
+  STORE_BATCH_MS,
+  usePresenceStore,
+  forgetFramesSaid,
+  useChatStore,
+  type Connection,
+} from '@patch/client';
 import { setActiveWs, getActiveWs } from '../api/ws.js';
 import { serverWsUrl } from '../lib/serverOrigin.js';
-import { forgetFramesSaid } from '@patch/client';
 import { __resetClientUpdateForTests } from '../connection/clientUpdate.js';
 
 const __resetWireMismatchReloadForTests = (): void => {
@@ -20,11 +26,9 @@ const __resetWireMismatchReloadForTests = (): void => {
   forgetFramesSaid();
 };
 import { CLOSE_CLIENT_TOO_OLD, CLIENT_TOO_OLD_REASON } from '@patch/wire';
-import { type Connection, useChatStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { useWebUpdateStore } from '../stores/webUpdateStore.js';
-import { useBrowserHandoffStore } from '../stores/browserHandoffStore.js';
 import { useTerminalStore } from '../stores/terminalStore.js';
 import { useHostSearchStore } from '../stores/hostSearchStore.js';
 import { remoteCallsOf, useVoiceStore } from '../stores/voiceStore.js';
@@ -1448,51 +1452,23 @@ describe('Connection dispatch — terminal frames (spec/14 § Terminal)', () => 
 
 // spec/14 § File browser — live updates.
 describe('Connection dispatch — agent browser live view and hand-off', () => {
-  it('records frames and hand-off state in browserHandoffStore, never in chatStore', async () => {
-    useBrowserHandoffStore.getState().reset();
-    const before = useChatStore.getState().chats;
+  it('a hand-off waiting on the user opens the preview, and a closed browser takes it down', async () => {
+    useBrowserViewStore.setState({ views: {} });
     const { fake } = await connectAndOpen();
-
-    fake.receive({
-      type: 'patch.browser_view.frame',
-      chatId: 'c1',
-      tabId: 't1',
-      data: 'AAAA',
-      width: 100,
-      height: 50,
-      url: 'https://example.com/',
-      title: 'Example',
-    });
-    fake.receive({
+    const handoff = (status: string) => ({
       type: 'patch.browser_handoff.state',
       chatId: 'c1',
       handoffId: 'h1',
       tabId: 't1',
-      status: 'waiting',
+      status,
       reason: 'Sign in',
       startedAt: 1,
     });
-    expect(useBrowserHandoffStore.getState().frames['c1']).toMatchObject({
-      tabId: 't1',
-      width: 100,
-    });
-    expect(useBrowserHandoffStore.getState().handoffs['c1']).toMatchObject({
-      handoffId: 'h1',
-      reason: 'Sign in',
-    });
-    expect(useChatStore.getState().chats).toBe(before);
-
-    fake.receive({
-      type: 'patch.browser_handoff.state',
-      chatId: 'c1',
-      handoffId: 'h1',
-      tabId: 't1',
-      status: 'ended',
-      reason: 'Sign in',
-      startedAt: 1,
-      outcome: 'done',
-    });
-    expect(useBrowserHandoffStore.getState().handoffs['c1']).toBeUndefined();
+    fake.receive(handoff('waiting'));
+    expect(useBrowserViewStore.getState().views['c1']).toBe('mini');
+    fake.receive(handoff('ended'));
+    fake.receive({ type: 'patch.browser_view.status', chatId: 'c1', active: false, tabs: [] });
+    expect(useBrowserViewStore.getState().views['c1']).toBeUndefined();
     expect(useUiStore.getState().errors).toHaveLength(0);
   });
 });

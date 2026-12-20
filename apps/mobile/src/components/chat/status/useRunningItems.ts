@@ -18,8 +18,7 @@ import {
 } from '@patch/wire';
 import { api } from '../../../api/rest';
 import { getWs } from '../../../api/ws';
-import { useBrowserHandoffStore } from '../../../stores/browserHandoffStore';
-import { type ChatRow, useChatStore } from '@patch/client';
+import { useBrowserHandoffStore, useChatStore, type ChatRow } from '@patch/client';
 import { useUiStore } from '../../../stores/uiStore';
 import { useRunning, type AgentItem } from '../../../stores/running';
 import {
@@ -42,6 +41,7 @@ import { DelegateTranscript } from '../../DelegateTranscript';
 import { BackgroundTaskDetail } from './details/BackgroundTaskDetail';
 import { errorItem } from './useAwareItems';
 import type { StatusItem } from './types';
+import { useBrowserViewStore } from '../../../stores/browserViewStore';
 
 function outOfCreditNote(credit: NonNullable<AgentItem['outOfCredit']>): string {
   return credit.resetsAt === undefined
@@ -136,8 +136,8 @@ function useBrowserItem(chatId: string): StatusItem | null {
   const handoff = useBrowserHandoffStore((s) => s.handoffs[chatId]);
   const frame = useBrowserHandoffStore((s) => s.frames[chatId]);
   const status = useBrowserHandoffStore((s) => s.status[chatId]);
-  const view = useBrowserHandoffStore((s) => s.views[chatId]);
-  const setView = useBrowserHandoffStore((s) => s.setView);
+  const view = useBrowserViewStore((s) => s.views[chatId]);
+  const setView = useBrowserViewStore((s) => s.setView);
   const timeline = useChatStore((s) => s.timelines[chatId]);
   const summaries = useChatStore((s) => s.toolRunSummaries[chatId]);
   if (!status && !handoff) return null;

@@ -1,14 +1,13 @@
-// Owns the per-surface streams of what the user opened on a host: its terminal, file search, file edits and the agent's browser.
+// Owns the per-surface streams of what the user opened on a host: its terminal, file search, file edits, and how this window shows the agent's browser.
 
-import type { Connection } from '@patch/client';
+import { browserClosed, browserHandoffRaised, hostLost, type Connection } from '@patch/client';
 import { errorCopy } from '@patch/wire';
-import { useBrowserHandoffStore } from '../stores/browserHandoffStore.js';
+import { useBrowserViewStore } from '../stores/browserViewStore.js';
 import { useHostSearchStore } from '../stores/hostSearchStore.js';
 import { useTerminalStore } from '../stores/terminalStore.js';
 import { useUiStore } from '../stores/uiStore.js';
-import { hostLost } from '@patch/client';
 
-const browser = () => useBrowserHandoffStore.getState();
+const views = () => useBrowserViewStore.getState();
 
 export function registerHostToolEvents(conn: Connection): void {
   const terminal = () => useTerminalStore.getState();
@@ -38,11 +37,12 @@ export function registerHostToolEvents(conn: Connection): void {
     useUiStore.getState().recordFileChanged(event.chatId, event.path),
   );
 
-  // The agent's browser: live-only, never a timeline entry.
-  conn.own('patch.browser_view.frame', (event) => browser().applyFrame(event.chatId, event));
-  conn.own('patch.browser_view.status', (event) => browser().applyStatus(event));
-  conn.own('patch.browser_handoff.state', (event) => browser().applyState(event));
-  conn.own('patch.browser_view.form', (event) => browser().applyForm(event));
+  // The agent asking for the user opens the preview by itself; the user's own choice stands after.
+  conn.listen(browserHandoffRaised, (chatId) => {
+    if (!views().views[chatId]) views().setView(chatId, 'mini');
+  });
+  // Nothing left open: no view to show it in.
+  conn.listen(browserClosed, (chatId) => views().setView(chatId, undefined));
   // The answer to this window's own Copy: only the window the user is in writes the clipboard.
   conn.own('patch.browser_view.clipboard', (event) => {
     if (event.text === '' || !document.hasFocus()) return;

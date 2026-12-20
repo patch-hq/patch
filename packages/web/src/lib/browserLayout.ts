@@ -1,6 +1,7 @@
 import { sendBrowser } from './browserView.js';
 import { findTab } from '../model/select.js';
-import { useBrowserHandoffStore } from '../stores/browserHandoffStore.js';
+import { useBrowserHandoffStore } from '@patch/client';
+import { useBrowserViewStore } from '../stores/browserViewStore.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { openRef } from './open.js';
 
@@ -25,10 +26,11 @@ export function dismissBrowser(chatId: string): void {
   const open = findTab(layout, { kind: 'browser', chatId });
   if (open) layout.closeTab(open.id);
   store.dismiss(chatId);
+  useBrowserViewStore.getState().setView(chatId, undefined);
 }
 
 /** From the mini preview, or a card that offers the browser, to the full browser tab: the tab replaces the preview. */
 export function expandBrowser(chatId: string): void {
-  useBrowserHandoffStore.getState().setView(chatId, undefined);
+  useBrowserViewStore.getState().setView(chatId, undefined);
   openRef({ kind: 'browser', chatId }, 'add');
 }

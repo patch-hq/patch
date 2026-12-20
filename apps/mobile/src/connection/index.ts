@@ -2,8 +2,11 @@ import {
   configureConnection,
   Connection,
   NEVER_SENT_TO_SURFACES,
+  registerBrowserEvents,
   registerDelivery,
   registerPresenceEvents,
+  registerTaskEvents,
+  registerViewPositionEvents,
 } from '@patch/client';
 import { HistoryLedger } from '@patch/wire';
 import { isVoiceApp } from '../lib/appVariant';
@@ -34,6 +37,9 @@ export function createMobileConnection(): Connection {
   registerChatEvents(conn);
   registerDelivery(conn);
   registerAccountEvents(conn);
+  registerTaskEvents(conn);
+  registerViewPositionEvents(conn);
+  registerBrowserEvents(conn);
   registerDraftEvents(conn);
   registerHostToolEvents(conn);
   registerCallEvents(conn);

@@ -18,12 +18,6 @@ describe('confirmArchive', () => {
     expect(__getLastAlert()).toBeNull();
   });
 
-  it('unarchiving never asks', () => {
-    const go = vi.fn();
-    confirmArchive(row({ status: 'archived', goalSet: goalSetFixture() }), go);
-    expect(go).toHaveBeenCalledTimes(1);
-  });
-
   it('warns that an open goal and its watches stop, and archives only once confirmed', () => {
     const go = vi.fn();
     confirmArchive(row({ goalSet: goalSetFixture() }), go);

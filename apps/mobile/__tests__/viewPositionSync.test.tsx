@@ -1,7 +1,7 @@
 // Handover (spec/05 § Handover): route <-> position mapping, and the phone's
 // rule — it only changes screen while the user is not looking at it.
 
-import { usePresenceStore } from '@patch/client';
+import { usePresenceStore, useRemotePositionStore } from '@patch/client';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderRN, actSync } from './testUtils/render';
@@ -98,7 +98,7 @@ const remote = (over: Record<string, unknown> = {}) => ({
 
 // Over the socket: a live move, or the snapshot sent as it connects.
 const arrive = (over: Record<string, unknown> = {}, snapshot = false): void =>
-  useViewPositionStore.getState().applyUpdated(remote(over), snapshot);
+  useRemotePositionStore.setState({ remote: { ...remote(over), snapshot } });
 
 // A silent push, as Expo hands it to the task: our data JSON under `body`.
 const pushData = (over: Record<string, unknown> = {}): Record<string, string> => {
@@ -133,7 +133,8 @@ describe('ViewPositionSync', () => {
         throw new Error('Connection: not connected');
       },
     } as unknown as ReturnType<typeof getWs>);
-    useViewPositionStore.setState({ remote: null, offer: null, scroll: null });
+    useViewPositionStore.setState({ offer: null, scroll: null });
+    useRemotePositionStore.setState({ remote: null });
     usePresenceStore.setState({ surfaceId: 'phone' });
     seedSettings();
   });
