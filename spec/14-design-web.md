@@ -672,35 +672,15 @@ alone.
 
 ## Message links
 
-An `http(s)` link in a message carries a small Summarise button beside it.
-Clicking it opens a popover anchored to the button showing a
-model-written summary of the linked page, followed by the page's host. The
-server fetches the page and sends its readable text (scripts, navigation and
-footers removed, capped at 24,000 characters), led by the page's title and
-description, to the Manager host. The popover shows the page title above the
-summary. A page that is only a script bundle and a stub (a web app, a sign-in
-wall) has no text to summarise and answers 422 `needs_javascript`, shown in the
-card, rather than a summary of the stub. The host
-runs the one-shot summary with the **link summary prompt**
-(`linkSummaryPrompt`, a shared setting edited under Settings → Agent → Link
-summary, with Reset to default). The card reads "Summarising…" while it waits;
-a failure — page unfetchable, Manager host offline, no account able to answer —
-shows its reason in the card, never an empty summary. A summary is kept for the
-session per link and prompt, so reopening is free and editing the prompt makes
-the next open summarise afresh. Clicking the button again, pressing Escape or clicking outside closes the popover; on mobile it is a centred modal card that closes on a backdrop tap. To
-the right of the Summarise button sits an open in browser icon, which opens the
-link in a new window — on the desktop shell that is the user's real browser (§
-Links and the web panel). The link itself still follows the normal link-click
-rules above — the icons are an addition, not a replacement.
+An `http(s)` link in a message is the plain link and nothing more: no button, preview or summary sits beside it. It follows the normal link-click rules above.
 
 A link to the app itself — `/chats/<id>`, `patch://<route>` for any app route
 (`chats`, `pads`, `jobs`, `settings`, `lifecycle`), or an absolute URL on the
 app's own origin — is an in-app link, and bare `patch://<route>` text in a
-message becomes one too (not inside code). It carries no Summarise or open in
-browser icons, and a plain click opens that page in the current pane without a
+message becomes one too (not inside code). A plain click opens that page in the current pane without a
 page load. A modified or middle click
 keeps the browser's new-tab meaning. On mobile a tap on such a link opens that
-chat in the app, with no preview icons.
+chat in the app.
 
 ## New windows
 

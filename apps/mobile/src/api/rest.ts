@@ -437,13 +437,6 @@ export interface PadCreateBody {
   /** Screens of earlier Pads to start from. */
   from?: { padId: string; screenId: string }[];
 }
-/** POST /api/link-summary — a model's summary of a link in a message. */
-export interface LinkSummaryData {
-  url: string;
-  title?: string;
-  summary: string;
-}
-
 export type ComputerUseHost = {
   hostId: string;
   name: string | null;
@@ -554,8 +547,6 @@ export const api = {
   getPad: (id: string) => request<PadView>(`/api/pads/${encodeURIComponent(id)}`),
   padLibrary: () => request<PadLibrary>('/api/pads/library'),
   createPad: (body: PadCreateBody) => request<PadView>('/api/pads', { method: 'POST', body }),
-  linkSummary: (url: string) =>
-    request<LinkSummaryData>('/api/link-summary', { method: 'POST', body: { url } }),
   patchPad: (id: string, body: { name?: string; device?: 'desktop' | 'phone' }) =>
     request<PadView>(`/api/pads/${encodeURIComponent(id)}`, { method: 'PATCH', body }),
   deletePad: (id: string) =>

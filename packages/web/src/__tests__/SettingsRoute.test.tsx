@@ -582,16 +582,6 @@ describe('Settings → Manager (account-wide)', () => {
     );
   });
 
-  it('link summary prompt: previewed on the Agent page, edited in Prompts', async () => {
-    vi.stubGlobal('fetch', makeFetch());
-    renderSettings('/settings/agent');
-    expect(
-      (await screen.findByTestId('prompt-oneshot.link-summary.instruction-open')).getAttribute(
-        'href',
-      ),
-    ).toBe('/app/settings/prompts?prompt=oneshot.link-summary.instruction');
-  });
-
   it('keeps the saved special-thread model as an option and writes a new pick', async () => {
     const server = preferencesServer(() => ({ ...usePreferencesStore.getState().preferences }));
     vi.stubGlobal(
