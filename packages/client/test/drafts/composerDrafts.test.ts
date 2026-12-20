@@ -188,6 +188,23 @@ describe('what the server tells us', () => {
   });
 });
 
+describe('a draft that was sent', () => {
+  it('stays gone when the server never confirmed it was cleared, and the clear is sent again', () => {
+    setComposerDraft('a', 'text');
+    wait();
+    clearComposerDraft('a');
+    wire.sent = [];
+    store().applyDraftList([{ chatId: 'a', text: 'text', updatedAt: 1 }]);
+    expect(getComposerDraft('a')).toBe('');
+    store().resendPendingOnReconnect();
+    expect(wire.sent).toEqual([clear('a')]);
+    store().applyDraftCleared('a', Date.now() + 1000);
+    wire.sent = [];
+    store().resendPendingOnReconnect();
+    expect(wire.sent).toEqual([]);
+  });
+});
+
 describe('drafts imported from an older place', () => {
   async function startImported() {
     vi.resetModules();

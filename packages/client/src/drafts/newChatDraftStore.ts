@@ -45,12 +45,18 @@ const sync = createDraftSync<NewChatDraft>({
   pendingKey: NEW_CHAT_PENDING_KEY,
   importedKey: NEW_CHAT_IMPORTED_KEY,
   event(id): WireEvent {
-    const draft = useNewChatDraftStore.getState().drafts[id];
-    return draft && hasDraftText(draft.text)
+    const draft = keptText(id);
+    return draft
       ? { type: 'new_chat_draft.set', draft: toBody(draft) }
       : { type: 'new_chat_draft.remove', id };
   },
+  removing: (id) => keptText(id) === undefined,
 });
+
+function keptText(id: string): NewChatDraft | undefined {
+  const draft = useNewChatDraftStore.getState().drafts[id];
+  return draft && hasDraftText(draft.text) ? draft : undefined;
+}
 
 function toBody(d: NewChatDraft): NewChatDraftBody {
   return {

@@ -23,9 +23,11 @@ export interface DraftSyncOptions {
   importedKey: string;
   /** What the server should be told about `id` now: its current state, or its removal. */
   event(id: string): WireEvent;
+  /** Whether `event(id)` is a removal. */
+  removing(id: string): boolean;
 }
 
-export function createDraftSync<T>({ pendingKey, importedKey, event }: DraftSyncOptions) {
+export function createDraftSync<T>({ pendingKey, importedKey, event, removing }: DraftSyncOptions) {
   const pending = new Set<string>();
   const imported = new Set<string>();
   whenConfigured(() => {
@@ -56,7 +58,9 @@ export function createDraftSync<T>({ pendingKey, importedKey, event }: DraftSync
     if (!pending.has(id)) return;
     try {
       deliveryPlatform().send(event(id));
-      settle(id);
+      // A removal is owed until the server says it is done: written into a connection that has already
+      // dropped, it is lost, and the draft would come back from the server's list.
+      if (!removing(id)) settle(id);
     } catch (err) {
       if ((err as Error).message === NOT_CONNECTED_MESSAGE) return;
       platform().toast.error(errorCopy.title('draftNotSavedToServer'), { detail: err as Error });

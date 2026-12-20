@@ -174,6 +174,23 @@ describe('telling the server', () => {
   });
 });
 
+describe('a draft that was sent', () => {
+  it('stays gone when the server never confirmed its removal, and the removal is sent again', () => {
+    const id = start();
+    wait();
+    store().remove(id);
+    wire.sent = [];
+    store().applyList([{ ...body(id, 'hello', { folder: '/work' }), updatedAt: 1 }]);
+    expect(store().get(id)).toBeUndefined();
+    store().resendPendingOnReconnect();
+    expect(wire.sent).toEqual([remove(id)]);
+    store().applyRemoved(id, Date.now() + 1000);
+    wire.sent = [];
+    store().resendPendingOnReconnect();
+    expect(wire.sent).toEqual([]);
+  });
+});
+
 describe('drafts imported from an older place', () => {
   it('give way to the server’s copy, and are sent where the server has none', async () => {
     const old = (id: string, text: string) => ({ id, folder: '/old', text, updatedAt: 1 });

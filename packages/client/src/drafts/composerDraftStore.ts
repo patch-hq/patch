@@ -16,6 +16,7 @@ export const COMPOSER_IMPORTED_KEY = 'patch.composerDraftImported';
 const sync = createDraftSync<string>({
   pendingKey: COMPOSER_PENDING_KEY,
   importedKey: COMPOSER_IMPORTED_KEY,
+  removing: (chatId) => useComposerDraftStore.getState().drafts[chatId] === undefined,
   event: (chatId): WireEvent => {
     const text = useComposerDraftStore.getState().drafts[chatId];
     return text === undefined
