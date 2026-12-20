@@ -17,6 +17,14 @@ import {
   CallSurfaceGoneEvent,
 } from './call-model.js';
 import { z } from 'zod';
+import {
+  FLUX_EAGER_EOT_THRESHOLD_MAX,
+  FLUX_EAGER_EOT_THRESHOLD_MIN,
+  FLUX_EOT_THRESHOLD_MAX,
+  FLUX_EOT_THRESHOLD_MIN,
+  FLUX_EOT_TIMEOUT_MS_MAX,
+  FLUX_EOT_TIMEOUT_MS_MIN,
+} from './flux.js';
 import { openEnum } from './openEnum.js';
 import { isVoiceAppAddress } from './voice-app-allowed.js';
 import {
@@ -3286,6 +3294,26 @@ export const SharedSettings = z
       .number()
       .min(DIRECT_CALL_TURN_COMPLETE_MIN)
       .max(DIRECT_CALL_TURN_COMPLETE_MAX)
+      .optional(),
+    /** Direct calls with Deepgram Flux: the confidence at which Flux ends a turn. Absent is Deepgram's default, 0.7. */
+    directCallFluxEotThreshold: z
+      .number()
+      .min(FLUX_EOT_THRESHOLD_MIN)
+      .max(FLUX_EOT_THRESHOLD_MAX)
+      .optional(),
+    /** Direct calls with Flux: turns on eager end of turn at this confidence (logged only). Absent or null is off, as Deepgram's. */
+    directCallFluxEagerEotThreshold: z
+      .number()
+      .min(FLUX_EAGER_EOT_THRESHOLD_MIN)
+      .max(FLUX_EAGER_EOT_THRESHOLD_MAX)
+      .nullable()
+      .optional(),
+    /** Direct calls with Flux: silence in ms after which Flux ends the turn whatever it thinks. Absent is Deepgram's default, 5000. */
+    directCallFluxEotTimeoutMs: z
+      .number()
+      .int()
+      .min(FLUX_EOT_TIMEOUT_MS_MIN)
+      .max(FLUX_EOT_TIMEOUT_MS_MAX)
       .optional(),
     /**
      * Speech to text: a segment a Whisper-family engine itself calls not speech
@@ -11076,6 +11104,94 @@ export const PatchVoiceDirectSpeakCancelEvent = z
 export type PatchVoiceDirectSpeakCancelEvent = z.infer<typeof PatchVoiceDirectSpeakCancelEvent>;
 
 /**
+ * A direct call's Deepgram Flux stream (spec/07 § Direct calls): the device has no
+ * key, so the chat's host holds the stream to Flux open for it. `open` starts it,
+ * `audio` feeds it the microphone in `seq` order, `close` ends it (server → host,
+ * routed by `chatId`); the host answers with `flux_event`s and a last `flux_closed`.
+ */
+export const PatchVoiceDirectFluxOpenEvent = z
+  .object({
+    type: z.literal('patch.voice.direct_flux_open'),
+    requestId: z.string().min(1),
+    chatId: z.string().min(1),
+    model: z.string().min(1),
+    eotThreshold: z.number().min(FLUX_EOT_THRESHOLD_MIN).max(FLUX_EOT_THRESHOLD_MAX),
+    eagerEotThreshold: z
+      .number()
+      .min(FLUX_EAGER_EOT_THRESHOLD_MIN)
+      .max(FLUX_EAGER_EOT_THRESHOLD_MAX)
+      .optional(),
+    eotTimeoutMs: z.number().int().min(FLUX_EOT_TIMEOUT_MS_MIN).max(FLUX_EOT_TIMEOUT_MS_MAX),
+  })
+  .strict();
+export type PatchVoiceDirectFluxOpenEvent = z.infer<typeof PatchVoiceDirectFluxOpenEvent>;
+
+export const PatchVoiceDirectFluxAudioEvent = z
+  .object({
+    type: z.literal('patch.voice.direct_flux_audio'),
+    requestId: z.string().min(1),
+    chatId: z.string().min(1),
+    seq: z.number().int().nonnegative(),
+    /** 16 kHz mono PCM16, base64, a whole number of samples. */
+    pcmBase64: z.string().min(1),
+  })
+  .strict();
+export type PatchVoiceDirectFluxAudioEvent = z.infer<typeof PatchVoiceDirectFluxAudioEvent>;
+
+export const PatchVoiceDirectFluxCloseEvent = z
+  .object({
+    type: z.literal('patch.voice.direct_flux_close'),
+    requestId: z.string().min(1),
+    chatId: z.string().min(1),
+  })
+  .strict();
+export type PatchVoiceDirectFluxCloseEvent = z.infer<typeof PatchVoiceDirectFluxCloseEvent>;
+
+const FluxTurnKind = z.enum(['start', 'update', 'eager', 'resumed', 'end']);
+
+/** Host → server: what Flux said (or that the stream is ready / still alive), in order. */
+export const PatchVoiceDirectFluxEventEvent = z
+  .object({
+    type: z.literal('patch.voice.direct_flux_event'),
+    requestId: z.string().min(1),
+    event: z.discriminatedUnion('kind', [
+      z.object({ kind: z.literal('ready') }).strict(),
+      z.object({ kind: z.literal('ping') }).strict(),
+      z
+        .object({
+          kind: FluxTurnKind,
+          turnIndex: z.number().int().nonnegative(),
+          transcript: z.string(),
+          windowEnd: z.number().nonnegative(),
+          firstWordStart: z.number().nonnegative().optional(),
+          lastWordEnd: z.number().nonnegative().optional(),
+          confidence: z.number().optional(),
+          trigger: z.string().optional(),
+          costUsd: z.number().nonnegative().nullable().optional(),
+        })
+        .strict(),
+    ]),
+  })
+  .strict();
+export type PatchVoiceDirectFluxEventEvent = z.infer<typeof PatchVoiceDirectFluxEventEvent>;
+
+/** Host → server: the stream is over. `ok` false names why (key, credit, connection); the device shows it. */
+export const PatchVoiceDirectFluxClosedEvent = z
+  .object({
+    type: z.literal('patch.voice.direct_flux_closed'),
+    requestId: z.string().min(1),
+    ok: z.boolean(),
+    /** Seconds of audio the stream carried, and what Deepgram bills for them. */
+    audioSeconds: z.number().nonnegative().optional(),
+    costUsd: z.number().nonnegative().nullable().optional(),
+    error: DirectSpeechError.optional(),
+    /** Whether opening the stream again can help (a dropped connection) or not (no key, no credit). */
+    retryable: z.boolean().optional(),
+  })
+  .strict();
+export type PatchVoiceDirectFluxClosedEvent = z.infer<typeof PatchVoiceDirectFluxClosedEvent>;
+
+/**
  * A direct call has ended (spec/07 § Call cost). Server → host, routed by
  * `chatId`; `callId` is the server's. The device counted what its cloud engines
  * were sent — each utterance's seconds, the characters spoken — and the host
@@ -12498,6 +12614,11 @@ export const WireEvent = z.discriminatedUnion('type', [
   PatchVoiceDirectSpeakResponseEvent,
   PatchVoiceDirectSpeakChunkEvent,
   PatchVoiceDirectSpeakCancelEvent,
+  PatchVoiceDirectFluxOpenEvent,
+  PatchVoiceDirectFluxAudioEvent,
+  PatchVoiceDirectFluxCloseEvent,
+  PatchVoiceDirectFluxEventEvent,
+  PatchVoiceDirectFluxClosedEvent,
   PatchVoiceDirectCallStartEvent,
   PatchVoiceDirectCallTimingEvent,
   PatchVoiceDirectCallReadingEvent,
@@ -12866,6 +12987,11 @@ export const EVENT_SCHEMAS = {
   'patch.voice.direct_speak_response': PatchVoiceDirectSpeakResponseEvent,
   'patch.voice.direct_speak_chunk': PatchVoiceDirectSpeakChunkEvent,
   'patch.voice.direct_speak_cancel': PatchVoiceDirectSpeakCancelEvent,
+  'patch.voice.direct_flux_open': PatchVoiceDirectFluxOpenEvent,
+  'patch.voice.direct_flux_audio': PatchVoiceDirectFluxAudioEvent,
+  'patch.voice.direct_flux_close': PatchVoiceDirectFluxCloseEvent,
+  'patch.voice.direct_flux_event': PatchVoiceDirectFluxEventEvent,
+  'patch.voice.direct_flux_closed': PatchVoiceDirectFluxClosedEvent,
   'patch.voice.direct_call_start': PatchVoiceDirectCallStartEvent,
   'patch.voice.direct_call_timing': PatchVoiceDirectCallTimingEvent,
   'patch.voice.direct_call_reading': PatchVoiceDirectCallReadingEvent,

@@ -8,6 +8,7 @@ import {
   CLOUD_STT_ENGINES,
   CLOUD_TTS_ENGINES,
   cloudSpeechEnginesFromHosts,
+  isStreamingStt,
   mergeSpeechEngines,
   STT_ENGINE_LABEL,
   TTS_ENGINE_LABEL,
@@ -89,6 +90,8 @@ function isCloudTts(e: string): e is CloudTtsEngine {
 /** The speech-to-text engine a resolved call names, on this surface. */
 export function buildSpeechToText(call: ResolvedDirectCall, ctx: BuildContext): DirectSpeechToText {
   const { engine, model } = call.stt;
+  if (isStreamingStt(engine))
+    throw new Error(`${STT_ENGINE_LABEL[engine]} hears the whole call and reads no clips`);
   if (isCloudStt(engine))
     return cloudSpeechToText({
       post: ctx.post,

@@ -26,6 +26,14 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { PassThrough } from 'node:stream';
 import { z } from 'zod';
 import { CLOUD_STT_ENGINES, CLOUD_TTS_ENGINES, DirectTtsSound } from '@patch/wire/direct-call';
+import {
+  FLUX_EAGER_EOT_THRESHOLD_MAX,
+  FLUX_EAGER_EOT_THRESHOLD_MIN,
+  FLUX_EOT_THRESHOLD_MAX,
+  FLUX_EOT_THRESHOLD_MIN,
+  FLUX_EOT_TIMEOUT_MS_MAX,
+  FLUX_EOT_TIMEOUT_MS_MIN,
+} from '@patch/wire/flux';
 import type { Logger } from 'pino';
 import {
   DirectCallUsage,
@@ -438,7 +446,23 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
       final: (ev: DirectResponse) => void;
     }
   >();
+  /** Deepgram Flux streams open for a device, by session id (spec/07 § Direct calls). */
+  const fluxStreams = new Map<
+    string,
+    {
+      event: (e: Extract<WireEvent, { type: 'patch.voice.direct_flux_event' }>['event']) => void;
+      closed: (e: Extract<WireEvent, { type: 'patch.voice.direct_flux_closed' }>) => void;
+    }
+  >();
   deps.hostLink.onEvent((event: WireEvent) => {
+    if (event.type === 'patch.voice.direct_flux_event') {
+      fluxStreams.get(event.requestId)?.event(event.event);
+      return;
+    }
+    if (event.type === 'patch.voice.direct_flux_closed') {
+      fluxStreams.get(event.requestId)?.closed(event);
+      return;
+    }
     if (event.type === 'patch.voice.direct_speak_chunk') {
       pendingStream.get(event.requestId)?.chunk(event);
       return;
@@ -529,6 +553,162 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
       return reply
         .code(200)
         .send({ ok: true, transcript: result.transcript ?? '', costUsd: result.costUsd ?? null });
+    }),
+  );
+
+  // ---- Deepgram Flux (spec/07 § Direct calls) ----
+  //
+  // The call's microphone is streamed to Flux through the chat's host, which holds
+  // the key. `POST /api/voice/direct/flux` opens the stream and answers as
+  // newline-delimited JSON for as long as it lives: `{sessionId}` first, then
+  // `{event}` for each of Flux's, and `{error:{message,retryable}}` or `{done}` last.
+  // `POST /api/voice/direct/flux/audio` feeds it the microphone in `seq` order.
+  // Hanging up the first closes the stream. A host that stops answering is a
+  // failure of its own: it says it is alive every few seconds while Flux is quiet.
+  const FluxOpenBody = z
+    .object({
+      chatId: z.string().min(1),
+      model: z.string().min(1),
+      eotThreshold: z.number().min(FLUX_EOT_THRESHOLD_MIN).max(FLUX_EOT_THRESHOLD_MAX),
+      eagerEotThreshold: z
+        .number()
+        .min(FLUX_EAGER_EOT_THRESHOLD_MIN)
+        .max(FLUX_EAGER_EOT_THRESHOLD_MAX)
+        .optional(),
+      eotTimeoutMs: z.number().int().min(FLUX_EOT_TIMEOUT_MS_MIN).max(FLUX_EOT_TIMEOUT_MS_MAX),
+    })
+    .strict();
+  const FLUX_HOST_SILENCE_MS = 20_000;
+  /** Sessions by id: who opened them, so only that device can feed one. */
+  const fluxOwners = new Map<string, { surfaceId: string; chatId: string }>();
+
+  app.post(
+    '/api/voice/direct/flux',
+    authed(deps.registry, async (req, reply, auth) => {
+      const body = FluxOpenBody.safeParse(req.body);
+      if (!body.success) return reply.code(400).send({ error: body.error.issues[0]?.message });
+      const { chatId, ...params } = body.data;
+      if (!(await deps.roster.get(chatId))) {
+        return reply.code(404).send({ error: `chat not found: ${chatId}` });
+      }
+      if (!inOwnCall(reply, 'flux', auth.surfaceId, chatId)) return reply;
+      const requestId = deps.idGenerator();
+      const out = new PassThrough();
+      let finished = false;
+      let timer: NodeJS.Timeout | undefined;
+      const line = (o: object): void => void out.write(`${JSON.stringify(o)}\n`);
+      const end = (): void => {
+        if (finished) return;
+        finished = true;
+        clearTimeout(timer);
+        fluxStreams.delete(requestId);
+        fluxOwners.delete(requestId);
+        out.end();
+      };
+      const arm = (): void => {
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+          deps.hostLink.send(auth.surfaceId, {
+            type: 'patch.voice.direct_flux_close',
+            requestId,
+            chatId,
+          });
+          line({
+            error: {
+              message: "the chat's host stopped answering — it may be offline or need updating",
+              retryable: true,
+            },
+          });
+          end();
+        }, FLUX_HOST_SILENCE_MS);
+      };
+      fluxStreams.set(requestId, {
+        event: (e) => {
+          if (finished) return;
+          arm();
+          if (e.kind !== 'ping') line({ event: e });
+        },
+        closed: (e) => {
+          if (finished) return;
+          if (!e.ok) {
+            deps.logger.warn(`voice: direct call flux failed — ${e.error?.message ?? 'unknown'}`);
+            line({
+              error: {
+                message: e.error?.message ?? 'the stream failed',
+                retryable: e.retryable ?? false,
+                ...(e.error?.retryAfterMs !== undefined
+                  ? { retryAfterMs: e.error.retryAfterMs }
+                  : {}),
+              },
+            });
+          } else {
+            line({ done: true, audioSeconds: e.audioSeconds ?? null, costUsd: e.costUsd ?? null });
+          }
+          end();
+        },
+      });
+      fluxOwners.set(requestId, { surfaceId: auth.surfaceId, chatId });
+      reply
+        .code(200)
+        .header('content-type', 'application/x-ndjson')
+        .header('cache-control', 'no-cache')
+        .header('x-accel-buffering', 'no');
+      void reply.send(out);
+      // The device hung up, muted or paused: the host closes the stream.
+      reply.raw.once('close', () => {
+        if (finished) return;
+        deps.hostLink.send(auth.surfaceId, {
+          type: 'patch.voice.direct_flux_close',
+          requestId,
+          chatId,
+        });
+        finished = true;
+        clearTimeout(timer);
+        fluxStreams.delete(requestId);
+        fluxOwners.delete(requestId);
+        out.destroy();
+      });
+      line({ sessionId: requestId });
+      arm();
+      deps.hostLink.send(auth.surfaceId, {
+        type: 'patch.voice.direct_flux_open',
+        requestId,
+        chatId,
+        ...params,
+      });
+      return reply;
+    }),
+  );
+
+  const FluxAudioBody = z
+    .object({
+      chatId: z.string().min(1),
+      sessionId: z.string().min(1),
+      seq: z.number().int().nonnegative(),
+      /** 16 kHz mono PCM16, base64. */
+      pcmBase64: z.string().min(1),
+    })
+    .strict();
+  app.post(
+    '/api/voice/direct/flux/audio',
+    { bodyLimit: MAX_CLIP_BYTES },
+    authed(deps.registry, async (req, reply, auth) => {
+      const body = FluxAudioBody.safeParse(req.body);
+      if (!body.success) return reply.code(400).send({ error: body.error.issues[0]?.message });
+      const owner = fluxOwners.get(body.data.sessionId);
+      if (!owner || owner.surfaceId !== auth.surfaceId || owner.chatId !== body.data.chatId) {
+        return reply
+          .code(404)
+          .send({ error: 'no_stream', message: 'that Flux stream is not open on this device' });
+      }
+      deps.hostLink.send(auth.surfaceId, {
+        type: 'patch.voice.direct_flux_audio',
+        requestId: body.data.sessionId,
+        chatId: body.data.chatId,
+        seq: body.data.seq,
+        pcmBase64: body.data.pcmBase64,
+      });
+      return reply.code(204).send();
     }),
   );
 

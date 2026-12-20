@@ -532,9 +532,16 @@ describe('every host speech engine is a direct-call engine', () => {
 });
 
 describe('Deepgram speech to text for a direct call', () => {
-  it('is offered once the account holds a Deepgram key, with its one model', () => {
+  it('is offered once the account holds a Deepgram key: nova-3 for clips, and Flux, which streams', () => {
     const r = cloudSpeechEnginesFromHosts([], { deepgram: true });
-    expect(r.stt).toEqual([{ engine: 'deepgram', where: 'cloud', models: ['nova-3'] }]);
+    expect(r.stt).toEqual([
+      { engine: 'deepgram', where: 'cloud', models: ['nova-3'] },
+      {
+        engine: 'deepgram-flux',
+        where: 'cloud',
+        models: ['flux-general-en', 'flux-general-multi'],
+      },
+    ]);
     expect(cloudSpeechEnginesFromHosts([], {}).stt).toEqual([]);
   });
 });

@@ -1,3 +1,4 @@
+import { handleFluxAudio, handleFluxClose, handleFluxOpen } from '../audio/direct-flux.js';
 import { rows } from './router.js';
 import { handleVoiceprintRequest } from '../voiceprints.js';
 import { handleTtsRequest } from '../ttsClip.js';
@@ -81,6 +82,19 @@ export function createVoiceFrames(d: VoiceFramesDeps) {
         },
       ),
       'patch.voice.direct_speak_cancel': (event) => cancelDirectSpeak(event.requestId),
+      'patch.voice.direct_flux_open': (event, sender) =>
+        handleFluxOpen(
+          event,
+          {
+            key: () => providerKeys.get('deepgram'),
+            callOn: (chatId: string) => d.calls.directCallOn(chatId),
+            logger,
+          },
+          sender,
+        ),
+      'patch.voice.direct_flux_audio': (event, sender) =>
+        handleFluxAudio(event, { logger }, sender),
+      'patch.voice.direct_flux_close': (event) => handleFluxClose(event),
       'patch.voice.direct_call_start': (event) => {
         // A direct call opened on its device; a device telling again of a line the host marked lost is no new call.
         if (event.callId !== undefined && !d.calls.directLive(event.callId)) return;

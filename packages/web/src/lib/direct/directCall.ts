@@ -7,6 +7,7 @@
 
 import {
   directCallEngines,
+  isStreamingStt,
   resolveDirectCall,
   type ResolvedDirectCall,
 } from '@patch/wire/direct-call';
@@ -14,6 +15,7 @@ import {
   feedAgentReply,
   traceAgentTools,
   replyStartSeq,
+  cloudFluxStream,
   newDirectCallMeter,
   reportDirectCallEnd,
   reportDirectCallStart,
@@ -27,6 +29,7 @@ import {
   type DirectVad,
 } from '@patch/wire/direct-call-runtime';
 import { directCallVadSettings, SILERO_VAD_LABEL } from '@patch/wire/silero-vad';
+import { directCallFluxSettings } from '@patch/wire/flux';
 import { directCallTurnComplete } from '@patch/wire/smart-turn';
 import type { CallRecord } from '@patch/wire/call-model';
 import { api } from '../../api/rest.js';
@@ -212,34 +215,55 @@ async function openLine(spec: DirectCallSpec): Promise<void> {
     player,
     bridge: getDesktopBridge(),
   };
-  // The detector loads in the background; until it has, a pause is checked
-  // against the load itself, so a model that will not load is reported naming
-  // Smart Turn and the long pause ends the utterance instead.
-  const turnLoad = (deps.turn ?? loadSmartTurn)();
-  turnLoad.catch(() => undefined);
-  const turn: DirectTurnDetector = {
-    label: SMART_TURN_LABEL,
-    probability: async (pcm) => (await turnLoad).probability(pcm),
-  };
-  // Silero VAD decides what is speech, so until it has loaded every window waits
-  // on the load itself: a model that will not load is reported naming Silero VAD
-  // and nothing else decides what was said.
-  const vadLoad = (deps.vad ?? loadSileroVad)();
-  vadLoad.catch(() => undefined);
-  const vad: DirectVad = {
-    label: SILERO_VAD_LABEL,
-    probability: async (window) => (await vadLoad).probability(window),
-    reset: () =>
-      void vadLoad.then(
-        (v) => v.reset(),
-        () => undefined,
-      ),
-  };
+  // Flux hears the whole call and ends each turn itself: no detector or VAD is loaded for it.
+  const streaming = isStreamingStt(resolved.stt.engine);
+  const detectors = streaming ? null : speechDetectors();
+  function speechDetectors(): { turn: DirectTurnDetector; vad: DirectVad } {
+    // The detector loads in the background; until it has, a pause is checked
+    // against the load itself, so a model that will not load is reported naming
+    // Smart Turn and the long pause ends the utterance instead.
+    const turnLoad = (deps.turn ?? loadSmartTurn)();
+    turnLoad.catch(() => undefined);
+    const turn: DirectTurnDetector = {
+      label: SMART_TURN_LABEL,
+      probability: async (pcm) => (await turnLoad).probability(pcm),
+    };
+    // Silero VAD decides what is speech, so until it has loaded every window waits
+    // on the load itself: a model that will not load is reported naming Silero VAD
+    // and nothing else decides what was said.
+    const vadLoad = (deps.vad ?? loadSileroVad)();
+    vadLoad.catch(() => undefined);
+    const vad: DirectVad = {
+      label: SILERO_VAD_LABEL,
+      probability: async (window) => (await vadLoad).probability(window),
+      reset: () =>
+        void vadLoad.then(
+          (v) => v.reset(),
+          () => undefined,
+        ),
+    };
+    return { turn, vad };
+  }
   const speech = directCallVadSettings(prefs);
   let runtime: DirectCall;
   try {
     runtime = startRuntime(
-      { stt: buildSpeechToText(resolved, ctx), tts: buildTextToSpeech(resolved, ctx), turn, vad },
+      detectors
+        ? {
+            stt: buildSpeechToText(resolved, ctx),
+            tts: buildTextToSpeech(resolved, ctx),
+            ...detectors,
+          }
+        : {
+            flux: cloudFluxStream({
+              post: ctx.post,
+              stream: ctx.stream,
+              chatId,
+              params: { model: resolved.stt.model, ...directCallFluxSettings(prefs) },
+              meter: spec.meter,
+            }),
+            tts: buildTextToSpeech(resolved, ctx),
+          },
       {
         sendTurn: async (text) => {
           await ctx.post('/api/voice/direct/turn', { chatId, text });

@@ -264,6 +264,10 @@ const SETTING_KEYS: Record<string, string> = {
   'direct-call-turn-end-quiet-enabled': 'directCallTurnEndQuietEnabled',
   'direct-call-pause': 'directCallPauseMs',
   'direct-call-end-band': 'directCallEndBand',
+  'direct-call-flux-eot-threshold': 'directCallFluxEotThreshold',
+  // 0.3–0.9 turns eager end of turn on; `null` turns it off.
+  'direct-call-flux-eager-eot-threshold': 'directCallFluxEagerEotThreshold',
+  'direct-call-flux-eot-timeout': 'directCallFluxEotTimeoutMs',
   'stt-no-speech-threshold': 'sttNoSpeechThreshold',
   'stt-logprob-threshold': 'sttLogprobThreshold',
   memory: 'harnessMemoryEnabled',

@@ -88,3 +88,34 @@ test('keeps the turns of a device that took the call over apart, and reads the w
   assert.ok(turns.every((t) => t.endedBy === 'smart-turn'));
   assert.match(run(text), /2\.u1/);
 });
+
+const FLUX = log('c2', [
+  [1000, 'u1 speech started (flux turn 0)'],
+  [2500, 'u1 flux eager end of turn (confidence 0.40): "turn on the"'],
+  [2700, 'u1 flux turn resumed after an eager end'],
+  [
+    3400,
+    'u1 turn ended by flux after 2.4s (confidence 0.83, trigger model, last word 350ms before)',
+  ],
+  [3400, 'u1 transcribe 0ms for 2.4s of audio: "turn on the light"'],
+  [3500, 'u1 send 100ms; 100ms from the end of speech'],
+  [4500, 'u1 reply text 1000ms after the turn was sent'],
+  [5500, 'u1 first sound 2000ms after the turn was sent'],
+]);
+
+test('reads a Flux turn: ended by Flux, last word to decision from the log, no Smart Turn', () => {
+  const { turns, summary } = analyse(buildTurns(parseLines(FLUX)), { pauseMs: 500 });
+  assert.equal(turns.length, 1);
+  const [t] = turns;
+  assert.equal(t.endedBy, 'flux');
+  assert.equal(t.text, 'turn on the light');
+  assert.equal(t.endLagMs, 350);
+  assert.equal(t.transcribeMs, 0);
+  assert.equal(t.sentLagMs, 3500 - (3400 - 350));
+  assert.equal(t.toFirstSoundMs, 3500 + 2000 - (3400 - 350));
+  assert.equal(summary.endedByFlux, 1);
+  assert.equal(summary.fluxEagerEnds, 1);
+  assert.equal(summary.fluxResumed, 1);
+  assert.equal(summary.smartTurnChecks, 0);
+  assert.match(run(FLUX), /ended by Flux \(confidence 0\.83, model\)/);
+});
