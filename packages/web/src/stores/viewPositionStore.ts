@@ -19,6 +19,8 @@ export interface ChatScroll {
 interface ViewPositionState {
   /** Server stamp of the newest remote position settled here. */
   handledAt: number;
+  /** The window was opened at an address that names a page: a choice no snapshot overrides. */
+  launchTarget: boolean;
   /** Top-of-viewport message seq of the open chat; null when at the latest. */
   scroll: { chatId: string; seq: number | null } | null;
   /** Every chat's last scroll position this session; what reopening a chat restores. */
@@ -29,6 +31,7 @@ interface ViewPositionState {
 
 export const useViewPositionStore = create<ViewPositionState>((set) => ({
   handledAt: 0,
+  launchTarget: false,
   scroll: null,
   chats: {},
   markHandled: (updatedAt) => set((s) => ({ handledAt: Math.max(s.handledAt, updatedAt) })),

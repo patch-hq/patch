@@ -211,6 +211,15 @@ describe('ViewPositionSync', () => {
     expect(readLog()[0]).toMatchObject({ outcome: 'dropped', via: 'launch' });
   });
 
+  it('a connect snapshot after a notification tap does not replace, or offer to replace, the screen asked for', () => {
+    noteExplicitNavigation();
+    mount();
+    actSync(() => arrive({}, true));
+    expect(routerMock.navigate).not.toHaveBeenCalled();
+    expect(useViewPositionStore.getState().offer).toBeNull();
+    expect(readLog()[0]).toMatchObject({ outcome: 'dropped' });
+  });
+
   it("a launch reopens the phone's own last place", () => {
     writeLast(
       remote({
