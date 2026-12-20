@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { TasksStateEvent } from '@patch/wire';
 import {
   hostRefused,
+  NOT_CONNECTED_MESSAGE,
   newTaskId,
   registerTaskEvents,
   sendTaskOp,
@@ -49,7 +50,7 @@ it('sends an op as a frame, applying nothing locally, and says so when it cannot
   expect(tasks().areas).toEqual([]);
   wire.down = true;
   expect(sendTaskOp({ kind: 'task.delete', id: 't1' })).toBe(false);
-  expect(toasts.errors[0]?.opts?.detail).toBe('not connected to the server');
+  expect(toasts.errors[0]?.opts?.detail).toBe(NOT_CONNECTED_MESSAGE);
   expect(newTaskId('area')).not.toBe(newTaskId('area'));
 });
 
