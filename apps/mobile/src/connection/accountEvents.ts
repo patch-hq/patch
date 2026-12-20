@@ -11,7 +11,7 @@ import { useSettingsStore } from '../stores/settingsStore';
 import { useTasksStore } from '../stores/tasksStore';
 import { useTimersStore } from '../stores/timersStore';
 import { useViewPositionStore } from '../stores/viewPositionStore';
-import { hostRefused } from './chatEvents';
+import { hostRefused } from '@patch/client';
 
 export function registerAccountEvents(conn: Connection): void {
   // The phone follows only some chats, so a re-greeting, a feed reset or chats moving between sections need the roster again.

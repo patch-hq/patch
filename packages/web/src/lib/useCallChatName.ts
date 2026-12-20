@@ -5,7 +5,7 @@
 
 import { useEffect } from 'react';
 import { api } from '../api/rest.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { useChatStore } from '@patch/client';
 import { callChatName } from './chatTitle.js';
 import { rowFromSummary } from './chatRow.js';
 import { SPECIAL_THREAD_IDS } from '@patch/wire';

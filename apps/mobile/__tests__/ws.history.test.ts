@@ -3,14 +3,17 @@
 // ledger and the transcript cache.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import type { Connection } from '@patch/client';
 import { resetWs } from '../src/api/ws';
 import { createMobileConnection } from '../src/connection';
-import { restoreFromCache } from '../src/connection/chatEvents';
 import { saveCredential, store } from '../src/lib/credential';
-import { useChatStore } from '../src/stores/chatStore';
-import { CHAT_WINDOW, resetChatWindows } from '../src/lib/chatWindow';
-import { __resetPendingForTests, heldSpan, loadTranscript } from '../src/lib/transcriptCache';
+import {
+  CHAT_WINDOW,
+  type Connection,
+  openChat,
+  resetChatWindows,
+  useChatStore,
+} from '@patch/client';
+import { __resetPendingForTests, heldSpan } from '../src/lib/transcriptCache';
 import { __clearAllMmkv } from './stubs/mmkv';
 import { installFakeWebSocket, restoreWebSocket, FakeWebSocket } from './testUtils/fakeWebSocket';
 import { WIRE_PROTOCOL_VERSION } from '@patch/wire';
@@ -56,6 +59,7 @@ beforeEach(() => {
   __resetPendingForTests();
   resetChatWindows();
   useChatStore.getState()._reset();
+  useChatStore.getState().show('c1');
   ws = createMobileConnection();
   ws.connect();
   FakeWebSocket.last().emitOpen();
@@ -133,7 +137,7 @@ describe('history held per chat', () => {
     expect(asks().length).toBeGreaterThan(0);
   });
 
-  it('reloads from a partial cache: paints what is held and asks only for what follows it', () => {
+  it('reloads from a partial cache: paints what is held and asks only for what follows it', async () => {
     ws.requestHistory('c1');
     emit(page(asks()[0]!['requestId'], 'c1', range('c1', 10, 20), true, 20));
     vi.advanceTimersByTime(1000);
@@ -146,9 +150,7 @@ describe('history held per chat', () => {
     again.connect();
     FakeWebSocket.last().emitOpen();
     emit(authOk);
-    const held = loadTranscript('c1')!;
-    restoreFromCache(again, 'c1', held);
-    again.requestHistory('c1', { force: true });
+    await openChat(again, 'c1');
     expect(useChatStore.getState().timelines['c1']!.length).toBe(11);
     expect(again.history.hasOlder('c1')).toBe(true);
     expect(asks().at(-1)).toMatchObject({ chatId: 'c1', after: 20 });

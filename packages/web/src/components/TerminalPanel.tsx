@@ -23,9 +23,8 @@
 
 import { useEffect, useRef, useState, type JSX, type KeyboardEvent } from 'react';
 import type { WireEvent } from '@patch/wire';
-import type { Connection } from '@patch/client';
 import { useTerminalStore } from '../stores/terminalStore.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { type Connection, useChatStore } from '@patch/client';
 import { defaultHostId, usePresenceStore } from '../stores/presenceStore.js';
 
 export interface TerminalPanelProps {

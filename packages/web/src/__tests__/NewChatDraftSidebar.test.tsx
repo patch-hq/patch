@@ -17,7 +17,7 @@ import { parseUrl } from '../layout/tabKinds.js';
 import type { RefOf } from '../model/types.js';
 import { NewChatTab } from './helpers/newChatTab.js';
 import { Sidebar } from '../components/Sidebar.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { useChatStore } from '@patch/client';
 import { useDraftStore } from '../stores/draftStore.js';
 import { useComposerAttachmentStore } from '../stores/composerAttachmentStore.js';
 import { useUiStore } from '../stores/uiStore.js';

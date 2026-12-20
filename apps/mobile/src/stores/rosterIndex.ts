@@ -13,7 +13,7 @@ import { needsAttention } from '../lib/attentionQueue';
 import { isContinued } from '../lib/chatThreads';
 import { SPECIAL_THREAD_IDS, inSnoozedSection, type ChatSearchSection } from '@patch/wire';
 import { deriveBadge, folderGroupKey, type DisplayBadge } from '@patch/wire';
-import { isHidden, type ChatRow } from './types';
+import { type ChatRow, isHidden, rowsMoved, useChatStore } from '@patch/client';
 import { deriveChatTitle } from '../lib/labels';
 
 /** Hidden and archived chats are in no list here: the lifecycle screens hold their own pages of them. */
@@ -386,27 +386,14 @@ export const roster = {
   isAmbiguous: (title: string): boolean => (hostsByTitle.get(title)?.size ?? 0) > 1,
 };
 
-/** The ids whose row differs between two rosters: one reference comparison per chat. */
-function moved(next: Rows, prev: Rows): string[] {
-  const ids = Object.keys(next).filter((id) => next[id] !== prev[id]);
-  for (const id of Object.keys(prev)) if (next[id] === undefined) ids.push(id);
-  return ids;
-}
+patch(Object.keys(useChatStore.getState().chats), useChatStore.getState().chats);
+rowsMoved.subscribe(({ ids, rows }) => patch(ids, rows));
+AppState.addEventListener('change', (state) => {
+  if (state === 'active') wakeDue();
+});
 
-/**
- * Keep the index in step with `store`'s rows. The store patches the index itself when it commits rows in place;
- * this catches a roster swapped in whole, and gives the index its start.
- */
-export function followRows(store: {
-  getState(): { chats: Rows };
-  subscribe(listener: (state: { chats: Rows }, prev: { chats: Rows }) => void): () => void;
-}): void {
-  patch(Object.keys(store.getState().chats), store.getState().chats);
-  store.subscribe((state, prev) => {
-    if (state.chats === prev.chats) return;
-    patch(moved(state.chats, prev.chats), state.chats);
-  });
-  AppState.addEventListener('change', (state) => {
-    if (state === 'active') wakeDue();
-  });
+/** A copy of the chat rows, taken again whenever the roster's structure moves (not on every streamed token). */
+export function useRosterRows(): Record<string, ChatRow> {
+  const version = useRosterVersion();
+  return React.useMemo(() => ({ ...useChatStore.getState().chats }), [version]);
 }

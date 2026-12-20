@@ -39,7 +39,7 @@ import { errorCopy } from '@patch/wire';
 import { useVoiceStore } from '../stores/voiceStore';
 import type { MenuAnchor } from './AnchoredMenu';
 import { CallOutputMenu, OUTPUT_ICON, outputLabel, useCurrentCallOutput } from './CallOutputMenu';
-import { useChatStore } from '../stores/chatStore';
+import { useChatStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore';
 import {
   endVoiceCall,

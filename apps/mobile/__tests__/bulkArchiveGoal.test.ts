@@ -2,7 +2,7 @@
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { bulkChats } from '../src/lib/bulkChats';
-import { useChatStore } from '../src/stores/chatStore';
+import { useChatStore } from '@patch/client';
 import { goalSetFixture } from './testUtils/goalSet';
 import { __getLastAlert, __clearLastAlert } from './stubs/react-native';
 

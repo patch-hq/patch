@@ -30,7 +30,7 @@ import {
   hasText,
   textOf,
 } from './testUtils/render';
-import { useChatStore } from '../src/stores/chatStore';
+import { type ChatRow, loadLastNewChat, saveLastNewChat, useChatStore } from '@patch/client';
 import { useSettingsStore } from '../src/stores/settingsStore';
 import { useFolderStore } from '../src/stores/folderStore';
 import { usePresenceStore, type HostPresence } from '../src/stores/presenceStore';
@@ -40,13 +40,11 @@ import { captureSends } from './testUtils/outbox';
 import { resetOutbox } from './testUtils/outbox';
 import { startCall, startVoiceCall } from '../src/lib/voiceCall';
 import { startVideoCall } from '../src/lib/callVideo';
-import { loadLastNewChat, saveLastNewChat } from '@patch/client';
 import { useNewChatDraftStore } from '../src/stores/newChatDraftStore';
 import { useTasksStore } from '../src/stores/tasksStore';
 import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import { routerMock, __resetRouterMock, __setLocalSearchParams } from './stubs/expo-router';
 import { __clearAllMmkv } from './stubs/mmkv';
-import type { ChatRow } from '../src/stores/types';
 
 vi.mock('../src/lib/voiceCall', () => ({ startVoiceCall: vi.fn(), startCall: vi.fn() }));
 vi.mock('../src/lib/callVideo', () => ({ startVideoCall: vi.fn() }));

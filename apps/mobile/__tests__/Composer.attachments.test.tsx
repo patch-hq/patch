@@ -25,7 +25,7 @@ import {
 } from './testUtils/render';
 import { usePresenceStore } from '../src/stores/presenceStore';
 import { useVoiceStore } from '../src/stores/voiceStore';
-import { useChatStore } from '../src/stores/chatStore';
+import { useChatStore } from '@patch/client';
 import { useComposerAttachmentStore } from '../src/stores/composerAttachmentStore';
 import { useUiStore } from '../src/stores/uiStore';
 import { captureSends } from './testUtils/outbox';

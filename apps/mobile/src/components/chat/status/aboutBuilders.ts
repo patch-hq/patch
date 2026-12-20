@@ -32,7 +32,7 @@ import {
   type LiveItem,
   type StatusEntry,
 } from '@patch/wire';
-import type { ChatRow, ProviderContextEntry } from '../../../stores/types';
+import { type ChatRow, type ProviderContextEntry } from '@patch/client';
 import { cancelWake, writeGoal, writeReminder } from '../../../lib/chatMeta';
 import { formatWakeCountdown } from '../../../lib/snooze';
 import { showHiddenChat, toggleArchive, unsnoozeChat } from '../../ChatLongPressSheet';

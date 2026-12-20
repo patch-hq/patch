@@ -14,7 +14,7 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { render, screen, cleanup, act } from '@testing-library/react';
 import { QuestionCard } from '../components/QuestionCard.js';
-import type { ChatEventEntry } from '../stores/chatStore.js';
+import { type ChatEventEntry } from '@patch/client';
 
 const QUESTION = 'Which date library should we use?';
 const NOW = 1_700_000_000_000;

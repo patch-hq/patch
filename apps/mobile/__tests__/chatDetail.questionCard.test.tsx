@@ -4,10 +4,11 @@
 // the bug reported via screenshot: mobile was asking for permission to ask a
 // question instead of showing the question.
 
+import { useActiveChatStore } from '../src/stores/activeChatStore';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderRN, findHost, findAllHost, queryHost, byTestId, hasText } from './testUtils/render';
-import { useChatStore } from '../src/stores/chatStore';
+import { useChatStore } from '@patch/client';
 import { usePresenceStore } from '../src/stores/presenceStore';
 import { __setLocalSearchParams } from './stubs/expo-router';
 
@@ -57,6 +58,7 @@ const askQuestion = (requestId = 'r1'): void =>
 beforeEach(async () => {
   vi.clearAllMocks();
   useChatStore.getState()._reset();
+  useChatStore.getState().show('c1');
   usePresenceStore.getState().setConnection('connected');
   usePresenceStore.getState().setHost('online');
   const mod = await import('../app/chats/[chatId]');
@@ -74,6 +76,7 @@ beforeEach(async () => {
     },
   ]);
   __setLocalSearchParams({ chatId: 'c1' });
+  useActiveChatStore.getState().setActiveChat('c1');
 });
 
 describe('AskUserQuestion — question card, not a permission prompt', () => {

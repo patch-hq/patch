@@ -9,7 +9,7 @@ import { useQuery } from '@tanstack/react-query';
 import type { Job, JobTrigger } from '@patch/wire/jobs';
 import { useShallow } from 'zustand/react/shallow';
 import { api } from '../../../api/rest.js';
-import { useChatStore } from '../../../stores/chatStore.js';
+import { useChatStore } from '@patch/client';
 import { useJobDraftStore } from '../../../stores/jobDraftStore.js';
 import { usePreferencesStore } from '../../../stores/preferencesStore.js';
 import { NEW_JOB_ID, draftFromJob, isDirty, newDraft, type JobDraft } from '../model/draft.js';

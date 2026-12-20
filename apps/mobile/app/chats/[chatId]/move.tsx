@@ -15,7 +15,7 @@ import { ChevronLeft } from 'lucide-react-native';
 import { defaultMoveFolder } from '@patch/wire';
 import { api } from '../../../src/api/rest';
 import { adoptLinkedDraft, linkedChatError } from '../../../src/lib/linkedChat';
-import { useChatStore } from '../../../src/stores/chatStore';
+import { useChatStore } from '@patch/client';
 import { useFolderStore } from '../../../src/stores/folderStore';
 import { usePresenceStore, type HostPresence, hostNameOf } from '../../../src/stores/presenceStore';
 import { useGoBack } from '../../../src/lib/goBack';

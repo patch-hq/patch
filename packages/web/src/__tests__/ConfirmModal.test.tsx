@@ -4,8 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { ConfirmModal } from '../components/ConfirmModal.js';
 import { ChatBar } from '../components/ChatBar.js';
 import { useUiStore } from '../stores/uiStore.js';
-import { useChatStore } from '../stores/chatStore.js';
-import type { ChatRow } from '../stores/types.js';
+import { type ChatRow, useChatStore } from '@patch/client';
 import { api } from '../api/rest.js';
 
 vi.mock('../api/rest.js', () => ({

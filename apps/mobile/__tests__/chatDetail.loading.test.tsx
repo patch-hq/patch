@@ -1,10 +1,11 @@
 // app/chats/[chatId].tsx — while an opened chat's transcript is still on its
 // way the empty area says it is loading, not "No messages yet".
 
+import { useActiveChatStore } from '../src/stores/activeChatStore';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderRN, actSync } from './testUtils/render';
-import { useChatStore } from '../src/stores/chatStore';
+import { useChatStore } from '@patch/client';
 import { usePresenceStore } from '../src/stores/presenceStore';
 import { __setLocalSearchParams } from './stubs/expo-router';
 
@@ -26,6 +27,7 @@ vi.mock('../src/lib/voiceCall', () => ({ startVoiceCall: vi.fn() }));
 beforeEach(() => {
   vi.clearAllMocks();
   useChatStore.getState()._reset();
+  useChatStore.getState().show('c1');
   usePresenceStore.getState().setConnection('connected');
   usePresenceStore.getState().setHost('online');
   useChatStore.getState().hydrate([
@@ -41,6 +43,7 @@ beforeEach(() => {
     },
   ]);
   __setLocalSearchParams({ chatId: 'c1' });
+  useActiveChatStore.getState().setActiveChat('c1');
 });
 
 describe('empty chat while its transcript loads', () => {

@@ -32,7 +32,7 @@ import {
   EMPTY_BROWSE_STATE,
 } from '../stores/uiStore.js';
 import type { BrowseChatState } from '../stores/uiStore.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { useChatStore } from '@patch/client';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { api } from '../api/rest.js';
 

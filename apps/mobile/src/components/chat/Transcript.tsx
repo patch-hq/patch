@@ -1,6 +1,10 @@
 import React from 'react';
-import type { ChatRow } from '../../stores/types';
-import { type ChatEventEntry, useChatStore } from '../../stores/chatStore';
+import {
+  type ChatEventEntry,
+  type ChatRow,
+  useChatStore,
+  useModelSwitchStore,
+} from '@patch/client';
 import { ContinuationDivider } from '../ContinuationDivider';
 import { HandoffSignInCard } from './timeline/HandoffSignInCard';
 import { FlatList, View } from 'react-native';
@@ -8,7 +12,6 @@ import { SnoozeDivider } from '../SnoozeDivider';
 import { SystemLines } from './timeline/SystemLine';
 import { AttemptPager } from './timeline/AttemptPager';
 import { ModelSwitchRule } from './timeline/ModelSwitchRule';
-import { useModelSwitchStore } from '@patch/client';
 import { RateLimitCard } from './timeline/RateLimitCard';
 import { TimelineItem } from './timeline/TimelineItem';
 import { TrackSwitcher } from './timeline/TrackSwitcher';

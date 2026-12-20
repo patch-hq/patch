@@ -1,4 +1,4 @@
-import { serverRead } from './helpers/readMark.js';
+import { serverRead } from '@patch/client/testing';
 import { deriveBadge } from '@patch/wire';
 // spec/14 § Status badges — the `background` state.
 //
@@ -18,10 +18,9 @@ import { render, screen, cleanup } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { Sidebar } from '../components/Sidebar.js';
 import { StatusBadge } from '../components/StatusBadge.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { type ChatRow, useChatStore } from '@patch/client';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
-import { type ChatRow } from '../stores/types.js';
 import { matchesStateFilter, needsAttention } from '../lib/chatGroups.js';
 
 function row(over: Partial<ChatRow> = {}): ChatRow {

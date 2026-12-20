@@ -8,7 +8,7 @@ import {
 } from '../../src/index.js';
 import { forgetFramesSaid } from '../../src/connection/frames.js';
 import { FakeSocket } from '../../src/testing/fakeSocket.js';
-import { memory } from '../memory.js';
+import { chats, memory } from '../memory.js';
 
 export const authOk = (extra: Record<string, unknown> = {}): Record<string, unknown> => ({
   type: 'auth.ok',
@@ -76,6 +76,7 @@ export function harness(
   configureClient({
     storage: { getString: memory.get, set: memory.set, remove: () => undefined },
     serverUrl: (p) => p,
+    chats,
     connection: platform,
   });
   const conn = new Connection({

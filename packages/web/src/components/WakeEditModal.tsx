@@ -5,7 +5,7 @@
 import { useState, type JSX } from 'react';
 import { api } from '../api/rest.js';
 import { useUiStore } from '../stores/uiStore.js';
-import type { ChatRow } from '../stores/types.js';
+import { type ChatRow } from '@patch/client';
 import { DateTimeField } from './DateTimeField.js';
 import { ModalOverlay } from './ModalOverlay.js';
 import { formatEvery } from './WakeBar.js';

@@ -2,6 +2,7 @@
 // gone says plainly where the model's memory ends, and offers Start a linked
 // chat, which drafts one on the same model and opens it. Parity with web.
 
+import { useActiveChatStore } from '../src/stores/activeChatStore';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
@@ -13,7 +14,7 @@ import {
   flush,
   actAsync,
 } from './testUtils/render';
-import { useChatStore } from '../src/stores/chatStore';
+import { useChatStore } from '@patch/client';
 import { usePresenceStore } from '../src/stores/presenceStore';
 import { __resetRouterMock, __setLocalSearchParams, routerMock } from './stubs/expo-router';
 
@@ -42,6 +43,7 @@ let ChatDetailScreen: React.ComponentType;
 
 const seed = (extra: Record<string, unknown> = {}): void => {
   useChatStore.getState()._reset();
+  useChatStore.getState().show('c1');
   useChatStore.getState().hydrate([
     {
       chatId: 'c1',
@@ -82,6 +84,7 @@ beforeEach(async () => {
   usePresenceStore.getState().setHost('online');
   ChatDetailScreen = (await import('../app/chats/[chatId]')).default;
   __setLocalSearchParams({ chatId: 'c1' });
+  useActiveChatStore.getState().setActiveChat('c1');
 });
 
 describe('a provider session that is gone', () => {

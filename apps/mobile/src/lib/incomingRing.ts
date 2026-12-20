@@ -16,7 +16,7 @@
 // The native module, and asking to ring full screen, are in ringModule.ts.
 
 import { NativeEventEmitter } from 'react-native';
-import { useChatStore } from '../stores/chatStore';
+import { useChatStore } from '@patch/client';
 import { useVoiceStore, type IncomingCall } from '../stores/voiceStore';
 import { callChatName } from './callStatus';
 import { callSurface } from './callSurface';

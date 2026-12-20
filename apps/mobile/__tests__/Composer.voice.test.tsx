@@ -14,7 +14,6 @@
 // the async-race guards) without touching the real native mic or the audio
 // WSS — those are covered directly in `dictation.test.ts`.
 
-import { isDictatedSend } from '@patch/client';
 import React from 'react';
 import { Pressable as RNPressable } from 'react-native';
 import type { ReactTestInstance } from 'react-test-renderer';
@@ -35,7 +34,7 @@ import { lightColors as colors } from '../src/lib/theme';
 import { routerMock } from './stubs/expo-router';
 import { usePresenceStore } from '../src/stores/presenceStore';
 import { useVoiceStore } from '../src/stores/voiceStore';
-import { useChatStore } from '../src/stores/chatStore';
+import { isDictatedSend, useChatStore } from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
 import { useSettingsStore } from '../src/stores/settingsStore';
 import { api, type SettingsResponse } from '../src/api/rest';

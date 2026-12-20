@@ -3,7 +3,7 @@ import { type Href, useRouter } from 'expo-router';
 import { errorCopy, promptForNoteLabel } from '@patch/wire';
 import { promptHref } from '../../settings/PromptLink';
 import { draftLinkedChat, linkedChatError } from '../../../lib/linkedChat';
-import { type ChatEventEntry, useChatStore } from '../../../stores/chatStore';
+import { type ChatEventEntry, useChatStore } from '@patch/client';
 import { useUiStore } from '../../../stores/uiStore';
 
 export interface LineAction {

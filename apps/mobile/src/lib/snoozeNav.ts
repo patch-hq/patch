@@ -4,7 +4,7 @@
 // else the previous one, else the Chats tab.
 
 import { router, type Href } from 'expo-router';
-import { useChatStore } from '../stores/chatStore';
+import { useActiveChatStore } from '../stores/activeChatStore';
 import { roster } from '../stores/rosterIndex';
 import { goHome } from './goBack';
 
@@ -23,7 +23,7 @@ export function navigateAfterSnooze(
   snoozedIds: readonly string[],
   nav: SnoozeNavRouter = router,
 ): void {
-  const { activeChatId } = useChatStore.getState();
+  const { activeChatId } = useActiveChatStore.getState();
   if (activeChatId === null || !snoozedIds.includes(activeChatId)) return;
   const order = roster.order();
   const i = order.indexOf(activeChatId);

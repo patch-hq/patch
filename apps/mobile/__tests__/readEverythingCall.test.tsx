@@ -5,7 +5,7 @@ import { renderRN } from './testUtils/render';
 import { useVoiceStore } from '../src/stores/voiceStore';
 import { useReadAloud } from '../src/lib/readAloud';
 import { useReadEverything } from '../src/lib/readEverything';
-import type { ChatEventEntry } from '../src/stores/chatStore';
+import { type ChatEventEntry } from '@patch/client';
 
 const reply = (seq: number): ChatEventEntry =>
   ({

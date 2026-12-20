@@ -14,7 +14,7 @@ import {
   byTestId,
 } from './testUtils/render';
 import { SideThreadsScreen } from '../src/components/SideThreadsScreen';
-import { useChatStore } from '../src/stores/chatStore';
+import { useChatStore } from '@patch/client';
 import { useSideThreadsStore, DRAFT_TAB_ID } from '../src/stores/sideThreadsStore';
 import { openSideThreadDraft, openExistingSideThread } from '../src/lib/sideThreadActions';
 import { routerMock, __resetRouterMock } from './stubs/expo-router';

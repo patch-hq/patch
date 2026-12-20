@@ -6,7 +6,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { DescribableLine } from '@patch/wire/rows';
 import { PROMPT_CATALOGUE } from '@patch/wire';
 import { renderRN, findHost, queryHost, findAllHost, byTestId, actAsync } from './testUtils/render';
-import type { ChatEventEntry } from '../src/stores/chatStore';
+import { type ChatEventEntry } from '@patch/client';
 import { LineRow } from '../src/components/chat/timeline/LineRow';
 import { useUiStore } from '../src/stores/uiStore';
 import { routerMock, __resetRouterMock } from './stubs/expo-router';

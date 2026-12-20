@@ -12,7 +12,7 @@ import { useNow } from './CallParts';
 import { space, textMin, useTheme } from '../lib/theme';
 import { ToolBox, boxTime } from './ToolBox';
 import { handoffStateLabel } from '../lib/voiceHandoff';
-import type { VoiceHandoffView } from '../stores/chatStore';
+import { type VoiceHandoffView } from '@patch/client';
 
 function Direction({ from, to }: { from: string; to: string }): React.ReactElement {
   const colors = useTheme();

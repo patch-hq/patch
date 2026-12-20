@@ -42,9 +42,7 @@ import {
   errorCopy,
   snoozeUntilDone as snoozeUntilDoneWith,
 } from '@patch/wire';
-import type { ChatRow as ChatRowT } from '../stores/types';
-import { isHidden, isSnoozed } from '../stores/types';
-import { useChatStore } from '../stores/chatStore';
+import { type ChatRow as ChatRowT, isHidden, isSnoozed, useChatStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore';
 import { startVoiceNote } from '../lib/voiceNote';
 import { deriveChatTitle } from '../lib/labels';
@@ -109,9 +107,9 @@ function renameChatRow(chatId: string, raw: string): void {
   const previous = useChatStore.getState().chats[chatId]?.name ?? null;
   const next = raw.trim() === '' ? null : raw.trim();
   if (next === previous) return;
-  useChatStore.getState().setName(chatId, next);
+  useChatStore.getState().patchRow(chatId, { name: next });
   void api.renameChat(chatId, next).catch((e: Error) => {
-    useChatStore.getState().setName(chatId, previous);
+    useChatStore.getState().patchRow(chatId, { name: previous });
     useUiStore.getState().pushError(errorCopy.failed('rename'), { detail: e });
   });
 }
@@ -146,7 +144,7 @@ function RenamePage({ row, onDone }: { row: ChatRowT; onDone: () => void }): Rea
  * one place that decides what "archive" does. */
 export function toggleArchive(row: ChatRowT): void {
   const archived = row.status !== 'archived';
-  useChatStore.getState().setArchived(row.chatId, archived);
+  useChatStore.getState().patchRow(row.chatId, { status: archived ? 'archived' : 'active' });
   void api
     .archiveChat(row.chatId, archived)
     .then((res) => {
@@ -154,7 +152,7 @@ export function toggleArchive(row: ChatRowT): void {
       if (note) useUiStore.getState().pushOk('Archived', note);
     })
     .catch((e: Error) => {
-      useChatStore.getState().setArchived(row.chatId, !archived);
+      useChatStore.getState().patchRow(row.chatId, { status: !archived ? 'archived' : 'active' });
       useUiStore
         .getState()
         .pushError(archived ? errorCopy.failed('archive') : errorCopy.failed('unarchive'), {

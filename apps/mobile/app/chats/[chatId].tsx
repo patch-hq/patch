@@ -20,7 +20,7 @@ import { parseSeqParam } from '../../src/lib/chatJump';
 import { useChatFind } from '../../src/components/chat/useChatFind';
 import { useChatLookup } from '../../src/lib/chatLookup';
 import { useChatOpen } from '../../src/components/chat/useChatOpen';
-import { useChatStore } from '../../src/stores/chatStore';
+import { useChatStore } from '@patch/client';
 import { useLeaveWhenArchivedElsewhere } from '../../src/lib/leaveArchived';
 import { useReadEverything } from '../../src/lib/readEverything';
 import { useTheme } from '../../src/lib/theme';

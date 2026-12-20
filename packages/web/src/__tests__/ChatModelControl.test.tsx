@@ -21,8 +21,7 @@ import { render as rtlRender, screen, fireEvent, cleanup, act } from '@testing-l
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import type { WireEvent } from '@patch/wire';
 import { ChatModelControl } from '../components/ChatModelControl.js';
-import type { ChatRow } from '../stores/types.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { type ChatRow, useChatStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { setActiveWs } from '../api/ws.js';
 import { setModelCatalog, resetModelCatalog } from '../lib/models.js';

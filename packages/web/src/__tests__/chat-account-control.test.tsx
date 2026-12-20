@@ -6,9 +6,8 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { render, screen, cleanup, act, fireEvent } from '@testing-library/react';
 import { AccountControl } from '../components/ChatModelControl.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { type ChatRow, useChatStore } from '@patch/client';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
-import type { ChatRow } from '../stores/types.js';
 
 function seed(account: { id: string; label: string } | null): void {
   const row = {

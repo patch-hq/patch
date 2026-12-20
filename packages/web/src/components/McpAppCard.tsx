@@ -11,7 +11,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { JSX } from 'react';
 import { api, ApiError } from '../api/rest.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { useChatStore } from '@patch/client';
 import { sendMessage } from '../lib/outbox.js';
 import { McpAppBridge, buildSrcdoc, parseMcpToolName, toCallToolResult } from '../lib/mcpApps.js';
 

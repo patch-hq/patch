@@ -19,7 +19,7 @@ vi.mock('../api/rest.js', () => ({ api: { chatSectionCounts } }));
 
 const { useSectionCounts } = await import('../lib/sectionCounts.js');
 const { announceChatsMoved } = await import('../lib/chatsMoved.js');
-const { useChatStore } = await import('../stores/chatStore.js');
+const { useSidebarStore } = await import('../stores/sidebarStore.js');
 const { usePresenceStore } = await import('../stores/presenceStore.js');
 
 const counts = (archived: number): Counts => ({
@@ -48,16 +48,16 @@ function mount(): void {
 describe('useSectionCounts', () => {
   beforeEach(() => {
     chatSectionCounts.mockReset();
-    useChatStore.getState()._reset();
+    useSidebarStore.setState({ sectionCounts: null });
     usePresenceStore.getState().setConnection('connected');
   });
 
   it('puts the counts in the store, and asks again when chats moved', async () => {
     chatSectionCounts.mockResolvedValueOnce(counts(1)).mockResolvedValueOnce(counts(5));
     mount();
-    await waitFor(() => expect(useChatStore.getState().sectionCounts?.archived).toBe(1));
+    await waitFor(() => expect(useSidebarStore.getState().sectionCounts?.archived).toBe(1));
     act(() => announceChatsMoved());
-    await waitFor(() => expect(useChatStore.getState().sectionCounts?.archived).toBe(5));
+    await waitFor(() => expect(useSidebarStore.getState().sectionCounts?.archived).toBe(5));
     expect(chatSectionCounts).toHaveBeenCalledTimes(2);
   });
 
@@ -67,13 +67,13 @@ describe('useSectionCounts', () => {
     await waitFor(() => expect(chatSectionCounts).toHaveBeenCalledTimes(1));
     act(() => usePresenceStore.getState().setConnection('reconnecting'));
     act(() => usePresenceStore.getState().setConnection('connected'));
-    await waitFor(() => expect(useChatStore.getState().sectionCounts?.archived).toBe(2));
+    await waitFor(() => expect(useSidebarStore.getState().sectionCounts?.archived).toBe(2));
   });
 
   it('refuses a malformed answer rather than drawing a 0', async () => {
     chatSectionCounts.mockResolvedValue({ ...counts(1), archived: undefined as never });
     mount();
     await waitFor(() => expect(chatSectionCounts).toHaveBeenCalled());
-    expect(useChatStore.getState().sectionCounts).toBeNull();
+    expect(useSidebarStore.getState().sectionCounts).toBeNull();
   });
 });

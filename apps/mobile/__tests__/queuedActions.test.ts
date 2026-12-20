@@ -1,13 +1,12 @@
 // lib/queuedActions.ts — what saving an edit to a queued message sends.
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import type { ChatEventEntry } from '../src/stores/chatStore';
+import { type ChatEventEntry, useChatStore } from '@patch/client';
 
 const { send } = vi.hoisted(() => ({ send: vi.fn() }));
 vi.mock('../src/api/ws', () => ({ getWs: () => ({ send }) }));
 
 import { editQueuedMessage } from '../src/lib/queuedActions';
-import { useChatStore } from '../src/stores/chatStore';
 
 const queued = (extra: Partial<ChatEventEntry> = {}): ChatEventEntry =>
   ({

@@ -9,9 +9,8 @@ import React from 'react';
 import { Text, View } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
 import { compactModelLabel } from '../lib/modelLabel';
-import { useChatStore } from '../stores/chatStore';
+import { type ChatRow, useChatStore } from '@patch/client';
 import { usePresenceStore, hostNameOf } from '../stores/presenceStore';
-import type { ChatRow } from '../stores/types';
 import { space, textMin, useTheme } from '../lib/theme';
 
 /** What changed between two linked chats, e.g. `Opus 5.5 → GPT-5.5` or `laptop → server`. */

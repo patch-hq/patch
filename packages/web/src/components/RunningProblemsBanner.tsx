@@ -1,5 +1,5 @@
 import type { JSX } from 'react';
-import { useChatStore } from '../stores/chatStore.js';
+import { useChatStore } from '@patch/client';
 
 const PROBLEM_TEXT = { process: "Can't list background processes" } as const;
 

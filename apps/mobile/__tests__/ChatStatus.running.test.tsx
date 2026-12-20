@@ -16,7 +16,7 @@ import {
   actSync,
   textOf,
 } from './testUtils/render';
-import { useChatStore } from '../src/stores/chatStore';
+import { useChatStore } from '@patch/client';
 import { useBrowserHandoffStore } from '../src/stores/browserHandoffStore';
 import { routerMock } from './stubs/expo-router';
 import { openRow, openSheet } from './testUtils/status';

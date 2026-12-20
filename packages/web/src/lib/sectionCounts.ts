@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { useSidebarStore } from '../stores/sidebarStore.js';
 import { api } from '../api/rest.js';
-import { useChatStore } from '../stores/chatStore.js';
 import { useRefetchOnChatsMoved } from './chatsMoved.js';
 
 /**
@@ -26,7 +26,7 @@ export function useSectionCounts(): void {
           throw new Error(`malformed section counts: ${JSON.stringify(r)}`);
         }
       }
-      useChatStore.getState().setSectionCounts({
+      useSidebarStore.getState().setSectionCounts({
         hidden: r.hidden,
         archived: r.archived,
         snoozed: r.snoozed,

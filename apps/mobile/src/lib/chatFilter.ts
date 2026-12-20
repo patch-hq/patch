@@ -1,4 +1,4 @@
-import type { ChatRow } from '../stores/types';
+import { type ChatRow } from '@patch/client';
 
 /**
  * Chats-tab local filter (spec/15 ## Chats tab § Search; matching rules shared
@@ -18,6 +18,6 @@ export function matchesQuery(row: ChatRow, query: string): boolean {
   return (
     q === '' ||
     (row.name ?? '').toLowerCase().includes(q) ||
-    (row.preview ?? '').toLowerCase().includes(q)
+    (row.lastReply ?? '').toLowerCase().includes(q)
   );
 }

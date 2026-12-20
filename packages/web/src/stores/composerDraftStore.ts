@@ -21,7 +21,7 @@
 // NO FALLBACK: a corrupt/absent local cache yields an empty set (a legitimate
 // first-run state), never a silently-wrong draft.
 
-import { NOT_CONNECTED_MESSAGE } from '@patch/client';
+import { NOT_CONNECTED_MESSAGE, chatRemoved } from '@patch/client';
 import { create } from 'zustand';
 import type { WireEvent } from '@patch/wire';
 import { hasDraftText } from '../lib/draftText.js';
@@ -409,3 +409,6 @@ export const useComposerDraftStore = create<ComposerDraftStore>((set, get) => ({
 export function clearComposerDraft(chatId: string): void {
   useComposerDraftStore.getState().clearDraft(chatId);
 }
+
+// Only a hard removal drops the unsent draft; an archived chat keeps its text.
+chatRemoved.subscribe(clearComposerDraft);

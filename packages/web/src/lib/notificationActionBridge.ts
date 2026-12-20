@@ -22,7 +22,7 @@ import type { NotificationSendPayload } from './desktopBridge.js';
 import { getDesktopBridge } from './desktopBridge.js';
 import { getActiveWs } from '../api/ws.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { useChatStore } from '@patch/client';
 import { sendMessage } from './outbox.js';
 import { permissionDeliveryTracker } from './permissionDeliveryTracker.js';
 

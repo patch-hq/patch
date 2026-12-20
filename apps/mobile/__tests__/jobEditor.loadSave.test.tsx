@@ -26,7 +26,7 @@ import {
 import { api } from '../src/api/rest';
 import { __getLastAlert, __clearLastAlert, __pressBack } from './stubs/react-native';
 import { routerMock, __resetRouterMock, __setLocalSearchParams } from './stubs/expo-router';
-import { useChatStore } from '../src/stores/chatStore';
+import { useChatStore } from '@patch/client';
 import { useSettingsStore } from '../src/stores/settingsStore';
 import { useFolderStore } from '../src/stores/folderStore';
 import { usePresenceStore } from '../src/stores/presenceStore';

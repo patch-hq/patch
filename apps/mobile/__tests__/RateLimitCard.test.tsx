@@ -9,7 +9,7 @@ import { useSettingsStore } from '../src/stores/settingsStore';
 import { usePresenceStore } from '../src/stores/presenceStore';
 import { useUiStore } from '../src/stores/uiStore';
 import { routerMock, __resetRouterMock } from './stubs/expo-router';
-import type { ChatRow } from '../src/stores/types';
+import { type ChatRow } from '@patch/client';
 
 const wsSend = vi.hoisted(() => vi.fn());
 vi.mock('../src/api/ws', () => ({ getWs: () => ({ send: wsSend }) }));

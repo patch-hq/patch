@@ -5,7 +5,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import type { BatchRecord, BatchResponse } from '../api/rest.js';
-import type { ChatRow } from '../stores/types.js';
+import { type ChatRow } from '@patch/client';
 
 const startBatch = vi.fn<(checkIn: unknown) => Promise<BatchResponse>>();
 const removeBatchMember = vi.fn<(chatId: string) => Promise<BatchResponse>>();
@@ -85,7 +85,7 @@ describe('BatchPanel', () => {
   beforeEach(async () => {
     vi.clearAllMocks();
     localStorage.clear();
-    ({ useChatStore: useChatStoreRef } = await import('../stores/chatStore.js'));
+    ({ useChatStore: useChatStoreRef } = await import('@patch/client'));
     ({ useBatchStore: useBatchStoreRef } = await import('../stores/batchStore.js'));
     ({ BatchPanel } = await import('../components/BatchPanel.js'));
     useBatchStoreRef.getState()._reset();

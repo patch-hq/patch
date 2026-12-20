@@ -13,7 +13,7 @@
 import type { JSX } from 'react';
 import { resolveSkillLink } from '../routes/jobs/editor/pickers.js';
 import { openFile } from '../lib/openFile.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { useChatRows } from '@patch/client';
 
 /** The highlighted (or touched) row this panel previews. */
 export interface SkillPreviewItem {
@@ -47,7 +47,7 @@ export function SkillPreviewPanel({
   hostId,
   folder,
 }: SkillPreviewPanelProps): JSX.Element | null {
-  const chats = useChatStore((s) => s.chats);
+  const chats = useChatRows();
 
   if (!item) return null;
 

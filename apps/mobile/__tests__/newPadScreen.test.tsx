@@ -16,7 +16,7 @@ import NewPadScreen from '../app/pads/new';
 import PadsScreen from '../app/pads/index';
 import { api, type PadView } from '../src/api/rest';
 import { setRoute } from '../src/config';
-import { useChatStore } from '../src/stores/chatStore';
+import { useChatStore } from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
 import { routerMock, __resetRouterMock, __setLocalSearchParams } from './stubs/expo-router';
 import { __clearAllMmkv, TEST_SERVER_URL } from './stubs/mmkv';

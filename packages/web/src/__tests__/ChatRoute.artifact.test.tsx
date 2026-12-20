@@ -8,7 +8,7 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { RoutedChat as ChatRoute } from './helpers/routedChat.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { useChatStore } from '@patch/client';
 import { findTab } from '../model/select.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import type { WireEvent } from '@patch/wire';
@@ -40,6 +40,9 @@ const artifact = (chatId: string): WireEvent => ({
 describe('ChatRoute — artifact card', () => {
   beforeEach(() => {
     useChatStore.getState()._reset();
+    useChatStore.getState().show('c-art');
+    useChatStore.getState().show('c-art2');
+    useChatStore.getState().show('c-art4');
   });
   afterEach(() => {
     delete (window as unknown as { patch?: unknown }).patch;

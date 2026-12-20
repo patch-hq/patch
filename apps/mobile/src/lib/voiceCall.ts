@@ -12,7 +12,7 @@ import { startDirectCall } from './directCall';
 import { addressWordOrNull, voiceAgentOrNull } from './preferences';
 import { callEngineLabel } from './voiceEngine';
 import { ensureVoiceReady } from './voiceReadiness';
-import { useChatStore } from '../stores/chatStore';
+import { useChatStore } from '@patch/client';
 import { useSettingsStore } from '../stores/settingsStore';
 import { useUiStore } from '../stores/uiStore';
 import { useVoiceStore } from '../stores/voiceStore';

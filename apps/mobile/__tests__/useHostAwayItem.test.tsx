@@ -6,7 +6,7 @@ import React from 'react';
 import { renderRN } from './testUtils/render';
 import { useHostAwayItem } from '../src/components/chat/status/useAwareItems';
 import { usePresenceStore } from '../src/stores/presenceStore';
-import type { ChatRow } from '../src/stores/types';
+import { type ChatRow } from '@patch/client';
 
 function renderHook<T>(use: () => T): T {
   let out: T | undefined;

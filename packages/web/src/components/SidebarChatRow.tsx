@@ -46,14 +46,13 @@ import {
 import { setChatsRead } from '../lib/chatReadMarks.js';
 import { StatusBadge } from './StatusBadge.js';
 import { CONNECT_PATH } from './ClaudeDisconnectedBanner.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { type ChatRow, isSnoozed, useChatStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { useSelectionStore } from '../stores/selectionStore.js';
 import { useComposerAttachmentStore } from '../stores/composerAttachmentStore.js';
 import { filesFromDataTransfer } from '../lib/dropFiles.js';
 import { api, ApiError } from '../api/rest.js';
 import { duplicateChat } from '../lib/duplicateChat.js';
-import { isSnoozed, type ChatRow } from '../stores/types.js';
 import { Link } from 'react-router-dom';
 import { isAskOutstanding, pressAskDone, pressAskReject } from '../lib/askDone.js';
 import { deriveChatTitle } from '../lib/chatTitle.js';

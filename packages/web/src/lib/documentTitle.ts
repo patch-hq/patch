@@ -15,7 +15,7 @@
 import { useEffect } from 'react';
 import { useFocusedChatId } from '../stores/layoutStore.js';
 import { SPECIAL_THREAD_IDS } from '@patch/wire';
-import { useChatStore } from '../stores/chatStore.js';
+import { useChatStore } from '@patch/client';
 import { folderLabel } from './folderLabel.js';
 import { useCallIndicatorLabel } from './statusIndicators.js';
 

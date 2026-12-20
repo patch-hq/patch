@@ -6,7 +6,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { IncomingCallBanner } from '../components/IncomingCallBanner.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { useChatStore } from '@patch/client';
 
 describe('IncomingCallBanner', () => {
   beforeEach(() => {

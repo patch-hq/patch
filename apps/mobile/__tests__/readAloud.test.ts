@@ -9,7 +9,7 @@ type KebabState = Parameters<typeof kebabItems>[1];
 const chatKebabItems = (chatId: string, state: KebabState): string[] =>
   kebabItems(chatId, state).map((i) => i.label);
 import { useUiStore } from '../src/stores/uiStore';
-import type { ChatEventEntry } from '../src/stores/chatStore';
+import { type ChatEventEntry } from '@patch/client';
 
 const video = VideoStub as unknown as typeof VideoStub;
 const flush = (): Promise<void> => new Promise((r) => setTimeout(r, 0));

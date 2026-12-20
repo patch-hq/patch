@@ -7,7 +7,7 @@ import { render, screen, cleanup, act, fireEvent, waitFor } from '@testing-libra
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { shownPath } from './layoutFixtures.js';
 import { RoutedChat as ChatRoute } from './helpers/routedChat.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { useChatStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { resetOutbox } from '../lib/outbox.js';
@@ -88,6 +88,7 @@ function renderChat(): ReturnType<typeof render> {
 describe('ChatRoute — a provider session that is gone', () => {
   beforeEach(() => {
     useChatStore.getState()._reset();
+    useChatStore.getState().show('c1');
     useUiStore.getState().clearToasts();
     usePresenceStore.getState().setConnection('connected');
     usePresenceStore.getState().setHostOnline('d1', true);

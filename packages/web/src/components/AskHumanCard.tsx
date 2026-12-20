@@ -7,7 +7,7 @@ import type { JSX } from 'react';
 import { useState } from 'react';
 import { Check, Copy, Hand } from 'lucide-react';
 import { splitActionText } from '@patch/wire';
-import { useChatStore } from '../stores/chatStore.js';
+import { useChatStore } from '@patch/client';
 import { isAskOutstanding, pressAskDone, pressAskReject } from '../lib/askDone.js';
 
 export function ActionText({ text }: { text: string }): JSX.Element {

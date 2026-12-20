@@ -3,7 +3,7 @@
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { DEFAULT_VOICE_AGENT, DEFAULT_VOICE_CONFIG, type VoiceConfig } from '@patch/wire/audio';
-import { useChatStore } from '../src/stores/chatStore';
+import { useChatStore } from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
 import { useSettingsStore } from '../src/stores/settingsStore';
 import { usePresenceStore } from '../src/stores/presenceStore';

@@ -3,7 +3,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { copyableText } from '../src/lib/messageText';
-import type { ChatEventEntry } from '../src/stores/chatStore';
+import { type ChatEventEntry } from '@patch/client';
 
 const e = (partial: Partial<ChatEventEntry>): ChatEventEntry =>
   ({ seq: 1, kind: 'message', ...partial }) as ChatEventEntry;

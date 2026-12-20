@@ -9,7 +9,7 @@ import {
   parseDecisionTurn,
   queueChip,
 } from '@patch/wire';
-import { type ChatEventEntry, useChatStore } from '../../../stores/chatStore';
+import { type ChatEventEntry, useChatStore } from '@patch/client';
 import { space, useTheme } from '../../../lib/theme';
 import { MessageBody } from './MessageBody';
 import { DecisionRecordCard } from './DecisionRecordCard';

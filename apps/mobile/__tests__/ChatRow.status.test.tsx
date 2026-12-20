@@ -6,8 +6,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderRN, findHost, queryHost, byTestId, textOf } from './testUtils/render';
 import { reportHost } from './testUtils/settingsFixtures';
 import { ChatRowItem } from '../src/components/ChatRow';
-import type { ChatRow as ChatRowT } from '../src/stores/types';
-import { useChatStore } from '../src/stores/chatStore';
+import { type ChatRow as ChatRowT, useChatStore } from '@patch/client';
 import { __resetRouterMock } from './stubs/expo-router';
 
 /** A row drawn by its id from the store, as the list draws it. */

@@ -2,10 +2,11 @@
 // id: an archived chat opens as itself, an unknown id is "Chat not found" with
 // no call button, and neither can fall through to another chat.
 
+import { useActiveChatStore } from '../src/stores/activeChatStore';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderRN, flush } from './testUtils/render';
-import { useChatStore } from '../src/stores/chatStore';
+import { useChatStore } from '@patch/client';
 import { usePresenceStore } from '../src/stores/presenceStore';
 import { __setLocalSearchParams } from './stubs/expo-router';
 
@@ -63,6 +64,7 @@ describe('a chat the roster does not hold', () => {
   it('an archived chat opens as itself', async () => {
     getChat.mockResolvedValue(entry({}));
     __setLocalSearchParams({ chatId: 'arch1' });
+    useActiveChatStore.getState().setActiveChat('arch1');
     const Screen = (await import('../app/chats/[chatId]')).default;
     const view = renderRN(<Screen />);
     await flush();
@@ -77,6 +79,7 @@ describe('a chat the roster does not hold', () => {
     const { ApiError } = await vi.importActual<typeof import('../src/api/rest')>('../src/api/rest');
     getChat.mockRejectedValue(new ApiError(404, 'not_found', null));
     __setLocalSearchParams({ chatId: 'nope' });
+    useActiveChatStore.getState().setActiveChat('nope');
     const Screen = (await import('../app/chats/[chatId]')).default;
     const view = renderRN(<Screen />);
     await flush();

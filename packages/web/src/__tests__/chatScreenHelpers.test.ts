@@ -3,7 +3,7 @@
 import { describe, it, expect } from 'vitest';
 import { formatMessageTime, retriedLabel } from '../chat/timeline/messageParts.js';
 import { turnStartOf } from '@patch/wire';
-import type { ChatEventEntry } from '../stores/chatStore.js';
+import { type ChatEventEntry } from '@patch/client';
 
 const NOW = new Date(2026, 11, 6, 15, 30).getTime();
 const at = (d: number, h: number, m: number): number => new Date(2026, 11, d, h, m).getTime();

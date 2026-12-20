@@ -3,7 +3,7 @@ import { isLogged } from '@patch/wire/rows';
 import { Clock, X } from 'lucide-react-native';
 import { Pressable, Text, View } from 'react-native';
 import { WAITING_BUBBLE_TEXT } from '@patch/wire';
-import type { ChatEventEntry } from '../../../stores/chatStore';
+import { type ChatEventEntry } from '@patch/client';
 import { outbox } from '../../../lib/outbox';
 import { space, textMin, useTheme } from '../../../lib/theme';
 import { ContextDisclosure } from '../../ContextDisclosure';

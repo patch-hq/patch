@@ -3,10 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { api } from '../api/rest.js';
 import { useMarkChatRead } from '../chat/useMarkChatRead.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { emptyRow, useChatStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
-import { emptyRow } from '../stores/chat/rows.js';
-import { serverRead } from './helpers/readMark.js';
+import { serverRead } from '@patch/client/testing';
 
 vi.mock('../api/rest.js', () => ({
   api: { readChats: vi.fn() },

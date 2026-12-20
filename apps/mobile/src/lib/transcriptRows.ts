@@ -1,6 +1,6 @@
 import type { TrackNav } from '@patch/wire';
 import type { AttemptPager, Entry, EntryRow, HeldEntry, Row } from '@patch/wire/rows';
-import type { ChatEventEntry } from '../stores/chatStore';
+import { type ChatEventEntry } from '@patch/client';
 
 /** What a tool row holds: the log's entry, with what this phone adds. */
 export type LoggedPlacedEntry = PlacedEntry & Entry;

@@ -6,6 +6,7 @@
 // `artifactId` updates the existing card/row in place, and the status sheet
 // lists every published artifact newest first.
 
+import { useActiveChatStore } from '../src/stores/activeChatStore';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
@@ -17,7 +18,7 @@ import {
   byTestId,
   hasText,
 } from './testUtils/render';
-import { useChatStore } from '../src/stores/chatStore';
+import { useChatStore } from '@patch/client';
 import { usePresenceStore } from '../src/stores/presenceStore';
 import { __getLinkingOpenedUrls, __resetLinkingOpenedUrls } from './stubs/react-native';
 import { TEST_SERVER_URL as DEFAULT_SERVER_URL } from './stubs/mmkv';
@@ -59,6 +60,7 @@ beforeEach(async () => {
   __resetArtifactViewer();
   __resetLinkingOpenedUrls();
   useChatStore.getState()._reset();
+  useChatStore.getState().show('c1');
   usePresenceStore.getState().setConnection('connected');
   usePresenceStore.getState().setHost('online');
   const mod = await import('../app/chats/[chatId]');
@@ -76,6 +78,7 @@ beforeEach(async () => {
     },
   ]);
   __setLocalSearchParams({ chatId: 'c1' });
+  useActiveChatStore.getState().setActiveChat('c1');
 });
 
 describe('Artifact card', () => {

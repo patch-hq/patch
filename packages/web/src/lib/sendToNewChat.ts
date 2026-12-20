@@ -2,7 +2,7 @@
 // Quotes a message, or the part of it the user selected, into an UNSENT new-chat
 // draft on the same host and in the same folder as the source chat, and returns
 // the route that opens it. The user writes the instruction and sends it.
-import { useChatStore } from '../stores/chatStore.js';
+import { useChatStore } from '@patch/client';
 import { useDraftStore } from '../stores/draftStore.js';
 import { withQuotedSelection } from './quoteSelection.js';
 

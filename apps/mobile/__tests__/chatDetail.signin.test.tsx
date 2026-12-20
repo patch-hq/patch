@@ -1,9 +1,10 @@
 // app/chats/[chatId].tsx — the sign-in card for a browser hand-off (spec/15 § Chat detail).
 
+import { useActiveChatStore } from '../src/stores/activeChatStore';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderRN, actSync, findHost, findAllHost, byTestId } from './testUtils/render';
-import { useChatStore } from '../src/stores/chatStore';
+import { useChatStore } from '@patch/client';
 import { usePresenceStore } from '../src/stores/presenceStore';
 import { useUiStore } from '../src/stores/uiStore';
 import { useBrowserHandoffStore } from '../src/stores/browserHandoffStore';
@@ -37,6 +38,7 @@ const apply = (e: Parameters<ReturnType<typeof useChatStore.getState>['applyEven
 beforeEach(async () => {
   vi.clearAllMocks();
   useChatStore.getState()._reset();
+  useChatStore.getState().show('c1');
   useUiStore.setState({ errors: [] });
   useBrowserHandoffStore.getState().reset();
   clearComposerDraft('c1');
@@ -57,6 +59,7 @@ beforeEach(async () => {
   ]);
   apply({ type: 'chat.message', chatId: 'c1', seq: 1, role: 'user', content: 'running turn' });
   __setLocalSearchParams({ chatId: 'c1' });
+  useActiveChatStore.getState().setActiveChat('c1');
 });
 
 const handoff = {

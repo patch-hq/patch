@@ -4,7 +4,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { matchesStateFilter } from '../src/lib/stateFilter';
-import type { ChatRow } from '../src/stores/types';
+import { type ChatRow } from '@patch/client';
 import { deriveBadge } from '@patch/wire';
 
 function row(overrides: Partial<ChatRow> & { chatId: string }): ChatRow {

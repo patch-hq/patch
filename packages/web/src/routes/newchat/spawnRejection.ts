@@ -1,6 +1,6 @@
 import { STEP_LABEL, type HumanError } from '@patch/wire';
 import { openRef } from '../../lib/open.js';
-import { useChatStore } from '../../stores/chatStore.js';
+import { useChatStore } from '@patch/client';
 import type { PushErrorOptions } from '../../stores/uiStore.js';
 
 // Error codes that indicate the host rejected a spawn before a real chat was

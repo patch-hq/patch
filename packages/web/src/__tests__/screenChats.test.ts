@@ -11,8 +11,7 @@ import {
   threadItems,
   IDLE_LIMIT,
 } from '../screen/chats.js';
-import type { ChatEventEntry } from '../stores/chatStore.js';
-import type { ChatRow } from '../stores/types.js';
+import { type ChatEventEntry, type ChatRow } from '@patch/client';
 
 function row(chatId: string, over: Partial<ChatRow> & { state?: string } = {}): ChatRow {
   const { state, ...rest } = over;

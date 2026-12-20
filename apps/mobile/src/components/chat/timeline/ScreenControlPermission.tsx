@@ -7,10 +7,9 @@ import {
   type ScreenUseStatus,
 } from '@patch/wire';
 import { api } from '../../../api/rest';
-import { type ChatEventEntry, useChatStore } from '../../../stores/chatStore';
+import { type ChatEventEntry, isRunning, useChatStore } from '@patch/client';
 import { hostNameOf, usePresenceStore } from '../../../stores/presenceStore';
 import { useSettingsStore } from '../../../stores/settingsStore';
-import { isRunning } from '../../../stores/types';
 import { useUiStore } from '../../../stores/uiStore';
 import { space } from '../../../lib/theme';
 import { Group } from '../../ui/Group';

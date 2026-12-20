@@ -24,7 +24,7 @@ import { render, screen, fireEvent, waitFor, cleanup, act, within } from '@testi
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import type { WireEvent } from '@patch/wire';
 import { RoutedChat as ChatRoute } from './helpers/routedChat.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { useChatStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { observeDelivery, resetOutbox } from '../lib/outbox.js';

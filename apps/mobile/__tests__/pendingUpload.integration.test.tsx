@@ -16,6 +16,7 @@
 //     at once but is delivered after it; a failed upload holds nothing up
 //   - the upload survives the chat screen unmounting
 
+import { useActiveChatStore } from '../src/stores/activeChatStore';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
@@ -33,7 +34,7 @@ import {
   hasText,
 } from './testUtils/render';
 import { useComposerAttachmentStore } from '../src/stores/composerAttachmentStore';
-import { useChatStore } from '../src/stores/chatStore';
+import { useChatStore } from '@patch/client';
 import { usePresenceStore } from '../src/stores/presenceStore';
 import { useUiStore } from '../src/stores/uiStore';
 import { captureSends } from './testUtils/outbox';
@@ -116,6 +117,7 @@ beforeEach(async () => {
     },
   ]);
   __setLocalSearchParams({ chatId: 'c1' });
+  useActiveChatStore.getState().setActiveChat('c1');
 });
 
 afterEach(() => {

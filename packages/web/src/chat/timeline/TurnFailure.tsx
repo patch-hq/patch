@@ -1,6 +1,6 @@
 import type { JSX } from 'react';
 import { providerLabelForModel, turnFailureView, type TurnFailure as Failure } from '@patch/wire';
-import { useChatStore } from '../../stores/chatStore.js';
+import { useChatStore } from '@patch/client';
 
 /**
  * The one display of a turn that did not finish. With `onRetry` or `onContinue`

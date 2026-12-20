@@ -15,7 +15,7 @@
 // There is no reply path. This is monitoring, not conversation.
 
 import { ensureVoiceReady } from './voiceReadiness';
-import { useChatStore } from '../stores/chatStore';
+import { useChatStore } from '@patch/client';
 import { AnnouncementLog, decodeAudio, rawOf, type AudioEvent } from '@patch/wire/audio';
 import { emitAppEvent } from './appEvents';
 import { pushVoiceError } from './voiceErrors';

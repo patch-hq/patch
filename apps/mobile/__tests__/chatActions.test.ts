@@ -10,7 +10,7 @@ import {
   openNewChatHere,
 } from '../src/lib/chatActions';
 import { useUiStore } from '../src/stores/uiStore';
-import type { ChatRow } from '../src/stores/types';
+import { type ChatRow } from '@patch/client';
 
 type KebabState = Parameters<typeof kebabItems>[1];
 const chatKebabItems = (chatId: string, state: KebabState): string[] =>

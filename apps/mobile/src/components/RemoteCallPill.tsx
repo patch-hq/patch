@@ -8,7 +8,7 @@ import { Pressable, Text, View } from 'react-native';
 import { Phone } from 'lucide-react-native';
 import { theSurface } from '@patch/wire/call-model';
 import { remoteCallsOf, useVoiceStore } from '../stores/voiceStore';
-import { useChatStore } from '../stores/chatStore';
+import { useChatStore } from '@patch/client';
 import { useChatLookup } from '../lib/chatLookup';
 import type { CallRecord } from '@patch/wire/call-model';
 import { endRemoteCall, switchCallHere } from '../lib/voiceCall';

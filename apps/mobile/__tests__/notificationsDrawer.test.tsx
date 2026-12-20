@@ -15,7 +15,7 @@ import {
 import ChatsScreen from '../app/(tabs)/chats';
 import { NotificationsDrawer } from '../src/components/NotificationsDrawer';
 import { useNotificationsStore } from '../src/stores/notificationsStore';
-import { useChatStore } from '../src/stores/chatStore';
+import { useChatStore } from '@patch/client';
 import { __resetRouterMock, routerMock } from './stubs/expo-router';
 import { __clearAllMmkv } from './stubs/mmkv';
 

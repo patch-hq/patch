@@ -1,5 +1,5 @@
 import React from 'react';
-import type { ChatEventEntry } from '../../../stores/chatStore';
+import { type ChatEventEntry } from '@patch/client';
 import { STATUS_LABEL, isLive } from '@patch/wire';
 import { useAgent, useAgentForCall } from '../../../stores/running';
 import { DelegateTranscript } from '../../DelegateTranscript';

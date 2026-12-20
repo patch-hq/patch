@@ -9,7 +9,7 @@ import React from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { Layers, X } from 'lucide-react-native';
 import { useRouter } from 'expo-router';
-import { useRosterRows } from '../stores/chatStore';
+import { useRosterRows } from '../stores/rosterIndex';
 import { useBatchStore } from '../stores/batchStore';
 import type { BatchCheckInChoice } from '../api/rest';
 import { ChatStatusBadge } from './ChatStatusBadge';

@@ -11,7 +11,7 @@ import { isJunkFolder, isReservedSpecialThread, errorCopy } from '@patch/wire';
 import { api, ApiError } from '../../api/rest.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { Toggle } from '../../components/Toggle.js';
-import { useChatStore } from '../../stores/chatStore.js';
+import { useChatRows } from '@patch/client';
 import { hostNameOf, defaultHostId, usePresenceStore } from '../../stores/presenceStore.js';
 import { loadModels, useModelCatalog } from '../../lib/models.js';
 import { Group, Note, Row, SettingsPage } from './ui.js';
@@ -245,7 +245,7 @@ function HookEditor({
   onSave(): void;
 }): JSX.Element {
   const hosts = usePresenceStore((st) => st.hosts);
-  const chats = useChatStore((st) => st.chats);
+  const chats = useChatRows();
   const { data: folderData } = useQuery({ queryKey: ['folders'], queryFn: () => api.folders() });
   const modelCatalog = useModelCatalog();
   // The model catalogue is per host: ask the first host the hook is gated

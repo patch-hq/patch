@@ -1,5 +1,5 @@
 import React from 'react';
-import type { ChatEventEntry } from '../../../stores/chatStore';
+import { type ChatEventEntry } from '@patch/client';
 import { Pressable, Text, View } from 'react-native';
 import { ToolBox } from '../../ToolBox';
 import { ToolCodeText } from './toolParts';

@@ -15,7 +15,7 @@ import {
   touchRows,
 } from './testUtils/render';
 import LifecycleScreen from '../app/lifecycle/[kind]';
-import { useChatStore } from '../src/stores/chatStore';
+import { useChatStore } from '@patch/client';
 import { usePresenceStore } from '../src/stores/presenceStore';
 import { useUiStore } from '../src/stores/uiStore';
 import { routerMock, __resetRouterMock, __setLocalSearchParams } from './stubs/expo-router';

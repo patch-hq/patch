@@ -2,10 +2,9 @@
 // The transcript is not copied — the host has no way to clone a session — so
 // this is "another chat like this one", opened empty beside the original.
 import { api, ApiError } from '../api/rest.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { type ChatRow, useChatStore } from '@patch/client';
 import { openRef } from './open.js';
 import { useUiStore } from '../stores/uiStore.js';
-import type { ChatRow } from '../stores/types.js';
 import { errorCopy } from '@patch/wire';
 
 export async function duplicateChat(row: ChatRow): Promise<void> {

@@ -2,10 +2,11 @@
 // store the chat screen reads. Skipped unless PATCH_REAL_CHATS names the chats
 // directory — it exists to find the event shapes that throw on a real phone.
 
+import { useActiveChatStore } from '../src/stores/activeChatStore';
 import { describe, it, expect } from 'vitest';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { useChatStore } from '../src/stores/chatStore';
+import { useChatStore } from '@patch/client';
 
 const dir = process.env['PATCH_REAL_CHATS'];
 
@@ -100,6 +101,7 @@ describe.skipIf(!dir || !existsSync(dir))('real chat render', () => {
       ]);
       useChatStore.getState().applyEvents(events);
       __setLocalSearchParams({ chatId: id });
+      useActiveChatStore.getState().setActiveChat(id);
       n++;
       const r = renderRN(React.createElement(ChatDetailScreen));
       const err = queryHost(r.root, byTestId('chat-error-message'));

@@ -7,7 +7,7 @@ import { render, screen, fireEvent, waitFor, within } from '@testing-library/rea
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { openRef } from '../../../lib/open.js';
 import { groupRefs } from '../../../__tests__/layoutFixtures.js';
-import { useChatStore } from '../../../stores/chatStore.js';
+import { useChatStore } from '@patch/client';
 import { useLayoutStore } from '../../../stores/layoutStore.js';
 import { RunsTab } from '../runs/RunsTab.js';
 

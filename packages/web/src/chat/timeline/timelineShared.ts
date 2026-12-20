@@ -1,6 +1,5 @@
 import { createContext } from 'react';
-import { useChatStore } from '../../stores/chatStore.js';
-import type { ChatEventEntry } from '../../stores/chatStore.js';
+import { type ChatEventEntry, useChatStore } from '@patch/client';
 import { ASK_USER_QUESTION } from '@patch/wire';
 import { toolLabel } from '../../lib/toolsCatalog.js';
 

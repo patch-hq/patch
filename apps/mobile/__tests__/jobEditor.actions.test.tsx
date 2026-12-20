@@ -23,7 +23,7 @@ import {
 import { api } from '../src/api/rest';
 import { __resetRouterMock, __setLocalSearchParams, routerMock } from './stubs/expo-router';
 import { editRoute } from '../src/lib/hostFiles';
-import { useChatStore } from '../src/stores/chatStore';
+import { useChatStore } from '@patch/client';
 import { useSettingsStore } from '../src/stores/settingsStore';
 import { useFolderStore } from '../src/stores/folderStore';
 import { usePresenceStore } from '../src/stores/presenceStore';

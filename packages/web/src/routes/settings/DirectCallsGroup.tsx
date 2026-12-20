@@ -53,7 +53,7 @@ import {
 import { usePreferencesStore } from '../../stores/preferencesStore.js';
 import { patchShared } from './sharedWrite.js';
 import { useDevices } from './DevicesPage.js';
-import { useChatStore } from '../../stores/chatStore.js';
+import { useChatStore } from '@patch/client';
 import { Disclosure, Note, Pills, Row } from './ui.js';
 import { NumberInput } from './NumberInput.js';
 import { Toggle } from '../../components/Toggle.js';

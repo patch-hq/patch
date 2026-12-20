@@ -1,9 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { useChatStore } from '../stores/chatStore.js';
+import { type Connection, useChatStore } from '@patch/client';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { sendFileEditorEvent } from '../lib/fileEditorSend.js';
-import type { Connection } from '@patch/client';
 
 // Todoist: "question answers for chats on the Mac go to Hetzner and are lost" —
 // the server routes a permission answer by its chatId, so a file tab's

@@ -8,7 +8,7 @@ import { Modal, Pressable, ScrollView } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { create } from 'zustand';
 import { goalSetOpen } from '@patch/wire';
-import { useChatStore } from '../../stores/chatStore';
+import { useChatStore } from '@patch/client';
 import { writeGoal } from '../../lib/chatMeta';
 import { radii, space, useTheme } from '../../lib/theme';
 import { GoalEditorForm } from './GoalEditorForm';

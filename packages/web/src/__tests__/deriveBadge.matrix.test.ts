@@ -4,7 +4,7 @@ import { deriveBadge, type DisplayBadge } from '@patch/wire';
 // the server reports alongside. Nothing the surface holds overrides the status.
 
 import { describe, it, expect } from 'vitest';
-import { type ChatRow } from '../stores/types.js';
+import { type ChatRow } from '@patch/client';
 
 const WAKE = { message: 'check back', fireAt: 1, notAfter: undefined };
 const PERM = { requestId: 'r1', tool: 'Bash', description: undefined, args: {} };

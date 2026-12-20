@@ -1,6 +1,7 @@
 // The Filter menu: each filter the view offers, with what it is set to; picking
 // one opens its editor in place (spec/14 § Lifecycle views).
 import { useMemo, useState, type JSX } from 'react';
+import { useSidebarStore } from '../../stores/sidebarStore.js';
 import { ChevronLeft } from 'lucide-react';
 import {
   FILTER_FIELDS,
@@ -15,7 +16,6 @@ import {
   type SectionView,
   type TimeRange,
 } from '@patch/wire';
-import { useChatStore } from '../../stores/chatStore.js';
 import { hostNameOf, usePresenceStore } from '../../stores/presenceStore.js';
 import { CountEditor, ChoiceEditor, DateRangeEditor, type Option } from './FilterEditors.js';
 import { QueryMenu } from './QueryMenu.js';
@@ -31,7 +31,7 @@ export function useOptionLabels(): (key: FilterKey, id: string) => string {
 }
 
 function useChoiceOptions(key: FilterKey): readonly Option[] {
-  const roster = useChatStore((s) => s.folderRoster);
+  const roster = useSidebarStore((s) => s.folderRoster);
   const hosts = usePresenceStore((s) => s.hosts);
   return useMemo(() => {
     if (key === 'folders') {

@@ -1,7 +1,7 @@
 import { todoItemFrom } from '@patch/wire/todo-item';
 import type { AttachmentRef } from '@patch/wire';
 import { api } from '../api/rest';
-import { useChatStore } from '../stores/chatStore';
+import { useChatStore } from '@patch/client';
 import type { PendingAttachment } from '../stores/composerAttachmentStore';
 
 /**
@@ -29,11 +29,11 @@ export async function addToTodo(
   const store = useChatStore.getState();
   const prev = store.chats[chatId]?.todos ?? [];
   const next = [...prev, todoItemFrom(text, refs)];
-  store.setTodos(chatId, next);
+  store.patchRow(chatId, { todos: next });
   try {
     await api.setTodos(chatId, next);
   } catch (err) {
-    useChatStore.getState().setTodos(chatId, prev);
+    useChatStore.getState().patchRow(chatId, { todos: prev });
     throw err;
   }
 }

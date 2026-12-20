@@ -22,7 +22,7 @@ import {
 import { openNewChatHere } from '../../../lib/chatActions';
 import { useSettingsStore } from '../../../stores/settingsStore';
 import { useUiStore } from '../../../stores/uiStore';
-import type { ChatRow } from '../../../stores/types';
+import { type ChatRow } from '@patch/client';
 import { useOfflineBanner } from '../../OfflineBanner';
 import type { StatusItem } from './types';
 

@@ -81,7 +81,7 @@ import { Toggle } from './Toggle.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import type { ReactNode } from 'react';
 import type { MeetingEngine } from '@patch/wire/audio';
-import { useChatStore } from '../stores/chatStore.js';
+import { useChatStore } from '@patch/client';
 
 const DECISION = /^Decision:\s*/;
 

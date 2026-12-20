@@ -2,7 +2,7 @@
 // the chat and shows it. A send, a tool call or a permission card never makes
 // it assume one.
 import { describe, it, expect, beforeEach } from 'vitest';
-import { useChatStore } from '../src/stores/chatStore';
+import { useChatStore } from '@patch/client';
 import { deriveBadge } from '@patch/wire';
 
 const badge = () => deriveBadge(useChatStore.getState().chats['c1']!);
@@ -25,7 +25,7 @@ beforeEach(() => {
 describe('the chat status is the server’s', () => {
   it('a send does not read working until the server says so', () => {
     state('idle', 1);
-    useChatStore.getState().appendLocalUserMessage('c1', 'hi', 'l1');
+    useChatStore.getState().addLocalMessage('c1', 'hi', 'l1');
     expect(badge()).not.toBe('working');
     state('running', 2);
     expect(badge()).toBe('working');

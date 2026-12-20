@@ -1,7 +1,6 @@
 import React from 'react';
 import { loggedOf } from '@patch/wire/rows';
-import type { ChatRow } from '../../stores/types';
-import { type ChatEventEntry, isLocalIdSettled, useChatStore } from '../../stores/chatStore';
+import { type ChatEventEntry, type ChatRow, isLocalIdSettled, useChatStore } from '@patch/client';
 import { NO_TIMELINE } from './shared';
 import { branchPointsOf, buildTrackNav, placeTrackNav, deriveBadge } from '@patch/wire';
 import { editQueuedMessage, takeSentEdit } from '../../lib/queuedActions';

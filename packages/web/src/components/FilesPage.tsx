@@ -33,7 +33,7 @@ import {
 import { ColumnDivider } from './ColumnDivider.js';
 import { Breadcrumb, PlacesMenu } from './HostFilesPage.js';
 import { isHostAway, errorCopy } from '@patch/wire';
-import { useChatStore } from '../stores/chatStore.js';
+import { useChatStore } from '@patch/client';
 import { useUiStore, EMPTY_BROWSE_STATE } from '../stores/uiStore.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { openRef } from '../lib/open.js';

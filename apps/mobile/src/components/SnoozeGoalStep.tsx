@@ -4,7 +4,7 @@
 import React from 'react';
 import { Text } from 'react-native';
 import { errorCopy, snoozeWithGoal } from '@patch/wire';
-import type { ChatRow } from '../stores/types';
+import { type ChatRow } from '@patch/client';
 import { api } from '../api/rest';
 import { useUiStore } from '../stores/uiStore';
 import { snoozeDeps } from '../lib/snoozeApply';

@@ -1,10 +1,11 @@
 // app/chats/[chatId].tsx — the hook advise note under a sent message
 // (spec/15 § Composer — Message hooks, spec/20-hooks.md § On the user's message).
 
+import { useActiveChatStore } from '../src/stores/activeChatStore';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderRN, actSync, findHost, queryHost, byTestId, hasText } from './testUtils/render';
-import { useChatStore } from '../src/stores/chatStore';
+import { useChatStore } from '@patch/client';
 import { usePresenceStore } from '../src/stores/presenceStore';
 import { __setLocalSearchParams } from './stubs/expo-router';
 
@@ -30,6 +31,7 @@ let ChatDetailScreen: React.ComponentType;
 
 beforeEach(async () => {
   useChatStore.getState()._reset();
+  useChatStore.getState().show('c1');
   usePresenceStore.getState().setConnection('connected');
   usePresenceStore.getState().setHost('online');
   ChatDetailScreen = (await import('../app/chats/[chatId]')).default;
@@ -46,12 +48,13 @@ beforeEach(async () => {
     },
   ]);
   __setLocalSearchParams({ chatId: 'c1' });
+  useActiveChatStore.getState().setActiveChat('c1');
 });
 
 describe('hook advise note under a sent turn', () => {
   it('names the hook collapsed, and opens to its analysis on tap', () => {
     const s = useChatStore.getState();
-    s.appendLocalUserMessage('c1', 'hello there', 'm-1');
+    s.addLocalMessage('c1', 'hello there', 'm-1');
     s.patchLocalMessage('c1', 'm-1', {
       hookAdvise: [{ hookId: 'h1', hookName: 'Nudge', analysis: 'a gentle thought' }],
     });
@@ -66,7 +69,7 @@ describe('hook advise note under a sent turn', () => {
   });
 
   it('draws nothing for a turn with no advice', () => {
-    useChatStore.getState().appendLocalUserMessage('c1', 'plain', 'm-2');
+    useChatStore.getState().addLocalMessage('c1', 'plain', 'm-2');
     const r = renderRN(<ChatDetailScreen />);
     expect(queryHost(r.root, byTestId('hook-advise-group'))).toBeNull();
   });

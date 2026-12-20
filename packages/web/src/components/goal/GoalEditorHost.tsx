@@ -3,7 +3,7 @@
 
 import { useEffect, type JSX } from 'react';
 import { goalSetOpen } from '@patch/wire';
-import { useChatStore } from '../../stores/chatStore.js';
+import { useChatStore } from '@patch/client';
 import { useUiStore } from '../../stores/uiStore.js';
 import { ModalOverlay } from '../ModalOverlay.js';
 import { GoalEditorForm } from './GoalEditorForm.js';

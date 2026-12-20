@@ -3,7 +3,7 @@
 // scrolls its transcript to the row holding it. These are the pure halves.
 
 import type { TimelineRow } from './transcriptRows';
-import type { ChatEventEntry } from '../stores/chatStore';
+import { type ChatEventEntry } from '@patch/client';
 
 /**
  * How long an open keeps looking for the target while the transcript hydrates

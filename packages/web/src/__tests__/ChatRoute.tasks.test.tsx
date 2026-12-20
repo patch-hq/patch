@@ -15,7 +15,7 @@ import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import type { TodoItem } from '@patch/wire';
 import { RoutedChat as ChatRoute } from './helpers/routedChat.js';
 import { api } from '../api/rest.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { useChatStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { useTaskDraftStore } from '../stores/taskDraftStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';

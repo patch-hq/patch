@@ -2,7 +2,7 @@ import type { JSX } from 'react';
 import { Maximize2 } from 'lucide-react';
 import { PromptEditor } from '../../../components/PromptEditor.js';
 import { openRef } from '../../../lib/open.js';
-import { useChatStore } from '../../../stores/chatStore.js';
+import { useChatStore } from '@patch/client';
 import { withAction } from './actionEdit.js';
 import { Field, type SectionProps } from './Field.js';
 import { PromptToolbar } from './PromptToolbar.js';

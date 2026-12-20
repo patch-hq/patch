@@ -1,7 +1,7 @@
 import React from 'react';
 import { ScrollView, Switch, View } from 'react-native';
 import { ChevronDown, ChevronRight } from 'lucide-react-native';
-import type { ChatRow } from '../../stores/types';
+import { type ChatRow } from '@patch/client';
 import { space, useTheme } from '../../lib/theme';
 import { toggleDisabled } from '../../lib/chatMeta';
 import { ManagerOptions } from '../settings/PreferenceSections';

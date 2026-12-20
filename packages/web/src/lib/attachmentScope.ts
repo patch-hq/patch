@@ -1,5 +1,5 @@
 import { providerConnectedForModel, usePreferencesStore } from '../stores/preferencesStore.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { useChatStore } from '@patch/client';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import {
   useComposerAttachmentStore,

@@ -4,7 +4,7 @@
 // around when they land — the composer on screen, or, once it has gone, this.
 
 import { errorCopy } from '@patch/wire';
-import { useChatStore } from '../stores/chatStore';
+import { useChatStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore';
 import { getComposerDraft, setComposerDraft } from './composerDraft';
 import { checkHeld } from './hookGate';
@@ -17,7 +17,7 @@ export function showTranscribing(chatId: string): string {
   counter += 1;
   const localId = `transcribing-${Date.now()}-${counter}`;
   const chats = useChatStore.getState();
-  chats.appendLocalUserMessage(chatId, '', localId);
+  chats.addLocalMessage(chatId, '', localId);
   chats.patchLocalMessage(chatId, localId, { deliveryPending: false, transcribing: true });
   return localId;
 }

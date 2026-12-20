@@ -6,7 +6,7 @@
 // network never carried waits for the link and runs again (whenReached).
 
 import { api } from '../api/rest';
-import { useChatStore } from '../stores/chatStore';
+import { useChatStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore';
 import { toChatListRow } from './chatListRow';
 import { errorCopy, whenReached } from '@patch/wire';

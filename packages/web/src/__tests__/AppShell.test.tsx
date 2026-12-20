@@ -13,7 +13,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SPECIAL_THREAD_IDS } from '@patch/wire';
 import { AppShell } from '../AppShell.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { type ChatRow, useChatStore } from '@patch/client';
 import { useSelectionStore } from '../stores/selectionStore.js';
 import { useMeetingStore } from '../stores/meetingStore.js';
 import { useUiStore } from '../stores/uiStore.js';
@@ -30,7 +30,6 @@ import { getActiveWs } from '../api/ws.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { AUTO_CALL_KEY } from '../routes/MenubarRoute.js';
 import { usePreferencesStore, DEFAULT_PREFERENCES } from '../stores/preferencesStore.js';
-import type { ChatRow } from '../stores/types.js';
 import { testTitle } from './helpers/errorTitle.js';
 import { toastText } from './helpers/errorTitle.js';
 import { EXPERIMENTAL_ON } from './experimentalOn.js';
@@ -283,6 +282,14 @@ describe('AppShell', () => {
     });
     document.head.innerHTML = '<link rel="icon" href="/app/favicon.svg" />';
     useChatStore.getState()._reset();
+    useChatStore.getState().show('c-a');
+    useChatStore.getState().show('c-nav-a');
+    useChatStore.getState().show('c-nav-b');
+    useChatStore.getState().show('already');
+    useChatStore.getState().show('c1');
+    useChatStore.getState().show('c-term');
+    useChatStore.getState().show('new');
+    useChatStore.getState().show('c-files');
     useBatchStore.getState()._reset();
     useUiStore.setState({
       sidebarCollapsed: false,
@@ -1765,6 +1772,14 @@ describe('AppShell — device copy of the chat list', () => {
     chatListCache = await import('../lib/chatListCache.js');
     chatListCache.__resetChatListCacheForTests();
     useChatStore.getState()._reset();
+    useChatStore.getState().show('c-a');
+    useChatStore.getState().show('c-nav-a');
+    useChatStore.getState().show('c-nav-b');
+    useChatStore.getState().show('already');
+    useChatStore.getState().show('c1');
+    useChatStore.getState().show('c-term');
+    useChatStore.getState().show('new');
+    useChatStore.getState().show('c-files');
     useUiStore.setState({ sidebarCollapsed: false, errors: [] });
     useLayoutStore.getState()._reset();
     vi.clearAllMocks();
@@ -1780,6 +1795,7 @@ describe('AppShell — device copy of the chat list', () => {
 
   it('draws the held list with no network answer', async () => {
     await chatListCache.saveChatList([makeRow('held-1'), makeRow('held-2')]);
+    useChatStore.getState().seedFromDeviceCopy((await chatListCache.loadChatList()) ?? []);
     // The list request never answers: nothing but the device copy can be drawn.
     const base = makeFetch([]);
     const hung = vi.fn((url: string | URL, init?: RequestInit) =>

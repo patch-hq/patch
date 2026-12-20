@@ -6,7 +6,7 @@ import React from 'react';
 import { describe, it, expect, beforeEach } from 'vitest';
 import { renderRN, findHost, queryHost, byTestId, hasText, actSync } from './testUtils/render';
 import { ContinuationDivider, continuationChange } from '../src/components/ContinuationDivider';
-import { useChatStore } from '../src/stores/chatStore';
+import { useChatStore } from '@patch/client';
 import { __resetRouterMock, routerMock } from './stubs/expo-router';
 
 const base = {

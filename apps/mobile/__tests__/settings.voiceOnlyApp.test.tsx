@@ -44,13 +44,11 @@ const voiceDevice: LinkedDevice = {
 beforeEach(() => {
   vi.mocked(api.revoke).mockReset().mockResolvedValue({ ok: true });
   vi.mocked(api.settings).mockReset().mockResolvedValue(settingsFixture());
-  vi.mocked(api.surfacePairStart)
-    .mockReset()
-    .mockResolvedValue({
-      nonce: 'n0nce',
-      expiresAt: 1,
-      uri: 'patch-pair://server.example?nonce=n0nce',
-    });
+  vi.mocked(api.surfacePairStart).mockReset().mockResolvedValue({
+    nonce: 'n0nce',
+    expiresAt: 1,
+    uri: 'patch-pair://server.example?nonce=n0nce',
+  });
   __resetLinkingOpenedUrls();
   setRoute({ kind: 'direct', url: 'https://server.example' });
   useSettingsStore.getState()._reset();

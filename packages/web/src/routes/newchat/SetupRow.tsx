@@ -8,7 +8,7 @@ import { pathOf } from '../../layout/tabKinds.js';
 import { useDismissOnClickOff } from '../../lib/dismissOnClickOff.js';
 import { useOpenable } from '../../lib/useOpenable.js';
 import { usePopupPlacement } from '../../lib/popupPlacement.js';
-import { useChatStore } from '../../stores/chatStore.js';
+import { useChatStore } from '@patch/client';
 import { hostNameOf } from '../../stores/presenceStore.js';
 import { useTasksStore } from '../../stores/tasksStore.js';
 import { useChosenTask } from './useChosenTask.js';

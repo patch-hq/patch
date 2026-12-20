@@ -2,7 +2,7 @@
 // write the server accepted.
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { useChatStore } from '../src/stores/chatStore';
+import { useChatStore } from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
 import { toChatListRow } from '../src/lib/chatListRow';
 import { writeGoal, writeReminder, writeTodos } from '../src/lib/chatMeta';
@@ -37,6 +37,7 @@ function deferred<T>(): { promise: Promise<T>; resolve(v: T): void; reject(e: Er
 beforeEach(() => {
   vi.clearAllMocks();
   useChatStore.getState()._reset();
+  useChatStore.getState().show('c1');
   useUiStore.setState({ errors: [] } as never);
   useChatStore.getState().hydrate([
     toChatListRow({
@@ -64,7 +65,7 @@ describe('chatMeta optimistic writes', () => {
     vi.mocked(api.setGoal).mockReturnValueOnce(first.promise as never);
 
     const a = writeGoal('c1', null);
-    useChatStore.getState().setGoalSet('c1', NEWER);
+    useChatStore.getState().patchRow('c1', { goalSet: NEWER });
     first.reject(new Error('timeout'));
     await a;
 

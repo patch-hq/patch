@@ -7,12 +7,11 @@ import type { WireEvent } from '@patch/wire';
 import { BrowserHandoffPanel } from '../components/BrowserHandoffPanel.js';
 import { BrowserView } from '../components/BrowserView.js';
 import { useBrowserHandoffStore } from '../stores/browserHandoffStore.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { type Connection, useChatStore } from '@patch/client';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { openRef } from '../lib/open.js';
 import { findTab } from '../model/select.js';
 import { chat, single } from './layoutFixtures.js';
-import type { Connection } from '@patch/client';
 import { setActiveWs } from '../api/ws.js';
 import {
   browsingSummary,

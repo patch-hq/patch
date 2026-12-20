@@ -18,7 +18,7 @@ import {
   type CallStatusIcon,
 } from '@patch/wire/call-bar';
 import { useVoiceStore } from '../stores/voiceStore.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { useChatStore } from '@patch/client';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { focusedChatId } from '../model/select.js';
 import { openRef } from '../lib/open.js';

@@ -22,7 +22,7 @@ import { routerMock, __resetRouterMock, __setLocalSearchParams } from './stubs/e
 import { __clearLastAlert, __getLastAlert, __pressBack } from './stubs/react-native';
 import { ApiError } from '../src/api/rest';
 import { usePresenceStore } from '../src/stores/presenceStore';
-import { useChatStore } from '../src/stores/chatStore';
+import { useChatStore } from '@patch/client';
 
 const h = vi.hoisted(() => ({
   read: vi.fn(),

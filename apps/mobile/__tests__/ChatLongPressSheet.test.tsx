@@ -25,9 +25,8 @@ import { SPECIAL_THREAD_IDS } from '@patch/wire';
 import { lightColors as colors, darkColors, space } from '../src/lib/theme';
 import { __setSafeAreaInsets } from './stubs/safe-area-context';
 import { __setColorScheme } from './stubs/react-native';
-import { useChatStore } from '../src/stores/chatStore';
+import { type ChatRow, useChatStore } from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
-import type { ChatRow } from '../src/stores/types';
 import { useSnoozeSheetStore } from '../src/components/SnoozeSheet';
 
 const { renameChatSpy, archiveChatSpy, pinChatSpy, deleteChatSpy, snoozeChatSpy, hideChatSpy } =
@@ -118,6 +117,7 @@ beforeEach(() => {
   snoozeChatSpy.mockClear();
   startVoiceNoteSpy.mockClear();
   useChatStore.getState()._reset();
+  useChatStore.getState().show('c1');
   useChatStore.getState().hydrate([row(), row({ chatId: 'c2', pinned: true, status: 'archived' })]);
 });
 
@@ -523,7 +523,7 @@ describe('pin / archive / delete — refused by the server', () => {
 
 describe('ChatLongPressSheet — rename', () => {
   it('Rename chat opens a field seeded with the stored name; Save renames optimistically', () => {
-    useChatStore.getState().setName('c1', 'old');
+    useChatStore.getState().patchRow('c1', { name: 'old' });
     const r = renderRN(<ChatLongPressSheet />);
     actSync(() => showChatLongPressSheet(useChatStore.getState().chats['c1']!));
     findHost(

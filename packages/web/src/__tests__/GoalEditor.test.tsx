@@ -7,7 +7,7 @@ import { render, screen, fireEvent, cleanup, within, waitFor } from '@testing-li
 import { api } from '../api/rest.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { GoalEditorForm } from '../components/goal/GoalEditorForm.js';
-import { goalSetOf } from './goalFixtures.js';
+import { goalSetOf } from '@patch/client/testing';
 
 afterEach(cleanup);
 

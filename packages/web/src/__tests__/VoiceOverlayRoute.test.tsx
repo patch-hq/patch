@@ -3,7 +3,7 @@ import { render, cleanup, screen, fireEvent } from '@testing-library/react';
 import { SPECIAL_THREAD_IDS } from '@patch/wire';
 import { VoiceOverlayRoute } from '../routes/VoiceOverlayRoute.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { useChatStore } from '@patch/client';
 
 const cancelVoiceNote = vi.fn();
 const sendVoiceNote = vi.fn();

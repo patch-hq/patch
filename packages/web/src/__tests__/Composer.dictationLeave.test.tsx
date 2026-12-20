@@ -11,7 +11,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { Composer } from '../components/Composer.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { useDictationSessionStore } from '../stores/dictationSessionStore.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { useChatStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { useComposerDraftStore } from '../stores/composerDraftStore.js';
 import { reportAccount, clearSharedAccounts } from './presenceHelpers.js';

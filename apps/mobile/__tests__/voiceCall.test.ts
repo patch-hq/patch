@@ -205,7 +205,7 @@ describe('every way a call ends takes its notification with it', () => {
 
 describe('the call notification names the chat', () => {
   it('sends the chat title, not its id, and follows a rename', async () => {
-    const { useChatStore } = await import('../src/stores/chatStore');
+    const { useChatStore } = await import('@patch/client');
     useChatStore.setState({
       chats: { c1: { chatId: 'c1', name: 'Manager', folder: '', hostId: 'h1' } },
     } as never);

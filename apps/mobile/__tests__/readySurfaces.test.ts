@@ -30,8 +30,8 @@ import {
   startReadySurfaces,
   syncReadySurfaces,
 } from '../src/lib/ready/readySurfaces';
-import { useChatStore } from '../src/stores/chatStore';
-import type { ChatRow } from '../src/stores/types';
+import type { ChatRow } from '@patch/client';
+import { seedChats } from '@patch/client/testing';
 
 function row(overrides: Partial<ChatRow> & { chatId: string }): ChatRow {
   return {
@@ -45,7 +45,7 @@ function row(overrides: Partial<ChatRow> & { chatId: string }): ChatRow {
     pinnedAt: null,
     lastUpdated: 0,
     readSeq: 5,
-    preview: null,
+    lastReply: undefined,
     pendingPermissions: [],
     lastSeq: 5,
     lastMessageSeq: 5,
@@ -70,7 +70,7 @@ const unread = (chatId: string, over: Partial<ChatRow> = {}): ChatRow =>
   row({ chatId, lastSeq: 9, lastMessageSeq: 9, ...over });
 
 function setChats(...rows: ChatRow[]): void {
-  useChatStore.setState({ chats: Object.fromEntries(rows.map((r) => [r.chatId, r])) });
+  seedChats(Object.fromEntries(rows.map((r) => [r.chatId, r])));
 }
 
 const lastWidget = (): unknown => JSON.parse(widgets.setUnread.mock.lastCall![0]);
@@ -199,7 +199,7 @@ describe('the Unread widget', () => {
 
   it('is handed every ready chat with its title, preview, state and time', async () => {
     setChats(
-      unread('a', { name: 'Alpha', preview: 'all done', lastUserActivity: 200 }),
+      unread('a', { name: 'Alpha', lastReply: 'all done', lastUserActivity: 200 }),
       row({
         chatId: 'b',
         name: 'Beta',
@@ -210,7 +210,7 @@ describe('the Unread widget', () => {
         chatId: 'c',
         name: 'Gamma',
         chatStatus: { state: 'failed', since: 0 },
-        preview: 'gh auth expired',
+        lastReply: 'gh auth expired',
       }),
     );
     await syncReadySurfaces();
@@ -244,9 +244,9 @@ describe('the Unread widget', () => {
   });
 
   it("is redrawn when a ready chat's preview changes, though the chip says the same", async () => {
-    setChats(unread('a', { name: 'Alpha', preview: 'one' }));
+    setChats(unread('a', { name: 'Alpha', lastReply: 'one' }));
     await syncReadySurfaces();
-    setChats(unread('a', { name: 'Alpha', preview: 'two' }));
+    setChats(unread('a', { name: 'Alpha', lastReply: 'two' }));
     await syncReadySurfaces();
     expect(widgets.setUnread).toHaveBeenCalledTimes(2);
     expect(chip.show).toHaveBeenCalledTimes(1);

@@ -6,7 +6,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render as renderIn, screen, act, cleanup, fireEvent } from '@testing-library/react';
 import { VoiceBar } from '../components/VoiceBar.js';
 import { useVoiceStore, type PauseReason } from '../stores/voiceStore.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { useChatStore } from '@patch/client';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { focusedChatId } from '../model/select.js';
 import { openRef } from '../lib/open.js';

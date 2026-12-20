@@ -9,9 +9,8 @@ import { SidebarViewMenu } from '../components/SidebarViewMenu.js';
 import { BatchPanel } from '../components/BatchPanel.js';
 import { useBatchStore } from '../stores/batchStore.js';
 import { usePreferencesStore, DEFAULT_PREFERENCES } from '../stores/preferencesStore.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { type ChatRow, useChatStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
-import type { ChatRow } from '../stores/types.js';
 import { EXPERIMENTAL_ON } from './experimentalOn.js';
 
 function row(chatId: string, badge: 'working' | 'done', name = chatId): ChatRow {

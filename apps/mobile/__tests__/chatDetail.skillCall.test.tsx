@@ -2,6 +2,7 @@
 // SKILL.md in the file editor (mirrors web's SkillToolCall, spec/15 § Chat
 // detail). A skill the host cannot point at states why instead of linking.
 
+import { useActiveChatStore } from '../src/stores/activeChatStore';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
@@ -13,7 +14,7 @@ import {
   actSync,
   flush,
 } from './testUtils/render';
-import { useChatStore } from '../src/stores/chatStore';
+import { useChatStore } from '@patch/client';
 import { usePresenceStore } from '../src/stores/presenceStore';
 import { __setLocalSearchParams, routerMock } from './stubs/expo-router';
 
@@ -53,6 +54,7 @@ beforeEach(async () => {
   vi.clearAllMocks();
   skillsMock.mockReset();
   useChatStore.getState()._reset();
+  useChatStore.getState().show('c1');
   usePresenceStore.getState().setConnection('connected');
   usePresenceStore.getState().setHost('online');
   ChatDetailScreen = (await import('../app/chats/[chatId]')).default;
@@ -70,6 +72,7 @@ beforeEach(async () => {
     },
   ] as never);
   __setLocalSearchParams({ chatId: 'c1' });
+  useActiveChatStore.getState().setActiveChat('c1');
 });
 
 describe('Skill tool call row', () => {

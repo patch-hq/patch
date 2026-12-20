@@ -6,7 +6,7 @@
 
 import type { GoalSetInput, TodoItem } from '@patch/wire';
 import { api } from '../api/rest';
-import { useChatStore } from '../stores/chatStore';
+import { useChatStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore';
 import { type FailedVerb, errorCopy } from '@patch/wire';
 
@@ -36,13 +36,13 @@ function fail(what: FailedVerb, e: unknown): void {
  */
 export async function writeGoal(chatId: string, goals: GoalSetInput | null): Promise<boolean> {
   const prev = row(chatId).goalSet;
-  if (goals === null) useChatStore.getState().setGoalSet(chatId, null);
+  if (goals === null) useChatStore.getState().patchRow(chatId, { goalSet: null });
   try {
     await api.setGoal(chatId, goals);
     return true;
   } catch (e) {
     if (goals === null && stillOurs(useChatStore.getState().chats[chatId]?.goalSet, null))
-      useChatStore.getState().setGoalSet(chatId, prev);
+      useChatStore.getState().patchRow(chatId, { goalSet: prev });
     fail(goals === null ? 'clear goal' : 'set goal', e);
     return false;
   }
@@ -100,12 +100,12 @@ export async function cancelWake(chatId: string): Promise<boolean> {
 /** Replace the chat's task list — always the WHOLE list, as the host expects. */
 export async function writeTodos(chatId: string, next: TodoItem[]): Promise<void> {
   const prev = row(chatId).todos;
-  useChatStore.getState().setTodos(chatId, next);
+  useChatStore.getState().patchRow(chatId, { todos: next });
   try {
     await api.setTodos(chatId, next);
   } catch (e) {
     if (stillOurs(useChatStore.getState().chats[chatId]?.todos, next))
-      useChatStore.getState().setTodos(chatId, prev);
+      useChatStore.getState().patchRow(chatId, { todos: prev });
     fail('update tasks', e);
   }
 }
@@ -113,12 +113,12 @@ export async function writeTodos(chatId: string, next: TodoItem[]): Promise<void
 /** Turn a special thread off or back on (spec/06 § Disabled). */
 export async function toggleDisabled(chatId: string): Promise<void> {
   const next = !row(chatId).disabled;
-  useChatStore.getState().setDisabled(chatId, next);
+  useChatStore.getState().patchRow(chatId, { disabled: next });
   try {
     await api.disableChat(chatId, next);
   } catch (e) {
     if (stillOurs(useChatStore.getState().chats[chatId]?.disabled, next))
-      useChatStore.getState().setDisabled(chatId, !next);
+      useChatStore.getState().patchRow(chatId, { disabled: !next });
     fail('update', e);
   }
 }

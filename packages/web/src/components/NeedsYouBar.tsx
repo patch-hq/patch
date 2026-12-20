@@ -5,7 +5,7 @@
 
 import type { JSX } from 'react';
 import { goalSetOpen, goalTitle } from '@patch/wire';
-import { useChatStore } from '../stores/chatStore.js';
+import { useChatStore } from '@patch/client';
 import { isAskOutstanding, pressAskDone, pressAskReject } from '../lib/askDone.js';
 import { ActionText } from './AskHumanCard.js';
 

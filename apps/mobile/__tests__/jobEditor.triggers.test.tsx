@@ -20,7 +20,7 @@ import {
 } from './testUtils/render';
 import { api } from '../src/api/rest';
 import { __resetRouterMock, __setLocalSearchParams } from './stubs/expo-router';
-import { useChatStore } from '../src/stores/chatStore';
+import { useChatStore } from '@patch/client';
 import { useFolderStore } from '../src/stores/folderStore';
 import { usePresenceStore } from '../src/stores/presenceStore';
 import { useSettingsStore } from '../src/stores/settingsStore';

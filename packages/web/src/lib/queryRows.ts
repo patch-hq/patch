@@ -4,10 +4,7 @@
 import { whenReached } from '@patch/wire';
 import type { ChatSummaryRow } from '../api/rest.js';
 import { api } from '../api/rest.js';
-import type { RowInput } from '../stores/chat/rows.js';
-import { mergeSnapshotRow } from '../stores/chat/rows.js';
-import { useChatStore } from '../stores/chatStore.js';
-import type { ChatRow } from '../stores/types.js';
+import { type ChatRow, mergeSnapshotRow, type RowInput, useChatStore } from '@patch/client';
 
 export function rowFromServer(c: ChatSummaryRow): RowInput {
   return {

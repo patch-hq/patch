@@ -10,8 +10,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Sidebar } from './components/Sidebar.js';
 import { ChatRoute } from './routes/ChatRoute.js';
-import { useChatStore } from './stores/chatStore.js';
-import type { ChatEventEntry } from './stores/chatStore.js';
+import { type ChatEventEntry, useChatStore } from '@patch/client';
 import { usePresenceStore } from './stores/presenceStore.js';
 import './index.css';
 

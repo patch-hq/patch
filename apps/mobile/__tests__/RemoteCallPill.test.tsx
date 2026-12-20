@@ -15,7 +15,7 @@ import {
 } from './testUtils/render';
 import { SELF, signInAsSelf, callRecord, clearCalls, seedCall } from './testUtils/calls';
 import { useVoiceStore } from '../src/stores/voiceStore';
-import { useChatStore } from '../src/stores/chatStore';
+import { useChatStore } from '@patch/client';
 
 const { switchSpy, endSpy } = vi.hoisted(() => ({ switchSpy: vi.fn(), endSpy: vi.fn() }));
 const { getChat } = vi.hoisted(() => ({ getChat: vi.fn() }));

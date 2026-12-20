@@ -33,7 +33,7 @@ import { openPath } from '../lib/open.js';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { WireEvent, AttachmentRef } from '@patch/wire';
 import { AppShell } from '../AppShell.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { type ChatRow, useChatStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
@@ -46,7 +46,6 @@ import {
 } from '../lib/voiceController.js';
 import { api } from '../api/rest.js';
 import type { VoiceRecording } from '../lib/voiceRecorder.js';
-import type { ChatRow } from '../stores/types.js';
 
 // EditorRail lazy-loads @monaco-editor/react only when the diff editor mounts
 // (we never open it here). Mock it so nothing can reach for the real Monaco

@@ -11,11 +11,11 @@
 // cache state on disk must seed MMKV, `vi.resetModules()`, and re-import.
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import type { ChatListRow } from '../src/stores/types';
+import { type RowInput } from '@patch/client';
 
 const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
 
-function row(chatId: string, over: Partial<ChatListRow> = {}): ChatListRow {
+function row(chatId: string, over: Partial<RowInput> = {}): RowInput {
   return {
     chatId,
     name: chatId.toUpperCase(),
@@ -31,6 +31,17 @@ function row(chatId: string, over: Partial<ChatListRow> = {}): ChatListRow {
     snoozedUntil: null,
     ...over,
   };
+}
+
+async function restart() {
+  (await import('../src/lib/chatListCache')).flushChatListSave();
+  vi.resetModules();
+  return freshChatStore();
+}
+
+async function freshChatStore() {
+  await import('../src/clientPlatform');
+  return import('@patch/client');
 }
 
 beforeEach(async () => {
@@ -103,8 +114,7 @@ describe('chatStore — first paint comes from the cache, not the network', () =
 
     // ...then start the app fresh. MMKV persists across resetModules() the way
     // the real disk-backed store persists across a process restart.
-    vi.resetModules();
-    const { useChatStore } = await import('../src/stores/chatStore');
+    const { useChatStore } = await restart();
 
     // No hydrate() call, no api.listChats() — the rows are simply there.
     const chats = useChatStore.getState().chats;
@@ -117,15 +127,16 @@ describe('chatStore — first paint comes from the cache, not the network', () =
   });
 
   it('starts empty on a fresh install', async () => {
-    const { useChatStore } = await import('../src/stores/chatStore');
+    const { useChatStore } = await freshChatStore();
     expect(useChatStore.getState().chats).toEqual({});
   });
 
   // Timelines are deliberately NOT cached — a transcript is always loaded live,
   // so there is no stale-transcript failure mode.
   it('caches roster rows only, never message timelines', async () => {
-    const { useChatStore } = await import('../src/stores/chatStore');
+    const { useChatStore } = await freshChatStore();
     useChatStore.getState().hydrate([row('c1')]);
+    useChatStore.getState().show('c1');
     useChatStore.getState().applyEvent({
       type: 'chat.message',
       chatId: 'c1',
@@ -135,12 +146,12 @@ describe('chatStore — first paint comes from the cache, not the network', () =
     } as never);
     expect(useChatStore.getState().timelines['c1']).toHaveLength(1);
 
+    (await import('../src/lib/chatListCache')).flushChatListSave();
     const { store, CHAT_LIST_KEY } = await import('../src/lib/credential');
     const raw = store().getString(CHAT_LIST_KEY)!;
     expect(raw).not.toContain('a secret transcript line');
 
-    vi.resetModules();
-    const { useChatStore: restarted } = await import('../src/stores/chatStore');
+    const { useChatStore: restarted } = await restart();
     expect(restarted.getState().chats['c1']).toBeTruthy();
     expect(restarted.getState().timelines).toEqual({});
   });
@@ -150,8 +161,7 @@ describe('chatStore — the roster fetch genuinely replaces the cache', () => {
   it('a chat deleted server-side does not survive the reconcile', async () => {
     const { saveCachedChatList } = await import('../src/lib/chatListCache');
     saveCachedChatList([row('stays'), row('deleted')]);
-    vi.resetModules();
-    const { useChatStore } = await import('../src/stores/chatStore');
+    const { useChatStore } = await restart();
     expect(Object.keys(useChatStore.getState().chats).sort()).toEqual(['deleted', 'stays']);
 
     // The roster fetch answers without it.
@@ -160,43 +170,38 @@ describe('chatStore — the roster fetch genuinely replaces the cache', () => {
 
     // And it must not come back on the NEXT launch either — the reconcile
     // rewrote the cache, it did not merge into it.
-    vi.resetModules();
-    const { useChatStore: relaunched } = await import('../src/stores/chatStore');
+    const { useChatStore: relaunched } = await restart();
     expect(Object.keys(relaunched.getState().chats)).toEqual(['stays']);
   });
 
   it('a chat renamed server-side shows the new name after a relaunch', async () => {
     const { saveCachedChatList } = await import('../src/lib/chatListCache');
     saveCachedChatList([row('c1', { name: 'Old name' })]);
-    vi.resetModules();
-    const { useChatStore } = await import('../src/stores/chatStore');
+    const { useChatStore } = await restart();
     expect(useChatStore.getState().chats['c1']!.name).toBe('Old name');
 
     useChatStore.getState().hydrate([row('c1', { name: 'New name' })]);
     expect(useChatStore.getState().chats['c1']!.name).toBe('New name');
 
-    vi.resetModules();
-    const { useChatStore: relaunched } = await import('../src/stores/chatStore');
+    const { useChatStore: relaunched } = await restart();
     expect(relaunched.getState().chats['c1']!.name).toBe('New name');
   });
 
   it('a chat deleted on THIS device does not reappear on the next launch', async () => {
-    const { useChatStore } = await import('../src/stores/chatStore');
+    const { useChatStore } = await freshChatStore();
     useChatStore.getState().hydrate([row('keep'), row('gone')]);
     useChatStore.getState().removeChat('gone');
 
-    vi.resetModules();
-    const { useChatStore: relaunched } = await import('../src/stores/chatStore');
+    const { useChatStore: relaunched } = await restart();
     expect(Object.keys(relaunched.getState().chats)).toEqual(['keep']);
   });
 
   it('_reset() clears the cached roster too', async () => {
-    const { useChatStore } = await import('../src/stores/chatStore');
+    const { useChatStore } = await freshChatStore();
     useChatStore.getState().hydrate([row('c1')]);
     useChatStore.getState()._reset();
 
-    vi.resetModules();
-    const { useChatStore: relaunched } = await import('../src/stores/chatStore');
+    const { useChatStore: relaunched } = await restart();
     expect(relaunched.getState().chats).toEqual({});
   });
 });
@@ -207,8 +212,7 @@ describe('chatStore — the live stream supersedes the cache', () => {
   it('a cached row is updated in place by chat.state, not duplicated', async () => {
     const { saveCachedChatList } = await import('../src/lib/chatListCache');
     saveCachedChatList([row('c1', { chatStatus: { state: 'running', since: 0 }, name: 'Stale' })]);
-    vi.resetModules();
-    const { useChatStore } = await import('../src/stores/chatStore');
+    const { useChatStore } = await restart();
 
     useChatStore.getState().applyEvent({
       type: 'chat.state',
@@ -230,7 +234,7 @@ describe('chatStore — the live stream supersedes the cache', () => {
 // faster, so it must not add a JSON.stringify to the hot WS path.
 describe('chatListCache — not written on the live event path', () => {
   it('applyEvents does not rewrite the cache', async () => {
-    const { useChatStore } = await import('../src/stores/chatStore');
+    const { useChatStore } = await freshChatStore();
     useChatStore.getState().hydrate([row('c1', { name: 'Cached name' })]);
     const { store, CHAT_LIST_KEY } = await import('../src/lib/credential');
     const before = store().getString(CHAT_LIST_KEY);
@@ -270,13 +274,14 @@ describe('chatListCache — a catch-up does not rewrite the list per chat', () =
 
   it('an absent snooze and a null one are the same: no write', async () => {
     vi.useFakeTimers();
-    const { useChatStore } = await import('../src/stores/chatStore');
+    const { useChatStore } = await freshChatStore();
     const rows = Array.from({ length: 200 }, (_, i) => {
       const r = row(`c${i}`);
-      delete (r as Partial<ChatListRow>).snoozedUntil;
+      delete (r as Partial<RowInput>).snoozedUntil;
       return r;
     });
     useChatStore.getState().hydrate(rows);
+    (await import('../src/lib/chatListCache')).flushChatListSave();
     const { store, CHAT_LIST_KEY } = await import('../src/lib/credential');
     const set = vi.spyOn(store(), 'set');
     useChatStore.getState().applyEvents(rows.map((r) => state(r.chatId)));
@@ -287,9 +292,10 @@ describe('chatListCache — a catch-up does not rewrite the list per chat', () =
 
   it('many real changes across batches are written once, with the last state', async () => {
     vi.useFakeTimers();
-    const { useChatStore } = await import('../src/stores/chatStore');
+    const { useChatStore } = await freshChatStore();
     const rows = Array.from({ length: 50 }, (_, i) => row(`c${i}`));
     useChatStore.getState().hydrate(rows);
+    (await import('../src/lib/chatListCache')).flushChatListSave();
     const { store, CHAT_LIST_KEY } = await import('../src/lib/credential');
     const set = vi.spyOn(store(), 'set');
     for (const r of rows) useChatStore.getState().applyEvents([state(r.chatId, { hidden: true })]);

@@ -2,6 +2,7 @@
 // spec/15 § Chat detail): full-width dashed bubble with nothing beside it, Send now /
 // Edit / Remove on long-press, tap-to-edit, and the queued block below the working indicator.
 
+import { useActiveChatStore } from '../src/stores/activeChatStore';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
@@ -13,7 +14,7 @@ import {
   byTestId,
   hasText,
 } from './testUtils/render';
-import { useChatStore } from '../src/stores/chatStore';
+import { useChatStore } from '@patch/client';
 import { usePresenceStore } from '../src/stores/presenceStore';
 import { useUiStore } from '../src/stores/uiStore';
 import { getComposerDraft, clearComposerDraft } from '../src/lib/composerDraft';
@@ -58,6 +59,7 @@ const queue = (
 beforeEach(async () => {
   vi.clearAllMocks();
   useChatStore.getState()._reset();
+  useChatStore.getState().show('c1');
   useUiStore.setState({ errors: [] });
   clearComposerDraft('c1');
   usePresenceStore.getState().setConnection('connected');
@@ -77,6 +79,7 @@ beforeEach(async () => {
   ]);
   apply({ type: 'chat.message', chatId: 'c1', seq: 1, role: 'user', content: 'running turn' });
   __setLocalSearchParams({ chatId: 'c1' });
+  useActiveChatStore.getState().setActiveChat('c1');
 });
 
 const QUEUED_HINT = '. Long-press to send now, edit or remove';

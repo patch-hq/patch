@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { agentBaselineForFile } from '../components/EditorRail';
-import { useChatStore } from '../stores/chatStore';
+import { useChatStore } from '@patch/client';
 
 function edit(filePath: string, oldString: string, newString: string): void {
   useChatStore.setState((s) => ({

@@ -1,10 +1,11 @@
 // app/chats/[chatId].tsx — a `view_file` call renders the file itself, not a
 // collapsed tool row (spec/15 § Chat detail; mirrors web's ViewFileCard).
 
+import { useActiveChatStore } from '../src/stores/activeChatStore';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderRN, actSync, findHost, findAllHost, byTestId, textOf } from './testUtils/render';
-import { useChatStore } from '../src/stores/chatStore';
+import { useChatStore } from '@patch/client';
 import { usePresenceStore } from '../src/stores/presenceStore';
 import { TEST_SERVER_URL as DEFAULT_SERVER_URL } from './stubs/mmkv';
 import { __setLocalSearchParams } from './stubs/expo-router';
@@ -56,6 +57,7 @@ const block = (v: unknown) => [{ type: 'text', text: JSON.stringify(v) }];
 beforeEach(async () => {
   vi.clearAllMocks();
   useChatStore.getState()._reset();
+  useChatStore.getState().show('c1');
   usePresenceStore.getState().setConnection('connected');
   usePresenceStore.getState().setHost('online');
   const mod = await import('../app/chats/[chatId]');
@@ -73,6 +75,7 @@ beforeEach(async () => {
     },
   ]);
   __setLocalSearchParams({ chatId: 'c1' });
+  useActiveChatStore.getState().setActiveChat('c1');
 });
 
 describe('view_file tool row', () => {

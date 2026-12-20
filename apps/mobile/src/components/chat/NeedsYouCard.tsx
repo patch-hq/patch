@@ -6,7 +6,7 @@
 import React from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { goalSetOpen, goalTitle } from '@patch/wire';
-import { useChatStore } from '../../stores/chatStore';
+import { useChatStore } from '@patch/client';
 import { isAskOutstanding, pressAskDone, pressAskReject } from '../../lib/askDone';
 import { fonts, radii, space, textMin, typography, useTheme } from '../../lib/theme';
 import { ActionText } from './timeline/AskHumanCard';

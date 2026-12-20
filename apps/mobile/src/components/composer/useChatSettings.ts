@@ -17,9 +17,7 @@ import {
   PERMISSION_MODE_ORDER,
   permissionModeLabel,
 } from '../../lib/permissionModes';
-import { usePendingConfirm, useModelSwitchStore } from '@patch/client';
-import type { ChatRow } from '../../stores/types';
-import { useChatStore } from '../../stores/chatStore';
+import { type ChatRow, useChatStore, useModelSwitchStore, usePendingConfirm } from '@patch/client';
 import { useUiStore } from '../../stores/uiStore';
 
 export const EFFORT_LEVELS: readonly EffortLevel[] = ['low', 'medium', 'high', 'xhigh', 'max'];

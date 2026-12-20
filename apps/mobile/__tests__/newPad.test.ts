@@ -11,7 +11,7 @@ import {
   padApps,
   padChatOptions,
 } from '../src/lib/newPad';
-import type { ChatRow } from '../src/stores/types';
+import { type ChatRow } from '@patch/client';
 
 const row = (chatId: string, over: Partial<ChatRow> = {}): ChatRow =>
   ({

@@ -2,8 +2,7 @@ import React from 'react';
 import { Spinner } from '../../ui/Spinner';
 import { StateChip } from '../../ui/StateChip';
 import { View } from 'react-native';
-import { type ChatEventEntry, useChatStore } from '../../../stores/chatStore';
-import { isRunning } from '../../../stores/types';
+import { type ChatEventEntry, isRunning, useChatStore } from '@patch/client';
 import { space, useTheme } from '../../../lib/theme';
 import { NO_TIMELINE } from '../shared';
 

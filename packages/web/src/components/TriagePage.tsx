@@ -7,7 +7,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { JSX } from 'react';
 import { ArrowUpRight, ChevronDown } from 'lucide-react';
-import { useChatStore } from '../stores/chatStore.js';
+import { type ChatRow, type Connection, useChatRows, useChatStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { errorCopy } from '@patch/wire';
 import { useExperimental } from '../stores/preferencesStore.js';
@@ -23,12 +23,10 @@ import { deriveChatTitle } from '../lib/chatTitle.js';
 import { relativeTime } from '../lib/relativeTime.js';
 import { SIDEBAR_AUTO_COLLAPSE_WIDTH } from '../lib/responsiveShell.js';
 import { useSend } from '../chat/useSend.js';
-import type { ChatRow } from '../stores/types.js';
 import { setChatsRead } from '../lib/chatReadMarks.js';
 import { Markdown } from './Markdown.js';
 import { Composer } from './Composer.js';
 import { HookBlockCard } from './HookBlockCard.js';
-import type { Connection } from '@patch/client';
 
 function TriageCard({
   row,
@@ -203,7 +201,7 @@ export function TriagePage({ ws }: { ws: Connection | null }): JSX.Element {
 }
 
 function TriageList({ ws }: { ws: Connection | null }): JSX.Element {
-  const chats = useChatStore((s) => s.chats);
+  const chats = useChatRows();
   const [handled, setHandled] = useState<Record<string, number>>(loadHandled);
   const queue = useMemo(() => triageQueue(chats, handled, shownThisSession), [chats, handled]);
   for (const r of queue) shownThisSession.add(r.chatId);

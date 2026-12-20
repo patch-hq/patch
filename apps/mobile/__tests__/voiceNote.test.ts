@@ -15,7 +15,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { micNeedsPrompt } from './testUtils/permissionPrompt';
 import { useVoiceStore } from '../src/stores/voiceStore';
 import { useUiStore } from '../src/stores/uiStore';
-import { useChatStore } from '../src/stores/chatStore';
+import { useChatStore } from '@patch/client';
 import { signalLinkBack, linkWait } from '@patch/wire';
 import * as Audio from 'expo-audio';
 

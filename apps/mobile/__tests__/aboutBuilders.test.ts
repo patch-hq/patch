@@ -5,7 +5,7 @@ vi.mock('../src/api/rest', () => ({ api: {} }));
 const { aboutEntries, aboutItems } = await import('../src/components/chat/status/aboutBuilders');
 import type { AboutContext } from '../src/components/chat/status/aboutBuilders';
 import { goalSetFixture } from './testUtils/goalSet';
-import type { ChatRow } from '../src/stores/types';
+import { type ChatRow } from '@patch/client';
 
 function ctx(row: Partial<ChatRow>, over: Partial<AboutContext> = {}): AboutContext {
   return {

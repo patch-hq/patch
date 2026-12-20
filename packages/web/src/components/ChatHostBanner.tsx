@@ -6,7 +6,7 @@ import type { JSX } from 'react';
 import { RefreshCw, Unplug } from 'lucide-react';
 import { hostBanner } from '@patch/wire';
 import { formatClock } from '../lib/formatDateTime.js';
-import type { ChatRow } from '../stores/types.js';
+import { type ChatRow } from '@patch/client';
 
 export function ChatHostBanner({ row }: { row: ChatRow }): JSX.Element | null {
   const banner = hostBanner(row.chatStatus, formatClock);

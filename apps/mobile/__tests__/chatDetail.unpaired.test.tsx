@@ -4,10 +4,11 @@
 // whole app and it restart-looped. No screen that needs a server renders
 // before a route exists: it goes to pairing instead.
 
+import { useActiveChatStore } from '../src/stores/activeChatStore';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderRN, findHost, byTestId } from './testUtils/render';
-import { useChatStore } from '../src/stores/chatStore';
+import { useChatStore } from '@patch/client';
 import { usePresenceStore } from '../src/stores/presenceStore';
 import { __setLocalSearchParams } from './stubs/expo-router';
 import { clearRoute } from '../src/config';
@@ -32,6 +33,7 @@ let ChatDetailScreen: React.ComponentType;
 
 beforeEach(async () => {
   useChatStore.getState()._reset();
+  useChatStore.getState().show('c1');
   usePresenceStore.getState().setConnection('connected');
   usePresenceStore.getState().setHost('online');
   ChatDetailScreen = (await import('../app/chats/[chatId]')).default;
@@ -63,6 +65,7 @@ beforeEach(async () => {
     result: { url: '/files/a.png', name: 'a.png' },
   } as never);
   __setLocalSearchParams({ chatId: 'c1' });
+  useActiveChatStore.getState().setActiveChat('c1');
 });
 
 describe('chat detail on an unpaired device', () => {

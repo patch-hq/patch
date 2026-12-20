@@ -9,7 +9,7 @@ import { __setAudioOpenerForTests } from '../lib/callDriver.js';
 import { startVoiceCall } from '../lib/voiceController.js';
 import { __setSpeakOpenerForTests, speakInterrupt } from '../lib/speakInterrupt.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { useChatStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { useFeatureSetupStore } from '../stores/featureSetupStore.js';
 import { useVoiceStore } from '../stores/voiceStore.js';

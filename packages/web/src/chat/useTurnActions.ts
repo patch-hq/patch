@@ -9,11 +9,10 @@ import {
   branchPointsOf,
 } from '@patch/wire';
 import { api } from '../api/rest.js';
-import type { Connection } from '@patch/client';
 import { loggedOf } from '@patch/wire/rows';
 import { sendMessage } from '../lib/outbox.js';
 import type { OutgoingFile } from '../lib/outgoingAttachments.js';
-import { useChatStore, type ChatEventEntry } from '../stores/chatStore.js';
+import { type ChatEventEntry, type Connection, useChatStore } from '@patch/client';
 import { awaitForkAck } from '../stores/forkAck.js';
 import { useToolsStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';

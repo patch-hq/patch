@@ -16,7 +16,7 @@
 
 import { AppState } from 'react-native';
 import { store, CHAT_LIST_KEY } from './credential';
-import type { ChatListRow } from '../stores/types';
+import { type ChatRow } from '@patch/client';
 
 /**
  * The cached roster, or an empty list when there is nothing usable on disk.
@@ -27,13 +27,13 @@ import type { ChatListRow } from '../stores/types';
  * though (NO SILENT FALLBACK) — unreadable cache content is reported and the
  * bad entry dropped, so the next fetch rewrites a clean one.
  */
-export function loadCachedChatList(): ChatListRow[] {
+export function loadCachedChatList(): ChatRow[] {
   const raw = store().getString(CHAT_LIST_KEY);
   if (raw === undefined) return [];
   try {
     const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) throw new Error('cached chat list is not an array');
-    return parsed as ChatListRow[];
+    return parsed as ChatRow[];
   } catch (e) {
     store().remove(CHAT_LIST_KEY);
     console.error('chat list cache:', (e as Error).message);
@@ -42,15 +42,16 @@ export function loadCachedChatList(): ChatListRow[] {
 }
 
 /** Mirror the roster to disk for the next launch's first paint. */
-export function saveCachedChatList(rows: ChatListRow[]): void {
+export function saveCachedChatList(rows: ChatRow[]): void {
   store().set(CHAT_LIST_KEY, JSON.stringify(rows));
 }
 
 /** How long streamed changes are gathered before the list is rewritten. */
 const CHAT_LIST_SAVE_MS = 1_000;
 
-let pendingRows: (() => ChatListRow[]) | null = null;
+let pendingRows: (() => ChatRow[]) | null = null;
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
+let watchingLeave = false;
 
 /**
  * Rewrite the cached list soon, once, however many changes ask for it.
@@ -60,21 +61,23 @@ let saveTimer: ReturnType<typeof setTimeout> | null = null;
  * the last state wins. Written at once if the app leaves the foreground, where
  * timers stop and the process may be killed before one fires.
  */
-export function scheduleChatListSave(rows: () => ChatListRow[]): void {
+export function scheduleChatListSave(rows: () => ChatRow[]): void {
   pendingRows = rows;
+  if (!watchingLeave) {
+    watchingLeave = true;
+    AppState.addEventListener('change', (next) => {
+      if (next !== 'active') flushChatListSave();
+    });
+  }
   if (saveTimer !== null) return;
   saveTimer = setTimeout(flushChatListSave, CHAT_LIST_SAVE_MS);
 }
 
 /** Write any scheduled save now. */
-function flushChatListSave(): void {
+export function flushChatListSave(): void {
   if (saveTimer !== null) clearTimeout(saveTimer);
   saveTimer = null;
   const rows = pendingRows;
   pendingRows = null;
   if (rows) saveCachedChatList(rows());
 }
-
-AppState.addEventListener('change', (next) => {
-  if (next !== 'active') flushChatListSave();
-});

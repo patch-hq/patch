@@ -11,7 +11,7 @@ vi.mock('../lib/callSound.js', () => ({
 }));
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { useVoiceStore } from '../stores/voiceStore.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { type ChatRow, useChatStore } from '@patch/client';
 import { usePresenceStore, type HostPresence } from '../stores/presenceStore.js';
 import { usePreferencesStore, DEFAULT_PREFERENCES } from '../stores/preferencesStore.js';
 import { focusedRef } from '../model/select.js';
@@ -26,7 +26,6 @@ import { deviceSpeechEngines } from '../lib/direct/engines.js';
 import { startSpeechEngineReports } from '../lib/direct/engineReport.js';
 import type { VoiceRecording } from '../lib/voiceRecorder.js';
 import type { PreparedSpeech } from '@patch/wire/direct-call-runtime';
-import type { ChatRow } from '../stores/types.js';
 import type { ProviderKeyId } from '@patch/wire';
 import { clearCalls, fakeHost, reviseCall } from './helpers/calls.js';
 import { setAccountKeys } from './presenceHelpers.js';

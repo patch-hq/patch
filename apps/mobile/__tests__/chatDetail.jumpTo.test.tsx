@@ -9,6 +9,7 @@
 // The list is INVERTED: data is newest-first, so the row index a jump asks for
 // counts back from the newest message.
 
+import { useActiveChatStore } from '../src/stores/activeChatStore';
 import React from 'react';
 import type { ReactTestRenderer } from 'react-test-renderer';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -22,7 +23,7 @@ import {
   actAsync,
   update,
 } from './testUtils/render';
-import { useChatStore } from '../src/stores/chatStore';
+import { useChatStore } from '@patch/client';
 import { usePresenceStore } from '../src/stores/presenceStore';
 import { __flatListCalls, __resetFlatListCalls } from './stubs/react-native';
 import { __setLocalSearchParams } from './stubs/expo-router';
@@ -80,6 +81,7 @@ async function flushMicro(): Promise<void> {
 }
 
 function seedChat(chatId: string): void {
+  useChatStore.getState().show(chatId);
   useChatStore.getState().hydrate([
     {
       chatId,
@@ -121,6 +123,7 @@ describe('jump to a search hit', () => {
     seedChat('jump-1');
     for (let s = 1; s <= 5; s++) message('jump-1', s);
     __setLocalSearchParams({ chatId: 'jump-1', seq: '2' });
+    useActiveChatStore.getState().setActiveChat('jump-1');
     const r = render(<ChatDetailScreen />);
     await flushMicro();
     // Newest-first: seq 5 is index 0, so seq 2 is index 3.
@@ -156,6 +159,7 @@ describe('jump to a search hit', () => {
     });
     message('jump-group', 4);
     __setLocalSearchParams({ chatId: 'jump-group', seq: '3' });
+    useActiveChatStore.getState().setActiveChat('jump-group');
     const r = render(<ChatDetailScreen />);
     await flushMicro();
     // Rows newest-first: [msg 4, tool run (2,3), msg 1].
@@ -169,6 +173,7 @@ describe('jump to a search hit', () => {
     message('jump-late', 1);
     message('jump-late', 2);
     __setLocalSearchParams({ chatId: 'jump-late', seq: '4' });
+    useActiveChatStore.getState().setActiveChat('jump-late');
     render(<ChatDetailScreen />);
     await flushMicro();
     // Not there yet: the chat opens normally meanwhile.
@@ -194,6 +199,7 @@ describe('jump to a search hit', () => {
     seedChat('jump-never');
     message('jump-never', 1);
     __setLocalSearchParams({ chatId: 'jump-never', seq: '9' });
+    useActiveChatStore.getState().setActiveChat('jump-never');
     const r = render(<ChatDetailScreen />);
     await flushMicro();
     await actAsync(async () => {
@@ -211,10 +217,12 @@ describe('jump to a search hit', () => {
     seedChat('jump-param');
     for (let s = 1; s <= 3; s++) message('jump-param', s);
     __setLocalSearchParams({ chatId: 'jump-param' });
+    useActiveChatStore.getState().setActiveChat('jump-param');
     const r = render(<ChatDetailScreen />);
     await flushMicro();
     expect(jumps()).toEqual([]);
     __setLocalSearchParams({ chatId: 'jump-param', seq: '1' });
+    useActiveChatStore.getState().setActiveChat('jump-param');
     update(r, <ChatDetailScreen />);
     expect(jumps()).toEqual([{ index: 2, viewPosition: 0.5, animated: false }]);
   });
@@ -223,6 +231,7 @@ describe('jump to a search hit', () => {
     seedChat('jump-bad');
     message('jump-bad', 1);
     __setLocalSearchParams({ chatId: 'jump-bad', seq: 'abc' });
+    useActiveChatStore.getState().setActiveChat('jump-bad');
     render(<ChatDetailScreen />);
     await flushMicro();
     expect(jumps()).toEqual([]);
@@ -233,6 +242,7 @@ describe('jump to a search hit', () => {
     seedChat('jump-reopen');
     for (let s = 1; s <= 3; s++) message('jump-reopen', s);
     __setLocalSearchParams({ chatId: 'jump-reopen', seq: '1' });
+    useActiveChatStore.getState().setActiveChat('jump-reopen');
     const first = render(<ChatDetailScreen />);
     await flushMicro();
     expect(jumps()).toHaveLength(1);
@@ -241,6 +251,7 @@ describe('jump to a search hit', () => {
 
     __resetFlatListCalls();
     __setLocalSearchParams({ chatId: 'jump-reopen' });
+    useActiveChatStore.getState().setActiveChat('jump-reopen');
     const r = render(<ChatDetailScreen />);
     await flushMicro();
     expect(jumps()).toEqual([]);
@@ -285,6 +296,7 @@ describe('a jump to a row the list has not laid out', () => {
     seedChat('jump-seen');
     for (let s = 1; s <= 5; s++) message('jump-seen', s);
     __setLocalSearchParams({ chatId: 'jump-seen', seq: '2' });
+    useActiveChatStore.getState().setActiveChat('jump-seen');
     const r = render(<ChatDetailScreen />);
     const list = findHost(r.root, (i) => i.type === 'FlatList');
     const row = { key: 'm2' };

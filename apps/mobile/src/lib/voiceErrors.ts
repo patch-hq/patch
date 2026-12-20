@@ -6,7 +6,7 @@ import { Linking } from 'react-native';
 import { router, type Href } from 'expo-router';
 import { getRecordingPermissionsAsync } from 'expo-audio';
 import { voiceToast, type VoiceFailure } from '@patch/wire';
-import { useChatStore } from '../stores/chatStore';
+import { useChatStore } from '@patch/client';
 import { hostNameOf, usePresenceStore } from '../stores/presenceStore';
 import { useUiStore } from '../stores/uiStore';
 import { ensurePermission } from './permissionGate';

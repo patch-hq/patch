@@ -17,9 +17,12 @@ import type { HookRunResult } from '@patch/wire/hooks';
 import { errorCopy, isTransientChatError, type AttachmentRef, type WireEvent } from '@patch/wire';
 import { api } from '../api/rest.js';
 import { getActiveWs } from '../api/ws.js';
-import type { ChatEventEntry, LocalAttachment } from '../stores/chat/types.js';
-import { useChatStore } from '../stores/chatStore.js';
-import { useToolsStore } from '@patch/client';
+import {
+  type ChatEventEntry,
+  type LocalAttachment,
+  useChatStore,
+  useToolsStore,
+} from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { downscaleImageFile } from './imageResize.js';
 import { deleteBlob, getBlob, putBlob } from './outboxBlobs.js';
@@ -135,7 +138,7 @@ function rowPatch(entry: OutboxEntry): Partial<ChatEventEntry> {
 const localAttachments = (entry: OutboxEntry): LocalAttachment[] =>
   entry.files.map((f) => {
     const url = (f.source && previews.get(f.source)) || f.url;
-    return { name: f.name, kind: f.kind, ...(url ? { url } : {}) };
+    return { name: f.name, kind: f.kind, ...(url ? { uri: url } : {}) };
   });
 
 function echo(entry: OutboxEntry): void {

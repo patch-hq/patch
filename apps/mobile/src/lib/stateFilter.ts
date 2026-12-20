@@ -4,7 +4,7 @@
 // what you see on the row can never disagree).
 
 import { deriveBadge } from '@patch/wire';
-import type { ChatRow } from '../stores/types';
+import { type ChatRow } from '@patch/client';
 
 /** The states the Chats tab's view dropdown can filter down to. */
 export type ChatStateFilter = 'all' | 'failed' | 'working' | 'waiting' | 'done';

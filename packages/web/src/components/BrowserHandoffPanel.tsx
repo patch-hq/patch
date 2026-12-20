@@ -21,7 +21,7 @@ import { createPortal } from 'react-dom';
 import { Eye, Maximize2, X } from 'lucide-react';
 import { useBrowserHandoffStore } from '../stores/browserHandoffStore.js';
 import { formatStopwatch } from '../lib/elapsed.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { useChatStore } from '@patch/client';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import {
   browsingSummary,

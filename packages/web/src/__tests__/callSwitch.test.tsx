@@ -6,7 +6,7 @@ import { render, screen, act, cleanup } from '@testing-library/react';
 import { SWITCH_NOTICE_MAX_MS } from '@patch/wire/call-bar';
 import { VoiceBar } from '../components/VoiceBar.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { useChatStore } from '@patch/client';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { useComposerDraftStore } from '../stores/composerDraftStore.js';
 import { focusedChatId } from '../model/select.js';

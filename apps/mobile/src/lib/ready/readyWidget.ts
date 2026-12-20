@@ -4,7 +4,7 @@
 import { requireNative } from '../nativeModule';
 import { previewLine } from '../badge';
 import { deriveChatTitle } from '../labels';
-import type { ChatRow } from '../../stores/types';
+import { type ChatRow } from '@patch/client';
 import { READY_LABEL, readyState } from './rowState';
 import type { Drawing } from './readySurfaces';
 

@@ -8,11 +8,10 @@ import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { SPECIAL_THREAD_IDS } from '@patch/wire';
 import { MenubarRoute } from '../routes/MenubarRoute.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { type Connection, useChatStore } from '@patch/client';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { setActiveWs } from '../api/ws.js';
-import type { Connection } from '@patch/client';
 import { __setAudioOpenerForTests } from '../lib/callDriver.js';
 import type { AudioSession } from '../lib/audioSession.js';
 

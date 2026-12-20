@@ -8,7 +8,7 @@ import { folderName } from '@patch/wire';
 import { getSectionOpen, setSectionOpen } from '../../lib/sectionCollapse';
 import type { TasksInput } from '../../lib/chatList';
 import { taskEntryKey, type TaskListEntry } from '../../lib/tasksGrouping';
-import { useChatRow } from '../../stores/chatStore';
+import { useChatRow } from '@patch/client';
 import { newTaskId, useTasksStore } from '../../stores/tasksStore';
 import { useTaskDragStore } from '../../stores/taskDragStore';
 import { deriveChatTitle } from '../../lib/labels';

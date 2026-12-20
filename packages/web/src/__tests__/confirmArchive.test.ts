@@ -1,8 +1,8 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { confirmArchive } from '../lib/confirmArchive.js';
 import { useUiStore } from '../stores/uiStore.js';
-import type { ChatRow } from '../stores/types.js';
-import { goalSetOf } from './goalFixtures.js';
+import { type ChatRow } from '@patch/client';
+import { goalSetOf } from '@patch/client/testing';
 
 const row = (goalSet: ChatRow['goalSet']) => ({ goalSet }) as ChatRow;
 let confirm: ReturnType<typeof vi.fn>;

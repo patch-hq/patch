@@ -45,7 +45,7 @@ afterEach(() => {
 async function start() {
   const ring = await import('../src/lib/incomingRing');
   const { useVoiceStore } = await import('../src/stores/voiceStore');
-  const { useChatStore } = await import('../src/stores/chatStore');
+  const { useChatStore } = await import('@patch/client');
   useVoiceStore.getState().setIncoming(null);
   const stop = ring.startIncomingRing();
   return { ring, useVoiceStore, useChatStore, stop };

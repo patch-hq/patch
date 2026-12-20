@@ -6,8 +6,8 @@ import { act } from 'react-test-renderer';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderRN, findHost, byTestId, hasText, actAsync, flush } from './testUtils/render';
 import TriageScreen from '../app/triage';
-import { useChatStore, type ChatEventEntry } from '../src/stores/chatStore';
-import type { ChatRow } from '../src/stores/types';
+import { type ChatEventEntry, type ChatRow, useChatStore } from '@patch/client';
+import { seedChats } from '@patch/client/testing';
 
 const sent = vi.hoisted(() => [] as { chatId: string; text: string }[]);
 const replays = vi.hoisted(() => [] as string[]);
@@ -67,10 +67,8 @@ beforeEach(() => {
   replays.length = 0;
   marked.length = 0;
   useChatStore.getState()._reset();
-  useChatStore.setState({
-    chats: { a: row('a', 'first chat', 10), b: row('b', 'second chat', 20) },
-    timelines: { a: msg('Message from A'), b: msg('Message from B') },
-  });
+  seedChats({ a: row('a', 'first chat', 10), b: row('b', 'second chat', 20) });
+  useChatStore.setState({ timelines: { a: msg('Message from A'), b: msg('Message from B') } });
 });
 afterEach(() => {
   for (const r of mounted.splice(0)) act(() => r.unmount());
@@ -92,8 +90,8 @@ describe('Triage screen', () => {
     mounted.push(r);
     await flush();
     await actAsync(() => {
+      seedChats({ ...useChatStore.getState().chats, c: row('c', 'third chat', 30) });
       useChatStore.setState({
-        chats: { ...useChatStore.getState().chats, c: row('c', 'third chat', 30) },
         timelines: { ...useChatStore.getState().timelines, c: msg('Message from C') },
       });
     });

@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { addToTodoList } from '../lib/addToTodo.js';
 import { api } from '../api/rest.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { useChatStore } from '@patch/client';
 
 vi.mock('../lib/imageResize.js', () => ({ downscaleImageFile: async (f: File) => f }));
 

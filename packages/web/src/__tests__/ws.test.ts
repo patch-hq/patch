@@ -4,7 +4,6 @@
 // diff routing, permission_response echo), and the module-level active-ws
 // registry + defaultWsUrl.
 
-import type { Connection } from '@patch/client';
 import { FakeSocket as FakeWS } from '@patch/client/testing';
 import { installSocket, TEST_PROTOCOL } from './helpers/fakeSocket.js';
 import { createWebConnection } from '../connection/index.js';
@@ -21,7 +20,7 @@ const __resetWireMismatchReloadForTests = (): void => {
   forgetFramesSaid();
 };
 import { CLOSE_CLIENT_TOO_OLD, CLIENT_TOO_OLD_REASON } from '@patch/wire';
-import { useChatStore } from '../stores/chatStore.js';
+import { type Connection, useChatStore } from '@patch/client';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
@@ -45,6 +44,14 @@ async function connectAndOpen(): Promise<{ ws: Connection; fake: FakeWS }> {
 beforeEach(() => {
   installSocket();
   useChatStore.getState()._reset();
+  useChatStore.getState().show('c-mixed');
+  useChatStore.getState().show('c1');
+  useChatStore.getState().show('c-1');
+  useChatStore.getState().show('c-deep-link');
+  useChatStore.getState().show('burst');
+  useChatStore.getState().show('c9');
+  useChatStore.getState().show('pending-spawn');
+  useChatStore.getState().show('c2');
   usePresenceStore.setState({
     connection: 'offline',
     hostOnline: false,

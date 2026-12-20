@@ -17,7 +17,7 @@ import { useEffect, useState, type JSX } from 'react';
 import { AlarmClock, Pencil, X } from 'lucide-react';
 import { api } from '../api/rest.js';
 import { useUiStore } from '../stores/uiStore.js';
-import type { ChatRow } from '../stores/types.js';
+import { type ChatRow } from '@patch/client';
 import { creditPause, creditPauseText, errorCopy } from '@patch/wire';
 import { WakeEditModal } from './WakeEditModal.js';
 

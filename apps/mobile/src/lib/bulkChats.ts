@@ -16,7 +16,7 @@ import {
   goalSetOpen,
 } from '@patch/wire';
 import { api, ApiError } from '../api/rest';
-import { useChatStore } from '../stores/chatStore';
+import { useChatStore } from '@patch/client';
 import type { Project } from '../stores/rosterIndex';
 import { useUiStore } from '../stores/uiStore';
 

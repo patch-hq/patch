@@ -29,7 +29,7 @@ import {
   type VoiceRecording,
   type VoiceRecorderDeps,
 } from '../../lib/voiceRecorder.js';
-import { useChatStore } from '../../stores/chatStore.js';
+import { useChatStore } from '@patch/client';
 import { useDictationSessionStore } from '../../stores/dictationSessionStore.js';
 import { usePreferencesStore } from '../../stores/preferencesStore.js';
 import { useUiStore } from '../../stores/uiStore.js';

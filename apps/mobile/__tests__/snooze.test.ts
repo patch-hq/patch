@@ -5,7 +5,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { formatWakeTimeCompact, parseCustomSnooze } from '../src/lib/snooze';
 import { SNOOZE_UNTIL_COMPLETE } from '@patch/wire';
-import { isSnoozed } from '../src/stores/types';
+import { isSnoozed } from '@patch/client';
 
 afterEach(() => {
   vi.useRealTimers();

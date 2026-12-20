@@ -27,7 +27,7 @@ import { searchableQuery } from '../../src/lib/chatSearch';
 import { applySidebarView } from '../../src/lib/sidebarView';
 import { listBottomInset, useTheme } from '../../src/lib/theme';
 import { useBatchStore, useBatchView } from '../../src/stores/batchStore';
-import { useChatStore } from '../../src/stores/chatStore';
+import { useChatStore } from '@patch/client';
 import { useHostNames } from '../../src/stores/presenceStore';
 import { useRosterVersion } from '../../src/stores/rosterIndex';
 import { useExperimental } from '../../src/stores/settingsStore';

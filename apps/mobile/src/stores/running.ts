@@ -1,16 +1,11 @@
 import type { RunningItem } from '@patch/wire';
-import { useChatStore } from './chatStore';
-
-export interface RunningState {
-  items: RunningItem[];
-  problems: Array<{ kind: 'process'; message: string }>;
-}
+import { type RunningChat, useChatStore } from '@patch/client';
 
 export type AgentItem = Extract<RunningItem, { kind: 'agent' }>;
 
-const NONE: RunningState = { items: [], problems: [] };
+const NONE: RunningChat = { items: [] };
 
-export const useRunning = (chatId: string): RunningState =>
+export const useRunning = (chatId: string): RunningChat =>
   useChatStore((s) => s.running[chatId] ?? NONE);
 
 export const useAgent = (chatId: string, id: string): AgentItem | undefined =>

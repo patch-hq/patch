@@ -14,12 +14,11 @@ import { MemoryRouter } from 'react-router-dom';
 import type { ComponentProps } from 'react';
 import type { PermissionMode, WireEvent } from '@patch/wire';
 import { Composer } from '../components/Composer.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { type ChatRow, useChatStore } from '@patch/client';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { reportAccount } from './presenceHelpers.js';
 import { setActiveWs } from '../api/ws.js';
-import type { ChatRow } from '../stores/types.js';
 
 /** The composer always sits inside the app's router (its model control can open a new chat). */
 const render = (ui: ComponentProps<typeof MemoryRouter>['children']) =>

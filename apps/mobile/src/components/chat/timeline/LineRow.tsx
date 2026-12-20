@@ -3,7 +3,7 @@ import { ChevronDown, ChevronRight } from 'lucide-react-native';
 import { Pressable, Text, View } from 'react-native';
 import { describeLine, type DescribableLine, type LineBody } from '@patch/wire/rows';
 import { space, typography, useTheme } from '../../../lib/theme';
-import type { ChatEventEntry } from '../../../stores/chatStore';
+import { type ChatEventEntry } from '@patch/client';
 import { ChatMarkdown } from '../../ChatMarkdown';
 import { FORMAT, ICONS } from './lineIcons';
 import { useLineActions } from './useLineActions';

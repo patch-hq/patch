@@ -6,7 +6,7 @@
 
 import type { JSX } from 'react';
 import { retiredModelNotice } from '@patch/wire';
-import type { ChatRow } from '../stores/types.js';
+import { type ChatRow } from '@patch/client';
 import { openPath } from '../lib/open.js';
 
 export function newChatOnModelHref(row: Pick<ChatRow, 'folder' | 'hostId'>, model: string): string {

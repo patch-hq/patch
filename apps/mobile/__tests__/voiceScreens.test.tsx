@@ -1,5 +1,6 @@
 // Patch Voice's screens (spec/07 § Voice-only app → What it shows).
 
+import { useActiveChatStore } from '../src/stores/activeChatStore';
 import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { SPECIAL_THREAD_IDS } from '@patch/wire';
@@ -20,10 +21,9 @@ import {
   actSync,
   flush,
 } from './testUtils/render';
-import { useChatStore } from '../src/stores/chatStore';
+import { type ChatRow, useChatStore } from '@patch/client';
 import { useVoiceStore } from '../src/stores/voiceStore';
 import { routerMock, __resetRouterMock, __setLocalSearchParams } from './stubs/expo-router';
-import type { ChatRow } from '../src/stores/types';
 
 const startCall = vi.fn();
 const startVoiceCall = vi.fn();
@@ -142,6 +142,7 @@ describe('VoiceChats', () => {
 describe('VoiceCall', () => {
   it('shows this call only, with the live line', () => {
     __setLocalSearchParams({ chatId: 'a' });
+    useActiveChatStore.getState().setActiveChat('a');
     useVoiceStore.setState({
       activeSession: {
         callId: 'call-1',
@@ -173,6 +174,7 @@ describe('VoiceCall', () => {
 
   it('shows no words when the call on the line is another chat', () => {
     __setLocalSearchParams({ chatId: 'a' });
+    useActiveChatStore.getState().setActiveChat('a');
     useVoiceStore.setState({
       activeSession: { callId: 'x', sessionId: '', chatId: 'b', audioUrl: '', startedAt: 1 },
     });
@@ -189,6 +191,7 @@ describe('the call panel on the call screen', () => {
     findHost(r.root, byTestId(id)).props.onPress();
   beforeEach(() => {
     __setLocalSearchParams({ chatId: 'a' });
+    useActiveChatStore.getState().setActiveChat('a');
     Object.values(panel).forEach((f) => f.mockReset());
   });
 
@@ -386,6 +389,7 @@ describe('the call panel on the call screen', () => {
 describe('VoiceCall chrome', () => {
   it('goes back to Chats, keeps the newest words in view, and says when the chat is gone', () => {
     __setLocalSearchParams({ chatId: 'gone' });
+    useActiveChatStore.getState().setActiveChat('gone');
     const r = renderRN(<VoiceCall />);
     expect(hasText(r.root, 'Chat not found')).toBe(true);
     findHost(r.root, byTestId('voice-call-back')).props.onPress();
@@ -398,6 +402,7 @@ describe('VoiceCall chrome', () => {
   it('scrolls to the newest word, and holds a call with nothing said yet', () => {
     const scrollToEnd = vi.fn();
     __setLocalSearchParams({ chatId: 'a' });
+    useActiveChatStore.getState().setActiveChat('a');
     useVoiceStore.setState({
       activeSession: { callId: 'fresh', sessionId: '', chatId: 'a', audioUrl: '', startedAt: 1 },
     });

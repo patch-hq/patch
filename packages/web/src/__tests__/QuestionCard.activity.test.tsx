@@ -5,7 +5,7 @@ import { StrictMode } from 'react';
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, screen, cleanup, fireEvent } from '@testing-library/react';
 import { QuestionCard } from '../components/QuestionCard.js';
-import type { ChatEventEntry } from '../stores/chatStore.js';
+import { type ChatEventEntry } from '@patch/client';
 
 const entry: ChatEventEntry = {
   seq: 1,

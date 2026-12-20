@@ -7,7 +7,7 @@ import { useLayoutStore } from '../stores/layoutStore.js';
 import { shownPath } from './layoutFixtures.js';
 import { MemoryRouter } from 'react-router-dom';
 import { RetiredModelBanner } from '../components/RetiredModelBanner.js';
-import type { ChatRow } from '../stores/types.js';
+import { type ChatRow } from '@patch/client';
 
 afterEach(cleanup);
 

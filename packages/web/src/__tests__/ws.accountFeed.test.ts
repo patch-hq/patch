@@ -3,7 +3,6 @@
 // resumes it on connect, asks the server alone for history a page at a time,
 // and never replays chat by chat.
 
-import type { Connection } from '@patch/client';
 import { FakeSocket as FakeWS } from '@patch/client/testing';
 import { installSocket, TEST_PROTOCOL } from './helpers/fakeSocket.js';
 import { createWebConnection } from '../connection/index.js';
@@ -11,7 +10,7 @@ import { focusChat } from './helpers/focusChat.js';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { FOLLOW_SYNC_MS } from '@patch/client';
 import { CHAT_INDEX_STALE_EVENT, FEED_RECENT_CHATS } from '../connection/chatEvents.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { type Connection, useChatStore } from '@patch/client';
 import { usePresenceStore } from '../stores/presenceStore.js';
 
 const row = (chatId: string, lastUpdated: number, over: Record<string, unknown> = {}) => ({
@@ -51,6 +50,9 @@ beforeEach(() => {
   installSocket();
   vi.useFakeTimers();
   useChatStore.getState()._reset();
+  useChatStore.getState().show('c1');
+  useChatStore.getState().show('c-back');
+  useChatStore.getState().show('c-new');
   usePresenceStore.setState({ hosts: {} });
 });
 

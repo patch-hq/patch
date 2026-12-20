@@ -12,17 +12,15 @@
 
 import { useEffect, useRef, useState, type JSX } from 'react';
 import { CONFIRM_TIMEOUT_MS } from '@patch/wire/pending-confirm';
-import { usePendingConfirm } from '@patch/client';
 import { createPortal } from 'react-dom';
 import { Brain } from 'lucide-react';
 import { type EffortLevel, modelSupportsEffort, errorCopy } from '@patch/wire';
-import { useChatStore } from '../stores/chatStore.js';
+import { isRunning, useChatStore, usePendingConfirm } from '@patch/client';
 import { hostNameOf, usePresenceStore } from '../stores/presenceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { usePopupPlacement } from '../lib/popupPlacement.js';
 import { useDismissOnClickOff } from '../lib/dismissOnClickOff.js';
 import { getActiveWs } from '../api/ws.js';
-import { isRunning } from '../stores/types.js';
 
 const EFFORT_LEVELS: readonly EffortLevel[] = ['low', 'medium', 'high', 'xhigh', 'max'];
 

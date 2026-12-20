@@ -320,7 +320,7 @@ describe('MessageLongPress with edit', () => {
 
 describe('editSource', () => {
   it('only a settled text-only user message is editable', async () => {
-    const { useChatStore } = await import('../src/stores/chatStore');
+    const { useChatStore } = await import('@patch/client');
     const { editSource } = await import('../src/lib/turnForks');
     useChatStore.setState({
       timelines: {

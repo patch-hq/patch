@@ -4,7 +4,7 @@ import { folderName, shortHomePath } from '@patch/wire';
 import { api } from '../../../api/rest.js';
 import { FolderPicker } from '../../../components/FolderPicker.js';
 import { useDismissOnClickOff } from '../../../lib/dismissOnClickOff.js';
-import { useChatStore } from '../../../stores/chatStore.js';
+import { useChatRows } from '@patch/client';
 import { hostNameOf, usePresenceStore } from '../../../stores/presenceStore.js';
 import { buildFolderGroups } from './pickers.js';
 
@@ -30,7 +30,7 @@ export function HostFolderPicker({
   testid,
   error,
 }: Props): JSX.Element {
-  const chats = Object.values(useChatStore((s) => s.chats));
+  const chats = Object.values(useChatRows());
   const hosts = usePresenceStore((s) => s.hosts);
   const { data } = useQuery({ queryKey: ['folders'], queryFn: () => api.folders() });
   const groups = buildFolderGroups({

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { reorderManual } from '../stores/uiStore.js';
 import { groupChats } from '../lib/chatGroups.js';
-import type { ChatRow } from '../stores/chatStore.js';
+import { type ChatRow } from '@patch/client';
 
 const row = (chatId: string, createdAt: number): ChatRow =>
   ({

@@ -3,16 +3,16 @@
 // redialled (mirrors the web client's zombie-socket watchdog).
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { AppState } from 'react-native';
-import {
-  HEARTBEAT_INTERVAL_MS,
-  HEARTBEAT_LIVENESS_TIMEOUT_MS,
-  CONNECT_TIMEOUT_MS,
-} from '@patch/client';
 import { resetWs } from '../src/api/ws';
 import { createMobileConnection } from '../src/connection';
 import { saveCredential } from '../src/lib/credential';
 import { usePresenceStore } from '../src/stores/presenceStore';
-import { useChatStore } from '../src/stores/chatStore';
+import {
+  CONNECT_TIMEOUT_MS,
+  HEARTBEAT_INTERVAL_MS,
+  HEARTBEAT_LIVENESS_TIMEOUT_MS,
+  useChatStore,
+} from '@patch/client';
 import { installFakeWebSocket, restoreWebSocket, FakeWebSocket } from './testUtils/fakeWebSocket';
 import { WIRE_PROTOCOL_VERSION } from '@patch/wire';
 

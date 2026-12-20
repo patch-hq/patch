@@ -19,9 +19,8 @@ import {
 import { api } from '../../../api/rest';
 import { getWs } from '../../../api/ws';
 import { useBrowserHandoffStore } from '../../../stores/browserHandoffStore';
-import { useChatStore } from '../../../stores/chatStore';
+import { type ChatRow, useChatStore } from '@patch/client';
 import { useUiStore } from '../../../stores/uiStore';
-import type { ChatRow } from '../../../stores/types';
 import { useRunning, type AgentItem } from '../../../stores/running';
 import {
   browsingSummary,
@@ -239,7 +238,7 @@ export function useRunningItems(chatId: string): {
 } {
   const router = useRouter();
   const row = useChatStore((s) => s.chats[chatId]);
-  const { items, problems } = useRunning(chatId);
+  const { items, problems = [] } = useRunning(chatId);
   const browser = useBrowserItem(chatId);
   const screen = useScreenItem(chatId);
   const ticks = useJobTickItems(chatId);

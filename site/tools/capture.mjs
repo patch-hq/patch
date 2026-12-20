@@ -430,7 +430,7 @@ async function stageChats(
   await page.waitForFunction(() => '__store' in window && '__presenceStore' in window);
   await page.evaluate(
     async ({ theme, openChat, timelines, models, extra, collapsed }) => {
-      const { useChatStore } = await import('/app/src/stores/chatStore.ts');
+      const useChatStore = window.__store;
       const { usePresenceStore } = await import('/app/src/stores/presenceStore.ts');
       const now = Date.now();
       const min = 60_000;
@@ -939,7 +939,7 @@ const SHOTS = {
       },
     });
     await page.evaluate(async () => {
-      const { useChatStore } = await import('/app/src/stores/chatStore.ts');
+      const useChatStore = window.__store;
       useChatStore.setState((s) => ({
         delegateUpdates: {
           ...s.delegateUpdates,
@@ -1118,7 +1118,7 @@ async function clickOn(page, locator, opts = {}) {
 async function setTimeline(page, chatId, entries) {
   await page.evaluate(
     async ({ chatId, entries }) => {
-      const { useChatStore } = await import('/app/src/stores/chatStore.ts');
+      const useChatStore = window.__store;
       useChatStore.setState((s) => ({ timelines: { ...s.timelines, [chatId]: entries } }));
     },
     { chatId, entries },
@@ -1128,7 +1128,7 @@ async function setTimeline(page, chatId, entries) {
 async function setRow(page, chatId, patch) {
   await page.evaluate(
     async ({ chatId, patch }) => {
-      const { useChatStore } = await import('/app/src/stores/chatStore.ts');
+      const useChatStore = window.__store;
       useChatStore.setState((s) => ({
         chats: { ...s.chats, [chatId]: { ...s.chats[chatId], ...patch } },
       }));
@@ -1316,7 +1316,7 @@ const VIDEOS = {
       await clickOn(page, page.getByTestId('job-run-now-j_triage'));
       await page.waitForTimeout(300);
       await page.evaluate(async () => {
-        const { useChatStore } = await import('/app/src/stores/chatStore.ts');
+        const useChatStore = window.__store;
         const st = useChatStore.getState();
         const base = st.chats['d_rate'];
         st.hydrate([
@@ -1346,7 +1346,7 @@ const VIDEOS = {
       await page.waitForTimeout(800);
       const base =
         (await page.evaluate(async () => {
-          const { useChatStore } = await import('/app/src/stores/chatStore.ts');
+          const useChatStore = window.__store;
           return useChatStore.getState().timelines['d_triage'];
         })) ?? [];
       const withTool = [

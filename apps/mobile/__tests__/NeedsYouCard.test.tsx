@@ -5,7 +5,7 @@ import { act } from 'react-test-renderer';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderRN, findHost, queryHost, byTestId, hasText } from './testUtils/render';
 import { api } from '../src/api/rest';
-import { useChatStore } from '../src/stores/chatStore';
+import { useChatStore } from '@patch/client';
 import { goalSetFixture } from './testUtils/goalSet';
 import { NeedsYouCard } from '../src/components/chat/NeedsYouCard';
 

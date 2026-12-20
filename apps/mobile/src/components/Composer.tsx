@@ -29,14 +29,12 @@ import { useHostLink } from './composer/useHostLink';
 import { useSendPipeline, type SendFlags } from './composer/useSendPipeline';
 import { useSlashMenu } from './composer/useSlashMenu';
 import { startDictation } from '../lib/dictation';
-import { useLinkWait } from '@patch/client';
 import { startDictationMode } from '../lib/dictationMode';
 import { joinQuotes } from '../lib/composerQuotes';
 import { deriveChatTitle } from '../lib/labels';
 import { space, useTheme } from '../lib/theme';
-import { useChatStore } from '../stores/chatStore';
+import { isRunning, useChatStore, useLinkWait } from '@patch/client';
 import { useExperimental } from '../stores/settingsStore';
-import { isRunning } from '../stores/types';
 
 export type { NewChatSetup } from './composer/useChatSettings';
 

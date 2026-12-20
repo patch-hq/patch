@@ -3,15 +3,15 @@
 // Covers rendering both categories with description + param definition, the
 // on/off switch reading/writing toolsStore, and the page's back control.
 
+import { useActiveChatStore } from '../src/stores/activeChatStore';
 import React from 'react';
 import { describe, it, expect, beforeEach } from 'vitest';
 import { ToolsList } from '../src/components/ToolsList';
 import { __setLocalSearchParams, routerMock } from './stubs/expo-router';
 import { usePresenceStore } from '../src/stores/presenceStore';
-import { useChatStore } from '../src/stores/chatStore';
+import { useChatStore, useToolsStore } from '@patch/client';
 import { useSettingsStore } from '../src/stores/settingsStore';
 import { seedSettings } from './testUtils/settingsFixtures';
-import { useToolsStore } from '@patch/client';
 import { renderRN, findHost, findAllHost, byTestId, hasText } from './testUtils/render';
 
 beforeEach(() => {
@@ -78,6 +78,7 @@ describe('Tools page (app/chats/[chatId]/tools)', () => {
   it('renders the list for the chatId in the route, and Back pops it', async () => {
     const { default: ChatToolsScreen } = await import('../app/chats/[chatId]/tools');
     __setLocalSearchParams({ chatId: 'c1' });
+    useActiveChatStore.getState().setActiveChat('c1');
     const r = renderRN(<ChatToolsScreen />);
     expect(findHost(r.root, byTestId('tools-screen'))).toBeDefined();
     expect(hasText(r.root, 'Tools')).toBe(true);

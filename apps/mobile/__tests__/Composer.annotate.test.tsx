@@ -17,7 +17,7 @@ import {
   pickFromAddMenu,
 } from './testUtils/render';
 import { usePresenceStore } from '../src/stores/presenceStore';
-import { useChatStore } from '../src/stores/chatStore';
+import { useChatStore } from '@patch/client';
 import { useComposerAttachmentStore } from '../src/stores/composerAttachmentStore';
 import { useUiStore } from '../src/stores/uiStore';
 import { resetOutbox } from './testUtils/outbox';

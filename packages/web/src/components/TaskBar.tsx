@@ -15,12 +15,11 @@
 import type { JSX, KeyboardEvent } from 'react';
 import { Circle, CircleCheck, LoaderCircle, Paperclip, Plus, X } from 'lucide-react';
 import type { TodoItem } from '@patch/wire';
-import { useChatStore } from '../stores/chatStore.js';
+import { type ChatRow, useChatStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { useTaskDraftStore } from '../stores/taskDraftStore.js';
 import { api } from '../api/rest.js';
 import { InlineEditText } from './InlineEditText.js';
-import type { ChatRow } from '../stores/types.js';
 import { errorCopy } from '@patch/wire';
 import { serverUrl } from '../lib/serverOrigin.js';
 

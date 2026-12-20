@@ -3,7 +3,7 @@
 // that later writes change in place.
 
 import { describe, it, expect, beforeEach } from 'vitest';
-import { useChatStore } from '../stores/chatStore';
+import { useChatStore } from '@patch/client';
 
 const say = (role: 'user' | 'assistant', seq: number, content: string) =>
   useChatStore.getState().applyEvent({ type: 'chat.message', chatId: 'c1', role, content, seq });
@@ -12,7 +12,10 @@ const rows = () =>
     .filter((e) => e.kind === 'message')
     .map((e) => [e.seq, e.content]);
 
-beforeEach(() => useChatStore.getState()._reset());
+beforeEach(() => {
+  useChatStore.getState()._reset();
+  useChatStore.getState().show('c1');
+});
 
 describe('chatStore — order is the seq', () => {
   it('a reply that finishes after a later agent message keeps its own seq and place', () => {

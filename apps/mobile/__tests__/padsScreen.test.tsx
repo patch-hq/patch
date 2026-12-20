@@ -18,7 +18,7 @@ import PadsScreen, { PADS_POLL_MS } from '../app/pads/index';
 import PadScreen from '../app/pads/[padId]';
 import { api, type PadView } from '../src/api/rest';
 import { setRoute } from '../src/config';
-import { useChatStore } from '../src/stores/chatStore';
+import { useChatStore } from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
 import { routerMock, __resetRouterMock, __setLocalSearchParams } from './stubs/expo-router';
 import { __getLastAlert, __clearLastAlert } from './stubs/react-native';

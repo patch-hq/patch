@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { findMessageSeqs, stepIndex } from '../src/lib/chatFind';
-import type { ChatEventEntry } from '../src/stores/chatStore';
+import { type ChatEventEntry } from '@patch/client';
 
 const m = (seq: number, content: string): ChatEventEntry =>
   ({ seq, kind: 'message', role: 'assistant', content, at: 0 }) as ChatEventEntry;

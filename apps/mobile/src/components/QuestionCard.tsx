@@ -7,7 +7,7 @@
 
 import React, { useMemo, useRef, useState } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
-import type { ChatEventEntry } from '../stores/chatStore';
+import { type ChatEventEntry } from '@patch/client';
 import { joinAnswer, parseAskUserQuestion, parseStoredAnswer, type AskQuestion } from '@patch/wire';
 import { radii, space, typography, useTheme } from '../lib/theme';
 import { Group } from './ui/Group';

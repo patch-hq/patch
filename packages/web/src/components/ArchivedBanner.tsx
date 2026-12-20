@@ -11,10 +11,9 @@
 
 import type { JSX } from 'react';
 import { Archive, PackageOpen } from 'lucide-react';
-import { useChatStore } from '../stores/chatStore.js';
+import { type ChatRow, useChatStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { api } from '../api/rest.js';
-import type { ChatRow } from '../stores/types.js';
 import { errorCopy } from '@patch/wire';
 
 export function ArchivedBanner({ row }: { row: ChatRow }): JSX.Element | null {

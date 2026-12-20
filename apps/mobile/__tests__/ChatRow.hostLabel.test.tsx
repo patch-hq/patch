@@ -6,13 +6,14 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderRN, findHost, queryHost, byTestId, textOf } from './testUtils/render';
 import { reportHost } from './testUtils/settingsFixtures';
 import { ChatRowItem } from '../src/components/ChatRow';
-import type { ChatRow as ChatRowT } from '../src/stores/types';
-import { useChatStore } from '../src/stores/chatStore';
+import { type ChatRow as ChatRowT, useChatStore } from '@patch/client';
+import { seedChats } from '@patch/client/testing';
+import { useActiveChatStore } from '../src/stores/activeChatStore';
 import { __resetRouterMock } from './stubs/expo-router';
 
 /** A row drawn by its id from the store, as the list draws it. */
 function show(row: ChatRowT): React.ReactElement {
-  useChatStore.setState({ chats: { ...useChatStore.getState().chats, [row.chatId]: row } });
+  seedChats({ ...useChatStore.getState().chats, [row.chatId]: row });
   return <ChatRowItem chatId={row.chatId} />;
 }
 
@@ -45,10 +46,8 @@ function makeRow(chatId: string, hostId: string, name = 'Fix login'): ChatRowT {
 }
 
 function seed(...rows: ChatRowT[]): void {
-  useChatStore.setState({
-    activeChatId: null,
-    chats: Object.fromEntries(rows.map((r) => [r.chatId, r])),
-  });
+  useActiveChatStore.setState({ activeChatId: null });
+  seedChats(Object.fromEntries(rows.map((r) => [r.chatId, r])));
 }
 
 beforeEach(() => {

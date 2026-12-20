@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { useChatStore } from '../stores/chatStore.js';
+import { useChatStore } from '@patch/client';
 import { awaitForkAck } from '../stores/forkAck.js';
 
 const entry = (seq: number) =>

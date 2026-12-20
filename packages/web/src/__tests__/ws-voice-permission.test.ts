@@ -7,11 +7,10 @@ import { FakeSocket as FakeWS } from '@patch/client/testing';
 import { installSocket } from './helpers/fakeSocket.js';
 import { createWebConnection } from '../connection/index.js';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { STORE_BATCH_MS } from '@patch/client';
 import { useVoiceStore } from '../stores/voiceStore.js';
-import { useChatStore } from '../stores/chatStore.js';
 import { seedCall } from './helpers/calls.js';
 
+import { STORE_BATCH_MS, useChatStore } from '@patch/client';
 const PERM = {
   type: 'chat.permission_request',
   chatId: 'c1',
@@ -30,6 +29,8 @@ describe('ws permission-during-voice', () => {
     installSocket();
     useVoiceStore.setState({ note: null, call: null, permission: null });
     useChatStore.getState()._reset();
+    useChatStore.getState().show('c1');
+    useChatStore.getState().show('c2');
   });
   afterEach(() => {
     vi.unstubAllGlobals();
