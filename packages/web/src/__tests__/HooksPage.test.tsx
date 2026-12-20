@@ -3,7 +3,7 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { screen, waitFor, fireEvent } from '@testing-library/react';
-import { setModelCatalog } from '../lib/models.js';
+import { setModelCatalog } from '@patch/client';
 import { json, makeFetch, renderSettings, resetSettingsState } from './settingsHarness.js';
 
 const HOOK = {

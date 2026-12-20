@@ -1,12 +1,17 @@
 // The limit bubble reads the chat's status limit (`chatStatus.limit`); a chat
 // whose status carries none shows no bubble.
 
-import { setModelCatalog, resetModelCatalog } from '../lib/models';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, cleanup, act } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { RoutedChat as ChatRoute } from './helpers/routedChat.js';
-import { useChatStore, usePresenceStore, usePreferencesStore } from '@patch/client';
+import {
+  useChatStore,
+  usePresenceStore,
+  usePreferencesStore,
+  setModelCatalog,
+  resetModelCatalog,
+} from '@patch/client';
 import { resetOutbox } from '../lib/outbox.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { setActiveWs } from '../api/ws.js';

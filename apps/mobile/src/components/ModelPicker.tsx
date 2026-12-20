@@ -24,10 +24,9 @@ import React from 'react';
 import { Modal, Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Check, ChevronDown, Cpu } from 'lucide-react-native';
-import { useModelCatalog } from '../lib/models';
 import { compactModelLabel } from '../lib/modelLabel';
 import { recentModelPicks } from '../lib/newChatSetup';
-import { useChatStore } from '@patch/client';
+import { useChatStore, useHostModels } from '@patch/client';
 import { AnchoredMenu } from './AnchoredMenu';
 import { fixed, fonts, radii, space, textMin, useTheme } from '../lib/theme';
 
@@ -72,7 +71,7 @@ export function ModelPicker({
   // Latches on the first open, so a compact pill's catalogue — once read —
   // stays for the label and the next open instead of being dropped on close.
   const [wanted, setWanted] = React.useState(!compact);
-  const catalog = useModelCatalog(wanted ? hostId : null);
+  const catalog = useHostModels(wanted ? hostId : null);
 
   // An id the catalogue does not carry (retired since, or not loaded yet) reads
   // as the raw id — surfaced, never blanked or swapped for a neighbour. The

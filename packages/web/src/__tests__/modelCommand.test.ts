@@ -3,7 +3,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { parseModelCommand, matchModel } from '../lib/modelCommand.js';
-import type { ModelOption } from '../lib/models.js';
+import { type ModelOption } from '@patch/client';
 
 describe('parseModelCommand', () => {
   it('recognises `/model <name>` and returns the trimmed query', () => {

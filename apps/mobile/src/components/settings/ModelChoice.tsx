@@ -6,9 +6,8 @@
 // attached hosts (`catalogueHostId`); the user never sees host routing. The saved value is always kept as an option, so a catalogue
 // that changed can never unpin it.
 
-import { catalogueHostId, usePresenceStore } from '@patch/client';
+import { catalogueHostId, usePresenceStore, useHostModels } from '@patch/client';
 import React from 'react';
-import { useModelCatalog } from '../../lib/models';
 import { OptionPicker } from '../OptionPicker';
 import { ErrorLine } from './ui';
 import { Row } from '../ui/Row';
@@ -25,7 +24,7 @@ export function ModelChoice({
   onSelect: (id: string) => void;
 }): React.ReactElement {
   const catalogueHost = usePresenceStore((s) => catalogueHostId(s.hosts));
-  const catalogue = useModelCatalog(catalogueHost);
+  const catalogue = useHostModels(catalogueHost);
   const ids = catalogue.models.map((m) => m.id);
   const extra = value && !ids.includes(value) ? [{ id: value, label: value }] : [];
   const options = [...extra, ...catalogue.models];

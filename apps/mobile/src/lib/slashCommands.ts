@@ -7,7 +7,7 @@
 // goal and sends the text as the turn.
 
 import { parseReminderArg, type ReminderEvery, errorCopy, type ErrorTitle } from '@patch/wire';
-import type { ModelOption } from './models';
+import type { ModelOption } from '@patch/client';
 import type { PushErrorOptions } from '../stores/uiStore';
 
 export const SLASH_COMMANDS = [

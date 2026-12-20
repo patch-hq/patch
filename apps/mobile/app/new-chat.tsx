@@ -38,7 +38,6 @@ import {
   lockableAccounts,
   errorCopy,
 } from '@patch/wire';
-import { useModelCatalog } from '../src/lib/models';
 import { api, ApiError } from '../src/api/rest';
 import { getWs } from '../src/api/ws';
 import { ensureDraftChat } from '@patch/outbox';
@@ -59,6 +58,7 @@ import {
   useNewChatDraftStore,
   useExperimental,
   usePreferencesStore,
+  useHostModels,
 } from '@patch/client';
 import { dictationSession } from '../src/lib/dictationSession';
 import { deriveChatTitle } from '../src/lib/labels';
@@ -187,7 +187,7 @@ export default function NewChat(): React.ReactElement {
   const hostAccounts = usePresenceStore((s) => (hostId ? s.hosts[hostId]?.accounts : undefined));
   const defaultCanRun =
     hostModel === null || backendUsable(hostAccounts?.[backendIdForModel(hostModel)]);
-  const defaultCatalogue = useModelCatalog(defaultCanRun ? null : hostId);
+  const defaultCatalogue = useHostModels(defaultCanRun ? null : hostId);
   const availableDefault =
     hostModel === null
       ? null

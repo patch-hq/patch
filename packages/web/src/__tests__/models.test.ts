@@ -7,14 +7,14 @@
 // NO FALLBACK: before it loads the catalogue is empty and its status says so.
 
 import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest';
-import * as models from '../lib/models.js';
 import {
   getModelCatalog,
   setModelCatalog,
   subscribeModelCatalog,
   loadModels,
   resetModelCatalog,
-} from '../lib/models.js';
+  refreshModelsForHost,
+} from '@patch/client';
 
 const LAST_USED_KEY = 'patch.model.lastUsed';
 
@@ -116,19 +116,6 @@ describe('model catalogue', () => {
 // browser-local copy plus a hard-coded starting id is what made a fresh SPA send
 // `claude-opus-5` on every spawn and overwrite the host's real last-used model.
 describe('no surface-local model default', () => {
-  it('exports no default model id and no surface-local last-used accessors', () => {
-    expect(Object.keys(models).sort()).toEqual([
-      'getModelCatalog',
-      'loadModels',
-      'modelCatalogHostId',
-      'refreshModelsForHost',
-      'resetModelCatalog',
-      'setModelCatalog',
-      'subscribeModelCatalog',
-      'useModelCatalog',
-    ]);
-  });
-
   it('writes no last-used key to localStorage when the catalogue loads', async () => {
     resetModelCatalog();
     vi.stubGlobal(
@@ -247,9 +234,9 @@ it('refreshes the active host after a provider connects without switching hosts 
   try {
     await loadModels('host-a');
     list = [...list, { id: 'openai/test', label: 'ChatGPT' }];
-    await models.refreshModelsForHost('host-b');
+    await refreshModelsForHost('host-b');
     expect(getModelCatalog().models).toHaveLength(1);
-    await models.refreshModelsForHost('host-a');
+    await refreshModelsForHost('host-a');
     expect(getModelCatalog().models).toHaveLength(2);
   } finally {
     vi.unstubAllGlobals();

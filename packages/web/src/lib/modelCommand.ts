@@ -9,7 +9,7 @@
 // (`matchModel`), so both are unit-testable in isolation and the composer's
 // send path stays a thin dispatch.
 
-import type { ModelOption } from './models.js';
+import { type ModelOption } from '@patch/client';
 
 export interface ModelCommand {
   /** True when the message is a `/model` command (and NOT a normal chat turn). */

@@ -11,10 +11,11 @@ import {
   usePresenceStore,
   anyProviderConnected,
   usePreferencesStore,
+  loadModels,
+  useModelCatalog,
 } from '@patch/client';
 import { useEffect } from 'react';
 import { errorCopy } from '@patch/wire';
-import { loadModels, useModelCatalog } from '../../lib/models.js';
 
 export type ModelListProblem =
   | { kind: 'no-provider' | 'no-host'; text: string }

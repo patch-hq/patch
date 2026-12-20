@@ -15,8 +15,9 @@
 // default model (spec/04 § Spawn), so this module holds no default id and no
 // surface-local last-used — see the note at the foot of the file.
 
-import { useSyncExternalStore } from 'react';
-import { api } from '../api/rest.js';
+import { useEffect, useRef, useSyncExternalStore } from 'react';
+import { api } from '../rest/index.js';
+import { usePresenceStore } from './presenceStore.js';
 
 export interface ModelOption {
   /** SDK `options.model` value. */
@@ -180,4 +181,38 @@ export async function refreshModelsForHost(hostId: string): Promise<void> {
   if (loadedFor !== hostId) return;
   if (inFlight) await inFlight;
   if (loadedFor === hostId) await loadModels(hostId, true);
+}
+
+/**
+ * The catalogue of `hostId`, loaded on mount and again when that host's
+ * accounts change (a sign-in or an account running out changes which models
+ * can run). Idle while no host is named; `reload` is the retry for a failed read.
+ */
+export function useHostModels(hostId: string | null): ModelCatalog & { reload: () => void } {
+  const catalog = useModelCatalog();
+  const accountState = usePresenceStore((s) =>
+    JSON.stringify(
+      Object.values(hostId ? (s.hosts[hostId]?.accounts ?? {}) : {}).map((a) => [
+        a.backendId,
+        a.connected,
+        a.accounts?.map((x) => [x.id, x.kind, x.connected]),
+      ]),
+    ),
+  );
+  const seenAccounts = useRef(accountState);
+  useEffect(() => {
+    if (hostId === null || hostId === '') return;
+    if (seenAccounts.current !== accountState) {
+      seenAccounts.current = accountState;
+      void refreshModelsForHost(hostId);
+    } else void loadModels(hostId);
+  }, [hostId, accountState]);
+  const reload = (): void => {
+    if (hostId) void loadModels(hostId, true);
+  };
+  if (hostId === null || hostId === '') return { ...EMPTY, reload };
+  return {
+    ...(modelCatalogHostId() === hostId ? catalog : { ...EMPTY, status: 'loading' }),
+    reload,
+  };
 }
