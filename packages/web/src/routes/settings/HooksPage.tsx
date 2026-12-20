@@ -14,7 +14,7 @@ import { Toggle } from '../../components/Toggle.js';
 import {
   defaultHostId,
   hostNameOf,
-  useChatRows,
+  useChatList,
   usePresenceStore,
   loadModels,
   useModelCatalog,
@@ -250,7 +250,7 @@ function HookEditor({
   onSave(): void;
 }): JSX.Element {
   const hosts = usePresenceStore((st) => st.hosts);
-  const chats = useChatRows();
+  const chats = useChatList();
   const { data: folderData } = useQuery({ queryKey: ['folders'], queryFn: () => api.folders() });
   const modelCatalog = useModelCatalog();
   // The model catalogue is per host: ask the first host the hook is gated
@@ -271,7 +271,7 @@ function HookEditor({
         ...h.roots,
         ...h.recent.filter((f) => !isJunkFolder(f)),
       ]),
-      ...Object.values(chats)
+      ...chats
         .filter((c) => !isReservedSpecialThread(c.chatId) && !isJunkFolder(c.folder))
         .map((c) => c.folder),
     ]),
@@ -279,7 +279,7 @@ function HookEditor({
     .filter((f) => f !== '')
     .sort()
     .map((f) => ({ value: f, label: f }));
-  const chatOptions = Object.values(chats).map((c) => ({
+  const chatOptions = chats.map((c) => ({
     value: c.chatId,
     label: c.name ?? c.folder ?? c.chatId,
   }));

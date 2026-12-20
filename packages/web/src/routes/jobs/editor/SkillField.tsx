@@ -2,7 +2,7 @@ import type { JSX } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ExternalLink } from 'lucide-react';
 import { api } from '../../../api/rest.js';
-import { useChatRows } from '@patch/client';
+import { useChatIdIn } from '@patch/client';
 import { openFile } from '../../../lib/openFile.js';
 import { resolveSkillLink } from './pickers.js';
 
@@ -23,7 +23,7 @@ export function SkillField({
   folder,
   hostId,
 }: SkillFieldProps): JSX.Element {
-  const chatList = Object.values(useChatRows());
+  const chatId = useChatIdIn(hostId, folder);
   const { data: skillsData } = useQuery({
     queryKey: ['skills', folder, hostId],
     queryFn: () => api.skills(folder, hostId),
@@ -37,7 +37,7 @@ export function SkillField({
     paths: skillsData?.paths,
     hostId,
     folder,
-    chats: chatList,
+    chatId,
   });
   return (
     <div className="je-field">

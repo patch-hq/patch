@@ -7,7 +7,7 @@ import {
   defaultHostId,
   hostNameOf,
   loadLastNewChat,
-  useChatRows,
+  useChatList,
   usePresenceStore,
   useNewChatDraftStore,
   usePreferencesStore,
@@ -31,7 +31,7 @@ export function useFolderChoice({ draftId, folderParam }: FolderChoiceInput) {
   const updateDraft = useNewChatDraftStore((s) => s.update);
   const draftFolder = useNewChatDraftStore((s) => s.drafts[draftId]?.folder) ?? '';
   const draftHostId = useNewChatDraftStore((s) => s.drafts[draftId]?.hostId);
-  const chats = useChatRows();
+  const chats = useChatList();
   const [lastNewChat] = useState(loadLastNewChat);
 
   // The chats this screen is allowed to infer a PROJECT from — every folder it
@@ -44,7 +44,7 @@ export function useFolderChoice({ draftId, folderParam }: FolderChoiceInput) {
   // are NOT filtered here — they are user designations and join the list later.
   const projectChats = useMemo(
     () =>
-      Object.values(chats).filter(
+      chats.filter(
         (c) =>
           c.folder && c.hostId && !isReservedSpecialThread(c.chatId) && !isJunkFolder(c.folder),
       ),

@@ -18,7 +18,7 @@ import type { JSX } from 'react';
 import { useState, useMemo, useEffect } from 'react';
 import { Phone, Mic, Send } from 'lucide-react';
 import { SPECIAL_THREAD_IDS, errorCopy } from '@patch/wire';
-import { useChatRows, useChatStore } from '@patch/client';
+import { useChatList, useChatStore } from '@patch/client';
 import { deriveChatTitle } from '../lib/chatTitle.js';
 import { startVoiceNote } from '../lib/voiceController.js';
 import { useUiStore } from '../stores/uiStore.js';
@@ -83,7 +83,7 @@ function startManagerCall(managerId: string): void {
 }
 
 export function MenubarRoute(): JSX.Element {
-  const chats = useChatRows();
+  const chats = useChatList();
   const addLocalMessage = useChatStore((s) => s.addLocalMessage);
   const pushError = useUiStore((s) => s.pushError);
   const [text, setText] = useState('');
@@ -110,7 +110,7 @@ export function MenubarRoute(): JSX.Element {
 
   const recents = useMemo(
     () =>
-      Object.values(chats)
+      chats
         .filter((c) => c.chatId !== managerId && c.status !== 'archived')
         .sort((a, b) => b.lastUpdated - a.lastUpdated)
         .slice(0, 5),

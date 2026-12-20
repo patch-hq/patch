@@ -12,7 +12,9 @@ import {
   rowsMoved,
   statusOf,
   useChatRow,
+  useChatIdIn,
   useChatRows,
+  useChatRowsOf,
   useChatStore,
   type RowInput,
 } from '../../src/index.js';
@@ -336,6 +338,51 @@ describe('reading a row', () => {
     act(() => store().hydrate([row('c1', { name: 'renamed' }), row('c2')]));
     act(() => tree.unmount());
     expect(seen).toContain('renamed:2');
+  });
+});
+
+describe('reading some rows', () => {
+  it('renders again only when a row it asked for moves', () => {
+    const seen: string[] = [];
+    const Probe = () => {
+      seen.push(
+        useChatRowsOf(['c1'])
+          .map((r) => r?.name)
+          .join(),
+      );
+      return null;
+    };
+    let tree!: ReturnType<typeof create>;
+    act(() => {
+      tree = create(createElement(Probe));
+    });
+    act(() => store().hydrate([row('c1'), row('c2')]));
+    const before = seen.length;
+    act(() => store().patchRow('c2', { name: 'other' }));
+    expect(seen.length).toBe(before);
+    act(() => store().patchRow('c1', { name: 'renamed' }));
+    act(() => tree.unmount());
+    expect(seen.at(-1)).toBe('renamed');
+  });
+
+  it('finds the chat in a folder on the same host, not on another', () => {
+    act(() =>
+      store().hydrate([
+        row('c1', { folder: '/p', hostId: 'd1' }),
+        row('c2', { folder: '/p', hostId: 'd2' }),
+      ]),
+    );
+    const seen: Array<string | undefined> = [];
+    const Probe = () => {
+      seen.push(useChatIdIn('d2', '/p'));
+      return null;
+    };
+    let tree!: ReturnType<typeof create>;
+    act(() => {
+      tree = create(createElement(Probe));
+    });
+    act(() => tree.unmount());
+    expect(seen).toEqual(['c2']);
   });
 });
 

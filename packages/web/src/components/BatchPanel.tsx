@@ -13,7 +13,7 @@ import { useMemo } from 'react';
 import { OpenableLink } from './OpenableLink.js';
 import { CloseIcon } from './icons.js';
 import { ChatStatusBadge } from './ChatStatusBadge.js';
-import { useChatRows, type BatchCheckInChoice, useBatchStore } from '@patch/client';
+import { useChatRowsOf, type BatchCheckInChoice, useBatchStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { deriveChatTitle } from '../lib/chatTitle.js';
 import { errorCopy, deriveBadge } from '@patch/wire';
@@ -30,9 +30,9 @@ function formatTime(ms: number): string {
 }
 
 export function BatchPanel(): JSX.Element {
-  const chats = useChatRows();
   const activeChatId = useFocusedChatId();
   const batch = useBatchStore((s) => s.batch);
+  const memberRows = useChatRowsOf(batch?.members ?? []);
   const removeMember = useBatchStore((s) => s.removeMember);
   const checkInNow = useBatchStore((s) => s.checkInNow);
   const end = useBatchStore((s) => s.end);
@@ -41,7 +41,7 @@ export function BatchPanel(): JSX.Element {
 
   const rows = useMemo(() => {
     if (!batch) return [];
-    const withRow = batch.members.map((chatId) => ({ chatId, row: chats[chatId] }));
+    const withRow = batch.members.map((chatId, i) => ({ chatId, row: memberRows[i] }));
     if (!batch.checkedIn) return withRow;
     // Done first (spec/14 § Batch mode).
     return [...withRow].sort((a, b) => {
@@ -49,7 +49,7 @@ export function BatchPanel(): JSX.Element {
       const bWorking = b.row ? deriveBadge(b.row) === 'working' : false;
       return aWorking === bWorking ? 0 : aWorking ? 1 : -1;
     });
-  }, [batch, chats]);
+  }, [batch, memberRows]);
 
   if (!batch) {
     return (

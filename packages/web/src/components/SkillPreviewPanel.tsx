@@ -13,7 +13,7 @@
 import type { JSX } from 'react';
 import { resolveSkillLink } from '../routes/jobs/editor/pickers.js';
 import { openFile } from '../lib/openFile.js';
-import { useChatRows } from '@patch/client';
+import { useChatIdIn } from '@patch/client';
 
 /** The highlighted (or touched) row this panel previews. */
 export interface SkillPreviewItem {
@@ -47,7 +47,7 @@ export function SkillPreviewPanel({
   hostId,
   folder,
 }: SkillPreviewPanelProps): JSX.Element | null {
-  const chats = useChatRows();
+  const chatId = useChatIdIn(hostId, folder);
 
   if (!item) return null;
 
@@ -69,11 +69,7 @@ export function SkillPreviewPanel({
         paths,
         hostId,
         folder,
-        chats: Object.values(chats).map((c) => ({
-          chatId: c.chatId,
-          folder: c.folder,
-          hostId: c.hostId,
-        })),
+        chatId,
       });
 
   return (

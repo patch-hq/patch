@@ -7,7 +7,7 @@ import type { JSX } from 'react';
 import { createContext, useContext } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../api/rest.js';
-import { useChatRows, useChatStore } from '@patch/client';
+import { useChatIdIn, useChatStore } from '@patch/client';
 import { openFile } from '../lib/openFile.js';
 import { resolveSkillLink, type SkillLinkTarget } from '../routes/jobs/editor/pickers.js';
 
@@ -22,9 +22,9 @@ export function useSkillTarget(
   skillName: string,
 ): { target: SkillLinkTarget; description: string | undefined; open(): void } {
   const chatRow = useChatStore((s) => s.chats[chatId]);
-  const chats = useChatRows();
   const folder = chatRow?.folder ?? '';
   const hostId = chatRow?.hostId ?? '';
+  const chatIn = useChatIdIn(hostId, folder);
   const { data } = useQuery({
     queryKey: ['skills', folder, hostId],
     queryFn: () => api.skills(folder, hostId),
@@ -38,11 +38,7 @@ export function useSkillTarget(
           paths: data?.paths,
           hostId,
           folder,
-          chats: Object.values(chats).map((c) => ({
-            chatId: c.chatId,
-            folder: c.folder,
-            hostId: c.hostId,
-          })),
+          chatId: chatIn,
         });
   return {
     target,

@@ -38,7 +38,7 @@ interface ChatSnapshot {
 }
 
 export interface ChatState extends OptimisticActions, PermissionActions, HistoryState {
-  /** The roster, committed in place: a changed row is a new object, the container is not. Select a row, or `useChatRows`. */
+  /** The roster, committed in place: a changed row is a new object, the container is not. Select a row (`useChatRow`, `useChatRowsOf`) or the list (`useChatList`). */
   chats: Record<string, ChatRow>;
   /** Moves whenever any row does. */
   rowsVersion: number;

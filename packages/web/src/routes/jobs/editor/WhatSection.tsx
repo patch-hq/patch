@@ -1,6 +1,6 @@
 import { webhookPreset } from '@patch/wire/jobs';
 import type { JSX } from 'react';
-import { useChatRows, useChatStore } from '@patch/client';
+import { useChatList, useChatStore } from '@patch/client';
 import { ScriptCommandEditor } from './ScriptCommandEditor.js';
 import {
   chatModeOf,
@@ -33,7 +33,7 @@ export function WhatSection({
 }: SectionProps & { reloadKey: string }): JSX.Element {
   const { action, trigger } = draft;
   const recipient = useRecipient(action.type === 'message' ? action.chatId : '');
-  const chats = Object.values(useChatRows());
+  const chats = useChatList();
   const last = useWebhookLast(trigger.type === 'webhook' ? draft.base?.id : undefined);
   const hasPayload = trigger.type === 'webhook';
   const mode = chatModeOf(action);
