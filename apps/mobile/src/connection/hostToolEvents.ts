@@ -1,11 +1,10 @@
-// Owns the per-surface streams of what the user opened on a host: its terminal and the agent's browser.
+// Owns the per-surface streams of what the user opened on a host: its terminal, and how this phone shows the agent's browser.
 
-import type { Connection } from '@patch/client';
-import { useBrowserHandoffStore } from '../stores/browserHandoffStore';
+import { browserClosed, browserHandoffRaised, hostReturned, type Connection } from '@patch/client';
+import { useBrowserViewStore } from '../stores/browserViewStore';
 import { useTerminalStore } from '../stores/terminalStore';
-import { hostReturned } from '@patch/client';
 
-const browser = () => useBrowserHandoffStore.getState();
+const views = () => useBrowserViewStore.getState();
 
 export function registerHostToolEvents(conn: Connection): void {
   const terminal = () => useTerminalStore.getState();
@@ -26,8 +25,10 @@ export function registerHostToolEvents(conn: Connection): void {
   ] as const)
     conn.own(type, (event) => terminal().ingest(event));
 
-  conn.own('patch.browser_view.frame', (event) => browser().applyFrame(event.chatId, event));
-  conn.own('patch.browser_view.status', (event) => browser().applyStatus(event));
-  conn.own('patch.browser_handoff.state', (event) => browser().applyState(event));
-  conn.own('patch.browser_view.form', (event) => browser().applyForm(event));
+  // The agent asking for the user brings the card up by itself; the user's own choice stands after.
+  conn.listen(browserHandoffRaised, (chatId) => {
+    if (!views().views[chatId]) views().setView(chatId, 'card');
+  });
+  // Nothing left open: no view to show it in.
+  conn.listen(browserClosed, (chatId) => views().setView(chatId, undefined));
 }

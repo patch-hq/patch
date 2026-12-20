@@ -26,7 +26,8 @@ import {
 import { __lastCopied, __resetClipboard } from './stubs/expo-clipboard';
 import { Text } from 'react-native';
 import { routerMock, __resetRouterMock } from './stubs/expo-router';
-import { useSideThreadsStore, DRAFT_TAB_ID } from '../src/stores/sideThreadsStore';
+import { useSideThreadsStore } from '../src/stores/sideThreadsStore';
+import { DRAFT_TAB_ID } from '@patch/client';
 
 beforeEach(() => {
   __resetClipboard();

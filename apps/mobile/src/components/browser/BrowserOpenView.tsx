@@ -12,13 +12,14 @@ import React, { useEffect, useRef, useState, type ReactElement } from 'react';
 import { Image, Modal, PixelRatio, Pressable, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ChevronDown, ChevronLeft, RotateCw } from 'lucide-react-native';
-import { useBrowserHandoffStore } from '../../stores/browserHandoffStore';
+import { useBrowserHandoffStore } from '@patch/client';
 import { driveState, siteOf, toViewport, viewedTab } from '../../lib/browserHandoff';
 import { KEYS_MAX, KEYS_SENTINEL, keysEvents } from '../../lib/browserKeys';
 import { sendInput, useBrowserWatch, type ViewerViewport } from '../../lib/browserView';
 import { space, textMin, useTheme } from '../../lib/theme';
 import { DriveAction, DriveChip, SiteTile, TOUCH_TARGET } from './parts';
 import { SignInCard } from './BrowserLiveCard';
+import { useBrowserViewStore } from '../../stores/browserViewStore';
 
 const DRAG_SLOP = 12;
 
@@ -29,7 +30,7 @@ export function BrowserOpenView({ chatId }: { chatId: string }): ReactElement {
   const status = useBrowserHandoffStore((s) => s.status[chatId]);
   const handoff = useBrowserHandoffStore((s) => s.handoffs[chatId]);
   const form = useBrowserHandoffStore((s) => s.forms[chatId]);
-  const setView = useBrowserHandoffStore((s) => s.setView);
+  const setView = useBrowserViewStore((s) => s.setView);
   const [usePage, setUsePage] = useState<string | null>(null);
   const tabId = viewedTab(handoff, frame, status);
   const state = driveState(handoff, status, tabId);

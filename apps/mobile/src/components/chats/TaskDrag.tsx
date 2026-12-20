@@ -26,7 +26,7 @@ import {
 } from '../../lib/taskDrop';
 import { fonts, space, useTheme } from '../../lib/theme';
 import { useTaskDragStore } from '../../stores/taskDragStore';
-import { useTasksStore } from '../../stores/tasksStore';
+import { sendTaskOp, useTasksStore } from '@patch/client';
 
 interface Armed {
   subject: DragSubject;
@@ -243,7 +243,7 @@ export function useTaskDragLayer<T>(): {
       onPanResponderRelease: () => {
         const op = useTaskDragStore.getState().drag?.op ?? null;
         stop();
-        if (op !== null) useTasksStore.getState().send(op);
+        if (op !== null) sendTaskOp(op);
       },
       onPanResponderTerminate: stop,
     }),

@@ -276,7 +276,7 @@ describe('grouping', () => {
         loadError: null,
         areaOpen: () => true,
         unsortedOpen: true,
-        ticked: {},
+        pending: {},
         addingIn: null,
       },
     };

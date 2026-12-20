@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { errorCopy } from '@patch/wire';
 import { api, ApiError } from '../../api/rest.js';
 import type { SendOptions } from '../../components/composer/useSendPipeline.js';
-import { saveLastNewChat } from '@patch/client';
+import { saveLastNewChat, useChatStore, sendTaskOp, type Connection } from '@patch/client';
 import { sendMessage } from '../../lib/outbox.js';
 import { startMeeting } from '../../lib/meetingControl.js';
 import { openRef } from '../../lib/open.js';
@@ -10,14 +10,13 @@ import { ensureDraftChat } from '@patch/outbox';
 import { markUnsentNewChat } from '../../lib/unsentNewChat.js';
 import { startCall } from '../../lib/voiceController.js';
 import { deriveChatTitle } from '../../lib/chatTitle.js';
-import { type Connection, useChatStore } from '@patch/client';
 import { useComposerDraftStore } from '../../stores/composerDraftStore.js';
 import { useDraftStore } from '../../stores/draftStore.js';
 import { adoptNewChatDictation } from '../../stores/dictationSessionStore.js';
 import { useLayoutStore } from '../../stores/layoutStore.js';
 import { useMeetingStore } from '../../stores/meetingStore.js';
 import { useUiStore } from '../../stores/uiStore.js';
-import { sendTaskOp, useTasksStore } from '../../stores/tasksStore.js';
+import { useDraftTaskStore } from '../../stores/draftTaskStore.js';
 import { useChosenTask } from './useChosenTask.js';
 import {
   failureOf,
@@ -133,7 +132,7 @@ export function useNewChatSend({
       // Started from a task (spec/14 § Tasks view): file the new chat in it.
       if (chosenTask !== undefined) {
         sendTaskOp({ kind: 'chat.assign', chatId: res.chatId, taskId: chosenTask.id });
-        useTasksStore.getState().setDraftTask(draftId, null);
+        useDraftTaskStore.getState().setDraftTask(draftId, null);
       }
       saveLastNewChat({ hostId: pickerHostId, folder: trimmed, model });
       return res.chatId;

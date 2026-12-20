@@ -1,11 +1,5 @@
-import { goalSetOpen } from '@patch/wire';
-import { type ChatRow } from '@patch/client';
+import { archiveLosesGoal, type ChatRow } from '@patch/client';
 import { useUiStore, type ConfirmOptions } from '../stores/uiStore.js';
-
-/** Whether archiving `rows` loses an open goal, so the user has to be asked first. */
-export function archiveLosesGoal(rows: readonly (ChatRow | undefined)[]): boolean {
-  return rows.some((row) => goalSetOpen(row?.goalSet));
-}
 
 const WARNING = 'Archiving stops the goal and its watches.';
 

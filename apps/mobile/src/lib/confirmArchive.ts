@@ -1,13 +1,12 @@
 import { Alert } from 'react-native';
-import { goalSetOpen } from '@patch/wire';
-import { type ChatRow } from '@patch/client';
+import { archiveLosesGoal, type ChatRow } from '@patch/client';
 
 /**
  * Runs `go` to toggle `row`'s archive: at once, or once the user confirms when
  * archiving would stop an open goal and its watches.
  */
 export function confirmArchive(row: ChatRow, go: () => void): void {
-  if (row.status === 'archived' || !goalSetOpen(row.goalSet)) {
+  if (!archiveLosesGoal([row])) {
     go();
     return;
   }

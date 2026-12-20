@@ -12,7 +12,7 @@ import { Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-nativ
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Check, FolderInput, Pencil, Plus, Trash2 } from 'lucide-react-native';
 import { create } from 'zustand';
-import { newTaskId, useTasksStore } from '../stores/tasksStore';
+import { newTaskId, sendTaskOp, useTasksStore } from '@patch/client';
 import { fonts, radii, space, typography, useTheme } from '../lib/theme';
 
 type Target =
@@ -172,7 +172,6 @@ export function TaskSheets(): React.ReactElement {
   const setPage = useSheetStore((s) => s.setPage);
   const areas = useTasksStore((s) => s.areas);
   const tasks = useTasksStore((s) => s.tasks);
-  const send = useTasksStore((s) => s.send);
 
   if (target === null) return <Modal visible={false} transparent animationType="fade" />;
 
@@ -196,7 +195,7 @@ export function TaskSheets(): React.ReactElement {
           saveLabel="Save name"
           onSubmit={(name) => {
             close();
-            if (name !== task.name) send({ kind: 'task.rename', id: task.id, name });
+            if (name !== task.name) sendTaskOp({ kind: 'task.rename', id: task.id, name });
           }}
         />
       );
@@ -211,7 +210,8 @@ export function TaskSheets(): React.ReactElement {
               current={a.id === task.areaId}
               onPress={() => {
                 close();
-                if (a.id !== task.areaId) send({ kind: 'task.move', id: task.id, areaId: a.id });
+                if (a.id !== task.areaId)
+                  sendTaskOp({ kind: 'task.move', id: task.id, areaId: a.id });
               }}
             />
           ))}
@@ -240,7 +240,7 @@ export function TaskSheets(): React.ReactElement {
             destructive
             onPress={() => {
               close();
-              send({ kind: 'task.delete', id: task.id });
+              sendTaskOp({ kind: 'task.delete', id: task.id });
             }}
           />
         </>
@@ -259,7 +259,7 @@ export function TaskSheets(): React.ReactElement {
           saveLabel="Save name"
           onSubmit={(name) => {
             close();
-            if (name !== area.name) send({ kind: 'area.rename', id: area.id, name });
+            if (name !== area.name) sendTaskOp({ kind: 'area.rename', id: area.id, name });
           }}
         />
       );
@@ -279,7 +279,7 @@ export function TaskSheets(): React.ReactElement {
             destructive
             onPress={() => {
               close();
-              send({ kind: 'area.delete', id: area.id });
+              sendTaskOp({ kind: 'area.delete', id: area.id });
             }}
           />
         </>
@@ -298,8 +298,8 @@ export function TaskSheets(): React.ReactElement {
           onCreate={(areaId, name) => {
             const id = newTaskId('task');
             close();
-            send({ kind: 'task.create', id, areaId, name });
-            send({ kind: 'chat.assign', chatId: target.chatId, taskId: id });
+            sendTaskOp({ kind: 'task.create', id, areaId, name });
+            sendTaskOp({ kind: 'chat.assign', chatId: target.chatId, taskId: id });
           }}
         />
       );
@@ -322,7 +322,7 @@ export function TaskSheets(): React.ReactElement {
                   onPress={() => {
                     close();
                     if (t.id !== currentTask) {
-                      send({ kind: 'chat.assign', chatId: target.chatId, taskId: t.id });
+                      sendTaskOp({ kind: 'chat.assign', chatId: target.chatId, taskId: t.id });
                     }
                   }}
                 />
@@ -350,7 +350,7 @@ export function TaskSheets(): React.ReactElement {
             label="Take out of task"
             onPress={() => {
               close();
-              send({ kind: 'chat.assign', chatId: target.chatId, taskId: null });
+              sendTaskOp({ kind: 'chat.assign', chatId: target.chatId, taskId: null });
             }}
           />
         ) : null}

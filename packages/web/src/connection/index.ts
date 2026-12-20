@@ -2,8 +2,11 @@ import {
   configureConnection,
   Connection,
   NEVER_SENT_TO_SURFACES,
+  registerBrowserEvents,
   registerDelivery,
   registerPresenceEvents,
+  registerTaskEvents,
+  registerViewPositionEvents,
 } from '@patch/client';
 import { HistoryLedger } from '@patch/wire';
 import { registerAccountEvents } from './accountEvents.js';
@@ -26,6 +29,9 @@ export function createWebConnection(): Connection {
   registerChatEvents(conn);
   registerDelivery(conn);
   registerAccountEvents(conn);
+  registerTaskEvents(conn);
+  registerViewPositionEvents(conn);
+  registerBrowserEvents(conn);
   registerDraftEvents(conn);
   registerHostToolEvents(conn);
   registerCallEvents(conn);

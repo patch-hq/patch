@@ -55,6 +55,8 @@ import {
   saveLastNewChat,
   useChatStore,
   usePresenceStore,
+  sendTaskOp,
+  useTasksStore,
 } from '@patch/client';
 import { dictationSession } from '../src/lib/dictationSession';
 import { deriveChatTitle } from '../src/lib/labels';
@@ -64,7 +66,6 @@ import { newChatRoute } from '../src/lib/newChat';
 import { startCall as startCallOnChat, startVoiceCall } from '../src/lib/voiceCall';
 import { startVideoCall } from '../src/lib/callVideo';
 import { useNewChatDraftStore } from '../src/stores/newChatDraftStore';
-import { useTasksStore } from '../src/stores/tasksStore';
 import { buildRecentFolders } from '../src/lib/folderPicker';
 import { modeForModel } from '../src/lib/permissionModes';
 import { fonts, radii, space, typography, useTheme } from '../src/lib/theme';
@@ -293,9 +294,7 @@ export default function NewChat(): React.ReactElement {
         // The create route does not carry the task (only `chat.spawn_request` does),
         // so file the chat the same way a task's tick or a move would.
         if (taskForChat !== undefined) {
-          useTasksStore
-            .getState()
-            .send({ kind: 'chat.assign', chatId: res.chatId, taskId: taskForChat.id });
+          sendTaskOp({ kind: 'chat.assign', chatId: res.chatId, taskId: taskForChat.id });
         }
         return res.chatId;
       })

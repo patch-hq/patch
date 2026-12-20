@@ -25,15 +25,16 @@ import { useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-quer
 import { ExternalLink, GitFork, PanelRight } from 'lucide-react';
 import { modelHasCapability, type ChatBranch } from '@patch/wire';
 import { useUiStore } from '../stores/uiStore.js';
-import { type PendingPermission, permissionResponses, useChatStore } from '@patch/client';
+import {
+  permissionResponses,
+  useChatStore,
+  DRAFT_TAB_ID,
+  type PendingPermission,
+  type SideThreadDraft,
+} from '@patch/client';
 import { focusedRef } from '../model/select.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
-import {
-  useSideThreadsStore,
-  DRAFT_TAB_ID,
-  orderTabs,
-  type SideThreadDraft,
-} from '../stores/sideThreadsStore.js';
+import { useSideThreadsStore, orderTabs } from '../stores/sideThreadsStore.js';
 import {
   startSideThread,
   sendToBranch,

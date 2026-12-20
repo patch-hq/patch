@@ -31,12 +31,13 @@ import {
   textOf,
 } from './testUtils/render';
 import {
-  type ChatRow,
-  type HostPresence,
   loadLastNewChat,
   saveLastNewChat,
   useChatStore,
   usePresenceStore,
+  useTasksStore,
+  type ChatRow,
+  type HostPresence,
 } from '@patch/client';
 import { useSettingsStore } from '../src/stores/settingsStore';
 import { useFolderStore } from '../src/stores/folderStore';
@@ -47,7 +48,6 @@ import { resetOutbox } from './testUtils/outbox';
 import { startCall, startVoiceCall } from '../src/lib/voiceCall';
 import { startVideoCall } from '../src/lib/callVideo';
 import { useNewChatDraftStore } from '../src/stores/newChatDraftStore';
-import { useTasksStore } from '../src/stores/tasksStore';
 import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import { routerMock, __resetRouterMock, __setLocalSearchParams } from './stubs/expo-router';
 import { __clearAllMmkv } from './stubs/mmkv';

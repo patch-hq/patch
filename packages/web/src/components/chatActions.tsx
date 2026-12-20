@@ -28,13 +28,13 @@ import { api } from '../api/rest.js';
 import { leaveChats } from '../lib/leaveChats.js';
 import { useReadAloud } from '../lib/readAloud.js';
 import { deriveChatTitle } from '../lib/chatTitle.js';
-import { type ChatRow, isHidden, isSnoozed, useChatStore } from '@patch/client';
+import { isHidden, isSnoozed, useChatStore, archiveLosesGoal, type ChatRow } from '@patch/client';
 import { clearComposerDraft } from '../stores/composerDraftStore.js';
 import { useSideThreadsStore } from '../stores/sideThreadsStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import type { ContextMenuItem } from './ContextMenu.js';
 import { DeleteIcon, YinYangIcon } from './icons.js';
-import { archiveLosesGoal, confirmArchive } from '../lib/confirmArchive.js';
+import { confirmArchive } from '../lib/confirmArchive.js';
 import { MoveChatModal } from './MoveChatModal.js';
 import { WakeEditModal } from './WakeEditModal.js';
 

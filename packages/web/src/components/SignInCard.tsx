@@ -5,7 +5,7 @@
 // actions; a typed message ends the hand-off too (the composer says so).
 
 import type { JSX } from 'react';
-import { useBrowserHandoffStore } from '../stores/browserHandoffStore.js';
+import { useBrowserHandoffStore } from '@patch/client';
 import { driveState, siteOf, viewedTab } from '../lib/browserHandoff.js';
 import { expandBrowser } from '../lib/browserLayout.js';
 import { sendBrowser } from '../lib/browserView.js';

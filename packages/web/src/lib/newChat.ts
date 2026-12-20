@@ -6,7 +6,7 @@
 // the behaviour lives here rather than being copied per button.
 
 import { useDraftStore } from '../stores/draftStore.js';
-import { useTasksStore } from '../stores/tasksStore.js';
+import { useDraftTaskStore } from '../stores/draftTaskStore.js';
 
 /**
  * Mint a FRESH draft and return the route to open it.
@@ -26,6 +26,6 @@ export function newChatPath(): string {
 export function newChatForTask(taskId: string): string {
   const path = newChatPath();
   const id = path.slice(path.indexOf('draft=') + 'draft='.length);
-  useTasksStore.getState().setDraftTask(id, taskId);
+  useDraftTaskStore.getState().setDraftTask(id, taskId);
   return path;
 }

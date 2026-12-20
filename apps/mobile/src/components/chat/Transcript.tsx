@@ -1,9 +1,10 @@
 import React from 'react';
 import {
-  type ChatEventEntry,
-  type ChatRow,
   useChatStore,
   useModelSwitchStore,
+  useBrowserHandoffStore,
+  type ChatEventEntry,
+  type ChatRow,
 } from '@patch/client';
 import { sendMessage } from '../../lib/outbox';
 import { ContinuationDivider } from '../ContinuationDivider';
@@ -25,7 +26,6 @@ import { WakeHoldBubble } from './timeline/WakeHoldBubble';
 import { WorkingIndicator } from './timeline/WorkingIndicator';
 import { radii, useTheme } from '../../lib/theme';
 import { getWs } from '../../api/ws';
-import { useBrowserHandoffStore } from '../../stores/browserHandoffStore';
 import { CONTINUE_TEXT, turnEndOffersContinue } from '@patch/wire';
 
 // Hoisted so the style object identity is stable: an inline literal is a new prop every render.

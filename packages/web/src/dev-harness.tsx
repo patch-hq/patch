@@ -59,18 +59,21 @@ import { OfflineBanner } from './components/OfflineBanner.js';
 import { HostOfflineBanner } from './components/HostOfflineBanner.js';
 import {
   callCommands,
-  type ChatEventEntry,
   chatPlatform,
-  type Connection,
   outbox,
   useChatStore,
   usePresenceStore,
+  useBrowserHandoffStore,
+  useRemotePositionStore,
+  useTasksStore,
+  type ChatEventEntry,
+  type Connection,
 } from '@patch/client';
 import { resumeOutbox } from './lib/outbox.js';
 import { useUiStore, SIDEBAR_MINI_WIDTH } from './stores/uiStore.js';
 import { usePreferencesStore } from './stores/preferencesStore.js';
 import { ViewPositionSync } from './components/ViewPositionSync.js';
-import { useViewPositionStore } from './stores/viewPositionStore.js';
+import { useBrowserViewStore } from './stores/browserViewStore.js';
 import { useVoiceStore } from './stores/voiceStore.js';
 import { standInAnswer } from '@patch/wire/call-stand-in';
 import { __setAudioOpenerForTests } from './lib/callDriver.js';
@@ -79,7 +82,6 @@ import { decodeSurfaceClaims, saveCredential } from './lib/credential.js';
 import { useMeetingStore } from './stores/meetingStore.js';
 import { DEMO_SCRIPT } from './dev/meetingScript.js';
 import { useServerMoveStore } from './stores/serverMoveStore.js';
-import { useBrowserHandoffStore } from './stores/browserHandoffStore.js';
 import {
   EXPERIMENTAL_FEATURES,
   applyMeetingNotesOp,
@@ -96,7 +98,6 @@ import { focusedChatId, focusedTab } from './model/select.js';
 import { PaneTree } from './components/PaneTree.js';
 import { useLayoutStore } from './stores/layoutStore.js';
 import { setActiveWs } from './api/ws.js';
-import { useTasksStore } from './stores/tasksStore.js';
 import type { TaskArea, TaskItem, TaskOp } from '@patch/wire';
 import { setModelCatalog } from './lib/models.js';
 import type { WireEvent } from '@patch/wire';
@@ -3262,8 +3263,9 @@ Object.assign(window, { __startVoiceNote: startVoiceNote, __cancelVoiceNote: can
 // Exposed so specs can play a `view_position.updated` from another surface
 // (spec/05 § Handover). The sync component itself is only mounted with
 // `?viewsync=1`, so no other spec sees it report positions.
-(window as unknown as { __viewPositionStore?: typeof useViewPositionStore }).__viewPositionStore =
-  useViewPositionStore;
+(
+  window as unknown as { __remotePositionStore?: typeof useRemotePositionStore }
+).__remotePositionStore = useRemotePositionStore;
 
 // Exposed so the dictation pop-up spec can start a session without a microphone.
 (window as unknown as { __dictationStore?: typeof useDictationSessionStore }).__dictationStore =
@@ -3304,6 +3306,8 @@ startBackendTaskSync();
 (
   window as unknown as { __browserHandoffStore?: typeof useBrowserHandoffStore }
 ).__browserHandoffStore = useBrowserHandoffStore;
+(window as unknown as { __browserViewStore?: typeof useBrowserViewStore }).__browserViewStore =
+  useBrowserViewStore;
 // A fake active WS that only records what a host-scoped control sends, so e2e
 // can click Save/remove in Settings → Hosts → Claude Code settings and assert
 // on the real frame — the harness otherwise runs with no live socket (`ws={null}`

@@ -12,6 +12,8 @@ const CHAT = '/app/dev-harness.html?chat=chat_bgtask';
 // to measure where a tap lands.
 const PIXEL = 'R0lGODlhAQABAIAAAAUEBAAAACwAAAAAAQABAAACAkQBADs=';
 
+type ViewStore = { getState(): { setView(c: string, v: string | undefined): void } };
+
 type Store = {
   getState(): {
     applyFrame(c: string, f: unknown): void;
@@ -54,6 +56,10 @@ async function play(page: Page, handoff: boolean): Promise<void> {
           reason: 'Sign in to Example',
           startedAt: 1,
         });
+        // The agent asking for the user opens the preview, as the event handler does.
+        (window as unknown as { __browserViewStore: ViewStore }).__browserViewStore
+          .getState()
+          .setView('chat_bgtask', 'mini');
       }
     },
     { pixel: PIXEL, handoff, status: STATUS },
@@ -268,6 +274,9 @@ for (const [name, viewport] of [
           active: false,
           tabs: [],
         });
+        (window as unknown as { __browserViewStore: ViewStore }).__browserViewStore
+          .getState()
+          .setView('chat_bgtask', undefined);
       });
       await expect(page.getByTestId('browser-handoff')).toHaveCount(0);
     });

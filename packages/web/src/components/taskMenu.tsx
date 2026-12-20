@@ -6,7 +6,7 @@
 import { ListTodo } from 'lucide-react';
 import type { ContextMenuItem } from './ContextMenu.js';
 import { choose, type ChoiceOption } from '../stores/choiceStore.js';
-import { newTaskId, sendTaskOp, useTasksStore } from '../stores/tasksStore.js';
+import { newTaskId, sendTaskOp, useTasksStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
 

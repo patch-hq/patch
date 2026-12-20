@@ -13,12 +13,14 @@ import React from 'react';
 import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { ChevronLeft } from 'lucide-react-native';
 import { modelHasCapability, type ChatBranch } from '@patch/wire';
-import { type PendingPermission, permissionResponses, useChatStore } from '@patch/client';
 import {
-  useSideThreadsStore,
+  permissionResponses,
+  useChatStore,
   DRAFT_TAB_ID,
+  type PendingPermission,
   type SideThreadDraft,
-} from '../stores/sideThreadsStore';
+} from '@patch/client';
+import { useSideThreadsStore } from '../stores/sideThreadsStore';
 import {
   startSideThread,
   sendToBranch,
