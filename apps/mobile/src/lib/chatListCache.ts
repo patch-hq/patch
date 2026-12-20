@@ -16,7 +16,7 @@
 
 import { AppState } from 'react-native';
 import { store, CHAT_LIST_KEY } from './credential';
-import { type ChatRow } from '@patch/client';
+import { type ChatRow, createChatListSaver } from '@patch/client';
 
 /**
  * The cached roster, or an empty list when there is nothing usable on disk.
@@ -42,42 +42,16 @@ export function loadCachedChatList(): ChatRow[] {
 }
 
 /** Mirror the roster to disk for the next launch's first paint. */
-export function saveCachedChatList(rows: ChatRow[]): void {
+export function saveCachedChatList(rows: readonly ChatRow[]): void {
   store().set(CHAT_LIST_KEY, JSON.stringify(rows));
 }
 
-/** How long streamed changes are gathered before the list is rewritten. */
-const CHAT_LIST_SAVE_MS = 1_000;
+const saver = createChatListSaver(saveCachedChatList);
+export const scheduleChatListSave = saver.schedule;
+export const flushChatListSave = saver.flush;
 
-let pendingRows: (() => ChatRow[]) | null = null;
-let saveTimer: ReturnType<typeof setTimeout> | null = null;
-let watchingLeave = false;
-
-/**
- * Rewrite the cached list soon, once, however many changes ask for it.
- *
- * Every write serialises the whole roster; doing it per streamed event pegged the
- * JS thread for minutes on a catch-up. `rows` is read when the write happens, so
- * the last state wins. Written at once if the app leaves the foreground, where
- * timers stop and the process may be killed before one fires.
- */
-export function scheduleChatListSave(rows: () => ChatRow[]): void {
-  pendingRows = rows;
-  if (!watchingLeave) {
-    watchingLeave = true;
-    AppState.addEventListener('change', (next) => {
-      if (next !== 'active') flushChatListSave();
-    });
-  }
-  if (saveTimer !== null) return;
-  saveTimer = setTimeout(flushChatListSave, CHAT_LIST_SAVE_MS);
-}
-
-/** Write any scheduled save now. */
-export function flushChatListSave(): void {
-  if (saveTimer !== null) clearTimeout(saveTimer);
-  saveTimer = null;
-  const rows = pendingRows;
-  pendingRows = null;
-  if (rows) saveCachedChatList(rows());
-}
+// Written at once if the app leaves the foreground, where timers stop and the
+// process may be killed before one fires.
+AppState.addEventListener('change', (next) => {
+  if (next !== 'active') saver.flush();
+});
