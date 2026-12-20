@@ -1,15 +1,9 @@
-import type { DecisionAction, ScreenMode, ScreenUseStatus } from '@patch/wire';
-import { migrationRetryMs, readMigrating } from '@patch/wire';
-import { useMigrationStore } from '../stores/migrationStore';
-// REST client. Mirrors packages/web/src/api/rest.ts surface so screens
-// share the same call shape. NO FALLBACK — any non-2xx is thrown.
-
-import type {
-  ProblemReportInfo,
-  ProblemReportLog,
-  ProblemReportLogRequest,
-} from '@patch/wire/problem-report';
 import {
+  type DecisionAction,
+  type ScreenMode,
+  type ScreenUseStatus,
+  migrationRetryMs,
+  readMigrating,
   assertVersionReport,
   CHAT_SEARCH_MAX_LIMIT,
   isExpiredAnswer,
@@ -20,40 +14,47 @@ import {
   type RecentVoice,
   type SignInContext,
   type TimerRequest,
+  type SnoozeRecord,
+  type DocAction,
+  type DocView,
+  type AccountStrategy,
+  type ChatContextUsage,
+  type AuthOkHost,
+  type ProviderKeyId,
+  type SettingsChangedEvent,
+  type SharedSettings,
+  type AttachmentRef,
+  type ChatSearchFilter,
+  type ChatSearchResponse,
+  type GoalSetInput,
+  type GoalSetView,
+  type PendingWake,
+  type PermissionMode,
+  type ReminderEvery,
+  type VersionReport,
+  type ServerInfo,
+  type StatusKind,
+  type TodoItem,
+  type BedrockRegionPrefix,
+  type BulkRequest,
+  type BulkResponse,
+  type ChatQueryRequest,
+  type ChatQueryResponse,
+  type ChatJudgeRulingEvent,
+  type ContextManifest,
+  type PromptOverridesPatch,
 } from '@patch/wire';
+import { useMigrationStore } from '@patch/client';
+// REST client. Mirrors packages/web/src/api/rest.ts surface so screens
+// share the same call shape. NO FALLBACK — any non-2xx is thrown.
+
+import type {
+  ProblemReportInfo,
+  ProblemReportLog,
+  ProblemReportLogRequest,
+} from '@patch/wire/problem-report';
 import { engineErrorOf, ndjsonLines } from '@patch/wire/direct-call-runtime';
 import { multipartBody } from '../lib/multipart';
-import type {
-  SnoozeRecord,
-  DocAction,
-  DocView,
-  AccountStrategy,
-  ChatContextUsage,
-  AuthOkHost,
-  ProviderKeyId,
-  SettingsChangedEvent,
-  SharedSettings,
-  AttachmentRef,
-  ChatSearchFilter,
-  ChatSearchResponse,
-  GoalSetInput,
-  GoalSetView,
-  PendingWake,
-  PermissionMode,
-  ReminderEvery,
-  VersionReport,
-  ServerInfo,
-  StatusKind,
-  TodoItem,
-  BedrockRegionPrefix,
-  BulkRequest,
-  BulkResponse,
-  ChatQueryRequest,
-  ChatQueryResponse,
-  ChatJudgeRulingEvent,
-  ContextManifest,
-  PromptOverridesPatch,
-} from '@patch/wire';
 import type { Hook, HookCreateBody, HookPatchBody } from '@patch/wire/hooks';
 import { loadCredential } from '../lib/credential';
 import { bytesToBase64 } from '../lib/base64';

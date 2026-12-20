@@ -43,9 +43,15 @@ import {
   type DescribableTrigger,
 } from '../../src/lib/jobDescribe';
 import { filterJobs } from '../../src/lib/jobsFilter';
-import { groupJobs, isArchivedJob, isExpiredJob } from '../../src/lib/jobGroups';
-import { groupByUserGroup } from '../../src/lib/jobUserGroups';
-import { JOB_SORTS, sortJobs, type JobSort } from '../../src/lib/jobSort';
+import {
+  groupJobs,
+  isArchivedJob,
+  isExpiredJob,
+  groupByUserGroup,
+  JOB_SORTS,
+  sortJobs,
+  type JobSort,
+} from '@patch/wire';
 import {
   filterJobsByStatus,
   isJobFilterActive,

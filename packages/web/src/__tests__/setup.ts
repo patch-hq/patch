@@ -1,6 +1,7 @@
 // Vitest setup — jsdom + jest-dom matchers.
 // The outbox keeps queued files in IndexedDB, which jsdom does not have.
 import 'fake-indexeddb/auto';
+import '../clientPlatform.js';
 import { useJobDraftStore } from '../stores/jobDraftStore.js';
 import '@testing-library/jest-dom/vitest';
 import { afterEach, beforeEach, vi } from 'vitest';

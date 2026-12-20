@@ -40,7 +40,7 @@ import { captureSends } from './testUtils/outbox';
 import { resetOutbox } from './testUtils/outbox';
 import { startCall, startVoiceCall } from '../src/lib/voiceCall';
 import { startVideoCall } from '../src/lib/callVideo';
-import { loadLastNewChat, saveLastNewChat } from '../src/lib/lastNewChat';
+import { loadLastNewChat, saveLastNewChat } from '@patch/client';
 import { useNewChatDraftStore } from '../src/stores/newChatDraftStore';
 import { useTasksStore } from '../src/stores/tasksStore';
 import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';

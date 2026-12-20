@@ -2,10 +2,9 @@
 // and a link into Settings → Prompts, where the one editor lives.
 
 import type { JSX } from 'react';
-import { PROMPT_CATALOGUE } from '@patch/wire';
+import { PROMPT_CATALOGUE, isEdited, promptText } from '@patch/wire';
 import { OpenableLink } from '../../components/OpenableLink.js';
 import { usePreferencesStore } from '../../stores/preferencesStore.js';
-import { isEdited, promptText } from '../../lib/prompts.js';
 import { Chip } from './ui.js';
 
 export function PromptLink({

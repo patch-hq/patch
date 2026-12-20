@@ -6,7 +6,7 @@ import React, { useEffect, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { signInPrompt } from '@patch/wire';
 import { api, ApiError } from '../api/rest';
-import { useSignInStore } from '../stores/signInStore';
+import { useSignInStore } from '@patch/client';
 import { usePresenceStore } from '../stores/presenceStore';
 import { fixed, fonts, radii, space, textMin, useTheme } from '../lib/theme';
 
@@ -31,13 +31,14 @@ export function SignInApprovalSheet(): React.ReactElement | null {
     if (surfaceId === null) return;
     let cancelled = false;
     const check = (): void => {
+      const since = useSignInStore.getState().seq;
       api
         .signInPending()
         .then((r) => {
           if (cancelled) return;
           // The server's list is the truth: a request it cancelled or answered
           // elsewhere whose `signin.resolved` never reached this phone goes too.
-          useSignInStore.getState().replace(r.requests);
+          useSignInStore.getState().replace(r.requests, since);
         })
         .catch((e: unknown) => {
           if (!cancelled)
@@ -56,11 +57,12 @@ export function SignInApprovalSheet(): React.ReactElement | null {
   useEffect(() => {
     if (surfaceId === null || lacking === '') return;
     let cancelled = false;
+    const since = useSignInStore.getState().seq;
     api
       .signInPending()
       .then((r) => {
         if (cancelled) return;
-        useSignInStore.getState().replace(r.requests);
+        useSignInStore.getState().replace(r.requests, since);
       })
       .catch((e: unknown) => {
         if (!cancelled)
@@ -96,9 +98,10 @@ export function SignInApprovalSheet(): React.ReactElement | null {
         // Gone for good (expired, or superseded by the device's newer request): drop it
         // and show whatever the server still has waiting.
         useSignInStore.getState().remove(id);
+        const since = useSignInStore.getState().seq;
         api
           .signInPending()
-          .then((r) => useSignInStore.getState().replace(r.requests))
+          .then((r) => useSignInStore.getState().replace(r.requests, since))
           .catch((err: unknown) =>
             console.error(`Could not check for sign-in requests: ${(err as Error).message}`),
           );

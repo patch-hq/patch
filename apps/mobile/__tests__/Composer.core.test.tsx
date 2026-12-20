@@ -122,7 +122,7 @@ describe('Composer — draft + text-only send', () => {
   });
 
   it('sends the chat’s current Tools OFF set alongside the message', async () => {
-    const { useToolsStore } = await import('../src/stores/toolsStore');
+    const { useToolsStore } = await import('@patch/client');
     useToolsStore.getState()._reset();
     useToolsStore.getState().toggle('c1', 'Bash');
     const r = renderRN(<Composer chatId="c1" folder="work" />);

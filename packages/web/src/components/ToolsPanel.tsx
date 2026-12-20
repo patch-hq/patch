@@ -24,7 +24,7 @@ import { focusedChatId } from '../model/select.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { PROMPT_CATALOGUE, agentToolGroupOf } from '@patch/wire';
-import { useToolsStore } from '../stores/toolsStore.js';
+import { useToolsStore } from '@patch/client';
 import { TOOL_CATALOG, type ToolCategory } from '../lib/toolsCatalog.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { OpenableLink } from './OpenableLink.js';

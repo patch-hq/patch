@@ -4,9 +4,8 @@
 // guessing.
 
 import type { JobTrigger } from '@patch/wire/jobs';
-import { cronZoneLabel, runtimeTimeZone } from '@patch/wire';
+import { cronZoneLabel, runtimeTimeZone, parseNaturalSchedule } from '@patch/wire';
 import { describeTrigger } from '../../../lib/jobDescribe.js';
-import { parseNaturalSchedule } from '../../../lib/naturalCron.js';
 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const pad = (n: number): string => String(n).padStart(2, '0');

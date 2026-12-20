@@ -49,7 +49,8 @@ export const GRADLE_FLAVOR = { main: 'patch', voice: 'voice' };
 /** The release APK gradle writes for `flavor`, relative to the repo. */
 export function apkOutput(flavor = 'main') {
   const g = GRADLE_FLAVOR[flavor];
-  if (g === undefined) throw new Error(`build-apk-local: unknown flavor '${flavor}' (main or voice)`);
+  if (g === undefined)
+    throw new Error(`build-apk-local: unknown flavor '${flavor}' (main or voice)`);
   return `apps/mobile/android/app/build/outputs/apk/${g}/release/app-${g}-release.apk`;
 }
 
@@ -161,7 +162,8 @@ export function boxBuildCommand({ node, script, info, unit, baseGradleOpts, flav
  */
 export function gradleArgs({ box, flavor = 'main' }) {
   const g = GRADLE_FLAVOR[flavor];
-  if (g === undefined) throw new Error(`build-apk-local: unknown flavor '${flavor}' (main or voice)`);
+  if (g === undefined)
+    throw new Error(`build-apk-local: unknown flavor '${flavor}' (main or voice)`);
   const args = [`assemble${g[0].toUpperCase()}${g.slice(1)}Release`, '--console=plain'];
   if (!box) return [...args, '-q'];
   return [...args, '--no-daemon', '-Pkotlin.compiler.execution.strategy=in-process'];
@@ -227,7 +229,9 @@ function build(info, { box, flavor }) {
     execFileSync(cmd, args, { stdio: 'inherit', cwd: repo, ...opts });
   // @patch/relay too: the app's relay transport imports it, and a clean checkout
   // has no dist for Metro to resolve (a host that had built it once never saw this).
-  console.log('==> rebuilding @patch/wire + @patch/auth + @patch/relay + @patch/outbox (Metro bundles their dist)');
+  console.log(
+    '==> rebuilding @patch/wire + @patch/auth + @patch/relay + @patch/outbox + @patch/client (Metro bundles their dist)',
+  );
   run('corepack', [
     'pnpm',
     '--filter',
@@ -238,6 +242,8 @@ function build(info, { box, flavor }) {
     '@patch/relay',
     '--filter',
     '@patch/outbox',
+    '--filter',
+    '@patch/client',
     'build',
   ]);
 

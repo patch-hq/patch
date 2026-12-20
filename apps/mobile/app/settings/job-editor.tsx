@@ -55,13 +55,9 @@ import {
   withRecurrenceFrequency,
 } from '../../src/lib/jobEditor';
 import { editRoute } from '../../src/lib/hostFiles';
-import { describeCron, parseNaturalSchedule } from '../../src/lib/naturalCron';
 import {
-  PERMISSION_MODE_ORDER,
-  offeredPermissionModes,
-  permissionModeLabel,
-} from '../../src/lib/permissionModes';
-import {
+  describeCron,
+  parseNaturalSchedule,
   describeRecurrence,
   folderName,
   parseRecurrenceFields,
@@ -70,6 +66,11 @@ import {
   lockableAccounts,
   errorCopy,
 } from '@patch/wire';
+import {
+  PERMISSION_MODE_ORDER,
+  offeredPermissionModes,
+  permissionModeLabel,
+} from '../../src/lib/permissionModes';
 import { fonts, radii, space, textMin, typography, useTheme } from '../../src/lib/theme';
 import { useGoBack } from '../../src/lib/goBack';
 

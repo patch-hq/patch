@@ -11,8 +11,7 @@
 // be named whenever it is not the reader's own. `cronZoneLabel` decides that;
 // when it says nothing, the subtitle is exactly what it always was.
 
-import { cronZoneLabel, describeRecurrence, runtimeTimeZone } from '@patch/wire';
-import { describeCron } from './naturalCron';
+import { cronZoneLabel, describeRecurrence, runtimeTimeZone, describeCron } from '@patch/wire';
 
 /**
  * The subtitle for a cron job row: the natural-language schedule (falling back

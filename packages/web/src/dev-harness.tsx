@@ -6,6 +6,7 @@
 // This file is never imported by the production entry (main.tsx); Vite only
 // bundles it for dev-harness.html.
 
+import './clientPlatform.js';
 import { startCallSwitchFollow } from './lib/callSwitchFollow.js';
 import { StrictMode, useEffect } from 'react';
 import { isLogged } from '@patch/wire/rows';

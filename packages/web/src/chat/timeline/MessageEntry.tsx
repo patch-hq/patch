@@ -1,11 +1,20 @@
 import type { JSX } from 'react';
-import { parseDecisionTurn } from '@patch/wire';
+import {
+  parseDecisionTurn,
+  WAITING_BUBBLE_TEXT,
+  type TrackNav,
+  QUEUE_EDIT_LABEL,
+  QUEUE_PROMOTE_LABEL,
+  QUEUE_REMOVE_LABEL,
+  creditPause,
+  queueChip,
+  type CreditPause,
+} from '@patch/wire';
 import { DecisionRecordCard } from './DecisionRecordCard.js';
 import { useMemo, useState } from 'react';
-import { useLinkWait } from '../../lib/useLinkWait.js';
+import { useLinkWait } from '@patch/client';
 import { sendToNewChat, selectionWithin } from '../../lib/sendToNewChat.js';
 import { quoteSelectionIntoComposer } from '../../lib/quoteSelection.js';
-import { WAITING_BUBBLE_TEXT, type TrackNav } from '@patch/wire';
 import { attemptPager } from '@patch/wire/rows';
 import { useChatStore } from '../../stores/chatStore.js';
 import { hostNameOf, usePresenceStore } from '../../stores/presenceStore.js';
@@ -17,14 +26,6 @@ import { useStreamingMarkdownText } from '../../components/Markdown.js';
 import { ContextMenu, useContextMenu } from '../../components/ContextMenu.js';
 import { openSideThreadDraft } from '../../lib/sideThreadActions.js';
 import { stripControlTokens } from '../../lib/controlTokens.js';
-import {
-  QUEUE_EDIT_LABEL,
-  QUEUE_PROMOTE_LABEL,
-  QUEUE_REMOVE_LABEL,
-  creditPause,
-  queueChip,
-  type CreditPause,
-} from '@patch/wire';
 import {
   ChevronDown,
   ChevronLeft,

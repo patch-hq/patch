@@ -11,7 +11,7 @@ import { usePresenceStore } from '../src/stores/presenceStore';
 import { useChatStore } from '../src/stores/chatStore';
 import { useSettingsStore } from '../src/stores/settingsStore';
 import { seedSettings } from './testUtils/settingsFixtures';
-import { useToolsStore } from '../src/stores/toolsStore';
+import { useToolsStore } from '@patch/client';
 import { renderRN, findHost, findAllHost, byTestId, hasText } from './testUtils/render';
 
 beforeEach(() => {

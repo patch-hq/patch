@@ -10,9 +10,15 @@
 import React from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import { PROMPT_CATALOGUE, type ContextItem } from '@patch/wire';
+import {
+  PROMPT_CATALOGUE,
+  type ContextItem,
+  gradeChip,
+  groupContext,
+  ownerLabel,
+  sizeLabel,
+} from '@patch/wire';
 import { api, type ChatContextAnswer } from '../../api/rest';
-import { gradeChip, groupContext, ownerLabel, sizeLabel } from '../../lib/contextView';
 import { space, typography, useTheme } from '../../lib/theme';
 import { useUiStore } from '../../stores/uiStore';
 import { BottomSheet } from '../BottomSheet';

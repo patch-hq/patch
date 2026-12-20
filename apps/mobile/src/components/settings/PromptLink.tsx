@@ -3,8 +3,7 @@
 
 import React from 'react';
 import { type Href, useRouter } from 'expo-router';
-import { PROMPT_CATALOGUE } from '@patch/wire';
-import { isEdited, promptText } from '../../lib/prompts';
+import { PROMPT_CATALOGUE, isEdited, promptText } from '@patch/wire';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { Row } from '../ui/Row';
 import { StateChip } from '../ui/StateChip';

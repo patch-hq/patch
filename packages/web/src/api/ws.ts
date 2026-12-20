@@ -54,7 +54,7 @@ import { useHostSearchStore } from '../stores/hostSearchStore.js';
 import { useComposerDraftStore } from '../stores/composerDraftStore.js';
 import { useViewPositionStore } from '../stores/viewPositionStore.js';
 import { useDraftStore } from '../stores/draftStore.js';
-import { useSignInStore } from '../stores/signInStore.js';
+import { useSignInStore } from '@patch/client';
 import { useComposerAttachmentStore } from '../stores/composerAttachmentStore.js';
 import { getDesktopBridge } from '../lib/desktopBridge.js';
 import { takeSignInConfirm } from '../lib/signInConfirm.js';

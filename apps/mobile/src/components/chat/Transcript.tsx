@@ -8,7 +8,7 @@ import { SnoozeDivider } from '../SnoozeDivider';
 import { SystemLines } from './timeline/SystemLine';
 import { AttemptPager } from './timeline/AttemptPager';
 import { ModelSwitchRule } from './timeline/ModelSwitchRule';
-import { useModelSwitchStore } from '../../stores/modelSwitchStore';
+import { useModelSwitchStore } from '@patch/client';
 import { RateLimitCard } from './timeline/RateLimitCard';
 import { TimelineItem } from './timeline/TimelineItem';
 import { TrackSwitcher } from './timeline/TrackSwitcher';

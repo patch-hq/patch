@@ -20,7 +20,7 @@ import {
 import { JobList } from '../src/components/JobList';
 import { api } from '../src/api/rest';
 import { __clearAllMmkv } from './stubs/mmkv';
-import { saveCachedJobs } from '../src/lib/jobsCache';
+import { saveCachedJobs } from '@patch/client';
 import { __getLastAlert, __clearLastAlert } from './stubs/react-native';
 
 vi.mock('../src/api/rest', () => ({

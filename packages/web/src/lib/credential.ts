@@ -5,6 +5,8 @@
 // DEV-only: a `?credential=<jwt>` query param immediately persists the
 // credential. Useful for the test stack. Gated behind import.meta.env.DEV.
 
+import { JOBS_CACHE_KEY } from '@patch/client';
+
 const APP_STORAGE_KEY = 'patch.credential.v1';
 let STORAGE_KEY = APP_STORAGE_KEY;
 
@@ -64,7 +66,7 @@ export function saveCredential(jwt: string): void {
 export function clearCredential(): void {
   window.localStorage.removeItem(STORAGE_KEY);
   // The jobs read cache (jobsCache.ts) belongs to the signed-in account.
-  window.localStorage.removeItem('patch.jobsList.v1');
+  window.localStorage.removeItem(JOBS_CACHE_KEY);
 }
 
 /**

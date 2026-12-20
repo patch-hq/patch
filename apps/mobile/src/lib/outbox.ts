@@ -17,7 +17,7 @@ import { getWs } from '../api/ws';
 import { apiUrl } from '../config';
 import { useChatStore, type ChatEventEntry } from '../stores/chatStore';
 import { takeAttachmentUpload, waitForAttachmentUpload } from '../stores/composerAttachmentStore';
-import { useToolsStore } from '../stores/toolsStore';
+import { useToolsStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore';
 import { store } from './credential';
 import { downscaleImage } from './imageResize';

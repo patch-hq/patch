@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { folderLabels, isJunkFolder, isReservedSpecialThread } from '@patch/wire';
 import { api } from '../../api/rest.js';
-import { loadLastNewChat } from '../../lib/lastNewChat';
+import { loadLastNewChat } from '@patch/client';
 import { useChatStore } from '../../stores/chatStore.js';
 import { useDraftStore } from '../../stores/draftStore.js';
 import { hostNameOf, defaultHostId, usePresenceStore } from '../../stores/presenceStore.js';

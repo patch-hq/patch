@@ -13,7 +13,7 @@ import type { JSX, PointerEvent as ReactPointerEvent } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { AudioLines, Check, RotateCcw, X } from 'lucide-react';
 import { useDictationSessionStore } from '../stores/dictationSessionStore.js';
-import { useLinkWait } from '../lib/useLinkWait.js';
+import { useLinkWait } from '@patch/client';
 import { openDictationTarget } from '../lib/dictationTarget.js';
 
 const STORAGE_KEY = 'patch.dictationPopup.position';

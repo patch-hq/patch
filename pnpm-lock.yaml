@@ -81,6 +81,9 @@ importers:
       '@noble/hashes':
         specifier: ^1.6.1
         version: 1.8.0
+      '@patch/client':
+        specifier: workspace:*
+        version: link:../../packages/client
       '@patch/outbox':
         specifier: workspace:*
         version: link:../../packages/outbox
@@ -306,6 +309,40 @@ importers:
       typescript:
         specifier: ^5.7.2
         version: 5.7.3
+
+  packages/client:
+    dependencies:
+      '@patch/wire':
+        specifier: workspace:*
+        version: link:../wire
+    devDependencies:
+      '@types/node':
+        specifier: ^22.9.0
+        version: 22.19.17
+      '@types/react':
+        specifier: ^19.0.0
+        version: 19.3.3
+      '@types/react-test-renderer':
+        specifier: ^19.0.0
+        version: 19.3.1
+      '@vitest/coverage-v8':
+        specifier: 2.1.9
+        version: 2.1.9(vitest@2.1.9(@types/node@22.19.17)(jsdom@29.1.1(@noble/hashes@1.8.0))(lightningcss@1.32.0)(terser@5.46.2))
+      react:
+        specifier: ^19.0.0
+        version: 19.3.0
+      react-test-renderer:
+        specifier: ^19.0.0
+        version: 19.3.0(react@19.3.0)
+      typescript:
+        specifier: ^5.7.2
+        version: 5.7.3
+      vitest:
+        specifier: ^2.1.9
+        version: 2.1.9(@types/node@22.19.17)(jsdom@29.1.1(@noble/hashes@1.8.0))(lightningcss@1.32.0)(terser@5.46.2)
+      zustand:
+        specifier: ^5.0.1
+        version: 5.0.12(@types/react@19.3.3)(immer@11.1.18)(react@19.3.0)(use-sync-external-store@1.6.0(react@19.3.0))
 
   packages/collector:
     dependencies:
@@ -671,6 +708,9 @@ importers:
       '@noble/hashes':
         specifier: ^1.6.1
         version: 1.8.0
+      '@patch/client':
+        specifier: workspace:*
+        version: link:../client
       '@patch/outbox':
         specifier: workspace:*
         version: link:../outbox
@@ -786,6 +826,9 @@ importers:
 
   packages/wire:
     dependencies:
+      '@noble/hashes':
+        specifier: ^1.8.0
+        version: 1.8.0
       fflate:
         specifier: ^0.8.4
         version: 0.8.4

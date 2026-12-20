@@ -7,48 +7,57 @@ import type {
   ProblemReportLog,
   ProblemReportLogRequest,
 } from '@patch/wire/problem-report';
-import type {
-  ReminderEvery,
-  SnoozeRecord,
-  AccountStrategy,
-  AttachmentRef,
-  AuthOkHost,
-  BackgroundTaskStat,
-  BulkRequest,
-  BulkResponse,
-  ChatQueryRequest,
-  ChatQueryResponse,
-  ChatSearchFilter,
-  ChatSearchResponse,
-  DocAction,
-  DocView,
-  PermissionMode,
-  ProviderKeyId,
-  SettingsChangedEvent,
-  SharedSettings,
-  BedrockRegionPrefix,
-  TodoItem,
-  DecisionView,
-  DecisionAction,
-  ManagerFinishedStatus,
-  ServerInfo,
-  ServerMovePreflight,
-  ServerMoveRecord,
-  GoalSetInput,
-  GoalSetView,
+import {
+  type ReminderEvery,
+  type SnoozeRecord,
+  type AccountStrategy,
+  type AttachmentRef,
+  type AuthOkHost,
+  type BackgroundTaskStat,
+  type BulkRequest,
+  type BulkResponse,
+  type ChatQueryRequest,
+  type ChatQueryResponse,
+  type ChatSearchFilter,
+  type ChatSearchResponse,
+  type DocAction,
+  type DocView,
+  type PermissionMode,
+  type ProviderKeyId,
+  type SettingsChangedEvent,
+  type SharedSettings,
+  type BedrockRegionPrefix,
+  type TodoItem,
+  type DecisionView,
+  type DecisionAction,
+  type ManagerFinishedStatus,
+  type ServerInfo,
+  type ServerMovePreflight,
+  type ServerMoveRecord,
+  type GoalSetInput,
+  type GoalSetView,
+  migrationRetryMs,
+  readMigrating,
+  untilAnswered,
+  type ChatJudgeRulingEvent,
+  type ContextManifest,
+  type MemoryDetail,
+  type MemoryList,
+  type PromptOverridesPatch,
+  type ArchiveCancelled,
+  type ScreenMode,
+  type ScreenUseStatus,
+  CHAT_SEARCH_MAX_LIMIT,
+  isExpiredAnswer,
+  sendRenewing,
+  SESSION_EXPIRED,
+  assertVersionReport,
+  type RecentVoice,
+  type SignInContext,
+  type TimerRequest,
 } from '@patch/wire';
-import { migrationRetryMs, readMigrating, untilAnswered } from '@patch/wire';
-import { useMigrationStore } from '../stores/migrationStore.js';
-import type {
-  ChatJudgeRulingEvent,
-  ContextManifest,
-  MemoryDetail,
-  MemoryList,
-  PromptOverridesPatch,
-} from '@patch/wire';
+import { useMigrationStore } from '@patch/client';
 import type { WebhookLast } from '@patch/wire/jobs';
-import type { ArchiveCancelled, ScreenMode, ScreenUseStatus } from '@patch/wire';
-import { CHAT_SEARCH_MAX_LIMIT, isExpiredAnswer, sendRenewing, SESSION_EXPIRED } from '@patch/wire';
 
 /** A server-drafted linked chat (spec/04 § Provider switches): a new-chat draft naming the chat it continues. */
 export type LinkedChatDraft = import('@patch/wire').NewChatDraftBody & {
@@ -58,12 +67,6 @@ export type LinkedChatDraft = import('@patch/wire').NewChatDraftBody & {
 import type { Hook, HookCreateBody, HookPatchBody, HookCheckResponse } from '@patch/wire/hooks';
 import { browserDeviceId } from '../lib/deviceId.js';
 import { serverUrl } from '../lib/serverOrigin.js';
-import {
-  assertVersionReport,
-  type RecentVoice,
-  type SignInContext,
-  type TimerRequest,
-} from '@patch/wire';
 import { loadCredential } from '../lib/credential.js';
 import { hookImages } from '../lib/hookImages.js';
 import type { OutgoingFile } from '../lib/outgoingAttachments.js';

@@ -6,7 +6,7 @@ import type { JSX } from 'react';
 import { useEffect, useState } from 'react';
 import { signInPrompt } from '@patch/wire';
 import { api, ApiError } from '../api/rest.js';
-import { useSignInStore } from '../stores/signInStore.js';
+import { useSignInStore } from '@patch/client';
 import { usePresenceStore } from '../stores/presenceStore.js';
 
 export function SignInApprovalPrompt(): JSX.Element | null {
@@ -30,11 +30,12 @@ export function SignInApprovalPrompt(): JSX.Element | null {
     if (surfaceId === null) return;
     let cancelled = false;
     const check = (): void => {
+      const since = useSignInStore.getState().seq;
       api
         .signInPending()
         .then((r) => {
           if (cancelled) return;
-          for (const req of r.requests) useSignInStore.getState().add(req);
+          useSignInStore.getState().replace(r.requests, since);
         })
         .catch((e: unknown) => {
           if (!cancelled)
@@ -53,11 +54,12 @@ export function SignInApprovalPrompt(): JSX.Element | null {
   useEffect(() => {
     if (surfaceId === null || lacking === '') return;
     let cancelled = false;
+    const since = useSignInStore.getState().seq;
     api
       .signInPending()
       .then((r) => {
         if (cancelled) return;
-        for (const req of r.requests) useSignInStore.getState().add(req);
+        useSignInStore.getState().replace(r.requests, since);
       })
       .catch((e: unknown) => {
         if (!cancelled)
@@ -93,11 +95,10 @@ export function SignInApprovalPrompt(): JSX.Element | null {
         // Gone for good (expired, or superseded by the device's newer request): drop it
         // and show whatever the server still has waiting.
         useSignInStore.getState().remove(id);
+        const since = useSignInStore.getState().seq;
         api
           .signInPending()
-          .then((r) => {
-            for (const req of r.requests) useSignInStore.getState().add(req);
-          })
+          .then((r) => useSignInStore.getState().replace(r.requests, since))
           .catch((err: unknown) =>
             console.error(`Could not check for sign-in requests: ${(err as Error).message}`),
           );

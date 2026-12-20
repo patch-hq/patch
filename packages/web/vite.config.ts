@@ -72,6 +72,8 @@ const devAuthSeed = {
 export default defineConfig({
   base: '/app/',
   plugins: [react(), tailwindcss(), devAuthSeed, emitVersionJson],
+  // @patch/client has its own install of these; two copies would split every store and hook.
+  resolve: { dedupe: ['react', 'react-dom', 'zustand'] },
   define: buildInfoDefines(BUILD_INFO),
   server: {
     port: 5173,

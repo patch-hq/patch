@@ -541,3 +541,13 @@ export * from './autoJobs.js';
 export * from './history-ledger.js';
 export * from './voice-app-allowed.js';
 export * from './migration-status.js';
+
+// Client view logic with no framework or platform in it.
+export * from './quote-lines.js';
+export * from './context-view.js';
+export * from './job-groups.js';
+export * from './job-sort.js';
+export * from './job-token.js';
+export * from './job-user-groups.js';
+export * from './natural-cron.js';
+export * from './prompts-page.js';

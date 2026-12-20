@@ -3,7 +3,7 @@ import { Text } from 'react-native';
 import { compactModelLabel } from '@patch/wire';
 import { space, textMin, useTheme } from '../../../lib/theme';
 import { useChatStore } from '../../../stores/chatStore';
-import { useModelSwitchStore } from '../../../stores/modelSwitchStore';
+import { useModelSwitchStore } from '@patch/client';
 
 /** Names the model the chat switches to, until the next message is sent on it. */
 export function ModelSwitchRule({ chatId }: { chatId: string }): React.ReactElement | null {

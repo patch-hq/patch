@@ -12,11 +12,10 @@
 
 import { useEffect, useRef, useState, type JSX } from 'react';
 import { CONFIRM_TIMEOUT_MS } from '@patch/wire/pending-confirm';
-import { usePendingConfirm } from '../lib/usePendingConfirm.js';
+import { usePendingConfirm } from '@patch/client';
 import { createPortal } from 'react-dom';
 import { Brain } from 'lucide-react';
-import type { EffortLevel } from '@patch/wire';
-import { modelSupportsEffort, errorCopy } from '@patch/wire';
+import { type EffortLevel, modelSupportsEffort, errorCopy } from '@patch/wire';
 import { useChatStore } from '../stores/chatStore.js';
 import { hostNameOf, usePresenceStore } from '../stores/presenceStore.js';
 import { useUiStore } from '../stores/uiStore.js';

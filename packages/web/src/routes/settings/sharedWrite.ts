@@ -6,8 +6,7 @@
 // server's own sentence.
 
 import type { AccountPreferences, SharedState } from '../../api/rest.js';
-import { errorCopy, isFailedVerb, type PromptOverridesPatch } from '@patch/wire';
-import { problemsByPrompt } from '../../lib/prompts.js';
+import { errorCopy, isFailedVerb, type PromptOverridesPatch, problemsByPrompt } from '@patch/wire';
 import { usePreferencesStore } from '../../stores/preferencesStore.js';
 import { useUiStore } from '../../stores/uiStore.js';
 

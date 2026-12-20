@@ -193,6 +193,7 @@
     "contract:rebaseline": "WIRE_CONTRACT=rebaseline vitest run test/compat-contract.test.ts"
   },
   "dependencies": {
+    "@noble/hashes": "^1.8.0",
     "fflate": "^0.8.4",
     "zod": "^3.23.8"
   },

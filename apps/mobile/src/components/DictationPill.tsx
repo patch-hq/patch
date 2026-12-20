@@ -16,7 +16,7 @@ import { Mic, Send, X, type LucideIcon } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFollowEnd } from '../lib/followEnd';
 import { dictationSession, useDictationSessionStore } from '../lib/dictationSession';
-import { useLinkWait } from '../lib/useLinkWait';
+import { useLinkWait } from '@patch/client';
 import { openDictationTarget } from '../lib/dictationTarget';
 import { fixed, fonts, radii, space, textMin } from '../lib/theme';
 

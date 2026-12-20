@@ -20,7 +20,7 @@ import { Animated, Easing, Pressable, ScrollView, Text, View } from 'react-nativ
 import { Mic } from 'lucide-react-native';
 import { useVoiceStore } from '../stores/voiceStore';
 import { endVoiceNote } from '../lib/voiceNote';
-import { useLinkWait } from '../lib/useLinkWait';
+import { useLinkWait } from '@patch/client';
 import { formatElapsed } from '../lib/callStatus';
 import { fixed, fonts, radii, space, useTheme } from '../lib/theme';
 import { useNow } from './CallParts';
