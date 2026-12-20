@@ -13,10 +13,9 @@ import { useMemo } from 'react';
 import { OpenableLink } from './OpenableLink.js';
 import { CloseIcon } from './icons.js';
 import { ChatStatusBadge } from './ChatStatusBadge.js';
-import { useChatRows } from '@patch/client';
+import { useChatRows, type BatchCheckInChoice } from '@patch/client';
 import { useBatchStore } from '../stores/batchStore.js';
 import { useUiStore } from '../stores/uiStore.js';
-import type { BatchCheckInChoice } from '../api/rest.js';
 import { deriveChatTitle } from '../lib/chatTitle.js';
 import { errorCopy, deriveBadge } from '@patch/wire';
 

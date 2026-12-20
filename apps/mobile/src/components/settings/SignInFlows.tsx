@@ -2,9 +2,10 @@
 // in). The server runs the sign-in and keeps its secrets; the phone opens the
 // address, shows the code, and reports back.
 
+import type { ChatGPTSignInStarted } from '@patch/client';
 import React from 'react';
 import { Linking, View } from 'react-native';
-import { api, type ChatGPTSignInStarted } from '../../api/rest';
+import { api } from '../../api/rest';
 import { space } from '../../lib/theme';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { problemText } from './sharedWrite';

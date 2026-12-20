@@ -1,3 +1,4 @@
+import { bytesToBase64 } from '../lib/base64';
 // Read a message aloud in the host's AI voice (spec/07 § Read aloud).
 //
 // The chat's host speaks the text with the voice engine Settings chose (Kokoro,
@@ -101,7 +102,7 @@ export const useReadAloud = create<ReadAloudState>((set, get) => ({
       else toast(message);
     };
     void (async () => {
-      const base64 = await api.ttsClip(chatId, text);
+      const base64 = bytesToBase64(new Uint8Array(await api.ttsClip(chatId, text)));
       if (generation !== mine) return;
       const uri = `${FileSystem.cacheDirectory ?? ''}read-aloud-${mine}.wav`;
       await FileSystem.writeAsStringAsync(uri, base64, {

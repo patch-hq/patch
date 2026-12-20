@@ -9,9 +9,10 @@
 // actually answered, a session carries no address word rather than a guess the
 // host would enforce, and the call bar names no engine rather than a guess.
 
+import type { AccountPreferences } from '@patch/client';
 import { handsFreeSpeechSettings } from '@patch/wire/smart-turn';
 import type { CallMode, VoiceAgentSetting, VoiceConfig } from '@patch/wire/audio';
-import { api, type AccountPreferences } from '../api/rest';
+import { api } from '../api/rest';
 import { useSettingsStore } from '../stores/settingsStore';
 
 let addressWord: string | null = null;

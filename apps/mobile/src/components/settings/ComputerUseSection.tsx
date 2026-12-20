@@ -2,10 +2,11 @@
 // (spec/02 § Screen control), whether an agent is acting right now, and a Stop that cancels it
 // and closes the agent browser's windows. Same REST calls as web's Computer use page.
 
+import type { ComputerUseHost } from '@patch/client';
 import React from 'react';
 import { Text, View } from 'react-native';
 import type { ScreenMode, ScreenUseStatus } from '@patch/wire';
-import { api, type ComputerUseHost } from '../../api/rest';
+import { api } from '../../api/rest';
 import { useUiStore } from '../../stores/uiStore';
 import { radii, space, typography, useTheme } from '../../lib/theme';
 import { SettingsSection } from '../SettingsSection';

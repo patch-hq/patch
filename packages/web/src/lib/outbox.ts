@@ -2,6 +2,7 @@
 // (localStorage; file bytes in IndexedDB) before Send returns, so it survives a closed tab. This file holds what is
 // the page's own: the bytes, their previews and uploads in flight, and the hook check of a turn held across a reload.
 
+import { attachmentFile } from './attachmentFile.js';
 import { type OutboxEntry, type OutboxFile, type OutboxTurn } from '@patch/outbox';
 import type { HookRunResult } from '@patch/wire/hooks';
 import { errorCopy, type AttachmentRef } from '@patch/wire';
@@ -46,8 +47,7 @@ export const webOutboxPlatform: OutboxPlatform = {
       const small = file.kind === 'image' ? await downscaleImageFile(bytes) : bytes;
       const { ref } = await api.uploadAttachment(
         entry.chatId,
-        bytes,
-        small === bytes ? undefined : small,
+        attachmentFile(bytes, small === bytes ? undefined : small),
       );
       return toRef(ref);
     } catch (err) {

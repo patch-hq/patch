@@ -7,6 +7,7 @@
 // so). What Patch cannot see is marked not visible, and a capture that failed says why: nothing is
 // shown as empty and fine. It pads past the system navigation bar once (`insets.bottom`).
 
+import type { ChatContextAnswer } from '@patch/client';
 import React from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
@@ -18,7 +19,7 @@ import {
   ownerLabel,
   sizeLabel,
 } from '@patch/wire';
-import { api, type ChatContextAnswer } from '../../api/rest';
+import { api } from '../../api/rest';
 import { space, typography, useTheme } from '../../lib/theme';
 import { useUiStore } from '../../stores/uiStore';
 import { BottomSheet } from '../BottomSheet';

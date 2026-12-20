@@ -4,8 +4,8 @@
 // holds the draft locally and says where to open it, on the new-chat screen,
 // where the user reads, edits and sends its first message.
 
-import { api, ApiError, type LinkedChatDraft } from '../api/rest';
-import { useNewChatDraftStore } from '@patch/client';
+import { api, ApiError } from '../api/rest';
+import { useNewChatDraftStore, type LinkedChatDraft } from '@patch/client';
 
 function linkedDraftRoute(draftId: string): string {
   return `/new-chat?draftId=${encodeURIComponent(draftId)}`;

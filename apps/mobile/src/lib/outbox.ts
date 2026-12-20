@@ -2,6 +2,7 @@
 // file's bytes come from, how it is uploaded and how an unfinished one is drawn. Storage, ordering, delivery and
 // the echo rows are the shared outbox's.
 
+import { attachmentFile } from './attachmentFile';
 import { errorCopy, type AttachmentRef } from '@patch/wire';
 import { configureDelivery, sendTurn, type OutboxPlatform } from '@patch/client';
 import type { OutboxFile, OutboxTurn } from '@patch/outbox';
@@ -39,7 +40,7 @@ export const phoneOutboxPlatform: OutboxPlatform = {
         file.kind === 'image'
           ? await downscaleImage({ ...local, width: file.width, height: file.height })
           : local;
-      return toRef((await api.uploadAttachment(entry.chatId, up)).ref);
+      return toRef((await api.uploadAttachment(entry.chatId, attachmentFile(up))).ref);
     } catch (err) {
       useUiStore.getState().pushError(errorCopy.failed('upload'), { detail: err as Error });
       throw err;

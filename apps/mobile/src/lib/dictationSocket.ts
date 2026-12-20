@@ -1,3 +1,4 @@
+import { surfaceIdOf } from './surfaceId';
 // The host audio socket for a note session (spec/07 § Dictation into the
 // composer): mint a token, open, `audio.session_start`, send PCM, answer the
 // heartbeat, decode what comes back.
@@ -125,7 +126,7 @@ export function openNoteSocket(
               type: 'audio.session_start',
               sessionId,
               accountId: me.account.accountId,
-              surfaceId: me.surface.surfaceId,
+              surfaceId: surfaceIdOf(me),
               surfaceKind: 'mobile',
               chatId,
               role: 'voice-note',

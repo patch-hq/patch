@@ -1,5 +1,6 @@
 // The web's draft attachments: the shared store over `File`s, previewed as object URLs and uploaded through the REST api.
 
+import { attachmentFile } from '../lib/attachmentFile.js';
 import {
   createAttachmentStore,
   type AttachmentFiles,
@@ -25,8 +26,8 @@ const files: AttachmentFiles<File> = {
     const small = file.type.startsWith('image/') ? await downscaleImageFile(file) : file;
     const model = small === file ? undefined : small;
     return target.kind === 'chat'
-      ? api.uploadAttachment(target.chatId, file, model)
-      : api.uploadNewChatDraftAttachment(target.draftId, file, model);
+      ? api.uploadAttachment(target.chatId, attachmentFile(file, model))
+      : api.uploadNewChatDraftAttachment(target.draftId, attachmentFile(file, model));
   },
   remove: (target, id) =>
     target.kind === 'chat'

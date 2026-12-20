@@ -4,9 +4,9 @@
 // phone settles on the server's answer. A refusal is said in the server's own
 // words. Nothing here needs any particular host to be online.
 
+import type { AccountPreferences, SharedState } from '@patch/client';
 import { Alert } from 'react-native';
 import { type PromptOverridesPatch, problemsByPrompt } from '@patch/wire';
-import type { AccountPreferences, SharedState } from '../../api/rest';
 import { useSettingsStore } from '../../stores/settingsStore';
 
 /** The server's own sentence for a refused change, else the error's. */

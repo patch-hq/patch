@@ -38,7 +38,7 @@ const h = vi.hoisted(() => ({
 vi.mock('../src/api/rest', async (orig) => ({
   ...(await orig<typeof import('../src/api/rest')>()),
   api: {
-    chatFileRead: h.read,
+    getFileContent: h.read,
     getDoc: h.getDoc,
     docAction: h.docAction,
     convertDocx: h.convert,
@@ -462,7 +462,11 @@ describe('selection', () => {
 
 describe('export', () => {
   beforeEach(() => {
-    h.exportDoc.mockResolvedValue({ base64: 'QUJD', filename: 'plan.docx', warnings: [] });
+    h.exportDoc.mockResolvedValue({
+      bytes: new TextEncoder().encode('ABC').buffer,
+      filename: 'plan.docx',
+      warnings: [],
+    });
     h.saveExport.mockResolvedValue({ status: 'saved', uri: 'content://x' });
   });
 
@@ -489,7 +493,7 @@ describe('export', () => {
 
   it('names images the export could not embed', async () => {
     h.exportDoc.mockResolvedValue({
-      base64: 'x',
+      bytes: new ArrayBuffer(0),
       filename: 'plan.pdf',
       warnings: ['img.png missing'],
     });

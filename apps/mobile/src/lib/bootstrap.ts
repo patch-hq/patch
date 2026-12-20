@@ -98,7 +98,7 @@ export async function bootstrap(): Promise<void> {
   // and rewrites the cache, which is how a chat deleted or renamed elsewhere
   // stops being shown.
   try {
-    const list = await whenReached(() => api.listChats());
+    const list = await whenReached(() => api.listChats({ snoozed: 'include' }));
     useChatStore.getState().hydrate(list.chats.map(toChatListRow));
   } catch (e) {
     useUiStore.getState().pushError(errorCopy.title('loadChatsFailed'), { detail: e as Error });
@@ -160,7 +160,7 @@ async function bootstrapVoiceApp(): Promise<void> {
     useUiStore.getState().pushError(errorCopy.title('loadSettingsFailed'), { detail: e as Error });
   }
   try {
-    const list = await whenReached(() => api.listChats());
+    const list = await whenReached(() => api.listChats({ snoozed: 'include' }));
     useChatStore.getState().hydrate(list.chats.map(toChatListRow));
   } catch (e) {
     useUiStore.getState().pushError(errorCopy.title('loadChatsFailed'), { detail: e as Error });

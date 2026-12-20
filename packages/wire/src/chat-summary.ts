@@ -13,7 +13,7 @@ import type {
   SnoozeRecord,
   StatusKind,
   TodoItem,
-} from '@patch/wire';
+} from './index.js';
 
 export interface ChatSummary {
   chatId: string;
@@ -213,3 +213,32 @@ export interface ChatSummary {
   /** Where this row last changed in the account feed (spec/03 § Account feed). */
   feedPos?: number;
 }
+
+/** What a client does not rely on in a roster row: an older server leaves each out, or no client reads it (spec/12 § Compatibility). */
+type MayBeAbsent =
+  | 'effort'
+  | 'branches'
+  | 'activeBranchId'
+  | 'goalSet'
+  | 'reminder'
+  | 'decisions'
+  | 'todos'
+  | 'disabled'
+  | 'hidden'
+  | 'jobId'
+  | 'model'
+  | 'context'
+  | 'lastUserActivity'
+  | 'runningSince'
+  | 'snoozedUntil'
+  | 'snoozeRecords'
+  | 'backgroundTasks'
+  | 'runningAgents'
+  | 'statusSummary'
+  | 'statusKind'
+  | 'statusDeclared'
+  | 'statusItems';
+
+/** A chat as the REST roster routes send it: the stored summary, with the account's read mark. */
+export type ChatSummaryRow = Omit<ChatSummary, MayBeAbsent> &
+  Partial<Pick<ChatSummary, MayBeAbsent>> & { readSeq?: number };

@@ -5,7 +5,7 @@ import { existsSync, statSync } from 'node:fs';
 import type { Database } from '../db/database.js';
 import { parsePersisted } from '../persisted-json.js';
 import { Roster } from '../roster.js';
-import type { ChatSummary } from '../chat-summary.js';
+import type { ChatSummary } from '@patch/wire';
 import { IMPORT } from './ops.js';
 import { IMPORT_VERIFY } from './read-ops.js';
 import { readChunks } from './lines.js';

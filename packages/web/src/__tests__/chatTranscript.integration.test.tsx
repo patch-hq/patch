@@ -325,7 +325,11 @@ describe('integration: voice-note full loop (the bug)', () => {
     await act(async () => {
       await sendVoiceNote();
     });
-    expect(voiceNoteSpy).toHaveBeenCalledWith('c1', expect.any(Blob), '');
+    expect(voiceNoteSpy).toHaveBeenCalledWith(
+      'c1',
+      { name: 'voice-note.wav', source: expect.any(Blob) },
+      '',
+    );
 
     // THE ASSERTION: the transcribed user turn renders in the transcript.
     await waitFor(() => expect(bubbleTexts()).toContain('remind me to buy milk'));

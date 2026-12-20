@@ -1,12 +1,12 @@
 // The check-in and meeting controls that sit beside their prompts. The prompts
 // themselves are PromptLink rows into Settings → Prompts.
 
+import type { AccountPreferences } from '@patch/client';
 import React from 'react';
 import { ModelChoice } from './ModelChoice';
 import { writePreferences } from './PreferenceSections';
 import { Field, Muted } from './ui';
 import { Row } from '../ui/Row';
-import type { AccountPreferences } from '../../api/rest';
 
 export function CheckInInterval({
   preferences,

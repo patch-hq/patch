@@ -1,3 +1,4 @@
+import { attachmentFile } from '../lib/attachmentFile.js';
 import { useCallback, useMemo, useState } from 'react';
 import {
   buildTrackNav,
@@ -70,7 +71,7 @@ export function useTurnActions(
             (a.refPromise
               ? await a.refPromise
               : a.file
-                ? (await api.uploadAttachment(chatId, a.file)).ref
+                ? (await api.uploadAttachment(chatId, attachmentFile(a.file))).ref
                 : undefined);
           if (!ref) throw new Error(`${a.name} has nothing to upload`);
           refs.push({ id: ref.id, name: ref.name, mimeType: ref.mimeType, kind: ref.kind });

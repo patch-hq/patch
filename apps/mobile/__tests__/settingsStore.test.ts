@@ -1,8 +1,8 @@
 // The Settings tab's store: a slow `/api/settings` read must not undo a newer
 // `settings.changed` push that landed while it was in flight.
 
+import type { SettingsResponse, SharedState } from '@patch/client';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import type { SettingsResponse, SharedState } from '../src/api/rest';
 
 const settings = vi.fn<(signal?: AbortSignal) => Promise<SettingsResponse>>();
 vi.mock('../src/api/rest', () => ({

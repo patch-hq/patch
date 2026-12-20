@@ -6,12 +6,13 @@
 // revocable (`POST /api/auth/revoke`). Link a device mints a pairing QR another
 // phone scans (`POST /api/auth/pair/start`).
 
+import type { LinkedDevice } from '@patch/client';
 import React from 'react';
 import { Alert, Linking, Pressable, Text, View, useColorScheme } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import Svg, { Path, Rect } from 'react-native-svg';
 import { create as createQr } from 'qrcode';
-import { api, type LinkedDevice } from '../../api/rest';
+import { api } from '../../api/rest';
 import { getRoute } from '../../config';
 import { encodePairingUri } from '@patch/wire';
 import { splitByUse, voiceDeviceState } from '@patch/wire/audio';
@@ -401,7 +402,7 @@ export function VoiceDevicesRows(): React.ReactElement {
     setBusy(true);
     setError(null);
     api
-      .addVoiceDevice(label)
+      .addDevice('voice-device', label)
       .then((res) => {
         setConnecting({ name: label, server: addressForDevice(res.serverUrl), token: res.token });
         setNaming(false);
@@ -512,7 +513,7 @@ export function ScreensSection(): React.ReactElement {
     setBusy(true);
     setError(null);
     api
-      .addScreen(name.trim())
+      .addDevice('screen', name.trim())
       .then((res) => {
         setScreenToken(res.token);
         router.replace('/screen');
@@ -634,7 +635,7 @@ export function TvSection(): React.ReactElement {
       return;
     }
     api
-      .addTv(name.trim())
+      .addDevice('tv', name.trim())
       .then((res) => {
         setCommands(
           tvSetupCommands({

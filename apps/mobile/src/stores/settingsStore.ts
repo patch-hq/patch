@@ -10,13 +10,14 @@
 // show. There is no seeded "default" set of preferences standing in for the
 // account's real ones.
 
+import type { AccountPreferences, SettingsResponse, SharedState } from '@patch/client';
 import { create } from 'zustand';
 import {
   withDisplayLabels,
   type ExperimentalFeatureKey,
   type PromptOverridesPatch,
 } from '@patch/wire';
-import { api, type AccountPreferences, type SettingsResponse, type SharedState } from '../api/rest';
+import { api } from '../api/rest';
 
 interface SettingsState {
   data: SettingsResponse | null;

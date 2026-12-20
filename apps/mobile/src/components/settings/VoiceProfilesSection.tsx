@@ -5,6 +5,7 @@
 // (they need a recording); the prompt is Default or Custom like every other,
 // opened in a full-screen editor.
 
+import type { AccountPreferences } from '@patch/client';
 import React from 'react';
 import { View } from 'react-native';
 import { useRouter } from 'expo-router';
@@ -17,7 +18,7 @@ import {
   type VoiceProfileAccess,
 } from '@patch/wire';
 import { VOICE_AGENT_PROVIDER_LABEL, speakersRecognised } from '@patch/wire/audio';
-import { api, type AccountPreferences } from '../../api/rest';
+import { api } from '../../api/rest';
 import { space, useTheme } from '../../lib/theme';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { SettingsSection } from '../SettingsSection';

@@ -59,10 +59,9 @@ import {
   FLUX_EOT_TIMEOUT_MS_MAX,
   FLUX_EOT_TIMEOUT_MS_MIN,
 } from '@patch/wire/flux';
-import type { AccountPreferences, LinkedDevice } from '../../api/rest';
 import { space, typography, useTheme } from '../../lib/theme';
 import { OptionPicker } from '../OptionPicker';
-import { useChatStore } from '@patch/client';
+import { useChatStore, type AccountPreferences, type LinkedDevice } from '@patch/client';
 import { patchShared } from './sharedWrite';
 import { Chips, Disclosure, Muted, PickerLine, SettingsButton, ToggleRow } from './ui';
 import { Row } from '../ui/Row';

@@ -4,7 +4,7 @@
 // lists, `patch_peek` and what archive reports cancelling cannot disagree.
 
 import { goalSetOpen, goalTitle, type ArchiveCancelled, type ChatInFlight } from '@patch/wire';
-import type { ChatSummary } from './chat-summary.js';
+import type { ChatSummary } from '@patch/wire';
 
 export function pendingWork(
   row: Pick<ChatSummary, 'pendingWake' | 'goalSet' | 'backgroundTasks' | 'runningAgents'>,

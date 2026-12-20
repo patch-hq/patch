@@ -3,7 +3,7 @@
 
 import { RESERVED_SPECIAL_THREAD_IDS, SNOOZE_UNTIL_COMPLETE, type ChatQuery } from '@patch/wire';
 import { describe, expect, it } from 'vitest';
-import type { ChatSummary } from '../../src/chat-summary.js';
+import type { ChatSummary } from '@patch/wire';
 import { matches, rankOf, rankRows } from './query-oracle.js';
 import { Roster } from '../../src/roster.js';
 import { SNOOZE_COMPLETE } from '../../src/roster-query.js';

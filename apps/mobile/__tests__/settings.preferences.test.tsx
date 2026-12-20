@@ -61,9 +61,9 @@ vi.mock('../src/api/rest', () => ({
     managerHome: vi.fn(),
     managerHomeDraft: vi.fn(),
     setManagerHome: vi.fn(),
-    getChatSession: vi.fn(),
+    getChat: vi.fn(),
     rotateChat: vi.fn(),
-    managerFinished: vi.fn(),
+    getManagerFinished: vi.fn(),
     revoke: vi.fn(),
   },
 }));
@@ -82,9 +82,9 @@ beforeEach(() => {
     }));
   vi.mocked(api.models).mockReset().mockResolvedValue({ models: CATALOGUE });
   vi.mocked(api.managerHome).mockReset().mockResolvedValue({ hostId: 'home' });
-  vi.mocked(api.getChatSession).mockReset().mockResolvedValue({ session: null });
+  vi.mocked(api.getChat).mockReset().mockResolvedValue({ session: null });
   vi.mocked(api.rotateChat).mockReset().mockResolvedValue({ ok: true });
-  vi.mocked(api.managerFinished)
+  vi.mocked(api.getManagerFinished)
     .mockReset()
     .mockResolvedValue({ waiting: 0, sending: 0, lastSent: null });
   vi.mocked(api.managerHomeDraft).mockReset().mockResolvedValue({ message: 'user: hello' });
@@ -945,7 +945,7 @@ describe('Manager page', () => {
   });
 
   it('Context: This session from the server, Clear with nothing carried, and the window', async () => {
-    vi.mocked(api.getChatSession).mockResolvedValue({
+    vi.mocked(api.getChat).mockResolvedValue({
       session: { messages: 34, startedAt: Date.now() },
     });
     vi.mocked(api.rotateChat).mockResolvedValue({ ok: true });
@@ -1005,7 +1005,7 @@ describe('Manager page', () => {
   });
 
   it('Finished chats shows what is waiting and when the last delivery went', async () => {
-    vi.mocked(api.managerFinished).mockResolvedValue({
+    vi.mocked(api.getManagerFinished).mockResolvedValue({
       waiting: 2,
       sending: 0,
       lastSent: { at: new Date().setHours(14, 30, 0, 0), chats: 1 },
@@ -1019,7 +1019,7 @@ describe('Manager page', () => {
   });
 
   it('a status the server could not give is said, not hidden', async () => {
-    vi.mocked(api.managerFinished).mockRejectedValue(new Error('HTTP 502'));
+    vi.mocked(api.getManagerFinished).mockRejectedValue(new Error('HTTP 502'));
     seedSettings();
     const r = renderRN(<ManagerPage />);
     await flush();
@@ -1037,7 +1037,7 @@ describe('Manager page', () => {
   it('Clear refused while the Manager is working shows the server’s reason', async () => {
     const message =
       'Cannot clear the Manager while it is working. Try again when the turn has finished.';
-    vi.mocked(api.getChatSession).mockResolvedValue({
+    vi.mocked(api.getChat).mockResolvedValue({
       session: { messages: 34, startedAt: Date.now() },
     });
     vi.mocked(api.rotateChat).mockRejectedValue(new Error(message));

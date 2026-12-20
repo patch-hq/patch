@@ -1,3 +1,4 @@
+import { surfaceIdOf } from './surfaceId';
 // Playing an `auto-notify` interrupt with no session open (spec/07 § Speaking
 // with no session open, spec/09 § Reaching the user).
 //
@@ -177,7 +178,7 @@ export function speakInterrupt(callId: string, chatId: string, message: string):
             type: 'audio.session_start',
             sessionId: tok.sessionId,
             accountId: me.account.accountId,
-            surfaceId: me.surface.surfaceId,
+            surfaceId: surfaceIdOf(me),
             surfaceKind: 'mobile',
             chatId,
             role: 'announcement',

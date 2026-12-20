@@ -1,4 +1,4 @@
-import type { ChatSummaryRow } from '../api/rest.js';
+import type { ChatSummaryRow } from '@patch/wire';
 import { type RowInput } from '@patch/client';
 
 /** A chat fetched by id, as the roster holds it. A hidden chat stays out of the active list (spec/04 § Hidden). */

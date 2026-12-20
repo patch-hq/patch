@@ -13,6 +13,7 @@
 // No provider is reached: a call's native session is FakeCallTransport, dictation's
 // audio WSS is FakeWebSocket, and the REST API is mocked.
 
+import type { SettingsResponse } from '@patch/client';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { installFakeWebSocket, restoreWebSocket, FakeWebSocket } from './testUtils/fakeWebSocket';
 import { FakeCallTransport } from './testUtils/fakeCallTransport';
@@ -28,7 +29,6 @@ import {
   type VoiceAgentProvider,
   type VoiceConfig,
 } from '@patch/wire/audio';
-import type { SettingsResponse } from '../src/api/rest';
 import { toastText } from './helpers/errorTitle';
 
 const { meMock, voiceTokenMock, voiceTranscribeMock, seq } = vi.hoisted(() => {

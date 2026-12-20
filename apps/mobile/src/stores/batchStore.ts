@@ -4,9 +4,10 @@
 // thin polling mirror of that REST resource, plus the local "start picker
 // open" flag (`mode`).
 
+import type { BatchCheckInChoice, BatchRecord, BatchResponse } from '@patch/client';
 import { create } from 'zustand';
 import { useExperimental } from './settingsStore';
-import { api, type BatchCheckInChoice, type BatchRecord, type BatchResponse } from '../api/rest';
+import { api } from '../api/rest';
 
 type BatchMode = 'regular' | 'batch';
 

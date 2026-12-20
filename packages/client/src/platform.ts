@@ -40,18 +40,49 @@ export interface ClientUpdate {
   storeFailed(detail: string): void;
 }
 
+/** The surface's bearer credential: what it holds, how it renews, and what it does when the server refuses it for good. */
+export interface CredentialPlatform {
+  load(): string | null;
+  renew(): Promise<RenewOutcome>;
+  /** A credential not bound to this device's key binds it now, so it renews when it runs out. */
+  ensureDeviceKey(protocol: number | undefined): Promise<unknown>;
+  /** The server refused this surface for good, or it holds no credential (`neverLinked`). The surface goes to sign-in. */
+  refused(reason: string, opts: { neverLinked: boolean }): void;
+}
+
+/** A file an upload carries: a web `Blob`, or a file on the phone's disk. */
+export type FileSource = Blob | { uri: string; mimeType: string };
+
+/** What a request carries as its body. */
+export type RequestBody = NonNullable<RequestInit['body']>;
+
+/** A file to upload, under the name the server is told. */
+export interface UploadFile {
+  name: string;
+  source: FileSource;
+}
+
+export interface UploadPart extends UploadFile {
+  field: string;
+}
+
+/** What the REST client needs of a surface where the platforms genuinely differ. */
+export interface RestPlatform {
+  /** Which surface a voice request says it comes from. */
+  surfaceKind: 'web' | 'mobile';
+  /** The body of a multipart POST and the headers it needs; throws on a source this surface cannot read. */
+  multipart(
+    fields: Record<string, string>,
+    parts: UploadPart[],
+  ): Promise<{ body: RequestBody; headers: Record<string, string> }>;
+  /** A `fetch` whose response body can be read as it arrives. */
+  streamFetch: typeof fetch;
+}
+
 export interface ConnectionPlatform {
   socketUrl(): string;
   /** The hello this surface opens every socket with; `credential` is what `credential.load()` gave. */
   hello(credential: string): WireEvent;
-  credential: {
-    load(): string | null;
-    renew(): Promise<RenewOutcome>;
-    /** A credential not bound to this device's key binds it now, so it renews when it runs out. */
-    ensureDeviceKey(protocol: number | undefined): Promise<unknown>;
-    /** The server refused this surface for good, or it holds no credential (`neverLinked`). The surface goes to sign-in. */
-    refused(reason: string, opts: { neverLinked: boolean }): void;
-  };
   /** Whether the surface is in front of the user: a visible page, an active app. */
   appActive: {
     isActive(): boolean;
@@ -97,6 +128,8 @@ export interface PlatformAdapter {
   toast: ToastPort;
   /** A server path (`/api/...`) as the address this surface reaches it at; read per call. */
   serverUrl(path: string): string;
+  credential: CredentialPlatform;
+  rest: RestPlatform;
   chats: ChatPlatform;
   /** Set by `configureConnection` on surfaces that open the connection; the stores-only users leave it out. */
   connection?: ConnectionPlatform;
@@ -149,6 +182,14 @@ export function deliveryPlatform(): DeliveryPlatform {
   if (!delivery)
     throw new Error('this surface supplied no delivery platform to configureDelivery()');
   return delivery;
+}
+
+export function credentialPlatform(): CredentialPlatform {
+  return platform().credential;
+}
+
+export function restPlatform(): RestPlatform {
+  return platform().rest;
 }
 
 export function connectionPlatform(): ConnectionPlatform {

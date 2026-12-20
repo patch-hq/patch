@@ -6,7 +6,7 @@
 
 import { describe, it, expect, vi } from 'vitest';
 import { decode, type WireEvent } from '@patch/wire';
-import type { ChatSummary } from '../src/chat-summary.js';
+import type { ChatSummary } from '@patch/wire';
 import { ChatHistory } from '../src/ws/history.js';
 import { openStore } from './records/fixture.js';
 

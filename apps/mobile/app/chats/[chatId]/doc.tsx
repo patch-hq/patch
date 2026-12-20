@@ -1,3 +1,4 @@
+import { bytesToBase64 } from '../../../src/lib/base64';
 // Document editor (spec/14 § Document editor, spec/15 § Document editor).
 //
 // One Markdown file from a chat's folder, shown VERBATIM in a monospace text
@@ -129,7 +130,7 @@ export default function ChatDoc(): React.ReactElement {
         mdPath.current = target;
       }
       const [file, doc] = await Promise.all([
-        api.chatFileRead(chatId, target),
+        api.getFileContent(chatId, target),
         api.getDoc(chatId, target),
       ]);
       setLoaded({ path: target, saved: file.content });
@@ -167,7 +168,7 @@ export default function ChatDoc(): React.ReactElement {
       return;
     }
     try {
-      const onDisk = (await api.chatFileRead(chatId, loaded.path)).content;
+      const onDisk = (await api.getFileContent(chatId, loaded.path)).content;
       if (detectSaveConflict({ baseline: loaded.saved, onDisk, draft })) {
         Alert.alert(
           'Changed on disk',
@@ -181,7 +182,7 @@ export default function ChatDoc(): React.ReactElement {
       }
       writeChatFile(chatId, loaded.path, draft);
       const landed = await confirmWritten(
-        async () => (await api.chatFileRead(chatId, loaded.path)).content,
+        async () => (await api.getFileContent(chatId, loaded.path)).content,
         draft,
       );
       if (!landed) {
@@ -207,7 +208,7 @@ export default function ChatDoc(): React.ReactElement {
         if (TEXT_CHANGING.has(action.op)) {
           // The host rewrote the file. Take it unless the user has unsaved
           // edits, which stay (their Save will meet the conflict check).
-          const disk = (await api.chatFileRead(chatId, docPath)).content;
+          const disk = (await api.getFileContent(chatId, docPath)).content;
           if (latest.current.text === latest.current.saved) {
             setText(disk);
             setLoaded({ path: docPath, saved: disk });
@@ -270,7 +271,11 @@ export default function ChatDoc(): React.ReactElement {
     setExportWarnings([]);
     try {
       const out = await api.exportDoc(chatId, docPath, format);
-      const res = await saveExport({ base64: out.base64, filename: out.filename, format });
+      const res = await saveExport({
+        base64: bytesToBase64(new Uint8Array(out.bytes)),
+        filename: out.filename,
+        format,
+      });
       if (res.status === 'saved') setNotice(`Saved ${out.filename}`);
       setExportWarnings(out.warnings);
     } catch (e) {

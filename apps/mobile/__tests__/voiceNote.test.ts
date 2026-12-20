@@ -16,7 +16,6 @@ import { micNeedsPrompt } from './testUtils/permissionPrompt';
 import { useVoiceStore } from '../src/stores/voiceStore';
 import { useUiStore } from '../src/stores/uiStore';
 import { useChatStore } from '@patch/client';
-import { signalLinkBack, linkWait } from '@patch/wire';
 import * as Audio from 'expo-audio';
 
 // Mock the REST surface with a spy for `voiceNote` so we can assert the upload
@@ -78,9 +77,9 @@ describe('voice note — upload path', () => {
     await endVoiceNote(true);
 
     expect(voiceNoteSpy).toHaveBeenCalledTimes(1);
-    const [chatId, uri] = voiceNoteSpy.mock.calls[0] as [string, string];
+    const [chatId, clip] = voiceNoteSpy.mock.calls[0] as [string, { source: { uri: string } }];
     expect(chatId).toBe('c1');
-    expect(uri).toMatch(/^file:\/\//); // the local clip uri from expo-audio
+    expect(clip.source.uri).toMatch(/^file:\/\//); // the local clip uri from expo-audio
     // The overlay stays up showing the whole transcript (spec/15 § Voice
     // states) — it closes itself after a reading pause.
     expect(useVoiceStore.getState().voiceNoteChatId).toBe('c1');
@@ -114,27 +113,6 @@ describe('voice note — upload path', () => {
     await done;
     expect(useVoiceStore.getState().voiceNoteState).toBe('done');
     expect(useVoiceStore.getState().voiceNoteTranscript).toBe('call the plumber');
-  });
-
-  it('an unreachable server waits for the link, says so, and sends once when it is back', async () => {
-    vi.useFakeTimers();
-    try {
-      voiceNoteSpy.mockRejectedValueOnce(new TypeError('Network request failed'));
-      startVoiceNote('c1', 'hold');
-      const done = endVoiceNote(true);
-      await vi.advanceTimersByTimeAsync(10 * 60_000);
-      expect(voiceNoteSpy).toHaveBeenCalledTimes(1);
-      expect(useUiStore.getState().errors).toHaveLength(0);
-      expect(useVoiceStore.getState().voiceNoteState).toBe('sending');
-      expect(linkWait.get()).toBe(true);
-      signalLinkBack();
-      await done;
-      expect(voiceNoteSpy).toHaveBeenCalledTimes(2);
-      expect(linkWait.get()).toBe(false);
-      expect(useVoiceStore.getState().voiceNoteState).toBe('done');
-    } finally {
-      vi.useRealTimers();
-    }
   });
 
   it('a second send while the first is still preparing neither errors nor closes the overlay', async () => {

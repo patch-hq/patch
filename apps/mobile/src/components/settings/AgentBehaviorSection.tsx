@@ -8,6 +8,7 @@
 // Every row is a shared setting (spec/01 § Settings): written to the server,
 // which sends it to every host, and settled on the server's answer.
 
+import type { AccountPreferences } from '@patch/client';
 import React from 'react';
 import { Alert } from 'react-native';
 import {
@@ -20,7 +21,6 @@ import {
   PROVIDERS,
   type PermissionMode,
 } from '@patch/wire';
-import type { AccountPreferences } from '../../api/rest';
 import { permissionModeLabel } from '../../lib/labels';
 import { OptionPicker } from '../OptionPicker';
 import { SettingsSection } from '../SettingsSection';

@@ -31,7 +31,7 @@ import {
   type ChatEditQueuedRequestEvent,
   type WireEvent,
 } from '@patch/wire';
-import type { ChatSummary } from './chat-summary.js';
+import type { ChatSummary } from '@patch/wire';
 import type { ChatStatusFacts } from './chat-status.js';
 import { hostBusy, takesMessage } from './chat-status.js';
 import { pullWaiting, releaseOneAtATime, type LegacyQueueView } from './server-queue-legacy.js';

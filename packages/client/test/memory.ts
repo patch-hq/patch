@@ -170,6 +170,22 @@ export const platformBase: PlatformAdapter = {
     ok: (message) => void toasts.oks.push(message),
   },
   serverUrl: (path) => `https://patch.test${path}`,
+  credential: {
+    load: () => null,
+    renew: async () => ({ kind: 'renewed' }),
+    ensureDeviceKey: async () => true,
+    refused: () => undefined,
+  },
+  rest: {
+    surfaceKind: 'web',
+    async multipart(fields, parts) {
+      const form = new FormData();
+      for (const [name, value] of Object.entries(fields)) form.append(name, value);
+      for (const part of parts) form.append(part.field, part.source as Blob, part.name);
+      return { body: form, headers: {} };
+    },
+    streamFetch: (input, init) => fetch(input, init),
+  },
   chats,
 };
 

@@ -4,14 +4,17 @@
 // touches the socket, so a quick tap that ends before the socket opens still
 // captures the note (the failure that got the first streaming attempt reverted).
 
-import { untilAnswered, type SurfaceFailure, type VoiceFailure } from '@patch/wire';
+import { type SurfaceFailure, type VoiceFailure } from '@patch/wire';
 import { api } from '../api/rest';
 import { createCapture, writeWav, type DictationHandle } from './dictationCapture';
 import { openNoteSocket, type NoteSocket } from './dictationSocket';
 
-/** Upload a recorded clip for transcription; waits for the link, see untilAnswered. */
+/** Upload a recorded clip for transcription; the api waits for the link. */
 export async function transcribeClip(uri: string): Promise<string> {
-  const { transcript } = await untilAnswered(() => api.voiceTranscribe(uri));
+  const { transcript } = await api.voiceTranscribe({
+    name: 'dictation.wav',
+    source: { uri, mimeType: 'audio/wav' },
+  });
   return transcript.trim();
 }
 

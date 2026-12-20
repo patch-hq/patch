@@ -3,11 +3,12 @@
 // that machine reports as it installs. The first-run step and Settings → Hosts
 // → Add show this same command, minted by the server.
 
+import type { HostJoinStatus } from '@patch/client';
 import type { JSX } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { Check } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
-import { api, ApiError, type HostJoinStatus } from '../api/rest.js';
+import { api, ApiError } from '../api/rest.js';
 import {
   endJoinTask,
   followJoinInBackground,
@@ -45,7 +46,8 @@ export function formatMb(bytes: number): string {
 
 /** What the server refused, said in words: it answers a code and the client carries only that. */
 export function joinProblem(err: unknown): string {
-  const code = err instanceof Error ? err.message : String(err);
+  const code =
+    err instanceof ApiError ? err.code : err instanceof Error ? err.message : String(err);
   if (code === 'nothing_published') {
     return 'There is no install package to give yet. Try again in a few minutes.';
   }

@@ -5,7 +5,7 @@ import type { Logger } from 'pino';
 import { rowOnState, spawnedRow } from './chat-row.js';
 import { withStatus, type StatusLookups, type TurnDetails } from './chat-facts.js';
 import type { ChatStatusFacts } from './chat-status.js';
-import type { ChatSummary } from './chat-summary.js';
+import type { ChatSummary } from '@patch/wire';
 import type { HostGroup } from './host-group.js';
 
 /** A host's own word that a chat never came to exist. */

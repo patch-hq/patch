@@ -1,6 +1,7 @@
 // One provider key on Settings → Connected services: its status line and Add / Replace /
 // Revoke. The key goes in a write-only field and is never shown back.
 
+import type { SharedState } from '@patch/client';
 import React from 'react';
 import { Alert, View } from 'react-native';
 import {
@@ -11,7 +12,7 @@ import {
   type ProviderKeyId,
   type SharedSecretsSummary,
 } from '@patch/wire';
-import { api, type SharedState } from '../../api/rest';
+import { api } from '../../api/rest';
 import { space } from '../../lib/theme';
 import { writeShared } from './sharedWrite';
 import { ButtonRow, Field, SettingsButton } from './ui';

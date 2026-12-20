@@ -4,6 +4,7 @@ import {
   configureClient,
   Connection,
   type ConnectionPlatform,
+  type CredentialPlatform,
   type LinkHooks,
 } from '../../src/index.js';
 import { forgetFramesSaid } from '../../src/connection/frames.js';
@@ -22,7 +23,7 @@ export const authOk = (extra: Record<string, unknown> = {}): Record<string, unkn
 
 export interface Harness {
   conn: Connection;
-  platform: ConnectionPlatform;
+  platform: ConnectionPlatform & { credential: CredentialPlatform };
   active: { value: boolean; listeners: Set<(active: boolean) => void> };
   credential: { value: string | null };
   hooks: Required<{ [K in keyof LinkHooks]: ReturnType<typeof vi.fn> }>;
@@ -42,6 +43,12 @@ export function harness(
   memory.clear();
   const active = { value: opts.active ?? true, listeners: new Set<(a: boolean) => void>() };
   const credential = { value: opts.credential === undefined ? 'jwt' : opts.credential };
+  const credentialPlatform: CredentialPlatform = {
+    load: vi.fn(() => credential.value),
+    renew: vi.fn(async () => ({ kind: 'renewed' as const })),
+    ensureDeviceKey: vi.fn(async () => true),
+    refused: vi.fn(),
+  };
   const platform: ConnectionPlatform = {
     socketUrl: () => 'ws://test/ws',
     hello: (c) =>
@@ -52,12 +59,6 @@ export function harness(
         protocol: 1,
         auth: c,
       }) as WireEvent,
-    credential: {
-      load: vi.fn(() => credential.value),
-      renew: vi.fn(async () => ({ kind: 'renewed' as const })),
-      ensureDeviceKey: vi.fn(async () => true),
-      refused: vi.fn(),
-    },
     appActive: {
       isActive: () => active.value,
       subscribe: (listener) => {
@@ -73,7 +74,7 @@ export function harness(
       storeFailed: vi.fn(),
     },
   };
-  configureClient({ ...platformBase, connection: platform });
+  configureClient({ ...platformBase, credential: credentialPlatform, connection: platform });
   const conn = new Connection({
     ledger: new HistoryLedger(),
     readsHistory: opts.readsHistory ?? true,
@@ -101,7 +102,7 @@ export function harness(
   };
   return {
     conn,
-    platform,
+    platform: Object.assign(platform, { credential: credentialPlatform }),
     active,
     credential,
     hooks,

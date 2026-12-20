@@ -16,6 +16,7 @@ import type { Connection } from '@patch/client';
 import { resetWs } from '../src/api/ws';
 import { createMobileConnection } from '../src/connection';
 import { saveCredential, loadCredential, clearCredential } from '../src/lib/credential';
+import { mobileCredentialPlatform } from '../src/lib/restPlatform';
 import { useUiStore } from '../src/stores/uiStore';
 import { RENEWAL_PROTOCOL } from '@patch/wire';
 import { installFakeWebSocket, restoreWebSocket, FakeWebSocket } from './testUtils/fakeWebSocket';
@@ -29,19 +30,16 @@ const renewal = vi.hoisted(() => ({
   calls: 0,
   keyFor: [] as (number | undefined)[],
 }));
-vi.mock('../src/lib/renewCredential', () => ({
-  ensureDeviceKey: async (protocol: number | undefined) => {
+beforeEach(() => {
+  vi.spyOn(mobileCredentialPlatform, 'ensureDeviceKey').mockImplementation(async (protocol) => {
     renewal.keyFor.push(protocol);
     return false;
-  },
-  renewCredential: async () => {
+  });
+  vi.spyOn(mobileCredentialPlatform, 'renew').mockImplementation(async () => {
     renewal.calls++;
     if (renewal.next.kind === 'renewed') saveCredential('renewed.b.c');
     return renewal.next;
-  },
-}));
-
-beforeEach(() => {
+  });
   renewal.next = { kind: 'renewed' };
   renewal.calls = 0;
   renewal.keyFor = [];

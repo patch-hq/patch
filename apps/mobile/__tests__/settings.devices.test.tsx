@@ -5,6 +5,7 @@
 // the push-registration count. Plus the Voice devices rows Settings → Voice calls
 // shows, and adding one.
 
+import type { LinkedDevice } from '@patch/client';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { ReactTestRenderer } from 'react-test-renderer';
@@ -27,7 +28,7 @@ import {
   actAsync,
   flush,
 } from './testUtils/render';
-import { api, type LinkedDevice } from '../src/api/rest';
+import { api } from '../src/api/rest';
 import { __getLastAlert, __clearLastAlert, __setColorScheme } from './stubs/react-native';
 import { parsePairingUri } from '@patch/wire';
 import { setRoute } from '../src/config';
@@ -39,7 +40,7 @@ vi.mock('../src/api/rest', () => ({
     settings: vi.fn(),
     revoke: vi.fn(),
     surfacePairStart: vi.fn(),
-    addVoiceDevice: vi.fn(),
+    addDevice: vi.fn(),
     tv: vi.fn().mockResolvedValue({
       bedtimeStart: '22:00',
       bedtimeEnd: '08:00',
@@ -441,7 +442,7 @@ describe('Voice devices', () => {
   it('adds a device: listed at once as Waiting for device, with the address and token to give it', async () => {
     const f = settingsFixture();
     seedSettings({ devices: f.devices.filter((d) => d.surfaceKind !== 'voice-device') });
-    vi.mocked(api.addVoiceDevice).mockResolvedValue({
+    vi.mocked(api.addDevice).mockResolvedValue({
       surfaceId: 'vd9',
       label: 'Kitchen',
       token: 'DEVICE-TOKEN-xyz',
@@ -463,12 +464,12 @@ describe('Voice devices', () => {
     await actAsync(async () =>
       findHost(r.root, byTestId('voice-device-label')).props.onChangeText('Kitchen'),
     );
-    expect(api.addVoiceDevice).not.toHaveBeenCalled();
+    expect(api.addDevice).not.toHaveBeenCalled();
     await actAsync(async () => {
       findHost(r.root, byTestId('voice-device-add-submit')).props.onPress();
       await flush();
     });
-    expect(api.addVoiceDevice).toHaveBeenCalledWith('Kitchen');
+    expect(api.addDevice).toHaveBeenCalledWith('voice-device', 'Kitchen');
     expect(textOf(findHost(r.root, byTestId('voice-device-token')))).toBe('DEVICE-TOKEN-xyz');
     expect(textOf(findHost(r.root, byTestId('voice-device-server')))).toBe('https://patch.example');
     expect(textOf(findHost(r.root, byTestId('voice-device-vd9-state')))).toBe('Waiting for device');
@@ -484,7 +485,7 @@ describe('Voice devices', () => {
     const f = settingsFixture();
     seedSettings({ devices: f.devices });
     setRoute({ kind: 'relay', relay: { url: 'wss://relay.example', channel: 'c' } } as never);
-    vi.mocked(api.addVoiceDevice).mockResolvedValue({
+    vi.mocked(api.addDevice).mockResolvedValue({
       surfaceId: 'vd9',
       label: 'Kitchen',
       token: 'T',

@@ -1,7 +1,7 @@
 // How a host's frames change a chat's row. Pure: the row before, the frame and the time in; the row after out.
 
 import type { ChatStateEvent, WireEvent } from '@patch/wire';
-import type { ChatSummary } from './chat-summary.js';
+import type { ChatSummary } from '@patch/wire';
 
 type Spawned = Extract<WireEvent, { type: 'chat.spawned' }>;
 

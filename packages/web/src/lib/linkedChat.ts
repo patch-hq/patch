@@ -4,8 +4,8 @@
 // puts the draft in front of the user on the new-chat screen, where they read,
 // edit and send its first message.
 
-import { api, ApiError, type LinkedChatDraft } from '../api/rest.js';
-import { useNewChatDraftStore } from '@patch/client';
+import { api, ApiError } from '../api/rest.js';
+import { useNewChatDraftStore, type LinkedChatDraft } from '@patch/client';
 
 /** Where a drafted linked chat opens. */
 export function linkedDraftPath(draftId: string): string {

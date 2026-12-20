@@ -212,10 +212,10 @@ describe('FileEditorTab — export menu (Download .docx/.pdf/.md)', () => {
 
   it('exports to .docx and triggers a real download of the returned bytes', async () => {
     seedChat('c1');
-    const blob = new Blob(['docx-bytes']);
+    const bytes = new TextEncoder().encode('docx-bytes').buffer;
     const exportDoc = vi
       .spyOn(api, 'exportDoc')
-      .mockResolvedValue({ blob, filename: 'notes.docx', warnings: [] });
+      .mockResolvedValue({ bytes, filename: 'notes.docx', warnings: [] });
     const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
 
     renderTab();
@@ -223,14 +223,14 @@ describe('FileEditorTab — export menu (Download .docx/.pdf/.md)', () => {
 
     await waitFor(() => expect(exportDoc).toHaveBeenCalledWith('c1', 'notes.md', 'docx'));
     await waitFor(() => expect(clickSpy).toHaveBeenCalled());
-    expect(URL.createObjectURL).toHaveBeenCalledWith(blob);
+    expect(URL.createObjectURL).toHaveBeenCalledWith(new Blob([bytes]));
   });
 
   it('exports to .pdf', async () => {
     seedChat('c1');
     const exportDoc = vi
       .spyOn(api, 'exportDoc')
-      .mockResolvedValue({ blob: new Blob(['pdf']), filename: 'notes.pdf', warnings: [] });
+      .mockResolvedValue({ bytes: new ArrayBuffer(3), filename: 'notes.pdf', warnings: [] });
     vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
 
     renderTab();
@@ -243,7 +243,7 @@ describe('FileEditorTab — export menu (Download .docx/.pdf/.md)', () => {
     seedChat('c1');
     const exportDoc = vi
       .spyOn(api, 'exportDoc')
-      .mockResolvedValue({ blob: new Blob(['# Notes\n']), filename: 'notes.md', warnings: [] });
+      .mockResolvedValue({ bytes: new ArrayBuffer(8), filename: 'notes.md', warnings: [] });
     vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
 
     renderTab();

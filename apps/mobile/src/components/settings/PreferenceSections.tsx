@@ -15,7 +15,7 @@
 // devices, who is speaking, agents calling you, the instructions, spoken alerts
 // and what voice has used.
 
-import { usePresenceStore } from '@patch/client';
+import { usePresenceStore, type AccountPreferences } from '@patch/client';
 import { pickerIds, pickerLabels, pickerProviders } from '@patch/wire/providerPickers';
 import React from 'react';
 import { SetupLine } from './SetupLine';
@@ -30,7 +30,7 @@ import {
 } from 'react-native';
 import { AudioLines } from 'lucide-react-native';
 import { radii, space, typography, useTheme } from '../../lib/theme';
-import { api, type AccountPreferences } from '../../api/rest';
+import { api } from '../../api/rest';
 import { useAccountKeys } from '../../lib/accountKeys';
 import { useSettingsStore } from '../../stores/settingsStore';
 import {
@@ -312,7 +312,7 @@ function useFinishedStatusLine(): string {
     let live = true;
     const load = (): void => {
       api
-        .managerFinished()
+        .getManagerFinished()
         .then((s) => live && setLine(finishedStatusLine(s)))
         .catch((e: Error) => live && setLine(`Could not read finished chats: ${e.message}`));
     };
@@ -333,7 +333,7 @@ function ManagerSessionRow(): React.ReactElement {
   >(undefined);
   const load = React.useCallback(() => {
     api
-      .getChatSession(SPECIAL_THREAD_IDS.manager)
+      .getChat(SPECIAL_THREAD_IDS.manager)
       .then((r) => setSession(r.session ?? null))
       .catch(() => setSession('error'));
   }, []);

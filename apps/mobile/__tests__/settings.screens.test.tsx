@@ -2,6 +2,7 @@
 // by being added as one and keeping that screen's token; the account's screens
 // are listed, each revocable. And the address the display opens.
 
+import type { LinkedDevice } from '@patch/client';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { ScreensSection } from '../src/components/settings/DevicesSections';
@@ -14,14 +15,14 @@ import {
   actAsync,
   flush,
 } from './testUtils/render';
-import { api, type LinkedDevice } from '../src/api/rest';
+import { api } from '../src/api/rest';
 import { routerMock, __resetRouterMock } from './stubs/expo-router';
 import { setRoute, clearRoute } from '../src/config';
 import { clearScreenToken, getScreenToken, screenUrl } from '../src/lib/screenMode';
 import { seedSettings, settingsFixture } from './testUtils/settingsFixtures';
 
 vi.mock('../src/api/rest', () => ({
-  api: { settings: vi.fn(), revoke: vi.fn(), addScreen: vi.fn() },
+  api: { settings: vi.fn(), revoke: vi.fn(), addDevice: vi.fn() },
 }));
 
 const screenDevice = (over: Partial<LinkedDevice> = {}): LinkedDevice =>
@@ -39,7 +40,7 @@ const screenDevice = (over: Partial<LinkedDevice> = {}): LinkedDevice =>
 beforeEach(() => {
   vi.mocked(api.settings).mockReset().mockResolvedValue(settingsFixture());
   vi.mocked(api.revoke).mockReset().mockResolvedValue({ ok: true });
-  vi.mocked(api.addScreen).mockReset();
+  vi.mocked(api.addDevice).mockReset();
   __resetRouterMock();
   clearScreenToken();
   setRoute({ kind: 'direct', url: 'https://patch.example' });
@@ -59,7 +60,7 @@ describe('Screens', () => {
 
   it('adds this device as a screen, keeps its token and opens the display', async () => {
     seedSettings();
-    vi.mocked(api.addScreen).mockResolvedValue({
+    vi.mocked(api.addDevice).mockResolvedValue({
       surfaceId: 'sc9',
       label: 'Tablet',
       token: 'SCREEN-TOKEN',
@@ -71,14 +72,14 @@ describe('Screens', () => {
       findHost(r.root, byTestId('screen-become')).props.onPress();
       await flush();
     });
-    expect(api.addScreen).toHaveBeenCalledWith('Tablet');
+    expect(api.addDevice).toHaveBeenCalledWith('screen', 'Tablet');
     expect(getScreenToken()).toBe('SCREEN-TOKEN');
     expect(routerMock.replace).toHaveBeenCalledWith('/screen');
   });
 
   it('a refusal is shown and nothing is kept', async () => {
     seedSettings();
-    vi.mocked(api.addScreen).mockRejectedValue(new Error('HTTP 500'));
+    vi.mocked(api.addDevice).mockRejectedValue(new Error('HTTP 500'));
     const r = renderRN(<ScreensSection />);
     await actAsync(() => findHost(r.root, byTestId('screen-name')).props.onChangeText('Tablet'));
     await actAsync(async () => {

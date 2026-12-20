@@ -1,7 +1,7 @@
 // Which chats moved between sections (archived, hidden, snoozed, deleted, in or out of a job): every row the
 // server makes is compared with the one it replaces, so no writer can forget to say so.
 
-import type { ChatSummary } from './chat-summary.js';
+import type { ChatSummary } from '@patch/wire';
 import { isSnoozedAt } from './roster.js';
 
 /** The place a chat is kept out of the main list: absent for a plain active chat. */

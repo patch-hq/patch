@@ -94,13 +94,13 @@ beforeEach(() => {
   useUiStore.setState({ errors: [] });
   uploadSpy
     .mockReset()
-    .mockImplementation((chatId: string, f: { name: string; mimeType: string }) =>
+    .mockImplementation((chatId: string, f: { name: string; source: { mimeType: string } }) =>
       Promise.resolve({
         ok: true,
         ref: {
           id: `srv-${f.name}`,
           name: f.name,
-          mimeType: f.mimeType,
+          mimeType: f.source.mimeType,
           kind: 'image',
           url: `/api/chats/${chatId}/attachment/srv-${f.name}`,
         },

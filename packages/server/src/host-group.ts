@@ -10,7 +10,7 @@ import {
   type AwayHost,
   type ChatStatusFacts,
 } from './chat-status.js';
-import type { ChatSummary } from './chat-summary.js';
+import type { ChatSummary } from '@patch/wire';
 import type { Roster } from './roster.js';
 
 /** A chat used within this long before its host went away reads the outage; an older one is left as it is. */

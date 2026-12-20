@@ -4,11 +4,12 @@
 // was dropped. It now belongs to lib/padDictation, with the pane only binding
 // the frame it currently has.
 
+import type { PadView } from '@patch/wire';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, waitFor, act } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { api, type PadView } from '../api/rest.js';
+import { api } from '../api/rest.js';
 import { PadPane } from '../components/PadPane.js';
 import * as recorder from '../lib/voiceRecorder.js';
 import * as previews from '../lib/dictationPreview.js';
@@ -178,7 +179,7 @@ describe('a Pad dictation', () => {
       ),
     );
     expect(tx).toHaveBeenCalledTimes(2);
-    expect(tx).toHaveBeenNthCalledWith(2, clip);
+    expect(tx).toHaveBeenNthCalledWith(2, { name: 'voice.wav', source: clip });
     expect(session()).toBeNull();
   });
 

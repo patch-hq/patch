@@ -1,6 +1,7 @@
 // One provider key on Settings → Connected services: its status line and Add / Replace /
 // Revoke. The key goes in a write-only field and is never shown back.
 
+import type { SharedState } from '@patch/client';
 import type { JSX } from 'react';
 import { useState } from 'react';
 import {
@@ -11,7 +12,7 @@ import {
   type ProviderKeyId,
   type SharedSecretsSummary,
 } from '@patch/wire';
-import { api, type SharedState } from '../../api/rest.js';
+import { api } from '../../api/rest.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { writeShared } from './sharedWrite.js';
 import { WorkspaceForm } from './WorkspaceForm.js';

@@ -2,7 +2,7 @@
 // bounds on how deep either goes (spec/04 § Chat query).
 import { describe, expect, it } from 'vitest';
 import type { ChatQuery } from '@patch/wire';
-import type { ChatSummary } from '../src/chat-summary.js';
+import type { ChatSummary } from '@patch/wire';
 import { QUERY_DEPTH, runQuery, type QueryDeps } from '../src/chat-query-run.js';
 import { queryRig as rig } from './helpers/query-rig.js';
 import { chatRow } from './helpers/roster-rows.js';

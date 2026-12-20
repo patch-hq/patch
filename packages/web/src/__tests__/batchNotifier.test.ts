@@ -2,8 +2,8 @@
 // (spec/09 § Batch check-in); this is just `showBatch()` (the "take me there"
 // both the sidebar and a clicked notification use) and the polling watcher.
 
+import type { BatchResponse } from '@patch/client';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import type { BatchResponse } from '../api/rest.js';
 
 const getBatch = vi.fn<() => Promise<BatchResponse>>();
 

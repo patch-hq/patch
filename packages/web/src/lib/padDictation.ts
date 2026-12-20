@@ -131,7 +131,7 @@ async function read(a: Active): Promise<void> {
       text = (await a.preview.finish()).trim();
     } else {
       if (!a.clip) throw new Error('nothing was recorded');
-      text = (await api.voiceTranscribe(a.clip)).transcript.trim();
+      text = (await api.voiceTranscribe({ name: 'voice.wav', source: a.clip })).transcript.trim();
     }
     if (a.cancelled) return;
     if (!text) {

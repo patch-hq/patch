@@ -9,6 +9,7 @@
 // by whoever asked, rather than a made-up set of preferences being presented as
 // the account's.
 
+import type { AccountPreferences, SharedState } from '@patch/client';
 import { create } from 'zustand';
 import {
   DEFAULT_SHARED_SETTINGS,
@@ -20,7 +21,7 @@ import {
   whenReached,
 } from '@patch/wire';
 import { setAutoUpdateHosts } from '../lib/autoUpdatePref.js';
-import { api, type AccountPreferences, type SharedState } from '../api/rest.js';
+import { api } from '../api/rest.js';
 
 /** What the server uses when the account has never set anything. */
 export const DEFAULT_PREFERENCES: AccountPreferences = DEFAULT_SHARED_SETTINGS;

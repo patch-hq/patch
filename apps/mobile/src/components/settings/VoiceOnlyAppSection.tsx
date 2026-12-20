@@ -5,10 +5,11 @@
 // `patch-voice://pair` link. When Patch Voice is not installed, it says so and
 // offers the APK from the server's latest release.
 
+import type { LinkedDevice } from '@patch/client';
 import React from 'react';
 import { Alert, Linking } from 'react-native';
 import { encodePairingUri } from '@patch/wire';
-import { api, type LinkedDevice } from '../../api/rest';
+import { api } from '../../api/rest';
 import { apiUrl, getRoute } from '../../config';
 import { buildVoicePairLink } from '../../lib/voiceLink';
 import { useSettingsStore } from '../../stores/settingsStore';

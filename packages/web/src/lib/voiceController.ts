@@ -207,7 +207,11 @@ export async function sendVoiceNote(): Promise<void> {
     // `text` is the turn the server actually injected — the typed prefix plus
     // the transcript. Echoing THAT (not the bare transcript) is what lets the
     // persisted `[voice • web]` copy reconcile by content instead of duplicating.
-    const { text } = await api.voiceNote(chatId, clip, note.prefix);
+    const { text } = await api.voiceNote(
+      chatId,
+      { name: 'voice-note.wav', source: clip },
+      note.prefix,
+    );
     // Fill (or, for an empty transcript, drop) the live bubble in place. Keeps
     // the localId so the persisted `[voice • web]` copy reconciles by content on
     // replay instead of duplicating; the upload returned 200 (turn delivered),

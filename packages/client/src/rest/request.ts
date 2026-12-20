@@ -1,0 +1,173 @@
+// The one REST request layer. A non-2xx answer is thrown as an ApiError; nothing is swallowed.
+// A call whose credential ran out renews it once and asks again; a server migrating its records
+// is waited out. A request that got no answer at all is the caller's to wait for (`whenReached`).
+
+import {
+  SESSION_EXPIRED,
+  isExpiredAnswer,
+  migrationRetryMs,
+  readMigrating,
+  sendRenewing,
+} from '@patch/wire';
+import {
+  credentialPlatform,
+  platform,
+  restPlatform,
+  type RequestBody,
+  type UploadPart,
+} from '../platform.js';
+import { useMigrationStore } from '../stores/migrationStore.js';
+
+export class ApiError extends Error {
+  override readonly name = 'ApiError';
+  readonly status: number;
+  readonly body: unknown;
+  /** The `Retry-After` header, when the server sent one. */
+  readonly retryAfter: string | null;
+  constructor(status: number, message: string, body: unknown, retryAfter: string | null = null) {
+    super(message);
+    this.status = status;
+    this.body = body;
+    this.retryAfter = retryAfter;
+  }
+  /** The server's error code, the part of the message that is safe to match on. */
+  get code(): string {
+    return errorFields(this.body, this.status).code;
+  }
+  /** The server's own sentence, when it sent one. */
+  get detail(): string | null {
+    return errorFields(this.body, this.status).detail;
+  }
+}
+
+/** The host a request needed is offline — a state to show calmly, not a failure to report. */
+export function isHostOffline(err: unknown): boolean {
+  return (
+    err instanceof ApiError &&
+    typeof err.body === 'object' &&
+    err.body !== null &&
+    (err.body as Record<string, unknown>)['error'] === 'host_offline'
+  );
+}
+
+export interface RequestOptions {
+  method?: string;
+  /** Sent as JSON. */
+  body?: unknown;
+  /** Sent as multipart/form-data. */
+  form?: { fields?: Record<string, string>; parts: UploadPart[] };
+  signal?: AbortSignal;
+  /** The answer is read as it arrives. */
+  stream?: boolean;
+}
+
+/** The message for a non-2xx body: the code, with the host's detail when it sent one. */
+function errorFields(parsed: unknown, status: number): { code: string; detail: string | null } {
+  const obj = parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : null;
+  const code = obj && 'error' in obj ? String(obj['error']) : `HTTP ${status}`;
+  const detail = obj && typeof obj['message'] === 'string' ? obj['message'] : null;
+  return { code, detail };
+}
+
+function errorMessageFrom(parsed: unknown, status: number): string {
+  const { code, detail } = errorFields(parsed, status);
+  // These carry the host's own complete sentence.
+  if (
+    (code === 'voice_key_missing' || code === 'manager_home' || code === 'manager_folder') &&
+    detail
+  ) {
+    return detail;
+  }
+  return detail ? `${code}: ${detail}` : code;
+}
+
+/** What the body says: parsed JSON, else its text, else null when empty. */
+async function readBody(res: Response): Promise<unknown> {
+  const text = await res.text();
+  if (text.length === 0) return null;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return text;
+  }
+}
+
+async function attempt(path: string, init: RequestOptions): Promise<Response> {
+  const headers = new Headers();
+  const credential = credentialPlatform().load();
+  if (credential) headers.set('authorization', `Bearer ${credential}`);
+  let body: RequestBody | null = null;
+  if (init.form) {
+    const made = await restPlatform().multipart(init.form.fields ?? {}, init.form.parts);
+    for (const [name, value] of Object.entries(made.headers)) headers.set(name, value);
+    body = made.body;
+  } else if (init.body !== undefined) {
+    headers.set('content-type', 'application/json');
+    body = JSON.stringify(init.body);
+  }
+  const send = init.stream ? restPlatform().streamFetch : fetch;
+  const res = await send(platform().serverUrl(path), {
+    method: init.method ?? 'GET',
+    headers,
+    body,
+    ...(init.signal ? { signal: init.signal } : {}),
+  });
+  if (res.ok) return res;
+  const parsed = await readBody(res);
+  throw new ApiError(
+    res.status,
+    errorMessageFrom(parsed, res.status),
+    parsed,
+    res.headers.get('retry-after'),
+  );
+}
+
+/** A server migrating its records answers everything `503 migrating`; the request waits as told and goes again. */
+async function waitingOutMigration<T>(run: () => Promise<T>): Promise<T> {
+  for (;;) {
+    try {
+      const out = await run();
+      if (useMigrationStore.getState().status !== null) useMigrationStore.getState().set(null);
+      return out;
+    } catch (e) {
+      const status = e instanceof ApiError && e.status === 503 ? readMigrating(e.body) : undefined;
+      if (!(e instanceof ApiError) || !status) throw e;
+      useMigrationStore.getState().set(status);
+      await new Promise((r) => setTimeout(r, migrationRetryMs(e.retryAfter)));
+    }
+  }
+}
+
+/**
+ * The credential ran out (spec/10 § Renewal): renew it once, the renewal the socket also uses,
+ * and ask again. A renewal the server refuses signs out like any refusal. A 401 otherwise signs
+ * nothing out: only the socket's verdict does, since a REST 401 cannot tell a revoked credential
+ * from an expired one on a server too old to name it.
+ */
+function renewing<T>(run: () => Promise<T>): Promise<T> {
+  const credential = credentialPlatform();
+  return sendRenewing<T>({
+    loadCredential: credential.load,
+    send: run,
+    isExpired: (e) => e instanceof ApiError && isExpiredAnswer(e.status, e.message),
+    renew: credential.renew,
+    renewalFailed: (outcome) => {
+      if (outcome.kind === 'refused') credential.refused(SESSION_EXPIRED, { neverLinked: false });
+    },
+  });
+}
+
+/** The answer, its body unread, for a caller that wants bytes or a stream. */
+export function requestResponse(path: string, init: RequestOptions = {}): Promise<Response> {
+  return renewing(() => waitingOutMigration(() => attempt(path, init)));
+}
+
+/** The answer's body, parsed as JSON (or the text it is). */
+export async function request<T>(path: string, init: RequestOptions = {}): Promise<T> {
+  return (await readBody(await requestResponse(path, init))) as T;
+}
+
+/** As `request`, but an expired credential is not renewed: for the call that renews it. */
+export async function requestUnrenewed<T>(path: string, init: RequestOptions = {}): Promise<T> {
+  return (await readBody(await waitingOutMigration(() => attempt(path, init)))) as T;
+}

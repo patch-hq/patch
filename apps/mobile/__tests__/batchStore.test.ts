@@ -2,9 +2,9 @@
 // store is a thin poll of GET /api/batch plus the local "start picker open"
 // flag (`mode`).
 
+import type { BatchResponse } from '@patch/client';
 import { describe, it, expect, beforeEach } from 'vitest';
 import { vi } from 'vitest';
-import type { BatchResponse } from '../src/api/rest';
 import { __clearAllMmkv } from './stubs/mmkv';
 
 const { getBatch, startBatch, removeBatchMember, checkInBatchNow, markBatchOpened } = vi.hoisted(

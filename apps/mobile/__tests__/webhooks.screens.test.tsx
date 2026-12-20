@@ -34,8 +34,8 @@ vi.mock('../src/api/rest', () => ({
     listWebhookSubscriptions: vi.fn(),
     webhookRequests: vi.fn(),
     webhookRequest: vi.fn(),
-    rotateWebhookSecret: vi.fn(),
-    endPreviousWebhookSecret: vi.fn(),
+    rotateSecret: vi.fn(),
+    endPreviousSecret: vi.fn(),
     answerWebhookSubscription: vi.fn(),
   },
 }));
@@ -217,10 +217,13 @@ describe('RequestsTab', () => {
     await actAsync(async () => {
       await vi.advanceTimersByTimeAsync(400);
     });
-    expect(api.webhookRequests).toHaveBeenCalledWith('a1', {
-      limit: 20,
-      filter: 'payload.app = "Royal Mail"',
-    });
+    expect(api.webhookRequests).toHaveBeenCalledWith(
+      { address: 'a1' },
+      {
+        limit: 20,
+        filter: 'payload.app = "Royal Mail"',
+      },
+    );
     expect(textOf(findHost(r.root, byTestId('wh-filter-count')))).toBe('1 of 1,234');
     findHost(r.root, byTestId('wh-filter')).props.onChangeText('');
     await actAsync(async () => {
@@ -279,21 +282,21 @@ describe('SettingsTab', () => {
   });
 
   it('rotates the secret, keeping the old one for the chosen time', async () => {
-    vi.mocked(api.rotateWebhookSecret).mockResolvedValue({} as never);
+    vi.mocked(api.rotateSecret).mockResolvedValue({} as never);
     const onChanged = vi.fn();
     const r = renderRN(<SettingsTab address={addresses[0] as never} onChanged={onChanged} />);
     await actAsync(() => findHost(r.root, byTestId('wh-rotate')).props.onPress());
     await actAsync(() => findHost(r.root, byTestId('wh-rotate-keep-7d')).props.onPress());
     await actAsync(() => findHost(r.root, byTestId('wh-rotate-go')).props.onPress());
     await flush();
-    expect(api.rotateWebhookSecret).toHaveBeenCalledWith('a1', '7d');
+    expect(api.rotateSecret).toHaveBeenCalledWith('a1', '7d');
     expect(onChanged).toHaveBeenCalled();
     expect(findAllHost(r.root, byTestId('wh-rotate-panel'))).toHaveLength(0);
     expect(textOf(findHost(r.root, byTestId('wh-secret')))).toBe('sekret');
   });
 
   it('can cancel a rotation, and says when one fails', async () => {
-    vi.mocked(api.rotateWebhookSecret).mockRejectedValue(new Error('refused'));
+    vi.mocked(api.rotateSecret).mockRejectedValue(new Error('refused'));
     const r = renderRN(<SettingsTab address={addresses[0] as never} onChanged={() => {}} />);
     await actAsync(() => findHost(r.root, byTestId('wh-rotate')).props.onPress());
     await actAsync(() => findHost(r.root, byTestId('wh-rotate-cancel')).props.onPress());
@@ -305,12 +308,12 @@ describe('SettingsTab', () => {
   });
 
   it('ends the previous secret, and shows no secret for a webhook with no check', async () => {
-    vi.mocked(api.endPreviousWebhookSecret).mockResolvedValue({});
+    vi.mocked(api.endPreviousSecret).mockResolvedValue({});
     const withOld = address('a1', 'Phone', [], { previousSecret: { secret: 'old', until: 2e12 } });
     const r = renderRN(<SettingsTab address={withOld as never} onChanged={() => {}} />);
     expect(findAllHost(r.root, byTestId('wh-old-secret'))).toHaveLength(1);
     await actAsync(() => findHost(r.root, byTestId('wh-end-old')).props.onPress());
-    expect(api.endPreviousWebhookSecret).toHaveBeenCalledWith('a1');
+    expect(api.endPreviousSecret).toHaveBeenCalledWith('a1');
     const open = address('a3', 'Open', [], { check: { type: 'none' } });
     const r2 = renderRN(<SettingsTab address={open as never} onChanged={() => {}} />);
     expect(findAllHost(r2.root, byTestId('wh-secret'))).toHaveLength(0);
@@ -412,7 +415,7 @@ describe('the webhook screen', () => {
 
   it('re-reads the webhook after the secret is rotated', async () => {
     __setLocalSearchParams({ id: 'a1' });
-    vi.mocked(api.rotateWebhookSecret).mockResolvedValue({} as never);
+    vi.mocked(api.rotateSecret).mockResolvedValue({} as never);
     vi.mocked(api.webhookRequests).mockResolvedValue({ requests: [], total: 0 } as never);
     const r = renderRN(<WebhookScreen />);
     await flush();

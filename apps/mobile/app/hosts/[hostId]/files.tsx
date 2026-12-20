@@ -9,13 +9,13 @@
 // screen lists the host user's home and learns its absolute path from the
 // answer. NO FALLBACK: a listing that fails says so in place of the list.
 
-import { usePresenceStore, hostNameOf } from '@patch/client';
+import { usePresenceStore, hostNameOf, type HostFileEntry } from '@patch/client';
 import React from 'react';
 import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { CornerLeftUp, File, Folder, SquareTerminal } from 'lucide-react-native';
 import { folderName } from '@patch/wire';
-import { api, type HostFileEntry } from '../../../src/api/rest';
+import { api } from '../../../src/api/rest';
 import { HostToolHeader } from '../../../src/components/HostToolHeader';
 import { PlacesChips } from '../../../src/components/HostPlaces';
 import { EmptyState } from '../../../src/components/EmptyState';

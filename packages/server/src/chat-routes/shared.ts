@@ -1,5 +1,5 @@
 import type { FastifyReply } from 'fastify';
-import type { ChatSummary } from '../chat-summary.js';
+import type { ChatSummary } from '@patch/wire';
 import { unknownChatReply } from '../unknown-chat.js';
 import type { ChatRoutesDeps } from './index.js';
 

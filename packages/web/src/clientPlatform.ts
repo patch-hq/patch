@@ -10,6 +10,7 @@ import { webOutboxPlatform } from './lib/outbox.js';
 import { webDraftsPlatform } from './stores/composerAttachmentStore.js';
 import { getActiveWs } from './api/ws.js';
 import { refreshArtifact } from './lib/artifactRefresh.js';
+import { webCredentialPlatform, webRestPlatform } from './lib/restPlatform.js';
 import { webChatPersistence } from './lib/chatPersistence.js';
 import { serverUrl } from './lib/serverOrigin.js';
 import { visibleChatIds } from './model/select.js';
@@ -32,6 +33,8 @@ configureClient({
     ok: (message) => useUiStore.getState().pushOk(message),
   },
   serverUrl,
+  credential: webCredentialPlatform,
+  rest: webRestPlatform,
   chats: {
     persistence: webChatPersistence,
     isShown: (chatId) => visibleChatIds(useLayoutStore.getState()).includes(chatId),

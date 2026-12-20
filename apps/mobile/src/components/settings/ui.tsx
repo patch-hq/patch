@@ -4,11 +4,11 @@
 // control on the right. Every page composes these so a control reads the same
 // wherever it appears — one button shape, one row, one field, one error line.
 
+import type { SettingsResponse } from '@patch/client';
 import React from 'react';
 import { ActivityIndicator, Pressable, Switch, Text, TextInput, View } from 'react-native';
 import { fonts, radii, space, textMin, typography, useTheme } from '../../lib/theme';
 import { useSettingsStore } from '../../stores/settingsStore';
-import type { SettingsResponse } from '../../api/rest';
 import { Separator, separated } from '../ui/Group';
 import { Row } from '../ui/Row';
 

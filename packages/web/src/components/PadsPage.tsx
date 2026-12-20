@@ -7,14 +7,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { JSX } from 'react';
 import { Layers, Plus } from 'lucide-react';
-import type { PadView } from '../api/rest.js';
 import { startPadsPolling, usePadsStore } from '../stores/padsStore.js';
 import { useChatRows } from '@patch/client';
 import { deriveChatTitle } from '../lib/chatTitle.js';
 import { relativeTime } from '../lib/relativeTime.js';
 import { openRef } from '../lib/open.js';
 import { OpenableButton } from './OpenableLink.js';
-import { count } from '@patch/wire';
+import { count, type PadView } from '@patch/wire';
 import { serverUrl } from '../lib/serverOrigin.js';
 
 export function PadBadge({ pad }: { pad: PadView }): JSX.Element | null {

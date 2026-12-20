@@ -1,5 +1,6 @@
 // The phone's draft attachments: the shared store over picked files, previewed from their uri and uploaded through the REST api.
 
+import { attachmentFile } from '../lib/attachmentFile';
 import {
   configureDrafts,
   createAttachmentStore,
@@ -33,8 +34,8 @@ const files: AttachmentFiles<PhoneFile> = {
   upload: async (target, file) => {
     const up = file.mimeType.startsWith('image/') ? await downscaleImage(file) : file;
     return target.kind === 'chat'
-      ? api.uploadAttachment(target.chatId, up)
-      : api.uploadNewChatDraftAttachment(target.draftId, up);
+      ? api.uploadAttachment(target.chatId, attachmentFile(up))
+      : api.uploadNewChatDraftAttachment(target.draftId, attachmentFile(up));
   },
   remove: (target, id) =>
     target.kind === 'chat'

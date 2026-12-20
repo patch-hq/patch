@@ -281,7 +281,11 @@ describe('voiceController', () => {
     // `note.transcript` (still empty) and the message never appeared.
     await sendVoiceNote();
     expect(recStopSpy).toHaveBeenCalledOnce();
-    expect(voiceNoteSpy).toHaveBeenCalledWith('c1', expect.any(Blob), '');
+    expect(voiceNoteSpy).toHaveBeenCalledWith(
+      'c1',
+      { name: 'voice-note.wav', source: expect.any(Blob) },
+      '',
+    );
     const tl = useChatStore.getState().timelines['c1'] ?? [];
     const echoed = tl.find((e) => e.role === 'user' && e.content === 'buy oat milk');
     expect(echoed).toBeDefined();

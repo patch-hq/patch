@@ -2,7 +2,7 @@
 // by key. A query with text first asks the search which chats it finds, at most QUERY_DEPTH of them, and the
 // roster then selects and orders among those. Nothing is held between calls.
 import { CHAT_SEARCH_MAX_LIMIT, type ChatQuery } from '@patch/wire';
-import type { ChatSummary } from './chat-summary.js';
+import type { ChatSummary } from '@patch/wire';
 import { decodeCursor, encodeCursor } from './chat-query-cursor.js';
 import { compareKeys, cursorOf, InvalidCursor, keyOfCursor, type SearchHit } from './search.js';
 import type { Store } from './store.js';

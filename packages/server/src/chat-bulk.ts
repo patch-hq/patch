@@ -11,7 +11,7 @@ import {
   type BulkTarget,
   type BulkTotalMismatch,
 } from '@patch/wire';
-import type { ChatSummary } from './chat-summary.js';
+import type { ChatSummary } from '@patch/wire';
 import {
   archiveChat,
   deleteChat,

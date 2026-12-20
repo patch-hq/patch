@@ -3,6 +3,7 @@
 // credential, and reads a 403 as final and anything else as "try again".
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { api, ApiError } from '@patch/client';
 import * as ed from '@noble/ed25519';
 import { deviceKeyProofMessage, RENEWAL_PROTOCOL, renewalProofMessage } from '@patch/wire';
 import { clearCredential, loadCredential, saveCredential, store } from '../src/lib/credential';
@@ -13,22 +14,15 @@ const server = vi.hoisted(() => ({
   answer: null as null | ((body: { credential: string; at: number; signature: string }) => unknown),
   bind: null as null | ((body: { publicKey: string; at: number; signature: string }) => unknown),
 }));
-vi.mock('../src/api/rest', async (orig) => {
-  const real = await orig<typeof import('../src/api/rest')>();
-  return {
-    ...real,
-    api: {
-      renewCredential: async (body: { credential: string; at: number; signature: string }) =>
-        server.answer!(body),
-      registerDeviceKey: async (body: { publicKey: string; at: number; signature: string }) =>
-        server.bind!(body),
-    },
-  };
-});
-
 const NOW = 1_800_000_000_000;
 
 beforeEach(() => {
+  vi.spyOn(api, 'renewCredential').mockImplementation(
+    async (body) => server.answer!(body) as never,
+  );
+  vi.spyOn(api, 'registerDeviceKey').mockImplementation(
+    async (body) => server.bind!(body) as never,
+  );
   clearCredential();
   store().remove('patch.devicePrivateKey.v1');
 });
@@ -56,7 +50,6 @@ describe('renewCredential', () => {
   });
 
   it('reads a 403 as final and keeps nothing new', async () => {
-    const { ApiError } = await import('../src/api/rest');
     getOrCreateDeviceKeypair();
     saveCredential('old.jwt.sig');
     server.answer = () => {
@@ -69,7 +62,6 @@ describe('renewCredential', () => {
   // A server too old to renew is known from auth.expired before asking, so a
   // 404 here is a fault: said, and tried again, never a sign-out.
   it('reads a 404 as a failure to try again, not a sign-out', async () => {
-    const { ApiError } = await import('../src/api/rest');
     getOrCreateDeviceKeypair();
     saveCredential('old.jwt.sig');
     server.answer = () => {
@@ -80,7 +72,6 @@ describe('renewCredential', () => {
   });
 
   it('reads no answer or a server failure as "try again"', async () => {
-    const { ApiError } = await import('../src/api/rest');
     getOrCreateDeviceKeypair();
     saveCredential('old.jwt.sig');
     server.answer = () => {

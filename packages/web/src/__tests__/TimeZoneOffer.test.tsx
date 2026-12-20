@@ -2,6 +2,7 @@
 // first surface sets it, a device somewhere else offers to switch, and "Not
 // now" holds for that zone until the device moves to another.
 
+import type { AccountPreferences } from '@patch/client';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
 
@@ -15,7 +16,7 @@ import { TimeZoneOffer } from '../components/TimeZoneOffer.js';
 import { AccountPage } from '../routes/settings/AccountPage.js';
 import { SettingsFrame } from './helpers/settingsFrame.js';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { api, type AccountPreferences } from '../api/rest.js';
+import { api } from '../api/rest.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { sharedState } from './sharedHelpers.js';
 
