@@ -9,8 +9,8 @@ import {
   loadLastNewChat,
   useChatRows,
   usePresenceStore,
+  useNewChatDraftStore,
 } from '@patch/client';
-import { useDraftStore } from '../../stores/draftStore.js';
 
 // How many projects the Project row offers as chips (spec/14 §8): the head of
 // the picker's own list, in its fixed order, so the row never reshuffles.
@@ -27,9 +27,9 @@ interface FolderChoiceInput {
  * offer. A folder is a path on ONE host's disk, so the pair moves together.
  */
 export function useFolderChoice({ draftId, folderParam }: FolderChoiceInput) {
-  const updateDraft = useDraftStore((s) => s.update);
-  const draftFolder = useDraftStore((s) => s.drafts[draftId]?.folder) ?? '';
-  const draftHostId = useDraftStore((s) => s.drafts[draftId]?.hostId);
+  const updateDraft = useNewChatDraftStore((s) => s.update);
+  const draftFolder = useNewChatDraftStore((s) => s.drafts[draftId]?.folder) ?? '';
+  const draftHostId = useNewChatDraftStore((s) => s.drafts[draftId]?.hostId);
   const chats = useChatRows();
   const [lastNewChat] = useState(loadLastNewChat);
 

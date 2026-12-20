@@ -23,3 +23,4 @@ export * from './call/callRecords.js';
 export * from './events/tasks.js';
 export * from './events/browser.js';
 export * from './events/viewPosition.js';
+export * from './drafts/index.js';

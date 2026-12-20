@@ -14,7 +14,7 @@ import {
   actAsync,
   flushMicrotasks,
 } from './testUtils/render';
-import { useChatStore, usePresenceStore } from '@patch/client';
+import { useChatStore, usePresenceStore, useComposerDraftStore } from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
 import { captureSends } from './testUtils/outbox';
 import { __clearAllMmkv } from './stubs/mmkv';
@@ -31,7 +31,6 @@ const wsSend = vi.fn();
 const ws = { send: wsSend, safeSend: vi.fn(), requestHistory: vi.fn() };
 vi.mock('../src/api/ws', () => ({ getWs: () => ws }));
 
-import { useComposerDraftStore } from '../src/lib/composerDraft';
 import { Composer } from '../src/components/Composer';
 import { toastText } from './helpers/errorTitle';
 

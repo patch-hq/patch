@@ -167,11 +167,13 @@ describe('Composer — image paste', () => {
     // so `downscaleImage` re-encoded it to JPEG before upload.
     expect(attachments()).toEqual([
       expect.objectContaining({
-        uri: 'file:///cache/pasted-in/1-1-Screenshot.png',
+        file: expect.objectContaining({
+          uri: 'file:///cache/pasted-in/1-1-Screenshot.png',
+          width: 1080,
+          height: 2400,
+        }),
         mimeType: 'image/jpeg',
         kind: 'image',
-        width: 1080,
-        height: 2400,
         status: 'uploaded',
       }),
     ]);

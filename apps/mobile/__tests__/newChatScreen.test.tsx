@@ -36,6 +36,7 @@ import {
   useChatStore,
   usePresenceStore,
   useTasksStore,
+  useNewChatDraftStore,
   type ChatRow,
   type HostPresence,
 } from '@patch/client';
@@ -47,7 +48,6 @@ import { captureSends } from './testUtils/outbox';
 import { resetOutbox } from './testUtils/outbox';
 import { startCall, startVoiceCall } from '../src/lib/voiceCall';
 import { startVideoCall } from '../src/lib/callVideo';
-import { useNewChatDraftStore } from '../src/stores/newChatDraftStore';
 import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import { routerMock, __resetRouterMock, __setLocalSearchParams } from './stubs/expo-router';
 import { __clearAllMmkv } from './stubs/mmkv';

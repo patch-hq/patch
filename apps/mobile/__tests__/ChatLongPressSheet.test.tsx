@@ -26,6 +26,7 @@ import { lightColors as colors, darkColors, space } from '../src/lib/theme';
 import { __setSafeAreaInsets } from './stubs/safe-area-context';
 import { __setColorScheme } from './stubs/react-native';
 import { type ChatRow, useChatStore } from '@patch/client';
+import '../src/lib/outbox';
 import { useUiStore } from '../src/stores/uiStore';
 import { useSnoozeSheetStore } from '../src/components/SnoozeSheet';
 

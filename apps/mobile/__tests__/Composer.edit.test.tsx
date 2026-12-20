@@ -17,9 +17,8 @@ import {
 } from './testUtils/render';
 import { __clearAllMmkv } from './stubs/mmkv';
 import { useVoiceStore } from '../src/stores/voiceStore';
-import { useChatStore, usePresenceStore } from '@patch/client';
+import { useChatStore, usePresenceStore, useComposerDraftStore } from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
-import { useComposerDraftStore } from '../src/lib/composerDraft';
 import { captureSends } from './testUtils/outbox';
 
 const { skillsSpy } = vi.hoisted(() => ({ skillsSpy: vi.fn() }));

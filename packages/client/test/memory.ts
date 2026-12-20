@@ -1,6 +1,8 @@
 import type { ChatPlatform, PersistedTranscript } from '../src/chat/persistence.js';
 import type { ChatRow } from '../src/chat/row.js';
 import type { WireEvent } from '@patch/wire';
+import { NOT_CONNECTED_MESSAGE } from '../src/connection/connection.js';
+import { createAttachmentStore, type AttachmentFiles } from '../src/drafts/attachmentStore.js';
 import { configureClient, type PlatformAdapter } from '../src/platform.js';
 
 const values = new Map<string, string>();
@@ -78,6 +80,55 @@ export const wire = {
   },
 };
 
+export interface TestFile {
+  name: string;
+  mimeType: string;
+}
+
+/** What the test surface does with draft files: every call is answered at once, and a test replaces one to hold or fail it. */
+export const draftFiles = {
+  released: [] as string[],
+  upload: (async (_target, file) => ({
+    ref: {
+      id: `srv-${file.name}`,
+      name: file.name,
+      kind: 'file',
+      mimeType: file.mimeType,
+      url: `/u/${file.name}`,
+    },
+  })) as AttachmentFiles<TestFile>['upload'],
+  remove: (async () => undefined) as AttachmentFiles<TestFile>['remove'],
+  detach: (async () => undefined) as AttachmentFiles<TestFile>['detach'],
+  reset(): void {
+    draftFiles.released = [];
+    draftFiles.upload = (async (_target, file) => ({
+      ref: {
+        id: `srv-${file.name}`,
+        name: file.name,
+        kind: 'file',
+        mimeType: file.mimeType,
+        url: `/u/${file.name}`,
+      },
+    })) as AttachmentFiles<TestFile>['upload'];
+    draftFiles.remove = async () => undefined;
+    draftFiles.detach = async () => undefined;
+  },
+};
+
+export const attachments = createAttachmentStore<TestFile>({
+  describe: (file) => ({
+    ...file,
+    ...(file.mimeType.startsWith('image/') ? { preview: `blob:${file.name}` } : {}),
+  }),
+  releasePreview: (url) => void draftFiles.released.push(url),
+  upload: (target, file) => draftFiles.upload(target, file),
+  remove: (target, id) => draftFiles.remove(target, id),
+  detach: (chatId, ids) => draftFiles.detach(chatId, ids),
+});
+
+/** The new-chat drafts a dictation is speaking into. */
+export const dictating = new Set<string>();
+
 /** The toasts the test surface has drawn. */
 export const toasts = {
   errors: [] as Array<{ title: unknown; opts?: { detail?: string | Error; retry?: () => void } }>,
@@ -97,7 +148,7 @@ export const platformBase: PlatformAdapter = {
   },
   delivery: {
     send: (event) => {
-      if (wire.down) throw new Error('not connected to the server');
+      if (wire.down) throw new Error(NOT_CONNECTED_MESSAGE);
       wire.sent.push(event);
     },
     outbox: {
@@ -113,6 +164,7 @@ export const platformBase: PlatformAdapter = {
         entry.files.map((f) => ({ name: f.name, kind: f.kind, uri: f.source ?? '' })),
     },
   },
+  drafts: { attachments: attachments.useComposerAttachmentStore, holds: (id) => dictating.has(id) },
   toast: {
     error: (title, opts) => void toasts.errors.push({ title, ...(opts ? { opts } : {}) }),
     ok: (message) => void toasts.oks.push(message),

@@ -4,8 +4,8 @@
 import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
 import { splitThread } from '../lib/composerQuotes.js';
 import { withQuotedSelection, quoteSelectionIntoComposer } from '../lib/quoteSelection.js';
-import { useComposerDraftStore } from '../stores/composerDraftStore.js';
 import { setActiveWs } from '../api/ws.js';
+import { useComposerDraftStore } from '@patch/client';
 
 describe('withQuotedSelection', () => {
   it('quotes each line of the selection with "> "', () => {

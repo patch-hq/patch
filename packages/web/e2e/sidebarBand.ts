@@ -39,7 +39,7 @@ export const SHORT_ROSTER = [
 export async function seedDrafts(page: Page): Promise<void> {
   await page.addInitScript(() => {
     window.localStorage.setItem(
-      'patch.drafts.v1',
+      'patch.newChatDrafts.v1',
       JSON.stringify({
         drafts: {
           draft_a: {

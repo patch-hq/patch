@@ -41,9 +41,14 @@ function seedModelCatalog(): void {
   setModelCatalog({ status: 'ready', models: MODEL_OPTIONS });
 }
 import * as imageResizeModule from '../lib/imageResize.js';
-import { type Connection, outbox, useChatStore, usePresenceStore } from '@patch/client';
+import {
+  type Connection,
+  outbox,
+  useChatStore,
+  usePresenceStore,
+  useNewChatDraftStore,
+} from '@patch/client';
 import { seedChats } from '@patch/client/testing';
-import { useDraftStore } from '../stores/draftStore.js';
 import { useComposerAttachmentStore } from '../stores/composerAttachmentStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
@@ -2341,7 +2346,8 @@ describe('/chats/new', () => {
   });
 
   it('a refused first send stays as a failed draft with its message and error, and resends', async () => {
-    for (const id of [...useDraftStore.getState().order]) useDraftStore.getState().remove(id);
+    for (const id of [...useNewChatDraftStore.getState().order])
+      useNewChatDraftStore.getState().remove(id);
     let creates = 0;
     const fetchMock = vi.fn(async (_url: unknown, init?: RequestInit) => {
       if (init?.method !== 'POST') {
@@ -2373,7 +2379,7 @@ describe('/chats/new', () => {
     fireEvent.keyDown(composer, { key: 'Enter', metaKey: true });
 
     await waitFor(() => expect(screen.getByTestId('new-chat-failed')).toBeInTheDocument());
-    const kept = Object.values(useDraftStore.getState().drafts).filter((d) => d.failure);
+    const kept = Object.values(useNewChatDraftStore.getState().drafts).filter((d) => d.failure);
     expect(kept).toHaveLength(1);
     expect(kept[0]!.text).toBe('a long first message');
     expect(kept[0]!.failure!.detail).toMatch(/no_model_catalogue/);
@@ -2381,7 +2387,9 @@ describe('/chats/new', () => {
     fireEvent.click(screen.getByTestId('new-chat-resend'));
     await waitFor(() => expect(screen.getByTestId('navigated')).toBeInTheDocument());
     expect(creates).toBe(2);
-    expect(Object.values(useDraftStore.getState().drafts).filter((d) => d.failure)).toHaveLength(0);
+    expect(
+      Object.values(useNewChatDraftStore.getState().drafts).filter((d) => d.failure),
+    ).toHaveLength(0);
   });
 
   it('surfaces a plain Error message (not an ApiError) from a failed chat creation', async () => {
@@ -3069,9 +3077,9 @@ describe('/chats/new model defaulting', () => {
     usePresenceStore.getState().setConnection('connected');
     usePresenceStore.getState().setHostOnline('d1', true);
     localStorage.removeItem('patch.model.lastUsed');
-    localStorage.removeItem('patch.drafts.v1');
+    localStorage.removeItem('patch.newChatDrafts.v1');
     localStorage.removeItem('patch.newChat.last.v1');
-    useDraftStore.setState({ drafts: {}, order: [] });
+    useNewChatDraftStore.setState({ drafts: {}, order: [] });
   });
 
   function renderNewChat(ws: Connection | null = null): void {
@@ -3197,9 +3205,9 @@ describe('/chats/new model picker treatment', () => {
     useChatStore.getState().show('c-once');
     useComposerAttachmentStore.getState()._reset();
     useUiStore.getState().clearToasts();
-    localStorage.removeItem('patch.drafts.v1');
+    localStorage.removeItem('patch.newChatDrafts.v1');
     localStorage.removeItem('patch.newChat.last.v1');
-    useDraftStore.setState({ drafts: {}, order: [] });
+    useNewChatDraftStore.setState({ drafts: {}, order: [] });
     usePresenceStore.getState().setHostOnline('d1', true);
     reportHost('d1', { defaultModel: ACCOUNT_DEFAULT_MODEL });
   });
@@ -3309,9 +3317,9 @@ describe('/chats/new terminal', () => {
     useChatStore.getState().show('c-once');
     useComposerAttachmentStore.getState()._reset();
     useUiStore.getState().clearToasts();
-    localStorage.removeItem('patch.drafts.v1');
+    localStorage.removeItem('patch.newChatDrafts.v1');
     localStorage.removeItem('patch.newChat.last.v1');
-    useDraftStore.setState({ drafts: {}, order: [] });
+    useNewChatDraftStore.setState({ drafts: {}, order: [] });
   });
 
   it('offers a terminal with no folder chosen', () => {
@@ -3347,7 +3355,7 @@ describe('/chats/new — opens on the last new chat', () => {
     usePresenceStore.getState().setConnection('connected');
     usePresenceStore.getState().setHostOnline('d1', true);
     reportHost('d1', { defaultModel: ACCOUNT_DEFAULT_MODEL });
-    useDraftStore.setState({ drafts: {}, order: [] });
+    useNewChatDraftStore.setState({ drafts: {}, order: [] });
   });
 
   function renderNewChat(): void {

@@ -4,6 +4,7 @@ import {
   NEVER_SENT_TO_SURFACES,
   registerBrowserEvents,
   registerDelivery,
+  registerDraftEvents,
   registerPresenceEvents,
   registerTaskEvents,
   registerViewPositionEvents,
@@ -12,7 +13,6 @@ import { HistoryLedger } from '@patch/wire';
 import { registerAccountEvents } from './accountEvents.js';
 import { registerCallEvents } from './callEvents.js';
 import { registerChatEvents } from './chatEvents.js';
-import { registerDraftEvents } from './draftEvents.js';
 import { registerHostToolEvents } from './hostToolEvents.js';
 import { registerPresenceEffects } from './presenceEffects.js';
 import { registerPresenceReports } from './presenceReports.js';

@@ -8,6 +8,7 @@ import { afterEach, beforeEach, vi } from 'vitest';
 import { useState } from 'react';
 import { cleanup, configure } from '@testing-library/react';
 import { useUiStore } from '../stores/uiStore.js';
+import { useComposerDraftStore } from '@patch/client';
 import { useComposerAttachmentStore } from '../stores/composerAttachmentStore.js';
 import { EXPERIMENTAL_ON } from './experimentalOn.js';
 
@@ -165,7 +166,7 @@ afterEach(async () => {
   // Unsent attachments live in a module-level store keyed by chat.
   useComposerAttachmentStore.getState()._reset();
   // Unsent text lives in a module-level store keyed by chat too.
-  (await import('../stores/composerDraftStore.js')).useComposerDraftStore.getState()._reset();
+  useComposerDraftStore.getState()._reset();
   // The file browser remembers where it was left — directory, open file, filter,
   // unsaved draft — per chat, in the ui store and in localStorage (spec/14
   // § File browser). Every test in a file shares one jsdom window and one store,

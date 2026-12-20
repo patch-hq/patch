@@ -5,7 +5,7 @@
 // where the user reads, edits and sends its first message.
 
 import { api, ApiError, type LinkedChatDraft } from '../api/rest';
-import { useNewChatDraftStore } from '../stores/newChatDraftStore';
+import { useNewChatDraftStore } from '@patch/client';
 
 function linkedDraftRoute(draftId: string): string {
   return `/new-chat?draftId=${encodeURIComponent(draftId)}`;
@@ -13,7 +13,7 @@ function linkedDraftRoute(draftId: string): string {
 
 /** Hold the server's draft before navigating, so the screen opens on it. */
 export function adoptLinkedDraft(draft: LinkedChatDraft): string {
-  useNewChatDraftStore.getState().applyDraftUpdated(draft);
+  useNewChatDraftStore.getState().applyUpdated(draft, draft.updatedAt);
   return linkedDraftRoute(draft.id);
 }
 

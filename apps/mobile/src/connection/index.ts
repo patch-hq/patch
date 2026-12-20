@@ -4,6 +4,7 @@ import {
   NEVER_SENT_TO_SURFACES,
   registerBrowserEvents,
   registerDelivery,
+  registerDraftEvents,
   registerPresenceEvents,
   registerTaskEvents,
   registerViewPositionEvents,
@@ -14,7 +15,6 @@ import { heldSpan } from '../lib/transcriptCache';
 import { registerAccountEvents } from './accountEvents';
 import { registerCallEvents } from './callEvents';
 import { registerChatEvents, registerPhoneFollow } from './chatEvents';
-import { registerDraftEvents } from './draftEvents';
 import { registerHostToolEvents } from './hostToolEvents';
 import { ignoredByPhone } from './ignored';
 import { mobileConnectionPlatform } from './platform';

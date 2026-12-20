@@ -32,10 +32,11 @@ import { toastText } from './helpers/errorTitle';
 
 const att: PendingAttachment = {
   key: 'k1',
-  uri: 'file:///cache/shot.jpg',
   name: 'shot.jpg',
   mimeType: 'image/jpeg',
   kind: 'image',
+  status: 'uploaded',
+  file: { uri: 'file:///cache/shot.jpg', name: 'shot.jpg', mimeType: 'image/jpeg' },
 };
 const PNG_B64 = 'iVBORw0KGgo=';
 

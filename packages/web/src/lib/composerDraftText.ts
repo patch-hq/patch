@@ -1,5 +1,4 @@
-import { useComposerDraftStore } from '../stores/composerDraftStore.js';
-import { useDraftStore } from '../stores/draftStore.js';
+import { useComposerDraftStore, useNewChatDraftStore } from '@patch/client';
 
 // Unsent text lives in `composerDraftStore` (keyed by chat id) for an existing chat and in
 // `draftStore` (keyed by draft id) for a new one: that text is one field of the new-chat
@@ -11,12 +10,13 @@ export interface DraftTextKey {
 
 export function readDraftText({ chatId, newChatDraftId }: DraftTextKey): string {
   return newChatDraftId !== undefined
-    ? (useDraftStore.getState().drafts[newChatDraftId]?.text ?? '')
+    ? (useNewChatDraftStore.getState().drafts[newChatDraftId]?.text ?? '')
     : useComposerDraftStore.getState().get(chatId);
 }
 
 export function writeDraftText({ chatId, newChatDraftId }: DraftTextKey, text: string): void {
-  if (newChatDraftId !== undefined) useDraftStore.getState().update(newChatDraftId, { text });
+  if (newChatDraftId !== undefined)
+    useNewChatDraftStore.getState().update(newChatDraftId, { text });
   else useComposerDraftStore.getState().setDraft(chatId, text);
 }
 
@@ -27,7 +27,10 @@ export function appendWords(cur: string, words: string): string {
 
 /** False when the new-chat draft the words were meant for no longer exists. */
 export function appendToDraft(key: DraftTextKey, words: string): boolean {
-  if (key.newChatDraftId !== undefined && !useDraftStore.getState().drafts[key.newChatDraftId]) {
+  if (
+    key.newChatDraftId !== undefined &&
+    !useNewChatDraftStore.getState().drafts[key.newChatDraftId]
+  ) {
     return false;
   }
   writeDraftText(key, appendWords(readDraftText(key), words));

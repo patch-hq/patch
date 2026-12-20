@@ -6,7 +6,13 @@
 import React from 'react';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { actAsync, byLabel, findHost, renderRN } from './testUtils/render';
-import { useChatStore, usePresenceStore } from '@patch/client';
+import {
+  useChatStore,
+  usePresenceStore,
+  getComposerDraft,
+  useComposerDraftStore,
+  useNewChatDraftStore,
+} from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
 import { seedDictation } from './testUtils/settingsFixtures';
 import { __clearAllMmkv } from './stubs/mmkv';
@@ -18,8 +24,6 @@ vi.mock('../src/api/rest', () => ({
 }));
 
 import { Composer } from '../src/components/Composer';
-import { getComposerDraft, useComposerDraftStore } from '../src/lib/composerDraft';
-import { useNewChatDraftStore } from '../src/stores/newChatDraftStore';
 import { dictationSession, useDictationSessionStore } from '../src/lib/dictationSession';
 
 interface Fake {

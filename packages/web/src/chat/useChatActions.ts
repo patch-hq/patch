@@ -7,9 +7,9 @@ import {
   outbox,
   permissionResponses,
   useChatStore,
+  useComposerDraftStore,
 } from '@patch/client';
 import { sendMessage } from '../lib/outbox.js';
-import { useComposerDraftStore } from '../stores/composerDraftStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { isSweepablePermission } from './timeline/timelineShared.js';
 

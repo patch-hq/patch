@@ -1,3 +1,4 @@
+import { getComposerDraft, setComposerDraft, useNewChatDraftStore } from '@patch/client';
 // Where a dictation's words go once the composer that heard them has gone
 // (spec/07 § Dictation into the composer — When the input is off screen).
 //
@@ -6,9 +7,6 @@
 // dictation started in — the chat's unsent text, or the new-chat draft's —
 // which the composer shows the next time it is opened. Either way they end up
 // in the input they were dictated into.
-
-import { getComposerDraft, setComposerDraft } from './composerDraft';
-import { useNewChatDraftStore } from '../stores/newChatDraftStore';
 
 /** Where in the box words go: at the caret, or after everything (a possibly cut-off transcript). */
 export type WordPlace = 'caret' | 'end';

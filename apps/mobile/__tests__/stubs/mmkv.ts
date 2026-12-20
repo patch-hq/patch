@@ -58,7 +58,7 @@ export function createMMKV(opts?: { id?: string }): MMKV {
 /** Test helper: wipe every MMKV-backed store (all ids). Call in afterEach/
  * beforeEach if a test suite needs a clean slate across resetModules().
  *
- * NOTE: composer drafts (`src/lib/composerDraft.ts`) additionally keep an
+ * NOTE: composer drafts (`composerDraftStore.ts` in `@patch/client`) additionally keep an
  * in-memory mirror of MMKV for reactive live-sync (spec/14 § Composer) — a
  * suite that mounts `<Composer>` for the same chatId more than once must ALSO
  * reset `useComposerDraftStore` (see its own `_reset()`), or the mirror keeps

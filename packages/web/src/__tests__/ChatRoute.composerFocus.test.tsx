@@ -14,10 +14,15 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, cleanup, act, fireEvent } from '@testing-library/react';
 import { MemoryRouter, Routes, Route, useNavigate } from 'react-router-dom';
 import { RoutedChat as ChatRoute } from './helpers/routedChat.js';
-import { type ChatEventEntry, chatPlatform, useChatStore, usePresenceStore } from '@patch/client';
+import {
+  type ChatEventEntry,
+  chatPlatform,
+  useChatStore,
+  usePresenceStore,
+  useComposerDraftStore,
+} from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { setActiveWs } from '../api/ws.js';
-import { useComposerDraftStore } from '../stores/composerDraftStore.js';
 import { useViewPositionStore } from '../stores/viewPositionStore.js';
 import { quoteSelectionIntoComposer } from '../lib/quoteSelection.js';
 

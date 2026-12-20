@@ -32,7 +32,12 @@ import {
 } from './testUtils/render';
 import type { DictationHandle, DictationOutcome } from '../src/lib/dictation';
 import * as dictationModule from '../src/lib/dictation';
-import { useChatStore, useModelSwitchStore, usePresenceStore } from '@patch/client';
+import {
+  useChatStore,
+  useModelSwitchStore,
+  usePresenceStore,
+  useComposerDraftStore,
+} from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
 import { useSettingsStore } from '../src/stores/settingsStore';
 import { captureSends } from './testUtils/outbox';
@@ -62,7 +67,6 @@ const wsMock = {
 };
 vi.mock('../src/api/ws', () => ({ getWs: () => wsMock }));
 
-import { useComposerDraftStore } from '../src/lib/composerDraft';
 import { CONFIRM_TIMEOUT_MS, SEND_CONFIRM_TIMEOUT_MS } from '@patch/wire/pending-confirm';
 import { Composer } from '../src/components/Composer';
 import { useDictationSessionStore } from '../src/lib/dictationSession';

@@ -6,12 +6,11 @@
 import { followsSwitch } from '@patch/wire/call-bar';
 import { trackSwitches } from '@patch/wire/call-model';
 import { focusedChatId } from '../model/select.js';
-import { useComposerDraftStore } from '../stores/composerDraftStore.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
-import { hasDraftText } from './draftText.js';
 import { mySurfaceId } from './callSurface.js';
 import { openRef } from './open.js';
+import { useComposerDraftStore, hasDraftText } from '@patch/client';
 
 /** Follow every call's moves for the life of the page; returns the stop. */
 export function startCallSwitchFollow(): () => void {

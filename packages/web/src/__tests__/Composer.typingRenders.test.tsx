@@ -8,7 +8,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { screen, fireEvent } from '@testing-library/react';
 import { render } from './renderWithRouter.js';
 import { Composer } from '../components/Composer.js';
-import { useComposerDraftStore } from '../stores/composerDraftStore.js';
+import { useComposerDraftStore } from '@patch/client';
 
 describe('Composer — typing renders', () => {
   beforeEach(() => {

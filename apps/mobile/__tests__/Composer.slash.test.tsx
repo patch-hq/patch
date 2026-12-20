@@ -3,10 +3,9 @@
 import React from 'react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { findHost, byLabel, byType, renderRN, update, flushMicrotasks } from './testUtils/render';
-import { useChatStore, usePresenceStore } from '@patch/client';
+import { useChatStore, usePresenceStore, useComposerDraftStore } from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
 import { captureSends } from './testUtils/outbox';
-import { useComposerDraftStore } from '../src/lib/composerDraft';
 import { __clearAllMmkv } from './stubs/mmkv';
 import { api } from '../src/api/rest';
 import { byTestId, textOf } from './testUtils/render';

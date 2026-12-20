@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 import { joinThread, splitThread, type ThreadItem } from '../../lib/composerQuotes.js';
 import { readDraftText, writeDraftText } from '../../lib/composerDraftText.js';
-import { useComposerDraftStore } from '../../stores/composerDraftStore.js';
+import { useComposerDraftStore } from '@patch/client';
 
 export interface DraftTextOptions {
   chatId: string;
@@ -50,7 +50,7 @@ export function useDraftText({
     if (!liveDraft) return;
     const apply = (): void => {
       if (turnEditRef.current) return;
-      if (useComposerDraftStore.getState().focused[chatId]) return;
+      if (useComposerDraftStore.getState().isFocused(chatId)) return;
       const next = useComposerDraftStore.getState().get(chatId);
       if (next !== valueRef.current) setValue(next);
     };

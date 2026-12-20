@@ -3,7 +3,6 @@
 import { useEffect, useRef, type JSX } from 'react';
 import { FileText } from 'lucide-react';
 import { CloseIcon } from './icons.js';
-import { isKeptDraft, useDraftStore, type Draft } from '../stores/draftStore.js';
 import { hrefOf } from '../layout/url.js';
 import { useOpenable } from '../lib/useOpenable.js';
 import { focusedRef } from '../model/select.js';
@@ -11,15 +10,16 @@ import type { Ref } from '../model/types.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { useComposerAttachmentStore } from '../stores/composerAttachmentStore.js';
 import { useDraftTaskStore } from '../stores/draftTaskStore.js';
+import { isKeptDraft, useNewChatDraftStore, type NewChatDraft } from '@patch/client';
 
-export function DraftRow({ draft, title }: { draft: Draft; title: string }): JSX.Element {
+export function DraftRow({ draft, title }: { draft: NewChatDraft; title: string }): JSX.Element {
   const ref: Ref = { kind: 'newChat', draft: draft.id };
   const open = useOpenable(ref);
   const active = useLayoutStore((s) => {
     const shown = focusedRef(s);
     return shown?.kind === 'newChat' && shown.draft === draft.id;
   });
-  const removeDraft = useDraftStore((s) => s.remove);
+  const removeDraft = useNewChatDraftStore((s) => s.remove);
   return (
     <>
       <a
@@ -67,7 +67,7 @@ export function DraftRow({ draft, title }: { draft: Draft; title: string }): JSX
 
 /** What a draft row reads: its text, else its first attachment's name, cut to 42 characters. */
 function draftTitle(
-  d: Draft,
+  d: NewChatDraft,
   attachments: ReturnType<typeof useComposerAttachmentStore.getState>['byKey'],
 ): string {
   const text = d.text.trim() || (attachments[d.id]?.[0]?.name ?? '');
@@ -76,10 +76,10 @@ function draftTitle(
 }
 
 /** The kept drafts, newest first. */
-function useKeptDrafts(): Draft[] {
-  const drafts = useDraftStore((s) => s.drafts);
-  const order = useDraftStore((s) => s.order);
-  return order.map((id) => drafts[id]).filter((d): d is Draft => !!d && isKeptDraft(d));
+function useKeptDrafts(): NewChatDraft[] {
+  const drafts = useNewChatDraftStore((s) => s.drafts);
+  const order = useNewChatDraftStore((s) => s.order);
+  return order.map((id) => drafts[id]).filter((d): d is NewChatDraft => !!d && isKeptDraft(d));
 }
 
 /** Drafts started from this task (spec/14 § Tasks view): drawn under it, not in Drafts. */
