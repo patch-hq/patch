@@ -60,8 +60,6 @@ const wsMock = {
   send: vi.fn(),
   safeSend: vi.fn(),
   requestHistory: vi.fn(),
-  reportFocus: vi.fn(),
-  restoreFromCache: vi.fn(),
 };
 vi.mock('../src/api/ws', () => ({ getWs: () => wsMock }));
 

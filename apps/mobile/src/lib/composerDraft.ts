@@ -13,6 +13,7 @@
 // One key per chat (no JSON blob to parse). NO FALLBACK: a missing key is an
 // empty composer, never someone else's text.
 
+import { NOT_CONNECTED_MESSAGE } from '@patch/client';
 import { create } from 'zustand';
 import type { WireEvent } from '@patch/wire';
 import { store } from './credential';
@@ -31,11 +32,6 @@ const PENDING_KEY = 'patch.composerDraftPending';
 
 /** How long after the last keystroke we wait before telling the server. */
 export const DRAFT_SEND_DEBOUNCE_MS = 400;
-
-/** The exact string `PatchWs.send` throws when there is no open socket — the
- * offline case, which is expected and must never raise this toast. Any OTHER
- * throw from a send attempt is a real failure and does. */
-const NOT_CONNECTED_MESSAGE = 'PatchWs: not connected';
 
 /**
  * True when `text` is a real draft — not empty, not whitespace-only. Same

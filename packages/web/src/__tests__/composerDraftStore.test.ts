@@ -9,7 +9,8 @@ import {
   DRAFT_SEND_DEBOUNCE_MS,
 } from '../stores/composerDraftStore.js';
 import { useUiStore } from '../stores/uiStore.js';
-import { setActiveWs, type PatchWs } from '../api/ws.js';
+import type { Connection } from '@patch/client';
+import { setActiveWs } from '../api/ws.js';
 import { toastText } from './helpers/errorTitle.js';
 
 const OLD_KEY = 'patch.composer-drafts.v1';
@@ -135,7 +136,7 @@ describe('composerDraftStore', () => {
         const mod = await import('../stores/composerDraftStore.js');
         const wsMod = await import('../api/ws.js');
         const send = vi.fn();
-        wsMod.setActiveWs({ send } as unknown as PatchWs);
+        wsMod.setActiveWs({ send } as unknown as Connection);
         try {
           mod.useComposerDraftStore.getState().resendPendingOnReconnect();
           expect(send).toHaveBeenCalledWith({
@@ -161,7 +162,7 @@ describe('composerDraftStore', () => {
   describe('sending to the server', () => {
     it('debounces: a burst of keystrokes sends once, after the pause', () => {
       const send = vi.fn();
-      setActiveWs({ send } as unknown as PatchWs);
+      setActiveWs({ send } as unknown as Connection);
       const s = useComposerDraftStore.getState();
       s.setDraft('c1', 'h');
       s.setDraft('c1', 'he');
@@ -175,7 +176,7 @@ describe('composerDraftStore', () => {
 
     it('clearDraft sends immediately, not debounced', () => {
       const send = vi.fn();
-      setActiveWs({ send } as unknown as PatchWs);
+      setActiveWs({ send } as unknown as Connection);
       useComposerDraftStore.getState().setDraft('c1', 'hello');
       send.mockClear();
       clearComposerDraft('c1');
@@ -194,7 +195,7 @@ describe('composerDraftStore', () => {
       useComposerDraftStore.getState().setDraft('c1', 'typed offline');
       vi.advanceTimersByTime(DRAFT_SEND_DEBOUNCE_MS);
       const send = vi.fn();
-      setActiveWs({ send } as unknown as PatchWs);
+      setActiveWs({ send } as unknown as Connection);
       useComposerDraftStore.getState().resendPendingOnReconnect();
       expect(send).toHaveBeenCalledWith({
         type: 'composer_draft.set',
@@ -208,7 +209,7 @@ describe('composerDraftStore', () => {
       const send = vi.fn(() => {
         throw new Error('boom');
       });
-      setActiveWs({ send } as unknown as PatchWs);
+      setActiveWs({ send } as unknown as Connection);
       useComposerDraftStore.getState().setDraft('c1', 'hello');
       vi.advanceTimersByTime(DRAFT_SEND_DEBOUNCE_MS);
       expect(useUiStore.getState().errors.some((e) => /draft not saved/i.test(toastText(e)))).toBe(
@@ -216,12 +217,12 @@ describe('composerDraftStore', () => {
       );
     });
 
-    it('a "PatchWs: not connected" throw is treated as offline, not an error', () => {
+    it('a "Connection: not connected" throw is treated as offline, not an error', () => {
       useUiStore.getState().clearToasts();
       const send = vi.fn(() => {
-        throw new Error('PatchWs: not connected');
+        throw new Error('Connection: not connected');
       });
-      setActiveWs({ send } as unknown as PatchWs);
+      setActiveWs({ send } as unknown as Connection);
       useComposerDraftStore.getState().setDraft('c1', 'hello');
       vi.advanceTimersByTime(DRAFT_SEND_DEBOUNCE_MS);
       expect(useUiStore.getState().errors).toEqual([]);
@@ -229,7 +230,7 @@ describe('composerDraftStore', () => {
 
     it('after a successful send, reconnecting resends nothing more for that chat', () => {
       const send = vi.fn();
-      setActiveWs({ send } as unknown as PatchWs);
+      setActiveWs({ send } as unknown as Connection);
       useComposerDraftStore.getState().setDraft('c1', 'hello');
       vi.advanceTimersByTime(DRAFT_SEND_DEBOUNCE_MS);
       expect(send).toHaveBeenCalledTimes(1);
@@ -261,7 +262,7 @@ describe('composerDraftStore', () => {
 
     it('applyDraftList drops a local draft the server no longer has', () => {
       const send = vi.fn();
-      setActiveWs({ send } as unknown as PatchWs);
+      setActiveWs({ send } as unknown as Connection);
       useComposerDraftStore.getState().setDraft('stale', 'old text');
       vi.advanceTimersByTime(DRAFT_SEND_DEBOUNCE_MS); // confirmed sent — no longer "owed"
       useComposerDraftStore.getState().applyDraftList([]);
@@ -342,7 +343,7 @@ describe('composerDraftStore', () => {
   describe('an echo of an earlier send', () => {
     it('does not cancel a newer edit still owed to the server', () => {
       const send = vi.fn();
-      setActiveWs({ send } as unknown as PatchWs);
+      setActiveWs({ send } as unknown as Connection);
       const s = useComposerDraftStore.getState();
       s.setFocused('c1', true);
       s.setDraft('c1', 'a');
@@ -364,7 +365,7 @@ describe('composerDraftStore', () => {
       // of the first save then arrives at an unfocused composer: it used to
       // overwrite the text and drop the write still owed, losing the character.
       const send = vi.fn();
-      setActiveWs({ send } as unknown as PatchWs);
+      setActiveWs({ send } as unknown as Connection);
       const s = useComposerDraftStore.getState();
       s.setFocused('c1', true);
       s.setDraft('c1', 'a');
@@ -386,7 +387,7 @@ describe('composerDraftStore', () => {
 
     it('the echo of a send does not drop the next message typed straight after it', () => {
       const send = vi.fn();
-      setActiveWs({ send } as unknown as PatchWs);
+      setActiveWs({ send } as unknown as Connection);
       const s = useComposerDraftStore.getState();
       s.setFocused('c1', true);
       s.setDraft('c1', 'first message');
@@ -408,7 +409,7 @@ describe('composerDraftStore', () => {
 
     it('a newer write from another surface still wins over a local one not yet sent', () => {
       const send = vi.fn();
-      setActiveWs({ send } as unknown as PatchWs);
+      setActiveWs({ send } as unknown as Connection);
       const s = useComposerDraftStore.getState();
       s.setDraft('c1', 'typed here');
       s.applyDraftUpdated('c1', 'typed later elsewhere', Date.now() + 1000);

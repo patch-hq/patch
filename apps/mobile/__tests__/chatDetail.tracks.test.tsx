@@ -14,8 +14,6 @@ const ws = vi.hoisted(() => ({
   safeSend: vi.fn(),
   requestHistory: vi.fn(),
   restartHistory: vi.fn(),
-  reportFocus: vi.fn(),
-  restoreFromCache: vi.fn(),
 }));
 vi.mock('../src/api/ws', () => ({ getWs: () => ws }));
 vi.mock('../src/api/rest', () => ({

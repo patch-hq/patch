@@ -3,7 +3,10 @@
 // ledger and the transcript cache.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { PatchWs, resetWs } from '../src/api/ws';
+import type { Connection } from '@patch/client';
+import { resetWs } from '../src/api/ws';
+import { createMobileConnection } from '../src/connection';
+import { restoreFromCache } from '../src/connection/chatEvents';
 import { saveCredential, store } from '../src/lib/credential';
 import { useChatStore } from '../src/stores/chatStore';
 import { CHAT_WINDOW, resetChatWindows } from '../src/lib/chatWindow';
@@ -42,7 +45,7 @@ const page = (
   through: number,
 ) => ({ type: 'chat.history', requestId, chatId, entries, more, through, pending: [], queued: [] });
 
-let ws: PatchWs;
+let ws: Connection;
 
 beforeEach(() => {
   installFakeWebSocket();
@@ -53,7 +56,7 @@ beforeEach(() => {
   __resetPendingForTests();
   resetChatWindows();
   useChatStore.getState()._reset();
-  ws = new PatchWs('ws://test/ws');
+  ws = createMobileConnection();
   ws.connect();
   FakeWebSocket.last().emitOpen();
   emit(authOk);
@@ -139,12 +142,12 @@ describe('history held per chat', () => {
 
     installFakeWebSocket();
     useChatStore.getState()._reset();
-    const again = new PatchWs('ws://test/ws');
+    const again = createMobileConnection();
     again.connect();
     FakeWebSocket.last().emitOpen();
     emit(authOk);
     const held = loadTranscript('c1')!;
-    again.restoreFromCache('c1', held);
+    restoreFromCache(again, 'c1', held);
     again.requestHistory('c1', { force: true });
     expect(useChatStore.getState().timelines['c1']!.length).toBe(11);
     expect(again.history.hasOlder('c1')).toBe(true);

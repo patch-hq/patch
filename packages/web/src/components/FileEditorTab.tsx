@@ -46,7 +46,7 @@ import { useLayoutStore } from '../stores/layoutStore.js';
 import { api } from '../api/rest.js';
 import { sendFileEditorEvent } from '../lib/fileEditorSend.js';
 import { openRefInNewWindow } from '../lib/newWindow.js';
-import type { PatchWs } from '../api/ws.js';
+import type { Connection } from '@patch/client';
 
 export function FileEditorTab({
   chatId,
@@ -59,7 +59,7 @@ export function FileEditorTab({
   path: string;
   tabId: string;
   focused: boolean;
-  ws: PatchWs | null;
+  ws: Connection | null;
 }): JSX.Element {
   const name = path.includes('/') ? path.slice(path.lastIndexOf('/') + 1) : path;
   const pushError = useUiStore((s) => s.pushError);

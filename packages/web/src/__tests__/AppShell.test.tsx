@@ -112,16 +112,15 @@ const wsClose = vi.fn();
 const wsConnect = vi.fn();
 const wsRequestReplay = vi.fn();
 
-vi.mock('../api/ws.js', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../api/ws.js')>();
-  class MockPatchWs {
+vi.mock('../connection/index.js', () => {
+  class MockConnection {
     send = wsSend;
     close = wsClose;
     connect = wsConnect;
     requestHistory = wsRequestReplay;
     syncTranscripts = vi.fn();
   }
-  return { ...actual, PatchWs: MockPatchWs };
+  return { createWebConnection: () => new MockConnection() };
 });
 
 const startVoiceNote = vi.fn(async (..._args: unknown[]) => {});

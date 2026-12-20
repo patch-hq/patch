@@ -3,7 +3,8 @@
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import type { TasksStateEvent, WireEvent } from '@patch/wire';
-import { setActiveWs, type PatchWs } from '../api/ws.js';
+import type { Connection } from '@patch/client';
+import { setActiveWs } from '../api/ws.js';
 import { useTasksStore, TASK_UNDO_MS } from '../stores/tasksStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 
@@ -23,7 +24,7 @@ describe('tasksStore', () => {
     vi.useFakeTimers();
     sent.length = 0;
     useTasksStore.getState()._reset();
-    setActiveWs({ send: (e: WireEvent) => sent.push(e) } as unknown as PatchWs);
+    setActiveWs({ send: (e: WireEvent) => sent.push(e) } as unknown as Connection);
   });
   afterEach(() => {
     vi.useRealTimers();

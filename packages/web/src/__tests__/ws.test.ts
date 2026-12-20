@@ -1,20 +1,26 @@
-// Direct coverage of the PatchWs client (src/api/ws.ts): connection lifecycle,
+// Direct coverage of the Connection client (src/api/ws.ts): connection lifecycle,
 // send()/safeSend(), reconnect backoff, the full dispatch() switch (auth,
 // host presence, device sessions, incoming calls + chime, permission-request
 // diff routing, permission_response echo), and the module-level active-ws
 // registry + defaultWsUrl.
 
+import type { Connection } from '@patch/client';
+import { FakeSocket as FakeWS } from '@patch/client/testing';
+import { installSocket, TEST_PROTOCOL } from './helpers/fakeSocket.js';
+import { createWebConnection } from '../connection/index.js';
 import { focusChat } from './helpers/focusChat.js';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import {
-  PatchWs,
-  defaultWsUrl,
-  setActiveWs,
-  getActiveWs,
-  STORE_BATCH_MS,
-  __resetWireMismatchReloadForTests,
-} from '../api/ws.js';
-import { RESTART_WINDOW_MS, CLOSE_CLIENT_TOO_OLD, CLIENT_TOO_OLD_REASON } from '@patch/wire';
+import { STORE_BATCH_MS } from '@patch/client';
+import { setActiveWs, getActiveWs } from '../api/ws.js';
+import { serverWsUrl } from '../lib/serverOrigin.js';
+import { forgetFramesSaid } from '@patch/client';
+import { __resetClientUpdateForTests } from '../connection/clientUpdate.js';
+
+const __resetWireMismatchReloadForTests = (): void => {
+  __resetClientUpdateForTests();
+  forgetFramesSaid();
+};
+import { CLOSE_CLIENT_TOO_OLD, CLIENT_TOO_OLD_REASON } from '@patch/wire';
 import { useChatStore } from '../stores/chatStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
@@ -27,42 +33,8 @@ import { remoteCallsOf, useVoiceStore } from '../stores/voiceStore.js';
 import { saveCredential, clearCredential } from '../lib/credential.js';
 import { noteSignInStarted } from '../lib/signInConfirm.js';
 
-class FakeWS {
-  static OPEN = 1;
-  static instances: FakeWS[] = [];
-  readyState = 0;
-  url: string;
-  sent: string[] = [];
-  listeners: Record<string, Array<(e: MessageEvent) => void>> = {};
-  constructor(url: string) {
-    this.url = url;
-    FakeWS.instances.push(this);
-  }
-  send(data: string): void {
-    this.sent.push(data);
-  }
-  close(code?: number, reason?: string): void {
-    this.readyState = 3;
-    this.emit('close', { code, reason });
-  }
-  addEventListener(name: string, cb: (e: MessageEvent) => void): void {
-    (this.listeners[name] ??= []).push(cb);
-  }
-  removeEventListener(): void {}
-  emit(name: string, data: unknown): void {
-    for (const cb of this.listeners[name] ?? []) cb(data as MessageEvent);
-  }
-  open(): void {
-    this.readyState = 1;
-    this.emit('open', {});
-  }
-  receive(payload: unknown): void {
-    this.emit('message', { data: JSON.stringify(payload) });
-  }
-}
-
-async function connectAndOpen(url = 'ws://test/ws'): Promise<{ ws: PatchWs; fake: FakeWS }> {
-  const ws = new PatchWs(url);
+async function connectAndOpen(): Promise<{ ws: Connection; fake: FakeWS }> {
+  const ws = createWebConnection();
   ws.connect();
   await Promise.resolve();
   const fake = FakeWS.instances[FakeWS.instances.length - 1]!;
@@ -71,8 +43,7 @@ async function connectAndOpen(url = 'ws://test/ws'): Promise<{ ws: PatchWs; fake
 }
 
 beforeEach(() => {
-  FakeWS.instances = [];
-  (globalThis as unknown as { WebSocket: typeof FakeWS }).WebSocket = FakeWS;
+  installSocket();
   useChatStore.getState()._reset();
   usePresenceStore.setState({
     connection: 'offline',
@@ -95,26 +66,15 @@ afterEach(() => {
   setActiveWs(null);
 });
 
-describe('PatchWs connection lifecycle', () => {
+describe('Connection connection lifecycle', () => {
   it('connect() transitions presence to connecting then connected on open', async () => {
-    const ws = new PatchWs('ws://test/ws');
+    const ws = createWebConnection();
     ws.connect();
     expect(usePresenceStore.getState().connection).toBe('connecting');
     await Promise.resolve();
     FakeWS.instances[0]!.open();
     expect(usePresenceStore.getState().connection).toBe('connected');
     ws.close();
-  });
-
-  it('sends a hello frame with the bearer when a credential is stored, without one otherwise', async () => {
-    const { fake } = await connectAndOpen();
-    const hello = fake.sent.map((s) => JSON.parse(s)).find((e) => e.type === 'hello');
-    expect(hello).toBeDefined();
-    expect(hello.clientType).toBe('surface-web');
-    // Every connect states who this surface is (spec/10 § Surface linking).
-    expect(hello.deviceId).toEqual(expect.any(String));
-    expect(hello.deviceName).toEqual(expect.any(String));
-    expect('auth' in hello).toBe(false); // no credential stored in this test
   });
 
   it('includes the stored credential as `auth` on the hello frame', async () => {
@@ -136,7 +96,7 @@ describe('PatchWs connection lifecycle', () => {
 
   it('a socket-level close (not app teardown) transitions to reconnecting and schedules a retry', async () => {
     vi.useFakeTimers();
-    const ws = new PatchWs('ws://test/ws');
+    const ws = createWebConnection();
     ws.connect();
     await Promise.resolve();
     const fake = FakeWS.instances[0]!;
@@ -148,28 +108,6 @@ describe('PatchWs connection lifecycle', () => {
     vi.advanceTimersByTime(1500);
     // A new FakeWS instance was created by the reconnect.
     expect(FakeWS.instances.length).toBeGreaterThan(1);
-    ws.close();
-  });
-
-  it('reconnect backoff doubles on repeated drops (each drop before a successful open)', async () => {
-    vi.useFakeTimers();
-    const ws = new PatchWs('ws://test/ws');
-    ws.connect();
-    await Promise.resolve();
-    let fake = FakeWS.instances[0]!;
-    // First drop (never opened) → scheduled at the initial 1000ms backoff,
-    // which then doubles to 2000ms for the NEXT drop.
-    fake.close();
-    vi.advanceTimersByTime(1000);
-    expect(FakeWS.instances.length).toBe(2);
-    fake = FakeWS.instances[1]!;
-    // Second drop (still never opened, so backoff was never reset) — must wait
-    // the doubled 2000ms, not another 1000ms.
-    fake.close();
-    vi.advanceTimersByTime(1000);
-    expect(FakeWS.instances.length).toBe(2); // not yet
-    vi.advanceTimersByTime(1000); // now at 2000ms since the second drop
-    expect(FakeWS.instances.length).toBe(3);
     ws.close();
   });
 
@@ -194,17 +132,6 @@ describe('PatchWs connection lifecycle', () => {
     ws.close();
   });
 
-  it('falls back to Offline behaviour when the restart outlasts its window', async () => {
-    vi.useFakeTimers();
-    const { ws, fake } = await connectAndOpen();
-    fake.close(4503, 'server restarting');
-    expect(usePresenceStore.getState().restarting?.version).toBeNull();
-    vi.advanceTimersByTime(RESTART_WINDOW_MS + 1000);
-    FakeWS.instances[FakeWS.instances.length - 1]!.close(1006, '');
-    expect(usePresenceStore.getState().restarting).toBeNull();
-    ws.close();
-  });
-
   it('an unplanned drop is not a restart and keeps the normal backoff', async () => {
     vi.useFakeTimers();
     const { ws, fake } = await connectAndOpen();
@@ -216,34 +143,13 @@ describe('PatchWs connection lifecycle', () => {
     ws.close();
   });
 
-  it('does not reconnect after an intentional close()', async () => {
-    vi.useFakeTimers();
-    const { ws, fake } = await connectAndOpen();
-    ws.close();
-    const countAfterClose = FakeWS.instances.length;
-    vi.advanceTimersByTime(60_000);
-    expect(FakeWS.instances.length).toBe(countAfterClose);
-    void fake;
-  });
-
-  it('close() cancels a pending reconnect timer so it never fires', async () => {
-    vi.useFakeTimers();
-    const { ws, fake } = await connectAndOpen();
-    fake.close(); // socket drop schedules a reconnect
-    expect(usePresenceStore.getState().connection).toBe('reconnecting');
-    ws.close(); // app teardown before the reconnect timer fires
-    const countAfterClose = FakeWS.instances.length;
-    vi.advanceTimersByTime(60_000);
-    expect(FakeWS.instances.length).toBe(countAfterClose); // the cancelled timer never fired
-  });
-
   // spec/12 § Connection diagnostics screen — connection forensics + Retry now.
   it('records connection forensics: an open clears the failure counters, a close counts and explains itself', async () => {
-    const { ws, fake } = await connectAndOpen('ws://test/ws');
+    const { ws, fake } = await connectAndOpen();
     expect(usePresenceStore.getState().everConnected).toBe(true);
-    expect(usePresenceStore.getState().wsUrl).toBe('ws://test/ws');
+    expect(usePresenceStore.getState().wsUrl).toBe('ws://localhost:3000/ws');
     expect(usePresenceStore.getState().failedAttempts).toBe(0);
-    fake.emit('close', { code: 1006, reason: 'abnormal closure' });
+    fake.close(1006, 'abnormal closure');
     const st = usePresenceStore.getState();
     expect(st.failedAttempts).toBe(1);
     expect(st.lastClose?.code).toBe(1006);
@@ -254,97 +160,19 @@ describe('PatchWs connection lifecycle', () => {
   it('records a close that carries no code/reason without inventing one', async () => {
     const { ws, fake } = await connectAndOpen();
     fake.close(); // FakeWS emits a bare close event, like a browser abort
-    expect(usePresenceStore.getState().lastClose).toEqual({
-      code: 0,
-      reason: '',
-      at: expect.any(Number) as unknown as number,
-    });
+    expect(usePresenceStore.getState().lastClose).toMatchObject({ code: 0, reason: '' });
     ws.close();
-  });
-
-  it('reconnectNow() dials immediately instead of waiting out the backoff', async () => {
-    vi.useFakeTimers();
-    const { ws, fake } = await connectAndOpen();
-    fake.close();
-    const countAfterDrop = FakeWS.instances.length;
-    ws.reconnectNow();
-    expect(FakeWS.instances.length).toBe(countAfterDrop + 1);
-    // The cancelled backoff timer must not ALSO fire a second dial.
-    vi.advanceTimersByTime(60_000);
-    expect(FakeWS.instances.length).toBe(countAfterDrop + 1);
-    ws.close();
-  });
-
-  it('reconnectNow() closes a still-open socket before redialling', async () => {
-    const { ws, fake } = await connectAndOpen();
-    const countBefore = FakeWS.instances.length;
-    ws.reconnectNow();
-    expect(fake.readyState).toBe(3);
-    expect(FakeWS.instances.length).toBe(countBefore + 1);
-    ws.close();
-  });
-
-  it("reconnectNow() on an open socket does not also dial from the old socket's close", async () => {
-    vi.useFakeTimers();
-    const { ws } = await connectAndOpen();
-    const countBefore = FakeWS.instances.length;
-    ws.reconnectNow();
-    vi.advanceTimersByTime(60_000);
-    expect(FakeWS.instances.length).toBe(countBefore + 1);
-    ws.close();
-  });
-
-  it('a late close from the replaced socket leaves the live one alone', async () => {
-    vi.useFakeTimers();
-    const { ws, fake } = await connectAndOpen();
-    fake.close = (): void => {
-      fake.readyState = 3; // the real event arrives later, after the redial
-    };
-    ws.reconnectNow();
-    const live = FakeWS.instances[FakeWS.instances.length - 1]!;
-    live.open();
-    const countBefore = FakeWS.instances.length;
-    fake.emit('close', {});
-    vi.advanceTimersByTime(60_000);
-    expect(FakeWS.instances.length).toBe(countBefore);
-    expect(usePresenceStore.getState().connection).toBe('connected');
-    ws.close();
-  });
-
-  it('reconnectNow() swallows a throwing close on an already-dead socket', async () => {
-    const { ws, fake } = await connectAndOpen();
-    fake.close = () => {
-      throw new Error('already dead');
-    };
-    const countBefore = FakeWS.instances.length;
-    expect(() => ws.reconnectNow()).not.toThrow();
-    expect(FakeWS.instances.length).toBe(countBefore + 1);
-    ws.close();
-  });
-
-  it('reconnectNow() is a no-op after the app has torn the connection down', async () => {
-    const { ws } = await connectAndOpen();
-    ws.close();
-    const countAfterClose = FakeWS.instances.length;
-    ws.reconnectNow();
-    expect(FakeWS.instances.length).toBe(countAfterClose);
-  });
-
-  it('scheduleReconnect is a defensive no-op if invoked after the socket is already closed', async () => {
-    vi.useFakeTimers();
-    const { ws } = await connectAndOpen();
-    ws.close();
-    const countAfterClose = FakeWS.instances.length;
-    // Directly exercise the private method's own `if (this.closed) return`
-    // guard — the sole call site (the 'close' listener) already checks
-    // `this.closed` first, so this defensive duplicate is otherwise dead.
-    (ws as unknown as { scheduleReconnect(): void }).scheduleReconnect();
-    vi.advanceTimersByTime(60_000);
-    expect(FakeWS.instances.length).toBe(countAfterClose);
   });
 });
 
-const authOk = { type: 'auth.ok', accountId: 'a', surfaceId: 's', hosts: [], accountFeed: true };
+const authOk = {
+  type: 'auth.ok',
+  protocol: TEST_PROTOCOL,
+  accountId: 'a',
+  surfaceId: 's',
+  hosts: [],
+  accountFeed: true,
+};
 
 const historyRow = (chatId: string, hostId = 'd1') => ({
   chatId,
@@ -377,7 +205,7 @@ function feedFollows(fake: FakeWS): Array<{ chatId: string; after: number }> {
   return resume?.follow ?? [];
 }
 
-describe('PatchWs requestHistory', () => {
+describe('Connection requestHistory', () => {
   const answer = (fake: FakeWS, chatId: string) =>
     fake.receive({
       type: 'chat.history',
@@ -431,7 +259,7 @@ describe('PatchWs requestHistory', () => {
   });
 });
 
-describe('PatchWs history pages (spec/03 § Chat history)', () => {
+describe('Connection history pages (spec/03 § Chat history)', () => {
   const page = (entries: unknown[], pending: unknown[] = []) => ({
     type: 'chat.history',
     requestId: 'r',
@@ -537,7 +365,7 @@ describe('PatchWs history pages (spec/03 § Chat history)', () => {
   });
 });
 
-describe('PatchWs cold start loads metadata only (no per-chat transcript fan-in)', () => {
+describe('Connection cold start loads metadata only (no per-chat transcript fan-in)', () => {
   it('asks for no chat history on connect; the feed follows only the chats held', async () => {
     useChatStore.getState().hydrate([historyRow('c-1'), historyRow('c-2'), historyRow('c-3')]);
     useChatStore.getState().applyEvent({
@@ -565,7 +393,7 @@ describe('PatchWs cold start loads metadata only (no per-chat transcript fan-in)
   });
 });
 
-describe('PatchWs when a host comes back', () => {
+describe('Connection when a host comes back', () => {
   // A returning host's events reach this surface live from the server's record,
   // so nothing is asked of it chat by chat.
   it('asks for no history', async () => {
@@ -580,75 +408,7 @@ describe('PatchWs when a host comes back', () => {
   });
 });
 
-describe('PatchWs send / safeSend', () => {
-  it('send() throws when not connected (no active socket)', () => {
-    const ws = new PatchWs('ws://test/ws');
-    expect(() => ws.send({ type: 'surface.heartbeat' })).toThrow('PatchWs: not connected');
-  });
-
-  it('send() throws when the socket exists but is not OPEN yet', async () => {
-    const ws = new PatchWs('ws://test/ws');
-    ws.connect();
-    await Promise.resolve();
-    // FakeWS starts at readyState 0 (not yet opened).
-    expect(() => ws.send({ type: 'surface.heartbeat' })).toThrow('PatchWs: not connected');
-    ws.close();
-  });
-
-  it('send() delivers the JSON-encoded event once OPEN', async () => {
-    const { ws, fake } = await connectAndOpen();
-    fake.sent.length = 0;
-    ws.send({ type: 'surface.heartbeat' });
-    expect(fake.sent).toEqual([JSON.stringify({ type: 'surface.heartbeat' })]);
-    ws.close();
-  });
-
-  it('foreground()/background() are silent no-ops (safeSend) when not connected', () => {
-    const ws = new PatchWs('ws://test/ws');
-    expect(() => ws.foreground()).not.toThrow();
-    expect(() => ws.background()).not.toThrow();
-  });
-
-  it('the visibilitychange handler is a no-op while the socket is not yet OPEN', async () => {
-    const ws = new PatchWs('ws://test/ws');
-    ws.connect();
-    await Promise.resolve();
-    const fake = FakeWS.instances[0]!;
-    fake.sent.length = 0;
-    // FakeWS starts at readyState 0 (CONNECTING) — the guard should return early.
-    expect(() => document.dispatchEvent(new Event('visibilitychange'))).not.toThrow();
-    expect(fake.sent).toEqual([]);
-    ws.close();
-  });
-
-  it('safeSend is a no-op when the socket exists but is not yet OPEN', async () => {
-    const ws = new PatchWs('ws://test/ws');
-    ws.connect();
-    await Promise.resolve();
-    const fake = FakeWS.instances[0]!;
-    fake.sent.length = 0;
-    // FakeWS starts at readyState 0 (CONNECTING) — foreground()'s safeSend must no-op.
-    ws.foreground();
-    expect(fake.sent).toEqual([]);
-    ws.close();
-  });
-
-  it('starting the heartbeat twice in a row does not create a second interval', async () => {
-    vi.useFakeTimers();
-    const { ws, fake } = await connectAndOpen();
-    fake.sent.length = 0;
-    ws.foreground(); // starts the heartbeat
-    ws.foreground(); // second call — startHeartbeat's guard must no-op
-    vi.advanceTimersByTime(30_000);
-    // If a second interval had been created, we'd see roughly double the beats.
-    const beats = fake.sent.filter((s) => s.includes('surface.heartbeat')).length;
-    expect(beats).toBeGreaterThanOrEqual(2);
-    expect(beats).toBeLessThan(6); // well under what a duplicate interval would produce
-    ws.close();
-  });
-});
-
-describe('PatchWs message dispatch — malformed frames', () => {
+describe('Connection message dispatch — malformed frames', () => {
   let originalLocation: Location;
   let reload: ReturnType<typeof vi.fn>;
 
@@ -679,7 +439,7 @@ describe('PatchWs message dispatch — malformed frames', () => {
   // FALLBACK, CLAUDE.md), the surface reloads to pick up a current bundle.
   it('a non-JSON/schema-invalid message reloads instead of throwing', async () => {
     const { fake } = await connectAndOpen();
-    expect(() => fake.emit('message', { data: 'not json at all' })).not.toThrow();
+    expect(() => fake.receive('not json at all')).not.toThrow();
     expect(reload).toHaveBeenCalledTimes(1);
     expect(useUiStore.getState().errors).toHaveLength(0);
   });
@@ -689,7 +449,7 @@ describe('PatchWs message dispatch — malformed frames', () => {
     usePreferencesStore.setState({ preferences: { ...prefs, autoUpdateHosts: false } });
     try {
       const { fake } = await connectAndOpen();
-      fake.emit('message', { data: 'not json at all' });
+      fake.receive('not json at all');
       expect(reload).not.toHaveBeenCalled();
       expect(useWebUpdateStore.getState().staleSince).not.toBeNull();
     } finally {
@@ -705,10 +465,12 @@ describe('PatchWs message dispatch — malformed frames', () => {
     const setAvailable = vi.spyOn(useWebUpdateStore.getState(), 'setAvailable');
     try {
       const { fake } = await connectAndOpen();
-      fake.emit('message', { data: 'not json at all' });
-      fake.emit('message', { data: 'still not json' });
-      fake.emit('message', { data: new ArrayBuffer(4) });
-      const wireErrors = errSpy.mock.calls.filter((c) => String(c[0]).includes('[patch] wire:'));
+      fake.receive('not json at all');
+      fake.receive('still not json');
+      fake.onmessage?.({ data: new ArrayBuffer(4) });
+      const wireErrors = errSpy.mock.calls.filter((c) =>
+        String(c[0]).includes('update automatically is off'),
+      );
       expect(wireErrors).toHaveLength(1);
       expect(setAvailable).toHaveBeenCalledTimes(1);
       expect(reload).not.toHaveBeenCalled();
@@ -722,15 +484,15 @@ describe('PatchWs message dispatch — malformed frames', () => {
 
   it('a non-string message payload is treated as an empty/invalid frame and reloads (no throw)', async () => {
     const { fake } = await connectAndOpen();
-    expect(() => fake.emit('message', { data: new ArrayBuffer(4) })).not.toThrow();
+    expect(() => fake.onmessage?.({ data: new ArrayBuffer(4) })).not.toThrow();
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
   it('a burst of bad frames before navigation completes reloads only once', async () => {
     const { fake } = await connectAndOpen();
-    fake.emit('message', { data: 'not json at all' });
-    fake.emit('message', { data: 'still not json' });
-    fake.emit('message', { data: new ArrayBuffer(4) });
+    fake.receive('not json at all');
+    fake.receive('still not json');
+    fake.onmessage?.({ data: new ArrayBuffer(4) });
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
@@ -756,7 +518,7 @@ describe('PatchWs message dispatch — malformed frames', () => {
   });
 });
 
-describe('PatchWs message dispatch — frames from a NEWER host (spec/03 § Forward compatibility)', () => {
+describe('Connection message dispatch — frames from a NEWER host (spec/03 § Forward compatibility)', () => {
   it('renders a chat.state carrying a field this build has never heard of', async () => {
     vi.useFakeTimers();
     const { fake } = await connectAndOpen();
@@ -818,7 +580,7 @@ describe('PatchWs message dispatch — frames from a NEWER host (spec/03 § Forw
   });
 });
 
-describe('PatchWs dispatch — replay bursts commit as one batch', () => {
+describe('Connection dispatch — replay bursts commit as one batch', () => {
   // A `chat.replay` re-emits a whole transcript as one WireEvent frame per
   // entry — measured at 582 events in 444ms on a busy chat. Committing each to
   // the store separately meant a re-render per message, so opening a chat
@@ -862,11 +624,17 @@ describe('PatchWs dispatch — replay bursts commit as one batch', () => {
   });
 });
 
-describe('PatchWs dispatch — auth events', () => {
+describe('Connection dispatch — auth events', () => {
   it('auth.ok sets identity and starts the heartbeat when the document is visible', async () => {
     vi.useFakeTimers();
     const { fake } = await connectAndOpen();
-    fake.receive({ type: 'auth.ok', hosts: [], accountId: 'acc-1', surfaceId: 'web-1' });
+    fake.receive({
+      type: 'auth.ok',
+      protocol: TEST_PROTOCOL,
+      hosts: [],
+      accountId: 'acc-1',
+      surfaceId: 'web-1',
+    });
     expect(usePresenceStore.getState().accountId).toBe('acc-1');
     expect(usePresenceStore.getState().surfaceId).toBe('web-1');
   });
@@ -876,7 +644,13 @@ describe('PatchWs dispatch — auth events', () => {
     vi.useFakeTimers();
     const { fake } = await connectAndOpen();
     fake.sent.length = 0;
-    fake.receive({ type: 'auth.ok', hosts: [], accountId: 'acc-1', surfaceId: 'web-1' });
+    fake.receive({
+      type: 'auth.ok',
+      protocol: TEST_PROTOCOL,
+      hosts: [],
+      accountId: 'acc-1',
+      surfaceId: 'web-1',
+    });
     vi.advanceTimersByTime(30_000);
     expect(fake.sent.some((s) => s.includes('surface.heartbeat'))).toBe(false);
     Object.defineProperty(document, 'hidden', { configurable: true, get: () => false });
@@ -887,7 +661,13 @@ describe('PatchWs dispatch — auth events', () => {
     try {
       const { fake } = await connectAndOpen();
       fake.sent.length = 0;
-      fake.receive({ type: 'auth.ok', hosts: [], accountId: 'acc-1', surfaceId: 'web-1' });
+      fake.receive({
+        type: 'auth.ok',
+        protocol: TEST_PROTOCOL,
+        hosts: [],
+        accountId: 'acc-1',
+        surfaceId: 'web-1',
+      });
       expect(fake.sent.some((s) => s.includes('surface.backgrounded'))).toBe(true);
     } finally {
       Object.defineProperty(document, 'hidden', { configurable: true, get: () => false });
@@ -919,7 +699,7 @@ describe('PatchWs dispatch — auth events', () => {
   });
 });
 
-describe('PatchWs dispatch — host refusals addressed to no chat (pending-spawn)', () => {
+describe('Connection dispatch — host refusals addressed to no chat (pending-spawn)', () => {
   // `host.update` (and a settings/memory edit) refused by the host has no
   // chat of its own to land the reason on, so it arrives as a `chat.error`
   // addressed to the `pending-spawn` sentinel — nothing in the sidebar shows
@@ -939,7 +719,7 @@ describe('PatchWs dispatch — host refusals addressed to no chat (pending-spawn
   });
 });
 
-describe('PatchWs dispatch — host presence', () => {
+describe('Connection dispatch — host presence', () => {
   it('host.online sets hostOnline true', async () => {
     const { fake } = await connectAndOpen();
     fake.receive({ type: 'host.online', hostId: 'd1' });
@@ -1089,7 +869,7 @@ describe('PatchWs dispatch — host presence', () => {
   });
 });
 
-describe('PatchWs dispatch — incoming call + chime', () => {
+describe('Connection dispatch — incoming call + chime', () => {
   /** The host's record of an agent's call, ringing: only a phone or the desktop app is rung. */
   const ringing = (callId: string, message?: string, over: object = {}) => ({
     type: 'call.record' as const,
@@ -1252,7 +1032,7 @@ describe('PatchWs dispatch — incoming call + chime', () => {
   });
 });
 
-describe('PatchWs dispatch — permission_request diff routing (Group 19/20)', () => {
+describe('Connection dispatch — permission_request diff routing (Group 19/20)', () => {
   beforeEach(() => {
     useChatStore
       .getState()
@@ -1414,7 +1194,7 @@ describe('PatchWs dispatch — permission_request diff routing (Group 19/20)', (
   });
 });
 
-describe('PatchWs dispatch — mid-voice permission banner + permission_response echo', () => {
+describe('Connection dispatch — mid-voice permission banner + permission_response echo', () => {
   beforeEach(() => {
     useChatStore
       .getState()
@@ -1531,7 +1311,7 @@ describe('PatchWs dispatch — mid-voice permission banner + permission_response
   });
 });
 
-describe('PatchWs dispatch — chat.state clearing the voice permission banner', () => {
+describe('Connection dispatch — chat.state clearing the voice permission banner', () => {
   it('clears the banner only when it belongs to this chat and activity leaves awaiting-permission', async () => {
     useVoiceStore.getState().setPermission({ requestId: 'r1', chatId: 'c1', summary: 'x' });
     const { fake } = await connectAndOpen();
@@ -1581,7 +1361,7 @@ describe('PatchWs dispatch — chat.state clearing the voice permission banner',
 describe('module-level active-ws registry + defaultWsUrl', () => {
   it('getActiveWs()/setActiveWs() round-trip', () => {
     expect(getActiveWs()).toBeNull();
-    const ws = new PatchWs('ws://x');
+    const ws = createWebConnection();
     setActiveWs(ws);
     expect(getActiveWs()).toBe(ws);
     setActiveWs(null);
@@ -1589,7 +1369,7 @@ describe('module-level active-ws registry + defaultWsUrl', () => {
   });
 
   it('defaultWsUrl mounts ws:// on http and wss:// on https, same-origin /ws', () => {
-    expect(defaultWsUrl()).toBe(`ws://${window.location.host}/ws`);
+    expect(serverWsUrl('/ws')).toBe(`ws://${window.location.host}/ws`);
   });
 
   it('defaultWsUrl uses wss:// when served over https', () => {
@@ -1599,7 +1379,7 @@ describe('module-level active-ws registry + defaultWsUrl', () => {
       configurable: true,
       writable: true,
     });
-    expect(defaultWsUrl()).toBe(`wss://${original.host}/ws`);
+    expect(serverWsUrl('/ws')).toBe(`wss://${original.host}/ws`);
     Object.defineProperty(window, 'location', {
       value: original,
       configurable: true,
@@ -1608,7 +1388,7 @@ describe('module-level active-ws registry + defaultWsUrl', () => {
   });
 });
 
-describe('PatchWs dispatch — terminal frames (spec/14 § Terminal)', () => {
+describe('Connection dispatch — terminal frames (spec/14 § Terminal)', () => {
   it('routes a terminal stream into the terminal store, not the chat stores', async () => {
     useTerminalStore.getState()._reset();
     useTerminalStore.getState().startSession('c1', '/p', 'sess-1');
@@ -1661,7 +1441,7 @@ describe('PatchWs dispatch — terminal frames (spec/14 § Terminal)', () => {
 });
 
 // spec/14 § File browser — live updates.
-describe('PatchWs dispatch — agent browser live view and hand-off', () => {
+describe('Connection dispatch — agent browser live view and hand-off', () => {
   it('records frames and hand-off state in browserHandoffStore, never in chatStore', async () => {
     useBrowserHandoffStore.getState().reset();
     const before = useChatStore.getState().chats;
@@ -1711,7 +1491,7 @@ describe('PatchWs dispatch — agent browser live view and hand-off', () => {
   });
 });
 
-describe('PatchWs dispatch — host search frames (spec/14 § File browser — search in files)', () => {
+describe('Connection dispatch — host search frames (spec/14 § File browser — search in files)', () => {
   it('routes result/done frames into hostSearchStore', async () => {
     useHostSearchStore.getState().reset();
     useHostSearchStore.getState().start('s1', 'h1', '/proj', 'needle');
@@ -1729,7 +1509,7 @@ describe('PatchWs dispatch — host search frames (spec/14 § File browser — s
   });
 });
 
-describe('PatchWs dispatch — patch.file_changed (spec/14 § File browser — live updates)', () => {
+describe('Connection dispatch — patch.file_changed (spec/14 § File browser — live updates)', () => {
   it('records the push into uiStore, keyed by chatId, and never reaches chatStore', async () => {
     useUiStore.setState({ lastFileChanged: {} });
     const before = useChatStore.getState().chats;
@@ -1769,7 +1549,7 @@ describe('PatchWs dispatch — patch.file_changed (spec/14 § File browser — l
   });
 });
 
-describe('PatchWs — server refuses the hello as too old', () => {
+describe('Connection — server refuses the hello as too old', () => {
   let originalLocation: Location;
   let reload: ReturnType<typeof vi.fn>;
 

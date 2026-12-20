@@ -3,7 +3,9 @@
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import * as Application from 'expo-application';
-import { PatchWs, resetWs } from '../src/api/ws';
+import type { Connection } from '@patch/client';
+import { resetWs } from '../src/api/ws';
+import { createMobileConnection } from '../src/connection';
 import { saveCredential, store } from '../src/lib/credential';
 import { useChatStore } from '../src/stores/chatStore';
 import { useVoiceStore } from '../src/stores/voiceStore';
@@ -32,8 +34,8 @@ const session = (chatId: string) => ({
   startedAt: 1,
 });
 
-function connect(): PatchWs {
-  const ws = new PatchWs('ws://test/ws');
+function connect(): Connection {
+  const ws = createMobileConnection();
   ws.connect();
   FakeWebSocket.last().emitOpen();
   FakeWebSocket.last().emitMessage(JSON.stringify(authOk));

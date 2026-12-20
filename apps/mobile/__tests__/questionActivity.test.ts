@@ -8,7 +8,7 @@ import { sendQuestionActivity } from '../src/lib/questionActivity';
 describe('sendQuestionActivity', () => {
   it('uses the best-effort send so a closed socket cannot throw from a timer', () => {
     ws.send.mockImplementation(() => {
-      throw new Error('PatchWs: not connected');
+      throw new Error('Connection: not connected');
     });
     expect(() => sendQuestionActivity('c1')).not.toThrow();
     expect(ws.safeSend).toHaveBeenCalledWith({ type: 'chat.question_activity', chatId: 'c1' });

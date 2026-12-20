@@ -21,7 +21,7 @@ describe('writeChatFile', () => {
   });
   it('lets a disconnected socket throw', () => {
     sendSpy.mockImplementationOnce(() => {
-      throw new Error('PatchWs: not connected');
+      throw new Error('Connection: not connected');
     });
     expect(() => writeChatFile('c1', 'a.md', 'x')).toThrow('not connected');
   });

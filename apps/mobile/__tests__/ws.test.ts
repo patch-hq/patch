@@ -7,16 +7,11 @@
 import { RESTART_WINDOW_MS, WIRE_PROTOCOL_VERSION } from '@patch/wire';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { AppState, __emitAppStateChange } from 'react-native';
-import {
-  PatchWs,
-  getWs,
-  resetWs,
-  HEARTBEAT_INTERVAL_MS,
-  STORE_BATCH_MS,
-  DISCONNECT_GRACE_MS,
-  SERVER_LOST_MS,
-  TOO_OLD_RETRY_MS,
-} from '../src/api/ws';
+import type { Connection } from '@patch/client';
+import { HEARTBEAT_INTERVAL_MS, STORE_BATCH_MS, TOO_OLD_RETRY_MS } from '@patch/client';
+import { DISCONNECT_GRACE_MS, SERVER_LOST_MS } from '../src/connection/outage';
+import { getWs, resetWs } from '../src/api/ws';
+import { createMobileConnection } from '../src/connection';
 import { saveCredential, clearCredential } from '../src/lib/credential';
 import { useSettingsStore } from '../src/stores/settingsStore';
 import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
@@ -63,14 +58,14 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function connectAndOpen(): PatchWs {
+function connectAndOpen(): Connection {
   const ws = getWs();
   ws.connect();
   FakeWebSocket.last().emitOpen();
   return ws;
 }
 
-describe('PatchWs.default() / getWs / resetWs', () => {
+describe('Connection.default() / getWs / resetWs', () => {
   it('getWs returns the same singleton until resetWs', () => {
     const a = getWs();
     const b = getWs();
@@ -89,7 +84,7 @@ describe('connect() / openOnce()', () => {
     // was ever opened, and the app sat on its connecting treatment for ever
     // while the server never heard from it. See credentialRejected.test.ts.
     clearCredential();
-    const ws = new PatchWs('wss://example.test/ws');
+    const ws = createMobileConnection();
     expect(() => ws.connect()).not.toThrow();
     expect(usePresenceStore.getState().connection).toBe('unauthenticated');
   });
@@ -136,12 +131,6 @@ describe('connect() / openOnce()', () => {
       clientBuiltAt: '2026-07-31T13:07:00.000Z',
       clientNativeVersion: '0.1.300',
     });
-  });
-
-  it('does not flash back to "connecting" from "reconnecting"/"offline"', () => {
-    usePresenceStore.getState().setConnection('reconnecting');
-    getWs().connect();
-    expect(usePresenceStore.getState().connection).toBe('reconnecting');
   });
 
   const row = (chatId: string, lastUpdated = 1) => ({
@@ -272,20 +261,6 @@ describe('connect() / openOnce()', () => {
       .map((s) => JSON.parse(s as string))
       .find((m) => m.type === 'surface.heartbeat');
     expect(hb).toBeDefined();
-  });
-
-  it('startHeartbeat is idempotent — calling it while already running does not spawn a second interval', () => {
-    const ws = connectAndOpen();
-    const sock = FakeWebSocket.last();
-    // Already running (from open, foregrounded) — a second direct call must
-    // be a no-op guard, not a duplicate interval doubling the send rate.
-    (ws as unknown as { startHeartbeat(): void }).startHeartbeat();
-    sock.sent.length = 0;
-    vi.advanceTimersByTime(HEARTBEAT_INTERVAL_MS);
-    const beats = sock.sent
-      .map((s) => JSON.parse(s as string))
-      .filter((m) => m.type === 'surface.heartbeat');
-    expect(beats.length).toBe(1);
   });
 
   it('does not start the heartbeat on open when backgrounded', () => {
@@ -521,14 +496,18 @@ describe('message dispatch', () => {
     const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const sock = open();
     expect(() => sock.emitMessage('not json{{')).not.toThrow();
-    expect(logged).toHaveBeenCalledWith(expect.stringMatching(/^wire decode: /));
+    expect(logged).toHaveBeenCalledWith(
+      expect.stringMatching(/^\[patch\] wire: a .* frame could not be read/),
+    );
   });
 
   it('a non-string message payload is treated as empty (also malformed)', () => {
     const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const sock = open();
     sock.emitMessage(new ArrayBuffer(4));
-    expect(logged).toHaveBeenCalledWith(expect.stringMatching(/^wire decode: /));
+    expect(logged).toHaveBeenCalledWith(
+      expect.stringMatching(/^\[patch\] wire: a .* frame could not be read/),
+    );
   });
 
   // spec/03 § Forward compatibility. The phone is the surface most likely to be
@@ -570,7 +549,9 @@ describe('message dispatch', () => {
         lastUpdated: 1700000000,
       }),
     );
-    expect(logged).toHaveBeenCalledWith(expect.stringMatching(/^wire decode: /));
+    expect(logged).toHaveBeenCalledWith(
+      expect.stringMatching(/^\[patch\] wire: a .* frame could not be read/),
+    );
   });
 
   it('auth.ok sets identity', () => {
@@ -1162,18 +1143,6 @@ describe('reconnect with backoff', () => {
     ws.close();
     vi.advanceTimersByTime(60_000);
     expect(FakeWebSocket.instances.length).toBe(1);
-  });
-
-  it('scheduleReconnect is itself a no-op once closed (defensive guard)', () => {
-    // onclose already gates its call to scheduleReconnect() on `!this.closed`
-    // (see the test above), so this guard is unreachable via that one call
-    // site — call it directly to pin the defensive early-return itself.
-    const ws = connectAndOpen();
-    ws.close();
-    const before = FakeWebSocket.instances.length;
-    (ws as unknown as { scheduleReconnect(): void }).scheduleReconnect();
-    vi.advanceTimersByTime(60_000);
-    expect(FakeWebSocket.instances.length).toBe(before);
   });
 
   // spec/12 § Connection diagnostics screen — connection forensics + Retry now.

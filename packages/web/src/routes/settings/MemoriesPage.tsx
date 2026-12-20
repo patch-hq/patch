@@ -13,7 +13,7 @@ import { useDeferredValue, useEffect, useState } from 'react';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ACCOUNT_MEMORY_SCOPE, errorCopy, type MemorySummary } from '@patch/wire';
 import { api } from '../../api/rest.js';
-import { MEMORIES_CHANGED_EVENT } from '../../api/ws.js';
+import { MEMORIES_CHANGED_EVENT } from '../../connection/accountEvents.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { Toggle } from '../../components/Toggle.js';
 import { Markdown } from '../../components/Markdown.js';

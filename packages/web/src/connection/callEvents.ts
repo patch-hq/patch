@@ -1,0 +1,30 @@
+// Owns the calls: the hosts' call records, this surface's own line, and what is said aloud to it.
+
+import type { Connection } from '@patch/client';
+import { answerDeviceLogRequest } from '../lib/deviceLog.js';
+import { playCallSound } from '../lib/callSound.js';
+import { callCommands } from '../lib/callCommands.js';
+import { callSurface } from '../lib/callSurface.js';
+import { speakInterrupt } from '../lib/speakInterrupt.js';
+import { ringIncoming } from './ring.js';
+
+export function registerCallEvents(conn: Connection): void {
+  // The hosts' calls arrive whole on connect and one at a time as they change; this surface's own call is the one it holds the line of.
+  const onCall = (event: Parameters<typeof callSurface.apply>[0]): void => {
+    const { lostCall, rang } = callSurface.apply(event);
+    if (lostCall) playCallSound('ended');
+    if (rang) ringIncoming();
+  };
+  conn.own('call.set', onCall);
+  conn.own('call.record', onCall);
+  conn.own('call.ack', (event) => callCommands.acked(event.requestId));
+  // Under `auto-notify` a call is spoken aloud rather than ringing.
+  conn.own('chat.speak', (event) => void speakInterrupt(event.callId, event.chatId, event.message));
+  conn.own(
+    'device.log_request',
+    (event) =>
+      void answerDeviceLogRequest(event.requestId, event.sinceMs).catch((e: Error) =>
+        console.error('device log:', e.message),
+      ),
+  );
+}

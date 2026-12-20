@@ -39,7 +39,7 @@ import { ChatNotFound } from '../components/ChatNotFound.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { addToTodoList } from '../lib/addToTodo.js';
 import type { OutgoingFile } from '../lib/outgoingAttachments.js';
-import type { PatchWs } from '../api/ws.js';
+import type { Connection } from '@patch/client';
 import { MeetingLayout } from '../components/MeetingPanel.js';
 import { isMeetingShown, useMeetingStore } from '../stores/meetingStore.js';
 import { BrowserHandoffPanel } from '../components/BrowserHandoffPanel.js';
@@ -73,7 +73,7 @@ export function ChatRoute({
   initialSeq,
   onSeqConsumed,
 }: {
-  ws: PatchWs | null;
+  ws: Connection | null;
   chatId: string;
   /** The focused group's tab: it alone clears snooze Back, counts towards a batch and draws the remote-call banner. */
   focused: boolean;

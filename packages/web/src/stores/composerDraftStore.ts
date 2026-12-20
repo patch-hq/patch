@@ -21,6 +21,7 @@
 // NO FALLBACK: a corrupt/absent local cache yields an empty set (a legitimate
 // first-run state), never a silently-wrong draft.
 
+import { NOT_CONNECTED_MESSAGE } from '@patch/client';
 import { create } from 'zustand';
 import type { WireEvent } from '@patch/wire';
 import { hasDraftText } from '../lib/draftText.js';
@@ -35,11 +36,6 @@ export const DRAFT_SEND_DEBOUNCE_MS = 400;
 const OLD_STORAGE_KEY = 'patch.composer-drafts.v1';
 /** Local write-through cache of the server-owned drafts (offline survival only). */
 const CACHE_STORAGE_KEY = 'patch.composer-drafts-cache.v1';
-
-/** The exact string `PatchWs.send` throws when there is no open socket — the
- * offline case, which is expected and must never raise this toast. Any OTHER
- * throw from a send attempt is a real failure and does. */
-const NOT_CONNECTED_MESSAGE = 'PatchWs: not connected';
 
 function loadCache(key: string): Record<string, string> {
   try {

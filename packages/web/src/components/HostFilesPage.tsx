@@ -28,7 +28,7 @@ import { useHostSearchStore, newHostSearchId } from '../stores/hostSearchStore.j
 import { MONACO_THEME } from '../lib/monacoTheme.js';
 import { shortcutTitle } from '../lib/shortcuts.js';
 import { api, ApiError, isHostOffline, type HostFileEntry } from '../api/rest.js';
-import type { PatchWs } from '../api/ws.js';
+import type { Connection } from '@patch/client';
 import { errorCopy } from '@patch/wire';
 
 /** The two frames a ⌘⇧F search sends; results come back through `hostSearchStore`. */
@@ -453,7 +453,7 @@ function HostBrowsePanel({
   visible: boolean;
   onError: (msg: string) => void;
   onNotice: (title: string, detail?: string) => void;
-  ws: PatchWs | null;
+  ws: Connection | null;
 }): JSX.Element {
   const hostBrowse = useUiStore((s) => s.hostBrowse);
   const setHostBrowse = useUiStore((s) => s.setHostBrowse);
@@ -864,7 +864,7 @@ function HostFileEditor({
   );
 }
 
-export function HostFilesPage({ ws }: { ws: PatchWs | null }): JSX.Element {
+export function HostFilesPage({ ws }: { ws: Connection | null }): JSX.Element {
   const pushError = useUiStore((s) => s.pushError);
   const pushNotice = useUiStore((s) => s.pushNotice);
   return (

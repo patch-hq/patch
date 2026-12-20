@@ -11,7 +11,7 @@ import { ViewPositionSync, VIEW_POSITION_DEBOUNCE_MS } from '../components/ViewP
 import { useViewPositionStore } from '../stores/viewPositionStore.js';
 import { usePreferencesStore, DEFAULT_PREFERENCES } from '../stores/preferencesStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
-import type { PatchWs } from '../api/ws.js';
+import type { Connection } from '@patch/client';
 
 /** Reports the chat as scrolled to `seq`'s top, or pinned to the end when null. */
 const scrollTo = (chatId: string, seq: number | null): void =>
@@ -45,7 +45,7 @@ function mount(path: string): { send: ReturnType<typeof vi.fn> } {
   useLayoutStore.getState().load(single(ref ? [ref] : [{ kind: 'newChat', draft: 'd' }]));
   window.history.replaceState(null, '', path);
   const send = vi.fn();
-  render(<ViewPositionSync ws={{ send } as unknown as PatchWs} />);
+  render(<ViewPositionSync ws={{ send } as unknown as Connection} />);
   return { send };
 }
 

@@ -11,7 +11,9 @@
 // the dead credential, say what happened, and put the app back at pairing.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { PatchWs, resetWs } from '../src/api/ws';
+import type { Connection } from '@patch/client';
+import { resetWs } from '../src/api/ws';
+import { createMobileConnection } from '../src/connection';
 import { saveCredential, loadCredential, clearCredential } from '../src/lib/credential';
 import { usePresenceStore } from '../src/stores/presenceStore';
 import { useUiStore } from '../src/stores/uiStore';
@@ -59,8 +61,8 @@ afterEach(() => {
   clearCredential();
 });
 
-function connect(): PatchWs {
-  const ws = new PatchWs('ws://test/ws');
+function connect(): Connection {
+  const ws = createMobileConnection();
   ws.connect();
   FakeWebSocket.last().emitOpen();
   return ws;
@@ -252,20 +254,20 @@ describe('a surface with no credential at all', () => {
   });
 
   it('says it is not linked instead of throwing into nowhere', () => {
-    const ws = new PatchWs('ws://test/ws');
+    const ws = createMobileConnection();
     expect(() => ws.connect()).not.toThrow();
     expect(usePresenceStore.getState().connection).toBe('unauthenticated');
     expect(usePresenceStore.getState().authRejected).toMatch(/link/i);
   });
 
   it('opens no socket — there is nothing to send', () => {
-    const ws = new PatchWs('ws://test/ws');
+    const ws = createMobileConnection();
     ws.connect();
     expect(FakeWebSocket.instances.length).toBe(0);
   });
 
   it('does not sit there retrying something that cannot work', () => {
-    const ws = new PatchWs('ws://test/ws');
+    const ws = createMobileConnection();
     ws.connect();
     vi.advanceTimersByTime(120_000);
     expect(FakeWebSocket.instances.length).toBe(0);

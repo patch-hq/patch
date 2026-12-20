@@ -23,7 +23,7 @@
 
 import { useEffect, useRef, useState, type JSX, type KeyboardEvent } from 'react';
 import type { WireEvent } from '@patch/wire';
-import type { PatchWs } from '../api/ws.js';
+import type { Connection } from '@patch/client';
 import { useTerminalStore } from '../stores/terminalStore.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { defaultHostId, usePresenceStore } from '../stores/presenceStore.js';
@@ -38,7 +38,7 @@ export interface TerminalPanelProps {
    * home and reports the real directory, which the header shows.
    */
   folder?: string;
-  ws: PatchWs | null;
+  ws: Connection | null;
   /** Only the focused pane's active tab should steal input focus on mount —
    *  several terminal tabs can be mounted at once, one per pane. */
   focused?: boolean;

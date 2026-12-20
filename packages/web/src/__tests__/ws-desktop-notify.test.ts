@@ -7,44 +7,16 @@
 // Without this dispatch arm the whole desktop channel is dead on arrival, which
 // is what these tests pin down.
 
+import { FakeSocket as FakeWS } from '@patch/client/testing';
+import { installSocket } from './helpers/fakeSocket.js';
+import { createWebConnection } from '../connection/index.js';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { PatchWs } from '../api/ws.js';
+
 import { useUiStore } from '../stores/uiStore.js';
 import { openRef } from '../lib/open.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { __setLastPageInputAt, RECENT_INPUT_MS } from '../lib/inputPresence.js';
 import type { PatchDesktopBridge } from '../lib/desktopBridge.js';
-
-class FakeWS {
-  static OPEN = 1;
-  static instances: FakeWS[] = [];
-  readyState = 1;
-  url: string;
-  sent: string[] = [];
-  listeners: Record<string, Array<(e: MessageEvent) => void>> = {};
-  constructor(url: string) {
-    this.url = url;
-    FakeWS.instances.push(this);
-    queueMicrotask(() => this.emit('open', {}));
-  }
-  send(data: string): void {
-    this.sent.push(data);
-  }
-  close(): void {
-    this.readyState = 3;
-    this.emit('close', {});
-  }
-  addEventListener(name: string, cb: (e: MessageEvent) => void): void {
-    (this.listeners[name] ??= []).push(cb);
-  }
-  removeEventListener(): void {}
-  emit(name: string, data: unknown): void {
-    for (const cb of this.listeners[name] ?? []) cb(data as MessageEvent);
-  }
-  receive(payload: unknown): void {
-    this.emit('message', { data: JSON.stringify(payload) });
-  }
-}
 
 function notifyFrame(over: Record<string, unknown> = {}): Record<string, unknown> {
   return {
@@ -64,7 +36,7 @@ async function receive(fake: FakeWS, payload: unknown): Promise<void> {
 
 /** Open a socket and hand back the fake the SPA is listening on. */
 async function connect(): Promise<{ fake: FakeWS; close: () => void }> {
-  const ws = new PatchWs('ws://test/ws');
+  const ws = createWebConnection();
   ws.connect();
   await Promise.resolve();
   return { fake: FakeWS.instances[0]!, close: () => ws.close() };
@@ -74,8 +46,7 @@ describe('ws desktop notify → native toast', () => {
   let notify: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
-    FakeWS.instances = [];
-    (globalThis as unknown as { WebSocket: typeof FakeWS }).WebSocket = FakeWS;
+    installSocket();
     notify = vi.fn();
   });
 

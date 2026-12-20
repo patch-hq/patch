@@ -256,7 +256,7 @@ export interface EditorRailProps {
   chatId: string | null;
   /**
    * Send a wire event back through the WS — wired in AppShell.
-   * Surface decoupling from PatchWs keeps this testable.
+   * Surface decoupling from Connection keeps this testable.
    */
   onSendEvent?: (
     event:

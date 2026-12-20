@@ -8,7 +8,7 @@ import { useChatStore } from '../stores/chatStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { permissionDeliveryTracker } from './permissionDeliveryTracker.js';
-import type { PatchWs } from '../api/ws.js';
+import type { Connection } from '@patch/client';
 import { errorCopy } from '@patch/wire';
 
 export type FileEditorEvent =
@@ -26,7 +26,11 @@ export type FileEditorEvent =
  * separately-tracked "active chat for diff" singleton, since a file tab
  * already knows exactly which chat it belongs to.
  */
-export function sendFileEditorEvent(ws: PatchWs | null, chatId: string, ev: FileEditorEvent): void {
+export function sendFileEditorEvent(
+  ws: Connection | null,
+  chatId: string,
+  ev: FileEditorEvent,
+): void {
   const pushError = useUiStore.getState().pushError;
   const pushNotice = useUiStore.getState().pushNotice;
   try {

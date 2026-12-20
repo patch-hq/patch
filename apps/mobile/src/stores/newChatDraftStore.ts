@@ -18,6 +18,7 @@
 // NO FALLBACK: a corrupt/absent cache yields an empty set, never a
 // silently-wrong draft.
 
+import { NOT_CONNECTED_MESSAGE } from '@patch/client';
 import { create } from 'zustand';
 import type { WireEvent } from '@patch/wire';
 import { store } from '../lib/credential';
@@ -33,8 +34,6 @@ const CACHE_KEY = 'patch.newChatDrafts.v1';
 /** The mobile single-draft key composer-drafts.ts used before this build
  * (`NEW_CHAT_DRAFT_KEY` in `lib/newChat.ts`) — read once, then removed. */
 const OLD_SINGLE_DRAFT_KEY = 'patch.composerDraft:new';
-
-const NOT_CONNECTED_MESSAGE = 'PatchWs: not connected';
 
 /** True when `text` is a real draft — not empty, not whitespace-only. Same
  * rule as `lib/composerDraft.ts`'s `hasDraftText`. */

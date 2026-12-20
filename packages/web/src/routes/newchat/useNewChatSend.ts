@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { errorCopy } from '@patch/wire';
 import { api, ApiError } from '../../api/rest.js';
-import type { PatchWs } from '../../api/ws.js';
+import type { Connection } from '@patch/client';
 import type { SendOptions } from '../../components/composer/useSendPipeline.js';
 import { saveLastNewChat } from '@patch/client';
 import { startMeeting } from '../../lib/meetingControl.js';
@@ -33,7 +33,7 @@ interface NewChatSendInput {
   draftId: string;
   /** The tab this screen fills: the first send turns it into the chat's tab, in place. */
   tabId: string;
-  ws: PatchWs | null;
+  ws: Connection | null;
   choice: FolderChoice;
   modelChoice: ModelChoice;
   continuedFrom: string | undefined;

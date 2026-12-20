@@ -3,7 +3,7 @@
 // composer/controls. Kept here, not in ChatRoute or the panel component, so
 // both call the exact same wire shape.
 
-import type { PatchWs } from '../api/ws.js';
+import type { Connection } from '@patch/client';
 import { useSideThreadsStore } from '../stores/sideThreadsStore.js';
 
 function makeLocalId(prefix: string): string {
@@ -37,7 +37,7 @@ export function openSideThreadDraft(
  * reconciler consumes `pendingNewTab` the moment `chat.branches` reports it.
  */
 export function startSideThread(
-  ws: PatchWs | null,
+  ws: Connection | null,
   chatId: string,
   seq: number,
   message: string,
@@ -56,7 +56,7 @@ export function startSideThread(
 }
 
 export function sendToBranch(
-  ws: PatchWs | null,
+  ws: Connection | null,
   chatId: string,
   branchId: string,
   message: string,
@@ -77,11 +77,11 @@ export function openExistingSideThread(chatId: string, branchId: string): void {
   useSideThreadsStore.getState().openThread(chatId, branchId);
 }
 
-export function stopBranch(ws: PatchWs | null, chatId: string, branchId: string): void {
+export function stopBranch(ws: Connection | null, chatId: string, branchId: string): void {
   ws?.send({ type: 'chat.stop_request', chatId, branchId });
 }
 
-export function sendBackToChat(ws: PatchWs | null, chatId: string, branchId: string): void {
+export function sendBackToChat(ws: Connection | null, chatId: string, branchId: string): void {
   ws?.send({ type: 'chat.send_back_request', chatId, branchId });
 }
 

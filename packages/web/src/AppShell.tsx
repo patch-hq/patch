@@ -107,7 +107,10 @@ import { activePadMic } from './lib/padMic.js';
 import { composerHotkeyDown, composerHotkeyUp } from './lib/composerMic.js';
 import { api } from './api/rest.js';
 import { useDiscardUnsentNewChats } from './lib/unsentNewChat.js';
-import { CHAT_INDEX_STALE_EVENT, PatchWs, defaultWsUrl, setActiveWs } from './api/ws.js';
+import type { Connection } from '@patch/client';
+import { setActiveWs } from './api/ws.js';
+import { CHAT_INDEX_STALE_EVENT } from './connection/chatEvents.js';
+import { createWebConnection } from './connection/index.js';
 import {
   startVoiceNote,
   sendVoiceNote,
@@ -150,7 +153,7 @@ export function AppShell(): JSX.Element {
   const zen = useZenMode();
   // A provider's CLI goes onto a host once the user has connected that provider.
   useInstallPickedProviders();
-  const wsRef = useRef<PatchWs | null>(null);
+  const wsRef = useRef<Connection | null>(null);
   const { running: batchRunning } = useBatchView();
   // A running batch keeps the sidebar on screen: collapsing it is remembered, not obeyed, until the batch ends.
   const sidebarCollapsed = useUiStore((s) => s.sidebarCollapsed) && !batchRunning;
@@ -303,7 +306,7 @@ export function AppShell(): JSX.Element {
 
   // Open the WS once.
   useEffect(() => {
-    const ws = new PatchWs(defaultWsUrl());
+    const ws = createWebConnection();
     wsRef.current = ws;
     setActiveWs(ws);
     ws.connect();

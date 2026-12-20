@@ -5,7 +5,7 @@
 // renders the UI — so "I sent a message and it never showed up in the
 // transcript" (the voice-note bug) was structurally invisible to it. This suite
 // drives the REAL web client — the real AppShell + real Zustand stores + the
-// real `PatchWs` dispatch/reducer + the real client controllers (voiceController
+// real `Connection` dispatch/reducer + the real client controllers (voiceController
 // echo path, deliveryTracker) — and asserts on the RENDERED DOM (Testing
 // Library). A turn that is accepted on the wire but never RENDERS therefore
 // FAILS here.
@@ -23,6 +23,8 @@
 // `packages/server/test/e2e`; this suite adds the missing RENDER-level
 // assertions where the voice bug actually lived. See testing-strategy.md.
 
+import { FakeSocket } from '@patch/client/testing';
+import { installSocket, TEST_CREDENTIAL, TEST_PROTOCOL } from './helpers/fakeSocket.js';
 import type { JSX } from 'react';
 import { describe, it, expect, beforeEach, afterEach, vi, type MockInstance } from 'vitest';
 import { render, screen, fireEvent, waitFor, cleanup, act, within } from '@testing-library/react';
@@ -62,54 +64,12 @@ vi.mock('@monaco-editor/react', () => {
   return { DiffEditor: Noop, Editor: Noop };
 });
 
-// ---------------------------------------------------------------------------
-// Fake server boundary — an in-memory WebSocket the test drives as "the server".
-// Same shape as ws.test.ts's FakeWS: PatchWs sees a real WebSocket-ish object;
-// the test opens it, captures outbound frames (`sent`), and pushes inbound wire
-// events (`receive`).
-// ---------------------------------------------------------------------------
-class FakeWs {
-  static OPEN = 1;
-  static instances: FakeWs[] = [];
-  readyState = 0;
-  url: string;
-  sent: string[] = [];
-  private listeners: Record<string, Array<(e: unknown) => void>> = {};
-  constructor(url: string) {
-    this.url = url;
-    FakeWs.instances.push(this);
-  }
-  send(data: string): void {
-    this.sent.push(data);
-  }
-  close(): void {
-    this.readyState = 3;
-    this.emit('close', {});
-  }
-  addEventListener(name: string, cb: (e: unknown) => void): void {
-    (this.listeners[name] ??= []).push(cb);
-  }
-  removeEventListener(): void {}
-  private emit(name: string, data: unknown): void {
-    for (const cb of this.listeners[name] ?? []) cb(data);
-  }
-  open(): void {
-    this.readyState = 1;
-    this.emit('open', {});
-  }
-  /** Push an inbound wire event to the client (server → surface). */
-  receive(event: WireEvent): void {
-    this.emit('message', { data: JSON.stringify(event) });
-  }
-  /** Parsed outbound frames the client sent us. */
-  outbound(): Array<Record<string, unknown>> {
-    return this.sent.map((s) => JSON.parse(s) as Record<string, unknown>);
-  }
-}
+const FakeWs = FakeSocket;
+type FakeWs = FakeSocket;
 
 /** The chat.input frames the client has emitted (for localId extraction). */
 function sentInputs(fake: FakeWs): Array<{ chatId: string; message: string; localId: string }> {
-  return fake.outbound().filter((e) => e.type === 'chat.input') as unknown as Array<{
+  return fake.frames.filter((e) => e.type === 'chat.input') as unknown as Array<{
     chatId: string;
     message: string;
     localId: string;
@@ -197,6 +157,7 @@ function makeFetch(chats: ChatRow[]): ReturnType<typeof vi.fn> {
     if (u.endsWith('/artifacts')) return json({ artifacts: [] });
     if (u === '/api/notifications') return json({ items: [], unread: 0 });
     if (u === '/api/auth/signin/pending') return json({ requests: [] });
+    if (u === '/api/auth/device-key') return json({ credential: TEST_CREDENTIAL });
     return json({});
   });
 }
@@ -227,6 +188,7 @@ async function mountApp(
     fake.open();
     fake.receive({
       type: 'auth.ok',
+      protocol: TEST_PROTOCOL,
       hosts: [],
       accountId: 'acc-1',
       surfaceId: 'web-1',
@@ -264,8 +226,7 @@ function stubRecording(): VoiceRecording {
 
 beforeEach(() => {
   document.head.innerHTML = '<link rel="icon" href="/app/favicon.svg" />';
-  FakeWs.instances = [];
-  (globalThis as unknown as { WebSocket: typeof FakeWs }).WebSocket = FakeWs;
+  installSocket();
   __setRecorderFactoryForTests(async () => stubRecording());
   voiceNoteSpy = vi
     .spyOn(api, 'voiceNote')
@@ -549,7 +510,7 @@ describe('integration: stopping a turn with nothing queued marks it stopped and 
 
     // the user hits Stop.
     fireEvent.click(await screen.findByTestId('stop-btn'));
-    expect(fake.outbound().some((e) => e.type === 'chat.stop_request')).toBe(true);
+    expect(fake.frames.some((e) => e.type === 'chat.stop_request')).toBe(true);
 
     // The host interrupts and reports it — nothing else. A BARE stop settles
     // idle before announcing the stop (spec/09 § A turn the user stopped).
@@ -700,7 +661,7 @@ describe('integration: cold start loads metadata only (spec/12)', () => {
     // The open chat is asked for — by the resume's follow list, which the open
     // read is deduped against — and no other row's transcript is pulled.
     await waitFor(() => {
-      const out = fake.outbound();
+      const out = fake.frames;
       const asked = [
         ...out.filter((e) => e.type === 'chat.history_request').map((e) => e.chatId as string),
         ...out
@@ -749,6 +710,7 @@ describe('integration: reconnect catch-up rebuilds transcript (voice turn reconc
       reconnected.open();
       reconnected.receive({
         type: 'auth.ok',
+        protocol: TEST_PROTOCOL,
         hosts: [],
         accountId: 'acc-1',
         surfaceId: 'web-1',
@@ -758,13 +720,13 @@ describe('integration: reconnect catch-up rebuilds transcript (voice turn reconc
     });
     // On reconnect the client resumed the feed, following this chat.
     expect(
-      reconnected
-        .outbound()
-        .some(
-          (e) =>
-            e.type === 'feed.resume' &&
-            (e as { follow: Array<{ chatId: string }> }).follow.some((f) => f.chatId === 'c1'),
-        ),
+      reconnected.frames.some(
+        (e) =>
+          e.type === 'feed.resume' &&
+          (e as unknown as { follow: Array<{ chatId: string }> }).follow.some(
+            (f) => f.chatId === 'c1',
+          ),
+      ),
     ).toBe(true);
 
     // The server sends the PERSISTED history: the voice user turn (tagged

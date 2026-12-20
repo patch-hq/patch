@@ -1,7 +1,7 @@
 // The main area: the layout tree drawn as nested rows and columns of groups, and the
 // mounted tabs those groups show. Zen draws only the focused group.
 import { Fragment, memo, type JSX } from 'react';
-import type { PatchWs } from '../api/ws.js';
+import type { Connection } from '@patch/client';
 import type { Node } from '../model/types.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { useUiStore } from '../stores/uiStore.js';
@@ -38,7 +38,13 @@ const NodeView = memo(function NodeView({ node }: { node: Node }): JSX.Element {
 });
 
 /** `navSlot`: no full sidebar shows Back and Forward, so this area does. */
-export function PaneTree({ ws, navSlot }: { ws: PatchWs | null; navSlot: boolean }): JSX.Element {
+export function PaneTree({
+  ws,
+  navSlot,
+}: {
+  ws: Connection | null;
+  navSlot: boolean;
+}): JSX.Element {
   const root = useLayoutStore((s) => s.root);
   const focusedGroupId = useLayoutStore((s) => s.focusedGroupId);
   const zen = useUiStore((s) => s.zenMode);

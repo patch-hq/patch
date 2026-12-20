@@ -14,7 +14,7 @@ import { focusedRef } from '../model/select.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { useViewPositionStore } from '../stores/viewPositionStore.js';
-import type { PatchWs } from '../api/ws.js';
+import type { Connection } from '@patch/client';
 
 /** Quiet period after the last move before a position is reported. */
 export const VIEW_POSITION_DEBOUNCE_MS = 800;
@@ -30,7 +30,7 @@ function samePosition(a: ViewPositionTarget | null, b: ViewPositionTarget | null
   return a !== null && b !== null && a.page === b.page && a.id === b.id && a.seq === b.seq;
 }
 
-export function ViewPositionSync({ ws }: { ws: PatchWs | null }): null {
+export function ViewPositionSync({ ws }: { ws: Connection | null }): null {
   // Captures and detached tabs have an explicitly requested screen. They
   // must neither adopt the account's last page nor publish their own position.
   const [isolated] = useState(() => {

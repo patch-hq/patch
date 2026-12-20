@@ -24,7 +24,8 @@ import { useLayoutStore } from '../stores/layoutStore.js';
 import { useSelectionStore } from '../stores/selectionStore.js';
 import { useTasksStore, TASK_UNDO_MS } from '../stores/tasksStore.js';
 import { useDraftStore } from '../stores/draftStore.js';
-import { setActiveWs, type PatchWs } from '../api/ws.js';
+import type { Connection } from '@patch/client';
+import { setActiveWs } from '../api/ws.js';
 import type { ChatRow } from '../stores/types.js';
 
 function chat(id: string, over: Partial<ChatRow> = {}): ChatRow {
@@ -91,7 +92,7 @@ describe('Sidebar — Tasks grouping', () => {
     useUiStore.setState({ collapsedFolders: [], errors: [] });
     useUiStore.getState().setSearchQuery('');
     useSelectionStore.setState({ order: [], anchor: null, selected: [] });
-    setActiveWs({ send: (e: WireEvent) => sent.push(e) } as unknown as PatchWs);
+    setActiveWs({ send: (e: WireEvent) => sent.push(e) } as unknown as Connection);
     useChatStore
       .getState()
       .hydrate([

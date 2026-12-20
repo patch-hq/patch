@@ -69,7 +69,7 @@ describe('ops', () => {
 
   it('says so when the socket is not open', () => {
     sendImpl = () => {
-      throw new Error('PatchWs: not connected');
+      throw new Error('Connection: not connected');
     };
     useTasksStore.getState().send({ kind: 'task.delete', id: 't1' });
     expect(useUiStore.getState().errors[0]?.message).toBe('Save failed');

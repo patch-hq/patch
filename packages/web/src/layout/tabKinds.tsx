@@ -23,7 +23,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { SPECIAL_THREAD_IDS, stripMarkdown } from '@patch/wire';
-import type { PatchWs } from '../api/ws.js';
+import type { Connection } from '@patch/client';
 import { deriveChatTitle } from '../lib/chatTitle.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { SETTINGS_PAGES, SETTINGS_PAGE_ALIASES } from '../routes/settings/pages.js';
@@ -38,7 +38,7 @@ export interface ContentProps<R extends Ref> {
   ref: R;
   tab: Tab;
   focused: boolean;
-  ws: PatchWs | null;
+  ws: Connection | null;
   clearSeq(): void;
 }
 

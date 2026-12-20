@@ -4,7 +4,9 @@
 // and fetches nothing chat by chat.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { PatchWs, resetWs } from '../src/api/ws';
+import type { Connection } from '@patch/client';
+import { resetWs } from '../src/api/ws';
+import { createMobileConnection } from '../src/connection';
 import { saveCredential, store } from '../src/lib/credential';
 import { useChatStore } from '../src/stores/chatStore';
 import { installFakeWebSocket, restoreWebSocket, FakeWebSocket } from './testUtils/fakeWebSocket';
@@ -30,8 +32,8 @@ const sent = (type: string): Array<Record<string, unknown>> =>
     .sent.map((s) => JSON.parse(s as string) as Record<string, unknown>)
     .filter((f) => f['type'] === type);
 
-function connect(): PatchWs {
-  const ws = new PatchWs('ws://test/ws');
+function connect(): Connection {
+  const ws = createMobileConnection();
   ws.connect();
   FakeWebSocket.last().emitOpen();
   return ws;

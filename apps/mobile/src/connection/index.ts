@@ -1,0 +1,40 @@
+import { configureConnection, Connection, NEVER_SENT_TO_SURFACES } from '@patch/client';
+import { HistoryLedger } from '@patch/wire';
+import { isVoiceApp } from '../lib/appVariant';
+import { heldSpan } from '../lib/transcriptCache';
+import { registerAccountEvents } from './accountEvents';
+import { registerCallEvents } from './callEvents';
+import { registerChatEvents, registerPhoneFollow } from './chatEvents';
+import { registerDeliveryEvents } from './deliveryEvents';
+import { registerDraftEvents } from './draftEvents';
+import { registerHostToolEvents } from './hostToolEvents';
+import { ignoredByPhone } from './ignored';
+import { mobileConnectionPlatform } from './platform';
+import { registerOutage } from './outage';
+import { registerPhoneReports } from './phoneReports';
+import { registerPresenceEvents } from './presenceEvents';
+import { registerVoiceApp } from './voiceApp';
+
+/** The phone's connection, with every feature that owns an event registered on it. Patch Voice differs only in what it follows and that it never reads history. */
+export function createMobileConnection(): Connection {
+  configureConnection(mobileConnectionPlatform);
+  const voice = isVoiceApp();
+  const conn = new Connection({
+    ledger: new HistoryLedger({ seed: heldSpan }),
+    readsHistory: !voice,
+  });
+  registerPresenceEvents(conn);
+  registerOutage(conn);
+  registerChatEvents(conn);
+  registerDeliveryEvents(conn);
+  registerAccountEvents(conn);
+  registerDraftEvents(conn);
+  registerHostToolEvents(conn);
+  registerCallEvents(conn);
+  registerPhoneReports(conn);
+  if (voice) registerVoiceApp(conn);
+  else registerPhoneFollow(conn);
+  conn.ignore(ignoredByPhone);
+  conn.ignore(NEVER_SENT_TO_SURFACES);
+  return conn;
+}

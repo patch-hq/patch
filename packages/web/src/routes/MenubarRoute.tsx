@@ -10,7 +10,7 @@
 //   3. Manager text input at the bottom (placeholder "Manager…", ⏎ fires the
 //      typed text as a user turn into Manager).
 //
-// surface.heartbeat is driven by document visibility (PatchWs): the Electron
+// surface.heartbeat is driven by document visibility (Connection): the Electron
 // tray window hides when the dropdown closes → visibilitychange → backgrounded
 // → heartbeat stops. So the menu-bar heartbeats only while open (spec/05).
 
@@ -92,10 +92,10 @@ export function MenubarRoute(): JSX.Element {
 
   // spec/05 ## Menu-bar surface: heartbeat ONLY while the dropdown is open.
   // Electron's tray popover `.hide()` does NOT fire `visibilitychange`, so the
-  // main process tells us via `patch:menubar-visibility`; we drive PatchWs
+  // main process tells us via `patch:menubar-visibility`; we drive Connection
   // foreground/background directly. On hide → background (heartbeat stops); on
   // show → foreground (heartbeat resumes). In a plain browser this bridge is
-  // absent and the document-visibility path in PatchWs governs as before.
+  // absent and the document-visibility path in Connection governs as before.
   useEffect(() => {
     const bridge = getMenubarBridge();
     if (!bridge?.onMenubarVisibility) return;

@@ -4,7 +4,8 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { useDraftStore, NEW_CHAT_DRAFT_SEND_DEBOUNCE_MS } from '../stores/draftStore.js';
-import { setActiveWs, type PatchWs } from '../api/ws.js';
+import type { Connection } from '@patch/client';
+import { setActiveWs } from '../api/ws.js';
 
 const sent: unknown[] = [];
 
@@ -13,7 +14,7 @@ beforeEach(() => {
   sent.length = 0;
   window.localStorage.clear();
   useDraftStore.setState({ drafts: {}, order: [] });
-  setActiveWs({ send: (e: unknown) => void sent.push(e) } as unknown as PatchWs);
+  setActiveWs({ send: (e: unknown) => void sent.push(e) } as unknown as Connection);
 });
 afterEach(() => {
   setActiveWs(null);
