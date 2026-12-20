@@ -1,6 +1,5 @@
 // The notifications permission is asked on its own step, not at launch.
 
-import { usePreferencesStore } from '@patch/client';
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
@@ -17,7 +16,6 @@ describe('setup notifications step', () => {
   it('asks only when the person presses the button', async () => {
     const ask = vi.fn().mockResolvedValue(undefined);
     (window as unknown as { patch: unknown }).patch = { askNotifications: ask };
-    usePreferencesStore.setState({ loaded: true });
     // No AI connected: the model step is left out, so the page goes straight on.
     setSharedAccounts({ claude: [{ connected: false }], codex: [{ connected: false }] });
     render(
@@ -51,7 +49,6 @@ describe('setup notifications step', () => {
       askNotifications: ask,
       notificationsAsked: () => Promise.resolve(asked),
     };
-    usePreferencesStore.setState({ loaded: true });
     setSharedAccounts({ claude: [{ connected: false }], codex: [{ connected: false }] });
     render(
       <MemoryRouter>

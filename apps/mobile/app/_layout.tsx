@@ -9,6 +9,7 @@ import React from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { RootFrame, StatusBarStrip, useDefaultTextStyle } from '../src/components/RootFrame';
 import { isVoiceApp } from '../src/lib/appVariant';
+import { SettingsGate, gatedScreen } from '../src/components/SettingsGate';
 import { VoiceRootLayout } from '../src/voice/VoiceRootLayout';
 import { Stack, useRootNavigationState, useRouter, type ErrorBoundaryProps } from 'expo-router';
 import { AppErrorScreen } from '../src/components/AppErrorScreen';
@@ -355,40 +356,44 @@ function RootLayout(): React.ReactElement | null {
           {/* A screen is a display, not a phone (spec/16 § Screens): it draws the
             timers itself and shows no call or handover UI. */}
           {onScreen ? null : (
-            <>
+            <SettingsGate quiet>
               <CallStrip />
               <RemoteCallPill />
               <TimersBar />
               <CardsBar />
-            </>
+            </SettingsGate>
           )}
           {/* The call's self-preview floats over the screens, below the call bar (spec/07 § Video on a call). */}
           <View style={{ flex: 1 }}>
-            <Stack screenOptions={{ headerShown: false }}>
+            <Stack screenOptions={{ headerShown: false }} screenLayout={gatedScreen}>
               {/* New-chat is an INLINE flow — no slide-up-from-the-bottom animation
                 and no dimmed/black overlay. It appears instantly, matching the
                 web new-chat's "rendered immediately, no flash" feel (spec/15
                 ## New chat flow). */}
               <Stack.Screen name="new-chat" options={{ animation: 'none' }} />
             </Stack>
-            <CallCamera />
+            <SettingsGate quiet>
+              <CallCamera />
+            </SettingsGate>
           </View>
-          {onScreen ? null : (
-            <>
-              <ViewPositionSync />
-              <HandoverChip />
-            </>
-          )}
-          <TimeZoneOffer />
-          <SignInApprovalSheet />
-          <VoiceNoteOverlay />
-          <ChatLongPressSheet />
-          <TaskSheets />
-          <SnoozeSheet />
-          <GoalEditorSheet />
-          <ContextSheet />
-          <NotificationsDrawer />
-          <ConnectionDiagnosticsGate />
+          <SettingsGate quiet>
+            {onScreen ? null : (
+              <>
+                <ViewPositionSync />
+                <HandoverChip />
+              </>
+            )}
+            <TimeZoneOffer />
+            <SignInApprovalSheet />
+            <VoiceNoteOverlay />
+            <ChatLongPressSheet />
+            <TaskSheets />
+            <SnoozeSheet />
+            <GoalEditorSheet />
+            <ContextSheet />
+            <NotificationsDrawer />
+            <ConnectionDiagnosticsGate />
+          </SettingsGate>
           {/* A credential the server REFUSED is terminal, not a link that might
             come back — leave for pairing rather than sit in a shell that can
             never load anything (spec/10 § Surface). */}
@@ -397,7 +402,9 @@ function RootLayout(): React.ReactElement | null {
             this the app pushes errors nowhere and a failure reads as a dead
             control (NO SILENT FAILURE). Mounted last so it draws on top. */}
           {/* A dictation whose input is not on screen: the pill, spec/07. */}
-          <DictationPill />
+          <SettingsGate quiet>
+            <DictationPill />
+          </SettingsGate>
           <ErrorToasts />
           {/* A ringing call goes over the toasts: nothing may cover Accept and Decline. */}
           <PermissionExplainerModal />

@@ -27,12 +27,10 @@ const keyOf = (m: Chosen): string => `${m.provider}/${m.id}`;
 export function ThinkingModelPicker({
   groups,
   chosen,
-  disabled,
   onSelect,
 }: {
   groups: LocalModelGroup[];
   chosen: Chosen;
-  disabled: boolean;
   onSelect: (m: LocalModelChoice) => void;
 }): JSX.Element {
   const showSettingsPage = useSettingsNav();
@@ -152,7 +150,6 @@ export function ThinkingModelPicker({
           data-testid="voice-local-model-trigger"
           aria-haspopup="listbox"
           aria-expanded={open}
-          disabled={disabled}
           onClick={() => (open ? close() : setOpen(true))}
         >
           {current

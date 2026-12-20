@@ -1,4 +1,4 @@
-import { usePreferencesStore } from '@patch/client';
+import { usePreference } from '@patch/client';
 import type { JSX } from 'react';
 import type { Job } from '@patch/wire/jobs';
 import { openRef } from '../../../lib/open.js';
@@ -14,7 +14,7 @@ type When = 'schedule' | 'webhook';
 export function WhenSection(props: SectionProps & { jobs: readonly Job[] }): JSX.Element {
   const { draft, update, jobs } = props;
   const { trigger } = draft;
-  const zone = usePreferencesStore((s) => s.preferences.timezone);
+  const zone = usePreference((p) => p.timezone);
 
   if (trigger.type === 'follows') {
     const step = draft.base ? buildSequences(jobs).membership.get(draft.base.id) : undefined;

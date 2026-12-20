@@ -4,7 +4,7 @@
 // something inside one widget (the composer's ↵, a permission card's 1/2/3, Esc
 // on a modal) are listed beneath, fixed.
 
-import { usePreferencesStore } from '@patch/client';
+import { usePreference } from '@patch/client';
 import type { JSX } from 'react';
 import { useEffect, useState } from 'react';
 import { useUiStore } from '../../stores/uiStore.js';
@@ -33,7 +33,7 @@ type Target = ActionId | 'dictate';
 
 export function ShortcutsPage(): JSX.Element {
   const overrides = useUiStore((s) => s.shortcutOverrides);
-  const prefs = usePreferencesStore((s) => s.preferences);
+  const prefs = usePreference((p) => p);
   const setShortcutChord = useUiStore((s) => s.setShortcutChord);
   const dictate = useUiStore((s) => s.dictateChord);
   const setDictate = useUiStore((s) => s.setDictateChord);

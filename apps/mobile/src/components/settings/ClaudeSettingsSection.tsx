@@ -5,12 +5,11 @@
 // refuses text that is not a JSON object, in its own words, and the editor
 // closes when it is accepted.
 
-import { usePreferencesStore } from '@patch/client';
+import { usePreferencesStore, usePreference } from '@patch/client';
 import React from 'react';
 import { useRouter } from 'expo-router';
 import { radii, space, useTheme } from '../../lib/theme';
 import { SettingsSection } from '../SettingsSection';
-import { NoticeRow } from './hostText';
 import { SettingsPage } from './SettingsPage';
 import { problemText } from './sharedWrite';
 import { ErrorLine, Field, SettingsButton } from './ui';
@@ -18,27 +17,18 @@ import { Row } from '../ui/Row';
 
 export function ClaudeSettingsRow(): React.ReactElement {
   const router = useRouter();
-  const text = usePreferencesStore((s) =>
-    s.loaded ? s.preferences.claudeSettingsJson : undefined,
-  );
+  const text = usePreference((p) => p.claudeSettingsJson);
   return (
     <SettingsSection title="Claude Code settings.json" testID="claude-json">
       <Row
         title="Advanced settings"
-        subtitle={
-          text === undefined
-            ? 'Settings haven’t loaded yet'
-            : text.trim() === ''
-              ? 'Using defaults'
-              : 'Customised'
-        }
+        subtitle={text.trim() === '' ? 'Using defaults' : 'Customised'}
         subtitleTestID="claude-json-summary"
         right={
           <SettingsButton
             testID="claude-json-edit"
             label="Edit"
             variant="quiet"
-            disabled={text === undefined}
             onPress={() => router.push({ pathname: '/settings/claude-json' })}
           />
         }
@@ -50,22 +40,10 @@ export function ClaudeSettingsRow(): React.ReactElement {
 export function ClaudeSettingsEditor(): React.ReactElement {
   const colors = useTheme();
   const router = useRouter();
-  const saved = usePreferencesStore((s) =>
-    s.loaded ? s.preferences.claudeSettingsJson : undefined,
-  );
-  const [draft, setDraft] = React.useState(saved ?? '');
+  const saved = usePreference((p) => p.claudeSettingsJson);
+  const [draft, setDraft] = React.useState(saved);
   const [saving, setSaving] = React.useState(false);
   const [problem, setProblem] = React.useState<string | null>(null);
-
-  if (saved === undefined) {
-    return (
-      <SettingsPage title="settings.json" testID="settings-claude-json">
-        <SettingsSection>
-          <NoticeRow testID="claude-json-unloaded" text="Settings haven’t loaded yet" />
-        </SettingsSection>
-      </SettingsPage>
-    );
-  }
 
   const save = async (): Promise<void> => {
     setSaving(true);

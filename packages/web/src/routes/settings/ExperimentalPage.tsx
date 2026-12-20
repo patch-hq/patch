@@ -2,7 +2,7 @@
 // has its own switch, all off until the account turns them on. The switches are
 // account-wide (shared settings), so every surface agrees.
 
-import { usePreferencesStore } from '@patch/client';
+import { usePreferencesStore, usePreference } from '@patch/client';
 import type { JSX } from 'react';
 import { useUiStore } from '../../stores/uiStore.js';
 import { Toggle } from '../../components/Toggle.js';
@@ -10,8 +10,7 @@ import { Group, Row, SettingsPage } from './ui.js';
 import { EXPERIMENTAL_FEATURES, errorCopy } from '@patch/wire';
 
 export function ExperimentalPage(): JSX.Element {
-  const preferences = usePreferencesStore((s) => s.preferences);
-  const loaded = usePreferencesStore((s) => s.loaded);
+  const preferences = usePreference((p) => p);
   const update = usePreferencesStore((s) => s.update);
   const pushError = useUiStore((s) => s.pushError);
 
@@ -26,7 +25,6 @@ export function ExperimentalPage(): JSX.Element {
           <Row key={f.key} title={f.label} sub={f.description}>
             <Toggle
               checked={preferences[f.key]}
-              disabled={!loaded}
               onChange={(next) => {
                 void update({ [f.key]: next }).catch((e: Error) =>
                   pushError(errorCopy.title('settingsNotSaved'), { detail: e }),

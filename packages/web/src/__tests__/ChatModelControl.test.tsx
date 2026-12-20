@@ -25,6 +25,7 @@ import {
   type ChatRow,
   useChatStore,
   usePreferencesStore,
+  requirePreferences,
   setModelCatalog,
   resetModelCatalog,
 } from '@patch/client';
@@ -134,17 +135,17 @@ describe('composer model selector', () => {
   });
 
   it('a Manager that has not reported a model reads the account’s Manager model, not "Choose a model…"', () => {
-    usePreferencesStore.setState((s) => ({
-      preferences: { ...s.preferences, specialThreadModel: 'claude-opus-4-1' },
-    }));
+    usePreferencesStore.setState({
+      preferences: { ...requirePreferences(), specialThreadModel: 'claude-opus-4-1' },
+    });
     render(row({ chatId: 'thread_manager', model: null }));
     expect(pillLabel()).toBe('Opus 4.1');
   });
 
   it('a regular chat with no reported model still reads empty, not a guess', () => {
-    usePreferencesStore.setState((s) => ({
-      preferences: { ...s.preferences, specialThreadModel: 'claude-opus-4-1' },
-    }));
+    usePreferencesStore.setState({
+      preferences: { ...requirePreferences(), specialThreadModel: 'claude-opus-4-1' },
+    });
     render(row({ model: null }));
     expect(pillLabel()).not.toBe('Opus 4.1');
   });

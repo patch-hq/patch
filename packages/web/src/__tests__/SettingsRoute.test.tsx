@@ -6,7 +6,7 @@
 //
 // Backed by /api/auth/me, /api/settings and the live per-host reports.
 
-import { usePresenceStore, usePreferencesStore } from '@patch/client';
+import { usePresenceStore, usePreferencesStore, requirePreferences } from '@patch/client';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { screen, waitFor, fireEvent, act, within } from '@testing-library/react';
 import { DEFAULT_MANAGER_PROMPT } from '@patch/wire';
@@ -214,7 +214,7 @@ describe('Settings shell — one pane tab, pages as internal state', () => {
     expect(screen.getByTestId('settings-providers')).toBeInTheDocument();
   });
 
-  it('shows a route-level error with a working Retry when /api/settings fails', async () => {
+  it('says when /api/settings cannot be read, and its Retry reads again', async () => {
     let fail = true;
     vi.stubGlobal(
       'fetch',
@@ -225,23 +225,23 @@ describe('Settings shell — one pane tab, pages as internal state', () => {
       ),
     );
     renderSettings('/settings/devices');
-    await waitFor(() => expect(screen.getByTestId('settings-error')).toBeInTheDocument());
-    expect(screen.getByTestId('settings-error')).toHaveTextContent('Failed to load settings');
+    await waitFor(() => expect(errors()).toHaveLength(1));
+    expect(errors()[0]).toContain('Couldn’t load settings');
     fail = false;
-    fireEvent.click(screen.getByText('Retry'));
-    await waitFor(() => expect(screen.getByTestId('settings-route')).toBeInTheDocument());
+    useUiStore.getState().errors[0]?.retry?.();
+    await waitFor(() => expect(usePreferencesStore.getState().details).not.toBeNull());
   });
 
   it('keeps the preferences store in step with what /api/settings serves', async () => {
     vi.stubGlobal(
       'fetch',
       makeFetch({
-        preferences: { ...usePreferencesStore.getState().preferences, addressWord: 'jeeves' },
+        preferences: { ...requirePreferences(), addressWord: 'jeeves' },
       }),
     );
     renderSettings('/settings/manager');
     await waitFor(() => expect(screen.getByTestId('manager-address-word')).toHaveValue('jeeves'));
-    expect(usePreferencesStore.getState().preferences.addressWord).toBe('jeeves');
+    expect(requirePreferences().addressWord).toBe('jeeves');
   });
 
   // spec/14 § Copy — no helper text. The settings pages carry titles and values
@@ -349,7 +349,7 @@ describe('Settings has no host switcher (spec/01 § Settings: shared settings be
     });
 
     it('turning it off writes questionExpiry:false', async () => {
-      const server = preferencesServer(() => usePreferencesStore.getState().preferences as never);
+      const server = preferencesServer(() => requirePreferences() as never);
       vi.stubGlobal('fetch', makeFetch({}, server.handler));
       loadShared({ settings: { questionExpiry: true } });
       renderSettings('/settings/agent');
@@ -358,7 +358,7 @@ describe('Settings has no host switcher (spec/01 § Settings: shared settings be
     });
 
     it('writes a window in bounds, and refuses one outside them without writing', async () => {
-      const server = preferencesServer(() => usePreferencesStore.getState().preferences as never);
+      const server = preferencesServer(() => requirePreferences() as never);
       vi.stubGlobal('fetch', makeFetch({}, server.handler));
       loadShared({ settings: { questionExpirySeconds: 600 } });
       renderSettings('/settings/agent');
@@ -377,7 +377,7 @@ describe('Settings has no host switcher (spec/01 § Settings: shared settings be
     const TOGGLE = 'agents-control-chats-toggle';
 
     it('is off by default and turning it on writes agentsControlChats:true', async () => {
-      const server = preferencesServer(() => usePreferencesStore.getState().preferences as never);
+      const server = preferencesServer(() => requirePreferences() as never);
       vi.stubGlobal('fetch', makeFetch({}, server.handler));
       loadShared({ settings: { agentsControlChats: false } });
       renderSettings('/settings/agent');
@@ -392,12 +392,11 @@ describe('Settings has no host switcher (spec/01 § Settings: shared settings be
     it('shows the loaded provider-context level and writes the next one', async () => {
       usePreferencesStore.setState({
         preferences: {
-          ...usePreferencesStore.getState().preferences,
+          ...requirePreferences(),
           providerContextVerbosity: 'summary',
         },
-        loaded: true,
       });
-      const server = preferencesServer(() => ({ ...usePreferencesStore.getState().preferences }));
+      const server = preferencesServer(() => ({ ...requirePreferences() }));
       vi.stubGlobal('fetch', makeFetch({}, server.handler));
       renderSettings('/settings/agent');
       await waitFor(() => expect(screen.getByTestId('settings-transcript')).toBeInTheDocument());
@@ -420,10 +419,9 @@ describe('Settings has no host switcher (spec/01 § Settings: shared settings be
     it('starts at Off when the account preference is off', async () => {
       usePreferencesStore.setState({
         preferences: {
-          ...usePreferencesStore.getState().preferences,
+          ...requirePreferences(),
           providerContextVerbosity: 'off',
         },
-        loaded: true,
       });
       vi.stubGlobal('fetch', makeFetch());
       renderSettings('/settings/agent');
@@ -437,16 +435,6 @@ describe('Settings has no host switcher (spec/01 § Settings: shared settings be
         'aria-pressed',
         'false',
       );
-    });
-
-    it('is disabled until the account preferences have loaded', async () => {
-      usePreferencesStore.setState({ loaded: false });
-      vi.stubGlobal('fetch', makeFetch());
-      renderSettings('/settings/agent');
-      await waitFor(() =>
-        expect(screen.getByTestId('provider-context-verbosity-full')).toBeDisabled(),
-      );
-      expect(screen.queryByTestId('provider-switch-warning')).toBeNull();
     });
   });
 });
@@ -464,7 +452,7 @@ describe('Settings → Goals (account-wide)', () => {
   });
 
   it('shows the stringency as 2 by default and writes the one picked', async () => {
-    const server = preferencesServer(() => ({ ...usePreferencesStore.getState().preferences }));
+    const server = preferencesServer(() => ({ ...requirePreferences() }));
     vi.stubGlobal('fetch', makeFetch({}, server.handler));
     renderSettings('/settings/goals');
     const select = (await screen.findByTestId('goal-stringency')) as HTMLSelectElement;
@@ -474,7 +462,7 @@ describe('Settings → Goals (account-wide)', () => {
   });
 
   it('shows Sonnet 5.5 as the judge model, kept as an option', async () => {
-    const server = preferencesServer(() => ({ ...usePreferencesStore.getState().preferences }));
+    const server = preferencesServer(() => ({ ...requirePreferences() }));
     vi.stubGlobal('fetch', makeFetch({}, server.handler));
     renderSettings('/settings/goals');
     const select = (await screen.findByTestId('goal-model')) as HTMLSelectElement;
@@ -485,7 +473,7 @@ describe('Settings → Goals (account-wide)', () => {
 
 describe('Settings → Manager (account-wide)', () => {
   it('writes each control to the account', async () => {
-    const server = preferencesServer(() => ({ ...usePreferencesStore.getState().preferences }));
+    const server = preferencesServer(() => ({ ...requirePreferences() }));
     vi.stubGlobal('fetch', makeFetch({}, server.handler));
     renderSettings('/settings/manager');
     fireEvent.click(await screen.findByTestId('manager-wake-mode-batched'));
@@ -502,7 +490,7 @@ describe('Settings → Manager (account-wide)', () => {
   });
 
   it('writes a trimmed address word on blur, and restores an empty one', async () => {
-    const server = preferencesServer(() => ({ ...usePreferencesStore.getState().preferences }));
+    const server = preferencesServer(() => ({ ...requirePreferences() }));
     vi.stubGlobal('fetch', makeFetch({}, server.handler));
     renderSettings('/settings/manager');
     const input = (await screen.findByTestId('manager-address-word')) as HTMLInputElement;
@@ -516,7 +504,7 @@ describe('Settings → Manager (account-wide)', () => {
   });
 
   it('Hands-free follow-up is 30 seconds by default and writes the chosen seconds', async () => {
-    const server = preferencesServer(() => ({ ...usePreferencesStore.getState().preferences }));
+    const server = preferencesServer(() => ({ ...requirePreferences() }));
     vi.stubGlobal('fetch', makeFetch({}, server.handler));
     renderSettings('/settings/manager');
     await screen.findByTestId('hands-free-follow-up');
@@ -539,7 +527,7 @@ describe('Settings → Manager (account-wide)', () => {
   it('finished chats: Every is only usable when Batched, and writes the interval', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
-      const server = preferencesServer(() => ({ ...usePreferencesStore.getState().preferences }));
+      const server = preferencesServer(() => ({ ...requirePreferences() }));
       vi.stubGlobal('fetch', makeFetch({}, server.handler));
       renderSettings('/settings/manager');
       const slider = (await screen.findByTestId('manager-wake-interval')) as HTMLInputElement;
@@ -561,7 +549,7 @@ describe('Settings → Manager (account-wide)', () => {
   });
 
   it('Context: the window says how many are kept, and This session says what the host reported', async () => {
-    const server = preferencesServer(() => ({ ...usePreferencesStore.getState().preferences }));
+    const server = preferencesServer(() => ({ ...requirePreferences() }));
     vi.stubGlobal(
       'fetch',
       makeFetch({}, (u, init) =>
@@ -582,7 +570,7 @@ describe('Settings → Manager (account-wide)', () => {
   });
 
   it('keeps the saved special-thread model as an option and writes a new pick', async () => {
-    const server = preferencesServer(() => ({ ...usePreferencesStore.getState().preferences }));
+    const server = preferencesServer(() => ({ ...requirePreferences() }));
     vi.stubGlobal(
       'fetch',
       makeFetch({}, (u, init) =>

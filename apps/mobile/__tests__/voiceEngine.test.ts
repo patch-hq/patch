@@ -36,10 +36,9 @@ describe('callEngineLabel', () => {
 });
 
 describe('voiceConfigOrNull', () => {
-  beforeEach(() => {
-    usePreferencesStore.getState()._reset();
-  });
+  beforeEach(() => {});
   it('null until loaded; the boot read; then a Settings load wins', async () => {
+    usePreferencesStore.getState().forget();
     expect(voiceConfigOrNull()).toBeNull();
     const boot = cfg({ speechToText: 'parakeet' });
     const agent = { ...DEFAULT_VOICE_AGENT, provider: 'elevenlabs' as const };
@@ -57,6 +56,7 @@ describe('voiceConfigOrNull', () => {
     expect(voiceConfigOrNull()).toEqual(later);
   });
   it('a response with no preferences is an error, not a default', async () => {
+    usePreferencesStore.getState().forget();
     settingsMock.mockResolvedValueOnce({});
     await expect(loadPreferences()).rejects.toThrow();
     expect(voiceConfigOrNull()).toBeNull();

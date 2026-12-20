@@ -1,7 +1,7 @@
 // Settings → Chats → Account: the shared
 // `backgroundAccount` (spec/10 § Choosing an account), Automatic or any Claude
 // account by its label.
-import { usePreferencesStore } from '@patch/client';
+import { requirePreferences } from '@patch/client';
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { SettingsFrame } from './helpers/settingsFrame.js';
@@ -69,7 +69,7 @@ describe('Settings → Chats → Account', () => {
         ],
       },
     });
-    expect(usePreferencesStore.getState().preferences.backgroundAccount).toBe('a2');
+    expect(requirePreferences().backgroundAccount).toBe('a2');
     render(
       <SettingsFrame>
         <ChatsPage />

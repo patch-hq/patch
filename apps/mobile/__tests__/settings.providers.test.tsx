@@ -23,7 +23,13 @@ import {
 } from './testUtils/render';
 import { __getLastAlert, __clearLastAlert } from './stubs/react-native';
 import { api } from '../src/api/rest';
-import { pressMenuItem, reportHost, resetHosts, seedSettings } from './testUtils/settingsFixtures';
+import {
+  pressMenuItem,
+  reportHost,
+  resetHosts,
+  seedSettings,
+  putSettings,
+} from './testUtils/settingsFixtures';
 
 const send = vi.fn();
 vi.mock('../src/api/ws', () => ({ getWs: vi.fn(() => ({ send })) }));
@@ -116,14 +122,14 @@ describe('mobile Settings → Providers — the shared accounts', () => {
   });
 
   it('says so while settings have not loaded, and when there are no accounts', async () => {
-    usePreferencesStore.getState()._reset();
+    putSettings(null);
     const r1 = await render();
     expect(query(r1, 'usage-loading')).not.toBeNull();
     usePreferencesStore.setState({ error: 'no answer from the server after 10s' });
     const rErr = await render();
     expect(textOf(get(rErr, 'usage-error'))).toContain('no answer from the server');
     expect(query(rErr, 'usage-loading')).toBeNull();
-    usePreferencesStore.getState()._reset();
+    putSettings(null);
     seedSettings();
     const r2 = await render();
     expect(textOf(get(r2, 'accounts-empty-codex'))).toContain('No accounts');

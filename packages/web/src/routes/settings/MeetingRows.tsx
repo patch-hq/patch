@@ -1,7 +1,7 @@
 // The meeting's models and timing, shared by Settings → Meetings and the
 // in-meeting settings.
 
-import { usePreferencesStore } from '@patch/client';
+import { usePreference } from '@patch/client';
 import type { AccountPreferences } from '@patch/client';
 import type { JSX } from 'react';
 import { useModelOptions } from './modelOptions.js';
@@ -22,8 +22,7 @@ function MeetingModelRow({
   field: 'meetingAnalysisModel' | 'meetingCleanupModel' | 'meetingResearchModel';
   testid: string;
 }): JSX.Element {
-  const p = usePreferencesStore((s) => s.preferences);
-  const loaded = usePreferencesStore((s) => s.loaded);
+  const p = usePreference((p) => p);
   const models = useModelOptions(p[field]);
   return (
     <Row
@@ -39,7 +38,6 @@ function MeetingModelRow({
       <select
         aria-label={`Meeting ${title.toLowerCase()} model`}
         value={p[field]}
-        disabled={!loaded}
         data-testid={testid}
         onChange={(e) => void patchShared('meeting settings', { [field]: e.target.value })}
       >
@@ -79,8 +77,7 @@ export function MeetingModelRows(): JSX.Element {
 
 /** How often the meeting's passes run, shared by this page and the in-meeting cog. */
 export function MeetingTimingRows(): JSX.Element {
-  const p = usePreferencesStore((s) => s.preferences);
-  const loaded = usePreferencesStore((s) => s.loaded);
+  const p = usePreference((p) => p);
   const write = (patch: Partial<AccountPreferences>): void => {
     void patchShared('meeting settings', patch);
   };
@@ -91,7 +88,6 @@ export function MeetingTimingRows(): JSX.Element {
           integer
           ariaLabel="Seconds between meeting analysis passes at Normal speed"
           value={p.meetingAnalyseSeconds}
-          disabled={!loaded}
           testid="meeting-analyse-seconds"
           onCommit={(next) => {
             if (next >= 5 && next <= 300) write({ meetingAnalyseSeconds: next });
@@ -104,7 +100,6 @@ export function MeetingTimingRows(): JSX.Element {
           integer
           ariaLabel="Least seconds between meeting research passes"
           value={p.meetingResearchSeconds}
-          disabled={!loaded}
           testid="meeting-research-seconds"
           onCommit={(next) => {
             if (next >= 15 && next <= 900) write({ meetingResearchSeconds: next });

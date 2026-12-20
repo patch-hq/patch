@@ -137,7 +137,7 @@ describe('ChatsScreen — header', () => {
 
 describe('ChatsScreen — ManagerRow', () => {
   it('has no Manager row while experimental features are off', () => {
-    usePreferencesStore.getState()._reset();
+    usePreferencesStore.setState({ preferences: DEFAULT_SHARED_SETTINGS });
     useChatStore.getState().hydrate([
       {
         chatId: 'thread_manager',

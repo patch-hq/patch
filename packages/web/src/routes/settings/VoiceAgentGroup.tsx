@@ -3,7 +3,14 @@
 // appearing once the one before it is made. Model and voice lists are what a
 // host read from the provider's API (`host.host.voiceCatalog`), with Refresh.
 
-import { usePresenceStore, accountKeys, useAccountKeys, usePreferencesStore } from '@patch/client';
+import {
+  usePresenceStore,
+  accountKeys,
+  useAccountKeys,
+  usePreferencesStore,
+  usePreference,
+  requirePreferences,
+} from '@patch/client';
 import { useEffect, useRef, useState, type JSX } from 'react';
 import { SetupLine } from '../../components/SetupLine.js';
 import {
@@ -147,7 +154,7 @@ function CatalogSelect({
   items: GroupedCatalogItem[] | undefined;
   value: string | undefined;
   placeholder: string;
-  disabled: boolean;
+  disabled?: boolean;
   testid: string;
   onChange: (id: string) => void;
 }): JSX.Element {
@@ -216,7 +223,7 @@ export function SoundSlider({
   low?: string;
   high?: string;
   format: (n: number) => string;
-  disabled: boolean;
+  disabled?: boolean;
   testid: string;
   onCommit: (n: number) => void;
 }): JSX.Element {
@@ -277,7 +284,7 @@ export function ToneRow({
   voice: string;
   testid: string;
 }): JSX.Element {
-  const tones = usePreferencesStore((s) => s.preferences.voiceTones);
+  const tones = usePreference((p) => p.voiceTones);
   const key = voiceToneKey(provider, voice);
   const saved = tones[key] ?? '';
   const [draft, setDraft] = useState(saved);
@@ -293,7 +300,7 @@ export function ToneRow({
         onChange={(e) => setDraft(e.target.value)}
         onBlur={() => {
           if (draft === saved) return;
-          const next = { ...usePreferencesStore.getState().preferences.voiceTones };
+          const next = { ...requirePreferences().voiceTones };
           if (draft.trim() === '') delete next[key];
           else next[key] = draft;
           void patchShared('tone', { voiceTones: next });
@@ -320,7 +327,7 @@ export function SoundControls({
   stored: SoundValues;
   voice: string;
   catalog: VoiceCatalogEntry | undefined;
-  disabled: boolean;
+  disabled?: boolean;
   testid: string;
   onChange: (next: SoundValues) => void;
 }): JSX.Element {
@@ -404,8 +411,7 @@ export function SoundControls({
  * key); a good one says nothing.
  */
 export function VoiceAgentRows(): JSX.Element {
-  const agent = usePreferencesStore((s) => s.preferences.voiceAgent);
-  const loaded = usePreferencesStore((s) => s.loaded);
+  const agent = usePreference((p) => p.voiceAgent);
   const hosted = hostedAgent(agent);
   const providerRow = (sub: JSX.Element | undefined): JSX.Element => (
     <Row title="Voice agent" sub={sub} testid="voice-provider" className="stack set-row-choices">
@@ -414,7 +420,6 @@ export function VoiceAgentRows(): JSX.Element {
         options={PROVIDERS}
         labels={VOICE_AGENT_PROVIDER_LABEL}
         value={agent.provider}
-        disabled={!loaded}
         testid="voice-agent-provider"
         onChange={(next) =>
           void patchShared('voice agent', { voiceAgent: { ...agent, provider: next } })
@@ -440,9 +445,8 @@ function HostedAgentRows({
   provider: HostedVoiceAgentProvider;
   providerRow: (sub: JSX.Element | undefined) => JSX.Element;
 }): JSX.Element {
-  const agent = usePreferencesStore((s) => s.preferences.voiceAgent);
-  const tones = usePreferencesStore((s) => s.preferences.voiceTones);
-  const loaded = usePreferencesStore((s) => s.loaded);
+  const agent = usePreference((p) => p.voiceAgent);
+  const tones = usePreference((p) => p.voiceTones);
   const hosts = usePresenceStore((s) => s.hosts);
   const view = useVoiceCatalog(provider);
   const entry = view.state === 'ready' ? view.entry : undefined;
@@ -496,7 +500,7 @@ function HostedAgentRows({
           items={entry?.models}
           value={setup.model}
           placeholder="Choose a model"
-          disabled={!loaded || entry === undefined}
+          disabled={entry === undefined}
           testid="voice-agent-model"
           onChange={(model) => writeSetup({ ...setup, model })}
         />
@@ -508,7 +512,7 @@ function HostedAgentRows({
             items={entry?.voices && voiceChoices(provider, entry.voices)}
             value={voice}
             placeholder={provider === 'elevenlabs' ? "Agent's own voice" : 'Choose a voice'}
-            disabled={!loaded || entry === undefined}
+            disabled={entry === undefined}
             testid="voice-agent-voice"
             onChange={(voice) => writeSetup({ ...setup, voice })}
           />
@@ -525,7 +529,6 @@ function HostedAgentRows({
             stored={setup.sound}
             voice={voice}
             catalog={entry}
-            disabled={!loaded}
             testid="voice-agent"
             onChange={(sound) => writeSetup({ ...setup, sound })}
           />
@@ -537,8 +540,7 @@ function HostedAgentRows({
 
 /** The Local voice agent (spec/07 § The voice agent): what hears, what thinks and what speaks. */
 function LocalAgentRows(): JSX.Element {
-  const agent = usePreferencesStore((s) => s.preferences.voiceAgent);
-  const loaded = usePreferencesStore((s) => s.loaded);
+  const agent = usePreference((p) => p.voiceAgent);
   const hosts = usePresenceStore((s) => s.hosts);
   const local = agent.setups.local;
   const write = (next: LocalSetup): void =>
@@ -577,7 +579,6 @@ function LocalAgentRows(): JSX.Element {
           options={SpeechToTextEngine.options}
           labels={SPEECH_TO_TEXT_LABEL}
           value={local.stt.engine}
-          disabled={!loaded}
           testid="voice-local-stt"
           onChange={(engine) => write({ ...local, stt: { engine } })}
         />
@@ -602,7 +603,6 @@ function LocalAgentRows(): JSX.Element {
         <ThinkingModelPicker
           groups={groups}
           chosen={local.model}
-          disabled={!loaded}
           onSelect={(m) => write({ ...local, model: { provider: m.provider, id: m.id } })}
         />
       </Row>
@@ -616,7 +616,6 @@ function LocalAgentRows(): JSX.Element {
           options={TtsBackendId.options}
           labels={TTS_BACKEND_LABEL}
           value={local.tts.backend}
-          disabled={!loaded}
           testid="voice-local-tts"
           onChange={(backend) => write({ ...local, tts: { backend } })}
         />
@@ -632,7 +631,7 @@ function LocalAgentRows(): JSX.Element {
           items={voices}
           value={voice}
           placeholder="Engine default"
-          disabled={!loaded || voices === undefined}
+          disabled={voices === undefined}
           testid="voice-local-voice"
           onChange={(voice) => write({ ...local, tts: { ...local.tts, voice } })}
         />
@@ -683,8 +682,7 @@ export function VoiceRelayRows(): JSX.Element {
  */
 export function ElevenLabsModelRow({ use }: { use: 'call' | 'speech' }): JSX.Element {
   const setting = use === 'call' ? 'elevenLabsModel' : 'elevenLabsSpeechModel';
-  const elevenLabsModel = usePreferencesStore((s) => s.preferences[setting]);
-  const loaded = usePreferencesStore((s) => s.loaded);
+  const elevenLabsModel = usePreference((p) => p[setting]);
   const catalog = useVoiceCatalog('elevenlabs');
   const models = catalog.state === 'ready' ? elevenLabsModelChoices(catalog.entry, use) : [];
   return (
@@ -706,7 +704,7 @@ export function ElevenLabsModelRow({ use }: { use: 'call' | 'speech' }): JSX.Ele
         aria-label="Model"
         data-testid={use === 'call' ? 'elevenlabs-model' : 'elevenlabs-speech-model'}
         value={elevenLabsModel ?? ''}
-        disabled={!loaded || models.length === 0}
+        disabled={models.length === 0}
         onChange={(e) => void patchShared('model', { [setting]: e.target.value })}
       >
         {elevenLabsModel === undefined ? <option value="">Automatic</option> : null}

@@ -90,7 +90,6 @@ beforeEach(() => {
   vi.mocked(api.revoke).mockReset().mockResolvedValue({ ok: true });
   vi.mocked(api.surfacePairStart).mockReset().mockResolvedValue({ nonce: 'n0nce', expiresAt: 1 });
   __clearLastAlert();
-  usePreferencesStore.getState()._reset();
 });
 
 afterEach(() => {

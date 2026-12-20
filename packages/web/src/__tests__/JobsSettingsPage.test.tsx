@@ -1,7 +1,7 @@
 // The job defaults (default model, account autonomy prompt) live on the
 // Settings → Jobs page.
 
-import { usePreferencesStore } from '@patch/client';
+import { requirePreferences } from '@patch/client';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { screen, waitFor, fireEvent } from '@testing-library/react';
 import { reportHost } from './presenceHelpers.js';
@@ -31,7 +31,7 @@ describe('job defaults on the Settings Jobs page', () => {
   });
 
   it('the default model for jobs is picked on the Jobs page and written to the account', async () => {
-    const server = preferencesServer(() => ({ ...usePreferencesStore.getState().preferences }));
+    const server = preferencesServer(() => ({ ...requirePreferences() }));
     vi.stubGlobal(
       'fetch',
       makeFetch({}, (u, init) =>
@@ -57,7 +57,7 @@ describe('job defaults on the Settings Jobs page', () => {
   });
 
   it('the default model for agents is a separate setting written to the account', async () => {
-    const server = preferencesServer(() => ({ ...usePreferencesStore.getState().preferences }));
+    const server = preferencesServer(() => ({ ...requirePreferences() }));
     vi.stubGlobal(
       'fetch',
       makeFetch({}, (u, init) =>

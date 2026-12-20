@@ -3,7 +3,7 @@
 // with a one-step fix, never an error. The requirements are the wire model's,
 // the same ones the host refuses by.
 
-import { usePresenceStore, accountKeys, usePreferencesStore } from '@patch/client';
+import { usePresenceStore, accountKeys, requirePreferences } from '@patch/client';
 import { firstGap, type VoiceFeature, type VoiceGap } from '@patch/wire/audio';
 import { useUiStore } from '../stores/uiStore.js';
 import { openPath } from './open.js';
@@ -15,7 +15,7 @@ import { openFeatureSetup } from './featureSetup.js';
  * is asked, since an alert can come from any of them. Null: ready.
  */
 export function voiceGap(feature: VoiceFeature, hostId?: string): VoiceGap | null {
-  const { voiceConfig, voiceAgent, callMode } = usePreferencesStore.getState().preferences;
+  const { voiceConfig, voiceAgent, callMode } = requirePreferences();
   // Null until the account's settings have loaded: no key is a gap yet, the host decides.
   const voiceKeys = accountKeys();
   const hosts = Object.values(usePresenceStore.getState().hosts)

@@ -1,4 +1,4 @@
-import { usePreferencesStore } from '@patch/client';
+import { usePreferencesStore, requirePreferences } from '@patch/client';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
   syncCallSoundLoop,
@@ -106,9 +106,9 @@ describe('call sound volume', () => {
   afterEach(() => {
     __resetCallSoundForTests();
     vi.unstubAllGlobals();
-    usePreferencesStore.setState((s) => ({
-      preferences: { ...s.preferences, callSoundVolume: 33 },
-    }));
+    usePreferencesStore.setState({
+      preferences: { ...requirePreferences(), callSoundVolume: 33 },
+    });
   });
 
   it('renders every sound at the loudest level the setting allows', async () => {
@@ -123,18 +123,18 @@ describe('call sound volume', () => {
     const a = fakeAudio();
     vi.stubGlobal('AudioContext', a.FakeCtx);
     vi.stubGlobal('OfflineAudioContext', a.FakeOffline);
-    usePreferencesStore.setState((s) => ({
-      preferences: { ...s.preferences, callSoundVolume: 50 },
-    }));
+    usePreferencesStore.setState({
+      preferences: { ...requirePreferences(), callSoundVolume: 50 },
+    });
     await warmCallSounds();
     playCallSound('connected');
     startCallSoundLoop('connecting');
     const master = a.gains[0]!;
     expect(a.sources.every((src) => src.connect.mock.calls[0]![0] === master)).toBe(true);
     expect(master.gain.value).toBe(0.5);
-    usePreferencesStore.setState((s) => ({
-      preferences: { ...s.preferences, callSoundVolume: 0 },
-    }));
+    usePreferencesStore.setState({
+      preferences: { ...requirePreferences(), callSoundVolume: 0 },
+    });
     expect(master.gain.value).toBe(0);
   });
 });

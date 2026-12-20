@@ -1,4 +1,4 @@
-import { usePreferencesStore } from '@patch/client';
+import { requirePreferences } from '@patch/client';
 import { isJunkFolder, isReservedSpecialThread } from '@patch/wire';
 
 /** Sentinel group value for the Group picker's "New group…" option. */
@@ -169,7 +169,7 @@ export function timeZoneOptions(): string[] {
   // reported under an alias) still has to be selectable, or opening an
   // existing job would silently rewrite its zone on save.
   // The account's zone is always selectable, so opening a job cannot rewrite it.
-  const here = usePreferencesStore.getState().preferences.timezone;
+  const here = requirePreferences().timezone;
   if (here !== '' && here !== 'UTC' && !rest.includes(here)) rest.push(here);
   return ['UTC', ...rest.sort()];
 }

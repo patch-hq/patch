@@ -1,14 +1,16 @@
 // The account's preferences and shared state (spec/14 § `/settings` details), mirrored from the server.
 //
 // They live on the server, because the Manager watch loop that acts on them runs there. The
-// surface caches them for the places that need them without an await.
+// surface keeps the last answer it had in its own storage, so a cold start without the server
+// still has the account's settings, and `settings.changed` keeps them current.
 //
-// NO FALLBACK on a failed load: `loaded` stays false and `error` carries the failure verbatim,
-// rather than a made-up set of preferences being presented as the account's.
+// `preferences` is null only on a device that has never heard the server's answer, and nothing
+// reads a preference before then: surfaces render their screens behind the settings gate, and
+// code outside a screen asks `requirePreferences()`, which throws.
 
 import {
   ACCOUNT_PROVIDERS,
-  DEFAULT_SHARED_SETTINGS,
+  errorCopy,
   modelAccountConnected,
   whenReached,
   withDisplayLabels,
@@ -16,12 +18,12 @@ import {
   type PromptOverridesPatch,
 } from '@patch/wire';
 import { create } from 'zustand';
+import { platform, whenConfigured } from '../platform.js';
 import { api } from '../rest/endpoints/index.js';
 import type { AccountPreferences, SettingsResponse } from '../rest/endpoints/settings.js';
 import type { SharedState } from '../rest/endpoints/types.js';
 
-/** What the server uses when the account has never set anything. */
-export const DEFAULT_PREFERENCES: AccountPreferences = DEFAULT_SHARED_SETTINGS;
+const STORAGE_KEY = 'patch.settings.last.v1';
 
 /** A read that has not answered by now is a failure, not a spinner forever. */
 const SETTINGS_TIMEOUT_MS = 10_000;
@@ -30,23 +32,23 @@ const SETTINGS_TIMEOUT_MS = 10_000;
 export type SettingsDetails = Omit<SettingsResponse, 'preferences' | 'shared'>;
 
 export interface PreferencesState {
-  preferences: AccountPreferences;
-  loaded: boolean;
+  /** The last answer the server gave, kept across starts. Null only on a device that has never had one. */
+  preferences: AccountPreferences | null;
   /** The accounts and keys as a surface may see them, and which version each host runs. Null until loaded. */
   shared: Omit<SharedState, 'settings'> | null;
   details: SettingsDetails | null;
   /** The last load's failure, verbatim. Cleared by the next successful load. */
   error: string | null;
-  set(preferences: AccountPreferences): void;
   /** Take a committed shared state — a write's answer or a `settings.changed`. */
   apply(state: SharedState): void;
-  /** Fetch from the server. Never rejects: a failure lands in `error`. */
+  /** The account is being left: drop its settings, here and in storage. */
+  forget(): void;
+  /** Fetch from the server. Never rejects: a failure lands in `error` and is toasted. */
   load(): Promise<void>;
   /** Write a partial update through to the server and settle on its answer. Rejects on failure. */
   update(patch: Partial<AccountPreferences>): Promise<void>;
   /** Save or delete prompts: a merge by id, `null` deletes. Settles on the server's committed state. */
   updatePrompts(patch: PromptOverridesPatch): Promise<void>;
-  _reset(): void;
 }
 
 /**
@@ -79,22 +81,39 @@ function showAgreedNames<S extends { secrets: Parameters<typeof withDisplayLabel
   return { ...shared, secrets: withDisplayLabels(shared.secrets) };
 }
 
+type Stored = Pick<PreferencesState, 'preferences' | 'shared'>;
+
+/** What the last session kept. A copy that cannot be read is said so and dropped: the live load replaces it. */
+function readStored(): Stored | null {
+  const { storage } = platform();
+  const raw = storage.getString(STORAGE_KEY);
+  if (raw === undefined) return null;
+  try {
+    const stored = JSON.parse(raw) as Partial<Stored> | null;
+    if (!stored?.preferences) throw new Error('no preferences in it');
+    return { preferences: stored.preferences, shared: stored.shared ?? null };
+  } catch (e) {
+    console.error('stored settings unreadable, dropped:', (e as Error).message);
+    storage.remove(STORAGE_KEY);
+    return null;
+  }
+}
+
 export const usePreferencesStore = create<PreferencesState>((set, get) => ({
-  preferences: DEFAULT_PREFERENCES,
-  loaded: false,
+  preferences: null,
   shared: null,
   details: null,
   error: null,
-  set(preferences) {
-    set({ preferences, loaded: true });
-  },
   apply(state) {
     const { settings, ...raw } = state;
     const shared = showAgreedNames(raw);
     // A reply can race a push; the higher version is the later state.
     const current = get().shared;
     if (current !== null && current.version > shared.version) return;
-    set({ preferences: settings, shared, loaded: true });
+    set({ preferences: settings, shared });
+  },
+  forget() {
+    set({ preferences: null, shared: null, details: null, error: null });
   },
   async load() {
     const ctrl = new AbortController();
@@ -112,14 +131,16 @@ export const usePreferencesStore = create<PreferencesState>((set, get) => ({
       set({
         details,
         error: null,
-        loaded: true,
         ...(stale ? {} : { preferences, ...(shared ? { shared: showAgreedNames(shared) } : {}) }),
       });
     } catch (e) {
-      set({
-        error: ctrl.signal.aborted
-          ? `no answer from the server after ${SETTINGS_TIMEOUT_MS / 1000}s`
-          : (e as Error).message,
+      const error = ctrl.signal.aborted
+        ? `no answer from the server after ${SETTINGS_TIMEOUT_MS / 1000}s`
+        : (e as Error).message;
+      set({ error });
+      platform().toast.error(errorCopy.title('loadSettingsFailed'), {
+        detail: error,
+        retry: () => void get().load(),
       });
     } finally {
       clearTimeout(timer);
@@ -134,7 +155,7 @@ export const usePreferencesStore = create<PreferencesState>((set, get) => ({
         throw new Error(`the server did not save ${key}`);
       }
     }
-    set({ preferences, loaded: true });
+    set({ preferences });
   },
   async updatePrompts(patch) {
     const { preferences } = await api.setPreferences({ promptOverrides: patch });
@@ -145,18 +166,41 @@ export const usePreferencesStore = create<PreferencesState>((set, get) => ({
         throw new Error(`the server did not save ${id}`);
       }
     }
-    set({ preferences, loaded: true });
-  },
-  _reset() {
-    set({
-      preferences: DEFAULT_PREFERENCES,
-      loaded: false,
-      shared: null,
-      details: null,
-      error: null,
-    });
+    set({ preferences });
   },
 }));
+
+/** What the surface keeps, in step with what the store holds: read at start, written on every change. */
+whenConfigured(() => {
+  const stored = readStored();
+  if (stored) usePreferencesStore.setState(stored);
+  usePreferencesStore.subscribe((state, before) => {
+    if (state.preferences === null) {
+      platform().storage.remove(STORAGE_KEY);
+      return;
+    }
+    if (state.preferences === before.preferences && state.shared === before.shared) return;
+    platform().storage.set(
+      STORAGE_KEY,
+      JSON.stringify({ preferences: state.preferences, shared: state.shared }),
+    );
+  });
+});
+
+/** The preferences, for code that runs only once a surface is past its settings gate. Throws before they have loaded. */
+export function requirePreferences(): AccountPreferences {
+  const { preferences } = usePreferencesStore.getState();
+  if (preferences === null) throw new Error('preferences read before they loaded');
+  return preferences;
+}
+
+/** What `select` makes of the preferences, for a component under the settings gate. Throws before they have loaded. */
+export function usePreference<T>(select: (preferences: AccountPreferences) => T): T {
+  return usePreferencesStore((s) => {
+    if (s.preferences === null) throw new Error('preferences read before they loaded');
+    return select(s.preferences);
+  });
+}
 
 /**
  * The address word a quiet call gates utterances on. Returns null until the
@@ -164,8 +208,7 @@ export const usePreferencesStore = create<PreferencesState>((set, get) => ({
  * a guess the host would then enforce.
  */
 export function addressWordOrNull(): string | null {
-  const { preferences, loaded } = usePreferencesStore.getState();
-  return loaded ? preferences.addressWord : null;
+  return usePreferencesStore.getState().preferences?.addressWord ?? null;
 }
 
 /**
@@ -193,5 +236,5 @@ export function anyProviderConnected(shared: PreferencesState['shared']): boolea
 
 /** Whether one experimental feature is on. Each has its own switch in Settings → Experimental features. */
 export function useExperimental(key: ExperimentalFeatureKey): boolean {
-  return usePreferencesStore((s) => s.preferences[key]);
+  return usePreference((p) => p[key]);
 }

@@ -1,7 +1,6 @@
 // Settings → Goals (spec/14 § `/settings` details — Goals): the judge model, the
 // default judge for new goals, and the judge's prompts as link rows into Settings → Prompts. Account-wide shared settings.
 
-import { usePreferencesStore } from '@patch/client';
 import React from 'react';
 import { act } from 'react-test-renderer';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -39,7 +38,6 @@ const get = (r: R, id: string): ReturnType<typeof findHost> => findHost(r.root, 
 beforeEach(() => {
   send.mockReset();
   __resetRouterMock();
-  usePreferencesStore.getState()._reset();
   vi.mocked(api.settings).mockReset().mockResolvedValue(settingsFixture());
   vi.mocked(api.setPreferences)
     .mockReset()

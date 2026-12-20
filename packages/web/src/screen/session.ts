@@ -29,8 +29,5 @@ export function startSession(tokenKey: string): void {
   // Render the call sounds now, so the first call button has one ready to start (as the app does).
   warmCallSounds().catch((e: Error) => console.error('call sounds warm-up:', e.message));
   void loadChatIndex().catch(report(errorCopy.title('loadChatsFailed')));
-  void usePreferencesStore
-    .getState()
-    .load()
-    .catch(report(errorCopy.title('loadSettingsFailed')));
+  void usePreferencesStore.getState().load();
 }

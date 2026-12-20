@@ -18,6 +18,7 @@ import {
   type Connection,
   usePreferencesStore,
   useTimersStore,
+  requirePreferences,
 } from '@patch/client';
 import { useActiveChatStore } from '../src/stores/activeChatStore';
 import { useBrowserViewStore } from '../src/stores/browserViewStore';
@@ -811,10 +812,10 @@ describe('message dispatch', () => {
         hosts: [],
       });
     sock.emitMessage(changed(3, 5));
-    expect(usePreferencesStore.getState().preferences.chatNameInterval).toBe(5);
+    expect(requirePreferences().chatNameInterval).toBe(5);
     expect(usePreferencesStore.getState().shared?.version).toBe(3);
     sock.emitMessage(changed(2, 9));
-    expect(usePreferencesStore.getState().preferences.chatNameInterval).toBe(5);
+    expect(requirePreferences().chatNameInterval).toBe(5);
   });
 
   // spec/16 § Timers and alarms — every live timer, in the greeting and after each change.

@@ -1,6 +1,5 @@
 // toggleReach (spec/09 § Reaching the user): the account-wide `reach`, flipped from the Manager's ⋯ menu.
 
-import { usePreferencesStore } from '@patch/client';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { api } from '../src/api/rest';
 import { __getLastAlert, __clearLastAlert } from './stubs/react-native';
@@ -17,15 +16,9 @@ beforeEach(() => {
       preferences: { ...settingsFixture().preferences, ...patch },
     }));
   __clearLastAlert();
-  usePreferencesStore.getState()._reset();
 });
 
 describe('toggleReach', () => {
-  it('writes nothing until the server has said which reach the account has', async () => {
-    await toggleReach();
-    expect(api.setPreferences).not.toHaveBeenCalled();
-  });
-
   it('writes auto-notify from notify, and notify again from auto-notify', async () => {
     seedSettings();
     await toggleReach();

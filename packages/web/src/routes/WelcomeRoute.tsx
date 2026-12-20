@@ -13,9 +13,9 @@
 
 import {
   usePresenceStore,
-  DEFAULT_PREFERENCES,
   anyProviderConnected,
   usePreferencesStore,
+  usePreference,
 } from '@patch/client';
 import type { JSX } from 'react';
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
@@ -26,6 +26,7 @@ import { enterApp } from '../layout/boot.js';
 import { useQuery } from '@tanstack/react-query';
 import {
   ACCOUNT_PROVIDERS,
+  DEFAULT_SHARED_SETTINGS,
   accountsForBackend,
   accountsKeyForBackend,
   backendIdForModel,
@@ -183,14 +184,14 @@ const BackContext = createContext<(() => void) | null>(null);
 
 function Footer({
   onNext,
-  ready,
+  ready = true,
   label = 'Continue',
   skip,
   onSkip = onNext,
   primary = true,
 }: {
   onNext: () => void;
-  ready: boolean;
+  ready?: boolean;
   label?: string;
   skip?: string;
   /** What the quiet action does; it moves on unless told otherwise. */
@@ -402,8 +403,7 @@ function useJustInstalled(installing: boolean, failed: boolean): boolean {
 }
 
 function PermissionStep({ onNext }: { onNext: () => void }): JSX.Element {
-  const value = usePreferencesStore((s) => s.preferences.permissionModeDefault);
-  const loaded = usePreferencesStore((s) => s.loaded);
+  const value = usePreference((p) => p.permissionModeDefault);
   const connectedIds = useConnectedProviderIds();
   // Only what the connected providers can run, each described by what it does.
   // A stored default none of them can run (`auto` with only Codex) is moved to
@@ -412,10 +412,10 @@ function PermissionStep({ onNext }: { onNext: () => void }): JSX.Element {
   const modes = permissionModesForProviders(connectedIds);
   const shown = permissionModeForProviders(value, connectedIds);
   useEffect(() => {
-    if (loaded && shown !== value) {
+    if (shown !== value) {
       void patchShared('permission mode', { permissionModeDefault: shown });
     }
-  }, [loaded, shown, value]);
+  }, [shown, value]);
   return (
     <section className="welcome-step" data-testid="welcome-permissions">
       <h1>How much should agents ask first?</h1>
@@ -425,7 +425,6 @@ function PermissionStep({ onNext }: { onNext: () => void }): JSX.Element {
             key={m}
             id={`welcome-mode-${m}`}
             checked={shown === m}
-            disabled={!loaded}
             title={permissionModeLabel(m)}
             hint={permissionModeHint(m, connectedIds)}
             warn={PERMISSION_MODE_COPY[m].warns}
@@ -435,7 +434,7 @@ function PermissionStep({ onNext }: { onNext: () => void }): JSX.Element {
           />
         ))}
       </div>
-      <Footer onNext={onNext} ready={loaded} />
+      <Footer onNext={onNext} />
     </section>
   );
 }
@@ -483,9 +482,8 @@ export function recommendedModels<T extends { id: string }>(
 }
 
 function ModelStep({ onNext }: { onNext: () => void }): JSX.Element {
-  const preferences = usePreferencesStore((s) => s.preferences);
+  const preferences = usePreference((p) => p);
   const value = preferences.defaultModel;
-  const loaded = usePreferencesStore((s) => s.loaded);
   const secrets = usePreferencesStore((s) => s.shared?.secrets);
   const connected = usePreferencesStore((s) => anyProviderConnected(s.shared)) === true;
   const { options: all, problem, loading } = useModelOptions(value);
@@ -513,9 +511,7 @@ function ModelStep({ onNext }: { onNext: () => void }): JSX.Element {
   // Nothing is written on arrival: the list may still be loading.
   const start = def?.id;
   const replaced =
-    loaded &&
-    secrets !== undefined &&
-    (!runnable(value) || value === DEFAULT_PREFERENCES.defaultModel);
+    secrets !== undefined && (!runnable(value) || value === DEFAULT_SHARED_SETTINGS.defaultModel);
   // What the person clicked wins, even when it is the factory default.
   const [picked, setPicked] = useState<string | null>(null);
   const current = picked ?? (replaced && start !== undefined ? start : value);
@@ -534,7 +530,6 @@ function ModelStep({ onNext }: { onNext: () => void }): JSX.Element {
             key={m.id}
             id={`welcome-model-${m.id}`}
             checked={current === m.id}
-            disabled={!loaded}
             title={compactModelLabel(m.id, m.label === m.id ? undefined : m.label)}
             onPick={() => {
               setPicked(m.id);
@@ -568,7 +563,7 @@ function ModelStep({ onNext }: { onNext: () => void }): JSX.Element {
           ) : null}
         </div>
       ) : null}
-      <Footer onNext={advance} ready={loaded && !loading && (!connected || runnable(current))} />
+      <Footer onNext={advance} ready={!loading && (!connected || runnable(current))} />
     </section>
   );
 }
@@ -770,7 +765,7 @@ function Option({
 }: {
   id: string;
   checked: boolean;
-  disabled: boolean;
+  disabled?: boolean;
   title: string;
   hint?: string | undefined;
   /** Draw the hint as a warning. */

@@ -3,7 +3,7 @@
 // Claude Code (Anthropic-compatible). The list is a shared setting; a key is a
 // write-only shared secret.
 
-import { usePresenceStore, usePreferencesStore } from '@patch/client';
+import { usePresenceStore, usePreferencesStore, usePreference } from '@patch/client';
 import React from 'react';
 import { Alert, View } from 'react-native';
 import { endpointIdFor, type ModelEndpoint, type ModelEndpointApi } from '@patch/wire';
@@ -21,9 +21,8 @@ const ENDPOINT_API_LABEL: Record<ModelEndpointApi, string> = {
 
 export function ModelEndpoints(): React.ReactElement {
   const reachable = usePresenceStore((s) => s.connection) === 'connected';
-  const endpoints = usePreferencesStore((s) => s.preferences.modelEndpoints) ?? [];
+  const endpoints = usePreference((p) => p.modelEndpoints) ?? [];
   const keys = usePreferencesStore((s) => s.shared?.secrets.endpointKeys) ?? [];
-  const loaded = usePreferencesStore((s) => s.loaded);
   const [adding, setAdding] = React.useState(false);
   const [label, setLabel] = React.useState('');
   const [endpointApi, setEndpointApi] = React.useState<ModelEndpointApi>('openai');
@@ -161,7 +160,7 @@ export function ModelEndpoints(): React.ReactElement {
             <SettingsButton
               testID="model-endpoint-add"
               label="Add"
-              disabled={!reachable || !loaded}
+              disabled={!reachable}
               onPress={() => setAdding(true)}
             />
           }

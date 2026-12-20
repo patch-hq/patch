@@ -6,6 +6,7 @@
 // here any more; `BatchPanel.test.tsx` covers the panel's own behaviour.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { Sidebar } from '../components/Sidebar.js';
@@ -14,7 +15,6 @@ import {
   useChatStore,
   usePresenceStore,
   usePreferencesStore,
-  DEFAULT_PREFERENCES,
   useBatchStore,
 } from '@patch/client';
 import { useVoiceStore } from '../stores/voiceStore.js';
@@ -66,7 +66,7 @@ function renderSidebar(): void {
 describe('Sidebar batch mode', () => {
   beforeEach(() => {
     usePreferencesStore.setState({
-      preferences: { ...DEFAULT_PREFERENCES, ...EXPERIMENTAL_ON },
+      preferences: { ...DEFAULT_SHARED_SETTINGS, ...EXPERIMENTAL_ON },
     });
     localStorage.clear();
     useChatStore.getState()._reset();
@@ -128,7 +128,7 @@ describe('Sidebar batch mode', () => {
   });
 
   it('a running batch is not shown when the switch is off', () => {
-    usePreferencesStore.setState({ preferences: { ...DEFAULT_PREFERENCES } });
+    usePreferencesStore.setState({ preferences: { ...DEFAULT_SHARED_SETTINGS } });
     seedChat('c1', 'first chat');
     useBatchStore.setState({ batch: running, loaded: true });
     renderSidebar();

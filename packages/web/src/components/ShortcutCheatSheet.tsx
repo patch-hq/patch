@@ -1,7 +1,7 @@
 // ShortcutCheatSheet — modal opened by ⌘?. Renders SHORTCUT_TABLE per
 // spec/14 § Discoverability ("⌘? opens a modal cheat-sheet").
 
-import { usePreferencesStore } from '@patch/client';
+import { usePreference } from '@patch/client';
 import type { JSX } from 'react';
 import { useEffect } from 'react';
 import { visibleShortcuts, shortcutLabel, shortcutScopeLabel } from '../lib/shortcuts.js';
@@ -15,7 +15,7 @@ export function ShortcutCheatSheet(): JSX.Element | null {
   const setOpen = useUiStore((s) => s.setCheatSheetOpen);
   const dictateChord = useUiStore((s) => s.dictateChord);
   const overrides = useUiStore((s) => s.shortcutOverrides);
-  const prefs = usePreferencesStore((s) => s.preferences);
+  const prefs = usePreference((p) => p);
 
   useEffect(() => {
     if (!open) return;

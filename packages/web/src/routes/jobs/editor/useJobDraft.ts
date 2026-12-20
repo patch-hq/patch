@@ -9,7 +9,7 @@ import { useQuery } from '@tanstack/react-query';
 import type { Job, JobTrigger } from '@patch/wire/jobs';
 import { useShallow } from 'zustand/react/shallow';
 import { api } from '../../../api/rest.js';
-import { useChatStore, usePreferencesStore } from '@patch/client';
+import { useChatStore, usePreference } from '@patch/client';
 import { useJobDraftStore } from '../../../stores/jobDraftStore.js';
 import { NEW_JOB_ID, draftFromJob, isDirty, newDraft, type JobDraft } from '../model/draft.js';
 import { validateDraft, type Problems } from '../model/validate.js';
@@ -54,7 +54,7 @@ export function useJobDraft(jobId: string): JobDraftState {
     queryFn: () => api.listJobs() as Promise<{ jobs: Job[] }>,
   });
   const stored = useJobDraftStore((s) => s.drafts[jobId]);
-  const zone = usePreferencesStore((s) => s.preferences.timezone);
+  const zone = usePreference((p) => p.timezone);
   const pair = useChatStore(
     useShallow((s) => (isNew ? mostRecentPair(Object.values(s.chats)) : null)),
   );

@@ -1,4 +1,4 @@
-import { usePreferencesStore, loadModels, useModelCatalog } from '@patch/client';
+import { usePreferencesStore, usePreference, loadModels, useModelCatalog } from '@patch/client';
 import { useEffect, type JSX } from 'react';
 import { lockableAccounts } from '@patch/wire';
 import { Field } from './Field.js';
@@ -12,7 +12,7 @@ interface Props {
 
 /** The chosen host's live model catalogue; `Job default` stores no model so every fire takes the account's. */
 export function ModelField({ hostId, value, onChange, error }: Props): JSX.Element {
-  const jobDefaultModel = usePreferencesStore((s) => s.preferences.jobDefaultModel);
+  const jobDefaultModel = usePreference((p) => p.jobDefaultModel);
   const catalog = useModelCatalog();
   useEffect(() => {
     if (hostId !== '') void loadModels(hostId);

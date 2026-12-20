@@ -2,7 +2,7 @@
 // how a chat's goal is judged. Account-wide: the judge runs on each chat's own host, which takes
 // these from the shared settings.
 
-import { usePreferencesStore } from '@patch/client';
+import { usePreferencesStore, usePreference } from '@patch/client';
 import type { JSX } from 'react';
 import {
   GOAL_STRICTNESS_LABELS,
@@ -16,8 +16,7 @@ import { Group, Row, SettingsPage } from './ui.js';
 import { PromptLink } from './PromptLink.js';
 
 export function GoalsPage(): JSX.Element {
-  const preferences = usePreferencesStore((s) => s.preferences);
-  const loaded = usePreferencesStore((s) => s.loaded);
+  const preferences = usePreference((p) => p);
   const update = usePreferencesStore((s) => s.update);
   const pushError = useUiStore((s) => s.pushError);
   const judgeModel = useModelOptions(preferences.goalModel);
@@ -35,7 +34,6 @@ export function GoalsPage(): JSX.Element {
           <select
             aria-label="Goal judge model"
             value={preferences.goalModel}
-            disabled={!loaded}
             data-testid="goal-model"
             onChange={(e) => write({ goalModel: e.target.value })}
           >
@@ -51,7 +49,6 @@ export function GoalsPage(): JSX.Element {
           <select
             aria-label="Goal judge stringency"
             value={preferences.goalStringency}
-            disabled={!loaded}
             data-testid="goal-stringency"
             onChange={(e) => write({ goalStringency: Number(e.target.value) as 1 | 2 | 3 })}
           >

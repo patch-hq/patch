@@ -17,6 +17,7 @@ import {
   useChatStore,
   type Connection,
   usePreferencesStore,
+  requirePreferences,
 } from '@patch/client';
 import { setActiveWs, getActiveWs } from '../api/ws.js';
 import { serverWsUrl } from '../lib/serverOrigin.js';
@@ -455,7 +456,7 @@ describe('Connection message dispatch — malformed frames', () => {
   });
 
   it('with Update automatically off, a bad frame stages the banner and does not reload', async () => {
-    const prefs = usePreferencesStore.getState().preferences;
+    const prefs = requirePreferences();
     usePreferencesStore.setState({ preferences: { ...prefs, autoUpdateHosts: false } });
     try {
       const { fake } = await connectAndOpen();
@@ -469,7 +470,7 @@ describe('Connection message dispatch — malformed frames', () => {
   });
 
   it('with Update automatically off, repeated bad frames log once and stage the banner once', async () => {
-    const prefs = usePreferencesStore.getState().preferences;
+    const prefs = requirePreferences();
     usePreferencesStore.setState({ preferences: { ...prefs, autoUpdateHosts: false } });
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const setAvailable = vi.spyOn(useWebUpdateStore.getState(), 'setAvailable');

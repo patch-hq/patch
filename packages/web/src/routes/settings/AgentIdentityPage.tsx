@@ -1,4 +1,4 @@
-import { usePreferencesStore } from '@patch/client';
+import { usePreference } from '@patch/client';
 import type { JSX } from 'react';
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -12,8 +12,7 @@ import { errorCopy } from '@patch/wire';
 const CLOUDFLARE_BOTBASE = 'https://dash.cloudflare.com/?to=/:account/application-security/botbase';
 
 function PublicDetails(): JSX.Element {
-  const saved = usePreferencesStore((s) => s.preferences.agentIdentity);
-  const loaded = usePreferencesStore((s) => s.loaded);
+  const saved = usePreference((p) => p.agentIdentity);
   const [draft, setDraft] = useState(saved);
   useEffect(() => setDraft(saved), [saved]);
 
@@ -35,7 +34,6 @@ function PublicDetails(): JSX.Element {
           aria-label="Agent name"
           data-testid="identity-name"
           value={draft.name}
-          disabled={!loaded}
           maxLength={80}
           onChange={(event) => setDraft({ ...draft, name: event.target.value })}
           onBlur={() => commit('name')}
@@ -46,7 +44,6 @@ function PublicDetails(): JSX.Element {
           aria-label="Agent description"
           data-testid="identity-description"
           value={draft.description}
-          disabled={!loaded}
           maxLength={500}
           rows={2}
           onChange={(event) => setDraft({ ...draft, description: event.target.value })}
@@ -59,7 +56,6 @@ function PublicDetails(): JSX.Element {
           aria-label="Operator"
           data-testid="identity-operator"
           value={draft.operator}
-          disabled={!loaded}
           maxLength={200}
           placeholder="Your name or organisation"
           onChange={(event) => setDraft({ ...draft, operator: event.target.value })}
@@ -72,7 +68,6 @@ function PublicDetails(): JSX.Element {
           aria-label="Operator contact"
           data-testid="identity-contact"
           value={draft.contact}
-          disabled={!loaded}
           maxLength={200}
           placeholder="name@example.com"
           onChange={(event) => setDraft({ ...draft, contact: event.target.value })}
@@ -85,7 +80,7 @@ function PublicDetails(): JSX.Element {
 
 export function AgentIdentityPage(): JSX.Element {
   const pushError = useUiStore((s) => s.pushError);
-  const saved = usePreferencesStore((s) => s.preferences.agentIdentity);
+  const saved = usePreference((p) => p.agentIdentity);
   const { data, error, refetch } = useQuery({
     queryKey: ['web-bot-auth'],
     queryFn: () => api.webBotAuthStatus(),

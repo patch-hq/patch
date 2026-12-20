@@ -4,7 +4,7 @@
 // Off: nothing moves until "Update everything", which updates the server, then
 // every host. The user never manages parts one by one.
 
-import { usePresenceStore, type HostPresence, usePreferencesStore } from '@patch/client';
+import { usePresenceStore, type HostPresence, usePreference } from '@patch/client';
 import type { JSX } from 'react';
 import { useCallback, useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -105,8 +105,7 @@ export function UpdatesPage(): JSX.Element {
   const { data: report, error, isFetching, refetch } = useVersionReport();
   const { checkShell } = useShell();
   const behind = useBehind();
-  const autoUpdate = usePreferencesStore((s) => s.preferences.autoUpdateHosts);
-  const loaded = usePreferencesStore((s) => s.loaded);
+  const autoUpdate = usePreference((p) => p.autoUpdateHosts);
   const [requested, setRequested] = useState(false);
   const [requestError, setRequestError] = useState<string | null>(null);
   const [channelError, setChannelError] = useState<string | null>(null);
@@ -208,7 +207,6 @@ export function UpdatesPage(): JSX.Element {
         >
           <Toggle
             checked={autoUpdate}
-            disabled={!loaded}
             onChange={(next) => void patchShared('auto-update', { autoUpdateHosts: next })}
             testid="auto-update-toggle"
           />

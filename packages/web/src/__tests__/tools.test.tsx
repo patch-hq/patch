@@ -4,14 +4,13 @@ import type { JSX } from 'react';
 import { openPath } from '../lib/open.js';
 import { ToolsPanel } from '../components/ToolsPanel.js';
 import { useUiStore } from '../stores/uiStore.js';
-import { TOOL_GROUPS, patchToolId as groupToolId } from '@patch/wire';
+import { TOOL_GROUPS, patchToolId as groupToolId, DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import {
   loadDisabledFromStorage,
   useChatStore,
   usePresenceStore,
   useToolsStore,
   usePreferencesStore,
-  DEFAULT_PREFERENCES,
   useBatchStore,
   TOOL_CATALOG,
 } from '@patch/client';
@@ -23,7 +22,7 @@ const KEY = 'patch.tools.disabledByChat.v1';
 describe('toolsStore', () => {
   beforeEach(() => {
     usePreferencesStore.setState({
-      preferences: { ...DEFAULT_PREFERENCES, ...EXPERIMENTAL_ON },
+      preferences: { ...DEFAULT_SHARED_SETTINGS, ...EXPERIMENTAL_ON },
     });
     window.localStorage.clear();
     useToolsStore.getState()._reset();
@@ -129,7 +128,7 @@ function GoTo({ to }: { to: string }): JSX.Element {
 describe('ToolsPanel', () => {
   beforeEach(() => {
     usePreferencesStore.setState({
-      preferences: { ...DEFAULT_PREFERENCES, ...EXPERIMENTAL_ON },
+      preferences: { ...DEFAULT_SHARED_SETTINGS, ...EXPERIMENTAL_ON },
     });
     window.localStorage.clear();
     useToolsStore.getState()._reset();
@@ -259,7 +258,7 @@ describe('ToolsPanel', () => {
 describe('ToolsPanel — closes when the chat it belongs to leaves the screen', () => {
   beforeEach(() => {
     usePreferencesStore.setState({
-      preferences: { ...DEFAULT_PREFERENCES, ...EXPERIMENTAL_ON },
+      preferences: { ...DEFAULT_SHARED_SETTINGS, ...EXPERIMENTAL_ON },
     });
     window.localStorage.clear();
     useToolsStore.getState()._reset();
@@ -320,7 +319,7 @@ describe('ToolsPanel — closes when the chat it belongs to leaves the screen', 
 describe('ToolsPanel — a Patch tool prompt', () => {
   beforeEach(() => {
     usePreferencesStore.setState({
-      preferences: { ...DEFAULT_PREFERENCES, ...EXPERIMENTAL_ON },
+      preferences: { ...DEFAULT_SHARED_SETTINGS, ...EXPERIMENTAL_ON },
     });
     window.localStorage.clear();
     useToolsStore.getState()._reset();
@@ -343,7 +342,7 @@ describe('ToolsPanel — a Patch tool prompt', () => {
   it('says when the tool has been edited', () => {
     usePreferencesStore.setState({
       preferences: {
-        ...DEFAULT_PREFERENCES,
+        ...DEFAULT_SHARED_SETTINGS,
         promptOverrides: {
           'tool.patch_peek': { text: 'Old edit.', baseHash: 'h', editedAt: 1 },
         },
@@ -368,7 +367,7 @@ describe('ToolsPanel — a tool group off for every agent (Settings → Tools)',
       chats: { c1: { chatId: 'c1', hostId: 'h1' } as never },
     });
     usePreferencesStore.setState({
-      preferences: { ...DEFAULT_PREFERENCES, agentToolGroupsOff: ['timers'] },
+      preferences: { ...DEFAULT_SHARED_SETTINGS, agentToolGroupsOff: ['timers'] },
     });
   });
   afterEach(() => {

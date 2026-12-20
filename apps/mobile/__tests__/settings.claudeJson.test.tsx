@@ -3,7 +3,7 @@
 // says whether it is customised; Edit opens it full screen; Save sends it to
 // the server, which closes the screen when it accepts and refuses in its own words.
 
-import { usePreferencesStore } from '@patch/client';
+import { requirePreferences } from '@patch/client';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { ReactTestRenderer } from 'react-test-renderer';
@@ -70,7 +70,7 @@ describe('settings.json editor', () => {
   it('opens with the account’s text; Save is dead until it changes, then sends it and closes', async () => {
     seed('{"model":"opus"}');
     vi.mocked(api.setPreferences).mockImplementation(async (p) => ({
-      preferences: { ...usePreferencesStore.getState().preferences, ...p },
+      preferences: { ...requirePreferences(), ...p },
     }));
     const r = render(<ClaudeSettingsEditor />);
     expect(findHost(r.root, byTestId('claude-json-text')).props.value).toBe('{"model":"opus"}');
@@ -93,12 +93,6 @@ describe('settings.json editor', () => {
       'must be a JSON object',
     );
     expect(routerMock.back).not.toHaveBeenCalled();
-  });
-
-  it('says settings have not loaded rather than showing an empty file', () => {
-    seed(undefined);
-    const r = render(<ClaudeSettingsEditor />);
-    expect(queryHost(r.root, byTestId('claude-json-unloaded'))).not.toBeNull();
   });
 });
 

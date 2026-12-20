@@ -5,7 +5,7 @@
 // (they need a recording); the prompt is Default or Custom like every other,
 // opened in a full-screen editor.
 
-import { usePreferencesStore } from '@patch/client';
+import { usePreferencesStore, usePreference } from '@patch/client';
 import type { AccountPreferences } from '@patch/client';
 import React from 'react';
 import { View } from 'react-native';
@@ -287,17 +287,14 @@ function RecentVoicesRows({ profiles }: { profiles: VoiceProfile[] }): React.Rea
 export function VoicePersonEditor({ id }: { id: string }): React.ReactElement {
   const colors = useTheme();
   const router = useRouter();
-  const preferences = usePreferencesStore((s) => (s.loaded ? s.preferences : null));
-  const profile = preferences?.voiceProfiles.find((p) => p.id === id) ?? null;
-  const initial =
-    preferences === null || profile === null
-      ? ''
-      : voicePersonPrompt(profile, preferences.voiceGuestPrompt);
+  const preferences = usePreference((p) => p);
+  const profile = preferences.voiceProfiles.find((p) => p.id === id) ?? null;
+  const initial = profile === null ? '' : voicePersonPrompt(profile, preferences.voiceGuestPrompt);
   const [draft, setDraft] = React.useState(initial);
   const [saving, setSaving] = React.useState(false);
   const [problem, setProblem] = React.useState<string | null>(null);
 
-  if (preferences === null || profile === null) {
+  if (profile === null) {
     return (
       <SettingsPage title="Person prompt" testID="settings-voice-person-editor">
         <SettingsSection>

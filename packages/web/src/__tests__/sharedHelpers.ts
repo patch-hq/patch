@@ -52,7 +52,6 @@ export function loadShared(opts: Parameters<typeof sharedState>[0] = {}): Shared
 export function resetShared(): void {
   usePreferencesStore.setState({
     preferences: DEFAULT_SHARED_SETTINGS,
-    loaded: false,
     shared: null,
   });
 }

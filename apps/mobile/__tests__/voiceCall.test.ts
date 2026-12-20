@@ -135,10 +135,9 @@ describe('startCall follows the account call mode', () => {
   it('refuses loudly before the settings have loaded', async () => {
     await withMode(null);
     const { startCall } = await import('../src/lib/voiceCall');
-    await startCall('c1');
+    await expect(startCall('c1')).rejects.toThrow('before they loaded');
     expect(startDirectCallMock).not.toHaveBeenCalled();
     expect(voiceTokenMock).not.toHaveBeenCalled();
-    expect(useUiStore.getState().errors.length).toBe(1);
   });
 });
 

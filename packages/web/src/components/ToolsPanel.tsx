@@ -24,7 +24,7 @@ import { focusedChatId } from '../model/select.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { PROMPT_CATALOGUE, agentToolGroupOf } from '@patch/wire';
-import { TOOL_CATALOG, type ToolCategory, useToolsStore, usePreferencesStore } from '@patch/client';
+import { TOOL_CATALOG, type ToolCategory, useToolsStore, usePreference } from '@patch/client';
 import { OpenableLink } from './OpenableLink.js';
 import { Toggle } from './Toggle.js';
 import { ColumnDivider } from './ColumnDivider.js';
@@ -41,7 +41,7 @@ const CATEGORY_LABEL: Record<ToolCategory, string> = {
  */
 function ToolPromptLink({ tool }: { tool: string }): JSX.Element | null {
   const id = `tool.${tool}`;
-  const edited = usePreferencesStore((s) => s.preferences.promptOverrides[id] !== undefined);
+  const edited = usePreference((p) => p.promptOverrides[id] !== undefined);
   // Not every tool is Patch's: a built-in tool has no prompt of Patch's to edit.
   if (!PROMPT_CATALOGUE.has(id)) return null;
   return (
@@ -74,7 +74,7 @@ export function ToolsPanel(): JSX.Element | null {
   const disabledByChat = useToolsStore((s) => s.disabledByChat);
   const toggle = useToolsStore((s) => s.toggle);
   // Groups of Patch's tools switched off for every chat (Settings → Tools).
-  const groupsOff = usePreferencesStore((s) => s.preferences.agentToolGroupsOff);
+  const groupsOff = usePreference((p) => p.agentToolGroupsOff);
   const focusedChat = useLayoutStore((s) => focusedChatId(s));
 
   useEffect(() => {

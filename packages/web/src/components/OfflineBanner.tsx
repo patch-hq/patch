@@ -5,12 +5,7 @@
 
 import { useEffect, type JSX } from 'react';
 import { migratingLine, migrationRetryMs } from '@patch/wire';
-import {
-  probeMigration,
-  useMigrationStore,
-  usePresenceStore,
-  usePreferencesStore,
-} from '@patch/client';
+import { probeMigration, useMigrationStore, usePresenceStore, usePreference } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 
 export function OfflineBanner(): JSX.Element | null {
@@ -18,7 +13,7 @@ export function OfflineBanner(): JSX.Element | null {
   const setDiagnosticsOpen = useUiStore((s) => s.setDiagnosticsOpen);
   const failedAttempts = usePresenceStore((s) => s.failedAttempts);
   const restarting = usePresenceStore((s) => s.restarting);
-  const autoUpdate = usePreferencesStore((s) => s.preferences.autoUpdateHosts);
+  const autoUpdate = usePreference((p) => p.autoUpdateHosts);
   const updateNeeded = usePresenceStore((s) => s.updateNeeded);
   const migrating = useMigrationStore((s) => s.status);
   const unreachable = connection !== 'connected' && failedAttempts > 0;

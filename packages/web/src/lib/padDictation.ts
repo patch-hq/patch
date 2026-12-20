@@ -12,7 +12,7 @@
 //   - a failed finish on a live engine keeps the words heard live;
 //   - words with nobody to take them wait for the Pad's frame to come back.
 
-import { usePreferencesStore } from '@patch/client';
+import { requirePreferences } from '@patch/client';
 import { api } from '../api/rest.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { useDictationSessionStore } from '../stores/dictationSessionStore.js';
@@ -214,7 +214,7 @@ async function start(padId: string, chatId: string, label: string): Promise<void
     }
     a.rec = rec;
     sessions().setPhase(a.token, 'listening');
-    const engine = ownDictationEngine(usePreferencesStore.getState().preferences);
+    const engine = ownDictationEngine(requirePreferences());
     a.streaming =
       engine === 'deepgram' || engine === 'elevenlabs' || engine === 'host' || engine === 'local';
     try {

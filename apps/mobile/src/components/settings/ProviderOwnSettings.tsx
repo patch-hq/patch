@@ -6,7 +6,7 @@
 // Saving writes the choice to the server; hosts write it into the provider's
 // own configuration.
 
-import { usePresenceStore, usePreferencesStore } from '@patch/client';
+import { usePresenceStore, usePreference } from '@patch/client';
 import React from 'react';
 import { View } from 'react-native';
 import {
@@ -23,7 +23,7 @@ import { ButtonRow, Field, Muted, SettingsButton, ToggleRow } from './ui';
 import { Row } from '../ui/Row';
 
 export function ProviderOwnSettings(): React.ReactElement {
-  const acpAgents = usePreferencesStore((s) => s.preferences.acpAgents);
+  const acpAgents = usePreference((p) => p.acpAgents);
   return (
     <>
       {ownSettingsGroups(acpAgents).map((g) => (
@@ -64,8 +64,8 @@ function ProviderSettingRow({
   setting: ProviderSettingDescriptor;
 }): React.ReactElement {
   const conn = usePresenceStore((s) => s.connection);
-  const preferences = usePreferencesStore((s) => (s.loaded ? s.preferences : null));
-  const chosen = preferences?.providerSettings[group.id]?.[setting.key];
+  const preferences = usePreference((p) => p);
+  const chosen = preferences.providerSettings[group.id]?.[setting.key];
   const reportedByHost = (WIRE_PROVIDERS as readonly ProviderDescriptor[]).some(
     (p) => p.id === group.id && p.ownSettingsReportedByHost,
   );
@@ -74,11 +74,7 @@ function ProviderSettingRow({
   if (chosen !== undefined) {
     value = chosen;
     source = '';
-  } else if (
-    reportedByHost &&
-    preferences !== null &&
-    preferences.claudeSettingsJson.trim() !== ''
-  ) {
+  } else if (reportedByHost && preferences.claudeSettingsJson.trim() !== '') {
     const own = numberAt(JSON.parse(preferences.claudeSettingsJson), setting.key);
     if (own !== undefined) {
       value = own;
@@ -86,7 +82,6 @@ function ProviderSettingRow({
     }
   }
   const save = (n: number): void => {
-    if (preferences === null) return;
     void patchShared(setting.label, {
       providerSettings: {
         ...preferences.providerSettings,

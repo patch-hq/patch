@@ -3,7 +3,7 @@
 // (shared settings `guideStepsDismissed`, `introDismissed`), so they follow the
 // person across devices. The card goes when every step is done or dropped.
 
-import { usePreferencesStore } from '@patch/client';
+import { usePreference } from '@patch/client';
 import type { JSX } from 'react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -18,9 +18,8 @@ import { openPath } from '../lib/open.js';
 
 export function GettingStartedCard(): JSX.Element | null {
   // The live readings behind the steps are only taken while the card can show.
-  const loaded = usePreferencesStore((s) => s.loaded);
-  const hidden = usePreferencesStore((s) => s.preferences.introDismissed);
-  return loaded && !hidden ? <GettingStartedBody /> : null;
+  const hidden = usePreference((p) => p.introDismissed);
+  return hidden ? null : <GettingStartedBody />;
 }
 
 function GettingStartedBody(): JSX.Element | null {

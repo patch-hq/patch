@@ -9,12 +9,7 @@ import { migratingLine, migrationRetryMs } from '@patch/wire';
 import { Pressable, Text, View } from 'react-native';
 import { useOutageStore } from '../stores/outageStore';
 import { useUiStore } from '../stores/uiStore';
-import {
-  probeMigration,
-  useMigrationStore,
-  usePresenceStore,
-  usePreferencesStore,
-} from '@patch/client';
+import { probeMigration, useMigrationStore, usePresenceStore, usePreference } from '@patch/client';
 import { offlineBannerText } from '../lib/connection';
 import { radii, space, typography, useTheme } from '../lib/theme';
 
@@ -25,7 +20,7 @@ export function useOfflineBanner(): { label: string; restarting: boolean } | nul
   const serverLost = useOutageStore((s) => s.serverLost);
   const restarting = usePresenceStore((s) => s.restarting);
   // "Update automatically" off: the restart is not into a new version, so say only Restarting.
-  const autoUpdate = usePreferencesStore((s) => s.preferences.autoUpdateHosts !== false);
+  const autoUpdate = usePreference((p) => p.autoUpdateHosts !== false);
   const label = offlineBannerText(conn, outageVisible, serverLost, restarting, autoUpdate);
   return label === null ? null : { label, restarting: restarting !== null };
 }

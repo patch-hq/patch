@@ -3,7 +3,6 @@
 // host gives it: the shared controller dials them (callDriver.ts), and everything
 // the phone shows for one — strip, notification, sounds — follows the store.
 
-import { errorCopy } from '@patch/wire';
 import type { AudioSessionMode } from '@patch/wire/audio';
 import { setLaunch } from './callDriver';
 import { callInTheWay, callSurface } from './callSurface';
@@ -12,8 +11,7 @@ import { startDirectCall } from './directCall';
 import { voiceAgentOrNull } from './preferences';
 import { callEngineLabel } from './voiceEngine';
 import { ensureVoiceReady } from './voiceReadiness';
-import { addressWordOrNull, useChatStore, usePreferencesStore } from '@patch/client';
-import { useUiStore } from '../stores/uiStore';
+import { addressWordOrNull, useChatStore, requirePreferences } from '@patch/client';
 import { useVoiceStore } from '../stores/voiceStore';
 
 export { sendVideoFrame } from './callLine';
@@ -83,11 +81,7 @@ export function startVoiceCall(
 export async function startCall(chatId: string): Promise<void> {
   // A call live on another chat comes here instead of nothing happening (spec/07 § A call stays on its chat).
   if (callSurface.switchTo(chatId)) return;
-  const { loaded, preferences: prefs } = usePreferencesStore.getState();
-  if (!loaded) {
-    useUiStore.getState().pushError(errorCopy.title('settingsNotLoadedYet'));
-    return;
-  }
-  if (prefs.callMode === 'direct') return startDirectCall(chatId, { onPlaced: openCallService });
+  if (requirePreferences().callMode === 'direct')
+    return startDirectCall(chatId, { onPlaced: openCallService });
   startVoiceCall(chatId);
 }

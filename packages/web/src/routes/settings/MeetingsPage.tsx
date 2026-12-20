@@ -1,7 +1,7 @@
 // Settings → Meetings: how a meeting is transcribed, and whether Patch names
 // who is speaking.
 
-import { usePreferencesStore, useAccountKeys } from '@patch/client';
+import { usePreferencesStore, useAccountKeys, usePreference } from '@patch/client';
 import type { JSX } from 'react';
 import { SetupLine } from '../../components/SetupLine.js';
 import { backendSetupLine, type MeetingEngine } from '@patch/wire/audio';
@@ -42,8 +42,7 @@ const MEETING_LABELS = pickerLabels<MeetingEngine>(pickerProviders('meeting'));
  * chosen deliberately — a meeting is hours of audio.
  */
 function MeetingEngineGroup(): JSX.Element {
-  const voiceConfig = usePreferencesStore((s) => s.preferences.voiceConfig);
-  const loaded = usePreferencesStore((s) => s.loaded);
+  const voiceConfig = usePreference((p) => p.voiceConfig);
   const update = usePreferencesStore((s) => s.update);
   const pushError = useUiStore((s) => s.pushError);
   const accountKeys = useAccountKeys();
@@ -60,7 +59,6 @@ function MeetingEngineGroup(): JSX.Element {
           options={MEETING_ENGINES}
           labels={MEETING_LABELS}
           value={voiceConfig.meeting}
-          disabled={!loaded}
           testid="meeting-engine-pills"
           onChange={(meeting) =>
             void update({ voiceConfig: { ...voiceConfig, meeting } }).catch((e: Error) =>

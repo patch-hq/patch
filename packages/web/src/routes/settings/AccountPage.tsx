@@ -1,7 +1,7 @@
 // Settings → Account: which account and server this surface is on, and taking
 // this surface off it.
 
-import { usePreferencesStore } from '@patch/client';
+import { usePreference } from '@patch/client';
 import { useMemo, type JSX } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { timeZoneChoices, errorCopy } from '@patch/wire';
@@ -16,9 +16,8 @@ import { serverOrigin } from '../../lib/serverOrigin.js';
 
 export function AccountPage(): JSX.Element {
   const pushError = useUiStore((s) => s.pushError);
-  const syncPosition = usePreferencesStore((s) => s.preferences.syncPosition);
-  const prefsLoaded = usePreferencesStore((s) => s.loaded);
-  const timezone = usePreferencesStore((s) => s.preferences.timezone);
+  const syncPosition = usePreference((p) => p.syncPosition);
+  const timezone = usePreference((p) => p.timezone);
   const zones = useMemo(() => timeZoneChoices(timezone), [timezone]);
   const { data: me } = useQuery({ queryKey: ['me'], queryFn: () => api.me() });
   const { data: health } = useQuery({ queryKey: ['healthz'], queryFn: () => api.healthz() });
@@ -112,7 +111,6 @@ export function AccountPage(): JSX.Element {
         >
           <Toggle
             checked={syncPosition}
-            disabled={!prefsLoaded}
             onChange={(next) => void patchShared('sync position', { syncPosition: next })}
             testid="sync-position-toggle"
           />
@@ -127,7 +125,6 @@ export function AccountPage(): JSX.Element {
           <select
             aria-label="Time zone"
             value={timezone}
-            disabled={!prefsLoaded}
             data-testid="timezone-select"
             onChange={(e) => void patchShared('time zone', { timezone: e.target.value })}
           >

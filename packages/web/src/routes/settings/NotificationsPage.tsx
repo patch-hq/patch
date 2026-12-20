@@ -2,7 +2,7 @@
 // (spec/09 § Presence heuristic). `Send to my phone after` is account-wide
 // (spec/01 § Settings); the browser's idle-detection grant is this browser's own.
 
-import { usePreferencesStore } from '@patch/client';
+import { usePreference } from '@patch/client';
 import type { JSX } from 'react';
 import { useEffect, useState } from 'react';
 import type { NotificationLevel, SendToPhoneAfter } from '@patch/wire';
@@ -45,8 +45,7 @@ const LABELS: Record<SendToPhoneAfter, string> = {
 };
 
 export function NotificationsPage(): JSX.Element {
-  const value = usePreferencesStore((s) => s.preferences.sendToPhoneAfter);
-  const loaded = usePreferencesStore((s) => s.loaded);
+  const value = usePreference((p) => p.sendToPhoneAfter);
   const pushError = useUiStore((s) => s.pushError);
   const [idle, setIdle] = useState<IdleDetectionState | null>(null);
   const [browserNotify, setBrowserNotify] = useState<BrowserNotificationState>(
@@ -56,7 +55,7 @@ export function NotificationsPage(): JSX.Element {
   const inDesktopApp = getDesktopBridge() !== undefined;
 
   const { devices } = useDevices();
-  const levels = usePreferencesStore((s) => s.preferences.deviceNotifications);
+  const levels = usePreference((p) => p.deviceNotifications);
   const notifiable = (devices ?? []).filter((d) => NOTIFIABLE_KINDS.has(d.surfaceKind));
   // The delay is about the phone, so it is only offered once one is paired.
   const hasPhone = notifiable.some((d) => d.surfaceKind === 'mobile');
@@ -123,7 +122,7 @@ export function NotificationsPage(): JSX.Element {
         >
           <Toggle
             checked={anyOn}
-            disabled={!loaded || devices === null}
+            disabled={devices === null}
             onChange={setAll}
             testid="notifications-master-toggle"
           />
@@ -149,7 +148,6 @@ export function NotificationsPage(): JSX.Element {
               labels={LEVEL_LABELS}
               titles={LEVEL_TITLES}
               value={levelOf(levels, d.surfaceId)}
-              disabled={!loaded}
               testid={`notifications-level-${d.surfaceId}`}
               onChange={(next) => setDevice(d.surfaceId, next)}
             />
@@ -186,7 +184,6 @@ export function NotificationsPage(): JSX.Element {
                 options={OPTIONS}
                 labels={LABELS}
                 value={value}
-                disabled={!loaded}
                 testid="send-to-phone-after-pills"
                 onChange={(next) => void patchShared('send to phone', { sendToPhoneAfter: next })}
               />

@@ -34,7 +34,7 @@ import { directCallTurnComplete } from '@patch/wire/smart-turn';
 import type { CallRecord } from '@patch/wire/call-model';
 import { api } from '../../api/rest.js';
 import { callSurface, mySurfaceId } from '../callSurface.js';
-import { isRunning, useChatStore, usePreferencesStore } from '@patch/client';
+import { isRunning, useChatStore, requirePreferences } from '@patch/client';
 import { useUiStore } from '../../stores/uiStore.js';
 import { useVoiceStore } from '../../stores/voiceStore.js';
 import { getDesktopBridge } from '../desktopBridge.js';
@@ -109,7 +109,7 @@ function followChat(chatId: string, runtime: DirectCall, readFrom?: ReadingAt): 
 
 /** The engines this device would use, or why it can use none. */
 async function resolveEngines(): Promise<ReturnType<typeof resolveDirectCall>> {
-  const prefs = usePreferencesStore.getState().preferences;
+  const prefs = requirePreferences();
   return resolveDirectCall(await currentSpeechEngines(), prefs.directCall, prefs.voiceTones);
 }
 
@@ -198,7 +198,7 @@ function failLine(title: Parameters<typeof errorCopy.title>[0], detail: string):
 /** Open the line: the microphone, the engines and the chat, for a new or resumed call. */
 async function openLine(spec: DirectCallSpec): Promise<void> {
   const { chatId, resolved } = spec;
-  const prefs = usePreferencesStore.getState().preferences;
+  const prefs = requirePreferences();
   const player = deps.player
     ? deps.player()
     : createPcmPlayer(window.AudioContext, {

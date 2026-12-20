@@ -2,7 +2,7 @@
 // Manager's home host, and changing it is a visible handover — the draft is
 // shown, editable, before anything moves.
 
-import { usePreferencesStore } from '@patch/client';
+import { usePreferencesStore, requirePreferences } from '@patch/client';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -52,7 +52,7 @@ beforeEach(() => {
     return json(200, { hostId: body.hostId });
   };
   patchAnswer = undefined;
-  usePreferencesStore.setState({ preferences: DEFAULT_SHARED_SETTINGS, loaded: true });
+  usePreferencesStore.setState({ preferences: DEFAULT_SHARED_SETTINGS });
   vi.stubGlobal(
     'fetch',
     vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
@@ -176,7 +176,7 @@ describe('Settings → Manager → Home → Folder', () => {
       '/nope is not a folder on laptop',
     );
     expect(screen.getByTestId('manager-folder-input')).toBeTruthy();
-    expect(usePreferencesStore.getState().preferences.managerFolder).toBe('');
+    expect(requirePreferences().managerFolder).toBe('');
   });
 
   it('carries a title and no explainer', () => {

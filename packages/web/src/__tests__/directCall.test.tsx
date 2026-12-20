@@ -3,6 +3,7 @@
 // the agent's reply is read aloud here, and the bar says what is happening.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 
 const sounds = vi.hoisted(() => ({ loops: new Map<string, boolean>(), cues: [] as string[] }));
 vi.mock('../lib/callSound.js', () => ({
@@ -17,7 +18,6 @@ import {
   useChatStore,
   usePresenceStore,
   usePreferencesStore,
-  DEFAULT_PREFERENCES,
 } from '@patch/client';
 import { focusedRef } from '../model/select.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
@@ -88,7 +88,7 @@ function fakeRecorder() {
 
 /** The account's direct-call setup: the cloud engines its host has keys for. */
 const PREFS = {
-  ...DEFAULT_PREFERENCES,
+  ...DEFAULT_SHARED_SETTINGS,
   directCall: {
     stt: { engine: 'groq' as const, model: 'whisper-large-v3-turbo' },
     tts: { engine: 'openai' as const, model: 'gpt-4o-mini-tts', voice: 'alloy' },
@@ -148,7 +148,7 @@ describe('direct call', () => {
   });
 
   it('nothing picked yet is an error that stays, with a Voice settings action, and starts nothing', async () => {
-    usePreferencesStore.setState({ preferences: { ...DEFAULT_PREFERENCES } });
+    usePreferencesStore.setState({ preferences: { ...DEFAULT_SHARED_SETTINGS } });
     const pushError = vi.spyOn(useUiStore.getState(), 'pushError');
     useLayoutStore.getState()._reset();
     await start('c1');
@@ -566,7 +566,7 @@ describe('pausing a direct call', () => {
 
 describe('direct call on Deepgram Flux', () => {
   const FLUX_PREFS = {
-    ...DEFAULT_PREFERENCES,
+    ...DEFAULT_SHARED_SETTINGS,
     directCall: {
       stt: { engine: 'deepgram-flux' as const, model: 'flux-general-en' },
       tts: { engine: 'openai' as const, model: 'gpt-4o-mini-tts', voice: 'alloy' },

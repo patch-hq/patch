@@ -8,7 +8,7 @@
 // read when it is opened. Nothing is patched locally: a change goes to the
 // server and the list is read again when it says memories changed.
 
-import { usePreferencesStore } from '@patch/client';
+import { usePreference } from '@patch/client';
 import React from 'react';
 import { Alert, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
@@ -92,9 +92,7 @@ export function MemoriesPage(): React.ReactElement {
   const [query, setQuery] = React.useState('');
   const [type, setType] = React.useState<MemoryTypeFilter>('all');
   const [scope, setScope] = React.useState(ALL_PROJECTS);
-  const enabled = usePreferencesStore((st) =>
-    st.loaded ? st.preferences.harnessMemoryEnabled : undefined,
-  );
+  const enabled = usePreference((p) => p.harnessMemoryEnabled);
   const list = useMemories(query, type, scope);
   const groups = groupByScope(list.entries);
   const filtered = query.trim() !== '' || type !== 'all' || scope !== ALL_PROJECTS;
@@ -102,16 +100,12 @@ export function MemoriesPage(): React.ReactElement {
   return (
     <SettingsPage title="Memories" testID="settings-page-memories">
       <SettingsSection testID="harness-memory">
-        {enabled === undefined ? (
-          <NoticeRow text="Settings haven’t loaded yet" />
-        ) : (
-          <ToggleRow
-            label="Remember between chats"
-            testID="harness-memory-enabled"
-            value={enabled}
-            onChange={(next) => void patchShared('Memory', { harnessMemoryEnabled: next })}
-          />
-        )}
+        <ToggleRow
+          label="Remember between chats"
+          testID="harness-memory-enabled"
+          value={enabled}
+          onChange={(next) => void patchShared('Memory', { harnessMemoryEnabled: next })}
+        />
       </SettingsSection>
       <View style={{ gap: space.sm, marginBottom: space.md }}>
         <Field

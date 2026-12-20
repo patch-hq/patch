@@ -1,7 +1,6 @@
 // Every prompt Patch sends is edited once, in Settings → Prompts; the page for the feature it
 // drives carries a link row to it, Default or Edited, with a one-line preview.
 
-import { usePreferencesStore } from '@patch/client';
 import React from 'react';
 import { act } from 'react-test-renderer';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -59,7 +58,6 @@ const queryTestId = (r: R, id: string): ReturnType<typeof queryHost> =>
 beforeEach(() => {
   send.mockReset();
   __resetRouterMock();
-  usePreferencesStore.getState()._reset();
   vi.mocked(api.settings).mockReset().mockResolvedValue(settingsFixture());
   vi.mocked(api.setPreferences)
     .mockReset()

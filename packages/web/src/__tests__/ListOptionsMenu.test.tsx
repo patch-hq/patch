@@ -1,6 +1,7 @@
 // ListOptionsMenu — grouping and sort as one menu beside the filter.
 
-import { usePreferencesStore, DEFAULT_PREFERENCES } from '@patch/client';
+import { usePreferencesStore } from '@patch/client';
+import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { ListOptionsMenu } from '../components/sidebar/ListOptionsMenu.js';
@@ -15,7 +16,7 @@ function openMenu(): void {
 describe('ListOptionsMenu', () => {
   beforeEach(() => {
     usePreferencesStore.setState({
-      preferences: { ...DEFAULT_PREFERENCES, ...EXPERIMENTAL_ON },
+      preferences: { ...DEFAULT_SHARED_SETTINGS, ...EXPERIMENTAL_ON },
     });
     localStorage.clear();
     useUiStore.setState({ chatSort: 'recent', groupSort: 'same-as-chats', grouping: 'project' });

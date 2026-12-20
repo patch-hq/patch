@@ -16,7 +16,7 @@ import {
   actSync,
   actAsync,
 } from './testUtils/render';
-import { useChatStore, usePresenceStore } from '@patch/client';
+import { useChatStore, usePresenceStore, usePreferencesStore } from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
 import { useOutageStore } from '../src/stores/outageStore';
 import { routerMock } from './stubs/expo-router';
@@ -41,7 +41,6 @@ const apiMocks = vi.hoisted(() => ({
 vi.mock('../src/api/rest', () => ({ api: apiMocks }));
 
 const { ChatStatus } = await import('../src/components/chat/status/ChatStatus');
-const { usePreferencesStore } = await import('@patch/client');
 
 const review = vi.fn();
 
@@ -201,7 +200,6 @@ describe('Goal', () => {
     actSync(() => findHost(r.root, byTestId('goal-edit-link')).props.onPress());
     expect(findHost(r.root, byTestId('goal-text')).props.value).toBe('Ship it');
     expect(textOf(findHost(r.root, byTestId('goal-confirm')))).toBe('Save');
-    usePreferencesStore.getState()._reset();
   });
 
   it('Clear goal clears it; a refused clear puts it back and says so', async () => {
@@ -461,13 +459,6 @@ describe('Signed out (no account connected)', () => {
       backendId: 'claude-code',
       connected: false,
     });
-    const r = renderRN(<Harness />);
-    expect(queryHost(r.root, byTestId('status-signed-out'))).toBeNull();
-  });
-
-  it('says nothing before the settings have loaded', () => {
-    seed();
-    putSettings(null);
     const r = renderRN(<Harness />);
     expect(queryHost(r.root, byTestId('status-signed-out'))).toBeNull();
   });

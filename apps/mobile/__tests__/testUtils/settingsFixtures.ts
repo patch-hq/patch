@@ -32,27 +32,26 @@ export function setAccountKeys(held: Partial<Record<ProviderKeyId, boolean>>): v
 
 /** The store's settings as the `/api/settings` payload they came from, or null before anything has loaded. */
 export function currentSettings(): SettingsResponse | null {
-  const { loaded, preferences, shared, details } = usePreferencesStore.getState();
-  return loaded && details ? { ...details, preferences, ...(shared ? { shared } : {}) } : null;
+  const { preferences, shared, details } = usePreferencesStore.getState();
+  return preferences && details ? { ...details, preferences, ...(shared ? { shared } : {}) } : null;
 }
 
-/** Put a `/api/settings` payload in the store as though it had loaded; null empties it. */
+/** Put a `/api/settings` payload in the store as though it had loaded; null leaves only the preferences every start has. */
 export function putSettings(
   data: Partial<SettingsResponse> | null,
   extra: Partial<ReturnType<typeof usePreferencesStore.getState>> = {},
 ): void {
   const store = usePreferencesStore;
-  store.getState()._reset();
+  store.getState().forget();
   if (data === null) {
-    store.setState(extra);
+    store.setState({ preferences: DEFAULT_SHARED_SETTINGS, ...extra });
     return;
   }
   const { preferences, shared, ...details } = data;
   store.setState({
-    preferences: { ...store.getState().preferences, ...preferences },
+    preferences: { ...DEFAULT_SHARED_SETTINGS, ...preferences },
     shared: shared ?? null,
     details: details as never,
-    loaded: true,
     ...extra,
   });
 }

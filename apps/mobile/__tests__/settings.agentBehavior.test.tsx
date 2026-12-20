@@ -29,6 +29,7 @@ import {
   resetHosts,
   seedSettings,
   settingsFixture,
+  putSettings,
 } from './testUtils/settingsFixtures';
 import { mockClientApi } from './testUtils/mockClientApi';
 
@@ -85,7 +86,6 @@ beforeEach(() => {
   send.mockReset();
   __clearLastAlert();
   __resetRouterMock();
-  usePreferencesStore.getState()._reset();
   vi.mocked(api.settings).mockReset().mockResolvedValue(settingsFixture());
   vi.mocked(api.setPreferences)
     .mockReset()
@@ -191,7 +191,7 @@ describe('Agent page: Model for new chats', () => {
   });
 
   it('draws a loading affordance until settings load, then the failure', async () => {
-    usePreferencesStore.getState()._reset();
+    putSettings(null);
     const r = await renderAgent();
     expect(get(r, 'agent-defaults-loading')).toBeTruthy();
     expect(query(r, 'default-model')).toBeNull();

@@ -8,6 +8,7 @@ import {
   useChatStore,
   usePresenceStore,
   usePreferencesStore,
+  usePreference,
 } from '@patch/client';
 import { useUiStore } from '../../stores/uiStore.js';
 import { SCREEN_CONTROL_TOOL, ScreenControlCardBody } from './ScreenControlCard.js';
@@ -66,7 +67,7 @@ export function PermissionCard({
   onApproveAll(): void;
 }): JSX.Element {
   const isScreen = entry.tool === SCREEN_CONTROL_TOOL;
-  const computerUseOn = usePreferencesStore((s) => s.preferences.experimentalComputerUse);
+  const computerUseOn = usePreference((p) => p.experimentalComputerUse);
   const updatePreferences = usePreferencesStore((s) => s.update);
   const pushError = useUiStore((s) => s.pushError);
   // Approving Screen control is how the account turns Computer use on (design/screen-first-use).

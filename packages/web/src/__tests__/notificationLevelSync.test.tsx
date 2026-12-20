@@ -1,7 +1,7 @@
 // The device's own switch (browser storage here; the tray in the desktop app)
 // follows its synced level, and a tray flip is written back to the account.
 
-import { usePreferencesStore } from '@patch/client';
+import { usePreferencesStore, requirePreferences } from '@patch/client';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, waitFor, act } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -26,19 +26,20 @@ describe('useNotificationLevelSync', () => {
   it('a level set from another device turns this browser off, and back on', async () => {
     vi.stubGlobal('fetch', makeFetch());
     loadShared({ settings: { deviceNotifications: { 'web-dev-1': 'off' } } });
+    await usePreferencesStore.getState().load();
     renderHook(() => useNotificationLevelSync(), { wrapper });
     await waitFor(() => expect(localStorage.getItem('patch.notifications.off')).toBe('1'));
     act(() => {
       usePreferencesStore.getState().apply({
         ...usePreferencesStore.getState().shared!,
-        settings: { ...usePreferencesStore.getState().preferences, deviceNotifications: {} },
+        settings: { ...requirePreferences(), deviceNotifications: {} },
       } as never);
     });
     await waitFor(() => expect(localStorage.getItem('patch.notifications.off')).toBeNull());
   });
 
   it('a tray flip in the desktop app is written to the account as this device’s level', async () => {
-    const server = preferencesServer(() => usePreferencesStore.getState().preferences as never);
+    const server = preferencesServer(() => requirePreferences() as never);
     vi.stubGlobal('fetch', makeFetch({}, server.handler));
     let flip: ((off: boolean) => void) | undefined;
     (window as unknown as { patch: unknown }).patch = {
@@ -50,6 +51,7 @@ describe('useNotificationLevelSync', () => {
       },
     };
     loadShared({ settings: { deviceNotifications: { 'mob-7': 'urgent' } } });
+    await usePreferencesStore.getState().load();
     renderHook(() => useNotificationLevelSync(), { wrapper });
     await waitFor(() => expect(flip).toBeDefined());
     act(() => flip?.(true));

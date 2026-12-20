@@ -2,16 +2,12 @@
 // `chat.running` last said.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import { render, screen, cleanup, fireEvent, act } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { RunningPopover, type RunningScope } from '../components/chips/RunningPopover.js';
 import { RunningProblemsBanner } from '../components/RunningProblemsBanner.js';
-import {
-  useBrowserHandoffStore,
-  useChatStore,
-  usePreferencesStore,
-  DEFAULT_PREFERENCES,
-} from '@patch/client';
+import { useBrowserHandoffStore, useChatStore, usePreferencesStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { useTerminalStore } from '../stores/terminalStore.js';
 import { setActiveWs } from '../api/ws.js';
@@ -207,7 +203,7 @@ describe('RunningPopover', () => {
 
   it('tails a watch in the terminal when its row is clicked', () => {
     usePreferencesStore.setState({
-      preferences: { ...DEFAULT_PREFERENCES, experimentalTerminal: true },
+      preferences: { ...DEFAULT_SHARED_SETTINGS, experimentalTerminal: true },
     });
     renderList();
     publish([watch('w', 'build')]);

@@ -15,7 +15,9 @@ import { useVoiceStore } from '../stores/voiceStore.js';
 /** The account's memories changed: a Memories page on screen reloads. */
 export const MEMORIES_CHANGED_EVENT = 'patch:memories-changed';
 
-usePreferencesStore.subscribe((s) => setCallDetail(s.preferences.developerLogging === true));
+usePreferencesStore.subscribe((s) => {
+  if (s.preferences) setCallDetail(s.preferences.developerLogging === true);
+});
 
 export function registerAccountEvents(conn: Connection): void {
   registerAccountStateEvents(conn);

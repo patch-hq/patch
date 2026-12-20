@@ -3,7 +3,7 @@
 // levels of how sure to be with the exact cut-off under Advanced, and the recent
 // voices with their scores.
 
-import { usePresenceStore, usePreferencesStore } from '@patch/client';
+import { usePresenceStore, usePreferencesStore, requirePreferences } from '@patch/client';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { screen, waitFor, fireEvent } from '@testing-library/react';
 import { voiceSimilarity, type VoiceProfile } from '@patch/wire';
@@ -28,7 +28,7 @@ afterEach(() => {
 });
 
 function serve(recent: unknown[] = []) {
-  const server = preferencesServer(() => ({ ...usePreferencesStore.getState().preferences }));
+  const server = preferencesServer(() => ({ ...requirePreferences() }));
   vi.stubGlobal(
     'fetch',
     makeFetch({}, (url, init) => {
@@ -45,14 +45,13 @@ function serve(recent: unknown[] = []) {
 }
 
 function seed(voiceProfiles: VoiceProfile[], provider: 'gemini' | 'openai' = 'openai'): void {
-  usePreferencesStore.setState((st) => ({
+  usePreferencesStore.setState({
     preferences: {
-      ...st.preferences,
+      ...requirePreferences(),
       voiceProfiles,
-      voiceAgent: { ...st.preferences.voiceAgent, provider },
+      voiceAgent: { ...requirePreferences().voiceAgent, provider },
     },
-    loaded: true,
-  }));
+  });
 }
 
 /** Settings → Voice calls with Who is speaking opened into its own card. */
@@ -155,9 +154,9 @@ describe('Settings → Voice calls → Who is speaking', () => {
 
   it('says the same when calls are with the chat’s agent', async () => {
     seed([]);
-    usePreferencesStore.setState((st) => ({
-      preferences: { ...st.preferences, callMode: 'direct' },
-    }));
+    usePreferencesStore.setState({
+      preferences: { ...requirePreferences(), callMode: 'direct' },
+    });
     serve();
     await openSpeakers();
     expect(await screen.findByTestId('voice-match-unused')).toHaveTextContent(

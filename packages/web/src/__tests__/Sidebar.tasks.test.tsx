@@ -2,6 +2,7 @@
 // against the real Sidebar with the tasks store fed as `tasks.state` would.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import {
   render,
   screen,
@@ -26,7 +27,6 @@ import {
   type ChatRow,
   type Connection,
   usePreferencesStore,
-  DEFAULT_PREFERENCES,
 } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
@@ -73,7 +73,7 @@ function feed(loadError?: string): void {
 
 function setup(tasksOn = true, grouping: 'tasks' | 'project' = 'tasks'): void {
   usePreferencesStore.setState({
-    preferences: { ...DEFAULT_PREFERENCES, experimentalTasks: tasksOn },
+    preferences: { ...DEFAULT_SHARED_SETTINGS, experimentalTasks: tasksOn },
   });
   useUiStore.setState({ grouping });
   render(

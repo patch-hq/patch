@@ -1,4 +1,4 @@
-import { usePreferencesStore } from '@patch/client';
+import { usePreference } from '@patch/client';
 import { useReducer, type Dispatch } from 'react';
 import {
   goalEditorFrom,
@@ -18,7 +18,7 @@ export function useGoalEditor(
   source: GoalSetInput | GoalSetView | null,
   text?: string,
 ): [GoalEditorState, Dispatch<GoalEditorAction>] {
-  const stringency = usePreferencesStore((s) => s.preferences.goalStringency);
+  const stringency = usePreference((p) => p.goalStringency);
   return useReducer(goalEditorReduce, undefined, () =>
     goalEditorFrom(source, {
       id: uuidV4(),

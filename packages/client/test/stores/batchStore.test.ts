@@ -1,5 +1,6 @@
 // The batch is server-owned; this store is a thin poll of GET /api/batch plus the local "start picker open" flag.
 
+import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   api,
@@ -130,7 +131,7 @@ describe('useBatchView', () => {
   it('shows a running batch, and the picker only while it is open, only with the feature on', () => {
     const on = (experimentalBatch: boolean): void =>
       usePreferencesStore.setState({
-        preferences: { ...usePreferencesStore.getState().preferences, experimentalBatch },
+        preferences: { ...DEFAULT_SHARED_SETTINGS, experimentalBatch },
       });
     on(false);
     useBatchStore.setState({ batch: running().batch, mode: 'batch' });

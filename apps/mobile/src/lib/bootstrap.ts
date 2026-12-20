@@ -171,7 +171,7 @@ export function teardown(): void {
   resetWs();
   // The account being left must not leak into the next: its "keep the newer version" rule would
   // otherwise hold the old account's preferences against the new account's lower version.
-  usePreferencesStore.getState()._reset();
+  usePreferencesStore.getState().forget();
   useNotificationsStore.getState()._reset();
   _booted = false;
 }

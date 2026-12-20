@@ -4,7 +4,6 @@
 // its text saved or deleted through the server, read again when it says
 // memories changed (spec/02 § Memories).
 
-import { usePreferencesStore } from '@patch/client';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { ReactTestRenderer } from 'react-test-renderer';
@@ -130,13 +129,6 @@ describe('Memories page', () => {
     expect(toggle.props.value).toBe(true);
     await actAsync(() => toggle.props.onValueChange(false));
     expect(api.setPreferences).toHaveBeenCalledWith({ harnessMemoryEnabled: false });
-  });
-
-  it('says so while settings have not loaded', async () => {
-    usePreferencesStore.getState()._reset();
-    const r = await render(<MemoriesPage />);
-    expect(queryHost(r.root, byTestId('harness-memory-enabled'))).toBeNull();
-    expect(textOf(r.root)).toContain('Settings haven’t loaded yet');
   });
 
   it('groups a page by project with counts, and shows the rest on request', async () => {

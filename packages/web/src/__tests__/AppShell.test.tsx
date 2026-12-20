@@ -11,7 +11,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor, cleanup, act } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { SPECIAL_THREAD_IDS } from '@patch/wire';
+import { SPECIAL_THREAD_IDS, DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import { AppShell } from '../AppShell.js';
 import {
   type ChatRow,
@@ -20,7 +20,6 @@ import {
   usePresenceStore,
   useBatchStore,
   usePreferencesStore,
-  DEFAULT_PREFERENCES,
 } from '@patch/client';
 import { useSelectionStore } from '../stores/selectionStore.js';
 import { useMeetingStore } from '../stores/meetingStore.js';
@@ -252,7 +251,7 @@ function makeFetch(chats: ChatRow[] = []): ReturnType<typeof vi.fn> {
     // the address word a quiet call carries), so /api/settings has to answer.
     if (u === '/api/settings') {
       return json({
-        preferences: { ...DEFAULT_PREFERENCES, ...EXPERIMENTAL_ON },
+        preferences: { ...DEFAULT_SHARED_SETTINGS, ...EXPERIMENTAL_ON },
         devices: [],
       });
     }
@@ -282,7 +281,7 @@ async function renderShell(
 describe('AppShell', () => {
   beforeEach(() => {
     usePreferencesStore.setState({
-      preferences: { ...DEFAULT_PREFERENCES, ...EXPERIMENTAL_ON },
+      preferences: { ...DEFAULT_SHARED_SETTINGS, ...EXPERIMENTAL_ON },
     });
     document.head.innerHTML = '<link rel="icon" href="/app/favicon.svg" />';
     useChatStore.getState()._reset();
@@ -1301,7 +1300,7 @@ describe('AppShell', () => {
       }
       if (u === '/api/settings') {
         return new Response(
-          JSON.stringify({ preferences: { ...DEFAULT_PREFERENCES }, devices: [] }),
+          JSON.stringify({ preferences: { ...DEFAULT_SHARED_SETTINGS }, devices: [] }),
           { status: 200, headers: { 'content-type': 'application/json' } },
         );
       }

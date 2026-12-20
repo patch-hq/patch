@@ -93,7 +93,6 @@ beforeEach(() => {
     .mockImplementation(async (hostId) => ({ hostId }));
   send.mockReset();
   __clearLastAlert();
-  usePreferencesStore.getState()._reset();
   resetHosts();
   reportHost('home', { hostName: 'laptop', runsManager: true });
 });

@@ -2,30 +2,19 @@
 // each AI provider's own tooling, the same on every host — the provider's own
 // knobs, the prompts Patch adds to Claude Code, and Claude Code's settings.json.
 
-import { usePreferencesStore } from '@patch/client';
 import React from 'react';
 import { SettingsSection } from '../SettingsSection';
 import { ClaudeSettingsRow } from './ClaudeSettingsSection';
-import { NoticeRow } from './hostText';
 import { PromptLink } from './PromptLink';
 import { ProviderOwnSettings } from './ProviderOwnSettings';
 import { SettingsPage } from './SettingsPage';
 
 export function ProviderSettingsPage(): React.ReactElement {
-  const loaded = usePreferencesStore((s) => s.loaded);
   return (
     <SettingsPage title="Provider settings" testID="settings-page-provider-settings">
-      {loaded ? (
-        <>
-          <ProviderOwnSettings />
-          <Layers />
-          <ClaudeSettingsRow />
-        </>
-      ) : (
-        <SettingsSection>
-          <NoticeRow text="Settings haven’t loaded yet" />
-        </SettingsSection>
-      )}
+      <ProviderOwnSettings />
+      <Layers />
+      <ClaudeSettingsRow />
     </SettingsPage>
   );
 }

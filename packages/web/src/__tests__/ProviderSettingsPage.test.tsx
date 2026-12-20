@@ -1,6 +1,6 @@
 // Settings → Provider settings: a provider's own settings (spec/10 § Provider settings) and
 // Claude Code's settings.json, one text for the account (spec/02 § Provider settings).
-import { usePreferencesStore } from '@patch/client';
+import { usePreferencesStore, requirePreferences } from '@patch/client';
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
@@ -13,9 +13,8 @@ import * as write from '../routes/settings/sharedWrite.js';
 const ROW = 'provider-setting-claude-cleanupPeriodDays';
 
 function load(chosen?: number, claudeSettingsJson = ''): void {
-  const prefs = usePreferencesStore.getState().preferences;
+  const prefs = requirePreferences();
   usePreferencesStore.setState({
-    loaded: true,
     preferences: {
       ...prefs,
       claudeSettingsJson,
@@ -116,9 +115,8 @@ describe("Settings → Providers → a provider's own settings", () => {
   });
 
   it('shows no group for an ACP agent that declares no settings of its own', () => {
-    const prefs = usePreferencesStore.getState().preferences;
+    const prefs = requirePreferences();
     usePreferencesStore.setState({
-      loaded: true,
       preferences: {
         ...prefs,
         providerSettings: {},

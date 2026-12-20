@@ -3,7 +3,7 @@
 // is a straight conduit: this module captures and downscales frames
 // (videoCapture.ts) and sends them up the call's audio socket; nothing is kept.
 
-import { usePreferencesStore } from '@patch/client';
+import { requirePreferences } from '@patch/client';
 import { videoSupport, type VideoSource, type VideoSupport } from '@patch/wire/audio';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import {
@@ -23,7 +23,7 @@ const DIRECT_CALL_NO_VIDEO = 'A direct call has no voice agent to see.';
 export function callVideoSupport(): VideoSupport {
   const call = useVoiceStore.getState().call;
   if (call?.direct) return { supported: false, reason: DIRECT_CALL_NO_VIDEO };
-  return videoSupport(usePreferencesStore.getState().preferences.voiceAgent);
+  return videoSupport(requirePreferences().voiceAgent);
 }
 
 function sendFrame(data: string, source: VideoSource): void {
@@ -64,7 +64,7 @@ export async function startCallVideo(
   stopCallVideo();
   stopLoop = startFrameLoop({
     stream,
-    sharpness: () => usePreferencesStore.getState().preferences.videoSharpness,
+    sharpness: () => requirePreferences().videoSharpness,
     intervalMs: support.frameIntervalMs,
     onFrame: (data) => sendFrame(data, source),
     onEnded: () => stopCallVideo(),

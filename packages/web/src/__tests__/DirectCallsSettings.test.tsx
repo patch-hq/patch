@@ -6,7 +6,12 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { screen, waitFor, fireEvent, within } from '@testing-library/react';
 import type { SpeechEngineReport } from '@patch/wire/direct-call';
 import { reportHost } from './presenceHelpers.js';
-import { useChatStore, usePresenceStore, usePreferencesStore } from '@patch/client';
+import {
+  useChatStore,
+  usePresenceStore,
+  usePreferencesStore,
+  requirePreferences,
+} from '@patch/client';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { chat, group, layout, split, ws } from './layoutFixtures.js';
 import {
@@ -97,10 +102,10 @@ const CLOUD = {
 
 /** `current`: the device Settings is open on. */
 function setup(saved?: unknown, current = 'mac-1', engines?: SpeechEngineReport) {
-  usePreferencesStore.setState((st) => ({
-    preferences: { ...st.preferences, callMode: 'direct', directCall: saved as never },
-  }));
-  const server = preferencesServer(() => ({ ...usePreferencesStore.getState().preferences }));
+  usePreferencesStore.setState({
+    preferences: { ...requirePreferences(), callMode: 'direct', directCall: saved as never },
+  });
+  const server = preferencesServer(() => ({ ...requirePreferences() }));
   const devices = DEVICES.map((d) => ({
     ...d,
     isCurrent: d.surfaceId === current,
@@ -158,17 +163,17 @@ describe('Direct calls', () => {
         { engine: 'gemini', where: 'cloud', models: ['gemini-3.8-flash-tts'], voices: [] },
       ],
     };
-    const server = preferencesServer(() => ({ ...usePreferencesStore.getState().preferences }));
-    usePreferencesStore.setState((st) => ({
+    const server = preferencesServer(() => ({ ...requirePreferences() }));
+    usePreferencesStore.setState({
       preferences: {
-        ...st.preferences,
+        ...requirePreferences(),
         callMode: 'direct',
         directCall: {
           stt: { engine: 'groq', model: 'whisper-large-v3-turbo' },
           tts: { engine: 'cartesia', model: 'sonic-3.6', voice: 'c-1' },
         } as never,
       },
-    }));
+    });
     vi.stubGlobal(
       'fetch',
       makeFetch({ devices: [{ ...DEVICES[0]!, speechEngines: report }] }, server.handler),

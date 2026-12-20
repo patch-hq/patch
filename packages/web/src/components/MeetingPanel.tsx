@@ -82,7 +82,7 @@ import {
   useChatStore,
   usePresenceStore,
   type AccountPreferences,
-  usePreferencesStore,
+  usePreference,
 } from '@patch/client';
 
 const DECISION = /^Decision:\s*/;
@@ -169,7 +169,7 @@ const FIXED_PROMPTS: Array<{ id: string; title: string; when: string; text: stri
 /** One editable meeting prompt, folded to its name until opened; applies from the next pass. */
 export function PromptBlock({ k }: { k: PromptKey }) {
   const { title, when, field, fallback } = PROMPT_FIELDS[k];
-  const saved = usePreferencesStore((s) => String(s.preferences[field]));
+  const saved = usePreference((p) => String(p[field]));
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState(saved);
   // Reload the text when it is opened, not on every preference push mid-typing.
@@ -623,7 +623,7 @@ export function MeetingSwitches({ chatId, meeting }: { chatId: string; meeting: 
 /** What the settings button opens: this meeting, the models, timing, and every prompt. */
 function MeetingSettingsPane({ chatId, meeting }: { chatId: string; meeting: MeetingState }) {
   const speeds = Object.keys(MEETING_SPEEDS);
-  const defaultEngine = usePreferencesStore((s) => s.preferences.voiceConfig.meeting);
+  const defaultEngine = usePreference((p) => p.voiceConfig.meeting);
   return (
     <div className="mm-settings" data-testid="meeting-settings">
       <Group label="This meeting">

@@ -5,7 +5,12 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { OfflineBanner } from '../components/OfflineBanner.js';
 import { useUiStore } from '../stores/uiStore.js';
-import { useMigrationStore, usePresenceStore, usePreferencesStore } from '@patch/client';
+import {
+  useMigrationStore,
+  usePresenceStore,
+  usePreferencesStore,
+  requirePreferences,
+} from '@patch/client';
 
 describe('OfflineBanner', () => {
   beforeEach(() => {
@@ -80,7 +85,7 @@ describe('OfflineBanner', () => {
   });
 
   it('says plain Restarting, without the version, when Update automatically is off', () => {
-    const prefs = usePreferencesStore.getState().preferences;
+    const prefs = requirePreferences();
     usePreferencesStore.setState({ preferences: { ...prefs, autoUpdateHosts: false } });
     usePresenceStore.getState().setConnection('reconnecting');
     usePresenceStore.getState().setRestarting({ version: '1.2.4', at: Date.now() });

@@ -1,7 +1,7 @@
 // A prompt on the page of the feature it drives: its title, whether it is edited, a one-line preview
 // and a link into Settings → Prompts, where the one editor lives.
 
-import { usePreferencesStore } from '@patch/client';
+import { usePreference } from '@patch/client';
 import type { JSX } from 'react';
 import { PROMPT_CATALOGUE, isEdited, promptText } from '@patch/wire';
 import { OpenableLink } from '../../components/OpenableLink.js';
@@ -20,7 +20,7 @@ export function PromptLink({
   /** Shown in place of empty text, so a blank default still says what it means. */
   emptyLabel?: string;
 }): JSX.Element {
-  const overrides = usePreferencesStore((s) => s.preferences.promptOverrides);
+  const overrides = usePreference((p) => p.promptOverrides);
   const entry = PROMPT_CATALOGUE.get(id);
   const text = promptText(entry, overrides);
   const edited = isEdited(id, overrides);

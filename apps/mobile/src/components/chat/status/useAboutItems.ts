@@ -1,7 +1,7 @@
 import React from 'react';
 import { useRouter, type Href } from 'expo-router';
 import { api } from '../../../api/rest';
-import { type ChatRow, useChatStore, usePreferencesStore } from '@patch/client';
+import { type ChatRow, useChatStore, usePreference } from '@patch/client';
 import { useTaskDraftStore } from '../../../stores/taskDraftStore';
 import { useUiStore } from '../../../stores/uiStore';
 import type { AboutContext } from './aboutBuilders';
@@ -41,9 +41,7 @@ export function useAboutContext(
   const parentName = useChatStore((s) =>
     parentId === undefined ? undefined : s.chats[parentId]?.name,
   );
-  const fromSettings = usePreferencesStore((s) =>
-    s.loaded ? s.preferences.providerContextVerbosity : 'summary',
-  );
+  const fromSettings = usePreference((p) => p.providerContextVerbosity);
   if (!row) return null;
   return {
     row,

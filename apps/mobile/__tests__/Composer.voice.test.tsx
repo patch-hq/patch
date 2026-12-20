@@ -428,7 +428,7 @@ describe('Composer — dictation mode (long-press the mic)', () => {
     // The mic only shows once settings say experimental features are on, so
     // grab its handler, then lose the settings before pressing.
     const longPress = mic(r)['onLongPress']!;
-    putSettings(null, { error: null, load });
+    usePreferencesStore.setState({ details: null, error: null, load });
     await actAsync(() => {
       longPress();
     });

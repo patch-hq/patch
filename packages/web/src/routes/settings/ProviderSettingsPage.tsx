@@ -2,7 +2,7 @@
 // tooling, the same on every host — the provider's own knobs, the prompts Patch
 // adds to Claude Code, and Claude Code's settings.json.
 
-import { usePreferencesStore } from '@patch/client';
+import { usePreference, requirePreferences } from '@patch/client';
 import type { JSX } from 'react';
 import { useState } from 'react';
 import {
@@ -42,7 +42,7 @@ export function ProviderSettingsPage(): JSX.Element {
  * the user chooses.
  */
 export function ProviderOwnSettings(): JSX.Element {
-  const acpAgents = usePreferencesStore((s) => s.preferences.acpAgents);
+  const acpAgents = usePreference((p) => p.acpAgents);
   return (
     <>
       {ownSettingsGroups(acpAgents).map((g) => (
@@ -76,11 +76,8 @@ function ProviderSettingRow({
   group: OwnSettingsGroup;
   setting: ProviderSettingDescriptor;
 }): JSX.Element {
-  const chosen = usePreferencesStore(
-    (s) => s.preferences.providerSettings[group.id]?.[setting.key],
-  );
-  const loaded = usePreferencesStore((s) => s.loaded);
-  const claudeText = usePreferencesStore((s) => s.preferences.claudeSettingsJson);
+  const chosen = usePreference((p) => p.providerSettings[group.id]?.[setting.key]);
+  const claudeText = usePreference((p) => p.claudeSettingsJson);
   const reportedByHost = (PROVIDERS as readonly ProviderDescriptor[]).some(
     (p) => p.id === group.id && p.ownSettingsReportedByHost,
   );
@@ -100,9 +97,9 @@ function ProviderSettingRow({
     if (!Number.isInteger(n) || n === value) return;
     void patchShared(setting.label.toLowerCase(), {
       providerSettings: {
-        ...usePreferencesStore.getState().preferences.providerSettings,
+        ...requirePreferences().providerSettings,
         [group.id]: {
-          ...usePreferencesStore.getState().preferences.providerSettings[group.id],
+          ...requirePreferences().providerSettings[group.id],
           [setting.key]: n,
         },
       },
@@ -117,7 +114,6 @@ function ProviderSettingRow({
           ariaLabel={label}
           testid={`${id}-input`}
           checked={value === 1}
-          disabled={!loaded}
           onChange={(next) => commit(next ? 1 : 0)}
         />
       ) : (
@@ -132,7 +128,6 @@ function ProviderSettingRow({
             key={value ?? 'none'}
             defaultValue={value ?? ''}
             placeholder={value === null ? 'No limit' : undefined}
-            disabled={!loaded}
             onBlur={(e) => {
               if (e.target.value !== '') commit(Number(e.target.value));
             }}
@@ -155,8 +150,7 @@ function ProviderSettingRow({
  * the editor closes when it is accepted and stays open with the text when not.
  */
 export function ClaudeSettingsEditor(): JSX.Element {
-  const value = usePreferencesStore((s) => s.preferences.claudeSettingsJson);
-  const loaded = usePreferencesStore((s) => s.loaded);
+  const value = usePreference((p) => p.claudeSettingsJson);
   const [draft, setDraft] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const id = 'claude-settings';
@@ -182,7 +176,6 @@ export function ClaudeSettingsEditor(): JSX.Element {
               type="button"
               className="btn"
               data-testid={`${id}-edit`}
-              disabled={!loaded}
               onClick={() => setDraft(value)}
             >
               Edit

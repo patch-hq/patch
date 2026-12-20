@@ -73,6 +73,7 @@ import {
   useBatchView,
   usePreferencesStore,
   setModelCatalog,
+  requirePreferences,
 } from '@patch/client';
 import { resumeOutbox } from './lib/outbox.js';
 import { useUiStore, SIDEBAR_MINI_WIDTH } from './stores/uiStore.js';
@@ -100,7 +101,7 @@ import { focusedChatId, focusedTab } from './model/select.js';
 import { PaneTree } from './components/PaneTree.js';
 import { useLayoutStore } from './stores/layoutStore.js';
 import { setActiveWs } from './api/ws.js';
-import type { TaskArea, TaskItem, TaskOp } from '@patch/wire';
+import { DEFAULT_SHARED_SETTINGS, type TaskArea, type TaskItem, type TaskOp } from '@patch/wire';
 import type { WireEvent } from '@patch/wire';
 import { runSearchChord } from './lib/searchTarget.js';
 import { useZenMode } from './lib/zenMode.js';
@@ -3853,14 +3854,14 @@ useChatStore.getState().applyEvent({
 // the panel above reads (spec/02 § Provider-level context) — otherwise it is
 // left at the store's own default (`summary`), exercised by every other e2e
 // spec in this harness.
+usePreferencesStore.setState({ preferences: DEFAULT_SHARED_SETTINGS });
 const verbosityParam = new URLSearchParams(window.location.search).get('providerContextVerbosity');
 if (verbosityParam === 'off' || verbosityParam === 'summary' || verbosityParam === 'full') {
   usePreferencesStore.setState({
     preferences: {
-      ...usePreferencesStore.getState().preferences,
+      ...requirePreferences(),
       providerContextVerbosity: verbosityParam,
     },
-    loaded: true,
   });
 }
 // The experimental features are off by default in the product, but the specs
@@ -3871,7 +3872,7 @@ const harnessParams = new URLSearchParams(window.location.search);
 const harnessExperimental = harnessParams.get('experimentalFeatures') !== 'off';
 usePreferencesStore.setState({
   preferences: {
-    ...usePreferencesStore.getState().preferences,
+    ...requirePreferences(),
     ...Object.fromEntries(
       EXPERIMENTAL_FEATURES.filter(
         (f) => f.key !== 'experimentalTriage' && f.key !== 'experimentalInbox',
@@ -3879,7 +3880,6 @@ usePreferencesStore.setState({
     ),
     experimentalTriage: harnessParams.get('triage') !== 'off',
   },
-  loaded: true,
 });
 usePresenceStore.getState().setConnection('connected');
 // The `auth.ok` greeting, as the server replays it: one registered host, online,

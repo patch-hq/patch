@@ -2,7 +2,7 @@
 // Capture is acquired BEFORE the host is told to start, so a denied mic never
 // leaves a live meeting that hears nothing.
 
-import { usePreferencesStore } from '@patch/client';
+import { requirePreferences } from '@patch/client';
 import { SpeakerLog } from './speakerLog.js';
 import {
   DEFAULT_MEETING_SETTINGS,
@@ -66,7 +66,7 @@ export function meetingSpeeds(): Record<string, MeetingSettings & { label: strin
     ...MEETING_SPEEDS,
     normal: {
       ...MEETING_SPEEDS['normal']!,
-      analyseSeconds: usePreferencesStore.getState().preferences.meetingAnalyseSeconds,
+      analyseSeconds: requirePreferences().meetingAnalyseSeconds,
     },
   };
 }
@@ -214,9 +214,7 @@ function rawTap(): Pick<MeetingCaptureDeps, 'onRaw'> {
 
 /** Silero VAD's settings: the ones a direct call and dictation use (Settings → Voice calls → Speech detection). */
 function meetingSpeech(): { threshold: number; minSpeechMs: number } {
-  const { threshold, minSpeechMs } = directCallVadSettings(
-    usePreferencesStore.getState().preferences,
-  );
+  const { threshold, minSpeechMs } = directCallVadSettings(requirePreferences());
   return { threshold, minSpeechMs };
 }
 

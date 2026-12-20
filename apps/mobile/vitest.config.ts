@@ -36,6 +36,7 @@ export default defineConfig({
       '__tests__/testUtils/reactActEnvironment.ts',
       '__tests__/testUtils/modelCatalogReset.ts',
       'src/clientPlatform.ts',
+      '__tests__/testUtils/seedPreferences.ts',
     ],
     pool: 'forks',
     coverage: {

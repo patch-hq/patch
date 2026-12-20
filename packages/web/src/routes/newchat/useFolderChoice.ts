@@ -10,6 +10,7 @@ import {
   useChatRows,
   usePresenceStore,
   useNewChatDraftStore,
+  usePreferencesStore,
 } from '@patch/client';
 
 // How many projects the Project row offers as chips (spec/14 §8): the head of
@@ -149,10 +150,9 @@ export function useFolderChoice({ draftId, folderParam }: FolderChoiceInput) {
     updateDraft(draftId, { hostId: pickerHostId ?? undefined });
   }, [pickerHostId, draftId, updateDraft]);
   // Configured project folders (Settings → Project folders) — offered first in
-  // the picker (spec/04 § Folders). Cached with the same settings query key.
+  // the picker (spec/04 § Folders).
   // They predate per-host folders and name the default host's paths.
-  const { data: settings } = useQuery({ queryKey: ['settings'], queryFn: () => api.settings() });
-  const configuredFolders = settings?.projectFolders ?? [];
+  const configuredFolders = usePreferencesStore((s) => s.details?.projectFolders) ?? [];
   // Picker option list for the chosen host: configured first, then that
   // host's own registered roots, then its recents (de-duped).
   const optionsForHost = useCallback(

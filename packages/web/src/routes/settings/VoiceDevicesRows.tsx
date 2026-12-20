@@ -6,7 +6,7 @@
 
 import type { JSX } from 'react';
 import { useState } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { usePreferencesStore } from '@patch/client';
 import { api } from '../../api/rest.js';
 import { voiceDeviceState } from '@patch/wire/audio';
 import { Chip, Row } from './ui.js';
@@ -92,7 +92,6 @@ function Connect({
 
 /** The rows of the Voice devices section. */
 export function VoiceDevicesRows(): JSX.Element {
-  const qc = useQueryClient();
   const { devices, revoke } = useVoiceDevices();
   const [naming, setNaming] = useState(false);
   const [name, setName] = useState('');
@@ -120,7 +119,7 @@ export function VoiceDevicesRows(): JSX.Element {
       setNaming(false);
       setName('');
       // The new device is in the list at once, waiting for it to connect.
-      await qc.invalidateQueries({ queryKey: ['settings'] });
+      await usePreferencesStore.getState().load();
     } catch (e) {
       setError(problemText(e));
     } finally {

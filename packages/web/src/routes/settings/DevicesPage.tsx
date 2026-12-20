@@ -1,9 +1,9 @@
 // Settings → Devices: the surfaces linked to this account, and linking another.
 
-import { useExperimental, usePreferencesStore } from '@patch/client';
+import { useExperimental, usePreference, usePreferencesStore } from '@patch/client';
 import type { JSX } from 'react';
 import { useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation } from '@tanstack/react-query';
 import { api } from '../../api/rest.js';
 import { Toggle } from '../../components/Toggle.js';
 import { patchShared } from './sharedWrite.js';
@@ -23,19 +23,14 @@ export function useDevices(): {
   pushCount: number | null;
   revoke: (surfaceId: string) => void;
 } {
-  const qc = useQueryClient();
   const pushError = useUiStore((s) => s.pushError);
   const pushOk = useUiStore((s) => s.pushOk);
-  const { data: settings } = useQuery({
-    queryKey: ['settings'],
-    queryFn: () => api.settings(),
-    refetchInterval: 15_000,
-  });
+  const settings = usePreferencesStore((s) => s.details);
   const revokeMut = useMutation({
     mutationFn: (id: string) => api.revoke(id),
     onSuccess: () => {
       pushOk('Device removed');
-      qc.invalidateQueries({ queryKey: ['settings'] });
+      void usePreferencesStore.getState().load();
     },
     onError: (e) => pushError(errorCopy.failed('revoke'), { detail: e as Error }),
   });
@@ -197,14 +192,12 @@ export function DevicesPage(): JSX.Element {
 
 /** Whether chats may read the app version installed on each device (`patch surfaces list`). */
 function AppVersionsGroup(): JSX.Element {
-  const share = usePreferencesStore((s) => s.preferences.shareAppVersions);
-  const loaded = usePreferencesStore((s) => s.loaded);
+  const share = usePreference((p) => p.shareAppVersions);
   return (
     <Group label="Chats" testid="settings-app-versions">
       <Row title="Let chats see each device's app version" testid="share-app-versions">
         <Toggle
           checked={share === true}
-          disabled={!loaded}
           onChange={(next) => void patchShared('app versions', { shareAppVersions: next })}
           testid="share-app-versions-toggle"
         />
@@ -215,7 +208,6 @@ function AppVersionsGroup(): JSX.Element {
 
 /** Take away the devices not used for a month, together. */
 function RemoveUnused({ unused }: { unused: LinkedDevice[] }): JSX.Element {
-  const qc = useQueryClient();
   const pushError = useUiStore((s) => s.pushError);
   const [busy, setBusy] = useState(false);
   const remove = async (): Promise<void> => {
@@ -226,7 +218,7 @@ function RemoveUnused({ unused }: { unused: LinkedDevice[] }): JSX.Element {
       pushError(errorCopy.failed('revoke'), { detail: e as Error });
     } finally {
       setBusy(false);
-      await qc.invalidateQueries({ queryKey: ['settings'] });
+      await usePreferencesStore.getState().load();
     }
   };
   return (

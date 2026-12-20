@@ -1,4 +1,4 @@
-import { usePresenceStore, usePreferencesStore } from '@patch/client';
+import { usePresenceStore, requirePreferences } from '@patch/client';
 import { useLayoutStore } from '../stores/layoutStore.js';
 // Every prompt Patch sends is previewed on the page for the feature it drives, with a link to its
 // entry in Settings → Prompts, where it is edited (PromptsPage.test.tsx).
@@ -37,7 +37,7 @@ afterEach(() => {
 const firstLine = (text: string): string => text.split('\n')[0]!;
 
 const serve = () => {
-  const server = preferencesServer(() => ({ ...usePreferencesStore.getState().preferences }));
+  const server = preferencesServer(() => ({ ...requirePreferences() }));
   vi.stubGlobal('fetch', makeFetch({}, server.handler));
   return server;
 };

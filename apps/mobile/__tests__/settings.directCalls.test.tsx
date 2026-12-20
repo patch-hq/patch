@@ -92,7 +92,6 @@ beforeEach(() => {
     .mockImplementation(async (patch) => ({
       preferences: { ...settingsFixture().preferences, ...patch },
     }));
-  usePreferencesStore.getState()._reset();
   resetHosts();
 });
 afterEach(() => {

@@ -22,7 +22,6 @@ import {
   usePresenceStore,
   useToolsStore,
   usePreferencesStore,
-  DEFAULT_PREFERENCES,
 } from '@patch/client';
 import { resetOutbox, sendMessage } from '../lib/outbox.js';
 import { setActiveWs } from '../api/ws.js';
@@ -31,6 +30,7 @@ import {
   type ChatStatusInfo,
   type WireEvent,
   type ChatSummaryRow,
+  DEFAULT_SHARED_SETTINGS,
 } from '@patch/wire';
 import { toastText } from './helpers/errorTitle.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
@@ -5326,13 +5326,12 @@ describe('ChatRoute — provider-level context panel (spec/02)', () => {
 
   describe('providerContextVerbosity', () => {
     afterEach(() => {
-      usePreferencesStore.setState({ preferences: DEFAULT_PREFERENCES, loaded: false });
+      usePreferencesStore.setState({ preferences: DEFAULT_SHARED_SETTINGS });
     });
 
     it('off hides the panel even though the chat has received entries', () => {
       usePreferencesStore.setState({
-        preferences: { ...DEFAULT_PREFERENCES, providerContextVerbosity: 'off' },
-        loaded: true,
+        preferences: { ...DEFAULT_SHARED_SETTINGS, providerContextVerbosity: 'off' },
       });
       seedChat('c-pctx-off', [{ seq: 0, kind: 'message', role: 'user', content: 'go' }]);
       useChatStore.getState().applyEvent({
@@ -5349,8 +5348,7 @@ describe('ChatRoute — provider-level context panel (spec/02)', () => {
 
     it('full opens every row by default', () => {
       usePreferencesStore.setState({
-        preferences: { ...DEFAULT_PREFERENCES, providerContextVerbosity: 'full' },
-        loaded: true,
+        preferences: { ...DEFAULT_SHARED_SETTINGS, providerContextVerbosity: 'full' },
       });
       seedChat('c-pctx-full', [{ seq: 0, kind: 'message', role: 'user', content: 'go' }]);
       useChatStore.getState().applyEvent({
@@ -5368,8 +5366,7 @@ describe('ChatRoute — provider-level context panel (spec/02)', () => {
 
     it('a per-row click still overrides full closed', () => {
       usePreferencesStore.setState({
-        preferences: { ...DEFAULT_PREFERENCES, providerContextVerbosity: 'full' },
-        loaded: true,
+        preferences: { ...DEFAULT_SHARED_SETTINGS, providerContextVerbosity: 'full' },
       });
       seedChat('c-pctx-full-toggle', [{ seq: 0, kind: 'message', role: 'user', content: 'go' }]);
       useChatStore.getState().applyEvent({
