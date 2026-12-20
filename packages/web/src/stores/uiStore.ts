@@ -18,17 +18,14 @@ import {
   DEFAULT_JOB_SORT,
   type JobSort,
 } from '@patch/wire';
+import { CHAT_SORTS, DEFAULT_CHAT_SORT, type ChatSort, type GroupSort } from '../lib/chatGroups.js';
 import {
-  CHAT_SORTS,
   CHAT_STATE_FILTERS,
-  DEFAULT_CHAT_SORT,
   DEFAULT_SIDEBAR_GROUPING,
   SIDEBAR_GROUPINGS,
   type SidebarGrouping,
-  type ChatSort,
-  type GroupSort,
   type ChatStateFilter,
-} from '../lib/chatGroups.js';
+} from '@patch/client';
 import { NO_JOB_FILTER, type JobFilter } from '../lib/jobFilter.js';
 import {
   loadOverrides,

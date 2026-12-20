@@ -4,7 +4,6 @@
 import { describe, it, expect } from 'vitest';
 import {
   chatsInProject,
-  groupByStatus,
   groupChats,
   nextChatAfterArchive,
   stepVisibleChat,
@@ -12,7 +11,7 @@ import {
   captureOrder,
   applyFrozenOrder,
 } from '../lib/chatGroups.js';
-import { type ChatRow } from '@patch/client';
+import { type ChatRow, groupByStatus } from '@patch/client';
 
 function row(overrides: Partial<ChatRow> = {}): ChatRow {
   const merged = {
@@ -639,7 +638,6 @@ describe('stepVisibleChat', () => {
 });
 
 describe('groupByStatus', () => {
-  const grp = (rows: ChatRow[]) => [{ key: 'k', hostId: 'd1', folder: '~/proj', rows }];
   it('buckets rows into status headings in fixed order and drops empty ones', () => {
     const working = row({
       chatId: 'w',
@@ -657,37 +655,13 @@ describe('groupByStatus', () => {
       lastMessageSeq: 1,
       lastUpdated: 5,
     });
-    const out = groupByStatus(grp([read, working, ready, waiting]));
+    const out = groupByStatus([read, working, ready, waiting]);
     expect(out.map((g) => [g.label, g.rows.map((r) => r.chatId)])).toEqual([
       ['Waiting on you', ['p']],
       ['Ready to review', ['r']],
       ['Working', ['w']],
       ['Done', ['d']],
     ]);
-  });
-  it('pools rows from every project', () => {
-    const a = row({
-      chatId: 'a',
-      folder: '~/a',
-      chatStatus: { state: 'running', since: 0 },
-      lastSeq: 1,
-      lastMessageSeq: 1,
-      lastUpdated: 5,
-    });
-    const b = row({
-      chatId: 'b',
-      folder: '~/b',
-      chatStatus: { state: 'running', since: 0 },
-      lastSeq: 1,
-      lastMessageSeq: 1,
-      lastUpdated: 5,
-    });
-    const out = groupByStatus([
-      { key: 'x', hostId: 'd1', folder: '~/a', rows: [a] },
-      { key: 'y', hostId: 'd1', folder: '~/b', rows: [b] },
-    ]);
-    expect(out).toHaveLength(1);
-    expect(out[0]?.rows.map((r) => r.chatId)).toEqual(['a', 'b']);
   });
 });
 

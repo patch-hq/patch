@@ -10,7 +10,8 @@ import { deriveBadge } from '@patch/wire';
 
 import { describe, expect, it } from 'vitest';
 import { type ChatRow } from '@patch/client';
-import { matchesStateFilter, needsAttention } from '../lib/chatGroups.js';
+import { needsAttention } from '../lib/chatGroups.js';
+import { matchesStateFilter } from '@patch/client';
 
 function row(over: Partial<ChatRow> = {}): ChatRow {
   return {

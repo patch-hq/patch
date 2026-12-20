@@ -9,10 +9,13 @@
 
 import { projectLabel } from '@patch/wire';
 import { byProject, roster, type Project } from '../stores/rosterIndex';
-import { type ChatRow } from '@patch/client';
+import {
+  type ChatRow,
+  type ChatStateFilter,
+  groupByStatus,
+  matchesStateFilter,
+} from '@patch/client';
 import { matchesQuery } from './chatFilter';
-import { groupByStatus } from './statusGroups';
-import { matchesStateFilter, type ChatStateFilter } from './stateFilter';
 import { buildTaskEntries, taskEntryKey, type TaskListEntry } from './tasksGrouping';
 
 export type CardPos = 'only' | 'first' | 'middle' | 'last';

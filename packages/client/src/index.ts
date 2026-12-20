@@ -5,6 +5,8 @@ export * from './lib/lastNewChat.js';
 export * from './lib/lastUsedSkill.js';
 export * from './lib/migrationWatch.js';
 export * from './lib/toolsCatalog.js';
+export * from './lib/chatStates.js';
+export * from './lib/sidebarView.js';
 export * from './lib/useLinkWait.js';
 export * from './lib/usePendingConfirm.js';
 export * from './stores/migrationStore.js';

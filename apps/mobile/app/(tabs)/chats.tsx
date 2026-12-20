@@ -24,9 +24,9 @@ import { SidebarViewRow, useEffectiveGrouping } from '../../src/components/ViewR
 import { useHeldAttention } from '../../src/lib/attentionHold';
 import { buildList, entryKey, type Grouping, type ListEntry } from '../../src/lib/chatList';
 import { searchableQuery } from '../../src/lib/chatSearch';
-import { applySidebarView } from '../../src/lib/sidebarView';
 import { listBottomInset, useTheme } from '../../src/lib/theme';
 import {
+  applySidebarView,
   useChatStore,
   useHostNames,
   useBatchStore,

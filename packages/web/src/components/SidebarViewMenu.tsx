@@ -1,19 +1,21 @@
 // The sidebar's filter dropdown (spec/14 § Sidebar §1b): All, Unread, a state,
 // or Batch. Each option sets exactly one of the three underlying pieces of state
-// (lib/sidebarView.ts), so two filters can never stack.
+// (`sidebarView` in @patch/client), so two filters can never stack.
 
-import { useBatchStore, useBatchView, useExperimental } from '@patch/client';
-import type { JSX } from 'react';
-import { ChevronDown } from 'lucide-react';
-import { useUiStore } from '../stores/uiStore.js';
-import { useAnchoredMenu } from '../lib/useAnchoredMenu.js';
 import {
   applySidebarView,
   sidebarViewFrom,
   sidebarViewTriggerLabel,
   SIDEBAR_VIEW_OPTIONS,
+  useBatchStore,
+  useBatchView,
+  useExperimental,
   type SidebarView,
-} from '../lib/sidebarView.js';
+} from '@patch/client';
+import type { JSX } from 'react';
+import { ChevronDown } from 'lucide-react';
+import { useUiStore } from '../stores/uiStore.js';
+import { useAnchoredMenu } from '../lib/useAnchoredMenu.js';
 
 export function SidebarViewMenu(): JSX.Element {
   const { open, toggle, close, triggerRef, menuRef } = useAnchoredMenu();

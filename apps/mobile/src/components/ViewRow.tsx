@@ -14,11 +14,11 @@ import { useUiStore } from '../stores/uiStore';
 import {
   applySidebarView,
   sidebarViewFrom,
+  SIDEBAR_GROUPINGS,
   SIDEBAR_VIEW_OPTIONS,
+  type SidebarGrouping,
   type SidebarView,
-} from '../lib/sidebarView';
-import { SIDEBAR_GROUPINGS } from '../lib/statusGroups';
-import type { SidebarGrouping } from '../lib/statusGroups';
+} from '@patch/client';
 import { fixed, fonts, radii, space, useTheme } from '../lib/theme';
 
 const FADE_WIDTH = 32;
