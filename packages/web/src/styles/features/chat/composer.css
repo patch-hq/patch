@@ -911,12 +911,16 @@ select.permission-mode.is-pending {
   cursor: pointer;
 }
 
-/* Dictation: cancel (×) sits left of the mic; the grip above the box drags its
-   height. Both only render while recording. */
+/* Dictation: cancel (×) stacks above the mic, so the text keeps the width the
+   mic already reserves; the box is tall enough for both. The grip above the box
+   drags its height. Both only render while recording. */
+.composer-input-wrap.is-dictating .composer-input {
+  min-height: 76px;
+}
 .composer-dict-cancel {
   position: absolute;
-  right: 40px;
-  bottom: 4px;
+  right: 4px;
+  top: 4px;
   z-index: 1;
   width: 32px;
   height: 32px;
