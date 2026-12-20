@@ -11,11 +11,10 @@ import {
   update,
   flushMicrotasks,
 } from './testUtils/render';
-import { useChatStore, usePresenceStore } from '@patch/client';
+import { useChatStore, usePresenceStore, useComposerDraftStore } from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
 import { captureSends } from './testUtils/outbox';
 import { resetOutbox } from './testUtils/outbox';
-import { useComposerDraftStore } from '../src/lib/composerDraft';
 import { useComposerAttachmentStore } from '../src/stores/composerAttachmentStore';
 import { __clearAllMmkv } from './stubs/mmkv';
 import type { HookCheckResponse } from '@patch/wire/hooks';

@@ -16,7 +16,6 @@ import { getDesktopBridge } from '../lib/desktopBridge.js';
 import { startMeeting } from '../lib/meetingControl.js';
 import { openRef } from '../lib/open.js';
 import { useWholeChatDrop } from '../lib/wholeChatDrop.js';
-import { useDraftStore } from '../stores/draftStore.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { useExperimental } from '../stores/preferencesStore.js';
 import { useUiStore } from '../stores/uiStore.js';
@@ -24,6 +23,7 @@ import { SetupRow } from './newchat/SetupRow.js';
 import { useFolderChoice } from './newchat/useFolderChoice.js';
 import { useModelChoice } from './newchat/useModelChoice.js';
 import { useNewChatSend } from './newchat/useNewChatSend.js';
+import { useNewChatDraftStore } from '@patch/client';
 
 const HEAD_ICON = 18;
 
@@ -41,7 +41,7 @@ interface NewChatRouteProps {
  */
 export function NewChatRoute({ tabRef, tabId, ws }: NewChatRouteProps): JSX.Element {
   const [draftId, setDraftId] = useState<string>(() => {
-    const st = useDraftStore.getState();
+    const st = useNewChatDraftStore.getState();
     if (tabRef.draft && st.drafts[tabRef.draft]) return tabRef.draft;
     const id = st.create(tabRef.folder);
     if (tabRef.host) st.update(id, { hostId: tabRef.host });
@@ -49,7 +49,11 @@ export function NewChatRoute({ tabRef, tabId, ws }: NewChatRouteProps): JSX.Elem
     return id;
   });
   // The ref naming a DIFFERENT existing draft is the sidebar switching drafts: adopt it.
-  if (tabRef.draft && tabRef.draft !== draftId && useDraftStore.getState().drafts[tabRef.draft]) {
+  if (
+    tabRef.draft &&
+    tabRef.draft !== draftId &&
+    useNewChatDraftStore.getState().drafts[tabRef.draft]
+  ) {
     setDraftId(tabRef.draft);
   }
 
@@ -63,7 +67,7 @@ export function NewChatRoute({ tabRef, tabId, ws }: NewChatRouteProps): JSX.Elem
   // A new chat nobody typed in is not one the user kept (spec/14 § New chat
   // drafts): collect them, sparing only the draft this screen sits on.
   useEffect(() => {
-    useDraftStore.getState().pruneBlank(draftId);
+    useNewChatDraftStore.getState().pruneBlank(draftId);
   }, [draftId]);
 
   return (
@@ -88,8 +92,8 @@ function NewChatPanel({ draftId, tabId, folderParam, ws }: NewChatPanelProps): J
   const terminalAllowed = useExperimental('experimentalTerminal');
   const editorOn = useExperimental('experimentalEditor');
   const pushError = useUiStore((s) => s.pushError);
-  const continuedFrom = useDraftStore((s) => s.drafts[draftId]?.continuedFrom);
-  const draftFailure = useDraftStore((s) => s.drafts[draftId]?.failure);
+  const continuedFrom = useNewChatDraftStore((s) => s.drafts[draftId]?.continuedFrom);
+  const draftFailure = useNewChatDraftStore((s) => s.drafts[draftId]?.failure);
   // The shell fills the panel in place of the setup screen and composer.
   const [terminalTakesPanel, setTerminalTakesPanel] = useState(false);
   const terminalOn = terminalAllowed && terminalTakesPanel;

@@ -10,12 +10,12 @@ import {
   openSidebarInNewWindow,
   SIDEBAR_WINDOW_SIZE,
 } from '../lib/newWindow.js';
-import { useDraftStore } from '../stores/draftStore.js';
+import { useNewChatDraftStore } from '@patch/client';
 
 afterEach(() => {
   delete (window as unknown as { patch?: unknown }).patch;
   vi.restoreAllMocks();
-  useDraftStore.setState({ drafts: {}, order: [] });
+  useNewChatDraftStore.setState({ drafts: {}, order: [] });
 });
 
 describe('openRefInNewWindow', () => {
@@ -71,7 +71,7 @@ describe('openNewChatInNewWindow', () => {
     const openWindow = vi.fn();
     (window as unknown as { patch?: unknown }).patch = { openWindow };
     openNewChatInNewWindow();
-    const ids = Object.keys(useDraftStore.getState().drafts);
+    const ids = Object.keys(useNewChatDraftStore.getState().drafts);
     expect(ids).toHaveLength(1);
     expect(openWindow).toHaveBeenCalledWith(
       `/chats/new?draft=${ids[0]}&tabWindow=1&sidebar=hidden`,
@@ -82,7 +82,7 @@ describe('openNewChatInNewWindow', () => {
   it('browser: falls back to window.open with the same minted draft path', () => {
     const spy = vi.spyOn(window, 'open').mockReturnValue(null);
     openNewChatInNewWindow();
-    const ids = Object.keys(useDraftStore.getState().drafts);
+    const ids = Object.keys(useNewChatDraftStore.getState().drafts);
     expect(spy).toHaveBeenCalledWith(
       `/app/chats/new?draft=${ids[0]}&tabWindow=1&sidebar=hidden`,
       '_blank',
@@ -99,14 +99,14 @@ describe('openNewChatInNewWindow', () => {
   });
 
   it('purges blank drafts and leaves an in-progress one intact, same as the normal New chat action', () => {
-    const st = useDraftStore.getState();
+    const st = useNewChatDraftStore.getState();
     const withText = st.create();
     st.update(withText, { text: 'half-written thought' });
     const blank = st.create();
     const openWindow = vi.fn();
     (window as unknown as { patch?: unknown }).patch = { openWindow };
     openNewChatInNewWindow();
-    const drafts = useDraftStore.getState().drafts;
+    const drafts = useNewChatDraftStore.getState().drafts;
     expect(drafts[withText]?.text).toBe('half-written thought');
     expect(drafts[blank]).toBeUndefined();
     expect(Object.keys(drafts)).toHaveLength(2);

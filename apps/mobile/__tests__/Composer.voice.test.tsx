@@ -33,7 +33,12 @@ import {
 import { lightColors as colors } from '../src/lib/theme';
 import { routerMock } from './stubs/expo-router';
 import { useVoiceStore } from '../src/stores/voiceStore';
-import { isDictatedSend, useChatStore, usePresenceStore } from '@patch/client';
+import {
+  isDictatedSend,
+  useChatStore,
+  usePresenceStore,
+  useComposerDraftStore,
+} from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
 import { useSettingsStore } from '../src/stores/settingsStore';
 import { api, type SettingsResponse } from '../src/api/rest';
@@ -76,7 +81,6 @@ vi.mock('../src/api/rest', () => ({
 }));
 
 import { Composer } from '../src/components/Composer';
-import { useComposerDraftStore } from '../src/lib/composerDraft';
 import { useDictationSessionStore } from '../src/lib/dictationSession';
 import { toastText } from './helpers/errorTitle';
 import { EXPERIMENTAL_ON } from './testUtils/experimentalOn';
@@ -538,7 +542,7 @@ describe('Composer — dictation mode (long-press the mic)', () => {
           c1: [
             {
               key: 'k1',
-              uri: 'file:///cache/photo.jpg',
+              previewUrl: 'file:///cache/photo.jpg',
               name: 'photo.jpg',
               mimeType: 'image/jpeg',
               kind: 'image',

@@ -19,10 +19,9 @@ import { useEffect } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { api } from '../api/rest.js';
 import { visibleChatIds } from '../model/select.js';
-import { useChatStore } from '@patch/client';
+import { useChatStore, clearComposerDraft, useComposerDraftStore } from '@patch/client';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { useComposerAttachmentStore } from '../stores/composerAttachmentStore.js';
-import { clearComposerDraft, useComposerDraftStore } from '../stores/composerDraftStore.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
 
 const STORAGE_KEY = 'patch.unsentNewChats';

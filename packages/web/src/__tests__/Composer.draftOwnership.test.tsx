@@ -3,14 +3,12 @@
 // entry on a successful send, and KEEPS it when a send reports failure so the
 // text is still there to retry.
 
-import { usePresenceStore } from '@patch/client';
+import { usePresenceStore, useComposerDraftStore, useNewChatDraftStore } from '@patch/client';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { screen, fireEvent, cleanup, waitFor, act } from '@testing-library/react';
 import { render } from './renderWithRouter.js';
 import { Composer } from '../components/Composer.js';
 import { reportAccount } from './presenceHelpers.js';
-import { useComposerDraftStore } from '../stores/composerDraftStore.js';
-import { useDraftStore } from '../stores/draftStore.js';
 import { appendToDraft } from '../lib/composerDraftText.js';
 
 function renderComposer(
@@ -146,21 +144,21 @@ describe('Composer — per-chat draft ownership', () => {
       expect(appendToDraft({ chatId: 'c1' }, 'world')).toBe(true);
       expect(useComposerDraftStore.getState().get('c1')).toBe('hello world');
 
-      const id = useDraftStore.getState().create('/p');
+      const id = useNewChatDraftStore.getState().create('/p');
       expect(appendToDraft({ chatId: 'new', newChatDraftId: id }, 'words')).toBe(true);
-      expect(useDraftStore.getState().drafts[id]?.text).toBe('words');
+      expect(useNewChatDraftStore.getState().drafts[id]?.text).toBe('words');
       expect(appendToDraft({ chatId: 'new', newChatDraftId: 'gone' }, 'lost')).toBe(false);
     });
   });
 
   it('a new chat composer seeds from and writes to its draft', () => {
-    const id = useDraftStore.getState().create('/p');
-    useDraftStore.getState().update(id, { text: 'seeded' });
+    const id = useNewChatDraftStore.getState().create('/p');
+    useNewChatDraftStore.getState().update(id, { text: 'seeded' });
     render(<Composer chatId="new" newChatDraftId={id} hostId="d1" onSend={() => {}} />);
     const input = screen.getByTestId('composer-input');
     expect(input).toHaveValue('seeded');
     fireEvent.change(input, { target: { value: 'seeded more' } });
-    expect(useDraftStore.getState().drafts[id]?.text).toBe('seeded more');
+    expect(useNewChatDraftStore.getState().drafts[id]?.text).toBe('seeded more');
   });
 
   it('editing an earlier turn leaves the chat s draft alone and brings it back afterwards', () => {

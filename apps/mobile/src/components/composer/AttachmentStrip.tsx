@@ -42,18 +42,18 @@ export function AttachmentStrip({
                 maxWidth: 220,
               }}
             >
-              {a.kind === 'image' && (a.uri ?? a.url) ? (
+              {a.kind === 'image' && (a.previewUrl ?? a.url) ? (
                 <Pressable
                   testID="composer-attachment-view"
                   onPress={() => {
-                    const src = (a.uri ?? a.url)!;
+                    const src = (a.previewUrl ?? a.url)!;
                     att.setViewing({ url: src.startsWith('/') ? apiUrl(src) : src, name: a.name });
                   }}
                   accessibilityRole="imagebutton"
                   accessibilityLabel={`View ${a.name}`}
                 >
                   <Image
-                    source={{ uri: a.uri ?? a.url }}
+                    source={{ uri: a.previewUrl ?? a.url }}
                     style={{ width: 36, height: 36, borderRadius: 4 }}
                   />
                 </Pressable>

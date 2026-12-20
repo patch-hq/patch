@@ -8,6 +8,7 @@ import { act, screen, fireEvent, cleanup } from '@testing-library/react';
 import { render } from './renderWithRouter.js';
 import { Composer } from '../components/Composer.js';
 import { reportAccount } from './presenceHelpers.js';
+import { useAttachmentSending } from '../stores/attachmentSending.js';
 import { useComposerAttachmentStore } from '../stores/composerAttachmentStore.js';
 
 function mountDraft(draftId: string) {
@@ -59,11 +60,11 @@ describe('Composer — attachments are per new-chat draft', () => {
   it('hides the chips a send has taken while it is in flight, and shows them again if it fails', () => {
     mountDraft('d-s');
     attach('s.txt');
-    const store = useComposerAttachmentStore.getState();
-    const key = store.byKey['d-s']![0]!.key;
-    act(() => store.setSending('d-s', [key], true));
+    const sending = useAttachmentSending.getState();
+    const key = useComposerAttachmentStore.getState().byKey['d-s']![0]!.key;
+    act(() => sending.setSending('d-s', [key], true));
     expect(screen.queryAllByTestId('composer-attachment')).toHaveLength(0);
-    act(() => store.setSending('d-s', [key], false));
+    act(() => sending.setSending('d-s', [key], false));
     expect(screen.getAllByTestId('composer-attachment')).toHaveLength(1);
   });
 });

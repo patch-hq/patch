@@ -25,10 +25,9 @@ import {
   shareableChats,
 } from '../src/lib/sharePicker';
 import { filterChats } from '../src/lib/chatFilter';
-import { useNewChatDraftStore } from '../src/stores/newChatDraftStore';
 import { deriveChatTitle } from '../src/lib/labels';
 import { fonts, radii, space, textMin, typography, useTheme } from '../src/lib/theme';
-import { type ChatRow } from '@patch/client';
+import { type ChatRow, useNewChatDraftStore } from '@patch/client';
 
 export default function Share(): React.ReactElement | null {
   const router = useRouter();

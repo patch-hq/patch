@@ -66,6 +66,8 @@ import {
   useBrowserHandoffStore,
   useRemotePositionStore,
   useTasksStore,
+  useNewChatDraftStore,
+  useComposerDraftStore,
   type ChatEventEntry,
   type Connection,
 } from '@patch/client';
@@ -88,8 +90,6 @@ import {
   meetingElapsedMs,
   type MeetingState,
 } from '@patch/wire';
-import { useDraftStore } from './stores/draftStore.js';
-import { useComposerDraftStore } from './stores/composerDraftStore.js';
 import { useTerminalStore } from './stores/terminalStore.js';
 import { isBarePath, persistOnChange } from './layout/boot.js';
 import { loadLayout, saveLayout } from './layout/persist.js';
@@ -3285,7 +3285,8 @@ startBackendTaskSync();
 // Exposed so the scroll-band spec can save a draft the way the composer does
 // (`create` then `update`), which is the case where new sidebar content appears
 // without the user expanding anything.
-(window as unknown as { __draftStore?: typeof useDraftStore }).__draftStore = useDraftStore;
+(window as unknown as { __draftStore?: typeof useNewChatDraftStore }).__draftStore =
+  useNewChatDraftStore;
 // Exposed so specs can simulate a server-owned composer-draft frame
 // (`composer_draft.updated`/`.cleared`) the way the real WS would — the
 // harness has no live socket, so this is the only way to prove the

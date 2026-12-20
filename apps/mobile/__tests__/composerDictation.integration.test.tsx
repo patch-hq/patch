@@ -20,7 +20,7 @@ import { micNeedsPrompt } from './testUtils/permissionPrompt';
 import { encodeAudio } from '@patch/wire/audio';
 import { installFakeWebSocket, restoreWebSocket, FakeWebSocket } from './testUtils/fakeWebSocket';
 import { findHost, byLabel, byType, renderRN, actAsync, flush } from './testUtils/render';
-import { useChatStore, usePresenceStore } from '@patch/client';
+import { useChatStore, usePresenceStore, useComposerDraftStore } from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
 import { captureSends } from './testUtils/outbox';
 import { __clearAllMmkv } from './stubs/mmkv';
@@ -60,7 +60,6 @@ vi.mock('../src/lib/voiceMic', () => ({
 
 import { Composer } from '../src/components/Composer';
 import { __resetDictationAudio } from '../src/lib/dictation';
-import { useComposerDraftStore } from '../src/lib/composerDraft';
 import { useDictationSessionStore } from '../src/lib/dictationSession';
 import { toastText } from './helpers/errorTitle';
 

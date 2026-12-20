@@ -9,8 +9,7 @@ import React from 'react';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { renderRN, findHost, findAllHost, byTestId, hasText, actSync } from './testUtils/render';
 import ChatsScreen from '../app/(tabs)/chats';
-import { useChatStore, usePresenceStore } from '@patch/client';
-import { useNewChatDraftStore } from '../src/stores/newChatDraftStore';
+import { useChatStore, usePresenceStore, useNewChatDraftStore } from '@patch/client';
 import { routerMock, __resetRouterMock } from './stubs/expo-router';
 import { __clearAllMmkv } from './stubs/mmkv';
 

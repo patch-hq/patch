@@ -4,9 +4,8 @@ import { useActiveChatStore } from '../src/stores/activeChatStore';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderRN, actSync, findAllHost, byTestId } from './testUtils/render';
-import { useChatStore, usePresenceStore } from '@patch/client';
+import { useChatStore, usePresenceStore, clearComposerDraft } from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
-import { clearComposerDraft } from '../src/lib/composerDraft';
 import { __setLocalSearchParams } from './stubs/expo-router';
 
 vi.mock('../src/api/rest', () => ({

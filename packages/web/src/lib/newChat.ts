@@ -5,7 +5,7 @@
 // visible somewhere, like top right?") — and they must behave identically, so
 // the behaviour lives here rather than being copied per button.
 
-import { useDraftStore } from '../stores/draftStore.js';
+import { useNewChatDraftStore } from '@patch/client';
 import { useDraftTaskStore } from '../stores/draftTaskStore.js';
 
 /**
@@ -16,7 +16,7 @@ import { useDraftTaskStore } from '../stores/draftTaskStore.js';
  * section.
  */
 export function newChatPath(): string {
-  const st = useDraftStore.getState();
+  const st = useNewChatDraftStore.getState();
   st.pruneBlank();
   const id = st.create();
   return `/chats/new?draft=${id}`;

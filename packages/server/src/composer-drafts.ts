@@ -18,8 +18,7 @@ import type { Logger } from 'pino';
 
 /**
  * True when `text` is a real draft — not empty, not whitespace-only. Same
- * rule as every surface's own store (`hasDraftText` in `packages/web/src/lib/
- * draftText.ts` and `apps/mobile/src/lib/composerDraft.ts`): typing and then
+ * rule as the clients' `hasDraftText` (`packages/client/src/drafts/text.ts`): typing and then
  * deleting again must leave nothing behind here either, or the server would
  * disagree with every surface about whether a chat has a draft.
  */

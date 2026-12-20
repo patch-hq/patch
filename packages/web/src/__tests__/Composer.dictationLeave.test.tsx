@@ -10,9 +10,8 @@ import { render, screen, fireEvent, act, waitFor, cleanup } from '@testing-libra
 import { MemoryRouter } from 'react-router-dom';
 import { Composer } from '../components/Composer.js';
 import { useDictationSessionStore } from '../stores/dictationSessionStore.js';
-import { useChatStore, usePresenceStore } from '@patch/client';
+import { useChatStore, usePresenceStore, useComposerDraftStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
-import { useComposerDraftStore } from '../stores/composerDraftStore.js';
 import { reportAccount, clearSharedAccounts } from './presenceHelpers.js';
 import type { VoiceRecording } from '../lib/voiceRecorder.js';
 import type { DictationPreviewCallbacks, startDictationPreview } from '../lib/dictationPreview.js';

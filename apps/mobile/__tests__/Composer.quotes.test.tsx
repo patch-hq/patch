@@ -7,13 +7,14 @@ import type { ReactTestRenderer } from 'react-test-renderer';
 import { findHost, byType, renderRN as renderRNRaw, actAsync, flush } from './testUtils/render';
 import { __clearAllMmkv } from './stubs/mmkv';
 import { useVoiceStore } from '../src/stores/voiceStore';
-import { useChatStore, usePresenceStore } from '@patch/client';
-import { useUiStore } from '../src/stores/uiStore';
 import {
+  useChatStore,
+  usePresenceStore,
   setComposerDraft,
   getComposerDraft,
   useComposerDraftStore,
-} from '../src/lib/composerDraft';
+} from '@patch/client';
+import { useUiStore } from '../src/stores/uiStore';
 import { captureSends } from './testUtils/outbox';
 
 const { skillsSpy } = vi.hoisted(() => ({ skillsSpy: vi.fn() }));

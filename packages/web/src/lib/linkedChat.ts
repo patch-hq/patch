@@ -5,7 +5,7 @@
 // edit and send its first message.
 
 import { api, ApiError, type LinkedChatDraft } from '../api/rest.js';
-import { useDraftStore } from '../stores/draftStore.js';
+import { useNewChatDraftStore } from '@patch/client';
 
 /** Where a drafted linked chat opens. */
 export function linkedDraftPath(draftId: string): string {
@@ -18,7 +18,7 @@ export function linkedDraftPath(draftId: string): string {
  * on its way.
  */
 export function adoptLinkedDraft(draft: LinkedChatDraft): string {
-  useDraftStore.getState().applyUpdated(draft, draft.updatedAt);
+  useNewChatDraftStore.getState().applyUpdated(draft, draft.updatedAt);
   return linkedDraftPath(draft.id);
 }
 

@@ -14,9 +14,13 @@ import {
   byTestId,
   hasText,
 } from './testUtils/render';
-import { useChatStore, usePresenceStore } from '@patch/client';
+import {
+  useChatStore,
+  usePresenceStore,
+  getComposerDraft,
+  clearComposerDraft,
+} from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
-import { getComposerDraft, clearComposerDraft } from '../src/lib/composerDraft';
 import { __setLocalSearchParams } from './stubs/expo-router';
 import { toastText } from './helpers/errorTitle';
 

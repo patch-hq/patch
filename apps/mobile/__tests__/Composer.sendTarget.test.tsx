@@ -6,7 +6,7 @@ import React from 'react';
 import { act } from 'react-test-renderer';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { findHost, byLabel, byType, renderRN, update } from './testUtils/render';
-import { useChatStore, usePresenceStore } from '@patch/client';
+import { useChatStore, usePresenceStore, useComposerDraftStore } from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
 import { captureSends } from './testUtils/outbox';
 import { __clearAllMmkv } from './stubs/mmkv';
@@ -19,7 +19,6 @@ vi.mock('../src/api/rest', () => ({
 }));
 
 import { Composer } from '../src/components/Composer';
-import { useComposerDraftStore } from '../src/lib/composerDraft';
 import { toastText } from './helpers/errorTitle';
 
 let submitSpy: ReturnType<typeof vi.spyOn>;

@@ -1,9 +1,13 @@
-import { hostAccount, hostDefaultModel, usePresenceStore } from '@patch/client';
+import {
+  hostAccount,
+  hostDefaultModel,
+  usePresenceStore,
+  useNewChatDraftStore,
+} from '@patch/client';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { backendIdForModel, errorCopy, lockableAccounts, providerForModel } from '@patch/wire';
 import { creditDefaultAccountId, modelSpent, useCredit } from '../../lib/credit.js';
 import { loadModels, useModelCatalog } from '../../lib/models.js';
-import { useDraftStore } from '../../stores/draftStore.js';
 import {
   anyProviderConnected,
   providerConnectedForModel,
@@ -27,8 +31,8 @@ export function useModelChoice({
   draftId: string;
   pickerHostId: string | null;
 }) {
-  const updateDraft = useDraftStore((s) => s.update);
-  const draftModel = useDraftStore((s) => s.drafts[draftId]?.model);
+  const updateDraft = useNewChatDraftStore((s) => s.update);
+  const draftModel = useNewChatDraftStore((s) => s.drafts[draftId]?.model);
   const pushError = useUiStore((s) => s.pushError);
   const [model, setModel] = useState<string | null>(draftModel ?? null);
   const [preferredAccountId, setPreferredAccountId] = useState<string | null>(null);

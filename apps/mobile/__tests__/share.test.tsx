@@ -26,11 +26,16 @@ import {
   hasText,
 } from './testUtils/render';
 import Share from '../app/share';
-import { type ChatRow, useChatStore } from '@patch/client';
+import {
+  type ChatRow,
+  useChatStore,
+  getComposerDraft,
+  clearComposerDraft,
+  setComposerDraft,
+  useNewChatDraftStore,
+} from '@patch/client';
 import { useShareStore } from '../src/stores/shareStore';
 import { useComposerAttachmentStore } from '../src/stores/composerAttachmentStore';
-import { getComposerDraft, clearComposerDraft, setComposerDraft } from '../src/lib/composerDraft';
-import { useNewChatDraftStore } from '../src/stores/newChatDraftStore';
 import { routerMock, __resetRouterMock } from './stubs/expo-router';
 
 function row(partial: Partial<ChatRow> & { chatId: string }): ChatRow {
@@ -189,10 +194,9 @@ describe('Share — shared images and files', () => {
     const r = await renderReady();
     await press(r, 'share-chat-option-chat_b');
     const atts = useComposerAttachmentStore.getState().byKey['chat_b'] ?? [];
-    expect(atts.map(({ uri, name, mimeType, kind }) => ({ uri, name, mimeType, kind }))).toEqual([
-      IMAGE,
-      PDF,
-    ]);
+    expect(
+      atts.map(({ file, name, mimeType, kind }) => ({ uri: file?.uri, name, mimeType, kind })),
+    ).toEqual([IMAGE, PDF]);
     expect(new Set(atts.map((a) => a.key)).size).toBe(2);
     expect(getComposerDraft('chat_b')).toBe('');
     expect(routerMock.replace).toHaveBeenCalledWith('/chats/chat_b');

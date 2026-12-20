@@ -50,7 +50,8 @@ vi.mock('../src/lib/chatFileWrite', () => ({
   confirmWritten: h.confirm,
 }));
 vi.mock('../src/lib/docExport', () => ({ saveExport: h.saveExport }));
-vi.mock('../src/lib/composerDraft', () => ({
+vi.mock('@patch/client', async (importActual) => ({
+  ...(await importActual<typeof import('@patch/client')>()),
   getComposerDraft: h.getDraft,
   setComposerDraft: h.setDraft,
 }));

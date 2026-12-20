@@ -23,7 +23,7 @@ import {
   renderRN,
   textOf,
 } from './testUtils/render';
-import { useChatStore, usePresenceStore } from '@patch/client';
+import { useChatStore, usePresenceStore, useComposerDraftStore } from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
 import { useSettingsStore } from '../src/stores/settingsStore';
 import { seedDictation, settingsFixture } from './testUtils/settingsFixtures';
@@ -36,7 +36,6 @@ vi.mock('../src/api/rest', () => ({
 }));
 
 import { Composer } from '../src/components/Composer';
-import { useComposerDraftStore } from '../src/lib/composerDraft';
 import { toastText } from './helpers/errorTitle';
 
 const T0 = new Date('2026-09-24T10:00:00Z').getTime();

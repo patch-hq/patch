@@ -2,8 +2,7 @@
 // selection into an unsent new-chat draft on the source chat's host + folder.
 import { describe, it, expect, beforeEach } from 'vitest';
 import { sendToNewChat } from '../lib/sendToNewChat.js';
-import { useChatStore } from '@patch/client';
-import { useDraftStore } from '../stores/draftStore.js';
+import { useChatStore, useNewChatDraftStore } from '@patch/client';
 
 describe('sendToNewChat', () => {
   beforeEach(() => {
@@ -33,7 +32,7 @@ describe('sendToNewChat', () => {
   it('mints a draft in the same folder and host, quoting the text, and returns its route', () => {
     const path = sendToNewChat('c1', 'line one\nline two');
     const id = new URL(path, 'http://x').searchParams.get('draft')!;
-    const d = useDraftStore.getState().drafts[id]!;
+    const d = useNewChatDraftStore.getState().drafts[id]!;
     expect(path.startsWith('/chats/new?draft=')).toBe(true);
     expect(d.folder).toBe('/home/me/proj');
     expect(d.hostId).toBe('d1');

@@ -67,12 +67,12 @@ export function ImageAnnotatorModal({
     }
     let live = true;
     (async () => {
-      if (!attachment.uri) {
+      if (!attachment.file) {
         throw new Error(
           `${attachment.name} was attached on another device and can't be annotated here`,
         );
       }
-      const base64 = await FileSystem.readAsStringAsync(attachment.uri, {
+      const base64 = await FileSystem.readAsStringAsync(attachment.file.uri, {
         encoding: FileSystem.EncodingType.Base64,
       });
       const page = buildAnnotatorHtml(imageDataUri(base64, attachment.mimeType));

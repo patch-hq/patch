@@ -8,13 +8,9 @@ import { FileText, X } from 'lucide-react-native';
 import { folderName } from '@patch/wire';
 import { cardPos } from '../../lib/chatList';
 import { space, typography, useTheme } from '../../lib/theme';
-import {
-  hasDraftText,
-  useNewChatDraftStore,
-  type NewChatDraft,
-} from '../../stores/newChatDraftStore';
 import { CardRow } from './Card';
 import { ProjectHeader } from './ProjectCard';
+import { hasDraftText, useNewChatDraftStore, type NewChatDraft } from '@patch/client';
 
 /** The drafts that have text, in the order the store keeps them. */
 export function useDrafts(): NewChatDraft[] {

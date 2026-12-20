@@ -3,7 +3,12 @@
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import type { SurfaceFailure } from '@patch/wire';
-import { useChatStore } from '@patch/client';
+import {
+  useChatStore,
+  getComposerDraft,
+  setComposerDraft,
+  useComposerDraftStore,
+} from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
 import { __clearAllMmkv } from './stubs/mmkv';
 import type { DictationOutcome } from '../src/lib/dictation';
@@ -19,11 +24,6 @@ vi.mock('../src/lib/dictation', async (orig) => ({
 }));
 
 import { dictationSession, useDictationSessionStore } from '../src/lib/dictationSession';
-import {
-  getComposerDraft,
-  setComposerDraft,
-  useComposerDraftStore,
-} from '../src/lib/composerDraft';
 import { registerWordSink } from '../src/lib/dictationWords';
 
 const session = () => useDictationSessionStore.getState().session;

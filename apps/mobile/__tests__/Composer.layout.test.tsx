@@ -27,6 +27,7 @@ import {
   type HostLinkState,
   useChatStore,
   usePresenceStore,
+  useComposerDraftStore,
 } from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
 import { captureSends } from './testUtils/outbox';
@@ -41,7 +42,6 @@ vi.mock('../src/api/rest', () => ({
 }));
 
 import { Composer } from '../src/components/Composer';
-import { useComposerDraftStore } from '../src/lib/composerDraft';
 
 function setPresence(connection: ConnectionState, daemon: HostLinkState): void {
   usePresenceStore.setState({

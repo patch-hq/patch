@@ -15,16 +15,14 @@ import {
   type HostLinkState,
   useChatStore,
   usePresenceStore,
-} from '@patch/client';
-import { useUiStore } from '../src/stores/uiStore';
-import { captureSends } from './testUtils/outbox';
-import { __clearAllMmkv } from './stubs/mmkv';
-import {
   getComposerDraft,
   setComposerDraft,
   clearComposerDraft,
   useComposerDraftStore,
-} from '../src/lib/composerDraft';
+} from '@patch/client';
+import { useUiStore } from '../src/stores/uiStore';
+import { captureSends } from './testUtils/outbox';
+import { __clearAllMmkv } from './stubs/mmkv';
 
 // Message hooks have their own tests (Composer.hooks.test.tsx); here the check passes.
 vi.mock('../src/lib/hookCheck', async (orig) => ({
@@ -213,7 +211,7 @@ describe('Composer — per-chat draft ownership', () => {
       // Android back: the keyboard goes, the TextInput keeps focus unless told otherwise.
       __emitKeyboardEvent('keyboardDidHide');
       update(r, <Composer chatId="c1" folder="work" />);
-      expect(useComposerDraftStore.getState().focused['c1']).toBe(false);
+      expect(useComposerDraftStore.getState().isFocused('c1')).toBe(false);
       expect(findHost(r.root, byType('TextInput')).props['value']).toBe('');
     });
   });

@@ -21,6 +21,7 @@ import {
   useChatStore,
   usePresenceStore,
   useTasksStore,
+  useNewChatDraftStore,
   TASK_UNDO_MS,
   type ChatRow,
   type Connection,
@@ -29,7 +30,6 @@ import { usePreferencesStore, DEFAULT_PREFERENCES } from '../stores/preferencesS
 import { useUiStore } from '../stores/uiStore.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { useSelectionStore } from '../stores/selectionStore.js';
-import { useDraftStore } from '../stores/draftStore.js';
 import { setActiveWs } from '../api/ws.js';
 
 function chat(id: string, over: Partial<ChatRow> = {}): ChatRow {
@@ -87,7 +87,8 @@ function setup(tasksOn = true, grouping: 'tasks' | 'project' = 'tasks'): void {
 describe('Sidebar — Tasks grouping', () => {
   beforeEach(() => {
     window.localStorage.clear();
-    for (const id of [...useDraftStore.getState().order]) useDraftStore.getState().remove(id);
+    for (const id of [...useNewChatDraftStore.getState().order])
+      useNewChatDraftStore.getState().remove(id);
     sent.length = 0;
     useChatStore.getState()._reset();
     useLayoutStore.getState()._reset();
@@ -398,12 +399,12 @@ describe('Sidebar — Tasks grouping', () => {
 
   it('a draft started from a task is drawn under that task, not in Drafts', () => {
     setup();
-    const id = useDraftStore.getState().create();
-    useDraftStore.getState().update(id, { text: 'Ask about the allotment' });
+    const id = useNewChatDraftStore.getState().create();
+    useNewChatDraftStore.getState().update(id, { text: 'Ask about the allotment' });
     useDraftTaskStore.getState().setDraftTask(id, 'empty');
     // A kept draft in no task still lists in Drafts.
-    const loose = useDraftStore.getState().create();
-    useDraftStore.getState().update(loose, { text: 'Something else' });
+    const loose = useNewChatDraftStore.getState().create();
+    useNewChatDraftStore.getState().update(loose, { text: 'Something else' });
     cleanup();
     setup();
     const task = screen.getByTestId('task-empty');
@@ -453,8 +454,8 @@ describe('Sidebar — Tasks grouping', () => {
   });
 
   it('a draft stays in Drafts where its task is not drawn: collapsed area, task gone, grouping off', () => {
-    const id = useDraftStore.getState().create();
-    useDraftStore.getState().update(id, { text: 'Ask about the allotment' });
+    const id = useNewChatDraftStore.getState().create();
+    useNewChatDraftStore.getState().update(id, { text: 'Ask about the allotment' });
     useDraftTaskStore.getState().setDraftTask(id, 'empty');
     // Its task is in Work, collapsed: nowhere to draw it, so Drafts keeps it.
     useUiStore.setState({ collapsedFolders: ['tasks:area:work'] });

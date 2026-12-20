@@ -13,9 +13,8 @@ import {
   discardUnsentNewChats,
   markUnsentNewChat,
 } from '../lib/unsentNewChat.js';
-import { useChatStore } from '@patch/client';
+import { useChatStore, useComposerDraftStore } from '@patch/client';
 import { useComposerAttachmentStore } from '../stores/composerAttachmentStore.js';
-import { useComposerDraftStore } from '../stores/composerDraftStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { clearCalls, seedCall } from './helpers/calls.js';
 
@@ -71,7 +70,11 @@ describe('unsentNewChat', () => {
   it('keeps a chat that has only photos attached, and stops watching it', () => {
     created();
     useComposerAttachmentStore.setState({
-      byKey: { [ID]: [{ key: 'a1', name: 'p.jpg', kind: 'image', status: 'uploaded' }] },
+      byKey: {
+        [ID]: [
+          { key: 'a1', name: 'p.jpg', kind: 'image', mimeType: 'image/jpeg', status: 'uploaded' },
+        ],
+      },
     });
     discardUnsentNewChats(new Set(['chat_md']));
 

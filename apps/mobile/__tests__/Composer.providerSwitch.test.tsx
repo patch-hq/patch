@@ -7,14 +7,18 @@
 import React from 'react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { renderRN, findHost, byTestId, actSync, actAsync, flush } from './testUtils/render';
-import { useChatStore, usePresenceStore } from '@patch/client';
+import {
+  useChatStore,
+  usePresenceStore,
+  useNewChatDraftStore,
+  useComposerDraftStore,
+} from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
 import { useSettingsStore } from '../src/stores/settingsStore';
 import { __resetPreferences } from '../src/lib/preferences';
 import { captureSends } from './testUtils/outbox';
 import { __clearAllMmkv } from './stubs/mmkv';
 import { __resetRouterMock, routerMock } from './stubs/expo-router';
-import { useNewChatDraftStore } from '../src/stores/newChatDraftStore';
 
 const { modelsSpy, continueChatSpy } = vi.hoisted(() => ({
   modelsSpy: vi.fn(),
@@ -38,7 +42,6 @@ const wsMock = {
 vi.mock('../src/api/ws', () => ({ getWs: () => wsMock }));
 
 import { Composer } from '../src/components/Composer';
-import { useComposerDraftStore } from '../src/lib/composerDraft';
 import { toastText } from './helpers/errorTitle';
 
 const BASE_PREFERENCES = {

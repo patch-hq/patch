@@ -1,21 +1,26 @@
-import { configureClient } from '@patch/client';
+import { configureClient, type KeyValueStorage } from '@patch/client';
 import { refreshArtifactViewer } from './stores/artifactViewerStore';
 import { apiUrl } from './config';
 import { phoneChatPersistence } from './lib/chatPersistence';
 import { store } from './lib/credential';
+import { migrateLegacyNewChatDraft } from './lib/legacyDrafts';
 import { useActiveChatStore } from './stores/activeChatStore';
 import { useUiStore } from './stores/uiStore';
 
+const storage: KeyValueStorage = {
+  getString: (key) => store().getString(key),
+  set: (key, value) => store().set(key, value),
+  remove: (key) => void store().remove(key),
+  keys: (prefix) =>
+    store()
+      .getAllKeys()
+      .filter((k) => k.startsWith(prefix)),
+};
+
+migrateLegacyNewChatDraft(storage);
+
 configureClient({
-  storage: {
-    getString: (key) => store().getString(key),
-    set: (key, value) => store().set(key, value),
-    remove: (key) => void store().remove(key),
-    keys: (prefix) =>
-      store()
-        .getAllKeys()
-        .filter((k) => k.startsWith(prefix)),
-  },
+  storage,
   toast: {
     error: (title, opts) =>
       useUiStore.getState().pushError(title, {

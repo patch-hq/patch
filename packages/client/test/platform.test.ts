@@ -35,4 +35,13 @@ describe('platform', () => {
     fresh.configureDelivery(platformBase.delivery!);
     expect(fresh.deliveryPlatform()).toBe(platformBase.delivery);
   });
+
+  it('says which part a surface left out for drafts', async () => {
+    vi.resetModules();
+    const fresh = await import('../src/platform.js');
+    fresh.configureClient({ ...platformBase, drafts: undefined });
+    expect(() => fresh.draftsPlatform()).toThrow(/no drafts platform/);
+    fresh.configureDrafts(platformBase.drafts!);
+    expect(fresh.draftsPlatform()).toBe(platformBase.drafts);
+  });
 });

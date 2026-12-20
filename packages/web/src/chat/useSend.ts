@@ -2,13 +2,12 @@ import { useState } from 'react';
 import { errorCopy } from '@patch/wire';
 import type { HookRunResult } from '@patch/wire/hooks';
 import { api } from '../api/rest.js';
-import { markDictatedSend, outbox } from '@patch/client';
+import { markDictatedSend, outbox, useComposerDraftStore } from '@patch/client';
 import { noteAdvice, sendMessage } from '../lib/outbox.js';
 import type { OutgoingFile } from '../lib/outgoingAttachments.js';
 import type { SendOptions } from '../components/composer/useSendPipeline.js';
 import { runSlashCommands } from '../lib/slashCommands.js';
 import { type ChatRow, type Connection } from '@patch/client';
-import { useComposerDraftStore } from '../stores/composerDraftStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 
 interface HookBlock {

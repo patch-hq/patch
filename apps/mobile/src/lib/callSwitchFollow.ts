@@ -9,9 +9,9 @@ import { useRouter } from 'expo-router';
 import React from 'react';
 import { callChatHref } from './appVariant';
 import { useCurrentRoute } from './currentRoute';
-import { getComposerDraft, hasDraftText } from './composerDraft';
 import { mySurfaceId } from './callSurface';
 import { useVoiceStore } from '../stores/voiceStore';
+import { getComposerDraft, hasDraftText } from '@patch/client';
 
 /** The chat a screen is showing, from its path. */
 export function chatOfPath(pathname: string): string | null {

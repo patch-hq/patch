@@ -5,6 +5,7 @@ import type { OutboxEntry, OutboxFile } from '@patch/outbox';
 import type { AttachmentRef, ErrorTitle, ToastCondition, WireEvent } from '@patch/wire';
 import type { LocalAttachment } from './chat/types.js';
 import type { ChatPlatform } from './chat/persistence.js';
+import type { AttachmentRegistry } from './drafts/attachmentStore.js';
 
 export interface KeyValueStorage {
   getString(key: string): string | undefined;
@@ -84,6 +85,13 @@ export interface OutboxPlatform {
   localAttachments(entry: OutboxEntry): LocalAttachment[];
 }
 
+/** What drafts need of a surface: the attachment store built over its files, and whether something else still needs a draft with no text. */
+export interface DraftsPlatform {
+  attachments: AttachmentRegistry;
+  /** A dictation is still speaking into the new-chat draft `id`. */
+  holds(id: string): boolean;
+}
+
 export interface PlatformAdapter {
   storage: KeyValueStorage;
   toast: ToastPort;
@@ -94,6 +102,8 @@ export interface PlatformAdapter {
   connection?: ConnectionPlatform;
   /** Set by `configureDelivery`. */
   delivery?: DeliveryPlatform;
+  /** Set by `configureDrafts`. */
+  drafts?: DraftsPlatform;
 }
 
 let adapter: PlatformAdapter | undefined;
@@ -122,6 +132,16 @@ export function configureConnection(connection: ConnectionPlatform): void {
 
 export function configureDelivery(delivery: DeliveryPlatform): void {
   platform().delivery = delivery;
+}
+
+export function configureDrafts(drafts: DraftsPlatform): void {
+  platform().drafts = drafts;
+}
+
+export function draftsPlatform(): DraftsPlatform {
+  const drafts = platform().drafts;
+  if (!drafts) throw new Error('this surface supplied no drafts platform to configureDrafts()');
+  return drafts;
 }
 
 export function deliveryPlatform(): DeliveryPlatform {

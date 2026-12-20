@@ -39,7 +39,6 @@ import {
   SuggestionsPanel,
 } from '../../../src/components/DocToolsPanel';
 import { confirmWritten, writeChatFile } from '../../../src/lib/chatFileWrite';
-import { getComposerDraft, setComposerDraft } from '../../../src/lib/composerDraft';
 import {
   EXPORT_FORMATS,
   baseName,
@@ -58,7 +57,7 @@ import {
 import { saveExport } from '../../../src/lib/docExport';
 import { useGoBack } from '../../../src/lib/goBack';
 import { isHostOffline } from '../../../src/lib/hostFiles';
-import { useChatStore, usePresenceStore } from '@patch/client';
+import { useChatStore, usePresenceStore, getComposerDraft, setComposerDraft } from '@patch/client';
 import { fonts, radii, space, textMin, useTheme } from '../../../src/lib/theme';
 
 type Panel = 'text' | 'suggestions' | 'comments' | 'history';

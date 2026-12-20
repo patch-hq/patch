@@ -57,6 +57,7 @@ import {
   usePresenceStore,
   sendTaskOp,
   useTasksStore,
+  useNewChatDraftStore,
 } from '@patch/client';
 import { dictationSession } from '../src/lib/dictationSession';
 import { deriveChatTitle } from '../src/lib/labels';
@@ -65,7 +66,6 @@ import { useUiStore } from '../src/stores/uiStore';
 import { newChatRoute } from '../src/lib/newChat';
 import { startCall as startCallOnChat, startVoiceCall } from '../src/lib/voiceCall';
 import { startVideoCall } from '../src/lib/callVideo';
-import { useNewChatDraftStore } from '../src/stores/newChatDraftStore';
 import { buildRecentFolders } from '../src/lib/folderPicker';
 import { modeForModel } from '../src/lib/permissionModes';
 import { fonts, radii, space, typography, useTheme } from '../src/lib/theme';
@@ -321,11 +321,9 @@ export default function NewChat(): React.ReactElement {
     } catch (e) {
       // The message stays as a failed chat (spec/04 § Spawn), with a resend.
       const drafts = useNewChatDraftStore.getState();
-      drafts.markFailed(
-        draftId,
-        drafts.get(draftId)?.text ?? '',
-        `${errorCopy.title('chatNotCreated').text}: ${(e as Error).message}`,
-      );
+      drafts.markFailed(draftId, drafts.get(draftId)?.text ?? '', {
+        sentence: `${errorCopy.title('chatNotCreated').text}: ${(e as Error).message}`,
+      });
       return null;
     }
   };

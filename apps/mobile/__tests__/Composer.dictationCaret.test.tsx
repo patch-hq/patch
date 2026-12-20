@@ -4,7 +4,7 @@
 import React from 'react';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { actAsync, byLabel, byType, findHost, renderRN } from './testUtils/render';
-import { useChatStore, usePresenceStore } from '@patch/client';
+import { useChatStore, usePresenceStore, useComposerDraftStore } from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
 import { seedDictation } from './testUtils/settingsFixtures';
 import { __clearAllMmkv } from './stubs/mmkv';
@@ -16,7 +16,6 @@ vi.mock('../src/api/rest', () => ({
 }));
 
 import { Composer } from '../src/components/Composer';
-import { useComposerDraftStore } from '../src/lib/composerDraft';
 import { useDictationSessionStore } from '../src/lib/dictationSession';
 import { landDictatedWords } from '../src/lib/dictationWords';
 
