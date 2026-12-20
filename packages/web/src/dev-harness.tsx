@@ -156,6 +156,8 @@ const hostRecencyFixture = new URLSearchParams(window.location.search).get('rece
 
 // Hydrate the real chat store with the three special threads plus a regular
 // chat, exactly as the host would emit them.
+const surfaceShown = chatPlatform().isShown;
+chatPlatform().isShown = () => true;
 useChatStore.getState().hydrate([
   {
     chatId: 'thread_manager',
@@ -3215,11 +3217,6 @@ useChatStore.setState((s) => ({
     ],
   },
 }));
-// The fixtures seed more timelines than a surface keeps, and no history source backs them: all of them stay held.
-chatPlatform().recentChats = 1000;
-const fixtureTimelines = useChatStore.getState().timelines;
-for (const id of Object.keys(fixtureTimelines)) useChatStore.getState().show(id);
-useChatStore.setState({ timelines: fixtureTimelines });
 useChatStore.getState().applyEvents([
   {
     type: 'chat.voice_handoff',
@@ -3956,6 +3953,14 @@ if (new URLSearchParams(window.location.search).get('hosts') === 'two') {
   ]);
   usePresenceStore.getState().setHostFolders('d2', ['/Users/dev/code'], []);
 }
+
+// The fixtures seed more timelines than a surface keeps, and no history source backs them:
+// while they load every chat counts as shown, then all of them are kept as recently shown.
+chatPlatform().recentChats = 1000;
+const fixtureTimelines = useChatStore.getState().timelines;
+chatPlatform().isShown = surfaceShown;
+for (const id of Object.keys(fixtureTimelines)) useChatStore.getState().show(id);
+useChatStore.setState({ timelines: fixtureTimelines });
 
 // Which thread to show in the main panel (default: the Manager).
 const params = new URLSearchParams(window.location.search);
