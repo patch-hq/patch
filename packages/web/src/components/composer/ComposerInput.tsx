@@ -119,7 +119,9 @@ export function ComposerInput({
           onPointerDown={dragGrip}
         />
       ) : null}
-      <div className={`composer-input-wrap${addButton ? ' has-add' : ''}`}>
+      <div
+        className={`composer-input-wrap${addButton ? ' has-add' : ''}${micState === 'recording' || micState === 'starting' ? ' is-dictating' : ''}`}
+      >
         {showChipMirror ? (
           <ChipMirror
             body={body}
