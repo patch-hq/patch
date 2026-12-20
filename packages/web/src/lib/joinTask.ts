@@ -4,7 +4,8 @@
 // row, so the add screen, Settings → Hosts and the bell all read the same
 // thing, and "Continue in background" leaves the work visible.
 
-import { api, ApiError, type HostJoinStatus } from '../api/rest.js';
+import type { HostJoinStatus } from '@patch/client';
+import { api, ApiError } from '../api/rest.js';
 import { useAppTasksStore } from '../stores/appTasksStore.js';
 import { failAppTask, finishAppTask, startAppTask } from './appTasks.js';
 

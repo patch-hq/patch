@@ -1,5 +1,5 @@
+import type { PadView } from '@patch/wire';
 import { describe, it, expect, vi } from 'vitest';
-import type { PadView } from '../src/api/rest';
 import {
   groupPads,
   openArtifactTarget,

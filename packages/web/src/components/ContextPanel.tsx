@@ -7,6 +7,7 @@
 // so). A third party's tool or server shows where it came from. What Patch cannot see is marked as
 // not visible, and a capture that failed says why: nothing is shown as empty and fine.
 
+import type { ChatContextAnswer } from '@patch/client';
 import { useEffect, useState, type JSX } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -18,7 +19,7 @@ import {
   sizeLabel,
   type GradeChip,
 } from '@patch/wire';
-import { api, type ChatContextAnswer } from '../api/rest.js';
+import { api } from '../api/rest.js';
 import { focusedChatId } from '../model/select.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { useUiStore } from '../stores/uiStore.js';

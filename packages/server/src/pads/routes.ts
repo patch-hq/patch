@@ -38,7 +38,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Logger } from 'pino';
 import { CaptureError, type CaptureStore } from '../captures.js';
-import { PatchPadRequestEvent, type WireEvent } from '@patch/wire';
+import { PatchPadRequestEvent, type PadView, type WireEvent } from '@patch/wire';
 import type { HostLink } from '../host-link.js';
 import type { Registry } from '../registry.js';
 import type { Roster } from '../roster.js';
@@ -100,34 +100,6 @@ export interface PadRoutesDeps {
    * has no browser request to take one from. Empty when none is configured.
    */
   publicUrl: () => string;
-}
-
-export interface PadView {
-  id: string;
-  name: string;
-  app: string | null;
-  chatId: string;
-  device: Device;
-  createdAt: number;
-  updatedAt: number;
-  pending: number;
-  /** A batch has been sent and the agent has not replied yet. */
-  working: boolean;
-  screens: {
-    id: string;
-    name: string;
-    path: string;
-    width?: number;
-    pending: number;
-    thumbUrl: string | null;
-  }[];
-  /** Why the Pad's screens could not be read (a bad pad.json), when they could not. */
-  screensError: string | null;
-  frameUrl: string;
-  /** Read-only sharing; null while private. `url` is a path on this server. */
-  share: { mode: 'link' | 'public'; url: string } | null;
-  thumbUrl: string | null;
-  thumbError: string | null;
 }
 
 interface FileInput {

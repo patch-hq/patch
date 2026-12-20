@@ -3,8 +3,9 @@
 // disagree. A failed refresh is kept as `error` and shown where the list is —
 // never swallowed into an empty list.
 
+import type { PadView } from '@patch/wire';
 import { create } from 'zustand';
-import { api, type PadView } from '../api/rest.js';
+import { api } from '../api/rest.js';
 
 interface PadsState {
   /** null until the first refresh lands. */

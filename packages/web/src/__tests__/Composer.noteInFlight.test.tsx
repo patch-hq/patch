@@ -101,7 +101,9 @@ describe('Composer — a voice note already in flight', () => {
     const { input } = await renderWithNoteInFlight({ onSend });
     fireEvent.change(input, { target: { value: 'half-typed thought' } });
     fireEvent.keyDown(input, { key: 'Enter' });
-    await waitFor(() => expect(voiceNote).toHaveBeenCalledWith('c1', clip, ''));
+    await waitFor(() =>
+      expect(voiceNote).toHaveBeenCalledWith('c1', { name: 'voice-note.wav', source: clip }, ''),
+    );
     expect(onSend).not.toHaveBeenCalled();
     // The half-typed message is left exactly where it was.
     expect(input.value).toBe('half-typed thought');
@@ -123,7 +125,9 @@ describe('Composer — a voice note already in flight', () => {
     const recorderFactory = vi.fn(async () => rec as unknown as VoiceRecording);
     await renderWithNoteInFlight({ recorderFactory });
     fireEvent.mouseDown(screen.getByTestId('voice-note-btn'));
-    await waitFor(() => expect(voiceNote).toHaveBeenCalledWith('c1', clip, ''));
+    await waitFor(() =>
+      expect(voiceNote).toHaveBeenCalledWith('c1', { name: 'voice-note.wav', source: clip }, ''),
+    );
     // No dictation session was started alongside the note.
     expect(recorderFactory).not.toHaveBeenCalled();
     await waitFor(() => expect(useVoiceStore.getState().note).toBeNull());

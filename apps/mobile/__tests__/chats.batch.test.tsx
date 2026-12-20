@@ -18,13 +18,12 @@ import {
   actSync,
 } from './testUtils/render';
 import ChatsScreen from '../app/(tabs)/chats';
-import { useChatStore, usePresenceStore } from '@patch/client';
+import { useChatStore, usePresenceStore, type BatchResponse } from '@patch/client';
 import { useActiveChatStore } from '../src/stores/activeChatStore';
 import { useBatchStore } from '../src/stores/batchStore';
 import { useUiStore } from '../src/stores/uiStore';
 import { __resetRouterMock } from './stubs/expo-router';
 import { __clearAllMmkv } from './stubs/mmkv';
-import type { BatchResponse } from '../src/api/rest';
 import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import { seedSettings } from './testUtils/settingsFixtures';
 import { useSettingsStore } from '../src/stores/settingsStore';

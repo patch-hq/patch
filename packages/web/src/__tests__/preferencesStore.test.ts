@@ -1,8 +1,8 @@
 // A slow `/api/settings` read must not undo a newer `settings.changed` push
 // that landed while it was in flight.
 
+import type { AccountPreferences, SharedState } from '@patch/client';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import type { AccountPreferences, SharedState } from '../api/rest.js';
 
 const settings = vi.fn();
 const setPreferences = vi.fn();

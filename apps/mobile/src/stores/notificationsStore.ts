@@ -3,8 +3,9 @@
 // NO FALLBACK: a failed load leaves `error` set for the drawer to show, rather
 // than presenting an empty list as the truth.
 
+import type { NotificationEntry } from '@patch/client';
 import { create } from 'zustand';
-import { api, type NotificationEntry } from '../api/rest';
+import { api } from '../api/rest';
 import { whenReached } from '@patch/wire';
 
 interface NotificationsState {

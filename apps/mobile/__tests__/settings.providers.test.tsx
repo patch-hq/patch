@@ -32,7 +32,6 @@ vi.mock('../src/api/rest', () => ({
   api: {
     setPreferences: vi.fn(),
     addAccount: vi.fn(),
-    addBedrockAccount: vi.fn(),
     updateAccount: vi.fn(),
     addAcpAccount: vi.fn(),
     replaceAcpKey: vi.fn(),
@@ -476,7 +475,7 @@ describe('mobile Settings → Providers — Bedrock accounts and Auto', () => {
       awsProfiles: [{ name: 'default' }, { name: 'work-bedrock', region: 'eu-west-2' }],
     });
     reportHost('h2', { hostName: 'old-host' }); // reports no awsProfiles: runs no Bedrock
-    vi.mocked(api.addBedrockAccount).mockResolvedValue(shared([WORK, PERSONAL]));
+    vi.mocked(api.addAccount).mockResolvedValue(shared([WORK, PERSONAL]));
     const r = await render();
     await pressMenuItem(r.root, 'add-account-claude-code', 'add-account-claude-code-bedrock');
     expect(query(r, 'bedrock-form-host-h2')).toBeNull();
@@ -494,14 +493,16 @@ describe('mobile Settings → Providers — Bedrock accounts and Auto', () => {
       get(r, 'bedrock-form-submit').props.onPress();
       await flush();
     });
-    expect(api.addBedrockAccount).toHaveBeenCalledWith({
-      label: 'Work Bedrock',
-      hostId: 'h1',
-      awsProfile: 'work-bedrock',
-      awsRegion: 'eu-west-2',
-      regionPrefix: 'auto',
-      monthlyCapUsd: 100,
-      auto: false,
+    expect(api.addAccount).toHaveBeenCalledWith('claude-code', {
+      bedrock: {
+        label: 'Work Bedrock',
+        hostId: 'h1',
+        awsProfile: 'work-bedrock',
+        awsRegion: 'eu-west-2',
+        regionPrefix: 'auto',
+        monthlyCapUsd: 100,
+        auto: false,
+      },
     });
     expect(query(r, 'bedrock-form')).toBeNull();
   });
@@ -511,7 +512,7 @@ describe('mobile Settings → Providers — Bedrock accounts and Auto', () => {
       hostName: 'mac-mini',
       awsProfiles: [{ name: 'work', region: 'eu-west-2' }],
     });
-    vi.mocked(api.addBedrockAccount).mockRejectedValue(
+    vi.mocked(api.addAccount).mockRejectedValue(
       Object.assign(new Error('HTTP 409'), { body: { message: 'mac-mini is offline' } }),
     );
     const r = await render();

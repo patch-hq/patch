@@ -8,7 +8,7 @@ import {
   type ChatSort,
   type TimeRange,
 } from '@patch/wire';
-import type { ChatSummary } from '../../src/chat-summary.js';
+import type { ChatSummary } from '@patch/wire';
 
 /** What a section needs from outside the row: whether a snooze is in force now. */
 export interface QueryClock {

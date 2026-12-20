@@ -261,7 +261,8 @@ export function useDictation({
           livePreview.stop();
         }
       } else {
-        const doTranscribe = transcribeClip ?? ((c: Blob) => api.voiceTranscribe(c));
+        const doTranscribe =
+          transcribeClip ?? ((c: Blob) => api.voiceTranscribe({ name: 'voice.wav', source: c }));
         ({ transcript } = await doTranscribe(clip));
       }
       const t = transcript.trim();
@@ -358,8 +359,10 @@ export function useDictation({
     const prefs = usePreferencesStore.getState().preferences;
     const mode = factory(
       {
-        transcribe: (c: Blob) => api.voiceTranscribe(c),
-        ...(prefs.dictationTurnDetection ? { turnCheck: (c: Blob) => api.voiceTurnCheck(c) } : {}),
+        transcribe: (c: Blob) => api.voiceTranscribe({ name: 'voice.wav', source: c }),
+        ...(prefs.dictationTurnDetection
+          ? { turnCheck: (c: Blob) => api.voiceTurnCheck({ name: 'turn.wav', source: c }) }
+          : {}),
         segmenter: dictationSpeechSettings(prefs),
         openPreview: (pcb: DictationPreviewCallbacks) =>
           (previewFactory ?? startDictationPreview)(chatId, pcb),

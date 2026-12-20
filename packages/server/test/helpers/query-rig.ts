@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { afterEach } from 'vitest';
 import type { Store } from '../../src/store.js';
-import type { ChatSummary } from '../../src/chat-summary.js';
+import type { ChatSummary } from '@patch/wire';
 import { Database } from '../../src/db/database.js';
 import { RecordStore } from '../../src/record-store.js';
 import { Roster } from '../../src/roster.js';

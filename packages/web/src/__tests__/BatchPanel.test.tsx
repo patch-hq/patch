@@ -4,8 +4,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import type { BatchRecord, BatchResponse } from '../api/rest.js';
-import { type ChatRow } from '@patch/client';
+import { type ChatRow, type BatchRecord, type BatchResponse } from '@patch/client';
 
 const startBatch = vi.fn<(checkIn: unknown) => Promise<BatchResponse>>();
 const removeBatchMember = vi.fn<(chatId: string) => Promise<BatchResponse>>();

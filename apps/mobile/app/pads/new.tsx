@@ -8,11 +8,12 @@
 // `chatId` and `app` params preselect the owner and the app ("Design a change
 // to Chat" from the chat menu).
 
+import type { PadLibrary } from '@patch/client';
 import React from 'react';
 import { Image, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import { ArrowLeft, Monitor, Plus, Smartphone } from 'lucide-react-native';
-import { api, type PadLibrary } from '../../src/api/rest';
+import { api } from '../../src/api/rest';
 import { apiUrl } from '../../src/config';
 import { useRosterRows } from '../../src/stores/rosterIndex';
 import { useGoBack } from '../../src/lib/goBack';

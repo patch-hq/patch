@@ -6,7 +6,7 @@ import {
   verdictOfFrame,
   type CredentialVerdict,
 } from '@patch/wire';
-import { connectionPlatform } from '../platform.js';
+import { connectionPlatform, credentialPlatform } from '../platform.js';
 import { SERVER_TOO_OLD } from './frames.js';
 
 /** What the server decided about this surface's credential, from a frame or from the close code, and what to do about it. */
@@ -60,7 +60,7 @@ export class Credentials {
 
   refused(reason: string): void {
     this.link.end();
-    connectionPlatform().credential.refused(reason, { neverLinked: false });
+    credentialPlatform().refused(reason, { neverLinked: false });
   }
 
   /** The credential ran out: renew it with the device key and dial again; the pairing stays. */
@@ -68,8 +68,8 @@ export class Credentials {
     this.link.reconnecting();
     if (this.renewing) return;
     this.renewing = true;
-    void connectionPlatform()
-      .credential.renew()
+    void credentialPlatform()
+      .renew()
       .then((outcome) => {
         if (this.link.isClosed()) return;
         if (outcome.kind === 'renewed') return this.link.redialNow();

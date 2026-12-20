@@ -36,7 +36,6 @@ import { ensureDictationReady } from './voiceReadiness';
 import { startMicCapture, stopMicCapture } from './voiceMic';
 import { startDictationPreview, type DictationPreview } from './dictationPreview';
 import { errorCopy } from '@patch/wire';
-import { untilAnswered } from '@patch/wire';
 
 let _recording: AudioRecorder | null = null;
 // Live-words leg (spec/07 § Live transcript): an audio session opened alongside
@@ -223,7 +222,10 @@ export async function endVoiceNote(send: boolean): Promise<void> {
 
   console.log(`[patch-voice] note uploading clip chatId=${chatId} uri=${uri}`);
   try {
-    const { transcript } = await untilAnswered(() => api.voiceNote(chatId, uri));
+    const { transcript } = await api.voiceNote(chatId, {
+      name: 'voice-note.m4a',
+      source: { uri, mimeType: 'audio/m4a' },
+    });
     console.log(`[patch-voice] note transcribed + turn submitted: "${transcript}"`);
     // Echo the transcribed turn into the chat timeline. The host streams back
     // ONLY the assistant reply — never a live echo of the user's own input — so

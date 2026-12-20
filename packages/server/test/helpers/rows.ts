@@ -1,4 +1,4 @@
-import type { ChatSummary } from '../../src/chat-summary.js';
+import type { ChatSummary } from '@patch/wire';
 
 export const message = (chatId: string, seq: number, content = `message ${seq}`) =>
   ({

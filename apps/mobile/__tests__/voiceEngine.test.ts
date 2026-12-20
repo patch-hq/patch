@@ -1,5 +1,6 @@
 // lib/voiceEngine.ts + the voice-config half of lib/preferences.ts.
 
+import type { SettingsResponse } from '@patch/client';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { DEFAULT_VOICE_AGENT, DEFAULT_VOICE_CONFIG, type VoiceConfig } from '@patch/wire/audio';
 
@@ -15,7 +16,6 @@ import {
   addressWordOrNull,
 } from '../src/lib/preferences';
 import { useSettingsStore } from '../src/stores/settingsStore';
-import type { SettingsResponse } from '../src/api/rest';
 
 const cfg = (over: Partial<VoiceConfig>): VoiceConfig => ({ ...DEFAULT_VOICE_CONFIG, ...over });
 

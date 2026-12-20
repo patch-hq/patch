@@ -2,7 +2,7 @@
 
 import type { ChatStateEvent } from '@patch/wire';
 import { lifecycleStamps } from './chat-row.js';
-import type { ChatSummary } from './chat-summary.js';
+import type { ChatSummary } from '@patch/wire';
 
 export interface EditTarget {
   open(chatId: string): Promise<ChatSummary | undefined>;

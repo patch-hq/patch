@@ -5,7 +5,7 @@
 // a write needs the server, not any particular host, and a refusal is the
 // server's own sentence.
 
-import type { AccountPreferences, SharedState } from '../../api/rest.js';
+import type { AccountPreferences, SharedState } from '@patch/client';
 import { errorCopy, isFailedVerb, type PromptOverridesPatch, problemsByPrompt } from '@patch/wire';
 import { usePreferencesStore } from '../../stores/preferencesStore.js';
 import { useUiStore } from '../../stores/uiStore.js';

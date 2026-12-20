@@ -266,8 +266,8 @@ function PlainFileEditor({
   async function exportAs(format: 'docx' | 'pdf' | 'md'): Promise<void> {
     setExporting(true);
     try {
-      const { blob, filename, warnings } = await api.exportDoc(chatId, path, format);
-      const url = URL.createObjectURL(blob);
+      const { bytes, filename, warnings } = await api.exportDoc(chatId, path, format);
+      const url = URL.createObjectURL(new Blob([bytes]));
       const a = document.createElement('a');
       a.href = url;
       a.download = filename;

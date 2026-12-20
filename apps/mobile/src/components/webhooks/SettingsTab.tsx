@@ -188,7 +188,7 @@ export function SettingsTab({
                 disabled={busy}
                 onPress={() =>
                   run(
-                    () => api.endPreviousWebhookSecret(address.id),
+                    () => api.endPreviousSecret(address.id),
                     () => undefined,
                   )
                 }
@@ -254,7 +254,7 @@ export function SettingsTab({
               disabled={busy}
               onPress={() =>
                 run(
-                  () => api.rotateWebhookSecret(address.id, keep),
+                  () => api.rotateSecret(address.id, keep),
                   () => {
                     setShown(true);
                     setRotating(false);

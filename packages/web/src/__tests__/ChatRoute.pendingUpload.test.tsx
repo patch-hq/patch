@@ -24,12 +24,17 @@ import { render, screen, fireEvent, waitFor, cleanup, act, within } from '@testi
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import type { WireEvent } from '@patch/wire';
 import { RoutedChat as ChatRoute } from './helpers/routedChat.js';
-import { observeDelivery, useChatStore, usePresenceStore } from '@patch/client';
+import {
+  observeDelivery,
+  useChatStore,
+  usePresenceStore,
+  type UploadedAttachment,
+} from '@patch/client';
 import { resetOutbox } from '../lib/outbox.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { setActiveWs } from '../api/ws.js';
 import * as imageResizeModule from '../lib/imageResize.js';
-import { api, type UploadedAttachment } from '../api/rest.js';
+import { api } from '../api/rest.js';
 import { toastText } from './helpers/errorTitle.js';
 
 type Ws = Parameters<typeof ChatRoute>[0]['ws'];

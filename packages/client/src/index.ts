@@ -24,3 +24,4 @@ export * from './events/tasks.js';
 export * from './events/browser.js';
 export * from './events/viewPosition.js';
 export * from './drafts/index.js';
+export * from './rest/index.js';

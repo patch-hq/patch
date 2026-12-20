@@ -38,10 +38,11 @@ import {
   useChatStore,
   usePresenceStore,
   useComposerDraftStore,
+  type SettingsResponse,
 } from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
 import { useSettingsStore } from '../src/stores/settingsStore';
-import { api, type SettingsResponse } from '../src/api/rest';
+import { api } from '../src/api/rest';
 import { useComposerAttachmentStore } from '../src/stores/composerAttachmentStore';
 import { captureSends } from './testUtils/outbox';
 import { __clearAllMmkv } from './stubs/mmkv';
@@ -375,7 +376,10 @@ describe('Composer — send while dictating', () => {
       findHost(r.root, byLabel('Retry transcription')).props['onPress']();
     });
     await flush();
-    expect(api.voiceTranscribe).toHaveBeenCalledWith('file:///c/dictation-1.wav');
+    expect(api.voiceTranscribe).toHaveBeenCalledWith({
+      name: 'dictation.wav',
+      source: { uri: 'file:///c/dictation-1.wav', mimeType: 'audio/wav' },
+    });
     expect(findHost(r.root, byType('TextInput')).props['value']).toContain('my question');
   });
 

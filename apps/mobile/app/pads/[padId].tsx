@@ -23,7 +23,7 @@ import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import { WebView } from 'react-native-webview';
 import { PINCH_ZOOM_JS } from '../../src/lib/pinchZoom';
 import { ArrowLeft, MessageSquare, Trash2 } from 'lucide-react-native';
-import { api, type PadView } from '../../src/api/rest';
+import { api } from '../../src/api/rest';
 import { apiUrl } from '../../src/config';
 import { isRelayed } from '../../src/lib/servedFile';
 import { useChatStore } from '@patch/client';
@@ -32,7 +32,7 @@ import { useGoBack } from '../../src/lib/goBack';
 import { QuickMessageBox } from '../../src/components/QuickMessageBox';
 import { padBadge, padLinkTarget } from '../../src/lib/pads';
 import { space, textMin, typography, useTheme } from '../../src/lib/theme';
-import { errorCopy } from '@patch/wire';
+import { errorCopy, type PadView } from '@patch/wire';
 
 export const PAD_POLL_MS = 5000;
 

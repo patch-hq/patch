@@ -2,8 +2,8 @@
 // store is a thin poll of GET /api/batch plus the purely-local sidebar-view
 // preference (`mode`).
 
+import type { BatchResponse } from '@patch/client';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import type { BatchResponse } from '../api/rest.js';
 
 const getBatch = vi.fn<() => Promise<BatchResponse>>();
 const startBatch = vi.fn<(checkIn: unknown) => Promise<BatchResponse>>();

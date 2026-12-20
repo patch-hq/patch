@@ -4,7 +4,7 @@ import type { AccountStateLookup } from '../../src/chat-status.js';
 import type { AwayHost } from '../../src/chat-status.js';
 import { LiveChatState, type ChatStateOptions } from '../../src/live-chat-state.js';
 import type { ChatState } from '../../src/chat-state.js';
-import type { ChatSummary } from '../../src/chat-summary.js';
+import type { ChatSummary } from '@patch/wire';
 import { observe } from './observe.js';
 import { testStore } from './store.js';
 

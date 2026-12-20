@@ -13,7 +13,7 @@ import { errorCopy, whenReached } from '@patch/wire';
 
 export async function refreshRoster(): Promise<void> {
   try {
-    const list = await whenReached(() => api.listChats());
+    const list = await whenReached(() => api.listChats({ snoozed: 'include' }));
     useChatStore.getState().hydrate(list.chats.map(toChatListRow));
   } catch (e) {
     useUiStore.getState().pushError(errorCopy.title('loadChatsFailed'), { detail: e as Error });

@@ -22,7 +22,7 @@ import { pushesToday, readLog, readTaskError } from '../../lib/handover';
 
 interface Me {
   account: { accountId: string; userPublicKey: string; createdAt: number };
-  surface: { surfaceId: string; surfaceKind: string; label: string; issuedAt: number };
+  surface?: { surfaceId: string; surfaceKind: string; label: string; issuedAt: number };
 }
 
 /** This surface's identity, seeded from the local credential (no network wait). */
@@ -153,7 +153,9 @@ export function AccountSection(): React.ReactElement {
       <ValueRow
         label="This device"
         testID="account-this-device"
-        value={me ? friendlyDeviceName(me.surface.surfaceKind, me.surface.label) : undefined}
+        value={
+          me?.surface ? friendlyDeviceName(me.surface.surfaceKind, me.surface.label) : undefined
+        }
         loading={loading}
       />
     </SettingsSection>

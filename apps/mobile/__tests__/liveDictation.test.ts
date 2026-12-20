@@ -311,7 +311,10 @@ describe('phone engine', () => {
     speak(400);
     speechOnEvent!({ type: 'partial', text: 'and' });
     await flush(60);
-    expect(voiceTranscribeMock).toHaveBeenCalledWith(expect.any(String), { engine: 'whisper' });
+    expect(voiceTranscribeMock).toHaveBeenCalledWith(
+      expect.objectContaining({ source: expect.anything() }),
+      { engine: 'whisper' },
+    );
     expect(onPartial).toHaveBeenLastCalledWith('Buy oat milk. and');
 
     voiceTranscribeMock.mockResolvedValueOnce({ ok: true, transcript: 'And bread.' });

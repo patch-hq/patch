@@ -1,0 +1,99 @@
+import { type RecentVoice, untilAnswered } from '@patch/wire';
+import type { AudioSessionRole } from '@patch/wire/audio';
+import { engineErrorOf, ndjsonLines } from '@patch/wire/direct-call-runtime';
+import { restPlatform, type UploadFile } from '../../platform.js';
+import { ApiError, request, requestResponse } from '../request.js';
+import { retryOnNetworkFailure } from '../retry.js';
+
+export const voiceApi = {
+  /** spec/16 § Who is speaking — a recorded sample's voiceprint, from the Manager's home host. */
+  voiceprint: (pcm: string) =>
+    request<{ voiceprint: number[]; seconds: number }>('/api/voice/voiceprint', {
+      method: 'POST',
+      body: { pcm },
+    }),
+  /** The voices the voice devices heard lately, for enrolment. */
+  recentVoices: () => request<{ recent: RecentVoice[] }>('/api/voice/recent-voices'),
+  /** A one-shot voice-session token bound to this surface and `chatId` (spec/07). */
+  voiceToken: (chatId: string, role: AudioSessionRole) =>
+    request<{ token: string; sessionId: string; audioUrl: string; expiresAt: number }>(
+      '/api/voice/token',
+      {
+        method: 'POST',
+        body: { chatId, role, surfaceKind: restPlatform().surfaceKind },
+      },
+    ),
+  /**
+   * A recorded voice note: the host transcribes the clip and the server sends `prefix` (text
+   * already typed into the composer) plus the transcript as the chat's next user turn. `text` is
+   * that turn as sent. Waits for the link rather than failing on the clock.
+   */
+  voiceNote: (
+    chatId: string,
+    audio: UploadFile,
+    prefix = '',
+  ): Promise<{ ok: true; transcript: string; text: string }> =>
+    untilAnswered(() =>
+      request('/api/voice/note', {
+        method: 'POST',
+        form: {
+          fields: { chatId, surfaceKind: restPlatform().surfaceKind, prefix },
+          parts: [{ field: 'audio', ...audio }],
+        },
+      }),
+    ),
+  /** Transcribe a clip without sending it as a turn: the text lands in the composer for the user to edit. Waits for the link. */
+  voiceTranscribe: (
+    audio: UploadFile,
+    opts: { engine?: 'whisper' } = {},
+  ): Promise<{ ok: true; transcript: string }> =>
+    untilAnswered(() =>
+      request('/api/voice/transcribe', {
+        method: 'POST',
+        form: {
+          fields: { surfaceKind: restPlatform().surfaceKind, ...opts },
+          parts: [{ field: 'audio', ...audio }],
+        },
+      }),
+    ),
+  /** Dictation mode asks whether the speaker has finished (spec/07 § Dictation mode). */
+  voiceTurnCheck: (audio: UploadFile): Promise<{ ok: true; probability: number }> =>
+    request('/api/voice/turn-check', {
+      method: 'POST',
+      form: { parts: [{ field: 'audio', ...audio }] },
+    }),
+  /** A direct call's cloud speech and turns (spec/07 § Direct calls); a refusal rejects as the engine's own error. */
+  voiceDirect: async <T>(path: string, body: object): Promise<T> => {
+    try {
+      return await request<T>(path, { method: 'POST', body });
+    } catch (e) {
+      throw (e instanceof ApiError && engineErrorOf(e.body)) || e;
+    }
+  },
+  /** The reply's audio as newline-delimited JSON lines, as they arrive. `signal` hangs up. */
+  voiceDirectStream: async function* (
+    path: string,
+    body: object,
+    signal: AbortSignal,
+  ): AsyncGenerator<unknown> {
+    const res = await requestResponse(path, { method: 'POST', body, signal, stream: true });
+    if (!res.body) throw new Error('this device cannot read a streamed answer');
+    yield* ndjsonLines(res.body);
+  },
+  /** A call command with no socket open (spec/15 § Incoming call): a decline sent from the background. */
+  callCommand: (req: { requestId: string; op: 'end'; callId: string }) =>
+    retryOnNetworkFailure(() =>
+      request<{ type: 'call.ack'; requestId: string }>('/api/calls/command', {
+        method: 'POST',
+        body: req,
+      }),
+    ),
+  /** Read aloud: the chat's host speaks `text` and the WAV clip comes back. */
+  ttsClip: async (chatId: string, text: string): Promise<ArrayBuffer> =>
+    (
+      await requestResponse(`/api/chats/${encodeURIComponent(chatId)}/tts`, {
+        method: 'POST',
+        body: { text },
+      })
+    ).arrayBuffer(),
+};

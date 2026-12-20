@@ -1,5 +1,6 @@
 // Settings → Voice calls → Voice-only app (spec/07 § Voice-only app → Setting it up).
 
+import type { LinkedDevice } from '@patch/client';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { Linking } from 'react-native';
@@ -19,7 +20,7 @@ import {
   actAsync,
   flush,
 } from './testUtils/render';
-import { api, type LinkedDevice } from '../src/api/rest';
+import { api } from '../src/api/rest';
 import { setRoute } from '../src/config';
 import { useSettingsStore } from '../src/stores/settingsStore';
 import { parseVoicePairLink } from '../src/lib/voiceLink';

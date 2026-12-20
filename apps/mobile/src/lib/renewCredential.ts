@@ -9,7 +9,7 @@ import {
   type CredentialKeeper,
   type RenewalOutcome,
 } from '@patch/wire';
-import { api, ApiError } from '../api/rest';
+import { api, ApiError } from '@patch/client';
 import { loadCredential, saveCredential } from './credential';
 import { getOrCreateDeviceKeypair, signWithDeviceKey } from './deviceKey';
 

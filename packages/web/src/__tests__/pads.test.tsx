@@ -1,12 +1,13 @@
 // spec/14 § Pads — the web half: the Pads page, a Pad card in the transcript, a
 // Pad open in a tab, New Pad, and the screen capture.
 
+import type { PadView } from '@patch/wire';
 import { focusChat } from './helpers/focusChat.js';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { api, type PadView } from '../api/rest.js';
+import { api } from '../api/rest.js';
 import { useChatStore } from '@patch/client';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { findTab } from '../model/select.js';
@@ -177,7 +178,7 @@ describe('PadPane', () => {
         '*',
       ),
     );
-    expect(tx).toHaveBeenCalledWith(clip);
+    expect(tx).toHaveBeenCalledWith({ name: 'voice.wav', source: clip });
   });
   it('tells the frame when dictation fails, instead of leaving the mic spinning', async () => {
     vi.spyOn(api, 'getPad').mockResolvedValue(pad());

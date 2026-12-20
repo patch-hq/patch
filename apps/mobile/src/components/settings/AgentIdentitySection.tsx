@@ -1,7 +1,8 @@
+import type { AccountPreferences, WebBotAuthStatus } from '@patch/client';
 import React from 'react';
 import { Alert, Linking } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
-import { api, type AccountPreferences, type WebBotAuthStatus } from '../../api/rest';
+import { api } from '../../api/rest';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { SettingsSection } from '../SettingsSection';
 import { Field, Muted, RowValue, SettingsButton, ToggleRow, WithSettings } from './ui';

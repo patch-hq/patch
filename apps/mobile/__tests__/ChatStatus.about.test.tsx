@@ -16,12 +16,11 @@ import {
   actAsync,
   flush,
 } from './testUtils/render';
-import { useChatStore, usePresenceStore } from '@patch/client';
+import { useChatStore, usePresenceStore, type SettingsResponse } from '@patch/client';
 import { useSettingsStore } from '../src/stores/settingsStore';
 import { useUiStore } from '../src/stores/uiStore';
 import { routerMock } from './stubs/expo-router';
 import { openRow, openSheet } from './testUtils/status';
-import type { SettingsResponse } from '../src/api/rest';
 import { toastText } from './helpers/errorTitle';
 
 const apiMocks = vi.hoisted(() => ({

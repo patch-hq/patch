@@ -31,14 +31,14 @@ vi.mock('../src/api/rest', () => ({
     skills: vi.fn().mockResolvedValue({ skills: [] }),
     uploadAttachment: vi
       .fn()
-      .mockImplementation((chatId: string, f: { name: string; mimeType: string }) =>
+      .mockImplementation((chatId: string, f: { name: string; source: { mimeType: string } }) =>
         Promise.resolve({
           ok: true,
           ref: {
             id: `id-${f.name}`,
             name: f.name,
-            mimeType: f.mimeType,
-            kind: f.mimeType.startsWith('image/') ? 'image' : 'file',
+            mimeType: f.source.mimeType,
+            kind: f.source.mimeType.startsWith('image/') ? 'image' : 'file',
             url: `/api/chats/${chatId}/attachment/id-${f.name}`,
           },
         }),

@@ -30,10 +30,10 @@ function concat(parts: Uint8Array[]): Uint8Array {
   return out;
 }
 
-/** `fields` as text parts, then `file` read off the device as the file part. */
+/** `fields` as text parts, then each file read off the device as a file part. */
 export async function multipartBody(
   fields: Record<string, string>,
-  file: MultipartFile,
+  ...files: MultipartFile[]
 ): Promise<{ body: Uint8Array; contentType: string }> {
   const boundary = `----patch${Math.random().toString(36).slice(2)}${Date.now().toString(36)}`;
   const text = new TextEncoder();
@@ -45,14 +45,17 @@ export async function multipartBody(
       text.encode('\r\n'),
     );
   }
-  parts.push(
-    text.encode(
-      `--${boundary}\r\n` +
-        `Content-Disposition: form-data; name="${quote(file.field)}"; filename="${quote(file.name)}"\r\n` +
-        `Content-Type: ${file.mimeType}\r\n\r\n`,
-    ),
-    await readFileBytes(file.uri),
-    text.encode(`\r\n--${boundary}--\r\n`),
-  );
+  for (const file of files) {
+    parts.push(
+      text.encode(
+        `--${boundary}\r\n` +
+          `Content-Disposition: form-data; name="${quote(file.field)}"; filename="${quote(file.name)}"\r\n` +
+          `Content-Type: ${file.mimeType}\r\n\r\n`,
+      ),
+      await readFileBytes(file.uri),
+      text.encode('\r\n'),
+    );
+  }
+  parts.push(text.encode(`--${boundary}--\r\n`));
   return { body: concat(parts), contentType: `multipart/form-data; boundary=${boundary}` };
 }

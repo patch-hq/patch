@@ -8,7 +8,7 @@ import {
   signalLinkBack,
   type WireEvent,
 } from '@patch/wire';
-import { connectionPlatform } from '../platform.js';
+import { connectionPlatform, credentialPlatform } from '../platform.js';
 import { Batcher } from './batch.js';
 import { Credentials } from './credentials.js';
 import { Feed, type FollowSource } from './feed.js';
@@ -308,10 +308,10 @@ export class Connection {
 
   private dial(): void {
     const platform = connectionPlatform();
-    const credential = platform.credential.load();
+    const credential = credentialPlatform().load();
     if (credential === null) {
       this.end();
-      platform.credential.refused('this device is not linked yet', { neverLinked: true });
+      credentialPlatform().refused('this device is not linked yet', { neverLinked: true });
       return;
     }
     // Once connected and dropped the surface stays reconnecting/offline through the redials.
@@ -426,7 +426,7 @@ export class Connection {
     this.serverVersion = ok.serverVersion;
     this.redial.greeted();
     signalLinkBack();
-    platform.credential
+    credentialPlatform()
       .ensureDeviceKey(ok.protocol)
       .catch((error: unknown) =>
         console.error('[patch] could not register this device key:', (error as Error).message),

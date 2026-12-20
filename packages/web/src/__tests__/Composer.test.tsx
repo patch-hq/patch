@@ -958,8 +958,8 @@ describe('Composer', () => {
           ref: {
             id,
             name: file.name,
-            mimeType: file.type || 'application/octet-stream',
-            kind: file.type.startsWith('image/') ? 'image' : 'file',
+            mimeType: (file.source as File).type || 'application/octet-stream',
+            kind: (file.source as File).type.startsWith('image/') ? 'image' : 'file',
             url: `/api/chats/${chatId}/attachment/${id}`,
           },
         };
@@ -972,8 +972,8 @@ describe('Composer', () => {
           ref: {
             id,
             name: file.name,
-            mimeType: file.type || 'application/octet-stream',
-            kind: file.type.startsWith('image/') ? 'image' : 'file',
+            mimeType: (file.source as File).type || 'application/octet-stream',
+            kind: (file.source as File).type.startsWith('image/') ? 'image' : 'file',
             url: `/api/new-chat-drafts/${draftId}/attachment/${id}`,
           },
         };
@@ -1263,7 +1263,12 @@ describe('Composer', () => {
       render(<Composer chatId="c1" hostId="d1" onSend={onSend} />);
       const file = new File(['bytes'], 'photo.png', { type: 'image/png' });
       fireEvent.change(screen.getByTestId('composer-file-input'), { target: { files: [file] } });
-      await waitFor(() => expect(api.uploadAttachment).toHaveBeenCalledWith('c1', file, undefined));
+      await waitFor(() =>
+        expect(api.uploadAttachment).toHaveBeenCalledWith('c1', {
+          name: 'photo.png',
+          source: file,
+        }),
+      );
       await waitFor(() =>
         expect(screen.getByTestId('composer-attachment').className).not.toContain('uploading'),
       );
@@ -2371,7 +2376,7 @@ describe('Composer', () => {
       await waitFor(() => expect(startSpy).toHaveBeenCalled());
       fireEvent.mouseDown(mic);
       await waitFor(() => expect(input().value).toBe('default path'));
-      expect(apiSpy).toHaveBeenCalledWith(expect.any(Blob));
+      expect(apiSpy).toHaveBeenCalledWith({ name: 'voice.wav', source: expect.any(Blob) });
       startSpy.mockRestore();
       apiSpy.mockRestore();
     });

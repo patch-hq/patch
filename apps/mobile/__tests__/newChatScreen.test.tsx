@@ -918,9 +918,8 @@ describe('NewChat — the first send creates the chat', () => {
       ]);
     await flush();
     expect(api.uploadNewChatDraftAttachment).toHaveBeenCalledWith(draftId, {
-      uri: 'file:///c/doc.pdf',
       name: 'doc.pdf',
-      mimeType: 'application/pdf',
+      source: { uri: 'file:///c/doc.pdf', mimeType: 'application/pdf' },
     });
     expect(useComposerAttachmentStore.getState().byKey[draftId]?.[0]?.status).toBe('uploaded');
     api.promoteNewChatDraftAttachments.mockResolvedValue({

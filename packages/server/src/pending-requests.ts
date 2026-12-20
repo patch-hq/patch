@@ -2,7 +2,7 @@
 // a chat's open requests uses (surfaces' history, `patch_peek`, `patch_history`).
 
 import type { WireEvent } from '@patch/wire';
-import type { ChatSummary } from './chat-summary.js';
+import type { ChatSummary } from '@patch/wire';
 import { QUESTION_TOOL } from './record-rows.js';
 import type { RecordStore } from './record-store.js';
 

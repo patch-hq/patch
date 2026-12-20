@@ -7,9 +7,10 @@
 // check in and already suppresses the per-chat doorbell for a member
 // (spec/09 § Chat completion). This store only shows what the server says.
 
+import type { BatchCheckInChoice, BatchRecord, BatchResponse } from '@patch/client';
 import { create } from 'zustand';
 import { useExperimental } from './preferencesStore.js';
-import { api, type BatchCheckInChoice, type BatchRecord, type BatchResponse } from '../api/rest.js';
+import { api } from '../api/rest.js';
 
 /** `batch` is the start picker the view dropdown opens; a running batch needs no mode (see `useBatchView`). */
 export type BatchMode = 'regular' | 'batch';

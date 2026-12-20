@@ -2,8 +2,7 @@
 // route. A Pad card is a `chat.artifact` whose url is the Pad's own route
 // (`/pads/<id>`); it opens the Pad screen, never the artifact viewer.
 
-import type { PadView } from '../api/rest';
-import { count } from '@patch/wire';
+import { count, type PadView } from '@patch/wire';
 
 const PAD_URL = /^\/pads\/([^/?#]+)$/;
 

@@ -32,7 +32,7 @@ describe('Composer — ⏎ pressed twice quickly', () => {
       ref: {
         id: 'srv-1',
         name: file.name,
-        mimeType: file.type,
+        mimeType: (file.source as File).type,
         kind: 'image',
         url: `/api/chats/${chatId}/attachment/srv-1`,
       },

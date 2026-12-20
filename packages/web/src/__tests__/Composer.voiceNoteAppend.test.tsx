@@ -68,11 +68,13 @@ describe('voice note — the typed message is appended to, never erased', () => 
     };
     __setRecorderFactoryForTests(async () => rec as unknown as VoiceRecording);
     // The server joins prefix + transcript and returns the turn it injected.
-    voiceNote = vi.spyOn(api, 'voiceNote').mockImplementation(async (_chatId, _clip, prefix) => {
-      const transcript = 'buy oat milk';
-      const text = [prefix.trim(), transcript].filter((p) => p.length > 0).join(' ');
-      return { ok: true as const, transcript, text };
-    });
+    voiceNote = vi
+      .spyOn(api, 'voiceNote')
+      .mockImplementation(async (_chatId, _clip, prefix = '') => {
+        const transcript = 'buy oat milk';
+        const text = [prefix.trim(), transcript].filter((p) => p.length > 0).join(' ');
+        return { ok: true as const, transcript, text };
+      });
   });
   afterEach(() => {
     __setRecorderFactoryForTests(null);
@@ -91,7 +93,11 @@ describe('voice note — the typed message is appended to, never erased', () => 
     await startVoiceNote('c1', 'toggle', 'remind me to');
     await sendVoiceNote();
 
-    expect(voiceNote).toHaveBeenCalledWith('c1', clip, 'remind me to');
+    expect(voiceNote).toHaveBeenCalledWith(
+      'c1',
+      { name: 'voice-note.wav', source: clip },
+      'remind me to',
+    );
 
     // ONE bubble, carrying the joined turn — not the bare transcript, and not
     // two separate messages.
@@ -105,7 +111,7 @@ describe('voice note — the typed message is appended to, never erased', () => 
   it('a note started with nothing typed still sends just the transcript', async () => {
     await startVoiceNote('c1', 'toggle');
     await sendVoiceNote();
-    expect(voiceNote).toHaveBeenCalledWith('c1', clip, '');
+    expect(voiceNote).toHaveBeenCalledWith('c1', { name: 'voice-note.wav', source: clip }, '');
     const userTurns = (useChatStore.getState().timelines['c1'] ?? []).filter(
       (e) => e.role === 'user',
     );

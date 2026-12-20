@@ -58,7 +58,7 @@ export async function startDictation(chatId: string, hooks: DictationHooks): Pro
       try {
         const clip = await rec.stop();
         if (streaming) return (await preview.finish()).trim();
-        return (await api.voiceTranscribe(clip)).transcript.trim();
+        return (await api.voiceTranscribe({ name: 'voice.wav', source: clip })).transcript.trim();
       } finally {
         preview.stop();
       }

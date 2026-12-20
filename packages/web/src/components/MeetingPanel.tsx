@@ -73,14 +73,13 @@ import { writeupBodyHtml, writeupFromBody, writeupText } from '../lib/meetingWri
 import { isMeetingShown, useMeetingStore, type MeetingView } from '../stores/meetingStore.js';
 import { parseMeetingNotes, type MeetingNote } from '../lib/meetingNotes.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
-import type { AccountPreferences } from '../api/rest.js';
 import { patchShared } from '../routes/settings/sharedWrite.js';
 import { MeetingModelRows, MeetingTimingRows } from '../routes/settings/MeetingRows.js';
 import { Group, Pills, Row } from '../routes/settings/ui.js';
 import { Toggle } from './Toggle.js';
 import type { ReactNode } from 'react';
 import type { MeetingEngine } from '@patch/wire/audio';
-import { useChatStore, usePresenceStore } from '@patch/client';
+import { useChatStore, usePresenceStore, type AccountPreferences } from '@patch/client';
 
 const DECISION = /^Decision:\s*/;
 

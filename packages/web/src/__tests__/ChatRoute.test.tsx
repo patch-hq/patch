@@ -8,7 +8,7 @@ import { render, screen, fireEvent, waitFor, cleanup, act } from '@testing-libra
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { RoutedChat as ChatRoute } from './helpers/routedChat.js';
-import { api, ApiError, type ChatSummaryRow } from '../api/rest.js';
+import { api, ApiError } from '../api/rest.js';
 import * as copyImage from '../lib/copyImage.js';
 import { useUiStore } from '../stores/uiStore.js';
 import {
@@ -25,7 +25,12 @@ import {
 import { resetOutbox, sendMessage } from '../lib/outbox.js';
 import { usePreferencesStore, DEFAULT_PREFERENCES } from '../stores/preferencesStore.js';
 import { setActiveWs } from '../api/ws.js';
-import { SPECIAL_THREAD_IDS, type ChatStatusInfo, type WireEvent } from '@patch/wire';
+import {
+  SPECIAL_THREAD_IDS,
+  type ChatStatusInfo,
+  type WireEvent,
+  type ChatSummaryRow,
+} from '@patch/wire';
 import { toastText } from './helpers/errorTitle.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { findTab } from '../model/select.js';

@@ -7,7 +7,7 @@ import pino from 'pino';
 import { openStore } from './records/fixture.js';
 import type { WireEvent } from '@patch/wire';
 import { chatHistory, peekChat, stripBinaryPayloads } from '../src/agent-reads.js';
-import type { ChatSummary } from '../src/chat-summary.js';
+import type { ChatSummary } from '@patch/wire';
 import { registerCrossHostBridge } from '../src/cross-host.js';
 import type { HostLink } from '../src/host-link.js';
 import type { Registry } from '../src/registry.js';

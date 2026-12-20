@@ -2,11 +2,10 @@
 // response, and helpers that put hosts into the presence store exactly as the
 // wire does (`host.host`, `host.account`).
 
-import { usePresenceStore } from '@patch/client';
+import { usePresenceStore, type SettingsResponse } from '@patch/client';
 import { act, type ReactTestInstance } from 'react-test-renderer';
 import type { HostAccountSummary, HostInfoEvent } from '@patch/wire';
 import { CLAUDE_BACKEND_ID, DEFAULT_SHARED_SETTINGS, ProviderKeyId } from '@patch/wire';
-import type { SettingsResponse } from '../../src/api/rest';
 import type { PhoneDictationEngine } from '@patch/wire/audio';
 import { useSettingsStore } from '../../src/stores/settingsStore';
 import { EXPERIMENTAL_ON } from './experimentalOn';

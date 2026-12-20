@@ -649,9 +649,8 @@ describe('Composer — upload-on-send', () => {
       await flush();
     });
     expect(uploadAttachmentSpy).toHaveBeenCalledWith('c1', {
-      uri: 'file:///doc.pdf',
       name: 'doc.pdf',
-      mimeType: 'application/pdf',
+      source: { uri: 'file:///doc.pdf', mimeType: 'application/pdf' },
     });
     expect(submitSpy).toHaveBeenCalledTimes(1);
   });

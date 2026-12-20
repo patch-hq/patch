@@ -103,7 +103,7 @@ export function RequestsTab({ address }: { address: string }): React.ReactElemen
   React.useEffect(() => {
     let live = true;
     void api
-      .webhookRequests(address, { limit: PAGE, ...(filter ? { filter } : {}) })
+      .webhookRequests({ address }, { limit: PAGE, ...(filter ? { filter } : {}) })
       .then((p) => {
         if (!live) return;
         setRequests(p.requests);
@@ -126,7 +126,7 @@ export function RequestsTab({ address }: { address: string }): React.ReactElemen
     }
     let live = true;
     void api
-      .webhookRequests(address, { limit: 1 })
+      .webhookRequests({ address }, { limit: 1 })
       .then((p) => {
         if (live) setAll(p.total);
       })
@@ -141,7 +141,7 @@ export function RequestsTab({ address }: { address: string }): React.ReactElemen
   const more = (): void => {
     if (next === undefined) return;
     void api
-      .webhookRequests(address, { limit: PAGE, cursor: next, ...(filter ? { filter } : {}) })
+      .webhookRequests({ address }, { limit: PAGE, cursor: next, ...(filter ? { filter } : {}) })
       .then((p) => {
         setRequests((r) => [...(r ?? []), ...p.requests]);
         setNext(p.nextCursor);

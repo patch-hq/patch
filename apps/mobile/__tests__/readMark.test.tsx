@@ -10,7 +10,7 @@ import { useMarkOpenChatRead } from '../src/lib/readMark';
 const marked = vi.hoisted(() => [] as string[][]);
 vi.mock('../src/api/rest', () => ({
   api: {
-    markChatsRead: (ids: string[]) => {
+    readChats: (ids: string[]) => {
       marked.push(ids);
       return Promise.resolve({});
     },

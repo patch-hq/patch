@@ -4,7 +4,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { GoalSetInput, parseDelayMs, ReminderEvery, TodoItem, type WireEvent } from '@patch/wire';
-import type { ChatSummary } from '../chat-summary.js';
+import type { ChatSummary } from '@patch/wire';
 import { authed } from '../http/authed.js';
 import { knownChat } from './shared.js';
 import type { ChatRoutesDeps } from './index.js';

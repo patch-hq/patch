@@ -4,7 +4,7 @@
 // Bedrock account. A Bedrock account is an AWS profile on one host, so this is
 // the one place on the page that names a host.
 
-import { usePresenceStore, hostNameOf } from '@patch/client';
+import { usePresenceStore, hostNameOf, type BedrockAccountFields } from '@patch/client';
 import React from 'react';
 import { Pressable, Text, View } from 'react-native';
 import {
@@ -13,7 +13,7 @@ import {
   type AwsProfileInfo,
   type ClaudeBedrock,
 } from '@patch/wire';
-import { api, type BedrockAccountFields } from '../../api/rest';
+import { api } from '../../api/rest';
 import {
   bedrockResets,
   bedrockSpend,
@@ -277,7 +277,7 @@ export function BedrockForm({
           }),
         )
       : writeShared('Add account', () =>
-          api.addBedrockAccount({ ...fields, label: label.trim(), auto }),
+          api.addAccount('claude-code', { bedrock: { ...fields, label: label.trim(), auto } }),
         );
     void write.then((ok) => {
       setSaving(false);

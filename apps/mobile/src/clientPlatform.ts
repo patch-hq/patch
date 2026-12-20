@@ -3,6 +3,7 @@ import { refreshArtifactViewer } from './stores/artifactViewerStore';
 import { apiUrl } from './config';
 import { phoneChatPersistence } from './lib/chatPersistence';
 import { store } from './lib/credential';
+import { mobileCredentialPlatform, mobileRestPlatform } from './lib/restPlatform';
 import { migrateLegacyNewChatDraft } from './lib/legacyDrafts';
 import { useActiveChatStore } from './stores/activeChatStore';
 import { useUiStore } from './stores/uiStore';
@@ -30,6 +31,8 @@ configureClient({
     ok: (message) => useUiStore.getState().pushOk(message),
   },
   serverUrl: apiUrl,
+  credential: mobileCredentialPlatform,
+  rest: mobileRestPlatform,
   chats: {
     persistence: phoneChatPersistence,
     isShown: (chatId) => useActiveChatStore.getState().activeChatId === chatId,

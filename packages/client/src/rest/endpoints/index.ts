@@ -1,0 +1,38 @@
+import { accountsApi } from './accounts.js';
+import { attachmentsApi } from './attachments.js';
+import { authApi } from './auth.js';
+import { chatContentApi } from './chatContent.js';
+import { chatsApi } from './chats.js';
+import { glanceApi } from './glance.js';
+import { hostsApi } from './hosts.js';
+import { jobsApi } from './jobs.js';
+import { padsApi } from './pads.js';
+import { settingsApi } from './settings.js';
+import { voiceApi } from './voice.js';
+
+export const api = {
+  ...accountsApi,
+  ...attachmentsApi,
+  ...authApi,
+  ...chatContentApi,
+  ...chatsApi,
+  ...glanceApi,
+  ...hostsApi,
+  ...jobsApi,
+  ...padsApi,
+  ...settingsApi,
+  ...voiceApi,
+};
+
+export type * from './accounts.js';
+export type * from './attachments.js';
+export type * from './auth.js';
+export type * from './chatContent.js';
+export type * from './chats.js';
+export type * from './glance.js';
+export type * from './hosts.js';
+export type * from './jobs.js';
+export type * from './pads.js';
+export type * from './settings.js';
+export type * from './types.js';
+export type * from './voice.js';
