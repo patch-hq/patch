@@ -150,7 +150,7 @@ describe('direct call', () => {
   it('nothing picked yet is an error that stays, with a Voice settings action, and starts nothing', async () => {
     usePreferencesStore.setState({ preferences: { ...DEFAULT_SHARED_SETTINGS } });
     const pushError = vi.spyOn(useUiStore.getState(), 'pushError');
-    useLayoutStore.getState()._reset();
+    useLayoutStore.setState(useLayoutStore.getInitialState(), true);
     await start('c1');
     expect(useVoiceStore.getState().call).toBeNull();
     expect(pushError).toHaveBeenCalledWith(expect.objectContaining({ text: 'Can’t call direct' }), {

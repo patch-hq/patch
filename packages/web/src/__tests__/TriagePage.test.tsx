@@ -83,7 +83,7 @@ async function reply(card: HTMLElement, text: string): Promise<void> {
 
 beforeEach(() => {
   localStorage.clear();
-  useLayoutStore.getState()._reset();
+  useLayoutStore.setState(useLayoutStore.getInitialState(), true);
   resetTriageSession();
   usePreferencesStore.setState({
     preferences: { ...DEFAULT_SHARED_SETTINGS, experimentalTriage: true },

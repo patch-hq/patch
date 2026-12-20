@@ -74,7 +74,7 @@ describe('ChatRoute — Skill tool call', () => {
     useChatStore.getState()._reset();
     useChatStore.getState().show('c1');
     useUiStore.getState().clearToasts();
-    useLayoutStore.getState()._reset();
+    useLayoutStore.setState(useLayoutStore.getInitialState(), true);
     usePresenceStore.getState().setConnection('connected');
     usePresenceStore.getState().setHostOnline('d1', true);
     setActiveWs(null);

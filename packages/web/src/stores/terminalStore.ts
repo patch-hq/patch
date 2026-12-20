@@ -111,7 +111,6 @@ interface TerminalState {
   takePending(chatId: string): TerminalPending | null;
   /** Feed a host → surface terminal frame in. Unknown sessions are ignored. */
   ingest(event: WireEvent): void;
-  _reset(): void;
 }
 
 function appendChunk(session: TerminalSession, chunk: TerminalChunk): TerminalSession {
@@ -279,6 +278,4 @@ export const useTerminalStore = create<TerminalState>((set, get) => ({
       return { sessions: { ...s.sessions, [chatId]: next } };
     });
   },
-
-  _reset: () => set({ sessions: {}, bySessionId: {}, pending: {} }),
 }));

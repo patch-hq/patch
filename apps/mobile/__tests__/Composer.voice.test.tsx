@@ -124,7 +124,7 @@ beforeEach(() => {
   // file — without this each test starts holding the previous one's draft.
   __clearAllMmkv();
   useComposerDraftStore.getState()._reset();
-  useDictationSessionStore.getState()._reset();
+  useDictationSessionStore.setState(useDictationSessionStore.getInitialState(), true);
   usePresenceStore.setState({
     connection: 'connected',
     hostOnline: true,

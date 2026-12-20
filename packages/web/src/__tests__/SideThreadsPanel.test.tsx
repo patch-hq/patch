@@ -56,7 +56,7 @@ function seedBranches(chatId: string, extra: Array<Record<string, unknown>> = []
 }
 
 beforeEach(() => {
-  useLayoutStore.getState()._reset();
+  useLayoutStore.setState(useLayoutStore.getInitialState(), true);
   useChatStore.getState()._reset();
   useSideThreadsStore.setState({
     panelChatId: null,

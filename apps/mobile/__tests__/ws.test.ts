@@ -861,7 +861,7 @@ describe('message dispatch', () => {
   // own store, unbatched, not through the chat fold.
   it('patch.terminal.* frames land in the terminal store at once', () => {
     const sock = open();
-    useTerminalStore.getState()._reset();
+    useTerminalStore.setState(useTerminalStore.getInitialState(), true);
     useTerminalStore.getState().start('t1', 'd1', '/srv');
     sock.emitMessage(
       JSON.stringify({ type: 'patch.terminal.ready', sessionId: 't1', cwd: '/srv', pty: true }),

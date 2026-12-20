@@ -92,7 +92,7 @@ describe('Sidebar — Tasks grouping', () => {
       useNewChatDraftStore.getState().remove(id);
     sent.length = 0;
     useChatStore.getState()._reset();
-    useLayoutStore.getState()._reset();
+    useLayoutStore.setState(useLayoutStore.getInitialState(), true);
     useTasksStore.getState()._reset();
     usePresenceStore.getState().setConnection('connected');
     useUiStore.setState({ collapsedFolders: [], errors: [] });

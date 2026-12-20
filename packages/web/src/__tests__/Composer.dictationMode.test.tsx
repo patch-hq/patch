@@ -21,7 +21,7 @@ describe('composer dictation mode', () => {
   let ready: Promise<void>;
 
   beforeEach(() => {
-    useLayoutStore.getState()._reset();
+    useLayoutStore.setState(useLayoutStore.getInitialState(), true);
     usePresenceStore.getState().setConnection('connected');
     usePresenceStore.getState().setHostOnline('d1', true);
     reportAccount('d1', true);

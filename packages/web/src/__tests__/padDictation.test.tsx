@@ -57,7 +57,7 @@ describe('a Pad dictation', () => {
   let partial: (t: string) => void;
 
   beforeEach(() => {
-    useDictationSessionStore.getState()._reset();
+    useDictationSessionStore.setState(useDictationSessionStore.getInitialState(), true);
     useUiStore.setState({ errors: [] });
     usePadsStore.setState({ pads: null, error: null });
     vi.spyOn(api, 'getPad').mockResolvedValue(pad());

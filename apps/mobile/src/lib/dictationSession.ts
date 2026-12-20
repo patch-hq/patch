@@ -64,13 +64,11 @@ interface State {
   /** How many composers are on screen for each key. */
   shown: Record<string, number>;
   /** Test seam. */
-  _reset(): void;
 }
 
 export const useDictationSessionStore = create<State>((set) => ({
   session: null,
   shown: {},
-  _reset: () => set({ session: null, shown: {} }),
 }));
 
 const store = useDictationSessionStore;

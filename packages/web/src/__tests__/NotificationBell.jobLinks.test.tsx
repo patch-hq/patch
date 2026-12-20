@@ -62,7 +62,7 @@ describe('NotificationBell job-failure entries', () => {
         <NotificationBell />
       </MemoryRouter>,
     );
-    useLayoutStore.getState()._reset();
+    useLayoutStore.setState(useLayoutStore.getInitialState(), true);
     fireEvent.click(screen.getByTestId('notif-bell'));
     expect(screen.queryByTestId('notif-run-n2')).toBeNull();
     expect(screen.getByTestId('notif-job-n2').getAttribute('href')).toBe('/app/jobs/j_2/runs');

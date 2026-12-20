@@ -61,7 +61,7 @@ const setShared = (claude: string[], codex: string[]): void =>
 
 const sent: WireEvent[] = [];
 const renderBanner = (model = 'claude-opus-5'): void => {
-  useLayoutStore.getState()._reset();
+  useLayoutStore.setState(useLayoutStore.getInitialState(), true);
   openRef(chat('c1'));
   render(
     <MemoryRouter initialEntries={['/chats/c1']}>

@@ -89,7 +89,7 @@ function setRunning(running: boolean): void {
 
 describe('Composer', () => {
   beforeEach(() => {
-    useLayoutStore.getState()._reset();
+    useLayoutStore.setState(useLayoutStore.getInitialState(), true);
     useChatStore.setState({ chats: {} });
     clearSharedAccounts();
     usePresenceStore.getState().setConnection('connected');

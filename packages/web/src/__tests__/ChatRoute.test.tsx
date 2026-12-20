@@ -1984,7 +1984,7 @@ describe('ChatRoute regression', () => {
 
   it('carries the per-chat Tools panel OFF set onto the chat.input (patch/todo — turn tools off)', async () => {
     const send = vi.fn();
-    useToolsStore.getState()._reset();
+    useToolsStore.setState({ disabledByChat: {} });
     useToolsStore.getState().toggle('c-tools-send', 'Bash');
     seedChat('c-tools-send', []);
     renderChatSending('c-tools-send', { send, requestHistory() {} } as unknown as Parameters<
@@ -1998,12 +1998,12 @@ describe('ChatRoute regression', () => {
         expect.objectContaining({ type: 'chat.input', disabledTools: ['Bash'] }),
       ),
     );
-    useToolsStore.getState()._reset();
+    useToolsStore.setState({ disabledByChat: {} });
   });
 
   it('sends no disabledTools when every tool is on (default)', async () => {
     const send = vi.fn();
-    useToolsStore.getState()._reset();
+    useToolsStore.setState({ disabledByChat: {} });
     seedChat('c-tools-none', []);
     renderChatSending('c-tools-none', { send, requestHistory() {} } as unknown as Parameters<
       typeof ChatRoute

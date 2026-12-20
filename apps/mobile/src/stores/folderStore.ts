@@ -31,7 +31,6 @@ interface FolderState {
   setAllFolders(entries: HostFolders[]): void;
   /** Every folder on one host, roots first then recents — the picker's group. */
   foldersFor(hostId: string): string[];
-  _reset(): void;
 }
 
 export const useFolderStore = create<FolderState>((set, get) => ({
@@ -58,8 +57,5 @@ export const useFolderStore = create<FolderState>((set, get) => ({
   foldersFor(hostId) {
     const h = get().byHost[hostId];
     return h ? [...h.roots, ...h.recent] : [];
-  },
-  _reset() {
-    set({ byHost: {} });
   },
 }));

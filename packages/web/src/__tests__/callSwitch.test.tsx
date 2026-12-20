@@ -29,7 +29,7 @@ describe('the switch notice on the call bar', () => {
   beforeEach(() => {
     clearCalls();
     chats();
-    useLayoutStore.getState()._reset();
+    useLayoutStore.setState(useLayoutStore.getInitialState(), true);
   });
   afterEach(() => {
     cleanup();
@@ -78,7 +78,7 @@ describe('following a call to the chat it moved to', () => {
   beforeEach(() => {
     clearCalls();
     chats();
-    useLayoutStore.getState()._reset();
+    useLayoutStore.setState(useLayoutStore.getInitialState(), true);
     useComposerDraftStore.setState({ drafts: {} });
     stop = startCallSwitchFollow();
   });

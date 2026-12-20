@@ -55,7 +55,7 @@ describe('call bar', () => {
   beforeEach(() => {
     clearCalls();
     useChatStore.setState({ chats: {} });
-    useLayoutStore.getState()._reset();
+    useLayoutStore.setState(useLayoutStore.getInitialState(), true);
     usePreferencesStore.setState({ preferences: DEFAULT_SHARED_SETTINGS });
   });
   afterEach(() => {
@@ -224,7 +224,7 @@ describe('call bar', () => {
     act(() => openRef({ kind: 'chat', chatId: 'other' }));
     render(<VoiceBar />);
     expect(screen.getByTestId('voice-bar-chat').tagName).toBe('BUTTON');
-    act(() => useLayoutStore.getState()._reset());
+    act(() => useLayoutStore.setState(useLayoutStore.getInitialState(), true));
     expect(screen.getByTestId('voice-bar-chat').tagName).toBe('BUTTON');
   });
 

@@ -47,7 +47,7 @@ describe('TerminalPanel', () => {
     usePresenceStore
       .getState()
       .setHosts([{ hostId: 'd1', online: true, lastSeenAt: null, host: null, accounts: [] }]);
-    useTerminalStore.getState()._reset();
+    useTerminalStore.setState(useTerminalStore.getInitialState(), true);
   });
 
   it('mounting starts a session in the chat folder', async () => {
@@ -267,7 +267,7 @@ describe('TerminalPanel — queued work', () => {
     usePresenceStore
       .getState()
       .setHosts([{ hostId: 'd1', online: true, lastSeenAt: null, host: null, accounts: [] }]);
-    useTerminalStore.getState()._reset();
+    useTerminalStore.setState(useTerminalStore.getInitialState(), true);
   });
 
   /** Bring the session mounting puts in `starting` up to `live`. */
@@ -409,7 +409,7 @@ describe('TerminalPanel — command completion', () => {
     usePresenceStore
       .getState()
       .setHosts([{ hostId: 'd1', online: true, lastSeenAt: null, host: null, accounts: [] }]);
-    useTerminalStore.getState()._reset();
+    useTerminalStore.setState(useTerminalStore.getInitialState(), true);
   });
 
   it('says a command is still running, and how to interrupt it', async () => {

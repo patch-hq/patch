@@ -51,7 +51,7 @@ describe('Chat Move screen', () => {
     __resetRouterMock();
     moveSpy.mockReset();
     usePresenceStore.setState({ hosts: {} });
-    useFolderStore.getState()._reset();
+    useFolderStore.setState(useFolderStore.getInitialState(), true);
     useChatStore.getState()._reset();
     report('mac', 'Mac');
     report('box', 'Hetzner');

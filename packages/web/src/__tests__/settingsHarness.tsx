@@ -230,7 +230,7 @@ export function preferencesServer(current: () => Record<string, unknown>): {
  * host chosen in the switcher, no host reported, both links up and no socket.
  */
 export function resetSettingsState(): void {
-  useLayoutStore.getState()._reset();
+  useLayoutStore.setState(useLayoutStore.getInitialState(), true);
   useUiStore.getState().clearToasts();
   // Clear any confirm/prompt left pending by a prior test (resolves its promise).
   useUiStore.getState().resolveConfirm(false);

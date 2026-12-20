@@ -302,7 +302,7 @@ describe('AppShell', () => {
       cheatSheetOpen: false,
       errors: [],
     });
-    useLayoutStore.getState()._reset();
+    useLayoutStore.setState(useLayoutStore.getInitialState(), true);
     useVoiceStore.setState({
       incomingCall: null,
       note: null,
@@ -461,7 +461,7 @@ describe('AppShell', () => {
 
     cleanup();
     // `/` restores the last chat from the layout, so drop it to get "no chat open".
-    useLayoutStore.getState()._reset();
+    useLayoutStore.setState(useLayoutStore.getInitialState(), true);
     await renderShell('/');
     await waitFor(() => expect(focusedChatId(useLayoutStore.getState())).toBeNull());
     expect(wsSend).toHaveBeenCalledWith({ type: 'chat.focus_change', chatId: null });
@@ -832,8 +832,8 @@ describe('AppShell', () => {
   // ---- Global keyboard shortcuts ----
 
   it('⌃` toggles a terminal tab for the open chat only (spec/14 § Terminal, § Panes and tabs)', async () => {
-    useTerminalStore.getState()._reset();
-    useLayoutStore.getState()._reset();
+    useTerminalStore.setState(useTerminalStore.getInitialState(), true);
+    useLayoutStore.setState(useLayoutStore.getInitialState(), true);
     await renderShell('/chats/c-term');
     fireEvent.keyDown(window, { key: '`', ctrlKey: true });
     expect(
@@ -846,13 +846,13 @@ describe('AppShell', () => {
   });
 
   it('⌃` is a no-op off a live chat — there is no folder to root a shell in', async () => {
-    useTerminalStore.getState()._reset();
-    useLayoutStore.getState()._reset();
+    useTerminalStore.setState(useTerminalStore.getInitialState(), true);
+    useLayoutStore.setState(useLayoutStore.getInitialState(), true);
     await renderShell('/chats/new');
     fireEvent.keyDown(window, { key: '`', ctrlKey: true });
     expect(findTab(useLayoutStore.getState(), { kind: 'terminal', chatId: 'new' })).toBeUndefined();
     await renderShell('/settings');
-    useLayoutStore.getState()._reset();
+    useLayoutStore.setState(useLayoutStore.getInitialState(), true);
     const before = tabsOf(useLayoutStore.getState()).length;
     fireEvent.keyDown(window, { key: '`', ctrlKey: true });
     expect(tabsOf(useLayoutStore.getState())).toHaveLength(before);
@@ -956,7 +956,7 @@ describe('AppShell', () => {
   });
 
   it('⌥E opens the active chat’s Files tab (spec/14 § Panes and tabs)', async () => {
-    useLayoutStore.getState()._reset();
+    useLayoutStore.setState(useLayoutStore.getInitialState(), true);
     await renderShell('/chats/c-files', [makeRow('c-files')]);
     await waitFor(() => expect(focusedChatId(useLayoutStore.getState())).toBe('c-files'));
     fireEvent.keyDown(window, { key: 'e', altKey: true });
@@ -964,7 +964,7 @@ describe('AppShell', () => {
   });
 
   it('⌘P opens the file picker, having opened the Files tab', async () => {
-    useLayoutStore.getState()._reset();
+    useLayoutStore.setState(useLayoutStore.getInitialState(), true);
     await renderShell('/chats/c-files', [makeRow('c-files')]);
     await waitFor(() => expect(focusedChatId(useLayoutStore.getState())).toBe('c-files'));
     fireEvent.keyDown(window, { key: 'p', metaKey: true });
@@ -973,7 +973,7 @@ describe('AppShell', () => {
   });
 
   it("⌘⇧' opens the file browser", async () => {
-    useLayoutStore.getState()._reset();
+    useLayoutStore.setState(useLayoutStore.getInitialState(), true);
     await renderShell('/chats/c-files', [makeRow('c-files')]);
     await waitFor(() => expect(focusedChatId(useLayoutStore.getState())).toBe('c-files'));
     fireEvent.keyDown(window, { key: "'", code: 'Quote', metaKey: true, shiftKey: true });
@@ -1784,7 +1784,7 @@ describe('AppShell — device copy of the chat list', () => {
     useChatStore.getState().show('new');
     useChatStore.getState().show('c-files');
     useUiStore.setState({ sidebarCollapsed: false, errors: [] });
-    useLayoutStore.getState()._reset();
+    useLayoutStore.setState(useLayoutStore.getInitialState(), true);
     vi.clearAllMocks();
   });
 

@@ -60,7 +60,7 @@ describe('TerminalPanel against a real host shell', { timeout: 30_000 }, () => {
   beforeEach(() => {
     dir = realpathSync(mkdtempSync(join(tmpdir(), 'term-real-')));
     sent = [];
-    useTerminalStore.getState()._reset();
+    useTerminalStore.setState(useTerminalStore.getInitialState(), true);
     usePresenceStore
       .getState()
       .setHosts([{ hostId: 'd1', online: true, lastSeenAt: null, host: null, accounts: [] }]);

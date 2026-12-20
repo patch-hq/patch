@@ -140,7 +140,7 @@ beforeEach(() => {
   useNewChatDraftStore.getState()._reset();
   useChatStore.getState()._reset();
   resetOutbox();
-  useFolderStore.getState()._reset();
+  useFolderStore.setState(useFolderStore.getInitialState(), true);
   useComposerAttachmentStore.getState()._reset();
   useUiStore.setState({ errors: [] });
   usePresenceStore.setState({

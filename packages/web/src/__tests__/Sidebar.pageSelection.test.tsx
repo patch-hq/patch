@@ -55,7 +55,7 @@ describe('Sidebar selection tracks the page you are actually on', () => {
     });
     window.localStorage.clear();
     useChatStore.getState()._reset();
-    useLayoutStore.getState()._reset();
+    useLayoutStore.setState(useLayoutStore.getInitialState(), true);
     usePresenceStore.getState().setConnection('connected');
     useVoiceStore.setState({ activeDevices: {} });
     useUiStore.getState().setAttentionOnly(false);

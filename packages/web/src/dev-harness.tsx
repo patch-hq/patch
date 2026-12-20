@@ -3966,12 +3966,10 @@ if (new URLSearchParams(window.location.search).get('hosts') === 'two') {
   usePresenceStore.getState().setHostFolders('d2', ['/Users/dev/code'], []);
 }
 
-// The fixtures seed more timelines than a surface keeps, and no history source backs them:
-// while they load every chat counts as shown, then all of them are kept as recently shown.
-chatPlatform().recentChats = 1000;
+// The fixtures seed more timelines than a surface keeps, and no history source backs them: a fixture chat
+// always counts as shown, so none is dropped from memory.
 const fixtureTimelines = useChatStore.getState().timelines;
-chatPlatform().isShown = surfaceShown;
-for (const id of Object.keys(fixtureTimelines)) useChatStore.getState().show(id);
+chatPlatform().isShown = (id) => id in fixtureTimelines || surfaceShown(id);
 useChatStore.setState({ timelines: fixtureTimelines });
 
 // Which thread to show in the main panel (default: the Manager).

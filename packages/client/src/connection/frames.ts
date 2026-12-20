@@ -4,19 +4,6 @@ import { connectionPlatform } from '../platform.js';
 /** The toast condition for a server below `MIN_SERVER_PROTOCOL` or one that cannot renew; ended by a current server's greeting or `close()`. */
 export const SERVER_TOO_OLD = 'serverTooOld' as const;
 
-const compatSeen = new Set<string>();
-const unreadableSaid = new Set<string>();
-
-/**
- * Say once per distinct thing that something from a newer sender was ignored (spec/03 § Forward
- * compatibility). `chat.state` arrives constantly; the durable record is `wireCompatStats()`.
- */
-function noteFirstSight(what: string): void {
-  if (compatSeen.has(what)) return;
-  compatSeen.add(what);
-  console.warn(`[patch] wire: ignoring unknown ${what} — this surface is behind the host`);
-}
-
 /**
  * The protocol an `auth.ok` states when it is below `MIN_SERVER_PROTOCOL`, else null. Read from the raw
  * frame before decoding: an older server's messages are exactly what this build cannot decode.
@@ -46,7 +33,12 @@ export function sayServerTooOld(protocol: number): void {
 }
 
 /** A frame this client cannot read at all: said once per event type, never per frame, and counted in `wireCompatStats().unreadable`. */
-function unreadable(error: Error, data: string, serverVersion: string | undefined): void {
+function unreadable(
+  unreadableSaid: Set<string>,
+  error: Error,
+  data: string,
+  serverVersion: string | undefined,
+): void {
   let type = '<invalid JSON>';
   try {
     type = String((JSON.parse(data) as { type?: unknown }).type).slice(0, 64);
@@ -62,29 +54,40 @@ function unreadable(error: Error, data: string, serverVersion: string | undefine
 }
 
 /**
- * Decode a frame. `decodeCompat`, not `decode`: this client can be older than the host that sent it, and an
- * additive field must not take the app down. A genuinely malformed frame is reported; null means nothing
- * to route.
+ * Reads the frames of one connection. `decodeCompat`, not `decode`: this client can be older than the host that
+ * sent it, and an additive field must not take the app down. A genuinely malformed frame is reported; null
+ * means nothing to route. What is said about a frame is said once per connection, since `chat.state` arrives
+ * constantly; the durable record is `wireCompatStats()`.
  */
-export function readFrame(data: string, serverVersion: string | undefined): WireEvent | null {
-  let result: ReturnType<typeof decodeCompat>;
-  try {
-    result = decodeCompat(data);
-  } catch (error) {
-    unreadable(error as Error, data, serverVersion);
-    return null;
-  }
-  if (!result.ok) {
-    noteFirstSight(`type ${result.type}`);
-    return null;
-  }
-  for (const path of result.tolerated) noteFirstSight(`field ${path}`);
-  for (const value of result.unknownValues) noteFirstSight(`value ${value}`);
-  return result.event;
-}
+export function createFrameReader(): {
+  read(data: string, serverVersion: string | undefined): WireEvent | null;
+} {
+  const compatSeen = new Set<string>();
+  const unreadableSaid = new Set<string>();
 
-/** Test seam: forget what has been said. */
-export function forgetFramesSaid(): void {
-  compatSeen.clear();
-  unreadableSaid.clear();
+  /** Say once per distinct thing that something from a newer sender was ignored (spec/03 § Forward compatibility). */
+  const noteFirstSight = (what: string): void => {
+    if (compatSeen.has(what)) return;
+    compatSeen.add(what);
+    console.warn(`[patch] wire: ignoring unknown ${what} — this surface is behind the host`);
+  };
+
+  return {
+    read(data, serverVersion) {
+      let result: ReturnType<typeof decodeCompat>;
+      try {
+        result = decodeCompat(data);
+      } catch (error) {
+        unreadable(unreadableSaid, error as Error, data, serverVersion);
+        return null;
+      }
+      if (!result.ok) {
+        noteFirstSight(`type ${result.type}`);
+        return null;
+      }
+      for (const path of result.tolerated) noteFirstSight(`field ${path}`);
+      for (const value of result.unknownValues) noteFirstSight(`value ${value}`);
+      return result.event;
+    },
+  };
 }

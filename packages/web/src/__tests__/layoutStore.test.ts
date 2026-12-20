@@ -22,7 +22,7 @@ function two(): void {
 }
 
 beforeEach(() => {
-  store()._reset();
+  useLayoutStore.setState(useLayoutStore.getInitialState(), true);
   useUiStore.setState({ errors: [] } as never);
 });
 

@@ -79,7 +79,7 @@ describe('Settings prompts', () => {
         expect(await shown(id)).toBe(firstLine(text));
       }
       view.unmount();
-      useLayoutStore.getState()._reset();
+      useLayoutStore.setState(useLayoutStore.getInitialState(), true);
     }
   });
 

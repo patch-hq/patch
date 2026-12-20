@@ -130,7 +130,7 @@ function selectUnreadView(): void {
 
 /** What opening a chat does: it is the focused tab, and the chat claims itself as read. */
 function attend(chatId: string | null): void {
-  if (chatId === null) useLayoutStore.getState()._reset();
+  if (chatId === null) useLayoutStore.setState(useLayoutStore.getInitialState(), true);
   else openRef(chat(chatId));
   focusChat(chatId);
   if (chatId !== null) serverRead(chatId);
@@ -139,7 +139,7 @@ function attend(chatId: string | null): void {
 describe('Sidebar', () => {
   const shown = () => focusedRef(useLayoutStore.getState());
   beforeEach(() => {
-    useLayoutStore.getState()._reset();
+    useLayoutStore.setState(useLayoutStore.getInitialState(), true);
     usePreferencesStore.setState({
       preferences: { ...DEFAULT_SHARED_SETTINGS, ...EXPERIMENTAL_ON },
     });

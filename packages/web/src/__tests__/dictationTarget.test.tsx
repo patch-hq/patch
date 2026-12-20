@@ -47,10 +47,10 @@ beforeEach(() => {
   usePresenceStore.getState().setConnection('connected');
   usePresenceStore.getState().setHostOnline('d1', true);
   reportAccount('d1', true);
-  useDictationSessionStore.getState()._reset();
+  useDictationSessionStore.setState(useDictationSessionStore.getInitialState(), true);
   useUiStore.setState({ errors: [] });
   useChatStore.getState()._reset();
-  useLayoutStore.getState()._reset();
+  useLayoutStore.setState(useLayoutStore.getInitialState(), true);
 });
 afterEach(() => cleanup());
 

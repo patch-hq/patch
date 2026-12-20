@@ -13,7 +13,6 @@ import { useBrowserViewStore } from '../stores/browserViewStore.js';
 import {
   STORE_BATCH_MS,
   usePresenceStore,
-  forgetFramesSaid,
   useChatStore,
   type Connection,
   usePreferencesStore,
@@ -25,7 +24,6 @@ import { __resetClientUpdateForTests } from '../connection/clientUpdate.js';
 
 const __resetWireMismatchReloadForTests = (): void => {
   __resetClientUpdateForTests();
-  forgetFramesSaid();
 };
 import { CLOSE_CLIENT_TOO_OLD, CLIENT_TOO_OLD_REASON } from '@patch/wire';
 import { useUiStore } from '../stores/uiStore.js';
@@ -1401,7 +1399,7 @@ describe('module-level active-ws registry + defaultWsUrl', () => {
 
 describe('Connection dispatch — terminal frames (spec/14 § Terminal)', () => {
   it('routes a terminal stream into the terminal store, not the chat stores', async () => {
-    useTerminalStore.getState()._reset();
+    useTerminalStore.setState(useTerminalStore.getInitialState(), true);
     useTerminalStore.getState().startSession('c1', '/p', 'sess-1');
     const { fake } = await connectAndOpen();
     fake.receive({ type: 'patch.terminal.ready', sessionId: 'sess-1', cwd: '/p' });
@@ -1419,7 +1417,7 @@ describe('Connection dispatch — terminal frames (spec/14 § Terminal)', () => 
   });
 
   it('an exit and an error both land in the session', async () => {
-    useTerminalStore.getState()._reset();
+    useTerminalStore.setState(useTerminalStore.getInitialState(), true);
     useTerminalStore.getState().startSession('c1', '/p', 'sess-1');
     useTerminalStore.getState().startSession('c2', '/p', 'sess-2');
     const { fake } = await connectAndOpen();
@@ -1438,7 +1436,7 @@ describe('Connection dispatch — terminal frames (spec/14 § Terminal)', () => 
     // The concurrency cap is gone, but hosts OTA separately from the server,
     // so an out-of-date one can still emit this. It must stay legible rather
     // than being dropped by the strict schema into a silently hanging prompt.
-    useTerminalStore.getState()._reset();
+    useTerminalStore.setState(useTerminalStore.getInitialState(), true);
     useTerminalStore.getState().startSession('c1', '/p', 'sess-1');
     const { fake } = await connectAndOpen();
     fake.receive({

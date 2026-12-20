@@ -185,7 +185,7 @@ describe('/chats/new', () => {
     useChatStore.getState().show('c-once');
     useComposerAttachmentStore.getState()._reset();
     useUiStore.getState().clearToasts();
-    useLayoutStore.getState()._reset();
+    useLayoutStore.setState(useLayoutStore.getInitialState(), true);
     // A fully-connected surface: WS up + host online. Voice-start needs the
     // host online (audio can't be queued — spec/12); text sends don't.
     usePresenceStore.getState().setConnection('connected');

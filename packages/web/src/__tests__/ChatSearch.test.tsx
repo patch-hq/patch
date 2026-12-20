@@ -118,7 +118,7 @@ describe('sidebar chat search', () => {
     vi.useFakeTimers();
     window.localStorage.clear();
     useChatStore.getState()._reset();
-    useLayoutStore.getState()._reset();
+    useLayoutStore.setState(useLayoutStore.getInitialState(), true);
     usePresenceStore.setState({ hosts: {} });
     useUiStore.setState({
       searchOpen: true,

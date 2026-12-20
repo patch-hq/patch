@@ -64,7 +64,7 @@ const rows = (id: string) =>
 
 beforeEach(() => {
   __clearAllMmkv();
-  useDictationSessionStore.getState()._reset();
+  useDictationSessionStore.setState(useDictationSessionStore.getInitialState(), true);
   useComposerDraftStore.getState()._reset();
   useChatStore.getState()._reset();
   useUiStore.setState({ errors: [] });

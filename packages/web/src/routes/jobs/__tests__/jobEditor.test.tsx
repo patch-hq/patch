@@ -141,7 +141,7 @@ beforeEach(() => {
       } as never,
     },
   });
-  useLayoutStore.getState()._reset();
+  useLayoutStore.setState(useLayoutStore.getInitialState(), true);
   useUiStore.getState().clearToasts();
 });
 afterEach(() => {

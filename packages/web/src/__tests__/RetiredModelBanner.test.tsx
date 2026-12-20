@@ -16,7 +16,7 @@ const row = (model: string) =>
 
 describe('RetiredModelBanner', () => {
   it('says the chat cannot continue and starts a new one on the Codex endpoint', () => {
-    useLayoutStore.getState()._reset();
+    useLayoutStore.setState(useLayoutStore.getInitialState(), true);
     render(
       <MemoryRouter>
         <RetiredModelBanner row={row('local/qwen3:8b')} />

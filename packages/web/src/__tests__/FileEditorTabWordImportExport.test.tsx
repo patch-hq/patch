@@ -63,7 +63,7 @@ function docView(partial: Partial<DocView> = {}): DocView {
 describe('FilesPage — Word import (opening a .docx)', () => {
   beforeEach(() => {
     useChatStore.getState()._reset();
-    useLayoutStore.getState()._reset();
+    useLayoutStore.setState(useLayoutStore.getInitialState(), true);
     useUiStore.setState({
       filePickerOpen: false,
       fileDiff: null,

@@ -79,7 +79,7 @@ function seed(r: ChatRow): void {
 
 function render(r: ChatRow): ReturnType<typeof rtlRender> {
   seed(r);
-  useLayoutStore.getState()._reset();
+  useLayoutStore.setState(useLayoutStore.getInitialState(), true);
   openRef(chat('c1'));
   return rtlRender(
     <MemoryRouter initialEntries={['/chats/c1']}>

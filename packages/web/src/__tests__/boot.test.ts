@@ -23,7 +23,7 @@ const boot = (): void => {
 
 beforeEach(() => {
   localStorage.clear();
-  store()._reset();
+  useLayoutStore.setState(useLayoutStore.getInitialState(), true);
   useUiStore.setState({ errors: [] } as never);
   at('/app/');
 });

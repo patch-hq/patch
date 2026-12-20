@@ -27,7 +27,7 @@ describe('Connection — auth.ok resends the currently-open chat focus', () => {
     useChatStore.getState()._reset();
     useChatStore.getState().show('c-open');
     useChatStore.getState().show('c-held');
-    useLayoutStore.getState()._reset();
+    useLayoutStore.setState(useLayoutStore.getInitialState(), true);
   });
 
   it('resends chat.focus_change for the chat already open when the socket (re)authenticates', async () => {
