@@ -8,6 +8,10 @@ export function registerBackground(ctx: ToolCtx): void {
   server.registerTool(
     'patch_watch',
     {
+      _meta: {
+        blurb:
+          'Runs a shell command as a durable background task this computer owns, holds a real pid for, and can kill.',
+      },
       description:
         'Run a command as a DURABLE background task this computer owns — the replacement for ' +
         "Bash's `run_in_background` (disabled: see the tool-call denial for why). Spawns " +
@@ -77,6 +81,7 @@ export function registerBackground(ctx: ToolCtx): void {
   server.registerTool(
     'patch_watch_list',
     {
+      _meta: { blurb: "Lists this chat's background tasks, running and recently finished." },
       description:
         'List every background task THIS chat has running or recently finished — each with its ' +
         'taskId, description, command, status, startedAt, and endedAt/exitCode where it has ended. ' +
@@ -89,6 +94,7 @@ export function registerBackground(ctx: ToolCtx): void {
   server.registerTool(
     'patch_watch_output',
     {
+      _meta: { blurb: "Reads a background task's combined stdout+stderr." },
       description:
         "Read a patch_watch task's combined stdout+stderr. Pass `tail` to get only the last N lines " +
         'of a long-running task instead of the whole thing.',
@@ -107,6 +113,7 @@ export function registerBackground(ctx: ToolCtx): void {
   server.registerTool(
     'patch_watch_stop',
     {
+      _meta: { blurb: 'Kills a running background task outright, its whole process group.' },
       description:
         'Kill a running patch_watch task outright (its whole process group). Idempotent: stopping an ' +
         'already-ended task returns `stopped: false` rather than erroring.',
@@ -122,6 +129,10 @@ export function registerBackground(ctx: ToolCtx): void {
   server.registerTool(
     'patch_agent',
     {
+      _meta: {
+        blurb:
+          'Runs a scoped task in a Patch-owned child agent and returns its result directly to this chat.',
+      },
       description:
         'Run a scoped sub-task in a Patch-owned child agent. This is the standard subagent tool: ' +
         'the child is invisible outside this chat, inherits this folder/model by default, and its ' +
@@ -181,6 +192,7 @@ export function registerBackground(ctx: ToolCtx): void {
   server.registerTool(
     'patch_agent_list',
     {
+      _meta: { blurb: 'Lists the child agents this chat started, with their status.' },
       description:
         'List the child agents THIS chat started with patch_agent: each with its id, label, status ' +
         '(running, done, failed, stopped, paused) and what it is waiting on. Only your own children are listed.',
@@ -192,6 +204,10 @@ export function registerBackground(ctx: ToolCtx): void {
   server.registerTool(
     'patch_agent_send',
     {
+      _meta: {
+        blurb:
+          'Sends a message to one of this chat’s own child agents, mid-run or after it settled.',
+      },
       description:
         'Send a message to one of YOUR child agents (the id patch_agent returned), mid-run or after it ' +
         'settled. It is processed as the next turn in that child; with wait: true the call returns its reply, ' +
@@ -211,6 +227,10 @@ export function registerBackground(ctx: ToolCtx): void {
   server.registerTool(
     'patch_agent_stop',
     {
+      _meta: {
+        blurb:
+          'Stops one of this chat’s own child agents for good, including anything it is parked on.',
+      },
       description:
         'Stop one of YOUR child agents for good: its running turn ends and so do its wakes, watches and ' +
         'anything it is parked on (a spent account included), so it never resumes later. `stopped: false` ' +

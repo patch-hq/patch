@@ -34,9 +34,8 @@ export interface DelegateSummary {
 /**
  * Tools a `patch_agent` subagent never gets, on top of whatever the user has
  * switched off for the chat (spec/02 § Background work: talking to the user is
- * the parent's job). Fully-qualified MCP ids, same form as the user's own Tools-panel toggle (`toolsCatalog.ts`'s
- * `patchToolId`) — this is the one place the host itself needs that
- * prefix, so it is inlined rather than importing the web package for it.
+ * the parent's job). Fully-qualified MCP ids, same form as the user's own Tools-panel toggle (wire's
+ * `patchToolId`).
  */
 const DISALLOWED_PATCH_TOOLS = [
   'mcp__patch__patch_notify',
