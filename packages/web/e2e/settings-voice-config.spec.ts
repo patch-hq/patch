@@ -326,6 +326,67 @@ test.describe('Settings — Direct calls', () => {
   });
 });
 
+test.describe('Settings — Direct calls on Deepgram Flux', () => {
+  const flux = {
+    surfaceId: 'mac-1',
+    surfaceKind: 'desktop',
+    label: 'MacBook Pro',
+    status: 'online',
+    lastHeartbeat: 1,
+    isCurrent: true,
+    speechEngines: {
+      stt: [
+        { engine: 'deepgram', where: 'cloud', models: ['nova-3'] },
+        {
+          engine: 'deepgram-flux',
+          where: 'cloud',
+          models: ['flux-general-en', 'flux-general-multi'],
+        },
+      ],
+      tts: [{ engine: 'kokoro', where: 'device', models: ['kokoro-82m'], voices: ['af_heart'] }],
+    },
+  };
+
+  test('Flux is a choice of hearing, and brings its own end-of-turn settings at Deepgram’s defaults', async ({
+    page,
+  }) => {
+    const server = await stubSettingsApi(page, {
+      payload: { devices: [flux] },
+      preferences: { callMode: 'direct' },
+    });
+    await page.goto(settingsUrl('voice'));
+    await expect(page.getByTestId('direct-stt').locator('button')).toHaveText([
+      'On device',
+      'Deepgram',
+      'Deepgram Flux',
+    ]);
+    // Until Flux is chosen, the Smart Turn rows show and Flux's do not.
+    await page.getByTestId('speech-fine-tuning-toggle').click();
+    await expect(page.getByTestId('flux-eot-threshold')).toHaveCount(0);
+    await expect(page.getByTestId('direct-pause')).toBeVisible();
+
+    await page.getByTestId('direct-stt-deepgram-flux').click();
+    await expect
+      .poll(() => server.patches)
+      .toContainEqual({ directCall: { stt: { engine: 'deepgram-flux' } } });
+
+    // Flux ends turns itself: its three parameters replace the quiet timer and Smart Turn rows.
+    await expect(page.getByTestId('direct-pause')).toHaveCount(0);
+    await expect(page.getByTestId('flux-eot-threshold')).toHaveValue('0.7');
+    await expect(page.getByTestId('flux-eot-timeout')).toHaveValue('5000');
+    await expect(page.getByTestId('flux-eager-enabled')).not.toBeChecked();
+    await expect(page.getByTestId('flux-eager-threshold')).toHaveCount(0);
+
+    await page.getByTestId('flux-eot-timeout').fill('8000');
+    await page.getByTestId('flux-eot-timeout').blur();
+    await expect.poll(() => server.patches).toContainEqual({ directCallFluxEotTimeoutMs: 8000 });
+    await page.getByTestId('flux-eager-enabled').click({ force: true });
+    await expect
+      .poll(() => server.patches)
+      .toContainEqual({ directCallFluxEagerEotThreshold: 0.5 });
+  });
+});
+
 test.describe('Settings — Dictation, one engine per device', () => {
   test('every device is listed with only the engines it can run', async ({ page }) => {
     await stubSettingsApi(page);

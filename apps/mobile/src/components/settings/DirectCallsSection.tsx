@@ -48,6 +48,16 @@ import {
   sttNoSpeechThreshold,
 } from '@patch/wire/silero-vad';
 import { directCallTurnComplete, TURN_COMPLETE } from '@patch/wire/smart-turn';
+import {
+  DEFAULT_FLUX_EOT_THRESHOLD,
+  directCallFluxSettings,
+  FLUX_EAGER_EOT_THRESHOLD_MAX,
+  FLUX_EAGER_EOT_THRESHOLD_MIN,
+  FLUX_EOT_THRESHOLD_MAX,
+  FLUX_EOT_THRESHOLD_MIN,
+  FLUX_EOT_TIMEOUT_MS_MAX,
+  FLUX_EOT_TIMEOUT_MS_MIN,
+} from '@patch/wire/flux';
 import type { AccountPreferences, LinkedDevice } from '../../api/rest';
 import { space, typography, useTheme } from '../../lib/theme';
 import { OptionPicker } from '../OptionPicker';
@@ -352,6 +362,87 @@ const END_BAND_SLIDER: SliderControl = {
   step: 0.05,
 };
 
+const FLUX_EOT_SLIDER: SliderControl = {
+  kind: 'slider',
+  key: 'directCallFluxEotThreshold',
+  label: 'Flux end-of-turn confidence',
+  default: DEFAULT_FLUX_EOT_THRESHOLD,
+  min: FLUX_EOT_THRESHOLD_MIN,
+  max: FLUX_EOT_THRESHOLD_MAX,
+  step: 0.05,
+};
+
+const FLUX_EAGER_SLIDER: SliderControl = {
+  kind: 'slider',
+  key: 'directCallFluxEagerEotThreshold',
+  label: 'Flux eager end-of-turn confidence',
+  default: FLUX_EAGER_EOT_THRESHOLD_MIN + 0.2,
+  min: FLUX_EAGER_EOT_THRESHOLD_MIN,
+  max: FLUX_EAGER_EOT_THRESHOLD_MAX,
+  step: 0.05,
+};
+
+/** How Deepgram Flux ends a turn (spec/07 § Direct calls): its own end-of-turn parameters, at Deepgram's defaults. */
+export function FluxRows({ preferences }: { preferences: AccountPreferences }): React.ReactElement {
+  const flux = directCallFluxSettings(preferences);
+  const eager = flux.eagerEotThreshold;
+  return (
+    <>
+      <Row title="Flux end-of-turn confidence" testID="flux-eot-threshold-row" stack>
+        <SoundSlider
+          control={FLUX_EOT_SLIDER}
+          value={flux.eotThreshold}
+          disabled={false}
+          testID="flux-eot-threshold"
+          onCommit={(n) => void patchShared('Flux end of turn', { directCallFluxEotThreshold: n })}
+        />
+      </Row>
+      <ToggleRow
+        label="Flux eager end of turn"
+        subtitle="Flux says early when you may have finished, and again if you carry on. Patch only logs it."
+        value={eager !== undefined}
+        testID="flux-eager-enabled"
+        onChange={(on) =>
+          void patchShared('Flux eager end of turn', {
+            directCallFluxEagerEotThreshold: on ? FLUX_EAGER_SLIDER.default : null,
+          })
+        }
+      />
+      {eager !== undefined ? (
+        <Row title="Eager confidence" testID="flux-eager-threshold-row" stack>
+          <SoundSlider
+            control={FLUX_EAGER_SLIDER}
+            value={eager}
+            disabled={false}
+            testID="flux-eager-threshold"
+            onCommit={(n) =>
+              void patchShared('Flux eager end of turn', { directCallFluxEagerEotThreshold: n })
+            }
+          />
+        </Row>
+      ) : null}
+      <Row
+        title="Flux silence limit"
+        testID="flux-eot-timeout-row"
+        right={
+          <NumberField
+            value={flux.eotTimeoutMs}
+            integer
+            min={FLUX_EOT_TIMEOUT_MS_MIN}
+            max={FLUX_EOT_TIMEOUT_MS_MAX}
+            unit="ms"
+            testID="flux-eot-timeout"
+            label="Flux silence limit"
+            onCommit={(next) =>
+              void patchShared('Flux silence limit', { directCallFluxEotTimeoutMs: next })
+            }
+          />
+        }
+      />
+    </>
+  );
+}
+
 /**
  * How a direct call tells speech from noise (spec/07 § Direct calls): Silero
  * VAD's speech probability threshold, and the least speech that counts. Absent
@@ -362,6 +453,10 @@ export function DirectCallSpeechRows({
 }: {
   preferences: AccountPreferences;
 }): React.ReactElement {
+  // Flux ends turns itself and tells when speech starts: the quiet timer, Smart Turn and the speech-length rows do not apply.
+  if (preferences.directCall?.stt.engine === 'deepgram-flux') {
+    return <FluxRows preferences={preferences} />;
+  }
   const { interruptMinSpeechMs, pauseMs, endBand } = directCallVadSettings(preferences);
   const turnEndQuietMs = preferences.directCallTurnEndQuietMs ?? DEFAULT_TURN_END_QUIET_MS;
   const turnEndQuietEnabled = preferences.directCallTurnEndQuietEnabled !== false;

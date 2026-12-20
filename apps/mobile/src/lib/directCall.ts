@@ -14,6 +14,7 @@ import { router, type Href } from 'expo-router';
 import {
   cloudSpeechEnginesFromHosts,
   directCallEngines,
+  isStreamingStt,
   mergeSpeechEngines,
   resolveDirectCall,
   CLOUD_STT_ENGINES,
@@ -27,6 +28,7 @@ import {
 } from '@patch/wire/direct-call';
 import {
   bytesToBase64,
+  cloudFluxStream,
   cloudSpeechToText,
   cloudTextToSpeech,
   feedAgentReply,
@@ -51,6 +53,7 @@ import {
 } from '@patch/wire/direct-call-runtime';
 import { directCallTurnComplete, SMART_TURN_MODEL } from '@patch/wire/smart-turn';
 import { directCallVadSettings, SILERO_VAD_LABEL, SILERO_VAD_MODEL } from '@patch/wire/silero-vad';
+import { directCallFluxSettings } from '@patch/wire/flux';
 import { api } from '../api/rest';
 import { apiUrl } from '../config';
 import { useChatStore } from '../stores/chatStore';
@@ -239,6 +242,9 @@ interface BuildContext {
 
 function buildSpeechToText(call: ResolvedDirectCall, ctx: BuildContext): DirectSpeechToText {
   const { engine, model } = call.stt;
+  if (isStreamingStt(engine)) {
+    throw new Error(`${STT_ENGINE_LABEL[engine]} hears the whole call and reads no clips`);
+  }
   if ((CLOUD_STT_ENGINES as readonly string[]).includes(engine)) {
     return cloudSpeechToText({
       post: ctx.post,
@@ -530,12 +536,24 @@ async function openLine(spec: Spec, holdAudio: HoldAudio): Promise<void> {
       meter: spec.meter,
     };
     runtime = startRuntime(
-      {
-        stt: buildSpeechToText(resolved, ctx),
-        tts: buildTextToSpeech(resolved, ctx),
-        turn: nativeTurnDetector(mod),
-        vad: nativeVad(mod),
-      },
+      // Flux hears the whole call and ends each turn itself: the phone loads no VAD or Smart Turn for it.
+      isStreamingStt(resolved.stt.engine)
+        ? {
+            flux: cloudFluxStream({
+              post: ctx.post,
+              stream: ctx.stream,
+              chatId,
+              params: { model: resolved.stt.model, ...directCallFluxSettings(prefs) },
+              meter: spec.meter,
+            }),
+            tts: buildTextToSpeech(resolved, ctx),
+          }
+        : {
+            stt: buildSpeechToText(resolved, ctx),
+            tts: buildTextToSpeech(resolved, ctx),
+            turn: nativeTurnDetector(mod),
+            vad: nativeVad(mod),
+          },
       {
         sendTurn: async (text) => {
           await ctx.post('/api/voice/direct/turn', { chatId, text });

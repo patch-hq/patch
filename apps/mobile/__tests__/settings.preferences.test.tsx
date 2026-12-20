@@ -1657,6 +1657,79 @@ describe('Voice page: frame', () => {
     expect(api.setPreferences).toHaveBeenLastCalledWith({ directCallPauseMs: 0 });
   });
 
+  it('Deepgram Flux brings its own end-of-turn settings at Deepgram’s defaults, in place of Smart Turn’s', async () => {
+    seedSettings({
+      devices: [
+        {
+          surfaceId: 'phone-1',
+          surfaceKind: 'mobile',
+          label: 'Pixel',
+          issuedAt: 1,
+          status: 'online',
+          lastHeartbeat: 1,
+          lastSeenAt: Date.now(),
+          isCurrent: true,
+          speechEngines: { stt: [], tts: [] },
+        },
+      ] as never,
+      preferences: {
+        ...settingsFixture().preferences,
+        callMode: 'direct',
+        directCall: {
+          stt: { engine: 'deepgram-flux', model: 'flux-general-en' },
+          tts: { engine: 'device' },
+        },
+      },
+    });
+    const r = renderRN(<VoicePage />);
+    await open(r, 'speech-fine-tuning');
+    expect(queryHost(r.root, byTestId('direct-pause'))).toBeNull();
+    expect(textOf(findHost(r.root, byTestId('flux-eot-threshold-value')))).toBe('0.7');
+    expect(findHost(r.root, byTestId('flux-eot-timeout')).props.value).toBe('5000');
+    expect(queryHost(r.root, byTestId('flux-eager-threshold'))).toBeNull();
+    await actAsync(async () => {
+      findHost(r.root, byTestId('flux-eot-threshold')).props.onAccessibilityAction({
+        nativeEvent: { actionName: 'increment' },
+      });
+    });
+    expect(api.setPreferences).toHaveBeenLastCalledWith({ directCallFluxEotThreshold: 0.75 });
+  });
+
+  it('the Flux silence limit is written when picked', async () => {
+    seedSettings({
+      devices: [
+        {
+          surfaceId: 'phone-1',
+          surfaceKind: 'mobile',
+          label: 'Pixel',
+          issuedAt: 1,
+          status: 'online',
+          lastHeartbeat: 1,
+          lastSeenAt: Date.now(),
+          isCurrent: true,
+          speechEngines: { stt: [], tts: [] },
+        },
+      ] as never,
+      preferences: {
+        ...settingsFixture().preferences,
+        callMode: 'direct',
+        directCall: {
+          stt: { engine: 'deepgram-flux', model: 'flux-general-en' },
+          tts: { engine: 'device' },
+        },
+      },
+    });
+    const r = renderRN(<VoicePage />);
+    await open(r, 'speech-fine-tuning');
+    await actAsync(async () => {
+      findHost(r.root, byTestId('flux-eot-timeout')).props.onChangeText('8000');
+    });
+    await actAsync(async () => {
+      findHost(r.root, byTestId('flux-eot-timeout')).props.onBlur();
+    });
+    expect(api.setPreferences).toHaveBeenLastCalledWith({ directCallFluxEotTimeoutMs: 8000 });
+  });
+
   it('the speech end band shows Silero’s 0.15 and is written when moved', async () => {
     seedSettings({
       devices: [
