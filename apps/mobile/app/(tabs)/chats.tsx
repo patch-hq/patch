@@ -2,8 +2,7 @@
 // Pinned, a card per project, Recent projects. Hidden, Archived, Snoozed, Deleted and
 // Automations are screens of their own, reached from the header's ⋯ menu. Search asks the
 // server (spec/03 § Chat search) once the query is long enough to send; a shorter one
-// filters the loaded rows locally. Mirrors the web sidebar's shape (spec/15 ##
-// Chats tab); the layout itself is lib/chatList.ts.
+// filters the loaded rows locally. (spec/15 ## Chats tab); the layout itself is lib/chatList.ts.
 
 import React from 'react';
 import { FlatList, View } from 'react-native';

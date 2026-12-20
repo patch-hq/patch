@@ -1,5 +1,5 @@
 // Pure helpers for the agent-browser live view and hand-off bar (spec/15 §
-// Browser hand-off). Mirrors packages/web/src/lib/browserHandoff.ts.
+// Browser hand-off).
 
 /** Map a point on the displayed picture to viewport pixels of the page it shows. */
 export function toViewport(

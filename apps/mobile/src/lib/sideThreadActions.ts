@@ -1,6 +1,6 @@
 // spec/15 § Side threads screen — shared send actions for the trigger (long-
 // press menu / branch-again inside the screen) and the screen's own
-// composer/controls. Mirrors web's `lib/sideThreadActions.ts`.
+// composer/controls.
 
 import { headCodePoints, type WireEvent, errorCopy } from '@patch/wire';
 import { getWs } from '../api/ws';

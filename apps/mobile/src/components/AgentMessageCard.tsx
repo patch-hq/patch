@@ -2,8 +2,7 @@
 // card in the transcript: "Sent to <chat>" for what this chat sent
 // (`patch_send_to`, a call's hand-off to the chat's agent) and "From <chat>"
 // for what came back (a tagged `patch_send_to` delivery, a side thread's
-// send-back, the agent's answer to a hand-off). Mirrors web's
-// `packages/web/src/components/AgentMessageCard.tsx`.
+// send-back, the agent's answer to a hand-off).
 //
 // The other chat's name is the link that opens it. When the other side is not
 // a chat the phone can open (the chat's own agent, a side thread) the name is

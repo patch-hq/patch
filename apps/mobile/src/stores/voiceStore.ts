@@ -1,5 +1,5 @@
 // Voice store — incoming-call request, active session, voice-note overlay.
-// Mirrors the web one. NO FALLBACK: empty audioUrl means "session not yet
+// NO FALLBACK: empty audioUrl means "session not yet
 // established" and the overlay must surface that to the user.
 
 import { callFacts, type CallStore, type IncomingCall } from '@patch/wire/call-controller';

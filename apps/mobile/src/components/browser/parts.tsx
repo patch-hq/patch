@@ -1,6 +1,6 @@
 // Small pieces every view of the agent's browser on the phone shares (spec/15
 // § Browser): a site's mark, who has the tab, and the one action that changes
-// it. Mirrors packages/web/src/components/BrowserView.tsx's.
+// it.
 
 import React, { type ReactElement } from 'react';
 import { Pressable, Text, View } from 'react-native';

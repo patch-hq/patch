@@ -2,9 +2,8 @@
 // that names the model a chat will start on, opening the chosen host's live
 // catalogue as a list.
 //
-// It mirrors the web picker's BEHAVIOUR — pill + list, a tick on the model in
-// force, the catalogue's own loading/error state shown in place of the options
-// — in mobile terms: a Modal with a tap-anywhere backdrop, as every other
+// A pill + list, a tick on the model in force, the catalogue's own
+// loading/error state shown in place of the options: a Modal with a tap-anywhere backdrop, as every other
 // dismissible surface on this app uses (see `AnchoredMenu`). Open state is
 // owned here because, unlike web's new-chat row, this screen has no sibling
 // pop-up to stay mutually exclusive with.

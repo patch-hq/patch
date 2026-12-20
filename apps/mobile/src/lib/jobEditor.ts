@@ -1,6 +1,5 @@
 // Pure form logic for the mobile job editor (spec/15 § Job editor).
-// Mirrors packages/web/src/routes/JobEditorRoute.tsx so the two surfaces
-// shape identical job bodies. Kept RN-free so the validation + payload shaping
+// Kept RN-free so the validation + payload shaping
 // is unit-testable in plain Node (vitest).
 //
 // NO FALLBACK: validation returns a specific, field-naming message rather than
@@ -506,7 +505,7 @@ export function formToBody(form: FormState): JobCreateBody {
 
   return {
     name: form.name.trim(),
-    // Always sent, never omitted — same as `name` and same as web (spec/08 §
+    // Always sent, never omitted — same as `name` (spec/08 §
     // Groups): an empty string clears a job's group rather than leaving it be.
     group: form.group.trim(),
     enabled: form.enabled,

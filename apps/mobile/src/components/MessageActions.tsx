@@ -66,8 +66,7 @@ import { QUEUE_EDIT_LABEL, QUEUE_PROMOTE_LABEL, QUEUE_REMOVE_LABEL, errorCopy } 
 export const COPIED_TOAST_MS = 1500;
 
 /** spec/15 § Side threads screen — identifies the row for the "Open side
- * thread" sheet item. Only a settled message row carries this (mirrors web's
- * `canSideThread` restriction — a tool-call/task-notification row has no
+ * thread" sheet item. Only a settled message row carries this (a tool-call/task-notification row has no
  * persisted seq a side thread could fork from, and nor does a row still in
  * flight). */
 interface SideThreadOrigin {
@@ -197,8 +196,7 @@ export function __resetMessageActions(): void {
 
 /**
  * The real time a message arrived, toasted the instant a message row's
- * long-press fires — mirrors web's `formatMessageTime`
- * (packages/web/src/routes/ChatRoute.tsx). A plain clock time, no date:
+ * long-press fires. A plain clock time, no date:
  * long-press is reached from a row already in view, so the day it happened
  * is context the surrounding transcript gives.
  */

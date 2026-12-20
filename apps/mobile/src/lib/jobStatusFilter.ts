@@ -1,5 +1,4 @@
-// Structured narrowing for the Jobs tab (spec/15 § Jobs screen). Port of
-// packages/web/src/lib/jobFilter.ts, renamed to avoid clashing with this
+// Structured narrowing for the Jobs tab (spec/15 § Jobs screen). Named apart from this
 // app's own search filter (`jobsFilter.ts`, the free-text query).
 //
 // Answers what the free-text field cannot — "which of these are switched

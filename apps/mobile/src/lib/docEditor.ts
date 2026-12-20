@@ -1,6 +1,5 @@
 // Document editor — the pure half (spec/14 § Document editor, spec/15 §
-// Document editor). The phone twin of packages/web/src/lib/quoteSelection.ts
-// and the panels' ordering rules: selection quoting into the composer draft,
+// Document editor). Selection quoting into the composer draft,
 // pending-before-resolved lists, the chat-folder path helpers, and the
 // save-conflict check the plain editor uses.
 

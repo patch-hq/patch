@@ -1,4 +1,4 @@
-// Quotes in a composer draft (spec/15 § Composer — quotes). Phone twin of packages/web/src/lib/composerQuotes.ts.
+// Quotes in a composer draft (spec/15 § Composer — quotes). A quote is
 // stored as `> `-prefixed lines at the head of the draft text, so the draft
 // that syncs to the server and is sent to the agent is unchanged; the composer
 // just lifts the leading quote blocks out and draws each as a card above the

@@ -107,13 +107,12 @@ interface UiState {
    */
   diagnosticsBlockingClosed: boolean;
   /**
-   * The Chats tab view dropdown's Unread option (spec/15 § Needs attention;
-   * mirrors web's `uiStore.attentionOnly`). Off by default; persisted.
+   * The Chats tab view dropdown's Unread option (spec/15 § Needs attention). Off by default; persisted.
    */
   attentionOnly: boolean;
   /**
    * The Chats tab view dropdown's Working/Waiting on you/Failed options
-   * (mirrors web's `uiStore.stateFilter`). `'all'` — the default — filters
+   * (`'all'` — the default — filters
    * nothing. Persisted.
    */
   stateFilter: ChatStateFilter;
@@ -143,7 +142,7 @@ interface UiState {
   closeDiagnosticsBlocking(): void;
   setAttentionOnly(v: boolean): void;
   setStateFilter(v: ChatStateFilter): void;
-  /** How the Chats tab groups its active chats: by project or by status (mirrors web's `uiStore.grouping`). */
+  /** How the Chats tab groups its active chats: by project or by status. */
   grouping: SidebarGrouping;
   setGrouping(v: SidebarGrouping): void;
 }

@@ -1,6 +1,6 @@
 // spec/04 ## Message queueing — what a surface can do to a still-pending queued
 // message: remove it, run it next (interrupting the running turn), or replace
-// its text. Mirrors the web ChatRoute handlers, over the same wire frames.
+// its text.
 
 import { type ChatEventEntry } from '@patch/client';
 import { useUiStore } from '../stores/uiStore';
