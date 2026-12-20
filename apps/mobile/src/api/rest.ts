@@ -547,8 +547,6 @@ export const api = {
   getPad: (id: string) => request<PadView>(`/api/pads/${encodeURIComponent(id)}`),
   padLibrary: () => request<PadLibrary>('/api/pads/library'),
   createPad: (body: PadCreateBody) => request<PadView>('/api/pads', { method: 'POST', body }),
-  linkSummary: (url: string) =>
-    request<LinkSummaryData>('/api/link-summary', { method: 'POST', body: { url } }),
   patchPad: (id: string, body: { name?: string; device?: 'desktop' | 'phone' }) =>
     request<PadView>(`/api/pads/${encodeURIComponent(id)}`, { method: 'PATCH', body }),
   deletePad: (id: string) =>
