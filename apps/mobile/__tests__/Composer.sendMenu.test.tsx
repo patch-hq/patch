@@ -29,7 +29,7 @@ vi.mock('../src/api/rest', () => ({
   api: { skills: vi.fn().mockResolvedValue({ skills: [] }), setLoop, setTodos },
 }));
 const wsSend = vi.fn();
-const ws = { send: wsSend, safeSend: vi.fn(), requestHistory: vi.fn(), reportFocus: vi.fn() };
+const ws = { send: wsSend, safeSend: vi.fn(), requestHistory: vi.fn() };
 vi.mock('../src/api/ws', () => ({ getWs: () => ws }));
 
 import { useComposerDraftStore } from '../src/lib/composerDraft';

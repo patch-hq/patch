@@ -306,7 +306,7 @@ describe('Host terminal', () => {
 
   it('says so when the open cannot even be sent', () => {
     wsMock.send.mockImplementation(() => {
-      throw new Error('PatchWs: not connected');
+      throw new Error('Connection: not connected');
     });
     __setLocalSearchParams({ hostId: 'd1', folder: '/srv' });
     const r = render();
@@ -320,11 +320,11 @@ describe('Host terminal', () => {
   it('a keystroke the link drops is reported, not swallowed', () => {
     const { r } = openLive();
     wsMock.send.mockImplementation(() => {
-      throw new Error('PatchWs: not connected');
+      throw new Error('Connection: not connected');
     });
     fromPage(r, { type: 'data', data: 'x' });
     expect(useUiStore.getState().errors.map((e) => toastText(e))).toEqual([
-      'Send failed: PatchWs: not connected',
+      'Send failed: Connection: not connected',
     ]);
   });
 

@@ -8,7 +8,7 @@ export default defineConfig({
       provider: 'v8',
       all: true,
       include: ['src/**/*.ts'],
-      exclude: ['src/index.ts'],
+      exclude: ['src/index.ts', 'src/testing/**'],
       thresholds: { statements: 100, branches: 100, functions: 100, lines: 100 },
     },
   },

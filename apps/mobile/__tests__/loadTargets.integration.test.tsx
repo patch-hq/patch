@@ -67,6 +67,7 @@ const authOk = {
  */
 async function launch() {
   vi.resetModules();
+  await import('../src/clientPlatform');
   const React = (await import('react')).default;
   const render = await import('./testUtils/render');
   const { useChatStore } = await import('../src/stores/chatStore');

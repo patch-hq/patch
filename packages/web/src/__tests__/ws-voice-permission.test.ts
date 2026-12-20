@@ -3,42 +3,14 @@
 // prompts during voice), and the banner clears once the chat leaves the
 // awaiting-permission state (the spoken yes/no was parsed host-side).
 
+import { FakeSocket as FakeWS } from '@patch/client/testing';
+import { installSocket } from './helpers/fakeSocket.js';
+import { createWebConnection } from '../connection/index.js';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { PatchWs, STORE_BATCH_MS } from '../api/ws.js';
+import { STORE_BATCH_MS } from '@patch/client';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { seedCall } from './helpers/calls.js';
-
-class FakeWS {
-  static OPEN = 1;
-  static instances: FakeWS[] = [];
-  readyState = 1;
-  url: string;
-  sent: string[] = [];
-  listeners: Record<string, Array<(e: MessageEvent) => void>> = {};
-  constructor(url: string) {
-    this.url = url;
-    FakeWS.instances.push(this);
-    queueMicrotask(() => this.emit('open', {}));
-  }
-  send(data: string): void {
-    this.sent.push(data);
-  }
-  close(): void {
-    this.readyState = 3;
-    this.emit('close', {});
-  }
-  addEventListener(name: string, cb: (e: MessageEvent) => void): void {
-    (this.listeners[name] ??= []).push(cb);
-  }
-  removeEventListener(): void {}
-  emit(name: string, data: unknown): void {
-    for (const cb of this.listeners[name] ?? []) cb(data as MessageEvent);
-  }
-  receive(payload: unknown): void {
-    this.emit('message', { data: JSON.stringify(payload) });
-  }
-}
 
 const PERM = {
   type: 'chat.permission_request',
@@ -55,8 +27,7 @@ function settleStoreBatch(): Promise<void> {
 
 describe('ws permission-during-voice', () => {
   beforeEach(() => {
-    FakeWS.instances = [];
-    (globalThis as unknown as { WebSocket: typeof FakeWS }).WebSocket = FakeWS;
+    installSocket();
     useVoiceStore.setState({ note: null, call: null, permission: null });
     useChatStore.getState()._reset();
   });
@@ -65,7 +36,7 @@ describe('ws permission-during-voice', () => {
   });
 
   it('does NOT raise the voice banner when no voice interaction is active', async () => {
-    const ws = new PatchWs('ws://test/ws');
+    const ws = createWebConnection();
     ws.connect();
     await Promise.resolve();
     FakeWS.instances[0]!.receive(PERM);
@@ -75,7 +46,7 @@ describe('ws permission-during-voice', () => {
 
   it('raises the voice banner when a voice note is in flight', async () => {
     useVoiceStore.getState().startNote('c1', 'ptt');
-    const ws = new PatchWs('ws://test/ws');
+    const ws = createWebConnection();
     ws.connect();
     await Promise.resolve();
     FakeWS.instances[0]!.receive(PERM);
@@ -88,7 +59,7 @@ describe('ws permission-during-voice', () => {
 
   it('does NOT raise the voice banner for a permission request in a different chat than the call', async () => {
     seedCall('c1');
-    const ws = new PatchWs('ws://test/ws');
+    const ws = createWebConnection();
     ws.connect();
     await Promise.resolve();
     FakeWS.instances[0]!.receive({ ...PERM, chatId: 'c2' });
@@ -98,7 +69,7 @@ describe('ws permission-during-voice', () => {
 
   it('does NOT raise the voice banner for AskUserQuestion, even in the call chat', async () => {
     seedCall('c1');
-    const ws = new PatchWs('ws://test/ws');
+    const ws = createWebConnection();
     ws.connect();
     await Promise.resolve();
     FakeWS.instances[0]!.receive({
@@ -114,10 +85,11 @@ describe('ws permission-during-voice', () => {
 
   it('clears the banner when the chat leaves awaiting-permission (spoken answer parsed)', async () => {
     seedCall('c1');
-    const ws = new PatchWs('ws://test/ws');
+    const ws = createWebConnection();
     ws.connect();
     await Promise.resolve();
     const fake = FakeWS.instances[0]!;
+    fake.open();
     fake.receive(PERM);
     expect(useVoiceStore.getState().permission).not.toBeNull();
     // Host parsed "yes" → turn resumes → chat.state activity:'running'.
@@ -138,10 +110,11 @@ describe('ws permission-during-voice', () => {
   // card to resolved — not just dismiss the voice banner.
   it('resolves the inline card when the host echoes chat.permission_response (spoken yes)', async () => {
     seedCall('c1');
-    const ws = new PatchWs('ws://test/ws');
+    const ws = createWebConnection();
     ws.connect();
     await Promise.resolve();
     const fake = FakeWS.instances[0]!;
+    fake.open();
     // The request landed as a timeline card + raised the voice banner. The
     // banner is raised synchronously; the timeline commit is coalesced by one
     // frame (STORE_BATCH_MS), so let the batch window close before reading it.
@@ -172,10 +145,11 @@ describe('ws permission-during-voice', () => {
 
   it('resolves the inline card to denied on a spoken no echo', async () => {
     seedCall('c1');
-    const ws = new PatchWs('ws://test/ws');
+    const ws = createWebConnection();
     ws.connect();
     await Promise.resolve();
     const fake = FakeWS.instances[0]!;
+    fake.open();
     // Deliberately NO batch settle between the two: the request and its echo
     // arrive inside the SAME store batch window. `resolvePermission` edits the
     // committed timeline, so dispatch must land the queued request before

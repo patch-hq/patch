@@ -4,7 +4,8 @@
 // dictation through the voice controller. This module wires that layer to the
 // screen's token and starts it; the display page draws from the stores.
 
-import { PatchWs, defaultWsUrl, setActiveWs } from '../api/ws.js';
+import { setActiveWs } from '../api/ws.js';
+import { createWebConnection } from '../connection/index.js';
 import { useCredentialStorageKey } from '../lib/credential.js';
 import { warmCallSounds } from '../lib/callSound.js';
 import { loadChatIndex } from '../lib/chatIndex.js';
@@ -18,7 +19,7 @@ export function startSession(tokenKey: string): void {
   useCredentialStorageKey(tokenKey);
   const report = (title: ErrorTitle) => (e: Error) =>
     useUiStore.getState().pushError(title, { detail: e });
-  const ws = new PatchWs(defaultWsUrl());
+  const ws = createWebConnection();
   setActiveWs(ws);
   ws.connect();
   resumeOutbox().catch((e: Error) =>

@@ -9,7 +9,8 @@ import type { MemoryDetail } from '@patch/wire';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { scopeLabel } from '../routes/settings/MemoriesPage.js';
-import { MEMORIES_CHANGED_EVENT, setActiveWs } from '../api/ws.js';
+import { MEMORIES_CHANGED_EVENT } from '../connection/accountEvents.js';
+import { setActiveWs } from '../api/ws.js';
 import {
   json,
   makeFetch,

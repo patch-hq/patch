@@ -9,7 +9,7 @@ import {
   branchPointsOf,
 } from '@patch/wire';
 import { api } from '../api/rest.js';
-import type { PatchWs } from '../api/ws.js';
+import type { Connection } from '@patch/client';
 import { loggedOf } from '@patch/wire/rows';
 import { sendMessage } from '../lib/outbox.js';
 import type { OutgoingFile } from '../lib/outgoingAttachments.js';
@@ -21,7 +21,7 @@ import { useUiStore } from '../stores/uiStore.js';
 /** What the user does to settled turns: fork, edit, retry, switch track (spec/04 § Branching). */
 export function useTurnActions(
   chatId: string,
-  ws: PatchWs | null,
+  ws: Connection | null,
   timeline: readonly ChatEventEntry[],
   model: string | null | undefined,
   editedToBranchRef: { current: string | null },

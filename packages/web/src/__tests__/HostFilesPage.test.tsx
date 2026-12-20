@@ -11,7 +11,7 @@ import { HostFilesPage } from '../components/HostFilesPage.js';
 import { FilesPage } from '../components/FilesPage.js';
 import { findTab } from '../model/select.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
-import type { PatchWs } from '../api/ws.js';
+import type { Connection } from '@patch/client';
 import { useUiStore, EMPTY_HOST_BROWSE_STATE } from '../stores/uiStore.js';
 import { useChatStore } from '../stores/chatStore.js';
 import { usePresenceStore, type HostPresence } from '../stores/presenceStore.js';
@@ -362,7 +362,7 @@ describe('⌘⇧F search in files (spec/14 § File browser, spec/03 § Host sear
     const sent: unknown[] = [];
     render(
       withQuery(
-        <HostFilesPage ws={{ send: (e: unknown) => sent.push(e) } as unknown as PatchWs} />,
+        <HostFilesPage ws={{ send: (e: unknown) => sent.push(e) } as unknown as Connection} />,
       ),
     );
     await screen.findByTestId('host-browse-panel');

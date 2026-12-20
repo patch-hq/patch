@@ -28,7 +28,7 @@ import { setChatsRead } from '../lib/chatReadMarks.js';
 import { Markdown } from './Markdown.js';
 import { Composer } from './Composer.js';
 import { HookBlockCard } from './HookBlockCard.js';
-import type { PatchWs } from '../api/ws.js';
+import type { Connection } from '@patch/client';
 
 function TriageCard({
   row,
@@ -37,7 +37,7 @@ function TriageCard({
   onHandled,
 }: {
   row: ChatRow;
-  ws: PatchWs | null;
+  ws: Connection | null;
   first: boolean;
   onHandled(chatId: string): void;
 }): JSX.Element {
@@ -188,7 +188,7 @@ export function resetTriageSession(): void {
   shownThisSession.clear();
 }
 
-export function TriagePage({ ws }: { ws: PatchWs | null }): JSX.Element {
+export function TriagePage({ ws }: { ws: Connection | null }): JSX.Element {
   const on = useExperimental('experimentalTriage');
   if (!on) {
     return (
@@ -202,7 +202,7 @@ export function TriagePage({ ws }: { ws: PatchWs | null }): JSX.Element {
   return <TriageList ws={ws} />;
 }
 
-function TriageList({ ws }: { ws: PatchWs | null }): JSX.Element {
+function TriageList({ ws }: { ws: Connection | null }): JSX.Element {
   const chats = useChatStore((s) => s.chats);
   const [handled, setHandled] = useState<Record<string, number>>(loadHandled);
   const queue = useMemo(() => triageQueue(chats, handled, shownThisSession), [chats, handled]);

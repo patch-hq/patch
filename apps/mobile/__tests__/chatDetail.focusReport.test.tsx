@@ -17,9 +17,8 @@ vi.mock('../src/api/rest', () => ({
 vi.mock('../src/api/ws', () => ({
   getWs: () => ({
     send: vi.fn(),
-    reportFocus: (chatId: string | null) => send({ type: 'chat.focus_change', chatId }),
+    safeSend: send,
     requestHistory: vi.fn(),
-    restoreFromCache: vi.fn(),
   }),
 }));
 

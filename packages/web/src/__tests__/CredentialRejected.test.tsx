@@ -6,6 +6,10 @@
 // bar blinking forever with no route back to sign-in, because the sign-in screen
 // only appears when NO credential is stored.
 
+import { FakeSocket as FakeWS } from '@patch/client/testing';
+import { TEST_CREDENTIAL } from './helpers/fakeSocket.js';
+import { saveCredential } from '../lib/credential.js';
+import { createWebConnection } from '../connection/index.js';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { PairingScreen } from '../components/PairingScreen.js';
@@ -121,41 +125,20 @@ describe('a credential the socket is refused with', () => {
     window.addEventListener('patch:credential-rejected', (e) =>
       heard.push((e as CustomEvent<string>).detail),
     );
-    const { PatchWs } = await import('../api/ws.js');
-    const sockets: Array<{
-      close: () => void;
-      listeners: Record<string, Array<(e: unknown) => void>>;
-    }> = [];
-    class FakeWS {
-      static OPEN = 1;
-      readyState = 1;
-      listeners: Record<string, Array<(e: unknown) => void>> = {};
-      constructor() {
-        sockets.push(this as never);
-      }
-      send(): void {}
-      close(): void {}
-      addEventListener(n: string, cb: (e: unknown) => void): void {
-        (this.listeners[n] ??= []).push(cb);
-      }
-      removeEventListener(): void {}
-      emit(n: string, e: unknown): void {
-        for (const cb of this.listeners[n] ?? []) cb(e);
-      }
-    }
-    vi.stubGlobal('WebSocket', FakeWS);
+    FakeWS.install();
+    saveCredential(TEST_CREDENTIAL);
 
-    const ws = new PatchWs('ws://test/ws');
+    const ws = createWebConnection();
     ws.connect();
-    const sock = sockets[sockets.length - 1] as unknown as FakeWS;
-    sock.emit('open', {});
-    const before = sockets.length;
-    sock.emit('close', { code: 4401, reason: 'invalid credential' });
+    const sock = FakeWS.last;
+    sock.open();
+    const before = FakeWS.instances.length;
+    sock.close(4401, 'invalid credential');
 
     expect(heard).toEqual(['invalid credential']);
     // And it stops dialling: a refusal is terminal.
     await new Promise((r) => setTimeout(r, 1200));
-    expect(sockets.length).toBe(before);
+    expect(FakeWS.instances.length).toBe(before);
   });
 });
 
@@ -166,32 +149,6 @@ describe('a 4401 that is not a refusal', () => {
     `e30.${btoa(JSON.stringify({ surface_id: 'w', ...claims })).replace(/=+$/, '')}.sig`;
   const KEYLESS = jwt({});
   const KEYLESS_RENEWED = jwt({ n: 2 });
-  type Listener = (e: unknown) => void;
-  class FakeWS {
-    static OPEN = 1;
-    static all: FakeWS[] = [];
-    readyState = 1;
-    sent: string[] = [];
-    listeners: Record<string, Listener[]> = {};
-    constructor() {
-      FakeWS.all.push(this);
-    }
-    send(d: string): void {
-      this.sent.push(d);
-    }
-    close(): void {}
-    addEventListener(n: string, cb: Listener): void {
-      (this.listeners[n] ??= []).push(cb);
-    }
-    removeEventListener(): void {}
-    emit(n: string, e: unknown): void {
-      for (const cb of this.listeners[n] ?? []) cb(e);
-    }
-    receive(frame: object): void {
-      this.emit('message', { data: JSON.stringify(frame) });
-    }
-  }
-
   let heard: string[];
   const onRejected = (e: Event): void => {
     heard.push((e as CustomEvent<string>).detail);
@@ -202,7 +159,7 @@ describe('a 4401 that is not a refusal', () => {
   let bind: ReturnType<typeof vi.fn>;
 
   beforeEach(async () => {
-    FakeWS.all = [];
+    FakeWS.install();
     heard = [];
     useUiStore.setState({ errors: [] });
     const { api } = await import('../api/rest.js');
@@ -210,7 +167,6 @@ describe('a 4401 that is not a refusal', () => {
     bind = vi.fn(async () => ({ credential: KEYLESS_RENEWED }));
     vi.spyOn(api, 'renewCredential').mockImplementation(renew as never);
     vi.spyOn(api, 'registerDeviceKey').mockImplementation(bind as never);
-    vi.stubGlobal('WebSocket', FakeWS);
     window.addEventListener('patch:credential-rejected', onRejected);
     localStorage.setItem('patch.credential.v1', KEYLESS);
   });
@@ -219,29 +175,28 @@ describe('a 4401 that is not a refusal', () => {
   });
 
   async function connect() {
-    const { PatchWs } = await import('../api/ws.js');
-    const ws = new PatchWs('ws://test/ws');
+    const ws = createWebConnection();
     ws.connect();
-    const sock = FakeWS.all[FakeWS.all.length - 1]!;
-    sock.emit('open', {});
+    const sock = FakeWS.last;
+    sock.open();
     return { ws, sock };
   }
   const settle = () => new Promise((r) => setTimeout(r, 0));
 
   it('renews an expired credential, keeps the session and dials again', async () => {
     const { ws, sock } = await connect();
-    const before = FakeWS.all.length;
+    const before = FakeWS.instances.length;
     sock.receive({
       type: 'auth.expired',
       reason: 'credential expired',
       protocol: RENEWAL_PROTOCOL,
     });
-    sock.emit('close', { code: 4401, reason: 'credential expired' });
+    sock.close(4401, 'credential expired');
     await settle();
     expect(renew).toHaveBeenCalledTimes(1);
     expect(localStorage.getItem('patch.credential.v1')).toBe(KEYLESS_RENEWED);
     expect(heard).toEqual([]);
-    expect(FakeWS.all.length).toBe(before + 1);
+    expect(FakeWS.instances.length).toBe(before + 1);
     ws.close();
   });
 
@@ -254,7 +209,7 @@ describe('a 4401 that is not a refusal', () => {
       reason: 'credential expired',
       protocol: RENEWAL_PROTOCOL,
     });
-    sock.emit('close', { code: 4401, reason: 'credential expired' });
+    sock.close(4401, 'credential expired');
     await settle();
     expect(heard).toEqual(['session expired']);
     ws.close();
@@ -264,13 +219,13 @@ describe('a 4401 that is not a refusal', () => {
     vi.useFakeTimers();
     try {
       const { ws, sock } = await connect();
-      const before = FakeWS.all.length;
-      sock.emit('close', { code: 4401, reason: 'auth error' });
+      const before = FakeWS.instances.length;
+      sock.close(4401, 'auth error');
       expect(heard).toEqual([]);
       expect(renew).not.toHaveBeenCalled();
       expect(usePresenceStore.getState().connection).toBe('reconnecting');
       vi.advanceTimersByTime(5_000);
-      expect(FakeWS.all.length).toBeGreaterThan(before);
+      expect(FakeWS.instances.length).toBeGreaterThan(before);
       ws.close();
     } finally {
       vi.useRealTimers();
@@ -280,7 +235,7 @@ describe('a 4401 that is not a refusal', () => {
   it('keeps the session and says the server needs updating when it is too old to renew', async () => {
     const { ws, sock } = await connect();
     sock.receive({ type: 'auth.expired', reason: 'credential expired' });
-    sock.emit('close', { code: 4401, reason: 'credential expired' });
+    sock.close(4401, 'credential expired');
     await settle();
     expect(renew).not.toHaveBeenCalled();
     expect(heard).toEqual([]);
@@ -321,7 +276,7 @@ describe('a 4401 that is not a refusal', () => {
     'still signs out on 4401 %j',
     async (reason) => {
       const { ws, sock } = await connect();
-      sock.emit('close', { code: 4401, reason });
+      sock.close(4401, reason);
       expect(heard).toEqual([reason === '' ? 'invalid credential' : reason]);
       ws.close();
     },

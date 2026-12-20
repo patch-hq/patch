@@ -55,7 +55,8 @@ import { useMeetingStore } from '../stores/meetingStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { __setAudioOpenerForTests } from '../lib/callDriver.js';
 import { endVoiceCall } from '../lib/voiceController.js';
-import { setActiveWs, type PatchWs } from '../api/ws.js';
+import type { Connection } from '@patch/client';
+import { setActiveWs } from '../api/ws.js';
 import { loadLastNewChat, saveLastNewChat } from '@patch/client';
 import { startMeeting } from '../lib/meetingControl.js';
 import { EXPERIMENTAL_ON } from './experimentalOn.js';
@@ -275,7 +276,7 @@ describe('/chats/new', () => {
     );
     vi.stubGlobal('fetch', fetchMock);
     const send = vi.fn();
-    const ws = { send } as unknown as PatchWs;
+    const ws = { send } as unknown as Connection;
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={qc}>
@@ -382,7 +383,7 @@ describe('/chats/new', () => {
     );
     vi.stubGlobal('fetch', fetchMock);
     const send = vi.fn();
-    const ws = { send } as unknown as PatchWs;
+    const ws = { send } as unknown as Connection;
     setActiveWs(ws);
 
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -450,7 +451,7 @@ describe('/chats/new', () => {
     vi.stubGlobal('fetch', fetchMock);
     // No `requestHistory` stub needed for the assertion to hold, but ChatRoute
     // calls it on mount, so it must exist.
-    const ws = { send: vi.fn(), requestHistory: vi.fn() } as unknown as PatchWs;
+    const ws = { send: vi.fn(), requestHistory: vi.fn() } as unknown as Connection;
 
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
@@ -498,7 +499,7 @@ describe('/chats/new', () => {
           }),
     );
     vi.stubGlobal('fetch', fetchMock);
-    const ws = { send: vi.fn(), requestHistory: vi.fn() } as unknown as PatchWs;
+    const ws = { send: vi.fn(), requestHistory: vi.fn() } as unknown as Connection;
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={qc}>
@@ -626,7 +627,7 @@ describe('/chats/new', () => {
     );
     vi.spyOn(imageResizeModule, 'downscaleImageFile').mockImplementation(async (f) => f);
     const send = vi.fn();
-    const ws = { send } as unknown as PatchWs;
+    const ws = { send } as unknown as Connection;
     setActiveWs(ws);
     const host = fakeHost();
     __setAudioOpenerForTests((async () => ({ close: vi.fn(), end: vi.fn() })) as never);
@@ -2176,7 +2177,7 @@ describe('/chats/new', () => {
     vi.stubGlobal('fetch', fetchMock);
     usePresenceStore.getState().setConnection('connected');
     const send = vi.fn();
-    const ws = { send } as unknown as PatchWs;
+    const ws = { send } as unknown as Connection;
     setActiveWs(ws);
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
@@ -2237,7 +2238,7 @@ describe('/chats/new', () => {
     );
     vi.stubGlobal('fetch', fetchMock);
     const send = vi.fn();
-    const ws = { send } as unknown as PatchWs;
+    const ws = { send } as unknown as Connection;
 
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
@@ -2295,7 +2296,7 @@ describe('/chats/new', () => {
     );
     vi.stubGlobal('fetch', fetchMock);
     const send = vi.fn();
-    const ws = { send } as unknown as PatchWs;
+    const ws = { send } as unknown as Connection;
 
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
@@ -2352,7 +2353,7 @@ describe('/chats/new', () => {
           });
     });
     vi.stubGlobal('fetch', fetchMock);
-    const ws = { send: vi.fn() } as unknown as PatchWs;
+    const ws = { send: vi.fn() } as unknown as Connection;
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={qc}>
@@ -2891,7 +2892,7 @@ describe('/chats/new', () => {
       ),
     );
     const send = vi.fn();
-    const ws = { send } as unknown as PatchWs;
+    const ws = { send } as unknown as Connection;
 
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
@@ -3060,7 +3061,7 @@ describe('/chats/new model defaulting', () => {
     useDraftStore.setState({ drafts: {}, order: [] });
   });
 
-  function renderNewChat(ws: PatchWs | null = null): void {
+  function renderNewChat(ws: Connection | null = null): void {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={qc}>
@@ -3117,7 +3118,7 @@ describe('/chats/new model defaulting', () => {
     );
     vi.stubGlobal('fetch', fetchMock);
     const send = vi.fn();
-    renderNewChat({ send } as unknown as PatchWs);
+    renderNewChat({ send } as unknown as Connection);
     openFolderPicker();
     typeFolderPath('~/x');
     const composer = screen.getByTestId('composer-input');
@@ -3145,7 +3146,7 @@ describe('/chats/new model defaulting', () => {
     );
     vi.stubGlobal('fetch', fetchMock);
     const send = vi.fn();
-    renderNewChat({ send } as unknown as PatchWs);
+    renderNewChat({ send } as unknown as Connection);
     openFolderPicker();
     typeFolderPath('~/x');
     const target = MODEL_OPTIONS[MODEL_OPTIONS.length - 1]!.id;

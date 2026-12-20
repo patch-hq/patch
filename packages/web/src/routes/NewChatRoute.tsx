@@ -6,7 +6,7 @@ import { useEffect, useState, type JSX } from 'react';
 import { Edit3, FolderOpen, Home } from 'lucide-react';
 import { errorCopy } from '@patch/wire';
 import type { RefOf } from '../model/types.js';
-import type { PatchWs } from '../api/ws.js';
+import type { Connection } from '@patch/client';
 import { EmptyChat } from '../components/EmptyChat.js';
 import { ErrorDetail } from '../components/ErrorDetail.js';
 import { RemoteCallBanner } from '../components/RemoteCallBanner.js';
@@ -31,7 +31,7 @@ interface NewChatRouteProps {
   /** The tab's ref: its draft, and the folder, host and model the opener asked for. */
   tabRef: RefOf<'newChat'>;
   tabId: string;
-  ws: PatchWs | null;
+  ws: Connection | null;
 }
 
 /**
@@ -81,7 +81,7 @@ interface NewChatPanelProps {
   draftId: string;
   tabId: string;
   folderParam: string | null;
-  ws: PatchWs | null;
+  ws: Connection | null;
 }
 
 function NewChatPanel({ draftId, tabId, folderParam, ws }: NewChatPanelProps): JSX.Element {

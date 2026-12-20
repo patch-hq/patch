@@ -130,7 +130,7 @@ describe('ViewPositionSync', () => {
     vi.mocked(getWs).mockReturnValue({
       safeSend: send,
       send: () => {
-        throw new Error('PatchWs: not connected');
+        throw new Error('Connection: not connected');
       },
     } as unknown as ReturnType<typeof getWs>);
     useViewPositionStore.setState({ remote: null, offer: null, scroll: null });

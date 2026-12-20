@@ -4,42 +4,14 @@
 // resend the currently-open chat itself so the desktop doorbell's
 // focused-surface suppression doesn't go stale between navigations.
 
+import { FakeSocket as FakeWS } from '@patch/client/testing';
+import { installSocket, TEST_PROTOCOL } from './helpers/fakeSocket.js';
+import { createWebConnection } from '../connection/index.js';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { PatchWs } from '../api/ws.js';
+
 import { useChatStore } from '../stores/chatStore.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { focusChat } from './helpers/focusChat.js';
-
-class FakeWS {
-  static OPEN = 1;
-  static instances: FakeWS[] = [];
-  readyState = 1;
-  url: string;
-  sent: string[] = [];
-  listeners: Record<string, Array<(e: MessageEvent) => void>> = {};
-  constructor(url: string) {
-    this.url = url;
-    FakeWS.instances.push(this);
-    queueMicrotask(() => this.emit('open', {}));
-  }
-  send(data: string): void {
-    this.sent.push(data);
-  }
-  close(): void {
-    this.readyState = 3;
-    this.emit('close', {});
-  }
-  addEventListener(name: string, cb: (e: MessageEvent) => void): void {
-    (this.listeners[name] ??= []).push(cb);
-  }
-  removeEventListener(): void {}
-  emit(name: string, data: unknown): void {
-    for (const cb of this.listeners[name] ?? []) cb(data as MessageEvent);
-  }
-  receive(payload: unknown): void {
-    this.emit('message', { data: JSON.stringify(payload) });
-  }
-}
 
 function focusFrames(fake: FakeWS): unknown[] {
   return fake.sent
@@ -47,10 +19,9 @@ function focusFrames(fake: FakeWS): unknown[] {
     .filter((f) => f.type === 'chat.focus_change');
 }
 
-describe('PatchWs — auth.ok resends the currently-open chat focus', () => {
+describe('Connection — auth.ok resends the currently-open chat focus', () => {
   beforeEach(() => {
-    FakeWS.instances = [];
-    (globalThis as unknown as { WebSocket: typeof FakeWS }).WebSocket = FakeWS;
+    installSocket();
   });
   afterEach(() => {
     useChatStore.getState()._reset();
@@ -59,22 +30,36 @@ describe('PatchWs — auth.ok resends the currently-open chat focus', () => {
 
   it('resends chat.focus_change for the chat already open when the socket (re)authenticates', async () => {
     focusChat('c-open');
-    const ws = new PatchWs('ws://test/ws');
+    const ws = createWebConnection();
     ws.connect();
     await Promise.resolve();
     const fake = FakeWS.instances[0]!;
-    fake.receive({ type: 'auth.ok', hosts: [], accountId: 'a', surfaceId: 's' });
+    fake.open();
+    fake.receive({
+      type: 'auth.ok',
+      protocol: TEST_PROTOCOL,
+      hosts: [],
+      accountId: 'a',
+      surfaceId: 's',
+    });
     expect(focusFrames(fake)).toContainEqual({ type: 'chat.focus_change', chatId: 'c-open' });
     ws.close();
   });
 
   it('resends chatId: null when no chat is open', async () => {
     focusChat(null);
-    const ws = new PatchWs('ws://test/ws');
+    const ws = createWebConnection();
     ws.connect();
     await Promise.resolve();
     const fake = FakeWS.instances[0]!;
-    fake.receive({ type: 'auth.ok', hosts: [], accountId: 'a', surfaceId: 's' });
+    fake.open();
+    fake.receive({
+      type: 'auth.ok',
+      protocol: TEST_PROTOCOL,
+      hosts: [],
+      accountId: 'a',
+      surfaceId: 's',
+    });
     expect(focusFrames(fake)).toContainEqual({ type: 'chat.focus_change', chatId: null });
     ws.close();
   });
@@ -113,12 +98,20 @@ describe('PatchWs — auth.ok resends the currently-open chat focus', () => {
       args: {},
       callId: 'k1',
     });
-    const ws = new PatchWs('ws://test/ws');
+    const ws = createWebConnection();
     ws.history.restore('c-held', { first: 3, last: 3, atStart: false });
     ws.connect();
     await Promise.resolve();
     const fake = FakeWS.instances[0]!;
-    fake.receive({ type: 'auth.ok', hosts: [], accountId: 'a', surfaceId: 's', accountFeed: true });
+    fake.open();
+    fake.receive({
+      type: 'auth.ok',
+      protocol: TEST_PROTOCOL,
+      hosts: [],
+      accountId: 'a',
+      surfaceId: 's',
+      accountFeed: true,
+    });
     const types = fake.sent.map(
       (x) => JSON.parse(x) as { type: string; follow?: Array<{ chatId: string; after: number }> },
     );

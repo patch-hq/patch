@@ -6,6 +6,7 @@ import { backRecord, errorCopy } from '@patch/wire';
 import { dismissChatNotifications } from '../../lib/chatNotifications';
 import { loadTranscript, setBranch } from '../../lib/transcriptCache';
 import { getWs } from '../../api/ws';
+import { restoreFromCache } from '../../connection/chatEvents';
 import { useMarkOpenChatRead } from '../../lib/readMark';
 import { useChatStore } from '../../stores/chatStore';
 import { useUiStore } from '../../stores/uiStore';
@@ -33,7 +34,8 @@ export function useChatOpen(chatId: string, row: ChatRow | undefined): void {
     clear();
     // spec/09 § `### push` — tell the server which chat is in front, so a notification for any OTHER chat
     // still reaches the user. Only while foregrounded.
-    const reportFocus = (open: boolean) => getWs().reportFocus(open ? chatId : null);
+    const reportFocus = (open: boolean) =>
+      getWs().safeSend({ type: 'chat.focus_change', chatId: open ? chatId : null });
     if (AppState.currentState === 'active') reportFocus(true);
     const sub = AppState.addEventListener('change', (s) => {
       if (s === 'active') clear();
@@ -61,7 +63,7 @@ export function useChatOpen(chatId: string, row: ChatRow | undefined): void {
     const cached = loadTranscript(chatId);
     if (cached) {
       cachedBranch.current = cached.branchId;
-      getWs().restoreFromCache(chatId, cached);
+      restoreFromCache(getWs(), chatId, cached);
       // Answers to cached questions carry no seq, so they are not among
       // the events: re-apply them or the cards come back open and blank.
       for (const [requestId, steps] of Object.entries(cached.resolutions)) {

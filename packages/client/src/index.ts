@@ -10,3 +10,4 @@ export * from './stores/migrationStore.js';
 export * from './stores/modelSwitchStore.js';
 export * from './stores/signInStore.js';
 export * from './stores/toolsStore.js';
+export * from './connection/index.js';

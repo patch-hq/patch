@@ -11,6 +11,11 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js",
       "default": "./dist/index.js"
+    },
+    "./testing": {
+      "types": "./dist/testing/fakeSocket.d.ts",
+      "import": "./dist/testing/fakeSocket.js",
+      "default": "./dist/testing/fakeSocket.js"
     }
   },
   "scripts": {

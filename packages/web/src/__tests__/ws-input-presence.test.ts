@@ -1,8 +1,11 @@
 // spec/09 § Presence heuristic — the surface reports how long since the user
 // last touched the computer, every 15s, whether or not Patch is on screen.
 
+import { FakeSocket as FakeWS } from '@patch/client/testing';
+import { installSocket, TEST_PROTOCOL } from './helpers/fakeSocket.js';
+import { createWebConnection } from '../connection/index.js';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { PatchWs } from '../api/ws.js';
+
 import {
   INPUT_REPORT_INTERVAL_MS,
   __resetIdleDetection,
@@ -14,37 +17,6 @@ import {
   requestIdleDetection,
   startIdleDetection,
 } from '../lib/inputPresence.js';
-
-class FakeWS {
-  static OPEN = 1;
-  static instances: FakeWS[] = [];
-  readyState = 1;
-  url: string;
-  sent: string[] = [];
-  listeners: Record<string, Array<(e: MessageEvent) => void>> = {};
-  constructor(url: string) {
-    this.url = url;
-    FakeWS.instances.push(this);
-    queueMicrotask(() => this.emit('open', {}));
-  }
-  send(data: string): void {
-    this.sent.push(data);
-  }
-  close(): void {
-    this.readyState = 3;
-    this.emit('close', {});
-  }
-  addEventListener(name: string, cb: (e: MessageEvent) => void): void {
-    (this.listeners[name] ??= []).push(cb);
-  }
-  removeEventListener(): void {}
-  emit(name: string, data: unknown): void {
-    for (const cb of this.listeners[name] ?? []) cb(data as MessageEvent);
-  }
-  receive(payload: unknown): void {
-    this.emit('message', { data: JSON.stringify(payload) });
-  }
-}
 
 const inputs = (f: FakeWS) =>
   f.sent.filter((s) => s.includes('"surface.input"')).map((s) => JSON.parse(s));
@@ -95,11 +67,10 @@ describe('input presence', () => {
   });
 });
 
-describe('PatchWs input reports', () => {
+describe('Connection input reports', () => {
   beforeEach(() => {
     vi.useFakeTimers();
-    FakeWS.instances = [];
-    (globalThis as unknown as { WebSocket: typeof FakeWS }).WebSocket = FakeWS;
+    installSocket();
     (window as unknown as { patch: unknown }).patch = {
       deviceIdentity: { deviceId: 'd', deviceName: 'n' },
       getSystemIdleMs: async () => 3000,
@@ -112,11 +83,18 @@ describe('PatchWs input reports', () => {
   });
 
   it('reports on auth, then every 15s — and keeps going while the window is hidden', async () => {
-    const ws = new PatchWs('ws://test/ws');
+    const ws = createWebConnection();
     ws.connect();
     await Promise.resolve();
     const fake = FakeWS.instances[0]!;
-    fake.receive({ type: 'auth.ok', hosts: [], accountId: 'a', surfaceId: 's' });
+    fake.open();
+    fake.receive({
+      type: 'auth.ok',
+      protocol: TEST_PROTOCOL,
+      hosts: [],
+      accountId: 'a',
+      surfaceId: 's',
+    });
     await vi.advanceTimersByTimeAsync(10);
     expect(inputs(fake)).toEqual([{ type: 'surface.input', idleMs: 3000, scope: 'system' }]);
 
@@ -128,11 +106,18 @@ describe('PatchWs input reports', () => {
   });
 
   it('stops reporting once closed', async () => {
-    const ws = new PatchWs('ws://test/ws');
+    const ws = createWebConnection();
     ws.connect();
     await Promise.resolve();
     const fake = FakeWS.instances[0]!;
-    fake.receive({ type: 'auth.ok', hosts: [], accountId: 'a', surfaceId: 's' });
+    fake.open();
+    fake.receive({
+      type: 'auth.ok',
+      protocol: TEST_PROTOCOL,
+      hosts: [],
+      accountId: 'a',
+      surfaceId: 's',
+    });
     await vi.advanceTimersByTimeAsync(10);
     ws.close();
     const n = inputs(fake).length;
@@ -144,8 +129,7 @@ describe('PatchWs input reports', () => {
 describe('away reports from the desktop shell', () => {
   beforeEach(() => {
     vi.useFakeTimers();
-    FakeWS.instances = [];
-    (globalThis as unknown as { WebSocket: typeof FakeWS }).WebSocket = FakeWS;
+    installSocket();
   });
   afterEach(() => {
     vi.useRealTimers();
@@ -202,11 +186,18 @@ describe('away reports from the desktop shell', () => {
         return unsubscribe;
       },
     };
-    const ws = new PatchWs('ws://test/ws');
+    const ws = createWebConnection();
     ws.connect();
     await Promise.resolve();
     const fake = FakeWS.instances[0]!;
-    fake.receive({ type: 'auth.ok', hosts: [], accountId: 'a', surfaceId: 's' });
+    fake.open();
+    fake.receive({
+      type: 'auth.ok',
+      protocol: TEST_PROTOCOL,
+      hosts: [],
+      accountId: 'a',
+      surfaceId: 's',
+    });
     await vi.advanceTimersByTimeAsync(10);
     expect(inputs(fake)).toHaveLength(1);
 

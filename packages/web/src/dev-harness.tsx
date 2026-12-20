@@ -88,7 +88,8 @@ import { openPath, openRef, toggleRef } from './lib/open.js';
 import { focusedChatId, focusedTab } from './model/select.js';
 import { PaneTree } from './components/PaneTree.js';
 import { useLayoutStore } from './stores/layoutStore.js';
-import { setActiveWs, type PatchWs } from './api/ws.js';
+import type { Connection } from '@patch/client';
+import { setActiveWs } from './api/ws.js';
 import { useTasksStore } from './stores/tasksStore.js';
 import type { TaskArea, TaskItem, TaskOp } from '@patch/wire';
 import { outbox, resumeOutbox } from './lib/outbox.js';
@@ -3466,7 +3467,7 @@ const harnessSend = (event: WireEvent): void => {
 setActiveWs({
   send: harnessSend,
   safeSend: harnessSend,
-} as unknown as PatchWs);
+} as unknown as Connection);
 void resumeOutbox();
 // The model catalogue (spec/14 § Model selector). Seeded, not fetched: the
 // harness has no backend, and the chat header's model crumb is a live control —
@@ -5046,7 +5047,7 @@ const harnessShortcutHandlers = recordingHandlers();
 // command, echoing it) can happen before that. So this records every frame on
 // the same `__wsSent` array the rest of the harness asserts against, and
 // answers an open with a ready.
-const harnessWs: PatchWs | null =
+const harnessWs: Connection | null =
   params.get('ws') === 'fake'
     ? ({
         send: (event: WireEvent) => {
@@ -5061,7 +5062,7 @@ const harnessWs: PatchWs | null =
         },
         requestHistory: () => {},
         restartHistory: () => {},
-      } as unknown as PatchWs)
+      } as unknown as Connection)
     : null;
 
 // Mirrors AppShell's desktop-shell navigate subscription (spec/09 § `### desktop`

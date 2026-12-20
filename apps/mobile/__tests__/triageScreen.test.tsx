@@ -24,8 +24,6 @@ vi.mock('../src/lib/outbox', () => ({
 vi.mock('../src/api/ws', () => ({
   getWs: () => ({
     requestHistory: (id: string) => replays.push(id),
-    reportFocus: vi.fn(),
-    restoreFromCache: vi.fn(),
   }),
 }));
 

@@ -6,7 +6,7 @@ import {
   type ErrorTitle,
 } from '@patch/wire';
 import { api } from '../api/rest.js';
-import type { PatchWs } from '../api/ws.js';
+import type { Connection } from '@patch/client';
 import { useChatStore } from '../stores/chatStore.js';
 import type { ChatRow } from '../stores/types.js';
 import { useUiStore } from '../stores/uiStore.js';
@@ -25,7 +25,7 @@ import { parseReminderCommand } from './reminderCommand.js';
 export interface SlashContext {
   chatId: string;
   row: ChatRow | undefined;
-  ws: PatchWs | null;
+  ws: Connection | null;
   /** Sends `message` as a turn, as if typed. */
   send(message: string): void;
 }

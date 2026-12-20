@@ -182,7 +182,7 @@ describe('sending to the server', () => {
   it('offline ("not connected"): keeps the text locally and does not error', () => {
     vi.mocked(getWs).mockReturnValue({
       send: () => {
-        throw new Error('PatchWs: not connected');
+        throw new Error('Connection: not connected');
       },
     } as unknown as ReturnType<typeof getWs>);
     setComposerDraft('chat_a', 'typed offline');
@@ -194,7 +194,7 @@ describe('sending to the server', () => {
   it('reconnecting pushes a draft the server never confirmed', () => {
     vi.mocked(getWs).mockReturnValue({
       send: () => {
-        throw new Error('PatchWs: not connected');
+        throw new Error('Connection: not connected');
       },
     } as unknown as ReturnType<typeof getWs>);
     setComposerDraft('chat_a', 'typed offline');

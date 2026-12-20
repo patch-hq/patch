@@ -12,7 +12,8 @@ import { useLayoutStore } from '../stores/layoutStore.js';
 import { openRef } from '../lib/open.js';
 import { findTab } from '../model/select.js';
 import { chat, single } from './layoutFixtures.js';
-import { setActiveWs, type PatchWs } from '../api/ws.js';
+import type { Connection } from '@patch/client';
+import { setActiveWs } from '../api/ws.js';
 import {
   browsingSummary,
   canStopBrowser,
@@ -40,7 +41,7 @@ const frame = {
 function fakeWs() {
   const sent: WireEvent[] = [];
   const push = (e: WireEvent): number => sent.push(e);
-  setActiveWs({ send: push, safeSend: push } as unknown as PatchWs);
+  setActiveWs({ send: push, safeSend: push } as unknown as Connection);
   return sent;
 }
 

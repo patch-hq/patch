@@ -70,7 +70,7 @@ describe('mobile PermissionDeliveryTracker', () => {
 
   it('a send that throws (not connected) is swallowed and still redelivers on the next tick', () => {
     const send = vi.fn(() => {
-      throw new Error('PatchWs: not connected');
+      throw new Error('Connection: not connected');
     });
     const t = new PermissionDeliveryTracker({ send, retryMs: 5_000 });
     expect(() =>

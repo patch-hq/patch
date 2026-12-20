@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { errorCopy } from '@patch/wire';
 import type { HookRunResult } from '@patch/wire/hooks';
 import { api } from '../api/rest.js';
-import type { PatchWs } from '../api/ws.js';
+import type { Connection } from '@patch/client';
 import { markDictatedSend } from '@patch/client';
 import { noteAdvice, outbox, sendMessage } from '../lib/outbox.js';
 import type { OutgoingFile } from '../lib/outgoingAttachments.js';
@@ -28,7 +28,7 @@ interface HookBlock {
  */
 export function useSend(opts: {
   chatId: string;
-  ws: PatchWs | null;
+  ws: Connection | null;
   row: ChatRow | undefined;
   turnEdit: { seq: number } | null;
   handleFork: (seq: number, message: string, files: OutgoingFile[]) => Promise<boolean>;

@@ -251,14 +251,14 @@ describe('saving', () => {
 
   it('a send failure is reported with its reason', async () => {
     h.write.mockImplementationOnce(() => {
-      throw new Error('PatchWs: not connected');
+      throw new Error('Connection: not connected');
     });
     const r = await open();
     type(r, 'my edit');
     await press(r, 'doc-save');
     expect(__getLastAlert()).toMatchObject({
       title: 'Save failed',
-      message: 'PatchWs: not connected',
+      message: 'Connection: not connected',
     });
     expect(hasText(r.root, 'plan.md ●')).toBe(true);
   });

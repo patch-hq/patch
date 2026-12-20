@@ -22,6 +22,7 @@
 // NO FALLBACK: a corrupt/absent blob yields an empty set (a legitimate
 // first-run state), never a silently-wrong draft.
 
+import { NOT_CONNECTED_MESSAGE } from '@patch/client';
 import { create } from 'zustand';
 import { canonicalizeHostNames, type NewChatDraftBody, errorCopy } from '@patch/wire';
 import { getActiveWs } from '../api/ws.js';
@@ -143,8 +144,6 @@ function persist(drafts: Record<string, Draft>, order: string[]): void {
 
 /** How long after the last edit we wait before telling the server. */
 export const NEW_CHAT_DRAFT_SEND_DEBOUNCE_MS = 400;
-/** The exact string `PatchWs.send` throws when offline — expected, never toasted. */
-const NOT_CONNECTED_MESSAGE = 'PatchWs: not connected';
 
 /** Draft ids whose local state the server has not confirmed. */
 const pendingOp = new Set<string>();

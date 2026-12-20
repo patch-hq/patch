@@ -20,7 +20,8 @@ import { usePresenceStore } from '../src/stores/presenceStore';
 import { __setLocalSearchParams } from './stubs/expo-router';
 import { installFakeWebSocket, restoreWebSocket, FakeWebSocket } from './testUtils/fakeWebSocket';
 import { saveCredential } from '../src/lib/credential';
-import { getWs, resetWs, STORE_BATCH_MS } from '../src/api/ws';
+import { STORE_BATCH_MS } from '@patch/client';
+import { getWs, resetWs } from '../src/api/ws';
 import { WIRE_PROTOCOL_VERSION } from '@patch/wire';
 
 vi.mock('../src/api/rest', () => ({

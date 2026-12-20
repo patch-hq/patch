@@ -25,7 +25,8 @@ import { PromptModal } from '../components/PromptModal.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { api } from '../api/rest.js';
-import { setActiveWs, type PatchWs } from '../api/ws.js';
+import type { Connection } from '@patch/client';
+import { setActiveWs } from '../api/ws.js';
 import { reportHost, clearHosts, setSharedAccounts } from './presenceHelpers.js';
 import { resetShared } from './sharedHelpers.js';
 import { errorCopy } from '@patch/wire';
@@ -97,7 +98,7 @@ beforeEach(() => {
   vi.restoreAllMocks();
   usePresenceStore.getState().setConnection('connected');
   send = vi.fn();
-  setActiveWs({ send } as unknown as PatchWs);
+  setActiveWs({ send } as unknown as Connection);
   useUiStore.getState().clearToasts();
   useUiStore.getState().resolveConfirm(false);
   useUiStore.getState().resolvePrompt(null);

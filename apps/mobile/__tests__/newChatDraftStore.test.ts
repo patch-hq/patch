@@ -18,7 +18,7 @@ beforeEach(() => {
   vi.mocked(getWs).mockReset();
   vi.mocked(getWs).mockReturnValue({
     send: () => {
-      throw new Error('PatchWs: not connected');
+      throw new Error('Connection: not connected');
     },
   } as unknown as ReturnType<typeof getWs>);
   vi.useFakeTimers();

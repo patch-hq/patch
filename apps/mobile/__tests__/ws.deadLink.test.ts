@@ -4,12 +4,12 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { AppState } from 'react-native';
 import {
-  PatchWs,
-  resetWs,
   HEARTBEAT_INTERVAL_MS,
   HEARTBEAT_LIVENESS_TIMEOUT_MS,
   CONNECT_TIMEOUT_MS,
-} from '../src/api/ws';
+} from '@patch/client';
+import { resetWs } from '../src/api/ws';
+import { createMobileConnection } from '../src/connection';
 import { saveCredential } from '../src/lib/credential';
 import { usePresenceStore } from '../src/stores/presenceStore';
 import { useChatStore } from '../src/stores/chatStore';
@@ -43,7 +43,7 @@ const ack = JSON.stringify({ type: 'surface.heartbeat_ack' });
 
 describe('dead-link watchdog', () => {
   it('redials a socket that stays OPEN but goes silent after acking heartbeats', () => {
-    const ws = new PatchWs('ws://test/ws');
+    const ws = createMobileConnection();
     ws.connect();
     const first = FakeWebSocket.last();
     first.emitOpen();
@@ -59,7 +59,7 @@ describe('dead-link watchdog', () => {
   });
 
   it('leaves the socket alone while acks keep arriving', () => {
-    const ws = new PatchWs('ws://test/ws');
+    const ws = createMobileConnection();
     ws.connect();
     const first = FakeWebSocket.last();
     first.emitOpen();
@@ -74,7 +74,7 @@ describe('dead-link watchdog', () => {
   });
 
   it('stays disarmed with a server that never acks', () => {
-    const ws = new PatchWs('ws://test/ws');
+    const ws = createMobileConnection();
     ws.connect();
     const first = FakeWebSocket.last();
     first.emitOpen();
@@ -88,7 +88,7 @@ describe('dead-link watchdog', () => {
 
 describe('connect timeout', () => {
   it('abandons a dial that never opens and dials again', () => {
-    const ws = new PatchWs('ws://test/ws');
+    const ws = createMobileConnection();
     ws.connect();
     const first = FakeWebSocket.last();
     expect(first.readyState).toBe(0);
@@ -101,7 +101,7 @@ describe('connect timeout', () => {
   });
 
   it('does not fire once the socket has opened', () => {
-    const ws = new PatchWs('ws://test/ws');
+    const ws = createMobileConnection();
     ws.connect();
     FakeWebSocket.last().emitOpen();
     vi.advanceTimersByTime(CONNECT_TIMEOUT_MS * 2);
@@ -112,7 +112,7 @@ describe('connect timeout', () => {
 
 describe('frame from a replaced socket (#1951)', () => {
   it('is ignored, so nothing is sent on the still-connecting successor', () => {
-    const ws = new PatchWs('ws://test/ws');
+    const ws = createMobileConnection();
     ws.connect();
     const first = FakeWebSocket.last();
     first.emitOpen();

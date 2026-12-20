@@ -1,7 +1,7 @@
 import { useEffect, useRef, type MutableRefObject } from 'react';
 import { backRecord, errorCopy, type SnoozeRecord, type WireEvent } from '@patch/wire';
 import { api } from '../api/rest.js';
-import type { PatchWs } from '../api/ws.js';
+import type { Connection } from '@patch/client';
 import { useChatStore } from '../stores/chatStore.js';
 import { useMarkChatRead } from './useMarkChatRead.js';
 import { useUiStore } from '../stores/uiStore.js';
@@ -14,7 +14,7 @@ import { loadTranscript, dropTranscript, setBranch, trimCache } from '../lib/tra
  */
 export function useChatOpen(
   chatId: string,
-  ws: PatchWs | null,
+  ws: Connection | null,
   focused: boolean,
   snoozeRecords: readonly SnoozeRecord[] | undefined,
 ): { editedToBranchRef: MutableRefObject<string | null> } {

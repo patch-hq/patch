@@ -3,7 +3,7 @@ import { useChatStore } from '../stores/chatStore.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { sendFileEditorEvent } from '../lib/fileEditorSend.js';
-import type { PatchWs } from '../api/ws.js';
+import type { Connection } from '@patch/client';
 
 // Todoist: "question answers for chats on the Mac go to Hetzner and are lost" —
 // the server routes a permission answer by its chatId, so a file tab's
@@ -11,7 +11,7 @@ import type { PatchWs } from '../api/ws.js';
 describe('sendFileEditorEvent', () => {
   it("stamps the tab's chatId on a permission response", () => {
     const send = vi.fn();
-    sendFileEditorEvent({ send } as unknown as PatchWs, 'c-mac', {
+    sendFileEditorEvent({ send } as unknown as Connection, 'c-mac', {
       type: 'chat.permission_response',
       requestId: 'req-fe-1',
       approve: true,
@@ -49,7 +49,7 @@ describe('sendFileEditorEvent', () => {
         hosts: { h1: { hostId: 'h1', online: true } },
       } as unknown as Partial<ReturnType<typeof usePresenceStore.getState>>);
       const send = vi.fn();
-      sendFileEditorEvent({ send } as unknown as PatchWs, 'c-off', save);
+      sendFileEditorEvent({ send } as unknown as Connection, 'c-off', save);
       expect(send).toHaveBeenCalledWith(save);
       expect(noticeText()).toEqual(['Saved · a.md']);
     });
@@ -59,7 +59,7 @@ describe('sendFileEditorEvent', () => {
         hosts: { h1: { hostId: 'h1', online: false } },
       } as unknown as Partial<ReturnType<typeof usePresenceStore.getState>>);
       const send = vi.fn();
-      sendFileEditorEvent({ send } as unknown as PatchWs, 'c-off', save);
+      sendFileEditorEvent({ send } as unknown as Connection, 'c-off', save);
       expect(send).toHaveBeenCalledWith(save);
       expect(noticeText()).toEqual(['Will save when the host is back · a.md']);
     });
