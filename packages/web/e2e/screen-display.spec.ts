@@ -1,5 +1,5 @@
 import { test, expect, type Page, type WebSocketRoute } from '@playwright/test';
-import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
+import { DEFAULT_SHARED_SETTINGS, WIRE_PROTOCOL_VERSION } from '@patch/wire';
 
 // spec/16 § Screens — Patch's display page, in a real browser. The control
 // socket is played by the test (the real server is covered by the server's own
@@ -62,7 +62,15 @@ async function playAccount(page: Page, acct: Partial<Account> = {}): Promise<Acc
       const f = JSON.parse(String(m)) as Record<string, unknown>;
       account.sent.push(f);
       if (f.type === 'hello') {
-        ws.send(JSON.stringify({ type: 'auth.ok', accountId: 'a', surfaceId: 'scr1', hosts: [] }));
+        ws.send(
+          JSON.stringify({
+            type: 'auth.ok',
+            accountId: 'a',
+            surfaceId: 'scr1',
+            hosts: [],
+            protocol: WIRE_PROTOCOL_VERSION,
+          }),
+        );
       }
       // The Manager's host answers a call command with the call's record, which is what
       // the screen then dials.
