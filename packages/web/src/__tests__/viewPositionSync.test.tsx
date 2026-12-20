@@ -12,6 +12,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, cleanup, act, fireEvent } from '@testing-library/react';
 import { positionFromRef, refFromPosition } from '../lib/viewPosition.js';
 import { parseUrl } from '../layout/tabKinds.js';
+import { bootLayout } from '../layout/boot.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { chat, shownPath, single } from './layoutFixtures.js';
 import { ViewPositionSync, VIEW_POSITION_DEBOUNCE_MS } from '../components/ViewPositionSync.js';
@@ -68,7 +69,7 @@ const arrive = (position: ReturnType<typeof remote>): void =>
 describe('ViewPositionSync', () => {
   beforeEach(() => {
     vi.useFakeTimers();
-    useViewPositionStore.setState({ handledAt: 0, scroll: null });
+    useViewPositionStore.setState({ handledAt: 0, scroll: null, launchTarget: false });
     useRemotePositionStore.setState({ remote: null });
     usePresenceStore.setState({ surfaceId: 'desk' });
     usePreferencesStore.setState({ preferences: DEFAULT_PREFERENCES, loaded: true });
@@ -83,6 +84,43 @@ describe('ViewPositionSync', () => {
     mount('/jobs');
     act(() => arrive(remote()));
     expect(shownPath()).toBe('/chats/c9?seq=5');
+  });
+
+  describe('a window opened at an address (a deep link, a reload)', () => {
+    /** Boot as the app does: the URL names the page, the layout and address bar follow it. */
+    function launchAt(path: string): () => void {
+      localStorage.clear();
+      window.history.replaceState(null, '', `/app${path}`);
+      const stop = bootLayout();
+      render(<ViewPositionSync ws={{ send: vi.fn() } as unknown as Connection} />);
+      return stop;
+    }
+
+    it('keeps the chat the address names over the launch snapshot', () => {
+      const stop = launchAt('/chats/c1');
+      act(() => arrive(remote()));
+      expect(shownPath()).toBe('/chats/c1');
+      expect(location.pathname).toBe('/app/chats/c1');
+      stop();
+    });
+
+    it('does not take that snapshot later either, when the same position comes again on a reconnect', () => {
+      const focus = vi.spyOn(document, 'hasFocus').mockReturnValue(false);
+      const stop = launchAt('/chats/c1');
+      act(() => arrive(remote()));
+      act(() => arrive(remote()));
+      expect(shownPath()).toBe('/chats/c1');
+      focus.mockRestore();
+      stop();
+    });
+
+    it('still takes the launch snapshot when the address names nothing', () => {
+      const stop = launchAt('');
+      act(() => arrive(remote()));
+      expect(shownPath()).toBe('/chats/c9?seq=5');
+      expect(location.pathname).toBe('/app/chats/c9');
+      stop();
+    });
   });
 
   it.each(['/jobs?tabWindow=1&capture=1', '/jobs?tabWindow=1'])(

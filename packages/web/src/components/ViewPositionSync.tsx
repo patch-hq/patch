@@ -109,8 +109,9 @@ export function ViewPositionSync({ ws }: { ws: Connection | null }): null {
     if (isolated || !r || !prefs.loaded || !prefs.preferences.syncPosition) return;
     if (launchRef.current) {
       launchRef.current = false;
-      // The launch snapshot: open where the user was, unless they already started here.
-      if (!activeRef.current) settleRef.current(true);
+      // The launch snapshot: open where the user was, unless they already chose a
+      // destination here (touched the page, or opened it at an address).
+      if (!activeRef.current && !st.launchTarget) settleRef.current(true);
       else st.markHandled(r.updatedAt);
       return;
     }
