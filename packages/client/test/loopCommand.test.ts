@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseLoopCommand, resolveStartAt } from '../lib/loopCommand.js';
+import { parseLoopCommand, resolveStartAt } from '../src/index.js';
 
 describe('parseLoopCommand (02-host.md § Self-wake — /loop)', () => {
   it('recognises `/loop <interval> <message>` and returns both, unparsed', () => {

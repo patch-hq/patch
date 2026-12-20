@@ -2,8 +2,8 @@
 // (spec/04-chats-and-folders.md § Model).
 
 import { describe, it, expect } from 'vitest';
-import { parseModelCommand, matchModel } from '../lib/modelCommand.js';
-import { type ModelOption } from '@patch/client';
+import { parseModelCommand, matchModel } from '../src/index.js';
+import type { ModelOption } from '../src/index.js';
 
 describe('parseModelCommand', () => {
   it('recognises `/model <name>` and returns the trimmed query', () => {

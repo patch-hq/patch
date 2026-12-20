@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseReminderCommand } from '../lib/reminderCommand.js';
+import { parseReminderCommand } from '../src/index.js';
 
 describe('parseReminderCommand (patch/todo.md — /remind)', () => {
   it('parses a cadence: `/remind every 10 turns <text>`', () => {

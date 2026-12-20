@@ -1,11 +1,7 @@
 // Unit tests for the /clear built-in slash command parser.
 
 import { describe, it, expect } from 'vitest';
-import {
-  parseClearCommand,
-  CLEAR_COMMAND_NAME,
-  CLEAR_COMMAND_DESCRIPTION,
-} from '../lib/clearCommand.js';
+import { parseClearCommand, CLEAR_COMMAND_NAME, CLEAR_COMMAND_DESCRIPTION } from '../src/index.js';
 
 describe('parseClearCommand', () => {
   it('returns true for exact "/clear"', () => {
