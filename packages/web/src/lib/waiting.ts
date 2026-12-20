@@ -9,7 +9,7 @@
 
 import type { Job } from '@patch/wire/jobs';
 import { type ChatRow } from '@patch/client';
-import { describeTrigger } from './jobDescribe.js';
+import { describeTrigger } from '@patch/wire';
 
 export type WaitingRow =
   | {

@@ -8,13 +8,10 @@
 // — and name the zone whenever it is not the reader's own, because "9am" on a
 // row for a job that fires at 10:00 local is worse than no label at all.
 
-import type { JobTrigger } from '@patch/wire/jobs';
-import {
-  cronZoneLabel,
-  describeCron as cronPhrase,
-  describeRecurrence as recurrencePhrase,
-  runtimeTimeZone,
-} from '@patch/wire';
+import { describeCron } from './cron-describe.js';
+import { cronZoneLabel, runtimeTimeZone } from './cron-tz.js';
+import type { JobTrigger } from './jobs.js';
+import { describeRecurrence } from './recurrence-describe.js';
 
 // Natural-language label for a cron expression's fields, zone-agnostic.
 //
@@ -28,16 +25,16 @@ import {
 // The list's own contribution is the FALLBACK: wire returns '' rather than
 // guess at a shape it cannot phrase, and a list cell wants a clearly-tagged
 // raw expression there, not a blank.
-export function describeCron(expression: string): string {
-  return cronPhrase(expression) || `cron · ${expression}`;
+export function cronLabel(expression: string): string {
+  return describeCron(expression) || `cron · ${expression}`;
 }
 
-// Same FALLBACK contract as `describeCron` above, for a recurrence trigger's
+// Same FALLBACK contract as `cronLabel` above, for a recurrence trigger's
 // RRULE: wire's `describeRecurrence` returns '' rather than guess at a shape
 // it cannot phrase exactly, and a list cell wants a clearly-tagged raw RRULE
 // there, not a blank.
-export function describeRecurrenceRule(rrule: string): string {
-  return recurrencePhrase(rrule) || `recurrence · ${rrule}`;
+export function recurrenceLabel(rrule: string): string {
+  return describeRecurrence(rrule) || `recurrence · ${rrule}`;
 }
 
 /**
@@ -58,7 +55,7 @@ export function describeTrigger(
   switch (trigger.type) {
     case 'cron': {
       const zone = cronZoneLabel(trigger.timezone, viewerTimeZone ?? runtimeTimeZone());
-      const label = describeCron(trigger.expression);
+      const label = cronLabel(trigger.expression);
       return zone === null ? label : `${label} · ${zone}`;
     }
     case 'webhook': {
@@ -69,7 +66,7 @@ export function describeTrigger(
       return trigger.on === 'any' ? 'After another job runs' : 'After another job succeeds';
     case 'recurrence': {
       const zone = cronZoneLabel(trigger.timezone, viewerTimeZone ?? runtimeTimeZone());
-      const label = describeRecurrenceRule(trigger.rrule);
+      const label = recurrenceLabel(trigger.rrule);
       return zone === null ? label : `${label} · ${zone}`;
     }
   }

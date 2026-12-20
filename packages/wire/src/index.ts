@@ -301,6 +301,7 @@ export * from './spokenTime.js';
 // The one natural-language renderer for a cron expression, shared by every
 // surface that shows a schedule (spec/08 § Cron).
 export * from './cron-describe.js';
+export * from './job-describe.js';
 // The one natural-language renderer for a recurrence trigger's RRULE, shared
 // by every surface that shows one (spec/08 § Recurrence).
 export * from './recurrence-describe.js';
